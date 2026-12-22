@@ -204,7 +204,7 @@ describe("the flow read", () => {
     const copy = Database.deserialize(held.serialize());
     held.close();
     copy.exec("ALTER TABLE issues DROP COLUMN status");
-    const read = new RecordQueries(copy).insightFlow(scratch, { period: { from: dayBack(6), to: dayBack(0) }, filters: { role: [], model: [], effort: [] }, tzOffset: 0 });
+    const read = new RecordQueries(copy).insightFlow(scratch, { period: { from: dayBack(6), to: dayBack(0) }, filters: { role: [], vendor: [], family: [], model: [], effort: [] }, tzOffset: 0 });
     expect(read.statusToday).toEqual({ held: false, open: 3, closed: 6 });
     copy.close();
   });

@@ -35,6 +35,7 @@ import {
   type BurnUpBucket,
   burnUpOf,
   CHANGE_THRESHOLDS,
+  canStandUnder,
   clearChange,
   COMPARE_MEASURES,
   type ComparedValue,
@@ -44,10 +45,10 @@ import {
   DEFAULT_LABEL_GROUP,
   defaultGranularity,
   type DimensionValues,
+  dimensionValuesOf,
   type DurationSpread,
   durationSpreadOf,
   type Granularity,
-  INSIGHT_DIMENSIONS,
   type InsightDimension,
   type InsightFilters,
   type InsightScope,
@@ -81,12 +82,16 @@ import {
   promptVersionsOf,
   wilsonInterval,
   NO_FILTERS,
+  offeredUnder,
   passesFilters,
   highPercentile,
   percentile,
   slotsOf,
   type Period,
   periodOverlap,
+  RUN_DIMENSIONS,
+  type RunDimension,
+  sessionDimensionValues,
   sessionPassesFilters,
   type SessionsLeftOut,
   sessionsLeftOut,
@@ -631,9 +636,11 @@ const DONE_NAMES = [DONE, ...Object.entries(RENAMED_STATES.task).flatMap(([old, 
 type InsightWindow = { granularity: Granularity; buckets: TimeBucket[]; bucketOf: Map<string, number>; since: string; until: string; tzOffset: number; filters: InsightFilters };
 
 /** The columns that give a row its run's role, model and effort, from the run aliased `alias`. */
-const dimensionColumns = (alias: string) => INSIGHT_DIMENSIONS.map((d) => `${alias}.${d} AS run_${d}`).join(", ");
-const dimensionValues = (row: Row): DimensionValues =>
-  Object.fromEntries(INSIGHT_DIMENSIONS.map((d) => [d, row[`run_${d}`] === null || row[`run_${d}`] === undefined || row[`run_${d}`] === "" ? null : String(row[`run_${d}`])])) as DimensionValues;
+const dimensionColumns = (alias: string) => RUN_DIMENSIONS.map((d) => `${alias}.${d} AS run_${d}`).join(", ");
+const dimensionValues = (row: Row): DimensionValues => {
+  const valueOf = (d: RunDimension) => (row[`run_${d}`] === null || row[`run_${d}`] === undefined || row[`run_${d}`] === "" ? null : String(row[`run_${d}`]));
+  return dimensionValuesOf({ role: valueOf("role"), model: valueOf("model"), effort: valueOf("effort") });
+};
 
 /** One value a filter offers, null for "names none", and how many of the period's runs and main sessions hold it under the other filters. */
 export type FilterOption = { value: string | null; runs: number; sessions: number };
@@ -1068,8 +1075,8 @@ export class RecordQueries {
    * None with a repo or an effort chosen: a session names neither.
    */
   private sessionsInWindow(window: InsightWindow, repo: string | undefined): SessionUsage[] {
-    const { role: roles, model: chosenModels, effort } = window.filters;
-    if (repo !== undefined || effort.length > 0) return [];
+    const { filters } = window;
+    if (repo !== undefined || filters.effort.length > 0) return [];
     const rows = this.db.query(SESSION_USAGE_SQL).all() as Row[];
     const recorded = new Map<string, { host: string; role: string; startedAt: string; cost: ModelUsage[] | null; readings: Array<{ at: string; cost: ModelUsage[] }> }>();
     for (const row of rows) {
@@ -1079,10 +1086,10 @@ export class RecordQueries {
       const added = measuredCost({ cost: row.delta });
       if (added !== null && typeof row.at === "string") session.readings.push({ at: row.at, cost: added });
     }
-    const chosen = (usage: ModelUsage) => chosenModels.length === 0 || chosenModels.includes(usage.model);
-    const keepsUnnamed = chosenModels.length === 0 || chosenModels.includes(null);
     return [...recorded.values()].flatMap(({ host, role, startedAt, cost, readings }): SessionUsage[] => {
-      if (roles.length > 0 && !roles.includes(role)) return [];
+      const keeps = (...models: string[]) => sessionPassesFilters({ role, models }, filters);
+      const chosen = (usage: ModelUsage) => keeps(usage.model);
+      const keepsUnnamed = keeps();
       const used: SessionUsage["used"] = [];
       const use = (day: string | null, usage: ModelUsage[]) => {
         if (day !== null && window.bucketOf.has(day) && usage.length > 0) used.push({ day, cost: usage });
@@ -1101,32 +1108,46 @@ export class RecordQueries {
   /**
    * The values each filter offers: those the period's runs in the repo and its main sessions hold,
    * with how many of each hold them under the other filters, and every chosen value even when none
-   * holds it. A session has no effort, so it offers none.
+   * holds it. A choice of vendor, family or model narrows what the filters after it offer, and a
+   * chosen value it excludes is not offered: an effort only when the period's runs under that choice
+   * hold others instead, as none at all exclude nothing. A session has no effort, so it offers none.
    */
   insightFilterOptions(scope: InsightScope): InsightFilterOptions {
     const window = this.insightWindow(scope);
     const unfiltered = { ...window, filters: NO_FILTERS };
     const runs = this.runsInWindow(unfiltered, scope.repo, "r.id").map(dimensionValues);
-    const sessions = this.sessionsInWindow(unfiltered, scope.repo);
-    const valuesOf = (session: SessionValues, dimension: InsightDimension): Array<string | null> =>
-      dimension === "role" ? [session.role] : dimension === "effort" ? [] : session.models.length === 0 ? [null] : [...new Set(session.models)];
+    const sessions = this.sessionsInWindow(unfiltered, scope.repo).map((session) => ({ session, held: sessionDimensionValues(session) }));
+    /** The filters with each value a choice above it excludes left out, filled from the highest down. */
+    const standing: InsightFilters = { ...scope.filters };
     const optionsOf = (dimension: InsightDimension): FilterOption[] => {
       const options = new Map<string | null, FilterOption>();
       const optionOf = (value: string | null) => {
-        let held = options.get(value);
-        if (held === undefined) options.set(value, (held = { value, runs: 0, sessions: 0 }));
-        return held;
+        let option = options.get(value);
+        if (option === undefined) options.set(value, (option = { value, runs: 0, sessions: 0 }));
+        return option;
       };
-      for (const run of runs) optionOf(run[dimension]).runs += passesFilters(run, scope.filters, dimension) ? 1 : 0;
-      for (const session of sessions) {
-        const kept = sessionPassesFilters(session, scope.filters, dimension) ? 1 : 0;
-        for (const value of valuesOf(session, dimension)) optionOf(value).sessions += kept;
+      const excluded = new Set<string | null>();
+      const offered = (values: DimensionValues) => {
+        if (offeredUnder(values, dimension, standing)) return true;
+        excluded.add(values[dimension]);
+        return false;
+      };
+      for (const run of runs) if (offered(run)) optionOf(run[dimension]).runs += passesFilters(run, scope.filters, dimension) ? 1 : 0;
+      if (dimension !== "effort") {
+        for (const { session, held } of sessions) {
+          const values = new Set(held.filter(offered).map((of) => of[dimension]));
+          for (const value of values) {
+            const models = held.filter((of) => of[dimension] === value).flatMap((of) => of.model ?? []);
+            optionOf(value).sessions += sessionPassesFilters({ ...session, models }, scope.filters, dimension) ? 1 : 0;
+          }
+        }
       }
-      for (const value of scope.filters[dimension]) optionOf(value);
+      standing[dimension] = scope.filters[dimension].filter((value) => options.has(value) || (!(options.size > 0 && excluded.has(value)) && canStandUnder(value, dimension, standing)));
+      for (const value of standing[dimension]) optionOf(value);
       return [...options.values()]
         .sort((a, b) => b.runs + b.sessions - a.runs - a.sessions || (a.value === null ? 1 : b.value === null ? -1 : a.value.localeCompare(b.value)));
     };
-    return { granularity: window.granularity, role: optionsOf("role"), model: optionsOf("model"), effort: optionsOf("effort") };
+    return { granularity: window.granularity, role: optionsOf("role"), vendor: optionsOf("vendor"), family: optionsOf("family"), model: optionsOf("model"), effort: optionsOf("effort") };
   }
 
   /** The slot of every token series the record holds in the scope's repo, whatever the period and filters. */

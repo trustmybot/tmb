@@ -23,7 +23,8 @@ const REVIEWER: Actor = { kind: "agent", role: "reviewer", host: "claude-code" }
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const DAY_MS = 86_400_000;
 const COMPARED = "[data-compare] [data-change]";
-const PERIOD_BUTTON = ".tmb-theme-button[data-summary]";
+const PERIOD_BUTTON = ".tmb-theme-button[data-summary]:has(+ [data-filter-bar])";
+const MODEL_BUTTON = "[data-filter-bar] .tmb-theme-button";
 const tile = (setting: string) => `[data-setting="${setting}"] .tmb-theme-tile`;
 /** What the open menu shows of the one setting it has widened: its choices, and the one marked. */
 const CHOICES = ".tmb-theme-face .tmb-theme-choice";
@@ -314,12 +315,40 @@ describe("the Insights page", () => {
     expect(filtered!.labels).toContain("Remove filter Model: opus");
     expect(moved!.found["[data-filters-ignored]"]!.join("\n")).toContain("a closed task has no one role, model or effort");
     expect(filtered!.text).toContain("Main sessions are left out while the effort filter is set: a session records no effort.");
-    expect(checked!.text).toContain("The check pass rate ignores the role, model and effort filters");
+    expect(checked!.text).toContain("The check pass rate ignores the role, vendor, family, model and effort filters");
     expect(checked!.text).toContain("a check run names no agent run");
     const shown = words(filtered!);
     expect(shown).toContain("50 output tokens in the last 30 days");
     expect(shown).toContain(": 50, column on 1 measured run, few runs");
     expect(shown).not.toContain("haiku");
+  });
+
+  test("one Model button opens Vendor, Family, Model and Effort beside the Role menu, and a vendor picked there lands in the address, the reads, the button and a chip", () => {
+    const hash = "#/insights/models?by=day";
+    const picked = `${hash}&vendor=Anthropic`;
+    const [opened, chosen, reloaded] = render([
+      { hash, texts: ["Output tokens", "All models"], press: [MODEL_BUTTON], selectors: [MODEL_BUTTON, "[data-filter-menu]", "[data-filter-count]"] },
+      { hash: `${hash}&days=30`, texts: ["Vendor: Anthropic", "1 filter"], press: [tile("vendor"), choice("vendor", 2)], selectors: [MODEL_BUTTON, MARKED, `${MARKED} svg`, "[data-filter-chip]"] },
+      { hash: picked, texts: ["Vendor: Anthropic"], press: [tile("family")], selectors: [MODEL_BUTTON, CHOICES] },
+    ]);
+    expect(opened!.found[MODEL_BUTTON]).toEqual(["Model: All models"]);
+    expect(opened!.found["[data-filter-menu]"]).toHaveLength(1);
+    expect(opened!.found["[data-filter-count]"]).toEqual(["No filters"]);
+    expect(opened!.labels.filter((l) => /^(Vendor|Family|Model|Effort): /.test(l))).toEqual(["Vendor: All vendors", "Family: All families", "Model: All models", "Effort: All efforts"]);
+    expect(new URLSearchParams(chosen!.hash.split("?")[1]).getAll("vendor")).toEqual(["Anthropic"]);
+    expect(chosen!.found[MODEL_BUTTON]).toEqual(["Model: Anthropic"]);
+    expect(chosen!.found[MARKED]).toEqual(["Anthropic 2"]);
+    expect(chosen!.found[`${MARKED} svg`]).toHaveLength(1);
+    expect(chosen!.found["[data-filter-chip]"]).toEqual(["Vendor: Anthropic"]);
+    expect(chosen!.labels).toContain("Remove filter Vendor: Anthropic");
+    for (const name of ["tokens", "models", "tools", "filters"]) expect(insightReads(chosen!, name).some((url) => url.includes("vendor=Anthropic"))).toBe(true);
+    expect(reloaded!.found[CHOICES]).toEqual(["All families", "Claude Opus 1", "Claude Sonnet 1"]);
+  });
+
+  test("a chosen model that a vendor in the address excludes is dropped from the address, and the other choices stay", () => {
+    const [dropped] = render([{ hash: "#/insights/models?role=worker&vendor=OpenAI&family=GPT&model=opus&model=gpt-6", texts: ["Model: gpt-6", "4 filters"], selectors: ["[data-filter-chip]"] }]);
+    expect(dropped!.hash).toBe("#/insights/models?role=worker&vendor=OpenAI&family=GPT&model=gpt-6");
+    expect(dropped!.found["[data-filter-chip]"]).toEqual(["Role: worker", "Vendor: OpenAI", "Family: GPT", "Model: gpt-6"]);
   });
 
   test("filters that leave a card no rows name the period and the filters, and offer Clear filters", () => {

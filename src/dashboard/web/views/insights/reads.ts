@@ -69,14 +69,15 @@ export const browserTzOffset = () => -new Date().getTimezoneOffset();
 export const insightRead = (name: InsightName, scope: Pick<InsightScope, 'period' | 'filters' | 'by'> & Partial<Pick<InsightScope, 'labelGroup' | 'milestone' | 'baseline'>>, tzOffset: number, repo: string | null) =>
   repoRead(`insights/${name}?${new URLSearchParams([...periodParams(scope.period), ['tz_offset', String(tzOffset)], ...filterParams(scope.filters), ...(TIMED_READS.has(name) ? granularityParams(scope.by) : []), ...(name === 'work-mix' && scope.labelGroup ? [[LABEL_GROUP_PARAM, scope.labelGroup]] : []), ...(name === 'flow' && scope.milestone ? [[MILESTONE_PARAM, scope.milestone]] : []), ...(COMPARED_READS.has(name) && scope.baseline ? periodParams(scope.baseline, BASELINE_NAMES) : [])])}`, repo);
 
-export function useInsight<T>(name: InsightName, scope: InsightScope) {
+export function useInsight<T>(name: InsightName, scope: InsightScope, opts: { keepPrevious?: boolean } = {}) {
   const { chosen, ready } = useRepoFilter();
-  return useApi<T>(insightRead(name, scope, browserTzOffset(), chosen), { enabled: ready });
+  return useApi<T>(insightRead(name, scope, browserTzOffset(), chosen), { ...opts, enabled: ready });
 }
 
-export const useFilterOptions = (scope: InsightScope) => useInsight<InsightFilterOptions>('filters', scope);
+/** What the filters offer; the last answer stands while the next one loads, so that a menu open on it keeps its choices and the focus in them. */
+export const useFilterOptions = (scope: InsightScope) => useInsight<InsightFilterOptions>('filters', scope, { keepPrevious: true });
 
-/** The granularity the charts over time have: the one chosen, else the period's own, which the filters read answers on every section; undefined until it has. */
+/** The granularity the charts over time have: the one chosen, else the period's own, which the filters read answers on every section, the last answer standing while the next loads; undefined until the first. */
 export function useGranularity(scope: InsightScope): Granularity | undefined {
   const read = useFilterOptions(scope);
   return scope.by ?? read.data?.granularity;

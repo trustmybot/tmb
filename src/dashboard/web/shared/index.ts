@@ -6,7 +6,7 @@ export { FIELD } from './classes.ts';
 export { actorText, authorCell, badge, durationText, endedBadge, ENTITY_LINK, entityLink, hrefFor, modelTokensCell, RUN_COLUMNS, runDurationCell, runModelCell, runTokensCell, Sha, shaCell, TASK_TITLE_COLUMN, time } from './columns.tsx';
 export { exactCount, shortCount } from './counts.ts';
 export { type Column, DataTable, type TableSort } from './DataTable.tsx';
-export { ANY_VALUE, applyFilters, byOptionName, type FacetOption, type FilterChoice, type FilterField, FilterBar, FilteredEmpty, FilterMenu, goQuery, type ListField, listValues, type ListQuery, matchesSearch, NO_VALUE, paramValues, queryHref, readChoice, type TabField, tabCounts, textValues, useListQuery, valueName } from './filters/index.ts';
+export { ANY_VALUE, applyFilters, byOptionName, type FacetOption, type FilterChoice, type FilterField, FilterBar, FilteredEmpty, FilterMenu, goQuery, type ListField, listValues, type ListQuery, matchesSearch, NO_VALUE, paramValues, queryHref, type QueryChanges, readChoice, type TabField, tabCounts, textValues, useListQuery, valueName } from './filters/index.ts';
 export { DETAIL_PAGE, HELP, helpKey, type HelpKey, PAGE_NAME } from './help-copy.ts';
 export { HelpToggletip, PageHelp } from './HelpToggletip.tsx';
 export { useListParams } from './list/index.ts';

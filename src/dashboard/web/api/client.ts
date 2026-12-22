@@ -133,9 +133,14 @@ export interface InsightFilterOption {
   sessions: number;
 }
 
-/** GET /api/insights/filters: per dimension, the values the period's runs and main sessions hold, most held first. */
+/**
+ * GET /api/insights/filters: per dimension, the values the period's runs and main sessions hold, most held first.
+ * Family, model and effort hold only what the choices before them leave, so a chosen value missing from its own list is one they exclude.
+ */
 export interface InsightFilterOptions {
   role: InsightFilterOption[];
+  vendor: InsightFilterOption[];
+  family: InsightFilterOption[];
   model: InsightFilterOption[];
   effort: InsightFilterOption[];
   /** What the period's charts over time draw a column for when none is chosen. */

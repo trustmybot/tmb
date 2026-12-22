@@ -432,8 +432,13 @@ export function clearChange(measure: Pick<CompareMeasure, "unit" | "better">, be
   return measureChange(measure, before.value, after.value);
 }
 
-/** The dimensions an Insights read filters its runs by, each a column of the run. */
-export const INSIGHT_DIMENSIONS = ["role", "model", "effort"] as const;
+/** The columns of a run its filter values are read from. */
+export const RUN_DIMENSIONS = ["role", "model", "effort"] as const;
+export type RunDimension = (typeof RUN_DIMENSIONS)[number];
+/** The dimensions that describe a run's model, highest first: a choice in one narrows the values each later one offers. */
+export const MODEL_DIMENSIONS = ["vendor", "family", "model", "effort"] as const;
+/** The dimensions an Insights read filters its runs by: vendor and family are the model's, the others columns of the run. */
+export const INSIGHT_DIMENSIONS = ["role", ...MODEL_DIMENSIONS] as const;
 export type InsightDimension = (typeof INSIGHT_DIMENSIONS)[number];
 /** The filter value for runs that name no value in a dimension, such as a run with no effort. */
 export const FILTER_NONE = "~none";
@@ -441,16 +446,19 @@ export const FILTER_NONE = "~none";
 /** The values chosen per dimension, null for "names none"; an empty list keeps every run. */
 export type InsightFilters = Record<InsightDimension, Array<string | null>>;
 
-export const NO_FILTERS: InsightFilters = { role: [], model: [], effort: [] };
+export const NO_FILTERS: InsightFilters = { role: [], vendor: [], family: [], model: [], effort: [] };
 
 /** The filters the parameters name: each dimension's values, repeated, FILTER_NONE for none. */
 export function parseFilters(valuesOf: (name: InsightDimension) => readonly string[]): InsightFilters {
   const chosen = (name: InsightDimension) => [...new Set(valuesOf(name).filter((v) => v !== ""))].map((v) => (v === FILTER_NONE ? null : v));
-  return { role: chosen("role"), model: chosen("model"), effort: chosen("effort") };
+  return { role: chosen("role"), vendor: chosen("vendor"), family: chosen("family"), model: chosen("model"), effort: chosen("effort") };
 }
 
 /** A run's values in the filters' dimensions. */
 export type DimensionValues = Record<InsightDimension, string | null>;
+
+/** The filter values of a run whose columns hold `run`. */
+export const dimensionValuesOf = (run: Record<RunDimension, string | null>): DimensionValues => ({ ...run, ...vendorAndFamilyOf(run.model) });
 
 /** Whether a run's values are among those chosen in every dimension but `except`. */
 export function passesFilters(values: DimensionValues, filters: InsightFilters, except?: InsightDimension): boolean {
@@ -468,10 +476,26 @@ export function sessionsLeftOut(scope: Pick<InsightScope, "repo" | "filters">): 
 /** A session's values in the filters' dimensions: its role, and every model its cost names. */
 export type SessionValues = { role: string; models: readonly string[] };
 
-/** Whether the filters, but `except`'s, keep a session: by its role and any of its models, none standing for "names none"; an effort filter keeps no session. */
-export function sessionPassesFilters({ role, models }: SessionValues, filters: InsightFilters, except?: InsightDimension): boolean {
-  const held: Record<InsightDimension, ReadonlyArray<string | null>> = { role: [role], model: models.length === 0 ? [null] : models, effort: [] };
-  return INSIGHT_DIMENSIONS.every((d) => d === except || filters[d].length === 0 || held[d].some((value) => filters[d].includes(value)));
+/** A session's filter values, one set per model its cost names, or one that names none. */
+export const sessionDimensionValues = ({ role, models }: SessionValues): DimensionValues[] => (models.length === 0 ? [null] : models).map((model) => dimensionValuesOf({ role, model, effort: null }));
+
+/** Whether the filters, but `except`'s, keep a session: by its role and any one of its models; an effort filter keeps no session. */
+export function sessionPassesFilters(session: SessionValues, filters: InsightFilters, except?: InsightDimension): boolean {
+  if (except !== "effort" && filters.effort.length > 0) return false;
+  return sessionDimensionValues(session).some((values) => passesFilters(values, { ...filters, effort: [] }, except));
+}
+
+/** Whether the choices above `dimension` leave `values` among those it offers; nothing narrows the role. */
+export function offeredUnder(values: Partial<DimensionValues>, dimension: InsightDimension, filters: InsightFilters): boolean {
+  const above = MODEL_DIMENSIONS.slice(0, Math.max(0, MODEL_DIMENSIONS.findIndex((d) => d === dimension)));
+  return above.every((d) => filters[d].length === 0 || values[d] === undefined || filters[d].includes(values[d]));
+}
+
+/** Whether a chosen value no run or session holds can still stand under the choices above it: a model by its own vendor and family, a family by any vendor it is of. */
+export function canStandUnder(value: string | null, dimension: InsightDimension, filters: InsightFilters): boolean {
+  if (dimension === "model") return offeredUnder(vendorAndFamilyOf(value), dimension, filters);
+  if (dimension === "family") return filters.vendor.length === 0 || MODEL_GROUPS.some(({ vendor, family }) => family === value && filters.vendor.includes(vendor));
+  return true;
 }
 
 /** One Insights read: its period and filters, the browser's offset from UTC, the repo it narrows to, and what a chart over time draws a column for, by the period's length when left out. */
@@ -736,6 +760,9 @@ const MODEL_PREFIXES: ReadonlyArray<{ prefixes: readonly string[]; vendor: strin
   { prefixes: ["o1", "o3", "o4"], vendor: "OpenAI", family: "OpenAI o-series" },
   { prefixes: ["gemini", "flash", "pro"], vendor: "Google", family: "Gemini" },
 ];
+
+/** Every pair of vendor and family a model can be of. */
+const MODEL_GROUPS: ReadonlyArray<{ vendor: string; family: string }> = [...MODEL_PREFIXES, { vendor: UNKNOWN_GROUP, family: UNKNOWN_GROUP }];
 
 /** A model's vendor and family, read from how its name begins, until the record holds a models table. */
 export function vendorAndFamilyOf(model: string | null): { vendor: string; family: string } {

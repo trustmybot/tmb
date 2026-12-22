@@ -161,9 +161,9 @@ export class DashboardRoutes {
 
   /**
    * An Insights read's period, filters, offset and repo from its parameters: `days` (7, 30, 90 or
-   * all) or `from` and `to`, today being today at `tz_offset`; `role`, `model` and `effort`, each
-   * repeated, `~none` for runs that name none; `by`, week or day, for what a chart over time draws a
-   * column for, by the period's length when left out. What they cannot name is refused, never widened.
+   * all) or `from` and `to`, today being today at `tz_offset`; `role`, `vendor`, `family`, `model`
+   * and `effort`, each repeated, `~none` for runs that name none; `by`, week or day, for what a
+   * chart over time draws a column for, by the period's length when left out. What they cannot name is refused, never widened.
    */
   private insightScopeOf(req: Request): InsightScope {
     const tzOffset = tzOffsetOf(req);

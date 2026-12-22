@@ -1,7 +1,7 @@
 // The Insights page's numbers (dashboard-charts-design, "Server"): nearest-rank percentiles, the
 // histogram buckets, the period's days and its parser, the filters, and the top tools, computed in one place on the server.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { bootstrapInterval, byVersion, clearChange, type PromptRun, promptVersionsOf, wilsonInterval, backlogOf, CHANGE_THRESHOLDS, heatStepOf, heatSteps, labelGroupOf, TOP_ISSUES, type WorkIssue, workMixOf, type WorkRun, COMPARE_MEASURES, SUMMARY_MEASURES, burnUpOf, closesPerDayOf, meanValue, runHoursOf, totalValue, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, highPercentile, MIN_SAMPLE, modelChangesOf, type ModelRun, modelsMixOf, PERCENTILE_FLOOR, slotsOf, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, summaryOf, timeBuckets, topWithOther, upperFarFence, vendorAndFamilyOf, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
+import { canStandUnder, dimensionValuesOf, type InsightFilters, NO_FILTERS, bootstrapInterval, byVersion, clearChange, type PromptRun, promptVersionsOf, wilsonInterval, backlogOf, CHANGE_THRESHOLDS, heatStepOf, heatSteps, labelGroupOf, TOP_ISSUES, type WorkIssue, workMixOf, type WorkRun, COMPARE_MEASURES, SUMMARY_MEASURES, burnUpOf, closesPerDayOf, meanValue, runHoursOf, totalValue, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, highPercentile, MIN_SAMPLE, modelChangesOf, type ModelRun, modelsMixOf, PERCENTILE_FLOOR, slotsOf, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, summaryOf, timeBuckets, topWithOther, upperFarFence, vendorAndFamilyOf, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -225,23 +225,33 @@ describe("parsePeriod", () => {
 });
 
 describe("the filters", () => {
+  const chosen = (over: Partial<InsightFilters>): InsightFilters => ({ ...NO_FILTERS, ...over });
+
   test("each dimension's values, repeated, deduplicated, ~none for runs that name none", () => {
-    const params = new URLSearchParams("role=worker&role=reviewer&role=worker&model=&effort=~none");
-    expect(parseFilters((name) => params.getAll(name))).toEqual({ role: ["worker", "reviewer"], model: [], effort: [null] });
+    const params = new URLSearchParams("role=worker&role=reviewer&role=worker&vendor=Anthropic&family=Claude+Opus&model=&effort=~none");
+    expect(parseFilters((name) => params.getAll(name))).toEqual({ role: ["worker", "reviewer"], vendor: ["Anthropic"], family: ["Claude Opus"], model: [], effort: [null] });
     expect(FILTER_NONE).toBe("~none");
   });
 
   test("a run passes when its value is among those chosen in every dimension but the one left out", () => {
-    const filters = { role: ["worker"], model: [], effort: [null] };
-    expect(passesFilters({ role: "worker", model: "a", effort: null }, filters)).toBe(true);
-    expect(passesFilters({ role: "reviewer", model: "a", effort: null }, filters)).toBe(false);
-    expect(passesFilters({ role: "worker", model: "a", effort: "high" }, filters)).toBe(false);
-    expect(passesFilters({ role: "reviewer", model: "a", effort: null }, filters, "role")).toBe(true);
+    const filters = chosen({ role: ["worker"], effort: [null] });
+    const run = (role: string, effort: string | null) => dimensionValuesOf({ role, model: "a", effort });
+    expect(passesFilters(run("worker", null), filters)).toBe(true);
+    expect(passesFilters(run("reviewer", null), filters)).toBe(false);
+    expect(passesFilters(run("worker", "high"), filters)).toBe(false);
+    expect(passesFilters(run("reviewer", null), filters, "role")).toBe(true);
+  });
+
+  test("vendor and family are the model's own: any one of a setting's values keeps a run, every setting must", () => {
+    const opus = dimensionValuesOf({ role: "worker", model: "claude-opus-5-5", effort: null });
+    expect(opus).toMatchObject({ vendor: "Anthropic", family: "Claude Opus" });
+    expect(passesFilters(opus, chosen({ vendor: ["OpenAI", "Anthropic"] }))).toBe(true);
+    expect(passesFilters(opus, chosen({ vendor: ["Anthropic"], family: ["Claude Haiku"] }))).toBe(false);
+    expect(passesFilters(dimensionValuesOf({ role: "worker", model: null, effort: null }), chosen({ vendor: ["unknown"] }))).toBe(true);
   });
 
   test("a session passes by its role and any of its models, one with no measured model as naming none, and never under an effort filter", () => {
     const session = { role: "planner", models: ["a", "b"] };
-    const chosen = (over: object) => ({ role: [], model: [], effort: [], ...over });
     expect(sessionPassesFilters(session, chosen({}))).toBe(true);
     expect(sessionPassesFilters(session, chosen({ role: ["planner"], model: ["b", "c"] }))).toBe(true);
     expect(sessionPassesFilters(session, chosen({ role: ["worker"] }))).toBe(false);
@@ -251,8 +261,25 @@ describe("the filters", () => {
     for (const effort of [["high"], [null]]) expect(sessionPassesFilters(session, chosen({ effort }))).toBe(false);
   });
 
+  test("a session passes only when one and the same model satisfies vendor, family and model", () => {
+    const session = { role: "planner", models: ["claude-opus-5-5", "gpt-6"] };
+    expect(sessionPassesFilters(session, chosen({ vendor: ["OpenAI"], family: ["GPT"] }))).toBe(true);
+    expect(sessionPassesFilters(session, chosen({ vendor: ["OpenAI"], model: ["claude-opus-5-5"] }))).toBe(false);
+  });
+
+  test("a chosen value nothing holds stands unless its own vendor or family is excluded above it", () => {
+    const openAi = chosen({ vendor: ["OpenAI"] });
+    expect(canStandUnder("claude-opus-5-5", "model", openAi)).toBe(false);
+    expect(canStandUnder("gpt-7", "model", openAi)).toBe(true);
+    expect(canStandUnder("Claude Opus", "family", openAi)).toBe(false);
+    expect(canStandUnder("GPT", "family", openAi)).toBe(true);
+    for (const vendor of ["Anthropic", "unknown"]) expect(canStandUnder("unknown", "family", chosen({ vendor: [vendor] }))).toBe(true);
+    expect(canStandUnder("Claude Opus", "family", chosen({ model: ["gpt-6"] }))).toBe(true);
+    expect(canStandUnder("high", "effort", openAi)).toBe(true);
+  });
+
   test("a read leaves main sessions out for a repo, for an effort filter, and for no other filter", () => {
-    const filters = { role: ["worker"], model: ["a"], effort: [] };
+    const filters = chosen({ role: ["worker"], model: ["a"] });
     expect(sessionsLeftOut({ filters })).toEqual([]);
     expect(sessionsLeftOut({ repo: "shop", filters })).toEqual(["repo"]);
     expect(sessionsLeftOut({ repo: "shop", filters: { ...filters, effort: [null] } })).toEqual(["repo", "effort"]);

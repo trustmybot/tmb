@@ -403,13 +403,22 @@ describe("the filters", () => {
   });
 
   test("the filters' options: the values the period's runs hold, most first and none last on a tie, counted under the other filters, a chosen value kept", async () => {
-    type Options = Record<"role" | "model" | "effort", Array<{ value: string | null; runs: number; sessions: number }>>;
+    type Options = Record<"role" | "vendor" | "family" | "model" | "effort", Array<{ value: string | null; runs: number; sessions: number }>>;
     expect(await read<Options & { granularity: string }>("filters")).toEqual({
       granularity: "week",
       role: [
         { value: "worker", runs: 3, sessions: 0 },
         { value: "planner", runs: 1, sessions: 0 },
         { value: "reviewer", runs: 1, sessions: 0 },
+      ],
+      vendor: [
+        { value: "Anthropic", runs: 3, sessions: 0 },
+        { value: "unknown", runs: 2, sessions: 0 },
+      ],
+      family: [
+        { value: "Claude Opus", runs: 2, sessions: 0 },
+        { value: "unknown", runs: 2, sessions: 0 },
+        { value: "Claude Sonnet", runs: 1, sessions: 0 },
       ],
       model: [
         { value: "opus", runs: 2, sessions: 0 },
@@ -433,6 +442,31 @@ describe("the filters", () => {
       { value: "reviewer", runs: 0, sessions: 0 },
       { value: "worker", runs: 0, sessions: 0 },
     ]);
+  });
+
+  test("a vendor or a family narrows every read over runs to its models, with AND across settings and OR within one", async () => {
+    const runsOf = async (query: string) => (await read<InsightTime>(`time?${query}`)).roles.map((r) => [r.role, r.runs]);
+    expect(await runsOf("vendor=Anthropic")).toEqual([["reviewer", 1], ["worker", 2]]);
+    expect(await runsOf("vendor=unknown")).toEqual([["planner", 1], ["worker", 1]]);
+    expect(await runsOf("family=Claude+Sonnet")).toEqual([["worker", 1]]);
+    expect(await runsOf("family=Claude+Sonnet&family=Claude+Opus&role=worker")).toEqual([["worker", 2]]);
+    expect(await runsOf("vendor=OpenAI&model=opus")).toEqual([]);
+    for (const [vendor, model] of [["family=Claude+Opus", "model=opus"], ["vendor=Anthropic", "model=opus&model=sonnet"]]) {
+      for (const route of ["tokens", "time", "quality", "tools", "outcomes", "models", "prompts", "work-mix", "summary", "flow"]) expect(await read<object>(`${route}?${vendor}`)).toEqual(await read<object>(`${route}?${model}`));
+    }
+  });
+
+  test("a choice narrows what the settings after it offer, never those before it, and leaves out a chosen value it excludes", async () => {
+    type Options = Record<"role" | "vendor" | "family" | "model" | "effort", Array<{ value: string | null }>>;
+    const offered = async (query: string) => {
+      const options = await read<Options>(`filters?${query}`);
+      return Object.fromEntries((["vendor", "family", "model", "effort"] as const).map((d) => [d, options[d].map((o) => o.value).sort()]));
+    };
+    expect(await offered("vendor=unknown")).toEqual({ vendor: ["Anthropic", "unknown"], family: ["unknown"], model: [null], effort: [null] });
+    expect(await offered("family=Claude+Sonnet")).toMatchObject({ vendor: ["Anthropic", "unknown"], family: ["Claude Opus", "Claude Sonnet", "unknown"], model: ["sonnet"], effort: [null] });
+    expect(await offered("vendor=unknown&family=Claude+Opus&model=opus&model=mystery&effort=high")).toMatchObject({ family: ["unknown"], model: ["mystery", null], effort: ["high"] });
+    expect(await offered("vendor=unknown&effort=high")).toMatchObject({ effort: [null] });
+    expect(await offered("vendor=OpenAI&family=GPT&family=Claude+Haiku&model=gpt-6&effort=max")).toMatchObject({ vendor: ["Anthropic", "OpenAI", "unknown"], family: ["GPT"], model: ["gpt-6"], effort: ["max"] });
   });
 });
 
@@ -683,6 +717,9 @@ describe("main session attribution", () => {
       const facets = await get<{ role: Array<{ value: string; sessions: number }>; model: Array<{ value: string; sessions: number }> }>("filters?days=all");
       expect(facets.role).toContainEqual(expect.objectContaining({ value: "planner", sessions: 1 }));
       expect(facets.model).toContainEqual(expect.objectContaining({ value: "opus", sessions: 1 }));
+      const ofModel = (await get<InsightTokens>("tokens?days=all&by=day&role=planner&model=opus")).buckets;
+      expect((await get<InsightTokens>("tokens?days=all&by=day&role=planner&vendor=Anthropic&family=Claude+Opus")).buckets).toEqual(ofModel);
+      expect((await get<InsightTokens>("tokens?role=planner&vendor=OpenAI")).buckets.every((d) => d.mainModels.length === 0)).toBe(true);
     } finally {
       server?.process.kill("SIGTERM");
       rmSync(folder, { recursive: true, force: true });

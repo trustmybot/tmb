@@ -270,12 +270,13 @@ describe("the period", () => {
 });
 
 describe("the filters", () => {
-  test("the address's role, model and effort are the filters, each value a parameter of the reads", () => {
-    const chosen = filters.filtersOf(new URLSearchParams("role=worker&role=reviewer&model=~none&effort=high"));
-    expect(chosen).toEqual({ role: ["worker", "reviewer"], model: ["~none"], effort: ["high"] });
-    expect(filters.activeFilterCount(chosen)).toBe(4);
-    expect(filters.filterWords(chosen)).toEqual(["Role: worker", "Role: reviewer", "Model: No model recorded", "Effort: high"]);
-    expect(filters.clearFilterChanges()).toEqual({ role: null, model: null, effort: null });
+  test("the address's role, vendor, family, model and effort are the filters, each value a parameter of the reads", () => {
+    const chosen = filters.filtersOf(new URLSearchParams("role=worker&role=reviewer&vendor=Anthropic&family=unknown&model=~none&effort=high"));
+    expect(chosen).toEqual({ role: ["worker", "reviewer"], vendor: ["Anthropic"], family: ["unknown"], model: ["~none"], effort: ["high"] });
+    expect(filters.activeFilterCount(chosen)).toBe(6);
+    expect(new URLSearchParams(filters.filterParams(chosen)).toString()).toBe("role=worker&role=reviewer&vendor=Anthropic&family=unknown&model=%7Enone&effort=high");
+    expect(filters.filterWords(chosen)).toEqual(["Role: worker", "Role: reviewer", "Vendor: Anthropic", "Family: Unknown", "Model: No model recorded", "Effort: high"]);
+    expect(filters.clearFilterChanges()).toEqual({ role: null, vendor: null, family: null, model: null, effort: null });
   });
 
   test("a menu's options are the read's values with their runs and main sessions counted, null as the no-value option", () => {
@@ -290,6 +291,8 @@ describe("the filters", () => {
   test("each menu lists its options A to Z, case ignored and numbers in natural order, with the missing value last", () => {
     const given: Record<string, (string | null)[]> = {
       role: ["worker", null, "Reviewer", "planner"],
+      vendor: ["unknown", "OpenAI", "Anthropic"],
+      family: ["GPT", "Claude Opus"],
       model: ["opus", "gpt-6.10-sol", null, "gpt-6.2-sol", "Haiku", "gpt-6.1-sol", "zeta"],
       effort: ["medium", "high", null, "low"],
     };
@@ -297,9 +300,26 @@ describe("the filters", () => {
     const names = filters.FILTER_FIELDS.map((field: { key: string }) => filters.optionsOf(field, read).map((o: { name: string }) => o.name));
     expect(names).toEqual([
       ["planner", "Reviewer", "worker", "No role"],
+      ["Anthropic", "OpenAI", "Unknown"],
+      ["Claude Opus", "GPT"],
       ["gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.10-sol", "Haiku", "opus", "zeta", "No model recorded"],
-      ["high", "low", "medium", "No effort recorded"],
+      ["high", "low", "medium", "No effort"],
     ]);
+  });
+
+  test("the Model button says each setting's choice in words, a count when several, and All models when none", () => {
+    const words = (over: object) => filters.modelSummary({ ...filters.NO_FILTERS, ...over });
+    expect(words({ role: ["worker"] })).toBe("All models");
+    expect(words({ vendor: ["Anthropic"], family: ["Claude Opus"], effort: ["medium"] })).toBe("Anthropic · Claude Opus · medium");
+    expect(words({ family: ["Claude Opus", "Claude Haiku"], effort: ["~none"] })).toBe("2 families · No effort");
+    expect(words({ vendor: ["unknown"], family: ["unknown"] })).toBe("Unknown vendor · Unknown family");
+  });
+
+  test("a chosen value the read no longer offers is dropped, the others kept, and nothing changes when all are offered", () => {
+    const options = { role: [], vendor: [{ value: "OpenAI", runs: 1, sessions: 0 }], family: [{ value: "GPT", runs: 1, sessions: 0 }], model: [], effort: [{ value: null, runs: 1, sessions: 0 }] };
+    const chosen = { role: ["worker"], vendor: ["OpenAI"], family: ["Claude Opus", "GPT"], model: ["claude-opus-5-5"], effort: ["~none"] };
+    expect(filters.excludedChanges(chosen, options)).toEqual({ family: ["GPT"], model: [] });
+    expect(filters.excludedChanges({ ...chosen, family: ["GPT"], model: [] }, options)).toBeNull();
   });
 });
 

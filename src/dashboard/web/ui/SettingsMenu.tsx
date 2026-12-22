@@ -2,7 +2,7 @@
 // filter, one tile per setting. Pointing at, focusing or tapping a tile widens that one tile into its
 // row of choices; the others stay tiles. The control shows its icon alone, or beside it a summary of
 // what is chosen.
-import { type Icon, XIcon } from '@primer/octicons-react';
+import { CheckIcon, type Icon, XIcon } from '@primer/octicons-react';
 import { motion } from 'motion/react';
 import { type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
@@ -78,6 +78,26 @@ export function ChoiceGroup<T extends string>({ label, choices, value, onPick }:
           <span className={ChoiceIcon ? 'tmb-theme-choice-text' : undefined}>{text}</span>
         </button>
       ))}
+    </div>
+  );
+}
+
+/** One setting's choices when several can hold at once: each chosen one is marked by a check, aria-pressed, a border and a heavier name, and `allLabel` clears them. */
+export function ChoicesGroup({ label, allLabel, choices, chosen, onChange }: { label: string; allLabel: string; choices: readonly { value: string; label: string; count: number }[]; chosen: readonly string[]; onChange: (values: string[]) => void }) {
+  const choice = (key: string, pressed: boolean, text: string, onClick: () => void, count?: number) => (
+    <button key={key} type="button" aria-pressed={pressed} className="tmb-theme-choice" onClick={onClick}>
+      {pressed && <CheckIcon size={14} aria-hidden="true" />}
+      <span className="tmb-theme-choice-name">{text}</span>
+      {count !== undefined && <span className="tmb-theme-choice-count"> {count}</span>}
+    </button>
+  );
+  return (
+    <div role="group" aria-label={label} className="tmb-theme-choices" data-several="">
+      {choice('', chosen.length === 0, allLabel, () => onChange([]))}
+      {choices.map(({ value, label: text, count }) => {
+        const pressed = chosen.includes(value);
+        return choice(`=${value}`, pressed, text, () => onChange(pressed ? chosen.filter((v) => v !== value) : [...chosen, value]), count);
+      })}
     </div>
   );
 }
@@ -192,7 +212,8 @@ function Goo({ open, geometry, count, onClosed }: { open: boolean; geometry: Geo
   );
 }
 
-export function SettingsMenu({ name, icon: MenuIcon, summary, rows }: { name: string; icon: Icon; summary?: string; rows: readonly MenuSetting[] }) {
+/** `summaryOnOneLine` cuts a long summary with an ellipsis, its whole text staying in the control's name. */
+export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine = false, rows }: { name: string; icon: Icon; summary?: string; summaryOnOneLine?: boolean; rows: readonly MenuSetting[] }) {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [geometry, setGeometry] = useState<Geometry | null>(null);
@@ -212,20 +233,24 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, rows }: { name: st
     const rem = parseFloat(rootStyle.fontSize) || 16;
     const size = parseFloat(rootStyle.getPropertyValue('--tmb-ctl-h')) * rem || box.height;
     const expandLeft = box.left + size / 2 > window.innerWidth / 2;
-    setGeometry({
+    const next: Geometry = {
       top: box.bottom - size + window.scrollY,
       left: box.left + window.scrollX,
       size,
       gap: Math.round(rem * GAP_REM),
       expandLeft,
       room: Math.max(size, (expandLeft ? box.left + size : window.innerWidth - box.left) - EDGE),
-    });
+    };
+    setGeometry((held) => (held && (Object.keys(next) as Array<keyof Geometry>).every((key) => held[key] === next[key]) ? held : next));
   }, []);
 
   useLayoutEffect(() => {
     measure();
     return onWindowResize(measure);
   }, [measure, open, summary]);
+
+  // A choice can move the control along its row, as when the page's words beside it change length.
+  useLayoutEffect(measure, [measure, rows]);
 
   const shown = open || closing;
 
@@ -254,7 +279,7 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, rows }: { name: st
       window.removeEventListener('scroll', placeHole, { capture: true });
       stopResize();
     };
-  }, [shown, summary]);
+  }, [shown, summary, geometry]);
 
   const close = useCallback(
     (returnFocus: boolean) => {
@@ -376,7 +401,7 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, rows }: { name: st
           </motion.span>
         </span>
         {summary !== undefined && (
-          <span className="tmb-theme-summary">
+          <span className="tmb-theme-summary" data-one-line={summaryOnOneLine || undefined}>
             <span className="sr-only">{name}: </span>
             {summary}
           </span>
