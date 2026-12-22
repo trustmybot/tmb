@@ -19,6 +19,7 @@ import {
   presetOf,
   readSettings,
   renamedHint,
+  type DashboardSettings,
   type HostRoleModels,
   type RepoPolicies,
   branchingStrategyChanges,
@@ -33,6 +34,7 @@ import {
 import { workingRepos } from "../../workspace/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { RESOLUTION_STRATEGIES } from "../../graph/index.ts";
+import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../../theme-settings.ts";
 import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
@@ -160,6 +162,11 @@ export const settingsSetSchema: InputSchema = {
         "Only on the Human's word: {command, report}, the full test suite feature_pr runs on the feature tip and the base, refusing a test that fails only on the tip. command writes a JUnit XML report at report, a path relative to the checkout.",
       additionalProperties: { type: "string", pattern: NOT_BLANK },
     },
+    dashboard: {
+      type: "object",
+      description: `Only on the Human's word: the dashboard's Theme settings; one left out keeps its value. ${THEME_SETTING_NAMES.map((name) => `${name}: ${THEME_SETTINGS[name].values.join(", ")}`).join("; ")}.`,
+      additionalProperties: { type: "string", pattern: NOT_BLANK },
+    },
     repos: {
       type: "object",
       description: "In a workspace: each named repo's settings, replacing its own; others keep theirs. exempt: true for a repo tmb does no work in.",
@@ -192,13 +199,13 @@ export const settingsSetSchema: InputSchema = {
   additionalProperties: false,
 };
 
-type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "issue_sync" | "role_models" | "labels" | "account" | "issue_remote" | "pr_merger" | "pr_tests";
-const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests"];
+type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "issue_sync" | "role_models" | "labels" | "account" | "issue_remote" | "pr_merger" | "pr_tests" | "dashboard";
+const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests", "dashboard"];
 
 export type SettingsSetResult = SettingsView & { changed: SetName[] };
 
-/** The role models with the named hosts' maps replaced; a host not named keeps its own. A value that is no map is left for the setting's check to refuse. */
-function mergedHostModels(current: HostRoleModels | null, value: unknown): unknown {
+/** The table with the named keys' values replaced; a key not named keeps its own. A value that is no table is left for the setting's check to refuse. */
+function mergedTable(current: HostRoleModels | DashboardSettings | null, value: unknown): unknown {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
   return { ...(current ?? {}), ...value };
 }
@@ -313,8 +320,8 @@ export class SettingsService {
               ? chooseBranchingStrategy(this.store, this.actor, values[name], "planner")
               : name === "repos"
                 ? writeRepos(this.store, this.actor, nextRepos, "planner")
-                : name === "role_models"
-                  ? writeSetting(this.store, this.actor, name, mergedHostModels(current.role_models, values.role_models))
+                : name === "role_models" || name === "dashboard"
+                  ? writeSetting(this.store, this.actor, name, mergedTable(readSettings(this.store)[name], values[name]))
                   : writeSetting(this.store, this.actor, name, values[name]);
           if (wrote) changed.push(name);
         }

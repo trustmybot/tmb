@@ -1,4 +1,5 @@
-// The header's Theme button: a settings menu of the page's background, font, Day/Night and docks choice.
+// The header's Theme button: a settings menu of the page's background, font, Day/Night and docks choice,
+// each saved to the project, with a save that failed said in words.
 import {
   DeviceDesktopIcon,
   EyeClosedIcon,
@@ -14,7 +15,7 @@ import {
   SunIcon,
   TypographyIcon,
 } from '@primer/octicons-react';
-import { BACKGROUND, type Background, type ColorMode, DOCKS, type Docks, FONT, type Font, revealColorMode, useColorMode, useNight } from '../theme/index.ts';
+import { BACKGROUND, type Background, chooseTheme, COLOR_MODE, type ColorMode, DOCKS, type Docks, FONT, type Font, revealColorMode, type ThemeSaveFailure, useNight, useThemeSaveFailure } from '../theme/index.ts';
 import { ChoiceGroup, type MenuSetting, type SettingChoice, SettingsMenu } from './SettingsMenu.tsx';
 
 export type ThemeSetting = 'background' | 'font' | 'colorMode' | 'docks';
@@ -40,6 +41,8 @@ export const DOCKS_CHOICES: readonly SettingChoice<Docks>[] = [
   { value: 'shown', label: 'Always shown', icon: EyeIcon },
 ];
 
+const SAVED_AS: Readonly<Record<ThemeSaveFailure['name'], string>> = { background: 'Background', font: 'Font', color_mode: 'Day/Night', docks: 'Docks' };
+
 const centre = (el: Element) => {
   const box = el.getBoundingClientRect();
   return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
@@ -49,7 +52,8 @@ export function ThemeMenu() {
   const background = BACKGROUND.use();
   const font = FONT.use();
   const docks = DOCKS.use();
-  const [mode] = useColorMode();
+  const mode = COLOR_MODE.use();
+  const failure = useThemeSaveFailure();
   const night = useNight();
   const label = (choices: readonly SettingChoice<string>[], value: string) => choices.find((c) => c.value === value)?.label ?? value;
   const rows: (MenuSetting & { key: ThemeSetting })[] = [
@@ -58,14 +62,14 @@ export function ThemeMenu() {
       label: 'Background',
       icon: ImageIcon,
       current: label(BACKGROUND_CHOICES, background),
-      choices: <ChoiceGroup label="Background" choices={BACKGROUND_CHOICES} value={background} onPick={(v) => BACKGROUND.set(v)} />,
+      choices: <ChoiceGroup label="Background" choices={BACKGROUND_CHOICES} value={background} onPick={(v) => chooseTheme('background', v)} />,
     },
     {
       key: 'font',
       label: 'Font',
       icon: TypographyIcon,
       current: label(FONT_CHOICES, font),
-      choices: <ChoiceGroup label="Font" choices={FONT_CHOICES} value={font} onPick={(v) => FONT.set(v)} />,
+      choices: <ChoiceGroup label="Font" choices={FONT_CHOICES} value={font} onPick={(v) => chooseTheme('font', v)} />,
     },
     {
       key: 'colorMode',
@@ -86,9 +90,9 @@ export function ThemeMenu() {
       label: 'Docks',
       icon: SidebarCollapseIcon,
       current: label(DOCKS_CHOICES, docks),
-      choices: <ChoiceGroup label="Docks" choices={DOCKS_CHOICES} value={docks} onPick={(v) => DOCKS.set(v)} />,
+      choices: <ChoiceGroup label="Docks" choices={DOCKS_CHOICES} value={docks} onPick={(v) => chooseTheme('docks', v)} />,
     },
   ];
 
-  return <SettingsMenu name="Theme" icon={PaintbrushIcon} rows={rows} />;
+  return <SettingsMenu name="Theme" icon={PaintbrushIcon} rows={rows} problem={failure && `${SAVED_AS[failure.name]} was not saved: ${failure.reason}. The page is back to the project's value.`} />;
 }

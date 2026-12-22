@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { keepPreviousData, type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { ThemeSettingName, ThemeValues } from '../../../theme-settings.ts';
 
 export type Row = Record<string, unknown>;
 
@@ -971,4 +972,16 @@ export function useLabelsSave() {
     mutationFn: (body: { list: LabelList; read: LabelList }) => postJson('labels', body),
     onSuccess: () => refetchRecordReads(client),
   });
+}
+
+/** GET /api/theme: the project's Theme settings, each its own value or its default. */
+export const readTheme = () => getJson<ThemeValues>('theme');
+
+/** Saves one Theme setting to the project; a refusal comes back in the server's words, and no answer in the page's own. */
+export async function saveTheme(key: ThemeSettingName, value: string): Promise<void> {
+  try {
+    await postJson('theme', { key, value });
+  } catch (error) {
+    throw error instanceof ApiError ? error : new Error('the dashboard server did not answer');
+  }
 }

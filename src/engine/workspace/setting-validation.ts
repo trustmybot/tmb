@@ -5,7 +5,8 @@ import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/ind
 import { AXIS_LABELS, isWorkflowPresetId, nearestBuiltPreset, unbuiltAxes, WORKFLOW_PRESETS } from "./workflow-presets.ts";
 import { renamedHint, STRATEGY_KEY_BEFORE_RENAME, STRATEGY_RENAMED_TEXT, strategyRenamed } from "./setting-renames.ts";
 import { knownModelsOf } from "./host-models.ts";
-import { ACCOUNT_PATTERN, BRANCHING_STRATEGIES, type BranchingStrategy, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_MODES, type IssueSync, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, SESSION_MODEL, SETTING_NAMES, type SettingName, type SettingValues } from "./setting-types.ts";
+import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
+import { ACCOUNT_PATTERN, BRANCHING_STRATEGIES, type BranchingStrategy, type DashboardSettings, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_MODES, type IssueSync, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, SESSION_MODEL, SETTING_NAMES, type SettingName, type SettingValues } from "./setting-types.ts";
 
 /** A host's id as role_models names it: the adapter's, in lowercase letters, digits and -. */
 const HOST_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -326,6 +327,23 @@ function prTests(value: unknown, at: readonly string[] = ["pr_tests"]): PrTests 
   return { command, report };
 }
 
+/** Checks the dashboard's Theme settings: each key one of them, each value one it takes. Throws SettingError. */
+function dashboardSettings(value: unknown): DashboardSettings {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`dashboard must be a table of ${listed(THEME_SETTING_NAMES, "and")}, got ${JSON.stringify(value)}`);
+  const fields = value as Record<string, unknown>;
+  const unknown = Object.keys(fields).filter((key) => !Object.hasOwn(THEME_SETTINGS, key));
+  if (unknown.length > 0) throw new SettingError(`dashboard takes ${listed(THEME_SETTING_NAMES, "and")}, not ${unknown.join(", ")}`, ["dashboard", unknown[0]!]);
+  const settings: Record<string, unknown> = {};
+  for (const name of THEME_SETTING_NAMES) {
+    const given = fields[name];
+    if (given === undefined) continue;
+    const allowed: readonly unknown[] = THEME_SETTINGS[name].values;
+    if (!allowed.includes(given)) throw new SettingError(`dashboard's ${name} must be ${listed(THEME_SETTINGS[name].values, "or")}, got ${JSON.stringify(given)}`, ["dashboard", name]);
+    settings[name] = given;
+  }
+  return settings as DashboardSettings;
+}
+
 /** Checks the value of a retired `host` key an old config file still holds: a host's id. Throws SettingError. */
 export function validateLegacyHost(value: unknown): string {
   return nonEmptyText("host", value);
@@ -364,6 +382,8 @@ export function validateSetting<N extends SettingName>(name: N, value: unknown):
       return value as SettingValues[N];
     case "pr_tests":
       return prTests(value) as SettingValues[N];
+    case "dashboard":
+      return dashboardSettings(value) as SettingValues[N];
   }
   if ((name as string) === STRATEGY_KEY_BEFORE_RENAME) throw new SettingError(`${STRATEGY_RENAMED_TEXT}; set branching_strategy instead`);
   throw new SettingError(`unknown setting ${JSON.stringify(name)}; the settings are ${SETTING_NAMES.join(", ")}`);

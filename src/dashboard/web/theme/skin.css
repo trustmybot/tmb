@@ -872,6 +872,20 @@ html[data-tmb-reveal]::view-transition-new(root) {
     left: 0;
     padding-left: calc(var(--tmb-ctl-h) + 0.6rem);
   }
+  .tmb-theme-problem {
+    position: absolute;
+    width: max-content;
+    border-radius: var(--radius-control);
+    background: var(--tmb-popover);
+    box-shadow: var(--tmb-bar-shadow);
+    pointer-events: auto;
+  }
+  .tmb-theme-problem[data-side="left"] {
+    right: 0;
+  }
+  .tmb-theme-problem[data-side="right"] {
+    left: 0;
+  }
   .tmb-theme-label {
     display: flex;
     flex-direction: column;

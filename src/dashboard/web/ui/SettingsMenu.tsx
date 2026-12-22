@@ -6,6 +6,7 @@ import { CheckIcon, type Icon, XIcon } from '@primer/octicons-react';
 import { motion } from 'motion/react';
 import { type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+import { Flash } from './Flash.tsx';
 import { REDUCED_MOTION_QUERY, useMediaQuery } from './PageNav.tsx';
 
 /** Set on the document root from a settings menu's opening until its close animation ends, so that what sits under the menu can step aside. */
@@ -212,8 +213,8 @@ function Goo({ open, geometry, count, onClosed }: { open: boolean; geometry: Geo
   );
 }
 
-/** `summaryOnOneLine` cuts a long summary with an ellipsis, its whole text staying in the control's name. */
-export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine = false, rows }: { name: string; icon: Icon; summary?: string; summaryOnOneLine?: boolean; rows: readonly MenuSetting[] }) {
+/** `summaryOnOneLine` cuts a long summary with an ellipsis, its whole text staying in the control's name; `problem` is shown under the open menu's tiles. */
+export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine = false, rows, problem }: { name: string; icon: Icon; summary?: string; summaryOnOneLine?: boolean; rows: readonly MenuSetting[]; problem?: string | null }) {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [geometry, setGeometry] = useState<Geometry | null>(null);
@@ -451,6 +452,15 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine =
                   onPoint={onRowPointerEnter}
                 />
               ))}
+              {open && problem && (
+                <div
+                  className="tmb-theme-problem"
+                  data-side={geometry.expandLeft ? 'left' : 'right'}
+                  style={{ top: (rows.length + 1) * (geometry.size + geometry.gap), maxWidth: `min(${geometry.room}px, 26rem)` }}
+                >
+                  <Flash variant="danger">{problem}</Flash>
+                </div>
+              )}
             </motion.div>
           </div>,
           document.body,

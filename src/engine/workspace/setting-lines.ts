@@ -1,7 +1,7 @@
 // Shows the settings as text, one line per setting, as the command line prints them.
 import { labelListInForce } from "./label-list.ts";
 import { WORKFLOW_PRESETS } from "./workflow-presets.ts";
-import { type BranchingStrategy, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, type HostRoles, type LabelList, type PrTests, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
+import { type BranchingStrategy, type DashboardSettings, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, type HostRoles, type LabelList, type PrTests, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
 
 const LABELS: Record<SettingName, string> = {
   host_roles: "host roles",
@@ -18,6 +18,7 @@ const LABELS: Record<SettingName, string> = {
   issue_remote: "issue remote",
   pr_merger: "pull request merger",
   pr_tests: "pull request tests",
+  dashboard: "dashboard",
 };
 
 /** A role's model as one text: the model, then a colon and the effort when one is named. */
@@ -93,6 +94,10 @@ export function settingLines(settings: Settings): string[] {
       const hosts = Object.entries((value ?? {}) as HostRoleModels).filter(([, roles]) => Object.keys(roles).length > 0);
       const shown = hosts.map(([host, roles]) => `${host}: ${Object.entries(roles).map(([role, pair]) => `${role} ${roleModelText(pair)}`).join(", ")}`).join("; ");
       return `${LABELS[name]}: ${hosts.length === 0 ? "each role on its own default" : shown}${value === null ? " (not set)" : ""}`;
+    }
+    if (name === "dashboard") {
+      const set = Object.entries((value ?? {}) as DashboardSettings).map(([theme, chosen]) => `${theme} ${chosen}`);
+      return `${LABELS[name]}: ${set.length === 0 ? "each Theme setting on its default" : set.join(", ")}${value === null ? " (not set)" : ""}`;
     }
     const shown =
       value === null ? "(not set)" : Array.isArray(value) ? (value.length === 0 ? "(none)" : value.map((check) => JSON.stringify(check)).join(", ")) : value;

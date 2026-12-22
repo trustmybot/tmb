@@ -145,6 +145,20 @@ describe("settings_set: pr_merger (trustmybot/tmb#570)", () => {
   });
 });
 
+describe("settings_set: dashboard", () => {
+  test("changes the Theme settings it names, keeps the others, and settings_get shows them", () => {
+    expect(settingsGet(store, PLANNER, {}, context()).settings.dashboard).toBeNull();
+    expect(settingsSet(store, PLANNER, { dashboard: { background: "rain" } }, context()).changed).toEqual(["dashboard"]);
+    settingsSet(store, PLANNER, { dashboard: { font: "geist" } }, context());
+    expect(settingsGet(store, PLANNER, {}, context()).settings.dashboard).toEqual({ background: "rain", font: "geist" });
+  });
+
+  test("refuses an unknown key or value as invalid_input, writing nothing", () => {
+    for (const dashboard of [{ colour: "red" }, { background: "lava" }]) expect(refusal(() => settingsSet(store, PLANNER, { dashboard }, context())).code).toBe("invalid_input");
+    expect(readSettings(store).dashboard).toBeNull();
+  });
+});
+
 describe("settings_set: pr_tests", () => {
   const PR_TESTS = { command: "bun test --reporter=junit --reporter-outfile=.tmb-pr-tests.xml", report: ".tmb-pr-tests.xml" };
 

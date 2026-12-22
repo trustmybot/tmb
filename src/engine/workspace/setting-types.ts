@@ -2,9 +2,10 @@
 // the defaults a setting left unset reads as.
 import type { ResolutionStrategy } from "../graph/index.ts";
 import type { Role } from "../record/index.ts";
+import type { ThemeValues } from "../../theme-settings.ts";
 import { BUILT_PRESET_IDS, type BuiltPresetId } from "./workflow-presets.ts";
 
-export const SETTING_NAMES = ["host_roles", "base_branch", "branching_strategy", "checks", "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests"] as const;
+export const SETTING_NAMES = ["host_roles", "base_branch", "branching_strategy", "checks", "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests", "dashboard"] as const;
 export type SettingName = (typeof SETTING_NAMES)[number];
 
 /**
@@ -128,6 +129,9 @@ export type LabelGroup = { at_most?: number; labels: Record<string, string> };
  */
 export type LabelList = { groups: Record<string, LabelGroup>; mapping?: Record<string, string> };
 
+/** The dashboard's Theme settings the project sets; one left out reads as its default (src/theme-settings.ts). */
+export type DashboardSettings = Partial<ThemeValues>;
+
 export type SettingValues = {
   host_roles: HostRoles;
   base_branch: string;
@@ -147,6 +151,7 @@ export type SettingValues = {
   pr_merger: PrMerger;
   /** The test suite feature_pr runs on the tip and the base; unset, feature_pr runs none. */
   pr_tests: PrTests;
+  dashboard: DashboardSettings;
 };
 /** Each setting's current value, null while it has never been set. */
 export type Settings = { [N in SettingName]: SettingValues[N] | null };

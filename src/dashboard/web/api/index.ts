@@ -5,3 +5,4 @@ export { type ListPins, type PinList, type PinRef, usePinWrite } from './client.
 export { type IssueForm, type IssueFormField, type IssueLinkKind, type IssueOptions, type IssuePullRequest, type LinkedIssue, useIssueCreate } from './client.ts';
 export { type Milestone, type MilestoneDetail } from './client.ts';
 export { type LabelList, type ProjectLabels, useLabelsSave } from './client.ts';
+export { readTheme, saveTheme } from './client.ts';

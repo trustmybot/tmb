@@ -1,5 +1,5 @@
 // The dashboard's Theme button and menu: a column of setting tiles of which at most one is widened
-// into its row of choices, the background and font choices kept in localStorage with a fallback for
+// into its row of choices, the background and font choices cached in localStorage with a fallback for
 // an unknown value, index.html applying them before first paint, and the digital rain's even brightness.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";

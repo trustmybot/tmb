@@ -1,5 +1,6 @@
 import { flushSync } from 'react-dom';
-import { COLOR_MODE, type ColorMode, isNight } from './colorMode.ts';
+import { type ColorMode, isNight } from './colorMode.ts';
+import { chooseTheme } from './project.ts';
 
 export const REVEAL_MS = 800;
 const REVEAL_EASING = 'cubic-bezier(0.65, 0, 0.35, 1)';
@@ -13,12 +14,12 @@ const prefersReducedMotion = () => typeof window.matchMedia === 'function' && wi
 let revealing = false;
 
 /**
- * Switches the colour mode with a circle that grows from `origin` over the page, through the View
+ * Chooses the colour mode with a circle that grows from `origin` over the page, through the View
  * Transitions API; a plain switch where that API is missing, under reduced motion, or when day or
  * night would not change.
  */
 export function revealColorMode(mode: ColorMode, origin: { x: number; y: number }) {
-  const apply = () => COLOR_MODE.set(mode);
+  const apply = () => chooseTheme('color_mode', mode);
   const doc = document as ViewTransitionDocument;
   if (revealing || typeof doc.startViewTransition !== 'function' || prefersReducedMotion() || isNight(mode) === isNight()) return apply();
 

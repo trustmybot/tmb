@@ -149,6 +149,25 @@ describe("writes go through tmb", () => {
     expect(text).not.toContain("repos.web.");
   });
 
+  test("the dashboard's Theme settings are one table after the hosts' tables, each key under its options, and read back", () => {
+    const settings = { ...defaultSettings(), base_branch: "main", role_models: { codex: {} }, dashboard: { font: "geist", color_mode: "dark" }, issue_remote: "upstream" } as Settings;
+    const text = configFileContents(settings);
+    expect(text).toContain(
+      '[role_models.codex]\n\n# Dashboard: its Theme settings\n[dashboard]\n# auto | light | dark\ncolor_mode = "dark"\n# jetbrains-mono | geist | system\nfont = "geist"\n\n# Repo defaults',
+    );
+    mkdirSync(tmbDir, { recursive: true });
+    writeFileSync(configFilePath(tmbDir), text);
+    expect(readSettings(store)).toEqual(settings);
+  });
+
+  test("a hand-edited dashboard value or key that is not allowed is refused at its line", () => {
+    mkdirSync(tmbDir, { recursive: true });
+    writeFileSync(configFilePath(tmbDir), '[dashboard]\nfont = "geist"\nbackground = "lava"\n');
+    expect(() => readSettings(store)).toThrow(`${configFilePath(tmbDir)}:3: dashboard's background must be static, rain, aurora or stars, got "lava"`);
+    writeFileSync(configFilePath(tmbDir), '[dashboard]\ncolour = "red"\n');
+    expect(() => readSettings(store)).toThrow(`${configFilePath(tmbDir)}:2: dashboard takes color_mode, background, font and docks, not colour`);
+  });
+
   test("a file written whole reads back as the same settings", () => {
     const settings = { ...defaultSettings(), base_branch: "main", checks: ["bun test"], branching_strategy: "trunk-based", issue_remote: "upstream", pr_tests: { command: "bun test", report: "r.xml" }, repos: { web: { base_branch: "main", pr_tests: { command: "x", report: "y.xml" } }, empty: { exempt: true } } } as Settings;
     mkdirSync(tmbDir, { recursive: true });
@@ -484,6 +503,7 @@ describe("TOML", () => {
       issue_remote: "upstream",
       pr_merger: "planner",
       pr_tests: { command: "bun test --reporter=junit --reporter-outfile=.tmb-pr-tests.xml", report: ".tmb-pr-tests.xml" },
+      dashboard: { color_mode: "dark", background: "aurora", font: "geist", docks: "shown" },
     };
     const table = settings as unknown as TomlTable;
     expect(roundTrip(table)).toEqual(table);

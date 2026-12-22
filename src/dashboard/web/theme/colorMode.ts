@@ -1,13 +1,10 @@
 import { useSyncExternalStore } from 'react';
+import type { ThemeValues } from '../../../theme-settings.ts';
 import { createSetting } from './settings.ts';
 
-export type ColorMode = 'auto' | 'light' | 'dark';
+export type ColorMode = ThemeValues['color_mode'];
 
-export const COLOR_MODE = createSetting<ColorMode>('tmb-color-mode', 'color-mode', ['auto', 'light', 'dark'], 'auto');
-
-export function useColorMode(): [ColorMode, (mode: ColorMode) => void] {
-  return [COLOR_MODE.use(), COLOR_MODE.set];
-}
+export const COLOR_MODE = createSetting('color_mode');
 
 const DARK_QUERY = '(prefers-color-scheme: dark)';
 

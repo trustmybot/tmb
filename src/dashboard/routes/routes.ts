@@ -8,6 +8,7 @@ import { fail, failure, HttpError, type Json, json, param, pick, readJson, type 
 import { BASELINE_PARAMS, type PullRequestRefresher, clampLimit, type InsightScope, PAGE_PIN_LISTS, type PagePinList, parseBaselinePeriod, parseFilters, parseGranularity, parsePeriod, type Period, PeriodError, type RecordQueries, TZ_OFFSET_MAX } from "../record/index.ts";
 import { issueOptions } from "./issue-options.ts";
 import { labelsInForce, saveLabels } from "./labels.ts";
+import { saveTheme, themeInForce } from "./theme.ts";
 // web/assets/trustmybot-mark-dark.svg at 16, 32 and 48 pixels, for a browser that asks for /favicon.ico unprompted.
 import faviconPath from "./favicon.ico" with { type: "file" };
 
@@ -85,6 +86,11 @@ export class DashboardRoutes {
       "/api/labels": {
         GET: this.read(() => labelsInForce(this.store, this.context.projectDir, q)),
         POST: this.write((_, body) => saveLabels(this.store, this.actor, body), { setting: true }),
+      },
+      // The page's Theme settings, the project's own, and the Human's change of one.
+      "/api/theme": {
+        GET: this.read(() => themeInForce(this.store), "none"),
+        POST: this.write((_, body) => saveTheme(this.store, this.actor, body), { setting: true }),
       },
       "/api/tasks": this.read((req) => refreshed(() => q.tasks(this.repoOf(req)))),
       "/api/tasks/:id": this.read((req) => refreshed(() => q.taskDetail(req.params.id!))),
