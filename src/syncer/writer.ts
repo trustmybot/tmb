@@ -105,6 +105,7 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
   }
   if (edit.status !== undefined) fields.status = githubStatusName(edit.status);
   const path = `repos/${repo.owner}/${repo.name}/issues/${number}`;
+  let remoteUpdatedAtBeforeWrite: RemoteIssueState["remoteUpdatedAt"] | undefined;
   if (target.remoteUpdatedAt !== null || edit.onlyFrom !== undefined) {
     const current = await ask({ host: repo.host, path });
     const unread = refusalOf(current, repo, now);
@@ -117,7 +118,8 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
     }
     if (edit.onlyFrom !== undefined) {
       const remoteNow = toIssue(held, target.remote);
-      if (remoteNow.state === "closed" || !edit.onlyFrom.includes(remoteNow.status)) return { ok: true, issue: stateOf(remoteNow) };
+      remoteUpdatedAtBeforeWrite = remoteNow.remoteUpdatedAt;
+      if (remoteNow.state === "closed" || !edit.onlyFrom.includes(remoteNow.status)) return { ok: true, issue: stateOf(remoteNow), remoteUpdatedAtBeforeWrite };
     }
     if (target.remoteUpdatedAt !== null && held.updated_at !== target.remoteUpdatedAt) {
       return { ok: false, why: "the issue changed on GitHub since the last sync; reload after the next sync, then make the change again" };
@@ -133,7 +135,7 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
   if (refused !== null) return { ok: false, why: refused };
   try {
     const issue = toIssue(JSON.parse((answer as Sent).body), target.remote);
-    return { ok: true, issue: stateOf(issue) };
+    return { ok: true, issue: stateOf(issue), remoteUpdatedAtBeforeWrite };
   } catch {
     return { ok: false, why: "GitHub's answer could not be read; the change may have reached GitHub, and the next sync brings in what it holds" };
   }

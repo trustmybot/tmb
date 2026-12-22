@@ -107,8 +107,11 @@ export function recordableStatus(status: string | null): { status?: string } {
   return status !== null && (ISSUE_STATUSES as readonly string[]).includes(status) ? { status } : {};
 }
 
-/** The remote took the change, or it did not and `why` says so in plain words. */
-export type RemoteIssueAnswer = { ok: true; issue: RemoteIssueState } | { ok: false; why: string };
+/**
+ * The remote took the change, or it did not and `why` says so in plain words.
+ * `remoteUpdatedAtBeforeWrite` is the remote's update time right before the write, when the writer read it (`onlyFrom`).
+ */
+export type RemoteIssueAnswer = { ok: true; issue: RemoteIssueState; remoteUpdatedAtBeforeWrite?: RemoteIssueState["remoteUpdatedAt"] } | { ok: false; why: string };
 
 /**
  * Writes a change to a mirrored issue on its remote, through the user's own login. The engine

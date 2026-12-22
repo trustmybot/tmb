@@ -74,9 +74,11 @@ async function moveOnRemote(store: Store, actor: TmbActor, row: MirroredRow, to:
     // An issue closed on the remote since the last poll, or closed in the record by one, is left to the syncer, so the planner is told.
     if (answer.issue.state === "closed" || now.state === "closed") return;
     const status = recordableStatus(answer.issue.status);
-    // Never the state: an event carrying one reads as a state change (issue-close.ts, closeEvidence). The time lets a later close pass the remote's guard.
+    // Never the state: an event carrying one reads as a state change (issue-close.ts, closeEvidence). The time lets a later close pass the remote's guard,
+    // so it is taken only when the record missed nothing before the write; else the next poll reads the rest, and a close waits for it.
+    const nothingUnread = answer.remoteUpdatedAtBeforeWrite === now.remote_updated_at;
     if (status.status !== undefined && now.status !== status.status) {
-      store.mirror.updateMirrored(actor, "issue", row.id, { ...status, remote_updated_at: answer.issue.remoteUpdatedAt });
+      store.mirror.updateMirrored(actor, "issue", row.id, { ...status, ...(nothingUnread ? { remote_updated_at: answer.issue.remoteUpdatedAt } : {}) });
     }
   } catch {
     // A failed remote write leaves the issue as it was.

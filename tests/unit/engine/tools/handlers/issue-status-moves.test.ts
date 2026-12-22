@@ -10,6 +10,7 @@ import { closeIssuesIfDone } from "../../../../../src/engine/tools/handlers/issu
 import { moveIssues } from "../../../../../src/engine/tools/handlers/issue-status.ts";
 import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
+import { writeIssue } from "../../../../../src/syncer/index.ts";
 import { git } from "../../../../lib/git.ts";
 import * as fx from "./feature-branch-fixtures.ts";
 
@@ -117,11 +118,12 @@ describe("a move on the remote", () => {
     let writes = 0;
     return async (target, edit) => {
       if (target.remoteUpdatedAt !== null && target.remoteUpdatedAt !== held.remoteUpdatedAt) return { ok: false, why: "the issue changed on the remote" };
+      const remoteUpdatedAtBeforeWrite = held.remoteUpdatedAt;
       const state = edit.state ?? held.state;
       const status = state === "closed" ? "done" : (edit.status ?? held.status);
       held = { ...held, state, stateReason: state === "closed" ? "completed" : null, status, remoteUpdatedAt: `2026-02-0${++writes}T00:00:00Z` };
       meanwhile();
-      return { ok: true, issue: held };
+      return { ok: true, issue: held, remoteUpdatedAtBeforeWrite };
     };
   }
 
@@ -160,6 +162,64 @@ describe("a move on the remote", () => {
   });
 
   const statusOf = (id: string) => store.getIssue(id)!.status;
+
+  /** The real writeIssue over a GitHub that holds one issue; `edit` is a change a person makes there. */
+  function fakeGitHub() {
+    let held: Record<string, unknown> = { node_id: "I1", number: 1, html_url: "https://github.com/o/r/issues/1", title: "From the remote", body: "", state: "open", status: { name: "In progress" }, updated_at: BEFORE };
+    let changes = 0;
+    const edit = (fields: Record<string, unknown>) => {
+      held = { ...held, ...fields, updated_at: `2026-02-0${++changes}T00:00:00Z` };
+    };
+    const answered = () => ({ sent: true as const, status: 200, headers: {}, body: JSON.stringify(held) });
+    const writer: RemoteIssueWriter = (target, change) =>
+      writeIssue({
+        target,
+        edit: change,
+        ask: async () => answered(),
+        send: async ({ fields }) => {
+          const { status, ...rest } = fields as Record<string, unknown>;
+          edit({ ...rest, ...(status === undefined ? {} : { status: { name: status } }) });
+          return answered();
+        },
+      });
+    return { writer, edit, held: () => held };
+  }
+
+  async function moveThenMerge(id: string, remote: RemoteIssueWriter): Promise<void> {
+    moveIssues(store, LIFECYCLE, [id], "in_review", remote);
+    await settle();
+    const task = store.appendTask(PLANNER, { issueId: id, title: "t", state: "in_progress" });
+    store.updateTask(PLANNER, task, { reviewMode: "truest" });
+    store.updateTask(PLANNER, task, { state: "done", move: { cause: "merged", causeRef: null } });
+    await closeIssuesIfDone(store, LIFECYCLE, [id], remote);
+  }
+
+  test("a move over an unread change records the status alone, so the automatic close leaves the issue open", async () => {
+    const id = published();
+    const github = fakeGitHub();
+    github.edit({ body: "## Required outcomes\n- [ ] the export works" });
+    await moveThenMerge(id, github.writer);
+    expect(store.mirror.rowOf("issue", id)).toMatchObject({ state: "open", status: "in_review", remote_updated_at: BEFORE });
+    expect(github.held().state).toBe("open");
+  });
+
+  test("a move with nothing unread records the new time, so the automatic close closes the issue at once", async () => {
+    const id = published();
+    const github = fakeGitHub();
+    await moveThenMerge(id, github.writer);
+    expect(store.getIssue(id)!.state).toBe("closed");
+    expect(github.held().state).toBe("closed");
+  });
+
+  test("a move not written for the remote's status, over an unread change, keeps the record's old update time", async () => {
+    const id = published();
+    const github = fakeGitHub();
+    github.edit({ status: { name: "Todo" } });
+    store.appendTask(PLANNER, { issueId: id, title: "t", state: "abandoned" });
+    moveIssues(store, LIFECYCLE, [id], "backlog", github.writer);
+    await settle();
+    expect(store.mirror.rowOf("issue", id)!.remote_updated_at).toBe(BEFORE);
+  });
 });
 
 test("reopening a task moves its issue back to in_progress", async () => {

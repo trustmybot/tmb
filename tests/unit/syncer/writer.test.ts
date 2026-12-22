@@ -282,6 +282,20 @@ describe("a status written to a mirrored issue", () => {
     expect(answer).toMatchObject({ ok: true, issue: { state: "closed", stateReason: "completed", status: "backlog" } });
   });
 
+  test("with onlyFrom, the answer carries the update time the read showed, written or not", async () => {
+    const before = "2026-11-27T00:00:00Z";
+    for (const onlyFrom of [["todo"], ["backlog"]]) {
+      const answer = await writeIssue({
+        ask: asking(rawIssue({ status: { name: "Todo" }, updated_at: before })),
+        send: sending([], rawIssue({ updated_at: "2026-11-28T00:00:00Z" })),
+        target,
+        edit: { status: "in_progress", onlyFrom },
+        now,
+      });
+      expect(answer).toMatchObject({ ok: true, remoteUpdatedAtBeforeWrite: before });
+    }
+  });
+
   test("with onlyFrom and a remote time to compare, makes one read, not two", async () => {
     const paths: string[] = [];
     const sent: Change[] = [];
