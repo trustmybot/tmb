@@ -226,11 +226,15 @@ export class CodexHookTranslator {
 
   /** Before the main agent's turn: what changed outside its chat since it was last told, as plain text; nothing when nothing is new. */
   private userPromptSubmit(input: JsonObject): string {
-    return handleEvent({ type: "planner-turn", projectDir: projectDirOf(input), host: HOST_ID }).context;
+    const main = hostAgentIdOf(input) === undefined && roleOf(input) === MAIN_AGENT;
+    const session = hostSessionIdOf(input);
+    const cost = main && session !== undefined ? readRollout(stringField(input, "transcript_path")).usage : null;
+    return handleEvent({ type: "planner-turn", projectDir: projectDirOf(input), host: HOST_ID, ...(main ? { hostSessionId: session, cost } : {}) }).context;
   }
 
   /** Codex takes no answer to a session's end; the session's row ends with the main rollout's token use, read from transcript_path, or none when it is unreadable. */
   private sessionEnd(input: JsonObject): string {
+    if (hostAgentIdOf(input) !== undefined || roleOf(input) !== MAIN_AGENT) return "";
     const { usage } = readRollout(stringField(input, "transcript_path"));
     handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), cost: usage });
     return "";

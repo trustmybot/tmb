@@ -488,3 +488,24 @@ describe("the planner's session start", () => {
     expect(text).toContain("wait_agent");
   });
 });
+
+test("prompt records rollout increments before end without counting subagents", () => {
+  adapter.answerHook("session-start", sessionStart(), RUN);
+  const file = path.join(project, "usage.jsonl");
+  const write = (n: number) => writeFileSync(file, [
+    JSON.stringify({ type: "turn_context", payload: { model: "m" } }),
+    JSON.stringify({ type: "event_msg", payload: { type: "token_count", info: { total_token_usage: { input_tokens: n, cached_input_tokens: 10, output_tokens: 3 } } } }),
+  ].join("\n"));
+  const prompt = (extra = {}) => adapter.answerHook("user-prompt-submit", JSON.stringify({ ...JSON.parse(userPrompt()), transcript_path: file, ...extra }), RUN);
+  write(100);
+  prompt({ agent_type: "worker", agent_id: "sub" });
+  expect(withStore((s) => s.sessionOf("codex", SESSION))!.cost).toBeNull();
+  prompt();
+  write(145);
+  prompt();
+  prompt();
+  const session = withStore((s) => s.sessionOf("codex", SESSION))!;
+  expect(session.endedAt).toBeNull();
+  expect(session.cost).toEqual([{ model: "m", inputTokens: 135, cacheReadTokens: 10, outputTokens: 3, cacheWriteTokens: 0 }]);
+  expect(withStore((s) => s.history(session.id).filter((e) => e.data.usage_delta).length)).toBe(2);
+});

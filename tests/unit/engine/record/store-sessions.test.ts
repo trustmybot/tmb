@@ -374,3 +374,25 @@ describe("a tool call under CLAUDE_CODE_SESSION_ID, read through the adapter (tr
     }
   });
 });
+
+describe("incremental session usage", () => {
+  test("merges per counter under the write lock and replays the cumulative cost", () => {
+    const s = (store = openTestStore());
+    const id = s.openSession({ host: "host-a", hostSessionId: "abc", role: "planner" });
+    const usage = (inputTokens: number, cacheReadTokens = 0, model = "a") => ({ model, inputTokens, outputTokens: 0, cacheReadTokens, cacheWriteTokens: 0 });
+    for (const n of [100, 100, 145, 120]) s.sessions.recordUsage("host-a", "abc", [usage(n, n)]);
+    s.sessions.recordUsage("host-a", "abc", [usage(5, 2, "b")]);
+    s.endSession("host-a", "abc", [usage(150, 150)]);
+    expect(s.endSession("host-a", "abc", [usage(150, 150)])).toBe(false);
+    const deltas = s.history(id).flatMap((event) => (event.data.usage_delta ?? []) as ReturnType<typeof usage>[]);
+    expect(deltas.map((delta) => [delta.model, delta.inputTokens, delta.cacheReadTokens])).toEqual([["a", 100, 100], ["a", 45, 45], ["b", 5, 2], ["a", 5, 5]]);
+    const before = s.sessionOf("host-a", "abc");
+    expect(before!.cost).toEqual([usage(150, 150), usage(5, 2, "b")]);
+    s.rebuildProjections();
+    expect(s.sessionOf("host-a", "abc")).toEqual(before);
+    s.openSession({ host: "host-a", hostSessionId: "abc", role: "planner" });
+    expect(s.sessions.recordUsage("host-a", "abc", [usage(140, 140)])).toBe(false);
+    expect(s.sessions.recordUsage("host-a", "missing", [usage(999)])).toBe(false);
+    expect(s.endSession("host-a", "abc", null)).toBe(true);
+  });
+});

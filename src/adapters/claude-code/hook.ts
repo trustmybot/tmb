@@ -216,7 +216,9 @@ export class HookTranslator {
    */
   private userPromptSubmit(input: JsonObject): string {
     if (stringField(input, "agent_type") !== undefined) return "";
-    return addedText(handleEvent({ type: "planner-turn", projectDir: projectDirOf(input), host: HOST_ID }).context, "UserPromptSubmit");
+    const session = hostSessionIdOf(input);
+    const cost = session === undefined || hostAgentIdOf(input) !== undefined ? null : this.readUsage(stringField(input, "transcript_path"));
+    return addedText(handleEvent({ type: "planner-turn", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: session, cost }).context, "UserPromptSubmit");
   }
 
   /**
@@ -226,6 +228,7 @@ export class HookTranslator {
    * tokens are not its runs'.
    */
   private sessionEnd(input: JsonObject): string {
+    if (stringField(input, "agent_type") !== undefined || hostAgentIdOf(input) !== undefined) return "";
     const cost = this.readUsage(stringField(input, "transcript_path"));
     handleEvent({ type: "session-end", projectDir: projectDirOf(input), host: HOST_ID, hostSessionId: hostSessionIdOf(input), cost });
     return "";

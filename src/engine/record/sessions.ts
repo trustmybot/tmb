@@ -17,7 +17,7 @@ export type Session = {
   parentId: string | null;
   startedAt: string;
   endedAt: string | null;
-  /** The main agent's own tokens per model, written at the session's end (trustmybot/tmb#254); null with no end or no usage read. */
+  /** The main agent's cumulative tokens per model, or null until usage is read. */
   cost: ModelUsage[] | null;
   tmbVersion: string;
   createdBy: Actor;
@@ -67,6 +67,34 @@ function sessionActor(session: { id: string; host: string; role: string }): Acto
   return { kind: "agent", role: session.role, host: session.host, session: session.id };
 }
 
+const TOKEN_COUNTS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
+
+/** Merge measured cumulative totals without letting stale readings reduce any counter. */
+function reconcileUsage(previous: ModelUsage[] | null, measured: ModelUsage[] | null | undefined): { cost: ModelUsage[]; delta: ModelUsage[] } {
+  const models = new Map((previous ?? []).map((usage) => [usage.model, { ...usage }]));
+  const increments = new Map<string, ModelUsage>();
+  for (const usage of measured ?? []) {
+    const total = models.get(usage.model) ?? { model: usage.model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    const hadUsage = TOKEN_COUNTS.some((key) => total[key] > 0);
+    const delta = increments.get(usage.model) ?? { model: usage.model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    for (const key of TOKEN_COUNTS) {
+      const advance = Number.isFinite(usage[key]) ? Math.max(0, usage[key] - total[key]) : 0;
+      total[key] += advance;
+      delta[key] += advance;
+    }
+    if (TOKEN_COUNTS.some((key) => delta[key] > 0)) {
+      if (usage.firstUsedAt !== undefined && (total.firstUsedAt === undefined || usage.firstUsedAt < total.firstUsedAt)) total.firstUsedAt = usage.firstUsedAt;
+      if (usage.lastUsedAt !== undefined && (total.lastUsedAt === undefined || usage.lastUsedAt > total.lastUsedAt)) total.lastUsedAt = usage.lastUsedAt;
+      const first = hadUsage ? (usage.lastUsedAt ?? usage.firstUsedAt) : usage.firstUsedAt;
+      if (first !== undefined) delta.firstUsedAt = first;
+      if (usage.lastUsedAt !== undefined) delta.lastUsedAt = usage.lastUsedAt;
+      increments.set(usage.model, delta);
+    }
+    if (TOKEN_COUNTS.some((key) => total[key] > 0)) models.set(usage.model, total);
+  }
+  return { cost: [...models.values()].sort((a, b) => a.model.localeCompare(b.model)), delta: [...increments.values()] };
+}
+
 export class SessionRepository {
   constructor(private readonly log: EventLog) {}
 
@@ -95,18 +123,25 @@ export class SessionRepository {
     });
   }
 
-  /**
-   * Ends the session the host names, once: true when it ended it, false when it had no row or had
-   * ended already. The main agent's tokens, when the host's end gave them, are written in the same
-   * event (trustmybot/tmb#254).
-   */
-  endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null): boolean {
+  /** Record a cumulative reading and optionally end the session under the same write lock. */
+  recordUsage(host: string, hostSessionId: string, cost: ModelUsage[] | null | undefined, end = false): boolean {
     return this.log.transaction(() => {
       const held = this.sessionOf(host, hostSessionId);
-      if (held === null || held.endedAt !== null) return false;
-      this.log.update(sessionActor(held), "session", held.id, { ended_at: nowIso(), ...(cost === undefined || cost === null ? {} : { cost }) });
+      if (held === null || (!end && held.endedAt !== null)) return false;
+      const merged = reconcileUsage(held.cost, cost);
+      const ending = end && held.endedAt === null;
+      if (!ending && merged.delta.length === 0) return false;
+      this.log.update(sessionActor(held), "session", held.id, {
+        ...(ending ? { ended_at: nowIso() } : {}),
+        ...(merged.delta.length === 0 ? {} : { cost: merged.cost, usage_delta: merged.delta }),
+      });
       return true;
     });
+  }
+
+  /** End a known session, preserving the last measured cost if no reading is available. */
+  endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null): boolean {
+    return this.recordUsage(host, hostSessionId, cost, true);
   }
 
   /** The session with this record id; null when the record has none. */
