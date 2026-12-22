@@ -62,7 +62,7 @@ flowchart TD
 | Step | What it does |
 |---|---|
 | Name the version | Dev: the name in section 2. Tag: the tag without its `v`. |
-| Build | A macOS runner builds `darwin-arm64` and `darwin-x64` and signs them ad hoc. A Linux runner builds `linux-x64`, `linux-arm64` and `windows-x64`. On a tag run each runs `bun test` first, so the suite runs on macOS and on Linux; a failing test stops the publish. |
+| Build | Dev: one Linux runner builds all five programs. bun signs `darwin-arm64` ad hoc as it compiles it, and `darwin-x64` ships unsigned. Tag: a macOS runner builds `darwin-arm64` and `darwin-x64` and signs them ad hoc, and a Linux runner builds `linux-x64`, `linux-arm64` and `windows-x64`. On a tag run each runs `bun test` first, so the suite runs on macOS and on Linux; a failing test stops the publish. |
 | Publish | Uploads the five programs, a `<program>.gz` copy of each, `install.sh`, `install.ps1`, a `VERSION` file and `SHA256SUMS`, which lists the programs and their `.gz` copies. Dev deletes and recreates its one release. |
 | Install test | Tag run only. Installs the published release with the real installer on macOS, Linux and Windows. |
 | Update test | Tag run only. Checks an install updating itself on the same three systems. |

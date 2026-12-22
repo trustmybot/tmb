@@ -11,7 +11,7 @@ export const BUILDS_DIR = "builds";
 export const SESSIONS_DIR = "sessions";
 
 /** A session's entry: its process, its project, the build it runs and why it waits for another, when it says. */
-export type SessionEntry = { file: string; pid: number; project: string; startedAt: string | null; build: string | null; waitReason: string | null };
+export type SessionEntry = { file: string; pid: number; project: string; startedAt: string | null; build: string | null; waitReason: string | null; moveError: string | null };
 
 /** A kept build: its version, its folder, its size and the running sessions that still use it. */
 export type KeptBuild = { version: string; dir: string; bytes: number; usedBy: SessionEntry[] };
@@ -50,6 +50,7 @@ export function sessionEntries(stateDir: string): SessionEntry[] {
         startedAt: typeof entry.startedAt === "string" ? entry.startedAt : null,
         build: typeof entry.build === "string" ? entry.build : null,
         waitReason: typeof entry.waitReason === "string" ? entry.waitReason : null,
+        moveError: typeof entry.moveError === "string" ? entry.moveError : null,
       });
     } catch {
       // An entry being written, or one that is not tmb's: not a session to count.

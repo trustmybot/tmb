@@ -131,6 +131,14 @@ describe("the project", () => {
     expect(findings.some((finding) => finding.summary === `a running session (process 77) is still on tmb 1.1.0: ${waitReason}; it then moves to this build at its next tool call`)).toBe(true);
   });
 
+  test("a running session that could not move shows why, and promises no move", () => {
+    mkdirSync(path.join(stateDir, "sessions"));
+    const moveError = "the host opened the connection with neither initialize nor server/discover, which a move needs; to move it, restart it";
+    writeFileSync(path.join(stateDir, "sessions", "77.json"), JSON.stringify({ pid: 77, project, startedAt: "x", build: "1.1.0", moveError, waitReason: "a call of its own is still running" }));
+    const findings = of(runChecks(env({ isRunning: (pid) => pid === 77 })), "program tie");
+    expect(findings.map((finding) => finding.summary)).toContain(`a running session (process 77) is still on tmb 1.1.0: it could not move: ${moveError}`);
+  });
+
   test("the branching strategy not set names the planner and the config file", () => {
     const other = path.join(root, "unchosen");
     mkdirSync(other);
