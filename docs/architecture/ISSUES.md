@@ -47,7 +47,7 @@ flowchart LR
 - **GitHub holds the truth for a mirrored issue.** The syncer reads its status, and a name tmb does not know is kept as GitHub wrote it. tmb's own move is written to GitHub first, by the status's name, and recorded as GitHub then holds it.
 - **Only forward.** tmb moves an issue only to a later status, but for the return to `backlog`. It reads a mirrored issue's status on GitHub right before it writes, so one set by hand stays.
 - **One way.** A status never starts, stops or reopens a task. A close does what a close did before ([3_TASKS.md](../flows/3_TASKS.md)).
-- **By hand.** issue_update takes `status`, and issue_list's `status` narrows the list to one.
+- **By hand.** issue_update takes `status`, and issue_list's `status` narrows the list to one. An agent sets it on a local issue only ([An agent writes nothing to the remote](#an-agent-writes-nothing-to-the-remote)).
 - **Example.** An issue is in `todo`. Its first task starts, and it reads In progress on the board. The pull request opens and it reads In review; the merge closes it as Done.
 - **Edge case 1.** The network is down, or the account may not change the issue. The task starts or the pull request opens all the same, and the status stays as it was.
 - **Edge case 2.** The remote has no statuses, as an older GitHub Enterprise Server. A mirrored issue then has none, and its state says what there is.
@@ -221,7 +221,13 @@ flowchart TD
 - **An issue's repo** (trustmybot/tmb#466). Every issue names its repo, given when it is made and kept. issue_create takes the repo `repo` names; with none it takes the record's only repo, else, in a record that holds no repo yet, the project folder's, made for it; in a workspace of several repos it refuses, naming them, as feature_start and task_start do. issue_update's `repo` takes only the repo the issue names and refuses another, writing nothing; it decides before it registers the repo, so a refused call makes no repo row.
 - **Narrowing.** issue_list's `repo` keeps only the issues whose `repo_id` is that repo's, with `total` and paging on the narrowed list; `milestone` keeps those whose milestone has that title, of that repo with `repo`, and a title no milestone has lists none. A repo the workspace does not hold is refused, naming its repos.
 - **Edge case.** issue_update is sent the issue's labels unchanged, after the project's list was narrowed. The label check runs only on a list that differs from the issue's current one, so an unchanged list is accepted, and on a mirrored issue the usual mirrored refusal answers rather than a label refusal.
-- **Edge case.** The issue is mirrored from a remote. tmb cannot write its priority, type, labels or assignees there yet (trustmybot/tmb#70), so a change to them is refused and the record is unchanged, even when the call also changes its title. Links stay in the record and are allowed on any issue. Nor does tmb mark a mirrored issue for triage.
+- **Edge case.** The issue is mirrored from a remote. tmb cannot write its priority, type, labels or assignees there yet (trustmybot/tmb#70), so the Human's change to them is refused and the record is unchanged, even when the call also changes its title. Links stay in the record and are allowed on any issue. Nor does tmb mark a mirrored issue for triage.
+
+### An agent writes nothing to the remote
+
+**An agent changes a remote's issue on the remote, with whatever it has, and the next sync brings the change into the record.** On a mirrored issue, issue_update takes an agent's `link` and `unlink` only, which the record alone holds. A change to anything else is refused whole, naming the fields, with nothing written, even when the call also adds a link. A value the issue already holds is no change. A local issue takes every field.
+
+- **The Human's own edit** on the dashboard or the command line is written to the remote first ([TRAJECTORY.md](TRAJECTORY.md#a-change-to-a-mirrored-issue-goes-to-the-remote-first)), and so are tmb's own status moves and closes.
 
 ## How a tool names an issue
 
@@ -235,7 +241,7 @@ A tool names an issue by the reference a person reads, not by the record's id. A
 - **An answer carries the reference.** A tool answer about an issue on GitHub carries its reference as `ref` beside its id, so the planner names it by that and its title.
 - **Edge case.** `#N` could mean an issue of several remotes in a workspace. The call is refused, and the refusal names each full reference it could mean.
 - **Edge case.** The issue is local only. It has no reference, and the tools take its record id as before.
-- **Text sent to a remote names no bare record id.** tmb refuses, sending and changing nothing, text that would reach GitHub with a bare record id in it: feature_pr's and task_pr's title and body, issue_update's new title or body on a mirrored issue, and sending a feedback report. Any record id counts, upper or lower case, when it stands alone; a 26-character run inside a longer word, such as a commit sha, does not. The refusal names each id and says to name the record by its title, with its GitHub link once it is on GitHub, or its dashboard link marked local only. A local issue's own text may hold an id: it stays on this machine. Text an agent sends with other tools is not checked.
+- **Text sent to a remote names no bare record id.** tmb refuses, sending and changing nothing, text that would reach GitHub with a bare record id in it: feature_pr's and task_pr's title and body, the Human's new title or body of a mirrored issue, and sending a feedback report. Any record id counts, upper or lower case, when it stands alone; a 26-character run inside a longer word, such as a commit sha, does not. The refusal names each id and says to name the record by its title, with its GitHub link once it is on GitHub, or its dashboard link marked local only. A local issue's own text may hold an id: it stays on this machine. Text an agent sends with other tools is not checked.
 - **Edge case.** An id inside a dashboard link, `http://localhost:<port>/#/...` or `http://127.0.0.1:<port>/#/...`, is not bare, and is allowed.
 
 ## One board, two authors

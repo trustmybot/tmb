@@ -25,7 +25,7 @@ Parameters: title (in the Human's words); form and fields (the form that fits, a
 Wait for: the new issue's id. A required field you cannot answer stays empty: the issue is marked for triage.
 An issue created on GitHub itself is given its type there too, one of the types its organization defines.
 Before you file an issue or open a pull request, read what `required` asks of the repo with `settings_get` and fill it, with any tool, from the project's existing labels, types, fields and milestones; ask the Human before you make a new label or milestone. When an answer has `lacks`, fill those.
-An issue's status is GitHub's (draft, backlog, todo, in_progress, in_review; closed: done, not_planned, duplicate), not a task's state. tmb moves it: in_progress when a task starts, in_review when the pull request opens, done at the close, backlog when every task is abandoned. Set one yourself with `issue_update` only for what tmb cannot see, such as todo for work chosen next or not_planned for work given up.
+An issue's status is GitHub's (draft, backlog, todo, in_progress, in_review; closed: done, not_planned, duplicate), not a task's state. tmb moves it: in_progress when a task starts, in_review when the pull request opens, done at the close, backlog when every task is abandoned. Set one yourself only for what tmb cannot see, such as todo for work chosen next or not_planned for work given up: a local issue's with `issue_update`, a remote's issue on the remote, with whatever you have.
 
 Call MCP tool: `issue_get`
 Parameters: id (the issue the task serves)

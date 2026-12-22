@@ -117,10 +117,10 @@ const DEFINITIONS = {
     title: "Change an issue",
     permission: "issue.update",
     description:
-      "Change an issue's state, fields, labels or links; only the fields passed change. Use it when an issue's state, labels or links no longer match the work.",
+      "Change an issue's state, fields, labels or links; only the fields passed change. A remote's issue takes only link and unlink here: change the rest on that remote, and the next sync brings it in. Use it when an issue's state, labels or links no longer match the work.",
     inputSchema: op.issueUpdateSchema,
     run: op.issueUpdate,
-    annotations: { readOnlyHint: false, openWorldHint: true },
+    annotations: { readOnlyHint: false, openWorldHint: false },
   },
   issue_note: {
     title: "Add a note to an issue",

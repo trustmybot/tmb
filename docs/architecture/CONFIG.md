@@ -138,7 +138,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **Type:** string: `open` | `all` | `off`
 - **Default:** unset, read as `open`. A record that says `on` reads as `all`
 - **Set by:** the Human, by the planner's card; the planner via `settings_set` on the Human's word
-- **Effect:** How much of the remote's issues comes in ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). `open`: the issues open on the remote, and their later closes. `all`: open and closed. `off`: the syncer reads nothing from the remote, and a change to a mirrored issue is still written to the remote first.
+- **Effect:** How much of the remote's issues comes in ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). `open`: the issues open on the remote, and their later closes. `all`: open and closed. `off`: the syncer reads nothing from the remote, and the Human's change to a mirrored issue is still written to the remote first.
 
 ### `account`
 

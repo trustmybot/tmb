@@ -147,11 +147,11 @@ flowchart LR
 
 ### A change to a mirrored issue goes to the remote first
 
-**A change to a mirrored issue's title, body, milestone, state or [status](ISSUES.md#an-issues-status) is written to the remote first, through the user's own `gh`, and recorded only once the remote took it.** It is one path for whoever holds the issue permission, the Human on the dashboard or the planner in its chat ([PERMISSIONS.md](PERMISSIONS.md)), and the event names that one. A change the remote did not take is refused with the reason, and the record is unchanged.
+**The Human's change to a mirrored issue's title, body, milestone, state or [status](ISSUES.md#an-issues-status) is written to the remote first, through the user's own `gh`, and recorded only once the remote took it.** It comes from the dashboard or the command line, and the event names the Human. An agent's change to these is refused ([ISSUES.md](ISSUES.md#an-agent-writes-nothing-to-the-remote)). A change the remote did not take is refused with the reason, and the record is unchanged.
 
 ```mermaid
 flowchart LR
-    C["The Human or the planner changes an issue"] --> M{"Mirrored from the remote?"}
+    C["The Human changes an issue"] --> M{"Mirrored from the remote?"}
     M -->|no| L["Recorded only"]
     M -->|yes| W["Written to the remote first"]
     W -->|"taken"| R["Recorded as the remote now holds it"]
@@ -159,7 +159,7 @@ flowchart LR
 ```
 
 - **Example 1.** The Human closes a mirrored issue on the dashboard. It is closed on the remote, then in the record by an event that names the Human. The next poll finds the record already says what the remote says and writes no event.
-- **Example 2.** The planner retitles a mirrored issue. The same path runs, and the event names the planner.
+- **Example 2.** The planner retitles a mirrored issue. The call is refused and nothing is written; a title changed on the remote comes in with the next sync.
 - **Example 3.** The Human closes a local issue. It is recorded only; nothing is sent.
 - **Edge case 1.** The network is down, `gh` is missing or not signed in, the account has no write access, the remote's rate limit is reached, or the issue is gone. The close is refused and says which, and the issue stays open in the record.
 - **Edge case 2.** The milestone named is not one the record holds from that remote. The change is refused before anything is sent: a milestone is made on the remote first.
@@ -1216,7 +1216,7 @@ It covers issues, comments, and a task's title and spec, with the task's issue i
 - **Current state is a fold.** The live write path and the rebuild apply the same function to each event, so a rebuilt projection matches the live one.
 - **Two event types.** An event is `created` or `updated`. Each record kind lists the columns a created event fills and the columns an updated event may change; `comments`, `reviews`, `waivers`, `setting_changes`, `feedback_reports`, `imports` and `role_changes` rows never change, except a mirrored comment, the one comment that may, and a note or a decision an older tmb published, which changed once, by the event that filled its remote columns. A `gate_decisions` row changes once, from `pending` to its answer. A `reviews` row changed once, by the upgrade to version 24's event that linked it to its task and its commit.
 - **Every write has an actor.** The Human, or an agent named by its role and host. A human actor carries no role or host; an agent actor carries both. Or tmb, named by its source.
-- **The remote is the truth for what it holds.** A mirrored row changes only by an event the syncer wrote, or by a change tmb first wrote to the remote for whoever holds the issue permission ([A change to a mirrored issue goes to the remote first](#a-change-to-a-mirrored-issue-goes-to-the-remote-first)).
+- **The remote is the truth for what it holds.** A mirrored row changes only by an event the syncer wrote, or by a change tmb first wrote to the remote for the Human or for its own status moves and closes ([A change to a mirrored issue goes to the remote first](#a-change-to-a-mirrored-issue-goes-to-the-remote-first)).
 - **Verdicts are append-only.** A new review adds a row. A review names the exact commit it judged, so a later commit is never taken as reviewed.
 - **Checks are recorded, not re-run.** Each run of a task's checks is a `check_runs` row with each command it ran and the commit it ran at.
 - **Cost is metered, not stored as totals.** A run's `cost` holds the tokens it used per model, filled when the run ends, and its `amount` [the estimate of what they cost](#an-amount-is-an-estimate-at-list-prices). A total is a sum made when it is read.

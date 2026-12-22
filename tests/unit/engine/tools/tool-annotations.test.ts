@@ -36,7 +36,6 @@ const OPEN_WORLD: Record<string, string> = {
   issue_list: "the server waits for a poll of the remote's issues first",
   issue_get: "the server waits for a poll of the remote's issues first",
   issue_search: "the server waits for a poll of the remote's issues first",
-  issue_update: "a mirrored issue is changed on its remote first",
   feature_start: "fetches the base branch from origin",
   feature_update: "fetches the base branch from origin and pushes the feature branch",
   feature_abandon: "reads the pull request's state with gh",
