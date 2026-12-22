@@ -420,7 +420,7 @@ class SessionStart {
       const head = [frozen, gaps].map((text) => (text === "" ? "" : `${text}\n\n`)).join("");
       // The same git readers as feature_list's order, so the start and `tmb feature order` agree on each tip.
       const tipOf = memoisedTipOf(opened.store, featureTipReader(opened.store, projectDir), baseHeldReader(opened.store, projectDir));
-      return sizes.map((size) => `${head}${openWork(opened.store, size.work, tipOf)}${stalled}${changed}${ended}${behind}${settings}${projectMapSection(projectDir, opened.store, size.dirs)}${told}`);
+      return sizes.map((size) => `${head}${openWork(opened.store, size.work, tipOf)}${stalled(size.stalled)}${changed}${ended}${behind}${settings}${projectMapSection(projectDir, opened.store, size.dirs)}${told}`);
     } catch (error) {
       return [`tmb could not read the record: ${oneLine(error)}`];
     } finally {

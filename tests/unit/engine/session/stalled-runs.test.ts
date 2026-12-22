@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { type ActivityProbe, handleEvent, openProjectStore } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { STALLED_RUNS_MAX, stalledRunLine, stalledRuns } from "../../../../src/engine/session/index.ts";
+import { OPEN_WORK_MAX, STALLED_RUNS_MAX, stalledRunLine, stalledRuns } from "../../../../src/engine/session/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -177,6 +177,25 @@ describe("the planner's session start", () => {
     const text = told();
     expect(text.split("\n").filter((line) => line.startsWith("- run "))).toHaveLength(5);
     expect(text).toContain("- …and 2 more; run_list with state stale shows them all.");
+  });
+
+  test("shrinks with the other lists to fit the budget, and the runs left out are counted", () => {
+    const issues = OPEN_WORK_MAX + 3;
+    const stalled = STALLED_RUNS_MAX + 2;
+    for (let count = 0; count < issues; count++) store.createIssue(actor, { title: `Issue ${count}` });
+    for (let count = 0; count < stalled; count++) open(200);
+    const fittedTo = (budget?: number) => handleEvent({ type: "session-start", projectDir: project, unattended: false, texts: { withRole: false, budget } }).context;
+    const listed = (text: string) => ["Issue ", "run "].map((kind) => text.split("\n").filter((line) => line.startsWith("- ") && line.includes(kind) && !line.startsWith("- …")).length);
+    let text = fittedTo();
+    expect(listed(text)).toEqual([20, 5]);
+    // Each budget is one character short of the text before it, so the next size is the first that fits.
+    for (const [shownIssues, shownRuns] of [[10, 2], [5, 1], [2, 0], [1, 0], [0, 0]] as const) {
+      text = fittedTo(text.length - 1);
+      expect(listed(text)).toEqual([shownIssues, shownRuns]);
+      expect(text).toContain(HEADING);
+      expect(text).toContain(`- …and ${stalled - shownRuns} more; run_list with state stale shows them all.`);
+      expect(text).not.toContain("…cut to fit");
+    }
   });
 
   test("says nothing when only slow runs are past their threshold", () => {

@@ -102,16 +102,21 @@ export function stalledRunLine(stalled: StalledRun): string {
 
 /**
  * The session start's part on the runs that may have stalled, quiet and unknown ones only: a slow run
- * is alive, so there is nothing to decide. Empty when there is none. Never throws.
+ * is alive, so there is nothing to decide. The runs are judged once; the function returned gives the
+ * part with at most `max` of them listed and the rest counted, empty when there is none. Never throws.
  */
-export function stalledRunsPart(store: Store, now: Date, source?: ActivitySource): string {
+export function stalledRunsPart(store: Store, now: Date, source?: ActivitySource): (max: number) => string {
   try {
-    const told = stalledRuns(store, now, source).filter((stalled) => stalled.judgment !== "slow");
-    if (told.length === 0) return "";
-    const lines = told.slice(0, STALLED_RUNS_MAX).map((stalled) => `- ${stalledRunLine(stalled)}`);
-    if (told.length > STALLED_RUNS_MAX) lines.push(`- …and ${told.length - STALLED_RUNS_MAX} more; run_list with state stale shows them all.`);
-    return `\n\nOpen runs that may have stalled, oldest first (a judgment: a long build can be quiet too):\n\n${lines.join("\n")}`;
+    const runLines = stalledRuns(store, now, source)
+      .filter((stalled) => stalled.judgment !== "slow")
+      .map((stalled) => `- ${stalledRunLine(stalled)}`);
+    return (max) => {
+      if (runLines.length === 0) return "";
+      const lines = runLines.slice(0, max);
+      if (runLines.length > max) lines.push(`- …and ${runLines.length - max} more; run_list with state stale shows them all.`);
+      return `\n\nOpen runs that may have stalled, oldest first (a judgment: a long build can be quiet too):\n\n${lines.join("\n")}`;
+    };
   } catch {
-    return "";
+    return () => "";
   }
 }
