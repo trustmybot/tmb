@@ -134,7 +134,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     columns: ["task_id", "role", "started_at", "ended_at", "outcome", "cost", "amount", "feature_id", "session_id", "tmb_version", "resumed_from", "host", "effort", "model", "requested_model", "runner", "extension_id"],
     // A stop's cause and its usage are set when the run ends, or when a late stop brings its usage (trustmybot/tmb#256);
     // the model it ran on is read from the stop's transcript (trustmybot/tmb#834), and so is an effort the start gave none.
-    updatable: ["ended_at", "outcome", "cost", "amount", "feature_id", "stop_cause", "stop_detail", "usage_source", "tool_calls", "tools", "model", "effort"],
+    // The model asked for is set at the start: only the upgrade to version 47 set it later, on runs that held it in `model`.
+    updatable: ["ended_at", "outcome", "cost", "amount", "feature_id", "stop_cause", "stop_detail", "usage_source", "tool_calls", "tools", "model", "requested_model", "effort"],
     hasUpdatedAt: false,
     searchable: false,
     // A run's role may name a role the project created, so RunRepository.appendRun checks it against the record (trustmybot/tmb#437).

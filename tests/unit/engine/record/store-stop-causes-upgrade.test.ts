@@ -72,7 +72,7 @@ describe("an upgrade from v33 to the adopted stop cause names", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 46 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 47 });
       expect(snapshot(db)).toEqual(expected);
       expect(db.query(EVENTS_SQL).all()).toEqual(v33.events);
     });

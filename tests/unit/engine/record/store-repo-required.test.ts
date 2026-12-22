@@ -95,7 +95,7 @@ describe("an upgrade from v38 makes every issue, task and feature branch name it
 
     const s = upgrade();
     const folder = peek((d) => {
-      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: 46 });
+      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: 47 });
       for (const table of TABLES) expect(repoColumn(d, table)).toMatchObject({ type: "TEXT", notnull: 1 });
       expect(d.query("PRAGMA foreign_key_check").all()).toEqual([]);
       const id = folderOf(d)!;
