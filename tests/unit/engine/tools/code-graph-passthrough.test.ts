@@ -397,6 +397,19 @@ describe("code_graph_diff", () => {
     expect(baseOnly.candidate.commit).toBe(tip);
   });
 
+  test("each changed or removed symbol carries the unresolved references to its name, so no callers is told from not known", async () => {
+    const base = commit(project, {
+      "src/legacy.ts": "export function legacy() {\n  return 0;\n}\n",
+      "src/untyped.ts": "export function untyped(x: any) {\n  x.legacy();\n  return x.applyDiscount();\n}\n",
+    });
+    rmSync(path.join(project, "src/legacy.ts"));
+    const candidate = commit(project, { "src/pricing/discount.ts": "export function applyDiscount(total: number): number {\n  return total;\n}\n" });
+    type Changed = { removed: { items: { unresolved: { total: number; items: { caller: string }[] } }[] }; changed: { items: { unresolved: { total: number } }[] } };
+    const answer = (await diff({ base, candidate })) as DiffAnswer & Changed;
+    expect(answer.removed.items.map((item) => item.unresolved.total)).toEqual([1]);
+    expect(answer.changed.items.map((item) => item.unresolved.total)).toEqual([1]);
+  });
+
   test("it never reads the main folder's working tree or index: an uncommitted change is not in it, and a side left open or cached is refused", async () => {
     featureAndTask();
     writeFileSync(path.join(project, "src/cart.ts"), "export function uncommitted(): number {\n  return 1;\n}\n");
