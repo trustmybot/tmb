@@ -368,9 +368,28 @@ function failedCheck(id: unknown, name: unknown, headCommit: string, ended: unkn
 /** A check run on `headCommit` as a failed check, or null when it did not fail. */
 export const runAsFailedCheck = (run: Json | null, headCommit: string): NewFailedCheck | null => failedCheck(run?.id, run?.name, headCommit, run?.conclusion, run?.completedAt, run?.detailsUrl);
 
-/** A commit status on `headCommit` as a failed check, or null when it did not fail or is tmb's own mark of the local review, which the record holds already. */
-export const statusAsFailedCheck = (status: Json | null, headCommit: string): NewFailedCheck | null =>
-  status?.context === MARK_CONTEXT ? null : failedCheck(status?.id, status?.context, headCommit, status?.state, status?.createdAt, status?.targetUrl);
+/**
+ * A commit status on `headCommit` as a failed check, or null when it did not fail or is tmb's own mark of the local
+ * review, which the record holds already. A status has no log and no annotation, so it names nothing inside it.
+ */
+export function statusAsFailedCheck(status: Json | null, headCommit: string): NewFailedCheck | null {
+  const check = status?.context === MARK_CONTEXT ? null : failedCheck(status?.id, status?.context, headCommit, status?.state, status?.createdAt, status?.targetUrl);
+  return check === null ? null : { ...check, failures: [] };
+}
+
+/**
+ * The path of the log of the GitHub Actions job a check's link names, or null when it is no job of this repo. An
+ * outside app sets its check's link to any address, so only the exact form is taken, and only the job's id from it.
+ */
+export function jobLogPath(url: string | null, repo: Repo): string | null {
+  const found = /^https:\/\/([^/?#]+)\/([^/?#]+)\/([^/?#]+)\/actions\/runs\/\d+\/job\/(\d+)$/.exec(url ?? "");
+  // GitHub ignores case in hosts, owners and names.
+  if (found === null || [repo.host, repo.owner, repo.name].some((part, index) => part.toLowerCase() !== found[index + 1]!.toLowerCase())) return null;
+  return `repos/${repo.owner}/${repo.name}/actions/jobs/${found[4]}/logs`;
+}
+
+/** The annotations of one check run, by its node id: a code scan's hold its alerts. */
+export const ANNOTATIONS_QUERY = "query($id: ID!) { node(id: $id) { ... on CheckRun { annotations(first: 100) { nodes { title annotationLevel } } } } }";
 
 /** A passed attempt of a check by its name. */
 export type NamedPass = CheckPass & { name: string };

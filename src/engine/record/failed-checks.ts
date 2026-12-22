@@ -19,6 +19,8 @@ export type NewFailedCheck = {
   url: string | null;
   /** True when it ended before failed checks were first read here: kept in its event only, so it is not told as new. */
   past?: boolean;
+  /** Set when what failed inside it is known without an ask, as for a commit status, which names nothing; else it is read later. */
+  failures?: readonly string[];
 };
 
 /** A passed attempt of a check: the commit it ran on and when it ended. */
@@ -27,10 +29,21 @@ export type CheckPass = { commit: string; at: string };
 /** The passes of the same check on the same pull request around a failure. `noPass`: the pull request had ended when they were read, and none came after the failure. */
 export type PassesAround = { nextPass: CheckPass | null; lastPass: CheckPass | null; noPass: boolean };
 
-export type FailedCheck = Omit<NewFailedCheck, "past"> & PassesAround & { id: string; pullRequestId: string; createdBy: Actor; createdAt: string };
+export type FailedCheck = Omit<NewFailedCheck, "past" | "failures"> &
+  PassesAround & {
+    id: string;
+    pullRequestId: string;
+    /** What failed inside it: the names of its failed tests, or a code scan's alert titles. Null when not read yet; empty when it names none, or can no longer be read. */
+    failures: string[] | null;
+    createdBy: Actor;
+    createdAt: string;
+  };
 
-/** Another pull request on which the same check failed and was merged red, or is still red; its newest such failure. */
-export type RepeatedFailure = { id: string; pullRequestUrl: string; ending: FailedCheckEnding; endedAt: string | null };
+/**
+ * Another pull request on which the same check failed the same way (repeatsOf); its newest such failure. `ending` is
+ * null when that pull request merged and its last read is still to come. `sharedFailures` are the names both hold.
+ */
+export type RepeatedFailure = { id: string; pullRequestUrl: string; ending: FailedCheckEnding | null; endedAt: string | null; sharedFailures: string[] };
 
 /** How a failed check ended, from its passes and its pull request's state; null when the pull request ended and its last read is still to come. */
 export function endingOf(check: PassesAround & { headCommit: string }, pullRequestState: unknown): FailedCheckEnding | null {
@@ -57,6 +70,7 @@ type FailedCheckRow = {
   last_pass_commit: string | null;
   last_pass_at: string | null;
   no_pass: number;
+  failures: string | null;
   created_by: string;
   created_at: string;
 };
@@ -75,6 +89,7 @@ const toFailedCheck = (row: FailedCheckRow): FailedCheck => ({
   nextPass: passOf(row.next_pass_commit, row.next_pass_at),
   lastPass: passOf(row.last_pass_commit, row.last_pass_at),
   noPass: row.no_pass === 1,
+  failures: row.failures === null ? null : (JSON.parse(row.failures) as string[]),
   createdBy: actorOf(row.created_by),
   createdAt: row.created_at,
 });
@@ -98,7 +113,7 @@ export class FailedCheckRepository {
           }
           continue;
         }
-        this.log.create(actor, "failed_check", {
+        const id = this.log.create(actor, "failed_check", {
           pull_request_id: pullRequestId,
           remote_id: check.remoteId,
           name: check.name,
@@ -108,6 +123,7 @@ export class FailedCheckRepository {
           url: check.url,
           ...(check.past === true ? { past: true } : {}),
         });
+        if (check.failures !== undefined) this.recordFailures(actor, id, check.failures);
         added += 1;
       }
       return added;
@@ -139,25 +155,52 @@ export class FailedCheckRepository {
     });
   }
 
+  /** The failed checks of one remote's pull requests whose `failures` are still to be read, the newest failure first; only those of `pullRequest`, a remote id, when given. */
+  unreadFailures(remote: string, pullRequest: string | null = null): FailedCheck[] {
+    const rows = this.log.db
+      .query(
+        `SELECT failed_checks.* FROM failed_checks JOIN pull_requests pr ON pr.id = failed_checks.pull_request_id JOIN remotes ON remotes.id = pr.remote
+         WHERE remotes.url = $remote AND failed_checks.failures IS NULL AND ($pullRequest IS NULL OR pr.remote_id = $pullRequest)
+         ORDER BY julianday(coalesce(failed_checks.ended_at, failed_checks.created_at)) DESC, failed_checks.id DESC`,
+      )
+      .all({ $remote: remote, $pullRequest: pullRequest }) as FailedCheckRow[];
+    return rows.map(toFailedCheck);
+  }
+
+  /** Keeps the names of what failed inside a failed check, once: names already read stay. */
+  recordFailures(actor: Actor, id: string, names: readonly string[]): void {
+    this.log.transaction(() => {
+      const held = this.log.db.query("SELECT failures FROM failed_checks WHERE id = ?").get(id) as Pick<FailedCheckRow, "failures">;
+      if (held.failures === null) this.log.update(actor, "failed_check", id, { failures: JSON.stringify(names) });
+    });
+  }
+
   /**
-   * The other pull requests of the same repo on which the same check failed and was merged red, or is still red,
-   * the newest failure first, one failure each. A pull request closed unmerged is none, nor is an open one with no
+   * The other pull requests of the same repo on which the same check failed the same way, the newest failure
+   * first, one failure each. When both failures name what failed inside them, they must share a name, and it counts
+   * however it ended, fixed included. Else it counts when it was merged red or is still red. A pull request closed unmerged is none, nor is an open one with no
    * feature branch or task: what is red there is its author's own work.
    */
   repeatsOf(check: FailedCheck): RepeatedFailure[] {
     const rows = this.log.db
       .query(
-        `SELECT failed_checks.id, pr.url, pr.state, failed_checks.ended_at, failed_checks.pull_request_id
+        `SELECT failed_checks.*, pr.url AS pull_request_url, pr.state AS pull_request_state
          FROM failed_checks JOIN pull_requests pr ON pr.id = failed_checks.pull_request_id
          WHERE failed_checks.name = $name AND pr.id <> $pullRequest AND pr.repo_id = (SELECT repo_id FROM pull_requests WHERE id = $pullRequest)
-           AND failed_checks.next_pass_commit IS NULL
-           AND ((pr.state = 'merged' AND failed_checks.no_pass = 1) OR (pr.state = 'open' AND (pr.feature_id IS NOT NULL OR pr.task_id IS NOT NULL)))
+           AND (pr.state = 'merged' OR (pr.state = 'open' AND (pr.feature_id IS NOT NULL OR pr.task_id IS NOT NULL)))
          ORDER BY julianday(coalesce(failed_checks.ended_at, failed_checks.created_at)) DESC, failed_checks.id DESC`,
       )
-      .all({ $name: check.name, $pullRequest: check.pullRequestId }) as { id: string; url: string; state: string; ended_at: string | null; pull_request_id: string }[];
+      .all({ $name: check.name, $pullRequest: check.pullRequestId }) as (FailedCheckRow & { pull_request_url: string; pull_request_state: string })[];
+    const names = new Set(check.failures);
     const newest = new Map<string, RepeatedFailure>();
     for (const row of rows) {
-      if (!newest.has(row.pull_request_id)) newest.set(row.pull_request_id, { id: row.id, pullRequestUrl: row.url, ending: row.state === "merged" ? "merged_red" : "open", endedAt: row.ended_at });
+      if (newest.has(row.pull_request_id)) continue;
+      const other = toFailedCheck(row);
+      const ending = endingOf(other, row.pull_request_state);
+      const sharedFailures = (other.failures ?? []).filter((name) => names.has(name));
+      const bothNamed = names.size > 0 && other.failures !== null && other.failures.length > 0;
+      if (bothNamed ? sharedFailures.length === 0 : ending !== "merged_red" && ending !== "open") continue;
+      newest.set(row.pull_request_id, { id: row.id, pullRequestUrl: row.pull_request_url, ending, endedAt: row.ended_at, sharedFailures });
     }
     return [...newest.values()];
   }

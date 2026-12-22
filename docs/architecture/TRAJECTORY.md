@@ -128,7 +128,7 @@ flowchart LR
 - **When it fails or is given up.** The ask runs after the lists and the details are kept, so it never costs either. The new and changed pull requests are kept in the `failed_checks` row of `sync_state` in the same transaction as the fold that wrote them, and each leaves it once read to its end. So a poll given up at any point after the fold, as a session start gives one up after 5 seconds, leaves them to the next poll. What was read is recorded. When the remote gives no answer at all, the asking stops there, so a server that does not know the query costs one request a poll.
 - **A first sync leaves the past of others alone.** A pull request that had ended before the first poll, and that tmb did not open, is not read, whichever poll brings it in. One that changes after that is read, whoever opened it.
 - **The past is read once.** The first poll lists the pull requests the record holds that tmb opened for a feature branch or a task, of any age, and polls ask about them newest first, after what each poll itself needs and within the same 10. The `failed_checks_past` row of `sync_state` keeps the ones still to ask. Once it is empty, nothing more is asked. A failure that ended before the first poll is marked `past` in its event, and the planner is not told of it.
-- **What the planner reads.** The line that says a pull request's checks failed names each failed check the record holds on that head commit, with its record id, conclusion and link, and says how to list them with [`failed_check_list`](../reference/README.md#tools). Any other new failure on an open pull request of a feature branch or task has a line of its own, told once, with its record id, name, commit and link. So a second failing check is told although the overall result stays `failure`. A failure on a pull request with no feature branch or task, on an ended one or on abandoned work is kept and not told.
+- **What the planner reads.** The line that says a pull request's checks failed names each failed check the record holds on that head commit, with its record id, conclusion, link and the first 3 of the [names of what failed inside it](#what-failed-inside-a-failed-check), the rest counted, and says how to list them with [`failed_check_list`](../reference/README.md#tools). Any other new failure on an open pull request of a feature branch or task has a line of its own, told once, with its record id, name, commit, link and the same names. So a second failing check is told although the overall result stays `failure`. A failure on a pull request with no feature branch or task, on an ended one or on abandoned work is kept and not told.
 
 - **Example 1.** `test` fails on a commit, and a fix is pushed before the next poll. That poll reads the older commit too, and records the failure.
 - **Example 2.** A contributor's pull request is open and its checks are pending. `test` fails and nothing else changes. The next poll records the failure. It is not tied to local work, so the planner is not told.
@@ -136,6 +136,25 @@ flowchart LR
 - **Edge case 2.** GitHub gives only the latest state of a commit status. A status that failed and passed again on the same commit between two reads is not seen.
 - **Edge case 3.** The planner is told that checks failed before their ask ends. The line then names none of them. Each is told by its own line once it is read, and `failed_check_list` shows them.
 - **Edge case 4.** A check finishes after its pull request merged or closed and was read a last time. Its failure is not seen, unless the pull request changes again.
+
+### What failed inside a failed check
+
+**A failed check also keeps the names of what failed inside it, in `failures`: its failed tests, or a code scan's alert titles.** The check's name alone, such as `test`, cannot say that one test keeps coming back.
+
+- **Null and empty.** Null says the names are not read yet. An empty list says they were read and there are none, or that they can no longer be read.
+- **A GitHub Actions job.** The syncer asks for the job's log and takes the failed tests from Bun's lines (`(fail) <name> [12.34ms]`, without the time) and Rust's (`test <name> ... FAILED`). A log with neither gives an empty list. The log itself is never stored.
+- **Any other check run**, such as CodeQL. The syncer asks for its first 100 annotations and takes the titles of those of level `FAILURE`.
+- **A commit status.** It has neither, so its list is empty at once and nothing is asked.
+- **Whose job.** The link of a check is set by the app that runs it. So the job's id is taken only from a link of exactly the form `https://<host>/<owner>/<repo>/actions/runs/<digits>/job/<digits>`, in the repo the poll reads. No other link is ever asked for.
+- **Limits.** At most 100 names of at most 300 characters, each once, in the log's order.
+- **When.** After a poll's failures and passes: the unread ones of that remote, newest first, at most 10 a poll, one request each. A listener's event reads those of its own pull request. Each is kept by one `updated` event as soon as it is read, so a poll given up keeps what it read.
+- **When it fails.** With no answer, a rate limit or a server error (5xx), the names stay null and are asked for again. A 404, a 410, or a 403 that is no rate limit gives an empty list. Each failed check goes behind the others before its ask, in the `failed_check_failures` row of `sync_state`, so one that always errs holds none of them back. A wait on any row of the remote stops this ask, and a wait asked for here stops the others.
+
+- **Example.** `test` fails on a pull request. The next poll reads the job's log, and the planner's line names the failed test.
+- **Edge case 1.** `gh api` holds back a log that has colour codes unless it is told to print them: it prints the 200 and its headers and exits 1. That is no answer, never an empty list.
+- **Edge case 2.** An older `gh` does not know the flag that prints them. The asking for logs stops for that poll, the names stay null, and annotations are still read. `tmb doctor` says to update `gh`.
+- **Edge case 3.** Bun calls a failure outside any test, such as in a hook at the top of a file, `(unnamed)`. It names nothing, so it is left out.
+- **Edge case 4.** The planner is told of a failure before its names are read. The line then names none, and `failed_check_list` shows them later.
 
 ### How a failed check ended
 
@@ -145,9 +164,10 @@ flowchart LR
 - **What comes later.** A pass on a later commit of the pull request, whenever it ended, or on the same commit after the failure. A pass on an earlier commit that ended late fixes nothing. A failing commit that was pushed away has no place in the pull request, so there the time decides. The first later pass is the one that ended first; the last one before is on the furthest commit.
 - **When the asking stops.** Once a later pass is known, or once the pull request has ended and was read a last time. A pull request opened again is asked about again.
 - **No local work is needed.** A failure on a pull request that is closed unmerged ends as `closed`. That is a complete record, not a gap, whether tmb never worked on the pull request or opened it and abandoned it. An abandoned one keeps the tasks its failure may come from.
-- **Repeats.** `failed_check_list` says under each failure on which other pull requests of the repo the same check was merged red or is still red: the newest 5, and how many in all. A pull request closed unmerged is not one, nor is an open one with no feature branch or task.
+- **Repeats.** `failed_check_list` says under each failure on which other pull requests of the repo the same check failed the same way: the newest 5, and how many in all. When both failures hold [names](#what-failed-inside-a-failed-check), they must share at least one, and then it counts however it ended, fixed included; `sharedFailures` gives the names they share. When either holds none, the other counts when it was merged red or is still red. A pull request closed unmerged is not one, nor is an open one with no feature branch or task.
 
 - **Example.** `native` fails on a pull request that is merged anyway, as only `test` is required. The failure ends as `merged_red`, and the next `native` failure in the repo names it as a repeat.
+- **Example.** `test` fails on one test and is fixed. It fails on the same test on another pull request, which names the first as a repeat with that test. A third that fails on other tests is no repeat.
 - **Edge case 1.** A pull request merges and its last read fails. The ending is null until a later poll reads it.
 - **Edge case 2.** Two workflows each have a check named `test`. GitHub's name does not tell them apart, so a pass of one counts for the other.
 - **Edge case 3.** A commit status that failed on a commit and passed there later shows its pass only while it is the latest state.
@@ -163,7 +183,7 @@ flowchart LR
 - **Which review.** The latest verdict on the failing commit, of the same feature branch or task, given before the check ended. It counts only when it is a pass. A review that a rebase carried counts through the one it came from. A waiver is no review.
 - **Which tasks fixed it.** `fixedBy` holds the tasks started or reopened with this failure as [their cause](../flows/3_TASKS.md#why-a-task-is-rework), with their worker runs. Unlike the candidates, this is certain.
 - **What the review let through.** `escaped_review: true` lists only the failures whose commit that review had passed. One that no task names is listed too, with an empty `fixedBy`.
-- **From the task's side.** `task_history` names, in `failedChecks`, the newest ten failures the task was started to fix and the newest ten it may have caused.
+- **From the task's side.** `task_history` names, in `failedChecks`, the newest ten failures the task was started to fix and the newest ten it may have caused, each with the names of what failed inside it.
 - **Not tied to local work.** A pull request with no feature branch or task gives `linked: false`, no task and no review. The syncer records its failures all the same.
 - **Whose it is.** `ours` is a fact apart from `linked`: true when tmb opened the pull request or its author is the [`account`](CONFIG.md#account) setting, in any case of letters. It is false when the author is another account, and null when no account is set or the record names no author.
 
@@ -842,7 +862,7 @@ One row per pull request, made when tmb opens the pull request, linked to the fe
 
 #### `failed_checks`
 
-One row per failed attempt of a check on a pull request (trustmybot/tmb#864), written by the syncer. Rows are never removed: they stay when the pull request later passes, so a task can name the check it fixes. Record kind `failed_check`; only its `pull_request_id` and the pass columns can change. [How the syncer reads them](#failed-checks-are-read-attempt-by-attempt), [how each ended](#how-a-failed-check-ended), and [the work each may come from](#a-failed-check-leads-to-the-work-it-may-come-from).
+One row per failed attempt of a check on a pull request (trustmybot/tmb#864), written by the syncer. Rows are never removed: they stay when the pull request later passes, so a task can name the check it fixes. Record kind `failed_check`; only its `pull_request_id`, the pass columns and `failures` can change. [How the syncer reads them](#failed-checks-are-read-attempt-by-attempt), [what failed inside each](#what-failed-inside-a-failed-check), [how each ended](#how-a-failed-check-ended), and [the work each may come from](#a-failed-check-leads-to-the-work-it-may-come-from).
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -857,6 +877,7 @@ One row per failed attempt of a check on a pull request (trustmybot/tmb#864), wr
 | `next_pass_commit`, `next_pass_at` | TEXT | nullable | The first later pass of the same check on the pull request: its commit and when it ended. NULL while none is known |
 | `last_pass_commit`, `last_pass_at` | TEXT | nullable | The last pass of the same check before the failure. NULL when none is known |
 | `no_pass` | INTEGER | NOT NULL | Default 0. 1 once the pull request had ended when its passes were read, and none came after the failure |
+| `failures` | TEXT | nullable | A JSON list of the names of [what failed inside it](#what-failed-inside-a-failed-check): at most 100, of at most 300 characters. NULL: not read yet. `[]`: it names none, or can no longer be read |
 | `created_by`, `created_at` | TEXT | NOT NULL |  |
 
 - **Example.** `test` fails twice on one commit and passes the third time. There are two rows, with the same name and commit.
@@ -1120,12 +1141,12 @@ One row per remote repository and list. It is not folded from events: a poll tha
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
 | `remote` | TEXT | NOT NULL | FK → `remotes.id`: the remote repository. PK with `list`. A fork has two remotes, so two sets of rows |
-| `list` | TEXT | NOT NULL | Issues, comments, review comments, pull requests or milestones; or `listener`, the [session listener](#the-listener-lives-only-while-a-session-is-open)'s row on the origin remote, whose `claimed_by` names its process, `claim_until` the end of its lease, `synced_at` when it started and `last_error` why its stream failed; or `details`, the batched ask's row, whose `resume` holds the items it missed or has still to ask. A remote whose batched ask never had an item to ask after a fold, nor missed one, has no such row; or `failed_checks`, the [ask for failed checks](#failed-checks-are-read-attempt-by-attempt)' row, whose `resume` holds the pull requests still to ask; or `failed_checks_open`, the same for the open ones read again at each poll, whose turn comes next; or `failed_checks_past`, the same for the pull requests tmb had opened before the first such ask, whose `full_pass_at` says when they were listed; or `remote_lists`, the [last read of the remote's lists](#the-read-of-a-remotes-lists), in `resume` with the time read and the names that are new |
+| `list` | TEXT | NOT NULL | Issues, comments, review comments, pull requests or milestones; or `listener`, the [session listener](#the-listener-lives-only-while-a-session-is-open)'s row on the origin remote, whose `claimed_by` names its process, `claim_until` the end of its lease, `synced_at` when it started and `last_error` why its stream failed; or `details`, the batched ask's row, whose `resume` holds the items it missed or has still to ask. A remote whose batched ask never had an item to ask after a fold, nor missed one, has no such row; or `failed_checks`, the [ask for failed checks](#failed-checks-are-read-attempt-by-attempt)' row, whose `resume` holds the pull requests still to ask; or `failed_checks_open`, the same for the open ones read again at each poll, whose turn comes next; or `failed_checks_past`, the same for the pull requests tmb had opened before the first such ask, whose `full_pass_at` says when they were listed; or `failed_check_failures`, the ask for [what failed inside them](#what-failed-inside-a-failed-check), whose `resume` holds the failed checks asked for and not read, the longest ago first; or `remote_lists`, the [last read of the remote's lists](#the-read-of-a-remotes-lists), in `resume` with the time read and the names that are new |
 | `tag` | TEXT | nullable | The tag the remote gave last time, sent back to ask "has anything changed?" |
 | `since` | TEXT | nullable | The time the next "what changed?" asks from. On the three rows of failed checks, when their last ask failed; NULL after a good one |
 | `resume` | TEXT | nullable | Where a read that was cut short stopped, as the remote's reader gave it. The next read goes on from there. NULL after a complete read |
 | `synced_at`, `full_pass_at` | TEXT | nullable | When the last poll ended and the last full pass started, so a reader knows how old the copy is |
-| `wait_until` | TEXT | nullable | Set when the remote asks for a wait. On a list's row, no poll runs before it. On the `details` row, it holds back only the next batched ask: the lists are read as their own rows allow, and the items the ask is for wait in `resume`. On the `failed_checks`, `failed_checks_open`, `failed_checks_past` and `remote_lists` rows, it holds back neither the lists nor the batched ask. A wait on any row holds back both the ask for failed checks and the read of the remote's lists |
+| `wait_until` | TEXT | nullable | Set when the remote asks for a wait. On a list's row, no poll runs before it. On the `details` row, it holds back only the next batched ask: the lists are read as their own rows allow, and the items the ask is for wait in `resume`. On the `failed_checks`, `failed_checks_open`, `failed_checks_past`, `failed_check_failures` and `remote_lists` rows, it holds back neither the lists nor the batched ask. A wait on any row holds back the ask for failed checks, the one for what failed inside them, and the read of the remote's lists |
 | `claimed_by`, `claim_until` | TEXT | nullable | The short claim one syncer holds, which runs out by itself |
 | `last_error` | TEXT | nullable | Why the last poll failed, which `tmb doctor` shows. NULL after a good one. On the `details` row it also names each item the remote rejected even when asked for alone |
 

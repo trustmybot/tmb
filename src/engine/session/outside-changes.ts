@@ -20,6 +20,8 @@ const TEXT_MAX = 80;
 const LINK_MAX = 300;
 /** The most failed checks one line names, the newest; the rest are counted. */
 const FAILED_CHECKS_MAX = 10;
+/** The most names of what failed inside a check a line gives, the first; the rest are counted. */
+const FAILURES_MAX = 3;
 /** Below every event id, so a record that had none when the planner was first told misses nothing written later. */
 const BEFORE_ANY_EVENT = "0";
 
@@ -122,11 +124,19 @@ function newFailedCheck(store: Store, event: StoredEvent, named: ReadonlySet<str
   return work !== null && work.state !== ABANDONED;
 }
 
-/** A new failed check as a line: its pull request, record id, name, conclusion, commit and link, and the later pass when the same check has one by now. */
+/** A failed check in a line: its record id, name, conclusion and the first of the names of what failed inside it. */
+function failedCheckNamed({ id, name, conclusion, failures }: FailedCheck): string {
+  const inside = failures ?? [];
+  const more = inside.length - FAILURES_MAX;
+  const named = inside.length === 0 ? "" : ` in ${inside.slice(0, FAILURES_MAX).map((each) => quoted(each)).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+  return `failed check ${id} ${quoted(name)}: ${quoted(conclusion)}${named}`;
+}
+
+/** A new failed check as a line: its pull request, record id, name, conclusion, what failed inside it, commit and link, and the later pass when the same check has one by now. */
 function failedCheckLine(store: Store, event: StoredEvent): string {
   const check = store.getFailedCheck(event.recordId)!;
   const passed = check.nextPass === null ? "" : `, passed since on commit ${quoted(check.nextPass.commit)}`;
-  return `- ${pullRequestNamed(store, check.pullRequestId)}: failed check ${check.id} ${quoted(check.name)}: ${quoted(check.conclusion)} on commit ${quoted(check.headCommit)}, ${check.url === null ? "no link" : quoted(check.url, LINK_MAX)}${passed}, read by tmb's syncer at ${event.at}`;
+  return `- ${pullRequestNamed(store, check.pullRequestId)}: ${failedCheckNamed(check)} on commit ${quoted(check.headCommit)}, ${check.url === null ? "no link" : quoted(check.url, LINK_MAX)}${passed}, read by tmb's syncer at ${event.at}`;
 }
 
 /** The failed checks the record holds on the event's head commit, which its line names or counts. */
@@ -139,7 +149,7 @@ function failedOnHead(store: Store, event: StoredEvent): FailedCheck[] {
 function failedChecksNamed(store: Store, event: StoredEvent): string {
   const failed = failedOnHead(store, event);
   if (failed.length === 0) return "";
-  const named = failed.slice(-FAILED_CHECKS_MAX).map((check) => `failed check ${check.id} ${quoted(check.name)}: ${quoted(check.conclusion)}, ${check.url === null ? "no link" : quoted(check.url, LINK_MAX)}`);
+  const named = failed.slice(-FAILED_CHECKS_MAX).map((check) => `${failedCheckNamed(check)}, ${check.url === null ? "no link" : quoted(check.url, LINK_MAX)}`);
   if (failed.length > named.length) named.push(`and ${failed.length - named.length} earlier`);
   return ` (${named.join("; ")})`;
 }

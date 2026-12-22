@@ -1,0 +1,312 @@
+// What failed inside a failed check (trustmybot/tmb#897): the names in a job's log or a code scan's
+// annotations, and the asks for them, which lose no failure and cost no other part of a poll. No network.
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { type NewFailedCheck, openProjectStore, type Store } from "../../../src/engine/index.ts";
+import { type Answer, type Ask, foldPullRequest, type Request, syncBriefly, syncProject } from "../../../src/syncer/index.ts";
+import { FAILED_CHECKS_ROW } from "../../../src/syncer/failed-checks.ts";
+import { askFailures, failedTestsIn, FAILURE_NAME_CHARS_MAX, FAILURE_NAMES_MAX, FAILURES_ASKS_MAX, FAILURES_ROW } from "../../../src/syncer/failures.ts";
+import { jobLogPath } from "../../../src/syncer/github.ts";
+import { askThroughGh, ghArgs } from "../../../src/syncer/transport.ts";
+import { annotationsAnswer, asksAnnotations, dir, failedChecksAnswer, graphqlStandIn, pullRequestNode, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+setUpEachTest();
+
+const REPO = { host: "github.com", owner: "trustmybot", name: "tmb" };
+const SYNCER = { kind: "tmb", source: "syncer" } as const;
+const NOW = new Date("2026-12-22T00:00:00Z");
+const TIMEOUTS = "test timeouts > every test file sets its default timeout to 30 seconds";
+
+// Lines of tmb's own logs: a byte order mark first, a time on most lines, colour codes on some, each failure twice.
+const BUN_LOG = [
+  "\uFEFF2026-11-30T20:09:09.0827207Z Current runner version: '2.338.2'",
+  "2026-11-30T20:09:12.7409616Z \u001B[36;1mbun install --frozen-lockfile\u001B[0m",
+  "      at <anonymous> (/home/runner/work/tmb/tmb/tests/lint/timeouts.test.ts:29:5)",
+  `2026-11-30T20:14:26.6200122Z (fail) ${TIMEOUTS} [58.93ms]`,
+  "2026-11-30T20:14:27.1420707Z (pass) tmb init, then tmb onboard > onboard refuses a review mode that does not exist, and writes nothing [108.60ms]",
+  "2026-11-30T20:20:49.8560220Z 2 tests failed:",
+  `2026-11-30T20:20:49.8560580Z (fail) ${TIMEOUTS} [58.93ms]`,
+  "2026-11-30T20:20:49.8560590Z \u001B[31m(fail)\u001B[0m \u001B[1ma name with [brackets]\u001B[0m \u001B[2m[1.50s]\u001B[0m\r",
+  "2026-11-30T20:20:49.8560600Z (fail) (unnamed) [3.54ms]",
+  "2026-11-30T20:20:49.8560610Z   | (fail) quoted in a test's own code [1.00ms]",
+].join("\n");
+const RUST_LOG = [
+  "2026-12-20T10:46:30.0086484Z test graph::tests::tags_are_removed ... ok",
+  "2026-12-20T10:46:30.0305821Z test graph::tests::paths_are_named_once ... FAILED",
+  "2026-12-20T10:46:30.3392954Z test result: FAILED. 36 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s",
+].join("\n");
+
+const answered = (status: number, body: string, headers: Record<string, string> = {}): Answer => ({ sent: true, status, headers, body });
+const log = (body: string) => answered(200, body);
+const graphql = (body: unknown) => answered(200, JSON.stringify(body));
+const job = (id: number | string) => `https://github.com/trustmybot/tmb/actions/runs/7/job/${id}`;
+const jobOf = (request: Request) => /\/jobs\/(\d+)\/logs$/.exec(request.path)?.[1];
+
+/** Failed checks on pull request `number`; the first ended last, so it is asked for first. */
+function failed(checks: Partial<NewFailedCheck>[], number = 2): void {
+  withStore((store) => {
+    const url = `https://github.com/trustmybot/tmb/pull/${number}`;
+    const id = store.mirror.pullRequestAt(url)?.id ?? store.mirror.createMirrored(SYNCER, "pull_request", { url, repo_id: store.mirror.repoId(SYNCER, "."), state: "open", remote: REMOTE, remote_id: `P${number}` });
+    store.recordFailedChecks(SYNCER, id, checks.map((check, index) => ({ remoteId: `CR${number}-${index}`, name: "test", headCommit: "aaa1111", conclusion: "failure", endedAt: new Date(NOW.getTime() - index * 60_000).toISOString(), url: null, ...check })));
+  });
+}
+const jobs = (...ids: number[]) => ids.map((id) => ({ remoteId: `CR${id}`, url: job(id) }));
+const names = () => withStore((store) => Object.fromEntries(store.failedChecks.pageFailedChecks({ limit: 100, offset: 0 }).checks.map((check) => [check.remoteId, check.failures])));
+const row = () => withStore((store) => store.mirror.syncRows(REMOTE).find((each) => each.list === FAILURES_ROW));
+
+/** The project's record, open until `close`: `withStore` closes it before an ask answers. */
+function openRecord(): Store {
+  const opened = openProjectStore(dir, { create: false });
+  if (!opened.ok) throw opened.error;
+  return opened.store;
+}
+
+/** Runs the ask alone and returns what it asked for: a job's id, or a check run's node id. */
+async function run(answer: (request: Request) => Answer | Promise<Answer>, options: { pullRequest?: string; now?: Date } = {}): Promise<string[]> {
+  const asked: string[] = [];
+  const store = openRecord();
+  try {
+    await askFailures({
+      store,
+      repo: REPO,
+      ask: async (request) => {
+        asked.push(jobOf(request) ?? String(request.graphql?.variables.id));
+        return answer(request);
+      },
+      clock: () => options.now ?? NOW,
+      pullRequest: options.pullRequest,
+    });
+  } finally {
+    store.close();
+  }
+  return asked;
+}
+
+describe("the names in a log", () => {
+  test("Bun's failed tests, each once, without their time, the line's time or colour codes; Rust's by their path", () => {
+    expect(failedTestsIn(BUN_LOG)).toEqual([TIMEOUTS, "a name with [brackets]"]);
+    expect(failedTestsIn(RUST_LOG)).toEqual(["graph::tests::paths_are_named_once"]);
+  });
+
+  test("none in a log with neither, and at most a hundred of three hundred characters, the first ones", () => {
+    expect(failedTestsIn("2026-12-20T10:46:30.0086484Z ##[error]Process completed with exit code 1.\n")).toEqual([]);
+    const many = failedTestsIn(Array.from({ length: FAILURE_NAMES_MAX + 1 }, (_, index) => `(fail) ${index} ${"é".repeat(400)} [1.00ms]`).join("\n"));
+    expect(many).toHaveLength(FAILURE_NAMES_MAX);
+    expect(many[0]).toStartWith("0 é");
+    expect(Array.from(many[0]!)).toHaveLength(FAILURE_NAME_CHARS_MAX);
+  });
+});
+
+test("only a link of exactly a job's form in the poll's own repo gives a log to ask for", () => {
+  expect(jobLogPath(job(12), REPO)).toBe("repos/trustmybot/tmb/actions/jobs/12/logs");
+  expect(jobLogPath("https://GitHub.com/TrustMyBot/TMB/actions/runs/7/job/12", REPO)).toBe("repos/trustmybot/tmb/actions/jobs/12/logs");
+  for (const url of [
+    null,
+    "https://github.com/other/tmb/actions/runs/7/job/12",
+    "https://github.com/trustmybot/other/actions/runs/7/job/12",
+    "https://evil.example/trustmybot/tmb/actions/runs/7/job/12",
+    "https://github.com@evil.example/trustmybot/tmb/actions/runs/7/job/12",
+    "http://github.com/trustmybot/tmb/actions/runs/7/job/12",
+    "https://evil.example/?https://github.com/trustmybot/tmb/actions/runs/7/job/12",
+    `${job(12)}?pr=1`,
+    `${job(12)}/../../../../secrets`,
+    `${job(12)}\n`,
+    job("12x"),
+    "https://github.com/trustmybot/tmb/runs/12",
+  ]) expect(jobLogPath(url, REPO)).toBeNull();
+});
+
+describe("what is asked and kept", () => {
+  test("a job's log gives its tests, a code scan's annotations the titles of its failures; a commit status names none and is not asked", async () => {
+    failed([...jobs(1), { remoteId: "SCAN", name: "CodeQL", url: "https://github.com/trustmybot/tmb/runs/9" }, { remoteId: "ELSEWHERE", url: "https://github.com/other/repo/actions/runs/7/job/3" }, { remoteId: "SC", failures: [] }]);
+    const requests: Request[] = [];
+    const asked = await run((request) => {
+      requests.push(request);
+      if (jobOf(request) !== undefined) return log(BUN_LOG);
+      return request.graphql!.variables.id === "SCAN" ? annotationsAnswer(["SQL\ninjection", "FAILURE"], ["Unused variable", "WARNING"], [null, "FAILURE"], ["SQL injection", "FAILURE"]) : annotationsAnswer();
+    });
+    expect(asked).toEqual(["1", "SCAN", "ELSEWHERE"]);
+    expect(requests[0]).toEqual({ host: "github.com", path: "repos/trustmybot/tmb/actions/jobs/1/logs", log: true });
+    expect(names()).toEqual({ CR1: [TIMEOUTS, "a name with [brackets]"], SCAN: ["SQL injection"], ELSEWHERE: [], SC: [] });
+    expect(row()).toMatchObject({ resume: null, lastError: null, waitUntil: null });
+    expect(await run(() => log(""))).toEqual([]);
+  });
+
+  test("one that can no longer be read is read as naming none: a log gone or refused, a check run gone", async () => {
+    failed([...jobs(404, 410, 403), { remoteId: "GONE" }, { remoteId: "REFUSED" }]);
+    await run((request) => (jobOf(request) !== undefined ? answered(Number(jobOf(request)), '{"message":"Not here"}') : graphql({ data: { node: null }, errors: [{ type: request.graphql!.variables.id === "GONE" ? "NOT_FOUND" : "FORBIDDEN", message: "no" }] })));
+    expect(names()).toEqual({ CR404: [], CR410: [], CR403: [], GONE: [], REFUSED: [] });
+    expect(row()!.lastError).toBeNull();
+  });
+
+  test("the newest are asked first, at most ten a poll; a listener's event asks for its own pull request's alone", async () => {
+    failed(jobs(...Array.from({ length: FAILURES_ASKS_MAX + 2 }, (_, index) => index + 1)));
+    failed(jobs(90), 3);
+    expect(await run(() => log(RUST_LOG), { pullRequest: "P3" })).toEqual(["90"]);
+    expect(await run(() => log(RUST_LOG))).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
+    expect(await run(() => log(RUST_LOG))).toEqual(["11", "12"]);
+  });
+});
+
+describe("an ask that gives no names", () => {
+  test("a 5xx, an ask that throws, a partial answer and a log with no text leave them unread, cost the others nothing and are asked again last", async () => {
+    failed([...jobs(1, 2, 3), { remoteId: "SCAN" }, ...jobs(4)]);
+    const bad = (request: Request): Answer => {
+      if (jobOf(request) === "1") return answered(502, "Bad Gateway");
+      if (jobOf(request) === "2") throw new Error("broken");
+      if (jobOf(request) === "3") return log("");
+      if (jobOf(request) === undefined) return graphql({ data: { node: { annotations: null } }, errors: [{ message: "timed out" }] });
+      return log(RUST_LOG);
+    };
+    expect(await run(bad)).toEqual(["1", "2", "3", "SCAN", "4"]);
+    expect(names()).toEqual({ CR1: null, CR2: null, CR3: null, SCAN: null, CR4: ["graph::tests::paths_are_named_once"] });
+    expect(row()!.lastError).toContain("failed: what failed in a check: the remote answered 502");
+    failed([{ ...jobs(5)[0]!, endedAt: "2020-01-01T00:00:00Z" }]);
+    expect(await run((request) => (jobOf(request) === "5" ? log(RUST_LOG) : annotationsAnswer()))).toEqual(["5", "1", "2", "3", "SCAN"]);
+  });
+
+  test("more that always err than one poll asks about do not keep a newer or an older one from its turn", async () => {
+    const erring = Array.from({ length: FAILURES_ASKS_MAX }, (_, index) => index + 1);
+    failed(jobs(...erring, 50));
+    const answer = (request: Request) => (jobOf(request) === "50" ? log(RUST_LOG) : answered(500, ""));
+    expect(await run(answer)).not.toContain("50");
+    expect((await run(answer))[0]).toBe("50");
+    expect(names().CR50).toEqual(["graph::tests::paths_are_named_once"]);
+  });
+
+  test("a wait is kept, stops the rest and every later ask until it ends; one on another row stops this ask", async () => {
+    failed(jobs(1, 2));
+    expect(await run(() => answered(403, '{"message":"secondary rate limit"}'))).toEqual(["1"]);
+    expect(row()!.waitUntil).toBe("2026-12-22T00:01:00.000Z");
+    expect(await run(() => log(RUST_LOG))).toEqual([]);
+    const later = new Date("2026-12-22T00:02:00Z");
+    withStore((store) => store.mirror.putSyncRow({ ...row()!, list: FAILED_CHECKS_ROW, waitUntil: "2026-12-22T00:03:00.000Z" }));
+    expect(await run(() => log(RUST_LOG), { now: later })).toEqual([]);
+    expect(await run(() => log(RUST_LOG), { now: new Date("2026-12-22T00:04:00Z") })).toEqual(["2", "1"]);
+    expect(row()).toMatchObject({ waitUntil: null, lastError: null });
+    failed([{ remoteId: "SCAN" }]);
+    await run(() => graphql({ errors: [{ type: "RATE_LIMITED", message: "slow down" }] }), { now: new Date("2026-12-22T00:10:00Z") });
+    expect([names().SCAN, row()!.waitUntil]).toEqual([null, "2026-12-22T00:11:00.000Z"]);
+  });
+
+  test("with no network the asking stops at once", async () => {
+    failed(jobs(1, 2));
+    expect(await run(() => ({ sent: false, why: "no_network", said: "dial tcp" }))).toEqual(["1"]);
+    expect(names()).toEqual({ CR1: null, CR2: null });
+  });
+
+  test("a gh without the flag ends the asking for logs, not for annotations, whatever its usage text reads as", async () => {
+    failed([...jobs(1, 2), { remoteId: "SCAN" }, ...jobs(3)]);
+    const old = (why: "failed" | "no_sign_in") => (request: Request): Answer => (jobOf(request) === undefined ? annotationsAnswer(["SQL injection", "FAILURE"]) : { sent: false, why, said: "unknown flag: --allow-escape-sequences Usage: gh api" });
+    expect(await run(old("no_sign_in"))).toEqual(["1", "SCAN"]);
+    expect(names()).toEqual({ CR1: null, CR2: null, CR3: null, SCAN: ["SQL injection"] });
+    expect(row()!.lastError).toContain("update gh");
+    expect(await run(old("failed"))).toEqual(["2"]);
+  });
+
+  test("an error that names the log's signed address keeps none of its query", async () => {
+    failed(jobs(1));
+    await run(() => ({ sent: false, why: "failed", said: 'Get "https://logs.example/job-logs.txt?sig=secret&se=1": refused' }));
+    expect(row()!.lastError).toContain('"https://logs.example/job-logs.txt": refused');
+    expect(row()!.lastError).not.toContain("secret");
+  });
+});
+
+describe("a log through gh", () => {
+  /** Answers a log's ask by a stand-in gh, this shell. */
+  async function through(script: string, request: Request = { host: "github.com", path: "repos/a/b/actions/jobs/1/logs", log: true }): Promise<Answer> {
+    const bin = mkdtempSync(join(tmpdir(), "tmb-gh-"));
+    writeFileSync(join(bin, "gh"), `#!/bin/sh\n${script}\n`);
+    chmodSync(join(bin, "gh"), 0o755);
+    const path = process.env.PATH;
+    process.env.PATH = `${bin}:${path}`;
+    try {
+      return await askThroughGh(bin)(request);
+    } finally {
+      process.env.PATH = path;
+      rmSync(bin, { recursive: true, force: true });
+    }
+  }
+  const HEADERS = "printf 'HTTP/1.1 200 OK\\r\\nContent-Type: text/plain\\r\\n\\r\\n'";
+
+  test("only a log's ask passes the flag", () => {
+    expect(ghArgs({ host: "github.com", path: "p", log: true })).toEqual(["api", "--include", "--hostname", "github.com", "--method", "GET", "--allow-escape-sequences", "p"]);
+    expect(ghArgs({ host: "github.com", path: "p" })).not.toContain("--allow-escape-sequences");
+  });
+
+  test("a body held back or cut short is no answer, though its 200 was printed; a whole one and a refusal are", async () => {
+    const held = await through(`${HEADERS}\necho 'the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway' >&2\nexit 1`);
+    expect(held).toEqual({ sent: false, why: "failed", said: expect.stringContaining("terminal escape sequences") });
+    expect(await through(`${HEADERS}\necho '(fail) a [1.00ms]'\necho 'unexpected EOF' >&2\nexit 1`)).toMatchObject({ sent: false });
+    expect(await through(`${HEADERS}\necho '(fail) a [1.00ms]'`)).toMatchObject({ sent: true, status: 200, body: "(fail) a [1.00ms]\n" });
+    expect(await through("printf 'HTTP/2.0 404 Not Found\\r\\n\\r\\n{}'\nexit 1")).toMatchObject({ sent: true, status: 404 });
+    // GraphQL's errors exit 1 as well, with a whole body.
+    expect(await through(`${HEADERS}\necho '{}'\nexit 1`, { host: "github.com", path: "graphql", graphql: { query: "", variables: {} } })).toMatchObject({ sent: true, status: 200 });
+  });
+
+  test("a held-back body leaves the names unread", async () => {
+    failed(jobs(1));
+    const held = await through(`${HEADERS}\necho 'the response contains terminal escape sequences' >&2\nexit 1`);
+    await run(() => held);
+    expect(names()).toEqual({ CR1: null });
+  });
+});
+
+describe("in a poll", () => {
+  const failedRun = (id: number) => ({ id: `CR${id}`, name: "test", conclusion: "FAILURE", completedAt: "2026-12-21T10:00:00Z", detailsUrl: job(id) });
+  const failures = (...ids: number[]) => failedChecksAnswer([{ id: "C1", oid: "aaa1111", status: { contexts: [{ id: "SC1", context: "deploy", state: "ERROR", createdAt: "2026-12-21T11:00:00Z", targetUrl: job(77) }] }, checkSuites: { pageInfo: {}, nodes: [{ id: "S1", checkRuns: { pageInfo: {}, nodes: ids.map((id) => failedRun(id)) } }] } }]);
+  const pull = { html_url: "https://github.com/trustmybot/tmb/pull/2", node_id: "P2", number: 2, title: "Work", body: "", state: "open", merged_at: null, draft: false, user: { login: "octocat" }, head: { sha: "aaa1111", ref: "feat/2", repo: { full_name: "trustmybot/tmb" } }, base: { sha: "def5678", ref: "dev", repo: { full_name: "trustmybot/tmb" } }, labels: [], assignees: [], created_at: "2026-12-20T00:00:00Z", updated_at: "2026-12-21T00:00:00Z" };
+  /** The remote with one open pull request whose jobs 1 and 2 failed, and whose logs `logs` answers. */
+  const remote = (logs: (job: string) => Answer | Promise<Answer>) => {
+    const details = graphqlStandIn({ P2: pullRequestNode({ checks: "FAILURE" }) });
+    const answers = recordedAsk([
+      ["graphql", (request) => (typeof request.graphql?.variables.id !== "string" || asksAnnotations(request) ? details(request) : request.graphql.query.includes("SUCCESS") ? failedChecksAnswer([]) : failures(1, 2))],
+      ["/pulls/2", graphql(pull)],
+      ["/pulls?", graphql([pull])],
+      ["repos/", graphql([])],
+    ]);
+    const ask: Ask = (request) => (jobOf(request) === undefined ? answers.ask(request) : Promise.resolve(logs(jobOf(request)!)));
+    return ask;
+  };
+
+  test("the names are read after the failures; an ask that errs leaves the poll ok and every failure kept, and the next poll asks again", async () => {
+    const asked: string[] = [];
+    const first = await syncProject(dir, { askFor: () => remote((id) => (asked.push(id), id === "1" ? answered(500, "") : log(BUN_LOG))), force: true, now: () => NOW });
+    expect(first).toMatchObject([{ ok: true }]);
+    expect(asked.sort()).toEqual(["1", "2"]);
+    expect(names()).toEqual({ CR1: null, CR2: [TIMEOUTS, "a name with [brackets]"], SC1: [] });
+    withStore((store) => {
+      for (const each of store.mirror.syncRows(REMOTE).filter((one) => one.list !== FAILURES_ROW)) expect([each.lastError, each.waitUntil]).toEqual([null, null]);
+    });
+    await syncProject(dir, { askFor: () => remote(() => log(RUST_LOG)), force: true, now: () => NOW });
+    expect(names().CR1).toEqual(["graph::tests::paths_are_named_once"]);
+  });
+
+  test("a poll given up during a log keeps what was read by then, and the next asks for the rest", async () => {
+    let asked = 0;
+    const slow = remote(() => (++asked === 1 ? log(BUN_LOG) : new Promise<Answer>(() => {})));
+    const brief = await syncBriefly(dir, 500, { askFor: () => slow, force: true, now: () => NOW, by: "hook" });
+    expect(brief.giveUp()).toBe(true);
+    expect(asked).toBe(2);
+    expect(Object.values(names()).filter((each) => each === null)).toHaveLength(1);
+    const left = Object.entries(names()).find(([, each]) => each === null)![0];
+    // The one it hung on is behind a failure found since.
+    failed([{ remoteId: "NEW", url: job(9), endedAt: "2020-01-01T00:00:00Z" }]);
+    expect(await run(() => log(RUST_LOG))).toEqual(["9", left.slice(2)]);
+  });
+
+  test("a listener's event reads those of its pull request", async () => {
+    failed(jobs(90), 3);
+    const store = openRecord();
+    try {
+      expect(await foldPullRequest(store, ".", REPO, remote(() => log(RUST_LOG)), 2, { now: () => NOW })).toMatchObject({ ok: true });
+    } finally {
+      store.close();
+    }
+    expect(names()).toEqual({ CR1: ["graph::tests::paths_are_named_once"], CR2: ["graph::tests::paths_are_named_once"], SC1: [], CR90: null });
+  });
+});

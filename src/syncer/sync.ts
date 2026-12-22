@@ -24,6 +24,7 @@ import {
   workspaceRepos,
 } from "../engine/index.ts";
 import { askFailedChecks, keepFailedChecksToAsk, openToReadAgain } from "./failed-checks.ts";
+import { askFailures } from "./failures.ts";
 import { type DetailsWanted, Folder, type FoldCount, numberInUrl, syncerActor } from "./fold.ts";
 import { DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
 import { followLists } from "./lists.ts";
@@ -356,6 +357,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
     const asked = { ...wanted, afterFold: [...wanted.afterFold, ...result.map((remoteId): DetailsWanted => ({ kind: "pull_request", remoteId, close: false }))] };
     const details = await askAfterFold(store, remote, folder, asked, first, missedBefore, detailsRow, askLater, clock);
     await askFailedChecks({ store, repo, ask, wanted: changed, again, details, poll: true, clock });
+    await askFailures({ store, repo, ask, clock });
   } catch (error) {
     const failed = `failed: ${error instanceof Error ? error.message : String(error)}`;
     for (const row of store.mirror.syncRows(remote)) if ((LISTS as readonly string[]).includes(row.list)) store.mirror.putSyncRow({ ...row, claimedBy: row.claimedBy === by ? null : row.claimedBy, lastError: failed });
@@ -382,7 +384,7 @@ export type PullRequestFold = { ok: true; state: "open" | "closed" | "merged" } 
  * for it, every time, since a finished check suite or a review moves no list. It skips the floor,
  * since an event is new news, but never the remote's wait, on the lists or on the details row.
  * What the batched ask missed is kept on the details row, so the next poll asks again. Last it asks
- * for the pull request's failed checks, as a poll does. Never throws.
+ * for the pull request's failed checks and what failed inside them, as a poll does. Never throws.
  */
 export async function foldPullRequest(store: Store, path: string, repo: Repo, ask: Ask, number: number, options: { now?: () => Date; openOnly?: boolean; issueWriter?: RemoteIssueWriter } = {}): Promise<PullRequestFold> {
   const clock = options.now ?? (() => new Date());
@@ -418,6 +420,7 @@ export async function foldPullRequest(store: Store, path: string, repo: Repo, as
     const missedBefore = held !== null && kept !== undefined ? [entry] : [];
     const details = await askAfterFold(store, remote, folder, wanted, first, missedBefore, detailsRow, askFor, clock);
     await askFailedChecks({ store, repo, ask, wanted: [pullRequest.remoteId], details, poll: false, clock });
+    await askFailures({ store, repo, ask, pullRequest: pullRequest.remoteId, clock });
     return { ok: true, state: pullRequest.state };
   } catch (error) {
     return { ok: false, cannot: "failed", why: error instanceof Error ? error.message : String(error) };

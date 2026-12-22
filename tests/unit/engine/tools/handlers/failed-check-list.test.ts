@@ -267,8 +267,9 @@ describe("task_history", () => {
     const b = fold(feature, "bbb");
     fail(pullRequest, "CR1", "bbb");
     const id = only("CR1").id;
+    store.failedChecks.recordFailures(SYNCER, id, ["a > b"]);
     const fix = store.appendTask(PLANNER, { issueId, title: "fix", featureId: feature, state: "in_progress", move: { cause: "failed_check", causeRef: id } });
-    const ref = { id, pullRequest: url(1), name: "test", conclusion: "failure", commit: "bbb" };
+    const ref = { id, pullRequest: url(1), name: "test", conclusion: "failure", commit: "bbb", failures: ["a > b"] };
     expect(failedOf(b.task)).toEqual({ startedToFix: [], mayHaveCaused: [ref], more: expect.stringContaining("failed_check_list with id") });
     expect(failedOf(fix)).toMatchObject({ startedToFix: [ref], mayHaveCaused: [] });
     expect(failedOf(a.task)).toBeUndefined();
@@ -349,6 +350,41 @@ describe("how it ended, and where else the same check is red", () => {
     expect(repeats.pullRequests.map((each) => [each.pullRequest, each.ending])).toEqual([[url(7), "open"], ...[6, 5, 4, 3].map((number) => [url(number), "merged_red"])]);
     expect(repeats.pullRequests[0]).toMatchObject({ failedCheck: idOf("R7b"), endedAt: day(8) });
     expect(only("R10").repeats).toEqual({ total: 0, pullRequests: [] });
+  });
+
+  test("once both name what failed inside them, a repeat is one that shares a name, however it ended, and says which; where either names none the check alone decides", () => {
+    const named = (number: number, names: string[] | null, more: { name?: string; state?: "merged" | "closed"; ended?: Partial<PassesAround> } = {}) => {
+      const { pullRequest } = branch(number);
+      fail(pullRequest, `R${number}`, `c${number}`, `2026-12-${String(number).padStart(2, "0")}T00:00:00Z`, more.name);
+      if (names !== null) store.failedChecks.recordFailures(SYNCER, idOf(`R${number}`), names);
+      if (more.ended !== undefined) passes(`R${number}`, more.ended);
+      if (more.state !== undefined) move(pullRequest, more.state);
+    };
+    const fixed = { nextPass: { commit: "ok", at: LATER } };
+    named(1, ["a", "b", "c"]);
+    named(2, ["c", "x", "a"], { ended: fixed });
+    named(3, ["b"], { state: "merged", ended: { nextPass: { commit: "c3", at: LATER } } });
+    named(4, ["b"], { state: "merged" });
+    named(5, ["x"]); // Still red, on another test.
+    named(6, ["a"], { name: "lint" });
+    named(7, ["a"], { state: "closed", ended: fixed });
+    named(8, null);
+    named(9, []);
+    named(10, [], { ended: fixed });
+    fail(foreign(11, "octocat"), "R11", "c11");
+    store.failedChecks.recordFailures(SYNCER, idOf("R11"), ["a"]);
+
+    const repeats = (id: string) => only(id).repeats.pullRequests.map((each) => [each.pullRequest, each.ending, each.sharedFailures]);
+    expect(repeats("R1")).toEqual([
+      [url(9), "open", []],
+      [url(8), "open", []],
+      [url(4), null, ["b"]],
+      [url(3), "rerun", ["b"]],
+      [url(2), "fixed", ["c", "a"]],
+    ]);
+    // It names none itself: today's rule for every other, the fixed ones left out.
+    expect(repeats("R8").map(([address]) => address)).toEqual([url(9), url(5), url(1)]);
+    expect([only("R1").failures, only("R8").failures, only("R9").failures]).toEqual([["a", "b", "c"], null, []]);
   });
 
   test("a pull request of another repo is no repeat", () => {

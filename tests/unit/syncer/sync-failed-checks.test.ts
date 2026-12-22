@@ -6,7 +6,7 @@ import { type Actor, type FailedCheck, keepRemoteLists, keptRemoteLists, openPro
 import { markNamesTold } from "../../../src/engine/workspace/index.ts";
 import { type Answer, type Ask, type FetchGit, foldPullRequest, REMOTE_LISTS_ROW, type Request, syncBriefly, syncProject } from "../../../src/syncer/index.ts";
 import { FAILED_CHECKS_ASKS_MAX, FAILED_CHECKS_ROW, FAILED_CHECKS_AGAIN_COMMITS_MAX, OPEN_FAILED_CHECKS_ROW, passesAround, PAST_FAILED_CHECKS_ROW, readFailedChecks, readPasses } from "../../../src/syncer/failed-checks.ts";
-import { dir, eventCount, failedChecksAnswer, graphqlStandIn, nothingChanged, pullRequestNode, recorded, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, nothingChanged, pullRequestNode, recorded, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -61,17 +61,18 @@ const passesAnswer = (request: Request, commits: [string, Record<string, string[
 
 /**
  * The remote with these pull requests; `failedChecks` answers the ask for one's failed checks, `passes` the one for the
- * passes of a failed check's name, none unless given, and the batched ask is answered beside them.
+ * passes of a failed check's name, none unless given, and the batched ask is answered beside them. No failed check
+ * names what failed inside it, and an ask for that counts in neither list (sync-failures.test.ts).
  */
 function remote(pulls: ReturnType<typeof pull>[], failedChecks: (request: Request) => Answer, checks: string | null = null, passes: (request: Request) => Answer = () => failedChecksAnswer([])) {
   const details = graphqlStandIn(Object.fromEntries(pulls.map((each) => [each.node_id, pullRequestNode({ checks })])));
   const answers = recordedAsk([
-    ["graphql", (request) => (typeof request.graphql?.variables.id === "string" ? (namesOf(request).length > 0 ? passes(request) : failedChecks(request)) : details(request))],
+    ["graphql", (request) => asksAnnotations(request) ? annotationsAnswer() : (typeof request.graphql?.variables.id === "string" ? (namesOf(request).length > 0 ? passes(request) : failedChecks(request)) : details(request))],
     ...pulls.map((each): [string, Answer] => [`/pulls/${each.number}`, json(each)]),
     ["/pulls?", json(pulls)],
     ["repos/", json([])],
   ]);
-  const about = (passed: boolean) => answers.asked.flatMap((request) => (typeof request.graphql?.variables.id === "string" && namesOf(request).length > 0 === passed ? [String(request.graphql.variables.id)] : []));
+  const about = (passed: boolean) => answers.asked.filter((request) => !asksAnnotations(request)).flatMap((request) => (typeof request.graphql?.variables.id === "string" && namesOf(request).length > 0 === passed ? [String(request.graphql.variables.id)] : []));
   return { ask: answers.ask, asked: answers.asked, askedFor: () => about(false), askedForPasses: () => about(true) };
 }
 

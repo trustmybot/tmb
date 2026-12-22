@@ -48,6 +48,7 @@ export function recordedAsk(answers: [string, Recording][]): { ask: Ask; asked: 
  */
 export function graphqlStandIn(nodes: Record<string, Record<string, unknown>> = {}): (request: Request) => Answer {
   return (request) => {
+    if (asksAnnotations(request)) return annotationsAnswer();
     // The ask for one pull request's failed checks names it by `id`; here none has any.
     if (typeof request.graphql?.variables.id === "string") return failedChecksAnswer([]);
     const ids = (request.graphql?.variables.ids ?? []) as string[];
@@ -56,6 +57,17 @@ export function graphqlStandIn(nodes: Record<string, Record<string, unknown>> = 
     return { sent: true, status: 200, headers: {}, body: JSON.stringify(errors.length === 0 ? { data: { nodes: answered } } : { data: { nodes: answered }, errors }) };
   };
 }
+
+/** Whether a request asks for a check run's annotations, to name what failed inside it; it names the check run by `id`, as the ask for failed checks does a pull request. */
+export const asksAnnotations = (request: Request): boolean => request.graphql?.query.includes("annotations(") === true;
+
+/** The remote's answer to that ask: each annotation's title and level. */
+export const annotationsAnswer = (...annotations: [title: string | null, level: string][]): Answer => ({
+  sent: true,
+  status: 200,
+  headers: {},
+  body: JSON.stringify({ data: { node: { annotations: { nodes: annotations.map(([title, annotationLevel]) => ({ title, annotationLevel })) } } } }),
+});
 
 /** The batched asks among the requests made, without the asks for one pull request's failed checks. */
 export const batchedAsks = (asked: readonly Request[]): Request[] => asked.filter((request) => request.graphql?.variables.ids !== undefined);

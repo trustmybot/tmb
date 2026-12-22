@@ -21,7 +21,7 @@ export type FailedCheckWork = {
   pullRequestUrl: string;
   /** How it ended; null when its pull request ended and was not read since. */
   ending: FailedCheckEnding | null;
-  /** The other pull requests of its repo on which the same check was merged red or is still red, newest first. */
+  /** The other pull requests of its repo on which the same check failed the same way (repeatsOf), newest first. */
   repeats: RepeatedFailure[];
   /** The remote account that opened its pull request; null when tmb opened it, or the record names none. */
   author: string | null;

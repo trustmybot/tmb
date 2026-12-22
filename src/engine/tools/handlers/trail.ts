@@ -165,6 +165,8 @@ export type FailedCheckView = {
   commit: string;
   endedAt: string | null;
   url: string | null;
+  /** What failed inside it: its failed tests, or a code scan's alert titles. Null: not read yet; empty: it names none, or can no longer be read. */
+  failures: string[] | null;
   /** Whether tmb or the project's `account` opened the pull request; null when that is not known. Apart from `linked`. */
   ours: boolean | null;
   linked: boolean;
@@ -178,8 +180,8 @@ export type FailedCheckView = {
   /** The first later pass of the same check on the pull request, and the last one before the failure. */
   nextPass: CheckPass | null;
   lastPass: CheckPass | null;
-  /** The other pull requests of the repo on which the same check was merged red or is still red, newest first. */
-  repeats: { total: number; pullRequests: { failedCheck: string; pullRequest: string; ending: FailedCheckEnding; endedAt: string | null }[] };
+  /** The other pull requests of the repo on which the same check failed on one of the same names, however it ended there; where either names none, those merged red or still red. Newest first. */
+  repeats: { total: number; pullRequests: { failedCheck: string; pullRequest: string; ending: FailedCheckEnding | null; endedAt: string | null; sharedFailures: string[] }[] };
 };
 
 export type FailedCheckList = { failedChecks: FailedCheckView[]; total: number; more?: string; nextOffset?: number };
@@ -205,6 +207,7 @@ function failedCheckView({ check, pullRequestUrl, author, linked, mayComeFrom, p
     commit: check.headCommit,
     endedAt: check.endedAt,
     url: check.url,
+    failures: check.failures,
     ours: isOurs(linked, author, account),
     linked,
     mayComeFrom: mayComeFrom.map(taskRef),
@@ -216,7 +219,7 @@ function failedCheckView({ check, pullRequestUrl, author, linked, mayComeFrom, p
     lastPass: check.lastPass,
     repeats: {
       total: repeats.length,
-      pullRequests: repeats.slice(0, REPEATS_MAX).map((each) => ({ failedCheck: each.id, pullRequest: each.pullRequestUrl, ending: each.ending, endedAt: each.endedAt })),
+      pullRequests: repeats.slice(0, REPEATS_MAX).map((each) => ({ failedCheck: each.id, pullRequest: each.pullRequestUrl, ending: each.ending, endedAt: each.endedAt, sharedFailures: each.sharedFailures })),
     },
   };
 }
@@ -291,7 +294,7 @@ export type TrailEntry =
 
 /** The most failed checks each list of a task's history names, the newest. */
 const HISTORY_FAILED_CHECKS_MAX = 10;
-type FailedCheckRef = { id: string; pullRequest: string; name: string; conclusion: string; commit: string };
+type FailedCheckRef = { id: string; pullRequest: string; name: string; conclusion: string; commit: string; failures: string[] | null };
 /** The failed checks of a task: those it was started or reopened to fix, and those it may have caused, a candidate and not blame. */
 export type TaskFailedChecks = { startedToFix: FailedCheckRef[]; mayHaveCaused: FailedCheckRef[]; more: string };
 
@@ -357,7 +360,7 @@ function taskFailedChecks(store: Store, task: Task): TaskFailedChecks | null {
   const { startedToFix, mayHaveCaused } = failedChecksOfTask(store, task);
   if (startedToFix.length + mayHaveCaused.length === 0) return null;
   const refs = (works: readonly FailedCheckWork[]): FailedCheckRef[] =>
-    works.slice(0, HISTORY_FAILED_CHECKS_MAX).map(({ check, pullRequestUrl }) => ({ id: check.id, pullRequest: pullRequestUrl, name: check.name, conclusion: check.conclusion, commit: check.headCommit }));
+    works.slice(0, HISTORY_FAILED_CHECKS_MAX).map(({ check, pullRequestUrl }) => ({ id: check.id, pullRequest: pullRequestUrl, name: check.name, conclusion: check.conclusion, commit: check.headCommit, failures: check.failures }));
   const left = [startedToFix, mayHaveCaused].reduce((sum, works) => sum + Math.max(0, works.length - HISTORY_FAILED_CHECKS_MAX), 0);
   return {
     startedToFix: refs(startedToFix),

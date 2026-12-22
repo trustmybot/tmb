@@ -204,8 +204,8 @@ export function passesAround(check: Pick<FailedCheck, "name" | "headCommit" | "e
   return { nextPass, lastPass };
 }
 
-/** The pull requests still to ask, from the row; none when it is missing or unreadable. */
-function pendingOf(row: SyncRow | undefined): string[] {
+/** The ids still to ask, from the row; none when it is missing or unreadable. */
+export function pendingOf(row: SyncRow | undefined): string[] {
   try {
     const kept = JSON.parse(row?.resume ?? "[]") as unknown;
     return Array.isArray(kept) ? kept.filter((id): id is string => typeof id === "string") : [];
@@ -256,8 +256,8 @@ function heldOf(store: Store, wanted: readonly string[], firstReadAt: string | n
     .map((row) => String(row.remote_id));
 }
 
-/** Changes one row's pull requests still to ask, with its other columns, in one transaction. */
-function keepPending(store: Store, remote: string, list: string, pending: (held: string[]) => string[], changes: Partial<SyncRow> = {}): void {
+/** Changes one row's ids still to ask, with its other columns, in one transaction. */
+export function keepPending(store: Store, remote: string, list: string, pending: (held: string[]) => string[], changes: Partial<SyncRow> = {}): void {
   store.transaction(() => {
     const row = store.mirror.syncRows(remote).find((each) => each.list === list);
     const ids = [...new Set(pending(pendingOf(row)))];

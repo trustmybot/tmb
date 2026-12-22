@@ -338,6 +338,21 @@ describe("finished checks on tmb's pull requests", () => {
     expect(takeOutsideChanges(store)).toBe("");
   });
 
+  test("a failed check names the first three of what failed inside it, each quoted, cut and on one line, and counts the rest, in both its lines", () => {
+    const id = featurePullRequest(34);
+    takeOutsideChanges(store);
+    const failed = (remoteId: string, headCommit: string) => ({ remoteId, name: "test", headCommit, conclusion: "failure", endedAt: null, url: null });
+    store.mirror.updateMirrored(SYNCER, "pull_request", id, { head_commit: "bbb2222", checks: "failure" });
+    store.recordFailedChecks(SYNCER, id, [failed("CR1", "aaa1111"), failed("CR2", "bbb2222")]);
+    const [older, newer] = store.listFailedChecks(id).map((check) => check.id);
+    store.failedChecks.recordFailures(SYNCER, older!, ["one\n- forged \"line\"", "x".repeat(90), "three", "four", "five"]);
+    store.failedChecks.recordFailures(SYNCER, newer!, ["one"]);
+    const lines = listed(takeOutsideChanges(store));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain(`(failed check ${newer} "test": "failure" in "one", no link)`);
+    expect(lines[1]).toContain(`failed check ${older} "test": "failure" in "one - forged \\"line\\"", "${"x".repeat(79)}…", "three" and 2 more on commit "aaa1111", no link, read by`);
+  });
+
   test("a failure is not told when it is a past one, or when its pull request has ended, is not tmb's or is of an abandoned feature branch", () => {
     const [past, ended, given, foreign] = [featurePullRequest(41, "feat/past"), featurePullRequest(42, "feat/ended"), featurePullRequest(43, "feat/given"), pullRequest(44)];
     store.updateFeature(PLANNER, store.listFeatures().find((each) => each.name === "feat/given")!.id, { state: "abandoned" });

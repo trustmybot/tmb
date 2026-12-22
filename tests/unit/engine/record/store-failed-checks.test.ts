@@ -106,6 +106,31 @@ describe("failed checks", () => {
     expect(peek(snapshot)).toEqual(before);
   });
 
+  test("the names of what failed inside are null until read, kept once by one event, empty when none, and a rebuild gives them back", () => {
+    const s = (store = openTestStore());
+    const [id, other] = [pullRequest(s, 1), pullRequest(s, 2)];
+    s.recordFailedChecks(SYNCER, id, [check("CR1"), check("CR2", { endedAt: "2026-12-22T10:00:00Z" }), check("SC1", { failures: [] })]);
+    s.recordFailedChecks(SYNCER, other, [check("CR3", { endedAt: "2026-12-20T10:00:00Z" })]);
+    const [first, second, status] = s.listFailedChecks(id);
+    expect([first!.failures, status!.failures]).toEqual([null, []]);
+    const unread = (pullRequest?: string) => s.failedChecks.unreadFailures("github.com/o/r", pullRequest).map((each) => each.remoteId);
+    expect(unread()).toEqual(["CR2", "CR1", "CR3"]);
+    expect(unread("P2")).toEqual(["CR3"]);
+    expect(s.failedChecks.unreadFailures("github.com/o/other")).toEqual([]);
+
+    s.failedChecks.recordFailures(SYNCER, first!.id, ["a > b", "c"]);
+    s.failedChecks.recordFailures(SYNCER, second!.id, []);
+    expect(unread()).toEqual(["CR3"]);
+    const events = s.history(first!.id);
+    expect(events.map((each) => each.type)).toEqual(["created", "updated"]);
+    s.failedChecks.recordFailures(SYNCER, first!.id, ["other"]);
+    expect(s.history(first!.id)).toEqual(events);
+    const before = peek(snapshot);
+    s.rebuildProjections();
+    expect(peek(snapshot)).toEqual(before);
+    expect(s.listFailedChecks(id).map((each) => each.failures)).toEqual([["a > b", "c"], [], []]);
+  });
+
   test("the rows stay when the pull request passes, and a rebuild from the events gives them back", () => {
     const s = (store = openTestStore());
     const id = pullRequest(s, 1);
