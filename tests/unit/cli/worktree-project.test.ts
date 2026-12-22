@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-setDefaultTimeout(60_000);
+setDefaultTimeout(30_000);
 
 const CLI = path.resolve(import.meta.dir, "../../../src/cli/index.ts");
 
