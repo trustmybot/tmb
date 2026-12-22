@@ -707,7 +707,7 @@ One row per pull request, made when tmb opens the pull request, linked to the fe
 | `task_id` | TEXT | nullable | FK → `tasks.id`. At most one of `feature_id` and `task_id` is set; a teammate's pull request has neither |
 | `author` | TEXT | nullable | The remote account that opened it. NULL when tmb opened it |
 | `closes` | TEXT | NOT NULL | A JSON list of the numbers of the issues it closes, such as `[12, 15]`. Default `'[]'` |
-| `closes_read` | INTEGER | nullable | 1 once a read gave its closing issues, so an empty `closes` means it closes none. NULL means not read yet, or GitHub did not give the list |
+| `closes_read` | INTEGER | nullable | 1 once a read gave its closing issues, so an empty `closes` means it closes none. NULL means not read yet, or GitHub did not give the list. 0 once the pull request changed and the list could not be read again |
 | `remote_created_at` | TEXT | nullable | When it was opened on the remote. NULL until the syncer reads it |
 | `head_remote` | TEXT | nullable | The remote repository its branch is in, as text. It differs from `remote` for a fork |
 | `state` | TEXT | NOT NULL | `open`, `merged` or `closed` |

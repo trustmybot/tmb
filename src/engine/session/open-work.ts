@@ -22,7 +22,10 @@ function openIssues(store: Store, max: number, areas: readonly string[]): string
   const open = store.listIssues({ state: "open" }).reverse();
   if (areas.length === 0) return open.length === 0 ? "No open issues." : issueList(store, max, open);
   const counted = labelReader(store, readSettings(store));
-  const owned = open.filter((issue) => inAreas(counted(String(store.mirror.rowOf("issue", issue.id)!.repo_id), issue.labels), areas));
+  const owned = open.filter((issue) => {
+    const repoId = String(store.mirror.rowOf("issue", issue.id)!.repo_id);
+    return inAreas(counted(repoId, issue.labels), counted(repoId, areas));
+  });
   const others = open.length - owned.length;
   const parts = [
     `This session owns ${areas.map(oneLineText).join(", ")}. Start from its open issues below. File a problem outside it under its own area, and leave it to that area's session.`,

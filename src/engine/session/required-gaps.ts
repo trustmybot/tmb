@@ -81,7 +81,7 @@ function ownedNumbers(store: Store, areas: readonly string[], counted: CountedLa
   const numbers = new Set<string>();
   for (const issue of store.listIssues()) {
     const row = store.mirror.rowOf("issue", issue.id)!;
-    if (!inAreas(counted(String(row.repo_id), issue.labels), areas)) continue;
+    if (!inAreas(counted(String(row.repo_id), issue.labels), counted(String(row.repo_id), areas))) continue;
     const number = ISSUE_NUMBER.exec(String(row.remote_url ?? ""))?.[1];
     if (number !== undefined) numbers.add(`${row.repo_id}#${number}`);
   }
@@ -103,14 +103,14 @@ function gaps(store: Store, settings: Settings, areas: readonly string[]): Gap[]
     const row = store.mirror.rowOf("issue", issue.id)!;
     if (row.remote_gone_at !== null) continue;
     const labels = counted(String(row.repo_id), issue.labels);
-    if (areas.length > 0 && hasArea(labels) && !inAreas(labels, areas)) continue;
+    if (areas.length > 0 && hasArea(labels) && !inAreas(labels, counted(String(row.repo_id), areas))) continue;
     const link = issueRefOf(row.remote_url as string | null) === null ? issue.id : String(row.remote_url);
     add(row, () => `${link} ${quoted(issue.title)}`, lacking(requiredFor(store, settings, row), issueFacts(store, row, counted)));
   }
   const owned = areas.length === 0 ? null : ownedNumbers(store, areas, counted);
   for (const pullRequest of store.openPullRequests()) {
     const row = store.mirror.rowOf("pull_request", pullRequest.id)!;
-    if (owned !== null && !inAreas(labelsOf(row, counted) ?? [], areas) && !(list(row.closes) ?? []).some((number) => owned.has(`${row.repo_id}#${number}`))) continue;
+    if (owned !== null && !inAreas(labelsOf(row, counted) ?? [], counted(String(row.repo_id), areas)) && !(list(row.closes) ?? []).some((number) => owned.has(`${row.repo_id}#${number}`))) continue;
     add(row, () => `${String(row.url)} ${pullRequestTitle(store, row, pullRequest.title)}`, lacking(requiredFor(store, settings, row), pullRequestFacts(store, row, counted)));
   }
   return found.sort((a, b) => b.opened.localeCompare(a.opened));

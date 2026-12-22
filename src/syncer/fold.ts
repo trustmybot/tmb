@@ -418,6 +418,8 @@ export class Folder {
     const featureId = held !== null && held.feature_id !== null ? String(held.feature_id) : opener.featureId;
     const taskId = held !== null && held.task_id !== null ? String(held.task_id) : opener.taskId;
     const details = this.details.get(pullRequest.remoteId);
+    // A closing list read before this change no longer stands unless it was read again.
+    const stale = held?.closes_read === 1 && held.remote_updated_at !== pullRequest.remoteUpdatedAt && details?.closes === undefined;
     this.put(
       "pull_request",
       pullRequest,
@@ -428,6 +430,7 @@ export class Folder {
         draft: pullRequest.draft,
         head_commit: pullRequest.headCommit,
         head_remote: pullRequest.headRemote,
+        ...(stale ? { closes_read: false } : {}),
         ...(details === undefined ? {} : detailColumns(details)),
         ...this.sidebarColumns(pullRequest),
         ...openedOnRemote(pullRequest),

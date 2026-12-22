@@ -86,6 +86,26 @@ describe("whether a pull request's closing list was read", () => {
   });
 });
 
+describe("a closing list read once", () => {
+  test("is not read any more once the pull request changes and the list cannot be read", () => {
+    withStore((store) => {
+      writeSetting(store, { kind: "human" }, "required", { development: true });
+      const lacks = () => pullRequestLacks(store, PULL.url);
+      const read = new Map([["P1", toDetails({ id: "P1", state: "OPEN", closingIssuesReferences: { nodes: [] }, reviewDecision: null })!]]);
+      new Folder(store, ".").fold(changes({ pullRequests: [PULL] }), read);
+      // An unchanged one keeps what was read, though this ask gave nothing.
+      new Folder(store, ".").fold(changes({ pullRequests: [PULL] }));
+      expect(lacks()).toEqual(["development"]);
+      new Folder(store, ".").fold(changes({ pullRequests: [{ ...PULL, remoteUpdatedAt: "2026-11-29T00:00:00Z" }] }));
+      expect(lacks()).toEqual([]);
+      store.rebuildProjections();
+      expect(lacks()).toEqual([]);
+      new Folder(store, ".").settle([{ kind: "pull_request", remoteId: "P1", close: false }], read);
+      expect(lacks()).toEqual(["development"]);
+    });
+  });
+});
+
 describe("rows held before the values were read", () => {
   test("an open pull request is asked for its closing list though the remote shows it unchanged", () => {
     withStore((store) => {

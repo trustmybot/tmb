@@ -131,6 +131,9 @@ describe("a mapped label", () => {
     expect(missingRequiredSection(store, ["area/cli"])(20)).not.toContain("issues/1");
     expect(openWork(store, 20, undefined, ["area/billing"])).toContain("remote 1");
     expect(openWork(store, 20, undefined, ["area/cli"])).toContain("No open issues in its areas.");
+    // Owning the project's own label is owning its target, named as the Human gave it.
+    expect(missingRequiredSection(store, ["Billing Bug"])(20)).toBe(owned);
+    expect(openWork(store, 20, undefined, ["Billing Bug"])).toBe(openWork(store, 20, undefined, ["area/billing"]).replace("owns area/billing", "owns Billing Bug"));
   });
 });
 
