@@ -28,6 +28,7 @@ const OPTIONS: IssueOptions = {
   forms_problem: null,
   milestones: [],
   types: [],
+  assignees: [],
   label_groups: [
     { name: "status", at_most: 1, labels: [{ name: "status/blocked", description: "" }] },
     { name: "area", at_most: null, labels: [{ name: "area/tests", description: "" }] },

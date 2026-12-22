@@ -24,6 +24,9 @@ function tzOffsetOf(req: Request): number {
 /** What the New issue form sends to issue_create. */
 const NEW_ISSUE_FIELDS = ["title", "body", "form", "fields", "repo", "milestone", "priority", "type", "labels"];
 
+/** What the issue page sends to issue_update; `labels` and `assignees` each replace the list. */
+const EDITED_ISSUE_FIELDS = ["title", "body", "milestone", "labels", "assignees", "type", "priority", "link", "unlink"];
+
 type Handler = (req: RouteRequest) => Response | Promise<Response>;
 
 /**
@@ -74,7 +77,7 @@ export class DashboardRoutes {
         GET: this.read((req) => issueOptions(this.store, this.actor, this.context, q, this.repoOf(req))),
         POST: this.write((_, body) => OPERATIONS.issue_create.run(this.store, this.actor, pick(body, NEW_ISSUE_FIELDS), this.context), { create: true }),
       },
-      "/api/issues/:id": this.read((req) => q.issueDetail(req.params.id!)),
+      "/api/issues/:id": this.read((req) => refreshed(() => q.issueDetail(req.params.id!))),
       "/api/milestones": this.read((req) => q.milestones(this.repoOf(req))),
       "/api/milestones/:id": this.read((req) => q.milestoneDetail(req.params.id!)),
       "/api/tasks": this.read((req) => refreshed(() => q.tasks(this.repoOf(req)))),
@@ -126,7 +129,7 @@ export class DashboardRoutes {
       "/api/graph/databases": this.graph.route((graph) => graph.databases()),
       "/api/graph/database": this.graph.route((graph, req) => graph.diagram(param(req, "name")?.trim() || undefined)),
       "/api/issues/:id/edit": {
-        POST: this.write((id, body) => update(id, pick(body, ["title", "body", "milestone"])), { fresh: true }),
+        POST: this.write((id, body) => update(id, pick(body, EDITED_ISSUE_FIELDS)), { fresh: true }),
       },
       "/api/issues/:id/comment": {
         POST: this.write((id, body) => OPERATIONS.issue_note.run(this.store, this.actor, { issue_id: id, kind: body.kind ?? "note", body: body.body }), { fresh: false }),

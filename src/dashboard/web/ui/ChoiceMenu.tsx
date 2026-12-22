@@ -16,17 +16,19 @@ export interface Choice {
 export interface ChoiceMenuProps {
   /** What is being chosen, read out with the control; the caller shows it as the field's caption. */
   label: string;
-  /** Said while nothing is chosen, and in a single choice the entry that chooses nothing. */
-  none: string;
+  /** Said while nothing is chosen, and in a single choice the entry that chooses nothing; left out when one value is always chosen. */
+  none?: string;
   options: readonly Choice[];
   chosen: readonly string[];
   /** Several values can be chosen, and the menu stays open. */
   multi?: boolean;
+  /** Open from the start, as when the menu appears because the person asked to edit. */
+  defaultOpen?: boolean;
   onChange: (values: string[]) => void;
 }
 
-export function ChoiceMenu({ label, none, options, chosen, multi = false, onChange }: ChoiceMenuProps) {
-  const [open, setOpen] = useState(false);
+export function ChoiceMenu({ label, none, options, chosen, multi = false, defaultOpen = false, onChange }: ChoiceMenuProps) {
+  const [open, setOpen] = useState(defaultOpen);
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -78,7 +80,7 @@ export function ChoiceMenu({ label, none, options, chosen, multi = false, onChan
   };
   const nameOf = (value: string) => options.find((o) => o.value === value)?.name ?? value;
   const entries: { key: string; name: string; hint?: string; value: string | null; checked: boolean }[] = [
-    ...(multi ? [] : [{ key: '', name: none, value: null, checked: chosen.length === 0 }]),
+    ...(multi || none === undefined ? [] : [{ key: '', name: none, value: null, checked: chosen.length === 0 }]),
     ...options.map((o) => ({ key: `=${o.value}`, name: o.name, hint: o.hint, value: o.value, checked: chosen.includes(o.value) })),
   ];
   return (

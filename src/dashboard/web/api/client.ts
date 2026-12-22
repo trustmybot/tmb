@@ -34,8 +34,34 @@ export interface AttentionEntry {
 /** GET /api/live-activity: a run as /api/runs answers it, marked running while the record has no end for it. */
 export type ActivityRun = Row & { running: boolean };
 
+/** How one issue links to another: the other is its parent, blocks it, or is the issue it duplicates. */
+export type IssueLinkKind = 'parent' | 'blocked_by' | 'duplicate_of';
+
+/** The issue at the other end of a live link; `stage` is what a blocked_by link blocks, null when not recorded. */
+export interface LinkedIssue {
+  kind: IssueLinkKind;
+  stage: string | null;
+  id: string;
+  title: string;
+  state: string;
+}
+
+/** A pull request of an issue; `checks` is the remote's own word for its checks, null when not recorded. */
+export interface IssuePullRequest {
+  id: string;
+  url: string;
+  state: string;
+  draft: boolean;
+  checks: string | null;
+}
+
 export interface IssueDetail {
   issue: Row;
+  /** The repo's path in the project, `.` for the project folder; null when the issue names none. */
+  repo: string | null;
+  /** `links` are the issue's own; `linked` are those other issues hold to it, such as a sub-issue's parent link. */
+  relationships: { links: LinkedIssue[]; linked: LinkedIssue[] };
+  pull_requests: IssuePullRequest[];
   comments: Row[];
   decision_in_force: string | null;
   tasks: Row[];
@@ -572,13 +598,15 @@ export interface IssueForm {
   fields: IssueFormField[];
 }
 
-/** GET /api/issues/new: what a new issue in the repo can name. */
+/** GET /api/issues/new: what an issue in the repo can name. */
 export interface IssueOptions {
   forms: IssueForm[];
   /** Why the repo's forms could not be read, or null. */
   forms_problem: string | null;
   milestones: { title: string; state: string }[];
   types: string[];
+  /** The names the repo's issues are assigned to. */
+  assignees: string[];
   label_groups: { name: string; at_most: number | null; labels: { name: string; description: string }[] }[];
   /** The group that holds the engine's triage mark, or null when the project's labels have none. */
   triage_group: string | null;

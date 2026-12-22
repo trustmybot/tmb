@@ -126,7 +126,7 @@ describe("the route", () => {
     const { status, body } = await create(one, { title: "From the route", body: "Text", milestone: "v-route", created_by: { kind: "tmb" } });
     expect(status).toBe(200);
     const { issue } = await get<IssueDetail>(one, `issues/${String(body.id)}`);
-    expect(issue).toMatchObject({ title: "From the route", body: "Text", milestone: "v-route", author: "human", created_by: { kind: "human" }, labels: JSON.stringify(["status/triage"]) });
+    expect(issue).toMatchObject({ title: "From the route", body: "Text", milestone: "v-route", author: "human", created_by: { kind: "human" }, labels: ["status/triage"] });
     expect((await get<IssueOptions>(one, "issues/new")).milestones.map((m) => m.title)).toContain("v-route");
   });
 
@@ -177,7 +177,7 @@ describe("the form", () => {
     expect(ready.text).toContain("Saving creates the milestone v9");
     expect(ready.text).not.toContain("marked for triage");
     const { issue } = await get<IssueDetail>(one, `issues/${createdId(views.at(-1)!)}`);
-    expect(issue).toMatchObject({ title: "[Bug] It broke", type: "Bug", priority: "high", milestone: "v9", author: "human", labels: JSON.stringify(["area/tests"]) });
+    expect(issue).toMatchObject({ title: "[Bug] It broke", type: "Bug", priority: "high", milestone: "v9", author: "human", labels: ["area/tests"] });
     expect(issue.body).toBe("### What went wrong\n\nThe page is blank\n\n### Impact\n\nCosmetic\n\n### Hosts\n\nMac, Linux\n\n### Checks\n\n- [x] No secrets");
   });
 
@@ -201,7 +201,7 @@ describe("the form", () => {
   test("a required field left empty does not stop the save, and the engine marks the issue for triage", async () => {
     const views = await page(one, "#/issues", [{ click: "New issue" }, { wait: "What went wrong" }, { type: "Title", text: "Half filled" }, { click: "High" }, { menu: "Labels", pick: "area/tests" }, { click: "Create issue" }, { wait: "Issue Detail" }]);
     const { issue } = await get<IssueDetail>(one, `issues/${createdId(views.at(-1)!)}`);
-    expect(issue.labels).toBe(JSON.stringify(["area/tests", "status/triage"]));
+    expect(issue.labels).toEqual(["area/tests", "status/triage"]);
   });
 
   test("in a workspace the repo must be chosen, and the form then has that repo's own values", async () => {

@@ -171,6 +171,22 @@ LEFT JOIN (SELECT l.target_id, count(*) AS total, count(*) FILTER (WHERE c.state
 const ISSUE_SQL = "SELECT i.*, r.url AS remote, m.title AS milestone FROM issues i LEFT JOIN remotes r ON r.id = i.remote LEFT JOIN milestones m ON m.id = i.milestone_id";
 const COMMENT_SQL = "SELECT d.*, r.url AS remote FROM comments d LEFT JOIN remotes r ON r.id = d.remote";
 
+/**
+ * The pull requests of an issue: those of its tasks and their feature branches, and those that close
+ * it by its number on the same remote. With issue sync off, a merge tmb finds itself is written on
+ * the feature branch alone, so its newest pull request then reads as merged too.
+ */
+const ISSUE_PULL_REQUEST_SQL = `
+SELECT p.id, p.url, p.draft, p.checks,
+  CASE WHEN p.state = 'open' AND f.state = 'merged' AND p.id = (SELECT max(n.id) FROM pull_requests n WHERE n.feature_id = f.id) THEN 'merged' ELSE p.state END AS state
+FROM pull_requests p
+JOIN issues i ON i.id = ?
+LEFT JOIN features f ON f.id = p.feature_id
+WHERE p.task_id IN (SELECT t.id FROM tasks t WHERE t.issue_id = i.id)
+  OR p.feature_id IN (SELECT t.feature_id FROM tasks t WHERE t.issue_id = i.id)
+  OR (p.remote = i.remote AND EXISTS (SELECT 1 FROM json_each(p.closes) c WHERE i.remote_url LIKE '%/issues/' || c.value))
+ORDER BY p.id`;
+
 const TASK_COLUMNS = `
 SELECT t.id, t.issue_id, i.title AS issue_title, t.title, t.spec, t.state, t.kind, t.branch, t.worktree,
   t.base_commit, t.commit_sha, t.feature_id, f.name AS feature_name, f.state AS feature_state, (SELECT p.url FROM pull_requests p WHERE p.feature_id = f.id ORDER BY p.id DESC LIMIT 1) AS feature_pr_url, t.review_mode, t.push_result,
@@ -592,12 +608,13 @@ export class RecordQueries {
     return this.allIn(repo, ISSUE_LIST_SQL, ISSUE_IN_REPO, [], "ORDER BY i.id").map((r) => shape(r, { labels: [], assignees: [] }));
   }
 
-  /** What a new issue can name in `repo`: its milestones, each with whether it is open, closed or gone from the remote, and the types its issues use. */
-  issueChoices(repo?: string): { milestones: Row[]; types: string[] } {
+  /** What an issue can name in `repo`: its milestones, each with whether it is open, closed or gone from the remote, and the types and assignees its issues use. */
+  issueChoices(repo?: string): { milestones: Row[]; types: string[]; assignees: string[] } {
     const state = "CASE WHEN m.remote_gone_at IS NULL THEN m.state ELSE 'gone' END AS state";
     return {
       milestones: this.allIn(repo, `SELECT m.title, ${state} FROM milestones m`, `m.repo_id = ${CHOSEN_ID}`, [], "ORDER BY m.title"),
       types: this.allIn(repo, "SELECT DISTINCT i.type FROM issues i", ISSUE_IN_REPO, ["i.type <> ''"], "ORDER BY i.type").map((r) => String(r.type)),
+      assignees: this.allIn(repo, "SELECT DISTINCT a.value AS name FROM issues i, json_each(i.assignees) a", ISSUE_IN_REPO, [], "ORDER BY lower(a.value), a.value").map((r) => String(r.name)),
     };
   }
 
@@ -618,12 +635,26 @@ export class RecordQueries {
     const comments = this.all(`${COMMENT_SQL} WHERE d.issue_id = ? ORDER BY d.id`, id).map((r) => shape(r));
     const decision = [...comments].reverse().find((d) => d.kind === "decision") ?? null;
     return {
-      issue: shape(issue),
+      issue: shape(issue, { labels: [], assignees: [] }),
+      repo: (this.db.query("SELECT path FROM repos WHERE id = ?").get(issue.repo_id as string | null) as { path: string } | null)?.path ?? null,
+      relationships: this.relationships(id),
+      pull_requests: this.all(ISSUE_PULL_REQUEST_SQL, id).map((r) => ({ ...r, draft: r.draft === 1 })),
       comments,
       decision_in_force: decision?.id ?? null,
       tasks: this.all(`${TASK_SQL} WHERE t.issue_id = ? ORDER BY t.id`, id).map(taskRow),
       milestones: this.all("SELECT DISTINCT m.title AS milestone FROM issues i JOIN milestones m ON m.id = i.milestone_id ORDER BY m.title").map((r) => r.milestone),
     };
+  }
+
+  /** The issues linked to this one by live links, each group oldest link first; `links` are its own, `linked` those other issues hold to it. */
+  private relationships(id: string): { links: Row[]; linked: Row[] } {
+    const read = (own: string, other: string) =>
+      this.all(
+        `SELECT l.kind, l.stage, i.id, i.title, i.state FROM issue_links l JOIN issues i ON i.id = l.${other}
+          WHERE l.${own} = ? AND l.removed_at IS NULL ORDER BY l.id`,
+        id,
+      );
+    return { links: read("issue_id", "target_id"), linked: read("target_id", "issue_id") };
   }
 
   tasks(repo?: string): Row[] {

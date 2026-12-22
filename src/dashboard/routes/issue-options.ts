@@ -1,6 +1,6 @@
-// What the page's New issue form offers for one repo: its issue forms, as the engine's
-// issue_form_list reads them, its milestones, the types its issues use, and the labels issue_create
-// takes there.
+// What the page's New issue form and issue sidebar offer for one repo: its issue forms, as the
+// engine's issue_form_list reads them, its milestones, the types and assignees its issues use, and
+// the labels issue_create takes there.
 import { existsSync } from "node:fs";
 import { type Actor, AREA_GROUP, graphDbPath, HandlerError, labelListInForce, listAreas, openGraphDbReadOnly, type OperationContext, OPERATIONS, readSettings, resolveRepo, type Store } from "../../engine/index.ts";
 import type { RecordQueries } from "../record/index.ts";

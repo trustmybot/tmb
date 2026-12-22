@@ -1,14 +1,14 @@
-// Creates an issue on the dashboard's Issues page as a person would, against a running server and in
+// Creates an issue on the dashboard's Issues page, or changes one in its page's sidebar, as a person would, against a running server and in
 // a process of its own, as render-page.ts does, and prints what the page showed at each step as JSON.
 //
 // Usage: bun new-issue-render.ts <base url> <hash> '<actions as JSON>'
-// An action clicks the control of that name, picks a menu's entry, types into the field of that
+// An action clicks the control of that name (its label, or its text), picks a menu's entry, types into the field of that
 // caption, ticks a box, or waits for a text; each is followed by a view of the page.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
 export type NewIssueAction = { click: string } | { menu: string; pick: string } | { type: string; text: string } | { tick: string } | { wait: string };
-export type NewIssueView = { hash: string; text: string; alerts: string[]; selects: number; saveDisabled: boolean | null; values: Record<string, string>; menus: Record<string, string[]> };
+export type NewIssueView = { hash: string; text: string; alerts: string[]; selects: number; saveDisabled: boolean | null; values: Record<string, string>; menus: Record<string, string[]>; sections: Record<string, string> };
 
 type El = {
   textContent: string | null;
@@ -52,12 +52,12 @@ async function main(): Promise<void> {
     const label = all("label").find((l) => (el.id !== "" && l.getAttribute("for") === el.id) || l.querySelector("input, textarea") === el);
     return el.getAttribute("aria-label") ?? text(label?.getAttribute("for") ? label : (label?.querySelector("span") ?? el));
   };
-  const fields = () => all("form[aria-label='New issue'] input:not([type=checkbox]), form[aria-label='New issue'] textarea");
+  const fields = () => all("form[aria-label='New issue'] input:not([type=checkbox]), form[aria-label='New issue'] textarea, [data-sidebar-section] input");
   const menu = (label: string) => all("[data-choice-menu]").find((el) => el.getAttribute("data-choice-menu") === label);
   const names = (el: El) => Array.from(el.querySelectorAll("[role^=menuitem]"), text);
 
   const act = async (action: NewIssueAction): Promise<void> => {
-    if ("click" in action) (await until(`the button ${action.click}`, () => all("button").find((b) => text(b) === action.click && !b.disabled))).click();
+    if ("click" in action) (await until(`the button ${action.click}`, () => all("button").find((b) => (b.getAttribute("aria-label") ?? text(b)) === action.click && !b.disabled))).click();
     else if ("menu" in action) {
       const at = await until(`the menu ${action.menu}`, () => menu(action.menu));
       at.querySelector("button")!.click();
@@ -84,6 +84,7 @@ async function main(): Promise<void> {
       saveDisabled: all("button[type=submit]").find((b) => text(b) === "Create issue")?.disabled ?? null,
       values: Object.fromEntries(fields().map((el) => [captionOf(el), el.value])),
       menus: Object.fromEntries(all("[data-choice-menu]").map((el) => [el.getAttribute("data-choice-menu"), names(el)])),
+      sections: Object.fromEntries(all("[data-sidebar-section]").map((el) => [el.getAttribute("data-sidebar-section"), text(el)])),
     });
   }
   process.stdout.write(JSON.stringify(views));
