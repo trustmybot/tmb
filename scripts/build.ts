@@ -69,6 +69,13 @@ export type CompileSpec = {
 };
 
 /**
+ * What a compiled tmb loads from the folder it starts in: nothing. That folder is whatever repo the user
+ * is in, and Bun's standalone runtime would otherwise read its bunfig.toml and .env (both on by default;
+ * tsconfig.json and package.json are off by default, and set so here to stay off).
+ */
+const NO_RUNTIME_CONFIG = { autoloadBunfig: false, autoloadDotenv: false, autoloadTsconfig: false, autoloadPackageJson: false };
+
+/**
  * The Bun.build options for every tmb executable: the CLI entry point, the dashboard's Tailwind styles,
  * and the TypeScript compiler's process script, which the compiled tmb has no node_modules to find.
  * Release builds, the CI chain and the update scenario all compile through these, so none can lack one.
@@ -78,7 +85,7 @@ export function compileOptions(spec: CompileSpec): Bun.BuildConfig {
   if (spec.version) define.TMB_VERSION = JSON.stringify(spec.version);
   return {
     entrypoints: [path.join(root, "src", "cli", "index.ts")],
-    compile: { outfile: spec.outfile, ...(spec.target ? { target: `bun-${spec.target}` as Bun.Build.CompileTarget } : {}) },
+    compile: { outfile: spec.outfile, ...NO_RUNTIME_CONFIG, ...(spec.target ? { target: `bun-${spec.target}` as Bun.Build.CompileTarget } : {}) },
     minify: true,
     define,
     ...(spec.target ? { external: codeGraphExternals(spec.target) } : {}),

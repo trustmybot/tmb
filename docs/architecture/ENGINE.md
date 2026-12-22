@@ -194,6 +194,13 @@ flowchart TD
 - **Edge case 1.** The script starts in its own folder, so the built-in runtime reads no `bunfig.toml` or `.env` of the repo being indexed.
 - **Edge case 2.** Windows has no built-in runtime, since a script cannot be named `bun.exe`. With neither Node.js nor Bun there, TypeScript and JavaScript calls are resolved by name, and the warning says to install one.
 
+### What a compiled tmb loads from its folder
+
+**A compiled tmb's runtime loads no configuration from the folder it starts in: no `bunfig.toml`, `.env`, `tsconfig.json` or `package.json`.** That folder is a repo's, and tmb is configured only through its own settings and the environment it is started with. The compile options of every build say so (`scripts/build.ts`).
+
+- **Example.** A repo's `.env` sets `TMB_STATE_DIR`; tmb started there keeps the state folder it had.
+- **Edge case.** tmb run from source with `bun` is Bun's own program, which reads the folder's `bunfig.toml` and `.env`.
+
 ### What tmb writes, and where
 
 **tmb writes only its own entries, only where the Human ran it.**
