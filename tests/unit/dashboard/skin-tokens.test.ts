@@ -305,7 +305,7 @@ describe("the dashboard has one green, the logo's teal", () => {
     }
     const { statusSeries } = await import(path.join(WEB, "views", "insights", "mappings.ts"));
     const { seriesLooks } = await import(path.join(WEB, "ui", "charts", "series.ts"));
-    const bar = seriesLooks(["passed", "failed", "not_run"].map(statusSeries)) as { pattern: string; tone: string }[];
+    const bar = seriesLooks(["passed", "failed", "not_run"].map((key, slot) => statusSeries(key, slot))) as { pattern: string; tone: string }[];
     expect(bar.map((s) => [s.tone, s.pattern])).toEqual([["ok", "solid"], ["bad", "hatch"], ["warn", "dots"]]);
   });
 });

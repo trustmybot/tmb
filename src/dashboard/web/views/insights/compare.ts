@@ -135,8 +135,8 @@ type ComparedBucket = InsightCompare['period1']['buckets'][number];
 
 /** The chart's two series, named with their days; Period 1 first, so it takes the solid pattern and Period 2 the hatch. */
 export const periodSeries = (read: Pick<Periods, 'period1' | 'period2'>): Series[] => [
-  { key: SERIES_PERIOD_1, label: `${PERIOD_1}, ${spanWords(read.period1.from, read.period1.to)}` },
-  { key: SERIES_PERIOD_2, label: `${PERIOD_2}, ${spanWords(read.period2.from, read.period2.to)}` },
+  { key: SERIES_PERIOD_1, label: `${PERIOD_1}, ${spanWords(read.period1.from, read.period1.to)}`, slot: 0 },
+  { key: SERIES_PERIOD_2, label: `${PERIOD_2}, ${spanWords(read.period2.from, read.period2.to)}`, slot: 1 },
 ];
 
 /** Whether any run or main session of the period was measured. */

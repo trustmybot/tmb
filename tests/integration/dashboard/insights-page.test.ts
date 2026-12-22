@@ -1,6 +1,6 @@
 // The Insights page and the Overview's two small charts, rendered against `tmb dashboard` over a
-// record this file prepares, its times counted back from today: the dock's entry, the seven
-// sections with the values the reads return, the period and the role, model and effort filters in
+// record this file prepares, its times counted back from today: the dock's entry, the six
+// sections behind their tabs with the values the reads return, the old section links, the period and the role, model and effort filters in
 // the address and on every read, a refused From and To, the not-measured notes, the no-data text,
 // and a failing read beside cards that keep working.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -24,7 +24,12 @@ const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const DAY_MS = 86_400_000;
 const CHOSEN = '[aria-label="Charts over time by"] [aria-checked="true"]';
 const READS = ["tokens", "time", "quality", "throughput", "tools", "outcomes", "checks"];
-const SECTIONS = ["Tokens", "Time", "Throughput", "Tools", "Outcomes", "Quality", "Flow", "Checks"];
+const SECTIONS = ["Summary", "Work mix", "Models", "Prompts", "Quality", "Flow"];
+const TAB_KEYS = ["summary", "work-mix", "models", "prompts", "quality", "flow"];
+const TABS = "[data-insights-tabs] a";
+const CURRENT_TAB = '[data-insights-tabs] a[aria-current="page"]';
+const HEADING = "[data-insights-section] > h2";
+const CARDS = "[data-insights-card]";
 
 const dayBack = (daysAgo: number) => new Date(Date.now() - daysAgo * DAY_MS).toISOString().slice(0, 10);
 const at = (daysAgo: number, time: string) => `${dayBack(daysAgo)}T${time}:00.000Z`;
@@ -115,99 +120,130 @@ const words = (step: RenderedStep) => `${step.text}\n${step.labels.join("\n")}`;
 const insightReads = (step: RenderedStep, name: string) => step.reads.filter((url) => url.includes(`/api/insights/${name}?`));
 
 describe("the Insights page", () => {
-  let page: RenderedStep | undefined;
-  let wide: RenderedStep | undefined;
+  const steps: RenderedStep[] = [];
+  let models: RenderedStep;
+  let quality: RenderedStep;
+  let flow: RenderedStep;
 
   beforeAll(() => {
-    [page, wide] = render([
-      { hash: "#/insights?by=day", texts: [...SECTIONS, "Calls per tool", "Bash", "Run duration: worker", "No data in the last 30 days", "max turns"] },
-      { hash: "#/insights?days=90", texts: ["bun test", "bun run lint"] },
-    ]);
+    steps.push(
+      ...render([
+        { hash: "#/insights?by=day", texts: ["Summary shows two periods side by side"], selectors: [HEADING, CURRENT_TAB, TABS] },
+        { hash: "#/insights/work-mix?by=day", texts: ["Most expensive tasks", "Output tokens per closed issue"], selectors: [HEADING, CURRENT_TAB, CARDS] },
+        { hash: "#/insights/models?by=day", texts: ["Calls per tool", "Bash", "Run duration: worker"], selectors: [HEADING, CURRENT_TAB, CARDS] },
+        { hash: "#/insights/prompts?by=day", texts: ["The charts of this section come next"], selectors: [HEADING, CURRENT_TAB, CARDS] },
+        { hash: "#/insights/quality?by=day", texts: ["max turns", "Pass rates"], selectors: [HEADING, CURRENT_TAB, CARDS] },
+        { hash: "#/insights/flow?by=day", texts: ["Slowest check commands", "No data in the last 30 days"], selectors: [HEADING, CURRENT_TAB, CARDS] },
+      ]),
+    );
+    [models, quality, flow] = [steps[2]!, steps[4]!, steps[5]!];
   });
 
-  test("the dock lists Insights right after Overview, and the page shows its seven sections in order", () => {
-    const text = page!.text;
+  test("the dock lists Insights right after Overview, and the tabs name its six sections, each open at its own address", () => {
+    const text = steps[0]!.text;
     const dock = text.slice(text.lastIndexOf("Overview"));
     const order = ["Overview", "Insights", "Issues", "Tasks", "Runs & Gates", "Code Graph"].map((name) => dock.indexOf(name));
     expect(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1]!))).toBe(true);
-    const at = SECTIONS.map((s) => text.indexOf(`${s}`, text.indexOf("weeks from Monday")));
-    expect(at.every((i) => i >= 0)).toBe(true);
-    expect(page!.labels).toContain("Period");
-    expect(page!.text).toContain("Last 30 Days");
-    expect(page!.text).toContain("Custom Dates");
+    expect(steps[0]!.found[TABS]).toEqual(SECTIONS);
+    expect(steps.map((s) => s.found[HEADING])).toEqual(SECTIONS.map((title) => [title]));
+    expect(steps.map((s) => s.found[CURRENT_TAB])).toEqual(SECTIONS.map((title) => [title]));
+    expect(steps.map((s) => s.found[CARDS]?.length ?? 0)).toEqual([0, 2, 9, 0, 9, 5]);
+    expect(steps[0]!.labels).toContain("Period");
+    expect(steps[0]!.text).toContain("Last 30 Days");
+    expect(steps[0]!.text).toContain("Custom Dates");
   });
 
-  test("each read is called with the default 30 days and the browser's time zone offset", () => {
+  test("only the open section's reads are fetched, each with the default 30 days and the browser's time zone offset", () => {
+    const names = (step: RenderedStep) => new Set(step.reads.flatMap((url) => /\/api\/insights\/([\w-]+)\?/.exec(url)?.[1] ?? []));
+    const added = steps.map((step, i) => [...names(step)].filter((name) => i === 0 || !names(steps[i - 1]!).has(name)).sort());
+    expect(added).toEqual([["filters"], ["flow", "quality"], ["time", "tokens", "tools"], [], ["outcomes"], ["checks", "throughput"]]);
     for (const name of READS) {
-      const urls = insightReads(page!, name);
+      const urls = insightReads(flow, name);
       expect(urls.length).toBeGreaterThan(0);
       for (const url of urls) expect(url).toContain(`days=30&tz_offset=${PAGE_TZ_OFFSET}`);
     }
   });
 
-  test("main session attribution is visible in Insights and Overview", () => {
-    expect(words(page!)).toContain("Main session · planner · planner-model");
+  test("a tab keeps the period, the baseline, the filters and the repo of the address and drops the card a link named", () => {
+    const query = "days=7&compare=1&p1_days=30&by=day&role=worker&model=opus&effort=high";
+    const [step] = render([{ hash: `#/insights/models?${query}&section=calls-per-tool`, texts: ["Calls per tool"], selectors: TAB_KEYS.map((key) => `[data-insights-tabs] a[href="#/insights/${key}?${query}"]`) }]);
+    expect(Object.values(step!.found)).toEqual(SECTIONS.map((title) => [title]));
   });
 
-  test("the tokens, time, quality, throughput, tools and outcomes values are on the page in words", () => {
-    const shown = words(page!);
+  test("an address of no section opens Summary, and an old section link the tab that holds its card now", () => {
+    const old = [["tokens", "Models", "Output tokens"], ["time", "Models", "Run duration"], ["throughput", "Flow", "Closed tasks"], ["tools", "Models", "Calls per tool"], ["outcomes", "Quality", "Runs by outcome"], ["quality", "Quality", "First-time pass rate"], ["flow", "Flow", "Lead time per feature branch"], ["checks", "Flow", "Slowest check commands"]] as const;
+    const rendered = render([{ hash: "#/insights/nonsense", texts: ["Summary shows two periods"], selectors: [HEADING] }, ...old.map(([key, , card]) => ({ hash: `#/insights?days=30&section=${key}`, texts: [card], selectors: [HEADING] }))]);
+    expect(rendered.map((s) => s.found[HEADING])).toEqual([["Summary"], ...old.map(([, tab]) => [tab])]);
+    for (const [i, [, , card]] of old.entries()) {
+      expect(rendered[i + 1]!.scrolledTo.at(-1)).toStartWith(card);
+    }
+  });
+
+  test("main session attribution is visible in Insights and Overview", () => {
+    expect(words(models)).toContain("Main session · planner · planner-model");
+  });
+
+  test("the tokens, time, quality, throughput, tools and outcomes values are on their sections in words", () => {
     const day = dayLabelOf(RUN_START);
+    const shown = words(models);
     // Tokens: output per source and model on the run day, the other kinds beside it; the running worker and the reviewer have no cost.
     for (const value of [`${day}, Runs · opus: 150`, `${day}, Runs · haiku: 1`, `${day}, Runs · opus: 300, column on 2 measured runs and 1 measured main session, few runs and sessions`, "On 2 measured runs and 1 measured main session, few runs and sessions", "2 runs not measured", "154 output tokens in the last 30 days"]) expect(shown).toContain(value);
-    // Time: the worker's 5 and 15 minute runs, its tool calls 4 and 10.
-    for (const value of ["median 5 min", "p90 15 min", "worker: p95 10 · p50 4", "reviewer: p95 2 · p50 2"]) expect(shown).toContain(value);
-    // Quality: 1 of 3 reviewed things passed first; 2 pass and 3 fail verdicts; the feature took 3 reviews.
-    for (const value of ["33%", "1 of 3 reviewed branches and tasks passed their first review", "pass", "fail", "2 reviews (40%)", "3 reviews (60%)", "charts: 3 reviews", "Fails once (no pass yet)"]) {
-      expect(shown).toContain(value);
-    }
-    // Throughput: the task closed today.
-    expect(shown).toContain(`${dayLabelOf(CLOSED_AT)}: 1`);
+    // Time: the worker's 5 and 15 minute runs, its tool calls 4 and 10; two runs are too few for a high percentile.
+    for (const value of ["median 5 min", "2 ended runs, few runs", "worker: median 4", "reviewer: median 2"]) expect(shown).toContain(value);
+    expect(shown).not.toMatch(/p9[05] \d/);
     // Tools: Bash 7, Edit 4, Read 3.
     for (const value of ["Bash: calls 7", "Edit: calls 4", "Read: calls 3"]) expect(shown).toContain(value);
+    // Quality: 1 of 3 reviewed things passed first; 2 pass and 3 fail verdicts; the feature took 3 reviews.
     // Outcomes: two finished and one stopped by max turns; the running worker is not measured.
-    for (const value of [`${day}, finished: 2`, `${day}, stopped: 1`, "max turns", "1 run not measured"]) expect(shown).toContain(value);
+    for (const value of ["33%", "1 of 3 reviewed branches and tasks passed their first review", "pass", "fail", "2 reviews (40%)", "3 reviews (60%)", "charts: 3 reviews", "Fails once (no pass yet)", `${day}, finished: 2`, `${day}, stopped: 1`, "max turns", "1 run not measured"]) {
+      expect(words(quality)).toContain(value);
+    }
+    // Throughput: the task closed today.
+    expect(words(flow)).toContain(`${dayLabelOf(CLOSED_AT)}: 1`);
   });
 
   test("a range with no rows says so instead of drawing an empty chart", () => {
-    expect(page!.text).toContain("No data in the last 30 days");
-    expect(page!.text).not.toContain("Slowest check commands: p95");
+    expect(flow.text).toContain("No data in the last 30 days");
+    expect(flow.text).not.toContain("Slowest check commands: median");
   });
 
   test("the period is kept in the address and every read takes it; 90 days reach the old check run", () => {
-    for (const name of READS) expect(insightReads(wide!, name).some((url) => url.includes("days=90&"))).toBe(true);
+    const [, , wide] = render([
+      { hash: "#/insights/models?days=90", texts: ["Calls per tool"] },
+      { hash: "#/insights/quality?days=90", texts: ["Pass rates"] },
+      { hash: "#/insights/flow?days=90", texts: ["bun test", "bun run lint"] },
+    ]);
+    for (const name of READS) expect(insightReads(wide!, name).every((url) => url.includes("days=90&"))).toBe(true);
     const shown = words(wide!);
-    expect(shown).toContain("bun test: median 20 s · p90 20 s, on 1 run, few runs");
-    expect(shown).toContain("bun run lint: median 10 s · p90 10 s, on 1 run, few runs");
-  });
-
-  test("7 days reads every section over 7 days", () => {
-    const [week] = render([{ hash: "#/insights?days=7", texts: [...SECTIONS, "No data in the last 7 days"] }]);
-    for (const name of READS) {
-      const urls = insightReads(week!, name);
-      expect(urls.length).toBeGreaterThan(0);
-      expect(urls.every((url) => url.includes("days=7&"))).toBe(true);
-    }
+    expect(shown).toContain("bun test: median 20 s, on 1 run, few runs");
+    expect(shown).toContain("bun run lint: median 10 s, on 1 run, few runs");
   });
 
   test("a From and To in the address are the period: the line names it in words and every read takes it", () => {
     const from = dayBack(45);
     const to = dayBack(35);
-    const [custom] = render([{ hash: `#/insights?from=${from}&to=${to}`, texts: ["bun test", "From", "To"], selectors: ["[data-period-line]"] }]);
+    const query = `from=${from}&to=${to}`;
+    const rendered = render([
+      { hash: `#/insights/models?${query}`, texts: ["Calls per tool"] },
+      { hash: `#/insights/quality?${query}`, texts: ["Pass rates"] },
+      { hash: `#/insights/flow?${query}`, texts: ["bun test", "From", "To"], selectors: ["[data-period-line]"] },
+    ]);
+    const custom = rendered[2]!;
     const span = from.slice(0, 4) === to.slice(0, 4) ? `${dayWords(from).slice(0, -5)} to ${dayWords(to)}` : `${dayWords(from)} to ${dayWords(to)}`;
-    expect(custom!.found["[data-period-line]"]).toEqual([`${span}, days in your time zone and weeks from Monday.`]);
+    expect(custom.found["[data-period-line]"]).toEqual([`${span}, days in your time zone and weeks from Monday.`]);
     for (const name of [...READS, "filters"]) {
-      const urls = insightReads(custom!, name);
+      const urls = insightReads(custom, name);
       expect(urls.length).toBeGreaterThan(0);
       expect(urls.every((url) => url.includes(`from=${from}&to=${to}&tz_offset=${PAGE_TZ_OFFSET}`))).toBe(true);
     }
-    expect(custom!.text).toContain(`No data from ${span}`);
+    expect(rendered[0]!.text).toContain(`No data from ${span}`);
   });
 
   test("a From after its To is refused in words beside the dates, and the address and the reads keep the last good period", () => {
     const from = dayBack(10);
     const to = dayBack(5);
     const later = dayBack(3);
-    const hash = `#/insights?from=${from}&to=${to}`;
+    const hash = `#/insights/models?from=${from}&to=${to}`;
     const [refused] = render([{ hash, texts: ["is after To"], fill: [{ selector: 'input[name="from"]', value: later }], selectors: ["[data-period-refusal]"] }]);
     expect(refused!.found["[data-period-refusal]"]![0]).toContain(`From, ${dayWords(later)}, is after To, ${dayWords(to)}.`);
     expect(refused!.hash).toBe(hash);
@@ -215,26 +251,30 @@ describe("the Insights page", () => {
   });
 
   test("a good From typed in applies on leaving the field, and lands in the address", () => {
-    const hash = `#/insights?from=${dayBack(10)}&to=${dayBack(5)}`;
-    const [applied] = render([{ hash, texts: ["Output tokens"], fill: [{ selector: 'input[name="from"]', value: dayBack(20) }] }, { hash: `#/insights?from=${dayBack(20)}&to=${dayBack(5)}`, texts: ["Output tokens"] }]);
-    expect(applied!.hash).toBe(`#/insights?from=${dayBack(20)}&to=${dayBack(5)}`);
+    const hash = `#/insights/models?from=${dayBack(10)}&to=${dayBack(5)}`;
+    const [applied] = render([{ hash, texts: ["Output tokens"], fill: [{ selector: 'input[name="from"]', value: dayBack(20) }] }, { hash: `#/insights/models?from=${dayBack(20)}&to=${dayBack(5)}`, texts: ["Output tokens"] }]);
+    expect(applied!.hash).toBe(`#/insights/models?from=${dayBack(20)}&to=${dayBack(5)}`);
   });
 
   test("role, model and effort in the address filter the reads, show as named chips with a count, and the cards that cannot apply them say so", () => {
-    const [filtered] = render([
-      { hash: "#/insights?role=worker&model=opus&effort=high", texts: ["Role: worker", "Model: opus", "Effort: high", "3 filters", "Clear filters", "do not apply here"], selectors: ["[data-filter-chip]", "[data-filters-ignored]"] },
+    const query = "role=worker&model=opus&effort=high";
+    const rendered = render([
+      { hash: `#/insights/models?${query}`, texts: ["Role: worker", "Model: opus", "Effort: high", "3 filters", "Clear filters", "Calls per tool"], selectors: ["[data-filter-chip]"] },
+      { hash: `#/insights/quality?${query}`, texts: ["Role: worker", "Pass rates"] },
+      { hash: `#/insights/flow?${query}`, texts: ["Role: worker", "do not apply here"], selectors: ["[data-filter-chip]", "[data-filters-ignored]"] },
     ]);
+    const [filtered, checked, moved] = rendered;
     for (const name of [...READS, "filters"]) {
-      const urls = insightReads(filtered!, name);
+      const urls = insightReads(moved!, name);
       expect(urls.length).toBeGreaterThan(0);
       expect(urls.every((url) => url.includes(`days=30&tz_offset=${PAGE_TZ_OFFSET}&role=worker&model=opus&effort=high`))).toBe(true);
     }
-    expect(filtered!.found["[data-filter-chip]"]).toEqual(["Role: worker", "Model: opus", "Effort: high"]);
+    for (const step of [filtered!, moved!]) expect(step.found["[data-filter-chip]"]).toEqual(["Role: worker", "Model: opus", "Effort: high"]);
     expect(filtered!.labels).toContain("Remove filter Model: opus");
-    expect(filtered!.found["[data-filters-ignored]"]!.join("\n")).toContain("a closed task has no one role, model or effort");
+    expect(moved!.found["[data-filters-ignored]"]!.join("\n")).toContain("a closed task has no one role, model or effort");
     expect(filtered!.text).toContain("Main sessions are left out while the effort filter is set: a session records no effort.");
-    expect(filtered!.text).toContain("The check pass rate ignores the role, model and effort filters");
-    expect(filtered!.text).toContain("a check run names no agent run");
+    expect(checked!.text).toContain("The check pass rate ignores the role, model and effort filters");
+    expect(checked!.text).toContain("a check run names no agent run");
     const shown = words(filtered!);
     expect(shown).toContain("50 output tokens in the last 30 days");
     expect(shown).toContain(": 50, column on 1 measured run, few runs");
@@ -242,7 +282,7 @@ describe("the Insights page", () => {
   });
 
   test("filters that leave a card no rows name the period and the filters, and offer Clear filters", () => {
-    const [empty] = render([{ hash: "#/insights?model=gpt", texts: ["Filters in force: Model: gpt."], selectors: ['[data-card-state="empty"]'] }]);
+    const [empty] = render([{ hash: "#/insights/models?model=gpt", texts: ["Filters in force: Model: gpt."], selectors: ['[data-card-state="empty"]'] }]);
     const card = empty!.found['[data-card-state="empty"]']!.find((t) => t.includes("Output tokens"));
     expect(card).toContain("No data in the last 30 days");
     expect(card).toContain("Filters in force: Model: gpt.");
@@ -250,23 +290,26 @@ describe("the Insights page", () => {
   });
 
   test("a failing read shows its error and Retry while the other cards still render", () => {
-    const [failed] = render([{ hash: "#/insights?by=day", texts: ["HTTP 500", "Retry", "Calls per tool", "Tool calls per run", "Run duration: worker"], selectors: ['[data-card-state="error"]'] }], ["/api/insights/tools?"]);
+    const [failed] = render([{ hash: "#/insights/models?by=day", texts: ["HTTP 500", "Retry", "Calls per tool", "Tool calls per run", "Run duration: worker"], selectors: ['[data-card-state="error"]'] }], ["/api/insights/tools?"]);
     expect(failed!.found['[data-card-state="error"]']).toHaveLength(1);
     expect(failed!.found['[data-card-state="error"]']![0]).toContain("Retry");
     expect(failed!.text).not.toContain("Bash");
-    expect(words(failed!)).toContain("worker: p95 10 · p50 4");
+    expect(words(failed!)).toContain("worker: median 4");
     expect(words(failed!)).toContain(`${dayLabelOf(RUN_START)}, Runs · opus: 150`);
   });
 
   test("Week or Day: 30 days opens on weeks, a choice in the address reaches every read over time, and Compare Periods too", () => {
-    const [weeks, days, compared] = render([
-      { hash: "#/insights", texts: ["Output tokens per week"], selectors: [CHOSEN] },
-      { hash: "#/insights?by=day", texts: ["Output tokens per day"], selectors: [CHOSEN] },
-      { hash: "#/insights?compare=1&by=week", texts: ["Output tokens, both periods", "Output tokens per week"], selectors: ["[data-change]", CHOSEN] },
+    const [weeks, days, closed, ended, compared] = render([
+      { hash: "#/insights/models", texts: ["Output tokens per week"], selectors: [CHOSEN] },
+      { hash: "#/insights/models?by=day", texts: ["Output tokens per day"], selectors: [CHOSEN] },
+      { hash: "#/insights/flow?by=day", texts: ["Tasks that reached done, per day"] },
+      { hash: "#/insights/quality?by=day", texts: ["Runs by outcome"] },
+      { hash: "#/insights?compare=1&by=week", texts: ["Output tokens, both periods"], selectors: ["[data-change]", CHOSEN] },
     ]);
     expect(weeks!.found[CHOSEN]).toEqual(["Week"]);
     expect(days!.found[CHOSEN]).toEqual(["Day"]);
-    for (const name of ["tokens", "throughput", "outcomes"]) expect(insightReads(days!, name).some((url) => url.endsWith("&by=day"))).toBe(true);
+    expect(closed!.text).toContain("Tasks that reached done, per day");
+    for (const name of ["tokens", "throughput", "outcomes"]) expect(insightReads(ended!, name).some((url) => url.endsWith("&by=day"))).toBe(true);
     expect(insightReads(compared!, "compare").every((url) => url.endsWith("&by=week"))).toBe(true);
     expect(compared!.found["[data-change]"]!.length).toBeGreaterThan(0);
     expect(compared!.found["[data-change]"]!.every((text) => text.startsWith("too few to compare"))).toBe(true);
@@ -275,9 +318,12 @@ describe("the Insights page", () => {
 });
 
 describe("the Overview", () => {
+  const LINKS = ['a[href="#/insights/models?days=30&section=output-tokens"]', 'a[href="#/insights/flow?days=30&section=closed-tasks"]'];
+
   test("shows output tokens, the other kinds beside them, and closed tasks by the week as small charts linking to their Insights sections, with Needs attention unchanged", () => {
-    const [overview] = render([{ hash: "#/overview", texts: ["Needs Attention", "Live Activity", "Output tokens", "Closed tasks"], selectors: ["[data-insights-link]", "[data-overview-charts]", "[data-token-measures]"] }]);
-    expect(overview!.found["[data-insights-link]"]).toEqual(["Open Tokens in Insights", "Open Throughput in Insights"]);
+    const [overview] = render([{ hash: "#/overview", texts: ["Needs Attention", "Live Activity", "Output tokens", "Closed tasks"], selectors: ["[data-insights-link]", "[data-overview-charts]", "[data-token-measures]", ...LINKS] }]);
+    expect(overview!.found["[data-insights-link]"]).toEqual(["Open Tokens in Insights", "Open Closed Tasks in Insights"]);
+    for (const link of LINKS) expect(overview!.found[link]).toHaveLength(1);
     const shown = words(overview!);
     expect(shown).toContain("154 output tokens in the last 30 days");
     expect(shown).toContain(", Runs · opus: 150, column on 2 measured runs and 1 measured main session, few runs and sessions");
@@ -291,8 +337,8 @@ describe("the Overview", () => {
   test("keeps each chart's link to its Insights section when its read fails", () => {
     const [overview] = render([{ hash: "#/overview", texts: ["Output tokens", "Closed tasks", "Retry"], selectors: ["[data-insights-link]", '[data-card-state="error"]'] }], ["/api/insights/throughput?"]);
     expect(overview!.found['[data-card-state="error"]']).toHaveLength(1);
-    expect(overview!.found['[data-card-state="error"]']![0]).toContain("Open Throughput in Insights");
-    expect(overview!.found["[data-insights-link]"]).toEqual(["Open Tokens in Insights", "Open Throughput in Insights"]);
+    expect(overview!.found['[data-card-state="error"]']![0]).toContain("Open Closed Tasks in Insights");
+    expect(overview!.found["[data-insights-link]"]).toEqual(["Open Tokens in Insights", "Open Closed Tasks in Insights"]);
   });
 
   test("a chart card shows its section link while loading, when empty and on error", async () => {

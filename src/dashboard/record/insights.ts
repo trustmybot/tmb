@@ -84,6 +84,8 @@ export function periodOverlap(a: { from: string; to: string }, b: { from: string
 
 /** The fewest rows a figure rests on before the page calls it few, or a comparison too few to compare. */
 export const MIN_SAMPLE = 10;
+/** The fewest rows a 90th or 95th percentile rests on: under it one or two rows would set it, so none is given. */
+export const PERCENTILE_FLOOR = 20;
 /** The upper far fence is the third quartile plus this many interquartile ranges; a duration above it is an outlier. */
 export const OUTLIER_FENCE = 3;
 /** The most rows a card lists, such as outlier runs, stopped runs, tasks or check commands; the rest are counted. */
@@ -208,12 +210,12 @@ export type CompareMeasure = { key: CompareMeasureKey; name: string; unit: Measu
 
 /** Every measure Compare Periods shows, in the order the table lists them: output tokens lead, since cache reads swamp any total. */
 export const COMPARE_MEASURES: readonly CompareMeasure[] = [
-  { key: "outputTokens", name: "Output tokens", unit: "tokens", better: "lower", basis: MEASURED_RUNS },
-  { key: "inputTokens", name: "Input tokens", unit: "tokens", better: "lower", basis: MEASURED_RUNS },
+  { key: "outputTokens", name: "Output tokens", unit: "tokens", better: "none", basis: MEASURED_RUNS },
+  { key: "inputTokens", name: "Input tokens", unit: "tokens", better: "none", basis: MEASURED_RUNS },
   { key: "cacheReadTokens", name: "Cache read tokens", unit: "tokens", better: "none", basis: MEASURED_RUNS },
   { key: "cacheWriteTokens", name: "Cache write tokens", unit: "tokens", better: "none", basis: MEASURED_RUNS },
-  { key: "totalTokens", name: "Total tokens", unit: "tokens", better: "lower", basis: MEASURED_RUNS },
-  { key: "tokensPerRun", name: "Total tokens per run", unit: "tokens", better: "lower", basis: MEASURED_RUNS },
+  { key: "totalTokens", name: "Total tokens", unit: "tokens", better: "none", basis: MEASURED_RUNS },
+  { key: "tokensPerRun", name: "Total tokens per run", unit: "tokens", better: "none", basis: MEASURED_RUNS },
   { key: "cacheHitShare", name: "Cache hit share", unit: "rate", better: "higher", basis: MEASURED_RUNS },
   { key: "agentRuns", name: "Agent runs", unit: "count", better: "none", basis: { one: "run", many: "runs", few: FEW_RUNS } },
   { key: "medianRunDurationMs", name: "Median run duration", unit: "duration", better: "lower", basis: { one: "ended run", many: "ended runs", few: FEW_RUNS } },
@@ -224,7 +226,7 @@ export const COMPARE_MEASURES: readonly CompareMeasure[] = [
 ];
 
 /** The word a change is called by. */
-export type ChangeWord = "better" | "worse" | "about the same" | "up" | "down";
+export type ChangeWord = "better" | "worse" | "about the same" | "more" | "fewer" | "up" | "down";
 
 /**
  * A measure's change from Period 1 to Period 2: none without a Period 1 value to measure from, none
@@ -242,7 +244,8 @@ export type MeasureChange =
  * The change of `measure` from `before`, Period 1's value, to `after`, Period 2's. A count, tokens or
  * a duration changes in percent of `before`, so a `before` of zero or none has no baseline; a rate
  * changes in percentage points. Within the threshold the change is "about the same"; past it, better
- * or worse in the measure's own direction, or up or down for a measure with none.
+ * or worse in the measure's own direction, more or fewer for tokens, which are neither good nor bad,
+ * or up or down for any other measure with none.
  */
 export function measureChange(measure: Pick<CompareMeasure, "unit" | "better">, before: number | null, after: number | null): MeasureChange {
   const rate = measure.unit === "rate";
@@ -255,7 +258,8 @@ export function measureChange(measure: Pick<CompareMeasure, "unit" | "better">, 
   const inputScale = Math.max(Math.abs(before), Math.abs(after));
   const tolerance = Number.EPSILON * inputScale * 100 / (rate ? 1 : Math.abs(before));
   if (Math.abs(amount) - threshold > tolerance) {
-    if (measure.better === "none") word = amount > 0 ? "up" : "down";
+    if (measure.unit === "tokens") word = amount > 0 ? "more" : "fewer";
+    else if (measure.better === "none") word = amount > 0 ? "up" : "down";
     else word = (amount > 0) === (measure.better === "higher") ? "better" : "worse";
   }
   return { kind: "change", amount, scale: rate ? "points" : "percent", direction, word };
@@ -263,7 +267,7 @@ export function measureChange(measure: Pick<CompareMeasure, "unit" | "better">, 
 
 /**
  * A measure's value in one period, null when nothing was there to measure, how many rows it rests on,
- * for a token measure how many of those are main sessions, and, for a duration, its 90th percentile.
+ * for a token measure how many of those are main sessions, and, for a duration, its 90th percentile, null under PERCENTILE_FLOOR.
  */
 export type ComparedValue = { value: number | null; basis: number; sessions?: number; p90?: number | null };
 
@@ -331,7 +335,7 @@ export const PERCENTILE_METHOD = "nearest-rank";
 /** One histogram bucket: the values from `from` up to `to`, the last bucket including `to`. */
 export type HistogramBucket = { from: number; to: number; count: number };
 
-/** A measure's spread: its histogram with p50, p95 and max, over the values that exist, and how many rows lack it. */
+/** A measure's spread: its histogram with p50, p95, null under PERCENTILE_FLOOR, and max, over the values that exist, and how many rows lack it. */
 export type Spread = { count: number; p50: number | null; p95: number | null; max: number | null; buckets: HistogramBucket[]; notMeasured: number };
 
 /** The nearest-rank `p`th percentile of `values`; null when there are none. */
@@ -341,6 +345,9 @@ export function percentile(values: readonly number[], p: number): number | null 
   const rank = Math.max(1, Math.ceil((p / 100) * sorted.length));
   return sorted[rank - 1]!;
 }
+
+/** The 90th or 95th percentile of `values`; null under PERCENTILE_FLOOR of them. */
+export const highPercentile = (values: readonly number[], p: 90 | 95): number | null => (values.length < PERCENTILE_FLOOR ? null : percentile(values, p));
 
 /**
  * `values` in HISTOGRAM_BUCKETS equal-width buckets from the smallest to the largest; one bucket
@@ -362,7 +369,7 @@ export function spreadOf(values: readonly number[], notMeasured: number): Spread
   return {
     count: values.length,
     p50: percentile(values, 50),
-    p95: percentile(values, 95),
+    p95: highPercentile(values, 95),
     max: values.length === 0 ? null : Math.max(...values),
     buckets: histogram(values),
     notMeasured,
@@ -373,7 +380,7 @@ export function spreadOf(values: readonly number[], notMeasured: number): Spread
 export type TimedRun = { runId: string; taskId: string | null; taskTitle: string | null; startedAt: string; durationMs: number };
 
 /**
- * The spread of run durations: the median and p90 over every ended run; the histogram over those up
+ * The spread of run durations: the median and p90, null under PERCENTILE_FLOOR, over every ended run; the histogram over those up
  * to `fence`, the upper far fence; and the `outlierCount` runs above it, the longest OUTLIER_LIST_LIMIT named.
  */
 export type DurationSpread = {
@@ -401,7 +408,7 @@ export function durationSpreadOf(runs: readonly TimedRun[], notMeasured: number)
   return {
     count: values.length,
     p50: percentile(values, 50),
-    p90: percentile(values, 90),
+    p90: highPercentile(values, 90),
     fence,
     buckets: histogram(values.filter((ms) => fence !== null && ms <= fence)),
     outliers: outliers.slice(0, OUTLIER_LIST_LIMIT),
@@ -409,6 +416,9 @@ export function durationSpreadOf(runs: readonly TimedRun[], notMeasured: number)
     notMeasured,
   };
 }
+
+/** Each name's slot, its place in their alphabetical order: a chart draws a series by it, so the look follows the name and not the answer. */
+export const slotsOf = (names: Iterable<string>): Map<string, number> => new Map([...new Set(names)].sort((a, b) => a.localeCompare(b)).map((name, slot) => [name, slot]));
 
 /** Every calendar day from `from` through `to`, as YYYY-MM-DD, oldest first; none when `from` is after `to`. */
 export function daysBetween(from: string, to: string): string[] {

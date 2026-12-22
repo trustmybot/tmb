@@ -5,7 +5,6 @@ import { exactCount, shortCount } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
 import { LEAD_TOKEN_MEASURE, TOKEN_MEASURES, type TokenMeasure, tokensChart, type TokensModel } from './mappings.ts';
 import { type InsightScope, useInsight } from './reads.ts';
-import { Section } from './Section.tsx';
 
 /** The other kinds of tokens beside the lead one, each by its name and total. */
 function OtherTokens({ others }: { others: TokensModel['others'] }) {
@@ -35,17 +34,7 @@ export function TokensCard({ scope, measure = LEAD_TOKEN_MEASURE, action }: { sc
       action={action}
       footer={measure === LEAD_TOKEN_MEASURE ? (m) => <OtherTokens others={m.others} /> : undefined}
     >
-      {(m) => <ColumnChart label={m.label} series={m.series} categories={m.categories} format={shortCount} tipFormat={exactCount} everySeries />}
+      {(m) => <ColumnChart label={m.label} series={m.series} categories={m.categories} format={shortCount} tipFormat={exactCount} />}
     </InsightCard>
-  );
-}
-
-export function TokensSection({ scope }: { scope: InsightScope }) {
-  return (
-    <Section id="tokens" title="Tokens">
-      {TOKEN_MEASURES.map(({ measure }) => (
-        <TokensCard key={measure} scope={scope} measure={measure} />
-      ))}
-    </Section>
   );
 }

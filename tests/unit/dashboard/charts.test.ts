@@ -13,29 +13,30 @@ setDefaultTimeout(30_000);
 const RENDER = path.join(import.meta.dir, "charts-render.ts");
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 // The web's .tsx is imported at run time, as the other dashboard tests do: the root typecheck has no JSX or DOM.
-const { BarList, ChartCard, ColumnChart, csvCell, Histogram, Legend, MAX_LEGEND_ENTRIES, placeMarkers, RateTile, SERIES_PATTERNS, seriesLook, StackedBar, toCsv } = await import(path.join(WEB, "ui", "index.ts"));
+const { BarList, ChartCard, ColumnChart, csvCell, Histogram, Legend, MAX_LEGEND_ENTRIES, MAX_NAMED_SERIES, placeMarkers, RateTile, SERIES_PATTERNS, seriesLook, StackedBar, toCsv } = await import(path.join(WEB, "ui", "index.ts"));
 const { foldSeries, seriesLooks } = await import(path.join(WEB, "ui", "charts", "series.ts"));
 const { statusLook } = await import(path.join(WEB, "shared", "status.ts"));
 
-type Series = { key: string; label?: string; other?: boolean; kind?: "status" };
+type Series = { key: string; label?: string; slot?: number; other?: boolean; kind?: "status" };
 type Placed = { lane: number; left: number; right: number };
 const html = (element: ReactElement) => renderToStaticMarkup(element);
 /** The markup's words: text between tags and the labels screen readers read. */
 const words = (markup: string) => [...markup.matchAll(/>([^<]+)</g), ...markup.matchAll(/aria-label="([^"]*)"/g)].map((m) => m[1]!).join(" | ");
 
 const MODELS: Series[] = [
-  { key: "opus", label: "opus" },
-  { key: "sonnet", label: "sonnet" },
+  { key: "opus", label: "opus", slot: 0 },
+  { key: "sonnet", label: "sonnet", slot: 1 },
   { key: "other", label: "other", other: true },
 ];
-const status = (key: string): Series => ({ key, kind: "status", ...statusLook(key) });
+const status = (key: string, slot = 0): Series => ({ key, kind: "status", slot, ...statusLook(key) });
+const named = (count: number, noun: string): Series[] => Array.from({ length: count }, (_, slot) => ({ key: `s${slot}`, label: `${noun} ${slot}`, slot }));
 
 describe("each building block draws from its props alone, every value and label in words", () => {
   test("ColumnChart, plain: one labelled column per day, a missing value as 0 and a day not measured without a column", () => {
     const markup = html(
       createElement(ColumnChart, {
         label: "Closed tasks peaked on Dec 2",
-        series: [{ key: "closed", label: "closed tasks" }],
+        series: [{ key: "closed", label: "closed tasks", slot: 0 }],
         categories: [
           { key: "d1", label: "Dec 1", values: { closed: 4 } },
           { key: "d2", label: "Dec 2", values: { closed: 9 } },
@@ -45,7 +46,7 @@ describe("each building block draws from its props alone, every value and label 
       }),
     );
     const text = words(markup);
-    expect(markup).toContain('role="img" aria-label="Closed tasks peaked on Dec 2"');
+    expect(markup).toContain('role="group" aria-label="Closed tasks peaked on Dec 2"');
     for (const label of ["Dec 1: 4", "Dec 2: 9", "Dec 1", "Dec 2", "Dec 3", "Dec 4"]) expect(text).toContain(label);
     expect(text).not.toContain("Dec 4: 2");
     expect(/data-category="d4" data-not-measured=""><text/.test(markup)).toBe(true);
@@ -73,8 +74,8 @@ describe("each building block draws from its props alone, every value and label 
       createElement(ColumnChart, {
         label: "Period 2 used fewer tokens",
         series: [
-          { key: "period1", label: "Period 1" },
-          { key: "period2", label: "Period 2" },
+          { key: "period1", label: "Period 1", slot: 0 },
+          { key: "period2", label: "Period 2", slot: 1 },
         ],
         categories: [
           { key: "day-1", label: "Day 1", values: { period1: 100, period2: 80 } },
@@ -153,7 +154,7 @@ describe("each building block draws from its props alone, every value and label 
   });
 
   test("StackedBar: each segment's word, value and share", () => {
-    const markup = html(createElement(StackedBar, { label: "Most reviews pass", segments: [{ series: status("pass"), value: 6 }, { series: status("fail"), value: 2 }] }));
+    const markup = html(createElement(StackedBar, { label: "Most reviews pass", segments: [{ series: status("pass", 0), value: 6 }, { series: status("fail", 1), value: 2 }] }));
     const text = words(markup);
     for (const label of ["pass: 6 (75%)", "fail: 2 (25%)", "pass", "fail", "6 (75%)", "2 (25%)"]) expect(text).toContain(label);
   });
@@ -199,26 +200,55 @@ describe("series are told apart by pattern and word, not by colour alone", () =>
     expect(SERIES_PATTERNS.length).toBeGreaterThanOrEqual(MAX_LEGEND_ENTRIES);
   });
 
-  test("for every series count up to the legend's limit, no two series of one chart share a pattern, status series included", () => {
-    for (let count = 1; count <= MAX_LEGEND_ENTRIES; count++) {
-      const series = Array.from({ length: count }, (_, i) => (i % 3 === 1 ? status(i % 2 ? "failed" : "passed") : { key: `s${i}`, label: `series ${i}`, other: i === count - 1 }));
-      const looks: { pattern: string }[] = seriesLooks(series);
-      expect(new Set(looks.map((l) => l.pattern)).size).toBe(count);
+  test("neighbouring slots, status series among them, and the other series each have a pattern of their own", () => {
+    const series = [...Array.from({ length: MAX_NAMED_SERIES }, (_, slot) => (slot % 3 === 1 ? status(slot % 2 ? "failed" : "passed", slot) : { key: `s${slot}`, label: `series ${slot}`, slot })), MODELS[2]!];
+    const looks: { pattern: string }[] = seriesLooks(series);
+    expect(new Set(looks.map((l) => l.pattern)).size).toBe(MAX_LEGEND_ENTRIES);
+  });
+
+  test("a series' look comes from its slot alone, whichever series stand beside it and in whatever order", () => {
+    const all = named(12, "model");
+    const alone = new Map(all.map((s) => [s.key, seriesLook(s)]));
+    for (const shown of [all, [...all].reverse(), all.filter((_, i) => i % 3 === 0)]) {
+      for (const look of seriesLooks(shown) as { key: string }[]) expect(look).toEqual(alone.get(look.key));
     }
   });
 
-  test("past the legend's limit, the first series keep their place and the rest fold into one other series", () => {
-    const many: Series[] = Array.from({ length: MAX_LEGEND_ENTRIES + 3 }, (_, i) => ({ key: `s${i}`, label: `tool ${i}` }));
+  test("slots past the patterns repeat one in another tint, no two looks alike under 28 apart and none drawn at another size", () => {
+    const many = named(28, "model");
+    const looks: { pattern: string; colour: string }[] = seriesLooks(many);
+    expect(new Set(looks.map((l) => `${l.pattern} ${l.colour}`)).size).toBe(28);
+    const drawn = new Map<string, Set<string>>();
+    for (const [, pattern, rest] of html(createElement(Legend, { entries: many.slice(0, MAX_LEGEND_ENTRIES).map((series) => ({ series })) })).matchAll(/<pattern[^>]*?data-pattern="([^"]+)"([^>]*)>/g)) drawn.set(pattern!, (drawn.get(pattern!) ?? new Set()).add(rest!));
+    expect(drawn.get("solid")!.size).toBe(1);
+    expect(html(createElement(ColumnChart, { label: "x", series: many, categories: [{ key: "d", label: "Dec 1", values: { s0: 1, s1: 1 } }] }))).not.toContain("scale(");
+  });
+
+  test("a chart whose marks take focus is a group, so a screen reader reaches them; one with none is an image", () => {
+    const chart = (values: Record<string, number>) => html(createElement(ColumnChart, { label: "x", series: [MODELS[0]!], categories: [{ key: "d", label: "Dec 1", values }] }));
+    expect(chart({ opus: 2 })).toMatch(/<svg role="group"[^]*tabindex="0"/);
+    expect(chart({})).toContain('<svg role="img"');
+    expect(chart({})).not.toContain("tabindex");
+    const buckets = (count: number) => html(createElement(Histogram, { label: "x", buckets: [{ from: 0, to: 1, count }], markers: [] }));
+    expect(buckets(1)).toContain('<svg role="group"');
+    expect(buckets(0)).toContain('<svg role="img"');
+    expect(html(createElement(BarList, { label: "x", items: [{ key: "a", label: "a", value: 1 }] }))).toContain('<svg role="group"');
+    expect(html(createElement(StackedBar, { label: "x", segments: [{ series: status("pass"), value: 1 }] }))).toContain('<svg role="group"');
+  });
+
+  test("past the series a chart names, the first keep their place and the rest fold into one other series", () => {
+    const many = named(MAX_LEGEND_ENTRIES + 3, "tool");
     const folded = foldSeries(many);
-    expect(folded.series.map((s: Series) => s.key)).toEqual([...many.slice(0, MAX_LEGEND_ENTRIES - 1).map((s) => s.key), "other"]);
+    expect(folded.series.map((s: Series) => s.key)).toEqual([...many.slice(0, MAX_NAMED_SERIES).map((s) => s.key), "other"]);
     expect(folded.series.at(-1)).toEqual({ key: "other", label: "other", other: true });
     expect(folded.drawnKey("s0")).toBe("s0");
     expect(folded.drawnKey(`s${MAX_LEGEND_ENTRIES + 2}`)).toBe("other");
-    expect(foldSeries(many.slice(0, MAX_LEGEND_ENTRIES)).series).toHaveLength(MAX_LEGEND_ENTRIES);
+    expect(foldSeries(many.slice(0, MAX_NAMED_SERIES)).series).toEqual(many.slice(0, MAX_NAMED_SERIES));
+    expect(foldSeries(many.slice(0, MAX_NAMED_SERIES + 1)).series.at(-1)).toMatchObject({ other: true });
   });
 
   test("a ColumnChart given more series than the legend's limit stacks the rest as one other series", () => {
-    const many: Series[] = Array.from({ length: MAX_LEGEND_ENTRIES + 3 }, (_, i) => ({ key: `s${i}`, label: `tool ${i}` }));
+    const many = named(MAX_LEGEND_ENTRIES + 3, "tool");
     const values = Object.fromEntries(many.map((s) => [s.key, 1]));
     const markup = html(createElement(ColumnChart, { label: "x", series: many, categories: [{ key: "d", label: "Dec 1", values }] }));
     expect(markup.match(/data-pattern=/g)).toHaveLength(MAX_LEGEND_ENTRIES);
@@ -228,25 +258,11 @@ describe("series are told apart by pattern and word, not by colour alone", () =>
   });
 
   test("a StackedBar given more segments than the legend's limit draws the rest as one other segment", () => {
-    const segments = Array.from({ length: MAX_LEGEND_ENTRIES + 2 }, (_, i) => ({ series: { key: `s${i}`, label: `cause ${i}` }, value: 1 }));
+    const segments = Array.from({ length: MAX_LEGEND_ENTRIES + 2 }, (_, i) => ({ series: { key: `s${i}`, label: `cause ${i}`, slot: i }, value: 1 }));
     const markup = html(createElement(StackedBar, { label: "x", segments }));
     expect(markup.match(/data-segment=/g)).toHaveLength(MAX_LEGEND_ENTRIES);
     expect(new Set([...markup.matchAll(/data-pattern="([^"]+)"/g)].map((m) => m[1])).size).toBe(MAX_LEGEND_ENTRIES);
     expect(markup).toMatch(/data-segment="other"[^]*?>other<[^]*?>3 \(30%\)</);
-  });
-
-  test("asked for every series, a chart and its legend name each one, no two with the same fill, and fold none", () => {
-    const count = MAX_LEGEND_ENTRIES * 3;
-    const many: Series[] = Array.from({ length: count }, (_, i) => ({ key: `s${i}`, label: `model ${i}` }));
-    const fills = (markup: string) => new Set([...markup.matchAll(/<pattern[^>]*?data-pattern="([^"]+)"(?: data-pattern-scale="(\d+)")?/g)].map((m) => `${m[1]} ${m[2] ?? 1}`));
-    const chart = html(createElement(ColumnChart, { label: "x", series: many, categories: [{ key: "d", label: "Dec 1", values: Object.fromEntries(many.map((s) => [s.key, 1])) }], everySeries: true }));
-    expect(fills(chart).size).toBe(count);
-    expect(chart).toContain(`aria-label="Dec 1, model ${count - 1}: 1"`);
-    expect(chart).not.toContain("other");
-    const legend = html(createElement(Legend, { entries: many.map((series) => ({ series })), everySeries: true }));
-    expect(legend.match(/data-series=/g)).toHaveLength(count);
-    expect(fills(legend).size).toBe(count);
-    expect(legend).not.toContain("more");
   });
 
   test("two series of one chart differ in the markup by their pattern and their legend word", () => {
@@ -254,18 +270,18 @@ describe("series are told apart by pattern and word, not by colour alone", () =>
     expect(markup).toMatch(/data-series="opus"[^]*?data-swatch="solid"[^]*?data-pattern="solid"[^]*?>opus<[^]*?>10</);
     expect(markup).toMatch(/data-series="sonnet"[^]*?data-swatch="hatch"[^]*?data-pattern="hatch"[^]*?<line[^]*?>sonnet<[^]*?>20</);
     const chart = html(createElement(ColumnChart, { label: "x", series: MODELS, categories: [{ key: "d", label: "Dec 1", values: { opus: 1, sonnet: 1, other: 1 } }] }));
-    expect(chart).toContain('data-pattern="dots"');
+    expect(chart).toContain('data-pattern="dense-dots"');
     expect(chart).toMatch(/<circle /);
   });
 
   test("ordinary series take the teal steps and the grey, status series their status's tone", () => {
-    expect(seriesLook(MODELS[0]!, 0).colour).toBe("var(--tmb-chart-series-0)");
-    expect(seriesLook(MODELS[2]!, 2).colour).toBe("var(--tmb-chart-other)");
-    expect(seriesLook(status("failed"), 0).colour).toBe("var(--tone-bad)");
+    expect(seriesLook(MODELS[0]!).colour).toBe("var(--tmb-chart-series-0)");
+    expect(seriesLook(MODELS[2]!).colour).toBe("var(--tmb-chart-other)");
+    expect(seriesLook(status("failed")).colour).toBe("var(--tone-bad)");
   });
 
   test("a status series shows the Badge's icon and word for its status", () => {
-    const markup = html(createElement(Legend, { entries: [{ series: status("passed") }, { series: status("failed") }] }));
+    const markup = html(createElement(Legend, { entries: [{ series: status("passed", 0) }, { series: status("failed", 1) }] }));
     for (const key of ["passed", "failed"]) {
       const { icon, word, tone } = statusLook(key);
       const iconSvg = html(createElement(icon, { size: 12 }));
@@ -275,7 +291,7 @@ describe("series are told apart by pattern and word, not by colour alone", () =>
   });
 
   test("the legend shows at most its limit of entries and counts the rest", () => {
-    const many = Array.from({ length: MAX_LEGEND_ENTRIES + 3 }, (_, i) => ({ series: { key: `s${i}`, label: `tool ${i}` } as Series }));
+    const many = named(MAX_LEGEND_ENTRIES + 3, "tool").map((series) => ({ series }));
     const markup = html(createElement(Legend, { entries: many }));
     expect(markup.match(/data-series=/g)).toHaveLength(MAX_LEGEND_ENTRIES);
     expect(markup).toContain("and 3 more");

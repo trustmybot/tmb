@@ -54,7 +54,9 @@ import {
   MIN_SAMPLE,
   NO_FILTERS,
   passesFilters,
+  highPercentile,
   percentile,
+  slotsOf,
   periodOverlap,
   sessionPassesFilters,
   type SessionsLeftOut,
@@ -296,6 +298,13 @@ class CountedTokens {
   }
 }
 
+/** A token series' name: the agent runs of one model, or the main sessions of one role and model. */
+const runSeries = (model: string) => `run:${model}`;
+const sessionSeries = (role: string, model: string) => `main:${role}:${model}`;
+
+/** Every stop cause's slot: the causes are a closed list, so it holds for any record. */
+const STOP_CAUSE_SLOTS = slotsOf(STOP_CAUSES);
+
 /** Every session with each of its usage readings, a row per reading, or one with none. */
 const SESSION_USAGE_SQL = `
 SELECT s.id, s.role, s.started_at, s.cost, e.at, json_extract(e.data, '$.usage_delta') AS delta
@@ -369,8 +378,8 @@ type Timed = Sampled & { granularity: Granularity };
 type TokenCounts = { runs: number; notMeasured: number; sessions: number; sessionsNotMeasured: number };
 /** What a read with token figures says of main sessions: why they are left out, empty when they are counted. */
 type WithSessions = { sessionsLeftOut: SessionsLeftOut[] };
-/** One bucket's tokens per model, over the runs that used it, and per role and model, over the main sessions that did; and how many of its runs and sessions were measured and not. */
-export type TokenBucket = TimeBucket & TokenCounts & { models: Array<ModelTokens & { runs: number }>; mainModels: Array<ModelTokens & { role: string; sessions: number }> };
+/** One bucket's tokens per model, over the runs that used it, and per role and model, over the main sessions that did, each with its series' slot; and how many of its runs and sessions were measured and not. */
+export type TokenBucket = TimeBucket & TokenCounts & { models: Array<ModelTokens & { runs: number; slot: number }>; mainModels: Array<ModelTokens & { role: string; sessions: number; slot: number }> };
 /** GET /api/insights/tokens: each day or week of the period, oldest first, with its tokens per model over the measured runs, each in the bucket it started in, and per role and model over the measured main sessions, in the buckets their usage was observed in. */
 export type InsightTokens = Timed & WithSessions & TokenCounts & { buckets: TokenBucket[] };
 /** A token measure's spread over runs and main sessions together; `sessions` of its `count` and `sessionsNotMeasured` of its `notMeasured` are sessions. */
@@ -446,9 +455,9 @@ export type OutcomeBucket = TimeBucket & { finished: number; stopped: number; st
  * GET /api/insights/outcomes. notMeasured counts the runs with neither outcome (still running, or an
  * older outcome); stopCauseNotMeasured the stopped runs that name no cause.
  */
-export type InsightOutcomes = Timed & { causes: readonly StopCause[]; buckets: OutcomeBucket[]; notMeasured: number; stopCauseNotMeasured: number };
+export type InsightOutcomes = Timed & { causes: ReadonlyArray<{ cause: StopCause; slot: number }>; buckets: OutcomeBucket[]; notMeasured: number; stopCauseNotMeasured: number };
 /** GET /api/insights/checks: per command, slowest median first, over its runs with both times. */
-export type InsightChecks = Sampled & { commands: Array<{ command: string; runs: number; p50Ms: number; p90Ms: number }>; notMeasured: number };
+export type InsightChecks = Sampled & { commands: Array<{ command: string; runs: number; p50Ms: number; p90Ms: number | null }>; notMeasured: number };
 
 /** One day's or week's output tokens in a compared period, null when none of its runs and main sessions was measured, and the runs and sessions behind them. */
 export type ComparedBucket = TimeBucket & TokenCounts & { outputTokens: number | null };
@@ -485,8 +494,8 @@ const dimensionValues = (row: Row): DimensionValues =>
 
 /** One value a filter offers, null for "names none", and how many of the period's runs and main sessions hold it under the other filters. */
 export type FilterOption = { value: string | null; runs: number; sessions: number };
-/** GET /api/insights/filters: per dimension, the values the period's runs and main sessions hold, most held first. */
-export type InsightFilterOptions = Record<InsightDimension, FilterOption[]>;
+/** GET /api/insights/filters: per dimension, the values the period's runs and main sessions hold, most held first; and the granularity the period's charts over time have when none is chosen. */
+export type InsightFilterOptions = Record<InsightDimension, FilterOption[]> & { granularity: Granularity };
 
 /** The share of the prompt read from cache; null when the prompt had no tokens to share. */
 function cacheHitShare(tokens: Tokens): number | null {
@@ -910,7 +919,15 @@ export class RecordQueries {
       return [...options.values()]
         .sort((a, b) => b.runs + b.sessions - a.runs - a.sessions || (a.value === null ? 1 : b.value === null ? -1 : a.value.localeCompare(b.value)));
     };
-    return { role: optionsOf("role"), model: optionsOf("model"), effort: optionsOf("effort") };
+    return { granularity: window.granularity, role: optionsOf("role"), model: optionsOf("model"), effort: optionsOf("effort") };
+  }
+
+  /** The slot of every token series the record holds in the scope's repo, whatever the period and filters. */
+  private tokenSeriesSlots({ tzOffset, repo }: InsightScope): Map<string, number> {
+    const window = this.insightWindow({ period: { from: null, to: this.today(tzOffset) }, filters: NO_FILTERS, tzOffset, repo });
+    const ofRuns = this.runsInWindow(window, repo, "r.cost, r.usage_source").flatMap((run) => (measuredCost(run) ?? []).map((usage) => runSeries(usage.model)));
+    const ofSessions = this.sessionsInWindow(window, repo).flatMap(({ role, models }) => models.map((model) => sessionSeries(role, model)));
+    return slotsOf([...ofRuns, ...ofSessions]);
   }
 
   /**
@@ -940,6 +957,7 @@ export class RecordQueries {
         ofRole.add(cost);
       }
     }
+    const slots = this.tokenSeriesSlots(scope);
     const measuredSessions = sessions.filter((session) => session.used.length > 0).length;
     return {
       granularity: window.granularity,
@@ -947,8 +965,8 @@ export class RecordQueries {
       buckets: held.map(({ bucket, ofRuns, ofSessions, ...counts }) => ({
         ...bucket,
         ...counts,
-        models: ofRuns.rows().map(({ users, ...tokens }) => ({ ...tokens, runs: users })),
-        mainModels: [...ofSessions].flatMap(([role, ofRole]) => ofRole.rows().map(({ users, ...tokens }) => ({ role, ...tokens, sessions: users }))),
+        models: ofRuns.rows().map(({ users, ...tokens }) => ({ ...tokens, runs: users, slot: slots.get(runSeries(tokens.model))! })),
+        mainModels: [...ofSessions].flatMap(([role, ofRole]) => ofRole.rows().map(({ users, ...tokens }) => ({ role, ...tokens, sessions: users, slot: slots.get(sessionSeries(role, tokens.model))! }))),
       })),
       runs: held.reduce((sum, h) => sum + h.runs, 0),
       notMeasured: held.reduce((sum, h) => sum + h.notMeasured, 0),
@@ -1473,7 +1491,7 @@ export class RecordQueries {
         else stopCauseNotMeasured += 1;
       } else notMeasured += 1;
     }
-    return { granularity: window.granularity, minSample: MIN_SAMPLE, causes: STOP_CAUSES, buckets, notMeasured, stopCauseNotMeasured };
+    return { granularity: window.granularity, minSample: MIN_SAMPLE, causes: STOP_CAUSES.map((cause) => ({ cause, slot: STOP_CAUSE_SLOTS.get(cause)! })), buckets, notMeasured, stopCauseNotMeasured };
   }
 
   /** Per check command, the median and p90 of its duration over the period's check runs, slowest median first; a command with no times is not measured. A check run names no run, so this read ignores the filters. */
@@ -1493,8 +1511,8 @@ export class RecordQueries {
         else held.push(ms);
       }
     }
-    const commands = [...durations].map(([command, values]) => ({ command, runs: values.length, p50Ms: percentile(values, 50)!, p90Ms: percentile(values, 90)! }));
-    commands.sort((a, b) => b.p50Ms - a.p50Ms || b.p90Ms - a.p90Ms || a.command.localeCompare(b.command));
+    const commands = [...durations].map(([command, values]) => ({ command, runs: values.length, p50Ms: percentile(values, 50)!, p90Ms: highPercentile(values, 90) }));
+    commands.sort((a, b) => b.p50Ms - a.p50Ms || (b.p90Ms ?? 0) - (a.p90Ms ?? 0) || a.command.localeCompare(b.command));
     return { minSample: MIN_SAMPLE, commands, notMeasured };
   }
 
@@ -1568,7 +1586,7 @@ export class RecordQueries {
       tokensPerRun: { value: per(runTokens, tokens.runs), basis: tokens.runs },
       cacheHitShare: { value: cacheHitShare(runTotal), basis: tokens.runs },
       agentRuns: { value: runs, basis: runs },
-      medianRunDurationMs: { value: percentile(durations, 50), basis: durations.length, p90: percentile(durations, 90) },
+      medianRunDurationMs: { value: percentile(durations, 50), basis: durations.length, p90: highPercentile(durations, 90) },
       closedTasks: { value: closed, basis: closed },
       firstPassRate: { value: quality.firstPassRate, basis: quality.reviewed },
       checkPassRate: { value: quality.checkPassRate, basis: quality.checkRuns },

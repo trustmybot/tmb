@@ -73,6 +73,10 @@ export const sampleWords = (count: number, basis: BasisWords, minSample: number)
 /** What a figure that needs rows to have a value rests on: with none there is no figure, so nothing to call few. */
 export const measuredWords = (count: number, basis: BasisWords, minSample: number) => (count === 0 ? plural(0, basis.one, basis.many) : sampleWords(count, basis, minSample));
 
+/** What a figure rests on, saying so when it is enough rows for a median and too few for the high percentile named: "12 ended runs, few runs for a 90th percentile". */
+export const percentileBasis = (words: string, few: string, percentile: { name: string; value: number | null; count: number; minSample: number }) =>
+  percentile.value === null && percentile.count >= percentile.minSample ? `${words}, ${few} for a ${percentile.name} percentile` : words;
+
 /** The runs and main sessions a token figure counts, kept apart. */
 export type UnitCounts = { runs: number; sessions: number };
 

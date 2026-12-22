@@ -7,7 +7,7 @@ import { InsightCard } from './InsightCard.tsx';
 import { backlogTrend, issueTokens, type LeadTimeModel, leadTimes, waitingOnHuman, type WaitingModel } from './mappings.ts';
 import { dayWords, localToday } from './period.ts';
 import { type InsightScope, useInsight } from './reads.ts';
-import { More, Section } from './Section.tsx';
+import { More } from './Section.tsx';
 
 const issueNoun = (count: number) => (count === 1 ? 'issue' : 'issues');
 
@@ -54,34 +54,50 @@ export function WaitingList({ model }: { model: WaitingModel }) {
   );
 }
 
-export function FlowSection({ scope }: { scope: InsightScope }) {
+export function LeadTimeCard({ scope }: { scope: InsightScope }) {
   const q = useInsight<InsightFlow>('flow', scope);
   return (
-    <Section id="flow" title="Flow">
-      <InsightCard title="Lead time per feature branch" subtitle="First task started to pull request opened, longest first, then to the merge" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.leadTime} model={leadTimes} footer={(m) => <More words={m.more} />}>
-        {(m) => (
-          <div className="space-y-3">
-            <Medians medians={m.medians} />
-            {m.items.length > 0 && <BarList label={m.label} items={m.items} series={{ key: 'leadTime', label: 'lead time' }} format={durationWords} />}
-          </div>
-        )}
-      </InsightCard>
-      <InsightCard title="Waiting on the Human" subtitle="What waits now, whatever the period, oldest first" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.waiting} model={waitingOnHuman}>
-        {(m) => <WaitingList model={m} />}
-      </InsightCard>
-      <InsightCard title="Backlog trend" subtitle="Issues opened and closed over time, and how many stay open" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.backlog} model={(data) => backlogTrend(data, scope.period)}>
-        {(m) => (
-          <div className="space-y-2">
-            <p className="text-xs text-fg-muted">{m.open.title}</p>
-            <ColumnChart label={m.open.label} series={m.open.series} categories={m.open.categories} />
-            <p className="text-xs text-fg-muted">Opened and closed</p>
-            <ColumnChart label={m.label} series={m.series} categories={m.categories} grouped />
-          </div>
-        )}
-      </InsightCard>
-      <InsightCard title="Output tokens per closed issue" subtitle="Output tokens of the agent runs of each closed issue's tasks, the median marked" q={q} scope={scope} model={issueTokens}>
-        {(m) => <Histogram label={m.label} buckets={m.buckets} markers={m.markers} series={{ key: 'issues', label: 'issues' }} noun={issueNoun} format={shortCount} />}
-      </InsightCard>
-    </Section>
+    <InsightCard title="Lead time per feature branch" subtitle="First task started to pull request opened, longest first, then to the merge" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.leadTime} model={leadTimes} footer={(m) => <More words={m.more} />}>
+      {(m) => (
+        <div className="space-y-3">
+          <Medians medians={m.medians} />
+          {m.items.length > 0 && <BarList label={m.label} items={m.items} series={{ key: 'leadTime', label: 'lead time' }} format={durationWords} />}
+        </div>
+      )}
+    </InsightCard>
+  );
+}
+
+export function WaitingCard({ scope }: { scope: InsightScope }) {
+  const q = useInsight<InsightFlow>('flow', scope);
+  return (
+    <InsightCard title="Waiting on the Human" subtitle="What waits now, whatever the period, oldest first" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.waiting} model={waitingOnHuman}>
+      {(m) => <WaitingList model={m} />}
+    </InsightCard>
+  );
+}
+
+export function BacklogCard({ scope }: { scope: InsightScope }) {
+  const q = useInsight<InsightFlow>('flow', scope);
+  return (
+    <InsightCard title="Backlog trend" subtitle="Issues opened and closed over time, and how many stay open" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.backlog} model={(data) => backlogTrend(data, scope.period)}>
+      {(m) => (
+        <div className="space-y-2">
+          <p className="text-xs text-fg-muted">{m.open.title}</p>
+          <ColumnChart label={m.open.label} series={m.open.series} categories={m.open.categories} />
+          <p className="text-xs text-fg-muted">Opened and closed</p>
+          <ColumnChart label={m.label} series={m.series} categories={m.categories} grouped />
+        </div>
+      )}
+    </InsightCard>
+  );
+}
+
+export function IssueTokensCard({ scope }: { scope: InsightScope }) {
+  const q = useInsight<InsightFlow>('flow', scope);
+  return (
+    <InsightCard title="Output tokens per closed issue" subtitle="Output tokens of the agent runs of each closed issue's tasks, the median marked" q={q} scope={scope} model={issueTokens}>
+      {(m) => <Histogram label={m.label} buckets={m.buckets} markers={m.markers} series={{ key: 'issues', label: 'issues' }} noun={issueNoun} format={shortCount} />}
+    </InsightCard>
   );
 }

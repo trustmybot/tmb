@@ -1,34 +1,79 @@
-import { useEffect } from 'react';
-import { goQuery, useHashParam, useListParams } from '../../shared/index.ts';
+import { useIsFetching, useQueryClient } from '@tanstack/react-query';
+import { type ComponentType, useEffect, useRef } from 'react';
+import { goQuery, queryHref, useHashParam, useListParams } from '../../shared/index.ts';
 import { SegmentedControl } from '../code/index.ts';
-import { baselineOf, MODE_CHOICES, modeChanges, modeOf } from './compare.ts';
-import { ChecksSection } from './ChecksSection.tsx';
+import { SlowestChecksCard } from './ChecksCard.tsx';
+import { baselineOf, type InsightMode, MODE_CHOICES, modeChanges, modeOf } from './compare.ts';
 import { ComparePickers, CompareResults } from './ComparePeriods.tsx';
-import { FlowSection } from './FlowSection.tsx';
+import { BacklogCard, IssueTokensCard, LeadTimeCard, WaitingCard } from './FlowCards.tsx';
 import { GranularityControl } from './GranularityControl.tsx';
 import { InsightFilters } from './InsightFilters.tsx';
-import { OutcomesSection } from './OutcomesSection.tsx';
-import { periodWords } from './period.ts';
+import { InsightTabs } from './InsightTabs.tsx';
+import { RunOutcomesCard, StopCausesCard } from './OutcomeCards.tsx';
+import { type InsightPeriod, periodWords } from './period.ts';
 import { PeriodControl } from './PeriodControl.tsx';
-import { QualitySection } from './QualitySection.tsx';
-import { SECTION_PARAM, useInsightScope } from './reads.ts';
-import { sectionId } from './Section.tsx';
-import { ThroughputSection } from './ThroughputSection.tsx';
-import { TimeSection } from './TimeSection.tsx';
-import { TokensSection } from './TokensSection.tsx';
-import { ToolsSection } from './ToolsSection.tsx';
+import { ExpensiveTasksCard, FailingChecksCard, FirstChecksCard, GateRefusalsCard, PassRatesCard, ReviewAttemptsCard, ReviewsPassedCard, StoppedRunsCard } from './QualityCards.tsx';
+import { type InsightScope, SECTION_PARAM, useInsightScope } from './reads.ts';
+import { CardAnchor, CardGrid, scrollToCard, Section } from './Section.tsx';
+import { type InsightCardKey, type InsightSection, linkedCard, openSection } from './sections.ts';
+import { ThroughputCard } from './ThroughputCard.tsx';
+import { RoleMeasureCard, RunDurationCards } from './TimeCards.tsx';
+import { TokensCard } from './TokensCard.tsx';
+import { ToolsCard } from './ToolsCard.tsx';
 
-export function InsightsView() {
+type ScopedCard = ComponentType<{ scope: InsightScope }>;
+
+const CARDS: Readonly<Record<Exclude<InsightCardKey, 'compare-periods'>, ScopedCard>> = {
+  'expensive-tasks': ExpensiveTasksCard,
+  'issue-tokens': IssueTokensCard,
+  'output-tokens': ({ scope }) => <TokensCard scope={scope} measure="output" />,
+  'input-tokens': ({ scope }) => <TokensCard scope={scope} measure="input" />,
+  'cache-read-tokens': ({ scope }) => <TokensCard scope={scope} measure="cacheRead" />,
+  'cache-write-tokens': ({ scope }) => <TokensCard scope={scope} measure="cacheWrite" />,
+  'run-duration': RunDurationCards,
+  'tool-calls-per-run': ({ scope }) => <RoleMeasureCard scope={scope} measure="toolCalls" />,
+  'output-tokens-per-run': ({ scope }) => <RoleMeasureCard scope={scope} measure="outputTokens" />,
+  'cache-hit-share': ({ scope }) => <RoleMeasureCard scope={scope} measure="cacheHitShare" />,
+  'calls-per-tool': ToolsCard,
+  'first-checks': FirstChecksCard,
+  'reviews-passed': ReviewsPassedCard,
+  'pass-rates': PassRatesCard,
+  'review-attempts': ReviewAttemptsCard,
+  'failing-checks': FailingChecksCard,
+  'run-outcomes': RunOutcomesCard,
+  'stop-causes': StopCausesCard,
+  'stopped-runs': StoppedRunsCard,
+  'gate-refusals': GateRefusalsCard,
+  'closed-tasks': ThroughputCard,
+  backlog: BacklogCard,
+  'slowest-checks': SlowestChecksCard,
+  'lead-time': LeadTimeCard,
+  waiting: WaitingCard,
+};
+
+/** Brings the linked card into view, and again as the cards above it load and grow, until every read has answered once. */
+function useScrollToCard(card: InsightCardKey | null) {
+  const client = useQueryClient();
+  const fetching = useIsFetching();
+  const landed = useRef<InsightCardKey | null>(null);
+  useEffect(() => {
+    if (card === landed.current) return;
+    if (card !== null) scrollToCard(card);
+    if (client.isFetching() === 0) landed.current = card;
+  }, [card, client, fetching]);
+}
+
+export function InsightsView({ section }: { section?: string }) {
   const scope = useInsightScope();
   const params = useListParams();
   const mode = modeOf(params);
   const period1 = baselineOf(params, scope.today);
-  const section = useHashParam(SECTION_PARAM);
-  useEffect(() => {
-    if (section) document.getElementById(sectionId(section))?.scrollIntoView?.({ block: 'start' });
-  }, [section]);
+  const card = linkedCard(useHashParam(SECTION_PARAM));
+  const open = openSection(section, card);
+  useScrollToCard(card);
+  const period = periodWords(scope.period, scope.today);
   return (
-    <div className="min-w-0 space-y-8">
+    <div className="min-w-0 space-y-6">
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <SegmentedControl label="Mode" segments={MODE_CHOICES} value={mode} onChange={(next) => goQuery(modeChanges(next))} />
@@ -38,18 +83,39 @@ export function InsightsView() {
         {mode === 'compare' && <ComparePickers scope={scope} period1={period1} />}
         <InsightFilters scope={scope} />
         <p className="text-sm text-fg-muted" data-period-line="">
-          {mode === 'compare' ? `The sections below show Period 2: ${periodWords(scope.period, scope.today).replace(/^\w/, (c) => c.toLowerCase())}` : periodWords(scope.period, scope.today)}, days in your time zone and weeks from Monday.
+          {mode === 'compare' ? `Summary compares the two periods; every other section shows Period 2: ${period.replace(/^\w/, (c) => c.toLowerCase())}` : period}, days in your time zone and weeks from Monday.
         </p>
       </div>
-      {mode === 'compare' && <CompareResults scope={scope} period1={period1} />}
-      <TokensSection scope={scope} />
-      <TimeSection scope={scope} />
-      <ThroughputSection scope={scope} />
-      <ToolsSection scope={scope} />
-      <OutcomesSection scope={scope} />
-      <QualitySection scope={scope} />
-      <FlowSection scope={scope} />
-      <ChecksSection scope={scope} />
+      <InsightTabs current={open.key} />
+      <Section id={open.key} title={open.title}>
+        <SectionBody section={open} scope={scope} mode={mode} period1={period1} />
+      </Section>
     </div>
   );
 }
+
+function SectionBody({ section, scope, mode, period1 }: { section: InsightSection; scope: InsightScope; mode: InsightMode; period1: InsightPeriod }) {
+  if (section.key === 'summary') return mode === 'compare' ? <CardAnchor card="compare-periods"><CompareResults scope={scope} period1={period1} /></CardAnchor> : <CompareInvite />;
+  if (section.key === 'prompts') return <p className="text-sm text-fg-muted">The charts of this section come next. Prompts are grouped by the tmb version each run started on.</p>;
+  return (
+    <CardGrid>
+      {section.cards.map((card) => {
+        const Card = CARDS[card];
+        return (
+          <CardAnchor key={card} card={card}>
+            <Card scope={scope} />
+          </CardAnchor>
+        );
+      })}
+    </CardGrid>
+  );
+}
+
+const CompareInvite = () => (
+  <p className="text-sm text-fg-muted">
+    Summary shows two periods side by side.{' '}
+    <a href={queryHref(modeChanges('compare'))} className="tmb-link">
+      Compare Periods
+    </a>
+  </p>
+);

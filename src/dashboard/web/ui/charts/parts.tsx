@@ -56,9 +56,8 @@ export function SeriesPatterns({ prefix, looks }: { prefix: string; looks: reado
     <defs>
       {looks.map((look, i) => {
         const { size, turn, marks } = patternTile(look.pattern, look.colour);
-        const transform = [turn, look.scale > 1 && `scale(${look.scale})`].filter(Boolean).join(' ') || undefined;
         return (
-          <pattern key={look.key} id={patternId(prefix, i)} data-pattern={look.pattern} data-pattern-scale={look.scale > 1 ? look.scale : undefined} width={size} height={size} patternUnits="userSpaceOnUse" patternTransform={transform}>
+          <pattern key={look.key} id={patternId(prefix, i)} data-pattern={look.pattern} width={size} height={size} patternUnits="userSpaceOnUse" patternTransform={turn}>
             {look.pattern !== 'solid' && <rect width={size} height={size} style={washStyle(look.colour)} />}
             {marks}
           </pattern>
@@ -104,15 +103,15 @@ export interface LegendEntry {
   value?: string;
 }
 
-/** Each series' pattern beside its word and value, in the chart's series order; past the limit, a count of the rest, unless `everySeries` names them all. */
-export function Legend({ entries, everySeries = false }: { entries: readonly LegendEntry[]; everySeries?: boolean }) {
+/** Each series' pattern beside its word and value, in the chart's series order; past the limit, a count of the rest. */
+export function Legend({ entries }: { entries: readonly LegendEntry[] }) {
   if (entries.length === 0) return null;
-  const shown = everySeries ? entries : entries.slice(0, MAX_LEGEND_ENTRIES);
+  const shown = entries.slice(0, MAX_LEGEND_ENTRIES);
   const rest = entries.length - shown.length;
   return (
     <ul aria-label="Legend" className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-      {shown.map((entry, i) => {
-        const look = seriesLook(entry.series, i);
+      {shown.map((entry) => {
+        const look = seriesLook(entry.series);
         return (
           <li key={look.key} data-series={look.key} className="inline-flex items-center gap-1.5">
             <Swatch look={look} />
@@ -221,10 +220,10 @@ export function ChartFrame({ children }: { children: (width: number) => ReactNod
   );
 }
 
-/** The chart's svg: an image whose label states its finding, or a group when it holds links, scaled to the frame's width. */
-export function ChartSvg({ label, width, height, role = 'img', children }: { label: string; width: number; height: number; role?: 'img' | 'group'; children: ReactNode }) {
+/** The chart's svg, its label stating its finding, scaled to the frame's width: a group when a mark in it takes focus, so that a screen reader reaches the marks, else one image. */
+export function ChartSvg({ label, width, height, focusable, children }: { label: string; width: number; height: number; focusable: boolean; children: ReactNode }) {
   return (
-    <svg role={role} aria-label={label} viewBox={`0 0 ${width} ${height}`} width="100%" height={height} preserveAspectRatio="xMinYMin meet" className="block overflow-visible tabular-nums">
+    <svg role={focusable ? 'group' : 'img'} aria-label={label} viewBox={`0 0 ${width} ${height}`} width="100%" height={height} preserveAspectRatio="xMinYMin meet" className="block overflow-visible tabular-nums">
       {children}
     </svg>
   );

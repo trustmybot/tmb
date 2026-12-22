@@ -1,0 +1,55 @@
+// The Insights page's sections, each a tab at an address of its own, and which cards each holds.
+// A card stands on exactly one section.
+
+export const INSIGHT_SECTIONS = [
+  { key: 'summary', title: 'Summary', cards: ['compare-periods'] },
+  { key: 'work-mix', title: 'Work mix', cards: ['expensive-tasks', 'issue-tokens'] },
+  {
+    key: 'models',
+    title: 'Models',
+    cards: ['output-tokens', 'input-tokens', 'cache-read-tokens', 'cache-write-tokens', 'run-duration', 'tool-calls-per-run', 'output-tokens-per-run', 'cache-hit-share', 'calls-per-tool'],
+  },
+  { key: 'prompts', title: 'Prompts', cards: [] },
+  {
+    key: 'quality',
+    title: 'Quality',
+    cards: ['first-checks', 'reviews-passed', 'pass-rates', 'review-attempts', 'failing-checks', 'run-outcomes', 'stop-causes', 'stopped-runs', 'gate-refusals'],
+  },
+  { key: 'flow', title: 'Flow', cards: ['closed-tasks', 'backlog', 'slowest-checks', 'lead-time', 'waiting'] },
+] as const;
+
+export type InsightSection = (typeof INSIGHT_SECTIONS)[number];
+export type InsightSectionKey = InsightSection['key'];
+export type InsightCardKey = InsightSection['cards'][number];
+
+/** The first card of each section the page had before its tabs, by the key an older link names it with. */
+export const OLD_SECTION_CARD: Readonly<Record<string, InsightCardKey>> = {
+  tokens: 'output-tokens',
+  time: 'run-duration',
+  throughput: 'closed-tasks',
+  tools: 'calls-per-tool',
+  outcomes: 'run-outcomes',
+  quality: 'first-checks',
+  flow: 'lead-time',
+  checks: 'slowest-checks',
+};
+
+const holds = (section: InsightSection, card: string) => (section.cards as readonly string[]).includes(card);
+
+/** The section that holds `card`. */
+export const sectionOfCard = (card: InsightCardKey): InsightSection => INSIGHT_SECTIONS.find((s) => holds(s, card))!;
+
+/** The card the address's `section` parameter names, by its own key or by an old section's; null for neither. */
+export function linkedCard(param: string | null): InsightCardKey | null {
+  if (param === null) return null;
+  if (INSIGHT_SECTIONS.some((s) => holds(s, param))) return param as InsightCardKey;
+  return Object.hasOwn(OLD_SECTION_CARD, param) ? OLD_SECTION_CARD[param]! : null;
+}
+
+/** The section to open: the one the path names, Summary when it names an unknown one; with none in the path, the one that holds the linked card, else Summary. */
+export function openSection(path: string | undefined, card: InsightCardKey | null): InsightSection {
+  if (path === undefined && card !== null) return sectionOfCard(card);
+  return INSIGHT_SECTIONS.find((s) => s.key === path) ?? INSIGHT_SECTIONS[0];
+}
+
+export const sectionPath = (key: InsightSectionKey) => `insights/${key}`;

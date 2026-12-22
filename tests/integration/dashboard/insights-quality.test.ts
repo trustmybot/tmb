@@ -200,12 +200,14 @@ describe("the page", () => {
     if (result.status !== 0) throw new Error(`the page did not render: ${result.stderr}`);
     return JSON.parse(result.stdout) as RenderedStep[];
   };
-  const HEADINGS = 'h2[id^="insights-"]';
+  const WORK_MIX = '[data-insights-section="work-mix"]';
   const SECTION = '[data-insights-section="quality"]';
 
-  test("Quality follows Outcomes and says every count in words, with links and too few to compare", () => {
-    const [page] = render([{ hash: "#/insights?days=7", texts: ["First-time pass rate", "Gate refusals", "Latest refusals"], selectors: [SECTION, HEADINGS, "[data-segment]", "[data-stopped-runs]"] }]);
-    expect(page!.found[HEADINGS]).toEqual(["Tokens", "Time", "Throughput", "Tools", "Outcomes", "Quality", "Flow", "Checks"]);
+  test("Quality says every count in words, with links and too few to compare, and Work mix the most expensive tasks", () => {
+    const [page, workMix] = render([
+      { hash: "#/insights/quality?days=7", texts: ["First-time pass rate", "Gate refusals", "Latest refusals"], selectors: [SECTION, "[data-segment]", "[data-stopped-runs]"] },
+      { hash: "#/insights/work-mix?days=7", texts: ["Most expensive tasks"], selectors: [WORK_MIX] },
+    ]);
     expect(page!.found["[data-segment]"]).toEqual(expect.arrayContaining(["passed first time8 tasks (62%)", "failed on the work3 tasks (23%)", "failed on setup2 tasks (15%)"]));
     const text = page!.found[SECTION]![0]!;
     for (const words of [
@@ -215,13 +217,12 @@ describe("the page", () => {
       "On 3 reviews, too few to compare",
       "on 12 command runs",
       "on 1 command run, too few to compare",
-      "On 2 tasks with measured runs, too few to compare",
-      "3 runs; 1 run not measured",
       "On 2 stopped runs of 6 ended runs, too few to compare",
       "On 4 refusals, too few to compare, of 5 gate decisions",
     ]) {
       expect(text).toContain(words);
     }
+    for (const words of ["On 2 tasks with measured runs, too few to compare", "3 runs; 1 run not measured"]) expect(workMix!.found[WORK_MIX]![0]).toContain(words);
     expect(page!.found["[data-stopped-runs]"]![0]).toContain("worker · opus · started");
     expect(page!.found["[data-stopped-runs]"]![0]).toContain("5 min · max turns");
     expect(page!.found["[data-stopped-runs]"]![0]).toContain("model not recorded");
@@ -229,12 +230,13 @@ describe("the page", () => {
   });
 
   test("the cards that cannot apply a run filter say so, and a repo with nothing measured draws no zero", () => {
-    const [filtered, lint] = render([
-      { hash: "#/insights?days=7&role=reviewer", texts: ["Gate refusals", "a gate decision can name no agent run"], selectors: [SECTION] },
-      { hash: "#/insights?days=7&repo=lint", texts: ["Gate refusals", "The gate refused nothing"], selectors: [SECTION, `${SECTION} [data-card-state="empty"]`] },
+    const [filtered, lint, lintMix] = render([
+      { hash: "#/insights/quality?days=7&role=reviewer", texts: ["Gate refusals", "a gate decision can name no agent run"], selectors: [SECTION] },
+      { hash: "#/insights/quality?days=7&repo=lint", texts: ["Gate refusals", "The gate refused nothing"], selectors: [SECTION, `${SECTION} [data-card-state="empty"]`] },
+      { hash: "#/insights/work-mix?days=7&repo=lint", texts: ["Most expensive tasks"], selectors: [`${WORK_MIX} [data-card-state="empty"]`] },
     ]);
     expect(filtered!.found[SECTION]![0]).toContain("a check run names no agent run");
-    const empty = lint!.found[`${SECTION} [data-card-state="empty"]`]!;
+    const empty = [...lint!.found[`${SECTION} [data-card-state="empty"]`]!, ...lintMix!.found[`${WORK_MIX} [data-card-state="empty"]`]!];
     for (const title of ["Reviews passed", "Most expensive tasks", "Stopped runs"]) expect(empty.find((card) => card.startsWith(title))).toContain("No data in the last 7 days");
     expect(empty.find((card) => card.startsWith("Gate refusals"))).toContain("1 refusal that names no repo left out");
   });

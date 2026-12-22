@@ -125,6 +125,8 @@ export interface InsightFilterOptions {
   role: InsightFilterOption[];
   model: InsightFilterOption[];
   effort: InsightFilterOption[];
+  /** What the period's charts over time draw a column for when none is chosen. */
+  granularity: Granularity;
 }
 
 /** One histogram bucket: the values from `from` up to `to`, the last bucket including `to`. */
@@ -134,7 +136,7 @@ export interface HistogramBucket {
   count: number;
 }
 
-/** A measure's spread over the rows that have it, with nearest-rank p50 and p95; notMeasured rows lack it and are in no bucket. */
+/** A measure's spread over the rows that have it, with nearest-rank p50 and p95, the p95 null on too few rows for one; notMeasured rows lack it and are in no bucket. */
 export interface Spread {
   count: number;
   p50: number | null;
@@ -196,9 +198,9 @@ export interface WithSessions {
   sessionsLeftOut: SessionsLeftOut[];
 }
 
-/** GET /api/insights/tokens: each day or week of the period, oldest first, with its tokens per model over the measured runs that used it, and per role and model over the measured main sessions that did; the others are only counted. */
+/** GET /api/insights/tokens: each day or week of the period, oldest first, with its tokens per model over the measured runs that used it, and per role and model over the measured main sessions that did; the others are only counted. A series' slot is its place among every series the record holds. */
 export interface InsightTokens extends Timed, WithSessions, TokenCounts {
-  buckets: Array<TimeBucket & TokenCounts & { models: Array<ModelTokens & { runs: number }>; mainModels: Array<ModelTokens & { role: string; sessions: number }> }>;
+  buckets: Array<TimeBucket & TokenCounts & { models: Array<ModelTokens & { runs: number; slot: number }>; mainModels: Array<ModelTokens & { role: string; sessions: number; slot: number }> }>;
 }
 
 /** A token measure's spread over runs and main sessions together; `sessions` of its `count` and `sessionsNotMeasured` of its `notMeasured` are sessions. */
@@ -216,7 +218,7 @@ export interface TimedRun {
   durationMs: number;
 }
 
-/** A role's run durations: the median and p90 over every ended run, the buckets over those up to `fence`, the upper far fence, and the runs above it, the longest named. */
+/** A role's run durations: the median and p90 over every ended run, the p90 null on too few for one, the buckets over those up to `fence`, the upper far fence, and the runs above it, the longest named. */
 export interface DurationSpread {
   count: number;
   p50: number | null;
@@ -344,7 +346,7 @@ export type StopCause = 'failed' | 'max_turns' | 'canceled' | 'escalated' | 'stu
 
 /** GET /api/insights/outcomes: runs per day or week by outcome, the stopped ones by cause. */
 export interface InsightOutcomes extends Timed {
-  causes: StopCause[];
+  causes: Array<{ cause: StopCause; slot: number }>;
   buckets: Array<TimeBucket & { finished: number; stopped: number; stopCauses: Record<StopCause, number> }>;
   /** Runs with neither outcome: still running, or an older outcome. */
   notMeasured: number;
@@ -352,9 +354,9 @@ export interface InsightOutcomes extends Timed {
   stopCauseNotMeasured: number;
 }
 
-/** GET /api/insights/checks: per check command, slowest median first. */
+/** GET /api/insights/checks: per check command, slowest median first; its p90 is null on too few runs for one. */
 export interface InsightChecks extends Sampled {
-  commands: Array<{ command: string; runs: number; p50Ms: number; p90Ms: number }>;
+  commands: Array<{ command: string; runs: number; p50Ms: number; p90Ms: number | null }>;
   notMeasured: number;
 }
 
@@ -366,9 +368,9 @@ export type MeasureChange =
   | { kind: 'no_baseline' }
   | { kind: 'no_data' }
   | { kind: 'too_few'; before: number; after: number }
-  | { kind: 'change'; amount: number; scale: 'percent' | 'points'; direction: 'up' | 'down' | 'flat'; word: 'better' | 'worse' | 'about the same' | 'up' | 'down' };
+  | { kind: 'change'; amount: number; scale: 'percent' | 'points'; direction: 'up' | 'down' | 'flat'; word: 'better' | 'worse' | 'about the same' | 'more' | 'fewer' | 'up' | 'down' };
 
-/** A measure's value in one period, null when nothing was there to measure, the rows it rests on, for a token measure how many of those are main sessions, and, for a duration, its p90. */
+/** A measure's value in one period, null when nothing was there to measure, the rows it rests on, for a token measure how many of those are main sessions, and, for a duration, its p90, null on too few rows for one. */
 export interface ComparedValue {
   value: number | null;
   basis: number;

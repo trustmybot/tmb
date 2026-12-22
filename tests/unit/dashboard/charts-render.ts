@@ -47,8 +47,8 @@ document.body.appendChild(root);
 const app = createRoot(root);
 
 const SERIES = [
-  { key: "a", label: "Model A" },
-  { key: "b", label: "Model B" },
+  { key: "a", label: "Model A", slot: 0 },
+  { key: "b", label: "Model B", slot: 1 },
 ];
 const days = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `d${i}`, label: `Dec ${i + 1}`, values: { a: i + 1, b: 2 } }));
 const transforms = () => [...document.querySelectorAll("[data-bar]")].map((g) => g.style.transform || "none");
@@ -94,7 +94,7 @@ async function card(): Promise<CardReport> {
   await act(async () =>
     app.render(createElement(ui.ChartCard, { title: "Tokens per day", subtitle: "by model, last 30 days", table, legend: [{ series: SERIES[0] }] }, column(days(2)))),
   );
-  const state = () => ({ table: document.querySelector("table") !== null, svg: document.querySelector("svg[role=img]") !== null });
+  const state = () => ({ table: document.querySelector("table") !== null, svg: document.querySelector("svg[role=group]") !== null });
   const before = state();
   await act(async () => document.querySelector("[aria-haspopup=menu]")!.click());
   const menuItems = [...document.querySelectorAll("[role=menuitem]")].map((b) => b.textContent ?? "");

@@ -14,7 +14,7 @@ export interface StackedSegment {
 
 export interface StackedBarProps {
   label: string;
-  /** Past the legend's limit, the rest are drawn as one "other" segment. */
+  /** Past the series a chart names, the rest are drawn as one "other" segment. */
   segments: readonly StackedSegment[];
   format?: (value: number) => string;
 }
@@ -41,7 +41,7 @@ function Plot({ label, segments: givenSegments, format = defaultFormat, width }:
   return (
     <div className="space-y-2">
       <div className="relative">
-        <ChartSvg label={label} width={width} height={HEIGHT}>
+        <ChartSvg label={label} width={width} height={HEIGHT} focusable={drawn.length > 0}>
           <SeriesPatterns prefix={prefix} looks={looks} />
           {drawn.map(({ s, i }, d) => {
             const left = x(start);

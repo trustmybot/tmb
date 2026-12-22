@@ -1,4 +1,4 @@
-// The Insights page's Flow section, run as `tmb dashboard` over a workspace of two repos: lead time
+// The Insights page's Flow section, and the closed issues' tokens of its Work mix section, run as `tmb dashboard` over a workspace of two repos: lead time
 // per feature branch, what waits on the Human now, the backlog's trend and output tokens per closed
 // issue, each with the count it rests on, under a period, a repo and the run filters, and said in
 // words on the page.
@@ -199,9 +199,13 @@ describe("the page", () => {
     return JSON.parse(result.stdout) as RenderedStep[];
   };
   const SECTION = '[data-insights-section="flow"]';
+  const WORK_MIX = '[data-insights-section="work-mix"]';
 
   test("each card says its figures, what they rest on and too few to compare", () => {
-    const [page] = render([{ hash: "#/insights?days=7", texts: ["Lead time per feature branch", "Waiting on the Human", "Backlog trend"], selectors: [SECTION] }]);
+    const [page, workMix] = render([
+      { hash: "#/insights/flow?days=7", texts: ["Lead time per feature branch", "Waiting on the Human", "Backlog trend"], selectors: [SECTION] },
+      { hash: "#/insights/work-mix?days=7", texts: ["Output tokens per closed issue"], selectors: [WORK_MIX] },
+    ]);
     const text = page!.found[SECTION]![0]!;
     for (const words of [
       "3 h median",
@@ -212,20 +216,20 @@ describe("the page", () => {
       "On 4 items waiting now, too few to compare",
       "On 11 openings and closings",
       "Open at the end of each day",
-      "On 3 closed issues with measured runs, too few to compare",
-      "1 closed issue left out: none of its runs is measured",
     ]) {
       expect(text).toContain(words);
     }
+    for (const words of ["On 3 closed issues with measured runs, too few to compare", "1 closed issue left out: none of its runs is measured"]) expect(workMix!.found[WORK_MIX]![0]).toContain(words);
   });
 
   test("the cards that cannot apply a run filter say so, and a repo with nothing measured draws no zero", () => {
-    const [filtered, lint] = render([
-      { hash: "#/insights?days=7&role=reviewer", texts: ["Waiting on the Human", "names no agent run"], selectors: [SECTION] },
-      { hash: "#/insights?days=7&repo=lint", texts: ["Lead time per feature branch", "Lint triage"], selectors: [`${SECTION} [data-card-state="empty"]`] },
+    const [filtered, lint, lintMix] = render([
+      { hash: "#/insights/flow?days=7&role=reviewer", texts: ["Waiting on the Human", "names no agent run"], selectors: [SECTION] },
+      { hash: "#/insights/flow?days=7&repo=lint", texts: ["Lead time per feature branch", "Lint triage"], selectors: [`${SECTION} [data-card-state="empty"]`] },
+      { hash: "#/insights/work-mix?days=7&repo=lint", texts: ["Output tokens per closed issue"], selectors: [`${WORK_MIX} [data-card-state="empty"]`] },
     ]);
     for (const words of ["a feature branch has no one role, model or effort", "what waits on the Human names no agent run", "an issue opened or closed names no agent run"]) expect(filtered!.found[SECTION]![0]).toContain(words);
-    const empty = lint!.found[`${SECTION} [data-card-state="empty"]`]!;
+    const empty = [...lint!.found[`${SECTION} [data-card-state="empty"]`]!, ...lintMix!.found[`${WORK_MIX} [data-card-state="empty"]`]!];
     for (const title of ["Lead time per feature branch", "Output tokens per closed issue"]) expect(empty.find((card) => card.startsWith(title))).toContain("No data in the last 7 days");
   });
 });

@@ -1,7 +1,7 @@
 // The Insights page's numbers (dashboard-charts-design, "Server"): nearest-rank percentiles, the
 // histogram buckets, the period's days and its parser, the filters, and the top tools, computed in one place on the server.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { backlogOf, CHANGE_THRESHOLDS, COMPARE_MEASURES, comparedChange, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, MIN_SAMPLE, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, timeBuckets, topWithOther, upperFarFence, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
+import { backlogOf, CHANGE_THRESHOLDS, COMPARE_MEASURES, comparedChange, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, highPercentile, MIN_SAMPLE, PERCENTILE_FLOOR, slotsOf, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, timeBuckets, topWithOther, upperFarFence, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -60,10 +60,32 @@ describe("spreadOf", () => {
     expect(spreadOf([], 4)).toEqual({ count: 0, p50: null, p95: null, max: null, buckets: [], notMeasured: 4 });
   });
 
-  test("an even count with ties: p50, p95 and max from the values only", () => {
+  test("an even count with ties: p50 and max from the values only", () => {
     const spread = spreadOf([2, 2, 8, 4], 1);
-    expect(spread).toMatchObject({ count: 4, p50: 2, p95: 8, max: 8, notMeasured: 1 });
+    expect(spread).toMatchObject({ count: 4, p50: 2, p95: null, max: 8, notMeasured: 1 });
     expect(spread.buckets.reduce((n, b) => n + b.count, 0)).toBe(4);
+  });
+});
+
+describe("the percentile floor", () => {
+  const upTo = (count: number) => Array.from({ length: count }, (_, i) => i + 1);
+
+  test("a 90th or 95th percentile exists only from 20 rows; the median does under them too", () => {
+    expect(PERCENTILE_FLOOR).toBe(20);
+    expect([highPercentile(upTo(19), 90), highPercentile(upTo(19), 95)]).toEqual([null, null]);
+    expect([highPercentile(upTo(20), 90), highPercentile(upTo(20), 95)]).toEqual([18, 19]);
+    expect(spreadOf(upTo(19), 0)).toMatchObject({ p50: 10, p95: null, max: 19 });
+    expect(spreadOf(upTo(20), 0)).toMatchObject({ p50: 10, p95: 19, max: 20 });
+    const runs = (count: number) => upTo(count).map((n) => ({ runId: `run${n}`, taskId: null, taskTitle: null, startedAt: "2026-12-14T00:00:00.000Z", durationMs: n }));
+    expect(durationSpreadOf(runs(19), 0)).toMatchObject({ p50: 10, p90: null });
+    expect(durationSpreadOf(runs(20), 0)).toMatchObject({ p50: 10, p90: 18 });
+  });
+});
+
+describe("a series' slot", () => {
+  test("is its place in the names' alphabetical order, each name once and whatever order they come in", () => {
+    expect([...slotsOf(["opus", "haiku", "sonnet", "opus"])]).toEqual([["haiku", 0], ["opus", 1], ["sonnet", 2]]);
+    expect(slotsOf(["sonnet", "opus", "haiku"])).toEqual(slotsOf(["haiku", "opus", "sonnet"]));
   });
 });
 
@@ -78,10 +100,10 @@ describe("durations: the median, the 90th percentile and the runs far above the 
     expect(upperFarFence([])).toBeNull();
   });
 
-  test("one run of 7 days is listed apart and left out of the buckets, and stays in the median and p90", () => {
+  test("one run of 7 days is listed apart and left out of the buckets, and still counts in the median", () => {
     const week = 7 * 24 * 60;
     const spread = spreadOfMinutes(5, 6, 7, 7, 8, 9, 10, week);
-    expect(spread).toMatchObject({ count: 8, p50: 7 * MINUTE, p90: week * MINUTE, outlierCount: 1 });
+    expect(spread).toMatchObject({ count: 8, p50: 7 * MINUTE, p90: null, outlierCount: 1 });
     expect(spread.outliers.map((r) => r.durationMs)).toEqual([week * MINUTE]);
     expect(spread.buckets.at(-1)!.to).toBe(10 * MINUTE);
     expect(spread.buckets.reduce((n, b) => n + b.count, 0)).toBe(7);
@@ -262,14 +284,14 @@ describe("topWithOther", () => {
 });
 
 describe("compare periods", () => {
-  const tokens = { unit: "tokens", better: "lower" } as const;
+  const tokens = { unit: "tokens", better: "none" } as const;
+  const duration = { unit: "duration", better: "lower" } as const;
   const runs = { unit: "count", better: "none" } as const;
   const rate = { unit: "rate", better: "higher" } as const;
 
-  test("every measure names its unit and which way is better, tokens among them, in one list", () => {
+  test("every measure names its unit and which way is better, tokens neither way, in one list", () => {
     const byKey = Object.fromEntries(COMPARE_MEASURES.map((m) => [m.key, m]));
-    expect(byKey.totalTokens).toMatchObject({ unit: "tokens", better: "lower" });
-    expect(byKey.tokensPerRun).toMatchObject({ unit: "tokens", better: "lower" });
+    for (const m of COMPARE_MEASURES.filter((m) => m.unit === "tokens")) expect(m.better).toBe("none");
     expect(byKey.firstPassRate).toMatchObject({ unit: "rate", better: "higher" });
     expect(byKey.agentRuns).toMatchObject({ unit: "count", better: "none" });
     expect(byKey.closedTasks).toMatchObject({ unit: "count", better: "none" });
@@ -279,14 +301,15 @@ describe("compare periods", () => {
     expect(CHANGE_THRESHOLDS).toEqual({ percent: 5, points: 1 });
   });
 
-  test("a count, tokens or a duration changes in percent of Period 1, called better or worse only past 5% in its own direction", () => {
-    expect(measureChange(tokens, 100, 80)).toEqual({ kind: "change", amount: -20, scale: "percent", direction: "down", word: "better" });
-    expect(measureChange(tokens, 100, 120)).toEqual({ kind: "change", amount: 20, scale: "percent", direction: "up", word: "worse" });
+  test("a count, tokens or a duration changes in percent of Period 1, called by a word only past 5%", () => {
+    expect(measureChange(tokens, 100, 80)).toEqual({ kind: "change", amount: -20, scale: "percent", direction: "down", word: "fewer" });
+    expect(measureChange(tokens, 100, 120)).toEqual({ kind: "change", amount: 20, scale: "percent", direction: "up", word: "more" });
     expect(measureChange(tokens, 100, 105)).toMatchObject({ amount: 5, word: "about the same" });
-    expect(measureChange(tokens, 100, 105.1)).toMatchObject({ word: "worse" });
+    expect(measureChange(tokens, 100, 105.1)).toMatchObject({ word: "more" });
     expect(measureChange(tokens, 100, 96)).toMatchObject({ direction: "down", word: "about the same" });
     expect(measureChange(tokens, 100, 100)).toEqual({ kind: "change", amount: 0, scale: "percent", direction: "flat", word: "about the same" });
-    expect(measureChange({ unit: "duration", better: "lower" }, 1000, 2000)).toMatchObject({ amount: 100, word: "worse" });
+    expect(measureChange(duration, 1000, 2000)).toMatchObject({ amount: 100, word: "worse" });
+    expect(measureChange(duration, 2000, 1000)).toMatchObject({ amount: -50, word: "better" });
   });
 
   test("a measure with no better direction says only up or down past the threshold", () => {
@@ -311,7 +334,7 @@ describe("compare periods", () => {
     expect(measureChange(rate, 0.5, 0.510000001)).toMatchObject({ word: "better" });
     expect(measureChange(rate, 0.510000001, 0.5)).toMatchObject({ word: "worse" });
     expect(measureChange(tokens, 100, 95)).toMatchObject({ word: "about the same" });
-    expect(measureChange(tokens, 100, 94.999999)).toMatchObject({ word: "better" });
+    expect(measureChange(tokens, 100, 94.999999)).toMatchObject({ word: "fewer" });
   });
 
   test("a Period 1 of zero or none has no baseline; a Period 2 of none has no data", () => {
@@ -325,7 +348,7 @@ describe("compare periods", () => {
   test("a change is called only when both periods rest on MIN_SAMPLE rows; else it names both counts", () => {
     expect(MIN_SAMPLE).toBe(10);
     const on = (value: number | null, basis: number) => ({ value, basis });
-    expect(comparedChange(tokens, on(100, 10), on(80, 10))).toMatchObject({ kind: "change", word: "better" });
+    expect(comparedChange(tokens, on(100, 10), on(80, 10))).toMatchObject({ kind: "change", word: "fewer" });
     expect(comparedChange(tokens, on(100, 9), on(80, 10))).toEqual({ kind: "too_few", before: 9, after: 10 });
     expect(comparedChange(tokens, on(100, 10), on(80, 9))).toEqual({ kind: "too_few", before: 10, after: 9 });
     expect(comparedChange(tokens, on(null, 0), on(80, 12))).toEqual({ kind: "too_few", before: 0, after: 12 });

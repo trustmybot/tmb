@@ -29,7 +29,7 @@ export interface ColumnCategory {
 export interface ColumnChartProps {
   /** The chart's finding in words, read as the image's label. */
   label: string;
-  /** One series draws plain columns; several stack in this order, the first at the bottom. Past the legend's limit the rest stack as one "other" series. */
+  /** One series draws plain columns; several stack in this order, the first at the bottom. Past the series a chart names the rest stack as one "other" series. */
   series: readonly Series[];
   categories: readonly ColumnCategory[];
   format?: (value: number) => string;
@@ -37,8 +37,6 @@ export interface ColumnChartProps {
   tipFormat?: (value: number) => string;
   /** Draws each category's series side by side from zero, in series order, instead of stacked. */
   grouped?: boolean;
-  /** Draws every series as its own, however many, instead of folding those past the legend's limit. */
-  everySeries?: boolean;
 }
 
 /** Every `step`-th category's label, so labels keep their spacing at any width. */
@@ -55,8 +53,8 @@ function foldCategories(given: readonly Series[], givenCategories: readonly Colu
   return { series, categories };
 }
 
-function Plot({ label, series: givenSeries, categories: givenCategories, format = defaultFormat, tipFormat = format, grouped = false, everySeries = false, width }: ColumnChartProps & { width: number }) {
-  const { series, categories } = everySeries ? { series: givenSeries, categories: givenCategories } : foldCategories(givenSeries, givenCategories);
+function Plot({ label, series: givenSeries, categories: givenCategories, format = defaultFormat, tipFormat = format, grouped = false, width }: ColumnChartProps & { width: number }) {
+  const { series, categories } = foldCategories(givenSeries, givenCategories);
   const prefix = svgId(useId());
   const grow = useGrowOnce();
   const { tip, show, hide } = useTip();
@@ -75,7 +73,7 @@ function Plot({ label, series: givenSeries, categories: givenCategories, format 
 
   return (
     <>
-      <ChartSvg label={label} width={width} height={height}>
+      <ChartSvg label={label} width={width} height={height} focusable={totals.some((total) => total > 0)}>
         <SeriesPatterns prefix={prefix} looks={looks} />
         {ticks.map((t) => (
           <Group key={t} top={y(t)}>

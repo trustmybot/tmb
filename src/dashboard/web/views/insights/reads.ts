@@ -1,11 +1,12 @@
 // The Insights page's reads: its period and filters in the address, and each read named with the
 // period, the browser's time zone offset, the filters and the Repo filter's repo.
 import { useMemo } from 'react';
-import { type Granularity, type InsightFilterOptions, type InsightTokens, useApi } from '../../api/index.ts';
+import { type Granularity, type InsightFilterOptions, useApi } from '../../api/index.ts';
 import { type FilterChoice, repoRead, useListParams, useRepoFilter } from '../../shared/index.ts';
 import { activeFilterCount, filterParams, filtersOf, NO_FILTERS } from './filters.ts';
 import { DEFAULT_PERIOD, type InsightPeriod, localToday, periodOf, periodParams } from './period.ts';
 
+/** The address's name for the card to scroll to: a card's key, or in an older link the key of the section that held it. */
 export const SECTION_PARAM = 'section';
 /** The address's and the reads' name for what a chart over time draws a column for. */
 export const GRANULARITY_PARAM = 'by';
@@ -60,8 +61,8 @@ export function useInsight<T>(name: InsightName, scope: InsightScope) {
 
 export const useFilterOptions = (scope: InsightScope) => useInsight<InsightFilterOptions>('filters', scope);
 
-/** The granularity the charts over time have: the one chosen, else the one the tokens read answers for the period; undefined until it has. */
+/** The granularity the charts over time have: the one chosen, else the period's own, which the filters read answers on every section; undefined until it has. */
 export function useGranularity(scope: InsightScope): Granularity | undefined {
-  const read = useInsight<InsightTokens>('tokens', scope);
+  const read = useFilterOptions(scope);
   return scope.by ?? read.data?.granularity;
 }

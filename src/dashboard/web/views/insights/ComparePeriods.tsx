@@ -27,7 +27,7 @@ import {
   valueBasis,
   valueWords,
 } from './compare.ts';
-import { durationWords, exactCount, shortCount } from './format.ts';
+import { durationWords, exactCount, percentileBasis, shortCount } from './format.ts';
 import { sessionsLeftOutWords } from './filters.ts';
 import { BASELINE_NAMES, type InsightPeriod } from './period.ts';
 import { PeriodControl } from './PeriodControl.tsx';
@@ -81,6 +81,7 @@ export function ChangeCell({ measure }: { measure: ComparedMeasure }) {
 
 export function ValueCell({ measure, period, minSample }: { measure: ComparedMeasure; period: 'period1' | 'period2'; minSample: number }) {
   const { value, p90 } = measure[period];
+  const basis = valueBasis(measure[period], measure.basis, minSample);
   const exact = value !== null && measure.unit === 'tokens' ? exactCount(value) : undefined;
   return (
     <span className="flex flex-col">
@@ -88,7 +89,7 @@ export function ValueCell({ measure, period, minSample }: { measure: ComparedMea
         {valueWords(value, measure.unit)}
       </span>
       {p90 !== undefined && p90 !== null && <span className="text-xs text-fg-muted tabular-nums">p90 {durationWords(p90)}</span>}
-      <span className="text-xs text-fg-muted">on {valueBasis(measure[period], measure.basis, minSample)}</span>
+      <span className="text-xs text-fg-muted">on {p90 === undefined || value === null ? basis : percentileBasis(basis, measure.basis.few, { name: '90th', value: p90, count: measure[period].basis, minSample })}</span>
     </span>
   );
 }
@@ -137,7 +138,7 @@ export function CompareResults({ scope, period1 }: { scope: InsightScope; period
   }
   const read = q.data;
   const overlap = overlapWords(read);
-  const thresholds = `A change is called better or worse only past ${read.thresholds.percent}% of Period 1, or ${read.thresholds.points} percentage point for a rate; within that it is about the same. With fewer than ${read.minSample} rows behind either value it is too few to compare.`;
+  const thresholds = `A change is called better or worse only past ${read.thresholds.percent}% of Period 1, or ${read.thresholds.points} percentage point for a rate; within that it is about the same. More or fewer tokens is neither better nor worse. With fewer than ${read.minSample} rows behind either value it is too few to compare.`;
   const notMeasured = notMeasuredWords(read);
   const leftOut = sessionsLeftOutWords(read.sessionsLeftOut);
   const per = read.granularity;

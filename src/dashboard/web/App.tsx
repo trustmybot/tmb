@@ -81,7 +81,7 @@ function TabView({ tab, id }: { tab: string; id: string | undefined }) {
     case 'labels': return <LabelsView />;
     case 'tasks': return <TasksView />;
     case 'runs': return <RunsView />;
-    case 'insights': return <InsightsView />;
+    case 'insights': return <InsightsView section={id} />;
     case 'code': return <CodeView part={id} />;
     default: return <OverviewView />;
   }

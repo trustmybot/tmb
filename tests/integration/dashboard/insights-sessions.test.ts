@@ -228,7 +228,7 @@ describe("the page", () => {
 
   test("names runs and main sessions apart in every token card, and draws no duration card for the planner", () => {
     const [page, compared] = render([
-      { hash: "#/insights?days=7", texts: ["Output tokens per run or session", "Run duration: worker"], selectors: ["[data-basis]", "[data-not-measured]", LEFT_OUT] },
+      { hash: "#/insights/models?days=7", texts: ["Output tokens per run or session", "Run duration: worker"], selectors: ["[data-basis]", "[data-not-measured]", LEFT_OUT] },
       { hash: "#/insights?days=7&compare=1", texts: ["Output tokens, both periods", "Main sessions not measured"], selectors: [LEFT_OUT] },
     ]);
     // Four token cards and the two token measures per role.
@@ -236,18 +236,18 @@ describe("the page", () => {
     expect(page!.found["[data-not-measured]"]!.filter((t) => t === "1 run and 3 main sessions not measured")).toHaveLength(6);
     expect(page!.found[LEFT_OUT] ?? []).toEqual([]);
     expect(page!.text).not.toContain("Run duration: planner");
-    expect(page!.labels.some((label) => label.startsWith("planner: p95"))).toBe(true);
+    expect(page!.labels.some((label) => label.startsWith("planner: median"))).toBe(true);
     expect(compared!.text).toContain("Main sessions not measured, left out of every token figure: 0 in Period 1, 3 in Period 2.");
   });
 
   test("with a repo chosen, each token card says main sessions are not counted for one repo", () => {
-    const [page] = render([{ hash: "#/insights?days=7&repo=shop", texts: ["Output tokens per run or session", "not counted for one repo"], selectors: [LEFT_OUT] }]);
+    const [page] = render([{ hash: "#/insights/models?days=7&repo=shop", texts: ["Output tokens per run or session", "not counted for one repo"], selectors: [LEFT_OUT] }]);
     expect(page!.found[LEFT_OUT]).toHaveLength(6);
     expect(page!.found[LEFT_OUT]!.every((t) => t.startsWith("Main sessions are not counted for one repo"))).toBe(true);
   });
 
   test("with an effort chosen, each token card says main sessions are left out", () => {
-    const [page] = render([{ hash: "#/insights?days=7&effort=high", texts: ["Output tokens per run or session", "a session records no effort"], selectors: [LEFT_OUT] }]);
+    const [page] = render([{ hash: "#/insights/models?days=7&effort=high", texts: ["Output tokens per run or session", "a session records no effort"], selectors: [LEFT_OUT] }]);
     expect(page!.found[LEFT_OUT]).toHaveLength(6);
   });
 });

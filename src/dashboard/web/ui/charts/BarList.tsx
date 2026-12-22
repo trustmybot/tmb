@@ -3,7 +3,7 @@
 import { scaleLinear } from '@visx/scale';
 import { useId } from 'react';
 import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, fitText, LABEL_CLASS, SeriesPatterns, textWidth, useGrowOnce, useTip } from './parts.tsx';
-import { defaultFormat, type Series, seriesLook, svgId } from './series.ts';
+import { defaultFormat, type LoneSeries, loneLook, svgId } from './series.ts';
 
 const ROW = 34;
 const BASIS_LINE = 14;
@@ -28,7 +28,7 @@ export interface BarListProps {
   label: string;
   items: readonly BarListItem[];
   /** The one series every bar belongs to; an ordinary teal series when left out. */
-  series?: Series;
+  series?: LoneSeries;
   /** The value's name in each row's text, such as "p95". */
   valueLabel?: string;
   format?: (value: number) => string;
@@ -38,7 +38,7 @@ export interface BarListProps {
   mono?: boolean;
 }
 
-const DEFAULT_SERIES: Series = { key: 'value', label: 'Value' };
+const DEFAULT_SERIES: LoneSeries = { key: 'value', label: 'Value' };
 
 export const rowText = (item: BarListItem, format: (value: number) => string, valueLabel?: string) =>
   [valueLabel ? `${valueLabel} ${format(item.value)}` : format(item.value), item.marker ? `${item.marker.label} ${format(item.marker.value)}` : null].filter(Boolean).join(' · ');
@@ -47,7 +47,7 @@ function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defa
   const prefix = svgId(useId());
   const grow = useGrowOnce();
   const { tip, show, hide } = useTip();
-  const look = seriesLook(series, 0);
+  const look = loneLook(series);
   const max = Math.max(1, ...items.map((i) => Math.max(i.value, i.marker?.value ?? 0)));
   const x = scaleLinear<number>({ domain: [0, max], range: [0, width - 1] });
   const row = items.some((i) => i.basis) ? ROW + BASIS_LINE : ROW;
@@ -55,7 +55,7 @@ function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defa
 
   return (
     <>
-      <ChartSvg label={label} width={width} height={height} role={items.some((i) => i.href) ? 'group' : 'img'}>
+      <ChartSvg label={label} width={width} height={height} focusable={items.some((i) => i.href || i.value > 0)}>
         <SeriesPatterns prefix={prefix} looks={[look]} />
         {items.map((item, i) => {
           const top = i * row;

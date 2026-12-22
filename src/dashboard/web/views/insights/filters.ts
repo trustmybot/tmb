@@ -1,7 +1,7 @@
 // The Insights page's filters: role, model and effort, each a field of the shared filter menus kept
 // in the address, the reads taking the same parameters, and which cards cannot apply them.
 import { CpuIcon, PersonIcon, ZapIcon } from '@primer/octicons-react';
-import type { InsightFilterOptions, SessionsLeftOut } from '../../api/index.ts';
+import type { InsightFilterOption, InsightFilterOptions, SessionsLeftOut } from '../../api/index.ts';
 import { byOptionName, type FacetOption, type FilterChoice, type FilterField, NO_VALUE, readChoice, valueName } from '../../shared/index.ts';
 
 const noValues = () => [];
@@ -30,7 +30,7 @@ export const clearFilterChanges = (): Record<string, null> => Object.fromEntries
 
 /** A field's options as the menu lists them, by name, from the read's values and how many runs and main sessions hold each. */
 export const optionsOf = (field: FilterField, options: InsightFilterOptions | undefined): FacetOption[] =>
-  (options?.[field.key as keyof InsightFilterOptions] ?? [])
+  ((options as Record<string, InsightFilterOption[] | undefined> | undefined)?.[field.key] ?? [])
     .map((o) => {
       const value = o.value ?? NO_VALUE;
       return { value, name: valueName(field, value) + (o.sessions > 0 ? ' (main session)' : ''), count: o.runs + o.sessions };

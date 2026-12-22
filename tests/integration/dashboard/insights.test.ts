@@ -129,8 +129,9 @@ async function read<T>(route: string): Promise<T> {
 
 /** A record with no main session: each count of sessions is 0. */
 const NO_SESSIONS = { sessions: 0, sessionsNotMeasured: 0 };
-const opusTokens = (input: number, output: number, cacheRead: number, cacheWrite: number, runs = 1) => ({ model: "opus", input, output, cacheRead, cacheWrite, runs });
-const HAIKU = { model: "haiku", input: 10, output: 1, cacheRead: 0, cacheWrite: 0, runs: 1 };
+/** The record's token series in alphabetical order: its runs on haiku, then its runs on opus. */
+const opusTokens = (input: number, output: number, cacheRead: number, cacheWrite: number, runs = 1) => ({ model: "opus", input, output, cacheRead, cacheWrite, runs, slot: 1 });
+const HAIKU = { model: "haiku", input: 10, output: 1, cacheRead: 0, cacheWrite: 0, runs: 1, slot: 0 };
 const oneDay = (daysAgo: number) => ({ from: dayBack(daysAgo), to: dayBack(daysAgo), partial: false });
 
 describe("tokens over time, by model", () => {
@@ -162,6 +163,13 @@ describe("tokens over time, by model", () => {
   });
 });
 
+describe("a series' slot", () => {
+  test("is the same whatever the period, the filters and the other series they leave", async () => {
+    const slotsIn = async (query: string) => new Set((await read<InsightTokens>(`tokens?${query}`)).buckets.flatMap((b) => b.models.filter((m) => m.model === "opus").map((m) => m.slot)));
+    for (const query of ["days=30", "days=90", "days=all", "days=30&model=opus", "days=30&effort=high", `from=${dayBack(40)}&to=${dayBack(40)}`]) expect(await slotsIn(query)).toEqual(new Set([1]));
+  });
+});
+
 describe("week or day", () => {
   const WEEK_DAYS = 7;
   const timed = ["tokens", "throughput", "outcomes"] as const;
@@ -173,6 +181,8 @@ describe("week or day", () => {
     expect(await byOf("days=7")).toEqual(["day", "day", "day"]);
     expect(await byOf(`from=${dayBack(13)}&to=${dayBack(0)}`)).toEqual(["day", "day", "day"]);
     expect(await byOf(`from=${dayBack(14)}&to=${dayBack(0)}`)).toEqual(["week", "week", "week"]);
+    const ofFilters = async (query: string) => (await read<Buckets>(`filters?${query}`)).granularity;
+    expect([await ofFilters("days=30"), await ofFilters("days=7")]).toEqual(["week", "day"]);
     expect(await byOf("days=30&by=day")).toEqual(["day", "day", "day"]);
     expect(await byOf("days=7&by=week")).toEqual(["week", "week", "week"]);
   });
@@ -212,14 +222,14 @@ describe("time per role", () => {
     ]);
     const worker = time.roles.find((r) => r.role === "worker")!;
     // Ended runs only: 5 and 15 minutes; the running one is not measured.
-    expect(worker.durationMs).toMatchObject({ count: 2, p50: 300_000, p90: 900_000, outliers: [], outlierCount: 0, notMeasured: 1 });
+    expect(worker.durationMs).toMatchObject({ count: 2, p50: 300_000, p90: null, outliers: [], outlierCount: 0, notMeasured: 1 });
     expect(worker.durationMs.buckets.reduce((n, b) => n + b.count, 0)).toBe(2);
-    expect(worker.toolCalls).toMatchObject({ count: 2, p50: 4, p95: 10, max: 10, notMeasured: 1 });
-    expect(worker.outputTokens).toMatchObject({ count: 2, p50: 50, p95: 101, max: 101, notMeasured: 1 });
+    expect(worker.toolCalls).toMatchObject({ count: 2, p50: 4, p95: null, max: 10, notMeasured: 1 });
+    expect(worker.outputTokens).toMatchObject({ count: 2, p50: 50, p95: null, max: 101, notMeasured: 1 });
     // 300 / (100 + 300 + 100) and 0 / (210 + 0 + 0).
-    expect(worker.cacheHitShare).toMatchObject({ count: 2, p50: 0, p95: 0.6, max: 0.6, notMeasured: 1 });
+    expect(worker.cacheHitShare).toMatchObject({ count: 2, p50: 0, p95: null, max: 0.6, notMeasured: 1 });
     const reviewer = time.roles.find((r) => r.role === "reviewer")!;
-    expect(reviewer.durationMs).toMatchObject({ count: 1, p50: 60_000, p90: 60_000, buckets: [{ from: 60_000, to: 60_000, count: 1 }], notMeasured: 0 });
+    expect(reviewer.durationMs).toMatchObject({ count: 1, p50: 60_000, p90: null, buckets: [{ from: 60_000, to: 60_000, count: 1 }], notMeasured: 0 });
     expect(reviewer.toolCalls).toMatchObject({ count: 1, p50: 2, notMeasured: 0 });
     expect(reviewer.outputTokens).toEqual({ count: 0, p50: null, p95: null, max: null, buckets: [], notMeasured: 1, ...NO_SESSIONS });
     const planner = time.roles.find((r) => r.role === "planner")!;
@@ -292,7 +302,7 @@ describe("tools", () => {
 describe("outcomes", () => {
   test("runs per day by outcome and stop cause; a run with neither outcome and a stop with no cause not measured", async () => {
     const outcomes = await read<InsightOutcomes>("outcomes?days=7");
-    expect(outcomes.causes).toEqual(["failed", "max_turns", "canceled", "escalated", "stuck", "not_started"]);
+    expect(outcomes.causes).toEqual([["failed", 2], ["max_turns", 3], ["canceled", 0], ["escalated", 1], ["stuck", 5], ["not_started", 4]].map(([cause, slot]) => ({ cause, slot })) as InsightOutcomes["causes"]);
     expect(outcomes.buckets).toHaveLength(7);
     const none = { failed: 0, max_turns: 0, canceled: 0, escalated: 0, stuck: 0, not_started: 0 };
     const on = (daysAgo: number) => outcomes.buckets.find((d) => d.from === dayBack(daysAgo));
@@ -310,13 +320,13 @@ describe("checks", () => {
     expect(await read<InsightChecks>("checks")).toEqual({
       minSample: 10,
       commands: [
-        { command: "bun test", runs: 2, p50Ms: 20_000, p90Ms: 30_000 },
-        { command: "bun run lint", runs: 1, p50Ms: 10_000, p90Ms: 10_000 },
+        { command: "bun test", runs: 2, p50Ms: 20_000, p90Ms: null },
+        { command: "bun run lint", runs: 1, p50Ms: 10_000, p90Ms: null },
       ],
       notMeasured: 1,
     });
     const wide = await read<InsightChecks>("checks?days=90");
-    expect(wide.commands[0]).toEqual({ command: "bun test", runs: 3, p50Ms: 30_000, p90Ms: 300_000 });
+    expect(wide.commands[0]).toEqual({ command: "bun test", runs: 3, p50Ms: 30_000, p90Ms: null });
   });
 });
 
@@ -349,7 +359,7 @@ describe("the period", () => {
     expect(tokens.buckets[0]!.from).toBe(dayBack(40));
     expect(tokens.buckets.at(-1)!.from).toBe(dayBack(0));
     expect(tokens.buckets[0]!.models).toEqual([opusTokens(1000, 10, 0, 0)]);
-    expect((await read<InsightChecks>("checks?days=all")).commands[0]).toEqual({ command: "bun test", runs: 3, p50Ms: 30_000, p90Ms: 300_000 });
+    expect((await read<InsightChecks>("checks?days=all")).commands[0]).toEqual({ command: "bun test", runs: 3, p50Ms: 30_000, p90Ms: null });
   });
 });
 
@@ -394,7 +404,8 @@ describe("the filters", () => {
 
   test("the filters' options: the values the period's runs hold, most first and none last on a tie, counted under the other filters, a chosen value kept", async () => {
     type Options = Record<"role" | "model" | "effort", Array<{ value: string | null; runs: number; sessions: number }>>;
-    expect(await read<Options>("filters")).toEqual({
+    expect(await read<Options & { granularity: string }>("filters")).toEqual({
+      granularity: "week",
       role: [
         { value: "worker", runs: 3, sessions: 0 },
         { value: "planner", runs: 1, sessions: 0 },
@@ -461,14 +472,14 @@ describe("compare periods", () => {
       "checkPassRate",
       "toolCallsPerRun",
     ]);
-    expect(m.totalTokens!).toMatchObject({ unit: "tokens", better: "lower", period1: { value: 1010, basis: 1 }, period2: { value: 861, basis: 3 }, change: { kind: "too_few", before: 1, after: 3 } });
+    expect(m.totalTokens!).toMatchObject({ unit: "tokens", better: "none", period1: { value: 1010, basis: 1 }, period2: { value: 861, basis: 3 }, change: { kind: "too_few", before: 1, after: 3 } });
     expect(m.cacheWriteTokens!.period2.value).toBe(100);
     expect(m.inputTokens!.period2.value).toBe(310);
     expect(m.outputTokens!.period2.value).toBe(151);
     expect(m.cacheReadTokens!.period2.value).toBe(300);
     expect(m.agentRuns!).toMatchObject({ better: "none", period1: { value: 1, basis: 1 }, period2: { value: 5, basis: 5 }, change: { kind: "too_few", before: 1, after: 5 } });
     expect(m.tokensPerRun!).toMatchObject({ period1: { value: 1010, basis: 1 }, period2: { value: 287, basis: 3 } });
-    expect(m.medianRunDurationMs!).toMatchObject({ unit: "duration", period1: { value: 60_000, basis: 1, p90: 60_000 }, period2: { value: 300_000, basis: 4, p90: 900_000 } });
+    expect(m.medianRunDurationMs!).toMatchObject({ unit: "duration", period1: { value: 60_000, basis: 1, p90: null }, period2: { value: 300_000, basis: 4, p90: null } });
     expect(m.toolCallsPerRun!).toMatchObject({ period1: { value: 9, basis: 1 }, period2: { value: 7, basis: 2 } });
     expect(m.closedTasks!).toMatchObject({ period1: { value: 0, basis: 0 }, period2: { value: 2, basis: 2 }, change: { kind: "too_few", before: 0, after: 2 } });
     expect(m.firstPassRate!).toMatchObject({ unit: "rate", period1: { value: null, basis: 0 }, change: { kind: "too_few" } });
@@ -648,7 +659,7 @@ describe("main session attribution", () => {
       };
       const all = await get<InsightTokens>("tokens?days=all&by=day&role=planner&model=opus");
       expect(all.buckets[0]!.from).toBe(dayBack(40));
-      const main = (n: number) => ({ role: "planner", model: "opus", input: 10 * n, output: 2 * n, cacheRead: 3 * n, cacheWrite: 4 * n, sessions: 1 });
+      const main = (n: number) => ({ role: "planner", model: "opus", input: 10 * n, output: 2 * n, cacheRead: 3 * n, cacheWrite: 4 * n, sessions: 1, slot: 0 });
       for (const day of [40, 2, 1]) expect(all.buckets.find((b) => b.from === dayBack(day))!.mainModels).toEqual([main(1)]);
       expect(all.sessions).toBe(1);
       expect((await get<InsightTokens>("tokens?role=planner&model=other")).buckets.every((d) => d.mainModels.length === 0)).toBe(true);

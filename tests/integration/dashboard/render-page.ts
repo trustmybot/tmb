@@ -7,14 +7,14 @@
 // A step is { hash, texts, selectors, fill }: the page goes to `hash`, types each `fill` value into the
 // field its selector names and leaves the field, as a person would, then waits until it shows every text and
 // every read it started has answered and been drawn, and reports its text, every aria-label it
-// holds, the API paths it has read so far, its address and, for each selector, the text of each
+// holds, the API paths it has read so far, its address, the text of each element it scrolled to and, for each selector, the text of each
 // element it matches. An optional third argument, a JSON list of path
 // fragments, makes every API read whose path holds one of them answer 500.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
 export type RenderStep = { hash: string; texts: string[]; selectors?: string[]; fill?: { selector: string; value: string }[] };
-export type RenderedStep = { text: string; found: Record<string, string[]>; labels: string[]; reads: string[]; hash: string };
+export type RenderedStep = { text: string; found: Record<string, string[]>; labels: string[]; reads: string[]; hash: string; scrolledTo: string[] };
 
 type Found = { textContent: string | null; getAttribute(name: string): string | null };
 type Field = Found & { value: string; focus(): void; blur(): void; dispatchEvent(event: Event): boolean };
@@ -48,7 +48,12 @@ async function main(): Promise<void> {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   createRoot(root).render(react.createElement(QueryClientProvider, { client }, react.createElement(App)));
   const out: RenderedStep[] = [];
+  let scrolledTo: Found[] = [];
+  (globalThis as unknown as { Element: { prototype: { scrollIntoView(this: Found): void } } }).Element.prototype.scrollIntoView = function () {
+    scrolledTo.push(this);
+  };
   for (const step of steps) {
+    scrolledTo = [];
     dom.window.location.hash = step.hash;
     const deadline = Date.now() + 10_000;
     for (const { selector, value } of step.fill ?? []) {
@@ -81,7 +86,7 @@ async function main(): Promise<void> {
     }
     const found = Object.fromEntries((step.selectors ?? []).map((s) => [s, Array.from(root.querySelectorAll(s), (e) => e.textContent ?? "")]));
     const labels = Array.from(root.querySelectorAll("[aria-label]"), (e) => e.getAttribute("aria-label") ?? "");
-    out.push({ text: root.textContent ?? "", found, labels, reads: [...reads], hash: dom.window.location.hash });
+    out.push({ text: root.textContent ?? "", found, labels, reads: [...reads], hash: dom.window.location.hash, scrolledTo: scrolledTo.map((e) => e.textContent ?? "") });
   }
   process.stdout.write(JSON.stringify(out));
 }
