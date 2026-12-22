@@ -170,7 +170,7 @@ flowchart TD
 | Check the answers and store them, all or none | Engine |
 
 - **Example 1: in a Claude Code session.** The planner gets onboarding's questions from `settings_questions`. The adapter has laid its questions out for AskUserQuestion. The planner says in two lines what tmb found, shows the cards and sends every answer back at once.
-- **Example 2: on a bare terminal.** `tmb doctor --fix` asks about each fix one at a time, `[y/N]`.
+- **Example 2: on a bare terminal.** `tmb doctor --fix` lists its fixes and asks once, `[y/N]`.
 - **Example 3: long output.** A command prints forty lines. In a session the planner tells the Human what matters in a few lines and offers the rest.
 - **Edge case 1: the host's limits.** AskUserQuestion takes four questions a card and four options a question. The adapter splits a longer plan into cards. The engine knows no such limit.
 - **Edge case 2: a command typed inside a session. Planned (trustmybot/tmb#594).** No terminal is there to answer. The command prints one line saying the planner asks, and the planner shows the cards. Today such a command changes nothing and says to run it in a terminal, as `tmb doctor --fix` does.

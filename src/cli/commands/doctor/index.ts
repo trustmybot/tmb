@@ -129,7 +129,7 @@ export async function applyFixes(findings: readonly Finding[], ask: Ask | null, 
 export type DoctorIo = {
   out: (text: string) => void;
   err: (text: string) => void;
-  /** Null when no one can answer: `--fix` then changes nothing. */
+  /** Null when no one can answer: `--fix` then changes nothing if any fix needs confirmation, while still running fixes with `confirm: false` when no other fix needs confirmation. */
   ask: Ask | null;
   /** Called once for each finding that looks like tmb's own bug, to keep it for `tmb feedback`. */
   keepBug?: (finding: Finding) => void;

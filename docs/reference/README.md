@@ -236,7 +236,7 @@ For more information, try 'tmb --help'.
 |---|---|
 | `tmb doctor` | Runs every check and prints what it finds. |
 | `tmb doctor --json` | Prints the same findings as data. |
-| `tmb doctor --fix` | Asks about each fix it can do, one at a time, `[y/N]`, and does only what you say yes to. Without a terminal it changes nothing and says so. |
+| `tmb doctor --fix` | Runs fixes that delete nothing without asking, then lists the remaining fixes it can do and asks once, `[y/N]`. Without a terminal it changes nothing and says so when any fix needs confirmation, while still running fixes that delete nothing when no other fix needs a yes. |
 
 | On this machine | Fix |
 |---|---|
