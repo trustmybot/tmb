@@ -101,13 +101,14 @@ tmb changes only its own part: every other byte of `config.toml`, every other ho
 
 **Codex runs the matching hooks of every file it reads. So a shared hook says and records nothing where a project's own hooks file still wires tmb's hooks, and each event is answered once.** It looks before it writes to the record or starts the session listener. It looks per project, not per event: one tmb hook without `--shared` in the project's file is enough. The tool server needs no such rule, as a project's entry replaces the shared one of the same name.
 
-It looks in the `.codex/hooks.json` files Codex reads for the session: those from the repo's top folder down to the session's folder, or only the session's folder when it is in no repo.
+It looks in the `.codex/hooks.json` files Codex reads for the session: those from the repo's top folder down to the session's folder, or only the session's folder when it is in no repo. In a linked worktree Codex reads the main checkout's files instead, as real runs of codex-cli 0.179.0 showed: at each of those levels where the worktree has a `.codex` folder, even an empty one, it reads the main checkout's `.codex/hooks.json` at the same path. It never reads the worktree's own, and at a level with no `.codex` folder it reads neither.
 
 - **Example 1.** Project A is moved, project B is not. A session starts in B, and Codex runs both hook lines. B's own line gives the planner its text, and the shared one ends silently. After `tmb init` in B, the shared line alone gives it.
 - **Example 2.** The planner spawns a worker in B. The gate judges the spawn once and opens one run.
-- **Edge case 1.** The session is in a linked worktree. The worktree's own files count, and so do the ones at the same path in the main checkout.
-- **Edge case 2.** The project's hooks file cannot be read as JSON. It wires nothing tmb can tell, so the shared hooks act.
-- **Edge case 3.** `tmb init` moves a project while a Codex session runs in it. Codex may hold the hooks it read at its start, so restart that session.
+- **Edge case 1.** The session is in a linked worktree of project B, and the worktree has no `.codex` folder. Codex does not read B's own hooks there, so the shared ones act.
+- **Edge case 2.** The worktree's branch still commits tmb's old hooks, and the main checkout has none. Codex never reads the worktree's copy, so the shared hooks act.
+- **Edge case 3.** The project's hooks file cannot be read as JSON. It wires nothing tmb can tell, so the shared hooks act.
+- **Edge case 4.** `tmb init` moves a project while a Codex session runs in it. Codex may hold the hooks it read at its start, so restart that session.
 
 ## The tool server learns its session the host's way
 

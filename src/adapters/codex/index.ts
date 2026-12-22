@@ -12,6 +12,7 @@ import { clearCreated, forgetWiringFiles, readCreated, recordCreated } from "./c
 import { CODEX_EVENTS, CodexHookTranslator, sessionIdOfMeta } from "./hook.ts";
 import { CodexHooksFile, type HookName } from "./hooks-json.ts";
 import { CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, LISTENER_LEASE_MS, MARKERS, RECONNECT_TOOL_SERVER, spawnNameOf } from "./host.ts";
+import { projectHooksAct } from "./project-hooks.ts";
 import { CodexRoleFiles } from "./role-files.ts";
 import { sandboxChange } from "./sandbox.ts";
 import { hooksNamed, UserWideWiring } from "./user-wide.ts";
@@ -223,7 +224,7 @@ export class CodexAdapter implements HostAdapter {
   wiringGaps(projectDir: string): string[] {
     const { userWide, roleFiles, skillFiles } = this.parts;
     // The user's file holds hooks not marked as shared when an earlier build wired the home folder as a project; those do not stay silent.
-    const twice = !userWide.isInside(projectDir) && this.parts.hooksFile.wiresTmb(projectDir) && userWide.hooks.wiresUnshared();
+    const twice = !userWide.isInside(projectDir) && this.parts.hooksFile.wiresTmb(projectDir) && projectHooksAct(projectDir) && userWide.hooks.wiresUnshared();
     return [
       ...userWide.gaps(projectDir),
       ...(twice ? [`both ${FILES.hooks} and ${userWide.hooks.file} wire tmb's hooks, so Codex runs each of them twice here`] : []),

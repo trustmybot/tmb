@@ -1,10 +1,11 @@
 // When a shared Codex hook stays silent: a hooks file Codex reads for the session's folder still wires
 // tmb hooks of the project's own.
-import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
+import { HooksJson } from "../../../../src/adapters/codex/hooks-json.ts";
 import { isolateCodexHome } from "../../../lib/codex-home.ts";
 import { git } from "../../../lib/git.ts";
 
@@ -61,22 +62,37 @@ test("one own tmb hook is enough; the Human's hooks and a file that is no JSON a
   expect(silentIn(project)).toBe(false);
 });
 
-test("in a linked worktree, by its own files or the main checkout's at the same path", () => {
-  const worktree = path.join(root, "worktree");
-  git(project, "worktree", "add", "-q", worktree, "-b", "side");
-  mkdirSync(path.join(worktree, "pkg"));
-  expect(silentIn(worktree)).toBe(false);
+describe("in a linked worktree", () => {
+  let worktree: string;
 
-  wireOwnHooks(path.join(project, "pkg"));
-  expect([silentIn(worktree), silentIn(path.join(worktree, "pkg"))]).toEqual([false, true]);
-  adapter.parts.hooksFile.remove(path.join(project, "pkg"));
+  beforeEach(() => {
+    worktree = path.join(root, "worktree");
+    git(project, "worktree", "add", "-q", worktree, "-b", "side");
+  });
 
-  wireOwnHooks(project);
-  expect(silentIn(worktree)).toBe(true);
-  adapter.parts.hooksFile.remove(project);
+  test("the main checkout's own hooks count only at a level where the worktree has a .codex folder, even an empty one", () => {
+    const pkg = path.join(worktree, "pkg");
+    mkdirSync(pkg);
+    wireOwnHooks(project);
+    expect([silentIn(worktree), silentIn(pkg)]).toEqual([false, false]);
+    mkdirSync(path.join(pkg, ".codex"));
+    expect([silentIn(worktree), silentIn(pkg)]).toEqual([false, false]);
+    mkdirSync(path.join(worktree, ".codex"));
+    expect([silentIn(worktree), silentIn(pkg)]).toEqual([true, true]);
 
-  wireOwnHooks(worktree);
-  expect([silentIn(worktree), silentIn(project)]).toEqual([true, false]);
+    adapter.parts.hooksFile.remove(project);
+    wireOwnHooks(path.join(project, "pkg"));
+    expect([silentIn(worktree), silentIn(pkg)]).toEqual([false, true]);
+  });
+
+  test("its own hooks never count, so the shared ones act and doctor names no hook run twice", () => {
+    wireOwnHooks(worktree);
+    expect([silentIn(worktree), silentIn(project)]).toEqual([false, false]);
+    new HooksJson(path.join(process.env.CODEX_HOME!, "hooks.json")).put(COMMAND);
+    expect(adapter.wiringGaps(worktree).filter((gap) => gap.includes("twice"))).toEqual([]);
+    wireOwnHooks(project);
+    expect(adapter.wiringGaps(project).filter((gap) => gap.includes("twice"))).toHaveLength(1);
+  });
 });
 
 test("a hooks file above the session's repo, or above a folder in no repo, does not count: Codex does not read it", () => {
