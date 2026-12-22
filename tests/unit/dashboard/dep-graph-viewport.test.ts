@@ -1,7 +1,8 @@
 // The dependency graph's viewport: for a file with hundreds of dependents the graph fits above the
 // floating bottom navigation, its path and controls stay put while the "Used by" and "Uses" columns
 // scroll on their own, no edge points at a row scrolled out of view, a fan of edges into one node
-// stays a soft band by day and by night, and a node's hover card is drawn opaque above the nodes.
+// stays a soft band by day and by night, each kind of edge has the line its legend entry shows, and a
+// node's hover card is drawn opaque above the nodes.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -63,6 +64,23 @@ describe("the dependency graph's viewport", () => {
     expect(incoming(top).length).toBeGreaterThan(0);
     expect(incoming(top).length).toBeLessThan(report.edgesTop.length);
     expect(incoming(top).filter((k) => end.has(k))).toEqual([]);
+  });
+});
+
+describe("the kinds of edge", () => {
+  test("a references edge has a dash pattern no other kind has, and its own legend entry", () => {
+    const { references, ...others } = report.dashes;
+    expect(references).toMatch(/\d/);
+    expect(Object.values(others)).not.toContain(references!);
+    expect(report.legend.filter((l) => l.dash === references)).toEqual([{ label: "References", dash: references! }]);
+  });
+
+  test("every kind is named in the legend beside the line it is drawn with, solid for a call only", () => {
+    expect(Object.keys(report.dashes)).toHaveLength(USES);
+    for (const [kind, dash] of Object.entries(report.dashes)) {
+      expect(report.legend.find((l) => l.label.toLowerCase().split(", ").includes(kind))?.dash).toBe(dash);
+      expect(dash === "").toBe(kind === "calls");
+    }
   });
 });
 
