@@ -51,4 +51,4 @@ export * from "./truest-base.ts";
 export * from "./truest-coverage.ts";
 export * from "./truest-schemas.ts";
 
-export { closeIssuesIfDone } from "./issue-close.ts";
+export { closeIssuesIfDone, pendingIssueClose } from "./issue-close.ts";

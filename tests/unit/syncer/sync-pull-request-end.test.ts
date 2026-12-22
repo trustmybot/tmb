@@ -274,3 +274,46 @@ test("only a newly settled matching pull request retries its mirrored issue clos
     store.close();
   }
 });
+
+for (const scenario of ["eligible", "unmet outcome", "reopened issue", "changed task"] as const) {
+  test(`a stale close after refresh: ${scenario}`, async () => {
+    const opened = openProjectStore(dir, { create: false });
+    if (!opened.ok) throw opened.error;
+    const store = opened.store;
+    try {
+      writeSetting(store, { kind: "human" }, "base_branch", "dev");
+      const issue = { ...changes().issues[0]!, remoteId: "I854", remoteUpdatedAt: "2026-01-01T00:00:00Z" };
+      const first = new Folder(store, ".");
+      first.fold({ ...changes(), issues: [issue], pullRequests: [] });
+      const issueId = store.mirror.findMirrored("issue", issue.remoteId)!.id;
+      const taskId = store.appendTask(PLANNER, { issueId, title: "task", state: "in_review", branch: "feat/mirror" });
+      store.updateTask(PLANNER, taskId, { reviewMode: "truest", prUrl: URL });
+      first.fold({ ...prIs("merged"), issues: [] });
+      const attempts: (string | null)[] = [];
+      const writer: Parameters<typeof first.closeSettledIssues>[0] = async (target) => {
+        attempts.push(target.remoteUpdatedAt);
+        if (attempts.length === 1) return { ok: false, why: "the issue changed on GitHub" };
+        return { ok: true, issue: { title: issue.title, body: issue.body, state: "closed", stateReason: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-01-03T00:00:00Z" } };
+      };
+      await first.closeSettledIssues(writer);
+      const unchanged = new Folder(store, ".");
+      unchanged.fold({ ...changes(), issues: [issue], pullRequests: [] });
+      expect(await unchanged.closeSettledIssues(writer)).toEqual([]);
+      if (scenario === "reopened issue") {
+        store.mirror.updateMirrored(SYNCER, "issue", issueId, { state: "closed" });
+        store.mirror.updateMirrored(SYNCER, "issue", issueId, { state: "open" });
+      }
+      if (scenario === "changed task") {
+        store.appendTask(PLANNER, { issueId, title: "new work", state: "in_progress" });
+      }
+      const next = new Folder(store, ".");
+      next.fold({ ...changes(), issues: [{ ...issue, body: scenario === "unmet outcome" ? "## Required outcomes\n- [ ] verify" : issue.body, remoteUpdatedAt: "2026-01-02T00:00:00Z" }], pullRequests: [] });
+      await next.closeSettledIssues(writer);
+      expect(attempts).toEqual(scenario === "eligible" ? ["2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z"] : ["2026-01-01T00:00:00Z"]);
+      expect(store.getIssue(issueId)!.state).toBe(scenario === "eligible" ? "closed" : "open");
+      expect(await next.closeSettledIssues(writer)).toEqual([]);
+    } finally {
+      store.close();
+    }
+  });
+}

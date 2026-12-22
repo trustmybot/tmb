@@ -5,7 +5,7 @@
 // with no remote id, is never found here and never changed; notes and decisions stay local, and
 // one the Human published is found by its comment's id and left as the record holds it.
 import { dirname } from "node:path";
-import { closeIssuesIfDone, type RemoteIssueWriter, type Actor, type GithubRepo, githubRepoOf, issueRemoteOf, issueRepoOf, type MirroredRow, readSettings, repoOfRow, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
+import { closeIssuesIfDone, pendingIssueClose, type RemoteIssueWriter, type Actor, type GithubRepo, githubRepoOf, issueRemoteOf, issueRepoOf, type MirroredRow, readSettings, repoOfRow, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
 /**
@@ -359,6 +359,8 @@ export class Folder {
       ...openedOnRemote(issue),
       ...remoteColumns(issue),
     }, { repo_id: this.repo() }, this.details.get(issue.remoteId)?.closedBy ?? null);
+    const held = this.store.mirror.findMirrored("issue", issue.remoteId);
+    if (held !== null && pendingIssueClose(this.store, held.id)) this.issuesToClose.add(held.id);
   }
 
   private comment(comment: RemoteComment): void {
