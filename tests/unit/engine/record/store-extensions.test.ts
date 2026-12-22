@@ -56,9 +56,9 @@ describe("an upgrade from v28 (trustmybot/tmb#468)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 44 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 45 });
       expect(db.query("SELECT * FROM extensions").all()).toEqual([]);
-      expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, extension_id: null, requested_model: null })));
+      expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, extension_id: null, requested_model: null, amount: null })));
       expect(db.query(EVENTS_SQL).all()).toEqual(oldEvents);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
     });

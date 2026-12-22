@@ -37,6 +37,8 @@ export {
   startListener,
   stopListener,
 } from "./listener.ts";
+export { copyPrices, type CopyPricesOptions, type PriceCopy, startPriceCopy, type StartPriceCopyOptions } from "./price-copy.ts";
+export { PRICE_FILE_URL, type PriceFileAnswer, readPriceFile, type ReadPriceFileOptions } from "./price-file.ts";
 export type { Answer, Ask, Change, Request, Send } from "./transport.ts";
 export type { ItemKind, Repo } from "./github.ts";
 

@@ -113,6 +113,11 @@ export class Runtime {
     return new Updater(this.updaterOptions());
   }
 
+  /** Whether a session start copies the price file: an installed build, as only one updates itself, with tmb's own network use not turned off. */
+  get copiesPrices(): boolean {
+    return this.compiled && this.updaterOptions().enabled;
+  }
+
   /** The program this build is, as its version line names it. */
   program(): Program {
     return this.updaterOptions().program!;
@@ -178,6 +183,7 @@ export class Runtime {
       stateDir: options.stateDir,
       tmbCommand: this.tmbCommand(),
       adapters: HOST_ADAPTERS,
+      copiesPrices: this.copiesPrices,
       cwd,
       path: this.ports.env.PATH ?? "",
       platform: this.ports.platform,

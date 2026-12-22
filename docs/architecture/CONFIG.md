@@ -340,7 +340,7 @@ A repo is named by its path inside the workspace, relative and with forward slas
 | Variable | Effect |
 |---|---|
 | `TMB_UNATTENDED=1` | Marks the run as one where no one can answer. Only `1` counts. |
-| `TMB_NO_UPDATE=1` | Turns self-update off. |
+| `TMB_NO_UPDATE=1` | Turns self-update and the [daily price copy](TRAJECTORY.md#prices-are-copied-once-a-day) off. |
 | `TMB_NO_FEEDBACK=1` | Turns the feedback program off, whatever the setting says. |
 | `DO_NOT_TRACK=1` | The same as `TMB_NO_FEEDBACK=1`. |
 | `TMB_FEEDBACK_REPO=owner/name` | Sends reports to another repo. |

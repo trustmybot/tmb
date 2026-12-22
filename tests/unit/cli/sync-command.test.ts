@@ -7,6 +7,7 @@ import { UnknownActionError, UsageError } from "../../../src/cli/program/command
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import { writeSetting } from "../../../src/engine/index.ts";
 import { type Ask, type GhListen, LISTENER_ROW } from "../../../src/syncer/index.ts";
+import { openSplitSession, price, priceFetch } from "../../lib/prices.ts";
 import { dir, everyList, nothingChanged, recordedAsk, REMOTE, setUpEachTest, withStore } from "../syncer/sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -88,6 +89,35 @@ describe("tmb sync", () => {
 
   test("takes no arguments but the listen action", async () => {
     await expect(sync({}, ["extra"])).rejects.toThrow(UnknownActionError);
+  });
+});
+
+describe("tmb sync prices", () => {
+  const priceRows = () => withStore((store) => store.prices.pricesOf(["a", "b"]));
+
+  test("copies at once, whatever the time of the last copy and with TMB_NO_UPDATE=1, and prints one line", async () => {
+    const before = process.env.TMB_NO_UPDATE;
+    process.env.TMB_NO_UPDATE = "1";
+    try {
+      withStore((store) => openSplitSession(store, "a"));
+      const fetch = priceFetch({ prices: [price({ model: "a" }), price({ model: "b" })] });
+      expect(await sync({ prices: { fetch } }, ["prices"])).toEqual({ code: 0, lines: ["prices: rows added: 1, exchange days added: 1"] });
+      expect(await sync({ prices: { fetch } }, ["prices"])).toEqual({ code: 0, lines: ["prices: rows added: 0, exchange days added: 0"] });
+      expect(priceRows().map((row) => row.model)).toEqual(["a"]);
+    } finally {
+      if (before === undefined) delete process.env.TMB_NO_UPDATE;
+      else process.env.TMB_NO_UPDATE = before;
+    }
+  });
+
+  test("a file that cannot be read says why on one line and exits 1", async () => {
+    const { code, lines } = await sync({ prices: { fetch: priceFetch(null) } }, ["prices"]);
+    expect(code).toBe(1);
+    expect(lines).toEqual([expect.stringMatching(/^prices: not copied: could not read the price file at .*: the answer was 503$/)]);
+  });
+
+  test("takes no arguments of its own", async () => {
+    await expect(sync({}, ["prices", "now"])).rejects.toThrow("sync prices takes no arguments, got now");
   });
 });
 

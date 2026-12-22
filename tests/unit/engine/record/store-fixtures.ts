@@ -84,11 +84,11 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
 }
 
 /**
- * Turns a current database back into what version 43 stored: no issue fields, pull request labels,
+ * Turns a current database back into what version 44 stored: no issue fields, pull request labels,
  * assignees or milestone, or session areas, in the rows or in the events that wrote them. The caller
  * sets the user_version.
  */
-export function downgradeRequiredReadsToV43(db: Database): void {
+export function downgradeRequiredReadsToV44(db: Database): void {
   db.run("ALTER TABLE issues DROP COLUMN fields");
   for (const column of ["labels", "assignees", "milestone_id", "closes_read", "remote_created_at"]) db.run(`ALTER TABLE pull_requests DROP COLUMN ${column}`);
   db.run("ALTER TABLE sessions DROP COLUMN areas");
@@ -99,11 +99,23 @@ export function downgradeRequiredReadsToV43(db: Database): void {
 }
 
 /**
+ * Turns a current database back into what version 43 stored: no copied prices or exchange rates, and no
+ * `amount` on a run or a session. The caller sets the user_version.
+ */
+export function downgradePricesToV43(db: Database): void {
+  downgradeRequiredReadsToV44(db);
+  db.run("DROP TABLE prices");
+  db.run("DROP TABLE exchange_rates");
+  db.run("ALTER TABLE runs DROP COLUMN amount");
+  db.run("ALTER TABLE sessions DROP COLUMN amount");
+}
+
+/**
  * Turns a current database back into what version 42 stored: an issue has no `status`, in its row or in the
  * events that wrote it, and the events that only set a status are gone. The caller sets the user_version.
  */
 export function downgradeIssueStatusToV42(db: Database): void {
-  downgradeRequiredReadsToV43(db);
+  downgradePricesToV43(db);
   db.run("ALTER TABLE issues DROP COLUMN status");
   rewritingEvents(db, () => {
     db.run("DELETE FROM events WHERE record_kind = 'issue' AND type = 'updated' AND json_type(data, '$.status') IS NOT NULL AND (SELECT count(*) FROM json_each(data)) = 1");

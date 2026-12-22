@@ -129,7 +129,7 @@ function changeLine(store: Store, event: StoredEvent): string {
 /**
  * An updated event that only keeps the remote's newer time, moves an issue's status or reads its fields, as the syncer
  * writes when nothing else of an item moved: no change the planner needs told of. A close sets the state too, so it is
- * still told. Fields are read for the first time on every issue after the upgrade to version 44.
+ * still told. Fields are read for the first time on every issue after the upgrade to version 45.
  */
 function onlyRemoteTime(event: StoredEvent): boolean {
   const columns = Object.keys(event.data);

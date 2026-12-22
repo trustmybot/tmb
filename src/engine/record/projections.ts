@@ -130,10 +130,10 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     table: "runs",
     // The configured agent that ran it, and its model when the host names it at the start (trustmybot/tmb#411);
     // the installed agent extension that agent is, when it is one (trustmybot/tmb#468).
-    columns: ["task_id", "role", "started_at", "ended_at", "outcome", "cost", "feature_id", "session_id", "tmb_version", "resumed_from", "host", "effort", "model", "requested_model", "runner", "extension_id"],
+    columns: ["task_id", "role", "started_at", "ended_at", "outcome", "cost", "amount", "feature_id", "session_id", "tmb_version", "resumed_from", "host", "effort", "model", "requested_model", "runner", "extension_id"],
     // A stop's cause and its usage are set when the run ends, or when a late stop brings its usage (trustmybot/tmb#256);
     // a model the start did not name is read from the stop's transcript (trustmybot/tmb#411), and so is an effort it gave none.
-    updatable: ["ended_at", "outcome", "cost", "feature_id", "stop_cause", "stop_detail", "usage_source", "tool_calls", "tools", "model", "effort"],
+    updatable: ["ended_at", "outcome", "cost", "amount", "feature_id", "stop_cause", "stop_detail", "usage_source", "tool_calls", "tools", "model", "effort"],
     hasUpdatedAt: false,
     searchable: false,
     // A run's role may name a role the project created, so RunRepository.appendRun checks it against the record (trustmybot/tmb#437).
@@ -216,8 +216,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   // One host session (trustmybot/tmb#63): it ends when the host says so, and a resume clears its end.
   session: {
     table: "sessions",
-    columns: ["host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "cost", "tmb_version"],
-    updatable: ["ended_at", "cost", "areas"],
+    columns: ["host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "cost", "amount", "tmb_version"],
+    updatable: ["ended_at", "cost", "amount", "areas"],
     hasUpdatedAt: true,
     searchable: false,
   },

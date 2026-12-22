@@ -28,6 +28,16 @@ export {
   type MirroredRow,
   type PublishedIssue,
   type SyncRow,
+  type CostAmounts,
+  type CostGap,
+  type CostLine,
+  type CostPeriod,
+  type CostSource,
+  type ExchangeDay,
+  type PriceCopyState,
+  type PricesAdded,
+  type PublishedPrice,
+  type PublishedPrices,
   emptySyncRow,
   type CheckRunEnd,
   type Doc,
@@ -93,7 +103,8 @@ export {
 export { type ProgramTie, recordProgramMove, tiedProgram, tieProgram } from "./program-tie.ts";
 export { isPinKind, isPinList, type Pin, PIN_KINDS, PIN_LISTS, type PinKind, type PinList, type PinTarget, pinKey, pinRow, pinsByRepo, pinsIn, PINS_PER_LIST, type RepoPins, unpinRow } from "./pins.ts";
 export { isConsultant } from "./extensions.ts";
-export { runCostOf } from "./runs.ts";
+export { runCostOf, type UsagePart } from "./usage.ts";
+export { type Amount, type AmountLine, amountOf, type MissingAmount, type PriceRow } from "./amounts.ts";
 export { issueWorkDone } from "./issue-work.ts";
 export { type RequiredOutcomes, requiredOutcomes } from "./required-outcomes.ts";
 export { type IssueDelivery, type IssueOutcome, type IssueProgress, issueProgress, NO_EVIDENCE, NO_OUTCOMES, OUTCOMES_RECORDED, type OutcomeStatus } from "./issue-progress.ts";
