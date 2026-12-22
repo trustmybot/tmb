@@ -173,7 +173,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
         env: { ...runtime.env, [HANDED_OVER_VARIABLE]: "1", [INSTALLED_FILE_VARIABLE]: installed },
         onVersion: (running) => updater.updateSession(pid, { build: running, moveError: null }),
         onWait: (reason) => updater.updateSession(pid, { waitReason: reason }),
-        onMoveFailed: (_installed, reason) => updater.updateSession(pid, { moveError: reason }),
+        onMoveFailed: (reason) => updater.updateSession(pid, { moveError: reason }),
         reconnect: adapter?.reconnectToolServer ?? RECONNECT_FALLBACK,
         program: updater.program.name,
       });
