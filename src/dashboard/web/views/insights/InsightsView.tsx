@@ -10,12 +10,13 @@ import { GranularityControl } from './GranularityControl.tsx';
 import { InsightFilters } from './InsightFilters.tsx';
 import { InsightTabs } from './InsightTabs.tsx';
 import { RunOutcomesCard, StopCausesCard } from './OutcomeCards.tsx';
+import { ModelAveragesCard, ModelBoxCard, ModelChangesCard, ModelShareCard } from './ModelCards.tsx';
 import { type InsightPeriod, periodWords } from './period.ts';
 import { PeriodControl } from './PeriodControl.tsx';
 import { ExpensiveTasksCard, FailingChecksCard, FirstChecksCard, GateRefusalsCard, PassRatesCard, ReviewAttemptsCard, ReviewsPassedCard, StoppedRunsCard } from './QualityCards.tsx';
 import { type InsightScope, SECTION_PARAM, useInsightScope } from './reads.ts';
 import { CardAnchor, CardGrid, scrollToCard, Section } from './Section.tsx';
-import { type InsightCardKey, type InsightSection, linkedCard, openSection } from './sections.ts';
+import { COMPARE_CARDS, type InsightCardKey, type InsightSection, linkedCard, openSection } from './sections.ts';
 import { ThroughputCard } from './ThroughputCard.tsx';
 import { RoleMeasureCard, RunDurationCards } from './TimeCards.tsx';
 import { TokensCard } from './TokensCard.tsx';
@@ -31,6 +32,11 @@ const CARDS: Readonly<Record<Exclude<InsightCardKey, 'compare-periods'>, ScopedC
   'top-issues': TopIssuesCard,
   'expensive-tasks': ExpensiveTasksCard,
   'issue-tokens': IssueTokensCard,
+  'model-share': ModelShareCard,
+  'model-changes': ModelChangesCard,
+  'model-tokens': ({ scope }) => <ModelBoxCard scope={scope} measure="outputTokens" />,
+  'model-durations': ({ scope }) => <ModelBoxCard scope={scope} measure="durationMs" />,
+  'model-averages': ModelAveragesCard,
   'output-tokens': ({ scope }) => <TokensCard scope={scope} measure="output" />,
   'input-tokens': ({ scope }) => <TokensCard scope={scope} measure="input" />,
   'cache-read-tokens': ({ scope }) => <TokensCard scope={scope} measure="cacheRead" />,
@@ -88,7 +94,7 @@ export function InsightsView({ section }: { section?: string }) {
         {mode === 'compare' && <ComparePickers scope={scope} period1={period1} />}
         <InsightFilters scope={scope} />
         <p className="text-sm text-fg-muted" data-period-line="">
-          {mode === 'compare' ? `Summary compares the two periods; every other section shows Period 2: ${period.replace(/^\w/, (c) => c.toLowerCase())}` : period}, days in your time zone and weeks from Monday.
+          {mode === 'compare' ? `Summary compares the two periods, and Models each model's tokens per run in them; every other chart shows Period 2: ${period.replace(/^\w/, (c) => c.toLowerCase())}` : period}, days in your time zone and weeks from Monday.
         </p>
       </div>
       <InsightTabs current={open.key} />
@@ -102,13 +108,15 @@ export function InsightsView({ section }: { section?: string }) {
 function SectionBody({ section, scope, mode, period1 }: { section: InsightSection; scope: InsightScope; mode: InsightMode; period1: InsightPeriod }) {
   if (section.key === 'summary') return mode === 'compare' ? <CardAnchor card="compare-periods"><CompareResults scope={scope} period1={period1} /></CardAnchor> : <CompareInvite />;
   if (section.key === 'prompts') return <p className="text-sm text-fg-muted">The charts of this section come next. Prompts are grouped by the tmb version each run started on.</p>;
+  const cards = section.cards.filter((card) => mode === 'compare' || !COMPARE_CARDS.has(card));
+  const compared = mode === 'compare' ? { ...scope, baseline: period1 } : scope;
   return (
     <CardGrid>
-      {section.cards.map((card) => {
+      {cards.map((card) => {
         const Card = CARDS[card];
         return (
           <CardAnchor key={card} card={card}>
-            <Card scope={scope} />
+            <Card scope={compared} />
           </CardAnchor>
         );
       })}

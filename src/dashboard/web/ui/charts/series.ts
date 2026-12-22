@@ -94,10 +94,10 @@ export interface FoldedSeries {
 }
 
 /**
- * The series a chart draws, no two with one pattern: the first MAX_NAMED_SERIES keep their place, and
+ * The series a chart draws, no two with one pattern: the first `most` keep their place, and
  * the rest, with any whose pattern an earlier one has, fold into one "other" series.
  */
-export function foldSeries(series: readonly Series[]): FoldedSeries {
+export function foldSeries(series: readonly Series[], most: number = MAX_NAMED_SERIES): FoldedSeries {
   const named = series.filter((s) => s.key !== OTHER_KEY);
   const drawn = new Set<SeriesPattern>();
   const kept = named
@@ -105,10 +105,24 @@ export function foldSeries(series: readonly Series[]): FoldedSeries {
       const { pattern } = seriesLook(s);
       return !drawn.has(pattern) && drawn.add(pattern);
     })
-    .slice(0, MAX_NAMED_SERIES);
+    .slice(0, most);
   if (kept.length === named.length) return { series: [...series], drawnKey: (key) => key };
   const keptKeys = new Set(kept.map((s) => s.key));
   return { series: [...kept, { key: OTHER_KEY, label: OTHER_LABEL, other: true }], drawnKey: (key) => (keptKeys.has(key) ? key : OTHER_KEY) };
+}
+
+export interface SeriesValue {
+  series: Series;
+  value: number;
+}
+
+/** The parts of a whole a chart draws, those of the folded series summed as one. */
+export function foldValues(given: readonly SeriesValue[], most?: number): SeriesValue[] {
+  const { series, drawnKey } = foldSeries(given.map((s) => s.series), most);
+  if (series.length === given.length) return [...given];
+  const values = new Map<string, number>();
+  for (const s of given) values.set(drawnKey(s.series.key), (values.get(drawnKey(s.series.key)) ?? 0) + s.value);
+  return series.map((s) => ({ series: s, value: values.get(s.key) ?? 0 }));
 }
 
 /** An id safe inside `url(#…)`, from React's useId. */

@@ -231,9 +231,9 @@ describe("the page", () => {
       { hash: "#/insights/models?days=7", texts: ["Output tokens per run or session", "Run duration: worker"], selectors: ["[data-basis]", "[data-not-measured]", LEFT_OUT] },
       { hash: "#/insights?days=7&compare=1", texts: ["Output tokens, both periods", "Main sessions not measured"], selectors: [LEFT_OUT] },
     ]);
-    // Four token cards and the two token measures per role.
+    // Four token cards, the two token measures per role and, for what is not measured, the averages by model.
     expect(page!.found["[data-basis]"]!.filter((t) => t === "On 2 measured runs and 3 measured main sessions, few runs and sessions")).toHaveLength(6);
-    expect(page!.found["[data-not-measured]"]!.filter((t) => t === "1 run and 3 main sessions not measured")).toHaveLength(6);
+    expect(page!.found["[data-not-measured]"]!.filter((t) => t === "1 run and 3 main sessions not measured")).toHaveLength(7);
     expect(page!.found[LEFT_OUT] ?? []).toEqual([]);
     expect(page!.text).not.toContain("Run duration: planner");
     expect(page!.labels.some((label) => label.startsWith("planner: median"))).toBe(true);
@@ -242,12 +242,12 @@ describe("the page", () => {
 
   test("with a repo chosen, each token card says main sessions are not counted for one repo", () => {
     const [page] = render([{ hash: "#/insights/models?days=7&repo=shop", texts: ["Output tokens per run or session", "not counted for one repo"], selectors: [LEFT_OUT] }]);
-    expect(page!.found[LEFT_OUT]).toHaveLength(6);
+    expect(page!.found[LEFT_OUT]).toHaveLength(7);
     expect(page!.found[LEFT_OUT]!.every((t) => t.startsWith("Main sessions are not counted for one repo"))).toBe(true);
   });
 
   test("with an effort chosen, each token card says main sessions are left out", () => {
     const [page] = render([{ hash: "#/insights/models?days=7&effort=high", texts: ["Output tokens per run or session", "a session records no effort"], selectors: [LEFT_OUT] }]);
-    expect(page!.found[LEFT_OUT]).toHaveLength(6);
+    expect(page!.found[LEFT_OUT]).toHaveLength(7);
   });
 });

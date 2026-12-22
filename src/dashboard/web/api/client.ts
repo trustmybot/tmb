@@ -405,6 +405,85 @@ export interface InsightWorkMix extends Sampled {
   topIssues: { count: number; share: number | null };
 }
 
+/** What a measure's values come to: the quartiles are null on fewer than `minSample` of them, when `values` holds each one instead, and the 10th and 90th percentiles on too few for one. */
+export interface MeasureSummary {
+  count: number;
+  notMeasured: number;
+  median: number | null;
+  mean: number | null;
+  q1: number | null;
+  q3: number | null;
+  p10: number | null;
+  p90: number | null;
+  values: number[] | null;
+}
+
+export interface ModelMeasures {
+  outputTokens: MeasureSummary;
+  totalTokens: MeasureSummary;
+  durationMs: MeasureSummary;
+}
+
+/** The runs of one role on one host by one model, family or vendor, null for runs that name no model; `withoutTask` of them have no task. */
+export interface ModelGroup {
+  host: string | null;
+  role: string;
+  name: string | null;
+  slot: number;
+  runs: number;
+  few: boolean;
+  perRun: ModelMeasures;
+  tasks: number;
+  withoutTask: number;
+  perTask: ModelMeasures;
+}
+
+/** A vendor's or a family's part of one role's runs, with the hosts they ran on. */
+export interface RunShare {
+  name: string;
+  slot: number;
+  runs: number;
+  share: number;
+  hosts: Array<string | null>;
+}
+
+/** The main sessions of one role on one host that used a model. */
+export interface SessionGroup {
+  host: string;
+  role: string;
+  name: string;
+  slot: number;
+  sessions: number;
+  outputTokens: MeasureSummary;
+  totalTokens: MeasureSummary;
+}
+
+/** A model's median output tokens per run in the baseline and in the period, and the change between them. */
+export interface ModelChange {
+  host: string | null;
+  role: string;
+  name: string | null;
+  slot: number;
+  before: ComparedValue;
+  after: ComparedValue;
+  change: MeasureChange;
+}
+
+/** GET /api/insights/models: the runs by model, family and vendor, each role and host apart, and the main sessions apart from them; `baseline` only when one was asked for. */
+export interface InsightModels extends Sampled, WithSessions {
+  runs: number;
+  notMeasured: number;
+  notEnded: number;
+  shares: Array<{ role: string; runs: number; vendors: RunShare[]; families: RunShare[] }>;
+  models: Array<ModelGroup & { vendor: string; family: string }>;
+  families: ModelGroup[];
+  vendors: ModelGroup[];
+  sessions: SessionGroup[];
+  sessionsMeasured: number;
+  sessionsNotMeasured: number;
+  baseline: { from: string; to: string; changes: ModelChange[] } | null;
+}
+
 /** GET /api/insights/checks: per check command, slowest median first; its p90 is null on too few runs for one. */
 export interface InsightChecks extends Sampled {
   commands: Array<{ command: string; runs: number; p50Ms: number; p90Ms: number | null }>;

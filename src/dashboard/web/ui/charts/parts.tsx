@@ -195,7 +195,7 @@ export interface BarProps {
   /** The free end that takes the chip radius. */
   corner: Corner;
   /** The axis the bar grows along. */
-  grows: 'up' | 'right';
+  grows: 'up' | 'right' | 'left';
   grow: boolean;
   order: number;
   style: CSSProperties;
@@ -210,7 +210,7 @@ export function Bar({ x, y, width, height, corner, grows, grow, order, style, la
   if (width <= 0 || height <= 0) return null;
   const scale = grows === 'up' ? { scaleY: 0 } : { scaleX: 0 };
   const done = grows === 'up' ? { scaleY: 1 } : { scaleX: 1 };
-  const origin = grows === 'up' ? { originY: 1 } : { originX: 0 };
+  const origin = grows === 'up' ? { originY: 1 } : { originX: grows === 'right' ? 0 : 1 };
   return (
     <motion.g data-bar="" initial={grow ? scale : false} animate={done} transition={{ duration: BAR_GROW_MS / 1000, delay: (order * BAR_STAGGER_MS) / 1000, ease: 'easeOut' }} style={origin}>
       <BarRounded
@@ -248,7 +248,8 @@ export interface MarkProps {
   children: ReactNode;
 }
 
-const MARK_CLASS = 'outline-none [&:focus-visible>rect]:stroke-(--tmb-chart-marker) [&:focus-visible>rect]:[stroke-width:2]';
+/** A focused mark is outlined on its own shapes, not on what it only decorates itself with. */
+const MARK_CLASS = 'outline-none [&:focus-visible>rect]:stroke-(--tmb-chart-marker) [&:focus-visible>rect]:[stroke-width:2] [&:focus-visible>path[data-shape]]:stroke-(--tmb-chart-marker) [&:focus-visible>path[data-shape]]:[stroke-width:2]';
 
 /** A focusable area of a chart, a link, a button or neither, showing its tooltip on focus and hover. */
 export function Mark({ words, href, onOpen, tip, onShow, onHide, children }: MarkProps) {

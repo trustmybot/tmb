@@ -1,7 +1,7 @@
 // The Insights page's numbers (dashboard-charts-design, "Server"): nearest-rank percentiles, the
 // histogram buckets, the period's days and its parser, the filters, and the top tools, computed in one place on the server.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { backlogOf, CHANGE_THRESHOLDS, heatStepOf, heatSteps, labelGroupOf, TOP_ISSUES, type WorkIssue, workMixOf, type WorkRun, COMPARE_MEASURES, comparedChange, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, highPercentile, MIN_SAMPLE, PERCENTILE_FLOOR, slotsOf, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, timeBuckets, topWithOther, upperFarFence, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
+import { backlogOf, CHANGE_THRESHOLDS, heatStepOf, heatSteps, labelGroupOf, TOP_ISSUES, type WorkIssue, workMixOf, type WorkRun, COMPARE_MEASURES, comparedChange, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, highPercentile, MIN_SAMPLE, modelChangesOf, type ModelRun, modelsMixOf, PERCENTILE_FLOOR, slotsOf, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, summaryOf, timeBuckets, topWithOther, upperFarFence, vendorAndFamilyOf, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -478,5 +478,65 @@ describe("the work mix", () => {
     expect(steps).toEqual([20, 40, 60, 80, 100]);
     expect([1, 20, 21, 100, 0, null].map((value) => heatStepOf(value, steps))).toEqual([1, 1, 2, 5, null, null]);
     expect(heatSteps([null, 0])).toEqual([]);
+  });
+});
+
+describe("models", () => {
+  const run = (model: string | null, outputTokens: number | null, of: Partial<ModelRun> = {}): ModelRun => ({ host: "claude-code", role: "worker", model, taskId: null, outputTokens, totalTokens: outputTokens === null ? null : outputTokens * 10, durationMs: 1000, ...of });
+  const runs = (count: number, model: string, output: number, of: Partial<ModelRun> = {}) => Array.from({ length: count }, () => run(model, output, of));
+
+  test.each([
+    ["claude-opus-5-5", "Anthropic", "Claude Opus"],
+    ["sonnet", "Anthropic", "Claude Sonnet"],
+    ["claude-next-1", "Anthropic", "unknown"],
+    ["gpt-6.2-sol", "OpenAI", "GPT"],
+    ["gemini-3-pro", "Google", "Gemini"],
+    ["mystery-1", "unknown", "unknown"],
+    [null, "unknown", "unknown"],
+  ])("%s is of vendor %s and family %s", (model, vendor, family) => {
+    expect(vendorAndFamilyOf(model)).toEqual({ vendor, family });
+  });
+
+  test("quartiles only from the sample floor, below it each value; the 10th and 90th percentiles only from twenty", () => {
+    const upTo = (n: number) => Array.from({ length: n }, (_, i) => n - i);
+    expect(summaryOf(upTo(MIN_SAMPLE - 1), 2)).toEqual({ count: 9, notMeasured: 2, median: 5, mean: 5, q1: null, q3: null, p10: null, p90: null, values: [1, 2, 3, 4, 5, 6, 7, 8, 9] });
+    expect(summaryOf(upTo(PERCENTILE_FLOOR - 1), 0)).toMatchObject({ q1: 5, q3: 15, p10: null, p90: null, values: null });
+    expect(summaryOf(upTo(PERCENTILE_FLOOR), 0)).toMatchObject({ median: 10, mean: 10.5, p10: 2, p90: 18 });
+    expect(summaryOf([], 1)).toMatchObject({ count: 0, median: null, mean: null, values: [] });
+  });
+
+  test("roles and hosts are never pooled, and shares are of one role's runs", () => {
+    const mix = modelsMixOf([...runs(3, "claude-opus-5-5", 10), run("claude-opus-5-5", 10, { role: "reviewer" }), run("gpt-6", 10, { host: "codex" })], [], ["claude-opus-5-5", "gpt-6"]);
+    expect(mix.models.map(({ role, host, name, runs: held, few }) => [role, host, name, held, few])).toEqual([["reviewer", "claude-code", "claude-opus-5-5", 1, true], ["worker", "claude-code", "claude-opus-5-5", 3, true], ["worker", "codex", "gpt-6", 1, true]]);
+    expect(mix.shares.map(({ role, vendors }) => [role, vendors.map(({ name, share }) => [name, share])])).toEqual([["reviewer", [["Anthropic", 1]]], ["worker", [["Anthropic", 0.75], ["OpenAI", 0.25]]]]);
+  });
+
+  test("a run not measured is counted so, never as zero, and leaves its task out of the tokens per task", () => {
+    const mix = modelsMixOf([run("opus", 10, { taskId: "a" }), run("opus", null, { taskId: "a" }), run("opus", 30, { taskId: "b" }), run("opus", 50, { taskId: "b" }), run("opus", 5)], [], ["opus"]);
+    expect(mix).toMatchObject({ runs: 5, notMeasured: 1 });
+    expect(mix.models[0]).toMatchObject({ tasks: 2, withoutTask: 1, perRun: { outputTokens: { count: 4, notMeasured: 1, mean: 23.75 } }, perTask: { outputTokens: { count: 1, notMeasured: 1, median: 80 }, durationMs: { count: 2, median: 2000 } } });
+  });
+
+  test("a main session is counted apart, in no share", () => {
+    const mix = modelsMixOf([run("opus", 10)], [{ host: "claude-code", role: "planner", model: "opus", outputTokens: 900, totalTokens: 9000 }], ["opus"]);
+    expect(mix.sessions).toMatchObject([{ role: "planner", name: "opus", sessions: 1, outputTokens: { median: 900 } }]);
+    expect(mix.shares.map(({ role }) => role)).toEqual(["worker"]);
+    expect(mix.models[0]!.perRun.outputTokens.median).toBe(10);
+  });
+
+  test("slots come from every recorded model, whichever runs the period keeps", () => {
+    const recorded = ["claude-opus-5-5", "gpt-6", "gemini-3"];
+    const all = modelsMixOf(recorded.map((name) => run(name, 1)), [], recorded);
+    const one = modelsMixOf([run("gpt-6", 1)], [], recorded);
+    for (const level of ["models", "families", "vendors"] as const) expect(one[level][0]!.slot).toBe(all[level].find(({ name }) => name === one[level][0]!.name)!.slot);
+  });
+
+  test("a change needs ten measured runs in both periods", () => {
+    const at = (count: number, output: number) => modelsMixOf([...runs(count, "opus", output), run("opus", null)], [], ["opus"]).models;
+    expect(modelChangesOf(at(10, 100), at(10, 150))[0]!.change).toMatchObject({ kind: "change", amount: 50, word: "more" });
+    expect(modelChangesOf(at(10, 100), at(10, 50))[0]!.change).toMatchObject({ kind: "change", amount: -50, word: "fewer" });
+    expect(modelChangesOf(at(9, 100), at(10, 900))[0]!.change.kind).toBe("too_few");
+    expect(modelChangesOf(at(10, 100), at(9, 900))[0]!.change.kind).toBe("too_few");
+    expect(modelChangesOf([], at(10, 900))[0]).toMatchObject({ before: { value: null, basis: 0 }, change: { kind: "too_few" } });
   });
 });

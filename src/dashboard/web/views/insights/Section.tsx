@@ -7,6 +7,16 @@ const HEADING_ID = 'insights-section-heading';
 /** The line under a list that says how many rows are past it. */
 export const More = ({ words }: { words?: string }) => (words === undefined ? null : <p className="text-xs text-fg-muted">{words}</p>);
 
+/** What a card says under its chart, a sentence each. */
+export const Remarks = ({ remarks }: { remarks: readonly string[] }) =>
+  remarks.length === 0 ? null : (
+    <ul className="space-y-1 text-xs text-fg-muted" data-remarks="">
+      {remarks.map((remark) => (
+        <li key={remark}>{remark}</li>
+      ))}
+    </ul>
+  );
+
 export function Section({ id, title, children }: { id: InsightSectionKey; title: string; children: ReactNode }) {
   return (
     <section aria-labelledby={HEADING_ID} data-insights-section={id} className="min-w-0 space-y-3">

@@ -7,16 +7,8 @@ import { SegmentedControl } from '../code/index.ts';
 import { exactCount, shortCount } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
 import { type InsightScope, LABEL_GROUP_PARAM, useInsight } from './reads.ts';
-import { areaByType, labelGroupName, labelTokens, type LabelTokensModel, topIssues, typeTokens, type WorkMixModel } from './workMix.ts';
-
-const Remarks = ({ remarks }: { remarks: WorkMixModel['remarks'] }) =>
-  remarks.length === 0 ? null : (
-    <ul className="space-y-1 text-xs text-fg-muted" data-remarks="">
-      {remarks.map((remark) => (
-        <li key={remark}>{remark}</li>
-      ))}
-    </ul>
-  );
+import { Remarks } from './Section.tsx';
+import { areaByType, labelGroupName, labelTokens, type LabelTokensModel, topIssues, typeTokens } from './workMix.ts';
 
 /** The read whatever the label group: what every card but the label one draws, and the groups there are to pick. */
 const useWorkMix = (scope: InsightScope) => useInsight<InsightWorkMix>('work-mix', { ...scope, labelGroup: null });

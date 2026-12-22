@@ -13,7 +13,7 @@ setDefaultTimeout(30_000);
 const RENDER = path.join(import.meta.dir, "charts-render.ts");
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 // The web's .tsx is imported at run time, as the other dashboard tests do: the root typecheck has no JSX or DOM.
-const { BarList, ChartCard, ColumnChart, csvCell, Heatmap, Histogram, Legend, MAX_LEGEND_ENTRIES, MAX_NAMED_SERIES, placeMarkers, RateTile, SERIES_PATTERNS, seriesLook, squarify, StackedBar, tileLines, toCsv, Treemap } = await import(path.join(WEB, "ui", "index.ts"));
+const { BarList, BoxPlot, changeWords, ChartCard, ColumnChart, csvCell, Donut, Heatmap, Histogram, Legend, logTicks, MAX_LEGEND_ENTRIES, MAX_NAMED_SERIES, MAX_SLICES, placeMarkers, RateTile, SERIES_PATTERNS, seriesLook, squarify, StackedBar, tileLines, toCsv, Treemap } = await import(path.join(WEB, "ui", "index.ts"));
 const { foldSeries, seriesLooks } = await import(path.join(WEB, "ui", "charts", "series.ts"));
 const { statusLook } = await import(path.join(WEB, "shared", "status.ts"));
 
@@ -239,6 +239,92 @@ describe("Treemap", () => {
     const cells = squarify([{ value: 6 }, { value: 3 }, { value: 1 }, { value: 0 }], { x: 0, y: 0, w: 100, h: 50 }) as { value: number; w: number; h: number }[];
     expect(cells).toHaveLength(3);
     for (const cell of cells) expect(cell.w * cell.h).toBeCloseTo((cell.value / 10) * 5000, 6);
+  });
+});
+
+describe("Donut", () => {
+  const slices = (values: number[]) => values.map((value, slot) => ({ series: { key: `m${slot}`, label: `m${slot}`, slot }, value }));
+  const donut = (values: number[]) => html(createElement(Donut, { label: "Share of runs", slices: slices(values), unit: "runs" }));
+
+  test("each slice says its name, value and share, with the total as text in the middle", () => {
+    const markup = donut([30, 10]);
+    expect(words(markup)).toContain("m0: 30 of 40 runs, 75%");
+    expect(words(markup)).toContain("m1: 10 of 40 runs, 25%");
+    expect(markup).toMatch(/data-donut-total="">40</);
+  });
+
+  test("past the first five the rest are one other slice, and no two slices share a pattern", () => {
+    const markup = donut([30, 20, 15, 10, 9, 8, 8]);
+    expect(markup.match(/data-slice=/g)).toHaveLength(MAX_SLICES + 1);
+    expect(words(markup)).toContain("other: 16 of 100 runs, 16%");
+    const given = [30, 20, 15, 10, 9, 8, 8].map((_, slot) => ({ key: `m${slot}`, slot }));
+    const patterns = seriesLooks(foldSeries(given, MAX_SLICES).series).map((look: { pattern: string }) => look.pattern);
+    expect(new Set(patterns).size).toBe(patterns.length);
+  });
+
+  test("every slice is named on the page, beside it or in the legend, however small", () => {
+    const text = donut([960, 10, 10, 10, 10]).replace(/aria-label="[^"]*"/g, "");
+    for (const name of ["m0", "m1", "m2", "m3", "m4"]) expect(text).toContain(`>${name}<`);
+  });
+});
+
+describe("BoxPlot", () => {
+  const boxed = { key: "opus", label: "opus", median: 20, mean: 25, q1: 10, q3: 40, p10: 5, p90: 80, values: null, basis: "40 runs" };
+  const few = { key: "haiku", label: "haiku", median: 6, mean: 7, q1: null, q3: null, p10: null, p90: null, values: [3, 6, 12], basis: "3 runs" };
+  const plot = (rows: object[]) => html(createElement(BoxPlot, { label: "Tokens per run", rows, fewLabel: "few runs" }));
+
+  test("a row's quartiles, median, average and whiskers are drawn and said in words, with a key for each mark", () => {
+    const markup = plot([boxed]);
+    for (const mark of ["data-box", "data-median", "data-mean", "data-whiskers"]) expect(markup).toContain(mark);
+    expect(words(markup)).toContain("opus: median 20, average 25, middle half 10 to 40, 10th to 90th percentile 5 to 80, on 40 runs");
+    for (const key of ["box: middle half", "line: median", "diamond: average", "whiskers: 10th to 90th percentile"]) expect(markup).toContain(key);
+  });
+
+  test("without its outer percentiles a row has no whiskers and says none", () => {
+    const markup = plot([{ ...boxed, p10: null, p90: null }]);
+    expect(markup).toContain("data-box");
+    expect(markup).not.toContain("data-whiskers");
+    expect(words(markup)).not.toContain("percentile");
+  });
+
+  test("a row on few values draws each as a point, no box, and says few runs", () => {
+    const markup = plot([few]);
+    expect(markup.match(/data-point/g)).toHaveLength(3);
+    expect(markup).not.toContain("data-box");
+    expect(words(markup)).toContain("haiku: few runs, each a point: 3, 6, 12, on 3 runs");
+  });
+
+  test("the axis runs between round numbers around the values, and a zero is drawn without a broken position", () => {
+    expect(logTicks(3, 45)).toEqual([2, 5, 10, 20, 50]);
+    expect(logTicks(10, 10)).toEqual([10, 20]);
+    expect(plot([{ ...few, values: [0, 6] }])).not.toMatch(/NaN|Infinity/);
+  });
+});
+
+describe("BarList of changes", () => {
+  const items = [
+    { key: "opus", label: "opus", value: 50, basis: "20 and 30 runs" },
+    { key: "sonnet", label: "sonnet", value: -25 },
+    { key: "haiku", label: "haiku", value: 0, verdict: "no clear difference" },
+  ];
+  const markup = () => html(createElement(BarList, { label: "Change", items, diverging: true }));
+
+  test("more runs right of the zero line and fewer left of it, each in words with an arrow", () => {
+    expect(changeWords(50)).toBe("\u2191 50% more");
+    expect(changeWords(-25)).toBe("\u2193 25% fewer");
+    expect(words(markup())).toContain("opus: \u2191 50% more, 20 and 30 runs");
+    expect([...markup().matchAll(/data-direction="(\w+)"/g)].map((m) => m[1])).toEqual(["more", "fewer", "none"]);
+    expect(markup().match(/data-zero-line/g)).toHaveLength(3);
+  });
+
+  test("a verdict stands in place of the change, and no tone says better or worse", () => {
+    expect(words(markup())).toContain("haiku: no clear difference");
+    expect(markup()).not.toMatch(/tone|success|danger/);
+  });
+
+  test("a reach sets the axis, so that two lists share one scale", () => {
+    expect(markup()).toContain("50% fewer");
+    expect(html(createElement(BarList, { label: "Change", items, diverging: true, reach: 118 })).replace(/<!-- -->/g, "")).toContain("120% more");
   });
 });
 

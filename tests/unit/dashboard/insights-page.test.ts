@@ -112,7 +112,7 @@ describe("the sections", () => {
     expect(Object.fromEntries(all.map((s) => [s.key, s.cards]))).toEqual({
       summary: ["compare-periods"],
       "work-mix": ["label-tokens", "type-tokens", "issue-tokens", "area-by-type", "top-issues", "expensive-tasks"],
-      models: ["output-tokens", "input-tokens", "cache-read-tokens", "cache-write-tokens", "run-duration", "tool-calls-per-run", "output-tokens-per-run", "cache-hit-share", "calls-per-tool"],
+      models: ["model-share", "model-changes", "model-tokens", "model-durations", "model-averages", "output-tokens", "input-tokens", "cache-read-tokens", "cache-write-tokens", "run-duration", "tool-calls-per-run", "output-tokens-per-run", "cache-hit-share", "calls-per-tool"],
       prompts: [],
       quality: ["first-checks", "reviews-passed", "pass-rates", "review-attempts", "failing-checks", "run-outcomes", "stop-causes", "stopped-runs", "gate-refusals"],
       flow: ["closed-tasks", "backlog", "slowest-checks", "lead-time", "waiting"],
@@ -166,6 +166,13 @@ test("the label group chosen reaches the work mix read alone, and the default na
   expect(reads.insightRead("work-mix", scope, 0, null)).toBe("insights/work-mix?days=30&tz_offset=0&label_group=theme");
   expect(reads.insightRead("work-mix", { ...scope, labelGroup: null }, 0, "tmb")).toBe("insights/work-mix?days=30&tz_offset=0&repo=tmb");
   expect(reads.insightRead("tools", scope, 0, null)).not.toContain("label_group");
+});
+
+test("the baseline reaches the models read alone, and Single Period names none", () => {
+  const scope = { period: { preset: "30" }, filters: { role: [], model: [], effort: ["high"] }, by: null, baseline: { preset: "custom", from: "2026-11-01", to: "2026-11-30" } };
+  expect(reads.insightRead("models", scope, 0, "tmb")).toBe("insights/models?days=30&tz_offset=0&effort=high&p1_from=2026-11-01&p1_to=2026-11-30&repo=tmb");
+  expect(reads.insightRead("models", { ...scope, baseline: null }, 0, null)).toBe("insights/models?days=30&tz_offset=0&effort=high");
+  expect(reads.insightRead("time", scope, 0, null)).not.toContain("p1_");
 });
 
 describe("Week or Day", () => {

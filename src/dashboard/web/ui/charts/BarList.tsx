@@ -2,7 +2,7 @@
 // bar, such as a p50 inside a p95 bar, and an optional line under it saying what the value rests on.
 import { scaleLinear } from '@visx/scale';
 import { useId } from 'react';
-import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, fitText, LABEL_CLASS, SeriesPatterns, textWidth, useGrowOnce, useTip } from './parts.tsx';
+import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, fitText, LABEL_CLASS, Mark, SeriesPatterns, textWidth, useGrowOnce, useTip } from './parts.tsx';
 import { defaultFormat, type LoneSeries, loneLook, svgId } from './series.ts';
 
 const ROW = 34;
@@ -22,6 +22,8 @@ export interface BarListItem {
   href?: string;
   /** What the value rests on, written under its bar, such as "on 12 runs". */
   basis?: string;
+  /** In the diverging form, words in place of the change, such as "no clear difference". */
+  verdict?: string;
 }
 
 export interface BarListProps {
@@ -36,6 +38,21 @@ export interface BarListProps {
   tipFormat?: (value: number) => string;
   /** Labels in the monospace font, as for commands. */
   mono?: boolean;
+  /** Each value is a change in percent, drawn from a zero line in the middle: more to the right, fewer to the left. */
+  diverging?: boolean;
+  /** In the diverging form, the percent its axis reaches either way, so that lists side by side share one scale; the largest change when left out. */
+  reach?: number;
+}
+
+const AXIS_HEIGHT = 18;
+/** The diverging axis ends on a whole multiple of this many percent. */
+const REACH_STEP = 10;
+const ARROW = { more: '↑', fewer: '↓' };
+
+/** A change in percent in words with its arrow, neither good nor bad: "↑ 25% more". */
+export function changeWords(percent: number): string {
+  const word = percent > 0 ? 'more' : 'fewer';
+  return percent === 0 ? 'no change' : `${ARROW[word]} ${defaultFormat(Math.round(Math.abs(percent) * 10) / 10)}% ${word}`;
 }
 
 const DEFAULT_SERIES: LoneSeries = { key: 'value', label: 'Value' };
@@ -120,6 +137,84 @@ function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defa
   );
 }
 
+function DivergingPlot({ label, items, series = DEFAULT_SERIES, mono = false, reach = 0, width }: BarListProps & { width: number }) {
+  const prefix = svgId(useId());
+  const grow = useGrowOnce();
+  const { tip, show, hide } = useTip();
+  const look = loneLook(series);
+  const most = REACH_STEP * Math.ceil(Math.max(1, reach, ...items.map((item) => Math.abs(item.value))) / REACH_STEP);
+  const x = scaleLinear<number>({ domain: [-most, most], range: [1, width - 1] });
+  const zero = x(0);
+  const row = ROW + BASIS_LINE;
+  const rowsHeight = items.length * row;
+  const end = `${defaultFormat(most)}%`;
+
+  return (
+    <>
+      <ChartSvg label={label} width={width} height={rowsHeight + AXIS_HEIGHT} focusable={items.length > 0}>
+        <SeriesPatterns prefix={prefix} looks={[look]} />
+        {items.map((item, i) => {
+          const top = i * row;
+          const words = item.verdict ?? changeWords(item.value);
+          const tipText = `${item.label}: ${words}${item.basis ? `, ${item.basis}` : ''}`;
+          const shown = fitText(item.label, width - textWidth(words) - LABEL_GAP);
+          const up = item.value > 0;
+          const left = up ? zero : x(item.value);
+          const barWidth = Math.abs(x(item.value) - zero);
+          return (
+            <g key={item.key} data-item={item.key} data-direction={item.value === 0 ? 'none' : up ? 'more' : 'fewer'}>
+              <text x={0} y={top + 11} className={`${LABEL_CLASS} fill-(--tmb-chart-marker)${mono ? ' font-mono' : ''}`}>
+                {shown !== item.label && <title>{item.label}</title>}
+                {shown}
+              </text>
+              <text x={width} y={top + 11} textAnchor="end" className={LABEL_CLASS}>
+                {words}
+              </text>
+              <line x1={0} x2={width} y1={top + BAR_TOP + BAR_HEIGHT / 2} y2={top + BAR_TOP + BAR_HEIGHT / 2} className="stroke-(--tmb-chart-grid)" />
+              {item.value === 0 && (
+                <Mark words={tipText} tip={{ x: zero, y: top + BAR_TOP }} onShow={show} onHide={hide}>
+                  <rect x={1} y={top + BAR_TOP - 2} width={Math.max(width - 2, 0)} height={BAR_HEIGHT + 4} style={{ fill: 'transparent' }} />
+                </Mark>
+              )}
+              <Bar
+                x={left}
+                y={top + BAR_TOP}
+                width={barWidth}
+                height={BAR_HEIGHT}
+                corner={up ? 'right' : 'left'}
+                grows={up ? 'right' : 'left'}
+                grow={grow}
+                order={i}
+                style={barStyle(prefix, 0, look)}
+                label={tipText}
+                tip={{ x: Math.min(Math.max(left + barWidth / 2, width / 4), (3 * width) / 4), y: top + BAR_TOP, text: tipText }}
+                onShow={show}
+                onHide={hide}
+              />
+              <line data-zero-line="" x1={zero} x2={zero} y1={top + BAR_TOP - MARKER_OVERHANG} y2={top + BAR_TOP + BAR_HEIGHT + MARKER_OVERHANG} className="pointer-events-none stroke-(--tmb-chart-marker) [stroke-width:1.5]" />
+              {item.basis && (
+                <text x={0} y={top + BAR_TOP + BAR_HEIGHT + BASIS_LINE} className={LABEL_CLASS}>
+                  {fitText(item.basis, width)}
+                </text>
+              )}
+            </g>
+          );
+        })}
+        <text x={0} y={rowsHeight + 12} className={LABEL_CLASS}>
+          {end} fewer
+        </text>
+        <text x={zero} y={rowsHeight + 12} textAnchor="middle" className={LABEL_CLASS}>
+          no change
+        </text>
+        <text x={width} y={rowsHeight + 12} textAnchor="end" className={LABEL_CLASS}>
+          {end} more
+        </text>
+      </ChartSvg>
+      <ChartTip tip={tip} />
+    </>
+  );
+}
+
 export function BarList(props: BarListProps) {
-  return <ChartFrame>{(width) => <Plot {...props} width={width} />}</ChartFrame>;
+  return <ChartFrame>{(width) => (props.diverging ? <DivergingPlot {...props} width={width} /> : <Plot {...props} width={width} />)}</ChartFrame>;
 }

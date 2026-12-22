@@ -7,7 +7,7 @@ export const INSIGHT_SECTIONS = [
   {
     key: 'models',
     title: 'Models',
-    cards: ['output-tokens', 'input-tokens', 'cache-read-tokens', 'cache-write-tokens', 'run-duration', 'tool-calls-per-run', 'output-tokens-per-run', 'cache-hit-share', 'calls-per-tool'],
+    cards: ['model-share', 'model-changes', 'model-tokens', 'model-durations', 'model-averages', 'output-tokens', 'input-tokens', 'cache-read-tokens', 'cache-write-tokens', 'run-duration', 'tool-calls-per-run', 'output-tokens-per-run', 'cache-hit-share', 'calls-per-tool'],
   },
   { key: 'prompts', title: 'Prompts', cards: [] },
   {
@@ -17,6 +17,9 @@ export const INSIGHT_SECTIONS = [
   },
   { key: 'flow', title: 'Flow', cards: ['closed-tasks', 'backlog', 'slowest-checks', 'lead-time', 'waiting'] },
 ] as const;
+
+/** The cards only Compare Periods shows. */
+export const COMPARE_CARDS: ReadonlySet<string> = new Set(['model-changes']);
 
 export type InsightSection = (typeof INSIGHT_SECTIONS)[number];
 export type InsightSectionKey = InsightSection['key'];
