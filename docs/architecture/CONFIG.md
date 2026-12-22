@@ -203,7 +203,7 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 - **Type:** string: a git remote's name, such as `upstream`, or an `owner/name`
 - **Default:** unset: issues come from origin
 - **Set by:** the planner via `settings_set` on the Human's word
-- **Effect:** Where issues come from, such as the upstream of a fork (trustmybot/tmb#411). A remote's name reads that remote's URL; an `owner/name` is that repository on origin's host. A repo of a workspace may name its own in `repos`. When it names a repository other than origin's, as on a fork, `feature_pr` and `task_pr` open the pull request on it, with the head on origin.
+- **Effect:** Where issues come from, such as the upstream of a fork (trustmybot/tmb#411). A remote's name reads that remote's URL; an `owner/name` is that repository on origin's host. A repo of a workspace may name its own in `repos`. When it names a repository other than origin's, as on a fork, `feature_pr` and `task_pr` open the pull request on it, with the head on origin. A branch's base is then that repository's too ([3_GIT.md](../flows/3_GIT.md#keeping-the-base-fresh)).
 
 ### `pr_tests`
 
