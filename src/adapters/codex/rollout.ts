@@ -79,3 +79,21 @@ export function readRollout(file: string | undefined | null): RolloutReading {
     return NOTHING;
   }
 }
+
+/** The spawn name and parent thread recorded in a subagent's session metadata. */
+export function spawnOfRollout(file: string | undefined): { agentPath: string | null; parentThreadId: string | null } {
+  const missing = { agentPath: null, parentThreadId: null };
+  if (!file) return missing;
+  try {
+    for (const line of readFileSync(file, "utf8").split("\n")) {
+      let entry: unknown;
+      try { entry = JSON.parse(line); } catch { continue; }
+      if (!isObject(entry) || entry.type !== "session_meta" || !isObject(entry.payload)) continue;
+      const source = entry.payload.source;
+      if (!isObject(source) || !isObject(source.subagent) || !isObject(source.subagent.thread_spawn)) return missing;
+      const spawn = source.subagent.thread_spawn;
+      return { agentPath: text(spawn.agent_path), parentThreadId: text(spawn.parent_thread_id) };
+    }
+  } catch {}
+  return missing;
+}

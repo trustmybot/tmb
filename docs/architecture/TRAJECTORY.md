@@ -1127,3 +1127,5 @@ flowchart TD
     S --> R
     V -->|"newer"| X["Refuse, name the tmb that wrote it"]
 ```
+
+A late subagent stop can fill a missing run cost using its host binding and matching session, or an unambiguous target when no binding exists. The run keeps its end time and outcome. Repeated stops do not add cumulative totals; a resumed run records the later cumulative reading when it stops again.

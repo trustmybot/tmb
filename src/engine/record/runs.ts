@@ -67,6 +67,7 @@ export type Run = {
   featureId: string | null;
   /** A role tmb ships, or one the project created (trustmybot/tmb#437). */
   role: RoleName;
+  sessionId: string | null;
   startedAt: string;
   endedAt: string | null;
   outcome: string | null;
@@ -165,6 +166,7 @@ export type NewCheckRun = {
 
 type RunRow = {
   id: string;
+  session_id: string | null;
   task_id: string | null;
   feature_id: string | null;
   role: RoleName;
@@ -201,6 +203,7 @@ type CheckRunRow = {
 function toRun(row: RunRow): Run {
   return {
     id: row.id,
+    sessionId: row.session_id,
     taskId: row.task_id,
     featureId: row.feature_id,
     role: row.role,
@@ -396,6 +399,16 @@ export class RunRepository {
     return row === null ? null : toRun(row);
   }
 
+  /** The subagent named by a start binding on this run, if any. */
+  boundAgentId(id: string): string | null {
+    const row = this.log.db.query(
+      `SELECT json_extract(data, '$.${HOST_AGENT_ID}') AS agent FROM events
+       WHERE record_kind = 'run' AND record_id = ? AND type = 'updated'
+         AND json_extract(data, '$.${BOUND_AT_START}') = 1 ORDER BY rowid DESC LIMIT 1`,
+    ).get(id) as { agent: string | null } | null;
+    return row?.agent ?? null;
+  }
+
   /**
    * The newest open run of `role` that session `sessionId` started on `host` and that names no subagent
    * yet: the run a subagent of that role starting in that session is bound to. Null when there is none.
@@ -490,9 +503,9 @@ export class RunRepository {
    * Writes a cost onto a run, ended or not, with the usage its stop carried; its end and outcome stay
    * as they are (trustmybot/tmb#133). A model, when given, replaces the one the start named (trustmybot/tmb#411).
    */
-  setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null): void {
+  setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null, hostAgentId?: string): void {
     assertName("model", model);
-    this.log.update(actor, "run", id, { cost, ...(usage === undefined ? {} : usageData(usage)), ...modelData(model) });
+    this.log.update(actor, "run", id, { cost, ...(usage === undefined ? {} : usageData(usage)), ...modelData(model), ...(hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: hostAgentId }) });
   }
 
   /** Runs of any role that have a start and no end, oldest first: what is stuck, or still running. */

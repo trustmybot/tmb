@@ -249,6 +249,30 @@ describe("a subagent's start", () => {
       return withStore((store) => store.agentStoppedRun("worker", "codex", AGENT_ID)!);
     };
 
+    test("a late stop uses the parent and spawn name without a start binding", () => {
+      const first = openTask();
+      const second = openTask();
+      for (const task of [first, second]) {
+        adapter.answerHook("pre-tool-use", spawn({ agent_type: "worker", task_name: `task_${task.toLowerCase()}` }), RUN);
+      }
+      const runs = withStore((store) => store.openRuns("worker"));
+      withStore((store) => {
+        for (const task of [first, second]) {
+          store.updateTask(PLANNER, task, { state: "done", move: { cause: "checks_passed", causeRef: null } });
+          endTaskRuns(store, PLANNER, task, FINISHED);
+        }
+      });
+      const file = rolloutFile(
+        JSON.stringify({ type: "session_meta", payload: { source: { subagent: { thread_spawn: { agent_path: `/root/task_${first.toLowerCase()}`, parent_thread_id: SESSION } } } } }),
+        ...FULL,
+      );
+      const stop = JSON.stringify({ ...JSON.parse(subagentHook("SubagentStop", "worker")), agent_transcript_path: file });
+      adapter.answerHook("subagent-stop", stop, RUN);
+      adapter.answerHook("subagent-stop", stop, RUN);
+      expect(withStore((store) => store.getRun(runs[0]!.id))).toMatchObject({ outcome: "finished", cost: [{ model: "gpt-5-codex", inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0 }] });
+      expect(withStore((store) => store.getRun(runs[1]!.id))).toMatchObject({ outcome: "finished", cost: null });
+    });
+
     test("a stop ends the run with the resolved model, effort and usage from the transcript", () => {
       const run = stopWith(rolloutFile(...FULL));
       expect(run).toMatchObject({ model: "gpt-5-codex", effort: "high", usageSource: "transcript", cost: [{ model: "gpt-5-codex", inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0 }] });

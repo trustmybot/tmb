@@ -35,6 +35,8 @@ export type TmbEvent = {
   host: string;
   /** The host's own id for the session the event came from, when the host gives one (trustmybot/tmb#63). */
   hostSessionId?: string;
+  /** Parent session when the host identifies a subagent thread separately. */
+  parentHostSessionId?: string;
   /** The role of the agent starting or stopping; for any other event, MAIN_AGENT or the subagent the event came from. */
   role: string;
   task?: string;
@@ -477,6 +479,18 @@ class EventRules {
     // A stop whose subagent's start was bound to a still open run ends that run, whatever else is open: the
     // binding tells the runs apart, as the several-open refusal and the ended-with-task guard cannot. Only
     // a start's bind counts, never a stop's naming, and a stop naming something else keeps the rules below.
+    const known = event.hostAgentId === undefined ? null : this.store.agentRun(role, event.host, event.hostAgentId);
+    if (known !== null) {
+      if ((this.session !== null && known.sessionId !== this.session) || !this.stopNames(target, known)) {
+        return { decision: "allow", reason: "the stop conflicts with its bound run, so no run was changed" };
+      }
+      if (known.endedAt === null) return this.endStoppedRun(role, known);
+      if (event.cost !== null && event.cost !== undefined && known.cost === null && known.stopCause !== "not_started") {
+        this.store.setRunCost(this.actor, known.id, event.cost, this.stopUsage(), transcriptModel(event), event.hostAgentId);
+        this.run = known.id;
+      }
+      return { decision: "allow", reason: `the stop belongs to ended ${role} run ${known.id}` };
+    }
     const own = event.hostAgentId === undefined ? null : this.store.boundAgentRun(role, event.host, event.hostAgentId);
     if (own !== null && own.endedAt === null && this.stopNames(target, own)) return this.endStoppedRun(role, own);
     let untargeted = false;
@@ -485,9 +499,11 @@ class EventRules {
     let open = this.store
       .openRuns(role, target.taskId)
       .filter(ownHost)
+      .filter((run) => this.session === null || run.sessionId === this.session)
+      .filter((run) => { const bound = this.store.boundAgentId(run.id); return bound === null || bound === event.hostAgentId; })
       .filter((run) => target.featureId === undefined || run.featureId === target.featureId);
     if (open.length === 0 && role !== WORKER && role !== REVIEWER && target.taskId !== undefined) {
-      open = this.store.openRuns(role).filter((run) => ownHost(run) && run.taskId === null);
+      open = this.store.openRuns(role).filter((run) => ownHost(run) && run.taskId === null && (this.session === null || run.sessionId === this.session) && this.store.boundAgentId(run.id) === null);
       untargeted = true;
     }
     if (open.length === 0) return this.lateCost(role, target);
@@ -553,13 +569,13 @@ class EventRules {
     const which = named ? ` on ${describeTarget(target)}` : "";
     const none = `no open ${role} run${which} to end`;
     if (!event.cost) return { decision: "allow", reason: none };
-    const newest = this.store.latestHostRun(role, event.host, target.taskId);
-    if (newest === null) return { decision: "allow", reason: none };
     const candidates = this.store
-      .runsEndedSince(role, newest.startedAt)
+      .runsEndedSince(role, "")
       .filter((run) => run.createdBy.kind === "agent" && run.createdBy.host === event.host)
+      .filter((run) => this.session === null || run.sessionId === this.session)
       .filter((run) => target.taskId === undefined || run.taskId === target.taskId)
       .filter((run) => target.featureId === undefined || run.featureId === target.featureId)
+      .filter((run) => this.store.boundAgentId(run.id) === null)
       .filter((run) => run.cost === null && run.taskId !== null && this.store.getTask(run.taskId)?.state !== IN_PROGRESS);
     if (candidates.length === 0) return { decision: "allow", reason: none };
     if (candidates.length > 1) {
@@ -567,7 +583,7 @@ class EventRules {
       return { decision: "allow", reason: `${none}, and ${role} runs ${ids} each ended with their task without a cost, so the stop's cost was written to none of them` };
     }
     const run = candidates[0]!;
-    this.store.setRunCost(this.actor, run.id, event.cost, this.stopUsage(), transcriptModel(event));
+    this.store.setRunCost(this.actor, run.id, event.cost, this.stopUsage(), transcriptModel(event), event.hostAgentId);
     this.run = run.id;
     return { decision: "allow", reason: `${role} run ${run.id} had ended with its task, so the stop's cost was written to it` };
   }
@@ -672,7 +688,7 @@ export function decide(event: TmbEvent, openRecord: OpenRecord = openProjectStor
     try {
       asked = store.transaction(() => {
         if (event.role === MAIN_AGENT) event = { ...event, role: hostRole(store, event.host) };
-        session = eventSession(store, event.host, event.hostSessionId);
+        session = eventSession(store, event.host, event.parentHostSessionId ?? event.hostSessionId);
         return store.askGateDecision(actorOf(event, session), recordedEvent(event));
       });
     } catch (error) {

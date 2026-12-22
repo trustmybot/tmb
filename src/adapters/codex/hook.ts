@@ -4,7 +4,7 @@ import { type Decision, decide, handleEvent, MAIN_AGENT, projectRootOf, projectS
 import type { HookReply, HookRun } from "../host-adapter.ts";
 import { isObject, type JsonObject, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
 import type { HookName } from "./hooks-json.ts";
-import { readRollout } from "./rollout.ts";
+import { readRollout, spawnOfRollout } from "./rollout.ts";
 import { DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOST_ID, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, spawnNameOf, START_SUBAGENT_NOTE, startLineOfSpawnName, toolName } from "./host.ts";
 
 const TASK_CLOSE_TOOL = toolName(TASK_CLOSE_TOOL_NAME);
@@ -214,9 +214,15 @@ export class CodexHookTranslator {
     const role = stringField(input, "agent_type");
     // A stop that names no agent cannot be matched to a run; read as the main agent's, it would end the host's own.
     if (role === undefined) return "";
-    const { usage, effort } = readRollout(stringField(input, "agent_transcript_path"));
+    const transcript = stringField(input, "agent_transcript_path");
+    const { usage, effort } = readRollout(transcript);
+    const { agentPath, parentThreadId } = spawnOfRollout(transcript);
+    const name = agentPath?.split("/").at(-1);
+    const prompt = name === undefined ? null : startLineOfSpawnName(name);
     decide({
       ...eventOf(input, "after-agent-stop", role),
+      ...(parentThreadId === null ? {} : { parentHostSessionId: parentThreadId }),
+      ...(prompt === null ? {} : { prompt }),
       cost: usage,
       ...(usage === null ? {} : { usageSource: "transcript" as const }),
       ...(effort === null ? {} : { effort }),
