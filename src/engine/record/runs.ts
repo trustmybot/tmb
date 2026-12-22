@@ -85,7 +85,7 @@ export type Run = {
   usageSource: UsageSource | null;
   toolCalls: number | null;
   tools: Record<string, ToolUse> | null;
-  /** The model it ran on: the one its stop's transcript shows did most of its work, else the one its host named at its start; null when the host gave neither (trustmybot/tmb#411). */
+  /** The model it ran on, exactly as its host reported it, such as the one its stop's transcript shows did most of its work; null until the host reports one (trustmybot/tmb#834). */
   model: string | null;
   /** The model its host was asked to run it on, as its start named it, often an alias such as `sonnet`; null when the start named none, and on a run from before version 41. */
   requestedModel: string | null;
@@ -99,7 +99,7 @@ export type Run = {
 };
 /** A run's end. A stop cause goes only with the stopped outcome; usage comes from the stop that carried it. */
 /**
- * A run's end; its `model`, when given, is the one its transcript resolved, and replaces the start's (trustmybot/tmb#411). `hostAgentId`
+ * A run's end; its `model`, when given, is the one its host reported it ran on (trustmybot/tmb#834). `hostAgentId`
  * is the host's own id for the subagent whose stop ended it, kept in the end's event data so a resumed
  * subagent finds its run again (trustmybot/tmb#736).
  */
@@ -148,8 +148,8 @@ export type NewRun = {
   effort?: string | null;
   /** The run it resumes; when not given, the latest earlier run of its role on its task, or feature branch, if that one stopped. */
   resumedFrom?: string | null;
-  /** The model its host runs it on, when the host names it at the start (trustmybot/tmb#411). */
-  model?: string | null;
+  /** The model its host was asked to run it on, when the start names one; never the model it ran on (trustmybot/tmb#834). */
+  requestedModel?: string | null;
   /** The name of the configured agent its host starts for it (trustmybot/tmb#411). */
   runner?: string | null;
   reviewTaskIds?: readonly string[];
@@ -237,8 +237,8 @@ function usageData(usage: RunUsage): Record<string, unknown> {
   };
 }
 
-/** Refuses a run's model or runner that is given and not a non-blank text (trustmybot/tmb#411). */
-function assertName(what: "model" | "runner", value: unknown): void {
+/** Refuses a run's model, requested model or runner that is given and not a non-blank text (trustmybot/tmb#411). */
+function assertName(what: "model" | "requested model" | "runner", value: unknown): void {
   if (value === undefined || value === null) return;
   if (typeof value !== "string" || value.trim() === "") throw new ValueError(`a run's ${what} must be a non-blank text or null, got ${JSON.stringify(value)}`);
 }
@@ -256,7 +256,7 @@ function toCheckRun(row: CheckRunRow): CheckRun {
   };
 }
 
-/** The event data that sets a run's model: none when no model is given, so a run with no transcript evidence keeps the one its start named. */
+/** The event data that sets a run's model: none when no model is given, so the run keeps what its host reported earlier, if anything. */
 function modelData(model: string | null | undefined): { model?: string } {
   return model === undefined || model === null ? {} : { model };
 }
@@ -267,12 +267,12 @@ export class RunRepository {
   /**
    * Opens a run; it names the session its starter acted in, when there is one (trustmybot/tmb#63), the
    * tmb that serves it (trustmybot/tmb#406), its host and effort, the stopped run it resumes (trustmybot/tmb#256),
-   * and the configured agent and model its host named (trustmybot/tmb#411), with the installed agent
+   * the configured agent its host named (trustmybot/tmb#411) and the model it was asked for (trustmybot/tmb#834), with the installed agent
    * extension that agent is (trustmybot/tmb#468).
    */
   appendRun(actor: Actor, run: NewRun): string {
     this.assertRunRole(run.role);
-    assertName("model", run.model);
+    assertName("requested model", run.requestedModel);
     assertName("runner", run.runner);
     const session = sessionOfActor(actor);
     // A created agent's host agent name is its extension's name; a shipped role's runner names none (trustmybot/tmb#468).
@@ -282,7 +282,7 @@ export class RunRepository {
     return this.log.create(actor, "run", {
       ...(host === null ? {} : { host }),
       ...(run.effort === undefined || run.effort === null ? {} : { effort: run.effort }),
-      ...(run.model === undefined || run.model === null ? {} : { model: run.model, requested_model: run.model }),
+      ...(run.requestedModel === undefined || run.requestedModel === null ? {} : { requested_model: run.requestedModel }),
       ...(run.runner === undefined || run.runner === null ? {} : { runner: run.runner }),
       ...(extensionId === null ? {} : { extension_id: extensionId }),
       ...(resumedFrom === null ? {} : { resumed_from: resumedFrom }),
@@ -326,7 +326,7 @@ export class RunRepository {
 
   /**
    * Ends a run. A stop cause on any outcome but stopped is refused: a finished run did not stop
-   * (trustmybot/tmb#256). A model, when given, replaces the one the start named; the start's stays in `requested_model` (trustmybot/tmb#411).
+   * (trustmybot/tmb#256). A model, when given, is the one its host reported it ran on (trustmybot/tmb#834).
    */
   endRun(actor: Actor, id: string, end: RunEnd = {}): void {
     assertName("model", end.model);
@@ -504,7 +504,7 @@ export class RunRepository {
 
   /**
    * Writes a cost onto a run, ended or not, with the usage its stop carried; its end and outcome stay
-   * as they are (trustmybot/tmb#133). A model, when given, replaces the one the start named (trustmybot/tmb#411).
+   * as they are (trustmybot/tmb#133). A model, when given, is the one its host reported it ran on (trustmybot/tmb#834).
    */
   setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null, hostAgentId?: string): void {
     assertName("model", model);

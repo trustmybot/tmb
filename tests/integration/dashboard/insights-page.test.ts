@@ -62,13 +62,14 @@ beforeAll(async () => {
 
     store.backdated(at(1, "11:00"), () => store.openSession({ host: "test", hostSessionId: "planner", role: "planner" }));
     store.backdated(at(1, "11:01"), () => store.endSession("test", "planner", [model("planner-model", 7, 3, 2, 1)]));
-    const finished = store.appendRun(WORKER, { role: "worker", startedAt: RUN_START, model: "opus", effort: "high" });
-    store.endRun(WORKER, finished, { endedAt: at(1, "12:05"), outcome: "finished", cost: [model("opus", 100, 50, 300, 100)], usage: { usageSource: "transcript", toolCalls: 4, tools: { Read: tool(3), Bash: tool(1) } } });
-    const stopped = store.appendRun(WORKER, { role: "worker", startedAt: at(1, "12:10"), model: "sonnet" });
+    const finished = store.appendRun(WORKER, { role: "worker", startedAt: RUN_START, effort: "high" });
+    store.endRun(WORKER, finished, { endedAt: at(1, "12:05"), outcome: "finished", model: "opus", cost: [model("opus", 100, 50, 300, 100)], usage: { usageSource: "transcript", toolCalls: 4, tools: { Read: tool(3), Bash: tool(1) } } });
+    const stopped = store.appendRun(WORKER, { role: "worker", startedAt: at(1, "12:10") });
     store.endRun(WORKER, stopped, {
       endedAt: at(1, "12:25"),
       outcome: "stopped",
       stopCause: "max_turns",
+      model: "sonnet",
       cost: [model("opus", 200, 100), model("haiku", 10, 1)],
       usage: { usageSource: "transcript", toolCalls: 10, tools: { Bash: tool(6), Edit: tool(4) } },
     });

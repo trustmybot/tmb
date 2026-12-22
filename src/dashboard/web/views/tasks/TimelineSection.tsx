@@ -1,7 +1,7 @@
 import { ChecklistIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
 import type { Actor, CheckCommand, ReviewFinding, Row, TaskDetail, TaskReview } from '../../api/index.ts';
-import { Avatar, Badge, durationText, pageHref, RUN_COLUMNS, runModelCell, Sha, statusText } from '../../shared/index.ts';
+import { Avatar, Badge, durationText, pageHref, RUN_COLUMNS, runModelText, Sha, statusText } from '../../shared/index.ts';
 import { CodeBlock, DescriptionList, Disclosure, Label, Markdown, RelativeTime } from '../../ui/index.ts';
 import { InlineCode, Meta, Muted, Section } from './Section.tsx';
 import { taskTimeline, type TimelineEntry } from './timeline.ts';
@@ -58,7 +58,7 @@ type Drawn = { marker: ReactNode; head: ReactNode; facts: (string | null)[]; det
 function hostAndModel(run: Row): (string | null)[] {
   const actor = run['created_by'] as Actor | null | undefined;
   const host = run['host'] ?? (actor?.kind === 'agent' ? actor.host : null);
-  return [host ? String(host) : null, run['model'] ? String(runModelCell(run)) : null];
+  return [host ? String(host) : null, runModelText(run['model'], run['requested_model'])];
 }
 
 function drawnRun(name: string, marker: ReactNode, run: Row): Drawn {

@@ -147,7 +147,7 @@ export class CodexHookTranslator {
    */
   private spawn(input: JsonObject, toolInput: JsonObject): string | HookReply {
     const role = stringField(toolInput, SPAWN_FIELDS.role) ?? DEFAULT_SUBAGENT;
-    const model = stringField(toolInput, SPAWN_FIELDS.model);
+    const requestedModel = stringField(toolInput, SPAWN_FIELDS.model);
     const name = stringField(toolInput, SPAWN_FIELDS.name);
     const nameLine = name === undefined ? null : startLineOfSpawnName(name);
     // The message is ciphertext on codex-cli 0.179.0; read only when task_name names no task, should a Codex send it plain.
@@ -156,7 +156,7 @@ export class CodexHookTranslator {
       ...eventOf(input, "before-agent-start", action, role),
       runner: role,
       ...(nameLine?.startsWith("review_task=") ? { reviewGroupFromQueue: true } : {}),
-      ...(model === undefined ? {} : { model }),
+      ...(requestedModel === undefined ? {} : { requestedModel }),
     });
     return denyReply(answer.decision === "deny" ? { ...answer, reason: `${answer.reason} ${SPAWN_DENY_NOTE} ${validSpawnNames(projectDirOf(input))}` } : answer);
   }

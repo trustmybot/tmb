@@ -52,7 +52,7 @@ export type RunView = {
   usageSource: Run["usageSource"];
   toolCalls: number | null;
   tools: Run["tools"];
-  /** The model it ran on, from its start or its transcript; null when the host gave neither (trustmybot/tmb#411). */
+  /** The model it ran on, exactly as its host reported it; null until the host reports one (trustmybot/tmb#834). */
   model: string | null;
   /** The model its start asked for, often an alias; null when the start named none, and on older runs. */
   requestedModel: string | null;

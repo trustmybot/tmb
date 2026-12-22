@@ -87,7 +87,7 @@ describe("Live activity", () => {
     expect(seeded.map((r) => [r.role, r.running])).toEqual([["planner", true], ["reviewer", false], ["worker", false]]);
 
     const { running, ended } = withStore((store) => {
-      const running = [1, 2].map((hour) => store.appendRun(WORKER, { taskId: ids.taskId, role: "worker", startedAt: `2026-02-01T1${hour}:00:00.000Z`, model: SEED.workerModel }));
+      const running = [1, 2].map((hour) => store.appendRun(WORKER, { taskId: ids.taskId, role: "worker", startedAt: `2026-02-01T1${hour}:00:00.000Z`, requestedModel: SEED.workerModel }));
       const ended = Array.from({ length: LIVE_ACTIVITY_ROWS }, (_, i) => {
         const id = store.appendRun(WORKER, { taskId: ids.taskId, role: "worker", startedAt: `2026-03-0${i + 1}T09:00:00.000Z` });
         store.endRun(WORKER, id, { endedAt: `2026-03-0${i + 1}T09:30:00.000Z`, outcome: "finished" });
@@ -102,7 +102,7 @@ describe("Live activity", () => {
     expect(rows[2]!["role"]).toBe("planner");
     expect(rows.slice(3).map((r) => r["id"])).toEqual([...ended].reverse().slice(0, LIVE_ACTIVITY_ROWS - 3));
     expect(rows.slice(3).every((r) => !r.running && r["ended_at"] !== null)).toBe(true);
-    expect(rows[0]).toMatchObject({ task_id: ids.taskId, task_title: SEED.taskTitle, model: SEED.workerModel, host: "claude-code" });
+    expect(rows[0]).toMatchObject({ task_id: ids.taskId, task_title: SEED.taskTitle, model: null, requested_model: SEED.workerModel, host: "claude-code" });
   });
 
   test("a run that ends moves from running to ended", async () => {

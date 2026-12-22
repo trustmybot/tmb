@@ -135,7 +135,7 @@ describe("a subagent's start", () => {
     expect(decisions().at(-1)!.sessionId).toBe(withStore((store) => store.sessionOf("antigravity", ROOT)!.id));
 
     expect(adapter.answerHook("post-tool-use", started("worker"), RUN)).toBe("{}");
-    expect(withStore((store) => store.boundAgentRun("worker", "antigravity", SUBAGENT))).toMatchObject({ taskId: task.id, endedAt: null });
+    expect(withStore((store) => store.boundAgentRun("worker", "antigravity", SUBAGENT))).toMatchObject({ taskId: task.id, endedAt: null, model: null, requestedModel: null });
 
     expect(adapter.answerHook("session-start", payload("sessionStartSubagent"), RUN)).toBe("{}");
     expect(adapter.answerHook("stop", subagentStop(), RUN)).toBe("{}");

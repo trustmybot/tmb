@@ -96,6 +96,11 @@ describe("Live activity", () => {
     expect(textOf(html)).toContain("ended");
   });
 
+  test("a run whose model is not reported yet shows it as asked for, not as run on", () => {
+    const html = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("d", true, { model: null, requested_model: "sonnet" })], error: null } }));
+    expect(textOf(html)).toContain("claude-code · asked: sonnet");
+  });
+
   test("a run with no host or model shows neither, and a run on no task says so", () => {
     const html = renderToStaticMarkup(createElement(LiveActivity, { q: { data: [run("c", false, { host: null, model: null, task_id: null, task_title: null })], error: null } }));
     expect(textOf(html)).not.toContain(" · opus");
