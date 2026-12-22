@@ -3,7 +3,7 @@ export { CONFIG_FILE_HEADER, configFileContents, configFilePath, configFileText,
 export { isKnownKey, removeRetiredKey, RETIRED_KEYS, type RetiredKey, retiredKey } from "./retired-keys.ts";
 export { detectBaseBranch, detectBaseBranchWithEvidence, FALLBACK_BASE_BRANCH } from "./base-branch.ts";
 export { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile } from "./docs-files.ts";
-export { baseBranchOf, baseLayerState, type Freshness, type GraphView, indexProject, openView, type ViewTarget } from "./fresh.ts";
+export { baseBranchOf, baseLayerState, type Freshness, type GraphView, indexProject, LeftToNewerReader, openView, type ViewTarget } from "./fresh.ts";
 export { openProjectStore, projectDbPath, projectHasOpenTask, projectRootOf } from "./project.ts";
 export { inGitWorkTree, isManaged, type Repo, repoChecks, repoDirOf, repoOf, repoOfRow, resolveRepo, type Scan, scanRepos, scanWorkspace, unnamedRepos, unnamedReposFix, workingRepos, workspaceRepos } from "./repos.ts";
 export { BRANCHING_STRATEGY_COSTS, branchingStrategyChanges, branchingStrategyChosenVia, chooseBranchingStrategy, noBranchingStrategy, presetLabel, WORKSPACE_BRANCHING_STRATEGY, writeRepos } from "./branching-strategy-choice.ts";

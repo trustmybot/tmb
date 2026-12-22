@@ -297,6 +297,8 @@ async function readCallers(store: Store, task: Task, base: string, head: string,
     const atHead = await open(projectDir, store, { taskId: task.id });
     try {
       if (read.abandoned) return abandoned;
+      // A layer left to a newer reader may be of another commit, whose spans the task's lines would not match.
+      if (atHead.freshness.newerReader !== null && atHead.freshness.task?.commit !== head) return { callers: null, why: atHead.freshness.newerReader, unread: [] };
       const feature = baseSide(store, task);
       const atBase = feature === null ? null : await open(projectDir, store, feature);
       try {

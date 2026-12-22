@@ -5,7 +5,7 @@
 import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { detectBaseBranch } from "./base-branch.ts";
-import { baseCommit, HandlerError, resolveCommit } from "../platform/index.ts";
+import { baseCommit, HandlerError, resolveCommit, runningName } from "../platform/index.ts";
 import { inGitWorkTree, type Repo, repoOfRow, resolveRepo, scanRepos } from "./repos.ts";
 import { readSettings, resolutionStrategyOf } from "./settings.ts";
 import { CLOSED, type Feature, MERGED, OPEN, type Store } from "../record/index.ts";
@@ -36,6 +36,12 @@ export type Freshness = {
   resolution: { strategy: ResolutionStrategy; note: string | null };
   /** Statements of the layer read from that its language's parser could not read, each of which gave no edge (CODE_GRAPH.md, "Data sources"). */
   statementsNotRead: number;
+  /**
+   * Set when a layer the read answered from was written by a newer reader than this build's, so the read
+   * left it as it is: the note saying so. `commit`, `feature.commit` and `task.commit` then name the
+   * commit each such layer holds, which may be behind.
+   */
+  newerReader: string | null;
 };
 
 export type GraphView = { db: Database; layer: string; freshness: Freshness; /** The repo the view reads. */ repo: Repo };
@@ -82,10 +88,19 @@ function currentBaseCommit(projectDir: string, baseBranch: string): string {
 const toolChangedSince = (row: LayerRow, repoDir: string): boolean => row.strategy === TYPE_BASED && !stillBuiltWith(repoDir, row.built_with);
 
 /**
- * Whether a read leaves `held` as it is: the layer is at `commit`, built by this reader with `strategy`,
+ * `held` when a newer reader than this build's wrote it, else null. No path rebuilds or updates such a layer: two
+ * builds would rebuild it in turns. code-graph only raises the number, so comparing it is enough.
+ */
+const writtenByNewerReader = (held: LayerRow | null): LayerRow | null => (held !== null && held.extractor > EXTRACTOR_VERSION ? held : null);
+
+const newerReaderNote = (): string => `A newer ${runningName()} wrote this graph; this session moves to that build at its next tool call or after a restart.`;
+
+/**
+ * Whether a read leaves `held` as it is: a newer reader wrote it, or the layer is at `commit`, built by this reader with `strategy`,
  * and with a checker and packages unchanged since. Anything else, a read rebuilds or brings forward.
  */
 function layerIsCurrent(held: LayerRow | null, repoDir: string, commit: string, strategy: ResolutionStrategy): boolean {
+  if (writtenByNewerReader(held)) return true;
   return held !== null && held.extractor === EXTRACTOR_VERSION && held.strategy === strategy && held.commit_sha === commit && !toolChangedSince(held, repoDir);
 }
 
@@ -115,23 +130,26 @@ export function baseLayerState(projectDir: string, store: Store, repo: Repo, com
   }
 }
 
-/** Brings one layer to `commit` unless it is there already; returns the commit it held before, or null when current. */
+/**
+ * Brings one layer to `commit` unless it is there already or a newer reader wrote it; returns the commit it
+ * held before, or null when current. `newer` is the layer left to its newer reader, at whatever commit it holds.
+ */
 async function bringForward(
   db: Database,
   projectDir: string,
   layer: string,
   commit: string,
   strategy: ResolutionStrategy,
-): Promise<{ from: string | null; readerChanged: boolean; toolChanged: boolean; stats: BuildStats | null }> {
+): Promise<{ from: string | null; readerChanged: boolean; toolChanged: boolean; stats: BuildStats | null; newer: LayerRow | null }> {
   const held = layerRow(db, layer);
-  if (layerIsCurrent(held, projectDir, commit, strategy)) return { from: null, readerChanged: false, toolChanged: false, stats: null };
+  if (layerIsCurrent(held, projectDir, commit, strategy)) return { from: null, readerChanged: false, toolChanged: false, stats: null, newer: writtenByNewerReader(held) };
   const sameReader = held !== null && held.extractor === EXTRACTOR_VERSION && held.strategy === strategy;
   const toolChanged = sameReader && toolChangedSince(held, projectDir);
   const stats = await buildLayer(db, projectDir, commit, layer, { strategy });
   // A graph at this commit already, built by an older reader, or by the strategy another setting asks, or
   // with a tool or packages that changed since, was rebuilt, not brought forward.
-  if (held !== null && held.commit_sha === commit) return { from: null, readerChanged: !sameReader, toolChanged, stats };
-  return { from: held?.commit_sha ?? "none", readerChanged: held !== null && held.extractor !== EXTRACTOR_VERSION, toolChanged, stats };
+  if (held !== null && held.commit_sha === commit) return { from: null, readerChanged: !sameReader, toolChanged, stats, newer: null };
+  return { from: held?.commit_sha ?? "none", readerChanged: held !== null && held.extractor !== EXTRACTOR_VERSION, toolChanged, stats, newer: null };
 }
 
 /** A task's work is laid on the graph while it is in progress, or in review in truest mode, where the reviewer reads it. */
@@ -218,18 +236,19 @@ export async function openView(projectDir: string, store: Store, options: ViewTa
   const strategy = resolutionStrategyOf(readSettings(store), repo.name);
   const db = openGraphDb(projectDir, repo.name);
   try {
-    const { from, readerChanged, toolChanged } = await bringForward(db, repo.dir, BASE_LAYER, commit, strategy);
+    const { from, readerChanged, toolChanged, newer } = await bringForward(db, repo.dir, BASE_LAYER, commit, strategy);
     dropEndedLayers(db, store);
     const freshness: Freshness = {
       baseBranch,
-      commit,
+      commit: newer?.commit_sha ?? commit,
       broughtForwardFrom: from,
       readerChanged,
       toolChanged,
       task: null,
       feature: null,
-      resolution: { strategy, note: layerNoteText(layerRow(db, BASE_LAYER)?.strategy_note ?? null) },
+      resolution: { strategy: (newer?.strategy as ResolutionStrategy | undefined) ?? strategy, note: layerNoteText(layerRow(db, BASE_LAYER)?.strategy_note ?? null) },
       statementsNotRead: layerNotRead(db, BASE_LAYER).statements ?? 0,
+      newerReader: newer === null ? null : newerReaderNote(),
     };
     const feature =
       options.feature !== undefined
@@ -242,14 +261,34 @@ export async function openView(projectDir: string, store: Store, options: ViewTa
     if (feature !== null) {
       const tip = featureTipCommit(repo, feature);
       const layer = featureLayer(feature.id);
-      await bringForward(db, repo.dir, layer, tip, strategy);
-      return { db, layer, repo, freshness: { ...freshness, feature: { name: feature.name, commit: tip }, statementsNotRead: layerNotRead(db, layer).statements ?? 0 } };
+      const left = (await bringForward(db, repo.dir, layer, tip, strategy)).newer;
+      return {
+        db,
+        layer,
+        repo,
+        freshness: {
+          ...freshness,
+          feature: { name: feature.name, commit: left?.commit_sha ?? tip },
+          statementsNotRead: layerNotRead(db, layer).statements ?? 0,
+          newerReader: left === null ? freshness.newerReader : newerReaderNote(),
+        },
+      };
     }
     if (options.taskId === undefined) return { db, layer: BASE_LAYER, repo, freshness };
     const onTop = taskCommit(store, options.taskId);
     const layer = taskLayer(options.taskId);
-    await bringForward(db, repo.dir, layer, onTop, strategy);
-    return { db, layer, repo, freshness: { ...freshness, task: { id: options.taskId, commit: onTop }, statementsNotRead: layerNotRead(db, layer).statements ?? 0 } };
+    const left = (await bringForward(db, repo.dir, layer, onTop, strategy)).newer;
+    return {
+      db,
+      layer,
+      repo,
+      freshness: {
+        ...freshness,
+        task: { id: options.taskId, commit: left?.commit_sha ?? onTop },
+        statementsNotRead: layerNotRead(db, layer).statements ?? 0,
+        newerReader: left === null ? freshness.newerReader : newerReaderNote(),
+      },
+    };
   } catch (error) {
     db.close();
     throw error;
@@ -278,9 +317,20 @@ function viewRepo(store: Store, projectDir: string, options: ViewTarget): Repo {
 }
 
 /**
+ * An index that found the base layer written by a newer reader, and left it. A caller says its message,
+ * one line, and counts the run as done, not failed.
+ */
+export class LeftToNewerReader extends HandlerError {
+  constructor(repo: string | null, baseBranch: string, commit: string) {
+    super("refused", `Left the code graph of ${repo === null ? "" : `${repo} from `}${baseBranch} at ${commit.slice(0, 12)} as it is. ${newerReaderNote()}`);
+  }
+}
+
+/**
  * Indexes a repo's base branch now (the project folder's in a single-repo project); with `rebuild`, forgets every cached parse and rebuilds from scratch.
  * With `installTools`, the build installs the pinned tool of each detected language whose tool is missing (code-graph's `installTools`); a read never does.
  * `places` are where the build looks for tools; this machine's when not given.
+ * A base layer a newer reader wrote is left as it is, `rebuild` or not: it throws LeftToNewerReader.
  */
 export async function indexProject(
   projectDir: string,
@@ -292,6 +342,8 @@ export async function indexProject(
   const commit = currentBaseCommit(repo.dir, baseBranch);
   const db = openGraphDb(projectDir, repo.name);
   try {
+    const newer = writtenByNewerReader(layerRow(db, BASE_LAYER));
+    if (newer !== null) throw new LeftToNewerReader(repo.name, baseBranch, newer.commit_sha);
     if (options.rebuild) db.run("DELETE FROM parsed");
     const stats = await buildLayer(db, repo.dir, commit, BASE_LAYER, {
       force: true,

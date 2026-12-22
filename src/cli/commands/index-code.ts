@@ -1,5 +1,5 @@
 // `tmb index`: index the base branch into the code graph now.
-import { BASE_LAYER, HandlerError, hasNoCommit, indexProject, type LanguageCount, languageCounts, notReadSummary, openGraphDb, openProjectStore, repoOfRow, runningName, workingRepos, workspaceRepos } from "../../engine/index.ts";
+import { BASE_LAYER, HandlerError, hasNoCommit, indexProject, type LanguageCount, languageCounts, LeftToNewerReader, notReadSummary, openGraphDb, openProjectStore, repoOfRow, runningName, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import { listed, ParsedCommand, parseWithJson, UsageError } from "../program/index.ts";
 import type { ProjectContext } from "./config.ts";
 import { callCountsText } from "./graph.ts";
@@ -55,6 +55,11 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
             all.push(stats);
             if (!json) printStats(output, projectDir, stats);
           } catch (error) {
+            if (error instanceof LeftToNewerReader) {
+              all.push({ repo: name, skipped: error.message });
+              if (!json) output.out(error.message);
+              continue;
+            }
             if (!(error instanceof HandlerError)) throw error;
             failed = true;
             all.push({ repo: name, error: error.message });
@@ -74,6 +79,10 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
       else printStats(output, projectDir, stats);
       return 0;
     } catch (error) {
+      if (error instanceof LeftToNewerReader) {
+        output.out(json ? JSON.stringify({ repo: null, skipped: error.message }, null, 2) : error.message);
+        return 0;
+      }
       if (!(error instanceof HandlerError)) throw error;
       output.err(`tmb index: ${error.message}`);
       return 1;
