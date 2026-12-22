@@ -151,6 +151,16 @@ describe("a feature branch moves its issue", () => {
     expect(statusIn()).toBe("in_review");
   });
 
+  test("feature_pr leaves the status of an issue whose tasks on the branch are all abandoned", async () => {
+    const id = await reviewedFeature();
+    const other = fx.store.createIssue(fx.PLANNER, { title: "Dropped" });
+    fx.store.appendTask(fx.PLANNER, { issueId: other, title: "t", state: "abandoned", featureId: id });
+    const service = new FeatureReviewService(fx.store, fx.PLANNER, fx.context(), { open: () => ({ ok: false, why: "no remote" }), existing: () => null });
+    await service.pr({ feature: fx.FEATURE, title: "The goal" });
+    expect(statusIn()).toBe("in_review");
+    expect(issueGet(fx.store, HUMAN, { id: other }).issue.status).toBe("backlog");
+  });
+
   test("feature_pr moves the issue to in_review for a local merge in a repository with no remote", async () => {
     const id = await reviewedFeature();
     const service = new FeatureReviewService(fx.store, fx.PLANNER, fx.context(), { open: () => ({ ok: false, why: "no remote" }), existing: () => null });

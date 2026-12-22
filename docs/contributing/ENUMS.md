@@ -105,7 +105,7 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it on tmb's
 | `not_planned` | GitHub | Closed, will not be done |
 | `duplicate` | GitHub | Closed as a duplicate of another issue |
 
-An issue's status in GitHub's words, lower case with `_` for a space; it is not a task's state (`tasks.state`). The first five are open, the last three closed, and an issue's `state` and `state_reason` always agree with it (`done` is `completed`). The engine checks it on tmb's own writes. A name the syncer mirrors from the remote that is off the list is kept as GitHub wrote it; NULL on a mirrored issue until the syncer reads it.
+An issue's status in GitHub's words, lower case with `_` for a space; it is not a task's state (`tasks.state`). The first five are open, the last three closed, and tmb's own writes keep an issue's `state`, `state_reason` and status in agreement (`done` is `completed`), and the engine checks them. A mirrored issue holds what the remote last showed, so when the remote's answer to a close shows no status on the list, the status follows at the next sync. A name the syncer mirrors from the remote that is off the list is kept as GitHub wrote it; NULL on a mirrored issue until the syncer reads it.
 
 ### `issue_links.kind` — how one issue links to another
 

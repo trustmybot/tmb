@@ -45,7 +45,7 @@ import {
   type PullRequests,
 } from "./review-pull-requests.ts";
 import { allWaivers, coverageAt } from "./review-coverage.ts";
-import { issuesOfFeature, MERGED, settleFeatureByPullRequest } from "./pull-request-state.ts";
+import { MERGED, settleFeatureByPullRequest } from "./pull-request-state.ts";
 import { lifecycleActor } from "./issue-close.ts";
 import { moveIssues } from "./issue-status.ts";
 import { validateInput } from "../input.ts";
@@ -242,7 +242,9 @@ export class FeatureReviewService {
 
   /** The pull request opened or the local merge was approved: the issues the feature's tasks serve are in review. */
   private moveIssuesInReview(feature: Feature): void {
-    moveIssues(this.store, lifecycleActor(this.actor), issuesOfFeature(this.store, feature.id), "in_review", this.context.remoteIssues);
+    // An issue whose tasks on the branch are all abandoned has no work in this review and keeps its status.
+    const served = this.store.listFeatureTasks(feature.id).filter((task) => task.state !== ABANDONED).map((task) => task.issueId);
+    moveIssues(this.store, lifecycleActor(this.actor), served, "in_review", this.context.remoteIssues);
   }
 
   /**

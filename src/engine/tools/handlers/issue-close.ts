@@ -67,7 +67,7 @@ async function closeOnRemote(store: Store, actor: TmbActor, row: MirroredRow, re
     // Read again after the wait: a poll may have brought the close in meanwhile.
     const now = store.mirror.rowOf("issue", row.id) ?? row;
     const status = recordableStatus(answer.issue.status);
-    if (now.state !== answer.issue.state || (now.state_reason ?? null) !== answer.issue.stateReason || (status !== undefined && now.status !== status)) {
+    if (now.state !== answer.issue.state || (now.state_reason ?? null) !== answer.issue.stateReason || (status.status !== undefined && now.status !== status.status)) {
       store.mirror.updateMirrored(actor, "issue", row.id, { state: answer.issue.state, state_reason: answer.issue.stateReason, ...status, remote_updated_at: answer.issue.remoteUpdatedAt });
     }
     return `issue ${row.id}: its work is all on the base branch, so it is closed on ${remote}`;

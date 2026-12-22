@@ -279,3 +279,21 @@ describe("moveIssues", () => {
     expect(statusOf(issue)).toBe("backlog");
   });
 });
+
+describe("a move that finds the issue closed on the remote", () => {
+  test("records nothing, so the syncer folds the close and tells of it", async () => {
+    const id = mirrored("todo");
+    const closed: RemoteIssueWriter = async () => ({ ok: true, issue: { title: "From the remote", body: "", state: "closed", stateReason: "completed", status: "done", milestoneRemoteId: null, remoteUpdatedAt: "2026-12-01T00:00:00Z" } });
+    moveIssues(store, LIFECYCLE, [id], "in_progress", closed);
+    await settle();
+    expect(store.getIssue(id)!.state).toBe("open");
+    expect(statusOf(id)).toBe("todo");
+  });
+
+  test("an open answer is recorded as now", async () => {
+    const id = mirrored("todo");
+    moveIssues(store, LIFECYCLE, [id], "in_progress", remote({ status: "todo" }).writer);
+    await settle();
+    expect(statusOf(id)).toBe("in_progress");
+  });
+});

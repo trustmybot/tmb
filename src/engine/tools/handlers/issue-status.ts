@@ -71,6 +71,8 @@ async function moveOnRemote(store: Store, actor: TmbActor, row: MirroredRow, to:
     if (!answer.ok) return;
     // Read again after the wait: a poll may have brought the same change in meanwhile.
     const now = store.mirror.rowOf("issue", row.id) ?? row;
+    // An issue closed on the remote since the last poll is recorded by the syncer, who made the close, so the planner is told.
+    if (answer.issue.state === "closed") return;
     const status = recordableStatus(answer.issue.status);
     if (now.state !== answer.issue.state || (now.state_reason ?? null) !== answer.issue.stateReason || (status.status !== undefined && now.status !== status.status)) {
       store.mirror.updateMirrored(actor, "issue", row.id, { state: answer.issue.state, state_reason: answer.issue.stateReason, ...status, remote_updated_at: answer.issue.remoteUpdatedAt });
