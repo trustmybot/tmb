@@ -92,6 +92,7 @@ An unattended first contact stores the base branch, the checks, the shared folde
 |---|---|
 | The record and one code graph per repo | `.tmb/` |
 | Each host's project files | The project |
+| The tool server for Claude Code, and the tool server and hooks for Codex | The user's own files of that host ([ADAPTERS.md](../architecture/ADAPTERS.md#where-codex-finds-the-tool-server-and-the-hooks)) |
 | git's pre-push hook | Each repo tmb works in |
 | Lines that keep tmb's files out of git | the repo's `.git/info/exclude`, never `.gitignore`, in a section between two comment lines that name tmb; tmb adds and removes lines only there, so a line of yours that reads the same stays; with `tmb_files = "shared"` in `.tmb/config.toml`, none for the agent and skill files, which git then shows ([CONFIG.md](../architecture/CONFIG.md#tmb_files)) |
 
@@ -216,15 +217,16 @@ Every tmb call there runs the installed build from the moment it is installed: H
 
 **`tmb remove <project-name>` undoes what init added and leaves the Human's own settings alone.** It runs inside the project, takes the name of the project's home folder, and runs only on a terminal, after a typed yes. `tmb purge <project-name>` does the same, then deletes the record for good ([reference](../reference/README.md#remove)).
 
-After `tmb remove`, three things stay:
+After `tmb remove`, four things stay:
 
 - the record, which is the Human's data;
+- the Codex entry all projects share, while another project uses it;
 - the `.tmb/` line in `.git/info/exclude`, while the record stays (remove takes out every other line init added there, and keeps yours);
 - the repo from `git init` in a folder that had none.
 
-**`tmb uninstall` removes the program itself from the machine:** the program it runs as, from `~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`), and that program's state folder with its kept builds. It runs only on a terminal, after a typed yes, and lists each path it deletes before it asks ([reference](../reference/README.md#remove-tmb-from-the-machine)).
+**`tmb uninstall` removes the program itself from the machine:** the program it runs as, from `~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`), that program's state folder with its kept builds, and the Codex entry all projects share when it runs that program. It runs only on a terminal, after a typed yes, and lists each path it deletes before it asks ([reference](../reference/README.md#remove-tmb-from-the-machine)).
 
-- **Example.** tmb keeps no list of the projects wired to the program. Each keeps its wiring and its record, so run `tmb remove <project-name>` in each before you uninstall.
+- **Example.** Each project keeps tmb's files in it and its record, so run `tmb remove <project-name>` in each before you uninstall.
 - **Edge case 1.** Run from source, there is no installed program: it refuses and deletes nothing.
 - **Edge case 2.** Windows cannot delete a running program. It is renamed aside, and a hidden PowerShell deletes it once tmb exits.
 

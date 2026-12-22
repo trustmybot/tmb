@@ -82,7 +82,7 @@ tmb is set up for Claude Code. Next:
 | `tmb init` | Prepares the project: creates its record, wires the host, adds git's push hook and indexes the code graph. It leaves tmb's other settings empty. | None |
 | `tmb remove <project-name>` | Undoes what `tmb init` added ([Remove](#remove)). | Yes, a typed yes |
 | `tmb purge <project-name>` | Does what remove does, then deletes the record for good ([Remove](#remove)). | Yes, a typed yes |
-| `tmb uninstall` | Removes this program from the machine, with its state folder and kept builds; projects keep their wiring and record ([Remove tmb from the machine](#remove-tmb-from-the-machine)). | Yes, a typed yes |
+| `tmb uninstall` | Removes this program from the machine, with its state folder, its kept builds and the Codex entry all projects share; projects keep tmb's files in them and their record ([Remove tmb from the machine](#remove-tmb-from-the-machine)). | Yes, a typed yes |
 | `tmb role list` | Lists each role's permissions in this project. A role the project changed is marked, a granted permission with `+` and a revoked one with `-` ([Roles and their permissions](#roles-and-their-permissions)). | None |
 | `tmb role grant <role> <permission>`, `tmb role revoke <role> <permission>` | Gives a role a permission, or takes one away ([Roles and their permissions](#roles-and-their-permissions)). | Yes, a typed yes |
 | `tmb freeze --reason <text>` | Freezes all work in the project: every agent start whose role the host names (a worker's, a reviewer's, a created role's), `task_start`, `task_close`, `task_pr` and `feature_pr` are refused, each naming who froze, when and why, until `tmb unfreeze` ([Steps only you may take](#steps-only-you-may-take)). | Yes, a typed yes |
@@ -109,6 +109,7 @@ At the first session the planner fills the settings init left empty ([Onboarding
   | `--add-push-gate` | Adds tmb's one line first in a pre-push hook another tool owns. Without it tmb leaves that hook alone, prints the line to add, and the push gate is off in that repo. |
   | `--role <planner\|reviewer>` | The role this host's main agent takes in the project. Without it, a host keeps its stored role, and a new one is the planner. |
 - **It ends by printing the settings and the next steps:** the command that starts each selected host in this folder and what to send first. The last line says which settings are still empty and how they get filled, or, with every setting stored, how to change them: ask the planner, or edit `.tmb/config.toml`. With no branching strategy stored, it says that none is set, that the planner applies one at the first session, and that no task starts until it is. The commands are coloured as in [Help and mistyped commands](#help-and-mistyped-commands).
+- **It sets a host up again when its wiring is not where this tmb puts it.** Example: a project an earlier tmb wired for Codex in its own `.codex/` files. A plain `tmb init` moves that wiring to your own Codex folder; the refresh after an update never does.
 - **When you explicitly select a host again, init refreshes its managed files** and takes out what this version no longer uses: tmb's role files for roles that no longer exist, and tmb's hooks under an event they no longer use. Your own entries stay.
 - **It keeps a tmb file you edited, and then exits 1.** It writes everything else, and `.tmb/init-conflicts.log` names each such file, one line each: its path, whether this version still ships it, and how to settle it. Delete the file and run `tmb init --host <host>` again (a plain `tmb init` skips a host already set up) to take tmb's version back, or delete tmb's marker line to keep it as yours; tmb then never touches it. The last line names the log, which the planner reads and asks you about. The session start names the files too, while the log holds any. With no such file, init exits 0 and deletes the log ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
 
@@ -448,6 +449,7 @@ It removes only what `tmb init` added:
 - tmb's hooks, keeping your own hooks and settings.
 - The agent files tmb wrote in `.claude/agents/`, keeping any you wrote.
 - The tool server's entry, from your private Claude Code config and from `.mcp.json`, and its enabled line.
+- The project from the list of those that use tmb's shared Codex entry. The entry and its hooks go with the last project on it; while others use it, tmb says that it stays and names them ([ADAPTERS.md](../architecture/ADAPTERS.md#where-codex-finds-the-tool-server-and-the-hooks)).
 - `.mcp.json` itself, only if init created that file and nothing else is left in it.
 - git's pre-push hook, if tmb wrote it.
 
@@ -461,17 +463,18 @@ It keeps the record in `.tmb/`, because that is your data. It takes out the `.gi
 tmb uninstall
 ```
 
-**`tmb uninstall` removes the program you run it with from the machine.** It deletes that program from `~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`) and its state folder, which holds the kept builds ([Channels and updates](#channels-and-updates)). Nothing else is deleted. Each channel is its own program: `tmb-dev uninstall` removes tmb-dev.
+**`tmb uninstall` removes the program you run it with from the machine.** It deletes that program from `~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`) and its state folder, which holds the kept builds ([Channels and updates](#channels-and-updates)). When tmb's shared Codex entry runs this program, it also takes that entry, its hooks and the list of projects out of your Codex folder, and leaves the rest of those files. Nothing else is deleted. Each channel is its own program: `tmb-dev uninstall` removes tmb-dev.
 
-- **It lists first.** Before its question it prints each path it deletes. tmb keeps no list of the projects wired to the program, so it says how to undo one instead: run `tmb remove <project-name>` or `tmb purge <project-name>` in each project before you uninstall, as both need the program.
+- **It lists first.** Before its question it prints each path it deletes and each file it takes its Codex entry out of. It does not undo tmb's files in each project, so it says how to: run `tmb remove <project-name>` or `tmb purge <project-name>` in each project before you uninstall, as both need the program.
 - **It is yours alone.** It runs only on a terminal, once you type yes; anything else deletes nothing.
 - **It refuses a run from source,** where there is no installed program, and deletes nothing.
 - **A symlink is not what goes.** When you reach the program through a symlink, the file the symlink points to is deleted, and the symlink is left.
 - **It deletes only tmb's own state folder.** It refuses, before its question and deleting nothing, a state folder that is the root or home folder, that holds the program's own folder, or that holds anything tmb does not write there, which it names: a `TMB_STATE_DIR` pointed at a project, say. Paths are compared with symlinks resolved.
 - **It refuses while a running session uses a kept build,** naming each; end those sessions first. Run from a kept build itself, it refuses and says to run the installed program's uninstall.
-- **A failed delete is reported.** It deletes the program first, then the state folder. When one fails, it still does the other, lists what is left and why, and exits 1.
+- **A Codex file it cannot read stops it** before its question, naming the file, and nothing is deleted.
+- **A failed delete is reported.** It takes out the shared Codex entry first, then deletes the program, then the state folder. When one fails, it still does the others, lists what is left and why, and exits 1.
 - **On Windows** a running program cannot be deleted, so it is renamed aside in its folder and a hidden PowerShell deletes it once tmb exits. If PowerShell cannot start, the program is renamed back and reported as left.
-- **Projects keep their wiring and their record.** Package managers' installs are not removed (trustmybot/tmb#91).
+- **Projects keep tmb's files in them and their record.** Package managers' installs are not removed (trustmybot/tmb#91).
 
 ## Tools
 
