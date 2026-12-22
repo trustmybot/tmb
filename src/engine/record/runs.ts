@@ -4,6 +4,7 @@ import type { PriceRepository } from "./prices.ts";
 import { type Actor, ROLES, type RoleName, sessionOfActor } from "./actor.ts";
 import { version } from "../platform/index.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
+import { type UsualDuration, usualDurationOf, windowStart } from "./run-durations.ts";
 import { installedAgentOf } from "./extensions.ts";
 import { type ModelUsage, runCostOf } from "./usage.ts";
 import { type StopCause, type UsageSource, ValueError } from "./values.ts";
@@ -16,7 +17,11 @@ export type RunUsage = { usageSource: UsageSource; toolCalls?: number | null; to
 const HOST_AGENT_ID = "host_agent_id";
 /** The event data key that marks a subagent named on a run by its start's bind (bindRunAgent), not by a stop. */
 const BOUND_AT_START = "bound_at_start";
+/** The event data key that names the subagent a host resumed, on the event that reopened its run. */
+const REOPENED_FOR = "reopened_for";
 
+/** The outcome of a run that did what it was started for (team's FINISHED). */
+const FINISHED_OUTCOME = "finished";
 /** The one outcome a stop cause goes with: a run that did not finish (team's STOPPED). */
 const STOPPED_OUTCOME = "stopped";
 export type Run = {
@@ -46,7 +51,7 @@ export type Run = {
   usageSource: UsageSource | null;
   toolCalls: number | null;
   tools: Record<string, ToolUse> | null;
-  /** The model it ran on: the one its stop's transcript shows did most of its work, else the one its host named at its start; null when the host gave neither (trustmybot/tmb#411). */
+  /** The model it ran on, exactly as its host reported it, such as the one its stop's transcript shows did most of its work; null until the host reports one (trustmybot/tmb#834). */
   model: string | null;
   /** The model its host was asked to run it on, as its start named it, often an alias such as `sonnet`; null when the start named none, and on a run from before version 41. */
   requestedModel: string | null;
@@ -60,7 +65,7 @@ export type Run = {
 };
 /** A run's end. A stop cause goes only with the stopped outcome; usage comes from the stop that carried it. */
 /**
- * A run's end; its `model`, when given, is the one its transcript resolved, and replaces the start's (trustmybot/tmb#411). `hostAgentId`
+ * A run's end; its `model`, when given, is the one its host reported it ran on (trustmybot/tmb#834). `hostAgentId`
  * is the host's own id for the subagent whose stop ended it, kept in the end's event data so a resumed
  * subagent finds its run again (trustmybot/tmb#736).
  */
@@ -79,7 +84,8 @@ export type CheckRunEnd = { endedAt?: string; result: string; commands: unknown[
 
 /**
  * Which runs a list holds: ended ones; running ones, with no end and a task that is still open or
- * no task; or stale ones, every run with no end, the ones a session start and tmb doctor name.
+ * no task; or stale ones, every run with no end. A session start and tmb doctor name only those of them
+ * past their role's threshold (session/stalled-runs.ts).
  */
 export const RUN_STATES = ["running", "ended", "stale"] as const;
 export type RunState = (typeof RUN_STATES)[number];
@@ -90,8 +96,14 @@ export type RunFilter = { state?: RunState; taskId?: string; role?: string; limi
 export type RunPage = { runs: Run[]; total: number };
 
 /**
- * A run that never ended: a start and no end. Still running or stuck; the record cannot tell which.
- * The one rule a session start, tmb doctor and the run list's stale filter read.
+ * The ended runs that lack a measure: `noStop` have no cost as no stop of their agent reached tmb,
+ * `noUsage` as their stop carried none; `noDuration` ended before they started. `runs` counts each run once.
+ */
+export type MeasureGaps = { ended: number; runs: number; noStop: number; noUsage: number; noDuration: number };
+
+/**
+ * A run that never ended: a start and no end. Still running or stalled; session/stalled-runs.ts judges which.
+ * The run list's stale filter holds them all; a session start and tmb doctor start from the same rule.
  */
 const UNENDED = "runs.ended_at IS NULL";
 export type NewRun = {
@@ -109,8 +121,8 @@ export type NewRun = {
   effort?: string | null;
   /** The run it resumes; when not given, the latest earlier run of its role on its task, or feature branch, if that one stopped. */
   resumedFrom?: string | null;
-  /** The model its host runs it on, when the host names it at the start (trustmybot/tmb#411). */
-  model?: string | null;
+  /** The model its host was asked to run it on, when the start names one; never the model it ran on (trustmybot/tmb#834). */
+  requestedModel?: string | null;
   /** The name of the configured agent its host starts for it (trustmybot/tmb#411). */
   runner?: string | null;
   reviewTaskIds?: readonly string[];
@@ -200,8 +212,8 @@ function usageData(usage: RunUsage): Record<string, unknown> {
   };
 }
 
-/** Refuses a run's model or runner that is given and not a non-blank text (trustmybot/tmb#411). */
-function assertName(what: "model" | "runner", value: unknown): void {
+/** Refuses a run's model, requested model or runner that is given and not a non-blank text (trustmybot/tmb#411). */
+function assertName(what: "model" | "requested model" | "runner", value: unknown): void {
   if (value === undefined || value === null) return;
   if (typeof value !== "string" || value.trim() === "") throw new ValueError(`a run's ${what} must be a non-blank text or null, got ${JSON.stringify(value)}`);
 }
@@ -219,7 +231,7 @@ function toCheckRun(row: CheckRunRow): CheckRun {
   };
 }
 
-/** The event data that sets a run's model: none when no model is given, so a run with no transcript evidence keeps the one its start named. */
+/** The event data that sets a run's model: none when no model is given, so the run keeps what its host reported earlier, if anything. */
 function modelData(model: string | null | undefined): { model?: string } {
   return model === undefined || model === null ? {} : { model };
 }
@@ -235,12 +247,12 @@ export class RunRepository {
   /**
    * Opens a run; it names the session its starter acted in, when there is one (trustmybot/tmb#63), the
    * tmb that serves it (trustmybot/tmb#406), its host and effort, the stopped run it resumes (trustmybot/tmb#256),
-   * and the configured agent and model its host named (trustmybot/tmb#411), with the installed agent
+   * the configured agent its host named (trustmybot/tmb#411) and the model it was asked for (trustmybot/tmb#834), with the installed agent
    * extension that agent is (trustmybot/tmb#468).
    */
   appendRun(actor: Actor, run: NewRun): string {
     this.assertRunRole(run.role);
-    assertName("model", run.model);
+    assertName("requested model", run.requestedModel);
     assertName("runner", run.runner);
     const session = sessionOfActor(actor);
     // A created agent's host agent name is its extension's name; a shipped role's runner names none (trustmybot/tmb#468).
@@ -250,7 +262,7 @@ export class RunRepository {
     return this.log.transaction(() => this.log.create(actor, "run", {
       ...(host === null ? {} : { host }),
       ...(run.effort === undefined || run.effort === null ? {} : { effort: run.effort }),
-      ...(run.model === undefined || run.model === null ? {} : { model: run.model, requested_model: run.model }),
+      ...(run.requestedModel === undefined || run.requestedModel === null ? {} : { requested_model: run.requestedModel }),
       ...(run.runner === undefined || run.runner === null ? {} : { runner: run.runner }),
       ...(extensionId === null ? {} : { extension_id: extensionId }),
       ...(resumedFrom === null ? {} : { resumed_from: resumedFrom }),
@@ -294,7 +306,7 @@ export class RunRepository {
 
   /**
    * Ends a run. A stop cause on any outcome but stopped is refused: a finished run did not stop
-   * (trustmybot/tmb#256). A model, when given, replaces the one the start named; the start's stays in `requested_model` (trustmybot/tmb#411).
+   * (trustmybot/tmb#256). A model, when given, is the one its host reported it ran on (trustmybot/tmb#834).
    */
   endRun(actor: Actor, id: string, end: RunEnd = {}): void {
     assertName("model", end.model);
@@ -414,7 +426,7 @@ export class RunRepository {
    * that names the subagent.
    */
   reopenRun(actor: Actor, id: string, hostAgentId: string): void {
-    this.log.update(actor, "run", id, { ended_at: null, outcome: null, reopened_for: hostAgentId });
+    this.log.update(actor, "run", id, { ended_at: null, outcome: null, [REOPENED_FOR]: hostAgentId });
   }
 
 
@@ -472,7 +484,7 @@ export class RunRepository {
 
   /**
    * Writes a cost and its amount onto a run, ended or not, with the usage its stop carried; its end and outcome stay
-   * as they are (trustmybot/tmb#133). A model, when given, replaces the one the start named (trustmybot/tmb#411).
+   * as they are (trustmybot/tmb#133). A model, when given, is the one its host reported it ran on (trustmybot/tmb#834).
    */
   setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null, hostAgentId?: string): void {
     assertName("model", model);
@@ -482,6 +494,59 @@ export class RunRepository {
   /** Runs of any role that have a start and no end, oldest first: what is stuck, or still running. */
   unendedRuns(): Run[] {
     return (this.log.db.query(`SELECT * FROM runs WHERE ${UNENDED} ORDER BY id`).all() as RunRow[]).map(toRun);
+  }
+
+  /** When an open run last began: its reopening, when its host resumed the subagent whose stop had ended it, else its start. */
+  runOpenSince(run: Run): string {
+    const { at } = this.log.db.query(`SELECT max(at) AS at FROM events WHERE record_id = ? AND json_extract(data, '$.${REOPENED_FOR}') IS NOT NULL`).get(run.id) as { at: string | null };
+    return at ?? run.startedAt;
+  }
+
+  /**
+   * How long a role's runs usually take, from its runs that finished in the window before `now`, each
+   * counted from its last reopening as an open run is. A run that ended stopped says nothing: it may have been closed days later.
+   */
+  usualDuration(role: RoleName, now: Date): UsualDuration {
+    const rows = this.log.db
+      .query(
+        `SELECT started_at, ended_at, (SELECT max(at) FROM events WHERE record_id = runs.id AND json_extract(data, '$.${REOPENED_FOR}') IS NOT NULL) AS reopened_at
+         FROM runs WHERE role = ? AND outcome = ? AND ended_at >= ?`,
+      )
+      .all(role, FINISHED_OUTCOME, windowStart(now)) as { started_at: string; ended_at: string; reopened_at: string | null }[];
+    // An end before its start is a broken measure, not a short run.
+    return usualDurationOf(rows.map((row) => Date.parse(row.ended_at) - Date.parse(row.reopened_at ?? row.started_at)).filter((ms) => ms >= 0));
+  }
+
+  /**
+   * The host's own id for the subagent on an open run, from what the record holds while it runs: the
+   * start bound to it, the newest gate decision in which an agent of its role named its task, or the
+   * resume that reopened it. Null when none names one.
+   */
+  runningAgentId(run: Run): string | null {
+    return this.boundAgentId(run.id) ?? this.taskNamingAgentId(run) ?? this.reopenedFor(run.id);
+  }
+
+  /** An earlier agent's stop can arrive late, after this run's start, so no stop is read. */
+  private taskNamingAgentId(run: Run): string | null {
+    if (run.taskId === null || run.sessionId === null) return null;
+    // A push's event is git's text, not always JSON, and json_extract throws on what is not.
+    const field = (key: string) => `CASE WHEN json_valid(event) THEN json_extract(event, '$.${key}') END`;
+    const row = this.log.db
+      .query(
+        `SELECT ${field("hostAgentId")} AS agent FROM gate_decisions
+         WHERE session_id = ? AND created_at >= ? AND ${field("role")} = ? AND ${field("task")} = ?
+           AND ${field("type")} <> 'after-agent-stop' AND ${field("hostAgentId")} IS NOT NULL
+         ORDER BY id DESC LIMIT 1`,
+      )
+      .get(run.sessionId, run.startedAt, run.role, run.taskId) as { agent: string } | null;
+    return row?.agent ?? null;
+  }
+
+  private reopenedFor(id: string): string | null {
+    const row = this.log.db
+      .query(`SELECT json_extract(data, '$.${REOPENED_FOR}') AS agent FROM events WHERE record_id = ? AND json_extract(data, '$.${REOPENED_FOR}') IS NOT NULL ORDER BY id DESC LIMIT 1`)
+      .get(id) as { agent: string } | null;
+    return row?.agent ?? null;
   }
 
   /** One page of runs, newest first, filtered by state, task and role. */
@@ -510,10 +575,20 @@ export class RunRepository {
     return (this.log.db.query("SELECT * FROM runs WHERE task_id = ? ORDER BY id").all(taskId) as RunRow[]).map(toRun);
   }
 
-  /** How many runs ended, and how many of those carry no cost (trustmybot/tmb#257). */
-  runCostCounts(): { ended: number; withoutCost: number } {
-    const row = this.log.db.query("SELECT count(*) AS ended, coalesce(sum(cost IS NULL), 0) AS without FROM runs WHERE ended_at IS NOT NULL").get() as { ended: number; without: number };
-    return { ended: row.ended, withoutCost: row.without };
+  /**
+   * What ended without a whole measure, for the runs that ended from `since` on and for the older ones
+   * (trustmybot/tmb#257). A run whose agent never started has nothing to measure, so it is in neither.
+   */
+  measureGaps(since: string): { recent: MeasureGaps; older: MeasureGaps } {
+    const query = this.log.db.query(
+      `SELECT count(*) AS ended,
+         coalesce(sum(cost IS NULL AND usage_source IS NULL), 0) AS noStop,
+         coalesce(sum(cost IS NULL AND usage_source IS NOT NULL), 0) AS noUsage,
+         coalesce(sum(julianday(ended_at) < julianday(started_at)), 0) AS noDuration,
+         coalesce(sum(cost IS NULL OR julianday(ended_at) < julianday(started_at)), 0) AS runs
+       FROM runs WHERE ended_at IS NOT NULL AND stop_cause IS NOT 'not_started' AND (ended_at >= ?) = ?`,
+    );
+    return { recent: query.get(since, 1) as MeasureGaps, older: query.get(since, 0) as MeasureGaps };
   }
 
   /** The tasks any agent run names. */

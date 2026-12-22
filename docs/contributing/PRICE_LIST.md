@@ -19,7 +19,7 @@ flowchart LR
 
 ## 2. A price is a row, and rows are only added
 
-**Each row is one price of one kind of token, for one exact model at one vendor under one condition.** No row is changed or removed, so a past run keeps the price of its day.
+**Each row is one price of one kind of token, for one exact model at one vendor under one condition.** No row is changed or removed, so a past run keeps the prices in force when it ran.
 
 - **Example 1.** A vendor lowers a price. A row with the new amount is added, valid from the moment the job saw it.
 - **Example 2.** A vendor announces a price for January 12. The row is added today, valid from January 12.

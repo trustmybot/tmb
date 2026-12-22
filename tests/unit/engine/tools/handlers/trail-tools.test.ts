@@ -121,18 +121,35 @@ describe("run_list", () => {
     expect(runList(store, PLANNER, { task_id: open.id, state: "stale" }).runs.map((run) => run.id)).toEqual([running]);
   });
 
-  test("the stale filter lists exactly the runs session start and tmb doctor name as never ended", () => {
+  test("the stale filter lists every run with no end, and tmb doctor names those past their role's threshold", () => {
     const started = taskStart(store, PLANNER, spec(), context());
     const a = store.appendRun(WORKER, { taskId: started.id, role: "worker" });
     store.appendRun(REVIEWER, { role: "reviewer" });
     store.endRun(WORKER, a, { outcome: "finished" });
-    store.appendRun(WORKER, { taskId: started.id, role: "worker" });
+    const late = store.appendRun(WORKER, { taskId: started.id, role: "worker", startedAt: new Date(Date.now() - 3 * 60 * 60_000).toISOString() });
 
     const stale = runList(store, PLANNER, { state: "stale" }).runs.map((run) => run.id).sort();
     expect(stale).toEqual(store.unendedRuns().map((run) => run.id).sort());
     const named = unfinishedWork(store).filter((line) => line.startsWith("run "));
-    expect(named.length).toBe(stale.length);
-    for (const id of stale) expect(named.some((line) => line.includes(id))).toBe(true);
+    expect(named).toHaveLength(1);
+    expect(named[0]).toContain(late);
+  });
+
+  test("the stale list judges a run past its threshold; a run under it and every other list carry nothing new", () => {
+    const session = store.openSession({ host: "host-a", hostSessionId: "s1", role: "planner" });
+    const worker: Actor = { ...WORKER, session } as Actor;
+    const late = store.appendRun(worker, { role: "worker", startedAt: new Date(Date.now() - 200 * 60_000).toISOString() });
+    store.bindRunAgent(worker, late, "agent-1");
+    const fresh = store.appendRun(worker, { role: "worker" });
+    const lastActive = new Date(Date.now() - 95 * 60_000);
+    const list = (input: unknown) => runList(store, PLANNER, input, { ...context(), activity: () => lastActive }).runs;
+
+    const byId = new Map(list({ state: "stale" }).map((run) => [run.id, run]));
+    expect(byId.get(late)!.stall).toEqual({ judgment: "quiet", ranMinutes: 200, thresholdMinutes: 30, lastActiveAt: lastActive.toISOString() });
+    expect(byId.get(fresh)).not.toHaveProperty("stall");
+    for (const input of [{}, { state: "running" }]) for (const run of list(input)) expect(run).not.toHaveProperty("stall");
+    expect(runList(store, PLANNER, { state: "stale" }).runs.find((run) => run.id === late)!.stall).toMatchObject({ judgment: "unknown", lastActiveAt: null });
+    expect(store.unendedRuns()).toHaveLength(2);
   });
 
   test("lists a run that tmb migrate brought over with the old plugin's flat cost", () => {

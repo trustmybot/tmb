@@ -321,7 +321,7 @@ const DEFINITIONS = {
     title: "List agent runs",
     permission: "record.read",
     description:
-      "List recorded agent runs, newest first: role, task, times and how each ended. Use it to see what runs or never ended.",
+      "List recorded agent runs, newest first: role, task, times and how each ended. Use it to see what runs, never ended or may have stalled.",
     inputSchema: trail.runListSchema,
     run: trail.runList,
     annotations: { readOnlyHint: true, openWorldHint: false },

@@ -3,8 +3,8 @@
 // exception is one entry per affected work, cause and evidence revision, the commit or event the
 // condition rests on, so a second read gives the same entries, the same cause on a new revision
 // stands in place of the old, and an entry is gone once its condition stops holding: that is its
-// resolution. A run that never ended is no cause here: the record marks a stalled run by its missing
-// end alone, with no age, so a running worker's run would read as an exception.
+// resolution. A run that never ended is no cause here: whether it stalled is a judgment that rests on no
+// commit or event, so the session start tells it apart (stalled-runs.ts).
 import { APPROVED, type Feature, OPEN, type Store, issueWorkDone, requiredOutcomes } from "../record/index.ts";
 
 /** The commit a feature branch is at now, or null when it cannot be read, as open work reads it. */

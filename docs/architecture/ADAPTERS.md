@@ -53,6 +53,7 @@ The words host, engine, host adapter and gate are in [the glossary](README.md#gl
 | Session listener | Names the host's hooks that start, renew and stop the syncer's listener, and how long its lease lasts ([Session listener](#the-session-listener-follows-the-hosts-session)). The engine holds no default: a host whose adapter names none gets no listener. |
 | Reconnect | Says how a session picks up tmb's tools again after the tool server moved to a new build. |
 | Name the session | Says where the tool server finds the host's own id for the session that calls it ([The tool server learns its session the host's way](#the-tool-server-learns-its-session-the-hosts-way)). |
+| Last activity | Says when a subagent, or a whole session, last did something, or that it cannot tell ([When an agent last did something](#when-an-agent-last-did-something)). |
 | Remove | Undoes exactly what setup added. |
 
 The roles, skills and rules themselves are written once, in no host's format ([the prompt guide](../prompt-engineering/PROMPT_ENGINEERING.md#7-word-every-line)). The adapter also writes a skill's reference files and names them in the skill's marked main file, the only proof it has that they are tmb's: any other file in the skill's folder is the Human's and stays. Every role gets the shared rules at its start.
@@ -220,6 +221,20 @@ For a late subagent stop, Codex also reads the rollout's `session_meta.source.su
 - **Example.** A worker's last Stop names a transcript with four responses of `gemini-4-neon-medium`. Its run ends with that model, the four responses' tokens and the usage source `transcript`.
 - **Edge case 1.** A worker starts a test run in the background and ends its turn. Its Stop says `fullyIdle` false: it waits for a background command or another agent, so its run stays open. agy raises Stop again when the worker is done, with `fullyIdle` true, and that one ends the run.
 - **Edge case 2.** The transcript is missing, unreadable or holds no model response. The run ends with no cost and the usage source not measured; a session keeps its last measured cost.
+
+## When an agent last did something
+
+**The adapter answers with a time or with "cannot tell", and never guesses.** It reads when a file was last written, never what is in it, and it never fails the caller. What the engine makes of the answer is in [TRAJECTORY.md](TRAJECTORY.md#10-stuck-work-is-listed-never-ended).
+
+| Host | What is read for a subagent | What is read for a session | Which subagent is on the run |
+|---|---|---|---|
+| Claude Code | The last write of `<session id>/subagents/agent-<agent id>.jsonl`, under `projects/<project>/` in `~/.claude` or the folder `CLAUDE_CONFIG_DIR` names | The newest write of the session's own transcript and its subagents' | The worker whose call of a tmb tool named the run's task, or the subagent whose resume reopened the run |
+| Codex | The last write of its rollout, `sessions/<year>/<month>/<day>/rollout-<time>-<thread id>.jsonl` in `~/.codex` or the folder `CODEX_HOME` names | The same, for the session's own thread | The one its start bound to the run |
+| Antigravity | Cannot tell | Cannot tell | The one its start bound to the run |
+
+- **Example.** A Claude Code worker calls `task_brief` for its task, so the record holds its agent id. Two hours later the planner lists the stale runs, and the adapter finds that agent's transcript, last written 95 minutes ago.
+- **Edge case 1.** A Claude Code reviewer or created agent names no task in a call that is recorded, so the record does not hold its id while it runs, and the answer is "cannot tell". So it is for a worker that stopped before its first call.
+- **Edge case 2.** A transcript was deleted, or the host's folder is elsewhere. The answer is "cannot tell".
 
 ## What the host can deny
 

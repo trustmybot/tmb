@@ -5,6 +5,8 @@
 // pages already make into a filtered list still showing the same rows.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
+import type { ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { ListStep, ListView } from "./list-filters-render.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -221,9 +223,11 @@ const CHECKS: Row[] = [
 describe("the Runs & Gates page", () => {
   let fields: Field[];
   let rows: Row[];
+  let columns: { key: string; cell?: (r: Row) => unknown }[];
   beforeAll(async () => {
-    const mod = (await import(path.join(WEB, "views", "runs", "RunsView.tsx"))) as { RUN_FILTERS: Field[]; runsAndChecks(runs: Row[], checks: Row[]): Row[] };
+    const mod = (await import(path.join(WEB, "views", "runs", "RunsView.tsx"))) as { RUN_FILTERS: Field[]; RUN_LIST_COLUMNS: typeof columns; runsAndChecks(runs: Row[], checks: Row[]): Row[] };
     fields = mod.RUN_FILTERS;
+    columns = mod.RUN_LIST_COLUMNS;
     rows = mod.runsAndChecks(RUNS, CHECKS);
   });
   const filtered = (choice: Record<string, string[]>) => ids(facets.applyFilters(rows, fields, choice));
@@ -235,6 +239,15 @@ describe("the Runs & Gates page", () => {
       ["run:3", "run", "worker", "claude-code", "stopped"],
       ["check:1", "check", "worker", "claude-code", "failed"],
     ]);
+  });
+
+  test("a run's Model cell names an unreported model as asked for, and the Model filter keeps it under no model", () => {
+    const cell = columns.find((c) => c.key === "model")!.cell!;
+    const unresolved = { ...rows[2]!, requested_model: "sonnet" };
+    expect(renderToStaticMarkup(cell(unresolved) as ReactElement)).toContain(">asked: sonnet<");
+    expect(renderToStaticMarkup(cell(rows[2]!) as ReactElement)).toContain("—");
+    expect(facets.applyFilters([unresolved], fields, { model: [facets.NO_VALUE] })).toHaveLength(1);
+    expect(facets.applyFilters([unresolved], fields, { model: ["sonnet"] })).toHaveLength(0);
   });
 
   test("filters by kind, role, outcome, model and host, alone and combined", () => {

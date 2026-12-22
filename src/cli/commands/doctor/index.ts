@@ -17,7 +17,7 @@ export const DOCTOR_USAGE = `  tmb doctor [--json] [--fix]
                             Check this machine and this project: the program and its old
                             builds, its update, the state folder, the record, the host files,
                             the settings, unfinished work, done tasks' checkouts, the code
-                            graph, gh, work that went around tmb, runs with no cost, old
+                            graph, gh, work that went around tmb, runs with no cost or duration, old
                             prices, tasks with no repo and unwired worktrees. Prints one line per check with its fix, and exits 1
                             when a check failed. Changes nothing. --json prints the same as
                             data. --fix applies non-destructive fixes without asking, then
@@ -161,13 +161,14 @@ export async function runDoctorCommand(args: string[], env: DoctorEnv, io: Docto
  * The line a planner's session start shows: at most one, "N things need a look", so its context
  * stays small; a push gate that is off is said in words first. GitHub is not asked: the quick
  * checks use git alone (trustmybot/tmb#257). `startingSession` is the record's id of the session
- * that is starting, which unfinished work leaves out (trustmybot/tmb#644). Null when there is
+ * that is starting, which unfinished work leaves out (trustmybot/tmb#644), as it does the slow runs,
+ * which are alive. Null when there is
  * nothing to say. Never throws.
  */
 export function sessionStartLine(env: DoctorEnv, startingSession: string | null = null): string | null {
   try {
     const { mergedPulls: _asked, ...quick } = env;
-    const unfinished = fromRecord<Finding[]>(env, [], (store) => [unfinishedCheck(store, startingSession)]);
+    const unfinished = fromRecord<Finding[]>(env, [], (store) => [unfinishedCheck(env, projectRootOf(env.cwd), store, { startingSession, slowRuns: false })]);
     const findings = [...runChecks(quick, new Set([...SLOW_CHECKS, UNFINISHED_CHECK])), ...unfinished].filter((finding) => finding.status !== "ok");
     if (findings.length === 0) return null;
     const unnamed = fromRecord(env, 0, (store) => unnamedRepos(projectRootOf(env.cwd), readSettings(store).repos).length);

@@ -2,7 +2,8 @@
 // agent answers "what ran" and "why did this task fail" with a tool and never with a query of its own.
 import type { Actor, CheckRun, ModelUsage, Run, RunState, StoredEvent, Store } from "../../record/index.ts";
 import { ABANDONED, APPROVED, DONE, RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_STATES, runCostOf } from "../../record/index.ts";
-import { IN_REVIEW } from "./common.ts";
+import { stalledAmong, type StallJudgment } from "../../session/index.ts";
+import { IN_REVIEW, type OperationContext } from "./common.ts";
 import type { CheckCommandResult } from "../../gates/index.ts";
 import { type InputSchema, RECORD_ID, validateInput } from "../input.ts";
 import { requireTask } from "./task-brief.ts";
@@ -14,7 +15,7 @@ export const runListSchema: InputSchema = {
   properties: {
     state: {
       type: "string",
-      description: "running: no end, task open or none; stale: every run with no end; ended. All when left out.",
+      description: "running: no end, task open or none; stale: every run with no end, those past their role's usual time judged slow, quiet or unknown; ended. All when left out.",
       enum: RUN_STATES,
     },
     task_id: { type: "string", description: "Only this task's runs.", pattern: RECORD_ID },
@@ -53,15 +54,32 @@ export type RunView = {
   usageSource: Run["usageSource"];
   toolCalls: number | null;
   tools: Run["tools"];
-  /** The model it ran on, from its start or its transcript; null when the host gave neither (trustmybot/tmb#411). */
+  /** The model it ran on, exactly as its host reported it; null until the host reports one (trustmybot/tmb#834). */
   model: string | null;
   /** The model its start asked for, often an alias; null when the start named none, and on older runs. */
   requestedModel: string | null;
   /** The configured agent that ran it, as its host named it; null when the host named none (trustmybot/tmb#411). */
   runner: string | null;
+  /** Only in the stale list, on a run past its role's threshold: whether it still shows signs of life. */
+  stall?: StallView;
 };
 
+/** Why a run may have stalled: a judgment, with the figures it rests on; `lastActiveAt` is null when its host cannot tell. */
+export type StallView = { judgment: StallJudgment; ranMinutes: number; thresholdMinutes: number; lastActiveAt: string | null };
+
 export type RunList = { runs: RunView[]; total: number; more?: string; nextOffset?: number };
+
+/** Each open run past its role's threshold, by its id. */
+function stallViews(store: Store, runs: readonly Run[], context: OperationContext | undefined): Map<string, StallView> {
+  const source = context?.activity === undefined ? undefined : { projectDir: context.projectDir, probe: context.activity };
+  const minutes = (ms: number) => Math.round(ms / 60_000);
+  return new Map(
+    stalledAmong(store, runs, new Date(), source).map(({ run, judgment, ranMs, usual, lastActiveAt }) => [
+      run.id,
+      { judgment, ranMinutes: minutes(ranMs), thresholdMinutes: minutes(usual.thresholdMs), lastActiveAt },
+    ]),
+  );
+}
 
 function runView(run: Run): RunView {
   // A run `tmb migrate` brought over from the old plugin holds a flat cost, not the array the type claims.
@@ -90,7 +108,7 @@ function runView(run: Run): RunView {
   };
 }
 
-export function runList(store: Store, _actor: Actor, input: unknown): RunList {
+export function runList(store: Store, _actor: Actor, input: unknown, context?: OperationContext): RunList {
   const { state, task_id, run_role, limit = RUN_PAGE_DEFAULT, offset = 0 } = validateInput<{
     state?: RunState;
     task_id?: string;
@@ -100,7 +118,11 @@ export function runList(store: Store, _actor: Actor, input: unknown): RunList {
   }>("run_list", runListSchema, input);
   if (task_id !== undefined) requireTask(store, task_id);
   const page = store.pageRuns({ state, taskId: task_id, role: run_role, limit, offset });
-  const runs = page.runs.map(runView);
+  const stalls = state === "stale" ? stallViews(store, page.runs, context) : null;
+  const runs = page.runs.map((run) => {
+    const stall = stalls?.get(run.id);
+    return stall === undefined ? runView(run) : { ...runView(run), stall };
+  });
   const next = offset + runs.length;
   if (next >= page.total) return { runs, total: page.total };
   return { runs, total: page.total, more: `${page.total - next} more runs are not shown; list again with offset ${next} for the next ones.`, nextOffset: next };

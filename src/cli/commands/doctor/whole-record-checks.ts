@@ -1,20 +1,37 @@
-// Whether the record is whole (trustmybot/tmb#257): runs with no cost, old prices, and tasks that name no repo
+// Whether the record is whole (trustmybot/tmb#257): runs with no cost or duration, old prices, and tasks that name no repo
 // in a workspace. Each reads only and is a warning at most.
-import { PLUGIN_IMPORT, type Settings, type Store, tasksWithNoRepo } from "../../../engine/index.ts";
+import { DURATION_WINDOW_DAYS, PLUGIN_IMPORT, type Settings, type Store, tasksWithNoRepo, windowStart } from "../../../engine/index.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { finding, plural } from "./use.ts";
 
-/** Ended runs that carry no cost, as a count and a share. */
-export function costCheck(store: Store): Finding {
-  const { ended, withoutCost } = store.runCostCounts();
-  // Runs brought from the plugin are counted too, so an old share is not read as a new fault.
+/**
+ * The ended runs with no cost or no duration, and the ended sessions with no cost, by reason. Only the
+ * window of the last DURATION_WINDOW_DAYS warns: what is older cannot be measured any more, so it is one
+ * figure in the details. A run whose agent never started is no gap.
+ */
+export function costCheck(store: Store, now: Date): Finding {
+  const since = windowStart(now);
+  const { recent, older } = store.measureGaps(since);
+  const sessions = store.sessionsEndedWithoutCost(since);
+  const window = `the last ${DURATION_WINDOW_DAYS} days`;
+  // Runs brought from the plugin are counted too, so an old gap is not read as a new fault.
   const migrated = store.listImports(PLUGIN_IMPORT).length > 0 ? ", runs migrated from the plugin included" : "";
-  if (withoutCost === 0) return finding("run costs", { status: "ok", summary: ended === 0 ? "no run has ended yet" : `every one of ${plural(ended, "ended run")} carries its cost` });
-  const share = Math.round((withoutCost / ended) * 100);
+  const before = older.runs + sessions.older === 0 ? [] : [`before ${window}: ${plural(older.runs, "run")} and ${plural(sessions.older, "session")} with a measure missing${migrated}`];
+  if (recent.runs + sessions.recent === 0) {
+    const summary = recent.ended === 0 ? `no run ended in ${window}` : `every one of ${plural(recent.ended, "run")} that ended in ${window} carries its cost and duration`;
+    return finding("run costs", { status: "ok", summary, ...(before.length === 0 ? {} : { details: before }) });
+  }
+  const reasons: [count: number, line: string][] = [
+    [recent.noStop, `${plural(recent.noStop, "run")} with no cost: no stop of the agent reached tmb`],
+    [recent.noUsage, `${plural(recent.noUsage, "run")} with no cost: the agent's stop carried no usage`],
+    [recent.noDuration, `${plural(recent.noDuration, "run")} with no duration: the end is before the start`],
+    [sessions.recent, `${plural(sessions.recent, "main session")} with no cost`],
+  ];
   return finding("run costs", {
     status: "warn",
-    summary: `${withoutCost} of ${plural(ended, "ended run")} (${share}%) carry no cost${migrated}`,
-    fix: { say: "shown only: the host reported no cost for those runs, so what the work cost is not whole" },
+    summary: `${recent.runs} of ${plural(recent.ended, "run")} and ${plural(sessions.recent, "main session")} that ended in ${window} lack a measure`,
+    details: [...reasons.filter(([count]) => count > 0).map(([, line]) => line), ...before],
+    fix: { say: "shown only: the host reported no measure for those, so what the work cost is not whole" },
   });
 }
 

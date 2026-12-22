@@ -260,7 +260,7 @@ For more information, try 'tmb --help'.
 | A project folder that is not a git repo and holds repos the record does not name: the push gate is off there, the repos are not set and no code graph can be built | `tmb init`, run again in the project folder |
 | The program the project is tied to, and any running session that keeps it on an older build | Shown only |
 | Empty settings, and the branching strategy not set | Ask the planner, or edit `.tmb/config.toml` |
-| Runs, check runs and sessions with a start and no end, and open code tasks no agent run is on | Shown only: the planner decides |
+| Runs past their role's usual time, each with a judgment and its figures ([TRAJECTORY.md](../architecture/TRAJECTORY.md#10-stuck-work-is-listed-never-ended)), check runs with a start and no end, sessions with no end that their host does not show active, and open code tasks no agent run is on | Shown only: the planner decides |
 | Worktrees and branches of done and abandoned tasks still on disk | Removes each on your yes, by the same rules as closing a task: a worktree with work nobody committed stays |
 | The code graph behind its base branch, built by an older indexer, or with files not parsed | `tmb index`; when a newer tmb wrote the graph, update or restart instead |
 | A language built without its tool, or whose tool is gone since ([which languages count](../architecture/ENGINE.md#a-graph-that-is-incomplete-says-so)): the language, its code files, the cost. A language with little of the code is listed as information | `tmb tools install`, the language's own toolchain, or what the reason says, then `tmb index` |
@@ -270,7 +270,7 @@ For more information, try 'tmb --help'.
 | For a repo that follows Feature branch, each feature branch open, its pull request open or approved, that has no code graph area, by name | Shown only: reopening the branch with `feature_start`, or the next `feature_start`, gives it an area. The branch keeps working meanwhile, and the finding is a warning, never a failure |
 | Other records in a folder above the project or below it | Shown only |
 | Work that went around tmb: since the record was made, the commits on each base branch that are not the record's own, as a count, a share and the newest one's date, and pull requests merged with no task where `gh` is signed in. A commit is the record's own when it, or a branch it merged, is a task's commit or a feature branch's, or it names a pull request the record opened. With no GitHub to ask it counts with git alone and says so; it reads at most 5000 commits per repo and says when it stopped | Shown only: a push typed by hand stays allowed |
-| Ended runs that carry no cost, as a count and a share | Shown only |
+| Runs that ended in the last 30 days with no cost or no duration, and main sessions that ended with no cost, counted by reason. A run whose agent never started is left out. Older ones never warn: they are one figure in the details | Shown only |
 | Token prices last copied over 7 days ago, or never after a failed try, and why; nothing is printed otherwise | `tmb sync prices` |
 | Tasks that name no repo in a multi-repo workspace, made before the project became one | `tmb init` again |
 | Worktrees of the project's repos, wherever they sit, that the host's files do not wire, so a session there runs without tmb's hooks or tool server: a count and the first few. A repo's main folder and a task's worktree are left out | Shown only |

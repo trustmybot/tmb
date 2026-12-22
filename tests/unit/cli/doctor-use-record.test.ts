@@ -1,10 +1,11 @@
-// trustmybot/tmb#257: doctor says whether tmb is being used and its record is whole: work that went around it and runs with no cost. Each is broken once here and found.
+// trustmybot/tmb#257: doctor says whether tmb is being used and its record is whole: work that went around it and runs and sessions with a measure missing. Each is broken once here and found.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
 import { sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
 import { workAroundCheck } from "../../../src/cli/commands/doctor/use.ts";
 import { costCheck } from "../../../src/cli/commands/doctor/whole-record-checks.ts";
+import type { RunEnd } from "../../../src/engine/record/index.ts";
 import { PLUGIN_IMPORT, readSettings, writeSetting } from "../../../src/engine/index.ts";
 import { COMMAND, commit, env, git, HUMAN, LATER, PLANNER, repo, root, setUpEachTest, withStore } from "./doctor-use-fixtures.ts";
 
@@ -82,21 +83,64 @@ describe("work that went around tmb", () => {
   });
 });
 
-describe("runs with no cost", () => {
-  test("counted with their share of the ended runs", () => {
-    const project = path.join(root, "app");
+describe("runs and sessions with a measure missing", () => {
+  const NOW = new Date();
+  const ago = (days: number) => new Date(NOW.getTime() - days * 24 * 60 * 60_000).toISOString();
+  const COST = [{ model: "m", inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 }];
+  const USAGE = { usageSource: "transcript" } as const;
+  let project: string;
+  beforeEach(() => {
+    project = path.join(root, "app");
     repo(project);
-    const finding = withStore(project, (store) => {
-      expect(costCheck(store).status).toBe("ok");
-      const priced = store.appendRun(PLANNER, { role: "worker" });
-      store.endRun(PLANNER, priced, { cost: [{ model: "m", inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 }] });
-      for (let i = 0; i < 3; i++) store.endRun(PLANNER, store.appendRun(PLANNER, { role: "worker" }));
-      store.appendRun(PLANNER, { role: "worker" });
-      return costCheck(store);
+  });
+
+  const check = () => withStore(project, (store) => costCheck(store, NOW));
+  /** A run that ended `days` days ago, an hour after its start unless `startedAt` says else. */
+  function endedRun(days: number, end: RunEnd = {}, startedAt = ago(days + 1 / 24)): void {
+    withStore(project, (store) => store.endRun(PLANNER, store.appendRun(PLANNER, { role: "worker", startedAt }), { endedAt: ago(days), ...end }));
+  }
+
+  test("quiet when nothing ended, and when every run is whole or its agent never started", () => {
+    expect(check()).toMatchObject({ status: "ok", summary: "no run ended in the last 30 days" });
+    endedRun(1, { cost: COST, usage: USAGE });
+    endedRun(1, { outcome: "stopped", stopCause: "not_started" });
+    withStore(project, (store) => store.appendRun(PLANNER, { role: "worker" }));
+    const finding = check();
+    expect(finding).toMatchObject({ status: "ok", summary: "every one of 1 run that ended in the last 30 days carries its cost and duration" });
+    expect(finding.details).toBeUndefined();
+  });
+
+  test("the last 30 days are counted by reason, each run once in the summary", () => {
+    endedRun(1, { cost: COST, usage: USAGE });
+    endedRun(1);
+    endedRun(1, { usage: { usageSource: "not_measured" } });
+    endedRun(2, { usage: { usageSource: "not_measured" } }, ago(1));
+    endedRun(2, { cost: COST, usage: USAGE }, ago(1));
+    withStore(project, (store) => {
+      for (const id of ["measured", "unmeasured", "open"]) store.openSession({ host: "claude-code", hostSessionId: id, role: "planner" });
+      store.endSession("claude-code", "measured", COST);
+      store.endSession("claude-code", "unmeasured");
     });
+    const finding = check();
     expect(finding.status).toBe("warn");
-    expect(finding.summary).toBe("3 of 4 ended runs (75%) carry no cost");
+    expect(finding.summary).toBe("4 of 5 runs and 1 main session that ended in the last 30 days lack a measure");
+    expect(finding.details).toEqual([
+      "1 run with no cost: no stop of the agent reached tmb",
+      "2 runs with no cost: the agent's stop carried no usage",
+      "2 runs with no duration: the end is before the start",
+      "1 main session with no cost",
+    ]);
+  });
+
+  test("older gaps never warn: they are one figure in the details", () => {
+    endedRun(31);
+    endedRun(90);
+    expect(check()).toMatchObject({ status: "ok", details: ["before the last 30 days: 2 runs and 0 sessions with a measure missing"] });
     withStore(project, (store) => store.recordImport(HUMAN, { source: PLUGIN_IMPORT, detail: {} }));
-    expect(withStore(project, costCheck).summary).toBe("3 of 4 ended runs (75%) carry no cost, runs migrated from the plugin included");
+    endedRun(29);
+    const finding = check();
+    expect(finding.status).toBe("warn");
+    expect(finding.summary).toStartWith("1 of 1 run and 0 main sessions");
+    expect(finding.details!.at(-1)).toBe("before the last 30 days: 2 runs and 0 sessions with a measure missing, runs migrated from the plugin included");
   });
 });

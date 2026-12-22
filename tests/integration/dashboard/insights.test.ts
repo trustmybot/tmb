@@ -61,24 +61,26 @@ beforeAll(async () => {
     made.failedTask = store.appendTask(PLANNER, { issueId, title: "Fails once", state: "in_progress", kind: "code", featureId: made.feature });
     const oldClose = store.appendTask(PLANNER, { issueId, title: "Closed under the old name", state: "done", kind: "code" });
 
-    const finished = store.appendRun(WORKER, { role: "worker", startedAt: RUN.finished, model: "opus", effort: "high" });
+    const finished = store.appendRun(WORKER, { role: "worker", startedAt: RUN.finished, effort: "high" });
     store.endRun(WORKER, finished, {
       endedAt: at(1, "10:05"),
       outcome: "finished",
+      model: "opus",
       cost: [opus(100, 50, 300, 100)],
       usage: { usageSource: "transcript", toolCalls: 4, tools: { Read: tool(3), Bash: tool(1) } },
     });
-    const lateStopped = store.appendRun(WORKER, { role: "worker", startedAt: RUN.lateStopped, model: "sonnet" });
+    const lateStopped = store.appendRun(WORKER, { role: "worker", startedAt: RUN.lateStopped });
     store.endRun(WORKER, lateStopped, {
       endedAt: at(1, "23:45"),
       outcome: "stopped",
       stopCause: "max_turns",
+      model: "sonnet",
       cost: [opus(200, 100, 0, 0), { model: "haiku", inputTokens: 10, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 }],
       usage: { usageSource: "transcript", toolCalls: 10, tools: { Bash: tool(6), Edit: tool(4) } },
     });
     store.appendRun(WORKER, { role: "worker", startedAt: RUN.running });
-    const reviewer = store.appendRun(REVIEWER, { role: "reviewer", startedAt: RUN.reviewer, model: "opus", effort: "high" });
-    store.endRun(REVIEWER, reviewer, { endedAt: at(0, "00:11"), outcome: "finished", cost: null, usage: { usageSource: "transcript", toolCalls: 2 } });
+    const reviewer = store.appendRun(REVIEWER, { role: "reviewer", startedAt: RUN.reviewer, effort: "high" });
+    store.endRun(REVIEWER, reviewer, { endedAt: at(0, "00:11"), outcome: "finished", model: "opus", cost: null, usage: { usageSource: "transcript", toolCalls: 2 } });
     const planner = store.appendRun(PLANNER, { role: "planner", startedAt: RUN.planner });
     store.endRun(PLANNER, planner, { endedAt: at(2, "10:10"), outcome: "stopped", cost: [opus(0, 0, 0, 0)] });
     const old = store.appendRun(WORKER, { role: "worker", startedAt: RUN.old });
@@ -635,8 +637,8 @@ describe("main session attribution", () => {
         store.backdated(at(1, "10:00"), open);
         store.backdated(at(1, "10:01"), () => store.endSession("test", "planner", [opus(30, 6, 9, 12)]));
         store.backdated(at(1, "11:00"), () => store.openSession({ host: "test", hostSessionId: "unknown", role: "worker" }));
-        const run = store.appendRun(WORKER, { role: "worker", startedAt: at(1, "12:00"), model: "opus" });
-        store.endRun(WORKER, run, { endedAt: at(1, "12:01"), outcome: "finished", cost: [opus(5, 0, 0, 0)] });
+        const run = store.appendRun(WORKER, { role: "worker", startedAt: at(1, "12:00") });
+        store.endRun(WORKER, run, { endedAt: at(1, "12:01"), outcome: "finished", model: "opus", cost: [opus(5, 0, 0, 0)] });
       } finally {
         store.close();
       }

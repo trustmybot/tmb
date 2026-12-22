@@ -338,7 +338,7 @@ stateDiagram-v2
 
 ### An amount is an estimate at list prices
 
-**A cost is stored with its amount: what its tokens come to at the vendor's list API price in force when that day's usage began, in the vendor's currency.** It is an estimate, not a charge. Every run counts as one on a subscription until trustmybot/tmb#838 records how it was paid for. The amount holds one line per model and UTC day, with the price rows used, and names each model and day it could not price.
+**A cost is stored with its amount: what its tokens come to at the vendor's list API prices, in the vendor's currency, each [part](#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent) of a day's usage at the price in force when that part was first used.** It is an estimate, not a charge. Every run counts as one on a subscription until trustmybot/tmb#838 records how it was paid for. The amount holds one line per model and UTC day, with the price rows used, and names each model and day it could not price.
 
 - **Low and high.** They differ when the host does not say a condition the price depends on, such as a cache write's lifetime. They are then the cheapest and the dearest price that may apply.
 - **Written with the cost, computed again later.** The event that writes a run's or session's cost writes its amount. When a [price copy](#prices-are-copied-once-a-day) adds a row for a model, late or corrected, tmb computes the amounts that used it again, still at the prices of the time of use, and writes an event where one changed.
@@ -352,7 +352,7 @@ stateDiagram-v2
 | `no_price` | No known price fits the model's usage that day |
 
 - **Example.** A model's list price is $3 per million input tokens, and per million cache write tokens $3.75 for five minutes or $6 for an hour. A run used 1,000,000 input tokens and wrote 100,000 cache tokens of an unknown lifetime. Its line says low $3.375 and high $3.60.
-- **Edge case 1.** A price changes at noon, after the model's first use that day. That usage keeps the morning's price; the new one applies from the next day's usage.
+- **Edge case 1.** A price changes at noon. A part of that day's usage first used in the morning keeps the morning's price, its afternoon tokens included. A part first used after noon, such as another service tier, region or prompt range, takes the new price that same day.
 - **Edge case 2.** One count of a model's day has no price. The whole model and day is a gap, not a smaller line.
 - **Edge case 3.** The prices cannot be read when a run stops. The cost is written with no amount, and `costAmounts` computes it when it is read.
 - **Edge case 4.** A gap with no day of its own, `not_measured` or `not_split`, falls in the period that holds the day its run or session started.
@@ -428,7 +428,7 @@ tmb has no watcher of stuck work and no timer that ends it: besides the session 
 
 ```mermaid
 flowchart TD
-    A["A session start, or the health check"] --> B["List runs and check runs with a start and no end<br/>and code tasks in progress with no run"]
+    A["A session start, or the health check"] --> B["List runs past their role's usual time, check runs with a start and no end<br/>and code tasks in progress with no run"]
     B --> C["Named to the planner in one line, and listed in full, with each open session, by the health check"]
     C --> D{The planner decides}
     D --> E["Leave it: still working"]
@@ -436,10 +436,24 @@ flowchart TD
     D --> G[Abandon the task with a reason]
 ```
 
-- **What is listed.** At a session start, and by the health check: runs and check runs with a start and no end, and code tasks in progress with no run. A docs task has no run, because the planner writes it, so it is not listed. The planner is told in one line, and the health check lists them in full ([1_INSTALL.md](../flows/1_INSTALL.md)). The health check also lists each session with a start and no end, by its host's session id, role and host. At a session start, the line of a task in progress names the session its run is in.
-- **One rule for "never ended".** A run with a start and no end. The session start, the health check and the planner's list of stale runs all read that one rule, so they never disagree.
+- **What is listed.** At a session start, and by the health check: runs past their role's threshold, check runs with a start and no end, and code tasks in progress with no run. A docs task has no run, because the planner writes it, so it is not listed. The planner is told in one line, and the health check lists them in full ([1_INSTALL.md](../flows/1_INSTALL.md)). The health check also lists each session with a start and no end, by its host's session id, role and host, unless its host shows it active in the last 30 minutes. At a session start, the line of a task in progress names the session its run is in.
+- **One rule for "never ended".** A run with a start and no end. The planner's list of stale runs holds every one of them.
+- **One rule for "may have stalled".** A run with no end that has run longer than its role's threshold. The threshold is the 75th percentile (p75) of how long the role's finished runs of the last 30 days took, read from the project's own record. Runs that ended stopped are left out, because many are closed days later. A run reopened after a stop counts from its reopening. A run under its threshold is running normally, and nothing names it as stuck.
+- **Each such run gets a judgment,** from when its host last saw its subagent do something ([ADAPTERS.md](ADAPTERS.md#when-an-agent-last-did-something)):
+
+  | Judgment | When |
+  |---|---|
+  | `slow` | Active less than 30 minutes ago: alive, past its usual time |
+  | `quiet` | Nothing for 30 minutes or more, or its host session ended in the record |
+  | `unknown` | The host cannot tell |
+
+  The list of stale runs gives each one's judgment, how long it has run, its threshold and its last activity. The health check says the same in one line per run. The planner's session start names the quiet and unknown ones in its open work, at most five and then a count; a slow run is alive, so there is nothing to decide.
+  - **Example.** A project's last 40 finished worker runs have a p75 of 25 minutes. A worker has run for 3 h 20 min and its host last saw it write 95 minutes ago: it is `quiet`. One that has run for 40 minutes and wrote 2 minutes ago is `slow`. One that has run for 20 minutes is not named.
+  - **Edge case 1.** A role has fewer than 20 finished runs in the 30 days. Its threshold is 30 minutes.
+  - **Edge case 2.** A worker waits an hour on a long build and writes nothing. It is `quiet` and it is working: a judgment is not a fact, so tmb never ends a run for it.
+  - **Edge case 3.** The host cannot tell, or the record names no subagent for the run. It is `unknown`, and the planner reads the task's trail instead.
 - **The planner decides.** Leave it, because it is still working. Resume it: start a worker on the task again. Or abandon the task with a reason ([3_TASKS.md](../flows/3_TASKS.md#debugging-a-stuck-task)).
-- **Last activity needs no heartbeat.** It is the newest record under the run.
+- **Last activity needs no heartbeat.** The host is asked when a list is read; nothing polls.
 - **Nothing is ended for the agent.** tmb lists what has no end and deletes nothing.
 
 ## 11. One database file per project
@@ -473,7 +487,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 | Question | Where the answer is |
 |---|---|
-| What is stuck? | `tmb doctor`: runs, sessions and check runs with a start and no end, and code tasks in progress with no run |
+| What is stuck? | `tmb doctor`: runs past their role's usual time, sessions and check runs with a start and no end, and code tasks in progress with no run |
 | Why did the worker never start? | The gate decision for its start: the deny names the reason and what would be allowed |
 | Did the worker finish? | Its run's outcome: finished or stopped |
 | Why did the close fail? | The task's newest check run: each command and its result |
@@ -846,8 +860,8 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `resumed_from` | TEXT | nullable | FK → `runs.id`, checked when its transaction ends. The latest earlier run of its role on its task, or feature branch, when that one stopped. NULL on a run from before version 25 |  |
 | `role` | TEXT | NOT NULL | `worker` or `reviewer`, or a role the project created that is not deleted, checked by the engine; the planner's turns are no run ([§5](#5-a-run-is-one-start-of-a-worker-the-reviewer-or-a-created-agent)). A created role's agent opens its run at its start, never gated, naming the task in progress of its start prompt's `task_id=` line, if any. Its stop whose prompt names a task in the record, in any state, ends its host's one open run of it on that task, or, with none there, its one open run naming no task; a stop naming no task, and a failed start, end the one run of it its host has open. With several candidates none is ended |  |
 | `host` | TEXT | nullable | The host that ran the agent, the event's host when the run opens. It can differ from the host of the session that started it. NULL on a run from before version 25 |  |
-| `model`, `runner` | TEXT | nullable | The model that ran, and the name of the configured agent that ran it. Which agent serves which role is a setting; which one ran is a fact of the run. `runner` is set when the run opens; on Claude Code it is the Agent call's `subagent_type`. `model` is set when the run opens from the model the host names for it, such as the Agent call's `model` (often an alias such as `sonnet`), and replaced at the run's stop by the exact model its transcript shows did most of the work: the one with the most output tokens, the first by name on a tie. With no transcript evidence (no cost, a usage source other than `transcript`, or no models) it stays as the start set it, and a later stop of a reopened run applies the same rule. Both NULL where the host gives neither, and on a run from before version 28 |  |
-| `requested_model` | TEXT | nullable | The model the run's start asked for, kept apart from `model` so the alias the host was asked for survives the exact model the transcript resolved. Set when the run opens, with the same value as `model`, and never changed. NULL where the start named none, and on every run from before version 41: old rows are not rewritten |  |
+| `model`, `runner` | TEXT | nullable | The model that ran, and the name of the configured agent that ran it. Which agent serves which role is a setting; which one ran is a fact of the run. `runner` is set when the run opens; on Claude Code it is the Agent call's `subagent_type`. `model` holds only what the host reported the run ran on, exactly as reported: no list of models is consulted and no id is rewritten. It is NULL when the run opens, whatever the start asked for, and set at the run's stop to the model its transcript shows did most of the work: the one with the most output tokens, the first by name on a tie. A stop with no transcript evidence (no cost, a usage source other than `transcript`, or no models) sets nothing, so a run that ended without a transcript keeps it NULL; a later stop of a reopened run applies the same rule. A message Claude Code marks `<synthetic>` names no model. A run that opened before this rule may hold the name its start asked for: old rows are not rewritten. Both NULL on a run from before version 28 |  |
+| `requested_model` | TEXT | nullable | The model the run's start asked for, such as the Agent call's `model`, often an alias such as `sonnet`. Set when the run opens and never changed; until `model` is set it alone says which model was meant, and the dashboard shows it as "asked: sonnet". NULL where the start named none, and on every run from before version 41: old rows are not rewritten |  |
 | `extension_id` | TEXT | nullable | FK → `extensions.id`. The created agent that ran: the `installed` agent extension whose name is the run's `runner` when it opens. NULL for a shipped role, and on a run from before version 29 |  |
 | `effort` | TEXT | nullable | The effort it was given, when the host says. Claude Code's Agent call does not, so NULL there |  |
 | `started_at` | TEXT | NOT NULL |  |  |
@@ -864,7 +878,8 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
 
-- **Example.** The planner's session is on one vendor's host and the worker runs on a local model. The run's `host`, `model` and `runner` say so; the session's row does not change.
+- **Example.** The planner's session is on one vendor's host and the worker runs on a local model. The run's `host` and `runner` say so from its start and its `model` from its stop; the session's row does not change.
+- **Edge case.** A worker starts with `sonnet` asked for, and its host dies before any stop. Its `requested_model` is `sonnet` and its `model` stays NULL: no one reported what it ran on.
 
 #### `check_runs`
 

@@ -23,7 +23,7 @@ function withStore<T>(use: (store: Store) => T): T {
 }
 
 function start(prompt: string, fields: { role?: string; host?: string; runner?: string } = {}): Decision {
-  return decide(event({ type: "before-agent-start", role: fields.role ?? ROLE, host: fields.host ?? "host-a", action: prompt, runner: fields.runner ?? ROLE, model: "m-1" }));
+  return decide(event({ type: "before-agent-start", role: fields.role ?? ROLE, host: fields.host ?? "host-a", action: prompt, runner: fields.runner ?? ROLE, requestedModel: "m-1" }));
 }
 
 function runsOf(role: string): Run[] {
@@ -49,7 +49,7 @@ describe("a created role's start opens a run", () => {
     const answer = start("Advise on the plan.");
     expect(answer.decision).toBe("allow");
     const [run] = runsOf(ROLE);
-    expect(run).toMatchObject({ role: ROLE, extensionId, runner: ROLE, model: "m-1", taskId: null, endedAt: null });
+    expect(run).toMatchObject({ role: ROLE, extensionId, runner: ROLE, model: null, requestedModel: "m-1", taskId: null, endedAt: null });
     expect(answer.reason).toContain(`${ROLE} run ${run!.id} started`);
   });
 

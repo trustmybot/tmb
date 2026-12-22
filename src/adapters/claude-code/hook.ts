@@ -110,7 +110,7 @@ export class HookTranslator {
     const withRole = !this.settings.wiresHook(projectDir, "session-start-role");
     const refreshed = run.refresh?.(projectDir) ?? null;
     const texts = { withRole, budget: SESSION_TEXT_BUDGET, hostNote: START_ON_ANOTHER_MODEL, writeMarkers: WRITE_MARKERS };
-    const answer = handleEvent({ type: "session-start", projectDir, unattended: run.unattended, host: HOST_ID, feedback: run.feedback, refreshed, doctor: run.doctor, texts, hostSessionId: hostSessionIdOf(input) });
+    const answer = handleEvent({ type: "session-start", projectDir, unattended: run.unattended, host: HOST_ID, feedback: run.feedback, refreshed, doctor: run.doctor, activity: run.activity, texts, hostSessionId: hostSessionIdOf(input) });
     return addedText(answer.context);
   }
 
@@ -164,13 +164,13 @@ export class HookTranslator {
 
   /**
    * What a subagent start's call says of its run (trustmybot/tmb#411): the configured agent it starts,
-   * its subagent_type or Claude Code's default one, and the model the call names for this start alone.
-   * A model the call does not name is read from the subagent's transcript at its stop.
+   * its subagent_type or Claude Code's default one, and the model the call asks for, for this start alone.
+   * The model the run ran on is read from the subagent's transcript at its stop.
    */
-  private startFacts(roleField: string | undefined, role: string, toolInput: JsonObject): { runner?: string; model?: string } {
+  private startFacts(roleField: string | undefined, role: string, toolInput: JsonObject): { runner?: string; requestedModel?: string } {
     if (roleField === undefined) return {};
-    const model = stringField(toolInput, MODELS.startModel);
-    return { runner: role, ...(model === undefined ? {} : { model }) };
+    const requestedModel = stringField(toolInput, MODELS.startModel);
+    return { runner: role, ...(requestedModel === undefined ? {} : { requestedModel }) };
   }
 
   /**

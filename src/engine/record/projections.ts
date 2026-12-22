@@ -128,11 +128,11 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   },
   run: {
     table: "runs",
-    // The configured agent that ran it, and its model when the host names it at the start (trustmybot/tmb#411);
+    // The configured agent that ran it (trustmybot/tmb#411), and the model its start asked for; an older run's start event set `model` too (trustmybot/tmb#834);
     // the installed agent extension that agent is, when it is one (trustmybot/tmb#468).
     columns: ["task_id", "role", "started_at", "ended_at", "outcome", "cost", "amount", "feature_id", "session_id", "tmb_version", "resumed_from", "host", "effort", "model", "requested_model", "runner", "extension_id"],
     // A stop's cause and its usage are set when the run ends, or when a late stop brings its usage (trustmybot/tmb#256);
-    // a model the start did not name is read from the stop's transcript (trustmybot/tmb#411), and so is an effort it gave none.
+    // the model it ran on is read from the stop's transcript (trustmybot/tmb#834), and so is an effort the start gave none.
     updatable: ["ended_at", "outcome", "cost", "amount", "feature_id", "stop_cause", "stop_detail", "usage_source", "tool_calls", "tools", "model", "effort"],
     hasUpdatedAt: false,
     searchable: false,

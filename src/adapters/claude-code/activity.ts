@@ -1,0 +1,24 @@
+// When a Claude Code subagent, or a whole session, last did something: the last write of its transcript.
+// Claude Code keeps a session's transcript as <config folder>/projects/<project>/<session id>.jsonl and
+// each of its subagents' as <session id>/subagents/agent-<agent id>.jsonl beside it.
+import path from "node:path";
+import type { ActivityTarget } from "../../engine/index.ts";
+import { entriesIn, type HostEnv, hostFolder, isFileNameId, lastWrite } from "../common/index.ts";
+
+/**
+ * The time, or null when no transcript is found. How Claude Code names a project's folder is its own,
+ * and a session's id is unique, so the session is looked up in every project's folder.
+ */
+export function lastActivityOf({ hostSessionId, hostAgentId }: ActivityTarget, env: HostEnv = process.env): Date | null {
+  if (!isFileNameId(hostSessionId) || (hostAgentId !== null && !isFileNameId(hostAgentId))) return null;
+  const projects = path.join(hostFolder(env, "CLAUDE_CONFIG_DIR", ".claude"), "projects");
+  return lastWrite(
+    entriesIn(projects).flatMap((project) => {
+      const session = path.join(projects, project.name, hostSessionId);
+      const subagents = path.join(session, "subagents");
+      if (hostAgentId !== null) return [path.join(subagents, `agent-${hostAgentId}.jsonl`)];
+      // The main transcript is still while a subagent works, so a session is as active as its subagents.
+      return [`${session}.jsonl`, ...entriesIn(subagents).filter((entry) => entry.name.endsWith(".jsonl")).map((entry) => path.join(subagents, entry.name))];
+    }),
+  );
+}

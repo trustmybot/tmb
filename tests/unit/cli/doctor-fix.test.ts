@@ -111,11 +111,11 @@ describe("--fix", () => {
 
 describe("the planner's session start", () => {
   test("says only how many things need a look, in one line", () => {
-    withStore(project, (store) => store.appendRun(PLANNER, { role: "worker" }));
+    withStore(project, (store) => store.appendRun(PLANNER, { role: "worker", startedAt: "2026-11-20T08:00:00.000Z" }));
     mkdirSync(path.join(stateDir, "sessions"));
     writeFileSync(path.join(stateDir, "sessions", "999999.json"), JSON.stringify({ pid: 999999, project }));
     const line = sessionStartLine(env());
-    // The ended session's entry and the run with no end: two findings, counted, not listed.
+    // The ended session's entry and the run past its role's usual time: two findings, counted, not listed.
     expect(line).toBe("2 things need a look: `tmb doctor`");
     const answer = handleEvent({ type: "session-start", projectDir: project, unattended: false, doctor: () => line });
     expect(answer.context).toContain(DOCTOR_HEADING);
@@ -128,7 +128,9 @@ describe("the planner's session start", () => {
     const start = (hostSessionId: string) =>
       handleEvent({ type: "session-start", projectDir: project, unattended: false, host: "claude-code", hostSessionId, doctor: (_dir, session) => sessionStartLine(env(), session) });
     start("first");
-    handleEvent({ type: "session-end", projectDir: project, host: "claude-code", hostSessionId: "first" });
+    // Ended with its cost, as one that ended without is a missing measure, which doctor does count.
+    const cost = [{ model: "m", inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 }];
+    handleEvent({ type: "session-end", projectDir: project, host: "claude-code", hostSessionId: "first", cost });
     expect(start("next").context).not.toContain(DOCTOR_HEADING);
     // A session the start did not open, still with no end, is still counted.
     withStore(project, (store) => store.openSession({ host: "claude-code", hostSessionId: "other", role: "planner" }));

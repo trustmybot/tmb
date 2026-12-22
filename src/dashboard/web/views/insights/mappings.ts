@@ -2,7 +2,7 @@
 // CSV, the finding in words, and the not-measured count. The reads compute every statistic; these
 // only pick, order, sum for a total and name.
 import type { BasisWords, DurationSpread, Granularity, InsightChecks, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, ModelTokens, Spread, StopCause, TimeBucket, TokenCounts, TokenSpread, WaitingGroup, WaitingItem } from '../../api/index.ts';
-import { hrefFor, statusLook } from '../../shared/index.ts';
+import { hrefFor, runModelText, statusLook } from '../../shared/index.ts';
 import type { BarListItem, ChartTable, ColumnCategory, HistogramBucket, LegendEntry, Series, StackedSegment, StatusSeries } from '../../ui/index.ts';
 import { bucketCell, bucketName, bucketPhrase, dayLabel, durationWords, exactCount, fewUnits, GRANULARITY_NAME, measuredUnitWords, measuredWords, percentWords, plural, sampleWords, shortCount, type UnitCounts, unitWords } from './format.ts';
 import { sessionsLeftOutWords } from './filters.ts';
@@ -437,7 +437,7 @@ export function stoppedRunList(read: InsightQuality): StoppedRunsModel {
     taskId: run.taskId,
     name: run.taskTitle ?? `${run.role} run`,
     role: run.role,
-    model: run.model ?? 'model not recorded',
+    model: runModelText(run.model, run.requestedModel) ?? 'model not recorded',
     startedAt: run.startedAt,
     duration: run.durationMs === null ? 'duration not measured' : durationWords(run.durationMs),
     cause: run.stopCause === null ? 'cause not recorded' : causeWord(run.stopCause),

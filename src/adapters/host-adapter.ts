@@ -1,6 +1,6 @@
 // What the command line asks of a host, whichever it is. An adapter implements this and keeps its
 // host's files, formats and numbers to itself: nothing outside src/adapters names them.
-import type { FeedbackEnv, GitTarget, ModelAdvice, ModelUsage, ProjectSkillHost, QuestionUi, SkillEvaluator, SpawnNamer, SubagentRole, TeamFilesHost, TmbEventType } from "../engine/index.ts";
+import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, ModelAdvice, ModelUsage, ProjectSkillHost, QuestionUi, SkillEvaluator, SpawnNamer, SubagentRole, TeamFilesHost, TmbEventType } from "../engine/index.ts";
 
 /** Whether the host is installed on this machine, and its version when it says. */
 export type HostDetection = { readonly installed: boolean; readonly version?: string };
@@ -50,6 +50,8 @@ export type HookRun = {
    * start opened, which it does not count as unfinished work. Never throws.
    */
   doctor?: (projectDir: string, startingSession: string | null) => string | null;
+  /** At a session start: when an agent of any host last did something, for judging the runs that may have stalled. */
+  activity?: ActivityProbe;
 };
 
 /**
@@ -216,4 +218,10 @@ export interface HostAdapter {
   sessionTitle?(stdinText: string): string | null;
   /** The tokens per model a subagent's transcript holds, or null when the host keeps none tmb can read. Never throws. */
   readUsage?(transcriptFile: string | undefined): ModelUsage[] | null;
+  /**
+   * "Last activity": when the subagent, or with no subagent the whole session, last did something, or
+   * null when the host's files do not show it. Reads files' times only, never their content. Never
+   * throws. Absent when the host keeps nothing tmb can tell it from.
+   */
+  lastActivity?(target: ActivityTarget): Date | null;
 }

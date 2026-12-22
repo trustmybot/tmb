@@ -394,7 +394,7 @@ export type FailingChecks = { commands: Listed<{ command: string; runs: number; 
 /** The tasks whose measured runs wrote the most output tokens; a task with no measured run is in none, and its runs are among `notMeasured`. */
 export type ExpensiveTasks = { tasks: Listed<{ id: string; title: string; outputTokens: number; runs: number; notMeasured: number }>; measuredTasks: number; notMeasured: number; withoutTask: number };
 /** One stopped run; its duration is null when it has no end, its cause when none was recorded. */
-export type StoppedRun = { runId: string; taskId: string | null; taskTitle: string | null; role: string; model: string | null; startedAt: string; durationMs: number | null; stopCause: string | null };
+export type StoppedRun = { runId: string; taskId: string | null; taskTitle: string | null; role: string; model: string | null; requestedModel: string | null; startedAt: string; durationMs: number | null; stopCause: string | null };
 /** The period's stopped runs, newest first, `stopped` of the `ended` ones. */
 export type StoppedRuns = { runs: Listed<StoppedRun>; stopped: number; ended: number; notMeasured: number };
 /** One refused gate decision; `reason` is its reason's first line. */
@@ -1145,7 +1145,7 @@ export class RecordQueries {
   }
 
   private stoppedRuns(window: InsightWindow, repo: string | undefined): StoppedRuns {
-    const runs = this.runsInWindow(window, repo, "r.id, r.task_id, t.title AS task_title, r.role, r.model, r.started_at, r.ended_at, r.outcome, r.stop_cause");
+    const runs = this.runsInWindow(window, repo, "r.id, r.task_id, t.title AS task_title, r.role, r.model, r.requested_model, r.started_at, r.ended_at, r.outcome, r.stop_cause");
     const stopped = runs.filter((run) => run.outcome === STOPPED).sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)) || String(b.id).localeCompare(String(a.id)));
     const ended = stopped.length + runs.filter((run) => run.outcome === FINISHED).length;
     const rows = stopped.map((run) => ({
@@ -1154,6 +1154,7 @@ export class RecordQueries {
       taskTitle: run.task_title as string | null,
       role: String(run.role),
       model: run.model as string | null,
+      requestedModel: run.requested_model as string | null,
       startedAt: String(run.started_at),
       durationMs: durationMs(run.started_at, run.ended_at),
       stopCause: run.stop_cause as string | null,

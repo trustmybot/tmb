@@ -287,7 +287,7 @@ describe("a subagent's start", () => {
       test(`a ${name} transcript ends the run with no cost and no guessed model`, () => {
         const run = stopWith(transcript());
         expect(run).toMatchObject({ cost: null, usageSource: "not_measured", effort: null });
-        expect(run.model).not.toBe("gpt-5-codex");
+        expect(run.model).toBeNull();
       });
     }
 
