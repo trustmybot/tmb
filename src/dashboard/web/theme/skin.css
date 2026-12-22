@@ -571,7 +571,6 @@ html[data-tmb-reveal]::view-transition-new(root) {
     transition: color 0.2s, border-color 0.2s;
   }
   .tmb-theme-button:hover,
-  .tmb-theme-button[aria-expanded="true"],
   .tmb-theme-tile:hover,
   .tmb-theme-tile[aria-expanded="true"] {
     color: var(--fgColor-default);

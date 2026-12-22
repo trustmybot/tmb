@@ -153,6 +153,7 @@ describe("the page's help under the open Theme menu", () => {
     expect(closingCalmMidway.closing).toMatchObject({ open: "false", rootMarked: true, helpInert: true });
     expect(closingCalmMidway.released).toMatchObject({ open: "false", rootMarked: false, helpInert: false, gooOpacity: null });
     expect(closingCalmMidway.releasedAfterMs).toBeLessThan(closingCalmMidway.deadlineMs / 2);
+    expect(closingCalmMidway.helpExpandedOnClick).toBe("true");
   });
 
   test("returns by the close deadline when the close animation never reports its end", () => {
@@ -239,6 +240,15 @@ describe("the scrim under the open Theme menu", () => {
     for (const [x, y] of [[(left + right) / 2, (top + bottom) / 2], [left + 1, top + 1], [right - 1, bottom - 1]] as const) expect(takesPointerAt(x, y)).toBe(false);
     for (const [x, y] of [[left - 2, (top + bottom) / 2], [(left + right) / 2, bottom + 2], [10, 10], [hole.viewport.width / 2, hole.viewport.height / 2]] as const) expect(takesPointerAt(x, y)).toBe(true);
     expect(block(".tmb-theme-scrim")).toMatch(/mask-image:\s*var\(--tmb-scrim-hole\);/);
+  });
+
+  test("the Theme button shows its hover state while the menu is open, as its open state alone does not take on the hover look", () => {
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selectors: m[1]!.split(",").map((s) => s.trim()), body: m[2]! }));
+    const hover = rules.filter((r) => r.selectors.includes(".tmb-theme-button:hover")).map((r) => r.body).join("");
+    expect(hover).toMatch(/(?<!-)color:/);
+    expect(hover).toMatch(/border-color:/);
+    const whileOpen = rules.filter((r) => r.selectors.some((s) => /\.tmb-theme-button[^\s]*\[aria-expanded/.test(s))).map((r) => r.body).join("");
+    expect(whileOpen).not.toMatch(/color:/);
   });
 
   test("one click on the Theme button while the menu is open closes it once and leaves it closed", () => {
