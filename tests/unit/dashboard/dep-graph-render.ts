@@ -1,14 +1,17 @@
 // Renders the dependency graph in a DOM of its own process, as data-table-render.ts does, focused on
 // a file with 288 dependents in a graph stage 1200 by 600 pixels, and prints as JSON what a user would
 // meet: which controls sit outside the scrolling columns, the columns' entries and edges before and
-// after the "Used by" column is scrolled to its end, and the hover card of a node.
+// after the "Used by" column is scrolled to its end, the line of each kind of edge with the legend's
+// entries, and the hover card of a node.
 //
 // Usage: bun dep-graph-render.ts
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
 export const DEPENDENTS = 288;
-export const USES = 5;
+/** One file the focus uses per kind of edge. */
+export const USED_KINDS = ["calls", "imports", "runs", "sources", "instantiates", "references"] as const;
+export const USES = USED_KINDS.length;
 export const FOCUS = "src/engine/index.ts";
 export const STAGE = { width: 1200, height: 600 };
 
@@ -25,6 +28,9 @@ export type DepGraphReport = {
   laneUsedBy: { classes: string[]; nodes: number; lowestKey: string; scrolledTo: number };
   edgesTop: EdgeState[];
   edgesScrolled: EdgeState[];
+  /** The dash pattern the edge of each kind is drawn with, "" for a solid line. */
+  dashes: Record<string, string>;
+  legend: { label: string; dash: string }[];
   tooltip: { classes: string[]; text: string; afterNodes: boolean } | null;
 };
 
@@ -57,7 +63,7 @@ type Dom = {
 
 const settle = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** 288 files in 48 folders that each use the focus, and five files the focus uses. */
+/** 288 files in 48 folders that each use the focus, and one file the focus uses per kind of edge, each in its own folder. */
 function graph() {
   const files = [{ path: FOCUS, purpose: "engine" }];
   const edges: Array<{ src: number; dst: number; kind: string; weight: number }> = [];
@@ -65,9 +71,9 @@ function graph() {
     files.push({ path: `src/part-${String(Math.floor(i / 6)).padStart(2, "0")}/caller-${i}.ts`, purpose: "" });
     edges.push({ src: files.length - 1, dst: 0, kind: "imports", weight: 1 + (i % 7) });
   }
-  for (let i = 0; i < USES; i++) {
-    files.push({ path: `src/lib/used-${i}.ts`, purpose: "" });
-    edges.push({ src: 0, dst: files.length - 1, kind: "calls", weight: 2 });
+  for (const kind of USED_KINDS) {
+    files.push({ path: `src/lib-${kind}/used.ts`, purpose: "" });
+    edges.push({ src: 0, dst: files.length - 1, kind, weight: 2 });
   }
   return { commit: "abc", baseBranch: "main", files, edges };
 }
@@ -131,6 +137,9 @@ async function main(): Promise<void> {
   const laneTop = Number.parseFloat(lane.style.top);
   const scrolledTo = Number.parseFloat(lane.firstElementChild!.style.height) - (STAGE.height - laneTop);
   const edgesTop = edges();
+  const dashOf = (el: El | null) => el?.getAttribute("stroke-dasharray") ?? "";
+  const dashes = Object.fromEntries(USED_KINDS.map((kind, i) => [kind, dashOf(root.querySelector(`path[data-from="n:0"][data-to="n:${DEPENDENTS + 1 + i}"]`))]));
+  const legend = Array.from(root.querySelectorAll('[aria-label="Edge kinds"] > span'), (entry) => ({ label: entry.textContent ?? "", dash: dashOf(entry.querySelector("path")) }));
   await act(async () => {
     lane.scrollTop = scrolledTo;
     lane.dispatchEvent(new dom.Event("scroll", { bubbles: false }));
@@ -164,6 +173,8 @@ async function main(): Promise<void> {
     laneUsedBy: { classes: lane.className.split(/\s+/), nodes: laneNodes.length, lowestKey: lowest.getAttribute("data-node") ?? "", scrolledTo },
     edgesTop,
     edgesScrolled,
+    dashes,
+    legend,
     tooltip: tip
       ? {
           classes: tip.className.split(/\s+/),

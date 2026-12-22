@@ -7,7 +7,7 @@ import { useApi } from '../../api/index.ts';
 import { Loading } from '../../shared/index.ts';
 import { ExpandingSearch } from '../../ui/index.ts';
 import { graphQuery, open } from './navigation.tsx';
-import type { FileEdgeKind, FileGraph } from './types.ts';
+import { FILE_EDGE_KINDS, type FileEdgeKind, type FileGraph } from './types.ts';
 const NH = 28;
 const GAP = 4;
 const CPAD = 8;
@@ -28,7 +28,14 @@ const DASH: Record<FileEdgeKind, string> = {
   runs: '1.5 3',
   sources: '1.5 3',
   instantiates: '7 2 1.5 2',
+  references: '1.5 7',
 };
+/** One legend entry per dash pattern, named by every kind drawn with it. */
+const LEGEND = [...new Set(FILE_EDGE_KINDS.map((k) => DASH[k]))].map((dash) => ({
+  dash,
+  dotted: dash.startsWith('1.5 '),
+  label: FILE_EDGE_KINDS.filter((k) => DASH[k] === dash).map((k) => k[0]!.toUpperCase() + k.slice(1)).join(', '),
+}));
 const LANG: Record<string, string> = { tsx: 'ts', mjs: 'js', cjs: 'js' };
 
 import { ACCENT_BORDER, BORDER, BORDER2, EDGE, EDGE_DIMMED, EDGE_HI, edgeOpacity, FAINT, GRAPH_CARD, GRAPH_HEADER, GRAPH_VIEWPORT, HOVER, HOVER_BORDER, languageSwatch, MUTED, POPOVER, SEG, SEG_BTN, STAT_TILE, SURFACE } from './graphStyle.ts';
@@ -685,15 +692,10 @@ function Graph({ data, focusPath }: { data: FileGraph; focusPath: string }) {
           ))}
         </div>
         <div className={`flex items-center gap-3.5 text-xs lg:ml-auto ${MUTED}`} aria-label="Edge kinds">
-          {([
-            ['Calls', ''],
-            ['Imports', '5 3'],
-            ['Runs, Sources', '1.5 3'],
-            ['Instantiates', '7 2 1.5 2'],
-          ] as const).map(([label, dash]) => (
+          {LEGEND.map(({ label, dash, dotted }) => (
             <span key={label}>
               <svg viewBox="0 0 26 8" className="mr-[5px] inline h-2 w-[26px] align-middle">
-                <path d="M0 4h26" stroke="currentColor" strokeDasharray={dash || undefined} strokeLinecap={dash === '1.5 3' ? 'round' : undefined} />
+                <path d="M0 4h26" stroke="currentColor" strokeDasharray={dash || undefined} strokeLinecap={dotted ? 'round' : undefined} />
               </svg>
               {label}
             </span>

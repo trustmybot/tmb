@@ -20,7 +20,7 @@ const REPOS = ["shop", "tools/lint"] as const;
 type RepoName = (typeof REPOS)[number];
 
 /** One repo's rows, as the seed made them. */
-type RepoRows = { issue: string; closedIssue: string; feature: string; task: string; failedTask: string; run: string; check: string; gate: string; setting: string; recentRun: string; recentCheck: string };
+type RepoRows = { issue: string; closedIssue: string; feature: string; task: string; failedTask: string; run: string; check: string; gate: string; recentRun: string; recentCheck: string };
 
 /** An instant `daysAgo` days before now, so the Insights reads' ranges hold it. */
 const recently = (daysAgo: number) => new Date(Date.now() - daysAgo * 86_400_000).toISOString();
@@ -29,7 +29,7 @@ let scratch: string;
 let dashboard: RunningDashboard;
 const made = {} as Record<RepoName, RepoRows>;
 /** Rows of no repo of the workspace, which only the reads of every repo answer. */
-const unattributed = {} as { folderIssue: string; plannerRun: string; gate: string; setting: string };
+const unattributed = {} as { folderIssue: string; plannerRun: string; gate: string };
 
 function seedRepo(store: Store, repo: RepoName, sessionActor: Actor): RepoRows {
   const repoId = store.registerRepo(HUMAN, repo);
@@ -44,7 +44,6 @@ function seedRepo(store: Store, repo: RepoName, sessionActor: Actor): RepoRows {
   const run = store.appendRun(sessionActor, { taskId: task, role: "worker", startedAt: "2026-01-01T10:00:00.000Z" });
   const check = store.appendCheckRun(WORKER, { taskId: task, commitSha: COMMIT, startedAt: "2026-01-01T10:04:00.000Z" });
   const gate = store.appendGateDecision(WORKER, { event: "PreToolUse", decision: "deny", reason: `denied in ${repo}`, runId: run });
-  const setting = store.recordSettingChange(HUMAN, { key: "checks", oldValue: null, newValue: '["bun test"]', repo });
   // What the Insights reads count, in range: a measured run, a check run with a timed command and a review.
   const recentRun = store.appendRun(sessionActor, { taskId: task, role: "worker", startedAt: recently(1) });
   store.endRun(sessionActor, recentRun, {
@@ -56,7 +55,7 @@ function seedRepo(store: Store, repo: RepoName, sessionActor: Actor): RepoRows {
   const recentCheck = store.appendCheckRun(WORKER, { taskId: task, commitSha: COMMIT, startedAt: recently(1) });
   store.endCheckRun(WORKER, recentCheck, { result: "passed", commands: [{ command: `check-of-${repo}`, status: "passed", exitCode: 0, startedAt: recently(1), endedAt: recently(1), outputTail: "" }] });
   store.appendReview(WORKER, { featureId: feature, commitSha: COMMIT, verdict: "pass" });
-  return { issue, closedIssue, feature, task, failedTask, run, check, gate, setting, recentRun, recentCheck };
+  return { issue, closedIssue, feature, task, failedTask, run, check, gate, recentRun, recentCheck };
 }
 
 beforeAll(async () => {
@@ -72,7 +71,6 @@ beforeAll(async () => {
     unattributed.folderIssue = store.createIssue(PLANNER, { title: "Issue of the project folder", repoId: store.registerRepo(HUMAN, null) });
     unattributed.plannerRun = store.appendRun(PLANNER, { role: "planner", startedAt: "2026-01-02T09:00:00.000Z" });
     unattributed.gate = store.appendGateDecision(WORKER, { event: "PreToolUse", decision: "allow", reason: "no run", runId: null });
-    unattributed.setting = store.recordSettingChange(HUMAN, { key: "host", oldValue: null, newValue: '"claude-code"' });
   } finally {
     store.close();
   }
@@ -142,19 +140,15 @@ describe.each(REPOS)("narrowed to %s", (repo) => {
   });
 
   test("Insights: every read counts only the repo's runs, reviews, check runs and tasks", async () => {
-    const models = (await read<{ days: Array<{ models: Array<{ model: string }> }> }>("insights/tokens", repo)).days.flatMap((d) => d.models.map((m) => m.model));
+    const models = (await read<{ buckets: Array<{ models: Array<{ model: string }> }> }>("insights/tokens", repo)).buckets.flatMap((d) => d.models.map((m) => m.model));
     expect(models).toEqual([`model-of-${repo}`]);
     expect((await read<{ roles: Array<{ role: string; runs: number }> }>("insights/time", repo)).roles).toMatchObject([{ role: "worker", runs: 1 }]);
     expect(await read<Row>("insights/quality", repo)).toMatchObject({ reviewed: 1, passedFirst: 1, checkRuns: 1, checksPassed: 1, attempts: [{ kind: "feature", id: mine().feature }] });
-    const closed = (await read<{ days: Array<{ closed: number }> }>("insights/throughput", repo)).days.reduce((n, d) => n + d.closed, 0);
+    const closed = (await read<{ buckets: Array<{ closed: number }> }>("insights/throughput", repo)).buckets.reduce((n, d) => n + d.closed, 0);
     expect(closed).toBe(1);
     expect((await read<{ tools: Array<{ tool: string }> }>("insights/tools", repo)).tools.map((t) => t.tool)).toEqual([`tool-of-${repo}`]);
-    expect((await read<{ days: Array<{ finished: number }> }>("insights/outcomes", repo)).days.reduce((n, d) => n + d.finished, 0)).toBe(1);
+    expect((await read<{ buckets: Array<{ finished: number }> }>("insights/outcomes", repo)).buckets.reduce((n, d) => n + d.finished, 0)).toBe(1);
     expect((await read<{ commands: Array<{ command: string }> }>("insights/checks", repo)).commands.map((c) => c.command)).toEqual([`check-of-${repo}`]);
-  });
-
-  test("Audit: the rows that name the repo", async () => {
-    expect(ids(await read<Row[]>("audit?limit=50", repo))).toEqual([mine().setting]);
   });
 });
 
@@ -166,8 +160,6 @@ describe("without a repo", () => {
     expect(ids(await read<Row[]>("runs?limit=50"))).toEqual(sorted([...all("run"), ...all("recentRun"), unattributed.plannerRun]));
     expect(ids(await read<Row[]>("checks?limit=50"))).toEqual(sorted([...all("check"), ...all("recentCheck")]));
     expect(ids(await read<Row[]>("gate-decisions?limit=50"))).toEqual(sorted([...all("gate"), unattributed.gate]));
-    // The workspace's repos setting is a setting change of no repo as well.
-    expect(ids(await read<Row[]>("audit?limit=50"))).toEqual(expect.arrayContaining([...all("setting"), unattributed.setting]));
     expect(await read<Row>("summary")).toMatchObject({ issues: { open: 3, closed: 2 }, open_features: 2, open_runs: 3 });
     expect((await read<Array<{ work_id: string }>>("needs-attention")).map((e) => e.work_id).sort()).toEqual(sorted(all("failedTask")));
     expect(await read<Row[]>("live-activity")).toHaveLength(5);
@@ -183,7 +175,7 @@ describe("without a repo", () => {
 const INSIGHTS = ["tokens", "time", "quality", "throughput", "tools", "outcomes", "checks"].map((read) => `insights/${read}`);
 
 test("a repo the workspace does not have is refused, with its repos named", async () => {
-  for (const route of ["issues", "tasks", "features", "runs", "checks", "gate-decisions", "audit", "summary", "needs-attention", "live-activity", "run-measures/sessions", "run-measures/days", ...INSIGHTS]) {
+  for (const route of ["issues", "tasks", "features", "runs", "checks", "gate-decisions", "summary", "needs-attention", "live-activity", "run-measures/sessions", "run-measures/days", ...INSIGHTS]) {
     const res = await fetch(new URL(`api/${route}?repo=nope`, dashboard.url));
     expect(res.status).toBe(404);
     expect(((await res.json()) as { message: string }).message).toContain("its repos are shop, tools/lint");

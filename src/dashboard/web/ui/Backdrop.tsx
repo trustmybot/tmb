@@ -1,5 +1,5 @@
 // The page's background, behind all content and never taking a pointer event: the chosen one of
-// the logo's static teal-to-green wash, the digital rain, the aurora or the starry night.
+// the logo's static teal wash, the digital rain, the aurora or the starry night.
 import { useCallback, useState } from 'react';
 import { BACKGROUND } from '../theme/index.ts';
 import { DigitalRain } from './DigitalRain.tsx';

@@ -16,8 +16,8 @@ const { TABS } = await import(path.join(WEB, "App.tsx"));
 const { PageDock, PageTabBar, AppHeader, clockText } = await import(path.join(WEB, "ui", "index.ts"));
 const { HELP, PAGE_NAME } = await import(path.join(WEB, "shared", "index.ts"));
 
-const ROUTES = ["overview", "insights", "issues", "tasks", "runs", "audit", "code"];
-const LABELS = ["Overview", "Insights", "Issues", "Tasks", "Runs &amp; Gates", "Audit", "Code Graph"];
+const ROUTES = ["overview", "insights", "issues", "tasks", "runs", "code"];
+const LABELS = ["Overview", "Insights", "Issues", "Tasks", "Runs &amp; Gates", "Code Graph"];
 
 type Link = { href: string; current: boolean; html: string };
 

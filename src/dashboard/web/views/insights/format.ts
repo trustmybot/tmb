@@ -1,5 +1,7 @@
 // How the Insights page writes its numbers: durations in hours, minutes and seconds, token counts
-// short with the exact count beside them, days as a month and a day, and shares as percents.
+// short with the exact count beside them, days and weeks by their dates, shares as
+// percents, and what a figure rests on.
+import type { BasisWords, Granularity, TimeBucket } from '../../api/index.ts';
 
 const SECOND_MS = 1000;
 const MINUTE_MS = 60 * SECOND_MS;
@@ -64,3 +66,42 @@ export const dayLabel = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDa
 
 /** A word for a count, singular for one: plural(3, 'run') is "3 runs". */
 export const plural = (count: number, noun: string, many = `${noun}s`) => `${exactCount(count)} ${count === 1 ? noun : many}`;
+
+/** What a figure rests on: "12 measured runs", or "3 measured runs, few runs" under the sample size a reader can lean on. */
+export const sampleWords = (count: number, basis: BasisWords, minSample: number) => `${plural(count, basis.one, basis.many)}${count < minSample ? `, ${basis.few}` : ''}`;
+
+/** What a figure that needs rows to have a value rests on: with none there is no figure, so nothing to call few. */
+export const measuredWords = (count: number, basis: BasisWords, minSample: number) => (count === 0 ? plural(0, basis.one, basis.many) : sampleWords(count, basis, minSample));
+
+/** The runs and main sessions a token figure counts, kept apart. */
+export type UnitCounts = { runs: number; sessions: number };
+
+/** Runs and main sessions, each named: "158 runs and 16 main sessions"; a kind with none is left out, runs last. */
+export function unitWords({ runs, sessions }: UnitCounts, adjective = ''): string {
+  const parts = sessions === 0 || runs > 0 ? [plural(runs, `${adjective}run`)] : [];
+  if (sessions > 0) parts.push(plural(sessions, `${adjective}main session`));
+  return parts.join(' and ');
+}
+
+/** What too few runs and main sessions are called. */
+export const fewUnits = ({ runs, sessions }: UnitCounts) => (sessions === 0 ? 'few runs' : runs === 0 ? 'few sessions' : 'few runs and sessions');
+
+/** What a token figure rests on: "158 measured runs and 16 measured main sessions", with the few words when both together are under the sample size. */
+export const measuredUnitWords = (counts: UnitCounts, minSample: number) => {
+  const total = counts.runs + counts.sessions;
+  return `${unitWords(counts, 'measured ')}${total > 0 && total < minSample ? `, ${fewUnits(counts)}` : ''}`;
+};
+
+const partialSuffix = (bucket: TimeBucket) => (bucket.partial ? ' (partial)' : '');
+
+/** A column's days: "Dec 21", or for a week "Dec 14 to Dec 20", one the period cut short marked partial. */
+export const bucketName = (bucket: TimeBucket) => `${dayLabel(bucket.from)}${bucket.from === bucket.to ? '' : ` to ${dayLabel(bucket.to)}`}${partialSuffix(bucket)}`;
+
+/** A column's days as a table and a CSV write them: "2026-12-14 to 2026-12-20". */
+export const bucketCell = (bucket: TimeBucket) => `${bucket.from}${bucket.from === bucket.to ? '' : ` to ${bucket.to}`}${partialSuffix(bucket)}`;
+
+/** A column's place in a finding: "on Dec 21", "in the week Dec 14 to Dec 20". */
+export const bucketPhrase = (bucket: TimeBucket, granularity: Granularity) => `${granularity === 'day' ? 'on' : 'in the week'} ${bucketName(bucket)}`;
+
+/** What a column covers, as a header names it. */
+export const GRANULARITY_NAME: Record<Granularity, string> = { week: 'Week', day: 'Day' };

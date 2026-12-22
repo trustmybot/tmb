@@ -1,4 +1,4 @@
-// Buckets of a measure with its p50, p95 and max each marked by an arrow and a text label, the
+// Buckets of a measure with values of note, such as its median and p90, each marked by an arrow and a text label, the
 // labels set in lanes above the bars so that no two overlap.
 import { scaleLinear } from '@visx/scale';
 import { useId } from 'react';
@@ -24,9 +24,8 @@ export interface HistogramBucket {
 export interface HistogramProps {
   label: string;
   buckets: readonly HistogramBucket[];
-  p50: number;
-  p95: number;
-  max: number;
+  /** The values marked on the buckets, each by its name; one past the last bucket is marked at its end. */
+  markers: readonly { label: string; value: number }[];
   series?: Series;
   /** The counted thing's name for a count, such as n => n === 1 ? 'run' : 'runs'. */
   noun?: (count: number) => string;
@@ -72,7 +71,7 @@ export function bucketPosition(buckets: readonly HistogramBucket[], value: numbe
 
 const defaultNoun = (count: number) => (count === 1 ? 'item' : 'items');
 
-function Plot({ label, buckets, p50, p95, max, series = { key: 'count', label: 'Count' }, noun = defaultNoun, format = defaultFormat, width }: HistogramProps & { width: number }) {
+function Plot({ label, buckets, markers: marked, series = { key: 'count', label: 'Count' }, noun = defaultNoun, format = defaultFormat, width }: HistogramProps & { width: number }) {
   const prefix = svgId(useId());
   const grow = useGrowOnce();
   const { tip, show, hide } = useTip();
@@ -81,14 +80,10 @@ function Plot({ label, buckets, p50, p95, max, series = { key: 'count', label: '
   const band = width / n;
   const xAt = (position: number) => position * band;
   const markers = placeMarkers(
-    [
-      { key: 'p50', x: xAt(bucketPosition(buckets, p50)), text: `p50 ${format(p50)}` },
-      { key: 'p95', x: xAt(bucketPosition(buckets, p95)), text: `p95 ${format(p95)}` },
-      { key: 'max', x: xAt(bucketPosition(buckets, max)), text: `max ${format(max)}` },
-    ],
+    marked.map((m) => ({ key: m.label, x: xAt(bucketPosition(buckets, m.value)), text: `${m.label} ${format(m.value)}` })),
     width,
   );
-  const lanes = Math.max(...markers.map((m) => m.lane)) + 1;
+  const lanes = Math.max(-1, ...markers.map((m) => m.lane)) + 1;
   const plotTop = lanes * LANE + ARROW_H + 4;
   const height = plotTop + PLOT_HEIGHT + AXIS_HEIGHT;
   const y = scaleLinear<number>({ domain: [0, Math.max(1, ...buckets.map((b) => b.count))], range: [plotTop + PLOT_HEIGHT, plotTop] });

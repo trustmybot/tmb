@@ -34,12 +34,55 @@ export interface AttentionEntry {
 /** GET /api/live-activity: a run as /api/runs answers it, marked running while the record has no end for it. */
 export type ActivityRun = Row & { running: boolean };
 
+/** How one issue links to another: the other is its parent, blocks it, or is the issue it duplicates. */
+export type IssueLinkKind = 'parent' | 'blocked_by' | 'duplicate_of';
+
+/** The issue at the other end of a live link; `stage` is what a blocked_by link blocks, null when not recorded. */
+export interface LinkedIssue {
+  kind: IssueLinkKind;
+  stage: string | null;
+  id: string;
+  title: string;
+  state: string;
+}
+
+/** A pull request of an issue; `checks` is the remote's own word for its checks, null when not recorded. */
+export interface IssuePullRequest {
+  id: string;
+  url: string;
+  state: string;
+  draft: boolean;
+  checks: string | null;
+}
+
 export interface IssueDetail {
   issue: Row;
+  /** The repo's path in the project, `.` for the project folder; null when the issue names none. */
+  repo: string | null;
+  /** `links` are the issue's own; `linked` are those other issues hold to it, such as a sub-issue's parent link. */
+  relationships: { links: LinkedIssue[]; linked: LinkedIssue[] };
+  pull_requests: IssuePullRequest[];
   comments: Row[];
   decision_in_force: string | null;
   tasks: Row[];
   milestones: string[];
+}
+
+/** GET /api/milestones: a milestone with its issues counted; `repo` is null for one of the project folder. */
+export interface Milestone {
+  id: string;
+  title: string;
+  description: string;
+  state: 'open' | 'closed';
+  repo: string | null;
+  open_issues: number;
+  closed_issues: number;
+}
+
+/** GET /api/milestones/:id: the milestone, and its issues as the Issues list reads them, open ones first. */
+export interface MilestoneDetail {
+  milestone: Milestone;
+  issues: Row[];
 }
 
 /** One command of a check run, as the engine records it. */
@@ -53,20 +96,31 @@ export interface CheckCommand {
   reason?: string;
 }
 
+/** One thing a review found; a review fails on a blocking one. */
+export interface ReviewFinding {
+  text: string;
+  blocking: boolean;
+}
+
+/** A review with the reviewer's run that wrote it; it names its task in `task_id`, or its whole feature branch in `feature_id`. */
+export type TaskReview = Row & { findings: ReviewFinding[]; run: Row | null };
+
 export interface TaskDetail {
   task: Row;
   check_runs: Array<Row & { commands: CheckCommand[] }>;
   runs: Row[];
+  /** The reviews of the task, and those of its feature branch made after the task's first run started. */
+  reviews: TaskReview[];
 }
 
-/** One value an Insights filter offers, null for runs that name none, and how many of the period's runs hold it under the other filters. */
+/** One value an Insights filter offers, null for runs that name none, and how many of the period's runs and main sessions hold it under the other filters. */
 export interface InsightFilterOption {
-  mainSession?: boolean;
   value: string | null;
   runs: number;
+  sessions: number;
 }
 
-/** GET /api/insights/filters: per dimension, the values the period's runs hold, most runs first. */
+/** GET /api/insights/filters: per dimension, the values the period's runs and main sessions hold, most held first. */
 export interface InsightFilterOptions {
   role: InsightFilterOption[];
   model: InsightFilterOption[];
@@ -90,7 +144,34 @@ export interface Spread {
   notMeasured: number;
 }
 
-/** One model's tokens on a day. */
+/** What a chart over time draws one column for. */
+export type Granularity = 'week' | 'day';
+
+/** The days one column covers, both inclusive; `partial` marks a week the period's edge cut short. */
+export interface TimeBucket {
+  from: string;
+  to: string;
+  partial: boolean;
+}
+
+/** What each Insights read says of its figures: below `minSample` rows, a figure is one of few. */
+export interface Sampled {
+  minSample: number;
+}
+
+/** A read over time, with the granularity its buckets have. */
+export interface Timed extends Sampled {
+  granularity: Granularity;
+}
+
+/** What a value rests on, in words: for one, for many, and for too few of them. */
+export interface BasisWords {
+  one: string;
+  many: string;
+  few: string;
+}
+
+/** One model's tokens. */
 export interface ModelTokens {
   model: string;
   input: number;
@@ -99,18 +180,57 @@ export interface ModelTokens {
   cacheWrite: number;
 }
 
-/** GET /api/insights/tokens: each day of the period, oldest first, with its tokens per model; runs with no cost are notMeasured. */
-export interface InsightTokens {
-  days: Array<{ day: string; models: ModelTokens[]; mainModels: Array<ModelTokens & { role: string }> }>;
+/** What token figures rest on: the runs measured and not, and the main sessions measured and not. */
+export interface TokenCounts {
+  runs: number;
   notMeasured: number;
-  mainNotMeasured: number;
-  mainMeasured: number;
-  sessionsInScope: boolean;
+  sessions: number;
+  sessionsNotMeasured: number;
 }
 
-/** GET /api/insights/time: per role, the spread of each measure; notMeasured counts runs lacking any of them. */
-export interface InsightTime {
-  roles: Array<{ role: string; runs: number; durationMs: Spread; toolCalls: Spread; outputTokens: Spread; cacheHitShare: Spread }>;
+/** Why token figures leave main sessions out: a repo or an effort is chosen, and a session has neither. */
+export type SessionsLeftOut = 'repo' | 'effort';
+
+/** What a read with token figures says of main sessions; empty when they are counted. */
+export interface WithSessions {
+  sessionsLeftOut: SessionsLeftOut[];
+}
+
+/** GET /api/insights/tokens: each day or week of the period, oldest first, with its tokens per model over the measured runs that used it, and per role and model over the measured main sessions that did; the others are only counted. */
+export interface InsightTokens extends Timed, WithSessions, TokenCounts {
+  buckets: Array<TimeBucket & TokenCounts & { models: Array<ModelTokens & { runs: number }>; mainModels: Array<ModelTokens & { role: string; sessions: number }> }>;
+}
+
+/** A token measure's spread over runs and main sessions together; `sessions` of its `count` and `sessionsNotMeasured` of its `notMeasured` are sessions. */
+export interface TokenSpread extends Spread {
+  sessions: number;
+  sessionsNotMeasured: number;
+}
+
+/** One ended run above the far fence, to name and link to. */
+export interface TimedRun {
+  runId: string;
+  taskId: string | null;
+  taskTitle: string | null;
+  startedAt: string;
+  durationMs: number;
+}
+
+/** A role's run durations: the median and p90 over every ended run, the buckets over those up to `fence`, the upper far fence, and the runs above it, the longest named. */
+export interface DurationSpread {
+  count: number;
+  p50: number | null;
+  p90: number | null;
+  fence: number | null;
+  buckets: HistogramBucket[];
+  outliers: TimedRun[];
+  outlierCount: number;
+  notMeasured: number;
+}
+
+/** GET /api/insights/time: per role, the spread of each measure, only the token measures counting main sessions; notMeasured counts runs lacking any of them. */
+export interface InsightTime extends Sampled, WithSessions {
+  roles: Array<{ role: string; runs: number; sessions: number; durationMs: DurationSpread; toolCalls: Spread; outputTokens: TokenSpread; cacheHitShare: TokenSpread }>;
   notMeasured: number;
 }
 
@@ -123,8 +243,45 @@ export interface ReviewedThing {
   passed: boolean;
 }
 
+/** The first rows of a ranked list, and how many are past it. */
+export interface Listed<T> {
+  rows: T[];
+  more: number;
+}
+
+/** One stopped run, to name and link to; its duration is null with no end, its cause when none was recorded. */
+export interface StoppedRun {
+  runId: string;
+  taskId: string | null;
+  taskTitle: string | null;
+  role: string;
+  model: string | null;
+  startedAt: string;
+  durationMs: number | null;
+  stopCause: string | null;
+}
+
+/** One refused gate decision, with its reason's first line. */
+export interface GateRefusal {
+  id: string;
+  gate: string;
+  reason: string;
+  by: string | null;
+  at: string;
+}
+
 /** GET /api/insights/quality. A rate is null when there was nothing to rate. */
-export interface InsightQuality {
+export interface InsightQuality extends Sampled {
+  /** The period's tasks by how their first check run ended. */
+  firstChecks: { tasks: number; passed: number; failedWork: number; failedSetup: number; notMeasured: number };
+  /** Check commands, most failures first; `notRun` were skipped or could not start. */
+  failingChecks: { commands: Listed<{ command: string; runs: number; failed: number }>; runs: number; failed: number; notRun: number };
+  /** Tasks by the output tokens of their measured runs, most first; `notMeasured` and `withoutTask` count runs. */
+  expensiveTasks: { tasks: Listed<{ id: string; title: string; outputTokens: number; runs: number; notMeasured: number }>; measuredTasks: number; notMeasured: number; withoutTask: number };
+  /** Stopped runs, newest first, of the `ended` ones. */
+  stoppedRuns: { runs: Listed<StoppedRun>; stopped: number; ended: number; notMeasured: number };
+  /** Refusals by gate and reason, most frequent first, and the newest; `withoutRepo` are left out of a read of one repo. */
+  gateRefusals: { reasons: Listed<{ gate: string; reason: string; count: number }>; latest: GateRefusal[]; refused: number; decisions: number; notMeasured: number; withoutRepo: number };
   firstPassRate: number | null;
   reviewed: number;
   passedFirst: number;
@@ -136,14 +293,47 @@ export interface InsightQuality {
   notMeasured: number;
 }
 
-/** GET /api/insights/throughput: tasks closed on each day of the period, oldest first, 0 on a day with none. */
-export interface InsightThroughput {
-  days: Array<{ day: string; closed: number }>;
+/** One thing that waits on the Human; a pull request of no recorded work has its address as `id`. `atLeast` when the record learned of the wait after it began. */
+export interface WaitingItem {
+  kind: 'feature' | 'task' | 'issue' | 'pull_request';
+  id: string;
+  name: string;
+  since: string;
+  waitedMs: number;
+  atLeast: boolean;
+}
+
+/** What waits of one kind, oldest first, and how many in all. */
+export type WaitingGroup = Listed<WaitingItem> & { count: number };
+
+/** GET /api/insights/flow. A time or count is null where the record does not hold it. */
+export interface InsightFlow extends Timed {
+  /** The period's feature branches, longest from first task to pull request first; `mergeNotRecorded` were merged at a time the record does not hold. */
+  leadTime: {
+    branches: Listed<{ id: string; name: string; leadMs: number | null; mergeMs: number | null; merged: boolean }>;
+    count: number;
+    lead: { medianMs: number | null; measured: number };
+    merge: { medianMs: number | null; measured: number };
+    notMeasured: number;
+    mergeNotRecorded: number;
+  };
+  /** What waits now, whatever the period and the filters. */
+  waiting: { pullRequests: WaitingGroup; branches: WaitingGroup; issues: WaitingGroup; notMeasured: number };
+  /** Issues opened and closed, and open at each bucket's end; null in a bucket before the record held issues. */
+  backlog: { buckets: Array<TimeBucket & { opened: number | null; closed: number | null; open: number | null }>; notMeasured: number };
+  /** Output tokens per issue closed in the period; `notMeasured` issues have runs and none measured, `withoutRuns` have none. */
+  issueTokens: Spread & { withoutRuns: number; runsNotMeasured: number };
+}
+
+/** GET /api/insights/throughput: tasks closed in each day or week of the period, oldest first, 0 in one with none. */
+export interface InsightThroughput extends Timed {
+  buckets: Array<TimeBucket & { closed: number }>;
   notMeasured: number;
 }
 
-/** GET /api/insights/tools: the most called tools, most first, then the rest summed as one row. */
-export interface InsightTools {
+/** GET /api/insights/tools: the most called tools, most first, then the rest summed as one row, over the `runs` with tool counts. */
+export interface InsightTools extends Sampled {
+  runs: number;
   tools: Array<{ tool: string; calls: number }>;
   other: { tools: number; calls: number };
   notMeasured: number;
@@ -152,54 +342,62 @@ export interface InsightTools {
 /** Why a stopped run stopped, as the record names it. */
 export type StopCause = 'failed' | 'max_turns' | 'canceled' | 'escalated' | 'stuck' | 'not_started';
 
-/** GET /api/insights/outcomes: runs per day by outcome, the stopped ones by cause. */
-export interface InsightOutcomes {
+/** GET /api/insights/outcomes: runs per day or week by outcome, the stopped ones by cause. */
+export interface InsightOutcomes extends Timed {
   causes: StopCause[];
-  days: Array<{ day: string; finished: number; stopped: number; stopCauses: Record<StopCause, number> }>;
+  buckets: Array<TimeBucket & { finished: number; stopped: number; stopCauses: Record<StopCause, number> }>;
   /** Runs with neither outcome: still running, or an older outcome. */
   notMeasured: number;
   /** Stopped runs that name no cause. */
   stopCauseNotMeasured: number;
 }
 
-/** GET /api/insights/checks: per check command, slowest p95 first. */
-export interface InsightChecks {
-  commands: Array<{ command: string; runs: number; p50Ms: number; p95Ms: number }>;
+/** GET /api/insights/checks: per check command, slowest median first. */
+export interface InsightChecks extends Sampled {
+  commands: Array<{ command: string; runs: number; p50Ms: number; p90Ms: number }>;
   notMeasured: number;
 }
 
 /** What a compared measure counts: a count, tokens, a duration in milliseconds, or a rate as a share from 0 to 1. */
 export type MeasureUnit = 'count' | 'tokens' | 'duration' | 'rate';
 
-/** A measure's change from Period 1 to Period 2, in percent of Period 1, or in percentage points for a rate. */
+/** A measure's change from Period 1 to Period 2, in percent of Period 1, or in percentage points for a rate; too_few names what each period rests on. */
 export type MeasureChange =
   | { kind: 'no_baseline' }
   | { kind: 'no_data' }
+  | { kind: 'too_few'; before: number; after: number }
   | { kind: 'change'; amount: number; scale: 'percent' | 'points'; direction: 'up' | 'down' | 'flat'; word: 'better' | 'worse' | 'about the same' | 'up' | 'down' };
 
-/** One measure of GET /api/insights/compare: its value in each period, null when nothing was there to measure, with the rows it rests on. */
+/** A measure's value in one period, null when nothing was there to measure, the rows it rests on, for a token measure how many of those are main sessions, and, for a duration, its p90. */
+export interface ComparedValue {
+  value: number | null;
+  basis: number;
+  sessions?: number;
+  p90?: number | null;
+}
+
+/** One measure of GET /api/insights/compare: its value in each period and the change between them. */
 export interface ComparedMeasure {
   key: string;
   name: string;
   unit: MeasureUnit;
   better: 'higher' | 'lower' | 'none';
-  /** What a value rests on, such as "measured runs", for one and for many. */
-  basis: { one: string; many: string };
-  period1: { value: number | null; basis: number };
-  period2: { value: number | null; basis: number };
+  basis: BasisWords;
+  period1: ComparedValue;
+  period2: ComparedValue;
   change: MeasureChange;
 }
 
-/** One period of a comparison: its days, whether anything fell on them, and its tokens per day. */
-export interface ComparedPeriod {
+/** One period of a comparison: its days, whether anything fell on them, its runs and main sessions with usage measured and not, and its output tokens over time, null where none was measured. */
+export interface ComparedPeriod extends TokenCounts {
   from: string;
   to: string;
   hasData: boolean;
-  tokensPerDay: Array<{ day: string; tokens: number }>;
+  buckets: Array<TimeBucket & TokenCounts & { outputTokens: number | null }>;
 }
 
 /** GET /api/insights/compare: Period 1, the baseline, and Period 2, measure by measure, and the days they share. */
-export interface InsightCompare {
+export interface InsightCompare extends Timed, WithSessions {
   period1: ComparedPeriod;
   period2: ComparedPeriod;
   overlap: { from: string; to: string } | null;
@@ -375,6 +573,54 @@ async function postJson(path: string, body: Row): Promise<Row> {
   return data;
 }
 
+/** One field of an issue form, as the engine's issue_form_list gives it. */
+export interface IssueFormField {
+  id: string;
+  type: string;
+  label: string;
+  description: string | null;
+  required: boolean;
+  /** A dropdown's options as text; a checkboxes field's boxes. */
+  options: (string | { label: string; required: boolean })[];
+  render: string | null;
+  multiple: boolean;
+}
+
+/** An issue form of the repo, or one that does not parse, with the reason and no fields. */
+export interface IssueForm {
+  file: string;
+  error?: string;
+  name: string | null;
+  description: string | null;
+  title: string | null;
+  labels: string[];
+  type: string | null;
+  fields: IssueFormField[];
+}
+
+/** GET /api/issues/new: what an issue in the repo can name. */
+export interface IssueOptions {
+  forms: IssueForm[];
+  /** Why the repo's forms could not be read, or null. */
+  forms_problem: string | null;
+  milestones: { title: string; state: string }[];
+  types: string[];
+  /** The names the repo's issues are assigned to. */
+  assignees: string[];
+  label_groups: { name: string; at_most: number | null; labels: { name: string; description: string }[] }[];
+  /** The group that holds the engine's triage mark, or null when the project's labels have none. */
+  triage_group: string | null;
+}
+
+/** Records a new issue as the Human; a refusal comes back as the mutation's error. */
+export function useIssueCreate() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Row) => postJson('issues/new', body),
+    onSuccess: () => void refetchRecordReads(client),
+  });
+}
+
 export type IssueAction = 'edit' | 'comment' | 'close' | 'reopen';
 
 export function useIssueWrite(id: string, action: IssueAction) {
@@ -386,7 +632,7 @@ export function useIssueWrite(id: string, action: IssueAction) {
 }
 
 /** A dashboard list the Human can pin rows on. */
-export type PinList = 'issues' | 'tasks' | 'runs' | 'audit';
+export type PinList = 'issues' | 'tasks' | 'runs';
 
 /** What a pin names: the kind of row, such as a run or a check run on Runs & Gates, and its id. */
 export interface PinRef {
@@ -406,5 +652,33 @@ export function usePinWrite(list: PinList) {
   return useMutation({
     mutationFn: ({ pin, ref }: { pin: boolean; ref: PinRef }) => postJson(`pins/${list}/${pin ? 'pin' : 'unpin'}`, { kind: ref.kind, id: ref.id }),
     onSettled: () => refetchRecordReads(client),
+  });
+}
+
+/** The project's label list as the `labels` setting holds it: each label, `<group>/<value>`, with its description. */
+export interface LabelList {
+  groups: Record<string, { at_most?: number; labels: Record<string, string> }>;
+  mapping?: Record<string, string>;
+}
+
+/** GET /api/labels: the label list in force, and what the page says beside it. */
+export interface ProjectLabels {
+  list: LabelList;
+  /** Whether the list is tmb's default, as the project sets none, or sets one that breaks the rules. */
+  default: boolean;
+  /** The rule the project's own list breaks, or null. */
+  problem: string | null;
+  /** The code graph's areas as labels, in force while the list names no area label; `repos` is empty in a project of one repo. */
+  graph_areas: { name: string; description: string; repos: string[] }[];
+  /** How many open issues carry each label; one none carries is left out. */
+  open_issues: Record<string, number>;
+}
+
+/** Saves the whole label list; `read` is the list the page read, so a list changed since is refused, never overwritten. */
+export function useLabelsSave() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { list: LabelList; read: LabelList }) => postJson('labels', body),
+    onSuccess: () => refetchRecordReads(client),
   });
 }

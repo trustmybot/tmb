@@ -3,6 +3,9 @@ import type { ReactNode } from 'react';
 
 export const sectionId = (key: string) => `insights-${key}`;
 
+/** The line under a list that says how many rows are past it. */
+export const More = ({ words }: { words?: string }) => (words === undefined ? null : <p className="text-xs text-fg-muted">{words}</p>);
+
 export function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
     <section id={sectionId(id)} aria-labelledby={`${sectionId(id)}-heading`} data-insights-section={id} className="min-w-0 scroll-mt-4 space-y-3">

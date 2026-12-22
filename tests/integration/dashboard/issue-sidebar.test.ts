@@ -1,0 +1,276 @@
+// An issue page's sidebar: it shows the issue's assignees, labels, type, priority, relationships,
+// pull requests and participants from the record, and the Human changes them through the engine's
+// issue_update as the Human, with a refusal shown in words. Issue sync is off before the server starts.
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { IssueDetail, IssueOptions, Row } from "../../../src/dashboard/web/api/index.ts";
+import type { Actor } from "../../../src/engine/record/index.ts";
+import { openProjectStore, type Store, writeSetting } from "../../../src/engine/index.ts";
+import { gitRepo } from "../../lib/project.ts";
+import type { NewIssueAction, NewIssueView } from "./new-issue-render.ts";
+import { SEED, type SeededIds, seedRecord } from "./record.ts";
+import { type RunningDashboard, spawnDashboard } from "./server.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const HUMAN: Actor = { kind: "human" };
+const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
+const SYNCER: Actor = { kind: "tmb", source: "syncer", remote: "octocat" };
+const REMOTE = "github.com/o/r";
+
+let project: string;
+let server: RunningDashboard;
+let ids: SeededIds;
+/** The issue the tests change, and the issues it is linked to, by title. */
+const made: Record<string, string> = {};
+
+function withStore<T>(use: (store: Store) => T): T {
+  const opened = openProjectStore(project, { create: false });
+  if (!opened.ok) throw opened.error;
+  try {
+    return use(opened.store);
+  } finally {
+    opened.store.close();
+  }
+}
+
+function pullRequest(store: Store, number: number, data: Record<string, unknown>): void {
+  store.mirror.createMirrored(SYNCER, "pull_request", {
+    url: `https://${REMOTE}/pull/${number}`,
+    repo_id: store.getIssue(ids.issueId)!.repoId,
+    author: "octocat",
+    state: "open",
+    remote: REMOTE,
+    remote_id: `PR${number}`,
+    remote_updated_at: SEED.mirroredOpened,
+    ...data,
+  });
+}
+
+beforeAll(async () => {
+  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-dashboard-sidebar-")));
+  gitRepo(project, { "src/a.ts": "export const a = 1;\n" });
+  ids = seedRecord(project);
+  withStore((store) => {
+    writeSetting(store, HUMAN, "issue_sync", "off");
+    writeSetting(store, HUMAN, "base_branch", "main");
+    const issue = (title: string, state: "open" | "closed" = "open") => {
+      made[title] = store.createIssue(HUMAN, { title, body: "" });
+      if (state === "closed") store.updateIssue(HUMAN, made[title]!, { state });
+      return made[title]!;
+    };
+    const centre = issue("Centre");
+    const link = (from: string, kind: "parent" | "blocked_by" | "duplicate_of", to: string, stage?: "validation") => store.linkIssues(from, kind, to, PLANNER, stage);
+    link(centre, "parent", issue("Its parent"));
+    for (const [title, state] of [["Sub one", "closed"], ["Sub two", "open"], ["Sub three", "closed"]] as const) link(issue(title, state), "parent", centre);
+    link(centre, "blocked_by", issue("Its blocker"), "validation");
+    link(issue("Waits for it"), "blocked_by", centre);
+    link(centre, "duplicate_of", issue("Its original"));
+    link(issue("Its copy"), "duplicate_of", centre);
+    link(centre, "blocked_by", issue("Unlinked again"));
+    store.unlinkIssues(centre, "blocked_by", made["Unlinked again"]!, PLANNER);
+    issue("Plain");
+    issue("Target of a link");
+    pullRequest(store, 11, { feature_id: ids.featureId, checks: "failure" });
+    pullRequest(store, 12, { task_id: ids.taskId, draft: 1, checks: "pending" });
+    pullRequest(store, 13, { closes: [7], state: "merged", checks: "success" });
+    // Closes issue 17, whose number only ends like the mirrored issue's.
+    pullRequest(store, 14, { closes: [17], state: "closed" });
+  });
+  server = await spawnDashboard(project);
+}, 60_000);
+
+afterAll(() => {
+  server?.process.kill("SIGTERM");
+  rmSync(project, { recursive: true, force: true });
+});
+
+const get = async <T>(route: string): Promise<T> => {
+  const res = await fetch(new URL(`api/${route}`, server.url));
+  expect(res.status).toBe(200);
+  return (await res.json()) as T;
+};
+const detail = (id: string) => get<IssueDetail>(`issues/${id}`);
+
+async function edit(id: string, body: Row): Promise<{ status: number; body: Row }> {
+  const { token } = await get<{ token: string }>("token");
+  const { issue } = await detail(id);
+  const res = await fetch(new URL(`api/issues/${id}/edit`, server.url), {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-tmb-token": token },
+    body: JSON.stringify({ updated_at: issue.updated_at, ...body }),
+  });
+  return { status: res.status, body: (await res.json()) as Row };
+}
+
+async function page(id: string, actions: NewIssueAction[]): Promise<NewIssueView[]> {
+  const child = Bun.spawn([process.execPath, path.join(import.meta.dir, "new-issue-render.ts"), server.url, `#/issues/${id}`, JSON.stringify(actions)], { stdout: "pipe", stderr: "pipe" });
+  const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+  if (code !== 0) throw new Error(err);
+  return JSON.parse(out) as NewIssueView[];
+}
+
+const lastActor = (id: string) => withStore((store) => store.history(id).at(-1)!.actor);
+
+describe("what the sidebar shows", () => {
+  test("its sections stand in GitHub's order, then the record's own, and an empty one says None", async () => {
+    const [view] = await page(made["Plain"]!, [{ wait: "Participants" }]);
+    expect(Object.keys(view!.sections)).toEqual(["Assignees", "Labels", "Type", "Priority", "Milestone", "Relationships", "Development", "Participants", "Recorded By", "Id"]);
+    expect(view!.sections).toMatchObject({ Assignees: "AssigneesEditNone", Type: "TypeEditNone", Priority: "PriorityEditNone", Milestone: "MilestoneNone", Relationships: "RelationshipsAddNone" });
+    expect(view!.sections["Development"]).toBe("DevelopmentFeature BranchesNoneTasksNonePull RequestsNone");
+    expect(view!.selects).toBe(0);
+  });
+
+  test("the values the issue has, and each participant once by name", async () => {
+    const [view] = await page(ids.issueId, [{ wait: "Participants" }]);
+    const { sections } = view!;
+    expect(sections["Assignees"]).toContain("zax");
+    expect(sections["Labels"]).toContain("uidashboard");
+    expect(sections["Type"]).toContain("feature");
+    expect(sections["Priority"]).toContain("High");
+    expect(sections["Milestone"]).toContain(SEED.milestone);
+    expect(sections["Participants"]).toBe("ParticipantsplannerHUhuman");
+  });
+
+  test("each relationship as a link with its state, sub-issues closed of total in words, and no removed link", async () => {
+    const { relationships } = await detail(made["Centre"]!);
+    expect(relationships.links.map((l) => [l.kind, l.title, l.stage])).toEqual([["parent", "Its parent", null], ["blocked_by", "Its blocker", "validation"], ["duplicate_of", "Its original", null]]);
+    expect(relationships.linked.map((l) => [l.kind, l.title, l.state])).toEqual([
+      ["parent", "Sub one", "closed"],
+      ["parent", "Sub two", "open"],
+      ["parent", "Sub three", "closed"],
+      ["blocked_by", "Waits for it", "open"],
+      ["duplicate_of", "Its copy", "open"],
+    ]);
+    const [view] = await page(made["Centre"]!, [{ wait: "Participants" }]);
+    const text = view!.sections["Relationships"]!;
+    for (const part of ["ParentIts parentopen", "Sub-issues2 of 3 closed", "Sub oneclosed", "Blocked byIts blockerblocks validationopen", "BlocksWaits for itopen", "Duplicate ofIts originalopen", "DuplicatesIts copyopen"]) expect(text).toContain(part);
+    expect(text).not.toContain("Unlinked again");
+  });
+
+  test("the pull requests of its feature branches and tasks, with state and checks in words", async () => {
+    const [view] = await page(ids.issueId, [{ wait: "Participants" }]);
+    expect(view!.sections["Development"]).toContain("Pull Requestso/r#11openchecks failedo/r#12draftchecks pending");
+  });
+
+  test("a mirrored issue shows the pull request that closes its number, and no other", async () => {
+    const { pull_requests } = await detail(ids.mirroredIssueId);
+    expect(pull_requests).toMatchObject([{ url: `https://${REMOTE}/pull/13`, state: "merged", draft: false, checks: "success" }]);
+  });
+
+  test("the choices hold the names the repo's issues are assigned to", async () => {
+    expect((await get<IssueOptions>("issues/new")).assignees).toEqual(["zax"]);
+  });
+});
+
+describe("what the Human changes there", () => {
+  test("assignees, labels, type and priority, each recorded as the Human's", async () => {
+    const id = made["Plain"]!;
+    const views = await page(id, [
+      { click: "Edit assignees" },
+      { menu: "Assignees", pick: "zax" },
+      { type: "Add a name", text: " mona " },
+      { click: "Save assignees" },
+      { wait: "mona" },
+      { click: "Edit labels" },
+      { menu: "Labels", pick: "area/tests" },
+      { click: "Save labels" },
+      { click: "Edit type" },
+      { menu: "Type", pick: "feature" },
+      { click: "Save type" },
+      { click: "Edit priority" },
+      { menu: "Priority", pick: "Urgent" },
+      { click: "Save priority" },
+      { click: "Edit priority" },
+    ]);
+    expect(views.at(-1)!.alerts).toEqual([]);
+    const { issue } = await detail(id);
+    expect(issue).toMatchObject({ assignees: ["zax", "mona"], labels: ["area/tests"], type: "feature", priority: "urgent" });
+    expect(lastActor(id)).toEqual(HUMAN);
+  });
+
+  test("a type and a priority go back to none, and an assignee is taken off", async () => {
+    const id = made["Its copy"]!;
+    expect((await edit(id, { type: "feature", priority: "low", assignees: ["zax", "mona"] })).status).toBe(200);
+    await page(id, [
+      { click: "Edit type" },
+      { menu: "Type", pick: "None" },
+      { click: "Save type" },
+      { click: "Edit priority" },
+      { menu: "Priority", pick: "None" },
+      { click: "Save priority" },
+      { click: "Edit assignees" },
+      { menu: "Assignees", pick: "zax" },
+      { click: "Save assignees" },
+      { click: "Edit assignees" },
+    ]);
+    expect((await detail(id)).issue).toMatchObject({ type: null, priority: null, assignees: ["mona"] });
+  });
+
+  test("a refused change says the engine's reason in that section and keeps the choice", async () => {
+    // Its own labels are outside the project's list, so any changed list that keeps them is refused.
+    const before = (await detail(ids.issueId)).issue;
+    const view = (await page(ids.issueId, [{ click: "Edit labels" }, { menu: "Labels", pick: "area/tests" }, { click: "Save labels" }, { wait: "the labels are refused" }])).at(-1)!;
+    expect(view.sections["Labels"]).toContain("the labels are refused and nothing was written");
+    expect(view.sections["Labels"]).toContain("ui, dashboard, area/tests");
+    expect((await detail(ids.issueId)).issue).toEqual(before);
+  });
+
+  test("a mirrored issue's labels are refused with what to do instead", async () => {
+    const refused = await edit(ids.mirroredIssueId, { priority: "high" });
+    expect(refused.status).toBe(409);
+    expect(refused.body.message).toContain("change them on the remote");
+  });
+
+  test("a link found by title is added and removed, as the Human", async () => {
+    const id = made["Plain"]!;
+    const views = await page(id, [
+      { click: "Add a relationship" },
+      { menu: "Relationship", pick: "Blocked by" },
+      { menu: "Blocked stage", pick: "Integration" },
+      { type: "Search issues by title", text: "target of" },
+      { click: "Target of a linkopen" },
+      { wait: "blocks integration" },
+    ]);
+    expect(views.at(-1)!.sections["Relationships"]).toContain("Blocked byTarget of a linkblocks integrationopen");
+    expect((await detail(id)).relationships.links).toMatchObject([{ kind: "blocked_by", id: made["Target of a link"], stage: "integration" }]);
+    const link = withStore((store) => store.getIssue(id)!.links.find((l) => l.targetId === made["Target of a link"])!);
+    expect(lastActor(link.id)).toEqual(HUMAN);
+
+    await page(id, [{ click: "Remove blocked by Target of a link" }, { wait: "RelationshipsAddNone" }]);
+    expect((await detail(id)).relationships.links).toEqual([]);
+    expect(withStore((store) => store.history(link.id)).map((event) => event.actor)).toEqual([HUMAN, HUMAN]);
+  });
+
+  test("a parent and a duplicate-of are added and removed through the edit route", async () => {
+    const id = made["Sub two"]!;
+    const target = made["Target of a link"]!;
+    expect((await edit(id, { link: [{ kind: "duplicate_of", target }, { kind: "parent", target }] })).status).toBe(200);
+    expect((await detail(id)).relationships.links.filter((l) => l.id === target).map((l) => l.kind).sort()).toEqual(["duplicate_of", "parent"]);
+    expect((await edit(id, { unlink: [{ kind: "duplicate_of", target }, { kind: "parent", target }] })).status).toBe(200);
+    expect((await detail(id)).relationships.links.map((l) => l.title)).toEqual(["Centre"]);
+  });
+
+  test("a link the engine refuses says why and keeps the search", async () => {
+    const view = (
+      await page(made["Its blocker"]!, [
+        { click: "Add a relationship" },
+        { menu: "Relationship", pick: "Blocked by" },
+        { type: "Search issues by title", text: "centre" },
+        { click: "Centreopen" },
+        { wait: "two issues never block each other" },
+      ])
+    ).at(-1)!;
+    expect(view.alerts.join()).toContain("two issues never block each other");
+    expect(view.values["Search issues by title"]).toBe("centre");
+    expect((await detail(made["Its blocker"]!)).relationships.links).toEqual([]);
+  });
+});
+
+test("a feature branch tmb found merged itself shows its newest pull request as merged", async () => {
+  withStore((store) => store.updateFeature(PLANNER, ids.featureId, { state: "merged" }));
+  expect((await detail(ids.issueId)).pull_requests.map((p) => [p.url.split("/").at(-1), p.state])).toEqual([["11", "merged"], ["12", "open"]]);
+});

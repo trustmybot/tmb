@@ -22,7 +22,7 @@ export type TreeArea = { name: string; purpose: string; parent: string | null; s
 export type TreeResult = { path: string; functions: number; children: TreeChild[]; edges: TreeEdge[]; areas: TreeArea[]; languages: LanguageCount[] };
 
 /** The kinds of a proven edge between two files: the call edges and imports. */
-export type FileEdgeKind = "calls" | "imports" | "runs" | "sources" | "instantiates";
+export type FileEdgeKind = "calls" | "imports" | "runs" | "sources" | "instantiates" | "references";
 
 /** `src` and `dst` index `files`; `weight` counts the proven edges of `kind` from one file to the other. */
 export type FileGraphEdge = { src: number; dst: number; kind: FileEdgeKind; weight: number };

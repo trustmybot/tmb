@@ -97,7 +97,7 @@ describe("each building block draws from its props alone, every value and label 
         label: "bun test is the slowest check",
         valueLabel: "p95",
         items: [
-          { key: "test", label: "bun test", value: 42, marker: { label: "p50", value: 30 } },
+          { key: "test", label: "bun test", value: 42, marker: { label: "p50", value: 30 }, basis: "on 12 runs" },
           { key: "lint", label: "lint", value: 7 },
         ],
       }),
@@ -105,9 +105,11 @@ describe("each building block draws from its props alone, every value and label 
     const text = words(markup);
     for (const label of ["bun test", "p95 42 · p50 30", "lint", "p95 7"]) expect(text).toContain(label);
     expect(markup).toContain('data-marker="p50"');
+    expect(markup).toContain('aria-label="bun test: p95 42 · p50 30, on 12 runs"');
+    expect(markup).toContain(">on 12 runs</text>");
   });
 
-  test("Histogram: bucket counts in words, and p50, p95 and max each with an arrow and a label", () => {
+  test("Histogram: bucket counts in words, and each marked value with an arrow and a label", () => {
     const markup = html(
       createElement(Histogram, {
         label: "Most runs end within a minute",
@@ -116,15 +118,17 @@ describe("each building block draws from its props alone, every value and label 
           { from: 30, to: 60, count: 5 },
           { from: 60, to: 120, count: 1 },
         ],
-        p50: 20,
-        p95: 70,
-        max: 110,
+        markers: [
+          { label: "median", value: 20 },
+          { label: "p90", value: 70 },
+          { label: "far", value: 500 },
+        ],
         noun: (n: number) => (n === 1 ? "run" : "runs"),
       }),
     );
     const text = words(markup);
-    for (const label of ["0 to 30: 12 runs", "30 to 60: 5 runs", "60 to 120: 1 run", "p50 20", "p95 70", "max 110"]) expect(text).toContain(label);
-    for (const key of ["p50", "p95", "max"]) expect(markup).toMatch(new RegExp(`data-marker="${key}"[^]*?<path d="M`));
+    for (const label of ["0 to 30: 12 runs", "30 to 60: 5 runs", "60 to 120: 1 run", "median 20", "p90 70", "far 500"]) expect(text).toContain(label);
+    for (const key of ["median", "p90", "far"]) expect(markup).toMatch(new RegExp(`data-marker="${key}"[^]*?<path d="M`));
   });
 
   test("Histogram's marker labels never overlap, however close their values", () => {
@@ -158,6 +162,8 @@ describe("each building block draws from its props alone, every value and label 
     const measured = html(createElement(RateTile, { title: "First-pass rate", numerator: 3, denominator: 4, of: "tasks", did: "passed their first review" }));
     expect(words(measured)).toContain("75%");
     expect(words(measured)).toContain("3 of 4 tasks passed their first review");
+    const few = html(createElement(RateTile, { title: "First-pass rate", numerator: 3, denominator: 4, of: "tasks", did: "passed", few: "few tasks" }));
+    expect(words(few)).toContain("3 of 4 tasks passed, few tasks");
     const empty = html(createElement(RateTile, { title: "First-pass rate", numerator: 0, denominator: 0, of: "tasks", did: "passed their first review" }));
     expect(words(empty)).toContain("not measured");
     expect(words(empty)).not.toContain("%");
@@ -227,6 +233,20 @@ describe("series are told apart by pattern and word, not by colour alone", () =>
     expect(markup.match(/data-segment=/g)).toHaveLength(MAX_LEGEND_ENTRIES);
     expect(new Set([...markup.matchAll(/data-pattern="([^"]+)"/g)].map((m) => m[1])).size).toBe(MAX_LEGEND_ENTRIES);
     expect(markup).toMatch(/data-segment="other"[^]*?>other<[^]*?>3 \(30%\)</);
+  });
+
+  test("asked for every series, a chart and its legend name each one, no two with the same fill, and fold none", () => {
+    const count = MAX_LEGEND_ENTRIES * 3;
+    const many: Series[] = Array.from({ length: count }, (_, i) => ({ key: `s${i}`, label: `model ${i}` }));
+    const fills = (markup: string) => new Set([...markup.matchAll(/<pattern[^>]*?data-pattern="([^"]+)"(?: data-pattern-scale="(\d+)")?/g)].map((m) => `${m[1]} ${m[2] ?? 1}`));
+    const chart = html(createElement(ColumnChart, { label: "x", series: many, categories: [{ key: "d", label: "Dec 1", values: Object.fromEntries(many.map((s) => [s.key, 1])) }], everySeries: true }));
+    expect(fills(chart).size).toBe(count);
+    expect(chart).toContain(`aria-label="Dec 1, model ${count - 1}: 1"`);
+    expect(chart).not.toContain("other");
+    const legend = html(createElement(Legend, { entries: many.map((series) => ({ series })), everySeries: true }));
+    expect(legend.match(/data-series=/g)).toHaveLength(count);
+    expect(fills(legend).size).toBe(count);
+    expect(legend).not.toContain("more");
   });
 
   test("two series of one chart differ in the markup by their pattern and their legend word", () => {
