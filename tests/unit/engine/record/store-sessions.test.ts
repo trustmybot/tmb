@@ -11,6 +11,7 @@ import { decide, openProjectStore, projectDbPath, writeSetting } from "../../../
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { version } from "../../../../src/engine/platform/index.ts";
 import { type Actor, ActorError, type Store, openStore } from "../../../../src/engine/record/index.ts";
+import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { git } from "../../../lib/git.ts";
@@ -395,4 +396,29 @@ describe("incremental session usage", () => {
     expect(s.sessions.recordUsage("host-a", "missing", [usage(999)])).toBe(false);
     expect(s.endSession("host-a", "abc", null)).toBe(true);
   });
+});
+
+test("resumed legacy Codex usage redistributes the baseline without counting it twice", () => {
+  const s = (store = openTestStore());
+  const id = s.openSession({ host: "codex", hostSessionId: "legacy", role: "planner" });
+  const usage = (model: string, n: number) => ({ model, inputTokens: n, outputTokens: n, cacheReadTokens: n, cacheWriteTokens: n });
+  const db = new Database(dbPath);
+  try {
+    new EventLog(db).update({ kind: "agent", role: "planner", host: "codex", session: id }, "session", id, { cost: [usage("B", 100)] });
+  } finally {
+    db.close();
+  }
+  s.endSession("codex", "legacy");
+  s.openSession({ host: "codex", hostSessionId: "legacy", role: "planner" });
+  expect(s.sessions.recordUsage("codex", "legacy", [usage("A", 30), usage("B", 60)])).toBe(false);
+  expect(s.sessionOf("codex", "legacy")!.cost).toEqual([usage("B", 100)]);
+  s.sessions.recordUsage("codex", "legacy", [usage("A", 40), usage("B", 60)]);
+  expect(s.sessions.recordUsage("codex", "legacy", [usage("A", 40), usage("B", 60)])).toBe(false);
+  expect(s.sessions.recordUsage("codex", "legacy", [usage("A", 30), usage("B", 50)])).toBe(false);
+  s.sessions.recordUsage("codex", "legacy", [usage("A", 40), usage("B", 65)]);
+  expect(s.sessionOf("codex", "legacy")!.cost).toEqual([usage("A", 40), usage("B", 65)]);
+  s.rebuildProjections();
+  expect(s.sessionOf("codex", "legacy")!.cost).toEqual([usage("A", 40), usage("B", 65)]);
+  const deltas = s.history(id).flatMap((event) => (event.data.usage_delta ?? []) as ReturnType<typeof usage>[]);
+  expect(deltas.map(({ model, inputTokens, cacheReadTokens }) => [model, inputTokens, cacheReadTokens])).toEqual([["B", 5, 5]]);
 });

@@ -95,6 +95,25 @@ function reconcileUsage(previous: ModelUsage[] | null, measured: ModelUsage[] | 
   return { cost: [...models.values()].sort((a, b) => a.model.localeCompare(b.model)), delta: [...increments.values()] };
 }
 
+/** Redistribute an untimed Codex balance across models only when the full reading covers it. */
+function legacyCodexBaseline(previous: ModelUsage[] | null, measured: ModelUsage[] | null | undefined): ModelUsage[] | null {
+  if (previous?.length !== 1 || !measured || measured.length < 2) return null;
+  const legacy = previous[0]!;
+  if (legacy.firstUsedAt !== undefined || legacy.lastUsedAt !== undefined || !measured.some((usage) => usage.model === legacy.model)) return null;
+  if (new Set(measured.map((usage) => usage.model)).size !== measured.length) return null;
+  if (TOKEN_COUNTS.some((key) => measured.some((usage) => !Number.isFinite(usage[key]) || usage[key] < 0) || measured.reduce((sum, usage) => sum + usage[key], 0) < legacy[key])) return null;
+  const ordered = [...measured].sort((a, b) => Number(b.model === legacy.model) - Number(a.model === legacy.model));
+  const remaining = { ...legacy };
+  return ordered.map((usage) => {
+    const baseline: ModelUsage = { model: usage.model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    for (const key of TOKEN_COUNTS) {
+      baseline[key] = Math.min(remaining[key], usage[key]);
+      remaining[key] -= baseline[key];
+    }
+    return baseline;
+  }).filter((usage) => TOKEN_COUNTS.some((key) => usage[key] > 0));
+}
+
 export class SessionRepository {
   constructor(private readonly log: EventLog) {}
 
@@ -128,12 +147,18 @@ export class SessionRepository {
     return this.log.transaction(() => {
       const held = this.sessionOf(host, hostSessionId);
       if (held === null || (!end && held.endedAt !== null)) return false;
-      const merged = reconcileUsage(held.cost, cost);
+      const legacyCandidate = host === "codex" && held.cost?.length === 1 && held.cost[0]?.firstUsedAt === undefined && held.cost[0]?.lastUsedAt === undefined
+        && (cost?.length ?? 0) > 1 && !this.log.history(held.id).some((event) => Array.isArray(event.data.usage_delta));
+      const baseline = legacyCandidate ? legacyCodexBaseline(held.cost, cost) : null;
+      const merged = legacyCandidate && baseline === null
+        ? { cost: held.cost!, delta: [] }
+        : reconcileUsage(baseline ?? held.cost, cost);
       const ending = end && held.endedAt === null;
-      if (!ending && merged.delta.length === 0) return false;
+      if (!ending && merged.delta.length === 0 && baseline === null) return false;
       this.log.update(sessionActor(held), "session", held.id, {
         ...(ending ? { ended_at: nowIso() } : {}),
-        ...(merged.delta.length === 0 ? {} : { cost: merged.cost, usage_delta: merged.delta }),
+        ...(baseline !== null || merged.delta.length > 0 ? { cost: merged.cost } : {}),
+        ...(merged.delta.length > 0 ? { usage_delta: merged.delta } : {}),
       });
       return true;
     });
