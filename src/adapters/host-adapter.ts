@@ -6,7 +6,7 @@ import type { FeedbackEnv, ModelAdvice, ModelUsage, ProjectSkillHost, QuestionUi
 export type HostDetection = { readonly installed: boolean; readonly version?: string };
 
 /** A file of tmb's the Human edited since tmb wrote it: its path from the project folder, and whether this version still ships it. */
-export type HostFileConflict = { readonly file: string; readonly shipped: boolean };
+export type HostFileConflict = { readonly file: string; readonly shipped: boolean; readonly host?: string };
 
 /** What the host can do, so the engine can fall back or refuse where it cannot. */
 export type HostLimits = {

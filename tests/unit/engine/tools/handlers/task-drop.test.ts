@@ -121,6 +121,22 @@ describe("task_abandon", () => {
     expect(taskDrop(store, HUMAN, { id: started.id, reason: "nobody will finish it" }, context()).brief.state).toBe("abandoned");
   });
 
+  test("a worker can abandon only the task named by its own open run", () => {
+    const mine = taskStart(store, PLANNER, spec(), context());
+    const theirs = taskStart(store, PLANNER, spec({ files: ["src/b"] }), context());
+    const run = store.appendRun(WORKER, { taskId: mine.id, role: "worker" });
+    store.appendRun({ ...WORKER, host: "host-b" }, { taskId: theirs.id, role: "worker" });
+
+    const history = store.history(theirs.id);
+    expect(refusal(() => taskDrop(store, WORKER, { id: theirs.id, reason: "wrong" }, context())).code).toBe("refused");
+    expect(store.history(theirs.id)).toEqual(history);
+    expect(store.getTask(theirs.id)!.state).toBe("in_progress");
+    expect(existsSync(theirs.worktree)).toBe(true);
+    expect(store.getRun(run)!.outcome).toBeNull();
+
+    expect(taskDrop(store, WORKER, { id: mine.id, reason: "wrong" }, context()).brief.state).toBe("abandoned");
+  });
+
   test("a reason is required, and only a task in progress or in review is abandoned", async () => {
     const started = taskStart(store, PLANNER, spec(), context());
     expect(refusal(() => taskDrop(store, PLANNER, { id: started.id }, context())).code).toBe("invalid_input");

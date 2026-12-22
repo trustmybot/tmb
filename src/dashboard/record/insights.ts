@@ -153,7 +153,9 @@ export function measureChange(measure: Pick<CompareMeasure, "unit" | "better">, 
   const direction = amount > 0 ? "up" : amount < 0 ? "down" : "flat";
   const threshold = rate ? CHANGE_THRESHOLDS.points : CHANGE_THRESHOLDS.percent;
   let word: ChangeWord = "about the same";
-  if (Math.abs(amount) > threshold) {
+  const inputScale = Math.max(Math.abs(before), Math.abs(after));
+  const tolerance = Number.EPSILON * inputScale * 100 / (rate ? 1 : Math.abs(before));
+  if (Math.abs(amount) - threshold > tolerance) {
     if (measure.better === "none") word = amount > 0 ? "up" : "down";
     else word = (amount > 0) === (measure.better === "higher") ? "better" : "worse";
   }

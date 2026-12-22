@@ -11,6 +11,7 @@ import path from "node:path";
 import { writeSettings } from "../lib/config.ts";
 import type { FeatureSummary, TaskCloseResult } from "../../src/engine/index.ts";
 import { callAnswer, callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
+import { pointGithubOrigin } from "../lib/github-stand-in.ts";
 import { fakeGh } from "../lib/fake-gh.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -148,6 +149,7 @@ describe("a project with no remote ends with a local merge by the Human", () => 
       const origin = `${project}-origin.git`;
       git(scratch, "init", "-q", "--bare", origin);
       git(project, "remote", "add", "origin", origin);
+      pointGithubOrigin(project, git);
       const opened = await callAnswer(client, "task_pr", { id: later.id, title: "Add four" });
       expect(opened).toMatchObject({ url: PR, localMerge: null });
       expect(git(project, "ls-remote", "origin", later.branch)).toContain(opened.commit);

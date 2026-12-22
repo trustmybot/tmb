@@ -98,8 +98,8 @@ At the first session the planner fills the settings init left empty ([Onboarding
 
 `tmb init` asks nothing and never waits for input, on a terminal or not.
 
-- **It looks for Claude Code.** Without it, init stops, says it needs Claude Code and changes nothing.
-- **It wires tmb into Claude Code** ([Settings](#settings) lists what it writes) and records the host and its role in `host_roles`. It sets no other setting: a setting stored before is kept, and the rest stay empty.
+- **It detects supported hosts.** With none installed, init stops before making changes. See the [first-session steps](../architecture/ADAPTERS.md#what-a-host-needs-before-its-first-session) for each host.
+- **It configures all installed supported hosts by default** and records each role in `host_roles`. Existing settings are kept.
 - **It takes three flags:**
 
   | Flag | Does |
@@ -107,8 +107,8 @@ At the first session the planner fills the settings init left empty ([Onboarding
   | `--host <id>` | The host to wire. One host per run. |
   | `--add-push-gate` | Adds tmb's one line first in a pre-push hook another tool owns. Without it tmb leaves that hook alone, prints the line to add, and the push gate is off in that repo. |
   | `--role <planner\|reviewer>` | The role this host's main agent takes in the project. Without it, a host keeps its stored role, and a new one is the planner. |
-- **It ends by printing the settings and the next steps:** the command that starts Claude Code in this folder and what to send first. The last line says which settings are still empty and how they get filled, or, with every setting stored, how to change them: ask the planner, or edit `.tmb/config.toml`. With no branching strategy stored, it says that none is set, that the planner applies one at the first session, and that no task starts until it is. The commands are coloured as in [Help and mistyped commands](#help-and-mistyped-commands).
-- **Run again, it replaces what an earlier tmb wrote** and takes out what this version no longer uses: tmb's role files for roles that no longer exist, and tmb's hooks under an event they no longer use. Your own entries stay.
+- **It ends by printing the settings and the next steps:** the command that starts each selected host in this folder and what to send first. The last line says which settings are still empty and how they get filled, or, with every setting stored, how to change them: ask the planner, or edit `.tmb/config.toml`. With no branching strategy stored, it says that none is set, that the planner applies one at the first session, and that no task starts until it is. The commands are coloured as in [Help and mistyped commands](#help-and-mistyped-commands).
+- **When you explicitly select a host again, init refreshes its managed files** and takes out what this version no longer uses: tmb's role files for roles that no longer exist, and tmb's hooks under an event they no longer use. Your own entries stay.
 - **It keeps a tmb file you edited, and then exits 1.** It writes everything else, and `.tmb/init-conflicts.log` names each such file, one line each: its path, whether this version still ships it, and how to settle it. Delete the file and run `tmb init --host <host>` again (a plain `tmb init` skips a host already set up) to take tmb's version back, or delete tmb's marker line to keep it as yours; tmb then never touches it. The last line names the log, which the planner reads and asks you about. The session start names the files too, while the log holds any. With no such file, init exits 0 and deletes the log ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
 
 ### One repo or a workspace of several
@@ -169,7 +169,7 @@ While none is set, tmb refuses to start a task. In an unattended run the planner
 
 The keys, and where they are kept, are in [CONFIG.md](../architecture/CONFIG.md). Init prints the settings in force, and `tmb config` shows them later.
 
-`tmb init` also:
+The following example shows what `tmb init` writes for Claude Code. Other [host adapters](../architecture/ADAPTERS.md) use their own files.
 
 - Creates the project's record, `.tmb/trajectory.db`, which holds issues, notes and decisions.
 - Registers tmb's tool server in the project's `.mcp.json` as `tmb`, keeping any other servers. It enables the server in `.claude/settings.local.json` so Claude Code loads it without asking.
@@ -357,7 +357,7 @@ The planner records work through tmb's tools: issues and notes, feature branches
 | `tmb feature brief <name>` | Show a feature branch's tip, its tasks, reviews and waivers |
 | `tmb feature waive <name> --reason <text>` | Waive the review of a feature branch at its tip. The Human only, on a terminal: it asks you to type yes. |
 | `tmb task waive <id> --reason <text>` | Waive the review of a task on its own branch (GitHub Flow, trunk-based) at its commit. The Human only, on a terminal: it asks you to type yes. |
-| `tmb graph map\|find\|symbol\|scope\|concepts\|areas` | Look things up in the code graph ([Code graph lookups](#code-graph-lookups)) |
+| `tmb graph map\|find\|symbol\|scope\|concepts\|areas\|stats\|edges\|unresolved\|dead\|duplicates\|impact\|tests-for\|path` | Look things up in the code graph ([Code graph lookups](#code-graph-lookups)) |
 | `tmb index [--rebuild] [--repo <name>]` | Bring the code graph up to date, or build it again from nothing; in a workspace, `--repo` builds only the repo it names. It installs the pinned tool of each detected language the machine has no copy of, unless installs are off in `tools.json`; a lookup never does. It prints how many files could not be parsed and how many imports of the repo's own code link to no file |
 | `tmb dashboard [--port <n>] [--project <dir>]` | Open the dashboard, a local web page over the record |
 
@@ -367,7 +367,7 @@ Add `--json` to any of them but `tmb sync` and `tmb dashboard` for JSON output. 
 
 The code graph comes from the [@trustmybot/code-graph](https://github.com/trustmybot/code-graph) package; its [design](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md) says how it is built and what each lookup answers.
 
-`tmb graph` reads the project's files with their summaries (`map`), where a name lives (`find`), what calls it (`symbol`), a draft of a task's files (`scope`), the recorded concepts (`concepts`), and the project's areas with the files in no area (`areas`).
+`tmb graph` reads the project's files with their summaries (`map`), where a name lives (`find`), what calls it (`symbol`), a draft of a task's files (`scope`), the recorded concepts (`concepts`), and the project's areas with the files in no area (`areas`). Inspect the index with `stats`, calls between areas with `edges` and unresolved calls with `unresolved`. Look for unused or repeated code with `dead` and `duplicates`. Use `impact`, `tests-for` and `path` to trace callers, related tests and call paths.
 
 | Flag | Does |
 |---|---|
@@ -390,7 +390,7 @@ A task's close goes through these steps, whoever closes it, and a refusal at any
 | The commit | The worktree has uncommitted changes, or no commit past the point it was cut from | |
 | The checks: the project's, then the task's own, one after another in the worktree, 10 minutes each | A check fails, or the task has no checks at all | The command, and the end of its output |
 | The fast-forward merge: the feature branch moves to the task's commit. If another task was merged first, tmb rebases the task onto the new tip and runs every check again on the rebased commit | The rebase conflicts, a check fails, or a checkout of the feature branch has uncommitted changes | The conflicting paths, or the failing command |
-| The push of the feature branch to `origin`, never forced | Never: a failed push does not reopen the task | Whether the push went through, failed with git's message, or was skipped because there is no `origin` |
+| The backup push to `origin`, with a [lease exception after a squash merge](../flows/3_GIT.md#a-feature-branch-is-never-rewritten) | Never: a failed push does not reopen the task | Whether the push went through, failed with git's message, or was skipped because a pull request is open or there is no `origin` |
 
 - Every check run is recorded with its start, its end, each command's exit code and the end of its output.
 - If the feature branch is checked out somewhere, tmb moves it there too.
@@ -471,7 +471,7 @@ tmb uninstall
 
 The agents work through tmb's tool server, registered as `tmb`. Each call is gated by the caller's role and its [permissions](#roles-and-their-permissions).
 
-**A subagent role is offered only the tools its permissions allow.** Its agent file denies every tmb tool it can never call, read from the same permission table as the gate. Example: the worker keeps `task_brief`, `task_close` and the `code_graph_` lookups, and does not see `feature_pr` or `feature_review`. The planner is the session itself, so it sees every tool, and the gate still decides each call. Edge cases:
+**The permission gate checks every call.** Tool visibility depends on the host. Codex role files supply instructions and model settings without a tool deny list. In Claude Code, the role's agent file denies every tmb tool it can never call, read from the same permission table as the gate. Example: the worker keeps `task_brief`, `task_close` and the `code_graph_` lookups, and does not see `feature_pr` or `feature_review`. The planner is the main session. For Claude Code's agent files:
 - A tool whose permission depends on its input, such as `settings_set`, stays listed when the role holds any permission it can need.
 - A grant or revoke rewrites the agent files at once, through `team_role_change` or `tmb role grant` and `tmb role revoke`. A grant or revoke that changes nothing leaves them as they are.
 
@@ -498,7 +498,7 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 | `rules_` | `rules_scan`, `rules_merge` |
 | `paper_` | `paper_scan`, `paper_evaluate` |
 | `team_` | `team_role_list`, `team_role_create`, `team_role_change`, `team_role_delete` |
-| `code_graph_` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`, `code_graph_diff`, `code_graph_feedback`, `code_graph_area_list`, `code_graph_area_remove`, `code_graph_area_set`, `code_graph_concept_list`, `code_graph_concept_set`, `code_graph_database_list`, `code_graph_database_diagram`, `code_graph_database_remove`, `code_graph_database_set` |
+| `code_graph_` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`, `code_graph_stats`, `code_graph_unresolved`, `code_graph_dead`, `code_graph_duplicates`, `code_graph_impact`, `code_graph_tests_for`, `code_graph_path`, `code_graph_diff`, `code_graph_feedback`, `code_graph_area_list`, `code_graph_area_remove`, `code_graph_area_set`, `code_graph_concept_list`, `code_graph_concept_set`, `code_graph_database_list`, `code_graph_database_diagram`, `code_graph_database_remove`, `code_graph_database_set` |
 | `skill_` | `skill_eval`, `skill_eval_report` |
 | `feedback_` | `feedback_draft`, `feedback_send` |
 | `doc` | `doc`, one tool whose `action` is `add`, `update`, `retire` or `list` |

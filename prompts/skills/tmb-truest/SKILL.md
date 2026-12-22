@@ -15,10 +15,10 @@ With GitHub Flow or trunk-based development every task is cut from the base bran
 Write the spec with the tmb-planning skill.
 Call MCP tool: `task_start`
 Parameters: the spec's fields, no feature branch
-Wait for: the task id and the brief's `task_id=<id>` line. Start the worker with that line at the head of its prompt.
+Wait for: the task id and the brief's `task_id=<id>` line. For code, start the worker with that line at the head of its prompt. For docs, write the change yourself in its worktree with tmb-docs.
 
-### Step 2: The worker closes it
-The worker calls `task_close` itself.
+### Step 2: Close the task
+For code the worker calls `task_close`. For docs you call it yourself.
 Wait for: the task waits in review at its commit; nothing is merged or pushed. Run tmb-planning's risk check on what the close showed (its close checkpoint).
 
 ### Step 3: Start the reviewer
@@ -28,7 +28,7 @@ With several tasks in review, call `task_list` with state `in_review`: tasks tha
 On a pass, judge the design fit against the task's `doc` in `task_brief` before Step 5.
 
 ### Step 4: On a fail
-The task reopens in the same worktree. Start a worker on it again with the blocking findings in its prompt; it closes again, and you go back to Step 3. After a second fail with no pass since, the gate refuses the worker until you record the root cause: Call MCP tool: `issue_note`, Parameters: issue_id, kind `decision`, body (the cause). Or replace the task (the tmb-recovery skill).
+The task reopens in the same worktree. For docs, fix the blocking findings yourself. For code, restart the worker with those findings in its prompt. Repeat Steps 2 and 3. After a second fail with no pass since, the gate refuses the worker until you record the root cause: Call MCP tool: `issue_note`, Parameters: issue_id, kind `decision`, body (the cause). Or replace the task (the tmb-recovery skill).
 
 ### Step 5: On a pass, open the pull request
 On a pass, or a waiver the Human recorded with `tmb task waive`, open it yourself without waiting to be asked. Run the product check and the risk check of the tmb-planning skill first, after a waiver too, and give the Human its delivery report with the link; when the pull request delivers only a slice, say which outcomes it leaves open.
@@ -56,7 +56,7 @@ Solution: back to Step 3: review the new patch.
 
 Error: `… Task <id> is open again for its worker; its close sends it back to review.`
 Cause: the base branch touched the same lines.
-Solution: back to Step 4, with the conflicting files in the worker's prompt.
+Solution: back to Step 4. Resolve the conflicts yourself for docs or name the conflicting files in the worker's prompt for code.
 
 Error: `the pull request of task <id> opens only after the reviewer passes it at <commit>, or the Human waives the review: …`
 Cause: the review did not pass.

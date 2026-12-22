@@ -22,6 +22,21 @@ export function fakeGh(dir: string, options: { answer?: string; url?: string } =
   const log = path.join(dir, "gh.log");
   mkdirSync(bin, { recursive: true });
   const answer = options.answer ?? `echo "${options.url ?? PULL_REQUEST_URL}"`;
-  writeFileSync(path.join(bin, "gh"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\n${answer}\n`, { mode: 0o755 });
+  const identity = path.join(bin, "identity.cjs");
+  writeFileSync(identity, `const [url, ...args] = process.argv.slice(2);
+const option = (name) => args[args.indexOf(name) + 1];
+console.log(JSON.stringify(/^https:\\/\\//.test(url) ? [{ url, baseRefName: option("--base"), headRefName: option("--head"), headRepository: { nameWithOwner: "example/project" } }] : []));
+`);
+  writeFileSync(path.join(bin, "gh"), `#!/bin/sh
+printf '%s\\n' "$*" >> '${log}'
+answer() {
+${answer}
+}
+if [ "$1 $2" = "pr list" ]; then
+  output=$(answer "$@") || exit $?
+  exec '${process.execPath}' '${identity}' "$output" "$@"
+fi
+answer "$@"
+`, { mode: 0o755 });
   return { bin, log };
 }

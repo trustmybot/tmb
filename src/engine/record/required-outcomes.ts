@@ -10,9 +10,9 @@ export type RequiredOutcomes = { met: string[]; unmet: string[]; removed: string
 
 const SECTION_HEADING = /^ {0,3}##[ \t]+Required outcomes[ \t]*$/;
 const SECTION_END = /^ {0,3}#{1,2}(?:[ \t]|$)/;
-const TASK_ITEM = /^[ \t]*[-*+][ \t]+\[([ xX])\][ \t]+(.*?)[ \t]*$/;
+const TASK_ITEM = /^[ \t]*(?:[-*+]|\d+[.)])[ \t]+\[([ xX])\][ \t]+(.*?)[ \t]*$/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
-const STRUCK_OUT = /^~~.*~~$/;
+const STRUCK_OUT = /^~~(?:(?!~~).)*~~$/;
 
 /** `lines` with each fenced code block, its fences included, blanked, so an example in a fence is neither a heading nor an item. */
 function outsideFences(lines: string[]): string[] {

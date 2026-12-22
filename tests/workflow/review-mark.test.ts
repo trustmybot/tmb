@@ -59,7 +59,7 @@ describe("a new commit has no mark until it is reviewed", () => {
     const bare = git(project, "config", "--get", "remote.origin.url");
     github.point(project);
     const issue = tool(project, "issue_create", { title: "Lines" }).id as string;
-    const client = await connect(project);
+    const client = await connect(project, "claude-code");
     const reviewAt = async (id: string, commit: string, verdict: "pass" | "fail") => {
       expect(startSubagent(project, "reviewer", `review_task=${id}`)).toBeNull();
       await callJson(client, "task_review", { id, commit, verdict, role: "reviewer", ...(verdict === "fail" ? { blocking: ["a.txt:1 shouts"] } : {}) });
