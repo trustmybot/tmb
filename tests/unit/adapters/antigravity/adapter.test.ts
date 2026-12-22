@@ -83,12 +83,30 @@ describe("the tool server", () => {
   test("setup on an empty project writes .agents/mcp_config.json with mcpServers.tmb, and a second setup changes nothing", () => {
     const lines = adapter.setup(dir, COMMAND);
     expect(lines).toContain("Created .agents/mcp_config.json with the tmb tool server.");
-    expect(readConfig()).toEqual({ mcpServers: { tmb: { command: COMMAND[0], args: ["mcp", "--host", "antigravity"] } } });
+    expect(readConfig()).toEqual({ mcpServers: { tmb: { command: COMMAND[0], args: ["mcp", "--host", "antigravity"], cwd: dir } } });
     expect(adapter.wiredCommand(dir)).toEqual(COMMAND);
 
     const after = snapshot(dir);
     expect(adapter.setup(dir, COMMAND)).toContain(".agents/mcp_config.json already registers the tmb tool server; nothing to add.");
     expect(snapshot(dir)).toEqual(after);
+  });
+
+  test("setup gives an entry without cwd, or with a stale one, the project folder, and keeps the Human's servers", () => {
+    const mine = { command: "my-server", cwd: "/elsewhere" };
+    const older = { command: COMMAND[0], args: ["mcp", "--host", "antigravity"] };
+    mkdirSync(path.join(dir, ".agents"));
+    for (const tmb of [older, { ...older, cwd: "/moved/from" }]) {
+      writeFileSync(configFile(), JSON.stringify({ mcpServers: { mine, tmb } }));
+      expect(adapter.wiredCommand(dir)).toEqual(COMMAND);
+      expect(adapter.setup(dir, COMMAND)).toContain("Registered the tmb tool server in .agents/mcp_config.json.");
+      expect(readConfig()).toEqual({ mcpServers: { mine, tmb: { ...older, cwd: dir } } });
+      expect(adapter.wiredCommand(dir)).toEqual(COMMAND);
+    }
+  });
+
+  test("the entry's cwd is absolute when setup gets a relative project folder", () => {
+    adapter.setup(path.relative(process.cwd(), dir), COMMAND);
+    expect(readConfig()).toMatchObject({ mcpServers: { tmb: { cwd: dir } } });
   });
 
   test("remove on a project setup made from nothing deletes exactly what setup created", () => {
@@ -108,7 +126,7 @@ describe("the tool server", () => {
     const before = snapshot(dir);
 
     expect(adapter.setup(dir, COMMAND)).toContain("Registered the tmb tool server in .agents/mcp_config.json.");
-    expect(readConfig()).toEqual({ mcpServers: { mine: { command: "my-server", args: ["--x"] }, tmb: { command: COMMAND[0], args: ["mcp", "--host", "antigravity"] } } });
+    expect(readConfig()).toEqual({ mcpServers: { mine: { command: "my-server", args: ["--x"] }, tmb: { command: COMMAND[0], args: ["mcp", "--host", "antigravity"], cwd: dir } } });
     expect(adapter.ownFiles(dir)).toEqual(expect.arrayContaining([".agents/agents/worker.md", ".agents/skills/tmb-planning/SKILL.md", ".agents/mcp_config.json"]));
 
     const lines = adapter.remove(dir);
