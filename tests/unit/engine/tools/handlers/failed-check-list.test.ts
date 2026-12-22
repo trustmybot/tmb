@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
-import { type Actor, pageFailedCheckWork, type Store } from "../../../../../src/engine/record/index.ts";
+import { type Actor, pageFailedCheckWork, type PassesAround, type Store } from "../../../../../src/engine/record/index.ts";
 import { type FailedCheckList, HandlerError, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { TaskHistory } from "../../../../../src/engine/tools/handlers/trail.ts";
 
@@ -60,6 +60,10 @@ const checksAt = (pullRequest: string, head_commit: string, checks: string) => s
 const fail = (pullRequest: string, remoteId: string, headCommit: string, endedAt: string | null = LATER, name = "test") =>
   store.recordFailedChecks(SYNCER, pullRequest, [{ remoteId, name, headCommit, conclusion: "failure", endedAt, url: `https://ci.example/${remoteId}` }]);
 
+const idOf = (remoteId: string) => pageFailedCheckWork(store, { limit: 100, offset: 0 }).checks.find((each) => each.check.remoteId === remoteId)!.check.id;
+const passes = (remoteId: string, found: Partial<PassesAround>) => store.failedChecks.recordPasses(SYNCER, idOf(remoteId), { nextPass: null, lastPass: null, noPass: false, ...found });
+const move = (pullRequest: string, state: "merged" | "closed") => store.mirror.updateMirrored(SYNCER, "pull_request", pullRequest, { remote_id: `R${pullRequest}`, state });
+
 describe("the tasks a failed check may come from", () => {
   test("with nothing known to have passed, every task folded by the failing commit; a later fold is left out", () => {
     const { feature, pullRequest } = branch();
@@ -83,6 +87,23 @@ describe("the tasks a failed check may come from", () => {
     expect(candidates("CR1")).toEqual([b.task]);
     expect(candidates("CR2")).toEqual([b.task, c.task]);
     expect(only("CR2").passedAt).toBe("aaa");
+  });
+
+  test("this check's own last pass narrows them, though the pull request's result as a whole never passed; one on a commit tmb did not make leaves them to that result", () => {
+    const { feature, pullRequest } = branch();
+    const a = fold(feature, "aaa");
+    checksAt(pullRequest, "aaa", "failure");
+    const b = fold(feature, "bbb");
+    fail(pullRequest, "CR1", "bbb");
+    expect(candidates("CR1")).toEqual([a.task, b.task]);
+    passes("CR1", { lastPass: { commit: "zzz", at: LATER } });
+    expect(candidates("CR1")).toEqual([a.task, b.task]);
+    passes("CR1", { lastPass: { commit: "aaa", at: LATER } });
+    expect(only("CR1")).toMatchObject({ passedAt: "aaa", lastPass: { commit: "aaa", at: LATER }, mayComeFrom: [{ task: b.task }] });
+    expect(only("CR1").mayComeFrom).toHaveLength(1);
+    // Passed and then failed on one commit: no task came between.
+    passes("CR1", { lastPass: { commit: "bbb", at: LATER } });
+    expect(only("CR1")).toMatchObject({ passedAt: "bbb", mayComeFrom: [] });
   });
 
   test("a merge of the base branch is its own tip: a failure on it after a pass has no candidate, and says what passed", () => {
@@ -267,6 +288,61 @@ describe("whose a failed check is, apart from whether it is linked", () => {
 
   test("null with no account set, but for what tmb opened", () => {
     expect(ours()()).toEqual({ tmb: true, account: null, other: null, unnamed: null });
+  });
+});
+
+describe("how it ended, and where else the same check is red", () => {
+  test("fixed, rerun, open, merged red and closed, and null while the last read of an ended pull request is still to come", () => {
+    const { pullRequest } = branch();
+    for (const id of ["later", "same", "none"]) fail(pullRequest, id, "aaa");
+    passes("later", { nextPass: { commit: "bbb", at: LATER } });
+    passes("same", { nextPass: { commit: "aaa", at: LATER } });
+    expect(["later", "same", "none"].map((id) => only(id).ending)).toEqual(["fixed", "rerun", "open"]);
+    expect(only("later").nextPass).toEqual({ commit: "bbb", at: LATER });
+    move(pullRequest, "merged");
+    expect(["later", "none"].map((id) => only(id).ending)).toEqual(["fixed", null]);
+    passes("none", { noPass: true });
+    expect(only("none").ending).toBe("merged_red");
+    move(pullRequest, "closed");
+    expect(only("none").ending).toBe("closed");
+  });
+
+  test("the other pull requests on which it was merged red or is still red, newest first, each once, with how many there are", () => {
+    const day = (number: number) => `2026-12-${String(number).padStart(2, "0")}T00:00:00Z`;
+    const red = (number: number, remoteId: string, name = "native") => {
+      const { pullRequest } = branch(number);
+      fail(pullRequest, remoteId, `c${number}`, day(number), name);
+      return pullRequest;
+    };
+    for (const number of [1, 2, 3, 4, 5, 6]) {
+      move(red(number, `R${number}`), "merged");
+      passes(`R${number}`, { noPass: true });
+    }
+    const open = red(7, "R7");
+    fail(open, "R7b", "c7b", day(8), "native");
+    red(9, "R9");
+    // None of these repeats it: another check, one fixed, one closed unmerged, and one open with no work of tmb's.
+    red(10, "R10", "lint");
+    red(11, "R11");
+    passes("R11", { nextPass: { commit: "ok", at: LATER } });
+    move(red(12, "R12"), "closed");
+    passes("R12", { noPass: true });
+    fail(foreign(13, "octocat"), "R13", "c13", day(13), "native");
+
+    const { repeats } = only("R9");
+    expect(repeats.total).toBe(7);
+    expect(repeats.pullRequests.map((each) => [each.pullRequest, each.ending])).toEqual([[url(7), "open"], ...[6, 5, 4, 3].map((number) => [url(number), "merged_red"])]);
+    expect(repeats.pullRequests[0]).toMatchObject({ failedCheck: idOf("R7b"), endedAt: day(8) });
+    expect(only("R10").repeats).toEqual({ total: 0, pullRequests: [] });
+  });
+
+  test("a pull request of another repo is no repeat", () => {
+    fail(branch(1).pullRequest, "R1", "aaa");
+    const repo_id = store.mirror.repoId(SYNCER, "other");
+    const elsewhere = store.mirror.createMirrored(SYNCER, "pull_request", { url: "https://github.com/o/other/pull/1", repo_id, state: "merged", remote: "github.com/o/other", remote_id: "PX" });
+    fail(elsewhere, "R2", "bbb");
+    passes("R2", { noPass: true });
+    expect(only("R1").repeats.total).toBe(0);
   });
 });
 

@@ -2,11 +2,11 @@
 // the review that had passed its commit. Worked out from the record on each read and never stored. The
 // tasks are candidates, not blame: the remote does not say which task of a branch broke a check.
 import { endOf, escapedReviewChecks, fixTasks, passBefore } from "./ci-rework.ts";
-import type { FailedCheck, FailedCheckFilter } from "./failed-checks.ts";
+import { endingOf, type FailedCheck, type FailedCheckFilter, type RepeatedFailure } from "./failed-checks.ts";
 import type { Run } from "./runs.ts";
 import type { Store } from "./store.ts";
 import type { Task } from "./tasks.ts";
-import { DONE, MERGED } from "./values.ts";
+import { DONE, type FailedCheckEnding, MERGED } from "./values.ts";
 
 /** The remote's word for checks that all passed. */
 const CHECKS_PASSED = "success";
@@ -19,13 +19,17 @@ export type PassedReview = { id: string; at: string; run: Run | null };
 export type FailedCheckWork = {
   check: FailedCheck;
   pullRequestUrl: string;
+  /** How it ended; null when its pull request ended and was not read since. */
+  ending: FailedCheckEnding | null;
+  /** The other pull requests of its repo on which the same check was merged red or is still red, newest first. */
+  repeats: RepeatedFailure[];
   /** The remote account that opened its pull request; null when tmb opened it, or the record names none. */
   author: string | null;
   /** False when its pull request has no feature branch or task: it is not tied to local work. */
   linked: boolean;
   /** The tasks folded after `passedAt`, up to the failing commit, oldest fold first; a task's own pull request gives that task. */
   mayComeFrom: CandidateTask[];
-  /** The last commit before the failing one on which the pull request's checks are known to have passed; null when none is. */
+  /** The last tip up to the failing one on which this check is known to have passed, else the last before it on which all checks were; null when none is. */
   passedAt: string | null;
   /** The review that had passed the failing commit (passBefore); empty when none had. */
   passedReviews: PassedReview[];
@@ -112,6 +116,8 @@ class WorkReader {
     return {
       check,
       pullRequestUrl: String(pullRequest.url),
+      ending: endingOf(check, pullRequest.state),
+      repeats: store.failedChecks.repeatsOf(check),
       author: typeof pullRequest.author === "string" ? pullRequest.author : null,
       linked,
       mayComeFrom: tasks.map((task) => this.withRuns(task)),
@@ -122,7 +128,8 @@ class WorkReader {
   }
 
   /**
-   * The branch's tasks folded after the last tip known to have passed, up to the failing commit. A commit
+   * The branch's tasks folded after the last tip known to have passed, up to the failing commit: by this check's own last
+   * pass when that was on a tip tmb made, else by the pull request's whole result. A commit
    * that is no tip tmb made is placed after the folds recorded by the time it is first seen. A merged round's
    * tasks are on the base branch already, so a failure of the next round does not come from them.
    */
@@ -135,7 +142,8 @@ class WorkReader {
       const seen = firstSeen(this.store, check);
       failing = moves.findLastIndex((move) => Date.parse(move.at) <= seen);
     }
-    const passing = moves.findLastIndex((move, index) => index < failing && passed.has(move.commit));
+    const ownPass = moves.findLastIndex((move, index) => index <= failing && move.commit === check.lastPass?.commit);
+    const passing = ownPass !== -1 ? ownPass : moves.findLastIndex((move, index) => index < failing && passed.has(move.commit));
     const round = moves.findLastIndex((move, index) => index <= failing && move.newRound);
     const tasks = new Map<string, Task>();
     for (const { task } of moves.slice(Math.max(passing, round) + 1, failing + 1)) if (task !== null) tasks.set(task.id, task);

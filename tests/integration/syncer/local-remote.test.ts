@@ -78,20 +78,21 @@ describe("the syncer against a local remote", () => {
     expect(again).toMatchObject({ ok: true, changed: false, fullPass: false, count: { created: 0, updated: 0 } });
     expect(eventCount()).toBe(before);
     // Every list was asked with the tag kept from the first poll.
-    const lists = github.log().split("\n").slice(asked - 1).filter((line) => line !== "");
+    const lists = github.log().split("\n").slice(asked - 1).filter((line) => line !== "" && !line.endsWith(" graphql"));
     expect(lists).toHaveLength(5);
     for (const line of lists) expect(line).toContain("If-None-Match: W/");
   });
 
-  test("the batched ask goes to the remote only for what changed: a GraphQL POST for the new pull request and one for its failed checks, none when nothing changed", async () => {
+  test("the batched ask goes to the remote only for what changed: a GraphQL POST for the new pull request and one for its failed checks, then one a poll while no check is known to have passed on it", async () => {
     github.openIssue("Open");
     const pullRequest = github.openPullRequest("Mirror", "mirror");
     await poll();
     const asks = () => github.log().split("\n").filter((line) => line.includes("--method POST") && line.endsWith(" graphql"));
     expect(asks()).toHaveLength(2);
     expect(withStore((store) => store.mirror.findMirrored("pull_request", `PR_${pullRequest}`))).toMatchObject({ closes: "[]", review_decision: null, checks: null });
+    // Nothing changed, but a check that starts or finishes would not say so: its result alone is asked for again.
     await poll();
-    expect(asks()).toHaveLength(2);
+    expect(asks()).toHaveLength(3);
   });
 
   test("an issue closed on the remote and a new comment come in at the next forced poll", async () => {

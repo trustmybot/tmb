@@ -2,6 +2,7 @@
 // syncer and never removed, so a failure stays in the record when the pull request later passes.
 import type { Actor } from "./actor.ts";
 import { type EventLog, actorOf } from "./event-log.ts";
+import type { FailedCheckEnding } from "./values.ts";
 
 /** One failed attempt of a check, as the remote gives it. */
 export type NewFailedCheck = {
@@ -16,9 +17,28 @@ export type NewFailedCheck = {
   endedAt: string | null;
   /** Its page, or null when the remote gives none. */
   url: string | null;
+  /** True when it ended before failed checks were first read here: kept in its event only, so it is not told as new. */
+  past?: boolean;
 };
 
-export type FailedCheck = NewFailedCheck & { id: string; pullRequestId: string; createdBy: Actor; createdAt: string };
+/** A passed attempt of a check: the commit it ran on and when it ended. */
+export type CheckPass = { commit: string; at: string };
+
+/** The passes of the same check on the same pull request around a failure. `noPass`: the pull request had ended when they were read, and none came after the failure. */
+export type PassesAround = { nextPass: CheckPass | null; lastPass: CheckPass | null; noPass: boolean };
+
+export type FailedCheck = Omit<NewFailedCheck, "past"> & PassesAround & { id: string; pullRequestId: string; createdBy: Actor; createdAt: string };
+
+/** Another pull request on which the same check failed and was merged red, or is still red; its newest such failure. */
+export type RepeatedFailure = { id: string; pullRequestUrl: string; ending: FailedCheckEnding; endedAt: string | null };
+
+/** How a failed check ended, from its passes and its pull request's state; null when the pull request ended and its last read is still to come. */
+export function endingOf(check: PassesAround & { headCommit: string }, pullRequestState: unknown): FailedCheckEnding | null {
+  if (check.nextPass !== null) return check.nextPass.commit === check.headCommit ? "rerun" : "fixed";
+  if (pullRequestState === "open") return "open";
+  if (!check.noPass) return null;
+  return pullRequestState === "merged" ? "merged_red" : "closed";
+}
 
 /** Which failed checks a page holds: one by its id, some by theirs, those of some pull requests, or all. */
 export type FailedCheckFilter = { id?: string; ids?: readonly string[]; pullRequestIds?: readonly string[]; limit: number; offset: number };
@@ -32,9 +52,16 @@ type FailedCheckRow = {
   conclusion: string;
   ended_at: string | null;
   url: string | null;
+  next_pass_commit: string | null;
+  next_pass_at: string | null;
+  last_pass_commit: string | null;
+  last_pass_at: string | null;
+  no_pass: number;
   created_by: string;
   created_at: string;
 };
+
+const passOf = (commit: string | null, at: string | null): CheckPass | null => (commit === null || at === null ? null : { commit, at });
 
 const toFailedCheck = (row: FailedCheckRow): FailedCheck => ({
   id: row.id,
@@ -45,6 +72,9 @@ const toFailedCheck = (row: FailedCheckRow): FailedCheck => ({
   conclusion: row.conclusion,
   endedAt: row.ended_at,
   url: row.url,
+  nextPass: passOf(row.next_pass_commit, row.next_pass_at),
+  lastPass: passOf(row.last_pass_commit, row.last_pass_at),
+  noPass: row.no_pass === 1,
   createdBy: actorOf(row.created_by),
   createdAt: row.created_at,
 });
@@ -76,11 +106,60 @@ export class FailedCheckRepository {
           conclusion: check.conclusion,
           ended_at: check.endedAt,
           url: check.url,
+          ...(check.past === true ? { past: true } : {}),
         });
         added += 1;
       }
       return added;
     });
+  }
+
+  /** The failed checks of a pull request whose passes are still to be read: no later pass is known, and it is open or was not read since it ended. */
+  unendedFailedChecks(pullRequestId: string): FailedCheck[] {
+    const rows = this.log.db
+      .query(
+        `SELECT failed_checks.* FROM failed_checks JOIN pull_requests pr ON pr.id = failed_checks.pull_request_id
+         WHERE pull_request_id = ? AND next_pass_commit IS NULL AND (no_pass = 0 OR pr.state = 'open') ORDER BY failed_checks.id`,
+      )
+      .all(pullRequestId) as FailedCheckRow[];
+    return rows.map(toFailedCheck);
+  }
+
+  /** Keeps the passes found around a failed check; a pass already known stays when none is found now, and no change writes nothing. */
+  recordPasses(actor: Actor, id: string, found: PassesAround): void {
+    this.log.transaction(() => {
+      const held = this.log.db.query("SELECT * FROM failed_checks WHERE id = ?").get(id) as FailedCheckRow;
+      const next = {
+        ...(found.nextPass === null ? {} : { next_pass_commit: found.nextPass.commit, next_pass_at: found.nextPass.at }),
+        ...(found.lastPass === null ? {} : { last_pass_commit: found.lastPass.commit, last_pass_at: found.lastPass.at }),
+        no_pass: Number(found.noPass),
+      };
+      const changed = Object.fromEntries(Object.entries(next).filter(([column, value]) => held[column as keyof FailedCheckRow] !== value));
+      if (Object.keys(changed).length > 0) this.log.update(actor, "failed_check", id, changed);
+    });
+  }
+
+  /**
+   * The other pull requests of the same repo on which the same check failed and was merged red, or is still red,
+   * the newest failure first, one failure each. A pull request closed unmerged is none, nor is an open one with no
+   * feature branch or task: what is red there is its author's own work.
+   */
+  repeatsOf(check: FailedCheck): RepeatedFailure[] {
+    const rows = this.log.db
+      .query(
+        `SELECT failed_checks.id, pr.url, pr.state, failed_checks.ended_at, failed_checks.pull_request_id
+         FROM failed_checks JOIN pull_requests pr ON pr.id = failed_checks.pull_request_id
+         WHERE failed_checks.name = $name AND pr.id <> $pullRequest AND pr.repo_id = (SELECT repo_id FROM pull_requests WHERE id = $pullRequest)
+           AND failed_checks.next_pass_commit IS NULL
+           AND ((pr.state = 'merged' AND failed_checks.no_pass = 1) OR (pr.state = 'open' AND (pr.feature_id IS NOT NULL OR pr.task_id IS NOT NULL)))
+         ORDER BY julianday(coalesce(failed_checks.ended_at, failed_checks.created_at)) DESC, failed_checks.id DESC`,
+      )
+      .all({ $name: check.name, $pullRequest: check.pullRequestId }) as { id: string; url: string; state: string; ended_at: string | null; pull_request_id: string }[];
+    const newest = new Map<string, RepeatedFailure>();
+    for (const row of rows) {
+      if (!newest.has(row.pull_request_id)) newest.set(row.pull_request_id, { id: row.id, pullRequestUrl: row.url, ending: row.state === "merged" ? "merged_red" : "open", endedAt: row.ended_at });
+    }
+    return [...newest.values()];
   }
 
   /** How closely a pull request ties a commit to local work: 2 when tmb made the commit a tip of its feature branch or task, 1 when it only has one of them, 0 with neither. */

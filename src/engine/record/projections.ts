@@ -215,12 +215,12 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     searchable: false,
     lists: { state: PULL_REQUEST_STATES },
   },
-  // One failed attempt of a check on a pull request (trustmybot/tmb#864). It changes only to the pull request, of two that
-  // hold its commit, that ties it to local work.
+  // One failed attempt of a check on a pull request (trustmybot/tmb#864). It changes to the pull request, of two that
+  // hold its commit, that ties it to local work, and to the passes of the same check that say how it ended.
   failed_check: {
     table: "failed_checks",
-    columns: ["pull_request_id", "remote_id", "name", "head_commit", "conclusion", "ended_at", "url"],
-    updatable: ["pull_request_id"],
+    columns: ["pull_request_id", "remote_id", "name", "head_commit", "conclusion", "ended_at", "url", "next_pass_commit", "next_pass_at", "last_pass_commit", "last_pass_at", "no_pass"],
+    updatable: ["pull_request_id", "next_pass_commit", "next_pass_at", "last_pass_commit", "last_pass_at", "no_pass"],
     hasUpdatedAt: false,
     searchable: false,
   },

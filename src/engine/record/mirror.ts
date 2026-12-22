@@ -229,6 +229,18 @@ export class MirrorRepository {
     return rows.map((row) => row.remoteId);
   }
 
+  /** The remote ids of the open pull requests on one remote, whoever opened them, whose checks are not known to have all passed, the oldest first. */
+  openPullRequestsNotPassed(remote: string): string[] {
+    const rows = this.log.db
+      .query(
+        `SELECT pull_requests.remote_id AS remoteId FROM pull_requests JOIN remotes ON remotes.id = pull_requests.remote
+         WHERE remotes.url = ? AND pull_requests.remote_id IS NOT NULL AND pull_requests.remote_gone_at IS NULL
+           AND pull_requests.state = 'open' AND pull_requests.checks IS NOT 'success' ORDER BY pull_requests.id`,
+      )
+      .all(remote) as { remoteId: string }[];
+    return rows.map((row) => row.remoteId);
+  }
+
   /** The pull requests the record holds with this number, on any remote, oldest first. */
   pullRequestsNumbered(number: number): string[] {
     return (this.log.db.query("SELECT id FROM pull_requests WHERE url LIKE ? ORDER BY id").all(`%/pull/${number}`) as { id: string }[]).map((row) => row.id);

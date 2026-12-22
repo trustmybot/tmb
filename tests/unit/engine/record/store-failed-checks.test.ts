@@ -78,6 +78,34 @@ describe("failed checks", () => {
     expect(peek(snapshot)).toEqual(before);
   });
 
+  test("the passes around a failure are kept, written once, never taken back, and a rebuild gives them back", () => {
+    const s = (store = openTestStore());
+    const id = pullRequest(s, 1);
+    s.recordFailedChecks(SYNCER, id, [check("CR1"), check("CR2")]);
+    const [first, second] = s.listFailedChecks(id);
+    expect(first).toMatchObject({ nextPass: null, lastPass: null, noPass: false });
+    const lastPass = { commit: "000", at: "2026-12-20T00:00:00Z" };
+    const nextPass = { commit: "bbb", at: "2026-12-22T00:00:00Z" };
+    s.failedChecks.recordPasses(SYNCER, first!.id, { nextPass: null, lastPass, noPass: false });
+    s.failedChecks.recordPasses(SYNCER, first!.id, { nextPass, lastPass: null, noPass: false });
+    expect(s.getFailedCheck(first!.id)).toMatchObject({ nextPass, lastPass, noPass: false });
+    const newest = s.newestEventId();
+    s.failedChecks.recordPasses(SYNCER, first!.id, { nextPass, lastPass, noPass: false });
+    s.failedChecks.recordPasses(SYNCER, second!.id, { nextPass: null, lastPass: null, noPass: false });
+    expect(s.newestEventId()).toBe(newest);
+
+    // One with a pass is ended; one without is ended once its pull request is, and not while it is open.
+    const unended = () => s.failedChecks.unendedFailedChecks(id).map((each) => each.remoteId);
+    expect(unended()).toEqual(["CR2"]);
+    s.failedChecks.recordPasses(SYNCER, second!.id, { nextPass: null, lastPass: null, noPass: true });
+    expect(unended()).toEqual(["CR2"]);
+    s.mirror.updateMirrored(SYNCER, "pull_request", id, { state: "closed" });
+    expect(unended()).toEqual([]);
+    const before = peek(snapshot);
+    s.rebuildProjections();
+    expect(peek(snapshot)).toEqual(before);
+  });
+
   test("the rows stay when the pull request passes, and a rebuild from the events gives them back", () => {
     const s = (store = openTestStore());
     const id = pullRequest(s, 1);

@@ -131,8 +131,8 @@ export type ProjectionTable = (typeof PROJECTION_TABLES)[number];
 // events, and a run and a session have an `amount`, NULL on older rows (trustmybot/tmb#840); upgrade-prices.ts.
 // Version 45: an issue keeps its GitHub issue fields, a pull request its labels, assignees and milestone, and a session
 // its areas, each NULL until read; the next poll reads every issue and pull request again; upgrade-required-reads.ts.
-// Version 46: a `failed_checks` table, one row per failed attempt of a check on a pull request tmb opened, empty on an
-// upgraded record (trustmybot/tmb#864); upgrade-failed-checks.ts.
+// Version 46: a `failed_checks` table, one row per failed attempt of a check on a pull request and how it
+// ended, empty on an upgraded record (trustmybot/tmb#864); upgrade-failed-checks.ts.
 // Version 47: an ended run whose `model` is the short name its start asked for keeps it in `requested_model`, and `model`
 // takes the exact one its cost names, NULL when it names none (trustmybot/tmb#834); upgrade-run-models.ts.
 

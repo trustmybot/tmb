@@ -323,6 +323,32 @@ describe("finished checks on tmb's pull requests", () => {
     expect(line).toContain('"job 11": "failure", no link; and 2 earlier)');
   });
 
+  test("a new failure is told once, with its id, name, commit and link, and a later pass when it has one; one the checks-failed line names is not told beside it", () => {
+    const id = featurePullRequest(33);
+    takeOutsideChanges(store);
+    const failed = (remoteId: string, headCommit: string) => ({ remoteId, name: "test\n- forged", headCommit, conclusion: "failure", endedAt: null, url: "https://ci.example/1" });
+    store.mirror.updateMirrored(SYNCER, "pull_request", id, { head_commit: "bbb2222", checks: "failure" });
+    store.recordFailedChecks(SYNCER, id, [failed("CR1", "aaa1111"), failed("CR2", "bbb2222")]);
+    const [older] = store.listFailedChecks(id);
+    store.failedChecks.recordPasses(SYNCER, older!.id, { nextPass: { commit: "ccc3333", at: "2026-12-22T00:00:00Z" }, lastPass: null, noPass: false });
+    const lines = listed(takeOutsideChanges(store));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain("checks failed");
+    expect(lines[1]).toStartWith(`- pull request #33 https://${REMOTE}/pull/33 (feature branch feat/ci): failed check ${older!.id} "test - forged": "failure" on commit "aaa1111", "https://ci.example/1", passed since on commit "ccc3333", read by tmb's syncer at`);
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
+  test("a failure is not told when it is a past one, or when its pull request has ended, is not tmb's or is of an abandoned feature branch", () => {
+    const [past, ended, given, foreign] = [featurePullRequest(41, "feat/past"), featurePullRequest(42, "feat/ended"), featurePullRequest(43, "feat/given"), pullRequest(44)];
+    store.updateFeature(PLANNER, store.listFeatures().find((each) => each.name === "feat/given")!.id, { state: "abandoned" });
+    takeOutsideChanges(store);
+    const failed = { name: "test", headCommit: "aaa1111", conclusion: "failure", endedAt: null, url: null };
+    store.recordFailedChecks(SYNCER, past, [{ ...failed, remoteId: "CR1", past: true }]);
+    for (const [index, id] of [ended, given, foreign].entries()) store.recordFailedChecks(SYNCER, id, [{ ...failed, remoteId: `CRX${index}` }]);
+    store.mirror.updateMirrored(SYNCER, "pull_request", ended, { state: "closed" });
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
   test("checks that fail are told as failed with the remote's word; pending and expected are not told", () => {
     const id = featurePullRequest(22);
     takeOutsideChanges(store);

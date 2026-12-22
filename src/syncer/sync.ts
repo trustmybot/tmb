@@ -23,9 +23,9 @@ import {
   workingRepos,
   workspaceRepos,
 } from "../engine/index.ts";
-import { askFailedChecks } from "./failed-checks.ts";
+import { askFailedChecks, openToReadAgain } from "./failed-checks.ts";
 import { type DetailsWanted, Folder, type FoldCount, numberInUrl, syncerActor } from "./fold.ts";
-import { type Repo, remoteName } from "./github.ts";
+import { DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
 import { FLOOR_MS, readDetails, readItem, readRemote } from "./reader.ts";
 import { remoteIssueWriter } from "./writer.ts";
 import { type Ask, askThroughGh } from "./transport.ts";
@@ -342,8 +342,16 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   try {
     // A refused lookup's wait holds the batched ask back too: what it would ask is kept as missed.
     const askLater = !lookupHeld ? askFor : async (ids: readonly string[]) => notAsked(ids, ids.length === 0 ? null : lookupRefused);
-    await askAfterFold(store, remote, folder, wanted, first, missedBefore, detailsRow, askLater, clock);
-    await askFailedChecks({ store, repo, ask, wanted: pullRequestIds([...wanted.beforeFold, ...wanted.afterFold, ...missedBefore]), poll: true, clock });
+    // One missed before that is open and not passed is read in its turn below, so a failed batched ask makes no rush of them.
+    const inTurn = new Set(store.mirror.openPullRequestsNotPassed(remote));
+    const changed = pullRequestIds([...wanted.beforeFold, ...wanted.afterFold, ...missedBefore.filter((entry) => !inTurn.has(entry.remoteId))]);
+    // Read again for their overall result too, in the same batched ask; those past one batch wait for their turn.
+    const again = openToReadAgain(store, remote, changed);
+    const askedAnyway = new Set(missedBefore.map((entry) => entry.remoteId));
+    const result = again.slice(0, DETAILS_BATCH).filter((remoteId) => !askedAnyway.has(remoteId));
+    const asked = { ...wanted, afterFold: [...wanted.afterFold, ...result.map((remoteId): DetailsWanted => ({ kind: "pull_request", remoteId, close: false }))] };
+    const details = await askAfterFold(store, remote, folder, asked, first, missedBefore, detailsRow, askLater, clock);
+    await askFailedChecks({ store, repo, ask, wanted: changed, again, details, poll: true, clock });
   } catch (error) {
     const failed = `failed: ${error instanceof Error ? error.message : String(error)}`;
     for (const row of store.mirror.syncRows(remote)) if ((LISTS as readonly string[]).includes(row.list)) store.mirror.putSyncRow({ ...row, claimedBy: row.claimedBy === by ? null : row.claimedBy, lastError: failed });
@@ -397,8 +405,8 @@ export async function foldPullRequest(store: Store, path: string, repo: Repo, as
     // Passed as missed before, as a poll passes the row's entry, so settle sees it; it is asked
     // before the fold already, so this asks the remote nothing more.
     const missedBefore = held !== null && kept !== undefined ? [entry] : [];
-    await askAfterFold(store, remote, folder, wanted, first, missedBefore, detailsRow, askFor, clock);
-    await askFailedChecks({ store, repo, ask, wanted: [pullRequest.remoteId], poll: false, clock });
+    const details = await askAfterFold(store, remote, folder, wanted, first, missedBefore, detailsRow, askFor, clock);
+    await askFailedChecks({ store, repo, ask, wanted: [pullRequest.remoteId], details, poll: false, clock });
     return { ok: true, state: pullRequest.state };
   } catch (error) {
     return { ok: false, cannot: "failed", why: error instanceof Error ? error.message : String(error) };
@@ -422,6 +430,7 @@ function detailsAsker(repo: Repo, ask: Ask, detailsRow: SyncRow | undefined, clo
  * The details step after a fold: asks what only a new item needs, and what an earlier ask missed,
  * settles the answer into the rows the fold wrote, and keeps what it missed on the details row.
  * The items are kept as missed before the ask, so a run given up during it asks for them next time.
+ * Returns what both asks found.
  */
 async function askAfterFold(
   store: Store,
@@ -433,7 +442,7 @@ async function askAfterFold(
   detailsRow: SyncRow | undefined,
   askFor: (ids: readonly string[]) => Promise<DetailsAnswer>,
   clock: () => Date,
-): Promise<void> {
+): Promise<DetailsAnswer["found"]> {
   // Then what only a new item needs, and what an earlier ask missed. They are kept as missed
   // before the ask, so a poll given up during it asks for them at the next one.
   const askedFirst = new Set(wanted.beforeFold.map((entry) => entry.remoteId));
@@ -462,6 +471,7 @@ async function askAfterFold(
   };
   const row = store.mirror.syncRows(remote).find((each) => each.list === DETAILS_ROW);
   keepDetails(store, remote, row, asking, details, iso(clock()));
+  return found;
 }
 
 /** The remote ids of the pull requests among the items the batched ask is for. */

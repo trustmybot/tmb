@@ -1,6 +1,6 @@
 // Schema version 46 (trustmybot/tmb#864): a `failed_checks` table, one row per failed attempt of a check
 // on a pull request, as the syncer reads it, so a task can name the check it fixes. The table starts
-// empty: what failed before was never read. No row changes, so no event is written. Nothing here reads
+// empty: what failed before was never read. Its pass columns say how each failure ended (trustmybot/tmb#886). No row changes, so no event is written. Nothing here reads
 // today's projection code, so a later change to a table never changes this step.
 import type { Database } from "bun:sqlite";
 
@@ -14,6 +14,11 @@ CREATE TABLE failed_checks (
   conclusion      TEXT NOT NULL,
   ended_at        TEXT,
   url             TEXT,
+  next_pass_commit TEXT,
+  next_pass_at     TEXT,
+  last_pass_commit TEXT,
+  last_pass_at     TEXT,
+  no_pass          INTEGER NOT NULL DEFAULT 0,
   created_by      TEXT NOT NULL,
   created_at      TEXT NOT NULL
 );

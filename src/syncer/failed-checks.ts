@@ -1,18 +1,25 @@
 // The failed checks of pull requests (trustmybot/tmb#864, trustmybot/tmb#886): asked for after the batched
 // ask, in queries of their own, so a refusal never costs that ask, and recorded as rows never removed. What
 // was read is kept even when the rest of an ask fails, and a pull request not read to its end is asked
-// for again at a later poll. Those tmb opened before the first such poll are read once, a few a poll.
-import { emptySyncRow, type MirroredRow, type NewFailedCheck, type Store, type SyncRow } from "../engine/index.ts";
+// for again at a later poll. A pull request that holds a failure with no known ending is also asked for the
+// later passes of that check. An open one whose checks are not known to have passed is read again at each
+// poll, in turns, as a check that finishes does not change it. Those tmb opened before the first such poll
+// are read once, a few a poll.
+import { type CheckPass, emptySyncRow, type FailedCheck, type MirroredRow, type NewFailedCheck, type PassesAround, type Store, type SyncRow } from "../engine/index.ts";
 import { syncerActor } from "./fold.ts";
-import { FAILED_CHECKS_QUERY, GRAPHQL_PATH, MORE_RUNS_QUERY, MORE_SUITES_QUERY, type Repo, remoteName, runAsFailedCheck, statusAsFailedCheck } from "./github.ts";
+import { type ChecksQuery, checksQuery, COMMITS_PAGE, GRAPHQL_PATH, moreRunsQuery, moreSuitesQuery, type NamedPass, PASS_NAMES_MAX, type Repo, remoteName, runAliases, runAsFailedCheck, runAsPass, statusAsFailedCheck, statusAsPass } from "./github.ts";
 import { graphqlBody, type Refusal, refusalOf } from "./reader.ts";
 import type { Ask } from "./transport.ts";
+import type { RemoteDetails } from "./types.ts";
 
 /**
  * The sync_state row of the ask for failed checks: not a list, but where its last error and wait are
- * kept, with the remote ids of the pull requests still to ask in `resume`.
+ * kept, with the remote ids of the pull requests still to ask in `resume`. On this row and the two below,
+ * `since` is when its last ask failed, null after a good one.
  */
 export const FAILED_CHECKS_ROW = "failed_checks";
+/** The sync_state row of the open pull requests read again at each poll; `resume` holds the remote ids whose turn comes next. */
+export const OPEN_FAILED_CHECKS_ROW = "failed_checks_open";
 /**
  * The sync_state row of the past: `fullPassAt` is when the pull requests tmb had opened were listed, once, and
  * `resume` holds the remote ids still to ask, newest first.
@@ -20,27 +27,63 @@ export const FAILED_CHECKS_ROW = "failed_checks";
 export const PAST_FAILED_CHECKS_ROW = "failed_checks_past";
 /** The most pull requests one poll asks about, the past ones included; the rest wait for the next. */
 export const FAILED_CHECKS_ASKS_MAX = 10;
+/** The places in a poll kept for the open ones read again, and as many for the past, so a long list of changed ones holds back neither. */
+export const FAILED_CHECKS_PLACES_KEPT = 2;
+/**
+ * Once the open ones read again in one poll held this many commits, the rest wait for their next turn. They are
+ * asked for at every poll, so this bounds what they cost: about 42 rate-limit points a poll, of GitHub's 5,000 an hour.
+ */
+export const FAILED_CHECKS_AGAIN_COMMITS_MAX = 100;
 
 type Json = Record<string, any>;
 
-/** What one pull request's ask found. `failure` is null once it was read to its end; `answered` says the remote gave the pull request at all. */
-export type FailedChecksRead = { found: NewFailedCheck[]; failure: Refusal | null; answered: boolean };
+/** What one read of a pull request's checks found. `failure` is null once it was read to its end; `answered` says the remote gave the pull request at all. */
+type ChecksRead<T> = { found: T[]; commits: string[]; failure: Refusal | null; answered: boolean };
+export type FailedChecksRead = ChecksRead<NewFailedCheck>;
+
+type ReadOptions = { repo: Repo; ask: Ask; id: string; now?: Date; /** How many commits it holds, when known. */ commitCount?: number };
 
 /** Reads every failed attempt on every commit of one pull request, by its remote id. Never throws. */
-export async function readFailedChecks(options: { repo: Repo; ask: Ask; id: string; now?: Date }): Promise<FailedChecksRead> {
+export const readFailedChecks = (options: ReadOptions): Promise<FailedChecksRead> => readChecks(options, null, runAsFailedCheck, statusAsFailedCheck);
+
+/** Reads every passed attempt of the checks with these names on every commit of one pull request. Never throws. */
+export async function readPasses(options: ReadOptions, names: readonly string[]): Promise<ChecksRead<NamedPass>> {
+  const wanted = new Set(names);
+  const all: ChecksRead<NamedPass> = { found: [], commits: [], failure: null, answered: false };
+  for (let at = 0; at < names.length; at += PASS_NAMES_MAX) {
+    const read = await readChecks(options, names.slice(at, at + PASS_NAMES_MAX), runAsPass, at === 0 ? statusAsPass : () => null);
+    all.found.push(...read.found.filter((pass) => wanted.has(pass.name)));
+    if (at === 0) all.commits = read.commits;
+    all.answered ||= read.answered;
+    if (read.failure !== null) return { ...all, failure: read.failure };
+  }
+  return all;
+}
+
+/**
+ * Reads the check runs and commit statuses of every commit of one pull request: the failed runs when `names` is
+ * null, else the passed runs of those names. `commits` are its commits, oldest first.
+ */
+async function readChecks<T>(
+  options: ReadOptions,
+  names: readonly string[] | null,
+  ofRun: (run: Json | null, commit: string) => T | null,
+  ofStatus: (status: Json | null, commit: string) => T | null,
+): Promise<ChecksRead<T>> {
   const { repo, ask } = options;
   const now = options.now ?? new Date();
-  const found: NewFailedCheck[] = [];
+  const found: T[] = [];
+  let commits: string[] = [];
   let failure: Refusal | null = null;
   const failed = (why: string): Refusal => ({ cannot: "failed", why, waitUntil: null });
 
   /** The node a query asks for, null when none came; what went wrong is kept in `failure`, the first of each read, a wait before all. */
-  const nodeOf = async (query: string, variables: Record<string, unknown>): Promise<{ node: Json | null; gone: boolean }> => {
+  const nodeOf = async ({ query, variables: used }: ChecksQuery, own: Record<string, unknown>): Promise<{ node: Json | null; gone: boolean }> => {
     const fail = (refusal: Refusal): void => {
       if (failure === null || refusal.waitUntil !== null) failure = refusal;
     };
     try {
-      const answer = await ask({ host: repo.host, path: GRAPHQL_PATH, graphql: { query, variables } });
+      const answer = await ask({ host: repo.host, path: GRAPHQL_PATH, graphql: { query, variables: { ...own, ...used } } });
       const refusal = refusalOf(answer, repo, now);
       if (refusal !== null || !answer.sent) {
         if (refusal !== null) fail(refusal);
@@ -64,39 +107,47 @@ export async function readFailedChecks(options: { repo: Repo; ask: Ask; id: stri
     failure ??= failed("a list goes on, but the remote gave no place to go on from");
     return null;
   };
-  const add = (check: NewFailedCheck | null): void => {
+  const add = (check: T | null): void => {
     if (check !== null) found.push(check);
   };
 
   const longCommits: { id: string; oid: string; after: string }[] = [];
-  const longSuites: { id: string; oid: string; after: string }[] = [];
+  const longSuites: { id: string; oid: string; after: string; list: (typeof lists)[number] }[] = [];
+  const lists = runAliases(names);
   const takeRuns = (runs: Json | null | undefined, oid: string): void => {
-    for (const run of runs?.nodes ?? []) add(runAsFailedCheck(run, oid));
+    for (const run of runs?.nodes ?? []) add(ofRun(run, oid));
   };
   const takeSuites = (suites: Json | null | undefined, oid: string): void => {
     for (const suite of suites?.nodes ?? []) {
-      takeRuns(suite?.checkRuns, oid);
-      const after = next(suite?.checkRuns?.pageInfo?.hasNextPage, suite?.checkRuns?.pageInfo?.endCursor, null);
-      if (after !== null) longSuites.push({ id: String(suite.id), oid, after });
+      for (const list of lists) {
+        const runs = suite?.[list.alias] as Json | null | undefined;
+        takeRuns(runs, oid);
+        const after = next(runs?.pageInfo?.hasNextPage, runs?.pageInfo?.endCursor, null);
+        if (after !== null) longSuites.push({ id: String(suite.id), oid, after, list });
+      }
     }
   };
 
+  const last = Math.min(COMMITS_PAGE, Math.max(1, options.commitCount ?? COMMITS_PAGE));
   let answered = false;
   let before: string | null = null;
   do {
-    const { node, gone } = await nodeOf(FAILED_CHECKS_QUERY, { id: options.id, before });
+    const { node, gone } = await nodeOf(checksQuery(names), { id: options.id, last, before });
     // A pull request the remote no longer has is answered with nothing.
-    if (gone) return { found, failure, answered: true };
-    if (node === null) return { found, failure, answered };
+    if (gone) return { found, commits, failure, answered: true };
+    if (node === null) return { found, commits, failure, answered };
     answered = true;
+    const page: string[] = [];
     for (const entry of node.commits?.nodes ?? []) {
       const commit = entry?.commit as Json | null | undefined;
       if (typeof commit?.oid !== "string") continue;
-      for (const status of commit.status?.contexts ?? []) add(statusAsFailedCheck(status, commit.oid));
+      page.push(commit.oid);
+      for (const status of commit.status?.contexts ?? []) add(ofStatus(status, commit.oid));
       takeSuites(commit.checkSuites, commit.oid);
       const after = next(commit.checkSuites?.pageInfo?.hasNextPage, commit.checkSuites?.pageInfo?.endCursor, null);
       if (after !== null) longCommits.push({ id: String(commit.id), oid: commit.oid, after });
     }
+    commits = [...page, ...commits];
     if (!Array.isArray(node.commits?.nodes)) failure ??= failed("the remote's answer held no commits");
     before = next(node.commits?.pageInfo?.hasPreviousPage, node.commits?.pageInfo?.startCursor, before);
   } while (before !== null);
@@ -104,8 +155,8 @@ export async function readFailedChecks(options: { repo: Repo; ask: Ask; id: stri
   for (const commit of longCommits) {
     let after: string | null = commit.after;
     while (after !== null) {
-      const { node } = await nodeOf(MORE_SUITES_QUERY, { id: commit.id, after });
-      if (node === null) return { found, failure: failure ?? failed(`commit ${commit.oid} is gone`), answered };
+      const { node } = await nodeOf(moreSuitesQuery(names), { id: commit.id, after });
+      if (node === null) return { found, commits, failure: failure ?? failed(`commit ${commit.oid} is gone`), answered };
       takeSuites(node.checkSuites, commit.oid);
       after = next(node.checkSuites?.pageInfo?.hasNextPage, node.checkSuites?.pageInfo?.endCursor, after);
     }
@@ -113,13 +164,43 @@ export async function readFailedChecks(options: { repo: Repo; ask: Ask; id: stri
   for (const suite of longSuites) {
     let after: string | null = suite.after;
     while (after !== null) {
-      const { node } = await nodeOf(MORE_RUNS_QUERY, { id: suite.id, after });
-      if (node === null) return { found, failure: failure ?? failed(`a check suite of commit ${suite.oid} is gone`), answered };
-      takeRuns(node.checkRuns, suite.oid);
-      after = next(node.checkRuns?.pageInfo?.hasNextPage, node.checkRuns?.pageInfo?.endCursor, after);
+      const { node } = await nodeOf(moreRunsQuery(suite.list.names), { id: suite.id, after });
+      if (node === null) return { found, commits, failure: failure ?? failed(`a check suite of commit ${suite.oid} is gone`), answered };
+      // Asked for alone, a list is the first of its query, whatever its place was in the suite.
+      const runs = node[runAliases(suite.list.names)[0]!.alias] as Json | null | undefined;
+      takeRuns(runs, suite.oid);
+      after = next(runs?.pageInfo?.hasNextPage, runs?.pageInfo?.endCursor, after);
     }
   }
-  return { found, failure, answered };
+  return { found, commits, failure, answered };
+}
+
+/**
+ * The passes of a failure's own check around it: the first that ended after it, and the last before it. A
+ * commit's place in the pull request decides, and the time only on one commit, or when the failing commit was
+ * pushed away: a pass on an earlier commit that ended late fixes nothing.
+ */
+export function passesAround(check: Pick<FailedCheck, "name" | "headCommit" | "endedAt" | "createdAt">, passes: readonly NamedPass[], commits: readonly string[]): Pick<PassesAround, "nextPass" | "lastPass"> {
+  const place = new Map(commits.map((commit, index) => [commit, index]));
+  const failing = place.get(check.headCommit);
+  const ended = Date.parse(check.endedAt ?? check.createdAt);
+  const isLater = (pass: NamedPass): boolean => {
+    const passing = place.get(pass.commit);
+    return failing === undefined || passing === undefined || passing === failing ? Date.parse(pass.at) > ended : passing > failing;
+  };
+  let nextPass: CheckPass | null = null;
+  let lastPass: CheckPass | null = null;
+  for (const pass of passes) {
+    if (pass.name !== check.name) continue;
+    const { commit, at } = pass;
+    if (isLater(pass)) {
+      if (nextPass === null || Date.parse(at) < Date.parse(nextPass.at)) nextPass = { commit, at };
+      continue;
+    }
+    const further = lastPass === null ? 1 : (place.get(commit) ?? 0) - (place.get(lastPass.commit) ?? 0);
+    if (lastPass === null || further > 0 || (further === 0 && Date.parse(at) > Date.parse(lastPass.at))) lastPass = { commit, at };
+  }
+  return { nextPass, lastPass };
 }
 
 /** The pull requests still to ask, from the row; none when it is missing or unreadable. */
@@ -136,35 +217,82 @@ export type AskFailedChecksOptions = {
   store: Store;
   repo: Repo;
   ask: Ask;
-  /** The remote ids of the pull requests whose details were asked for. */
+  /** The remote ids of the pull requests whose details were asked for as new or changed. */
   wanted: readonly string[];
+  /** The remote ids of the open ones to read again though nothing changed them, in turn, as `openToReadAgain` gives them. */
+  again?: readonly string[];
+  /** What the batched ask of this poll found, by remote id. */
+  details?: ReadonlyMap<string, RemoteDetails>;
   /** A poll also asks for what earlier asks left and for the past; a listener's event does not. */
   poll: boolean;
   clock: () => Date;
 };
 
-/** Of the pull requests wanted, those the record holds, the newest opened first. */
-function heldOf(store: Store, wanted: readonly string[]): string[] {
+/**
+ * The open pull requests a poll reads again though nothing changed them: those whose checks are not known to
+ * have all passed, whoever opened them, since a check that finishes does not change its pull request. First
+ * come those an earlier poll had no place for, also when their checks passed meanwhile. `wanted` are left out.
+ */
+export function openToReadAgain(store: Store, remote: string, wanted: readonly string[]): string[] {
+  const asked = new Set(wanted);
+  const waiting = pendingOf(store.mirror.syncRows(remote).find((row) => row.list === OPEN_FAILED_CHECKS_ROW));
+  return [...new Set([...waiting, ...store.mirror.openPullRequestsNotPassed(remote)])].filter((id) => !asked.has(id));
+}
+
+/**
+ * Of the pull requests wanted, those the record holds, the newest opened first. One that tmb did not open and
+ * that had ended before failed checks were first read, at `firstReadAt`, is left out: a first sync brings
+ * in every pull request of the repo, and those of others are read only from then on.
+ */
+function heldOf(store: Store, wanted: readonly string[], firstReadAt: string | null): string[] {
   const openedAt = (row: MirroredRow): number => Date.parse(String(row.remote_created_at ?? row.created_at));
+  const endedBefore = (row: MirroredRow): boolean =>
+    firstReadAt !== null && row.state !== "open" && row.feature_id === null && row.task_id === null && Date.parse(String(row.remote_updated_at)) < Date.parse(firstReadAt);
   return [...new Set(wanted)]
     .flatMap((remoteId) => store.mirror.findMirrored("pull_request", remoteId) ?? [])
+    .filter((row) => !endedBefore(row))
     .sort((a, b) => openedAt(b) - openedAt(a))
     .map((row) => String(row.remote_id));
+}
+
+/** Reads one pull request's failures into the record, then the passes of the failures whose ending is not known yet. */
+async function readInto(store: Store, options: ReadOptions, firstReadAt: string | null): Promise<Omit<FailedChecksRead, "found">> {
+  const { found, ...read } = await readFailedChecks(options);
+  const held = store.mirror.findMirrored("pull_request", options.id);
+  if (held === null) return read;
+  const isPast = (check: NewFailedCheck): boolean => firstReadAt !== null && check.endedAt !== null && Date.parse(check.endedAt) < Date.parse(firstReadAt);
+  if (found.length > 0) store.recordFailedChecks(syncerActor(null), held.id, found.map((check) => (isPast(check) ? { ...check, past: true } : check)));
+  // One the remote no longer has gives no commit, and says nothing about how its failures ended.
+  if (read.failure !== null || read.commits.length === 0) return read;
+  const unended = store.failedChecks.unendedFailedChecks(held.id);
+  if (unended.length === 0) return read;
+  const passes = await readPasses({ ...options, commitCount: read.commits.length }, [...new Set(unended.map((check) => check.name))]);
+  if (passes.failure === null) {
+    store.transaction(() => {
+      for (const check of unended) {
+        const around = passesAround(check, passes.found, passes.commits);
+        store.failedChecks.recordPasses(syncerActor(null), check.id, { ...around, noPass: held.state !== "open" && around.nextPass === null });
+      }
+    });
+  }
+  return { ...read, failure: passes.failure };
 }
 
 /**
  * Asks for the failed checks of the pull requests wanted, one at a time, and records them. All are kept as
  * still to ask before the first ask and each is taken off once read to its end, so a run given up loses
- * none. One that failed goes behind the others. The past comes last, within the same limit. A failure with
- * no answer at all, as with no network, a wait, or a server that does not know the query, ends the asking,
- * so it costs one request a poll; one that answered in part ends only its own. While the remote's wait on
- * any row of it lasts, nothing is asked. A failed ask is kept on its row and never thrown.
+ * none. One that failed goes behind the others. Then come the open ones read again and last the past, within
+ * the same limit, with a few places kept for each. A failure with no answer at all, as with no network, a
+ * wait, or a server that does not know the query, ends the asking, so it costs one request a poll; the next
+ * poll then asks the other rows first. One that answered in part ends only its own. While the remote's wait
+ * on any row of it lasts, nothing is asked. A failed ask is kept on its row and never thrown.
  */
 export async function askFailedChecks(options: AskFailedChecksOptions): Promise<void> {
-  const { store, repo, ask, clock } = options;
+  const { store, repo, ask, clock, details } = options;
   const remote = remoteName(repo);
   const rows = store.mirror.syncRows(remote);
-  const pendingOn = (list: string): string[] => pendingOf(rows.find((row) => row.list === list));
+  const rowOf = (list: string): SyncRow | undefined => rows.find((row) => row.list === list);
+  const pendingOn = (list: string): string[] => pendingOf(rowOf(list));
   const keep = (list: string, pending: (held: string[]) => string[], changes: Partial<SyncRow> = {}): void =>
     store.transaction(() => {
       const row = store.mirror.syncRows(remote).find((each) => each.list === list);
@@ -173,28 +301,52 @@ export async function askFailedChecks(options: AskFailedChecksOptions): Promise<
     });
 
   const now = clock();
-  const due = [...new Set([...heldOf(store, options.wanted), ...(options.poll ? pendingOn(FAILED_CHECKS_ROW) : [])])];
+  const listedAt = rowOf(PAST_FAILED_CHECKS_ROW)?.fullPassAt ?? null;
+  const firstReadAt = listedAt ?? (options.poll ? now.toISOString() : null);
+  const due = [...new Set([...heldOf(store, options.wanted, options.poll ? firstReadAt : null), ...(options.poll ? pendingOn(FAILED_CHECKS_ROW) : [])])];
   if (due.length > 0) keep(FAILED_CHECKS_ROW, (held) => [...due, ...held]);
+  let again: string[] = [];
   let past: string[] = [];
   if (options.poll) {
-    const listed = rows.some((row) => row.list === PAST_FAILED_CHECKS_ROW && row.fullPassAt !== null);
-    past = (listed ? pendingOn(PAST_FAILED_CHECKS_ROW) : store.mirror.pullRequestsTmbOpened(remote)).filter((id) => !due.includes(id));
-    // One that is due anyway is no longer the past's to ask.
-    if (!listed || past.length < pendingOn(PAST_FAILED_CHECKS_ROW).length) keep(PAST_FAILED_CHECKS_ROW, () => past, listed ? {} : { fullPassAt: now.toISOString() });
+    // One whose head commit has no check at all, as in a repo with no CI, has nothing new to read.
+    again = (options.again ?? []).filter((id) => !due.includes(id) && details?.get(id)?.checks !== null);
+    if (again.length > 0) keep(OPEN_FAILED_CHECKS_ROW, () => again);
+    else if (rowOf(OPEN_FAILED_CHECKS_ROW) !== undefined) keep(OPEN_FAILED_CHECKS_ROW, () => [], { lastError: null, since: null });
+    past = (listedAt !== null ? pendingOn(PAST_FAILED_CHECKS_ROW) : store.mirror.pullRequestsTmbOpened(remote)).filter((id) => !due.includes(id) && !again.includes(id));
+    // One that is asked for anyway is no longer the past's to ask.
+    if (listedAt === null || past.length < pendingOn(PAST_FAILED_CHECKS_ROW).length) keep(PAST_FAILED_CHECKS_ROW, () => past, listedAt === null ? { fullPassAt: now.toISOString() } : {});
   }
   if (rows.some((row) => row.waitUntil !== null && Date.parse(row.waitUntil) > now.getTime())) return;
 
   const firstFailures = new Map<string, Refusal>();
-  const asking = [...due.map((id) => ({ id, list: FAILED_CHECKS_ROW })), ...past.map((id) => ({ id, list: PAST_FAILED_CHECKS_ROW }))];
-  for (const { id, list } of asking.slice(0, FAILED_CHECKS_ASKS_MAX)) {
-    const read = await readFailedChecks({ repo, ask, id, now: clock() });
-    const held = store.mirror.findMirrored("pull_request", id);
-    if (held !== null && read.found.length > 0) store.recordFailedChecks(syncerActor(null), held.id, read.found);
+  let commitsAgain = 0;
+  for (const { id, list } of placesOf({ due, again, past }, (list) => rowOf(list)?.since ?? "")) {
+    if (list === OPEN_FAILED_CHECKS_ROW && commitsAgain >= FAILED_CHECKS_AGAIN_COMMITS_MAX) continue;
+    const read = await readInto(store, { repo, ask, id, now: clock(), commitCount: details?.get(id)?.commitCount }, firstReadAt);
+    if (list === OPEN_FAILED_CHECKS_ROW) commitsAgain += read.commits.length;
     if (read.failure !== null && !firstFailures.has(list)) firstFailures.set(list, read.failure);
     const firstFailure = firstFailures.get(list);
     const waitUntil = read.failure?.waitUntil ?? null;
     const lastError = firstFailure === undefined ? null : `${firstFailure.cannot}: the failed checks: ${firstFailure.why}`.slice(0, 1000);
-    keep(list, (pending) => [...pending.filter((each) => each !== id), ...(read.failure === null ? [] : [id])], { waitUntil, lastError });
+    keep(list, (pending) => [...pending.filter((each) => each !== id), ...(read.failure === null ? [] : [id])], { waitUntil, lastError, since: lastError === null ? null : now.toISOString() });
     if (read.failure !== null && (!read.answered || waitUntil !== null)) return;
   }
+}
+
+/**
+ * The pull requests one poll asks about, in order: the changed ones, the open ones again, the past. A row whose last ask
+ * failed comes after the others, the longest ago first, so one the remote always refuses holds none of them back.
+ */
+function placesOf({ due, again, past }: { due: string[]; again: string[]; past: string[] }, failedAt: (list: string) => string): { id: string; list: string }[] {
+  const kept = (ids: string[]): number => Math.min(ids.length, FAILED_CHECKS_PLACES_KEPT);
+  const dueNow = due.slice(0, FAILED_CHECKS_ASKS_MAX - kept(again) - kept(past));
+  const againNow = again.slice(0, FAILED_CHECKS_ASKS_MAX - dueNow.length - kept(past));
+  const pastNow = past.slice(0, FAILED_CHECKS_ASKS_MAX - dueNow.length - againNow.length);
+  return [
+    { list: FAILED_CHECKS_ROW, ids: dueNow },
+    { list: OPEN_FAILED_CHECKS_ROW, ids: againNow },
+    { list: PAST_FAILED_CHECKS_ROW, ids: pastNow },
+  ]
+    .sort((a, b) => failedAt(a.list).localeCompare(failedAt(b.list)))
+    .flatMap(({ list, ids }) => ids.map((id) => ({ id, list })));
 }

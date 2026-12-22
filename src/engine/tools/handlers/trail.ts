@@ -1,6 +1,6 @@
 // Reads of the record's trail: agent runs, and one task's history from its start to its end, so an
 // agent answers "what ran" and "why did this task fail" with a tool and never with a query of its own.
-import type { Actor, CandidateTask, CheckRun, FailedCheckWork, ModelUsage, Run, RunState, StoredEvent, Store, Task } from "../../record/index.ts";
+import type { Actor, CandidateTask, CheckPass, CheckRun, FailedCheckEnding, FailedCheckWork, ModelUsage, Run, RunState, StoredEvent, Store, Task } from "../../record/index.ts";
 import { ABANDONED, APPROVED, DONE, failedChecksOfTask, pageFailedCheckWork, RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_STATES, runCostOf } from "../../record/index.ts";
 import { stalledAmong, type StallJudgment } from "../../session/index.ts";
 import { IN_REVIEW, type OperationContext } from "./common.ts";
@@ -136,6 +136,8 @@ const FAILED_CHECKS_PAGE = 20;
 const FAILED_CHECKS_PAGE_MAX = 100;
 /** A candidate's title is cut here: a branch can hold dozens of tasks, each listed under each failure. */
 const CANDIDATE_TITLE_MAX = 80;
+/** The most other pull requests listed under one failure, the newest; `total` counts them all. */
+const REPEATS_MAX = 5;
 
 export const failedCheckListSchema: InputSchema = {
   type: "object",
@@ -171,6 +173,13 @@ export type FailedCheckView = {
   passedReviews: { id: string; at: string; reviewerRun: RunRef | null }[];
   /** The tasks started or reopened with this failure as their cause. */
   fixedBy: TaskRef[];
+  /** How it ended; null when its pull request ended and the syncer has not read it since. */
+  ending: FailedCheckEnding | null;
+  /** The first later pass of the same check on the pull request, and the last one before the failure. */
+  nextPass: CheckPass | null;
+  lastPass: CheckPass | null;
+  /** The other pull requests of the repo on which the same check was merged red or is still red, newest first. */
+  repeats: { total: number; pullRequests: { failedCheck: string; pullRequest: string; ending: FailedCheckEnding; endedAt: string | null }[] };
 };
 
 export type FailedCheckList = { failedChecks: FailedCheckView[]; total: number; more?: string; nextOffset?: number };
@@ -181,7 +190,7 @@ function isOurs(linked: boolean, author: string | null, account: string | null):
   return account === null || author === null ? null : author.toLowerCase() === account.toLowerCase();
 }
 
-function failedCheckView({ check, pullRequestUrl, author, linked, mayComeFrom, passedAt, passedReviews, fixedBy }: FailedCheckWork, account: string | null): FailedCheckView {
+function failedCheckView({ check, pullRequestUrl, author, linked, mayComeFrom, passedAt, passedReviews, fixedBy, ending, repeats }: FailedCheckWork, account: string | null): FailedCheckView {
   const runRef = (run: Run): RunRef => ({ id: run.id, outcome: run.outcome });
   const clipped = (title: string): string => {
     const chars = Array.from(title);
@@ -202,6 +211,13 @@ function failedCheckView({ check, pullRequestUrl, author, linked, mayComeFrom, p
     passedAt,
     passedReviews: passedReviews.map(({ id, at, run }) => ({ id, at, reviewerRun: run === null ? null : runRef(run) })),
     fixedBy: fixedBy.map(taskRef),
+    ending,
+    nextPass: check.nextPass,
+    lastPass: check.lastPass,
+    repeats: {
+      total: repeats.length,
+      pullRequests: repeats.slice(0, REPEATS_MAX).map((each) => ({ failedCheck: each.id, pullRequest: each.pullRequestUrl, ending: each.ending, endedAt: each.endedAt })),
+    },
   };
 }
 
