@@ -87,9 +87,9 @@ describe("an upgrade from v27 (trustmybot/tmb#472)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 43 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 44 });
       expect(db.query("SELECT * FROM comments ORDER BY id").all()).toEqual(oldComments.map((row) => ({ ...row, pull_request_id: null, author_association: null })));
-      expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, model: null, runner: null, extension_id: null, requested_model: null })));
+      expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, model: null, runner: null, extension_id: null, requested_model: null, amount: null })));
       // No row changed, so no event was written before version 39, and the search index kept its rows.
       expectOnlyRepoRequiredEvents(db, oldEvents);
       // Version 32 names a discussion's search rows a comment.

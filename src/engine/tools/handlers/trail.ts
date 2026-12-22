@@ -1,6 +1,6 @@
 // Reads of the record's trail: agent runs, and one task's history from its start to its end, so an
 // agent answers "what ran" and "why did this task fail" with a tool and never with a query of its own.
-import type { Actor, CheckRun, Run, RunState, StoredEvent, Store } from "../../record/index.ts";
+import type { Actor, CheckRun, ModelUsage, Run, RunState, StoredEvent, Store } from "../../record/index.ts";
 import { ABANDONED, APPROVED, DONE, RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_STATES, runCostOf } from "../../record/index.ts";
 import { IN_REVIEW } from "./common.ts";
 import type { CheckCommandResult } from "../../gates/index.ts";
@@ -40,7 +40,8 @@ export type RunView = {
   endedAt: string | null;
   /** finished or stopped once it ended; null while it has no end. */
   outcome: string | null;
-  cost: Run["cost"];
+  /** Each model's totals and times, without the parts they split into, which would only lengthen the answer. */
+  cost: Omit<ModelUsage, "parts">[] | null;
   /** The effort the host ran it at, when the host said (trustmybot/tmb#256). */
   effort: string | null;
   /** The stopped run it resumes. */
@@ -75,7 +76,7 @@ function runView(run: Run): RunView {
     startedAt: run.startedAt,
     endedAt: run.endedAt,
     outcome: run.outcome,
-    cost,
+    cost: cost?.map(({ parts: _parts, ...totals }) => totals) ?? null,
     effort: run.effort,
     resumedFrom: run.resumedFrom,
     stopCause: run.stopCause,

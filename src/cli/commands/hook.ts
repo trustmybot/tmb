@@ -4,7 +4,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { adapterById, conflictLogLine, DEFAULT_HOST_ID, type HostAdapter } from "../../adapters/index.ts";
 import { hostRole, markMissingProjectSkills, openProjectStore, pushGateOffLine, runningName } from "../../engine/index.ts";
-import { type BriefSync, renewListener, type SpawnListener, startListener, stopListener, syncBriefly, type SyncOutcome } from "../../syncer/index.ts";
+import { type BriefSync, renewListener, type SpawnListener, startListener, startPriceCopy, stopListener, syncBriefly, type SyncOutcome } from "../../syncer/index.ts";
 import { unusedBuildsLine, type Updater } from "../updates/index.ts";
 import { HIDDEN, ParsedCommand, type Runtime } from "../program/index.ts";
 import { lastSynced, sessionStartLine } from "./doctor/index.ts";
@@ -22,7 +22,7 @@ export const SESSION_START_SYNC_WAIT_MS = 5_000;
 /** Polls the project's remote for a session start, waiting no longer than the cap. Never throws. */
 export type SessionStartSync = (projectDir: string, waitMs: number) => Promise<BriefSync>;
 
-/** The listener controls' process seams: how a listener is spawned, signalled and looked up, and the clock; the OS's unless a test stands in. */
+/** The process seams of the listener controls and the price copy: how a process is spawned, signalled and looked up, and the clock; the OS's unless a test stands in. */
 export type ListenerSeams = { spawn?: SpawnListener; kill?: (pid: number) => void; alive?: (pid: number) => boolean; now?: () => Date };
 
 type HookOptions = { readonly event: string; readonly host: string | undefined };
@@ -107,6 +107,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     // inherits TMB_HANDED_OVER=1 from a front's engine, so it too never moves the installed file;
     // the spawned process is the listener, whose pid the start's claim names.
     followSession(adapter, event, stdinText, this.runtime.ownCommand(), this.listenerSeams);
+    if (event === SESSION_START_EVENT && this.runtime.copiesPrices) followPrices(adapter, stdinText, this.runtime.ownCommand(), this.listenerSeams);
     // The adapter's exit code is part of its answer, such as a host that reads one code as its deny.
     return exitCode;
   }
@@ -198,6 +199,19 @@ export function followSession(adapter: HostAdapter, event: string, stdinText: st
     else stopListener(projectDir, seams);
   } catch {
     // The listener is an extra: a failing control never fails or changes the hook's answer.
+  }
+}
+
+/**
+ * After a session start's answer, starts the day's price copy in a process of its own, with the
+ * command of the build running the hook, on any host whose input names the project. Never throws.
+ */
+export function followPrices(adapter: HostAdapter, stdinText: string, command: readonly string[], { spawn, now }: ListenerSeams = {}): void {
+  try {
+    const projectDir = adapter.sessionProject?.(stdinText) ?? null;
+    if (projectDir !== null) startPriceCopy(projectDir, { command, spawn, now });
+  } catch {
+    // The copy is an extra: an input the adapter cannot read never fails the hook.
   }
 }
 

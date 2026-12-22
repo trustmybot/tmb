@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { readRollout } from "../../../../src/adapters/codex/rollout.ts";
+import { runCostOf, type UsagePart } from "../../../../src/engine/index.ts";
 
 setDefaultTimeout(30_000);
 
@@ -17,6 +18,8 @@ afterEach(() => {
 
 const turn = (payload: Record<string, unknown>) => JSON.stringify({ timestamp: "2026-12-01T00:00:00Z", type: "turn_context", payload: { turn_id: "t", cwd: "/p", ...payload } });
 const tokens = (info: unknown) => JSON.stringify({ timestamp: "2026-12-01T00:00:01Z", type: "event_msg", payload: { type: "token_count", info, rate_limits: {} } });
+/** The one part of a usage whose events give no prompt size. */
+const unknownRange = (counts: Pick<UsagePart, "inputTokens" | "outputTokens" | "cacheReadTokens" | "cacheWriteTokens">) => [{ firstUsedAt: "2026-12-01T00:00:01.000Z", tier: null, region: null, promptOver: null, promptUpTo: null, ...counts }];
 const total = { input_tokens: 1200, cached_input_tokens: 800, output_tokens: 90, reasoning_output_tokens: 40, total_tokens: 1290 };
 
 function rollout(...lines: string[]): string {
@@ -33,17 +36,20 @@ describe("readRollout", () => {
       turn({ model: "gpt-5-codex", effort: "high" }),
       tokens({ total_token_usage: total, last_token_usage: {}, model_context_window: 272000 }),
     );
-    expect(readRollout(file)).toEqual({ model: "gpt-5-codex", effort: "high", usage: [{ model: "gpt-5-codex", inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0, firstUsedAt: "2026-12-01T00:00:01.000Z", lastUsedAt: "2026-12-01T00:00:01.000Z" }] });
+    expect(readRollout(file)).toEqual({ model: "gpt-5-codex", effort: "high", usage: [{ model: "gpt-5-codex", inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0, firstUsedAt: "2026-12-01T00:00:01.000Z", lastUsedAt: "2026-12-01T00:00:01.000Z", parts: unknownRange({ inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0 }) }] });
   });
 
   test("a token_count with a null info is skipped, and the earlier total stays", () => {
     const file = rollout(turn({ model: "m", effort: "medium" }), tokens({ total_token_usage: total }), tokens(null));
-    expect(readRollout(file).usage).toEqual([{ model: "m", inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0, firstUsedAt: "2026-12-01T00:00:01.000Z", lastUsedAt: "2026-12-01T00:00:01.000Z" }]);
+    expect(readRollout(file).usage).toEqual([{ model: "m", inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0, firstUsedAt: "2026-12-01T00:00:01.000Z", lastUsedAt: "2026-12-01T00:00:01.000Z", parts: unknownRange({ inputTokens: 400, outputTokens: 90, cacheReadTokens: 800, cacheWriteTokens: 0 }) }]);
   });
 
-  test("cache_write_input_tokens is read when present", () => {
-    const file = rollout(turn({ model: "m" }), tokens({ total_token_usage: { ...total, cache_write_input_tokens: 7 } }));
-    expect(readRollout(file).usage?.[0]?.cacheWriteTokens).toBe(7);
+  test("input leaves out both the cached and the written tokens, and never falls below 0", () => {
+    const read = (input: number, cached: number, written: number) =>
+      readRollout(rollout(turn({ model: "m" }), tokens({ total_token_usage: { input_tokens: input, cached_input_tokens: cached, cache_write_input_tokens: written, output_tokens: 1 } }))).usage?.[0];
+    expect(read(1200, 800, 7)).toMatchObject({ inputTokens: 393, cacheReadTokens: 800, cacheWriteTokens: 7 });
+    expect(read(100, 40, 60)).toMatchObject({ inputTokens: 0, cacheReadTokens: 40, cacheWriteTokens: 60 });
+    expect(read(100, 40, 70)).toMatchObject({ inputTokens: 0, cacheReadTokens: 40, cacheWriteTokens: 70 });
   });
 
   test("a turn_context with no effort gives a null effort", () => {
@@ -85,7 +91,45 @@ test("cumulative advances belong to the active model across switches and repeats
   );
   const usage = readRollout(file).usage;
   expect(usage).toEqual([
-    { model: "A", inputTokens: 80, outputTokens: 15, cacheReadTokens: 50, cacheWriteTokens: 3, firstUsedAt: "2026-12-01T00:00:01.000Z", lastUsedAt: "2026-12-01T00:00:01.000Z" },
-    { model: "B", inputTokens: 30, outputTokens: 5, cacheReadTokens: 20, cacheWriteTokens: 1, firstUsedAt: "2026-12-01T00:00:01.000Z", lastUsedAt: "2026-12-01T00:00:01.000Z" },
+    { model: "A", inputTokens: 77, outputTokens: 15, cacheReadTokens: 50, cacheWriteTokens: 3, firstUsedAt: "2026-12-01T00:00:01.000Z", lastUsedAt: "2026-12-01T00:00:01.000Z", parts: unknownRange({ inputTokens: 77, outputTokens: 15, cacheReadTokens: 50, cacheWriteTokens: 3 }) },
+    { model: "B", inputTokens: 29, outputTokens: 5, cacheReadTokens: 20, cacheWriteTokens: 1, firstUsedAt: "2026-12-01T00:00:01.000Z", lastUsedAt: "2026-12-01T00:00:01.000Z", parts: unknownRange({ inputTokens: 29, outputTokens: 5, cacheReadTokens: 20, cacheWriteTokens: 1 }) },
   ]);
+});
+
+describe("the parts of a rollout's usage", () => {
+  /** A token_count at `at`, with the session's totals so far and the prompt of its last request. */
+  const event = (at: string | undefined, [input, cached, written, output]: [number, number, number, number], prompt?: unknown) =>
+    JSON.stringify({
+      ...(at === undefined ? {} : { timestamp: at }),
+      type: "event_msg",
+      payload: { type: "token_count", info: { total_token_usage: { input_tokens: input, cached_input_tokens: cached, cache_write_input_tokens: written, output_tokens: output }, ...(prompt === undefined ? {} : { last_token_usage: { input_tokens: prompt } }) } },
+    });
+
+  test("are one per UTC day and prompt range, with no tier, region or lifetime, and add up to the totals", () => {
+    const usage = readRollout(
+      rollout(
+        turn({ model: "m" }),
+        event("2026-12-01T10:00:00Z", [272_000, 200_000, 2_000, 10], 272_000),
+        event("2026-12-01T11:00:00Z", [544_001, 400_000, 4_000, 20], 272_001),
+        event("2026-12-01T23:59:59Z", [545_001, 400_000, 4_000, 30], 1_000),
+        event("2026-12-02T00:00:00Z", [546_001, 400_500, 4_100, 40], 1_000),
+        event("2026-12-02T00:00:01Z", [546_101, 400_500, 4_100, 41]),
+        event("2026-12-02T00:00:02Z", [546_201, 400_500, 4_100, 42], "x"),
+      ),
+    ).usage!;
+    const none = { tier: null, region: null };
+    expect(usage[0]!.parts).toEqual([
+      { firstUsedAt: "2026-12-01T10:00:00.000Z", ...none, promptOver: null, promptUpTo: 272_000, inputTokens: 71_000, outputTokens: 20, cacheReadTokens: 200_000, cacheWriteTokens: 2_000 },
+      { firstUsedAt: "2026-12-01T11:00:00.000Z", ...none, promptOver: 272_000, promptUpTo: null, inputTokens: 70_001, outputTokens: 10, cacheReadTokens: 200_000, cacheWriteTokens: 2_000 },
+      { firstUsedAt: "2026-12-02T00:00:00.000Z", ...none, promptOver: null, promptUpTo: 272_000, inputTokens: 400, outputTokens: 10, cacheReadTokens: 500, cacheWriteTokens: 100 },
+      { firstUsedAt: "2026-12-02T00:00:01.000Z", ...none, promptOver: null, promptUpTo: null, inputTokens: 200, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 },
+    ]);
+    expect(usage[0]).toMatchObject({ inputTokens: 141_601, outputTokens: 42, cacheReadTokens: 400_500, cacheWriteTokens: 4_100 });
+    expect(runCostOf(JSON.stringify(usage))).toEqual(usage);
+  });
+
+  test("are absent for a model with an event that has no time, and stay on the others", () => {
+    const usage = readRollout(rollout(turn({ model: "a" }), event("2026-12-01T10:00:00Z", [10, 0, 0, 1], 10), event(undefined, [20, 0, 0, 2], 10), turn({ model: "b" }), event("2026-12-01T10:00:02Z", [30, 0, 0, 3], 10))).usage!;
+    expect(usage.map((u) => [u.model, u.inputTokens, u.parts?.length])).toEqual([["a", 20, undefined], ["b", 10, 1]]);
+  });
 });

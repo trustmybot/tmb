@@ -1,54 +1,13 @@
 // Agent runs and check runs: what ran, when, and how it ended.
+import { type Amount, storedAmountOf } from "./amounts.ts";
+import type { PriceRepository } from "./prices.ts";
 import { type Actor, ROLES, type RoleName, sessionOfActor } from "./actor.ts";
 import { version } from "../platform/index.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 import { installedAgentOf } from "./extensions.ts";
+import { type ModelUsage, runCostOf } from "./usage.ts";
 import { type StopCause, type UsageSource, ValueError } from "./values.ts";
 
-/** Tokens one model used in a run, as the host reported them; never money (trustmybot/tmb#133). */
-export type ModelUsage = { model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; firstUsedAt?: string; lastUsedAt?: string };
-const USAGE_COUNTS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
-/** The flat cost the plugin migration wrote, by the ModelUsage count each key holds. */
-const FLAT_COUNTS = { tokens_in: "inputTokens", tokens_out: "outputTokens", cache_read_tokens: "cacheReadTokens", cache_creation_tokens: "cacheWriteTokens" } as const;
-
-const isCount = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
-
-function usageTimes(value: Record<string, unknown>): { firstUsedAt?: string; lastUsedAt?: string } {
-  return {
-    ...(typeof value.firstUsedAt === "string" ? { firstUsedAt: value.firstUsedAt } : {}),
-    ...(typeof value.lastUsedAt === "string" ? { lastUsedAt: value.lastUsedAt } : {}),
-  };
-}
-
-/**
- * A stored run or session cost, as its JSON text or parsed, read as tokens per model: the v25 shape,
- * one ModelUsage per model, or the flat shape the plugin migration wrote, `{tokens_in, tokens_out,
- * cache_read_tokens, cache_creation_tokens, model?}`, as one model's usage with a missing count as 0.
- * Null for null, for a flat cost with no token count, and for any other shape.
- */
-export function runCostOf(value: unknown): ModelUsage[] | null {
-  let cost = value;
-  if (typeof cost === "string") {
-    try {
-      cost = JSON.parse(cost);
-    } catch {
-      return null;
-    }
-  }
-  if (Array.isArray(cost)) {
-    const valid = cost.every((entry) => typeof entry === "object" && entry !== null && typeof entry.model === "string" && USAGE_COUNTS.every((key) => isCount(entry[key])));
-    return valid ? cost.map((entry) => ({ model: entry.model, inputTokens: entry.inputTokens, outputTokens: entry.outputTokens, cacheReadTokens: entry.cacheReadTokens, cacheWriteTokens: entry.cacheWriteTokens, ...usageTimes(entry) })) : null;
-  }
-  if (typeof cost !== "object" || cost === null) return null;
-  const flat = cost as Record<string, unknown>;
-  if (!Object.keys(FLAT_COUNTS).some((key) => isCount(flat[key]))) return null;
-  const usage: ModelUsage = { model: typeof flat.model === "string" && flat.model.trim() !== "" ? flat.model : "unknown", inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
-  for (const [key, count] of Object.entries(FLAT_COUNTS)) {
-    const held = flat[key];
-    if (isCount(held)) usage[count] = held;
-  }
-  return [usage];
-}
 /** One tool's use in a run: how many calls, and the characters its results held in all (trustmybot/tmb#256). */
 export type ToolUse = { calls: number; resultChars: number };
 /** What a run's stop says of its usage: where its tokens came from, and its tool calls when the host's transcript gave them. */
@@ -73,6 +32,8 @@ export type Run = {
   outcome: string | null;
   /** One entry per model, or null when the host gave none. */
   cost: ModelUsage[] | null;
+  /** What `cost` comes to at the vendors' list prices, an estimate; null when not measured, or not priced yet. */
+  amount: Amount | null;
   /** The host the run ran on; null on a run older than schema v25 (trustmybot/tmb#256). */
   host: string | null;
   /** The effort the host ran it at, when the host said. */
@@ -174,6 +135,7 @@ type RunRow = {
   ended_at: string | null;
   outcome: string | null;
   cost: string | null;
+  amount: string | null;
   host: string | null;
   effort: string | null;
   resumed_from: string | null;
@@ -211,6 +173,7 @@ function toRun(row: RunRow): Run {
     endedAt: row.ended_at,
     outcome: row.outcome,
     cost: row.cost === null ? null : (runCostOf(row.cost) as ModelUsage[]),
+    amount: storedAmountOf(row.amount),
     host: row.host,
     effort: row.effort,
     resumedFrom: row.resumed_from,
@@ -262,7 +225,12 @@ function modelData(model: string | null | undefined): { model?: string } {
 }
 
 export class RunRepository {
-  constructor(private readonly log: EventLog) {}
+  constructor(private readonly log: EventLog, private readonly prices: PriceRepository) {}
+
+  /** The event data a measured cost sets, its amount with it. Read under the lock the event is written in, so a price copied meanwhile is not missed. */
+  private costData(cost: NonNullable<NewRun["cost"]>): Record<string, unknown> {
+    return { cost, amount: this.prices.amountFor(cost) };
+  }
 
   /**
    * Opens a run; it names the session its starter acted in, when there is one (trustmybot/tmb#63), the
@@ -279,7 +247,7 @@ export class RunRepository {
     const extensionId = installedAgentOf(this.log, run.runner);
     const host = run.host ?? (actor.kind === "agent" ? actor.host : null);
     const resumedFrom = run.resumedFrom === undefined ? this.stoppedRunBefore(run.role, run.taskId ?? null, run.featureId ?? null) : run.resumedFrom;
-    return this.log.create(actor, "run", {
+    return this.log.transaction(() => this.log.create(actor, "run", {
       ...(host === null ? {} : { host }),
       ...(run.effort === undefined || run.effort === null ? {} : { effort: run.effort }),
       ...(run.requestedModel === undefined || run.requestedModel === null ? {} : { requested_model: run.requestedModel }),
@@ -293,10 +261,10 @@ export class RunRepository {
       started_at: run.startedAt ?? nowIso(),
       ended_at: run.endedAt ?? null,
       outcome: run.outcome ?? null,
-      cost: run.cost ?? null,
+      ...(run.cost === undefined || run.cost === null ? { cost: null } : this.costData(run.cost)),
       feature_id: run.featureId ?? null,
       tmb_version: version,
-    }, run.id);
+    }, run.id));
   }
 
   /** Refuses a run's role that is neither a shipped agent role nor an active role the project created (trustmybot/tmb#437). */
@@ -334,17 +302,17 @@ export class RunRepository {
     if (end.stopCause !== undefined && outcome !== STOPPED_OUTCOME) {
       throw new ValueError(`a run's stop cause goes only with the ${STOPPED_OUTCOME} outcome; run ${id} ends ${outcome === null ? "with no outcome" : outcome}, so it takes no stop cause ${JSON.stringify(end.stopCause)}`);
     }
-    this.log.update(actor, "run", id, {
+    this.log.transaction(() => this.log.update(actor, "run", id, {
       ended_at: end.endedAt ?? nowIso(),
       outcome,
-      ...(end.cost === undefined || end.cost === null ? {} : { cost: end.cost }),
+      ...(end.cost === undefined || end.cost === null ? {} : this.costData(end.cost)),
       ...(end.stopCause === undefined ? {} : { stop_cause: end.stopCause }),
       ...(end.stopDetail === undefined || end.stopCause === undefined ? {} : { stop_detail: end.stopDetail }),
       ...(end.usage === undefined ? {} : usageData(end.usage)),
       ...modelData(end.model),
       ...(end.effort === undefined || end.effort === null ? {} : { effort: end.effort }),
       ...(end.hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: end.hostAgentId }),
-    });
+    }));
   }
 
   /**
@@ -503,12 +471,12 @@ export class RunRepository {
   }
 
   /**
-   * Writes a cost onto a run, ended or not, with the usage its stop carried; its end and outcome stay
+   * Writes a cost and its amount onto a run, ended or not, with the usage its stop carried; its end and outcome stay
    * as they are (trustmybot/tmb#133). A model, when given, is the one its host reported it ran on (trustmybot/tmb#834).
    */
   setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null, hostAgentId?: string): void {
     assertName("model", model);
-    this.log.update(actor, "run", id, { cost, ...(usage === undefined ? {} : usageData(usage)), ...modelData(model), ...(hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: hostAgentId }) });
+    this.log.transaction(() => this.log.update(actor, "run", id, { ...this.costData(cost), ...(usage === undefined ? {} : usageData(usage)), ...modelData(model), ...(hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: hostAgentId }) }));
   }
 
   /** Runs of any role that have a start and no end, oldest first: what is stuck, or still running. */

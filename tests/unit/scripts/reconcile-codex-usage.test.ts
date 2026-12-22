@@ -49,7 +49,7 @@ test("preview and apply repair only named workers and retain run states on repea
   expect(reconcile(store, entries, false).map((r) => r.target)).toEqual([a.runId, b.runId]);
   expect(store.getRun(a.runId)).toEqual(before);
   expect(reconcile(store, entries, true).map((r) => r.target)).toEqual([a.runId, b.runId]);
-  expect(store.getRun(a.runId)).toMatchObject({ endedAt: before?.endedAt, outcome: before?.outcome, usageSource: "transcript", cost: [{ model: "test-model", inputTokens: 8, outputTokens: 3, cacheReadTokens: 4, cacheWriteTokens: 2 }] });
+  expect(store.getRun(a.runId)).toMatchObject({ endedAt: before?.endedAt, outcome: before?.outcome, usageSource: "transcript", cost: [{ model: "test-model", inputTokens: 6, outputTokens: 3, cacheReadTokens: 4, cacheWriteTokens: 2 }] });
   expect(store.history(a.runId).at(-1)?.actor).toEqual({ ...worker, session });
   expect(store.agentRun("worker", "codex", "a")?.id).toBe(a.runId);
   expect(store.boundAgentId(a.runId)).toBeNull();

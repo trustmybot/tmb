@@ -7,9 +7,10 @@
 // gives the prompt the subagent started with, which its stop is matched to its run by.
 import { readFileSync } from "node:fs";
 import type { ModelUsage, ToolUse } from "../../engine/index.ts";
-import { isObject } from "../common/index.ts";
+import { isObject, promptRange, type RequestUsage, usageParts } from "../common/index.ts";
 
-type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number };
+/** The prompt sizes at which a Claude model's price changes, from https://platform.claude.com/docs/en/about-claude/pricing.md. */
+const PROMPT_LIMITS = [100_000, 200_000];
 
 function count(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
@@ -40,10 +41,39 @@ function timestamp(value: unknown): string | null {
   return new Date(value).toISOString();
 }
 
+function named(value: unknown): string | null {
+  return typeof value === "string" && value.trim() !== "" ? value : null;
+}
+
+/** Written tokens by lifetime; none when the message gives no split, or one that is more than it wrote. */
+function cacheWritesOf(split: unknown, written: number): { cacheWrites?: Record<string, number> } {
+  if (!isObject(split)) return {};
+  const cacheWrites = { "5m": count(split.ephemeral_5m_input_tokens), "1h": count(split.ephemeral_1h_input_tokens) };
+  return cacheWrites["5m"] + cacheWrites["1h"] > written ? {} : { cacheWrites };
+}
+
+/** One message's tokens, with the speed, service tier, region and prompt size its price depends on. */
+function requestOf(usage: Record<string, unknown>): Omit<RequestUsage, "firstUsedAt"> {
+  const inputTokens = count(usage.input_tokens);
+  const cacheReadTokens = count(usage.cache_read_input_tokens);
+  const cacheWriteTokens = count(usage.cache_creation_input_tokens);
+  const region = named(usage.inference_geo);
+  return {
+    tier: usage.speed === "fast" ? "fast" : named(usage.service_tier),
+    region: region === "global" ? null : region,
+    ...promptRange(inputTokens + cacheReadTokens + cacheWriteTokens, PROMPT_LIMITS),
+    inputTokens,
+    outputTokens: count(usage.output_tokens),
+    cacheReadTokens,
+    cacheWriteTokens,
+    ...cacheWritesOf(usage.cache_creation, cacheWriteTokens),
+  };
+}
+
 /** The tokens per model in a transcript's text, or null when it holds no usage tmb can read. */
 export function usageOfTranscript(text: string): ModelUsage[] | null {
   // The last line of a message carries its final usage, so a later line replaces an earlier one.
-  const messages = new Map<string, { model: string; usage: Usage; first: string | null; last: string | null }>();
+  const messages = new Map<string, { model: string; request: RequestUsage; last: string | null }>();
   for (const entry of entriesOf(text)) {
     const { message } = entry;
     if (entry.type !== undefined && entry.type !== "assistant") continue;
@@ -51,31 +81,34 @@ export function usageOfTranscript(text: string): ModelUsage[] | null {
     if (typeof id !== "string" || typeof model !== "string" || model.trim() === "" || model === "<synthetic>" || !isObject(usage)) continue;
     const at = timestamp(entry.timestamp);
     const previous = messages.get(id);
-    const first = previous?.first ?? null;
+    const first = previous?.request.firstUsedAt ?? null;
     const last = previous?.last ?? null;
     messages.set(id, {
       model,
-      first: at === null ? first : first === null || at < first ? at : first,
       last: at === null ? last : last === null || at > last ? at : last,
-      usage: {
-        input: count(usage.input_tokens),
-        output: count(usage.output_tokens),
-        cacheRead: count(usage.cache_read_input_tokens),
-        cacheWrite: count(usage.cache_creation_input_tokens),
-      },
+      request: { ...requestOf(usage), firstUsedAt: at === null ? first : first === null || at < first ? at : first },
     });
   }
   if (messages.size === 0) return null;
   const perModel = new Map<string, ModelUsage>();
-  for (const { model, usage, first, last } of messages.values()) {
+  const requests = new Map<string, RequestUsage[]>();
+  for (const { model, request, last } of messages.values()) {
+    const first = request.firstUsedAt;
     const sum = perModel.get(model) ?? { model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
-    sum.inputTokens += usage.input;
-    sum.outputTokens += usage.output;
-    sum.cacheReadTokens += usage.cacheRead;
-    sum.cacheWriteTokens += usage.cacheWrite;
+    sum.inputTokens += request.inputTokens;
+    sum.outputTokens += request.outputTokens;
+    sum.cacheReadTokens += request.cacheReadTokens;
+    sum.cacheWriteTokens += request.cacheWriteTokens;
     if (first !== null && (sum.firstUsedAt === undefined || first < sum.firstUsedAt)) sum.firstUsedAt = first;
     if (last !== null && (sum.lastUsedAt === undefined || last > sum.lastUsedAt)) sum.lastUsedAt = last;
     perModel.set(model, sum);
+    const held = requests.get(model);
+    if (held === undefined) requests.set(model, [request]);
+    else held.push(request);
+  }
+  for (const [model, sum] of perModel) {
+    const parts = usageParts(requests.get(model) ?? []);
+    if (parts !== undefined) sum.parts = parts;
   }
   return [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model));
 }
