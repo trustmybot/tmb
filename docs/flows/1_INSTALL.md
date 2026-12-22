@@ -187,6 +187,8 @@ Every tmb call there runs the installed build from the moment it is installed: H
 - **Edge case 2.** Several sessions run in one project. Each moves at its own next tool call.
 - **Edge case 3.** The installed build cannot be started or does not answer its opening exchange. The old engine keeps serving and the session is told how to restart the tool server.
 - **Edge case 4.** A newer build reshapes the record while an old engine has it open. Every write checks the record's schema version under the write lock, in its own transaction: the old engine writes nothing and refuses with the newer-record wording and "call the tool again". The session moves to the installed build at its next tool call, so the same call then succeeds. The session's listener ends at its next check, without looping.
+- **Edge case 5.** The host speaks MCP 2026-07-28: it opens with `server/discover`, not `initialize`. The session moves the same way. An open `subscriptions/listen` does not delay the move: the new engine takes it over, and the host is told there that the tool list changed.
+- **Edge case 6.** The session cannot move: the host sent neither `initialize` nor `server/discover`, or the installed build cannot serve the host's protocol. It keeps its build, and `tmb update` and `tmb doctor` show why and how to reconnect, not that it moves at its next tool call.
 
 ### The record follows the program
 
