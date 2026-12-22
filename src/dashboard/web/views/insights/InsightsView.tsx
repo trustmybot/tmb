@@ -18,7 +18,7 @@ import { ExpensiveTasksCard, FailingChecksCard, FirstChecksCard, GateRefusalsCar
 import { ReopenCausesCard, ReworkRatesCard, TaskRunsCard } from './ReworkCards.tsx';
 import { type InsightScope, SECTION_PARAM, useInsightScope } from './reads.ts';
 import { CardAnchor, CardGrid, scrollToCard, Section } from './Section.tsx';
-import { COMPARE_CARDS, type InsightCardKey, type InsightSection, linkedCard, openSection } from './sections.ts';
+import { COMPARE_CARDS, type InsightCardKey, type InsightSection, linkedCard, openSection, sectionOfCard } from './sections.ts';
 import { HeadlinesCard } from './SummaryCards.tsx';
 import { ThroughputCard } from './ThroughputCard.tsx';
 import { RoleMeasureCard, RunDurationCards } from './TimeCards.tsx';
@@ -82,7 +82,7 @@ function useScrollToCard(card: InsightCardKey | null, open: InsightSection) {
   const fetching = useIsFetching();
   const landed = useRef<InsightCardKey | null>(null);
   useEffect(() => {
-    if (card === landed.current || (card !== null && !open.cards.includes(card))) return;
+    if (card === landed.current || (card !== null && sectionOfCard(card) !== open)) return;
     if (card !== null) scrollToCard(card);
     if (client.isFetching() === 0) landed.current = card;
   }, [card, open, client, fetching]);
