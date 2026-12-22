@@ -37,8 +37,11 @@ export type LayerGaps = {
 
 /** A part of a layer's note that says a language was built without its tool. */
 const WITHOUT_TOOL = /\b(?:cannot run|failed) \(/;
-/** The same part with the languages it speaks of at its head, as code-graph writes it. */
-const NAMED_PART = /^([^:;]+): [^;]*?\b(?:cannot run|failed) \(/;
+/**
+ * The same part with the languages it speaks of at its head, as code-graph writes it. A ";" inside brackets,
+ * as in Python's "ty (no Pyrefly or ty found; uv is found at ...)", does not end the part.
+ */
+const NAMED_PART = /^([^:;]+): (?:\([^()]*\)|[^;()])*?\b(?:cannot run|failed) \(/;
 const MISSING_TOOL = /\bis missing\b|holds no |installs are off|has no release|was not installed/;
 
 type Shares = { total: number; files: ReadonlyMap<string, number> };

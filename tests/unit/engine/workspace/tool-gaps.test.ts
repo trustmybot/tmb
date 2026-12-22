@@ -125,6 +125,15 @@ describe("a language whose tool is missing", () => {
   });
 });
 
+describe("a note whose reason holds a semicolon in brackets", () => {
+  test("is still tied to its language", async () => {
+    commitFiles(project, { "a.py": "def f():\n  pass\n", "b.py": "def g():\n  pass\n" });
+    await index();
+    setNote("python: ty (no Pyrefly or ty found; uv is found at /x/uv) cannot run (ty is missing: no `ty` on PATH), so name-based resolution");
+    expect(gaps().counted.map((gap) => gap.language)).toEqual(["python"]);
+  });
+});
+
 describe("finding a gap starts no language tool", () => {
   test("session start runs no tool on the PATH, and a read asks no tool's version", async () => {
     await index();

@@ -124,6 +124,7 @@ export { type Area, areasOf, baseLanguages, BASE_LAYER, CALL_EDGES, type CalleeR
 export { type AreaEdges, type CoveringTest, DEAD_CODE_CATEGORIES, type DeadCodeAnswer, type DuplicatesResult, type ImpactAnswer, type ImpactCaller, type ImpactNode, type NameMiss, type PathAnswer, type TestsForAnswer, type UnresolvedCalls, type UnresolvedCallSite } from "./graph/index.ts";
 export { type DatabaseDiagram, databaseDiagram, type DatabaseOverview, databaseOverview, diagramMermaid, UnknownDatabaseError } from "./graph/index.ts";
 export { baseBranchOf, baseLayerState, indexProject, LeftToNewerReader, openView, resolveRepo } from "./workspace/index.ts";
+export { bringGraphTools, type GraphToolsOptions } from "./workspace/index.ts";
 export { countedLanguages, gapFix, gapText, installsTool, type LayerGaps, layerGaps, noteOfCounted, otherNote, TOOL_WARNING_SHARE, type ToolGap } from "./workspace/index.ts";
 export { endReadyLine, FIRST_COMMIT_EXAMPLE, type OperationContext, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter } from "./tools/handlers/index.ts";
 export { HandlerError } from "./tools/index.ts";

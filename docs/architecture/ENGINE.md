@@ -173,6 +173,16 @@ flowchart TD
 - **Edge case 2.** A graph a newer tmb wrote is left as it is, so the fix is to update or restart, never `tmb index`.
 - **Edge case 3.** `tmb tools install` ends with status 0 when all it left out is a language whose own toolchain is missing, and 1 when an install it tried failed or the language named cannot be installed.
 
+### A missing tool is installed without a command
+
+**As a tool server starts serving a project, tmb installs each tool it may install that the project's languages miss, and rebuilds those repos' base layers, in the background.** It also rebuilds a layer built while a tool was missing or could not run that is found now. Task and feature layers follow at their next read. The rule is `src/engine/workspace/graph-tools.ts`.
+
+- **Example 1.** A project set up before tmb installed tools gets the TypeScript compiler and a type-based graph at its next session, with no command run.
+- **Example 2.** Two sessions start together: one holds `.tmb/graph-tools.claim`, the other does nothing. A claim whose process is gone is taken over.
+- **Edge case 1.** A build that leaves a tool missing is kept with its reason in `.tmb/graph-tools.json`, and not tried again for 24 hours unless the program's version, the missing tools or the layer's note changes.
+- **Edge case 2.** Nothing is downloaded when `tools.json` turns installs off or `TMB_NO_UPDATE=1` is set. A language's own toolchain is never installed.
+- **Edge case 3.** A server whose host closes it during a build ends once the build does; one the host kills leaves the graph as it was, and the next server takes its claim over.
+
 ### What tmb writes, and where
 
 **tmb writes only its own entries, only where the Human ran it.**

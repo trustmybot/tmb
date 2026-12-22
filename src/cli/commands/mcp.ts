@@ -5,7 +5,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { applyTmbFiles, HOST_ADAPTERS } from "../../adapters/index.ts";
 import { remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
-import { openProjectStore, projectRootOf, recordProgramMove, runningProgram, SCHEMA_VERSION, serveTools, type SubagentRole } from "../../engine/index.ts";
+import { bringGraphTools, type GraphToolsOptions, openProjectStore, projectRootOf, recordProgramMove, runningProgram, SCHEMA_VERSION, serveTools, type SubagentRole } from "../../engine/index.ts";
 import { HIDDEN, HUMAN, ParsedCommand, type Runtime } from "../program/index.ts";
 import { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedVersionOf, runFront, type Updater } from "../updates/index.ts";
 
@@ -43,7 +43,11 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
   readonly summary = "Serve the record's tools to a host";
   readonly listing = HIDDEN;
 
-  constructor(private readonly runtime: Runtime) {
+  constructor(
+    private readonly runtime: Runtime,
+    /** Where and how the server installs the code graph's missing tools; a test's own, to download nothing. */
+    private readonly graphTools: Partial<GraphToolsOptions> = {},
+  ) {
     super();
   }
 
@@ -108,6 +112,8 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
     const hostSessionOf = adapter?.toolCallSessionId === undefined ? undefined : (meta: unknown) => adapter.toolCallSessionId!(meta);
     // tmb's own files in the host's folders never count against a reviewer's clean folder (trustmybot/tmb#303).
     const hostOwnFiles = adapter?.ownFiles === undefined ? undefined : (dir: string) => adapter.ownFiles!(dir);
+    // The language tools the code graph misses are installed, and the graph rebuilt, while the server answers.
+    void bringGraphTools(projectDir, { version: this.runtime.version, env: this.runtime.env, log: (line) => this.runtime.err(`tmb: ${line}`), ...this.graphTools });
     // A check that starts tmb must not find the host's variables naming the real project.
     return serveTools({ projectDir, host, version: this.runtime.version, unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, questionUi: adapter?.askHuman, modelAdvice: adapter?.recommendModels, skillEvaluator: adapter?.evaluateSkill, hostOwnFiles, hostSessionId, hostSessionOf, hostCheckVariables: adapter?.checkHiddenVariables, spawnName: adapter?.spawnName, onTmbFiles });
   }
