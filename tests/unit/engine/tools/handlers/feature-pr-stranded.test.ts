@@ -35,7 +35,8 @@ async function foldTask(file: string): Promise<string> {
 async function openedAtFirst(): Promise<{ id: string; first: string; service: FeatureReviewService; calls: (readonly string[])[] }> {
   const origin = path.join(scratch, "origin.git");
   git(scratch, "init", "-q", "--bare", origin);
-  git(project, "remote", "add", "origin", origin);
+  git(project, "remote", "add", "origin", "https://github.com/o/r.git");
+  git(project, "config", `url.${origin}.insteadOf`, "https://github.com/o/r.git");
   git(project, "push", "-q", "origin", "main");
   const urls = [OLD_PR, NEW_PR];
   const calls: (readonly string[])[] = [];
@@ -58,7 +59,7 @@ function syncerFolds(id: string, url: string, state: "merged" | "closed", head: 
 function featureMergeAt(head: string): { state: string; head: string } {
   writeSetting(store, HUMAN, "pr_merger", "planner");
   const merges: PullRequestMerges = {
-    status: () => ({ ok: true, status: { state: "OPEN", headCommit: head, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", checks: [] } }),
+    status: () => ({ ok: true, status: { url: OLD_PR, baseBranch: "main", headBranch: FEATURE, headRepository: "o/r", state: "OPEN", headCommit: head, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", checks: [] } }),
     squash: () => ({ ok: true }),
   };
   const opener: PullRequests = { open: () => ({ ok: false, why: "no pull request opens in this test" }), existing: () => null };

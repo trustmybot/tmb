@@ -9,27 +9,26 @@ const PR_TIMEOUT_MS = 120_000;
 export type OpenedPullRequest = { ok: true; url: string } | { ok: false; why: string };
 
 /**
- * Where a pull request opens (trustmybot/tmb#411): empty for origin, as gh picks it; on a fork, the
- * repository issues come from, with the head on origin's owner.
+ * Where a pull request opens (trustmybot/tmb#411), with origin's owner as headOwner on a fork.
  */
 export type PullRequestTarget = { repo?: GithubRepo; headOwner?: string };
 
 /** GitHub's pull requests as the engine opens and finds them; tests pass a fake. */
 export interface PullRequests {
   open(projectDir: string, args: readonly string[], target: PullRequestTarget): OpenedPullRequest;
-  existing(projectDir: string, branch: string, target: PullRequestTarget): string | null;
+  existing(projectDir: string, branch: string, target: PullRequestTarget, base: string): string | null;
 }
 
 /**
  * The target of a pull request from `projectDir`: a fork when the issue repository and origin's are
- * both known and differ in owner or name, case ignored; otherwise origin, the empty target.
+ * both known and differ, case ignored. An empty target means the repository could not be resolved.
  */
 export function pullRequestTargetOf(projectDir: string, issueRemote: string | null): PullRequestTarget {
   const origin = githubRepoOf(projectDir);
   const upstream = issueRepoOf(projectDir, issueRemote);
   if (origin === null || upstream === null) return {};
-  const same = origin.owner.toLowerCase() === upstream.owner.toLowerCase() && origin.name.toLowerCase() === upstream.name.toLowerCase();
-  return same ? {} : { repo: upstream, headOwner: origin.owner };
+  const same = repositoryName(origin) === repositoryName(upstream);
+  return same ? { repo: origin } : { repo: upstream, headOwner: origin.owner };
 }
 
 /** On a fork, the repository its branch is in, origin, as head_remote names it: host/owner/name; null otherwise. */
@@ -48,35 +47,68 @@ function repoFlag(repo: GithubRepo): string {
   return repo.host.toLowerCase() === "github.com" ? `${repo.owner}/${repo.name}` : `${repo.host}/${repo.owner}/${repo.name}`;
 }
 
-/** gh's arguments to create the pull request: `args` as given, on the target's repository when it names one. */
-export function createArguments(args: readonly string[], target: PullRequestTarget): string[] {
-  return ["pr", "create", ...(target.repo === undefined ? [] : ["--repo", repoFlag(target.repo)]), ...args];
+/** gh's arguments to create the pull request in the resolved target repository. */
+export function createArguments(args: readonly string[], target: GithubRepo): string[] {
+  return ["pr", "create", "--repo", repoFlag(target), ...args];
 }
 
-/** gh's arguments to list the open pull requests from `branch`: on a fork, on the target's repository with each head's owner. */
-export function listArguments(branch: string, target: PullRequestTarget): string[] {
-  if (target.repo === undefined) return ["pr", "list", "--head", branch, "--state", "open", "--json", "url", "--jq", ".[0].url"];
-  return ["pr", "list", "--repo", repoFlag(target.repo), "--head", branch, "--state", "open", "--json", "url,headRepositoryOwner"];
+const PR_IDENTITY_FIELDS = "url,baseRefName,headRefName,headRepository";
+const PULL_REQUEST_URL = /^https:\/\/([^/]+)\/([^/]+)\/([^/]+)\/pull\/(\d+)$/i;
+
+function repositoryName(repo: GithubRepo): string {
+  return `${repo.host}/${repo.owner}/${repo.name}`.toLowerCase();
 }
 
-/** The address gh's list printed: on a fork, of the first whose head owner is the target's; null when none is. */
-export function listedPullRequest(stdout: string, target: PullRequestTarget): string | null {
-  let url = stdout.trim();
-  if (target.repo !== undefined) {
-    let listed: unknown;
-    try {
-      listed = JSON.parse(url);
-    } catch {
-      return null;
-    }
-    if (!Array.isArray(listed)) return null;
-    const owner = target.headOwner?.toLowerCase();
-    const found = (listed as { url?: unknown; headRepositoryOwner?: { login?: unknown } }[]).find(
-      (each) => typeof each?.headRepositoryOwner?.login === "string" && each.headRepositoryOwner.login.toLowerCase() === owner,
-    );
-    url = typeof found?.url === "string" ? found.url : "";
+type PullRequestIdentity = {
+  url: string | null;
+  baseBranch: string | null;
+  headBranch: string | null;
+  headRepository: string | null;
+};
+
+function identityOf(view: Record<string, unknown>): PullRequestIdentity {
+  const head = view.headRepository as { nameWithOwner?: unknown } | null | undefined;
+  return {
+    url: typeof view.url === "string" ? view.url : null,
+    baseBranch: typeof view.baseRefName === "string" ? view.baseRefName : null,
+    headBranch: typeof view.headRefName === "string" ? view.headRefName : null,
+    headRepository: typeof head?.nameWithOwner === "string" ? head.nameWithOwner : null,
+  };
+}
+
+export function matchesPullRequest(
+  candidate: PullRequestIdentity,
+  target: GithubRepo,
+  base: string,
+  origin: GithubRepo,
+  branch: string,
+): boolean {
+  const url = candidate.url === null ? null : PULL_REQUEST_URL.exec(candidate.url);
+  return url !== null
+    && `${url[1]}/${url[2]}/${url[3]}`.toLowerCase() === repositoryName(target)
+    && candidate.baseBranch === base
+    && candidate.headBranch === branch
+    && `${url[1]}/${candidate.headRepository ?? ""}`.toLowerCase() === repositoryName(origin);
+}
+
+export function listArguments(branch: string, target: GithubRepo, base: string): string[] {
+  return ["pr", "list", "--repo", repoFlag(target), "--base", base, "--head", branch, "--state", "open", "--json", PR_IDENTITY_FIELDS];
+}
+
+export function listedPullRequest(stdout: string, target: GithubRepo, base: string, origin: GithubRepo, branch: string): string | null {
+  let listed: unknown;
+  try {
+    listed = JSON.parse(stdout);
+  } catch {
+    return null;
   }
-  return /^https?:\/\/\S+$/.test(url) ? url : null;
+  if (!Array.isArray(listed)) return null;
+  for (const entry of listed) {
+    if (entry === null || typeof entry !== "object") continue;
+    const candidate = identityOf(entry);
+    if (matchesPullRequest(candidate, target, base, origin, branch)) return candidate.url;
+  }
+  return null;
 }
 
 const ghOptions = (projectDir: string) => ({
@@ -89,7 +121,8 @@ const ghOptions = (projectDir: string) => ({
 
 /** Opens the pull request with the GitHub command line; returns its address or what went wrong. */
 export function openPullRequest(projectDir: string, args: readonly string[], target: PullRequestTarget): OpenedPullRequest {
-  const result = spawnSync("gh", createArguments(args, target), ghOptions(projectDir));
+  if (target.repo === undefined) return { ok: false, why: "could not determine the pull request repository from origin and issue_remote" };
+  const result = spawnSync("gh", createArguments(args, target.repo), ghOptions(projectDir));
   if (result.error) return { ok: false, why: result.error.message };
   const said = `${result.stderr ?? ""}\n${result.stdout ?? ""}`.replace(/\s+/g, " ").trim();
   if (result.status !== 0) return { ok: false, why: said === "" ? `gh exited ${result.status}` : said };
@@ -98,10 +131,12 @@ export function openPullRequest(projectDir: string, args: readonly string[], tar
 }
 
 /** The address of the open pull request from `branch`, when one is already open; null when none is or gh cannot say. */
-export function existingPullRequest(projectDir: string, branch: string, target: PullRequestTarget): string | null {
-  const result = spawnSync("gh", listArguments(branch, target), ghOptions(projectDir));
+export function existingPullRequest(projectDir: string, branch: string, target: PullRequestTarget, base: string): string | null {
+  const origin = githubRepoOf(projectDir);
+  if (target.repo === undefined || origin === null) return null;
+  const result = spawnSync("gh", listArguments(branch, target.repo, base), ghOptions(projectDir));
   if (result.error || result.status !== 0) return null;
-  return listedPullRequest(result.stdout ?? "", target);
+  return listedPullRequest(result.stdout ?? "", target.repo, base, origin, branch);
 }
 
 /** The GitHub command line's pull requests. */
@@ -111,7 +146,7 @@ export const GH_PULL_REQUESTS: PullRequests = { open: openPullRequest, existing:
 export type PullRequestCheck = { name: string; outcome: "passed" | "failing" | "pending" };
 
 /** What GitHub says of a pull request before feature_merge merges it (trustmybot/tmb#570). */
-export type PullRequestStatus = {
+export type PullRequestStatus = PullRequestIdentity & {
   /** OPEN, CLOSED or MERGED. */
   state: string;
   headCommit: string;
@@ -135,7 +170,7 @@ export interface PullRequestMerges {
 }
 
 /** The fields gh's view asks for. */
-export const STATUS_FIELDS = "state,headRefOid,mergeable,mergeStateStatus,statusCheckRollup";
+export const STATUS_FIELDS = `${PR_IDENTITY_FIELDS},state,headRefOid,mergeable,mergeStateStatus,statusCheckRollup`;
 
 /** gh's arguments to read the pull request at `url`. */
 export function statusArguments(url: string): string[] {
@@ -174,6 +209,7 @@ export function parsedPullRequestStatus(stdout: string): PullRequestStatus | nul
   if (typeof view.state !== "string" || typeof view.headRefOid !== "string" || view.headRefOid === "") return null;
   const rollup = Array.isArray(view.statusCheckRollup) ? view.statusCheckRollup : [];
   return {
+    ...identityOf(view),
     state: view.state,
     headCommit: view.headRefOid,
     mergeable: typeof view.mergeable === "string" ? view.mergeable : "UNKNOWN",

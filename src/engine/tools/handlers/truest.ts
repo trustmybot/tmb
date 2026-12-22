@@ -237,7 +237,7 @@ export class TruestService {
     let opened = this.pullRequests.open(dir, ["--base", baseBranch, "--head", pullRequestHead(task.branch!, target), "--title", given.title, "--body", body], target);
     if (!opened.ok) {
       // An earlier task_pr may have opened it before failing: that pull request is this task's.
-      const existing = this.pullRequests.existing(dir, task.branch!, target);
+      const existing = this.pullRequests.existing(dir, task.branch!, target, baseBranch);
       if (existing !== null) opened = { ok: true, url: existing };
     }
     if (!opened.ok) throw new HandlerError("refused", `${task.branch} was pushed to origin, but its pull request did not open: ${opened.why}`);

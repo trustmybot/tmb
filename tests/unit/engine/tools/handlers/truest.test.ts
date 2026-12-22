@@ -273,19 +273,20 @@ describe("truest mode", () => {
       git(project, "remote", "add", "upstream", "https://github.com/up/r.git");
       git(project, "push", "-q", "origin", "main");
       const calls: { args: readonly string[]; target: unknown }[] = [];
-      const listed: { branch: string; target: unknown }[] = [];
+      const listed: { branch: string; target: unknown; base: string }[] = [];
       const pullRequests: PullRequests = {
         open: (_dir, args, target) => (calls.push({ args, target }), { ok: false, why: "a pull request already exists" }),
-        existing: (_dir, branch, target) => (listed.push({ branch, target }), "https://github.com/up/r/pull/7"),
+        existing: (_dir, branch, target, base) => (listed.push({ branch, target, base }), `https://github.com/${target.repo!.owner}/r/pull/7`),
       };
       const service = new TruestService(store, PLANNER, context(), pullRequests);
 
       const plain = await inReview();
       review(plain.id, plain.sha, "pass");
       await service.pr({ id: plain.id, title: "x" });
-      expect(calls[0]!.target).toEqual({});
+      const originTarget = { repo: { host: "github.com", owner: "me", name: "r" } };
+      expect(calls[0]!.target).toEqual(originTarget);
       expect(calls[0]!.args.slice(0, 4)).toEqual(["--base", "main", "--head", plain.branch]);
-      expect(listed[0]).toEqual({ branch: plain.branch, target: {} });
+      expect(listed[0]).toEqual({ branch: plain.branch, target: originTarget, base: "main" });
 
       writeSetting(store, HUMAN, "issue_remote", "upstream");
       const task = await inReview("c.txt");
@@ -294,7 +295,7 @@ describe("truest mode", () => {
       const upstream = { repo: { host: "github.com", owner: "up", name: "r" }, headOwner: "me" };
       expect(calls[1]!.target).toEqual(upstream);
       expect(calls[1]!.args.slice(0, 4)).toEqual(["--base", "main", "--head", `me:${task.branch}`]);
-      expect(listed[1]).toEqual({ branch: task.branch, target: upstream });
+      expect(listed[1]).toEqual({ branch: task.branch, target: upstream, base: "main" });
       expect(git(project, "ls-remote", "origin", `refs/heads/${task.branch}`)).toStartWith(task.sha);
       expect(store.getTask(task.id)).toMatchObject({ prUrl: "https://github.com/up/r/pull/7" });
       expect(store.mirror.pullRequestAt("https://github.com/up/r/pull/7")).toMatchObject({ task_id: task.id, head_remote: "github.com/me/r" });
