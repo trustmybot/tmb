@@ -1,9 +1,12 @@
 // Two processes that read the same stale claim on the language-tool install: only one takes it over.
-import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Claim, claim } from "../../../../src/engine/workspace/graph-tools-state.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
 
 /** No process has this id. */
 const GONE = 999_999_999;

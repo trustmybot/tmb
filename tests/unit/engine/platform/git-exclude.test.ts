@@ -1,10 +1,13 @@
 // tmb's lines in `.git/info/exclude` live in one section between two comment lines that name tmb, so a
 // line of the user's that reads the same as one of tmb's is never changed.
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { addExcludeLine, removeExcludeLine } from "../../../../src/engine/platform/index.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
 
 const START = "# tmb: start of the lines tmb added; tmb takes them out again";
 const END = "# tmb: end";
