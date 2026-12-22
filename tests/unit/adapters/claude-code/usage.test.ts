@@ -116,3 +116,19 @@ describe("subagentTranscriptFile", () => {
     }
   });
 });
+
+test("message evidence supplies per-model time bounds and excludes synthetic usage", () => {
+  const at = (timestamp: string, id: string, model: string, output: number) =>
+    JSON.stringify({ type: "assistant", timestamp, message: { id, model, usage: { input_tokens: 2, output_tokens: output } } });
+  const usage = usageOfTranscript([
+    at("2026-01-01T00:00:00Z", "1", "new/model", 1),
+    at("2026-01-02T00:00:00Z", "1", "new/model", 3),
+    at("2026-01-03T00:00:00Z", "2", "<synthetic>", 100),
+    at("2026-01-04T00:00:00Z", "3", "other", 4),
+    "broken",
+  ].join("\n"));
+  expect(usage).toEqual([
+    { model: "new/model", inputTokens: 2, outputTokens: 3, cacheReadTokens: 0, cacheWriteTokens: 0, firstUsedAt: "2026-01-01T00:00:00.000Z", lastUsedAt: "2026-01-02T00:00:00.000Z" },
+    { model: "other", inputTokens: 2, outputTokens: 4, cacheReadTokens: 0, cacheWriteTokens: 0, firstUsedAt: "2026-01-04T00:00:00.000Z", lastUsedAt: "2026-01-04T00:00:00.000Z" },
+  ]);
+});

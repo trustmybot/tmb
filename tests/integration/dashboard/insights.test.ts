@@ -525,7 +525,7 @@ describe("an empty record", () => {
 
   test("answers every day with zeros, no buckets and no rates", async () => {
     const days = [6, 5, 4, 3, 2, 1, 0].map(dayBack);
-    expect(await readEmpty<InsightTokens>("tokens")).toEqual({ days: days.map((day) => ({ day, models: [] })), notMeasured: 0 });
+    expect(await readEmpty<InsightTokens>("tokens")).toEqual({ days: days.map((day) => ({ day, models: [], mainModels: [] })), notMeasured: 0, mainNotMeasured: 0, mainMeasured: 0, sessionsInScope: true });
     expect(await readEmpty<InsightTime>("time")).toEqual({ roles: [], notMeasured: 0 });
     expect(await readEmpty<InsightQuality>("quality")).toEqual({
       firstPassRate: null,
@@ -544,5 +544,66 @@ describe("an empty record", () => {
     expect(outcomes.days.map((d) => [d.day, d.finished, d.stopped, Object.values(d.stopCauses).every((n) => n === 0)])).toEqual(days.map((day) => [day, 0, 0, true]));
     expect([outcomes.notMeasured, outcomes.stopCauseNotMeasured]).toEqual([0, 0]);
     expect(await readEmpty<InsightChecks>("checks")).toEqual({ commands: [], notMeasured: 0 });
+  });
+});
+
+describe("main session attribution", () => {
+  test("legacy balances and observed increments reconcile with runs without changing run measures", async () => {
+    const folder = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-insights-sessions-")));
+    let server: RunningDashboard | undefined;
+    try {
+      gitRepo(folder, { "README.md": "sessions\n" });
+      const opened = openProjectStore(folder, { create: true });
+      if (!opened.ok) throw opened.error;
+      const store = opened.store;
+      let session: string;
+      try {
+        const open = () => store.openSession({ host: "test", hostSessionId: "planner", role: "planner" });
+        session = store.backdated(at(40, "10:00"), open);
+        const legacy = new Database(projectDbPath(folder));
+        try {
+          legacy.query("UPDATE sessions SET cost = ?, started_at = ? WHERE id = ?").run(JSON.stringify([opus(10, 2, 3, 4)]), at(40, "10:00"), session);
+        } finally {
+          legacy.close();
+        }
+        store.backdated(at(2, "10:00"), open);
+        store.backdated(at(2, "10:01"), () => store.endSession("test", "planner", [opus(20, 4, 6, 8)]));
+        store.backdated(at(1, "10:00"), open);
+        store.backdated(at(1, "10:01"), () => store.endSession("test", "planner", [opus(30, 6, 9, 12)]));
+        store.backdated(at(1, "11:00"), () => store.openSession({ host: "test", hostSessionId: "unknown", role: "worker" }));
+        const run = store.appendRun(WORKER, { role: "worker", startedAt: at(1, "12:00"), model: "opus" });
+        store.endRun(WORKER, run, { endedAt: at(1, "12:01"), outcome: "finished", cost: [opus(5, 0, 0, 0)] });
+      } finally {
+        store.close();
+      }
+      server = await spawnDashboard(folder);
+      const get = async <T>(route: string): Promise<T> => {
+        const response = await fetch(new URL(`api/insights/${route}`, server!.url));
+        expect(response.status).toBe(200);
+        return await response.json() as T;
+      };
+      const all = await get<InsightTokens>("tokens?days=all&role=planner&model=opus");
+      expect(all.days[0]!.day).toBe(dayBack(40));
+      const main = (n: number) => ({ role: "planner", ...opusTokens(10 * n, 2 * n, 3 * n, 4 * n) });
+      for (const day of [40, 2, 1]) expect(all.days.find((d) => d.day === dayBack(day))!.mainModels).toEqual([main(1)]);
+      expect(all.mainMeasured).toBe(1);
+      expect((await get<InsightTokens>("tokens?role=planner&model=other")).days.every((d) => d.mainModels.length === 0)).toBe(true);
+      const mixed = await get<InsightTokens>("tokens?days=all");
+      expect(mixed.mainNotMeasured).toBe(1);
+      const compare = await get<InsightCompare>("compare?days=all");
+      const total = compare.period2.tokensPerDay.reduce((n, d) => n + d.tokens, 0);
+      expect(total).toBe(62);
+      const measures = Object.fromEntries(compare.measures.map((m) => [m.key, m]));
+      expect(measures.totalTokens!.period2.value).toBe(total);
+      expect(measures.tokensPerRun!.period2).toEqual({ value: 5, basis: 1 });
+      expect(measures.agentRuns!.period2.value).toBe(1);
+      expect((await get<InsightTokens>("tokens?effort=high")).sessionsInScope).toBe(false);
+      const facets = await get<{ role: Array<{ value: string; mainSession?: boolean }>; model: Array<{ value: string; mainSession?: boolean }> }>("filters?days=all");
+      expect(facets.role).toContainEqual(expect.objectContaining({ value: "planner", mainSession: true }));
+      expect(facets.model).toContainEqual(expect.objectContaining({ value: "opus", mainSession: true }));
+    } finally {
+      server?.process.kill("SIGTERM");
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 });
