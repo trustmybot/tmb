@@ -127,6 +127,9 @@ The docs task that renames a thing adds the old name to the retired column in th
 | term:cause.review_failed | `review_failed` |  |
 | term:cause.rebase_conflict | `rebase_conflict` |  |
 | term:cause.rebase_checks_failed | `rebase_checks_failed` |  |
+| term:cause.failed_check | `failed_check` |  |
+| term:cause.review_comment | `review_comment` |  |
+| term:cause.human_feedback | `human_feedback` |  |
 | term:cause.pull_request_fix | `pull_request_fix` |  |
 | term:cause.passed_no_remote | `passed_no_remote` |  |
 | term:cause.merged |  |  |

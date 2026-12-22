@@ -182,14 +182,17 @@ Each move of a task's state names one cause and the id of the record it rests on
 | `review_failed` | `in_review` to `in_progress` | the review |
 | `rebase_conflict` | `in_review` to `in_progress` | the task's base commit |
 | `rebase_checks_failed` | `in_review` to `in_progress` | the check run |
-| `pull_request_fix` | `in_review` to `in_progress`, by a reopen of a task on its own branch whose pull request is open | the pull request, with the note saying why |
+| `failed_check` | Start or reopen rework after a failed check | the local failed pull request check row |
+| `review_comment` | Start or reopen rework for a comment | the local pull request comment row |
+| `human_feedback` | Start or reopen rework for feedback | the pull request row |
+| `pull_request_fix` | `in_review` to `in_progress`, historical reopen of a task on its own branch whose pull request was open | the pull request, with the note saying why |
 | `passed_no_remote` | `in_review` to `approved` | the review or the waiver |
 | `merged` | to `done`: its pull request merged, or the base branch holds a covered commit | the pull request, or the commit |
 | `merged_unreviewed` | to `done`, a merge no pass or waiver covered: a bypass | the pull request, or the commit |
 | `merged_locally` | `approved` to `done` | the commit |
 | `base_holds_change` | `in_review` to `done` | the commit |
 | `environment_broken`, `spec_contradictory` | `in_progress` to `failed` | the worker's run |
-| `reopened` | `in_review`, `failed` or `in_progress` to `in_progress`, by any other reopen | the task itself, with the note saying why |
+| `reopened` | `in_review`, `failed` or `in_progress` to `in_progress`, by a reopen without explicit cause | the task itself, with the note saying why |
 | `abandoned` | to `abandoned`, by `task_abandon` | none; `abandon_reason` is its note |
 
 Owned by the code (`TASK_MOVE_CAUSES` in `src/engine/record/values.ts`). An event written before the cause took the name `abandoned` carries `dropped`; it stays as written and reads as `abandoned`, with no schema step since no column holds the cause. [`3_TASKS.md`](../flows/3_TASKS.md#task-lifecycle) holds the moves.

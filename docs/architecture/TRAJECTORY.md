@@ -1266,3 +1266,5 @@ flowchart TD
 ```
 
 A late subagent stop can fill a missing run cost using its host binding and matching session, or an unambiguous target when no binding exists. The run keeps its end time and outcome. Repeated stops do not add cumulative totals; a resumed run records the later cumulative reading when it stops again.
+
+Task events retain explicit rework provenance as `cause` and `cause_ref`: a failed check, pull request comment, or pull request for human feedback. The engine validates ownership before starting or reopening work. Planner notices identify individual failed checks and comments by local record id. Historical moves retain their original causes.

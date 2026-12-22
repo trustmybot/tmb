@@ -387,3 +387,16 @@ describe("task_start in a repo with no commit (trustmybot/tmb#464)", () => {
     }
   });
 });
+
+test("starts rework on the feature with the selected evidence and rejects unrelated evidence", () => {
+  const feature = store.findFeature(FEATURE)!;
+  store.updateFeature(PLANNER, feature.id, { prUrl: "https://github.com/o/r/pull/31" });
+  const pr = store.mirror.pullRequestAt("https://github.com/o/r/pull/31")!.id;
+  const syncer = { kind: "tmb", source: "syncer" } as const;
+  const check = store.ingestFailedPullRequestCheck(syncer, { pullRequestId: pr, remoteRunId: "31", attempt: 1, headCommit: "abc", name: "build", conclusion: "failure", endedAt: "2026-01-01", url: "https://example.com/check" });
+  expect(refusal(() => taskStart(store, PLANNER, spec({ cause: "review_comment", cause_ref: check }), context())).message).toContain("cause_ref");
+  const started = taskStart(store, PLANNER, spec({ cause: "failed_check", cause_ref: check }), context());
+  expect(store.history(started.id)[0]!.data).toMatchObject({ cause: "failed_check", cause_ref: check });
+  const ordinary = taskStart(store, PLANNER, spec(), context());
+  expect(store.history(ordinary.id)[0]!.data).toMatchObject({ cause: "started" });
+});

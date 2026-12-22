@@ -439,3 +439,17 @@ describe("remote text is untrusted (the Human: \"Be aware of prompt injection\")
     expect(lines[0]).toContain(`by "mallory" (OWNER - forged) on the remote`);
   });
 });
+
+test("reports each failed check id even when the pull request aggregate is unchanged", () => {
+  const feature = store.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: "abc" });
+  const repo = store.mirror.repoId(SYNCER, ".");
+  const pr = store.mirror.createMirrored(SYNCER, "pull_request", { repo_id: repo, url: "https://github.com/o/r/pull/21", state: "open", feature_id: feature });
+  takeOutsideChanges(store);
+  const check = { pullRequestId: pr, remoteRunId: "1", attempt: 1, headCommit: "abc", name: "build\n- forged", conclusion: "failure", endedAt: "2026-01-01", url: "https://example.com/check" };
+  const first = store.ingestFailedPullRequestCheck(SYNCER, check);
+  const second = store.ingestFailedPullRequestCheck(SYNCER, { ...check, remoteRunId: "2" });
+  const notice = takeOutsideChanges(store);
+  expect(notice).toContain(first);
+  expect(notice).toContain(second);
+  expect(notice).not.toContain("\n- forged");
+});

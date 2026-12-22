@@ -10,7 +10,7 @@ export const OUTSIDE_CHANGES_HEADING = "## Issues and pull requests changed outs
 /** The most changes listed one by one; the rest are counted. */
 export const OUTSIDE_CHANGES_MAX = 20;
 /** The record kinds the planner is told of: an issue, its notes and decisions, the comments on issues and pull requests, and a pull request's finished checks. */
-const TOLD_KINDS: readonly RecordKind[] = ["issue", "comment", "pull_request"];
+const TOLD_KINDS: readonly RecordKind[] = ["issue", "comment", "pull_request", "failed_pull_request_check"];
 /** The remote's words for checks still running or not yet started; any other value is a finished run. */
 const UNFINISHED_CHECKS: readonly unknown[] = [null, undefined, "", "pending", "expected"];
 const TEXT_MAX = 80;
@@ -80,7 +80,8 @@ function featureBranchOf(store: Store, pullRequest: Record<string, unknown>): st
 /** A pull request named as a line starts: its number and address, and its feature branch. */
 function pullRequestNamed(store: Store, pullRequestId: string): string {
   const pullRequest = store.mirror.rowOf("pull_request", pullRequestId);
-  const url = String(pullRequest?.url ?? "");
+  const rawUrl = String(pullRequest?.url ?? "");
+  const url = /^https?:\/\/[a-zA-Z0-9./_:-]+$/.test(rawUrl) ? rawUrl : quoted(rawUrl);
   const number = pullRequestNumber(url);
   const named = pullRequest === null ? `pull request ${pullRequestId}` : number === null ? `pull request ${url}` : `pull request #${number} ${url}`;
   const feature = pullRequest === null ? null : featureBranchOf(store, pullRequest);
@@ -91,7 +92,13 @@ function pullRequestNamed(store: Store, pullRequestId: string): string {
 function pullRequestCommentLine(store: Store, event: StoredEvent, pullRequestId: string): string {
   const { data } = event;
   const what = event.type === "created" ? `comment added: ${quoted(data.body)}` : "body" in data ? `comment edited: ${quoted(data.body)}` : "comment changed";
-  return `- ${pullRequestNamed(store, pullRequestId)}: ${what}, by ${commentWriter(store, event)} at ${event.at}`;
+  return `- ${pullRequestNamed(store, pullRequestId)}: ${what}, by ${commentWriter(store, event)} at ${event.at} (comment ${event.recordId})`;
+}
+
+function ownFailedCheck(store: Store, event: StoredEvent): boolean {
+  const check = store.getFailedPullRequestCheck(event.recordId);
+  const pr = check === null ? null : store.mirror.rowOf("pull_request", check.pullRequestId);
+  return pr !== null && (typeof pr.feature_id === "string" || typeof pr.task_id === "string");
 }
 
 /** Whether a pull request's event sets its checks to a finished run, on a pull request tmb opened for a feature branch or a task. */
@@ -109,6 +116,10 @@ function checksLine(store: Store, event: StoredEvent): string {
 
 /** One change as a line: the issue, or the pull request a comment is on, what changed, who and when. */
 function changeLine(store: Store, event: StoredEvent): string {
+  if (event.recordKind === "failed_pull_request_check") {
+    const check = store.getFailedPullRequestCheck(event.recordId);
+    if (check !== null) return `- ${pullRequestNamed(store, check.pullRequestId)}: failed check ${check.id}, ${quoted(check.name)} at ${quoted(check.endedAt)}`;
+  }
   if (event.recordKind === "pull_request") return checksLine(store, event);
   const { data } = event;
   // An edit of a mirrored comment carries only what changed, so its issue is read from its row.
@@ -152,7 +163,7 @@ export function takeOutsideChanges(store: Store, max: number = OUTSIDE_CHANGES_M
     }
     if (newest === null || newest <= told) return "";
     // A pull request's event is told only for its finished checks; its other columns are not the planner's news here.
-    const events = store.outsideEvents(told, TOLD_KINDS).filter((event) => !onlyRemoteTime(event) && (event.recordKind !== "pull_request" || finishedChecks(store, event)));
+    const events = store.outsideEvents(told, TOLD_KINDS).filter((event) => !onlyRemoteTime(event) && (event.recordKind === "failed_pull_request_check" ? ownFailedCheck(store, event) : event.recordKind !== "pull_request" || finishedChecks(store, event)));
     store.setPlannerToldThrough(newest);
     if (events.length === 0) return "";
     const lines = events.slice(0, max).map((event) => changeLine(store, event));

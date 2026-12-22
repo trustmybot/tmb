@@ -64,15 +64,15 @@ describe("task_start with reopen: the move", () => {
     return row.id;
   }
 
-  test("a truest task in review whose pull request is open moves with cause pull_request_fix, resting on the pull request's row, with its note", () => {
+  test("a truest task in review with no explicit cause rests on the task", () => {
     const started = taskStart(store, PLANNER, spec(), context());
     moveTo(started.id, "in_review");
-    const row = truestWithPullRequest(started.id, "https://github.com/o/r/pull/7", "open");
+    truestWithPullRequest(started.id, "https://github.com/o/r/pull/7", "open");
 
     reopen(started.id);
 
     expect(store.getTask(started.id)!.state).toBe("in_progress");
-    expect(newestMove(started.id)).toMatchObject({ state: "in_progress", cause: "pull_request_fix", cause_ref: row, note: "the check failed on its pull request" });
+    expect(newestMove(started.id)).toMatchObject({ state: "in_progress", cause: "reopened", cause_ref: started.id, note: "the check failed on its pull request" });
   });
 
   test("a pull_request_fix reopen still needs its note, and the record refuses that move without one", () => {
@@ -243,3 +243,33 @@ describe("task_start with reopen: the worktree", () => {
     expect(existsSync(started.worktree)).toBe(false);
   });
 });
+
+test("explicit rework records the exact evidence and rejects unrelated or mismatched references", () => {
+  const started = taskStart(store, PLANNER, spec(), context());
+  const pr = truestWithPullRequestForEvidence(started.id, "https://github.com/o/r/pull/21");
+  const other = taskStart(store, PLANNER, spec(), context());
+  const unrelated = truestWithPullRequestForEvidence(other.id, "https://github.com/o/r/pull/22");
+  const syncer = { kind: "tmb", source: "syncer" } as const;
+  const check = store.ingestFailedPullRequestCheck(syncer, { pullRequestId: pr, remoteRunId: "123", attempt: 1, headCommit: "abc", name: "build", conclusion: "failure", endedAt: "2026-01-01", url: "https://example.com/check" });
+  const comment = store.mirror.createMirrored(syncer, "comment", { pull_request_id: pr, kind: "comment", body: "fix it", remote: "github.com/o/r", remote_id: "C1" });
+  for (const fields of [
+    { cause: "failed_check", cause_ref: unrelated },
+    { cause: "review_comment", cause_ref: check },
+    { cause: "human_feedback", cause_ref: unrelated },
+    { cause: "failed_check" },
+  ]) {
+    const count = store.history(started.id).length;
+    expect(refusal(() => reopen(started.id, fields)).message).toBeTruthy();
+    expect(store.history(started.id)).toHaveLength(count);
+  }
+  for (const [cause, ref] of [["failed_check", check], ["review_comment", comment], ["human_feedback", pr]]) {
+    reopen(started.id, { cause, cause_ref: ref });
+    expect(newestMove(started.id)).toMatchObject({ cause, cause_ref: ref, note: "the check failed on its pull request" });
+  }
+});
+
+function truestWithPullRequestForEvidence(id: string, url: string): string {
+  store.updateTask(PLANNER, id, { reviewMode: "truest" });
+  store.updateTask(PLANNER, id, { prUrl: url });
+  return store.mirror.pullRequestAt(url)!.id;
+}

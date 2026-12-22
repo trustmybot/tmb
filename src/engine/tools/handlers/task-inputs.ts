@@ -42,6 +42,9 @@ export type TaskSummary = {
 
 // --- task_start ---------------------------------------------------------------------------
 
+export const TASK_START_CAUSES = ["failed_check", "review_comment", "human_feedback"] as const;
+export type TaskStartCause = (typeof TASK_START_CAUSES)[number];
+
 const TEXT_ITEM = { type: "string", pattern: NOT_BLANK } as const;
 
 export const taskStartSchema: InputSchema = {
@@ -86,7 +89,9 @@ export const taskStartSchema: InputSchema = {
       description: "A task in review, failed or in progress to reopen; spec fields replace its own. Needs note; no issue_id, kind, feature, repo, replaces, doc.",
       pattern: RECORD_ID,
     },
-    note: { type: "string", description: "Why.", pattern: NOT_BLANK },
+    note: { type: "string", description: "Why a task is reopened.", pattern: NOT_BLANK },
+    cause: { type: "string", description: "Explicit reason for rework; omit for ordinary starts or unspecified reopens.", enum: TASK_START_CAUSES },
+    cause_ref: { type: "string", description: "Local failed check, pull request comment or pull request id for the named cause.", pattern: RECORD_ID },
     doc: { type: "string", description: "The current design doc it implements.", pattern: RECORD_ID },
   },
   // issue_id, kind, intent, files and criteria are required unless the start reopens a task: TaskService checks them.

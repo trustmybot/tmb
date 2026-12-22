@@ -8,7 +8,7 @@ import { newId } from "../../platform/index.ts";
 import { graphFault, type Repo, resolveRepo, repoOfRow, workingRepos } from "../../workspace/index.ts";
 import { noBranchingStrategy, presetOf, readSettings, type ReviewMode, reviewModeOf, type Settings, sharedFoldersOf } from "../../workspace/index.ts";
 import { SharedFolders, type StaleFolders, staleFoldersLine } from "../../workspace/index.ts";
-import { type Actor, type Feature, OPEN as ISSUE_OPEN, type Role, type Store, type Task, clip } from "../../record/index.ts";
+import { type Actor, type Feature, OPEN as ISSUE_OPEN, type Role, type Store, type Task, type TaskMove, clip } from "../../record/index.ts";
 import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, FAILED, type FailureCause, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, type OperationContext, PR_OPEN, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
 import { endTaskRuns, FINISHED, STOPPED } from "../../team/index.ts";
 import { HandlerError } from "../errors.ts";
@@ -27,7 +27,7 @@ import { truestBase } from "./truest-base.ts";
 import { changedFilesOf, reviewGroupsOf, reviewQueueTasks } from "./review-queue.ts";
 import { briefOf, featureName, normalizeSpecPath, pathsOverlap, requireTask, type SharedFile, shortTaskId, specOf, taskDir, type TaskBrief, type TaskSpec, taskWorktreePath, withSpawnNames, worktreeReady } from "./task-brief.ts";
 import { type CheckRunOutcome, checkCommit, closeChecks, closeFindings, type CloseFindings, closeResult, committedHead, recordFindings, requireHeadAt, type TaskCloseResult, undoRebaseAndRethrow } from "./task-close.ts";
-import { type AreaWarning, type TaskDropResult, type TaskFailResult, type TaskKind, type TaskListState, type TaskStartResult, type TaskSummary, NEW_TASK_FIELDS, NOT_ON_REOPEN, taskBriefSchema, taskCloseSchema, taskDropSchema, taskListSchema, taskStartSchema } from "./task-inputs.ts";
+import { type AreaWarning, type TaskDropResult, type TaskFailResult, type TaskKind, type TaskStartCause, type TaskListState, type TaskStartResult, type TaskSummary, NEW_TASK_FIELDS, NOT_ON_REOPEN, taskBriefSchema, taskCloseSchema, taskDropSchema, taskListSchema, taskStartSchema } from "./task-inputs.ts";
 
 export { type OperationContext, TASK_BRANCH_PREFIX } from "./common.ts";
 
@@ -86,6 +86,8 @@ type TaskStartRequest = {
   doc?: string;
   reopen?: string;
   note?: string;
+  cause?: TaskStartCause;
+  cause_ref?: string;
 };
 type NewTaskRequest = TaskStartRequest & { issue_id: string; kind: TaskKind; intent: string; files: string[]; criteria: string[] };
 
@@ -100,17 +102,24 @@ function requireReopenable(task: Task): void {
   }
 }
 
-/**
- * Why a reopen moves the task (trustmybot/tmb#438): a truest task in review whose pull request the
- * record holds open is reworked for that pull request (pull_request_fix, resting on its row); any
- * other reopen is reopened, resting on the task.
- */
-function reopenCause(store: Store, task: Task): { cause: "pull_request_fix" | "reopened"; causeRef: string } {
-  if (task.reviewMode === TRUEST && task.state === IN_REVIEW && task.prUrl !== null) {
-    const pullRequest = store.mirror.pullRequestAt(task.prUrl);
-    if (pullRequest?.state === "open") return { cause: "pull_request_fix", causeRef: pullRequest.id };
-  }
-  return { cause: "reopened", causeRef: task.id };
+function explicitMove(store: Store, request: TaskStartRequest, owner: { featureId: string | null; taskId: string | null; issueId: string; repo: string | null }): TaskMove | undefined {
+  const { cause, cause_ref: ref } = request;
+  if (cause === undefined && ref === undefined) return undefined;
+  if (cause === undefined || ref === undefined) throw new HandlerError("invalid_input", "cause and cause_ref must be given together");
+  const check = cause === "failed_check" ? store.getFailedPullRequestCheck(ref) : null;
+  const comment = cause === "review_comment" ? store.mirror.rowOf("comment", ref) : null;
+  if (cause === "review_comment" && comment?.kind !== "comment") throw new HandlerError("invalid_input", "cause_ref must identify a pull request comment");
+  const prId = cause === "failed_check" ? check?.pullRequestId : cause === "review_comment" ? comment?.pull_request_id : ref;
+  const pr = typeof prId === "string" ? store.mirror.rowOf("pull_request", prId) : null;
+  if (pr === null) throw new HandlerError("invalid_input", `cause_ref does not identify recorded evidence for ${cause}`);
+  const opener = store.mirror.openerOf(String(pr.url));
+  const otherTask = opener.taskId === null ? null : store.getTask(opener.taskId);
+  const matches = owner.taskId !== null && opener.taskId === owner.taskId ? true :
+    owner.featureId !== null ? opener.featureId === owner.featureId :
+      owner.taskId !== null ? false :
+      otherTask !== null && otherTask.issueId === owner.issueId && otherTask.repo === owner.repo;
+  if (!matches) throw new HandlerError("invalid_input", "cause_ref belongs to an unrelated pull request");
+  return { cause, causeRef: ref, ...(request.note === undefined ? {} : { note: request.note }) };
 }
 
 /** The task flow for one caller: start, brief, list, close and drop. */
@@ -175,6 +184,7 @@ export class TaskService {
         throw new HandlerError("refused", `the feature branch ${feature.name} is in the repo ${feature.repo ?? "(the project folder)"}, not ${named}; a task works in its feature branch's repo`);
       }
     }
+    const move = explicitMove(store, request, { featureId: feature?.id ?? null, taskId: null, issueId: request.issue_id, repo: repo.name });
     const baseBranch = repo.baseBranch;
     if (baseBranch === null) throw new HandlerError("refused", noBaseBranch(repo.name));
     if (mode.reviewMode === null) throw new HandlerError("refused", noBranchingStrategy());
@@ -199,6 +209,7 @@ export class TaskService {
         if (feature !== null && (feature.state === CLOSED_UNMERGED || feature.state === APPROVED)) store.updateFeature(actor, feature.id, { state: FEATURE_OPEN });
         store.appendTask(actor, {
           id,
+          ...(move === undefined ? {} : { move }),
           issueId: request.issue_id,
           title: titleOf(spec.intent),
           spec: JSON.stringify(spec),
@@ -228,7 +239,7 @@ export class TaskService {
 
   /**
    * Reopens a task in review, failed or open on its own branch (trustmybot/tmb#458, trustmybot/tmb#438): it moves to
-   * open with its cause (reopenCause) and the note, or stays open with the reopen still recorded. Spec fields given
+   * open with its cause and the note, or stays open with the reopen still recorded. Spec fields given
    * replace the old ones, which stay in the task's events. A missing worktree is added again from the task's branch.
    */
   private reopen(request: TaskStartRequest, id: string): TaskStartResult {
@@ -241,6 +252,7 @@ export class TaskService {
     const task = requireTask(store, id);
     requireReopenable(task);
     if (task.branch === null) throw new HandlerError("refused", `task ${id} has no branch in the record, so there is nothing to reopen it on; abandon it and start a new task`);
+    const move = explicitMove(store, request, { featureId: task.reviewMode === TRUEST ? null : task.featureId, taskId: task.id, issueId: task.issueId, repo: task.repo });
     const branch = task.branch;
     const old = specOf(task);
     const spec: TaskSpec = {
@@ -275,7 +287,7 @@ export class TaskService {
         if (feature !== null && (feature.state === CLOSED_UNMERGED || feature.state === APPROVED)) store.updateFeature(actor, feature.id, { state: FEATURE_OPEN });
         store.updateTask(actor, id, {
           state: IN_PROGRESS,
-          move: { ...reopenCause(store, requireTask(store, id)), note },
+          move: { ...(move ?? { cause: "reopened" as const, causeRef: id }), note },
           ...(amended ? { spec: JSON.stringify(spec), title: titleOf(spec.intent) } : {}),
           ...(worktree === task.worktree ? {} : { worktree }),
         });
