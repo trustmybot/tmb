@@ -415,7 +415,7 @@ export function expensiveTasks(read: InsightQuality): ListedModel {
     label: top === undefined ? 'No task has a measured run' : `${top.title} used the most output tokens, ${shortCount(top.outputTokens)} over ${plural(top.runs, 'run')}.`,
     table: { columns: ['Task', 'Output tokens', 'Runs', 'Runs not measured'], rows: tasks.rows.map((t) => [t.title, t.outputTokens, t.runs, t.notMeasured]) },
     basis: measuredWords(measuredTasks, MEASURED_TASKS, read.minSample),
-    note: joined(notMeasuredNote(notMeasured), withoutTask > 0 ? `${plural(withoutTask, 'run')} of no one task left out` : undefined),
+    note: joined(notMeasuredNote(notMeasured), withoutTask > 0 ? `${plural(withoutTask, 'run')} that ${withoutTask === 1 ? 'names' : 'name'} no task left out` : undefined),
   };
 }
 

@@ -520,7 +520,7 @@ describe("quality", () => {
   test("the most expensive tasks link to their task and say their runs, measured and not", () => {
     const m: Items & Card & { more?: string } = map.expensiveTasks(quality);
     expect(m.items).toEqual([expect.objectContaining({ label: "Dear", value: 12_345, href: "#/tasks/t1", basis: "3 runs; 1 run not measured" })]);
-    expect(m).toMatchObject({ more: "and 1 more task", basis: "2 tasks with measured runs, too few to compare", note: "1 run not measured; 2 runs of no one task left out" });
+    expect(m).toMatchObject({ more: "and 1 more task", basis: "2 tasks with measured runs, too few to compare", note: "1 run not measured; 2 runs that name no task left out" });
     const markup = renderToStaticMarkup(createElement(BarList, { label: m.label, items: m.items }));
     expect(markup).toContain('<a href="#/tasks/t1" aria-label="Dear"');
     expect(markup).toContain('<svg role="group"');
