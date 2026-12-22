@@ -31,7 +31,7 @@ export const FAILED_CHECKS_ASKS_MAX = 10;
 export const FAILED_CHECKS_PLACES_KEPT = 2;
 /**
  * Once the open ones read again in one poll held this many commits, the rest wait for their next turn. They are
- * asked for at every poll, so this bounds what they cost: about 42 rate-limit points a poll, of GitHub's 5,000 an hour.
+ * asked for at every poll, so this bounds what they cost: about 42 rate-limit points a poll with one failed name, of GitHub's 5,000 an hour.
  */
 export const FAILED_CHECKS_AGAIN_COMMITS_MAX = 100;
 
