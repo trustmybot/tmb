@@ -60,7 +60,7 @@ An unattended first contact stores the base branch, the checks, the shared folde
 
 | OS | Builds | Installer | Notes |
 |---|---|---|---|
-| macOS | arm64, x64 | `install.sh` | Signed ad hoc |
+| macOS | arm64, x64 | `install.sh` | Signed ad hoc, except the dev channel's x64 build, which is unsigned |
 | Linux | x64, arm64 | `install.sh` | |
 | Windows | x64, native | `install.ps1` | git's hooks run under Git for Windows' own sh |
 
@@ -187,7 +187,9 @@ Every tmb call there runs the installed build from the moment it is installed: H
 - **Edge case 1.** The move fails. The session keeps its build and gives the host’s instructions for reconnecting the tool server.
 - **Edge case 2.** Several sessions run in one project. Each moves at its own next tool call.
 - **Edge case 3.** The installed build cannot be started or does not answer its opening exchange. The old engine keeps serving and the session is told how to restart the tool server.
-- **Edge case 4.** A newer build reshapes the record while an old engine has it open. Every write checks the record's schema version under the write lock, in its own transaction: the old engine writes nothing and refuses with the newer-record wording and "call the tool again". The session moves to the installed build at its next tool call, so the same call then succeeds. The session's listener ends at its next check, without looping.
+- **Edge case 4.** A newer build reshapes the record while an old engine has it open. Every write checks the record's schema version under the write lock, in its own transaction: the old engine writes nothing and refuses with the newer-record wording and "call the tool again". The session moves to the installed build at its next tool call, so the same call then succeeds. A session that cannot move adds how to reconnect to the refusal. The session's listener ends at its next check, without looping.
+- **Edge case 5.** The host speaks MCP 2026-07-28: it opens with `server/discover`, not `initialize`. The session moves the same way, also after the engine refused its `server/discover`: the front then asks the engine for its version itself. An open `subscriptions/listen` does not delay the move: the new engine takes it over, and the host is told there that the tool list changed.
+- **Edge case 6.** The session cannot move: a tool call names no protocol version and the host sent no `initialize`, the engine does not say which version it runs, or a move failed. It keeps its build, and `tmb update` and `tmb doctor` show why and how to reconnect, not that it moves at its next tool call, until it moves. Every refused tool call also says how to reconnect.
 
 ### The record follows the program
 
