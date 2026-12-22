@@ -13,10 +13,9 @@
 title = "Area"
 at_least = 1
 at_most = 1
-labels."area/workflow" = { description = "Issues, tasks, feature branches, review, the gate and its guards", color = "5319e7" }
-labels."area/trajectory" = { description = "The record: its store, its tools, sessions, the syncer", color = "5319e7" }
-labels."area/code-graph" = { description = "Indexing, lookups, concepts", color = "5319e7" }
-labels."area/roles" = { description = "The planner, worker and reviewer prompts", color = "5319e7" }
+labels."area/workflow" = { description = "Issues, tasks, reviews, labels, onboarding, and the roles' prompts and skills", color = "5319e7" }
+labels."area/trajectory" = { description = "The record: its store, its tools, sessions, the syncer, migration from the plugin", color = "5319e7" }
+labels."area/code-graph" = { description = "How tmb uses code-graph: its version, language tools, lookups, areas and concepts", color = "5319e7" }
 labels."area/adapters" = { description = "Host adapters and what setup writes for a host", color = "5319e7" }
 labels."area/dashboard" = { description = "The local web page", color = "5319e7" }
 labels."area/distribution" = { description = "Build, install, update, release channels, CI", color = "5319e7" }
@@ -24,18 +23,8 @@ labels."area/distribution" = { description = "Build, install, update, release ch
 [groups.theme]
 title = "Theme"
 labels."theme/design-gap" = { description = "The docs are silent on something the work needs", color = "c5def5" }
-labels."theme/docs-drift" = { description = "Code, an issue or a request disagrees with the docs", color = "c5def5" }
-labels."theme/false-block" = { description = "A guard or gate blocked something it should have allowed", color = "c5def5" }
-labels."theme/prompt" = { description = "Agent prompts, roles or skills", color = "c5def5" }
-labels."theme/regression" = { description = "Something that worked before stopped working", color = "c5def5" }
 labels."theme/tech-debt" = { description = "Shortcut or leftover that should be cleaned up", color = "c5def5" }
 labels."theme/token-burn" = { description = "Cost/perf cleanup to reduce LLM/API token consumption", color = "fbca04" }
-
-[groups.status]
-title = "Status"
-at_most = 1
-note = "Set by the form, removed by a maintainer."
-labels."status/needs-triage" = { description = "Missing a type, a priority or an area; stays until all three are set", color = "fbca04" }
 
 [groups.decision]
 title = "Decision"
@@ -49,7 +38,7 @@ labels."decision/human-reviewed" = { description = "The Human answered the decis
 "Workflow" = "area/workflow"
 "Record" = "area/trajectory"
 "Code graph" = "area/code-graph"
-"Roles" = "area/roles"
+"Roles" = "area/workflow"
 "Host setup" = "area/adapters"
 "Dashboard" = "area/dashboard"
 "Install and update" = "area/distribution"

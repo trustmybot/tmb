@@ -155,6 +155,8 @@ When a planner's session starts and the base branch, the branching strategy or t
 | `settings_answer` | Stores your answers, all or none |
 | `settings_get`, `settings_set` | Read the settings and what tmb found; set one, the planner's alone |
 
+With several sessions at work, you can give one an area in your own words, such as "you own Dashboard". The planner records it with `settings_set` as `session_areas`, a list of labels such as `["area/dashboard"]`; it replaces that session's list, and `[]` gives the areas up. That session's start then lists those areas' open issues first, and keeps them through a compaction, a resume and a restart. A session after `/clear` is new and owns none. It is refused for a label no list holds and no issue carries, and in an unattended run. `settings_get` shows `session_areas` when the session owns some.
+
 The checks tmb finds in a project, to suggest: the `lint`, `typecheck` and `test` scripts of `package.json`, run with bun, npm, pnpm or yarn as the lockfile shows; `pytest` for a Python project; `cargo test` for Rust; `go test ./...` for Go. The base branch it suggests is the one origin names as its default, else the current branch, else `main`. For each role's model it suggests the pair recommended for your host: in Claude Code, Opus at medium effort for both.
 
 ### Changing the branching strategy is yours
@@ -169,6 +171,8 @@ While none is set, tmb refuses to start a task. In an unattended run the planner
 ### Settings
 
 The keys, and where they are kept, are in [CONFIG.md](../architecture/CONFIG.md). Init prints the settings in force, and `tmb config` shows them later.
+
+Four of them say what issues and pull requests carry, each set for every repo and, in a workspace, per repo: `labels` (the label list), `types` (the issue types), `fields` (the issue fields and their values) and `required` (what a new issue and pull request must carry; nothing while unset). Set them only in your own words to the planner, or in the file ([CONFIG.md](../architecture/CONFIG.md#repo-defaults)).
 
 The following example shows what `tmb init` writes for Claude Code. Other [host adapters](../architecture/ADAPTERS.md) use their own files.
 
@@ -351,7 +355,7 @@ The planner records work through tmb's tools: issues and notes, feature branches
 | `tmb history <id>` | Show every recorded change to an issue or note |
 | `tmb sync` | Bring each repo's remote into the record now, without waiting two minutes since the last poll; another poll's claim or the remote's own wait still holds it back ([When the syncer runs](../architecture/TRAJECTORY.md#when-the-syncer-runs)). It prints one line per repo: changed or unchanged with its counts, held until when, or why it was not read; it exits 1 when a repo's remote could not be read, and 0 for an origin not on GitHub, which has nothing to sync. It takes no `--json`. |
 | `tmb sync prices` | Copy what is new in the published token prices into the record now, even with `TMB_NO_UPDATE=1`; tmb does it by itself [once a day](../architecture/TRAJECTORY.md#prices-are-copied-once-a-day). It prints how many rows and exchange days it added, or why it copied none, and then exits 1. |
-| `tmb config` | Show the project's settings: host roles, base branch, branching strategy, checks and, in a multi-repo workspace, the repos, one per line. In a project where `tmb init` has not run, it says so. |
+| `tmb config` | Show the project's settings: host roles, base branch, branching strategy, checks, the label list, the issue types, issue fields and required metadata when set, and, in a multi-repo workspace, the repos, one per line. In a project where `tmb init` has not run, it says so. |
 | `tmb feature list [--repo <name>]` | List the feature branches, or with `--repo` those cut in one repo, each with the base branch and commit it was cut from, its state and the ids of its tasks. A branch whose pull request is open is checked on GitHub first, through `gh`: `merged` once the pull request merged, `closed` when it closed without a merge. An `approved` branch (a repo with no remote) shows as `merged` once the local base branch holds its work: merged, squashed or rebased onto it by hand. A reviewed branch whose pull request tmb did not open shows as `merged` once the base branch holds its work ([Merge gate](../flows/3_WORKFLOW.md#merge-gate)). Its line says how to end it when tmb cannot see its merge. |
 | `tmb task list [--state in_progress\|in_review\|approved\|failed\|done\|abandoned\|all] [--repo <name>]` | List the tasks in progress, or those in review, the approved ones (waiting for the Human's local merge in a repo with no remote), the failed ones, the done ones, each with the commit it closed at, the abandoned ones, or all; `--repo` keeps those cut in one repo |
 | `tmb task brief <id>` | Show a task's kind, feature branch, spec, branch, worktree and the checks that run when it closes |

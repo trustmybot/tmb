@@ -10,7 +10,8 @@ import { githubRepoOf, runGit } from "../../platform/index.ts";
 import { comparePrTests, PR_TESTS_TIMEOUT_MS, regressionsText, requireNotFrozen, runTestSuite, type SuiteRun } from "../../gates/index.ts";
 import { endHostReviewerRun, ensureHostReviewerRun, FINISHED, isReviewerHost, openRunsOf, verdictRunOf } from "../../team/index.ts";
 import type { Actor, Feature, Store } from "../../record/index.ts";
-import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, endReadyLine, FEATURE_OPEN, localMergeCommand, type OperationContext, PR_OPEN } from "./common.ts";
+import { openedPullRequestLacks, pullRequestLacks } from "../../session/index.ts";
+import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, endReadyLine, FEATURE_OPEN, localMergeCommand, type OperationContext, PR_OPEN, lacksEntry } from "./common.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { HandlerError } from "../errors.ts";
 import { featureDir, featureTip, knownBase } from "./feature-branches.ts";
@@ -232,22 +233,27 @@ export class FeatureReviewService {
       // The stored head follows the push, so a merge settled from the row sees the tip GitHub now holds.
       store.updateFeature(actor, feature.id, { prUrl: feature.prUrl, prHeadCommit: brief.tip }, early);
       this.moveIssuesInReview(feature);
-      return { feature: feature.name, url: feature.prUrl, localMerge: null, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: push.detail, markRequired };
+      return { feature: feature.name, url: feature.prUrl, localMerge: null, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: push.detail, markRequired, ...lacksEntry(pullRequestLacks(store, feature.prUrl)) };
     }
     const neededLine = neededBy === undefined ? "" : `Opened before the topic is done: ${neededBy} needs this code now.`;
     const body = [given.body?.trim() ?? "", neededLine, mergeStyleLine(store, feature.repo), how].filter((part) => part !== "").join("\n\n");
     // On a fork the pull request opens on the issue repository, with the head on origin (trustmybot/tmb#411).
     const target = pullRequestTargetOf(dir, issueRemoteOf(readSettings(store), feature.repo));
     let opened = this.pullRequests.open(dir, ["--base", feature.baseBranch, "--head", pullRequestHead(feature.name, target), "--title", given.title, "--body", body], target);
+    let openedEarlier = false;
     if (!opened.ok) {
       // A pull request already open from the branch (an earlier feature_pr, or one the Human reopened) is the branch's: record it, open no second one.
       const existing = this.pullRequests.existing(dir, feature.name, target, feature.baseBranch);
-      if (existing !== null) opened = { ok: true, url: existing };
+      if (existing !== null) {
+        opened = { ok: true, url: existing };
+        openedEarlier = true;
+      }
     }
     if (!opened.ok) throw new HandlerError("refused", `${feature.name} was pushed to origin, but its pull request did not open: ${opened.why}`);
     store.updateFeature(actor, feature.id, { state: PR_OPEN, prUrl: opened.url, prHeadCommit: brief.tip, prHeadRemote: headRemoteOf(dir, target) }, early);
     this.moveIssuesInReview(feature);
-    return { feature: feature.name, url: opened.url, localMerge: null, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: push.detail, markRequired };
+    const lacks = openedEarlier ? pullRequestLacks(store, opened.url) : openedPullRequestLacks(store, feature.repo);
+    return { feature: feature.name, url: opened.url, localMerge: null, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: push.detail, markRequired, ...lacksEntry(lacks) };
   }
 
   /** The pull request opened or the local merge was approved: the issues the feature's tasks serve are in review. */

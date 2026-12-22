@@ -6,6 +6,11 @@ import type { LabelList } from "./setting-types.ts";
 /** The group whose labels say which part of the project an issue is about; one is required. */
 export const AREA_GROUP = "area";
 
+/** Each label as the list counts it: a mapped label as its target. */
+export function countedLabels(list: LabelList, labels: readonly string[]): string[] {
+  return labels.map((label) => (list.mapping !== undefined && Object.hasOwn(list.mapping, label) ? list.mapping[label]! : label));
+}
+
 /** What the check reads of one issue; `fromRemote` names the labels that came from the remote. */
 export type IssueLabelFacts = { labels: readonly string[]; hasType: boolean; hasPriority: boolean; fromRemote: readonly string[] };
 
@@ -26,8 +31,9 @@ export function checkIssueLabels(list: LabelList, issue: IssueLabelFacts): Label
   const remote = new Set(issue.fromRemote);
   const refusals: string[] = [];
   const byGroup = new Map<string, Set<string>>();
-  for (const label of issue.labels) {
-    const counted = list.mapping?.[label] ?? label;
+  const countedAs = countedLabels(list, issue.labels);
+  for (const [index, label] of issue.labels.entries()) {
+    const counted = countedAs[index]!;
     const group = known.get(counted);
     if (group !== undefined) {
       byGroup.set(group, (byGroup.get(group) ?? new Set()).add(counted));

@@ -100,10 +100,26 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
 }
 
 /**
+ * Turns a current database back into what version 44 stored: no issue fields, pull request labels,
+ * assignees or milestone, or session areas, in the rows or in the events that wrote them. The caller
+ * sets the user_version.
+ */
+export function downgradeRequiredReadsToV44(db: Database): void {
+  db.run("ALTER TABLE issues DROP COLUMN fields");
+  for (const column of ["labels", "assignees", "milestone_id", "closes_read", "remote_created_at"]) db.run(`ALTER TABLE pull_requests DROP COLUMN ${column}`);
+  db.run("ALTER TABLE sessions DROP COLUMN areas");
+  rewritingEvents(db, () => {
+    db.run("UPDATE events SET data = json_remove(data, '$.fields') WHERE record_kind = 'issue'");
+    db.run("UPDATE events SET data = json_remove(data, '$.labels', '$.assignees', '$.milestone_id', '$.closes_read', '$.remote_created_at') WHERE record_kind = 'pull_request'");
+  });
+}
+
+/**
  * Turns a current database back into what version 43 stored: no copied prices or exchange rates, and no
  * `amount` on a run or a session. The caller sets the user_version.
  */
 export function downgradePricesToV43(db: Database): void {
+  downgradeRequiredReadsToV44(db);
   db.run("DROP TABLE prices");
   db.run("DROP TABLE exchange_rates");
   db.run("ALTER TABLE runs DROP COLUMN amount");

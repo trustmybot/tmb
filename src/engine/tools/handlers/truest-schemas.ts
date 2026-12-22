@@ -77,6 +77,8 @@ export type TaskPrResult = {
   push: string;
   /** Whether the base branch's protection requires the mark; null when not known or origin is no GitHub repository. */
   markRequired: boolean | null;
+  /** What the pull request lacks of what the repo requires; left out when nothing. */
+  lacks?: string[];
   cleanupProblems: string[];
   /** What the cleanup dropped with the task's worktree: files git ignores, one line. */
   cleanedUp: string[];

@@ -21,6 +21,8 @@ export type Session = {
   endedAt: string | null;
   /** The main agent's cumulative tokens per model, or null until usage is read. */
   cost: ModelUsage[] | null;
+  /** The labels of the areas the Human gave the session; empty when it owns none. */
+  areas: string[];
   /** What `cost` comes to at the vendors' list prices, an estimate that leaves out the session's runs; null until usage is read, or when not priced yet. */
   amount: Amount | null;
   tmbVersion: string;
@@ -38,6 +40,7 @@ type SessionRow = {
   started_at: string;
   ended_at: string | null;
   cost: string | null;
+  areas: string | null;
   amount: string | null;
   tmb_version: string;
   created_by: string;
@@ -55,6 +58,7 @@ function toSession(row: SessionRow): Session {
     startedAt: row.started_at,
     endedAt: row.ended_at,
     cost: runCostOf(row.cost),
+    areas: row.areas === null ? [] : (JSON.parse(row.areas) as string[]),
     amount: storedAmountOf(row.amount),
     tmbVersion: row.tmb_version,
     createdBy: actorOf(row.created_by),
@@ -183,6 +187,17 @@ export class SessionRepository {
   /** End a known session, preserving the last measured cost if no reading is available. */
   endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null): boolean {
     return this.recordUsage(host, hostSessionId, cost, true);
+  }
+
+  /** Replaces the areas the session owns, written by `actor`; false when it owns those already. */
+  setAreas(actor: Actor, id: string, areas: readonly string[]): boolean {
+    return this.log.transaction(() => {
+      const held = this.getSession(id);
+      if (held === null) throw new Error(`no session ${id}`);
+      if (JSON.stringify(held.areas) === JSON.stringify(areas)) return false;
+      this.log.update(actor, "session", id, { areas });
+      return true;
+    });
   }
 
   /** The session with this record id; null when the record has none. */

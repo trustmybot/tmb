@@ -38,6 +38,8 @@ export type RemoteIssue = RemoteItem & {
   type: string | null;
   labels: string[];
   assignees: string[];
+  /** Its issue fields by name, each value as text; null when the remote's answer holds no fields. */
+  fields: Record<string, string> | null;
   /** The remote id of its milestone. */
   milestoneRemoteId: string | null;
 };

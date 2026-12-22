@@ -6,8 +6,8 @@ import { DEFAULT_RESOLUTION_STRATEGY, type ResolutionStrategy } from "../graph/i
 import type { Actor, Store } from "../record/index.ts";
 import { configFilePath, configFileText, normalisedSettings, readConfigFile, restoreConfigFile, writeConfigFile } from "./config-file.ts";
 import { LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, STRATEGY_KEY_BEFORE_RENAME } from "./setting-renames.ts";
-import { DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, type PrMerger, type PrTests, type HostRole, type IssueSync, type ReviewMode, type BranchingStrategyChooser, type HostRoleModels, SETTING_NAMES, type Settings, type SettingValues, type SettingName } from "./setting-types.ts";
-import { roleModelsRefusal, SettingError, validateSetting, withoutStalePairs } from "./setting-validation.ts";
+import { DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, type PrMerger, type PrTests, type HostRole, type IssueSync, type ReviewMode, type BranchingStrategyChooser, type HostRoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingValues, type SettingName } from "./setting-types.ts";
+import { roleModelsRefusal, SettingError, validateRepoPolicies, validateSetting, withoutStalePairs } from "./setting-validation.ts";
 import { WORKFLOW_PRESETS, type WorkflowPreset } from "./workflow-presets.ts";
 
 /** Each setting's value in its newest row, as the record held them before the config file. */
@@ -57,12 +57,14 @@ function markConfigFileWrittenIfAble(store: Store): void {
  * between the two cannot be lost.
  */
 export function writeSetting<N extends SettingName>(store: Store, actor: Actor, name: N, value: unknown, how: BranchingStrategyChooser | null = null): boolean {
-  const checked = validateSetting(name, value);
+  // A repo's labels list is checked against the one in force, so it waits for the read below.
+  const checked = name === "repos" ? null : validateSetting(name, value);
   // The row first, so a file that cannot be written undoes it; a transaction around this one that
   // rolls back puts the file back as it was.
   return store.transaction(() => {
-    let valid = checked;
     const settings = readSettings(store);
+    // A repo's list already in the file that breaks the rules is carried as it is by a write that does not change it.
+    let valid = (checked ?? validateRepoPolicies(value, (repo, labels) => Bun.deepEquals(settings.repos?.[repo]?.labels, labels, true))) as SettingValues[N];
     if (name === "role_models") {
       valid = withoutStalePairs(store, settings.role_models, valid as HostRoleModels) as SettingValues[N];
       const refusal = roleModelsRefusal(store, valid as HostRoleModels);
@@ -123,6 +125,24 @@ export function sharedFoldersOf(settings: Settings, repo: string | null): string
 export function prTestsOf(settings: Settings, repo: string | null): PrTests | null {
   const own = repo === null ? undefined : settings.repos?.[repo]?.pr_tests;
   return own ?? settings.pr_tests ?? null;
+}
+
+/** The issue types of a repo: its own, else the default's, else null. `repo` null is the project folder of a single-repo project. */
+export function typesOf(settings: Settings, repo: string | null): IssueTypes | null {
+  const own = repo === null ? undefined : settings.repos?.[repo]?.types;
+  return own ?? settings.types ?? null;
+}
+
+/** The issue fields of a repo: its own, else the default's, else null. */
+export function fieldsOf(settings: Settings, repo: string | null): IssueFields | null {
+  const own = repo === null ? undefined : settings.repos?.[repo]?.fields;
+  return own ?? settings.fields ?? null;
+}
+
+/** What a new issue and pull request of a repo must carry, read key by key: the repo's own, else the default's, else false. */
+export function requiredOf(settings: Settings, repo: string | null): RequiredInForce {
+  const own = repo === null ? undefined : settings.repos?.[repo]?.required;
+  return Object.fromEntries(REQUIRED_KEYS.map((key) => [key, own?.[key] ?? settings.required?.[key] ?? false])) as RequiredInForce;
 }
 
 /**

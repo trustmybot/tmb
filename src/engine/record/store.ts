@@ -46,6 +46,7 @@ import {
 import { MirrorRepository } from "./mirror.ts";
 import { type ExchangeDay, PriceRepository } from "./prices.ts";
 import { type UngatedPullRequest, ungatedMergedPullRequests } from "./pull-requests.ts";
+import { detailsPending, hasDevelopment, type OpenPullRequest, openPullRequests, repoNameById } from "./required-reads.ts";
 import { findRepoIdOfName, recordRepoRoot, renameRepoRow, repoIdOfName, repoRootOfName } from "./repos.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
@@ -171,6 +172,11 @@ export class Store {
     return rows.map((row) => row.url);
   }
 
+  repoNameById(repoId: string): string | null { return repoNameById(this.log, repoId); }
+  openPullRequests(): OpenPullRequest[] { return openPullRequests(this.log); }
+  detailsPending(remoteId: string): boolean { return detailsPending(this.log, remoteId); }
+  hasDevelopment(issueId: string, repoId: string, number: number | null): boolean { return hasDevelopment(this.log, issueId, repoId, number); }
+
   /** Merged pull requests whose head commit holds no passing review and no waiver: a skipped review gate. */
   ungatedMergedPullRequests(): UngatedPullRequest[] {
     return ungatedMergedPullRequests(this.log);
@@ -270,6 +276,7 @@ export class Store {
   endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null): boolean { return this.sessions.endSession(host, hostSessionId, cost); }
   sessionOf(host: string, hostSessionId: string): Session | null { return this.sessions.sessionOf(host, hostSessionId); }
   getSession(id: string): Session | null { return this.sessions.getSession(id); }
+  setSessionAreas(actor: Actor, id: string, areas: readonly string[]): boolean { return this.sessions.setAreas(actor, id, areas); }
   previousSession(role: string, current: string | null): Session | null { return this.sessions.previousSession(role, current); }
   unendedSessions(): Session[] { return this.sessions.unendedSessions(); }
   sessionsEndedWithoutCost(since: string): { recent: number; older: number } { return this.sessions.endedWithoutCost(since); }

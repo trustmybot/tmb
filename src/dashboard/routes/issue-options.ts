@@ -35,9 +35,9 @@ function issueForms(store: Store, actor: Actor, context: OperationContext, named
   }
 }
 
-/** The project's label groups in force; while its list names no area, the areas are the code graph's, as issue_create reads them. */
+/** The repo's label groups in force, its own list's or the project's; while its list names no area, the areas are the code graph's, as issue_create reads them. */
 function labelGroups(store: Store, projectDir: string, repo: string | null): LabelGroupOptions[] {
-  const { groups } = labelListInForce(readSettings(store)).list;
+  const { groups } = labelListInForce(readSettings(store), repo).list;
   const listed = Object.entries(groups).map(([name, group]) => ({
     name,
     at_most: group.at_most ?? null,

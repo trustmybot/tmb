@@ -28,7 +28,7 @@ describe("onboarding at the first session", () => {
     } finally {
       await client.close();
     }
-    expect(config(project)).toEqual({ host_roles: { "claude-code": "planner" }, base_branch: "trunk", branching_strategy: "feature-branch", checks: ["bun run test"], shared_folders: null, graph_resolution: null, issue_sync: null, role_models: null, labels: null, pr_merger: null, pr_tests: null, account: null, issue_remote: null, tmb_files: null });
+    expect(config(project)).toEqual({ host_roles: { "claude-code": "planner" }, base_branch: "trunk", branching_strategy: "feature-branch", checks: ["bun run test"], shared_folders: null, graph_resolution: null, issue_sync: null, role_models: null, labels: null, pr_merger: null, pr_tests: null, tmb_files: null, account: null, issue_remote: null, types: null, fields: null, required: null });
     expect(sessionStart(project)).not.toContain("## The project's settings are not set");
   });
 });
