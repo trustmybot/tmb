@@ -5,8 +5,28 @@ import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 import { installedAgentOf } from "./extensions.ts";
 import { type StopCause, type UsageSource, ValueError } from "./values.ts";
 
-/** Tokens one model used in a run, as the host reported them; never money (trustmybot/tmb#133). */
-export type ModelUsage = { model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; firstUsedAt?: string; lastUsedAt?: string };
+/**
+ * The tokens of one model used on one UTC day under one set of conditions a price depends on. `tier`
+ * and `region` use the price file's words (docs/contributing/PRICE_LIST.md): a null tier is one the host
+ * did not say, a null region the vendor's default. The whole prompt of each request was over
+ * `promptOver` and up to `promptUpTo` tokens: null is no bound, and both null is not known.
+ * `cacheWrites` holds the written tokens by lifetime, `5m` or `1h`; any it leaves out are of an unknown one.
+ */
+export type UsagePart = {
+  /** The earliest use in the part; its UTC day is the part's. */
+  firstUsedAt: string;
+  tier: string | null;
+  region: string | null;
+  promptOver: number | null;
+  promptUpTo: number | null;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  cacheWrites?: Record<string, number>;
+};
+/** Tokens one model used in a run, as the host reported them; never money (trustmybot/tmb#133). Its parts add up to its four totals; none means the usage is not split. */
+export type ModelUsage = { model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; firstUsedAt?: string; lastUsedAt?: string; parts?: UsagePart[] };
 const USAGE_COUNTS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
 /** The flat cost the plugin migration wrote, by the ModelUsage count each key holds. */
 const FLAT_COUNTS = { tokens_in: "inputTokens", tokens_out: "outputTokens", cache_read_tokens: "cacheReadTokens", cache_creation_tokens: "cacheWriteTokens" } as const;
@@ -18,6 +38,36 @@ function usageTimes(value: Record<string, unknown>): { firstUsedAt?: string; las
     ...(typeof value.firstUsedAt === "string" ? { firstUsedAt: value.firstUsedAt } : {}),
     ...(typeof value.lastUsedAt === "string" ? { lastUsedAt: value.lastUsedAt } : {}),
   };
+}
+
+const isTokens = (value: unknown): value is number => isCount(value) && value >= 0;
+const isTextOrNull = (value: unknown): value is string | null => value === null || typeof value === "string";
+const isLimit = (value: unknown): value is number | null => value === null || isTokens(value);
+
+function cacheWritesOf(value: unknown, written: number): Record<string, number> | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const lifetimes = Object.entries(value);
+  if (!lifetimes.every(([, tokens]) => isTokens(tokens)) || lifetimes.reduce((sum, [, tokens]) => sum + tokens, 0) > written) return null;
+  return Object.fromEntries(lifetimes);
+}
+
+function usagePartOf(value: unknown): UsagePart | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { firstUsedAt, tier, region, promptOver, promptUpTo, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, cacheWrites } = value as Record<string, unknown>;
+  if (typeof firstUsedAt !== "string" || !Number.isFinite(Date.parse(firstUsedAt)) || !isTextOrNull(tier) || !isTextOrNull(region) || !isLimit(promptOver) || !isLimit(promptUpTo)) return null;
+  if (!isTokens(inputTokens) || !isTokens(outputTokens) || !isTokens(cacheReadTokens) || !isTokens(cacheWriteTokens)) return null;
+  const part: UsagePart = { firstUsedAt, tier, region, promptOver, promptUpTo, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens };
+  if (cacheWrites === undefined) return part;
+  const lifetimes = cacheWritesOf(cacheWrites, cacheWriteTokens);
+  return lifetimes === null ? null : { ...part, cacheWrites: lifetimes };
+}
+
+/** A stored model's parts, or none when one is malformed or they do not add up to its totals: the usage is then not split. */
+function usagePartsOf(entry: Record<string, unknown>): { parts?: UsagePart[] } {
+  if (!Array.isArray(entry.parts) || entry.parts.length === 0) return {};
+  const parts = entry.parts.map(usagePartOf).filter((part) => part !== null);
+  const addUp = USAGE_COUNTS.every((key) => parts.reduce((sum, part) => sum + part[key], 0) === entry[key]);
+  return parts.length === entry.parts.length && addUp ? { parts } : {};
 }
 
 /**
@@ -37,7 +87,7 @@ export function runCostOf(value: unknown): ModelUsage[] | null {
   }
   if (Array.isArray(cost)) {
     const valid = cost.every((entry) => typeof entry === "object" && entry !== null && typeof entry.model === "string" && USAGE_COUNTS.every((key) => isCount(entry[key])));
-    return valid ? cost.map((entry) => ({ model: entry.model, inputTokens: entry.inputTokens, outputTokens: entry.outputTokens, cacheReadTokens: entry.cacheReadTokens, cacheWriteTokens: entry.cacheWriteTokens, ...usageTimes(entry) })) : null;
+    return valid ? cost.map((entry) => ({ model: entry.model, inputTokens: entry.inputTokens, outputTokens: entry.outputTokens, cacheReadTokens: entry.cacheReadTokens, cacheWriteTokens: entry.cacheWriteTokens, ...usageTimes(entry), ...usagePartsOf(entry) })) : null;
   }
   if (typeof cost !== "object" || cost === null) return null;
   const flat = cost as Record<string, unknown>;

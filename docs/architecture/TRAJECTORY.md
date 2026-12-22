@@ -304,6 +304,15 @@ stateDiagram-v2
 
 **Cost is tokens, per model:** input, output, cache read and cache write, given by the host's adapter. When the host log provides timestamps, each model also carries its first and last usage times. Older costs may omit them. Claude Code counts each assistant message ID once and excludes synthetic messages.
 
+**A model's tokens are also split into parts, by what a price depends on.** One part holds the tokens of one UTC day, service tier, region and range of prompt sizes, with its cache writes by lifetime when the host gives them. The tier and region use the [price list's words](../contributing/PRICE_LIST.md#4-the-fields); a tier the host did not say is null. The prompt range is over `promptOver` and up to `promptUpTo` tokens, where null is no bound and both null is not known. Written tokens that `cacheWrites` leaves out have an unknown lifetime. The parts always add up to the model's four totals.
+
+- **Example.** A model wrote 80 cache tokens on December 21, 35 for five minutes and 45 for an hour, in requests of up to 100,000 prompt tokens:
+
+  ```json
+  { "firstUsedAt": "2026-12-21T10:00:00.000Z", "tier": "standard", "region": null, "promptOver": null, "promptUpTo": 100000, "inputTokens": 20, "outputTokens": 2, "cacheReadTokens": 0, "cacheWriteTokens": 80, "cacheWrites": { "5m": 35, "1h": 45 } }
+  ```
+
+- **Edge case 1.** A cost is not split: it has its totals and no `parts`. So is every cost from before parts were kept, and a model with one message without a time.
 - **Edge case 2.** A run whose usage cannot be read has no cost, and that is not an error.
 - **tmb records no price.** Prices change, and a subscription has none per run.
 
