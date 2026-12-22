@@ -74,7 +74,7 @@ function commitNotOnGithub(why: string): boolean {
  * GitHub does not have yet is passed over and its mark waits; any other failure stops the sending,
  * since GitHub is then most likely out of reach.
  */
-export function sendPendingMarks(store: Store, actor: Actor, projectDir: string, except?: string): { sent: number; pending: number } {
+function sendPendingMarks(store: Store, actor: Actor, projectDir: string, except?: string): { sent: number; pending: number } {
   const repo = githubRepoOf(projectDir);
   const newest = new Map<string, ReviewMark>();
   for (const mark of store.listReviewMarks()) newest.set(mark.commitSha, mark);

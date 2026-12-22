@@ -126,7 +126,7 @@ export function backupPush(store: Store, projectDir: string, featureName: string
  * only while origin still holds the old round, never a commit pushed since.
  * The push names `actor` to git's pre-push hook, so the push gate records it as theirs.
  */
-export function pushFeature(projectDir: string, featureName: string, actor: Actor, replaced?: string): PushOutcome {
+function pushFeature(projectDir: string, featureName: string, actor: Actor, replaced?: string): PushOutcome {
   if (!hasOrigin(projectDir)) return { result: "skipped", detail: `the repository has no remote named ${ORIGIN}` };
   const ref = branchRef(featureName);
   // No terminal prompt: a push that needs credentials fails and says so instead of waiting.
