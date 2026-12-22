@@ -8,7 +8,7 @@ import type { HookRun } from "../host-adapter.ts";
 import { isObject, type JsonObject, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
 import type { AntigravityAgentRoles } from "./agent-roles.ts";
 import type { HookName } from "./hooks-json.ts";
-import { DEFINE_AGENT_DENY_REASON, DEFINE_AGENT_TOOL, EDIT_TOOLS, HOST_ID, MCP_FIELDS, MCP_TOOL, ROOT_CONVERSATION_META_KEY, SERVER_KEY, SPAWN_DENY_NOTE, SPAWN_FIELDS, SPAWN_RESULT_PREFIX, SPAWN_TOOL, START_SUBAGENT_NOTE } from "./host.ts";
+import { CALL_TOOLS_NOTE, DEFINE_AGENT_DENY_REASON, DEFINE_AGENT_TOOL, EDIT_TOOLS, HOST_ID, MCP_FIELDS, MCP_TOOL, ROOT_CONVERSATION_META_KEY, SERVER_KEY, SPAWN_DENY_NOTE, SPAWN_FIELDS, SPAWN_RESULT_PREFIX, SPAWN_TOOL, START_SUBAGENT_NOTE } from "./host.ts";
 
 /**
  * The tmb events agy's hooks raise: the session start, a subagent's start and stop, and the calls of tmb's
@@ -161,7 +161,7 @@ export class AntigravityHookTranslator {
       feedback: run.feedback,
       refreshed,
       doctor: run.doctor,
-      texts: { withRole: true, hostNote: START_SUBAGENT_NOTE },
+      texts: { withRole: true, hostNote: `${CALL_TOOLS_NOTE}\n\n${START_SUBAGENT_NOTE}` },
       hostSessionId: hostSessionIdOf(input),
     });
     return answer.context === "" ? NOTHING : JSON.stringify({ injectSteps: [{ systemMessage: { systemMessage: answer.context } }] });

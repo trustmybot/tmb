@@ -127,6 +127,13 @@ export const ROOT_CONVERSATION_META_KEY = "antigravity.google/root_conversation_
  */
 export const LISTENER_LEASE_MS = 30 * 60_000;
 
+/** The planner's line on calling tmb's tools, for its session start: agy lists a tool server's tools by name only, so a planner that looks for them among its own tools takes tmb for not connected. */
+export const CALL_TOOLS_NOTE =
+  `tmb's tools are not in your native tool list. Call each one with the ${MCP_TOOL} tool: \`${MCP_FIELDS.server}\` set to \`${SERVER_KEY}\`, ` +
+  `\`${MCP_FIELDS.tool}\` to the tool's name, such as \`issue_get\`, and \`${MCP_FIELDS.args}\` to its parameters. ` +
+  "For those, read the tool's schema file in the MCP folder your system prompt names. " +
+  "Never say tmb is not connected before such a call has failed; then quote the call's error.";
+
 /** The planner's line on starting a subagent in Antigravity, for its session start. */
 export const START_SUBAGENT_NOTE =
   "To start a subagent in Antigravity, call the invoke_subagent tool with `TypeName` set to the role's name, such as `worker` or `reviewer`, " +

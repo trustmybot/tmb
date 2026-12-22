@@ -88,6 +88,14 @@ describe("the session start", () => {
     expect(withStore((store) => store.sessionOf("antigravity", ROOT))).toMatchObject({ host: "antigravity", hostSessionId: ROOT, endedAt: null });
   });
 
+  test("of the main agent says how to call tmb's tools, before how to start a subagent, and to call one before saying tmb is not connected", () => {
+    const answer = JSON.parse(adapter.answerHook("session-start", payload("sessionStartMain"), RUN)) as { injectSteps: { systemMessage: { systemMessage: string } }[] };
+    const text = answer.injectSteps[0]!.systemMessage.systemMessage;
+    expect(text).toContain("Call each one with the call_mcp_tool tool: `ServerName` set to `tmb`, `ToolName` to the tool's name, such as `issue_get`, and `Arguments`");
+    expect(text).toContain("Never say tmb is not connected before such a call has failed");
+    expect(text.indexOf("call_mcp_tool")).toBeLessThan(text.indexOf("call the invoke_subagent tool"));
+  });
+
   test("of a subagent answers {} and opens no session of its own", () => {
     expect(adapter.answerHook("session-start", payload("sessionStartSubagent"), RUN)).toBe("{}");
     expect(withStore((store) => store.sessionOf("antigravity", SUBAGENT))).toBeNull();
