@@ -5,7 +5,7 @@ import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { runningName } from "../platform/index.ts";
-import { BASE_LAYER, EXTRACTOR_VERSION, graphDbPath, languageNamed, layerNoteParts, layerRow, openGraphDbReadOnly, type ToolRow, TYPE_BASED } from "../graph/index.ts";
+import { BASE_LAYER, type CopyPlaces, EXTRACTOR_VERSION, graphDbPath, languageNamed, hasJsRuntime, layerNoteParts, layerRow, machinePlaces, openGraphDbReadOnly, type ToolRow, TYPE_BASED } from "../graph/index.ts";
 import type { Store } from "../record/index.ts";
 import { workingRepos, workspaceRepos } from "./repos.ts";
 
@@ -26,6 +26,9 @@ export type ToolGap = {
   missingSinceBuild: boolean;
 };
 
+/** The gaps of the languages that share one tool and one reason, as the one line that names them all. */
+export type JoinedGap = Omit<ToolGap, "language"> & { /** Empty when the note names none. */ languages: string[] };
+
 export type LayerGaps = {
   /** The gaps to warn about. */
   counted: ToolGap[];
@@ -43,6 +46,8 @@ const WITHOUT_TOOL = /\b(?:cannot run|failed) \(/;
  */
 const NAMED_PART = /^([^:;]+): (?:\([^()]*\)|[^;()])*?\b(?:cannot run|failed) \(/;
 const MISSING_TOOL = /\bis missing\b|holds no |installs are off|has no release|was not installed/;
+/** code-graph's words for a build that found no runtime for the TypeScript compiler. */
+const NO_RUNTIME = /no `node` or `bun` on PATH/;
 
 type Shares = { total: number; files: ReadonlyMap<string, number> };
 
@@ -52,7 +57,35 @@ function codeFiles(db: Database, layer: string): Shares {
   return { total: rows.reduce((sum, row) => sum + row.n, 0), files: new Map(rows.flatMap((row) => (row.lang === null ? [] : [[row.lang, row.n]]))) };
 }
 
-const isSmall = (shares: Shares, language: string): boolean => shares.total > 0 && (shares.files.get(language) ?? 0) / shares.total < TOOL_WARNING_SHARE;
+/** Whether the languages together hold less than TOOL_WARNING_SHARE of the code. */
+const isSmall = (shares: Shares, languages: readonly string[]): boolean =>
+  shares.total > 0 && languages.reduce((sum, language) => sum + (shares.files.get(language) ?? 0), 0) / shares.total < TOOL_WARNING_SHARE;
+
+/** What the languages of one tool have in common; a language with no tool stands alone. */
+const toolOf = (language: string): string => languageNamed(language)?.tool?.name ?? language;
+
+/** Equal for two gaps that are one line: the same tool, missed for the same reason. */
+const lineKey = (gap: ToolGap): string =>
+  JSON.stringify([gap.language === null ? gap.note : toolOf(gap.language), gap.why, gap.installedSince, gap.missingSinceBuild, gap.note.slice(gap.note.indexOf(": ") + 1)]);
+
+/** The gaps as the lines to say: one for the languages that share a tool and a reason, their files added up. */
+export function joinGaps(gaps: readonly ToolGap[]): JoinedGap[] {
+  const lines = new Map<string, JoinedGap>();
+  for (const gap of gaps) {
+    const { language, ...rest } = gap;
+    const line = lines.get(lineKey(gap));
+    if (line === undefined) lines.set(lineKey(gap), { ...rest, languages: language === null ? [] : [language] });
+    else {
+      line.languages.push(language!);
+      line.files += rest.files;
+    }
+  }
+  return [...lines.values()];
+}
+
+/** "a", "a and b" or "a, b and c". */
+export const languageList = (languages: readonly string[]): string =>
+  languages.length < 2 ? languages.join("") : `${languages.slice(0, -1).join(", ")} and ${languages.at(-1)}`;
 
 /** The languages a note part names at its head; null when the head is anything but languages tmb reads. */
 function headLanguages(head: string): string[] | null {
@@ -67,7 +100,7 @@ function countedParts(db: Database, layer: string, column: string | null): strin
   const shares = codeFiles(db, layer);
   return parts.filter((part) => {
     const languages = headLanguages(part.slice(0, Math.max(0, part.indexOf(": "))));
-    return languages === null || !languages.every((language) => isSmall(shares, language));
+    return languages === null || !isSmall(shares, languages);
   });
 }
 
@@ -94,21 +127,26 @@ export function layerGaps(db: Database, layer: string, rows: readonly ToolRow[] 
   const shares = codeFiles(db, layer);
   const found = new Map(rows.map((tool) => [tool.language, tool.whose]));
   const noted = new Set<string>();
+  const named: ToolGap[] = [];
   const add = (language: string, gap: Omit<ToolGap, "language" | "files">) => {
     noted.add(language);
-    (isSmall(shares, language) ? gaps.small : gaps.counted).push({ language, files: shares.files.get(language) ?? 0, ...gap });
+    named.push({ language, files: shares.files.get(language) ?? 0, ...gap });
   };
   for (const part of parts) {
-    const named = NAMED_PART.exec(part);
-    const languages = named === null ? null : headLanguages(named[1]!);
-    const why = MISSING_TOOL.test(part) ? "missing" : "could not run";
+    const head = NAMED_PART.exec(part);
+    const languages = head === null ? null : headLanguages(head[1]!);
+    // No runtime is a missing part of the tool: once one is there, only the rebuild is left.
+    const noRuntime = NO_RUNTIME.test(part);
+    const why = noRuntime || MISSING_TOOL.test(part) ? "missing" : "could not run";
+    const runtimeSince = noRuntime && hasJsRuntime(machinePlaces());
     if (languages === null) {
       gaps.counted.push({ language: null, files: 0, why, note: part, installedSince: false, missingSinceBuild: false });
       continue;
     }
     for (const language of languages) {
       const whose = found.get(language);
-      add(language, { why, note: part, installedSince: why === "missing" && whose !== undefined && whose !== null && whose !== "missing", missingSinceBuild: false });
+      const installedSince = noRuntime ? runtimeSince && whose !== "missing" : why === "missing" && whose !== undefined && whose !== null && whose !== "missing";
+      add(language, { why, note: part, installedSince, missingSinceBuild: false });
     }
   }
   // A layer built by name-based resolution by choice waits on no tool.
@@ -117,6 +155,9 @@ export function layerGaps(db: Database, layer: string, rows: readonly ToolRow[] 
       if (whose === "missing" && !noted.has(language) && shares.files.has(language)) add(language, { why: "missing", note: "", installedSince: false, missingSinceBuild: true });
     }
   }
+  // The 5% rule is on the sum of the languages one line speaks of.
+  const together = new Map(joinGaps(named).flatMap((line) => line.languages.map((language) => [language, line.languages])));
+  for (const gap of named) (isSmall(shares, together.get(gap.language!)!) ? gaps.small : gaps.counted).push(gap);
   return gaps;
 }
 
@@ -127,38 +168,41 @@ export function installsTool(language: string): boolean {
 }
 
 /** The one way to close a gap. `newer`: a newer reader wrote the graph, so this build cannot rebuild it. */
-export function gapFix(gap: ToolGap, newer: boolean): string {
+export function gapFix(gap: JoinedGap, newer: boolean): string {
   const program = runningName();
   if (newer) return `this ${program} is older than the graph's writer, so run \`${program} update\` or restart the session`;
   const index = `\`${program} index\``;
-  if (gap.language === null) return `run \`${program} doctor\`, act on what it says, then ${index}`;
+  const language = gap.languages[0];
+  if (language === undefined) return `run \`${program} doctor\`, act on what it says, then ${index}`;
   if (gap.installedSince) return `run ${index}`;
+  if (NO_RUNTIME.test(gap.note)) return `install Node.js or Bun, then run ${index}`;
   if (gap.why === "could not run") return `act on the reason \`${program} doctor\` shows, then run ${index}`;
-  if (!installsTool(gap.language)) return `install ${gap.language}'s own toolchain, then run ${index}`;
+  if (!installsTool(language)) return `install ${language}'s own toolchain, then run ${index}`;
   return `run \`${program} tools install\`, then ${index}`;
 }
 
 /** What is wrong and what it costs, in a few words, for a sentence that already names the repo. */
-export function gapText(gap: ToolGap): string {
-  if (gap.language === null) return `built without a language tool ("${gap.note.replace(/\s+/g, " ")}"), so calls are resolved by name and callers may be missing`;
+export function gapText(gap: JoinedGap): string {
+  if (gap.languages.length === 0) return `built without a language tool ("${gap.note.replace(/\s+/g, " ")}"), so calls are resolved by name and callers may be missing`;
   const files = `${gap.files} file${gap.files === 1 ? "" : "s"}`;
-  if (gap.missingSinceBuild) return `${gap.language} (${files}): its tool is missing now, so the next build resolves its calls by name and callers may be missing`;
+  const named = `${languageList(gap.languages)} (${files})`;
+  if (gap.missingSinceBuild) return `${named}: its tool is missing now, so the next build resolves its calls by name and callers may be missing`;
   const what = gap.installedSince ? "was missing when the graph was built" : gap.why === "missing" ? "is missing" : "could not run";
-  return `${gap.language} (${files}): its tool ${what}, so its calls are resolved by name and callers may be missing`;
+  return `${named}: its tool ${what}, so its calls are resolved by name and callers may be missing`;
 }
 
 /** The repo's name in a warning: the workspace's name for it, else the project folder's. */
 export const repoLabel = (projectDir: string, repo: string | null): string => repo ?? path.basename(path.resolve(projectDir));
 
 /** One gap as a line that names the repo, the language, its file count, the cost and the fix. */
-export function gapLine(projectDir: string, repo: string | null, gap: ToolGap, newer: boolean): string {
+export function gapLine(projectDir: string, repo: string | null, gap: JoinedGap, newer: boolean): string {
   return `${repoLabel(projectDir, repo)}: ${gapText(gap)}. Fix: ${gapFix(gap, newer)}.`;
 }
 
 /** The warning a graph answer carries; null when the repo's graph has no gap. */
 export function gapWarning(projectDir: string, repo: string | null, db: Database): string | null {
   const gaps = layerGaps(db, BASE_LAYER);
-  return gaps.counted.length === 0 ? null : `WARNING, the code graph is incomplete. ${gaps.counted.map((gap) => gapLine(projectDir, repo, gap, gaps.newer)).join(" ")}`;
+  return gaps.counted.length === 0 ? null : `WARNING, the code graph is incomplete. ${joinGaps(gaps.counted).map((gap) => gapLine(projectDir, repo, gap, gaps.newer)).join(" ")}`;
 }
 
 /** One line per gap of every repo tmb works in, from the graphs as last indexed; a graph that cannot be read gives none. */
@@ -170,7 +214,7 @@ export function projectGapLines(projectDir: string, store: Store): string[] {
       const db = openGraphDbReadOnly(projectDir, repo);
       try {
         const gaps = layerGaps(db, BASE_LAYER);
-        return gaps.counted.map((gap) => gapLine(projectDir, repo, gap, gaps.newer));
+        return joinGaps(gaps.counted).map((gap) => gapLine(projectDir, repo, gap, gaps.newer));
       } finally {
         db.close();
       }
@@ -183,5 +227,15 @@ export function projectGapLines(projectDir: string, store: Store): string[] {
 /** The languages of one graph that hold enough of its code to be named when their tool is missing. */
 export function countedLanguages(db: Database): string[] {
   const shares = codeFiles(db, BASE_LAYER);
-  return [...shares.files.keys()].filter((language) => !isSmall(shares, language));
+  const languages = [...shares.files.keys()];
+  return languages.filter((language) => !isSmall(shares, languages.filter((other) => toolOf(other) === toolOf(language))));
+}
+
+/** The languages among `languages` whose tool runs on a JavaScript runtime, when a build at `places` would find none. */
+export function lackingRuntime(languages: readonly string[], places: CopyPlaces = machinePlaces()): string[] {
+  const needing = languages.filter((language) => {
+    const copy = languageNamed(language)?.tool?.copy;
+    return copy !== undefined && "library" in copy && copy.library === "typescript";
+  });
+  return needing.length === 0 || hasJsRuntime(places) ? [] : needing;
 }

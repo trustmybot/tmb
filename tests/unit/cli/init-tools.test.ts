@@ -204,4 +204,14 @@ describe("tmb init and the tools a repo misses", () => {
     expect(said).not.toContain("installs no language");
     expect(said.match(/name-based/g)).toHaveLength(1);
   });
+
+  test("one missing TypeScript compiler is one line for its languages, and one more says nothing can run it", async () => {
+    repoWith({ "a.ts": "export const a = 1;\n", "b.js": "export const b = 2;\n" });
+    await init();
+    const lines = output.filter((line) => line.startsWith("typescript and javascript: ") || line.startsWith("javascript and typescript: "));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain("installs are off");
+    expect(lines[1]).toContain("no `node` or `bun` on PATH to run the TypeScript compiler");
+    expect(lines[1]).toContain("Install Node.js or Bun, then run `tmb index`");
+  });
 });

@@ -142,3 +142,30 @@ describe("the languages init names a missing tool of", () => {
     expect(warnedLanguages(project)).toEqual(["rust"]);
   });
 });
+
+describe("a TypeScript compiler nothing can run", () => {
+  beforeEach(async () => {
+    commitFiles(project, Object.fromEntries(Array.from({ length: 4 }, (_, n) => [`web/t${n}.ts`, `export const t${n} = ${n};\n`])));
+    const opened = openProjectStore(project, { create: false });
+    if (!opened.ok) throw opened.error;
+    try {
+      await indexProject(project, opened.store, { rebuild: false });
+    } finally {
+      opened.store.close();
+    }
+  });
+
+  test("tools says so with the fix, listing and installing, until a runtime is there", async () => {
+    // A stand-in for tmb's copy of the compiler, so the find order finds one without a download.
+    for (const file of ["lib/typescript.js", "lib/lib.es5.d.ts", "package.json"]) {
+      const target = path.join(state, "tools", "typescript", file);
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(target, file === "package.json" ? '{"version":"5.9.3"}' : "");
+    }
+    const line = async () => (await tools()).out.find((out) => out.startsWith("typescript"))!;
+    expect(await line()).toContain("cannot run: no `node` or `bun` on PATH; install Node.js or Bun");
+    expect((await tools("install", "typescript")).out.join("\n")).toContain("typescript: the TypeScript compiler cannot run");
+    writeFileSync(path.join(bin, "node"), "#!/bin/sh\n", { mode: 0o755 });
+    expect(await line()).not.toContain("cannot run");
+  });
+});

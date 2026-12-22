@@ -154,3 +154,35 @@ describe("finding a gap starts no language tool", () => {
     }
   });
 });
+
+const TS_NOTE = "typescript, tsx, javascript: the TypeScript compiler cannot run (no `node` or `bun` on PATH to run the TypeScript compiler), so name-based resolution";
+
+describe("languages that share one tool", () => {
+  /** 30 Rust files, and `typescript` + `javascript` files of each. */
+  const addScripts = async (typescript: number, javascript: number) => {
+    commitFiles(project, Object.fromEntries([
+      ...Array.from({ length: typescript }, (_, n) => [`web/t${n}.ts`, `export const t${n} = ${n};\n`]),
+      ...Array.from({ length: javascript }, (_, n) => [`web/j${n}.js`, `export const j${n} = ${n};\n`]),
+    ]));
+    await index();
+    setNote(TS_NOTE);
+  };
+
+  test("are one line, their files counted together against the 5%", async () => {
+    // One file each is under 5% of 32 code files; the two together are not.
+    await addScripts(1, 1);
+    expect(gaps().counted.map((gap) => gap.language)).toEqual(["typescript", "tsx", "javascript"]);
+    const lines = projectGapLines(project, store);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("orchard: typescript, tsx and javascript (2 files): ");
+  });
+
+  test("with no runtime on the PATH, the fix is Node.js or Bun; once one is there, it is the rebuild", async () => {
+    await addScripts(2, 1);
+    expect(projectGapLines(project, store)[0]).toContain("Fix: install Node.js or Bun, then run `tmb index`.");
+    expect(gaps().counted[0]!.installedSince).toBe(false);
+    writeFileSync(path.join(bin, "node"), "#!/bin/sh\n", { mode: 0o755 });
+    expect(projectGapLines(project, store)[0]).toContain("its tool was missing when the graph was built, so its calls are resolved by name and callers may be missing. Fix: run `tmb index`.");
+    expect(gaps().counted[0]!.installedSince).toBe(true);
+  });
+});

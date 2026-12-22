@@ -1,5 +1,5 @@
 // `tmb tools`: list each language's tool and whose copy the code graph would use, or install one.
-import { installsTool, installTool, type InstallOptions, languageNamed, machinePlaces, missingTools, openProjectStore, projectRootOf, runningName, toolLine, type ToolRow, toolRows, workingRepos, workspaceRepos } from "../../engine/index.ts";
+import { installsTool, installTool, type InstallOptions, lackingRuntime, languageList, languageNamed, machinePlaces, missingTools, openProjectStore, projectRootOf, runningName, toolLine, type ToolRow, toolRows, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import { listed, type Output, ParsedCommand, parseWithJson, UsageError, writeUsageError } from "../program/index.ts";
 import { indexedLanguages, projectLanguages } from "./code-languages.ts";
 import type { ProjectContext } from "./config.ts";
@@ -65,7 +65,7 @@ export class ToolsCommand extends ParsedCommand<ToolsOptions> {
     }
     const all: { repo: string | null; tools: ToolRow[] | null }[] = graphs.map((repo) => {
       const languages = indexedLanguages(projectDir, repo);
-      return { repo, tools: languages === null ? null : toolRows(languages) };
+      return { repo, tools: languages === null ? null : withRuntimeNotes(toolRows(languages)) };
     });
     if (json) {
       output.out(JSON.stringify(graphs.length === 1 && graphs[0] === null ? all[0]!.tools : all, null, 2));
@@ -117,6 +117,8 @@ export class ToolsCommand extends ParsedCommand<ToolsOptions> {
     let failed = named !== undefined ? notes.length > 0 : !notes.every(aboutToolchains);
     if (offers.length === 0) {
       if (notes.length === 0) output.out(`Nothing to install: the find order finds a copy of the tool of ${languages.join(", ")}; \`${program} tools\` lists whose`);
+      const stuck = lackingRuntime(languages, install.places);
+      if (stuck.length > 0) output.out(`${languageList(stuck)}: ${noRuntimeNote()}`);
       return failed ? 1 : 0;
     }
     for (const offer of offers) {
@@ -129,6 +131,15 @@ export class ToolsCommand extends ParsedCommand<ToolsOptions> {
     }
     return failed ? 1 : 0;
   }
+}
+
+/** What is wrong with a tool nothing can run, with the fix. */
+const noRuntimeNote = (): string => `the TypeScript compiler cannot run: no \`node\` or \`bun\` on PATH; install Node.js or Bun, then run \`${runningName()} index\``;
+
+/** The rows, a tool that is there but has no runtime to run on saying so. */
+function withRuntimeNotes(rows: ToolRow[]): ToolRow[] {
+  const stuck = new Set(lackingRuntime(rows.map((row) => row.language)));
+  return rows.map((row) => (stuck.has(row.language) && row.whose !== "missing" ? { ...row, note: noRuntimeNote() } : row));
 }
 
 /** Whether a note of missingTools ("<language>, <language>: ...") speaks only of languages whose own toolchain is missing. */

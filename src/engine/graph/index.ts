@@ -13,8 +13,10 @@ import type { Database } from "bun:sqlite";
 import type * as CodeGraph from "@trustmybot/code-graph";
 import type * as CodeGraphMcp from "@trustmybot/code-graph/mcp";
 import { PROJECT_DIR_NAME, programStateDir, runningName } from "../platform/index.ts";
+import { withBuiltinRuntime } from "./typescript-runtime.ts";
 import { provideTypescriptScript } from "./typescript-script.ts";
 
+export { hasJsRuntime } from "./typescript-runtime.ts";
 export type * from "@trustmybot/code-graph";
 export type { JsonValue, Tool, ToolGroup, ToolName } from "@trustmybot/code-graph/mcp";
 
@@ -120,7 +122,7 @@ export async function buildLayer(db: Database, repoDir: string, commit: string, 
   // here, at a build, so loading code-graph (--version, update) writes no state; code-graph reads the
   // variable at each build.
   await provideTypescriptScript();
-  return cg.buildLayer(db, repoDir, commit, layer, { ...options, places: options.places ?? machinePlaces() });
+  return cg.buildLayer(db, repoDir, commit, layer, { ...options, places: withBuiltinRuntime(options.places ?? machinePlaces()) });
 }
 export const stillBuiltWith = (repoDir: string, recorded: string | null, places: CodeGraph.CopyPlaces = machinePlaces()): boolean => cg.stillBuiltWith(repoDir, recorded, places);
 export const toolRows = (languages: readonly string[], places: CodeGraph.CopyPlaces = machinePlaces(), repoDir?: string): CodeGraph.ToolRow[] => cg.toolRows(languages, places, repoDir);

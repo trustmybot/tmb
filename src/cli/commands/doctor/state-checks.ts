@@ -4,7 +4,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { BASE_LAYER, baseCommit, configFilePath, endedReviewWorktrees, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, gapFix, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, issueSyncOn, keptCheckouts, labelListInForce, baseLanguages, layerGaps, machinePlaces, otherNote, TOOL_WARNING_SHARE, toolRows, MINIFIED, newerGraphRefusal, openGraphDbReadOnly, openProjectStore, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, type Settings, type Store, type SyncRow, type Task, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, unnamedRepos, workingRepos } from "../../../engine/index.ts";
+import { BASE_LAYER, baseCommit, configFilePath, endedReviewWorktrees, detectBaseBranch, emptySettings, EXTRACTOR_VERSION, gapFix, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, issueSyncOn, joinGaps, keptCheckouts, labelListInForce, baseLanguages, layerGaps, machinePlaces, otherNote, TOOL_WARNING_SHARE, toolRows, MINIFIED, newerGraphRefusal, openGraphDbReadOnly, openProjectStore, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, type Settings, type Store, type SyncRow, type Task, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, unnamedRepos, workingRepos } from "../../../engine/index.ts";
 import type { LayerGaps } from "../../../engine/index.ts";
 import { LISTENER_ROW } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
@@ -175,7 +175,7 @@ export function reviewWorktreeChecks(env: DoctorEnv, projectDir: string, store: 
 function graphFix(program: string, gaps: LayerGaps, actionable: string | null): string {
   if (gaps.newer) return `this ${program} is older than the graph's writer: \`${program} update\`, or restart the session`;
   // A note's cause lies outside the graph, such as packages not installed: a re-index alone keeps it.
-  const fixes = [...gaps.counted.map((gap) => gapFix(gap, false)), ...(actionable === null ? [] : [`act on the note, then \`${program} index\``])];
+  const fixes = [...joinGaps(gaps.counted).map((gap) => gapFix(gap, false)), ...(actionable === null ? [] : [`act on the note, then \`${program} index\``])];
   return fixes.length === 0 ? `\`${program} index\`` : [...new Set(fixes)].join("; ");
 }
 
@@ -224,14 +224,14 @@ export function graphChecks(env: DoctorEnv, projectDir: string, settings: Settin
       } finally {
         graph.close();
       }
-      for (const gap of gaps.counted) problems.push(gapText(gap));
+      for (const gap of joinGaps(gaps.counted)) problems.push(gapText(gap));
       if (actionable !== null) problems.push(`its language tools note "${actionable}"`);
       if (unparsed.length > 0) problems.push(`${unparsed.length} file${unparsed.length === 1 ? "" : "s"} not parsed`);
       // A language with little of the code is listed, and is no problem.
       const information =
         gaps.small.length === 0
           ? []
-          : [finding("code graph", { status: "ok", summary: `${label}: for information, under ${TOOL_WARNING_SHARE * 100}% of the code each: ${gaps.small.map(gapText).join("; ")}` })];
+          : [finding("code graph", { status: "ok", summary: `${label}: for information, under ${TOOL_WARNING_SHARE * 100}% of the code each: ${joinGaps(gaps.small).map(gapText).join("; ")}` })];
       if (problems.length === 0) return [finding("code graph", { status: "ok", summary: `${label} is current with ${base}: ${layer.files} files` }), ...information];
       return [
         finding("code graph", {

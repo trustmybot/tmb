@@ -162,11 +162,11 @@ flowchart TD
 
 ### A graph that is incomplete says so
 
-**Wherever a language's tool is missing or could not run, tmb says so: the language, its code files, what it costs (its calls are resolved by name, so callers may be missing) and the one fix.** A language counts when it holds at least 5% of its repo's code files; the rule is `src/engine/workspace/tool-gaps.ts`.
+**Wherever a language's tool is missing or could not run, tmb says so: the language, its code files, what it costs (its calls are resolved by name, so callers may be missing) and the one fix.** Languages that share one tool and one reason, such as typescript, tsx and javascript, are one line. They count when together they hold at least 5% of their repo's code files; the rule is `src/engine/workspace/tool-gaps.ts`.
 
 | Where | What it says |
 |---|---|
-| The planner's session start | A section near the top, one line per language, to tell the Human in the first answer |
+| The planner's session start | A section near the top, one line per missing tool, to tell the Human in the first answer |
 | Every graph answer | `freshness.warning`, ahead of the results; on the command line, the first line |
 | `tmb doctor` | A warning per repo. A language under 5% is listed as information. A tool installed since the graph was built leaves only `tmb index` |
 | `tmb init` and `tmb index` | Name the languages that count; `tmb tools` lists every language |
@@ -186,6 +186,13 @@ flowchart TD
 - **Edge case 1.** A build that leaves a tool missing is kept with its reason in `.tmb/graph-tools.json`, and not tried again for 24 hours unless the program's version, the missing tools or the layer's note changes.
 - **Edge case 2.** Nothing is downloaded when `tools.json` turns installs off or `TMB_NO_UPDATE=1` is set. A language's own toolchain is never installed.
 - **Edge case 3.** A server whose host closes it during a build ends once the build does; one the host kills leaves the graph as it was, and the next server takes its claim over.
+
+### The TypeScript compiler needs no installed runtime
+
+**The compiler runs on the user's `node`, else their `bun`, else on tmb's own binary, which acts as Bun.** tmb writes a `bun` script for that into its state folder and names the folder last on the PATH given to graph builds (`src/engine/graph/typescript-runtime.ts`). The programs tmb starts, such as checks and hosts, keep the PATH they had.
+
+- **Edge case 1.** The script starts in its own folder, so the built-in runtime reads no `bunfig.toml` or `.env` of the repo being indexed.
+- **Edge case 2.** Windows has no built-in runtime, since a script cannot be named `bun.exe`. With neither Node.js nor Bun there, TypeScript and JavaScript calls are resolved by name, and the warning says to install one.
 
 ### What tmb writes, and where
 

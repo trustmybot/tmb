@@ -24,7 +24,7 @@ import {
   installsOff,
   hostsSetUp,
   machinePlaces,
-  missingTools,
+  lackingRuntime, languageList, missingTools,
   openProjectStore,
   otherProjectInRepo,
   repoDirOf,
@@ -471,7 +471,9 @@ export class InitRun extends SetupRun {
       const line = off
         ? `${offer.why.split(/[:;] /)[0]}, so its calls are resolved name-based; installs are off on this machine, so install ${offer.tool} yourself.`
         : `${offer.why.split("; ").filter((part) => !part.includes("tools install`")).join("; ")}; ${falls}. Run ${command} to install ${offer.tool}.`;
-      for (const language of offer.languages) out(`${language}: ${line}`);
+      out(`${languageList(offer.languages)}: ${line}`);
     }
+    const stuck = lackingRuntime(languages, places);
+    if (stuck.length > 0) out(`${languageList(stuck)}: no \`node\` or \`bun\` on PATH to run the TypeScript compiler; ${falls}. Install Node.js or Bun, then run ${this.code(`${this.programName()} index`)}.`);
   }
 }
