@@ -76,16 +76,16 @@ const CARDS: Readonly<Record<Exclude<InsightCardKey, 'headline-measures' | 'comp
   waiting: WaitingCard,
 };
 
-/** Brings the linked card into view, and again as the cards above it load and grow, until every read has answered once. */
-function useScrollToCard(card: InsightCardKey | null) {
+/** Brings the linked card into view, and again as the cards above it load and grow, until every read has answered once. An address change can reach `card` a render before the section that holds it opens. */
+function useScrollToCard(card: InsightCardKey | null, open: InsightSection) {
   const client = useQueryClient();
   const fetching = useIsFetching();
   const landed = useRef<InsightCardKey | null>(null);
   useEffect(() => {
-    if (card === landed.current) return;
+    if (card === landed.current || (card !== null && !open.cards.includes(card))) return;
     if (card !== null) scrollToCard(card);
     if (client.isFetching() === 0) landed.current = card;
-  }, [card, client, fetching]);
+  }, [card, open, client, fetching]);
 }
 
 export function InsightsView({ section }: { section?: string }) {
@@ -95,7 +95,7 @@ export function InsightsView({ section }: { section?: string }) {
   const period1 = baselineOf(params, scope.today);
   const card = linkedCard(useHashParam(SECTION_PARAM));
   const open = openSection(section, card);
-  useScrollToCard(card);
+  useScrollToCard(card, open);
   const period = periodWords(scope.period, scope.today);
   return (
     <div className="min-w-0 space-y-6">
@@ -123,7 +123,7 @@ function SectionBody({ section, scope, mode, period1 }: { section: InsightSectio
   const compared = mode === 'compare' ? { ...scope, baseline: period1 } : scope;
   if (section.key === 'summary') {
     return (
-      <div className="min-w-0 space-y-6">
+      <div className="grid min-w-0 grid-cols-1 gap-6">
         <CardAnchor card="headline-measures">
           <HeadlinesCard scope={compared} />
         </CardAnchor>

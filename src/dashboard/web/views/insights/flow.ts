@@ -104,7 +104,7 @@ export function runHours(read: InsightFlow, period: InsightPeriod): CardModel & 
     rows: WEEKDAYS.map((label, weekday) => ({ key: String(weekday), label })),
     columns: blocks.map((at) => ({ key: String(at), label: blockName(at) })),
     cells: cells.map((c) => ({ row: String(c.weekday), column: String(c.block), text: exactCount(c.runs), detail: plural(c.runs, 'run'), step: c.step })),
-    stepLabels: countStepLabels(steps).map((words) => words && `${words} runs`),
+    stepLabels: countStepLabels(steps).map((words) => words && `${words} ${words === '1' ? 'run' : 'runs'}`),
     empty: runs === 0,
     label: runs === 0 ? 'No runs' : `${plural(runs, 'run')} ${periodPhrase(period)}, most on ${WEEKDAYS[most.weekday]!} ${blockName(most.block)} with ${exactCount(most.runs)}.`,
     table: { columns: ['Weekday', ...blocks.map(blockName)], rows: WEEKDAYS.map((name, weekday) => [name, ...blocks.map((at) => cells.find((c) => c.weekday === weekday && c.block === at)!.runs)]) },

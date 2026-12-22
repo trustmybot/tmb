@@ -73,7 +73,7 @@ export function ChangeWords({ change, detail }: { change: MeasureChange; detail?
       {look.amount && <span className="text-fg">{look.amount}</span>}
       <span className={tone ? 'text-(--tone-text)' : 'text-fg-muted'}>
         {look.word}
-        {detail && <span className="block text-xs">{detail}</span>}
+        {detail && <span className="block text-xs text-fg-muted">{detail}</span>}
       </span>
     </span>
   );

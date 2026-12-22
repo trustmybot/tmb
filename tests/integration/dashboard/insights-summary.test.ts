@@ -153,6 +153,17 @@ describe("the Summary tab", () => {
     return JSON.parse(result.stdout) as RenderedStep[];
   };
 
+  test("a tile's address opens the tab that explains it at its card, from Summary as from anywhere", () => {
+    const rendered = render([
+      { hash: `#/insights/summary?${PERIOD}&repo=shop`, texts: ["As of now, whatever the period"], selectors: [] },
+      { hash: `#/insights/flow?${PERIOD}&repo=shop&section=lead-time`, texts: ["First task to pull request"], selectors: [] },
+      { hash: `#/insights/summary?${PERIOD}&repo=shop`, texts: ["As of now, whatever the period"], selectors: [] },
+      { hash: `#/insights/flow?${PERIOD}&repo=shop&section=waiting`, texts: ["Waiting on the Human"], selectors: [] },
+    ]);
+    expect(rendered[1]!.scrolledTo.at(-1)).toStartWith("Lead time per feature branch");
+    expect(rendered[3]!.scrolledTo.at(-1)).toStartWith("Waiting on the Human");
+  });
+
   test("seven tiles in both modes, with the comparison under them only in Compare Periods", () => {
     const [single, compared] = render([
       { hash: `#/insights/summary?${PERIOD}&repo=shop&by=day`, texts: ["As of now, whatever the period"], selectors: [TILE, `${TILE} [data-sparkline]`, "[data-compare]"] },
