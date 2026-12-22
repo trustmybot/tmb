@@ -53,10 +53,21 @@ export interface CheckCommand {
   reason?: string;
 }
 
+/** One thing a review found; a review fails on a blocking one. */
+export interface ReviewFinding {
+  text: string;
+  blocking: boolean;
+}
+
+/** A review with the reviewer's run that wrote it; it names its task in `task_id`, or its whole feature branch in `feature_id`. */
+export type TaskReview = Row & { findings: ReviewFinding[]; run: Row | null };
+
 export interface TaskDetail {
   task: Row;
   check_runs: Array<Row & { commands: CheckCommand[] }>;
   runs: Row[];
+  /** The reviews of the task, and those of its feature branch made after the task's first run started. */
+  reviews: TaskReview[];
 }
 
 /** One value an Insights filter offers, null for runs that name none, and how many of the period's runs and planner sessions hold it under the other filters. */

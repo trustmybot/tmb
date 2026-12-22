@@ -180,8 +180,8 @@ describe("every page shows its data", () => {
     await show("#/tasks", SEED.taskTitle, SEED.branch, SEED.featureName);
   });
 
-  test("one task: spec, check commands with their output, and its agent runs", async () => {
-    await show(`#/tasks/${ids.taskId}`, "ThemeToggle", SEED.checkCommand, SEED.checkOutput, SEED.failedCommand, SEED.failedOutput, "Agent Runs", "stopped", SEED.branch);
+  test("one task: spec, and a timeline of its worker run, its check commands with their output, and its branch's review", async () => {
+    await show(`#/tasks/${ids.taskId}`, "ThemeToggle", SEED.checkCommand, SEED.checkOutput, SEED.failedCommand, SEED.failedOutput, "Timeline", "Work 1", "stopped", "Review 1", "reviewed the whole branch", SEED.branch);
   });
 
   test("one task whose spec is stored as a JSON object: the API sends an object and the page shows labelled fields", async () => {

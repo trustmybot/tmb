@@ -2,10 +2,11 @@ import { GitBranchIcon, IssueOpenedIcon } from '@primer/octicons-react';
 import type { TaskDetail } from '../../api/index.ts';
 import { Badge, hrefFor } from '../../shared/index.ts';
 import { TaskSidebar } from './TaskSidebar.tsx';
-import { AgentRunsSection, CheckRunsSection, SpecSection } from './sections.tsx';
+import { SpecSection } from './sections.tsx';
+import { TimelineSection } from './TimelineSection.tsx';
 
 export function TaskPage({ detail }: { detail: TaskDetail }) {
-  const { task, check_runs, runs } = detail;
+  const { task } = detail;
   const issueId = String(task['issue_id']);
   return (
     <div className="space-y-6">
@@ -29,8 +30,7 @@ export function TaskPage({ detail }: { detail: TaskDetail }) {
         <TaskSidebar task={task} />
         <div className="min-w-0 space-y-8">
           <SpecSection body={task['spec']} />
-          <CheckRunsSection runs={check_runs} />
-          <AgentRunsSection runs={runs} />
+          <TimelineSection detail={detail} />
         </div>
       </div>
     </div>

@@ -195,6 +195,12 @@ const CHECK_RUN_SQL = `
 SELECT c.id, c.task_id, t.title AS task_title, t.feature_id, f.name AS feature_name, c.commit_sha, c.started_at, c.ended_at, c.result, c.commands, c.created_by, c.created_at
 FROM check_runs c JOIN tasks t ON t.id = c.task_id LEFT JOIN features f ON f.id = t.feature_id`;
 
+/** The reviews that name a task, and those of its feature branch made after the task's first run started. */
+const TASK_REVIEW_SQL = `
+SELECT v.* FROM reviews v
+WHERE v.task_id = ? OR (v.feature_id = ? AND v.created_at > (SELECT min(started_at) FROM runs WHERE task_id = ?))
+ORDER BY v.id`;
+
 /** A run's or a day's token counts, summed over its models; never money (trustmybot/tmb#133). */
 type Tokens = { input: number; output: number; cacheRead: number; cacheWrite: number };
 /** One model's tokens in a session or a day. */
@@ -602,7 +608,13 @@ export class RecordQueries {
       task: taskRow(task),
       check_runs: this.all(`${CHECK_RUN_SQL} WHERE c.task_id = ? ORDER BY c.id DESC`, id).map(checkRow),
       runs: this.all(`${RUN_SQL} WHERE r.task_id = ? ORDER BY r.id DESC`, id).map(runRow),
+      reviews: this.all(TASK_REVIEW_SQL, id, String(task.feature_id ?? ""), id).map((r) => ({ ...shape(r, { findings: [] }), run: this.runById(r.run_id) })),
     };
+  }
+
+  private runById(id: unknown): Row | null {
+    const run = this.db.query(`${RUN_SQL} WHERE r.id = ?`).get(id as string | null) as Row | null;
+    return run && runRow(run);
   }
 
   features(repo?: string): Row[] {

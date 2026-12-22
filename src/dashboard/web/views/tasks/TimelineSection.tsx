@@ -1,0 +1,218 @@
+import { ChecklistIcon } from '@primer/octicons-react';
+import type { ReactNode } from 'react';
+import type { Actor, CheckCommand, ReviewFinding, Row, TaskDetail, TaskReview } from '../../api/index.ts';
+import { Avatar, Badge, durationText, pageHref, RUN_COLUMNS, runModelCell, Sha, statusText } from '../../shared/index.ts';
+import { CodeBlock, DescriptionList, Disclosure, Label, Markdown, RelativeTime } from '../../ui/index.ts';
+import { InlineCode, Meta, Muted, Section } from './Section.tsx';
+import { taskTimeline, type TimelineEntry } from './timeline.ts';
+
+const OUTPUT_LINES = 20;
+/** A review's verdict under the status whose word a reader knows. */
+const VERDICT_STATUS: Record<string, string> = { pass: 'passed', fail: 'failed' };
+const RUN_DETAILS = RUN_COLUMNS.filter((c) => c.key !== 'task_title');
+
+const counted = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
+function seconds(c: CheckCommand): string | null {
+  if (!c.startedAt || !c.endedAt) return null;
+  return `${((Date.parse(c.endedAt) - Date.parse(c.startedAt)) / 1000).toFixed(1)}s`;
+}
+
+function Command({ c, n }: { c: CheckCommand; n: number }) {
+  const elapsed = seconds(c);
+  return (
+    <li className="space-y-1.5 text-sm" data-check-command>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-mono text-xs text-fg-muted">{n}.</span>
+        <InlineCode>{c.command}</InlineCode>
+        <Badge value={c.status} />
+        {c.exitCode !== null && c.exitCode !== undefined && <Meta>exit {c.exitCode}</Meta>}
+        {elapsed && <Meta>{elapsed}</Meta>}
+      </div>
+      {c.reason ? <p className="text-xs text-fg-muted">{c.reason}</p> : null}
+      {c.outputTail ? <CodeBlock text={c.outputTail} label={`Output of command ${n}`} maxLines={OUTPUT_LINES} /> : c.status === 'not_run' ? null : <Muted>No output captured.</Muted>}
+    </li>
+  );
+}
+
+const RunsLink = ({ id, children }: { id: unknown; children: string }) => (
+  <a href={pageHref('runs', { q: String(id) })} className="inline-block text-xs tmb-link">
+    {children}
+  </a>
+);
+
+function RunDetails({ run }: { run: Row }) {
+  return (
+    <div className="space-y-3">
+      <DescriptionList items={RUN_DETAILS.map((c) => ({ term: c.header, detail: c.cell?.(run) ?? String(run[c.key] ?? '—') }))} />
+      <RunsLink id={run['id']}>Open this run on Runs & Gates</RunsLink>
+    </div>
+  );
+}
+
+/** What an entry is drawn from: its marker, its name and status, the short facts after them, and what opening it shows. */
+type Drawn = { marker: ReactNode; head: ReactNode; facts: (string | null)[]; details: ReactNode };
+
+function hostAndModel(run: Row): (string | null)[] {
+  const actor = run['created_by'] as Actor | null | undefined;
+  const host = run['host'] ?? (actor?.kind === 'agent' ? actor.host : null);
+  return [host ? String(host) : null, run['model'] ? String(runModelCell(run)) : null];
+}
+
+function drawnRun(name: string, marker: ReactNode, run: Row): Drawn {
+  return {
+    marker,
+    head: (
+      <>
+        <span className="font-semibold">{name}</span>
+        <Badge value={run['ended_at'] ? (run['outcome'] ?? 'ended') : 'running'} />
+      </>
+    ),
+    facts: [run['stop_cause'] ? statusText(run['stop_cause']) : null, ...hostAndModel(run)],
+    details: <RunDetails run={run} />,
+  };
+}
+
+function findingsText(findings: ReviewFinding[]): string {
+  const blocking = findings.filter((f) => f.blocking).length;
+  return `${counted(findings.length, 'finding')}${blocking > 0 ? `, ${blocking} blocking` : ''}`;
+}
+
+function drawnReview(number: number, review: TaskReview): Drawn {
+  const verdict = String(review['verdict']);
+  return {
+    marker: <Avatar author="reviewer" />,
+    head: (
+      <>
+        <span className="font-semibold">Review {number}</span>
+        <Badge value={VERDICT_STATUS[verdict] ?? verdict} />
+        {review['feature_id'] ? <span>reviewed the whole branch</span> : null}
+      </>
+    ),
+    facts: [findingsText(review.findings), review['carried_from'] ? 'carried over from an earlier review by a rebase' : null, ...(review.run ? hostAndModel(review.run) : [])],
+    details: <ReviewDetails review={review} />,
+  };
+}
+
+function ReviewDetails({ review }: { review: TaskReview }) {
+  return (
+    <div className="space-y-4">
+      <Meta>
+        Judged at commit <Sha sha={review['commit_sha']} />, recorded <RelativeTime value={review['created_at']} />
+      </Meta>
+      {review.findings.length ? (
+        <ol className="space-y-3" aria-label="Findings">
+          {review.findings.map((finding, i) => (
+            <li key={i} className="space-y-1.5" data-finding>
+              <Label variant={finding.blocking ? 'danger' : 'secondary'}>{finding.blocking ? 'Blocking' : 'Not blocking'}</Label>
+              <Markdown>{finding.text}</Markdown>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <Muted>No findings.</Muted>
+      )}
+      {review.run ? <RunDetails run={review.run} /> : <Muted>No reviewer run is recorded for this review.</Muted>}
+    </div>
+  );
+}
+
+function CheckDetails({ check }: { check: TaskDetail['check_runs'][number] }) {
+  return (
+    <div className="space-y-3">
+      {check.commands.length ? (
+        <ol className="space-y-3">
+          {check.commands.map((c, n) => (
+            <Command key={n} c={c} n={n + 1} />
+          ))}
+        </ol>
+      ) : (
+        <Muted>No commands recorded for this run.</Muted>
+      )}
+      <RunsLink id={check['id']}>Open this check run on Runs & Gates</RunsLink>
+    </div>
+  );
+}
+
+function drawnCheck(check: TaskDetail['check_runs'][number]): Drawn {
+  const failed = check.commands.filter((c) => c.status === 'failed').length;
+  const commands = counted(check.commands.length, 'command');
+  return {
+    marker: (
+      <span className="grid size-5 place-items-center tmb-control rounded-chip text-fg-muted">
+        <ChecklistIcon size={12} aria-hidden="true" />
+      </span>
+    ),
+    head: (
+      <>
+        <span>Check run</span>
+        <Badge value={check['ended_at'] ? check['result'] : 'running'} />
+        <Sha sha={check['commit_sha']} />
+      </>
+    ),
+    facts: [failed > 0 ? `${failed} of ${commands} failed` : commands],
+    details: <CheckDetails check={check} />,
+  };
+}
+
+function drawn(entry: TimelineEntry): Drawn {
+  switch (entry.kind) {
+    case 'work':
+      return drawnRun(`Work ${entry.number}`, <Avatar author="worker" />, entry.run);
+    case 'review':
+      return drawnReview(entry.number, entry.review);
+    case 'check':
+      return drawnCheck(entry.check);
+    case 'run': {
+      const role = String(entry.run['role']);
+      return drawnRun(`Run by the ${role}`, <Avatar author={role} size="small" />, entry.run);
+    }
+  }
+}
+
+function Entry({ entry, last }: { entry: TimelineEntry; last: boolean }) {
+  const { marker, head, facts, details } = drawn(entry);
+  const small = entry.kind === 'check' || entry.kind === 'run';
+  return (
+    <li className="flex gap-3" data-timeline={entry.kind}>
+      <div className="flex w-10 shrink-0 flex-col items-center">
+        <span className={`grid shrink-0 place-items-center ${small ? 'h-7' : 'h-10'}`}>{marker}</span>
+        {last ? null : <span aria-hidden="true" className="w-0.5 flex-1 bg-(--tmb-line)" />}
+      </div>
+      <div className={`min-w-0 flex-1 ${last ? '' : 'pb-3'}`}>
+        <Disclosure
+          size={small ? 'small' : 'medium'}
+          summary={
+            <>
+              {head}
+              <Meta>
+                {facts.filter((fact) => fact !== null).map((fact) => `${fact} · `)}
+                <RelativeTime value={entry.startedAt} />
+                {entry.endedAt ? ` · took ${durationText(Date.parse(entry.endedAt) - Date.parse(entry.startedAt))}` : null}
+              </Meta>
+            </>
+          }
+        >
+          {details}
+        </Disclosure>
+      </div>
+    </li>
+  );
+}
+
+export function TimelineSection({ detail }: { detail: TaskDetail }) {
+  const entries = taskTimeline(detail);
+  return (
+    <Section title="Timeline">
+      {entries.length ? (
+        <ol>
+          {entries.map((entry, i) => (
+            <Entry key={`${entry.kind}:${entry.id}`} entry={entry} last={i === entries.length - 1} />
+          ))}
+        </ol>
+      ) : (
+        <Muted>No work, review or check run is recorded for this task yet.</Muted>
+      )}
+    </Section>
+  );
+}

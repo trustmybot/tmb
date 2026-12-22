@@ -26,8 +26,8 @@ export const HELP: Record<HelpKey, HelpEntry> = {
     uses: ['Filter tasks by state, kind, feature branch or issue, and sort by any column header.', 'Check the last check run of each task.', 'Compare progress across issues.', 'Pin up to three tasks per repo with the pin button at the start of a row: pinned rows stay above the list, under Pinned and marked with a filled pin, whatever the filters, search and sort. Pins are saved in the record and shared by everyone who opens this dashboard.'],
   },
   task: {
-    intro: "One task's spec, its check runs with each command's output, and the agent runs that worked on it.",
-    uses: ['Check that the work matches the spec.', 'Read why a check failed.', 'Find the branch, worktree or commit for this task.'],
+    intro: "One task's spec, and a timeline of its work: each worker run, review and check run, oldest first. A review of a feature branch judges the whole branch, not this task alone.",
+    uses: ['Check that the work matches the spec.', 'Follow how work and reviews took turns.', 'Open a review to read its findings, or a check run to read why it failed.', 'Find the branch, worktree or commit for this task.'],
   },
   runs: {
     intro: 'Each agent run and check run in one list, then tokens per session and per day, and each decision the gate made on a tool call. Rows are recorded as runs start and end and as the gate decides.',
