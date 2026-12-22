@@ -94,7 +94,7 @@ describe("the Theme menu", () => {
 
   test("the header's Theme button is a named glass control with aria-expanded, replacing the colour-mode toggle", async () => {
     const { AppHeader } = await import(path.join(WEB, "ui", "index.ts"));
-    const html = renderToStaticMarkup(createElement(AppHeader));
+    const html = renderToStaticMarkup(createElement(AppHeader, { home: "#/overview" }));
     const button = /<button[^>]*tmb-theme-button[^>]*>/.exec(html)?.[0] ?? "";
     expect(button).toContain('aria-label="Theme settings"');
     expect(button).toContain('aria-expanded="false"');

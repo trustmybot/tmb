@@ -59,7 +59,7 @@ export function seedRecord(projectDir: string): SeededIds {
   if (!opened.ok) throw opened.error;
   const store = opened.store;
   try {
-    const issueId = store.createIssue(PLANNER, { title: SEED.issueTitle, body: SEED.issueBody, milestone: SEED.milestone });
+    const issueId = store.createIssue(PLANNER, { title: SEED.issueTitle, body: SEED.issueBody, milestone: SEED.milestone, type: "feature", priority: "high", labels: ["ui", "dashboard"], assignees: ["zax"] });
     const closedIssueId = store.createIssue(HUMAN, { title: SEED.closedIssueTitle, body: "Typo on the login page." });
     store.updateIssue(HUMAN, closedIssueId, { state: "closed" });
     store.appendComment(HUMAN, { issueId, kind: "note", body: SEED.note });

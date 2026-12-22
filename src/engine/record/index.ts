@@ -1,5 +1,5 @@
 export { type Actor, ActorError, sessionOfActor, assertActor, HUMAN_ROLE, isRoleName, isShippedRole, MAIN_AGENT, ROLES, type Role, type RoleName, SHIPPED_ROLES, type ShippedRole, TMB_SOURCES, type TmbSource, UNNAMED_AGENT } from "./actor.ts";
-export { ABANDONED, APPROVED, CLOSED, DONE, DOC_STATES, FEATURE_STATES, IN_PROGRESS, TASK_STATES, type DocState, EXTENSION_KINDS, EXTENSION_STATES, type ExtensionKind, type ExtensionState, ISSUE_LINK_KINDS, ISSUE_LINK_STAGES, ISSUE_PRIORITIES, type IssueLinkKind, type IssueLinkStage, UNCERTAIN_STAGE, type IssuePriority, MERGED, OPEN, STOP_CAUSES, type StopCause, TASK_MOVE_CAUSES, type TaskMoveCause, USAGE_SOURCES, type UsageSource, ValueError } from "./values.ts";
+export { ABANDONED, APPROVED, CLOSED, DONE, DOC_STATES, FEATURE_STATES, IN_PROGRESS, TASK_STATES, type DocState, EXTENSION_KINDS, EXTENSION_STATES, type ExtensionKind, type ExtensionState, ISSUE_LINK_KINDS, ISSUE_LINK_STAGES, ISSUE_PRIORITIES, type IssueLinkKind, type IssueLinkStage, UNCERTAIN_STAGE, type IssuePriority, MERGED, OPEN, RENAMED_STATES, STOP_CAUSES, type StopCause, TASK_MOVE_CAUSES, type TaskMoveCause, USAGE_SOURCES, type UsageSource, ValueError } from "./values.ts";
 export { type OpenResult, StoreOpenError, type StoreOpenFailure, currentWriter, openStore, peekOpenTask } from "./open.ts";
 export { NewerRecordError } from "./newer-record.ts";
 export { type RecordKind, recordSchemaNames, type StoredEvent } from "./projections.ts";
@@ -91,6 +91,7 @@ export {
   clip,
 } from "./store.ts";
 export { type ProgramTie, recordProgramMove, tiedProgram, tieProgram } from "./program-tie.ts";
+export { isPinKind, isPinList, type Pin, PIN_KINDS, PIN_LISTS, type PinKind, type PinList, type PinTarget, pinKey, pinRow, pinsByRepo, pinsIn, PINS_PER_LIST, type RepoPins, unpinRow } from "./pins.ts";
 export { isConsultant } from "./extensions.ts";
 export { runCostOf } from "./runs.ts";
 export { issueWorkDone } from "./issue-work.ts";

@@ -1,4 +1,4 @@
-export type HelpKey = 'overview' | 'issues' | 'tasks' | 'runs' | 'audit' | 'code' | 'issue' | 'task';
+export type HelpKey = 'overview' | 'issues' | 'tasks' | 'runs' | 'insights' | 'audit' | 'code' | 'issue' | 'task';
 
 export interface HelpEntry {
   intro: string;
@@ -14,8 +14,8 @@ export const HELP: Record<HelpKey, HelpEntry> = {
     uses: ['Check what is open before you start a session.', 'See which agents are running now.'],
   },
   issues: {
-    intro: 'Every issue in the record, with its milestone and how many of its tasks are closed. The planner opens issues from your requests; you can edit them here.',
-    uses: ['Find an issue by title or milestone.', 'Check which issues still have open tasks.', 'Open an issue to read its notes and decisions.'],
+    intro: 'Every issue in the record, with its type, priority, labels, milestone, assignees and how many of its tasks are closed. The planner opens issues from your requests; you can edit them here.',
+    uses: ['Filter issues by state, milestone, type, label, assignee or priority, and sort by any column header.', 'Check which issues still have open tasks.', 'Open an issue to read its notes and decisions.', 'Pin up to three issues per repo with the pin button at the start of a row: pinned rows stay above the list, under Pinned and marked with a filled pin, whatever the filters, search and sort. Pins are saved in the record and shared by everyone who opens this dashboard.'],
   },
   issue: {
     intro: "One issue's history: its notes, its decisions and the tasks it was split into. A decision stays in force until a later one says it replaces it; a later one that conflicts without saying so goes to the Human.",
@@ -23,19 +23,23 @@ export const HELP: Record<HelpKey, HelpEntry> = {
   },
   tasks: {
     intro: 'All tasks across issues, each a unit of work a worker picks up in its own worktree. A task closes once its checks pass and its branch is folded in.',
-    uses: ['Find open tasks on a feature branch.', 'Check the last check run of each task.', 'Compare progress across issues.'],
+    uses: ['Filter tasks by state, kind, feature branch or issue, and sort by any column header.', 'Check the last check run of each task.', 'Compare progress across issues.', 'Pin up to three tasks per repo with the pin button at the start of a row: pinned rows stay above the list, under Pinned and marked with a filled pin, whatever the filters, search and sort. Pins are saved in the record and shared by everyone who opens this dashboard.'],
   },
   task: {
     intro: "One task's spec, its check runs with each command's output, and the agent runs that worked on it.",
     uses: ['Check that the work matches the spec.', 'Read why a check failed.', 'Find the branch, worktree or commit for this task.'],
   },
   runs: {
-    intro: 'Each agent run, each check run, and each decision the gate made on a tool call. Rows are recorded as runs start and end and as the gate decides.',
-    uses: ['Find check runs that failed and see why.', 'Find when and why a tool call was denied.', 'See which agents are still running.'],
+    intro: 'Each agent run and check run in one list, then tokens per session and per day, and each decision the gate made on a tool call. Rows are recorded as runs start and end and as the gate decides.',
+    uses: ['Filter runs by kind (agent run or check), role, outcome, model or host, and sort by any column header.', 'Find check runs that failed and see why.', 'Find when and why a tool call was denied.', 'See which agents are still running.', 'Pin up to three runs or checks per repo with the pin button at the start of a row: pinned rows stay above the list, under Pinned and marked with a filled pin, whatever the filters, search and sort. Pins are saved in the record and shared by everyone who opens this dashboard.'],
+  },
+  insights: {
+    intro: "Charts of the record over a period you pick, the last 7, 30 or 90 days, all time or your own From and To dates, filtered by role, model and effort: tokens per day by model, run time per role, review and check quality, closed tasks per day, tool calls, run outcomes and the slowest check commands. Rows the record cannot measure, such as runs from before a measure existed, are counted under each chart as not measured, never drawn as zero. A chart whose rows name no agent run, such as closed tasks and check runs, says so under it when a filter is in force. Compare Periods puts two periods side by side under the same filters: Period 1 is the baseline and Period 2 the period you compare with it. For each measure, such as tokens, runs, run time and review and check pass rates, it shows both values and the change from Period 1, with an arrow, a signed number and a word. A count, tokens or a time changes in percent of Period 1; a rate changes in percentage points. A change is better or worse only past a threshold, named under the table, else about the same; a measure that is neither better higher nor lower says only up or down. With nothing to measure in Period 1 there is no baseline, and the row says so.",
+    uses: ['See where tokens and time go, by model and by role.', 'Compare two periods, such as this month and last, to see what got better or worse.', 'Check how often work passes its first review and its checks.', 'Find the slowest check commands and the tools agents call most.'],
   },
   audit: {
     intro: 'A time-ordered log of what the engine recorded beyond the projections, newest first. Nothing here can be edited.',
-    uses: ['Trace what happened, step by step.', 'Check what an agent did while you were away.'],
+    uses: ['Filter entries by kind, actor or host, and sort by any column header.', 'Trace what happened, step by step.', 'Check what an agent did while you were away.', 'Pin up to three entries per repo with the pin button at the start of a row: pinned rows stay above the list, under Pinned and marked with a filled pin, whatever the filters, search and sort. Pins are saved in the record and shared by everyone who opens this dashboard.'],
   },
   code: {
     intro: "The Code Graph: the project's code as a graph, read from .tmb/graph.db at the base branch: folders, then a folder's files, then a file's classes and functions, one level at a time. Every function is there, the unnamed ones too, named by where they are used. Edges are calls and imports the graph could prove; calls it could not prove are counted on each function.",
@@ -44,6 +48,7 @@ export const HELP: Record<HelpKey, HelpEntry> = {
       'Find a function by name and see who calls it and what it calls.',
       'Find the files the graph could not parse.',
       "See each SQL database's tables, columns and foreign keys in its own diagram, and copy it as Mermaid text.",
+      "Index a repo's code graph with the Index button on its card or its page, or Re-index one that has a graph, which reuses the files already parsed; Rebuild from scratch, in the small menu beside Re-index, parses every file again. Index all repos indexes every repo in one run. It is tmb index, run in the project folder while the page keeps answering, and like tmb index it installs a missing language tool, which opening a page never does. The card shows the index queued, running, done or failed, each with an icon and a word, and a failure says why with a button to try again. A repo with no commit on its base branch has nothing to index, so it gets no button.",
     ],
   },
 };
@@ -55,6 +60,7 @@ export const PAGE_NAME: Record<HelpKey, string> = {
   issues: 'Issues',
   tasks: 'Tasks',
   runs: 'Runs & Gates',
+  insights: 'Insights',
   audit: 'Audit',
   code: 'Code Graph',
   ...DETAIL_PAGE,

@@ -1,12 +1,13 @@
 import { DatabaseIcon, GitBranchIcon } from '@primer/octicons-react';
-import type { ReactNode } from 'react';
-import { type GraphStatus, useApi, useGraphStatus } from '../../api/index.ts';
+import { createContext, type ReactNode, useContext } from 'react';
+import { type GraphBuild, type GraphStatus, useApi, useGraphBuilds, useGraphStatus } from '../../api/index.ts';
 import { Loading, REPO_PARAM, useHashParam, Subhead } from '../../shared/index.ts';
 import { DatabasesView } from './DatabasesView.tsx';
 import { FileLevel } from './FileLevel.tsx';
 import { FolderLevel } from './FolderLevel.tsx';
 import { TOP } from './folders.ts';
 import { FunctionLevel } from './FunctionLevel.tsx';
+import { BuildFailure, buildOf, BuildState, GraphProblemPanel, problemOf } from './GraphBuild.tsx';
 import { functionAddress, functionRead, graphQuery, Search } from './navigation.tsx';
 import { RebuildBadge } from './RebuildBadge.tsx';
 import { RepoCards } from './RepoCards.tsx';
@@ -100,18 +101,25 @@ function Footer({ data }: { data: Base }) {
   );
 }
 
+/** The repo a graph part shows and its build started from the page, for the reads inside it. */
+const PartBuild = createContext<{ repo: string | null; build: GraphBuild | undefined }>({ repo: null, build: undefined });
+
 /**
- * The code graph's pages, under a notice while a read rebuilds the graph after the base branch
- * moved; the status poll behind it refetches the graph reads once the graph has moved.
+ * The code graph's pages, under a notice while a build runs, from a read after the base branch
+ * moved or from the page's button, and a failed build's reason; the status and build polls behind
+ * it refetch the graph reads once the graph has moved or a build has ended.
  */
 function GraphPart({ repo, children }: { repo: string | null; children: (rebuilding: boolean) => ReactNode }) {
   const status = useGraphStatus(graphQuery({}, repo));
+  const build = buildOf(useGraphBuilds(), repo);
   const rebuilding = status?.rebuilding === true;
   return (
-    <>
+    <PartBuild.Provider value={{ repo, build }}>
       {rebuilding && <RebuildNotice status={status} />}
+      {build?.state === 'failed' && <BuildFailure build={build} repo={repo} />}
+      {build?.state === 'queued' && <BuildState build={build} />}
       {children(rebuilding)}
-    </>
+    </PartBuild.Provider>
   );
 }
 
@@ -127,9 +135,15 @@ function RebuildNotice({ status }: { status: GraphStatus }) {
   );
 }
 
-/** A graph read's answer; while a rebuild runs, the notice above says what the page waits for, so no bare "Loading…". */
+/**
+ * A graph read's answer; while a rebuild runs, the notice above says what the page waits for, so no
+ * bare "Loading…". A read with no graph to answer from says why in words, with a button that builds it.
+ */
 function GraphLoading<T>({ q, rebuilding, children }: { q: { data?: T; error: Error | null }; rebuilding: boolean; children: (data: T) => ReactNode }) {
-  if (rebuilding && q.data === undefined && !q.error) return null;
+  const { repo, build } = useContext(PartBuild);
+  const problem = problemOf(q.error);
+  if (rebuilding && q.data === undefined && (!q.error || problem !== null)) return null;
+  if (problem !== null && q.data === undefined) return <GraphProblemPanel problem={problem} detail={q.error?.message ?? ''} repo={repo} build={build} />;
   return <Loading q={q}>{children}</Loading>;
 }
 

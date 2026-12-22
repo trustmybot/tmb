@@ -1,6 +1,7 @@
 // The dashboard's shell: the floating dock and the compact tab bar that replaced the underline tabs,
 // the page named Code Graph on its unchanged `code` route, and the glass header.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -15,8 +16,8 @@ const { TABS } = await import(path.join(WEB, "App.tsx"));
 const { PageDock, PageTabBar, AppHeader, clockText } = await import(path.join(WEB, "ui", "index.ts"));
 const { HELP, PAGE_NAME } = await import(path.join(WEB, "shared", "index.ts"));
 
-const ROUTES = ["overview", "issues", "tasks", "runs", "audit", "code"];
-const LABELS = ["Overview", "Issues", "Tasks", "Runs &amp; Gates", "Audit", "Code Graph"];
+const ROUTES = ["overview", "insights", "issues", "tasks", "runs", "audit", "code"];
+const LABELS = ["Overview", "Insights", "Issues", "Tasks", "Runs &amp; Gates", "Audit", "Code Graph"];
 
 type Link = { href: string; current: boolean; html: string };
 
@@ -53,6 +54,23 @@ describe.each(Object.entries(navs))("the %s", (_name, render) => {
 
   test("is a labelled navigation landmark", () => {
     expect(render("overview")).toMatch(/<nav[^>]*aria-label="[^"]+"/);
+  });
+});
+
+describe("the dock's current tile", () => {
+  const skin = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
+  const rule = (selector: string) => {
+    const at = skin.search(new RegExp(`(^|[\\s,}])${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\{`, "m"));
+    return at === -1 ? "" : skin.slice(skin.indexOf("{", at) + 1, skin.indexOf("}", at));
+  };
+
+  test("a tile at rest changes its look at once, so the page left behind is never still marked when frames stall", () => {
+    expect(rule(".tmb-dock-item")).toContain("aspect-ratio");
+    expect(rule(".tmb-dock-item")).not.toMatch(/transition/);
+  });
+
+  test("hover and keyboard focus still ease in their own looks", () => {
+    expect(skin).toMatch(/\.tmb-dock-item:hover,\s*\.tmb-dock-item:focus-visible\s*\{\s*transition:[^}]*border-color/);
   });
 });
 

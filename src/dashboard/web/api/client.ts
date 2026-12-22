@@ -59,20 +59,174 @@ export interface TaskDetail {
   runs: Row[];
 }
 
+/** One value an Insights filter offers, null for runs that name none, and how many of the period's runs hold it under the other filters. */
+export interface InsightFilterOption {
+  value: string | null;
+  runs: number;
+}
+
+/** GET /api/insights/filters: per dimension, the values the period's runs hold, most runs first. */
+export interface InsightFilterOptions {
+  role: InsightFilterOption[];
+  model: InsightFilterOption[];
+  effort: InsightFilterOption[];
+}
+
+/** One histogram bucket: the values from `from` up to `to`, the last bucket including `to`. */
+export interface HistogramBucket {
+  from: number;
+  to: number;
+  count: number;
+}
+
+/** A measure's spread over the rows that have it, with nearest-rank p50 and p95; notMeasured rows lack it and are in no bucket. */
+export interface Spread {
+  count: number;
+  p50: number | null;
+  p95: number | null;
+  max: number | null;
+  buckets: HistogramBucket[];
+  notMeasured: number;
+}
+
+/** One model's tokens on a day. */
+export interface ModelTokens {
+  model: string;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
+/** GET /api/insights/tokens: each day of the period, oldest first, with its tokens per model; runs with no cost are notMeasured. */
+export interface InsightTokens {
+  days: Array<{ day: string; models: ModelTokens[] }>;
+  notMeasured: number;
+}
+
+/** GET /api/insights/time: per role, the spread of each measure; notMeasured counts runs lacking any of them. */
+export interface InsightTime {
+  roles: Array<{ role: string; runs: number; durationMs: Spread; toolCalls: Spread; outputTokens: Spread; cacheHitShare: Spread }>;
+  notMeasured: number;
+}
+
+/** A feature branch or task the period's reviews judged: reviews until its first pass, all of them when none passed. */
+export interface ReviewedThing {
+  kind: 'feature' | 'task';
+  id: string;
+  name: string;
+  attempts: number;
+  passed: boolean;
+}
+
+/** GET /api/insights/quality. A rate is null when there was nothing to rate. */
+export interface InsightQuality {
+  firstPassRate: number | null;
+  reviewed: number;
+  passedFirst: number;
+  checkPassRate: number | null;
+  checkRuns: number;
+  checksPassed: number;
+  verdicts: { pass: number; fail: number };
+  attempts: ReviewedThing[];
+  notMeasured: number;
+}
+
+/** GET /api/insights/throughput: tasks closed on each day of the period, oldest first, 0 on a day with none. */
+export interface InsightThroughput {
+  days: Array<{ day: string; closed: number }>;
+  notMeasured: number;
+}
+
+/** GET /api/insights/tools: the most called tools, most first, then the rest summed as one row. */
+export interface InsightTools {
+  tools: Array<{ tool: string; calls: number }>;
+  other: { tools: number; calls: number };
+  notMeasured: number;
+}
+
+/** Why a stopped run stopped, as the record names it. */
+export type StopCause = 'failed' | 'max_turns' | 'canceled' | 'escalated' | 'stuck' | 'not_started';
+
+/** GET /api/insights/outcomes: runs per day by outcome, the stopped ones by cause. */
+export interface InsightOutcomes {
+  causes: StopCause[];
+  days: Array<{ day: string; finished: number; stopped: number; stopCauses: Record<StopCause, number> }>;
+  /** Runs with neither outcome: still running, or an older outcome. */
+  notMeasured: number;
+  /** Stopped runs that name no cause. */
+  stopCauseNotMeasured: number;
+}
+
+/** GET /api/insights/checks: per check command, slowest p95 first. */
+export interface InsightChecks {
+  commands: Array<{ command: string; runs: number; p50Ms: number; p95Ms: number }>;
+  notMeasured: number;
+}
+
+/** What a compared measure counts: a count, tokens, a duration in milliseconds, or a rate as a share from 0 to 1. */
+export type MeasureUnit = 'count' | 'tokens' | 'duration' | 'rate';
+
+/** A measure's change from Period 1 to Period 2, in percent of Period 1, or in percentage points for a rate. */
+export type MeasureChange =
+  | { kind: 'no_baseline' }
+  | { kind: 'no_data' }
+  | { kind: 'change'; amount: number; scale: 'percent' | 'points'; direction: 'up' | 'down' | 'flat'; word: 'better' | 'worse' | 'about the same' | 'up' | 'down' };
+
+/** One measure of GET /api/insights/compare: its value in each period, null when nothing was there to measure, with the rows it rests on. */
+export interface ComparedMeasure {
+  key: string;
+  name: string;
+  unit: MeasureUnit;
+  better: 'higher' | 'lower' | 'none';
+  /** What a value rests on, such as "measured runs", for one and for many. */
+  basis: { one: string; many: string };
+  period1: { value: number | null; basis: number };
+  period2: { value: number | null; basis: number };
+  change: MeasureChange;
+}
+
+/** One period of a comparison: its days, whether anything fell on them, and its tokens per day. */
+export interface ComparedPeriod {
+  from: string;
+  to: string;
+  hasData: boolean;
+  tokensPerDay: Array<{ day: string; tokens: number }>;
+}
+
+/** GET /api/insights/compare: Period 1, the baseline, and Period 2, measure by measure, and the days they share. */
+export interface InsightCompare {
+  period1: ComparedPeriod;
+  period2: ComparedPeriod;
+  overlap: { from: string; to: string } | null;
+  thresholds: { percent: number; points: number };
+  measures: ComparedMeasure[];
+}
+
 export const query = (params: Record<string, string>) => new URLSearchParams(params).toString();
 
 const POLL_MS = 2000;
 
+/** A failed read keeps the server's answer: its `error` code and its message in words, as a change's failure does. */
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(`/api/${path}`);
-  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as Row;
+    throw new ApiError(res.status, typeof body['message'] === 'string' ? body : { ...body, message: `${path}: HTTP ${res.status}` });
+  }
   return (await res.json()) as T;
 }
+
+/** How many times a read that failed is tried again; a refusal (4xx) is the server's answer, never tried again. */
+const READ_RETRIES = 3;
+
+export const retryRead = (failures: number, error: Error) => !(error instanceof ApiError && error.status < 500) && failures < READ_RETRIES;
 
 export function useApi<T>(path: string, opts: { keepPrevious?: boolean; enabled?: boolean } = {}) {
   return useQuery({
     queryKey: [path],
     queryFn: () => getJson<T>(path),
+    retry: retryRead,
     enabled: opts.enabled ?? true,
     ...(opts.keepPrevious ? { placeholderData: keepPreviousData } : {}),
   });
@@ -145,6 +299,47 @@ export function useGraphStatus(query: string): GraphStatus | undefined {
   return data;
 }
 
+/** What GET /api/graph/builds answers for one repo: the build the Human started here, `idle` when none; `repo` null in a project of one repo. */
+export type GraphBuild =
+  | { repo: string | null; state: 'idle' }
+  | { repo: string | null; state: 'queued' | 'running'; since: string; rebuild: boolean }
+  | { repo: string | null; state: 'succeeded'; endedAt: string }
+  | { repo: string | null; state: 'failed'; endedAt: string; reason: string };
+
+const GRAPH_BUILDS = 'graph/builds';
+
+/** Whether a build is under way: queued behind another, or running. */
+export const buildActive = (build: GraphBuild | undefined) => build?.state === 'queued' || build?.state === 'running';
+
+/** The repos whose build was under way in `seen` and has ended in `now`. */
+export const endedBuilds = (seen: readonly GraphBuild[] | null, now: readonly GraphBuild[]) =>
+  seen === null ? [] : now.filter((b) => !buildActive(b) && buildActive(seen.find((s) => s.repo === b.repo))).map((b) => b.repo);
+
+/**
+ * Polls the builds the Human started here and refetches the graph reads, the cards among them, when
+ * one ends, so the page shows the graph or the failure without a reload; each repo's build by name.
+ */
+export function useGraphBuilds(): GraphBuild[] | undefined {
+  const client = useQueryClient();
+  const seen = useRef<GraphBuild[] | null>(null);
+  const { data } = useQuery({ queryKey: [GRAPH_BUILDS], queryFn: () => getJson<{ builds: GraphBuild[] }>(GRAPH_BUILDS), refetchInterval: POLL_MS });
+  useEffect(() => {
+    if (!data) return;
+    if (endedBuilds(seen.current, data.builds).length > 0) void client.invalidateQueries({ predicate: (q) => isGraphRead(q.queryKey) });
+    seen.current = data.builds;
+  }, [data, client]);
+  return data?.builds;
+}
+
+/** Starts a code graph build: of one repo, none named in a project of one repo, or of every repo; `rebuild` reparses every file. */
+export function useGraphBuild() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { repo?: string; all?: boolean; rebuild?: boolean }) => postJson('graph/build', body),
+    onSettled: () => client.invalidateQueries({ predicate: (q) => isGraphRead(q.queryKey) }),
+  });
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -182,6 +377,30 @@ export function useIssueWrite(id: string, action: IssueAction) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (body: Row) => postJson(`issues/${id}/${action}`, body),
+    onSettled: () => refetchRecordReads(client),
+  });
+}
+
+/** A dashboard list the Human can pin rows on. */
+export type PinList = 'issues' | 'tasks' | 'runs' | 'audit';
+
+/** What a pin names: the kind of row, such as a run or a check run on Runs & Gates, and its id. */
+export interface PinRef {
+  kind: string;
+  id: string;
+}
+
+/** GET /api/pins/:list: the list's pinned rows, newest pin first, each with the row as the list reads it. */
+export interface ListPins {
+  cap: number;
+  pins: Array<PinRef & { repo: string | null; at: string; row: Row }>;
+}
+
+/** Pins or unpins a row of `list`; a refusal, such as a pin past the cap, comes back as the mutation's error. */
+export function usePinWrite(list: PinList) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ pin, ref }: { pin: boolean; ref: PinRef }) => postJson(`pins/${list}/${pin ? 'pin' : 'unpin'}`, { kind: ref.kind, id: ref.id }),
     onSettled: () => refetchRecordReads(client),
   });
 }

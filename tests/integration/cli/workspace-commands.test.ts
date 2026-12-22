@@ -9,6 +9,7 @@ import path from "node:path";
 import { pathWithFakeClaude } from "../../lib/fake-host.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
+import { openProjectStore } from "../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -132,5 +133,30 @@ describe("graph commands in a workspace", () => {
     const result = run(["graph", "map", "--repo", "web"], workspace);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('no repo "web" in this workspace');
+  });
+});
+
+describe("tmb index --repo", () => {
+  test("indexes only the repo it names", () => {
+    const answer = JSON.parse(tmb(["index", "--repo", "tools", "--json"], workspace)) as { repo: string }[];
+    expect(answer.map((stats) => stats.repo)).toEqual(["tools"]);
+  });
+
+  test("a name that is no working repo of the workspace is refused with its repos", () => {
+    const result = run(["index", "--repo", "web"], workspace);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('no repo "web" in this workspace; its repos are api, notes, tools');
+  });
+
+  test("a project of one repo is refused, since it has no repo to name", () => {
+    const single = path.join(scratch, "single");
+    mkdirSync(single, { recursive: true });
+    git(single, "init", "-q", "-b", "main");
+    const opened = openProjectStore(single, { create: true });
+    if (!opened.ok) throw opened.error;
+    opened.store.close();
+    const result = run(["index", "--repo", "single"], single);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("this project is one repo, so --repo names none");
   });
 });

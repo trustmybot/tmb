@@ -55,7 +55,9 @@ flowchart LR
 
 - **Example 1.** The Human closes an issue on the dashboard. The Human holds the permission, so the close runs and the record names the Human. The planner is told before its next turn ([ENGINE.md](ENGINE.md#tmbs-own-events)).
 - **Example 2.** The Human wants a task abandoned. There is no way to abandon it from the dashboard; they tell the planner, which abandons it and knows why.
-- **Example 3.** The Human types `tmb task waive T-3 --reason "typo fix"`. A waiver is the Human's call about a review, not a change to the task, and the command runs once the Human types yes on the terminal. Waivers are the Human's alone: no agent holds them (§3).
+- **Example 3.** The Human indexes a repo's code graph from the dashboard's Code Graph page. The index changes no knowledge of the graph, only brings it up to date as `tmb index` does on the command line, so it runs as the Human's own step and the code graph's knowledge stays the planner's.
+- **Example 4.** The Human pins a task on the dashboard's Tasks list. A pin marks the row for the Human's own view and changes nothing in the task, so it is the Human's alone: no agent pins or unpins a row.
+- **Example 5.** The Human types `tmb task waive T-3 --reason "typo fix"`. A waiver is the Human's call about a review, not a change to the task, and the command runs once the Human types yes on the terminal. Waivers are the Human's alone: no agent holds them (§3).
 - **Edge case.** The Human runs `tmb role grant human task.close`. It is refused: the Human's own permissions are not granted or revoked.
 
 ## 3. The planner takes the Human's steps only when asked

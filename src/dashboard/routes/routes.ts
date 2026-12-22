@@ -2,9 +2,10 @@
 // changes to an issue go through the engine's own operations, acting as the Human, so a change to
 // a mirrored issue reaches its remote first, as the planner's does.
 import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, type RecordReadListener, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
+import { type PinKind, PIN_LISTS, type PinList, pinListRow, unpinListRow } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { type PullRequestRefresher, clampLimit, type RecordQueries, TZ_OFFSET_MAX } from "../record/index.ts";
+import { BASELINE_PARAMS, type PullRequestRefresher, clampLimit, type InsightScope, parseBaselinePeriod, parseFilters, parsePeriod, type Period, PeriodError, type RecordQueries, TZ_OFFSET_MAX } from "../record/index.ts";
 
 /** The page's UTC offset in minutes east of UTC, `-new Date().getTimezoneOffset()`; 0 when it sends none. */
 function tzOffsetOf(req: Request): number {
@@ -19,8 +20,11 @@ function tzOffsetOf(req: Request): number {
 
 type Handler = (req: RouteRequest) => Response | Promise<Response>;
 
-/** What a change to an issue needs: with `fresh`, the request must carry the `updated_at` it read. */
-type WriteOptions = { readonly fresh: boolean };
+/**
+ * What a change needs: one to an issue, with `fresh`, the `updated_at` the page read; a pin names
+ * the list in its path, not an issue; a code graph build names its repo in the body.
+ */
+type WriteOptions = { readonly fresh: boolean } | { readonly pin: true } | { readonly build: true };
 
 /**
  * What a read does about the remote first: `wait` tells the listener and waits briefly for its
@@ -48,6 +52,7 @@ export class DashboardRoutes {
     const refreshed = <T>(read: () => T) => (this.pullRequests.refresh(), read());
     const limit = (req: Request) => clampLimit(param(req, "limit"));
     const update = (id: string, input: Record<string, unknown>) => OPERATIONS.issue_update.run(this.store, this.actor, { id, ...input }, this.context);
+    const pinRepo = (kind: PinKind, id: string) => q.pinRepo(kind, id);
     return {
       "/": page,
       "/api/token": this.read(() => ({ token: this.guard.token }), "none"),
@@ -65,6 +70,18 @@ export class DashboardRoutes {
       "/api/live-activity": this.read((req) => q.liveActivity(this.repoOf(req))),
       "/api/run-measures/sessions": this.read((req) => q.sessionMeasures(limit(req), this.repoOf(req))),
       "/api/run-measures/days": this.read((req) => q.dayMeasures(tzOffsetOf(req), limit(req), this.repoOf(req))),
+      "/api/insights/tokens": this.read((req) => q.insightTokens(this.insightScopeOf(req))),
+      "/api/insights/time": this.read((req) => q.insightTime(this.insightScopeOf(req))),
+      "/api/insights/quality": this.read((req) => q.insightQuality(this.insightScopeOf(req))),
+      "/api/insights/throughput": this.read((req) => q.insightThroughput(this.insightScopeOf(req))),
+      "/api/insights/tools": this.read((req) => q.insightTools(this.insightScopeOf(req))),
+      "/api/insights/outcomes": this.read((req) => q.insightOutcomes(this.insightScopeOf(req))),
+      "/api/insights/checks": this.read((req) => q.insightChecks(this.insightScopeOf(req))),
+      "/api/insights/filters": this.read((req) => q.insightFilterOptions(this.insightScopeOf(req))),
+      "/api/insights/compare": this.read((req) => {
+        const period2 = this.insightScopeOf(req);
+        return q.insightCompare({ ...period2, period: this.baselineOf(req, period2.tzOffset) }, period2);
+      }),
       "/api/checks": this.read((req) => q.checkRuns(limit(req), this.repoOf(req))),
       "/api/gate-decisions": this.read((req) => q.gateDecisions(limit(req), this.repoOf(req))),
       "/api/audit": this.read((req) => q.audit(limit(req), this.repoOf(req))),
@@ -79,6 +96,9 @@ export class DashboardRoutes {
       "/api/graph/status": (req: RouteRequest) => this.graph.status(req),
       // Each repo's card on the Code Graph's first screen, from its graph as last indexed: never a rebuild.
       "/api/graph/repo-cards": (req: RouteRequest) => this.graph.repoCards(req),
+      // Each repo's build the Human started here: queued, running since when, or how it ended.
+      "/api/graph/builds": (req: RouteRequest) => this.graph.buildList(req),
+      "/api/graph/build": { POST: this.write((_, body) => this.graph.builds.start(body), { build: true }) },
       "/api/graph/tree": this.graph.route((graph, req) => graph.tree(param(req, "path") ?? ".")),
       // The whole layer's files and the proven edges between them, which the page lays out itself.
       "/api/graph/files": this.graph.route((graph) => graph.files()),
@@ -98,7 +118,41 @@ export class DashboardRoutes {
       },
       "/api/issues/:id/close": { POST: this.write((id) => update(id, { state: "closed" }), { fresh: true }) },
       "/api/issues/:id/reopen": { POST: this.write((id) => update(id, { state: "open" }), { fresh: true }) },
+      "/api/pins/:list": this.read((req) => q.pins(this.pinListOf(req.params.list!), this.repoOf(req)), "none"),
+      "/api/pins/:list/pin": { POST: this.write((list, body) => pinListRow(this.store, this.actor, list, body, pinRepo), { pin: true }) },
+      "/api/pins/:list/unpin": { POST: this.write((list, body) => unpinListRow(this.store, this.actor, list, body, pinRepo), { pin: true }) },
     };
+  }
+
+  /**
+   * An Insights read's period, filters, offset and repo from its parameters: `days` (7, 30, 90 or
+   * all) or `from` and `to`, today being today at `tz_offset`; `role`, `model` and `effort`, each
+   * repeated, `~none` for runs that name none. A period they cannot name is refused, never widened.
+   */
+  private insightScopeOf(req: Request): InsightScope {
+    const tzOffset = tzOffsetOf(req);
+    const params = new URL(req.url).searchParams;
+    try {
+      const period = parsePeriod({ days: params.get("days"), from: params.get("from"), to: params.get("to") }, this.queries.today(tzOffset));
+      return { period, filters: parseFilters((name) => params.getAll(name)), tzOffset, repo: this.repoOf(req) };
+    } catch (error) {
+      if (error instanceof PeriodError) throw new HttpError(400, "invalid_input", error.message);
+      throw error;
+    }
+  }
+
+  /**
+   * Compare Periods' Period 1 from its own parameters, `p1_days` or `p1_from` and `p1_to`, read as
+   * `days`, `from` and `to` are; none names the 30 days before the last 30. Refused as they are.
+   */
+  private baselineOf(req: Request, tzOffset: number): Period {
+    const params = new URL(req.url).searchParams;
+    try {
+      return parseBaselinePeriod({ days: params.get(BASELINE_PARAMS.days), from: params.get(BASELINE_PARAMS.from), to: params.get(BASELINE_PARAMS.to) }, this.queries.today(tzOffset));
+    } catch (error) {
+      if (error instanceof PeriodError) throw new HttpError(400, "invalid_input", `Period 1: ${error.message.replace(/\b(days|from|to)\b/g, (name) => `p1_${name}`)}`);
+      throw error;
+    }
   }
 
   /**
@@ -113,6 +167,13 @@ export class DashboardRoutes {
     const working = workingRepos(repos);
     if (!working.includes(named)) throw new HttpError(404, "not_found", `no repo ${JSON.stringify(named)} in this workspace; its repos are ${working.join(", ")}`);
     return named;
+  }
+
+  /** The list a pin read names in its path; one that is no list with pins is refused. */
+  private pinListOf(named: string): PinList {
+    const list = PIN_LISTS.find((candidate) => candidate === named);
+    if (list === undefined) throw new HttpError(404, "not_found", `no list ${JSON.stringify(named)} to pin rows on; the lists are ${PIN_LISTS.join(", ")}`);
+    return list;
   }
 
   /** A read of the record, after the remote's changes when its poll ends within the wait; null is a 404. */
@@ -140,13 +201,18 @@ export class DashboardRoutes {
     }
   }
 
-  /** A change to an issue, run through the engine's operation; refused when the issue moved on since the page read it. */
+  /**
+   * A change to an issue or a pin, run through the engine's operation, or a code graph build; a
+   * change to an issue is refused when the issue moved on since the page read it.
+   */
   private write(change: (id: string, body: Json) => unknown, options: WriteOptions): Handler {
     return async (req) => {
       try {
         this.guard.checkHost(req);
         this.guard.checkToken(req);
         const body = await readJson(req);
+        if ("pin" in options) return json(await change(req.params.list!, body));
+        if ("build" in options) return json(await change("", body));
         const id = req.params.id!;
         const issue = this.store.getIssue(id);
         if (!issue) throw new HandlerError("not_found", `no issue ${id} in the record`);

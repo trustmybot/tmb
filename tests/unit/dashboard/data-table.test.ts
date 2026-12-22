@@ -1,6 +1,7 @@
 // The dashboard's DataTable on @tanstack/react-table 9: it renders its rows, filters them by the text
 // typed, and sorts them by a column when its header is clicked.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -11,6 +12,7 @@ setDefaultTimeout(30_000);
 
 const DATA_TABLE = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "shared", "DataTable.tsx");
 const RENDER = path.join(import.meta.dir, "data-table-render.ts");
+const SKIN = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "theme", "skin.css");
 
 const columns = [
   { key: "name", header: "Name" },
@@ -39,6 +41,51 @@ describe("DataTable", () => {
     expect(html.indexOf("alpha")).toBeLessThan(html.indexOf("gamma"));
     expect(html.match(/aria-sort="none"/g)?.length).toBe(2);
     expect(html).toContain('aria-label="Search: Filter rows"');
+  });
+
+  test("DataTable gives its main column the room left and keeps 40 characters of it on a card from 48rem, so the card scrolls before it squeezes", async () => {
+    const { DataTable } = await import(DATA_TABLE);
+    const html = renderToStaticMarkup(createElement(DataTable, { rows, columns: [{ key: "name", header: "Name", main: true, truncate: true }, ...columns.slice(1)] }));
+    const nameCell = html.match(/<td class="([^"]*)"[^>]*>beta/)?.[1] ?? "";
+    expect(nameCell.split(" ")).toEqual(expect.arrayContaining(["w-full", "max-w-0", "@min-[48rem]:min-w-[calc(40ch+2rem)]", "truncate"]));
+    const countCell = html.match(/<td class="([^"]*)"[^>]*>2</)?.[1] ?? "";
+    expect(countCell.split(" ")).toContain("whitespace-nowrap");
+    expect(countCell.split(" ")).not.toContain("w-full");
+    expect(html).toMatch(/class="[^"]*@container[^"]*overflow-x-auto/);
+  });
+
+  test("DataTable marks no more content to the side while the table fits its card", async () => {
+    const { DataTable } = await import(DATA_TABLE);
+    expect(renderToStaticMarkup(createElement(DataTable, { rows, columns }))).not.toContain("data-table-more");
+  });
+
+  test("DataTable sizes its header text, row height and sort arrow from the skin's tokens, at the body text's size", async () => {
+    const { DataTable } = await import(DATA_TABLE);
+    const html = renderToStaticMarkup(createElement(DataTable, { rows, columns }));
+    const th = html.match(/<th[^>]*class="([^"]*)"/)?.[1] ?? "";
+    const button = html.match(/<button[^>]*data-sort-target=""[^>]*class="([^"]*)"/)?.[1] ?? "";
+    expect(th.split(" ")).toContain("text-(length:--tmb-table-head-text)");
+    expect(th.split(" ")).not.toContain("text-xs");
+    expect(button.split(" ")).toContain("h-(--tmb-table-head-h)");
+    expect(html).toContain("size-(--tmb-table-sort-icon)");
+    const skin = readFileSync(SKIN, "utf8");
+    expect(skin).toMatch(/--tmb-table-head-text:\s*0\.875rem;/);
+    expect(skin).toMatch(/--tmb-table-head-h:\s*[\d.]+rem;/);
+    expect(skin).toMatch(/--tmb-table-sort-icon:\s*[\d.]+em;/);
+  });
+
+  test("DataTable shows a column only once its card is as wide as its hideBelow names", async () => {
+    const { DataTable } = await import(DATA_TABLE);
+    for (const [width, hidden] of [["sm", "@max-[40rem]:hidden"], ["md", "@max-[48rem]:hidden"], ["lg", "@max-[70rem]:hidden"], ["xl", "@max-[80rem]:hidden"], ["2xl", "@max-[96rem]:hidden"]] as const) {
+      const html = renderToStaticMarkup(createElement(DataTable, { rows, columns: [columns[0], { ...columns[1], hideBelow: width }] }));
+      expect(html.split(hidden).length - 1).toBe(1 + rows.length);
+    }
+  });
+
+  test("DataTable gives each row the tone its rowTone names, for the spotlight", async () => {
+    const { DataTable } = await import(DATA_TABLE);
+    const html = renderToStaticMarkup(createElement(DataTable, { rows, columns, rowTone: (r: { count: number }) => (r.count > 1 ? "run" : undefined) }));
+    expect(html.match(/data-spot-tone="([a-z]+)"/g)).toEqual(['data-spot-tone="run"', 'data-spot-tone="run"']);
   });
 
   test("DataTable with no rows shows its empty state", async () => {
