@@ -1,5 +1,6 @@
 import type { ActivityRun, AttentionEntry, Row, Summary } from '../../api/index.ts';
 import { DataTable, pageHref, RUN_COLUMNS } from '../../shared/index.ts';
+import { OverviewCharts } from '../insights/index.ts';
 import { LiveActivity } from './LiveActivity.tsx';
 import { NeedsAttention } from './NeedsAttention.tsx';
 import { OpenIssues } from './OpenIssues.tsx';
@@ -16,6 +17,7 @@ export function Overview({ summary, issues, attention, activity }: { summary: Su
         <NeedsAttention q={attention} />
         <LiveActivity q={activity} />
       </div>
+      <OverviewCharts />
       <div className="grid min-w-0 gap-6 lg:grid-cols-2">
         <OpenIssues q={issues} />
         <TasksByStatus rows={summary.tasks_by_state} />

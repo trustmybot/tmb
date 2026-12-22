@@ -26,6 +26,7 @@ export * from "./marks.ts";
 export * from "./onboard.ts";
 export { type PushOutcome, type PushResult } from "./fold.ts";
 export * from "./operations.ts";
+export { type PinChange, type PinnedRowRepo, pinListRow, unpinListRow } from "./pins.ts";
 export * from "./reviews.ts";
 export * from "./review-brief.ts";
 export * from "./review-coverage.ts";

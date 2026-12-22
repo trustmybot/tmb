@@ -1,0 +1,170 @@
+// Renders the section rail beside a page of headings in a DOM of its own process, as theme-menu-render.ts
+// does, with the page's height, scroll and heading positions stubbed, and prints what a user would meet
+// as JSON: the rail's landmark, its ticks, the current one, and where a click on a tick scrolls to.
+//
+// Usage: bun section-rail-render.ts
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import path from "node:path";
+
+export type Tick = { name: string | null; current: string | null; label: string; href: string | null };
+export type RailView = { nav: string | null; ticks: Tick[]; rootMarked: boolean; progress: string | null };
+export type RailReport = {
+  scrolled: RailView;
+  top: RailView;
+  end: RailView;
+  jump: { top: number; behavior: string } | null;
+  calmJump: { top: number; behavior: string } | null;
+  added: RailView;
+  oneHeading: RailView;
+  noScroll: RailView;
+};
+
+type Rect = { top: number; bottom: number; left: number; right: number; width: number; height: number };
+type El = {
+  textContent: string | null;
+  style: { getPropertyValue(name: string): string };
+  getAttribute(name: string): string | null;
+  hasAttribute(name: string): boolean;
+  setAttribute(name: string, value: string): void;
+  querySelector(selector: string): El | null;
+  querySelectorAll(selector: string): ArrayLike<El>;
+  appendChild(child: El): void;
+  remove(): void;
+  click(): void;
+  getBoundingClientRect(): Rect;
+};
+type ScrollOptions = { top?: number; behavior?: string };
+type Win = {
+  scrollTo: (options: ScrollOptions) => void;
+  matchMedia: (query: string) => { matches: boolean; media: string; addEventListener(): void; removeEventListener(): void };
+  dispatchEvent(event: unknown): boolean;
+};
+type Doc = { documentElement: El; body: El; createElement(tag: string): El; querySelector(selector: string): El | null; querySelectorAll(selector: string): ArrayLike<El> };
+type Dom = { IS_REACT_ACT_ENVIRONMENT?: boolean; window: Win; document: Doc; Event: new (type: string) => unknown };
+
+const VIEWPORT = 800;
+const PAGE = 3000;
+
+async function main(): Promise<void> {
+  GlobalRegistrator.register({ url: "http://127.0.0.1/#/overview", width: 1440, height: VIEWPORT });
+  const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
+  const [{ SectionRail }, { createRoot }, react] = await Promise.all([import(path.join(web, "ui", "index.ts")), import("react-dom/client"), import("react")]);
+  const { act, createElement, useRef } = react;
+  const dom = globalThis as unknown as Dom;
+  const { window, document } = dom;
+  dom.IS_REACT_ACT_ENVIRONMENT = true;
+
+  let pageHeight = PAGE;
+  let scrollY = 0;
+  let reduced = false;
+  const scrolls: { top: number; behavior: string }[] = [];
+  Object.defineProperty(document.documentElement, "scrollHeight", { configurable: true, get: () => pageHeight });
+  Object.defineProperty(window, "innerHeight", { configurable: true, get: () => VIEWPORT });
+  Object.defineProperty(window, "scrollY", { configurable: true, get: () => scrollY });
+  window.scrollTo = (options) => {
+    scrolls.push({ top: options.top ?? 0, behavior: options.behavior ?? "auto" });
+  };
+  window.matchMedia = (query) => ({ matches: query.includes("reduce") && reduced, media: query, addEventListener() {}, removeEventListener() {} });
+
+  const placeHeading = (el: El, pageTop: number) => {
+    el.getBoundingClientRect = () => ({ top: pageTop - scrollY, bottom: pageTop - scrollY + 20, left: 0, right: 100, width: 100, height: 20 });
+  };
+
+  const settle = async () => {
+    for (let i = 0; i < 3; i++) await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+  };
+  const scrollTo = async (y: number) => {
+    scrollY = y;
+    await act(async () => window.dispatchEvent(new dom.Event("scroll")));
+    await settle();
+  };
+
+  const view = (): RailView => {
+    const nav = document.querySelector("nav.tmb-rail");
+    return {
+      nav: nav?.getAttribute("aria-label") ?? null,
+      ticks: Array.from(nav?.querySelectorAll("a") ?? [], (a) => ({
+        name: a.getAttribute("aria-label"),
+        current: a.getAttribute("aria-current"),
+        label: a.querySelector(".tmb-rail-label")?.textContent ?? "",
+        href: a.getAttribute("href"),
+      })),
+      rootMarked: document.documentElement.hasAttribute("data-section-rail"),
+      progress: nav?.style.getPropertyValue("--tmb-rail-progress") || null,
+    };
+  };
+
+  async function mount(headings: { name: string; top: number; skip?: boolean }[]): Promise<{ main: El; unmount: () => Promise<void> }> {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    function Page() {
+      const ref = useRef(null);
+      return createElement(
+        "div",
+        null,
+        createElement(
+          "main",
+          { ref },
+          headings.map((h) => createElement("section", { key: h.name, ...(h.skip ? { "data-section-rail-skip": "" } : {}) }, createElement("h2", { "data-top": h.top }, h.name))),
+        ),
+        createElement(SectionRail, { root: ref, page: "overview" }),
+      );
+    }
+    const root = createRoot(host as unknown as Parameters<typeof createRoot>[0]);
+    await act(async () => root.render(createElement(Page)));
+    const main = host.querySelector("main")!;
+    for (const h of Array.from(main.querySelectorAll("h2"))) placeHeading(h, Number(h.getAttribute("data-top")));
+    await scrollTo(0);
+    return {
+      main,
+      unmount: async () => {
+        await act(async () => root.unmount());
+        host.remove();
+      },
+    };
+  }
+
+  const three = [
+    { name: "Needs Attention", top: 100 },
+    { name: "Live Activity", top: 1200 },
+    { name: "Open Issues", top: 2400 },
+    { name: "Help panel heading", top: 300, skip: true },
+  ];
+  const page = await mount(three);
+  const top = view();
+  await scrollTo(1000);
+  const scrolled = view();
+  await act(async () => document.querySelectorAll("nav.tmb-rail a")[2]!.click());
+  const jump = scrolls.at(-1) ?? null;
+  reduced = true;
+  await scrollTo(1001);
+  await act(async () => document.querySelectorAll("nav.tmb-rail a")[1]!.click());
+  const calmJump = scrolls.at(-1) ?? null;
+  reduced = false;
+  await scrollTo(PAGE - VIEWPORT);
+  const end = view();
+
+  const extra = document.createElement("h2");
+  extra.textContent = "Recent Agent Runs";
+  placeHeading(extra, 2800);
+  await act(async () => page.main.appendChild(extra));
+  await settle();
+  await scrollTo(PAGE - VIEWPORT - 1);
+  const added = view();
+  await page.unmount();
+
+  const single = await mount([{ name: "Only", top: 100 }]);
+  const oneHeading = view();
+  await single.unmount();
+
+  pageHeight = VIEWPORT;
+  const flat = await mount(three);
+  const noScroll = view();
+  await flat.unmount();
+
+  const report: RailReport = { scrolled, top, end, jump, calmJump, added, oneHeading, noScroll };
+  process.stdout.write(JSON.stringify(report));
+  process.exit(0);
+}
+
+void main();

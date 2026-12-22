@@ -39,6 +39,34 @@ export const HOVER_BORDER = 'hover:border-(--tmb-teal)/60';
 export const ACCENT_BORDER = 'border-(--tmb-teal)';
 export const EDGE = 'stroke-(--tmb-graph-edge)';
 export const EDGE_HI = 'stroke-(--tmb-graph-edge-hi)';
+/** A surface nothing behind shows through, for a card drawn over the graph's nodes. */
+export const POPOVER = 'bg-(--tmb-popover)';
+/** The graph's height: the window less the floating bottom navigation's clearance. */
+export const GRAPH_VIEWPORT = 'max-h-(--tmb-graph-viewport)';
+
+/**
+ * An edge's opacity at most, and at least however many edges share its end. Between the two, the
+ * edges that meet at one end share the bundle's ceiling: n of them overlaid are no more opaque than
+ * EDGE_BUNDLE_CEILING, so a fan of hundreds stays a soft band rather than a solid one.
+ */
+export const EDGE_OPACITY_CEILING = 0.85;
+export const EDGE_OPACITY_FLOOR = 0.005;
+export const EDGE_BUNDLE_CEILING = 0.97;
+/** How much of its opacity an edge keeps while another node's edges are highlighted. */
+export const EDGE_DIMMED = 0.15;
+
+/** The opacity of each of `sharing` edges that meet at one end. */
+export function edgeOpacity(sharing: number): number {
+  const n = Math.max(1, sharing);
+  const each = 1 - Math.pow(1 - EDGE_BUNDLE_CEILING, 1 / n);
+  return Math.min(EDGE_OPACITY_CEILING, Math.max(EDGE_OPACITY_FLOOR, each));
+}
+
+/** The opacity of `sharing` edges overlaid, each drawn at edgeOpacity(sharing). */
+export function bundleOpacity(sharing: number): number {
+  const n = Math.max(1, sharing);
+  return 1 - Math.pow(1 - edgeOpacity(n), n);
+}
 export const SEG = `tmb-control inline-flex overflow-hidden p-0.5 gap-0.5`;
 export const SEG_BTN = `cursor-pointer rounded-inner border border-transparent bg-transparent ${MUTED} hover:text-fg aria-pressed:tmb-selected aria-pressed:font-semibold aria-pressed:text-fg`;
 /** A graph's frame: a glass card, its header a band on the card, not a grey bar. */

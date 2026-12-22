@@ -54,7 +54,8 @@ describe("the API reads the record", () => {
   test("issues and one issue in full", async () => {
     const list = await api<Row[]>("issues");
     const issue = list.find((i) => i.id === ids.issueId);
-    expect(issue).toMatchObject({ title: SEED.issueTitle, state: "open", milestone: SEED.milestone, task_count: 1, tasks_done: 0, comment_count: 3, author: "planner" });
+    expect(issue).toMatchObject({ title: SEED.issueTitle, state: "open", milestone: SEED.milestone, task_count: 1, tasks_done: 0, comment_count: 3, author: "planner", type: "feature", priority: "high", labels: ["ui", "dashboard"], assignees: ["zax"] });
+    expect(list.find((i) => i.id === ids.closedIssueId)).toMatchObject({ type: null, priority: null, labels: [], assignees: [] });
     expect(list.find((i) => i.id === ids.closedIssueId)).toMatchObject({ state: "closed", author: "human" });
     // A mirrored issue names the remote account that opened it, and its age is the remote's.
     expect(list.find((i) => i.id === ids.mirroredIssueId)).toMatchObject({ author: SEED.mirroredAuthor, remote_url: SEED.mirroredUrl, opened_at: SEED.mirroredOpened });
