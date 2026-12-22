@@ -7,9 +7,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { FeatureReviewService, featureDrop, featureStart, featureWaive, reviewRecord, taskClose, type PullRequests } from "../../../../../src/engine/tools/handlers/index.ts";
 import { refreshLocalMerges, settleFeatureByPullRequest } from "../../../../../src/engine/tools/handlers/pull-request-state.ts";
-import type { Actor } from "../../../../../src/engine/record/index.ts";
+import { type Actor, featurePrerequisites, issueWorkDone } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
-import { branches, commitFile, context, FEATURE, HUMAN, PLANNER, project, asyncRefusal, refusal, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
+import { branches, commitFile, context, FEATURE, HUMAN, issueId, PLANNER, project, asyncRefusal, refusal, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -132,6 +132,73 @@ describe("feature_start reopens a merged or closed feature branch", () => {
     expect(tip()).toBe(oldTip);
     expect(store.getFeature(id)).toEqual(before);
     expect(store.history(id)).toHaveLength(events);
+  });
+});
+
+describe("delivery across feature rounds", () => {
+  test("reopening a merged feature keeps the delivered task and dependency satisfied until more work is assigned", async () => {
+    const id = await foldedRound("merged");
+    store.updateIssue(HUMAN, issueId, { state: "closed" });
+    const dependentIssue = store.createIssue(HUMAN, { title: "Dependent work" });
+    store.linkIssues(dependentIssue, "blocked_by", issueId, HUMAN, "validation");
+    const dependent = store.createFeature(PLANNER, { name: "feat/dependent", baseBranch: "main", baseCommit: tip() });
+    store.appendTask(PLANNER, { issueId: dependentIssue, featureId: dependent, title: "Dependent task" });
+    expect(issueWorkDone(store, issueId)).toBe(true);
+
+    featureStart(store, PLANNER, { name: FEATURE }, context());
+
+    expect(issueWorkDone(store, issueId)).toBe(true);
+    expect(featurePrerequisites(store, store.getFeature(dependent)!)).toEqual({ ordered: [], unverified: [] });
+
+    store.updateIssue(HUMAN, issueId, { state: "open" });
+    const next = startTask(["src/round2.ts"], { feature: FEATURE });
+    commitFile(next.worktree, "src/round2.ts");
+    await taskClose(store, WORKER, { id: next.id }, context());
+    expect(issueWorkDone(store, issueId)).toBe(false);
+    expect(featurePrerequisites(store, store.getFeature(dependent)!).ordered).toEqual([
+      { feature: store.getFeature(id)!.name, issueId: dependentIssue, blockedById: issueId, stage: "validation" },
+    ]);
+  });
+
+  test("reopening a feature closed without a merge keeps its undelivered task in dependency ordering", async () => {
+    await foldedRound("closed");
+    const dependentIssue = store.createIssue(HUMAN, { title: "Dependent work" });
+    store.linkIssues(dependentIssue, "blocked_by", issueId, HUMAN, "validation");
+    const dependent = store.createFeature(PLANNER, { name: "feat/dependent", baseBranch: "main", baseCommit: tip() });
+    store.appendTask(PLANNER, { issueId: dependentIssue, featureId: dependent, title: "Dependent task" });
+
+    featureStart(store, PLANNER, { name: FEATURE }, context());
+
+    expect(issueWorkDone(store, issueId)).toBe(false);
+    expect(featurePrerequisites(store, store.getFeature(dependent)!).ordered).toEqual([
+      { feature: FEATURE, issueId: dependentIssue, blockedById: issueId, stage: "validation" },
+    ]);
+  });
+
+  test("a partial merge credits only the work included in its head", async () => {
+    const id = featureStart(store, PLANNER, { name: FEATURE }, context()).id;
+    const first = startTask(["src/round1.ts"], { feature: FEATURE });
+    commitFile(first.worktree, "src/round1.ts");
+    await taskClose(store, WORKER, { id: first.id }, context());
+    const head = commitOn(FEATURE, "src/other-delivered-work.ts");
+    store.updateFeature(PLANNER, id, { state: "pr_open", prUrl: OLD_PR, prHeadCommit: head });
+    const undeliveredIssue = store.createIssue(HUMAN, { title: "Work beyond the merged head" });
+    const second = startTask(["src/round2.ts"], { feature: FEATURE, issue_id: undeliveredIssue });
+    commitFile(second.worktree, "src/round2.ts");
+    await taskClose(store, WORKER, { id: second.id }, context());
+    git(project, "merge", "-q", "--no-ff", "-m", "merge the PR head", head);
+
+    expect(settleFeatureByPullRequest(store, SYNCER, id, OLD_PR, "merged")).toBe("open");
+
+    expect(issueWorkDone(store, issueId)).toBe(true);
+    expect(issueWorkDone(store, undeliveredIssue)).toBe(false);
+
+    store.updateFeature(PLANNER, id, { state: "pr_open", prUrl: NEW_PR, prHeadCommit: tip() });
+    expect(settleFeatureByPullRequest(store, SYNCER, id, NEW_PR, "closed")).toBe("closed");
+    featureStart(store, PLANNER, { name: FEATURE }, context());
+
+    expect(issueWorkDone(store, issueId)).toBe(true);
+    expect(issueWorkDone(store, undeliveredIssue)).toBe(false);
   });
 });
 

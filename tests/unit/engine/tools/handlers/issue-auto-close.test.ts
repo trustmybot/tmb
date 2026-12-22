@@ -177,9 +177,23 @@ describe("closeIssuesIfDone", () => {
       const pending = closeIssuesIfDone(store, LIFECYCLE, [id], writer);
       expect(store.getIssue(id)!.state).toBe("open");
       await pending;
-      expect(asked).toEqual([[{ remote: "github.com/o/r", url: "https://github.com/o/r/issues/1", remoteUpdatedAt: null }, { state: "closed" }]]);
+      expect(asked).toEqual([[{ remote: "github.com/o/r", url: "https://github.com/o/r/issues/1", remoteUpdatedAt: "2026-01-01T00:00:00Z" }, { state: "closed" }]]);
       expect(store.getIssue(id)!.state).toBe("closed");
       expect(store.history(id).at(-1)).toMatchObject({ actor: LIFECYCLE, data: { state: "closed" } });
+    });
+
+    test("missing remote freshness prevents a write and records the reason", async () => {
+      const id = store.mirror.createMirrored(SYNCER, "issue", { title: "missing time", body: "", state: "open", remote: "github.com/o/r", remote_id: "I4", remote_url: "https://github.com/o/r/issues/4", remote_updated_at: null });
+      closeBy(task(id, "in_progress", { reviewMode: "truest" }), "merged");
+      let calls = 0;
+      const writer: RemoteIssueWriter = async () => {
+        calls++;
+        return { ok: false, why: "unexpected" };
+      };
+      const lines = await closeIssuesIfDone(store, LIFECYCLE, [id], writer);
+      expect(calls).toBe(0);
+      expect(lines[0]).toContain("update time is missing");
+      expect(store.listComments(id).map((comment) => comment.body)).toContain(lines[0]!);
     });
 
     test("a refused or failed remote close leaves it open and never rejects", async () => {
@@ -191,6 +205,7 @@ describe("closeIssuesIfDone", () => {
       };
       expect((await closeIssuesIfDone(store, LIFECYCLE, [id], thrown)).join("\n")).toContain("network down");
       expect(store.getIssue(id)!.state).toBe("open");
+      expect(store.listComments(id).map((comment) => comment.body).join("\n")).toContain("network down");
     });
 
     test("a close a poll recorded while the write was out gets no second close event", async () => {

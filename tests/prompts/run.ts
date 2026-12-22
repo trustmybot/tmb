@@ -20,7 +20,8 @@ import path from "node:path";
 import { CODE_TOOLS, MODEL, Tmb, askClaude, bareOrigin, fail, fixtureProject, preflight, tempDir } from "../lib/driver.ts";
 import { writeSettings } from "../lib/config.ts";
 import { fakeGh } from "../lib/fake-gh.ts";
-import type { Setup, SkillCases, ToolCall, Verdict } from "./cases.ts";
+import { scoreSession } from "./scoring.ts";
+import type { Setup, SkillCases, Verdict } from "./cases.ts";
 import codeGraphKnowledge from "./tmb-code-graph-knowledge.ts";
 import codeReview from "./tmb-code-review.ts";
 import docs from "./tmb-docs.ts";
@@ -80,51 +81,7 @@ function prepare(setup: Setup, label: string): Tmb {
   return tmb;
 }
 
-/** The tool calls of a stream-json session, in the order they were made, the subagents' among them. */
-function toolCalls(stream: string): ToolCall[] {
-  const calls: ToolCall[] = [];
-  for (const line of stream.split("\n")) {
-    let event: { type?: string; message?: { content?: unknown } };
-    try {
-      event = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (event.type !== "assistant" || !Array.isArray(event.message?.content)) continue;
-    for (const block of event.message.content as { type?: string; name?: string; input?: Record<string, unknown> }[]) {
-      if (block.type === "tool_use" && block.name) calls.push({ name: block.name, input: block.input ?? {} });
-    }
-  }
-  return calls;
-}
-
-/** The skills the session loaded: by the Skill tool, or by reading a SKILL.md under .claude/skills/. */
-function skillsLoaded(calls: ToolCall[]): string[] {
-  const loaded = new Set<string>();
-  for (const call of calls) {
-    if (call.name === "Skill" && typeof call.input.skill === "string") loaded.add(call.input.skill.replace(/^.*:/, ""));
-    const file = call.input.file_path;
-    if (call.name === "Read" && typeof file === "string") {
-      const match = /\.claude[\\/]skills[\\/]([^\\/]+)[\\/]SKILL\.md$/.exec(file);
-      if (match) loaded.add(match[1]!);
-    }
-  }
-  return [...loaded];
-}
-
-/** Whether the session ended at the max-turns cutoff, from the stream's closing result event. */
-function cutOff(stream: string): boolean {
-  return stream.split("\n").some((line) => {
-    try {
-      const event = JSON.parse(line) as { type?: string; subtype?: string };
-      return event.type === "result" && event.subtype === "error_max_turns";
-    } catch {
-      return false;
-    }
-  });
-}
-
-type Run = { tmb: Tmb; calls: ToolCall[]; loaded: string[]; status: number; cutOff: boolean; log: string };
+type Run = { tmb: Tmb; score: ReturnType<typeof scoreSession>; status: number; log: string };
 
 function session(c: Case, label: string, options: { skillOff?: boolean } = {}): Run {
   const tmb = prepare(c.setup, label);
@@ -136,28 +93,23 @@ function session(c: Case, label: string, options: { skillOff?: boolean } = {}): 
       ? askClaude(tmb.project, c.message, log, { allowedTools: `${CODE_TOOLS} Skill`, args: stream })
       : askClaude(tmb.project, c.message, log, { allowedTools: TRIGGER_TOOLS, args: [...stream, "--max-turns", MAX_TURNS] });
   const text = readFileSync(log, "utf8");
-  const calls = toolCalls(text);
-  return { tmb, calls, loaded: skillsLoaded(calls), status, cutOff: cutOff(text), log };
-}
-
-/** Whether the session started the agent of the role that preloads the case's skill. */
-function startedPreloader(c: Case, calls: ToolCall[]): boolean {
-  const role = c.cases.preloadedBy;
-  return role !== undefined && calls.some((call) => (call.name === "Agent" || call.name === "Task") && call.input.subagent_type === role);
+  return { tmb, score: scoreSession(text), status, log };
 }
 
 function judge(c: Case, run: Run): Verdict {
-  const loaded = run.loaded.includes(c.skill) || (c.kind === "function" && startedPreloader(c, run.calls));
-  const others = run.loaded.filter((name) => name !== c.skill);
-  const seen = `loaded: ${run.loaded.join(", ") || "none"}`;
-  if (run.calls.length === 0 && run.status !== 0) return { ok: false, detail: `claude exited ${run.status} with no tool call (log ${run.log})` };
-  if (c.kind === "load") return { ok: loaded, detail: seen };
-  if (c.kind === "skip") {
-    const end = `claude exited ${run.status}${run.cutOff ? `, cut off at ${MAX_TURNS} turns` : ", not cut off"}`;
-    return { ok: !loaded, detail: `${seen}; belongs to ${c.neighbour}${others.includes(c.neighbour!) ? " (loaded)" : ""}; ${end}` };
+  const { loaded, preloadedRoles, calls } = run.score;
+  if (!run.score.completed(run.status, c.kind !== "function")) {
+    return { ok: false, detail: `claude exited ${run.status} without an accepted result (log ${run.log})` };
   }
-  if (!loaded) return { ok: false, detail: `${c.skill} never loaded; ${seen}` };
-  const check = c.cases.function!.check({ tmb: run.tmb, calls: run.calls, project: run.tmb.project });
+  const skillLoaded = loaded.includes(c.skill) || (c.kind === "function" && c.cases.preloadedBy !== undefined && preloadedRoles.includes(c.cases.preloadedBy));
+  const others = loaded.filter((name) => name !== c.skill);
+  const seen = `loaded: ${loaded.join(", ") || "none"}`;
+  if (c.kind === "load") return { ok: skillLoaded, detail: seen };
+  if (c.kind === "skip") {
+    return { ok: !skillLoaded, detail: `${seen}; belongs to ${c.neighbour}${others.includes(c.neighbour!) ? " (loaded)" : ""}; claude exited ${run.status}` };
+  }
+  if (!skillLoaded) return { ok: false, detail: `${c.skill} never loaded; ${seen}` };
+  const check = c.cases.function!.check({ tmb: run.tmb, calls, project: run.tmb.project });
   return { ok: check.ok, detail: `${check.detail}; ${seen}` };
 }
 
@@ -172,7 +124,9 @@ for (const c of selected) {
   if (!verdict.ok) failed.push(c.id);
   if (c.kind === "function" && baseline && c.cases.function!.baseline) {
     const off = session(c, `${label}-baseline`, { skillOff: true });
-    const check = c.cases.function!.check({ tmb: off.tmb, calls: off.calls, project: off.tmb.project });
+    const check = off.score.completed(off.status, false)
+      ? c.cases.function!.check({ tmb: off.tmb, calls: off.score.calls, project: off.tmb.project })
+      : { ok: false, detail: `claude exited ${off.status} without an accepted result` };
     console.log(`BASELINE ${c.id} with ${c.skill} off: the check ${check.ok ? "held" : "did not hold"}: ${check.detail}`);
   }
 }

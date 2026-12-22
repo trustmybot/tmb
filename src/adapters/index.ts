@@ -24,5 +24,5 @@ export function adapterById(id: string): HostAdapter {
 
 export type { AskHuman, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, SessionTextLimit } from "./host-adapter.ts";
 // The log of the files of tmb's the Human edited, which init and the session-start refresh write and the session start reads.
-export { CONFLICT_LOG_SHOWN, conflictLogLine, writeConflictLog } from "./common/index.ts";
+export { CONFLICT_LOG_SHOWN, conflictLogLine, readConflictLog, writeConflictLog } from "./common/index.ts";
 export { HostRegistry } from "./registry.ts";

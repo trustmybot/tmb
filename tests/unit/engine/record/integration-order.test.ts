@@ -36,7 +36,7 @@ const atTip = () => TIP;
 const order = (s: Store) => integrationOrder(s, atTip);
 const mergeAndClose = (s: Store, name: string, issueId: string) => {
   s.updateFeature(HUMAN, featureOf(s, name).id, { state: "merged" });
-  for (const task of s.listFeatureTasks(featureOf(s, name).id)) s.updateTask(HUMAN, task.id, { state: "done", move: { cause: "checks_passed", causeRef: null } });
+  for (const task of s.listFeatureTasks(featureOf(s, name).id)) s.updateTask(HUMAN, task.id, { state: "done", move: { cause: "merged", causeRef: null } });
   s.updateIssue(HUMAN, issueId, { state: "closed" });
 };
 const names = (s: Store) => order(s).map((group) => group.entries.map((entry) => entry.feature));

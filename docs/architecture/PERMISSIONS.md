@@ -78,7 +78,7 @@ flowchart LR
 
 - **Example 1.** The planner creates `designer` with the permission `task.close`. A designer agent holds reading the record and the code graph, and closing a task, only.
 - **Example 2.** The planner later grants `designer` the permission `issue.note`, then deletes the role when the work is done. Its grants go with it, so a role made again under that name starts with none.
-- **Example 3.** The Human runs `tmb role list`, then `tmb role grant worker task.abandon` on a terminal and types yes. The worker may now abandon its own task.
+- **Example 3.** The Human runs `tmb role list`, then `tmb role grant worker task.abandon` on a terminal and types yes. The worker may now abandon only an active task named by its own open run.
 - **Edge case.** A role's permissions are tmb's defaults, plus the project's grants, minus its revokes, and the newest change to one permission wins. So an update that changes a default keeps the project's change.
 
 ## 5. What no one can change

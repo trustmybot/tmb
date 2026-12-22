@@ -217,7 +217,7 @@ test("a session start whose poll folds a merged pull request moves its feature b
   const restore = onGithub();
   try {
     const featureId = withRecord((store) => {
-      const id = store.createFeature(PLANNER, { name: "feat/mirror", baseBranch: "main", baseCommit: "abc1234" });
+      const id = store.createFeature(PLANNER, { name: "docs/plugin-structure", baseBranch: "dev", baseCommit: "abc1234" });
       store.updateFeature(PLANNER, id, { prUrl: PULL_REQUEST_URL, state: "pr_open" });
       return id;
     });

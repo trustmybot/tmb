@@ -49,12 +49,13 @@ Any of these values the Human can also set by editing `.tmb/config.toml`, or by 
 
 ## Init asks nothing
 
-**Init never waits for input, on a terminal or not. It sets the host and leaves every other setting empty.** Two flags change what it wires: `--add-push-gate` adds tmb's line to a pre-push hook another tool owns, and `--role <planner|reviewer>` names the role this host's main agent takes ([the reference](../reference/README.md#init)).
+**Init never waits for input, on a terminal or not. It sets up the installed hosts and preserves existing roles by default.** Use `--host <id>` to configure a single host. Two other flags affect setup. `--add-push-gate` adds tmb's line to a pre-push hook another tool owns, and `--role <planner|reviewer>` names the role this host's main agent takes ([the reference](../reference/README.md#init)).
 
 - **Example 1.** The Human runs init in a repo. Init creates the record, wires the host, adds the push hook and indexes the code graph. The build installs the pinned tool of each detected language the machine has no copy of, such as the TypeScript compiler, and asks nothing: a language's own toolchain is never installed. A tool the build installed gets no line; a tool still missing, because the install failed or installs are off in the machine's `tools.json`, gets one naming the fix. Its last lines say how the empty settings get filled: ask the planner, or edit `.tmb/config.toml`.
 - **Example 2.** The folder is not a git work tree and holds repos. It becomes a multi-repo workspace: init records every top-level folder, repo or not, and finds repos up to two folders down. Here init also sets each repo's base branch and the checks found in it. Later steps never scan or guess ([3_GIT.md](3_GIT.md#multi-repo-workspaces)).
 - **Example 3.** The folder is not a git work tree and holds no repo. Init runs `git init`, and the folder is a project of one repo.
-- **Edge case.** No host is installed. Init stops and changes nothing.
+- **Example 4.** With Claude Code and Codex installed, init configures both. Choose one for your session and follow its [first-session steps](../architecture/ADAPTERS.md#what-a-host-needs-before-its-first-session). Running init later adds newly installed hosts.
+- **Edge case.** No supported host is installed. Init stops and changes nothing.
 - **Edge case.** Installs are turned off in `tools.json`, or an install fails (offline, a bad checksum). The build still succeeds by name-based resolution, and init names the missing tool and the command that installs it, or says installs are off.
 
 ## A repo with no commit

@@ -6,11 +6,12 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { bareIdRefusal, findBareIds, newId, PROJECT_DIR_NAME, runningName } from "../../platform/index.ts";
-import { runGit } from "../../platform/index.ts";
+import { githubRepoOf, runGit } from "../../platform/index.ts";
 import { comparePrTests, PR_TESTS_TIMEOUT_MS, regressionsText, requireNotFrozen, runTestSuite, type SuiteRun } from "../../gates/index.ts";
 import { endHostReviewerRun, ensureHostReviewerRun, FINISHED, isReviewerHost, openRunsOf, verdictRunOf } from "../../team/index.ts";
 import type { Actor, Feature, Store } from "../../record/index.ts";
 import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, endReadyLine, FEATURE_OPEN, localMergeCommand, type OperationContext, PR_OPEN } from "./common.ts";
+import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { HandlerError } from "../errors.ts";
 import { featureDir, featureTip, knownBase } from "./feature-branches.ts";
 import { addDetachedWorktree, removeDetachedWorktree } from "./detached-worktree.ts";
@@ -39,6 +40,7 @@ import {
   GH_PULL_REQUEST_MERGES,
   GH_PULL_REQUESTS,
   headRemoteOf,
+  matchesPullRequest,
   type PullRequestMerges,
   pullRequestHead,
   pullRequestTargetOf,
@@ -231,7 +233,7 @@ export class FeatureReviewService {
     let opened = this.pullRequests.open(dir, ["--base", feature.baseBranch, "--head", pullRequestHead(feature.name, target), "--title", given.title, "--body", body], target);
     if (!opened.ok) {
       // A pull request already open from the branch (an earlier feature_pr, or one the Human reopened) is the branch's: record it, open no second one.
-      const existing = this.pullRequests.existing(dir, feature.name, target);
+      const existing = this.pullRequests.existing(dir, feature.name, target, feature.baseBranch);
       if (existing !== null) opened = { ok: true, url: existing };
     }
     if (!opened.ok) throw new HandlerError("refused", `${feature.name} was pushed to origin, but its pull request did not open: ${opened.why}`);
@@ -332,6 +334,15 @@ export class FeatureReviewService {
         `GitHub says the pull request ${url} is ${status.state.toLowerCase()}, not open, so nothing was merged; tmb records its end when the syncer next reads it, or open a new one with feature_pr.`,
       );
     }
+    const target = pullRequestTargetOf(dir, issueRemoteOf(readSettings(store), feature.repo));
+    const origin = githubRepoOf(dir);
+    if (target.repo === undefined || origin === null || status.url?.toLowerCase() !== url.toLowerCase()
+        || !matchesPullRequest(status, target.repo, feature.baseBranch, origin, feature.name)) {
+      throw new HandlerError(
+        "refused",
+        `GitHub did not verify ${url} as the expected pull request from origin's ${feature.name} into ${feature.baseBranch} on the target repository. Check the pull request's repository and branches, then call feature_merge again. Nothing was merged.`,
+      );
+    }
     const head = status.headCommit;
     const coveredBy = coverageAt(store.listFeatureReviews(feature.id), allWaivers(store).filter((waiver) => waiver.featureId === feature.id), head);
     if (coveredBy === null) {
@@ -358,8 +369,12 @@ export class FeatureReviewService {
     const merged = this.merges.squash(dir, url, head);
     if (!merged.ok) throw new HandlerError("refused", `gh did not merge the pull request ${url} at ${head}, and nothing was recorded: ${merged.why}`);
     // The merge is recorded as a merge the syncer learns of is: the feature moves to merged and its held tasks close.
+    const previouslyDone = new Set(store.listFeatureTasks(feature.id).filter((task) => task.state === "done").map((task) => task.id));
     settleFeatureByPullRequest(store, actor, feature.id, url, "merged", null, { merged_with: "feature_merge", head }, head);
     const state = store.getFeature(feature.id)?.state ?? MERGED;
+    if (state === MERGED || state === FEATURE_OPEN) {
+      void closeIssuesIfDone(store, lifecycleActor(actor), store.listFeatureTasks(feature.id).filter((task) => state === MERGED || (task.state === "done" && !previouslyDone.has(task.id))).map((task) => task.issueId), this.context.remoteIssues);
+    }
     return { feature: feature.name, url, base: feature.baseBranch, head, coveredBy, state };
   }
 

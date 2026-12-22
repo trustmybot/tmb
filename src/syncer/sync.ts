@@ -18,6 +18,7 @@ import {
   repoOfRow,
   runGit,
   type Store,
+  type RemoteIssueWriter,
   type SyncRow,
   workingRepos,
   workspaceRepos,
@@ -25,6 +26,7 @@ import {
 import { type DetailsWanted, Folder, type FoldCount, numberInUrl, syncerActor } from "./fold.ts";
 import { type Repo, remoteName } from "./github.ts";
 import { FLOOR_MS, readDetails, readItem, readRemote } from "./reader.ts";
+import { remoteIssueWriter } from "./writer.ts";
 import { type Ask, askThroughGh } from "./transport.ts";
 import { type Cannot, type DetailsAnswer, type Kept, LISTS, type ListName, type ReadAnswer, type RemoteIssue, type RemotePullRequest } from "./types.ts";
 
@@ -68,6 +70,7 @@ export type SyncOptions = {
   now?: () => Date;
   /** How a repo's remote is asked; the user's own gh unless a test records the answers. */
   askFor?: (repoDir: string) => Ask;
+  issueWriterFor?: (repoDir: string) => RemoteIssueWriter;
   pageLimit?: number;
   /** Who holds the claim while the poll runs. */
   by?: string;
@@ -308,6 +311,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
     first = await askFor(wanted.beforeFold.map((entry) => entry.remoteId));
     merged = mergesIn(store, answer);
     folder.fold(answer, first.found);
+    await folder.closeSettledIssues(options.issueWriterFor?.(dir) ?? (options.askFor === undefined ? remoteIssueWriter(dir) : undefined));
     if (fullPass && !FULL_PASS_LISTS.some((list) => answer.incomplete.includes(list))) lookupRefused = await checkGone(store, folder, repo, remote, ask, answer, iso(clock()), openOnly);
   } catch (error) {
     lastError = `failed: ${error instanceof Error ? error.message : String(error)}`;
@@ -361,7 +365,7 @@ export type PullRequestFold = { ok: true; state: "open" | "closed" | "merged" } 
  * since an event is new news, but never the remote's wait, on the lists or on the details row.
  * What the batched ask missed is kept on the details row, so the next poll asks again. Never throws.
  */
-export async function foldPullRequest(store: Store, path: string, repo: Repo, ask: Ask, number: number, options: { now?: () => Date; openOnly?: boolean } = {}): Promise<PullRequestFold> {
+export async function foldPullRequest(store: Store, path: string, repo: Repo, ask: Ask, number: number, options: { now?: () => Date; openOnly?: boolean; issueWriter?: RemoteIssueWriter } = {}): Promise<PullRequestFold> {
   const clock = options.now ?? (() => new Date());
   const remote = remoteName(repo);
   try {
@@ -386,6 +390,7 @@ export async function foldPullRequest(store: Store, path: string, repo: Repo, as
     const askFor = detailsAsker(repo, ask, detailsRow, clock);
     const first = await askFor(wanted.beforeFold.map((each) => each.remoteId));
     folder.fold(changes, first.found);
+    await folder.closeSettledIssues(options.issueWriter);
     // Passed as missed before, as a poll passes the row's entry, so settle sees it; it is asked
     // before the fold already, so this asks the remote nothing more.
     const missedBefore = held !== null && kept !== undefined ? [entry] : [];
