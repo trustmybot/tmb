@@ -1,35 +1,34 @@
-// The entry point to the code graph: code-graph, loaded at run time from its one copy in tmb's state
-// folder (load.ts), bound to tmb's data folder (.tmb), the running program's name (tmb or tmb-dev) and
-// tmb's machine places. Other engine folders import the graph only through this file, code-graph's MCP
-// layer included. With code-graph unavailable, every function here throws the reason, which names the
-// fix, and codeGraphUnavailable holds it; tmb's own code keeps working.
+// The entry point to the code graph: code-graph, the version tmb is built with, bound to tmb's data
+// folder (.tmb), the running program's name (tmb or tmb-dev) and tmb's machine places. Other engine
+// folders import the graph only through this file, code-graph's MCP layer included.
+//
+// code-graph loads its native addon when it is imported, and the import can fail (no addon for this
+// machine, or one that cannot be unpacked on a full disk). The failure is kept in codeGraphLoadFailure
+// and the program's entry reports it (cli/index.ts), so `tmb update`, `--version`, `--help` and
+// `uninstall` still run; every other call stops there, so nothing below runs without code-graph.
 //
 // Top-level await, not a lazy accessor: importers keep plain named imports, and nothing in tmb imports
 // this file with require() or in a cycle that a top-level await would stall.
 import type { Database } from "bun:sqlite";
-import path from "node:path";
 import type * as CodeGraph from "@trustmybot/code-graph";
+import type * as CodeGraphMcp from "@trustmybot/code-graph/mcp";
 import { PROJECT_DIR_NAME, programStateDir, runningName } from "../platform/index.ts";
-import { loadCodeGraph } from "./load.ts";
 import { provideTypescriptScript } from "./typescript-script.ts";
-import { unavailableCodeGraph } from "./unavailable.ts";
 
 export type * from "@trustmybot/code-graph";
 export type { JsonValue, Tool, ToolGroup, ToolName } from "@trustmybot/code-graph/mcp";
-export { CODE_GRAPH_DIR_ENV, CODE_GRAPH_RANGE, type CodeGraphLoad, type CodeGraphUnavailableCode, codeGraphHome, loadCodeGraph } from "./load.ts";
-export { CodeGraphUnavailableError } from "./unavailable.ts";
 
-const loaded = await loadCodeGraph();
-const { main: cg, mcp } = loaded.ok ? loaded.modules : unavailableCodeGraph(loaded.code, loaded.message);
-
-/** Why code-graph is unavailable, naming the fix; null when it loaded. */
-export const codeGraphUnavailable: string | null = loaded.ok ? null : loaded.message;
-
-/** codeGraphUnavailable in its two parts: why code-graph did not load, and the one step that makes it load; null when it loaded. */
-export const codeGraphUnavailableParts: { reason: string; fix: string } | null = loaded.ok ? null : { reason: loaded.reason, fix: loaded.fix };
-
-/** The folder code-graph loaded from; null for the code-graph tmb is built with, or none. */
-export const codeGraphFrom: string | null = loaded.ok ? loaded.modules.from : null;
+/** Why code-graph did not load, or null when it did. */
+export let codeGraphLoadFailure: Error | null = null;
+// After a failed load the exports are undefined, except TOOLS: tmb's tool schemas list its names as they load.
+let cg = {} as typeof CodeGraph;
+let mcp = { TOOLS: {} } as typeof CodeGraphMcp;
+try {
+  cg = await import("@trustmybot/code-graph");
+  mcp = await import("@trustmybot/code-graph/mcp");
+} catch (error) {
+  codeGraphLoadFailure = error instanceof Error ? error : new Error(String(error));
+}
 
 export const {
   BASE_LAYER,
@@ -110,23 +109,15 @@ export function machinePlaces(env: NodeJS.ProcessEnv = process.env): CodeGraph.C
   return { ...cg.machinePlaces(env, program), stateDir: programStateDir(program, env) };
 }
 
-/**
- * With code-graph unavailable, the graph file's name: never a file (a NUL byte is in no file name), so
- * a caller that reads the graph only when its file is there reads none, as before the first index, and
- * tmb's own tools work; opening it throws the reason.
- */
-const NO_GRAPH_FILE = "\0code-graph unavailable";
-
-export const graphDbPath = (projectDir: string, repo: string | null = null): string =>
-  codeGraphUnavailable === null ? cg.graphDbPath(projectDir, repo, PROJECT_DIR_NAME) : path.join(projectDir, PROJECT_DIR_NAME, NO_GRAPH_FILE);
+export const graphDbPath = (projectDir: string, repo: string | null = null): string => cg.graphDbPath(projectDir, repo, PROJECT_DIR_NAME);
 export const openGraphDb = (projectDir: string, repo: string | null = null): Database => cg.openGraphDb(projectDir, repo, graphFiles());
 export const openGraphDbReadOnly = (projectDir: string, repo: string | null = null): Database => cg.openGraphDbReadOnly(projectDir, repo, graphFiles());
 export const newerGraphRefusal = (file: string, version: number): string => cg.newerGraphRefusal(file, version, runningName());
 export async function buildLayer(db: Database, repoDir: string, commit: string, layer: string, options: CodeGraph.BuildOptions = {}): Promise<CodeGraph.BuildStats> {
-  // The built-in code-graph of a compiled tmb has no platform package folder to find its TypeScript script
-  // in. Extracted here, at a build, so loading code-graph (--version, update) writes no state; code-graph
-  // reads the variable at each build.
-  if (codeGraphFrom === null) await provideTypescriptScript();
+  // A compiled tmb has no platform package folder to find code-graph's TypeScript script in. Extracted
+  // here, at a build, so loading code-graph (--version, update) writes no state; code-graph reads the
+  // variable at each build.
+  await provideTypescriptScript();
   return cg.buildLayer(db, repoDir, commit, layer, { ...options, places: options.places ?? machinePlaces() });
 }
 export const stillBuiltWith = (repoDir: string, recorded: string | null, places: CodeGraph.CopyPlaces = machinePlaces()): boolean => cg.stillBuiltWith(repoDir, recorded, places);

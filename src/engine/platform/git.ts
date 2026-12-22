@@ -26,8 +26,8 @@ const processOnlyVariables = new Map<string, string>();
 
 /**
  * Marks `name`, which this process set to `value` in its own environment, as one no program the
- * engine starts inherits: the code-graph loader's CODE_GRAPH_ADDON, which code-graph reads for the
- * life of the process, would make a child tmb load this copy's addon with its own copy's code.
+ * engine starts inherits: CODE_GRAPH_TYPESCRIPT_SCRIPT, which code-graph reads at each build, would
+ * make a child tmb of another build run this build's extracted script.
  */
 export function keepFromChildren(name: string, value: string): void {
   processOnlyVariables.set(name, value);
@@ -79,7 +79,7 @@ export function rootCommit(dir: string): string | null {
 
 /**
  * The commit a ref names in the repo at `repoDir`, or null when it names none. tmb's own reader, the
- * same as code-graph's, so tmb's work reads git with code-graph unavailable.
+ * same as code-graph's, so tmb's work reads git without code-graph.
  */
 export function resolveCommit(repoDir: string, ref: string): string | null {
   const result = runGit(repoDir, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);

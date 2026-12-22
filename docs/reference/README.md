@@ -455,7 +455,7 @@ It keeps the record in `.tmb/`, because that is your data. It takes out the `.gi
 tmb uninstall
 ```
 
-**`tmb uninstall` removes the program you run it with from the machine.** It deletes that program from `~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`) and its state folder, which holds the code-graph copy and the kept builds ([Channels and updates](#channels-and-updates)). Nothing else is deleted. Each channel is its own program: `tmb-dev uninstall` removes tmb-dev.
+**`tmb uninstall` removes the program you run it with from the machine.** It deletes that program from `~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`) and its state folder, which holds the kept builds ([Channels and updates](#channels-and-updates)). Nothing else is deleted. Each channel is its own program: `tmb-dev uninstall` removes tmb-dev.
 
 - **It lists first.** Before its question it prints each path it deletes. tmb keeps no list of the projects wired to the program, so it says how to undo one instead: run `tmb remove <project-name>` or `tmb purge <project-name>` in each project before you uninstall, as both need the program.
 - **It is yours alone.** It runs only on a terminal, once you type yes; anything else deletes nothing.
