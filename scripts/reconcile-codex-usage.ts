@@ -93,7 +93,12 @@ export function reconcile(store: Store, entries: (Evidence | Error)[], apply: bo
     for (const result of results) {
       if (!result.target || !result.evidence) continue;
       if (result.kind === "session") store.sessions.recordUsage("codex", result.id!, result.evidence.usage);
-      else store.setRunCost({ kind: "human" }, result.target, result.evidence.usage, { usageSource: "transcript" }, result.evidence.usage.length === 1 ? result.evidence.usage[0]!.model : undefined, result.id);
+      else {
+        const run = store.getRun(result.target)!;
+        const actor = { kind: "agent", role: run.role, host: "codex", ...(run.sessionId === null ? {} : { session: run.sessionId }) } as const;
+        const model = result.evidence.usage.length === 1 ? result.evidence.usage[0]!.model : undefined;
+        store.setRunCost(actor, result.target, result.evidence.usage, { usageSource: "transcript" }, model, result.id);
+      }
     }
     return results;
   });

@@ -492,7 +492,7 @@ class EventRules {
       return { decision: "allow", reason: `the stop belongs to ended ${role} run ${known.id}` };
     }
     const own = event.hostAgentId === undefined ? null : this.store.boundAgentRun(role, event.host, event.hostAgentId);
-    if (own !== null && own.endedAt === null && this.stopNames(target, own)) return this.endStoppedRun(role, own);
+    if (own !== null && own.endedAt === null && (this.session === null || own.sessionId === this.session) && this.stopNames(target, own)) return this.endStoppedRun(role, own);
     let untargeted = false;
     const ownHost = (run: Run) => run.createdBy.kind === "agent" && run.createdBy.host === event.host;
     // A stop ends only a run its own host started: another host's run is not this host's to end.
@@ -569,14 +569,16 @@ class EventRules {
     const which = named ? ` on ${describeTarget(target)}` : "";
     const none = `no open ${role} run${which} to end`;
     if (!event.cost) return { decision: "allow", reason: none };
+    const newest = this.store.latestHostRun(role, event.host, target.taskId, this.session ?? undefined, target.featureId);
+    if (newest === null) return { decision: "allow", reason: none };
     const candidates = this.store
-      .runsEndedSince(role, "")
+      .runsEndedSince(role, newest.startedAt)
       .filter((run) => run.createdBy.kind === "agent" && run.createdBy.host === event.host)
       .filter((run) => this.session === null || run.sessionId === this.session)
       .filter((run) => target.taskId === undefined || run.taskId === target.taskId)
       .filter((run) => target.featureId === undefined || run.featureId === target.featureId)
       .filter((run) => this.store.boundAgentId(run.id) === null)
-      .filter((run) => run.cost === null && run.taskId !== null && this.store.getTask(run.taskId)?.state !== IN_PROGRESS);
+      .filter((run) => run.cost === null && run.stopCause !== "not_started" && run.taskId !== null && this.store.getTask(run.taskId)?.state !== IN_PROGRESS);
     if (candidates.length === 0) return { decision: "allow", reason: none };
     if (candidates.length > 1) {
       const ids = candidates.map((run) => run.id).join(", ");

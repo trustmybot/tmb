@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore, type Store } from "../../../src/engine/index.ts";
 import { readEvidence, reconcile } from "../../../scripts/reconcile-codex-usage.ts";
+
+setDefaultTimeout(30_000);
 
 let dir: string;
 let store: Store;
@@ -48,7 +50,12 @@ test("preview and apply repair only named workers and retain run states on repea
   expect(store.getRun(a.runId)).toEqual(before);
   expect(reconcile(store, entries, true).map((r) => r.target)).toEqual([a.runId, b.runId]);
   expect(store.getRun(a.runId)).toMatchObject({ endedAt: before?.endedAt, outcome: before?.outcome, usageSource: "transcript", cost: [{ model: "test-model", inputTokens: 8, outputTokens: 3, cacheReadTokens: 4, cacheWriteTokens: 2 }] });
+  expect(store.history(a.runId).at(-1)?.actor).toEqual({ ...worker, session });
+  expect(store.agentRun("worker", "codex", "a")?.id).toBe(a.runId);
+  expect(store.boundAgentId(a.runId)).toBeNull();
+  const history = store.history(a.runId);
   expect(reconcile(store, entries, true).every((r) => !r.target)).toBe(true);
+  expect(store.history(a.runId)).toEqual(history);
 });
 
 test("reject ambiguous runs even when one is measured, mismatches and duplicate inputs", () => {

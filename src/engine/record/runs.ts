@@ -486,16 +486,19 @@ export class RunRepository {
   }
 
   /**
-   * The newest run of a role an agent on `host` started, by start time; only on `taskId` when
-   * given. Null when that host started none.
+   * The newest run of a role an agent on `host` started, by start time, within the given task,
+   * session and feature when specified. Null when that host started none matching.
    */
-  latestHostRun(role: RoleName, host: string, taskId?: string): Run | null {
-    const where = "role = ? AND json_extract(created_by, '$.kind') = 'agent' AND json_extract(created_by, '$.host') = ?";
-    const row = (
-      taskId === undefined
-        ? this.log.db.query(`SELECT * FROM runs WHERE ${where} ORDER BY started_at DESC, id DESC LIMIT 1`).get(role, host)
-        : this.log.db.query(`SELECT * FROM runs WHERE ${where} AND task_id = ? ORDER BY started_at DESC, id DESC LIMIT 1`).get(role, host, taskId)
-    ) as RunRow | null;
+  latestHostRun(role: RoleName, host: string, taskId?: string, sessionId?: string, featureId?: string): Run | null {
+    const where = ["role = ?", "json_extract(created_by, '$.kind') = 'agent'", "json_extract(created_by, '$.host') = ?"];
+    const parameters = [role, host];
+    for (const [column, value] of [["task_id", taskId], ["session_id", sessionId], ["feature_id", featureId]] as const) {
+      if (value !== undefined) {
+        where.push(`${column} = ?`);
+        parameters.push(value);
+      }
+    }
+    const row = this.log.db.query(`SELECT * FROM runs WHERE ${where.join(" AND ")} ORDER BY started_at DESC, id DESC LIMIT 1`).get(...parameters) as RunRow | null;
     return row ? toRun(row) : null;
   }
 
