@@ -1,0 +1,91 @@
+// "Last activity" reaches each command that judges the open runs: run_list through `tmb mcp`, tmb
+// doctor, and the planner's session start through each host's hook. Each command runs as a host runs
+// it, on a made-up record and made-up host folders. Without the probe a run is "unknown", never "quiet".
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { openProjectStore } from "../../../src/engine/index.ts";
+import { callAnswer, connect, env, newGitProject, openScratch, removeScratch, run, scratch, tmb } from "./entry-points-harness.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const MINUTE = 60_000;
+const THREAD = "019b4c2e-5f1a-7d30-a8e1-3c4d5e6f7a8b";
+const startedAt = new Date(Date.now() - 200 * MINUTE);
+/** When each host last saw its subagent write. */
+const lastActive = { "claude-code": new Date(Date.now() - 95 * MINUTE), codex: new Date(Date.now() - 80 * MINUTE) };
+
+let project: string;
+let runs: Record<keyof typeof lastActive, string>;
+
+/** A host's file under the scratch folder, last written at `at`. */
+function written(at: Date, ...parts: string[]): void {
+  const file = path.join(scratch, ...parts);
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, "not a transcript");
+  utimesSync(file, at, at);
+}
+
+beforeAll(() => {
+  openScratch();
+  env.CLAUDE_CONFIG_DIR = path.join(scratch, "claude-home");
+  env.CODEX_HOME = path.join(scratch, "codex-home");
+  written(lastActive["claude-code"], "claude-home", "projects", "-work-app", "s-claude-code", "subagents", "agent-a1.jsonl");
+  written(lastActive.codex, "codex-home", "sessions", "2026", "12", "01", `rollout-2026-12-01T09-00-00-${THREAD}.jsonl`);
+
+  project = newGitProject();
+  tmb(["init", "--host", "claude-code"], project);
+  const opened = openProjectStore(project, { create: false });
+  if (!opened.ok) throw opened.error;
+  const { store } = opened;
+  try {
+    const openRun = (host: string, agent: string): string => {
+      const session = store.openSession({ host, hostSessionId: `s-${host}`, role: "planner" });
+      const actor = { kind: "agent", role: "planner", host, session } as const;
+      const id = store.appendRun(actor, { role: "worker", startedAt: startedAt.toISOString() });
+      store.bindRunAgent(actor, id, agent);
+      return id;
+    };
+    runs = { "claude-code": openRun("claude-code", "a1"), codex: openRun("codex", THREAD) };
+  } finally {
+    store.close();
+  }
+});
+afterAll(removeScratch);
+
+/** Both runs are told as quiet, each with the time its own host's files give. */
+function expectBothJudged(text: string): void {
+  for (const host of ["claude-code", "codex"] as const) {
+    const line = text.split("\n").find((candidate) => candidate.includes(`run ${runs[host]} (worker)`));
+    expect(line).toContain(`quiet, last active ${lastActive[host].toISOString()}`);
+  }
+}
+
+describe("the hosts' last activity reaches", () => {
+  test("run_list through tmb mcp", async () => {
+    const client = await connect(project);
+    try {
+      const listed = await callAnswer(client, "run_list", { state: "stale" });
+      for (const host of ["claude-code", "codex"] as const) {
+        expect(listed.runs.find((view) => view.id === runs[host])?.stall).toMatchObject({ judgment: "quiet", lastActiveAt: lastActive[host].toISOString() });
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("tmb doctor", () => {
+    expectBothJudged(run(["doctor"], project).stdout);
+  });
+
+  for (const host of ["claude-code", "codex", "antigravity"]) {
+    test(`the planner's session start on ${host}`, () => {
+      const input = { hook_event_name: "SessionStart", source: "startup", cwd: project, workspacePaths: [project], session_id: `new-${host}`, conversationId: `new-${host}` };
+      const started = run(["hook", "session-start", "--host", host], project, JSON.stringify(input));
+      expect(started.status).toBe(0);
+      const text = host === "codex" ? started.stdout : JSON.stringify(JSON.parse(started.stdout), null, 1).replaceAll("\\n", "\n");
+      expectBothJudged(text);
+    });
+  }
+});
