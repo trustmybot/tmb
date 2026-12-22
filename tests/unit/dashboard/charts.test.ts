@@ -324,7 +324,9 @@ describe("BarList of changes", () => {
 
   test("a reach sets the axis, so that two lists share one scale", () => {
     expect(markup()).toContain("50% fewer");
-    expect(html(createElement(BarList, { label: "Change", items, diverging: true, reach: 118 })).replace(/<!-- -->/g, "")).toContain("120% more");
+    const wide = html(createElement(BarList, { label: "Change", items, diverging: true, reach: 118 })).replace(/<!-- -->/g, "");
+    expect(wide).toContain("120% more");
+    expect(wide).not.toContain("120% fewer");
   });
 });
 

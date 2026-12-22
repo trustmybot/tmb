@@ -47,12 +47,15 @@ export interface BarListProps {
 const AXIS_HEIGHT = 18;
 /** The diverging axis ends on a whole multiple of this many percent. */
 const REACH_STEP = 10;
+/** No value can fall by more than this many percent, so the axis marks no lower end. */
+const ALL = 100;
+const NO_CHANGE = 'no change';
 const ARROW = { more: '↑', fewer: '↓' };
 
 /** A change in percent in words with its arrow, neither good nor bad: "↑ 25% more". */
 export function changeWords(percent: number): string {
   const word = percent > 0 ? 'more' : 'fewer';
-  return percent === 0 ? 'no change' : `${ARROW[word]} ${defaultFormat(Math.round(Math.abs(percent) * 10) / 10)}% ${word}`;
+  return percent === 0 ? NO_CHANGE : `${ARROW[word]} ${defaultFormat(Math.round(Math.abs(percent) * 10) / 10)}% ${word}`;
 }
 
 const DEFAULT_SERIES: LoneSeries = { key: 'value', label: 'Value' };
@@ -147,7 +150,9 @@ function DivergingPlot({ label, items, series = DEFAULT_SERIES, mono = false, re
   const zero = x(0);
   const row = ROW + BASIS_LINE;
   const rowsHeight = items.length * row;
-  const end = `${defaultFormat(most)}%`;
+  const fewest = `${Math.min(most, ALL)}% fewer`;
+  const fewestAt = x(-Math.min(most, ALL)) - 1;
+  const fewestFits = fewestAt + textWidth(fewest) + LABEL_GAP < zero - textWidth(NO_CHANGE) / 2;
 
   return (
     <>
@@ -200,14 +205,16 @@ function DivergingPlot({ label, items, series = DEFAULT_SERIES, mono = false, re
             </g>
           );
         })}
-        <text x={0} y={rowsHeight + 12} className={LABEL_CLASS}>
-          {end} fewer
-        </text>
+        {fewestFits && (
+          <text x={fewestAt} y={rowsHeight + 12} className={LABEL_CLASS}>
+            {fewest}
+          </text>
+        )}
         <text x={zero} y={rowsHeight + 12} textAnchor="middle" className={LABEL_CLASS}>
-          no change
+          {NO_CHANGE}
         </text>
         <text x={width} y={rowsHeight + 12} textAnchor="end" className={LABEL_CLASS}>
-          {end} more
+          {defaultFormat(most)}% more
         </text>
       </ChartSvg>
       <ChartTip tip={tip} />
