@@ -5,7 +5,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { activityProbeOf, applyTmbFiles, HOST_ADAPTERS } from "../../adapters/index.ts";
 import { readListsThroughGh, remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
-import { bringGraphTools, type GraphToolsOptions, openProjectStore, projectRootOf, recordProgramMove, runningProgram, SCHEMA_VERSION, serveTools, type SubagentRole } from "../../engine/index.ts";
+import { bringGraphTools, type GraphToolsOptions, hasProject, openProjectStore, projectRootOf, recordProgramMove, runningProgram, SCHEMA_VERSION, serveNoTools, serveTools, type SubagentRole } from "../../engine/index.ts";
 import { HIDDEN, HUMAN, ParsedCommand, type Runtime } from "../program/index.ts";
 import { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedVersionOf, runFront, type Updater } from "../updates/index.ts";
 
@@ -95,6 +95,10 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
     // A front asks an installed build this before it starts its engine, which may upgrade the record.
     if ("schemaVersion" in options) {
       this.runtime.out(String(SCHEMA_VERSION));
+      return 0;
+    }
+    if (!hasProject(options.projectDir)) {
+      await serveNoTools(this.runtime.version);
       return 0;
     }
     if (options.engine) {

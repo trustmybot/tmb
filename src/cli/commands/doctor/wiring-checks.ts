@@ -2,7 +2,8 @@
 // is tied to, which its wiring names (trustmybot/tmb#160). Each reads only; a fix runs only after the Human's yes.
 import path from "node:path";
 import { sessionEntries, wiredProgram } from "../../updates/index.ts";
-import { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, hostsSetUp, pushGateGaps, type ProgramTie, type Settings, sharedFoldersOf, type Store, tiedProgram, unnamedRepos, unnamedReposFix } from "../../../engine/index.ts";
+import type { HostAdapter } from "../../../adapters/index.ts";
+import { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, hostsSetUp, programOfCommand, pushGateGaps, type ProgramTie, type Settings, sharedFoldersOf, type Store, tiedProgram, unnamedRepos, unnamedReposFix } from "../../../engine/index.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 
@@ -10,6 +11,32 @@ import type { DoctorEnv, Finding } from "./types.ts";
 export function wiredCommand(env: DoctorEnv, projectDir: string, settings: Settings): readonly string[] {
   const wired = wiredProgram(projectDir, env.adapters, settings);
   return wired !== null && wired.program !== env.program.name ? wired.command : env.tmbCommand;
+}
+
+/** The hosts set up here that run another program than `tied`, the one the project is tied to. */
+function hostsOnAnother(env: DoctorEnv, projectDir: string, settings: Settings, tied: string): { adapter: HostAdapter; program: string }[] {
+  return hostsSetUp(settings).flatMap((id) => {
+    const adapter = env.adapters.find((candidate) => candidate.id === id);
+    const command = adapter?.wiredCommand?.(projectDir) ?? null;
+    if (adapter === undefined || command === null || command.length === 0) return [];
+    const program = programOfCommand(command);
+    return program === tied ? [] : [{ adapter, program }];
+  });
+}
+
+/** One finding for each host here that runs another program than the project is tied to, as after an init elsewhere changed an entry projects share. */
+function otherProgramFindings(env: DoctorEnv, projectDir: string, settings: Settings): Finding[] {
+  const tied = wiredProgram(projectDir, env.adapters, settings)?.program;
+  if (tied === undefined) return [];
+  return hostsOnAnother(env, projectDir, settings, tied).map(({ adapter, program }) => {
+    const shared = adapter.sharesWiring?.(projectDir) === true;
+    return finding("host files", {
+      status: "warn",
+      summary: `${adapter.name} runs ${program} in this project, not ${tied}, the program the project is tied to`,
+      ...(shared ? { details: [`projects share ${adapter.name}'s entry, so the last init in any of them sets its program for all`] } : {}),
+      fix: { say: `\`${tied} init\` to run ${tied} in ${adapter.name}${shared ? " for every project on that entry" : ""}, or \`${program} init\` to move this project to ${program}` },
+    });
+  });
 }
 
 /** A finding's summary for a project folder that is no repo and holds repos the record does not name. */
@@ -45,6 +72,7 @@ export function hostFilesChecks(env: DoctorEnv, projectDir: string, state: { sto
         : finding("host files", { status: "warn", summary: `${adapter.name}'s files differ from what this tmb wires`, details: gaps, fix: { say: `\`${init} --host ${id}\`` } }),
     );
   }
+  findings.push(...otherProgramFindings(env, projectDir, settings));
   // A hook that is another tool's takes tmb's one line, with the Human's yes; any other gap is init's to mend (trustmybot/tmb#184).
   const foreign = foreignHooks(projectDir, settings.repos);
   const gate = pushGateGaps(projectDir, settings.repos, command).filter((gap) => !foreign.some((hook) => gap.startsWith(`${FOREIGN_GAP} ${hook.file} `)));
@@ -96,9 +124,10 @@ export function programTieCheck(env: DoctorEnv, projectDir: string, store: Store
     findings.push(finding("program tie", { status: "warn", summary: "no tmb program is wired in this project", fix: { say: `\`${env.program.name} init\`` } }));
   } else if (wired.program !== env.program.name) {
     const named = wiredWithVersion(wired.program, history);
+    const apart = hostsOnAnother(env, projectDir, settings, wired.program).map(({ adapter, program }) => `, except in ${adapter.name}, which runs ${program}`).join("");
     findings.push(finding("program tie", {
       status: "warn",
-      summary: `this project is tied to ${named}, not to ${env.program.name}; its hooks and tools run ${wired.program}`,
+      summary: `this project is tied to ${named}, not to ${env.program.name}; its hooks and tools run ${wired.program}${apart}`,
       fix: { say: `run \`${wired.program} doctor\` here, or \`${env.program.name} init\` to move the project to ${env.program.name}` },
     }));
   } else {

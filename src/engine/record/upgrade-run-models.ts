@@ -1,4 +1,4 @@
-// Schema version 47 (trustmybot/tmb#834): an older run's start wrote the short name it was asked for, such
+// Schema version 48 (trustmybot/tmb#834): an older run's start wrote the short name it was asked for, such
 // as `opus`, into `model`. Each ended run that still holds one gets one updated event, and the same column
 // values: `requested_model` takes the short name, unless the run already holds one, and `model` takes the
 // exact model its `cost` shows did most of its work, NULL when the cost names none. That is the rule a stop

@@ -6,7 +6,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { currentEventData } from "../../../../src/engine/record/projections.ts";
-import { PLANNER, WORKER, dbPath, downgradeStopCausesToV33, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
+import { BACKFILLED_EFFORT, PLANNER, WORKER, dbPath, downgradeStopCausesToV33, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -51,7 +51,9 @@ describe("an upgrade from v33 to the adopted stop cause names", () => {
   test("a v33 record holding runs stopped out_of_turns and killed opens at v34 with them max_turns and canceled and every other row the same; its events stay as written and a rebuild gives the same rows", () => {
     const current = openTestStore();
     const written = writeRecord(current);
-    const expected = peek(snapshot);
+    const rows = peek(snapshot);
+    // Every run has ended with no effort, so version 46 fills it.
+    const expected = { ...rows, runs: rows.runs!.map((row) => ({ ...(row as object), ...BACKFILLED_EFFORT })) };
     current.close();
     downgradeToV33();
 
@@ -72,7 +74,7 @@ describe("an upgrade from v33 to the adopted stop cause names", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 47 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 48 });
       expect(snapshot(db)).toEqual(expected);
       expect(db.query(EVENTS_SQL).all()).toEqual(v33.events);
     });

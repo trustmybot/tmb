@@ -141,3 +141,23 @@ describe("a message Claude Code marks <synthetic>", () => {
     expect(session.cost).toBeNull();
   });
 });
+
+describe("a run's effort on Claude Code", () => {
+  const start = (task: string, input: Record<string, unknown> = {}) =>
+    claudeCode.answerHook("pre-tool-use", hook("PreToolUse", { tool_name: "Agent", tool_input: { subagent_type: "worker", prompt: `task_id=${task}`, ...input } }), ATTENDED);
+
+  test("is the one its Agent call asked for, then the one its transcript shows", () => {
+    const task = openTask();
+    start(task, { effort: "max" });
+    expect(runOf(task)).toMatchObject({ effort: "max", effortSource: "asked" });
+    CLAUDE_CODE.stop(transcript({ ...claudeMessage("m-1", "claude-opus-5-5", 5), effort: "high" }, { ...SYNTHETIC, effort: "low" }));
+    expect(runOf(task)).toMatchObject({ endedAt: expect.any(String), effort: "high", effortSource: "transcript" });
+  });
+
+  test("is its role's when the call asks for none, and stays when the transcript shows none", () => {
+    const task = openTask();
+    start(task);
+    CLAUDE_CODE.stop(CLAUDE_CODE.transcriptOf("claude-opus-5-5"));
+    expect(runOf(task)).toMatchObject({ endedAt: expect.any(String), effort: "medium", effortSource: "asked" });
+  });
+});

@@ -22,6 +22,16 @@ export type UsagePart = {
 };
 /** Tokens one model used in a run, as the host reported them (trustmybot/tmb#133); what they cost is a run's or session's Amount. Its parts add up to its four totals; none means the usage is not split. */
 export type ModelUsage = { model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; firstUsedAt?: string; lastUsedAt?: string; parts?: UsagePart[] };
+
+/** The model that did most of a cost's work: the one with the most output tokens, the first by name on a tie; null when the cost names none. */
+export function mainModelOf(cost: readonly ModelUsage[]): string | null {
+  let main: ModelUsage | null = null;
+  for (const usage of cost) {
+    if (main === null || usage.outputTokens > main.outputTokens || (usage.outputTokens === main.outputTokens && usage.model < main.model)) main = usage;
+  }
+  return main?.model ?? null;
+}
+
 const USAGE_COUNTS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
 /** The flat cost the plugin migration wrote, by the ModelUsage count each key holds. */
 const FLAT_COUNTS = { tokens_in: "inputTokens", tokens_out: "outputTokens", cache_read_tokens: "cacheReadTokens", cache_creation_tokens: "cacheWriteTokens" } as const;

@@ -42,7 +42,7 @@ function projectSetUpForClaude(): void {
   adapter.setup(project, BINARY);
 }
 
-const MACHINE_FILES = ["/.tmb/", "/.mcp.json", "/.claude/settings.local.json"];
+const MACHINE_FILES = ["/.tmb/", "/.claude/settings.local.json"];
 
 describe("tmb_files", () => {
   test("unset and private leave git status empty with every file of tmb's", () => {

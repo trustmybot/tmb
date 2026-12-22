@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { writeSettings } from "../../lib/config.ts";
-import { pathWithFakeClaude } from "../../lib/fake-host.ts";
+import { pathWithFakeClaude, userConfigFile } from "../../lib/fake-host.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -73,7 +73,7 @@ describe("tmb init, then the settings in .tmb/config.toml", () => {
     const project = newBunProject();
     tmb(["init", "--host", "claude-code"], project);
     writeSettings(project, { base_branch: "release", branching_strategy: "feature-branch", checks: ["make lint", "make test"] });
-    const files = [".mcp.json", ".claude/settings.local.json", ".git/info/exclude", ".tmb/config.toml"].map((file) => path.join(project, file));
+    const files = [userConfigFile(), ...[".claude/settings.local.json", ".git/info/exclude", ".tmb/config.toml"].map((file) => path.join(project, file))];
     const before = files.map((file) => readFileSync(file, "utf8"));
     tmb(["init"], project);
     expect(config(project)).toEqual({ host_roles: { "claude-code": "planner" }, base_branch: "release", branching_strategy: "feature-branch", checks: ["make lint", "make test"], shared_folders: null, graph_resolution: null, issue_sync: null, role_models: null, labels: null, account: null, issue_remote: null, pr_merger: null, pr_tests: null, tmb_files: null, types: null, fields: null, required: null });

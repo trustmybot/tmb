@@ -49,13 +49,13 @@ export function endHostReviewerRun(store: Store, host: string, outcome: string, 
   return run.id;
 }
 
-/** What a host says of a run it starts: its effort, the model asked for, and the configured agent that runs it, each when the host says (trustmybot/tmb#256, trustmybot/tmb#411). */
+/** What a start says of its run: the effort and the model asked for, and the configured agent that runs it, each when the host says (trustmybot/tmb#256, trustmybot/tmb#411). */
 export type RunStart = { effort?: string; requestedModel?: string; runner?: string };
 
 /**
  * Opens a run of `role` on a task; returns its id. The task's earlier open runs of that role end
  * as stopped first (trustmybot/tmb#459): a new start on the task means the old agent is gone, and
- * a stop that names no task could never end it. The new run names the effort, requested model and runner its host gave, if any.
+ * a stop that names no task could never end it. The new run names the effort and model its start asked for and its runner, if any.
  */
 export function startTaskRun(store: Store, actor: Actor, taskId: string, role: Role, start: RunStart = {}): string {
   return startRunAfter(store, actor, { taskId, role, ...start }, (open) => open.taskId === taskId);

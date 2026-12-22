@@ -1,9 +1,9 @@
 // The failed checks of tmb's own pull requests (trustmybot/tmb#864): rows only added, found by the attempt's
-// remote id, read by id and by pull request. A version-45 record upgrades unchanged, with an empty table.
+// remote id, read by id and by pull request. A version-46 record upgrades unchanged, with an empty table.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type NewFailedCheck, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
-import { HUMAN, dbPath, downgradeFailedChecksToV45, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, dbPath, downgradeFailedChecksToV46, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -143,16 +143,16 @@ describe("failed checks", () => {
   });
 });
 
-test("a v45 record opens at the current version with every row and event unchanged and no failed check, and takes one", () => {
-  expect(SCHEMA_VERSION).toBe(47);
+test("a v46 record opens at the current version with every row and event unchanged and no failed check, and takes one", () => {
+  expect(SCHEMA_VERSION).toBe(48);
   const current = openTestStore();
   current.createIssue(HUMAN, { title: "local" });
   const id = pullRequest(current, 1);
   current.close();
   const db = new Database(dbPath);
   try {
-    downgradeFailedChecksToV45(db);
-    db.run("PRAGMA user_version = 45");
+    downgradeFailedChecksToV46(db);
+    db.run("PRAGMA user_version = 46");
   } finally {
     db.close();
   }
@@ -163,7 +163,7 @@ test("a v45 record opens at the current version with every row and event unchang
   const result = openStore(dbPath, { create: false });
   if (!result.ok) throw result.error;
   const s = (store = result.store);
-  peek((upgraded) => expect(upgraded.query("PRAGMA user_version").get()).toEqual({ user_version: 47 }));
+  peek((upgraded) => expect(upgraded.query("PRAGMA user_version").get()).toEqual({ user_version: 48 }));
   expect(peek(read)).toEqual({ rows: { ...before.rows, failed_checks: [] }, events: before.events });
   expect(s.recordFailedChecks(SYNCER, id, [check("CR1")])).toBe(1);
 });

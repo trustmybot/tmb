@@ -1,4 +1,4 @@
-// Schema version 47: an ended run whose `model` holds the short name its start asked for gets the exact model
+// Schema version 48: an ended run whose `model` holds the short name its start asked for gets the exact model
 // its cost shows did most of its work, or none, and keeps the short name in `requested_model`; every other run stays.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -20,17 +20,17 @@ const START = "2026-12-01T00:00:00.000Z";
 const END = "2026-12-01T00:20:00.000Z";
 const usage = (model: string, outputTokens: number) => ({ model, inputTokens: 900, outputTokens, cacheReadTokens: 5, cacheWriteTokens: 5 });
 
-type OldRun = { model: string | null; requested?: string; cost?: unknown; open?: boolean };
+type OldRun = { model: string | null; requested?: string; cost?: unknown; open?: boolean; effort?: Record<string, string> };
 
-/** A version-46 record holding `runs`, each opened with its model as an older tmb wrote it, then ended unless open; gives their ids. */
-function version46Record(runs: OldRun[]): string[] {
+/** A record as the steps up to `version` make it, holding `runs`, each opened with its model as an older tmb wrote it, then ended unless open; gives their ids. */
+function recordAt(version: number, runs: OldRun[]): string[] {
   const db = new Database(dbPath, { create: true });
   try {
-    for (const step of SCHEMA_STEPS.slice(0, 46)) runStep(db, step);
-    db.run("PRAGMA user_version = 46");
+    for (const step of SCHEMA_STEPS.slice(0, version)) runStep(db, step);
+    db.run(`PRAGMA user_version = ${version}`);
     const log = new EventLog(db);
-    return runs.map(({ model, requested, cost, open }) => {
-      const id = log.create(PLANNER, "run", { role: "worker", started_at: START, model, ...(requested === undefined ? {} : { requested_model: requested }) });
+    return runs.map(({ model, requested, cost, open, effort }) => {
+      const id = log.create(PLANNER, "run", { role: "worker", started_at: START, model, ...effort, ...(requested === undefined ? {} : { requested_model: requested }) });
       const measured = cost === undefined ? {} : { cost, amount: { lines: [], missing: [] }, usage_source: "transcript", tool_calls: 3 };
       if (open !== true) log.update(WORKER, "run", id, { ended_at: END, outcome: "finished", ...measured });
       else if (cost !== undefined) log.update(WORKER, "run", id, measured);
@@ -53,7 +53,7 @@ const readRuns = () => peek((db) => db.query("SELECT * FROM runs ORDER BY id").a
 
 /** Upgrades a record holding this one run, and gives its model and requested model. */
 function upgraded(run: OldRun): { model: string | null; requestedModel: string | null } {
-  const [id] = version46Record([run]);
+  const [id] = recordAt(47, [run]);
   const { model, requestedModel } = open().getRun(id!)!;
   return { model, requestedModel };
 }
@@ -89,7 +89,7 @@ describe("an ended run with a short name", () => {
 
 test("only the ended runs with a short name change, only in their two model columns, by one event each, and a rebuild agrees", () => {
   const cost = [usage("claude-opus-5-5", 400)];
-  const changed = version46Record([
+  const changed = recordAt(47, [
     ...["opus", "sonnet", "haiku", "fable"].map((model) => ({ model, cost })),
     { model: "claude-sonnet-5-5", cost },
     { model: "gpt-6.2-sol", requested: "opus", cost },
@@ -112,7 +112,7 @@ test("only the ended runs with a short name change, only in their two model colu
 });
 
 test("a rebuild keeps an emptied model empty, and opening the upgraded record again writes nothing", () => {
-  version46Record([{ model: "opus" }, { model: "sonnet", cost: [usage("claude-sonnet-5", 4)] }]);
+  recordAt(47, [{ model: "opus" }, { model: "sonnet", cost: [usage("claude-sonnet-5", 4)] }]);
   open().rebuildProjections();
   expect(readRuns().map((run) => [run.model, run.requested_model])).toEqual([[null, "opus"], ["claude-sonnet-5", "sonnet"]]);
   store!.close();
@@ -122,4 +122,25 @@ test("a rebuild keeps an emptied model empty, and opening the upgraded record ag
   const before = read();
   open();
   expect(read()).toEqual(before);
+});
+
+// Version 46 was published in a dev build before failed_checks and the run models had their steps, so records hold it.
+test.each([
+  [45, { effort: "high" }],
+  [46, { effort: "high", effort_source: "asked" }],
+])("a v%i record opens at v48 with an empty failed_checks table, the exact run model, and its effort kept with a source, and a rebuild agrees", (version, effort) => {
+  const [id] = recordAt(version, [{ model: "opus", cost: [usage("claude-opus-5-5", 400)], effort }]);
+  const columns = (table: string) => peek((db) => (db.query(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((column) => column.name));
+  expect(columns("failed_checks")).toEqual([]);
+  expect(columns("runs").includes("effort_source")).toBe(version === 46);
+
+  const s = open();
+  expect(peek((db) => db.query("PRAGMA user_version").get())).toEqual({ user_version: 48 });
+  expect(columns("failed_checks")).toContain("failures");
+  expect(peek((db) => db.query("SELECT * FROM failed_checks").all())).toEqual([]);
+  // The step to 46 runs once: it marks a v45 record's effort, and never touches the source a v46 record holds.
+  expect(s.getRun(id!)).toMatchObject({ model: "claude-opus-5-5", requestedModel: "opus", effort: "high", effortSource: version === 46 ? "asked" : "transcript" });
+  const rows = peek(snapshot);
+  s.rebuildProjections();
+  expect(peek(snapshot)).toEqual(rows);
 });

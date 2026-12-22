@@ -23,7 +23,7 @@ const statusRows = (db: Database) => db.query("SELECT title, status, updated_at 
 
 describe("an upgrade from v42 to issues.status", () => {
   test("a v42 record opens at the current version: a local issue gets its status from its state and tasks, a mirrored one stays NULL, the next poll reads every issue again, and a rebuild gives the same rows", () => {
-    expect(SCHEMA_VERSION).toBe(47);
+    expect(SCHEMA_VERSION).toBe(48);
     const current = openTestStore();
     const issue = (title: string, tasks: string[] = [], closed = false) => {
       const id = current.createIssue(HUMAN, { title });
@@ -64,7 +64,7 @@ describe("an upgrade from v42 to issues.status", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((upgraded) => {
-      expect(upgraded.query("PRAGMA user_version").get()).toEqual({ user_version: 47 });
+      expect(upgraded.query("PRAGMA user_version").get()).toEqual({ user_version: 48 });
       expect(upgraded.query("SELECT title, status FROM issues ORDER BY title").all()).toEqual([
         { title: "a no task", status: "backlog" },
         { title: "b under way", status: "in_progress" },

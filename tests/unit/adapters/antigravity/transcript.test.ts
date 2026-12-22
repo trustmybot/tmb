@@ -4,13 +4,28 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { readTranscriptUsage, usageOfTranscript } from "../../../../src/adapters/antigravity/transcript.ts";
+import { effortOfUsage, readTranscriptUsage, usageOfTranscript } from "../../../../src/adapters/antigravity/transcript.ts";
 
 setDefaultTimeout(30_000);
 
 const response = (step: number | undefined, fields: Record<string, unknown> = {}) =>
   JSON.stringify({ step_index: step, model: "m", input_tokens: 10, cache_read_tokens: 4, output_tokens: 2, ...fields });
 const usage = (model: string, inputTokens: number, cacheReadTokens: number, outputTokens: number) => ({ model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens: 0 });
+
+describe("effortOfUsage", () => {
+  test("is the level that ends the name of the model with the most output tokens", () => {
+    expect(effortOfUsage([usage("gemini-4-neon-high", 900, 0, 1), usage("gemini-4-neon-low", 1, 0, 2)])).toBe("low");
+  });
+
+  test("is each level agy lists, xhigh apart from high", () => {
+    for (const level of ["low", "medium", "high", "xhigh"]) expect(effortOfUsage([usage(`gemini-4-neon-${level}`, 1, 0, 1)])).toBe(level);
+  });
+
+  test("is none when that name ends in no known level", () => {
+    for (const model of ["gemini-4-neon", "gemini-4-high-neon", "gemini-4-neon-turbo", "gemini-4-neon-minimal", "gemini-pro-orchestrator", "low"]) expect(effortOfUsage([usage(model, 1, 0, 9), usage("x-high", 1, 0, 1)])).toBeNull();
+    expect(effortOfUsage([])).toBeNull();
+  });
+});
 
 describe("usageOfTranscript", () => {
   test("sums each model's responses with nothing taken off the input, sorted by name, with first and last times", () => {

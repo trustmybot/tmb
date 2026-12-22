@@ -1,4 +1,4 @@
-// Schema version 46 (trustmybot/tmb#864): a `failed_checks` table, one row per failed attempt of a check
+// Schema version 47 (trustmybot/tmb#864): a `failed_checks` table, one row per failed attempt of a check
 // on a pull request, as the syncer reads it, so a task can name the check it fixes. The table starts
 // empty: what failed before was never read. Its pass columns say how each failure ended (trustmybot/tmb#886), and `failures`
 // what failed inside it (trustmybot/tmb#897). No row changes, so no event is written. Nothing here
@@ -27,7 +27,7 @@ CREATE TABLE failed_checks (
 CREATE INDEX idx_failed_checks_pull_request ON failed_checks(pull_request_id, id);
 `;
 
-/** Adds the `failed_checks` table of v46, empty. */
+/** Adds the `failed_checks` table of v47, empty. */
 export function upgradeFailedChecks(db: Database): void {
   db.run(FAILED_CHECKS_SQL);
 }

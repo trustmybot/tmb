@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type ExchangeDay, type PublishedPrice, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { openSplitSession, PRICED_AT, splitUsage } from "../../../lib/prices.ts";
-import { HUMAN, PLANNER, WORKER, dbPath, downgradePricesToV43, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { BACKFILLED_EFFORT, EVENTS_SQL, HUMAN, PLANNER, WORKER, dbPath, downgradePricesToV43, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -107,7 +107,7 @@ test("the copy's state is empty before the first try, then what was last noted, 
 });
 
 test("a v43 record opens at the current version with every row and event kept, and a rebuild leaves the copied prices in place", () => {
-  expect(SCHEMA_VERSION).toBe(47);
+  expect(SCHEMA_VERSION).toBe(48);
   const current = openTestStore();
   openSplitSession(current, "a");
   const taskId = current.appendTask(PLANNER, { issueId: current.createIssue(HUMAN, { title: "Goal" }), title: "Work" });
@@ -120,7 +120,7 @@ test("a v43 record opens at the current version with every row and event kept, a
   } finally {
     db.close();
   }
-  const events = (each: Database) => each.query("SELECT * FROM events ORDER BY id").all();
+  const events = (each: Database) => each.query(EVENTS_SQL).all();
   const before = peek((old) => ({ rows: snapshot(old), events: events(old) }));
   expect(before.rows.runs![0]).not.toHaveProperty("amount");
 
@@ -133,11 +133,12 @@ test("a v43 record opens at the current version with every row and event kept, a
     ...before.rows,
     failed_checks: [],
     issues: before.rows.issues!.map((row) => ({ ...(row as object), fields: null })),
-    runs: withAmount(before.rows.runs!),
+    // The step after that one fills the ended run's effort, by an event EVENTS_SQL leaves out.
+    runs: withAmount(before.rows.runs!).map((row) => ({ ...row, ...BACKFILLED_EFFORT })),
     sessions: withAmount(before.rows.sessions!).map((row) => ({ ...row, areas: null })),
   };
   peek((now) => {
-    expect(now.query("PRAGMA user_version").get()).toEqual({ user_version: 47 });
+    expect(now.query("PRAGMA user_version").get()).toEqual({ user_version: 48 });
     expect(snapshot(now)).toEqual(upgraded);
     expect(events(now)).toEqual(before.events);
   });

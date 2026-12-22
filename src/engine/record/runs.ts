@@ -7,7 +7,7 @@ import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 import { type UsualDuration, usualDurationOf, windowStart } from "./run-durations.ts";
 import { installedAgentOf } from "./extensions.ts";
 import { type ModelUsage, runCostOf } from "./usage.ts";
-import { type StopCause, type UsageSource, ValueError } from "./values.ts";
+import { type EffortSource, type StopCause, type UsageSource, ValueError } from "./values.ts";
 
 /** One tool's use in a run: how many calls, and the characters its results held in all (trustmybot/tmb#256). */
 export type ToolUse = { calls: number; resultChars: number };
@@ -41,8 +41,10 @@ export type Run = {
   amount: Amount | null;
   /** The host the run ran on; null on a run older than schema v25 (trustmybot/tmb#256). */
   host: string | null;
-  /** The effort the host ran it at, when the host said. */
+  /** The effort its host's transcript says it ran at; until that is known, the one its start asked for. */
   effort: string | null;
+  /** Where `effort` came from; null exactly when `effort` is. */
+  effortSource: EffortSource | null;
   /** The stopped run of the same role and task, or feature branch, that this one resumes. */
   resumedFrom: string | null;
   /** Why a stopped run stopped, when tmb knows; never set on a finished run. */
@@ -53,7 +55,7 @@ export type Run = {
   tools: Record<string, ToolUse> | null;
   /** The model it ran on, exactly as its host reported it, such as the one its stop's transcript shows did most of its work; null until the host reports one (trustmybot/tmb#834). */
   model: string | null;
-  /** The model its host was asked to run it on, as its start named it, often an alias such as `sonnet`; null when the start named none, and on a run from before version 41 whose model was no short name the upgrade to version 47 moved here. */
+  /** The model its host was asked to run it on, as its start named it, often an alias such as `sonnet`; null when the start named none, and on a run from before version 41 whose model was no short name the upgrade to version 48 moved here. */
   requestedModel: string | null;
   /** The name of the configured agent that ran it, as its host named it at its start; null when the host gave none (trustmybot/tmb#411). */
   runner: string | null;
@@ -65,7 +67,8 @@ export type Run = {
 };
 /** A run's end. A stop cause goes only with the stopped outcome; usage comes from the stop that carried it. */
 /**
- * A run's end; its `model`, when given, is the one its host reported it ran on (trustmybot/tmb#834). `hostAgentId`
+ * A run's end; its `model`, when given, is the one its host reported it ran on (trustmybot/tmb#834), and
+ * its `effort` the one the host's transcript says it ran at. `hostAgentId`
  * is the host's own id for the subagent whose stop ended it, kept in the end's event data so a resumed
  * subagent finds its run again (trustmybot/tmb#736).
  */
@@ -118,6 +121,7 @@ export type NewRun = {
   featureId?: string | null;
   /** The host it runs on; the agent actor's host when not given. */
   host?: string | null;
+  /** The effort its start asked for. */
   effort?: string | null;
   /** The run it resumes; when not given, the latest earlier run of its role on its task, or feature branch, if that one stopped. */
   resumedFrom?: string | null;
@@ -150,6 +154,7 @@ type RunRow = {
   amount: string | null;
   host: string | null;
   effort: string | null;
+  effort_source: EffortSource | null;
   resumed_from: string | null;
   stop_cause: StopCause | null;
   stop_detail: string | null;
@@ -188,6 +193,7 @@ function toRun(row: RunRow): Run {
     amount: storedAmountOf(row.amount),
     host: row.host,
     effort: row.effort,
+    effortSource: row.effort_source,
     resumedFrom: row.resumed_from,
     stopCause: row.stop_cause,
     stopDetail: row.stop_detail,
@@ -236,6 +242,11 @@ function modelData(model: string | null | undefined): { model?: string } {
   return model === undefined || model === null ? {} : { model };
 }
 
+/** The event data that sets a run's effort and where it came from, always the two together: none when no effort is given, so the run keeps what it had. */
+function effortData(effort: string | null | undefined, source: EffortSource): { effort?: string; effort_source?: EffortSource } {
+  return effort === undefined || effort === null ? {} : { effort, effort_source: source };
+}
+
 export class RunRepository {
   constructor(private readonly log: EventLog, private readonly prices: PriceRepository) {}
 
@@ -261,7 +272,7 @@ export class RunRepository {
     const resumedFrom = run.resumedFrom === undefined ? this.stoppedRunBefore(run.role, run.taskId ?? null, run.featureId ?? null) : run.resumedFrom;
     return this.log.transaction(() => this.log.create(actor, "run", {
       ...(host === null ? {} : { host }),
-      ...(run.effort === undefined || run.effort === null ? {} : { effort: run.effort }),
+      ...effortData(run.effort, "asked"),
       ...(run.requestedModel === undefined || run.requestedModel === null ? {} : { requested_model: run.requestedModel }),
       ...(run.runner === undefined || run.runner === null ? {} : { runner: run.runner }),
       ...(extensionId === null ? {} : { extension_id: extensionId }),
@@ -322,7 +333,7 @@ export class RunRepository {
       ...(end.stopDetail === undefined || end.stopCause === undefined ? {} : { stop_detail: end.stopDetail }),
       ...(end.usage === undefined ? {} : usageData(end.usage)),
       ...modelData(end.model),
-      ...(end.effort === undefined || end.effort === null ? {} : { effort: end.effort }),
+      ...effortData(end.effort, "transcript"),
       ...(end.hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: end.hostAgentId }),
     }));
   }
@@ -484,11 +495,12 @@ export class RunRepository {
 
   /**
    * Writes a cost and its amount onto a run, ended or not, with the usage its stop carried; its end and outcome stay
-   * as they are (trustmybot/tmb#133). A model, when given, is the one its host reported it ran on (trustmybot/tmb#834).
+   * as they are (trustmybot/tmb#133). A model, when given, is the one its host reported it ran on
+   * (trustmybot/tmb#834), and an effort the one the host's transcript says it ran at.
    */
-  setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null, hostAgentId?: string): void {
+  setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null, hostAgentId?: string, effort?: string | null): void {
     assertName("model", model);
-    this.log.transaction(() => this.log.update(actor, "run", id, { ...this.costData(cost), ...(usage === undefined ? {} : usageData(usage)), ...modelData(model), ...(hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: hostAgentId }) }));
+    this.log.transaction(() => this.log.update(actor, "run", id, { ...this.costData(cost), ...(usage === undefined ? {} : usageData(usage)), ...modelData(model), ...effortData(effort, "transcript"), ...(hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: hostAgentId }) }));
   }
 
   /** Runs of any role that have a start and no end, oldest first: what is stuck, or still running. */

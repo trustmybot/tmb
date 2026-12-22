@@ -46,7 +46,7 @@ function withPullRequest(): { s: Store; issueId: string; pullRequestId: string }
 }
 
 describe("an upgrade from v27 (trustmybot/tmb#472)", () => {
-  test("keeps every discussion and run with NULL new columns, events and the search index unchanged, no broken link, and a rebuild gives the same rows", () => {
+  test("keeps every discussion and run with NULL new columns but the source of its effort, events and the search index unchanged, no broken link, and a rebuild gives the same rows", () => {
     const old = new Database(dbPath, { create: true });
     old.run("PRAGMA foreign_keys = ON");
     for (const step of SCHEMA_STEPS.slice(0, 27)) runStep(old, step);
@@ -87,9 +87,9 @@ describe("an upgrade from v27 (trustmybot/tmb#472)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 47 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 48 });
       expect(db.query("SELECT * FROM comments ORDER BY id").all()).toEqual(oldComments.map((row) => ({ ...row, pull_request_id: null, author_association: null })));
-      expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, model: null, runner: null, extension_id: null, requested_model: null, amount: null })));
+      expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, model: null, runner: null, extension_id: null, requested_model: null, amount: null, effort_source: "transcript" })));
       // No row changed, so no event was written before version 39, and the search index kept its rows.
       expectOnlyRepoRequiredEvents(db, oldEvents);
       // Version 32 names a discussion's search rows a comment.

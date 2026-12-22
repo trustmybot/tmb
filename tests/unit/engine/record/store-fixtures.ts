@@ -66,8 +66,12 @@ export function peek<T>(read: (db: Database) => T): T {
 /** A WHERE condition that leaves out the events the upgrade to version 43 writes to give a local issue its status, which an older record never held. */
 export const NOT_STATUS_UPGRADE =
   "NOT (record_kind = 'issue' AND type = 'updated' AND actor_source = 'upgrade' AND json_type(data, '$.status') IS NOT NULL AND (SELECT count(*) FROM json_each(data)) = 1)";
-/** Every event but those NOT_STATUS_UPGRADE leaves out. */
-export const EVENTS_SQL = `SELECT * FROM events WHERE ${NOT_STATUS_UPGRADE} ORDER BY id`;
+/** A WHERE condition that leaves out the events the upgrade to version 46 writes to say where a run's effort came from, or to fill it. */
+const NOT_EFFORT_UPGRADE = "NOT (record_kind = 'run' AND type = 'updated' AND actor_source = 'upgrade' AND json_type(data, '$.effort_source') IS NOT NULL)";
+/** Every event but those NOT_STATUS_UPGRADE and NOT_EFFORT_UPGRADE leave out. */
+export const EVENTS_SQL = `SELECT * FROM events WHERE ${NOT_STATUS_UPGRADE} AND ${NOT_EFFORT_UPGRADE} ORDER BY id`;
+/** What the upgrade to version 46 gives an ended run that had no effort, in a record that never set a role's. */
+export const BACKFILLED_EFFORT = { effort: "medium", effort_source: "backfilled" };
 
 export function snapshot(db: Database): Record<string, unknown[]> {
   const tables: Record<string, unknown[]> = {};
@@ -102,10 +106,22 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
   for (const trigger of triggers) db.run(trigger.sql);
 }
 
-/** Turns a current database back into what version 45 stored: no failed checks, in rows or in events. The caller sets the user_version. */
-export function downgradeFailedChecksToV45(db: Database): void {
+/** Turns a current database back into what version 46 stored: no failed checks, in rows or in events. The caller sets the user_version. */
+export function downgradeFailedChecksToV46(db: Database): void {
   db.run("DROP TABLE failed_checks");
   rewritingEvents(db, () => db.run("DELETE FROM events WHERE record_kind = 'failed_check'"));
+}
+
+/**
+ * Turns a current database back into what version 45 stored: no failed checks, and a run has no `effort_source`,
+ * in its row or in the events that wrote it. The caller sets the user_version.
+ */
+export function downgradeRunEffortSourceToV45(db: Database): void {
+  downgradeFailedChecksToV46(db);
+  db.run("ALTER TABLE runs DROP COLUMN effort_source");
+  rewritingEvents(db, () => {
+    db.run("UPDATE events SET data = json_remove(data, '$.effort_source') WHERE record_kind = 'run'");
+  });
 }
 
 /**
@@ -114,7 +130,7 @@ export function downgradeFailedChecksToV45(db: Database): void {
  * sets the user_version.
  */
 export function downgradeRequiredReadsToV44(db: Database): void {
-  downgradeFailedChecksToV45(db);
+  downgradeRunEffortSourceToV45(db);
   db.run("ALTER TABLE issues DROP COLUMN fields");
   for (const column of ["labels", "assignees", "milestone_id", "closes_read", "remote_created_at"]) db.run(`ALTER TABLE pull_requests DROP COLUMN ${column}`);
   db.run("ALTER TABLE sessions DROP COLUMN areas");
@@ -314,7 +330,7 @@ UPDATE search SET record_kind = 'discussion' WHERE record_kind = 'comment';
 
 /**
  * Checks that an upgrade kept every event of `before` and wrote no event of its own but version 39's: the
- * project folder's `repos` row, and one event per row that named no repo, setting only its `repo_id`. Version 43's status events are left out.
+ * project folder's `repos` row, and one event per row that named no repo, setting only its `repo_id`. Version 43's status events and version 46's effort events are left out.
  */
 export function expectOnlyRepoRequiredEvents(db: Database, before: unknown[]): void {
   const events = db.query(EVENTS_SQL).all() as { record_kind: string; type: string; data: string; actor_source: string | null }[];

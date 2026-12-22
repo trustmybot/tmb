@@ -2,13 +2,14 @@
 // reads the record through its repositories, and the dry run leaves no worktree and no record
 // behind. Runs against a real git repository.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { featureStart, HandlerError, issueCreate, OPERATIONS, taskClose, taskDrop, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { checkDryRun, type CheckDryRunResult } from "../../../../../src/engine/tools/handlers/dry-run.ts";
 import { runList, taskHistory, type TrailEntry } from "../../../../../src/engine/tools/handlers/trail.ts";
-import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { openProjectStore, projectDbPath, writeSetting } from "../../../../../src/engine/index.ts";
 import { unfinishedWork } from "../../../../../src/cli/commands/doctor/state-checks.ts";
 import type { Actor, Run, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
@@ -166,6 +167,23 @@ describe("run_list", () => {
       cost: [{ model: "model-old", inputTokens: 10, outputTokens: 20, cacheReadTokens: 30, cacheWriteTokens: 40 }],
     });
     expect(runs.find((run) => run.id === noCounts)).toMatchObject({ models: [], cost: null });
+  });
+
+  test("gives each run's effort with where it came from, so a backfilled one is told apart", () => {
+    const unknown = store.appendRun(WORKER, { role: "worker" });
+    const asked = store.appendRun(WORKER, { role: "worker", effort: "low" });
+    const shown = store.appendRun(WORKER, { role: "worker", effort: "low" });
+    store.endRun(WORKER, shown, { outcome: "finished", effort: "high" });
+    const filled = store.appendRun(WORKER, { role: "worker" });
+    // Only the upgrade to version 46 writes a backfilled effort.
+    const db = new Database(projectDbPath(project));
+    try {
+      db.query("UPDATE runs SET effort = 'medium', effort_source = 'backfilled' WHERE id = ?").run(filled);
+    } finally {
+      db.close();
+    }
+    const efforts = new Map(runList(store, PLANNER, {}).runs.map((run) => [run.id, [run.effort, run.effortSource]]));
+    expect([unknown, asked, shown, filled].map((id) => efforts.get(id))).toEqual([[null, null], ["low", "asked"], ["high", "transcript"], ["medium", "backfilled"]]);
   });
 
   test("gives each model's totals and times, without the parts the record holds", () => {

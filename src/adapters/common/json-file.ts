@@ -19,6 +19,15 @@ export function readJsonObject(file: string): JsonObject {
   return parsed;
 }
 
+/** The object of a file the Human may have edited; an error names the file and says to fix it. */
+export function readHumanJson(file: string): JsonObject {
+  try {
+    return readJsonObject(file);
+  } catch (error) {
+    throw new Error(`${file} is not a JSON object (${error instanceof Error ? error.message : String(error)}); fix it, then run tmb again`);
+  }
+}
+
 export function writeJsonObject(file: string, value: JsonObject): void {
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, JSON.stringify(value, null, 2) + "\n");

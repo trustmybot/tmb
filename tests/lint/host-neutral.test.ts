@@ -1,4 +1,4 @@
-// The engine never names a host: only a host's adapter folder and the adapter registry may.
+// The engine never names a host: only a host's adapter folder, the adapter registry and one frozen upgrade step may.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -8,7 +8,8 @@ setDefaultTimeout(30_000);
 
 const ROOT = path.resolve(import.meta.dir, "../..");
 const SCANNED = ["src", "prompts/roles", "prompts/skills", "prompts/rules"];
-const ALLOWED = ["src/adapters/claude-code/", "src/adapters/index.ts"];
+// The upgrade step reads role_models values from before they had a host level, which belonged to one host; a frozen step cannot ask the adapters which.
+const ALLOWED = ["src/adapters/claude-code/", "src/adapters/index.ts", "src/engine/record/upgrade-run-effort-source.ts"];
 const HOST_NAME = /claude[ -]?code|\.claude\b|CLAUDE_/i;
 
 function filesUnder(dir: string): string[] {
@@ -28,7 +29,7 @@ const scanned = SCANNED.flatMap(filesUnder);
 const isAllowed = (file: string) => ALLOWED.some((allowed) => (allowed.endsWith("/") ? file.startsWith(allowed) : file === allowed));
 
 describe("host-neutral boundary", () => {
-  test("no file under src/, prompts/roles/, prompts/skills/ or prompts/rules/ outside the adapter and the registry names Claude Code", () => {
+  test("no file under src/, prompts/roles/, prompts/skills/ or prompts/rules/ outside the adapter, the registry and that upgrade step names Claude Code", () => {
     const mentions = scanned.filter((file) => !isAllowed(file)).flatMap(hostMentions);
     expect(mentions).toEqual([]);
   });

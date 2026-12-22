@@ -8,7 +8,7 @@ import { detectProgram, keepHostOutOfGit, keptRecordLine, releaseHostFromGit, se
 import type { HookRun, HostAdapter, HostGitTargets, HostDetection, HostFileConflict, HostLimits, SessionListenerHooks } from "../host-adapter.ts";
 import { AntigravityAgentRoles } from "./agent-roles.ts";
 import { readCreated, recordCreated } from "./created-marker.ts";
-import { ANTIGRAVITY_EVENTS, AntigravityHookTranslator, sessionIdOfMeta } from "./hook.ts";
+import { ANTIGRAVITY_EVENTS, AntigravityHookTranslator, NOTHING, sessionIdOfMeta } from "./hook.ts";
 import { AntigravityHooksFile, type HookName } from "./hooks-json.ts";
 import {
   ALLOW_KEY_PATH,
@@ -29,7 +29,8 @@ import { AntigravityMcpConfig } from "./mcp-config.ts";
 import { AntigravityRoleFiles } from "./role-files.ts";
 
 // A role's model on this host is one agy knows: a pair naming another is refused where it is read or written.
-registerHostModels(HOST_ID, { knownModels: ANTIGRAVITY_MODELS });
+// An agent file has no key for an effort, so a start never asks agy for one.
+registerHostModels(HOST_ID, { knownModels: ANTIGRAVITY_MODELS, takesNoEffort: true });
 
 /** tmb's mark on agy's skill files: a YAML comment right after the frontmatter's `---`, then the checksum line. */
 export const SKILL_FILE_MARK = new TmbMark({ opening: ["---"], current: MARKERS.current, earlier: MARKERS.earlier, checksumPrefix: CHECKSUM_LINE_PREFIX });
@@ -194,6 +195,8 @@ export class AntigravityAdapter implements HostAdapter {
   answerHook(event: string, stdinText: string, run: HookRun): string {
     return this.parts.hooks.answer(event, stdinText, run);
   }
+
+  readonly nothingToSay = NOTHING;
 
   sessionProject(stdinText: string): string | null {
     return this.parts.hooks.projectOf(stdinText);

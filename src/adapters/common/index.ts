@@ -1,13 +1,13 @@
-// The entry point to the helpers every host adapter shares: program detection, keeping files out of git, JSON files,
+// The entry point to the helpers every host adapter shares: program detection, keeping files out of git, JSON files, files written whole,
 // hook lists and tmb's hook lines in them, the tmb tools hooks guard, tmb-marked files with their
 // checksums and marks, when a file was last written, skill files, the log of those the Human edited, the record's setup lines, and
 // the split of a model's tokens by what a price depends on.
 export { type ChecksumState, checksumState, withChecksum } from "./checksum.ts";
 export { CONFLICT_LOG_SHOWN, conflictLogFiles, conflictLogLine, conflictLogPath, readConflictLog, writeConflictLog } from "./conflict-log.ts";
 export { detectProgram } from "./detect.ts";
-export { keepHostOutOfGit, releaseHostFromGit } from "./git.ts";
+export { gitVersionOf, keepHostOutOfGit, releaseHostFromGit } from "./git.ts";
 export { commandGroup, commandOf, hookCommandLine, hooksOf, tmbHookNameReader, wiredOnce, withoutHooks } from "./hook-groups.ts";
-export { deleteFile, isObject, type JsonObject, readJsonObject, writeJsonObject } from "./json-file.ts";
+export { deleteFile, isObject, type JsonObject, readHumanJson, readJsonObject, writeJsonObject } from "./json-file.ts";
 export { entriesIn, type HostEnv, hostFolder, isFileNameId, lastWrite } from "./last-write.ts";
 export { MarkedFiles, type MarkedFilesResult } from "./marked-files.ts";
 export { keptRecordLine, listed, setUpRecord, shown } from "./record.ts";
@@ -15,3 +15,4 @@ export { markedSkillFileText, SkillFiles, type SkillFilesSpec } from "./skill-fi
 export { TmbMark, type TmbMarkSpec } from "./tmb-mark.ts";
 export { RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "./tmb-tools.ts";
 export { promptRange, type RequestUsage, usageParts } from "./usage-parts.ts";
+export { writeWhole } from "./whole-file.ts";

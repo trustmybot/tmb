@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import path from "node:path";
 import { ADDED_MARK, FOREIGN_GAP, foreignHookLine, hasAddedLine, runsAddedLineFirst } from "./foreign-hooks.ts";
 import { gateCommand, gatedDirs, hookPath, HOOK_MARK, hookProject, isOurs, real } from "./pre-push-hook.ts";
-import { linkedWorktreeOf, openProjectStore, projectDbPath, readSettings, type RepoPolicies } from "../workspace/index.ts";
+import { holdsProjectFiles, linkedWorktreeOf, openProjectStore, projectDbPath, projectRootOf, readSettings, type RepoPolicies } from "../workspace/index.ts";
 
 /**
  * The other tmb project whose push gate is already in the repo of \`dir\`: one repo holds one tmb
@@ -36,6 +36,16 @@ export function projectElsewhereLine(dir: string): string | null {
   if (found === null) return null;
   const { projectDir, workFrom } = found;
   return `The tmb project of this repo is in ${projectDir}; work from ${workFrom}${workFrom === projectDir ? "" : ", its folder in this worktree"}.`;
+}
+
+/**
+ * Whether `dir` has a tmb project: the one projectRootOf finds for it, or one its repo keeps in
+ * another folder. Looks for the files and opens no record, so a damaged one still counts and the
+ * caller goes on to its diagnostic.
+ */
+export function hasProject(dir: string): boolean {
+  const root = projectRootOf(dir);
+  return holdsProjectFiles(root) || projectElsewhereLine(root) !== null;
 }
 
 /**
