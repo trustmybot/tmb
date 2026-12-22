@@ -5,7 +5,7 @@ import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/ind
 import { AXIS_LABELS, isWorkflowPresetId, nearestBuiltPreset, unbuiltAxes, WORKFLOW_PRESETS } from "./workflow-presets.ts";
 import { renamedHint, STRATEGY_KEY_BEFORE_RENAME, STRATEGY_RENAMED_TEXT, strategyRenamed } from "./setting-renames.ts";
 import { knownModelsOf } from "./host-models.ts";
-import { ACCOUNT_PATTERN, BRANCHING_STRATEGIES, type BranchingStrategy, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_MODES, type IssueSync, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, SETTING_NAMES, type SettingName, type SettingValues } from "./setting-types.ts";
+import { ACCOUNT_PATTERN, BRANCHING_STRATEGIES, type BranchingStrategy, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_MODES, type IssueSync, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, SETTING_NAMES, type SettingName, type SettingValues, TMB_FILES_VALUES, type TmbFiles } from "./setting-types.ts";
 
 /** A host's id as role_models names it: the adapter's, in lowercase letters, digits and -. */
 const HOST_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -421,6 +421,9 @@ export function validateSetting<N extends SettingName>(name: N, value: unknown):
       return issueRemote(value) as SettingValues[N];
     case "pr_merger":
       if (!PR_MERGERS.includes(value as PrMerger)) throw new SettingError(`pr_merger must be ${PR_MERGERS.join(" or ")}, got ${JSON.stringify(value)}`);
+      return value as SettingValues[N];
+    case "tmb_files":
+      if (!TMB_FILES_VALUES.includes(value as TmbFiles)) throw new SettingError(`tmb_files must be ${TMB_FILES_VALUES.join(" or ")}, got ${JSON.stringify(value)}`);
       return value as SettingValues[N];
     case "pr_tests":
       return prTests(value) as SettingValues[N];

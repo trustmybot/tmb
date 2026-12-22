@@ -23,11 +23,15 @@ import {
 import { HttpError } from "../http/index.ts";
 import type { DiagramResult, FileEdgeKind, FileGraphEdge, FileGraphResult, FileResult, FileSymbol, FunctionResult, NodeRef, SearchHit, TreeArea, TreeChild, TreeEdge, TreeResult } from "./code-graph-types.ts";
 
-const KIND_LIST = [...FUNCTION_KINDS];
-const FUNCTION_IN = KIND_LIST.map(() => "?").join(", ");
+// Functions, not constants: a tmb whose code-graph did not load still loads this file, so it reads none of code-graph's values before a call.
+const kindList = (): string[] => [...FUNCTION_KINDS];
+const functionIn = (): string => kindList().map(() => "?").join(", ");
+const callKinds = (): readonly string[] => CALL_EDGES;
 /** The edges drawn between folders and files: proven calls and proven imports. */
-const CALL_KINDS = CALL_EDGES;
-const EDGE_KINDS = [...CALL_KINDS, "imports"];
+const edgeKinds = (): string[] => [...callKinds(), "imports"];
+/** Kinds drawn on a file's view: the functions and the types that hold them. */
+const drawnKinds = (): string[] => [...kindList(), NODE_LABELS.type];
+
 export const SEARCH_MAX = 30;
 
 const baseName = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
@@ -60,9 +64,6 @@ type SymbolRow = {
 
 const SYMBOL_COLUMNS = "s.id, s.path, s.kind, s.qualified_name, s.name, s.signature, s.doc, s.start_line, s.end_line, s.exported, s.parent_id, s.unnamed";
 
-/** Kinds drawn on a file's view: the functions and the types that hold them. */
-const DRAWN_KINDS = [...KIND_LIST, NODE_LABELS.type];
-
 /** The code graph page's reads over one graph layer, on the connection the read opened. */
 export class CodeGraphView {
   constructor(
@@ -72,7 +73,7 @@ export class CodeGraphView {
 
   private functionCounts(): Map<string, number> {
     const { db, layer } = this;
-    const rows = db.query(`SELECT path, count(*) AS n FROM symbols WHERE layer = ? AND kind IN (${FUNCTION_IN}) GROUP BY path`).all(layer, ...KIND_LIST) as { path: string; n: number }[];
+    const rows = db.query(`SELECT path, count(*) AS n FROM symbols WHERE layer = ? AND kind IN (${functionIn()}) GROUP BY path`).all(layer, ...kindList()) as { path: string; n: number }[];
     return new Map(rows.map((r) => [r.path, r.n]));
   }
 
@@ -140,10 +141,10 @@ export class CodeGraphView {
       .query(
         `SELECT s.path AS src, d.path AS dst, e.kind, count(*) AS n FROM edges e
            JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id
-          WHERE e.layer = ? AND e.dst_id IS NOT NULL AND e.kind IN (${EDGE_KINDS.map(() => "?").join(", ")}) AND s.path <> d.path
+          WHERE e.layer = ? AND e.dst_id IS NOT NULL AND e.kind IN (${edgeKinds().map(() => "?").join(", ")}) AND s.path <> d.path
           GROUP BY s.path, d.path, e.kind`,
       )
-      .all(layer, ...EDGE_KINDS) as { src: string; dst: string; kind: string; n: number }[];
+      .all(layer, ...edgeKinds()) as { src: string; dst: string; kind: string; n: number }[];
     const drawn = new Map<string, TreeEdge>();
     for (const e of edges) {
       const from = childOf(path, e.src);
@@ -171,10 +172,10 @@ export class CodeGraphView {
       .query(
         `SELECT s.path AS src, d.path AS dst, e.kind, count(*) AS n FROM edges e
            JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id
-          WHERE e.layer = ? AND e.dst_id IS NOT NULL AND e.kind IN (${EDGE_KINDS.map(() => "?").join(", ")}) AND s.path <> d.path
+          WHERE e.layer = ? AND e.dst_id IS NOT NULL AND e.kind IN (${edgeKinds().map(() => "?").join(", ")}) AND s.path <> d.path
           GROUP BY s.path, d.path, e.kind ORDER BY s.path, d.path, e.kind`,
       )
-      .all(layer, ...EDGE_KINDS) as { src: string; dst: string; kind: FileEdgeKind; n: number }[];
+      .all(layer, ...edgeKinds()) as { src: string; dst: string; kind: FileEdgeKind; n: number }[];
     const edges: FileGraphEdge[] = [];
     for (const r of rows) {
       const src = index.get(r.src);
@@ -196,19 +197,19 @@ export class CodeGraphView {
     } | null;
     if (!row) return null;
     const rows = db
-      .query(`SELECT ${SYMBOL_COLUMNS} FROM symbols s WHERE s.layer = ? AND s.path = ? AND s.kind IN (${DRAWN_KINDS.map(() => "?").join(", ")}) ORDER BY s.start_line, s.id`)
-      .all(layer, path, ...DRAWN_KINDS) as SymbolRow[];
+      .query(`SELECT ${SYMBOL_COLUMNS} FROM symbols s WHERE s.layer = ? AND s.path = ? AND s.kind IN (${drawnKinds().map(() => "?").join(", ")}) ORDER BY s.start_line, s.id`)
+      .all(layer, path, ...drawnKinds()) as SymbolRow[];
     const drawn = new Set(rows.map((r) => r.id));
     const counts = new Map<number, { unresolved: number; callsOut: number }>();
     const tallies = db
       .query(
         `SELECT e.src_id AS id,
                 sum(e.resolution = 'unresolved' AND e.kind <> 'imports' AND e.call_state IS NOT 'external') AS unresolved,
-                sum(e.dst_id IS NOT NULL AND e.kind IN (${CALL_KINDS.map(() => "?").join(", ")}) AND d.path <> ?) AS calls_out
+                sum(e.dst_id IS NOT NULL AND e.kind IN (${callKinds().map(() => "?").join(", ")}) AND d.path <> ?) AS calls_out
            FROM edges e JOIN symbols s ON s.id = e.src_id LEFT JOIN symbols d ON d.id = e.dst_id
           WHERE s.layer = ? AND s.path = ? GROUP BY e.src_id`,
       )
-      .all(...CALL_KINDS, path, layer, path) as { id: number; unresolved: number; calls_out: number }[];
+      .all(...callKinds(), path, layer, path) as { id: number; unresolved: number; calls_out: number }[];
     for (const t of tallies) counts.set(t.id, { unresolved: t.unresolved ?? 0, callsOut: t.calls_out ?? 0 });
     const states = db
       .query(
@@ -236,9 +237,9 @@ export class CodeGraphView {
     const internal = db
       .query(
         `SELECT e.src_id AS src, e.dst_id AS dst, count(*) AS n FROM edges e JOIN symbols s ON s.id = e.src_id JOIN symbols d ON d.id = e.dst_id
-          WHERE s.layer = ? AND s.path = ? AND d.path = ? AND e.kind IN (${CALL_KINDS.map(() => "?").join(", ")}) GROUP BY e.src_id, e.dst_id`,
+          WHERE s.layer = ? AND s.path = ? AND d.path = ? AND e.kind IN (${callKinds().map(() => "?").join(", ")}) GROUP BY e.src_id, e.dst_id`,
       )
-      .all(layer, path, path, ...CALL_KINDS) as { src: number; dst: number; n: number }[];
+      .all(layer, path, path, ...callKinds()) as { src: number; dst: number; n: number }[];
     return {
       path,
       lang: row.lang,
@@ -315,11 +316,11 @@ export class CodeGraphView {
     const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     const rows = db
       .query(
-        `SELECT ${SYMBOL_COLUMNS} FROM symbols s WHERE s.layer = ? AND s.kind IN (${DRAWN_KINDS.map(() => "?").join(", ")})
+        `SELECT ${SYMBOL_COLUMNS} FROM symbols s WHERE s.layer = ? AND s.kind IN (${drawnKinds().map(() => "?").join(", ")})
             AND (s.qualified_name LIKE ? ESCAPE '\\' OR s.name LIKE ? ESCAPE '\\')
           ORDER BY s.unnamed, s.name = ? COLLATE NOCASE DESC, length(s.qualified_name), s.path LIMIT ?`,
       )
-      .all(layer, ...DRAWN_KINDS, like, like, q, SEARCH_MAX) as SymbolRow[];
+      .all(layer, ...drawnKinds(), like, like, q, SEARCH_MAX) as SymbolRow[];
     return rows.map((r) => ({
       id: r.id,
       name: r.unnamed === 1 ? r.qualified_name : r.name,

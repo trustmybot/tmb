@@ -5,7 +5,7 @@ tmb's settings: where each one lives, who may set it and what it does. The user'
 ```mermaid
 flowchart LR
     subgraph P["Per project, in the workspace"]
-        S["The seventeen keys"]
+        S["The eighteen keys"]
     end
     subgraph M["Per machine, in the home folder"]
         F["The feedback program"]
@@ -20,14 +20,14 @@ flowchart LR
 
 **A setting lives where its owner is: the project, the person's machine, or one run.**
 
-- **Project settings** are the seventeen [keys](#keys). They belong to the workspace and are the same for every session in it.
+- **Project settings** are the eighteen [keys](#keys). They belong to the workspace and are the same for every session in it.
 - **Machine settings** belong to the person, not the project ([Kept per machine](#kept-per-machine-not-in-the-record)).
 - **Environment variables** hold for one run ([Environment variables](#environment-variables)).
 - **A session's areas** are no key of the file: they live in the record, on the session's row ([`sessions`](TRAJECTORY.md#sessions)), though `settings_set` takes them as `session_areas`.
 
 ## Project settings live in a config file
 
-**The seventeen project keys live in one TOML file, `.tmb/config.toml`, in the workspace, beside the record. tmb reads a setting from that file and never from the record. The record holds only the history of the work.**
+**The eighteen project keys live in one TOML file, `.tmb/config.toml`, in the workspace, beside the record. tmb reads a setting from that file and never from the record. The record holds only the history of the work.**
 
 ```mermaid
 flowchart LR
@@ -70,6 +70,8 @@ base_branch = "main"
 issue_sync = "open"
 
 # Hosts
+# private | shared
+tmb_files = "private"
 # each host: planner | reviewer
 host_roles.claude-code = "planner"
 host_roles.codex = "planner"
@@ -106,7 +108,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **Type:** string: `human` | `planner`
 - **Default:** unset, read as `human`
 - **Set by:** the planner via `settings_set` on the Human's word
-- **Effect:** Who merges a feature branch's pull request (trustmybot/tmb#570). `human`: the Human merges it on GitHub. `planner`: the planner may merge it with `feature_merge`, which squash-merges only an open pull request whose head a pass or a waiver covers, whose checks all passed and that GitHub reports clean.
+- **Effect:** Who merges a feature branch's pull request (trustmybot/tmb#570). `human`: the Human merges it on GitHub. `planner`: the planner may merge it, once a pass or a waiver covers its head and every check passed. tmb's `feature_merge` squash-merges only an open pull request whose head a pass or a waiver covers, whose checks all passed and that GitHub reports clean.
 
 ### `base_branch`
 
@@ -146,6 +148,14 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **Effect:** The user's login on the remote, for a repo shared with others (trustmybot/tmb#411). Issues assigned only to others are marked at session start and in `issue_list` (`assignedTo`), not hidden.
 
 ## Hosts
+
+### `tmb_files`
+
+- **Type:** string: `private` | `shared`
+- **Default:** unset, read as `private`
+- **Set by:** the planner via `settings_set` on the Human's word, or the Human by hand in `config.toml`; one value per project, with no per-repo override
+- **Effect:** Whether git sees the agent files and skill folders tmb writes for every host set up. `private`: they stay out of git, through lines in the repo's `.git/info/exclude`, kept in a section of tmb's own between two comment lines (tmb adds and removes lines only there, so a line of yours that reads the same stays), so `git status` shows nothing of tmb's. `shared`: those lines are not added, and the ones tmb added earlier are taken out, so git shows the files as untracked and you commit them if you want your team to have them; tmb never adds, stages or commits a file. Lines an earlier tmb wrote into a repo's `.gitignore` keep those files hidden from git even under `shared`, since tmb never changes `.gitignore`: remove those lines yourself. Under both values `.tmb/` and the config and hooks files tmb created (`.mcp.json`, `.claude/settings.local.json`, `.codex/config.toml`, `.codex/hooks.json`, `.agents/mcp_config.json`, `.agents/hooks.json`) stay out of git, since they hold paths of one machine. A published skill installed from git stays out of git under both. A change through `settings_set` takes effect at once; one made by hand takes effect at the next `tmb init` or session start, in both directions. A session start where the file still says what tmb last applied reads two small files and runs no git command.
+- **Going back to `private` with files git already tracks:** tmb leaves them tracked, because a tracked file ignores `.git/info/exclude`, and says once, in one line, which ones, with the command that stops tracking them while keeping them on disk: `git rm -r --cached -- <paths>`. tmb never runs it. A wrong value is refused, as `pr_merger`'s is: `tmb_files must be private or shared, got "public"`.
 
 ### `host_roles`
 
@@ -345,7 +355,6 @@ A repo is named by its path inside the workspace, relative and with forward slas
 | `DO_NOT_TRACK=1` | The same as `TMB_NO_FEEDBACK=1`. |
 | `TMB_FEEDBACK_REPO=owner/name` | Sends reports to another repo. |
 | `TMB_STATE_DIR` | Names the program's machine-wide state folder. |
-| `TMB_CODE_GRAPH_DIR` | Names the code-graph copy to load in place of the one in the state folder, such as a dev build's test copy. |
 | `TMB_TEST=1` | Marks a test run: the record is looked for only in the folder given, never in its parents. Only `1` counts. Set by the test preload. |
 | `TMB_RELEASES_URL`, `TMB_RELEASES_API` | Name another release repo for the installer and the updater. |
 | `TMB_CHANNEL`, `TMB_INSTALL_VERSION` | Read by the installer: the channel to install, or one exact release. |

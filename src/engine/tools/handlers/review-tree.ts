@@ -39,19 +39,20 @@ function dirtyFiles(folder: string): DirtyFile[] {
   return files;
 }
 
-// The .gitignore tmb appends its lines to, from the root of the folder under review.
+// The .gitignore an older tmb appended its lines to, from the root of the folder under review. tmb
+// writes none now (it uses .git/info/exclude); this serves a project whose lines are not committed yet.
 const GITIGNORE = ".gitignore";
 // What git diff writes after a line that ends the file without a newline.
 const NO_NEWLINE_AT_END = "\\ No newline at end of file";
 
-/** The lines tmb appends to .gitignore: its own folder, and each of the host's files it keeps out of git. */
+/** The lines an older tmb appended to .gitignore: its own folder, and each of the host's files it kept out of git. */
 function tmbIgnoreLines(ownFiles: ReadonlySet<string>): Set<string> {
   return new Set([`${PROJECT_DIR_NAME}/`, ...ownFiles]);
 }
 
 /**
  * Whether a diff of .gitignore only adds tmb's lines (or blank ones). The one line it may take away
- * is a last line without a newline that it adds back unchanged, as tmb's append does.
+ * is a last line without a newline that it adds back unchanged, as an older tmb's append did.
  */
 function diffAddsOnlyTmbLines(diff: string, tmbLines: ReadonlySet<string>): boolean {
   const lines = diff.split("\n");
@@ -73,7 +74,7 @@ function diffAddsOnlyTmbLines(diff: string, tmbLines: ReadonlySet<string>): bool
   return added.every((line) => line.trim() === "" || tmbLines.has(line.trim()));
 }
 
-/** Whether .gitignore differs from HEAD, in the folder and in the index, only by the lines tmb appends. */
+/** Whether .gitignore differs from HEAD, in the folder and in the index, only by the lines an older tmb appended. */
 function gitignoreIsTmbs(folder: string, file: DirtyFile, ownFiles: ReadonlySet<string>): boolean {
   const tmbLines = tmbIgnoreLines(ownFiles);
   if (file.untracked) {
@@ -93,7 +94,7 @@ function gitignoreIsTmbs(folder: string, file: DirtyFile, ownFiles: ReadonlySet<
   });
 }
 
-/** Whether a dirty file is tmb's own: under tmb's folder, one of the host's files tmb wrote, or a .gitignore that only gained tmb's lines. */
+/** Whether a dirty file is tmb's own: under tmb's folder, one of the host's files tmb wrote, or a .gitignore that only gained an older tmb's lines. */
 function isTmbs(folder: string, file: DirtyFile, ownFiles: ReadonlySet<string>): boolean {
   if (file.path === PROJECT_DIR_NAME || file.path.startsWith(`${PROJECT_DIR_NAME}/`)) return true;
   if (ownFiles.has(file.path)) return true;
@@ -114,7 +115,7 @@ function putBack({ untracked, staged, added, path }: DirtyFile): string {
  * out, or when its HEAD is not `tip`. A null `tip` checks the folder is clean only: the folder does
  * not hold the branch reviewed, so its HEAD says nothing about it. tmb's own files never count:
  * its folder, `ownFiles` (the host's files tmb's wiring wrote, from the folder's root, as the host's
- * adapter names them) and a .gitignore that only gained tmb's lines. Throws before anything is recorded.
+ * adapter names them) and a .gitignore that only gained an older tmb's lines. Throws before anything is recorded.
  */
 export function requireUntouchedReview(folder: string, tip: string | null, ownFiles: readonly string[] = []): void {
   const own = new Set(ownFiles.map((file) => file.split(path.sep).join("/")));

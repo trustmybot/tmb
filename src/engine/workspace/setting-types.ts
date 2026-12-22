@@ -4,7 +4,7 @@ import type { ResolutionStrategy } from "../graph/index.ts";
 import type { Role } from "../record/index.ts";
 import { BUILT_PRESET_IDS, type BuiltPresetId } from "./workflow-presets.ts";
 
-export const SETTING_NAMES = ["host_roles", "base_branch", "branching_strategy", "checks", "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests", "types", "fields", "required"] as const;
+export const SETTING_NAMES = ["host_roles", "base_branch", "branching_strategy", "checks", "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required"] as const;
 export type SettingName = (typeof SETTING_NAMES)[number];
 
 /**
@@ -36,6 +36,15 @@ export const ISSUE_SYNC_COSTS: Record<IssueSync, string> = {
 export const PR_MERGERS = ["human", "planner"] as const;
 export type PrMerger = (typeof PR_MERGERS)[number];
 export const DEFAULT_PR_MERGER: PrMerger = "human";
+
+/**
+ * Whether the agent and skill files tmb writes into the project stay out of git (`private`, what
+ * unset means) or show to git so the Human can commit them (`shared`). The record folder and the
+ * config and hooks files tmb made stay out of git under both: they hold paths of one machine.
+ */
+export const TMB_FILES_VALUES = ["private", "shared"] as const;
+export type TmbFiles = (typeof TMB_FILES_VALUES)[number];
+export const DEFAULT_TMB_FILES: TmbFiles = "private";
 
 /**
  * The project's full test suite feature_pr compares between a feature branch's tip and its base:
@@ -167,6 +176,8 @@ export type SettingValues = {
   pr_merger: PrMerger;
   /** The test suite feature_pr runs on the tip and the base; unset, feature_pr runs none. */
   pr_tests: PrTests;
+  /** Whether tmb's agent and skill files stay out of git or show to it; unset, private. */
+  tmb_files: TmbFiles;
   /** The issue types; unset, tmb has no list and checks nothing. */
   types: IssueTypes;
   /** The issue fields; unset, tmb has no list and checks nothing. */

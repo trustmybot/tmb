@@ -3,7 +3,7 @@
 // codex <name>`; every other entry is the Human's and stays.
 import { existsSync, rmSync } from "node:fs";
 import path from "node:path";
-import { commandGroup, commandOf, hookCommandLine, hooksOf, ignoreInGit, isObject, type JsonObject, readJsonObject, tmbHookNameReader, wiredOnce, withoutHooks, writeJsonObject } from "../common/index.ts";
+import { commandGroup, commandOf, hookCommandLine, hooksOf, isObject, type JsonObject, readJsonObject, tmbHookNameReader, wiredOnce, withoutHooks, writeJsonObject } from "../common/index.ts";
 import { readCreated, recordCreated } from "./created-marker.ts";
 import { FILES, HOST_ID } from "./host.ts";
 
@@ -83,7 +83,7 @@ function removeTmbHooks(content: JsonObject, hooks: JsonObject, stray: (name: st
 const wiredUnder = (name: string, event: string) => TMB_HOOKS.some((hook) => hook.name === name && hook.hookEvent === event);
 
 /** `hooksAdded` names the Codex hook events tmb wired or rewired, in wiring order. */
-export type HooksInstallResult = { file: string; hooksAdded: string[]; created: boolean; gitignoreChanged: boolean };
+export type HooksInstallResult = { file: string; hooksAdded: string[]; created: boolean };
 /** `hooksRemoved` names the Codex hook events tmb took its hooks from. */
 export type HooksRemoveResult = { file: string; hooksRemoved: string[]; fileDeleted: boolean };
 
@@ -125,9 +125,7 @@ export class CodexHooksFile {
       writeJsonObject(file, content);
       if (!existed) recordCreated(projectDir, { hooks: true, folder: !folderExisted });
     }
-    // A hooks file tmb made holds only machine-specific paths, so it stays out of git.
-    const gitignoreChanged = readCreated(projectDir).hooks && ignoreInGit(projectDir, FILES.hooksGitignoreEntry);
-    return { file, hooksAdded, created: !existed && hooksAdded.length > 0, gitignoreChanged };
+    return { file, hooksAdded, created: !existed && hooksAdded.length > 0 };
   }
 
   /** Takes out every tmb hook; deletes the file when tmb created it and nothing else is left. The folder and the marker are the config's to settle, after this. */

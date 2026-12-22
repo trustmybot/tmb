@@ -15,6 +15,7 @@ import {
   ISSUE_SYNC_MODES,
   labelListInForce,
   PR_MERGERS,
+  TMB_FILES_VALUES,
   type LabelListInForce,
   presetOf,
   readSettings,
@@ -161,6 +162,11 @@ export const settingsSetSchema: InputSchema = {
       description: "Only on the Human's word: who merges a feature branch's pull request. human (default): the Human, on GitHub; planner: the planner, with feature_merge.",
       enum: PR_MERGERS,
     },
+    tmb_files: {
+      type: "string",
+      description: "Only on the Human's word: private (default): tmb's agent and skill files stay out of git; shared: git shows them, so the Human can commit them. .tmb/ and the config and hooks files tmb made stay out of git either way.",
+      enum: TMB_FILES_VALUES,
+    },
     pr_tests: {
       type: "object",
       description:
@@ -218,8 +224,8 @@ export const settingsSetSchema: InputSchema = {
   additionalProperties: false,
 };
 
-type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "issue_sync" | "role_models" | "labels" | "account" | "issue_remote" | "pr_merger" | "pr_tests" | "types" | "fields" | "required" | "session_areas";
-const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests", "types", "fields", "required", "session_areas"];
+type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "issue_sync" | "role_models" | "labels" | "account" | "issue_remote" | "pr_merger" | "pr_tests" | "tmb_files" | "types" | "fields" | "required" | "session_areas";
+const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "session_areas"];
 
 export type SettingsSetResult = SettingsView & { changed: SetName[] };
 

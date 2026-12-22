@@ -37,12 +37,12 @@ export const FILES = {
   codexDir: ".codex",
   /** The project's Codex config, where its tool servers are. */
   config: path.join(".codex", "config.toml"),
-  /** The config as .gitignore names it. */
-  configGitignoreEntry: ".codex/config.toml",
+  /** The config in `/` form. */
+  configPosixPath: ".codex/config.toml",
   /** The project's Codex hooks, tmb's beside the Human's. */
   hooks: path.join(".codex", "hooks.json"),
-  /** The hooks file as .gitignore names it. */
-  hooksGitignoreEntry: ".codex/hooks.json",
+  /** The hooks file in `/` form. */
+  hooksPosixPath: ".codex/hooks.json",
   /** Records what setup created, the config, the hooks file and their folder, so remove deletes only what was tmb's. */
   createdMarker: path.join(PROJECT_DIR_NAME, "codex-created.json"),
   /** Subagent definitions, one `<name>.toml` each (Codex docs, agent-configuration/subagents). */
@@ -55,8 +55,8 @@ export const FILES = {
   skillFile: "SKILL.md",
 } as const;
 
-/** A file or folder of tmb's under the project as .gitignore names it: its parts joined by `/`. */
-export const gitignoreEntry = (relative: string): string => relative.split(path.sep).join("/");
+/** A file or folder of tmb's under the project in `/` form: its parts joined by `/`. */
+export const posixPath = (relative: string): string => relative.split(path.sep).join("/");
 
 /**
  * A TOML comment as the first line of an agent file, and a YAML comment opening a skill's frontmatter:

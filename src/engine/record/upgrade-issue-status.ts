@@ -24,7 +24,7 @@ WHERE i.remote_id IS NULL
 ORDER BY i.id
 `;
 
-/** Adds `issues.status`, gives each local issue one, and has the next poll read every published issue again. */
+/** Adds `issues.status`, gives each local issue one, and has the next poll read every mirrored issue again. */
 export function upgradeIssueStatus(db: Database): void {
   db.run(VERSION_43_SQL);
   let lastEvent = (db.query("SELECT max(id) AS id FROM events").get() as { id: string | null }).id ?? undefined;

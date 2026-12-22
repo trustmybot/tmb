@@ -7,7 +7,6 @@ import {
   commandOf,
   deleteFile,
   hookCommandLine,
-  ignoreInGit,
   isObject,
   type JsonObject,
   readJsonObject,
@@ -147,7 +146,7 @@ function removeStrayHooks(settings: JsonObject): string[] {
 }
 
 /** `hooksAdded` and `hooksRemoved` name the Claude Code hook events tmb changed, in wiring order. */
-export type SetupResult = { settingsFile: string; hooksAdded: string[]; hooksRemoved: string[]; serverEnabled: boolean; gitignoreChanged: boolean };
+export type SetupResult = { settingsFile: string; hooksAdded: string[]; hooksRemoved: string[]; serverEnabled: boolean };
 export type RemoveResult = { settingsFile: string; hooksRemoved: string[]; serverDisabled: boolean; fileDeleted: boolean };
 
 /** tmb's hooks and enabled tool server in the Human's own settings file for the project. */
@@ -184,7 +183,7 @@ export class SettingsFile {
     if (serverEnabled) settings[ENABLED_SERVERS_KEY] = [...enabled, SERVER_KEY];
     if (hooksAdded.length > 0 || hooksRemoved.length > 0 || serverEnabled) writeJsonObject(file, settings);
 
-    return { settingsFile: file, hooksAdded, hooksRemoved, serverEnabled, gitignoreChanged: ignoreInGit(projectDir, FILES.settingsGitignoreEntry) };
+    return { settingsFile: file, hooksAdded, hooksRemoved, serverEnabled };
   }
 
   remove(projectDir: string): RemoveResult {

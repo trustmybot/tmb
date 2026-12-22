@@ -51,7 +51,7 @@ import { allWaivers, coverageAt } from "./review-coverage.ts";
 import { MERGED, settleFeatureByPullRequest } from "./pull-request-state.ts";
 import { moveIssues } from "./issue-status.ts";
 import { validateInput } from "../input.ts";
-import { issueRemoteOf, presetOf, prMergerOf, type PrTests, prTestsOf, readSettings, sharedFoldersOf } from "../../workspace/index.ts";
+import { graphFault, issueRemoteOf, presetOf, prMergerOf, type PrTests, prTestsOf, readSettings, repoOfRow, sharedFoldersOf } from "../../workspace/index.ts";
 
 /** The review of a whole feature branch for one caller: its brief, the verdict, the Human's waiver and its pull request. */
 export class FeatureReviewService {
@@ -63,11 +63,20 @@ export class FeatureReviewService {
     private readonly merges: PullRequestMerges = GH_PULL_REQUEST_MERGES,
   ) {}
 
-  brief(input: unknown): FeatureBrief {
+  /**
+   * `blockedBy` is the refusal of a repo whose code graph cannot be built: the brief shows the branch
+   * with it and hands out no review.
+   */
+  brief(input: unknown, blockedBy?: string): FeatureBrief {
     const { store, actor } = this;
     const { feature } = validateInput<{ feature: string }>("feature_brief", featureBriefSchema, input);
     const found = this.requireFeature(feature);
     const brief = featureBriefOf(store, this.context.projectDir, found);
+    if (blockedBy !== undefined) {
+      const dir = featureDir(store, this.context.projectDir, found);
+      const reviewRange = reviewRangeOf(dir, store.listFeatureReviews(found.id), brief.mergeBase, brief.tip, brief.base);
+      return { ...brief, blockedBy, reviewRange, worktree: null, projectFolder: null };
+    }
     // The reviewer reviews in a clean worktree at the tip, never in a folder another session edits; a later brief replaces it.
     const review = takesReview(found) ? openReviewWorktree(store, this.context.projectDir, found, brief.tip) : null;
     if (review === null) removeReviewWorktree(store, this.context.projectDir, found);
@@ -481,6 +490,16 @@ export function mergeStyleLine(store: Store, repo: string | null): string {
 
 // The operations as the operation table and the command line call them.
 export const featureBrief = (store: Store, actor: Actor, input: unknown, context: OperationContext): FeatureBrief => new FeatureReviewService(store, actor, context).brief(input);
+
+/** feature_brief as its tool runs it: the reviewer is refused a branch of a repo whose code graph cannot be built. */
+export async function featureBriefOnGraph(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<FeatureBrief> {
+  const { feature } = validateInput<{ feature: string }>("feature_brief", featureBriefSchema, input);
+  const found = store.findFeature(feature);
+  // An ended branch takes no review, and an unknown one is refused by the brief itself.
+  const fault = found === null || !takesReview(found) ? null : await graphFault(context.projectDir, store, repoOfRow(store, context.projectDir, found));
+  if (fault !== null && actor.kind === "agent" && actor.role === "reviewer") throw fault;
+  return new FeatureReviewService(store, actor, context).brief(input, fault?.message);
+}
 export const reviewRecord = (store: Store, actor: Actor, input: unknown, context: OperationContext): ReviewRecordResult => new FeatureReviewService(store, actor, context).record(input);
 export const featureWaive = (store: Store, actor: Actor, input: unknown, context: OperationContext): WaiveResult => new FeatureReviewService(store, actor, context).waive(input);
 export const featurePr = (store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<FeaturePrResult> => new FeatureReviewService(store, actor, context).pr(input);

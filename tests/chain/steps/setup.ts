@@ -1,6 +1,6 @@
 // Steps 0 to 4: the commands the Human types to set tmb up. None uses the model.
 import { Database } from "bun:sqlite";
-import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { RepoPolicies } from "../../../src/engine/workspace/setting-types.ts";
 import { writeSettings } from "../../lib/config.ts";
@@ -14,6 +14,23 @@ import { NEEDS_LANGUAGE_TOOL, PROGRAM, REPOS, type World } from "../world.ts";
 const hookOf = (world: World, repo: string) => path.join(world.repo(repo as (typeof REPOS)[number]), ".git", "hooks", "pre-push");
 const readIf = (file: string) => (existsSync(file) ? readFileSync(file, "utf8") : "");
 const runsPushGate = (hook: string) => /\bpre-push\b/.test(hook) && hook.includes(PROGRAM);
+
+/** The installed tmb, started in a folder that holds a bunfig.toml preload and a .env, takes neither. */
+export function checkNoRuntimeConfig(world: Pick<World, "home" | "tmb">, checks: Pick<Checks, "ok">): void {
+  const folder = path.join(world.home, "runtime-config");
+  const marker = path.join(folder, "preload-ran");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(path.join(folder, "preload.js"), `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "");\n`);
+  writeFileSync(path.join(folder, "bunfig.toml"), 'preload = ["./preload.js"]\n');
+  const version = world.tmb(["--version"], { cwd: folder });
+  checks.ok(`${PROGRAM} runs no preload of a bunfig.toml in the folder it starts in`, version.status === 0 && !existsSync(marker), version.output);
+  // Without the bunfig.toml, so the .env is judged on its own; doctor prints the state folder it uses.
+  rmSync(path.join(folder, "bunfig.toml"));
+  writeFileSync(path.join(folder, ".env"), `TMB_STATE_DIR=${path.join(folder, "state-from-dotenv")}\n`);
+  const found = world.tmb(["doctor"], { cwd: folder });
+  checks.ok(`${PROGRAM} takes no variable from a .env in the folder it starts in`, !found.output.includes("state-from-dotenv"), found.output);
+  rmSync(folder, { recursive: true, force: true });
+}
 
 export const install: Step = {
   n: 0,
@@ -29,6 +46,7 @@ export const install: Step = {
     const { first } = chainVersions();
     const version = world.tmb(["--version"]);
     checks.ok(`${PROGRAM} --version names the build under test on the dev channel`, version.status === 0 && version.stdout.startsWith(`${PROGRAM} ${first} `) && version.stdout.includes("on the dev channel"), version.output);
+    checkNoRuntimeConfig(world, checks);
     const profile = readIf(path.join(world.home, ".profile"));
     checks.ok("it adds ~/.local/bin to the PATH in the shell's profile", profile.includes('export PATH="$HOME/.local/bin:$PATH"'), profile || "no ~/.profile");
   },

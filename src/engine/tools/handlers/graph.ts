@@ -1,9 +1,9 @@
 // The misses agents report on the code graph's lookups. The lookups themselves are code-graph's
 // tools, served through code-graph-passthrough.ts, which records the misses a lookup finds itself.
-import { openGraphDb, recordMiss } from "../../graph/index.ts";
+import { recordMiss } from "../../graph/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { type OperationContext } from "./common.ts";
-import { resolveRepo } from "../../workspace/index.ts";
+import { openUsableGraph, readFault, resolveRepo } from "../../workspace/index.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
 import { graphActor, REPO } from "./graph-view.ts";
 import { servedCodeGraphToolNames, WRITING_CODE_GRAPH_TOOLS } from "./code-graph-passthrough.ts";
@@ -31,9 +31,12 @@ export const graphMissSchema: InputSchema = {
 
 export function graphMiss(store: Store, actor: Actor, input: unknown, context: OperationContext): { recorded: true } {
   const { lookup, query, detail, repo } = validateInput<{ lookup: string; query: string; detail: string; repo?: string }>("code_graph_feedback", graphMissSchema, input);
-  const db = openGraphDb(context.projectDir, resolveRepo(store, context.projectDir, repo).name);
+  const { name } = resolveRepo(store, context.projectDir, repo);
+  const db = openUsableGraph(context.projectDir, name);
   try {
     recordMiss(db, graphActor(actor), lookup, query, detail);
+  } catch (error) {
+    throw readFault(context.projectDir, name, error) ?? error;
   } finally {
     db.close();
   }

@@ -35,7 +35,7 @@ export type TypescriptScriptOptions = {
  * Sets CODE_GRAPH_TYPESCRIPT_SCRIPT to an extracted typescript-process.js, for a compiled tmb, before a build
  * runs. Does nothing when the variable is set already (the Human's value wins) or when
  * tmb is not compiled (a checkout finds the script in node_modules). The value is kept from the programs
- * tmb starts, as CODE_GRAPH_ADDON is. Returns the script's path, or null when none was set. When the
+ * tmb starts. Returns the script's path, or null when none was set. When the
  * files cannot be embedded or written, TypeScript keeps its name-based edges and doctor says so, so
  * this does not throw.
  */

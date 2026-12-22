@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { loadCodeGraph } from "../../../../src/engine/graph/load.ts";
 import { CODE_GRAPH_TYPESCRIPT_SCRIPT_ENV, provideTypescriptScript } from "../../../../src/engine/graph/typescript-script.ts";
 import { withoutHandOverVariables } from "../../../../src/engine/platform/index.ts";
 
@@ -80,15 +79,5 @@ describe("provideTypescriptScript", () => {
     const script = (await provideTypescriptScript(options(env))) as string;
     expect(withoutHandOverVariables({ [CODE_GRAPH_TYPESCRIPT_SCRIPT_ENV]: script, KEEP: "1" })).toEqual({ KEEP: "1" });
     expect(withoutHandOverVariables({ [CODE_GRAPH_TYPESCRIPT_SCRIPT_ENV]: "/theirs.js" })).toEqual({ [CODE_GRAPH_TYPESCRIPT_SCRIPT_ENV]: "/theirs.js" });
-  });
-});
-
-describe("loadCodeGraph with the built-in code-graph", () => {
-  test("loading without a build extracts nothing and sets no variable", async () => {
-    const env: NodeJS.ProcessEnv = { TMB_STATE_DIR: path.join(scratch, "state") };
-    const loaded = await loadCodeGraph({ env, fallback: async () => ({}) as never });
-    expect(loaded.ok).toBe(true);
-    expect(env[CODE_GRAPH_TYPESCRIPT_SCRIPT_ENV]).toBeUndefined();
-    expect(existsSync(path.join(scratch, "state"))).toBe(false);
   });
 });

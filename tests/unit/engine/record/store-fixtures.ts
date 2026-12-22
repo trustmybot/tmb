@@ -4,6 +4,7 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { type Actor, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { PROJECTION_TABLES } from "../../../../src/engine/record/schema.ts";
 
@@ -35,6 +36,21 @@ export function openTestStore(): Store {
   const result = openStore(dbPath, { create: true });
   if (!result.ok) throw result.error;
   return result.store;
+}
+
+/**
+ * Writes what an older tmb wrote when the Human published a local issue, or a note or a decision:
+ * one updated event that fills its remote, remote id and address. Nothing writes it any more, and a
+ * record that holds it stays readable.
+ */
+export function publishedByOlderTmb(store: Store, kind: "issue" | "comment", id: string, at: { remote: string; remoteId: string; remoteUrl: string }, file = dbPath): void {
+  const remote = store.mirror.remoteOf(HUMAN, at.remote);
+  const db = new Database(file);
+  try {
+    new EventLog(db).update(HUMAN, kind, id, { remote, remote_id: at.remoteId, remote_url: at.remoteUrl });
+  } finally {
+    db.close();
+  }
 }
 
 /** A second connection to the same file, for looking at the tables the store keeps. */

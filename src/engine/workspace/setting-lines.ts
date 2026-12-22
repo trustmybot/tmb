@@ -1,7 +1,7 @@
 // Shows the settings as text, one line per setting, as the command line prints them.
 import { labelListInForce, type LabelListInForce } from "./label-list.ts";
 import { WORKFLOW_PRESETS } from "./workflow-presets.ts";
-import { type BranchingStrategy, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, type HostRoles, type IssueFields, type IssueTypes, type LabelList, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
+import { type BranchingStrategy, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, DEFAULT_TMB_FILES, type HostRoles, type IssueFields, type IssueTypes, type LabelList, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
 
 const LABELS: Record<SettingName, string> = {
   host_roles: "host roles",
@@ -18,6 +18,7 @@ const LABELS: Record<SettingName, string> = {
   issue_remote: "issue remote",
   pr_merger: "pull request merger",
   pr_tests: "pull request tests",
+  tmb_files: "tmb files",
   types: "issue types",
   fields: "issue fields",
   required: "required on issues and pull requests",
@@ -110,6 +111,7 @@ export function settingLines(settings: Settings): string[] {
     if (name === "account" && value === null) return `${LABELS[name]}: (not set; every issue is the user's)`;
     if (name === "issue_remote" && value === null) return `${LABELS[name]}: origin (not set)`;
     if (name === "pr_merger" && value === null) return `${LABELS[name]}: ${DEFAULT_PR_MERGER} (not set)`;
+    if (name === "tmb_files" && value === null) return `${LABELS[name]}: ${DEFAULT_TMB_FILES} (not set)`;
     if (name === "pr_tests") {
       const tests = value as PrTests | null;
       return `${LABELS[name]}: ${tests === null ? "(not set; feature_pr runs no tests)" : `${JSON.stringify(tests.command)}, report ${tests.report}`}`;

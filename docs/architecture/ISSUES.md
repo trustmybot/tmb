@@ -31,7 +31,7 @@ flowchart LR
 | `backlog` | open | Every new or reopened issue. tmb, when every task of an issue in progress or in review is abandoned |
 | `todo` | open | The Human or the planner, by hand |
 | `in_progress` | open | tmb, when a task on the issue starts or reopens |
-| `in_review` | open | tmb, when the pull request of its work opens, or its work is approved for a local merge; GitHub, when a pull request is linked to it |
+| `in_review` | open | tmb, when the pull request of its work opens, or its work is approved for a local merge or found merged by hand after a review; GitHub, when a pull request is linked to it |
 | `done` | closed | The close, as completed |
 | `not_planned` | closed | The Human or the planner, by hand |
 | `duplicate` | closed | The Human or the planner, by hand, naming the issue it duplicates |
@@ -44,15 +44,15 @@ flowchart LR
 ```
 
 - **Status and state agree.** A closed status closes the issue and an open one reopens it; a close with no status given is `done`.
-- **GitHub holds the truth for a published issue.** The syncer reads its status, and a name tmb does not know is kept as GitHub wrote it. tmb's own move is written to GitHub first, by the status's name, and recorded as GitHub then holds it.
-- **Only forward.** tmb moves an issue only to a later status, but for the return to `backlog`. It reads a published issue's status on GitHub right before it writes, so one set by hand stays.
+- **GitHub holds the truth for a mirrored issue.** The syncer reads its status, and a name tmb does not know is kept as GitHub wrote it. tmb's own move is written to GitHub first, by the status's name, and recorded as GitHub then holds it.
+- **Only forward.** tmb moves an issue only to a later status, but for the return to `backlog`. It reads a mirrored issue's status on GitHub right before it writes, so one set by hand stays.
 - **One way.** A status never starts, stops or reopens a task. A close does what a close did before ([3_TASKS.md](../flows/3_TASKS.md)).
 - **By hand.** issue_update takes `status`, and issue_list's `status` narrows the list to one.
 - **Example.** An issue is in `todo`. Its first task starts, and it reads In progress on the board. The pull request opens and it reads In review; the merge closes it as Done.
 - **Edge case 1.** The network is down, or the account may not change the issue. The task starts or the pull request opens all the same, and the status stays as it was.
-- **Edge case 2.** The remote has no statuses, as an older GitHub Enterprise Server. A published issue then has none, and its state says what there is.
+- **Edge case 2.** The remote has no statuses, as an older GitHub Enterprise Server. A mirrored issue then has none, and its state says what there is.
 - **Edge case 3.** A pull request closes without a merge. GitHub moves a linked issue back to In progress; a local issue stays in `in_review` until its work ends or is abandoned.
-- **Edge case 4.** `duplicate` on a published issue is set on GitHub, which needs the other issue there. On a local issue it needs a duplicate_of link.
+- **Edge case 4.** `duplicate` on a mirrored issue is set on GitHub, which needs the other issue there. On a local issue it needs a duplicate_of link.
 
 ## Closing an issue
 
@@ -109,7 +109,7 @@ A value tmb has not read or cannot read is never named: a column still NULL, fie
 - **Edge case 1.** The remote has no such field, such as a repo with no issue types. The record still keeps the type and the priority, and a search through tmb still uses them. tmb makes no label to stand in for the field.
 - **Edge case 2.** The remote's field has a value outside tmb's four priorities. The record keeps it as it is and orders it last.
 
-**Built** (trustmybot/tmb#403): tmb's own board uses issue types and tracks priority separately from labels; its issue forms set the type. `tmb feedback` sends its report with the issue type Bug, and files it without a type when the repo refuses it, so a report is never lost. The type lands only when the sender can write to the repo ([bug reports, edge case 1](../flows/1_INSTALL.md#bug-reports)). The planner's issue_create sets the type in the record (trustmybot/tmb#402); `tmb issue publish` does not send it, and says so (trustmybot/tmb#409).
+**Built** (trustmybot/tmb#403): tmb's own board uses issue types and tracks priority separately from labels; its issue forms set the type. `tmb feedback` sends its report with the issue type Bug, and files it without a type when the repo refuses it, so a report is never lost. The type lands only when the sender can write to the repo ([bug reports, edge case 1](../flows/1_INSTALL.md#bug-reports)). The planner's issue_create sets the type in the record (trustmybot/tmb#402); it writes nothing to the remote. An agent files an issue there with whatever GitHub tool it has, and the syncer brings it into the record.
 
 ## The label groups
 
@@ -224,11 +224,11 @@ flowchart TD
 
 A tool names an issue by the reference a person reads, not by the record's id. A bare record id is 26 characters nobody can open, so an agent that only has the id writes it where the Human reads it.
 
-- **A tool takes the reference.** Every tool input that names an issue also takes a published issue's reference: `owner/repo#N`, or `#N` when exactly one of the project's remotes holds issue N. That covers issue_get, issue_update and its link targets, issue_note, issue_history, and task_start's issue_id. tmb resolves the reference to the record's issue itself.
-- **An answer carries the reference.** A tool answer about a published issue carries its reference as `ref` beside its id, so the planner names it by that and its title.
+- **A tool takes the reference.** Every tool input that names an issue also takes the reference of an issue on GitHub: `owner/repo#N`, or `#N` when exactly one of the project's remotes holds issue N. That covers issue_get, issue_update and its link targets, issue_note, issue_history, and task_start's issue_id. tmb resolves the reference to the record's issue itself.
+- **An answer carries the reference.** A tool answer about an issue on GitHub carries its reference as `ref` beside its id, so the planner names it by that and its title.
 - **Edge case.** `#N` could mean an issue of several remotes in a workspace. The call is refused, and the refusal names each full reference it could mean.
 - **Edge case.** The issue is local only. It has no reference, and the tools take its record id as before.
-- **Text sent to a remote names no bare record id.** tmb refuses, sending and changing nothing, text that would reach GitHub with a bare record id in it: feature_pr's and task_pr's title and body, issue_update's new title or body on a mirrored issue, `tmb issue publish` of an issue or a note, and sending a feedback report. Any record id counts, upper or lower case, when it stands alone; a 26-character run inside a longer word, such as a commit sha, does not. The refusal names each id and says to name the record by its title, with its GitHub link once published, or its dashboard link marked local only. A local issue's own text may hold an id: it stays on this machine until published.
+- **Text sent to a remote names no bare record id.** tmb refuses, sending and changing nothing, text that would reach GitHub with a bare record id in it: feature_pr's and task_pr's title and body, issue_update's new title or body on a mirrored issue, and sending a feedback report. Any record id counts, upper or lower case, when it stands alone; a 26-character run inside a longer word, such as a commit sha, does not. The refusal names each id and says to name the record by its title, with its GitHub link once it is on GitHub, or its dashboard link marked local only. A local issue's own text may hold an id: it stays on this machine. Text an agent sends with other tools is not checked.
 - **Edge case.** An id inside a dashboard link, `http://localhost:<port>/#/...` or `http://127.0.0.1:<port>/#/...`, is not bare, and is allowed.
 
 ## One board, two authors

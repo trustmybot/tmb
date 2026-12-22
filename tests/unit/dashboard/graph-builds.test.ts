@@ -83,9 +83,9 @@ describe("the build's command", () => {
     expect(ownCommand("/src/tmb/src/cli/index.ts", "/usr/bin/bun")).toEqual(["/usr/bin/bun", "/src/tmb/src/cli/index.ts"]);
   });
 
-  test("indexes one repo with --repo, or every repo in one run with --json, and reparses all with --rebuild", () => {
-    expect(indexCommand("shop", false, SELF)).toEqual(["/bin/tmb", "index", "--repo", "shop"]);
-    expect(indexCommand("shop", true, SELF)).toEqual(["/bin/tmb", "index", "--repo", "shop", "--rebuild"]);
+  test("indexes one repo with --repo, or every repo in one run, always with --json, and reparses all with --rebuild", () => {
+    expect(indexCommand("shop", false, SELF)).toEqual(["/bin/tmb", "index", "--repo", "shop", "--json"]);
+    expect(indexCommand("shop", true, SELF)).toEqual(["/bin/tmb", "index", "--repo", "shop", "--json", "--rebuild"]);
     expect(indexCommand(null, false, SELF)).toEqual(["/bin/tmb", "index", "--json"]);
   });
 
@@ -107,7 +107,7 @@ describe("POST /api/graph/build", () => {
     expect(first.status).toBe(200);
     expect(((await first.json()) as any).builds).toEqual([{ repo: "shop", started: true, state: "queued", message: "building the code graph of shop" }]);
     await started;
-    expect(calls.map((c) => [c.command, c.cwd])).toEqual([[["/bin/tmb", "index", "--repo", "shop"], scratch]]);
+    expect(calls.map((c) => [c.command, c.cwd])).toEqual([[["/bin/tmb", "index", "--repo", "shop", "--json"], scratch]]);
 
     const again = await post({ repo: "shop" });
     expect(((await again.json()) as any).builds).toEqual([{ repo: "shop", started: false, state: "running", message: "the code graph of shop is already being built" }]);
@@ -132,7 +132,7 @@ describe("POST /api/graph/build", () => {
     const started = nextStart();
     await post({ repo: "api", rebuild: true });
     await started;
-    expect(calls[0]!.command).toEqual(["/bin/tmb", "index", "--repo", "api", "--rebuild"]);
+    expect(calls[0]!.command).toEqual(["/bin/tmb", "index", "--repo", "api", "--json", "--rebuild"]);
     const read = await get("/api/graph/tree?repo=api");
     expect(read.status).toBe(409);
     expect(((await read.json()) as any).error).toBe("building");
@@ -186,7 +186,7 @@ describe("POST /api/graph/build", () => {
     const second = nextStart();
     calls[0]!.end({ exitCode: 0 });
     await second;
-    expect(calls.map((c) => c.command.at(-1))).toEqual(["shop", "api"]);
+    expect(calls.map((c) => c.command[c.command.indexOf("--repo") + 1])).toEqual(["shop", "api"]);
     calls[1]!.end({ exitCode: 0 });
   });
 
@@ -199,6 +199,17 @@ describe("POST /api/graph/build", () => {
     calls[0]!.end({ exitCode: 1, stderr: "tmb index: broken: file is not a database\n" });
     await Bun.sleep(0);
     expect((await buildsNow()).find((b) => b.repo === "broken")).toMatchObject({ state: "failed", reason: "tmb index: broken: file is not a database" });
+  });
+
+  test("one repo's run that exits 0 and leaves its graph as it is fails with what the run said", async () => {
+    const { runner, calls, nextStart } = heldRunner();
+    const { post, buildsNow } = dashboard(runner);
+    const started = nextStart();
+    await post({ repo: "shop" });
+    await started;
+    calls[0]!.end({ exitCode: 0, stdout: JSON.stringify([{ repo: "shop", skipped: "Left the code graph as it is." }]) });
+    await Bun.sleep(0);
+    expect((await buildsNow()).find((b) => b.repo === "shop")).toMatchObject({ state: "failed", reason: "not built: Left the code graph as it is." });
   });
 
   test("a build that cannot start fails with why", async () => {

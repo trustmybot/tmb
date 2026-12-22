@@ -8,8 +8,9 @@ import { FeatureReviewService, featureDrop, featureStart, issueCreate, issueGet,
 import type { RemoteIssueWriter } from "../../../../../src/engine/tools/handlers/common.ts";
 import { closeIssuesIfDone } from "../../../../../src/engine/tools/handlers/issue-close.ts";
 import { moveIssues } from "../../../../../src/engine/tools/handlers/issue-status.ts";
-import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { openProjectStore, settleFeatureByPullRequest, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
+import { refreshPullRequestStates } from "../../../../../src/engine/tools/handlers/pull-request-state.ts";
 import { writeIssue } from "../../../../../src/syncer/index.ts";
 import { git } from "../../../../lib/git.ts";
 import * as fx from "./feature-branch-fixtures.ts";
@@ -243,6 +244,30 @@ describe("a feature branch moves its issue", () => {
     fx.store.appendReview(fx.PLANNER, { featureId: id, commitSha: fx.tip(), verdict: "pass" });
     expect(statusIn()).toBe("in_progress");
     return id;
+  }
+
+  // An unmet required outcome keeps the issue open, so the status the merge left it at shows; without one it closes as done.
+  for (const how of ["by tmb's pull request", "by hand, without tmb's pull request tools"] as const) {
+    for (const [body, after] of [["## Required outcomes\n- [ ] the export works", { state: "open", status: "in_review" }], ["", { state: "closed", status: "done" }]] as const) {
+      test(`reviewed work merged ${how} leaves its issue ${after.state} and ${after.status}`, async () => {
+        fx.store.updateIssue(fx.PLANNER, fx.issueId, { body });
+        const id = await reviewedFeature();
+        if (how === "by tmb's pull request") {
+          const origin = path.join(fx.scratch, "origin.git");
+          git(fx.scratch, "init", "-q", "--bare", origin);
+          git(fx.project, "remote", "add", "origin", origin);
+          git(fx.project, "push", "-q", "origin", "main");
+          const url = "https://github.com/o/r/pull/1";
+          await new FeatureReviewService(fx.store, fx.PLANNER, fx.context(), { open: () => ({ ok: true, url }), existing: () => null }).pr({ feature: fx.FEATURE, title: "The goal" });
+          settleFeatureByPullRequest(fx.store, { kind: "tmb", source: "syncer" }, id, url, "merged");
+        } else {
+          git(fx.project, "merge", "-q", "--no-ff", "-m", "merge", fx.FEATURE);
+          refreshPullRequestStates(fx.store, fx.PLANNER, fx.project);
+        }
+        expect(fx.store.getFeature(id)!.state).toBe("merged");
+        expect(issueGet(fx.store, HUMAN, { id: fx.issueId }).issue).toMatchObject(after);
+      });
+    }
   }
 
   test("feature_abandon moves the issue to backlog once every task on it is abandoned", async () => {

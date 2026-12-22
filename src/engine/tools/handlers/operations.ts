@@ -249,13 +249,13 @@ export const historySchema: InputSchema = {
   additionalProperties: false,
 };
 
-/** A published issue's reference as a tool takes it: owner/repo#N, or #N. */
+/** A GitHub issue's reference as a tool takes it: owner/repo#N, or #N. */
 const REFERENCE = /^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/u;
 const RECORD_ID_FORM = new RegExp(RECORD_ID, "u");
 
 /**
  * The record id of the issue a tool input names: a record id as given (in upper case), or the issue
- * a published or mirrored issue's reference, owner/repo#N or #N, points at. Input that is neither a
+ * a GitHub issue's reference, owner/repo#N or #N, points at. Input that is neither a
  * reference nor a well-formed record id is refused. A reference that more than one issue holds is
  * refused naming each full reference, or each remote address when the references read the same (the
  * same owner/repo on two hosts); a reference no issue holds is not found.
@@ -265,7 +265,7 @@ export function resolveIssueRef(store: Store, named: string): string {
   if (found === null) {
     if (!RECORD_ID_FORM.test(named)) {
       // ISSUE_REF's pattern stays short and lets any 26 word characters through; the id's own form is checked here.
-      throw new HandlerError("invalid_input", `${named} is not an issue: give an issue's 26-character record id, or a published issue's reference such as owner/repo#12 or #12.`);
+      throw new HandlerError("invalid_input", `${named} is not an issue: give an issue's 26-character record id, or a GitHub issue's reference such as owner/repo#12 or #12.`);
     }
     return named.toUpperCase();
   }
@@ -276,7 +276,7 @@ export function resolveIssueRef(store: Store, named: string): string {
     .map((row) => ({ id: row.id, remoteUrl: row.remoteUrl, ref: issueRefOf(row.remoteUrl) }))
     .filter((match): match is { id: string; remoteUrl: string; ref: string } => match.ref !== null && (wanted === null || match.ref.toLowerCase() === wanted));
   if (matches.length === 0) {
-    throw new HandlerError("not_found", `no issue ${named} in the record: no published or mirrored issue has that reference. A local issue is named by its record id.`);
+    throw new HandlerError("not_found", `no issue ${named} in the record: no issue in the record is on GitHub under that reference. A local issue is named by its record id.`);
   }
   if (new Set(matches.map((match) => match.id)).size > 1) {
     const refs = [...new Set(matches.map((match) => match.ref))];
@@ -575,7 +575,7 @@ export class IssueService {
         `issue ${current.id} is mirrored from ${String(mirrored.remote)} and was not changed: tmb cannot write its ${localOnly.join(", ")} to the remote yet; change them on the remote. The record is unchanged.`,
       );
     }
-    // The remote's readers cannot open a record id; a local issue's text stays on this machine until published.
+    // The remote's readers cannot open a record id; a local issue's text stays on this machine.
     const bareIds = findBareIds([changes.title, changes.body].filter((text) => text !== undefined).join("\n"));
     if (bareIds.length > 0) {
       throw new HandlerError("refused", `${bareIdRefusal(`the new title or body of issue ${current.id}, mirrored from ${String(mirrored.remote)},`, bareIds)}. The record is unchanged.`);

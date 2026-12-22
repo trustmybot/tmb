@@ -159,10 +159,9 @@ describe(".codex/config.toml", () => {
     expect(config.wiredCommand(project)).toBeNull();
   });
 
-  test("a created file goes into .gitignore in a git work tree", () => {
+  test("register writes no .gitignore: the adapter keeps a created file out of git through .git/info/exclude", () => {
     spawnSync("git", ["init", "-q"], { cwd: project });
-    expect(config.register(project, COMMAND).gitignoreChanged).toBe(true);
-    expect(readFileSync(path.join(project, ".gitignore"), "utf8")).toContain(".codex/config.toml\n");
-    expect(config.register(project, COMMAND).gitignoreChanged).toBe(false);
+    config.register(project, COMMAND);
+    expect(existsSync(path.join(project, ".gitignore"))).toBe(false);
   });
 });

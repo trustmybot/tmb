@@ -8,7 +8,7 @@ export const NOT_BLANK = "\\S";
 /** Schema pattern: a record id. Ids are Crockford base32, which reads lower case as upper case. */
 export const RECORD_ID = "^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$";
 /**
- * Schema pattern: an issue's record id, or a published issue's reference, owner/repo#N or #N, which
+ * Schema pattern: an issue's record id, or the reference of an issue on GitHub, owner/repo#N or #N, which
  * the operation resolves to the id. The id's own form is checked by the lookup, which keeps the
  * pattern short: every agent's tool listing carries it.
  */
@@ -36,7 +36,7 @@ export type InputSchema = {
 function describeText(field: Omit<TextSchema, "description">): string {
   if (field.enum) return `one of ${field.enum.join(", ")}`;
   if (field.pattern === RECORD_ID) return "a 26-character record id, such as 01KA0000000000000000000000";
-  if (field.pattern === ISSUE_REF) return "an issue's 26-character record id, or a published issue's reference such as owner/repo#12 or #12";
+  if (field.pattern === ISSUE_REF) return "an issue's 26-character record id, or a GitHub issue's reference such as owner/repo#12 or #12";
   if (field.pattern === NOT_BLANK) return "text that is not blank";
   if (field.pattern !== undefined) return `text matching /${field.pattern}/`;
   return "text";

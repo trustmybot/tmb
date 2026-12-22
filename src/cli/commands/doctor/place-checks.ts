@@ -1,4 +1,4 @@
-// The project's checks that need no record: GitHub's CLI, and other tmb records above or below
+// The project's checks that need no record: GitHub's CLI, which is optional, and other tmb records above or below
 // the project (trustmybot/tmb#160). Each reads only.
 import { readdirSync } from "node:fs";
 import path from "node:path";
@@ -6,10 +6,13 @@ import { PROJECT_DIR_NAME } from "../../../engine/index.ts";
 import { finding, holdsRecord } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 
+const WITHOUT_GH = "without it tmb opens no pull request itself, syncs no issues and files no feedback itself; the workflow runs without it";
+
+/** A missing or signed-out gh is a note: gh is optional. */
 export function ghCheck(env: DoctorEnv): Finding {
   const gh = env.gh();
-  if (!gh.installed) return finding("gh", { status: "warn", summary: "GitHub's CLI, gh, is not installed: tmb needs it for pull requests and to file feedback", fix: { say: "install it from https://cli.github.com, then `gh auth login`" } });
-  if (!gh.signedIn) return finding("gh", { status: "warn", summary: "gh is installed and not signed in to github.com", fix: { say: "`gh auth login`" } });
+  if (!gh.installed) return finding("gh", { status: "ok", summary: `GitHub's CLI, gh, is optional and not installed: ${WITHOUT_GH}. To add it, see https://cli.github.com, then \`gh auth login\`` });
+  if (!gh.signedIn) return finding("gh", { status: "ok", summary: `gh is optional and not signed in to github.com: ${WITHOUT_GH}. To sign in, \`gh auth login\`` });
   return finding("gh", { status: "ok", summary: "gh is installed and signed in to github.com" });
 }
 

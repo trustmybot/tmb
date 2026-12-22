@@ -95,7 +95,7 @@ function wiredFiles(dir: string): Record<string, string> {
   const files: Record<string, string> = {};
   const agents = path.join(dir, ".claude", "agents");
   for (const name of readdirSync(agents).sort()) files[`.claude/agents/${name}`] = readFileSync(path.join(agents, name), "utf8");
-  for (const file of [".claude/settings.local.json", ".mcp.json", ".gitignore", ".git/hooks/pre-push"]) files[file] = readFileSync(path.join(dir, file), "utf8");
+  for (const file of [".claude/settings.local.json", ".mcp.json", ".git/info/exclude", ".git/hooks/pre-push"]) files[file] = readFileSync(path.join(dir, file), "utf8");
   return files;
 }
 

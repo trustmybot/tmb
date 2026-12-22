@@ -70,9 +70,8 @@ describe("closed issues with tasks not finished", () => {
 
   test("a mirrored issue is linked by its remote URL", () => {
     withStore((store) => {
-      const issue = store.createIssue(PLANNER, { title: "Mirrored" });
+      const issue = store.mirror.createMirrored({ kind: "tmb", source: "syncer" }, "issue", { title: "Mirrored", state: "open", remote: "https://github.com/o/r", remote_id: "9", remote_url: "https://github.com/o/r/issues/9" });
       task(store, issue, "open one", "in_progress");
-      store.publishIssue(PLANNER, issue, { remote: "https://github.com/o/r", remoteId: "9", remoteUrl: "https://github.com/o/r/issues/9" });
       closeIssue(store, issue);
     });
     expect(linesUnder(context(), CLOSED_ISSUE_TASKS_HEADING)[0]).toContain("(https://github.com/o/r/issues/9)");

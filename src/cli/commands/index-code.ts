@@ -1,5 +1,5 @@
 // `tmb index`: index the base branch into the code graph now.
-import { BASE_LAYER, HandlerError, hasNoCommit, indexProject, type LanguageCount, languageCounts, notReadSummary, openGraphDb, openProjectStore, repoOfRow, runningName, workingRepos, workspaceRepos } from "../../engine/index.ts";
+import { BASE_LAYER, GraphUnusable, HandlerError, hasNoCommit, indexProject, type LanguageCount, languageCounts, layerRow, LeftToNewerReader, noteOfCounted, notReadSummary, openGraphDb, openProjectStore, projectRootOf, repoOfRow, runningName, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import { listed, ParsedCommand, parseWithJson, UsageError } from "../program/index.ts";
 import type { ProjectContext } from "./config.ts";
 import { callCountsText } from "./graph.ts";
@@ -32,7 +32,7 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
   }
 
   protected async execute({ rebuild, repo: named, json }: IndexOptions): Promise<number> {
-    const projectDir = this.context.cwd();
+    const projectDir = projectRootOf(this.context.cwd());
     const { output } = this.context;
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) {
@@ -62,11 +62,17 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
             all.push(stats);
             if (!json) printStats(output, projectDir, stats);
           } catch (error) {
+            if (error instanceof LeftToNewerReader) {
+              all.push({ repo: name, skipped: error.message });
+              if (!json) output.out(error.message);
+              continue;
+            }
             // A graph file that cannot be read fails its own repo, never the run.
             const message = error instanceof Error ? error.message : String(error);
             failed = true;
             all.push({ repo: name, error: message });
-            if (!json) output.err(`tmb index: ${name}: ${message}`);
+            // A graph's refusal names its repo itself.
+            if (!json) output.err(`tmb index: ${error instanceof GraphUnusable ? "" : `${name}: `}${message}`);
           }
         }
         if (json) output.out(JSON.stringify(all, null, 2));
@@ -86,6 +92,10 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
       else printStats(output, projectDir, stats);
       return 0;
     } catch (error) {
+      if (error instanceof LeftToNewerReader) {
+        output.out(json ? JSON.stringify({ repo: null, skipped: error.message }, null, 2) : error.message);
+        return 0;
+      }
       if (!(error instanceof HandlerError)) throw error;
       output.err(`tmb index: ${error.message}`);
       return 1;
@@ -105,10 +115,12 @@ function skippedLine(repo: string | null): string {
 /** The index's line, then the layer's note when it has one, then its files per language on a line of their own. */
 function printStats(output: ProjectContext["output"], projectDir: string, stats: IndexStats): void {
   output.out(statsLine(stats));
-  // Every part of the layer's note, of either kind, as written (layers.strategy_note).
-  if (stats.strategyNote !== null) output.out(`Note: ${stats.strategyNote}`);
   const db = openGraphDb(projectDir, stats.repo);
   try {
+    // Every part of the layer's note, of either kind, as written (layers.strategy_note), but those of
+    // languages with too little of the code to be worth naming.
+    const note = noteOfCounted(db, BASE_LAYER, layerRow(db, BASE_LAYER)?.strategy_note ?? null);
+    if (note !== null) output.out(`Note: ${note}`);
     const line = languageCountsLine(languageCounts(db, BASE_LAYER));
     if (line !== "") output.out(line);
   } finally {

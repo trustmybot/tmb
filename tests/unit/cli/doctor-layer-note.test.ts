@@ -67,6 +67,13 @@ describe("the code graph check and a layer's note", () => {
     expect(finding!.fix?.say).toContain("act on the note");
   });
 
+  test("after a failed background install: the check says the download failed", () => {
+    setNote(project, null, null, "typescript: the TypeScript compiler cannot run (the TypeScript compiler is missing: tmb's tools folder holds no typescript), so name-based resolution");
+    writeFileSync(path.join(project, ".tmb", "graph-tools.json"), JSON.stringify({ "": { cause: "c", reason: "r", at: "2026-12-21T05:39:45Z", download: true } }));
+    const [finding] = of(runChecks(env()), "code graph");
+    expect(finding!.summary).toContain("tmb's download of it failed on 2026-12-21 05:39 UTC");
+  });
+
   test("in a workspace, the warning names the repo whose layer has the note, and the other repo stays ok", async () => {
     const workspace = path.join(root, "workspace");
     for (const name of ["api", "web"]) {

@@ -3,7 +3,7 @@
 // bump. tmb adds what only it knows: the task, feature and repo a read is for, the role's permission,
 // the graph brought forward first, its freshness, the issues on each symbol card, and the misses.
 import { type Permission, requirePermission } from "../../gates/index.ts";
-import { codeGraphUnavailable, GraphSession, graphDbPath, type JsonValue, PROGRAM_NAME, type Tool, type ToolName, TOOLS, UNTRUSTED_NOTE } from "../../graph/index.ts";
+import { GraphSession, graphDbPath, type JsonValue, PROGRAM_NAME, type Tool, type ToolName, TOOLS, UNTRUSTED_NOTE } from "../../graph/index.ts";
 import { type Actor, isConsultant, type Store } from "../../record/index.ts";
 import type { GraphView } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
@@ -86,15 +86,6 @@ export function isServedCodeGraphTool(name: string): boolean {
   return TOOLS[name as ToolName].annotations?.readOnlyHint !== false || Object.hasOwn(WRITING_CODE_GRAPH_TOOLS, name);
 }
 
-/**
- * Why a call of the tool `name` cannot run: code-graph's reason, naming the fix, for every code-graph
- * tool (`code_graph_*`, code-graph's and tmb's own) while code-graph is unavailable; else null. The tool
- * server and the record commands answer with it in place of the call, even for a tool they do not list.
- */
-export function codeGraphRefusal(name: string): string | null {
-  return codeGraphUnavailable !== null && name.startsWith("code_graph_") ? codeGraphUnavailable : null;
-}
-
 /** Every code-graph tool tmb may serve, by name, whether or not a graph lists it now: for the tools a role may never call. */
 export function servedCodeGraphToolNames(): string[] {
   return Object.keys(TOOLS).filter(isServedCodeGraphTool);
@@ -126,8 +117,6 @@ export function projectListing(projectDir: string): CodeGraphListing {
  * added to its input schema. `roleField` is the server's role field, which every tool carries.
  */
 export function codeGraphTools(listing: CodeGraphListing, roleField: object): Tool[] {
-  // With code-graph unavailable there are no schemas to list; a call of one of its tools answers with the reason (server.ts).
-  if (codeGraphUnavailable !== null) return [];
   return new GraphSession(listing.repoDir, { db: listing.db })
     .listTools()
     .filter((tool) => (tool.annotations?.readOnlyHint === true || Object.hasOwn(WRITING_CODE_GRAPH_TOOLS, tool.name)) && !Object.hasOwn(EXCLUDED_CODE_GRAPH_TOOLS, tool.name))

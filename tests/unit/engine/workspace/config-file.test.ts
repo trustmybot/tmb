@@ -493,6 +493,7 @@ describe("TOML", () => {
       account: "octo-cat",
       issue_remote: "upstream",
       pr_merger: "planner",
+      tmb_files: "shared",
       pr_tests: { command: "bun test --reporter=junit --reporter-outfile=.tmb-pr-tests.xml", report: ".tmb-pr-tests.xml" },
       types: { Bug: "Broken." },
       fields: { Priority: ["High", "Low"], "Start date": [] },

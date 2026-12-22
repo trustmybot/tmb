@@ -1,9 +1,11 @@
 // The entry point to git, GitHub and the tmb program itself. Other engine folders import this folder only through this file.
 export { HandlerError, type HandlerErrorCode } from "./errors.ts";
+export { addExcludeLine, excludeFileOf, ExcludeError, excludeLineOf, type GitTarget, keepOutOfGit, trackedTargets, releaseFromGit, removeExcludeLine } from "./git-exclude.ts";
 export { baseCommit, type Git, gitFailure, HAND_OVER_VARIABLES, HANDED_OVER_VARIABLE, hasNoCommit, INSTALLED_FILE_VARIABLE, keepFromChildren, resolveCommit, rootCommit, runGit, SYSTEM_GIT, withoutHandOverVariables } from "./git.ts";
 export { ghApi, type GhResult, type GithubRepo, githubRepoOf, issueRepoOf, parseRemoteUrl, requiresStatusCheck, setCommitStatus } from "./github.ts";
 export { bareIdRefusal, createIdFactory, findBareIds, isId, newId } from "./ids.ts";
 export { INIT_CONFLICTS_LOG_NAME, isTestRun, PROJECT_DIR_NAME, TEST_FLAG_ENV } from "./project-dir.ts";
 export { type Channel, channelOf, CHANNELS, isCompiledEntry, namingProgram, type Program, programName, programOf, programStateDir, runningName, runningProgram, runningProgramOf, upgradeAdvice } from "./program.ts";
 export { version, versionLine } from "./version.ts";
+export { notWritableParts, unwritableOf } from "./writable.ts";
 export { githubGuardsOf, type GithubGuards, type GithubGuardReader } from "./github-guards.ts";
