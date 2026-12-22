@@ -65,6 +65,8 @@ describe("the freeze at the tools", () => {
     await OPERATIONS.feature_review.run(store, REVIEWER, { feature: FEATURE, commit: tip, verdict: "pass" }, context());
     store.endRun(REVIEWER, run);
     await OPERATIONS.feature_waive.run(store, HUMAN, { feature: FEATURE, reason: "small" }, context());
+    // With no remote a pass or a waiver approves the branch, but not while frozen.
+    expect(store.findFeature(FEATURE)!.state).toBe("open");
 
     await OPERATIONS.feature_start.run(store, PLANNER, { name: "feat/other" }, context());
     expect(store.findFeature("feat/other")).toBeTruthy();
