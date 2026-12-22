@@ -30,7 +30,7 @@ const held = (value: string | null, runs: number) => ({ value, runs, sessions: 0
 const OPTIONS = {
   granularity: "week",
   role: [],
-  vendor: [held("OpenAI", 4), held("Anthropic", 7), held("unknown", 1)],
+  vendor: [held("OpenAI", 4), { value: "Anthropic", runs: 5, sessions: 2 }, held("unknown", 1)],
   family: [held("Claude Opus", 7)],
   model: [held("claude-opus-5-5", 7)],
   effort: [held(null, 12), held("high", 2)],

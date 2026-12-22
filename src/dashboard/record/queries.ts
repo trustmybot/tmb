@@ -54,6 +54,7 @@ import {
   type InsightScope,
   isSetupFailure,
   type IssueTimeline,
+  labelGroupOf,
   listed,
   type MeasureChange,
   MIN_SAMPLE,
@@ -101,6 +102,7 @@ import {
   type TimeBucket,
   timeBuckets,
   type TimedRun,
+  TOP_RERUN_TASKS,
   TOP_TOOLS,
   topWithOther,
   type WorkIssue,
@@ -487,8 +489,8 @@ export type ReviewedThing = { kind: "feature" | "task"; id: string; name: string
 export type Listed<T> = { rows: T[]; more: number };
 /** The period's tasks by how their first check run ended: passed, failed on the work, or failed on the worktree's setup. */
 export type FirstChecks = { tasks: number; passed: number; failedWork: number; failedSetup: number; notMeasured: number };
-/** The check commands that ran, most failures first; `notRun` were skipped or could not start. */
-export type FailingChecks = { commands: Listed<{ command: string; runs: number; failed: number }>; runs: number; failed: number; notRun: number };
+/** The check commands that ran, most failures first, `failRate` of each one's runs failed; `notRun` were skipped or could not start. */
+export type FailingChecks = { commands: Listed<{ command: string; runs: number; failed: number; failRate: number }>; runs: number; failed: number; notRun: number };
 /** The tasks whose measured runs wrote the most output tokens; a task with no measured run is in none, and its runs are among `notMeasured`. */
 export type ExpensiveTasks = { tasks: Listed<{ id: string; title: string; outputTokens: number; runs: number; notMeasured: number }>; measuredTasks: number; notMeasured: number; withoutTask: number };
 /** One stopped run; its duration is null when it has no end, its cause when none was recorded. */
@@ -514,6 +516,8 @@ export type InsightQuality = ReviewQuality & {
   intervals: { firstChecks: Interval | null; firstPass: Interval | null; checkPass: Interval | null; reviewsPassed: Interval | null };
   rework: Rework;
   taskRuns: TaskRuns;
+  rerunTasks: RerunTasks;
+  reviewFailures: ReviewFailures;
 };
 /** How many of `total` tasks or feature branches, and the Wilson interval of that share, null of none. */
 export type ReworkRate = { count: number; total: number; interval: Interval | null };
@@ -529,6 +533,14 @@ export type Rework = { tasks: ReworkRates; branches: ReworkRates; causes: Array<
 export type TaskOutcome = "passed_first" | "reworked" | "not_checked";
 /** Each task's runs in the period and the output tokens they wrote; `notMeasured` tasks have a run whose tokens were not measured. */
 export type TaskRuns = { tasks: Array<{ id: string; title: string; runs: number; outputTokens: number; outcome: TaskOutcome }>; notMeasured: number };
+/** The tasks with more than one worker run in the period, most runs first; `rerun` of the `withRuns` tasks with any. */
+export type RerunTasks = { tasks: Listed<{ id: string; title: string; runs: number }>; rerun: number; withRuns: number };
+/**
+ * The blocking findings of the period's failed feature branch reviews, `failed` of `reviews`, by the area labels of the issues
+ * on the branch, most first, null for a branch with none: a finding is stored with no category of its
+ * own. A review of a branch in several areas counts under each. `withoutBlocking` failed reviews name no blocking finding.
+ */
+export type ReviewFailures = { reviews: number; failed: number; findings: number; areas: Array<{ area: string | null; findings: number; reviews: number }>; severalAreas: number; withoutBlocking: number };
 /** GET /api/insights/prompts: each role's runs by the tmb version they ran on, which stands for its prompts and skills; `historyFrom` is the day of the first run in the scope's repo, null with none. */
 export type InsightPrompts = Sampled & { runs: number; historyFrom: string | null; hosts: number; models: number; roles: PromptRole[] };
 /** The review and check rates of a period. A rate is null when nothing was there to rate. */
@@ -662,6 +674,7 @@ function toolUseOf(run: Row): Array<[tool: string, calls: number]> | null {
 }
 
 const REVIEWER = "reviewer";
+const WORKER = "worker";
 const VERDICT_PASS = "pass";
 const VERDICT_FAIL = "fail";
 const CHECK_PASSED = "passed";
@@ -1068,6 +1081,12 @@ export class RecordQueries {
     );
   }
 
+  /** The window's reviews with `columns`, those whose reviewer run the filters keep; one a rebase carried to a new commit is left out. */
+  private reviewsInWindow(window: InsightWindow, repo: string | undefined, columns: string, conditions: string[] = []): Array<Row & { day: string }> {
+    const select = `SELECT v.created_at AS at, ${columns}, ${dimensionColumns("vr")} ${REVIEW_FROM} LEFT JOIN runs vr ON vr.id = v.run_id`;
+    return this.inWindow(window, repo, select, REVIEW_IN_REPO, "v.created_at", ["v.carried_from IS NULL", ...conditions]).filter((review) => passesFilters(dimensionValues(review), window.filters));
+  }
+
   /**
    * The main sessions the window's filters keep, each with the usage of the chosen models on the
    * window's days: what each reading added, on the day it was observed, and what no reading accounts
@@ -1262,16 +1281,7 @@ export class RecordQueries {
    */
   private reviewQuality(scope: InsightScope): ReviewQuality {
     const window = this.insightWindow(scope);
-    const reviews = this.inWindow(
-      window,
-      scope.repo,
-      `SELECT v.created_at AS at, v.id, v.verdict, v.feature_id, v.task_id, f.name AS feature_name, vt.title AS task_title, ${dimensionColumns("vr")} ${REVIEW_FROM} LEFT JOIN runs vr ON vr.id = v.run_id`,
-      REVIEW_IN_REPO,
-      "v.created_at",
-      ["v.carried_from IS NULL"],
-    )
-      .filter((review) => passesFilters(dimensionValues(review), scope.filters))
-      .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    const reviews = this.reviewsInWindow(window, scope.repo, "v.id, v.verdict, v.feature_id, v.task_id, f.name AS feature_name, vt.title AS task_title").sort((a, b) => String(a.id).localeCompare(String(b.id)));
     const verdicts = { pass: 0, fail: 0 };
     for (const { verdict } of reviews) {
       if (verdict === VERDICT_PASS) verdicts.pass += 1;
@@ -1312,6 +1322,8 @@ export class RecordQueries {
       },
       rework: this.rework(window, scope.repo),
       taskRuns: this.taskRuns(window, scope.repo),
+      rerunTasks: this.rerunTasks(window, scope.repo),
+      reviewFailures: this.reviewFailures(window, scope.repo),
       firstChecks,
       failingChecks: this.failingChecks(window, scope.repo),
       expensiveTasks: this.expensiveTasks(window, scope.repo),
@@ -1351,7 +1363,7 @@ export class RecordQueries {
         if (status === CHECK_FAILED) held.failed += 1;
       }
     }
-    const commands = [...byCommand.values()].sort((a, b) => b.failed - a.failed || b.runs - a.runs || a.command.localeCompare(b.command));
+    const commands = [...byCommand.values()].map((c) => ({ ...c, failRate: c.failed / c.runs })).sort((a, b) => b.failed - a.failed || b.runs - a.runs || a.command.localeCompare(b.command));
     return { commands: listed(commands), runs: commands.reduce((sum, c) => sum + c.runs, 0), failed: commands.reduce((sum, c) => sum + c.failed, 0), notRun };
   }
 
@@ -1469,6 +1481,45 @@ export class RecordQueries {
       return [{ id, title: String(runs[0]!.task_title), runs: runs.length, outputTokens: tokens.reduce((sum, held) => sum + held!.output, 0), outcome: outcomeOf(id) }];
     });
     return { tasks: tasks.sort((a, b) => b.outputTokens - a.outputTokens || a.id.localeCompare(b.id)), notMeasured: byTask.size - tasks.length };
+  }
+
+  /** Only worker runs count, so this read ignores the role filter. */
+  private rerunTasks(window: InsightWindow, repo: string | undefined): RerunTasks {
+    const byTask = Map.groupBy(
+      this.runsInWindow(window, repo, "r.role, r.task_id, t.title AS task_title", "role").filter((run) => run.role === WORKER && run.task_id !== null),
+      (run) => String(run.task_id),
+    );
+    const rerun = [...byTask]
+      .filter(([, runs]) => runs.length > 1)
+      .map(([id, runs]) => ({ id, title: String(runs[0]!.task_title), runs: runs.length }))
+      .sort((a, b) => b.runs - a.runs || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
+    return { tasks: listed(rerun, TOP_RERUN_TASKS), rerun: rerun.length, withRuns: byTask.size };
+  }
+
+  /** The areas are those the issues of the branch's tasks are labelled with today. */
+  private reviewFailures(window: InsightWindow, repo: string | undefined): ReviewFailures {
+    const reviews = this.reviewsInWindow(window, repo, "v.feature_id, v.verdict, v.findings", ["v.feature_id IS NOT NULL", `v.verdict IN ('${VERDICT_PASS}', '${VERDICT_FAIL}')`]);
+    const failed = reviews.filter((review) => review.verdict === VERDICT_FAIL).map((review) => ({
+      featureId: String(review.feature_id),
+      findings: (parseJson(review.findings, []) as Array<{ blocking?: unknown } | null>).filter((finding) => finding?.blocking === true).length,
+    }));
+    const labels = this.db
+      .query("SELECT DISTINCT t.feature_id, l.value AS label FROM tasks t JOIN issues i ON i.id = t.issue_id, json_each(i.labels) l WHERE t.feature_id IN (SELECT value FROM json_each(?))")
+      .all(JSON.stringify(failed.map((review) => review.featureId))) as Row[];
+    const areasOf = Map.groupBy(labels.filter((row) => labelGroupOf(String(row.label)) === DEFAULT_LABEL_GROUP), (row) => String(row.feature_id));
+    const blocked = failed.filter((review) => review.findings > 0).map((review) => ({ ...review, areas: areasOf.get(review.featureId)?.map((row) => String(row.label)) ?? [null] }));
+    const byArea = Map.groupBy(blocked.flatMap(({ areas, findings }) => areas.map((area) => ({ area, findings }))), (held) => held.area);
+    const total = (held: ReadonlyArray<{ findings: number }>) => held.reduce((sum, { findings }) => sum + findings, 0);
+    return {
+      reviews: reviews.length,
+      failed: failed.length,
+      findings: total(blocked),
+      areas: [...byArea]
+        .map(([area, held]) => ({ area, findings: total(held), reviews: held.length }))
+        .sort((a, b) => b.findings - a.findings || Number(a.area === null) - Number(b.area === null) || String(a.area).localeCompare(String(b.area))),
+      severalAreas: blocked.filter((review) => review.areas.length > 1).length,
+      withoutBlocking: failed.length - blocked.length,
+    };
   }
 
   /**

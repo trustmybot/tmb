@@ -66,12 +66,12 @@ export const filterWords = (filters: FilterChoice): string[] => FILTER_FIELDS.fl
 /** The address's changes that clear every filter. */
 export const clearFilterChanges = (): Record<string, null> => Object.fromEntries(FILTER_FIELDS.map((f) => [f.key, null]));
 
-/** A field's options as the menu lists them, by name, from the read's values and how many runs and main sessions hold each. */
+/** A field's options as the menu lists them, by name, from the read's values and how many runs and main sessions hold each; only a role is marked as a main session's. */
 export const optionsOf = (field: FilterField, options: InsightFilterOptions | undefined): FacetOption[] =>
   ((options as Record<string, InsightFilterOption[] | undefined> | undefined)?.[field.key] ?? [])
     .map((o) => {
       const value = o.value ?? NO_VALUE;
-      return { value, name: valueName(field, value) + (o.sessions > 0 ? ' (main session)' : ''), count: o.runs + o.sessions };
+      return { value, name: valueName(field, value) + (field === ROLE_FIELD && o.sessions > 0 ? ' (main session)' : ''), count: o.runs + o.sessions };
     })
     .sort(byOptionName);
 
@@ -84,6 +84,7 @@ export const IGNORED_FILTERS = {
   throughput: { note: 'The role, vendor, family, model and effort filters do not apply here: a closed task has no one role, model or effort.', all: true },
   checks: { note: 'The role, vendor, family, model and effort filters do not apply here: a check run names no agent run.', all: true },
   rework: { note: 'The role, vendor, family, model and effort filters do not apply here: a task or a feature branch has no one role, model or effort.', all: true },
+  rerunTasks: { note: 'The role filter does not apply here: only worker runs are counted.', all: false },
   leadTime: { note: 'The role, vendor, family, model and effort filters do not apply here: a feature branch has no one role, model or effort.', all: true },
   waiting: { note: 'The role, vendor, family, model and effort filters do not apply here: what waits on the Human names no agent run.', all: true },
   backlog: { note: 'The role, vendor, family, model and effort filters do not apply here: an issue opened or closed names no agent run.', all: true },

@@ -415,12 +415,12 @@ export function failingChecks(read: InsightQuality): ListedModel {
     return `${name} failed most, ${exactCount(top.failed)} of ${plural(top.runs, 'run')}.`;
   };
   return {
-    items: commands.rows.map((c) => ({ key: c.command, label: c.command, value: c.failed, basis: `on ${sampleWords(c.runs, COMMAND_RUNS, read.minSample)}` })),
+    items: commands.rows.map((c) => ({ key: c.command, label: c.command, value: c.failed, basis: `${percentWords(c.failRate)} failed, on ${sampleWords(c.runs, COMMAND_RUNS, read.minSample)}` })),
     more: moreWords(commands.more, 'command'),
     empty: failed === 0,
     emptyText: runs > 0 ? 'No check command failed' : undefined,
     label: failed === 0 ? 'No check command failed' : `Check command failures. ${leadWords(failing.map((c) => ({ name: c.command, count: c.runs })), read.minSample, lead)}`,
-    table: { columns: ['Command', 'Failed', 'Runs'], rows: commands.rows.map((c) => [c.command, c.failed, c.runs]) },
+    table: { columns: ['Command', 'Failed', 'Runs', 'Fail rate'], rows: commands.rows.map((c) => [c.command, c.failed, c.runs, percentWords(c.failRate)]) },
     basis: measuredWords(runs, COMMAND_RUNS, read.minSample),
     note: notRun > 0 ? `${plural(notRun, 'command')} not run` : undefined,
   };

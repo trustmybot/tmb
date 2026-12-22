@@ -294,8 +294,8 @@ export interface GateRefusal {
 export interface InsightQuality extends Sampled {
   /** The period's tasks by how their first check run ended. */
   firstChecks: { tasks: number; passed: number; failedWork: number; failedSetup: number; notMeasured: number };
-  /** Check commands, most failures first; `notRun` were skipped or could not start. */
-  failingChecks: { commands: Listed<{ command: string; runs: number; failed: number }>; runs: number; failed: number; notRun: number };
+  /** Check commands, most failures first, `failRate` of each one's runs failed; `notRun` were skipped or could not start. */
+  failingChecks: { commands: Listed<{ command: string; runs: number; failed: number; failRate: number }>; runs: number; failed: number; notRun: number };
   /** Tasks by the output tokens of their measured runs, most first; `notMeasured` and `withoutTask` count runs. */
   expensiveTasks: { tasks: Listed<{ id: string; title: string; outputTokens: number; runs: number; notMeasured: number }>; measuredTasks: number; notMeasured: number; withoutTask: number };
   /** Stopped runs, newest first, of the `ended` ones. */
@@ -317,6 +317,10 @@ export interface InsightQuality extends Sampled {
   rework: { tasks: ReworkRates; branches: ReworkRates; causes: Array<{ cause: string; count: number }>; tasksReopened: number };
   /** Each task's runs in the period and their output tokens, most first; `notMeasured` tasks have a run whose tokens were not measured. */
   taskRuns: { tasks: TaskRunsRow[]; notMeasured: number };
+  /** Tasks with more than one worker run in the period, most runs first: `rerun` of the `withRuns` tasks with any. */
+  rerunTasks: { tasks: Listed<{ id: string; title: string; runs: number }>; rerun: number; withRuns: number };
+  /** Blocking findings of the failed feature branch reviews, `failed` of `reviews`, by the area labels of the branch's issues, most first, null for none; a branch in several areas counts under each. */
+  reviewFailures: { reviews: number; failed: number; findings: number; areas: Array<{ area: string | null; findings: number; reviews: number }>; severalAreas: number; withoutBlocking: number };
 }
 
 /** The ends of a 95% confidence interval. */

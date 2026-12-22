@@ -652,6 +652,8 @@ describe("an empty record", () => {
       intervals: { firstChecks: null, firstPass: null, checkPass: null, reviewsPassed: null },
       rework: { tasks: NO_REWORK, branches: NO_REWORK, causes: [], tasksReopened: 0 },
       taskRuns: { tasks: [], notMeasured: 0 },
+      rerunTasks: { tasks: { rows: [], more: 0 }, rerun: 0, withRuns: 0 },
+      reviewFailures: { reviews: 0, failed: 0, findings: 0, areas: [], severalAreas: 0, withoutBlocking: 0 },
     });
     expect(await readEmpty<InsightPrompts>("prompts")).toEqual({ minSample: 10, runs: 0, historyFrom: null, hosts: 0, models: 0, roles: [] });
     expect(await readEmpty<InsightThroughput>("throughput")).toEqual({ ...byDay, buckets: days.map((day) => ({ ...bucket(day), closed: 0 })), notMeasured: 0 });

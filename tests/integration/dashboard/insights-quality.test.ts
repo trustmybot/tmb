@@ -135,9 +135,9 @@ describe("the quality read", () => {
     expect(failingChecks).toEqual({
       commands: {
         rows: [
-          { command: TYPECHECK, runs: 12, failed: 3 },
-          { command: TESTS, runs: 12, failed: 3 },
-          { command: "ruff check", runs: 1, failed: 1 },
+          { command: TYPECHECK, runs: 12, failed: 3, failRate: 0.25 },
+          { command: TESTS, runs: 12, failed: 3, failRate: 0.25 },
+          { command: "ruff check", runs: 1, failed: 1, failRate: 1 },
         ],
         more: 0,
       },
@@ -145,7 +145,7 @@ describe("the quality read", () => {
       failed: 7,
       notRun: 7,
     });
-    expect((await quality("days=7&repo=lint")).failingChecks.commands.rows).toEqual([{ command: "ruff check", runs: 1, failed: 1 }]);
+    expect((await quality("days=7&repo=lint")).failingChecks.commands.rows).toEqual([{ command: "ruff check", runs: 1, failed: 1, failRate: 1 }]);
   });
 
   test("tasks rank by their runs' output tokens; a task with no measured run is left out, never zero", async () => {

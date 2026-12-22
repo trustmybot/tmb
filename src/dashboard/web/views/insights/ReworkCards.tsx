@@ -1,11 +1,11 @@
 import type { InsightQuality } from '../../api/index.ts';
 import { BarList, ScatterPlot } from '../../ui/index.ts';
 import { IGNORED_FILTERS } from './filters.ts';
-import { exactCount, percentWords, shortCount } from './format.ts';
+import { exactCount, percentWords, plural, shortCount } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
 import { type InsightScope, useInsight } from './reads.ts';
-import { reopenCauses, reworkRates, TASK_OUTCOMES, taskRuns } from './rework.ts';
-import { Remarks } from './Section.tsx';
+import { reopenCauses, rerunTasks, reviewFailures, reworkRates, TASK_OUTCOMES, taskRuns } from './rework.ts';
+import { More, Remarks } from './Section.tsx';
 
 const useQuality = (scope: InsightScope) => useInsight<InsightQuality>('quality', scope);
 
@@ -38,6 +38,22 @@ export function TaskRunsCard({ scope }: { scope: InsightScope }) {
   return (
     <InsightCard title="Runs and tokens per task" subtitle="Each point a task, on log axes; press one to open it" q={useQuality(scope)} scope={scope} model={taskRuns}>
       {(m) => <ScatterPlot label={m.label} points={m.points} groups={TASK_OUTCOMES} xLabel="agent runs per task" yLabel="output tokens per task" xFormat={exactCount} yFormat={shortCount} />}
+    </InsightCard>
+  );
+}
+
+export function RerunTasksCard({ scope }: { scope: InsightScope }) {
+  return (
+    <InsightCard title="Tasks with the most runs" subtitle="Worker runs of each task that took more than one" q={useQuality(scope)} scope={scope} ignoredFilters={IGNORED_FILTERS.rerunTasks} model={rerunTasks} footer={(m) => <More words={m.more} />}>
+      {(m) => <BarList label={m.label} items={m.items} series={{ key: 'runs', label: 'worker runs' }} format={(value) => plural(value, 'run')} />}
+    </InsightCard>
+  );
+}
+
+export function ReviewFailuresCard({ scope }: { scope: InsightScope }) {
+  return (
+    <InsightCard title="Why branch reviews fail" subtitle="Blocking findings of failed feature branch reviews, by the branch's areas" q={useQuality(scope)} scope={scope} model={reviewFailures} footer={(m) => <Remarks remarks={m.remarks} />}>
+      {(m) => <BarList label={m.label} items={m.items} series={{ key: 'findings', label: 'blocking findings' }} valueLabel="blocking" />}
     </InsightCard>
   );
 }

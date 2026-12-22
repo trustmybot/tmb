@@ -119,7 +119,7 @@ describe("the sections", () => {
       "work-mix": ["label-tokens", "type-tokens", "issue-tokens", "area-by-type", "top-issues", "expensive-tasks"],
       models: ["model-share", "model-changes", "model-tokens", "model-durations", "model-averages", "output-tokens", "input-tokens", "cache-read-tokens", "cache-write-tokens", "run-duration", "tool-calls-per-run", "output-tokens-per-run", "cache-hit-share", "calls-per-tool"],
       prompts: ["prompt-pass-rate", "prompt-tokens", "prompt-durations", "prompt-reviews"],
-      quality: ["first-checks", "rework-rates", "reopen-causes", "task-runs", "reviews-passed", "pass-rates", "review-attempts", "failing-checks", "run-outcomes", "stop-causes", "stopped-runs", "gate-refusals"],
+      quality: ["first-checks", "rework-rates", "reopen-causes", "task-runs", "rerun-tasks", "review-failures", "reviews-passed", "pass-rates", "review-attempts", "failing-checks", "run-outcomes", "stop-causes", "stopped-runs", "gate-refusals"],
       flow: ["closed-tasks", "backlog", "status-today", "burn-up", "closes-per-day", "run-hours", "slowest-checks", "lead-time", "waiting"],
     });
   });
@@ -283,9 +283,16 @@ describe("the filters", () => {
     const field = filters.FILTER_FIELDS.find((f: { key: string }) => f.key === "model");
     const options = filters.optionsOf(field, { role: [], model: [{ value: "opus", runs: 3, sessions: 2 }, { value: null, runs: 1, sessions: 0 }], effort: [] });
     expect(options).toEqual([
-      { value: "opus", name: "opus (main session)", count: 5 },
+      { value: "opus", name: "opus", count: 5 },
       { value: "~none", name: "No model recorded", count: 1 },
     ]);
+  });
+
+  test("every Model setting's value reads its plain name, and only a role says it is a main session's", () => {
+    const held = [{ value: "Anthropic", runs: 200, sessions: 8 }];
+    const names = filters.FILTER_FIELDS.map((field: { key: string }) => [field.key, filters.optionsOf(field, { role: held, vendor: held, family: held, model: held, effort: held })[0]]);
+    const plain = { value: "Anthropic", name: "Anthropic", count: 208 };
+    expect(Object.fromEntries(names)).toEqual({ role: { ...plain, name: "Anthropic (main session)" }, vendor: plain, family: plain, model: plain, effort: plain });
   });
 
   test("each menu lists its options A to Z, case ignored and numbers in natural order, with the missing value last", () => {
@@ -632,9 +639,9 @@ const quality: InsightQuality = {
   failingChecks: {
     commands: {
       rows: [
-        { command: "bun test", runs: 3, failed: 2 },
-        { command: "tsc", runs: 40, failed: 1 },
-        { command: "lint", runs: 40, failed: 0 },
+        { command: "bun test", runs: 3, failed: 2, failRate: 2 / 3 },
+        { command: "tsc", runs: 40, failed: 1, failRate: 0.025 },
+        { command: "lint", runs: 40, failed: 0, failRate: 0 },
       ],
       more: 2,
     },
@@ -671,6 +678,8 @@ const quality: InsightQuality = {
     ],
     notMeasured: 1,
   },
+  rerunTasks: { tasks: { rows: [{ id: "t1", title: "Dear", runs: 6 }, { id: "t3", title: "Again", runs: 2 }], more: 1 }, rerun: 3, withRuns: 12 },
+  reviewFailures: { reviews: 9, failed: 4, findings: 7, areas: [{ area: "area/engine", findings: 6, reviews: 2 }, { area: "area/dashboard", findings: 4, reviews: 1 }, { area: null, findings: 1, reviews: 1 }], severalAreas: 1, withoutBlocking: 1 },
 };
 
 describe("rework", () => {
@@ -696,6 +705,36 @@ describe("rework", () => {
     const m = rework.taskRuns(quality);
     expect(m.points[0]).toMatchObject({ x: 7, y: 90_000, group: "reworked", href: "#/tasks/t1", words: "7 runs, 90,000 output tokens, failed its first check or was reopened" });
     expect(m).toMatchObject({ note: "1 task not measured", basis: "2 tasks, few tasks" });
+  });
+
+  test("the tasks with the most worker runs in the read's order, each opening its task, with how many tasks it rests on", () => {
+    const m = rework.rerunTasks(quality);
+    expect(m.items).toEqual([{ key: "t1", label: "Dear", value: 6, href: "#/tasks/t1" }, { key: "t3", label: "Again", value: 2, href: "#/tasks/t3" }]);
+    expect(m).toMatchObject({ empty: false, more: "and 1 more task", basis: "3 tasks with more than one run, of 12 tasks with a worker run", label: "3 of 12 tasks took more than one worker run. Dear took the most, 6." });
+    expect(m.table).toEqual({ columns: ["Task", "Worker runs"], rows: [["Dear", 6], ["Again", 2]] });
+    const none = { tasks: { rows: [], more: 0 }, rerun: 0, withRuns: 4 };
+    expect(rework.rerunTasks({ ...quality, rerunTasks: none })).toMatchObject({ empty: true, emptyText: "No task took more than one worker run", basis: "4 tasks with a worker run, too few to compare" });
+    expect(rework.rerunTasks({ ...quality, rerunTasks: { ...none, withRuns: 0 } })).toMatchObject({ empty: true, emptyText: undefined });
+  });
+
+  test("why branch reviews fail: blocking findings by area, on how many failed reviews, and what the grouping is", () => {
+    const m = rework.reviewFailures(quality);
+    expect(m.items.map((item: { label: string; value: number; basis: string }) => [item.label, item.value, item.basis])).toEqual([
+      ["area/engine", 6, "on 2 failed reviews, too few to compare"],
+      ["area/dashboard", 4, "on 1 failed review, too few to compare"],
+      ["no area label", 1, "on 1 failed review, too few to compare"],
+    ]);
+    expect(m).toMatchObject({ empty: false, basis: "4 failed reviews, too few to compare, of 9 feature branch reviews", note: "1 failed review with no blocking finding", label: "7 blocking findings in 4 failed reviews, too few to compare." });
+    expect(m.remarks).toEqual([
+      "The record stores no category for a finding, so findings are grouped by the area labels of the issues on the reviewed branch.",
+      "1 failed review of a branch in several areas counts under each, so the bars add up to more than 7 findings.",
+    ]);
+    expect(m.table.rows).toEqual([["area/engine", 6, 2], ["area/dashboard", 4, 1], ["no area label", 1, 1]]);
+    expect(rework.reviewFailures({ ...quality, reviewFailures: { ...quality.reviewFailures, reviews: 30, failed: 12 } }).label).toBe("7 blocking findings in 12 failed reviews; most on branches with area/engine, 6.");
+    const none = { reviews: 5, failed: 0, findings: 0, areas: [], severalAreas: 0, withoutBlocking: 0 };
+    expect(rework.reviewFailures({ ...quality, reviewFailures: none })).toMatchObject({ empty: true, emptyText: "No feature branch review failed" });
+    expect(rework.reviewFailures({ ...quality, reviewFailures: { ...none, failed: 1, withoutBlocking: 1 } }).emptyText).toBe("No failed review names a blocking finding");
+    expect(rework.reviewFailures({ ...quality, reviewFailures: { ...none, reviews: 0 } }).emptyText).toBeUndefined();
   });
 });
 
@@ -767,10 +806,11 @@ describe("quality", () => {
 
   test("failing check commands: each on its runs, one with too few never named as failing most", () => {
     const m: Items & Card & { more?: string } = map.failingChecks(quality);
-    expect(m.items.map((i) => [i.label, i.value, i.basis])).toEqual([["bun test", 2, "on 3 command runs, too few to compare"], ["tsc", 1, "on 40 command runs"], ["lint", 0, "on 40 command runs"]]);
+    expect(m.items.map((i) => [i.label, i.value, i.basis])).toEqual([["bun test", 2, "67% failed, on 3 command runs, too few to compare"], ["tsc", 1, "3% failed, on 40 command runs"], ["lint", 0, "0% failed, on 40 command runs"]]);
+    expect(m.table).toEqual({ columns: ["Command", "Failed", "Runs", "Fail rate"], rows: [["bun test", 2, 3, "67%"], ["tsc", 1, 40, "3%"], ["lint", 0, 40, "0%"]] });
     expect(m.label).toBe("Check command failures. tsc failed most, 1 of 40 runs. Too few to compare: bun test 3 runs.");
     expect(m).toMatchObject({ more: "and 2 more commands", note: "4 commands not run", basis: "90 command runs" });
-    const clean = { commands: { rows: [{ command: "tsc", runs: 4, failed: 0 }], more: 0 }, runs: 4, failed: 0, notRun: 0 };
+    const clean = { commands: { rows: [{ command: "tsc", runs: 4, failed: 0, failRate: 0 }], more: 0 }, runs: 4, failed: 0, notRun: 0 };
     expect(map.failingChecks({ ...quality, failingChecks: clean })).toMatchObject({ empty: true, emptyText: "No check command failed" });
     expect(map.failingChecks({ ...quality, failingChecks: { ...clean, commands: { rows: [], more: 0 }, runs: 0 } })).toMatchObject({ empty: true, emptyText: undefined });
   });

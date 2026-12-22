@@ -1,10 +1,11 @@
 // The quality read's rework fields as the props their cards draw: how tasks and feature branches held
-// up, why tasks went back to work, and each task's runs against its tokens.
+// up, why tasks went back to work, each task's runs against its tokens, the tasks with the most worker
+// runs, and where failed branch reviews found what blocks.
 import type { InsightQuality, ReworkRates, TaskOutcome } from '../../api/index.ts';
 import { hrefFor } from '../../shared/index.ts';
 import type { BarListItem, ScatterGroup, ScatterPoint } from '../../ui/index.ts';
-import { exactCount, intervalWords, percentWords, plural, sampleWords } from './format.ts';
-import { type BarListModel, type CardModel, intervalCell, notMeasuredNote } from './mappings.ts';
+import { exactCount, intervalWords, measuredWords, percentWords, plural, sampleWords } from './format.ts';
+import { type BarListModel, type CardModel, intervalCell, type ListedModel, moreWords, notMeasuredNote, TOO_FEW } from './mappings.ts';
 
 const TASKS = { one: 'task', many: 'tasks', few: 'few tasks' };
 const BRANCHES = { one: 'feature branch', many: 'feature branches', few: 'few branches' };
@@ -117,5 +118,46 @@ export function taskRuns(read: InsightQuality): TaskRunsModel {
     table: { columns: ['Task', 'Runs', 'Output tokens', 'Outcome'], rows: tasks.map((task) => [task.title, task.runs, task.outputTokens, OUTCOME_WORDS[task.outcome]]) },
     basis: sampleWords(tasks.length, TASKS, read.minSample),
     note: notMeasuredNote(notMeasured, 'task'),
+  };
+}
+
+const TASKS_WITH_RUNS = { one: 'task with a worker run', many: 'tasks with a worker run', few: TOO_FEW };
+
+export function rerunTasks(read: InsightQuality): ListedModel {
+  const { tasks, rerun, withRuns } = read.rerunTasks;
+  const top = tasks.rows[0];
+  return {
+    items: tasks.rows.map((task) => ({ key: task.id, label: task.title, value: task.runs, href: hrefFor('task', task.id) })),
+    more: moreWords(tasks.more, 'task'),
+    empty: top === undefined,
+    emptyText: withRuns > 0 ? 'No task took more than one worker run' : undefined,
+    label: top === undefined ? 'No task took more than one worker run' : `${exactCount(rerun)} of ${plural(withRuns, 'task')} took more than one worker run. ${top.title} took the most, ${exactCount(top.runs)}.`,
+    table: { columns: ['Task', 'Worker runs'], rows: tasks.rows.map((task) => [task.title, task.runs]) },
+    basis: `${rerun > 0 ? `${plural(rerun, 'task')} with more than one run, of ` : ''}${measuredWords(withRuns, TASKS_WITH_RUNS, read.minSample)}`,
+  };
+}
+
+const FAILED_REVIEWS = { one: 'failed review', many: 'failed reviews', few: TOO_FEW };
+const areaName = (area: string | null) => area ?? 'no area label';
+
+export interface ReviewFailuresModel extends BarListModel {
+  remarks: string[];
+}
+
+export function reviewFailures(read: InsightQuality): ReviewFailuresModel {
+  const { reviews, failed, findings, areas, severalAreas, withoutBlocking } = read.reviewFailures;
+  const top = areas[0];
+  return {
+    items: areas.map((held) => ({ key: held.area ?? '', label: areaName(held.area), value: held.findings, basis: `on ${sampleWords(held.reviews, FAILED_REVIEWS, read.minSample)}` })),
+    empty: top === undefined,
+    emptyText: failed > 0 ? 'No failed review names a blocking finding' : reviews > 0 ? 'No feature branch review failed' : undefined,
+    label: top === undefined ? 'No blocking finding' : `${plural(findings, 'blocking finding')} in ${plural(failed, 'failed review')}${failed < read.minSample ? `, ${TOO_FEW}` : `; most on branches with ${areaName(top.area)}, ${exactCount(top.findings)}`}.`,
+    table: { columns: ['Area', 'Blocking findings', 'Failed reviews'], rows: areas.map((held) => [areaName(held.area), held.findings, held.reviews]) },
+    basis: `${measuredWords(failed, FAILED_REVIEWS, read.minSample)}, of ${plural(reviews, 'feature branch review')}`,
+    note: withoutBlocking > 0 ? `${plural(withoutBlocking, 'failed review')} with no blocking finding` : undefined,
+    remarks: [
+      "The record stores no category for a finding, so findings are grouped by the area labels of the issues on the reviewed branch.",
+      ...(severalAreas > 0 ? [`${plural(severalAreas, 'failed review')} of a branch in several areas ${severalAreas === 1 ? 'counts' : 'count'} under each, so the bars add up to more than ${plural(findings, 'finding')}.`] : []),
+    ],
   };
 }

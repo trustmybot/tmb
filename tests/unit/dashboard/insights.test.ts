@@ -411,6 +411,7 @@ test("a list holds up to its limit and counts the rest", () => {
   expect(listed(rows)).toEqual({ rows: rows.slice(0, OUTLIER_LIST_LIMIT), more: 2 });
   expect(listed(rows.slice(0, OUTLIER_LIST_LIMIT)).more).toBe(0);
   expect(listed([])).toEqual({ rows: [], more: 0 });
+  expect(listed(rows, 2)).toEqual({ rows: [0, 1], more: rows.length - 2 });
 });
 
 describe("the backlog", () => {

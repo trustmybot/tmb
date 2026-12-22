@@ -91,6 +91,8 @@ export const PERCENTILE_FLOOR = 20;
 export const OUTLIER_FENCE = 3;
 /** The most rows a card lists, such as outlier runs, stopped runs, tasks or check commands; the rest are counted. */
 export const OUTLIER_LIST_LIMIT = 5;
+/** How many of the tasks with the most worker runs the page lists. */
+export const TOP_RERUN_TASKS = 10;
 /**
  * What a failed check command prints when its worktree was not set up, and not the work, made it
  * fail: a command the shell cannot find, or a package that does not resolve. A relative path that
@@ -107,8 +109,8 @@ export const SETUP_FAILURE_PATTERNS: readonly RegExp[] = [
 export const isSetupFailure = (failedOutputs: readonly string[]): boolean =>
   failedOutputs.length > 0 && failedOutputs.every((output) => SETUP_FAILURE_PATTERNS.some((pattern) => pattern.test(output)));
 
-/** The first OUTLIER_LIST_LIMIT of `rows`, and how many are past the list. */
-export const listed = <T>(rows: readonly T[]): { rows: T[]; more: number } => ({ rows: rows.slice(0, OUTLIER_LIST_LIMIT), more: Math.max(0, rows.length - OUTLIER_LIST_LIMIT) });
+/** The first `limit` of `rows`, and how many are past the list. */
+export const listed = <T>(rows: readonly T[], limit: number = OUTLIER_LIST_LIMIT): { rows: T[]; more: number } => ({ rows: rows.slice(0, limit), more: Math.max(0, rows.length - limit) });
 
 /** A period longer than this many days is drawn by the week when the read names no granularity. */
 export const WEEK_DEFAULT_OVER_DAYS = 14;

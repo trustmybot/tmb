@@ -14,7 +14,7 @@ export const INSIGHT_SECTIONS = [
   {
     key: 'quality',
     title: 'Quality', icon: ShieldCheckIcon,
-    cards: ['first-checks', 'rework-rates', 'reopen-causes', 'task-runs', 'reviews-passed', 'pass-rates', 'review-attempts', 'failing-checks', 'run-outcomes', 'stop-causes', 'stopped-runs', 'gate-refusals'],
+    cards: ['first-checks', 'rework-rates', 'reopen-causes', 'task-runs', 'rerun-tasks', 'review-failures', 'reviews-passed', 'pass-rates', 'review-attempts', 'failing-checks', 'run-outcomes', 'stop-causes', 'stopped-runs', 'gate-refusals'],
   },
   { key: 'flow', title: 'Flow', icon: WorkflowIcon, cards: ['closed-tasks', 'backlog', 'status-today', 'burn-up', 'closes-per-day', 'run-hours', 'slowest-checks', 'lead-time', 'waiting'] },
 ] as const;
