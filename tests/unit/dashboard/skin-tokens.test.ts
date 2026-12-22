@@ -328,6 +328,28 @@ describe("the dashboard has one green, the logo's teal", () => {
   });
 });
 
+describe("a card over the painting of the starry night", () => {
+  /** The moon's brightest colour in the scan once a card's glass has blurred it. */
+  const MOON = [190, 192, 126];
+
+  test("keeps plain and muted text at 4.5:1 over the moon, from the one scrim token", () => {
+    const scrim = Number(/--tmb-painting-scrim: (\d+)%;/.exec(SKIN)?.[1]) / 100;
+    expect(SKIN).toContain("--tmb-painting-veil: rgb(from var(--tmb-bg) r g b / var(--tmb-painting-scrim));");
+    expect(SKIN.match(/--tmb-card-veil: var\(--tmb-painting-veil\);/g)).toHaveLength(2);
+    expect(/\.tmb-card \{[^}]*\}/.exec(SKIN)?.[0]).toContain("var(--tmb-card-veil)");
+    expect(/\.tmb-painting::after \{\s*content[^}]*\}/.exec(SKIN)?.[0]).toContain("background: var(--tmb-painting-veil);");
+    const t = tokens();
+    const [page] = rgba(t.get("--tmb-bg")!.night);
+    const [surface, surfaceAlpha] = rgba(t.get("--tmb-surface")!.night);
+    const card = over(surface, surfaceAlpha, over(page, scrim, over(page, scrim, MOON)));
+    const primer = readFileSync(path.join(WEB, "theme", "primer-tokens.css"), "utf8");
+    for (const name of ["--fgColor-default", "--fgColor-muted"]) {
+      const text = new RegExp(`\\[data-color-mode="dark"\\][^]*?${name}: (#[0-9a-f]{6});`).exec(primer)![1]!;
+      expect(contrast(hex(text), card)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
+
 describe("the skin's reported defects stay fixed", () => {
   test("the running badge's word keeps 4.5:1 against the badge's fill at the shimmer's trough and peak, by day and by night", () => {
     const t = tokens();

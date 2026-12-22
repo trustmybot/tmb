@@ -119,6 +119,9 @@
   --tmb-rain-opacity: 0.2;
   --tmb-aurora-opacity: 0.85;
   --tmb-stars-opacity: 0.8;
+  --tmb-painting-scrim: 63%;
+  --tmb-painting-veil: rgb(from var(--tmb-bg) r g b / var(--tmb-painting-scrim));
+  --tmb-card-veil: transparent;
   --tmb-scrim: rgb(from var(--tmb-bg) r g b / 62%);
   --tmb-scrim-blur: 6px;
 }
@@ -204,25 +207,30 @@
   --tmb-graph-viewport: calc(100dvh - var(--tmb-dock-clearance) - 1rem);
 }
 
-/* Night: the dark mode, or auto on a system that prefers dark. The sky backgrounds paint their own night sky. */
+/* Night: the dark mode, or auto on a system that prefers dark. The sky backgrounds paint their own night sky,
+   and a card over the painting dims it once more, by the same scrim, so its muted text stays readable. */
 [data-color-mode="dark"] {
   --tmb-chart-wash: 0.24;
   --tmb-rain-opacity: 0.3;
   --tmb-aurora-opacity: 0.55;
-  --tmb-stars-opacity: 0.9;
 }
 [data-color-mode="dark"]:is([data-background="aurora"], [data-background="stars"]) {
   --tmb-backdrop-fill: var(--tmb-bg);
+}
+[data-color-mode="dark"][data-background="stars"] {
+  --tmb-card-veil: var(--tmb-painting-veil);
 }
 @media (prefers-color-scheme: dark) {
   [data-color-mode="auto"] {
     --tmb-chart-wash: 0.24;
     --tmb-rain-opacity: 0.3;
     --tmb-aurora-opacity: 0.55;
-    --tmb-stars-opacity: 0.9;
   }
   [data-color-mode="auto"]:is([data-background="aurora"], [data-background="stars"]) {
     --tmb-backdrop-fill: var(--tmb-bg);
+  }
+  [data-color-mode="auto"][data-background="stars"] {
+    --tmb-card-veil: var(--tmb-painting-veil);
   }
 }
 
@@ -303,7 +311,10 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
   .tmb-rain,
   .tmb-sky,
-  .tmb-sky canvas {
+  .tmb-sky canvas,
+  .tmb-painting,
+  .tmb-painting::after,
+  .tmb-painting img {
     position: absolute;
     inset: 0;
     width: 100%;
@@ -317,6 +328,13 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
   .tmb-sky[data-scene="stars"] {
     opacity: var(--tmb-stars-opacity);
+  }
+  .tmb-painting img {
+    object-fit: cover;
+  }
+  .tmb-painting::after {
+    content: "";
+    background: var(--tmb-painting-veil);
   }
 
   .tmb-column {
@@ -341,7 +359,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
 
   .tmb-card {
     border-radius: var(--radius-card);
-    background: var(--tmb-surface);
+    background: linear-gradient(var(--tmb-surface), var(--tmb-surface)), var(--tmb-card-veil);
     -webkit-backdrop-filter: blur(14px) saturate(160%);
     backdrop-filter: blur(14px) saturate(160%);
     box-shadow: inset 0 0 0 1px var(--tmb-line), var(--tmb-hl), var(--tmb-shadow);
