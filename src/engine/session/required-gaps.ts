@@ -2,6 +2,7 @@
 // planner's session start name it. Nothing is refused here.
 import { clip, issueRefOf, type MirroredRow, type Store } from "../record/index.ts";
 import { readSettings, requiredOf, type RequiredInForce, type Settings } from "../workspace/index.ts";
+import { hasArea, inAreas } from "./areas.ts";
 import { lacking, type RequiredFacts } from "./lacks.ts";
 import { oneLineText } from "./project-map.ts";
 
@@ -64,8 +65,23 @@ export function openedPullRequestLacks(store: Store, repo: string | null): strin
 
 type Gap = { opened: string; name: string; lacks: string[] };
 
-/** Every open issue and open pull request that lacks something, newest first. */
-function gaps(store: Store, settings: Settings): Gap[] {
+/** The remote numbers, per repo, of the issues the session's areas hold, as a pull request's `closes` names them. */
+function ownedNumbers(store: Store, areas: readonly string[]): Set<string> {
+  const numbers = new Set<string>();
+  for (const issue of store.listIssues()) {
+    if (!inAreas(issue.labels, areas)) continue;
+    const row = store.mirror.rowOf("issue", issue.id)!;
+    const number = ISSUE_NUMBER.exec(String(row.remote_url ?? ""))?.[1];
+    if (number !== undefined) numbers.add(`${row.repo_id}#${number}`);
+  }
+  return numbers;
+}
+
+/**
+ * Every open issue and open pull request that lacks something, newest first. For a session that owns
+ * `areas`: the issues in them or in no area, and the pull requests that carry one or close such an issue.
+ */
+function gaps(store: Store, settings: Settings, areas: readonly string[]): Gap[] {
   const found: Gap[] = [];
   const add = (opened: string, name: () => string, lacks: string[]) => {
     if (lacks.length > 0) found.push({ opened, name: name(), lacks });
@@ -73,11 +89,14 @@ function gaps(store: Store, settings: Settings): Gap[] {
   for (const issue of store.listIssues({ state: "open" })) {
     const row = store.mirror.rowOf("issue", issue.id)!;
     if (row.remote_gone_at !== null) continue;
+    if (areas.length > 0 && hasArea(issue.labels) && !inAreas(issue.labels, areas)) continue;
     const link = issueRefOf(row.remote_url as string | null) === null ? issue.id : String(row.remote_url);
     add(String(row.remote_created_at ?? row.created_at), () => `${link} ${quoted(issue.title)}`, lacking(requiredFor(store, settings, row), issueFacts(store, row)));
   }
+  const owned = areas.length === 0 ? null : ownedNumbers(store, areas);
   for (const pullRequest of store.openPullRequests()) {
     const row = store.mirror.rowOf("pull_request", pullRequest.id)!;
+    if (owned !== null && !inAreas(list(row.labels) ?? [], areas) && !(list(row.closes) ?? []).some((number) => owned.has(`${row.repo_id}#${number}`))) continue;
     add(pullRequest.createdAt, () => `${String(row.url)} ${pullRequestTitle(store, row, pullRequest.title)}`, lacking(requiredFor(store, settings, row), pullRequestFacts(store, row)));
   }
   return found.sort((a, b) => b.opened.localeCompare(a.opened));
@@ -98,11 +117,11 @@ function pullRequestTitle(store: Store, row: MirroredRow, title: string | null):
  * The session start's section, at a given list size: at most MISSING_REQUIRED_MAX lines. The record is
  * read once. Empty when no repo requires anything or nothing is missing.
  */
-export function missingRequiredSection(store: Store): (size: number) => string {
+export function missingRequiredSection(store: Store, areas: readonly string[] = []): (size: number) => string {
   const settings = readSettings(store);
   const required = [null, ...Object.keys(settings.repos ?? {})].map((repo) => requiredOf(settings, repo));
   if (!required.some((repo) => Object.values(repo).some((value) => value !== false))) return () => "";
-  const found = gaps(store, settings);
+  const found = gaps(store, settings, areas);
   if (found.length === 0) return () => "";
   const unchecked = required.some((repo) => repo.projects) ? "\nprojects is required too, and tmb does not check it." : "";
   return (size) => {

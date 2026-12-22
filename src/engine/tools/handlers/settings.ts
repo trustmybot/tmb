@@ -23,6 +23,7 @@ import {
   type RepoPolicies,
   branchingStrategyChanges,
   type Settings,
+  AREA_GROUP,
   SettingError,
   validateRepoName,
   validateSetting,
@@ -34,6 +35,7 @@ import { workingRepos } from "../../workspace/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { RESOLUTION_STRATEGIES } from "../../graph/index.ts";
 import { type OperationContext } from "./common.ts";
+import { IssueService } from "./operations.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
 
@@ -85,14 +87,19 @@ export function detectedSettings(projectDir: string): Detected {
 
 export const settingsGetSchema: InputSchema = { type: "object", properties: {}, required: [], additionalProperties: false };
 
-/** The settings as stored, the empty ones, what tmb detects, and the label list in force, marked as tmb's default when unset. */
-export type SettingsView = { settings: Settings; empty: ProjectSetting[]; detected: Detected; labels: LabelListInForce };
+/** The settings as stored, the empty ones, what tmb detects, the label list in force, marked as tmb's default when unset, and the calling session's areas when it owns some. */
+export type SettingsView = { settings: Settings; empty: ProjectSetting[]; detected: Detected; labels: LabelListInForce; session_areas?: string[] };
 
 // --- settings_set -------------------------------------------------------------------------
 
 export const settingsSetSchema: InputSchema = {
   type: "object",
   properties: {
+    session_areas: {
+      type: "array",
+      description: "Only on the Human's word: the labels of the areas this session owns; [] for none.",
+      items: { type: "string", pattern: NOT_BLANK },
+    },
     base_branch: { type: "string", description: "The branch pull requests merge into.", pattern: NOT_BLANK },
     branching_strategy: {
       type: "string",
@@ -211,8 +218,8 @@ export const settingsSetSchema: InputSchema = {
   additionalProperties: false,
 };
 
-type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "issue_sync" | "role_models" | "labels" | "account" | "issue_remote" | "pr_merger" | "pr_tests" | "types" | "fields" | "required";
-const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests", "types", "fields", "required"];
+type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "issue_sync" | "role_models" | "labels" | "account" | "issue_remote" | "pr_merger" | "pr_tests" | "types" | "fields" | "required" | "session_areas";
+const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests", "types", "fields", "required", "session_areas"];
 
 export type SettingsSetResult = SettingsView & { changed: SetName[] };
 
@@ -287,7 +294,54 @@ export class SettingsService {
   get(input: unknown): SettingsView {
     validateInput("settings_get", settingsGetSchema, input);
     const settings = readSettings(this.store);
-    return { settings, empty: emptySettings(settings), detected: detectedSettings(this.context.projectDir), labels: labelListInForce(settings) };
+    const areas = this.sessionId() === null ? [] : (this.store.getSession(this.sessionId()!)?.areas ?? []);
+    return {
+      settings,
+      empty: emptySettings(settings),
+      detected: detectedSettings(this.context.projectDir),
+      labels: labelListInForce(settings),
+      ...(areas.length === 0 ? {} : { session_areas: areas }),
+    };
+  }
+
+  /** The record's id of the session the caller acts in; null when the call names none. */
+  private sessionId(): string | null {
+    return this.actor.kind === "agent" ? (this.actor.session ?? null) : null;
+  }
+
+  /** The calling session and the areas it is to own, or a refusal naming why it cannot. */
+  private areaChange(value: unknown): { session: string; areas: string[] } {
+    if (this.context.unattended === true) {
+      throw new HandlerError("refused", "only the Human gives a session an area, and no one can answer in this run, so session_areas is not set; nothing was written");
+    }
+    const session = this.sessionId();
+    if (session === null) {
+      throw new HandlerError("refused", "session_areas belongs to the calling session, and this call names none: the host gave no session id; nothing was written");
+    }
+    const areas = [...new Set(value as string[])];
+    if (areas.length === 0) return { session, areas };
+    const known = this.knownLabels();
+    const unknown = areas.filter((label) => !known.has(label));
+    if (unknown.length > 0) {
+      const reasons = unknown.map((label) => {
+        const group = label.includes("/") ? label.slice(0, label.indexOf("/")) : AREA_GROUP;
+        const inGroup = [...known].filter((name) => name.startsWith(`${group}/`));
+        const offered = inGroup.length > 0 ? inGroup : [...known].filter((name) => name.startsWith(`${AREA_GROUP}/`));
+        return `no label ${JSON.stringify(label)} is listed or on any issue; the known labels are ${offered.sort().join(", ")}`;
+      });
+      throw new HandlerError("invalid_input", `session_areas is refused and nothing was written: ${reasons.join("; ")}. Pass the one the Human means, asking them when unsure.`);
+    }
+    return { session, areas };
+  }
+
+  /** Every label a list in force holds, the project's and each repo's, and every label on an issue in the record. */
+  private knownLabels(): Set<string> {
+    const issues = new IssueService(this.store, this.actor, undefined, this.context.projectDir);
+    const repos = [null, ...workingRepos(readSettings(this.store).repos ?? {})];
+    return new Set([
+      ...repos.flatMap((name) => Object.values(issues.labelList({ name }).groups).flatMap((group) => Object.keys(group.labels))),
+      ...this.store.listIssues().flatMap((issue) => issue.labels),
+    ]);
   }
 
   set(input: unknown): SettingsSetResult {
@@ -322,13 +376,16 @@ export class SettingsService {
         `the branching strategy of ${changedSetRepos.join(", ")} is already set, and only the Human changes it: they ask the planner in a session they attend, or edit repos."<repo>".branching_strategy in .tmb/config.toml`,
       );
     }
+    const areaChange = named.includes("session_areas") ? this.areaChange(values.session_areas) : null;
     const changed: SetName[] = [];
     try {
       this.store.transaction(() => {
         for (const name of named) {
           // The record says the planner set the branching strategy: its recommendation, or the Human's words it passes on.
           const wrote =
-            name === "branching_strategy"
+            name === "session_areas"
+              ? this.store.setSessionAreas(this.actor, areaChange!.session, areaChange!.areas)
+              : name === "branching_strategy"
               ? chooseBranchingStrategy(this.store, this.actor, values[name], "planner")
               : name === "repos"
                 ? writeRepos(this.store, this.actor, nextRepos, "planner")

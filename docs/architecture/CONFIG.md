@@ -23,6 +23,7 @@ flowchart LR
 - **Project settings** are the seventeen [keys](#keys). They belong to the workspace and are the same for every session in it.
 - **Machine settings** belong to the person, not the project ([Kept per machine](#kept-per-machine-not-in-the-record)).
 - **Environment variables** hold for one run ([Environment variables](#environment-variables)).
+- **A session's areas** are no key of the file: they live in the record, on the session's row ([`sessions`](TRAJECTORY.md#sessions)), though `settings_set` takes them as `session_areas`.
 
 ## Project settings live in a config file
 

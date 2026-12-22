@@ -401,9 +401,11 @@ class SessionStart {
       const head = frozen === "" ? "" : `${frozen}\n\n`;
       // The same git readers as feature_list's order, so the start and `tmb feature order` agree on each tip.
       const tipOf = memoisedTipOf(opened.store, featureTipReader(opened.store, projectDir), baseHeldReader(opened.store, projectDir));
-      const missingAt = missingRequiredSection(opened.store);
+      // By the host's session id, so a compaction, a resume and a restart keep the session's areas.
+      const areas = session === null ? [] : (opened.store.getSession(session)?.areas ?? []);
+      const missingAt = missingRequiredSection(opened.store, areas);
       const missing = (size: number) => (missingAt(size) === "" ? "" : `\n\n${missingAt(size)}`);
-      return sizes.map((size) => `${head}${openWork(opened.store, size.work, tipOf)}${missing(size.work)}${changed}${ended}${behind}${settings}${projectMapSection(projectDir, opened.store, size.dirs)}${told}`);
+      return sizes.map((size) => `${head}${openWork(opened.store, size.work, tipOf, areas)}${missing(size.work)}${changed}${ended}${behind}${settings}${projectMapSection(projectDir, opened.store, size.dirs)}${told}`);
     } catch (error) {
       return [`tmb could not read the record: ${oneLine(error)}`];
     } finally {

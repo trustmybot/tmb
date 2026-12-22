@@ -217,7 +217,7 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   session: {
     table: "sessions",
     columns: ["host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "cost", "tmb_version"],
-    updatable: ["ended_at", "cost"],
+    updatable: ["ended_at", "cost", "areas"],
     hasUpdatedAt: true,
     searchable: false,
   },

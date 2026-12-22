@@ -154,6 +154,8 @@ When a planner's session starts and the base branch, the branching strategy or t
 | `settings_answer` | Stores your answers, all or none |
 | `settings_get`, `settings_set` | Read the settings and what tmb found; set one, the planner's alone |
 
+With several sessions at work, you can give one an area in your own words, such as "you own Dashboard". The planner records it with `settings_set` as `session_areas`, a list of labels such as `["area/dashboard"]`; it replaces that session's list, and `[]` gives the areas up. That session's start then lists those areas' open issues first, and keeps them through a compaction, a resume and a restart. A session after `/clear` is new and owns none. It is refused for a label no list holds and no issue carries, and in an unattended run. `settings_get` shows `session_areas` when the session owns some.
+
 The checks tmb finds in a project, to suggest: the `lint`, `typecheck` and `test` scripts of `package.json`, run with bun, npm, pnpm or yarn as the lockfile shows; `pytest` for a Python project; `cargo test` for Rust; `go test ./...` for Go. The base branch it suggests is the one origin names as its default, else the current branch, else `main`. For each role's model it suggests the pair recommended for your host: in Claude Code, Opus at medium effort for both.
 
 ### Changing the branching strategy is yours

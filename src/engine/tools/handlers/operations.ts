@@ -681,7 +681,7 @@ export class IssueService {
    * repo: that repo's own list, else the default, with that repo's code-graph areas as the area labels while the list
    * names none. `area/tests` is always one, as tests is built in, even before the first index.
    */
-  private labelList(repo: GraphRepo): LabelList {
+  labelList(repo: GraphRepo): LabelList {
     const { list } = labelListInForce(readSettings(this.store), "name" in repo ? repo.name : this.issueRepoName(repo.id));
     return withGraphAreas(list, () => {
       const areas: AreaOfGraph[] = this.readGraph(repo, (db) => listAreas(db).map(({ name, purpose }) => ({ name, purpose })), []);

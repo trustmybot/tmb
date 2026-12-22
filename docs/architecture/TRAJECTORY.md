@@ -780,7 +780,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `ended_at` | TEXT | nullable | NULL while active. A resume clears it |
 | `cost` | TEXT | nullable | Tokens per model, the session's own, without its runs', updated on prompt submission and at end, or at each turn's end on Antigravity. NULL until usage is read |
 | `tmb_version` | TEXT | NOT NULL | The tmb program that served it |
-| `areas` | TEXT | nullable | A JSON list of the labels of the areas the session owns. Nothing writes it yet |
+| `areas` | TEXT | nullable | A JSON list of the labels of the areas the session owns, replaced by `settings_set`'s `session_areas` on the Human's word, as an updated event. NULL or empty when it owns none. The session start of a session that owns some lists their open issues first |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
 - **Example.** One session plans and a second session reviews. That is two rows with two roles, in one record.
