@@ -84,7 +84,8 @@ export type CheckRunEnd = { endedAt?: string; result: string; commands: unknown[
 
 /**
  * Which runs a list holds: ended ones; running ones, with no end and a task that is still open or
- * no task; or stale ones, every run with no end, the ones a session start and tmb doctor name.
+ * no task; or stale ones, every run with no end. A session start and tmb doctor name only those of them
+ * past their role's threshold (session/stalled-runs.ts).
  */
 export const RUN_STATES = ["running", "ended", "stale"] as const;
 export type RunState = (typeof RUN_STATES)[number];
@@ -102,7 +103,7 @@ export type MeasureGaps = { ended: number; runs: number; noStop: number; noUsage
 
 /**
  * A run that never ended: a start and no end. Still running or stalled; session/stalled-runs.ts judges which.
- * The one rule a session start, tmb doctor and the run list's stale filter read.
+ * The run list's stale filter holds them all; a session start and tmb doctor start from the same rule.
  */
 const UNENDED = "runs.ended_at IS NULL";
 export type NewRun = {
