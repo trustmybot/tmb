@@ -2,7 +2,7 @@
 // project's wiring names its program, and the record keeps the version that last wired it; when a
 // session starts under the wired program at another version, newer or older, tmb redoes init's wiring for each host the
 // project is set up for, and git's push hook. That wiring replaces only what tmb wrote and leaves
-// the Human's own entries alone; it asks nothing and changes no setting. It never waits for a task or
+// the Human's own entries alone, and stays where it is when a host's init would move it; it asks nothing and changes no setting. It never waits for a task or
 // a run, leaves a project tied to another program to the Human's `tmb init`, and never fails the
 // session: it says what failed and names `tmb init`. A file of tmb's the Human edited is kept as
 // theirs, never counted as a change, and named in the conflict log, as init does (trustmybot/tmb#461).
@@ -76,7 +76,7 @@ export function refreshProject(options: RefreshOptions): string | null {
   const { from } = plan;
   const span = `from ${program.name} ${from.version} to ${program.version}`;
   try {
-    const lines = plan.hosts.flatMap((adapter) => adapter.setup(projectDir, tmbCommand));
+    const lines = plan.hosts.flatMap((adapter) => adapter.refresh?.(projectDir, tmbCommand) ?? adapter.setup(projectDir, tmbCommand));
     writeConflictLog(projectDir, plan.hosts.flatMap((adapter) => adapter.conflicts?.(projectDir) ?? []));
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) throw new Error(opened.error.message);

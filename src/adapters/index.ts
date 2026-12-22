@@ -28,7 +28,7 @@ export function activityProbeOf(adapters: readonly HostAdapter[]): ActivityProbe
   return (host, target) => adapters.find((adapter) => adapter.id === host)?.lastActivity?.(target) ?? null;
 }
 
-export type { AskHuman, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, SessionTextLimit } from "./host-adapter.ts";
+export type { AskHuman, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, MachineWiring, SessionTextLimit } from "./host-adapter.ts";
 // The log of the files of tmb's the Human edited, which init and the session-start refresh write and the session start reads.
 export { CONFLICT_LOG_SHOWN, conflictLogLine, readConflictLog, writeConflictLog } from "./common/index.ts";
 export { applyTmbFiles, refreshTmbFiles } from "./git-files.ts";

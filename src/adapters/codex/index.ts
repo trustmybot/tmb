@@ -1,19 +1,20 @@
 // The Codex adapter: one class over small collaborators, each owning one of the host's files or
-// formats. Its names, paths and keys are in host.ts. It wires tmb's tool server and hooks, and writes
-// tmb's subagent roles to .codex/agents and its skills to .agents/skills.
+// formats. Its names, paths and keys are in host.ts. It wires tmb's tool server and hooks in the user's
+// Codex folder, once for all projects, and writes tmb's subagent roles to the project's .codex/agents and its skills to .agents/skills.
 import { existsSync, readdirSync, rmdirSync } from "node:fs";
 import path from "node:path";
-import { type ActivityTarget, type ProjectSkillHost, projectSubagentRoles, registerHostModels, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
+import { type ActivityTarget, type ProjectSkillHost, projectSubagentRoles, registerHostModels, releaseFromGit, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
-import type { HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, SessionListenerHooks } from "../host-adapter.ts";
+import type { HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, MachineWiring, SessionListenerHooks } from "../host-adapter.ts";
 import { lastActivityOf } from "./activity.ts";
 import { CodexConfigFile } from "./config-toml.ts";
-import { readCreated, recordCreated } from "./created-marker.ts";
+import { clearCreated, forgetWiringFiles, readCreated, recordCreated } from "./created-marker.ts";
 import { CODEX_EVENTS, CodexHookTranslator, sessionIdOfMeta } from "./hook.ts";
 import { CodexHooksFile, type HookName } from "./hooks-json.ts";
 import { CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, LISTENER_LEASE_MS, MARKERS, RECONNECT_TOOL_SERVER, spawnNameOf } from "./host.ts";
 import { CodexRoleFiles } from "./role-files.ts";
-import { sandboxWritableRootsToml } from "./sandbox.ts";
+import { sandboxChange } from "./sandbox.ts";
+import { hooksNamed, UserWideWiring } from "./user-wide.ts";
 
 // A role's model on this host is one Codex knows: a pair naming another is refused where it is read or written.
 registerHostModels(HOST_ID, { knownModels: CODEX_MODELS });
@@ -23,6 +24,8 @@ export const SKILL_FILE_MARK = new TmbMark({ opening: ["---"], current: MARKERS.
 
 /** What the adapter is made of; each part is passed in, so a test can hand in its own. */
 export type CodexParts = {
+  readonly userWide: UserWideWiring;
+  /** The project's own config and hooks files, where an earlier build kept the wiring. */
   readonly toolServer: CodexConfigFile;
   readonly hooksFile: CodexHooksFile;
   readonly hooks: CodexHookTranslator;
@@ -33,6 +36,7 @@ export type CodexParts = {
 /** The parts as tmb ships them. */
 export function defaultParts(): CodexParts {
   return {
+    userWide: new UserWideWiring(),
     toolServer: new CodexConfigFile(),
     hooksFile: new CodexHooksFile(),
     hooks: new CodexHookTranslator(),
@@ -49,8 +53,6 @@ const SESSION_LISTENER = {
   stop: ["session-end"],
   leaseMs: LISTENER_LEASE_MS,
 } as const satisfies { start: readonly HookName[]; renew: readonly HookName[]; stop: readonly HookName[]; leaseMs: number };
-
-const hooksNamed = (events: readonly string[]) => `the ${listed(events)} hook${events.length > 1 ? "s" : ""}`;
 
 export class CodexAdapter implements HostAdapter {
   readonly id = HOST_ID;
@@ -82,26 +84,96 @@ export class CodexAdapter implements HostAdapter {
     return detectProgram(HOST_COMMAND, searchPath);
   }
 
+  /**
+   * Wires the project through tmb's one entry in the user's Codex folder, and takes the wiring an earlier
+   * build left out of the project's own files: Codex runs the hooks of every file, so both would run each hook twice.
+   */
   setup(projectDir: string, tmbCommand: readonly string[], given?: readonly SubagentRole[]): string[] {
+    const { userWide, toolServer, hooksFile } = this.parts;
+    // Every file is read before the first write, so one tmb cannot read leaves all of them as they are.
+    userWide.check();
+    toolServer.check(projectDir);
+    hooksFile.check(projectDir);
     const lines = setUpRecord(projectDir);
     // Read once the record is set up, so a record tmb cannot read is refused as one.
     const roles = given ?? projectSubagentRoles(projectDir, HOST_ID);
-    const server = this.parts.toolServer.register(projectDir, tmbCommand);
-    const configFile = shown(projectDir, server.file);
-    if (!server.changed) lines.push(`${configFile} already registers the tmb tool server; nothing to add.`);
-    else lines.push(server.created ? `Created ${configFile} with the tmb tool server.` : `Registered the tmb tool server in ${configFile}.`);
-
-    const hooks = this.parts.hooksFile.install(projectDir, tmbCommand);
-    const hooksFile = shown(projectDir, hooks.file);
-    if (hooks.hooksAdded.length === 0) lines.push(`${hooksFile} already wires tmb's hooks; nothing to add.`);
-    else lines.push(hooks.created ? `Created ${hooksFile} with ${hooksNamed(hooks.hooksAdded)}.` : `Added ${hooksNamed(hooks.hooksAdded)} to ${hooksFile}.`);
-
-    lines.push(...this.parts.roleFiles.setUp(projectDir, roles), ...this.writeSkills(projectDir), ...keepHostOutOfGit(projectDir, HOST_NAME, this.gitTargets(projectDir)));
+    lines.push(...userWide.register(projectDir, tmbCommand), ...this.moveOutOfProject(projectDir), ...this.writeProjectFiles(projectDir, roles));
     return lines;
   }
 
   /**
-   * What tmb keeps out of git: the config and hooks files when tmb made them, always; each agent file
+   * As setup, but moves nothing: wiring in the project's own files stays there. Codex runs no hook the
+   * Human has not reviewed, so hooks moved with no one watching would leave tmb's gates off, unsaid.
+   */
+  refresh(projectDir: string, tmbCommand: readonly string[]): string[] {
+    const { userWide, toolServer, hooksFile } = this.parts;
+    const lines = setUpRecord(projectDir);
+    const roles = projectSubagentRoles(projectDir, HOST_ID);
+    if (this.wiredInProject(projectDir)) {
+      toolServer.check(projectDir);
+      hooksFile.check(projectDir);
+      const server = toolServer.register(projectDir, tmbCommand);
+      const configFile = shown(projectDir, server.file);
+      if (!server.changed) lines.push(`${configFile} already registers the tmb tool server; nothing to add.`);
+      else lines.push(server.created ? `Created ${configFile} with the tmb tool server.` : `Registered the tmb tool server in ${configFile}.`);
+      const hooks = hooksFile.install(projectDir, tmbCommand);
+      const file = shown(projectDir, hooks.file);
+      if (hooks.hooksAdded.length === 0) lines.push(`${file} already wires tmb's hooks; nothing to add.`);
+      else lines.push(hooks.created ? `Created ${file} with ${hooksNamed(hooks.hooksAdded)}.` : `Added ${hooksNamed(hooks.hooksAdded)} to ${file}.`);
+    } else if (userWide.lists(projectDir) && userWide.wires(projectDir)) {
+      lines.push(...userWide.register(projectDir, tmbCommand));
+    }
+    lines.push(...this.writeProjectFiles(projectDir, roles));
+    return lines;
+  }
+
+  /** Whether the project's own .codex files hold any of tmb's wiring; never when that folder is the user's Codex folder too. */
+  private wiredInProject(projectDir: string): boolean {
+    const { userWide, toolServer, hooksFile } = this.parts;
+    return !userWide.isInside(projectDir) && (toolServer.registers(projectDir) || hooksFile.wiresTmb(projectDir));
+  }
+
+  /** A project not on the user-wide entry, or with wiring in its own files too, is set up again by a plain init. */
+  needsSetup(projectDir: string): boolean {
+    return !this.parts.userWide.wires(projectDir) || this.wiredInProject(projectDir);
+  }
+
+  /** Takes tmb's table and hooks out of the project's own files, which then show to git again unless tmb deleted them. */
+  private moveOutOfProject(projectDir: string): string[] {
+    const { userWide, toolServer, hooksFile } = this.parts;
+    const lines: string[] = [];
+    if (!userWide.isInside(projectDir)) {
+      const committed: string[] = [];
+      const hooks = hooksFile.takeOut(projectDir);
+      const hooksShown = shown(projectDir, hooks.file);
+      if (hooks.hooksRemoved.length > 0) lines.push(hooks.fileDeleted ? `Removed tmb's earlier hooks and the now-empty ${hooksShown}.` : `Removed tmb's earlier hooks from ${hooksShown}.`);
+      if (hooks.heldByGit) committed.push(hooksShown);
+      const server = toolServer.takeOut(projectDir);
+      const configShown = shown(projectDir, server.file);
+      if (server.removed) lines.push(server.fileDeleted ? `Removed the earlier tmb tool server and the now-empty ${configShown}.` : `Removed the earlier tmb tool server from ${configShown}.`);
+      if (server.heldByGit) committed.push(configShown);
+      if (committed.length > 0) lines.push(`git holds tmb's wiring in ${listed(committed)}, so its removal shows in git status; commit it, or a new checkout runs tmb's hooks twice.`);
+    }
+    const made = readCreated(projectDir);
+    if (made.config || made.hooks) {
+      forgetWiringFiles(projectDir);
+      releaseFromGit(projectDir, [FILES.config, FILES.hooks].map((file) => ({ path: path.join(projectDir, file) })));
+    }
+    return lines;
+  }
+
+  /** Writes tmb's roles and skills into the project, records the .codex folder when that made it, and keeps them out of git. */
+  private writeProjectFiles(projectDir: string, roles: readonly SubagentRole[]): string[] {
+    const folder = path.join(projectDir, FILES.codexDir);
+    const existed = existsSync(folder);
+    const lines = this.parts.roleFiles.setUp(projectDir, roles);
+    if (!existed && existsSync(folder)) recordCreated(projectDir, { folder: true });
+    lines.push(...this.writeSkills(projectDir), ...keepHostOutOfGit(projectDir, HOST_NAME, this.gitTargets(projectDir)));
+    return lines;
+  }
+
+  /**
+   * What tmb keeps out of git: the project's own config and hooks files while they are an earlier build's of tmb's, always; each agent file
    * and skill folder of tmb's, unless tmb_files is shared; never the .codex or .agents folder, where the Human keeps their own files.
    */
   gitTargets(projectDir: string): HostGitTargets {
@@ -136,23 +208,32 @@ export class CodexAdapter implements HostAdapter {
     return [...roleFiles.conflicts(projectDir, projectSubagentRoles(projectDir, HOST_ID)), ...skillFiles.conflicts(projectDir, SKILLS)];
   }
 
-  /** tmb's agent and skill files, the config file, when it holds tmb's tool server, and the hooks file, when it wires tmb's hooks. */
+  /** tmb's agent and skill files, and the project's own config and hooks files while an earlier build's wiring is in them. */
   ownFiles(projectDir: string): string[] {
-    const { roleFiles, skillFiles } = this.parts;
+    const { userWide, roleFiles, skillFiles } = this.parts;
     const files = [...roleFiles.owned(projectDir), ...skillFiles.owned(projectDir)].map((file) => posixPath(path.relative(projectDir, file)));
+    if (userWide.isInside(projectDir)) return files;
     if (this.parts.toolServer.registers(projectDir)) files.push(FILES.configPosixPath);
     if (this.parts.hooksFile.wiresTmb(projectDir)) files.push(FILES.hooksPosixPath);
     return files;
   }
 
-  /** What `tmb doctor` finds missing or stale among tmb's agent and skill files, one line each. Reads only. */
+  /** What `tmb doctor` finds missing or stale among tmb's agent and skill files and in its user-wide entry, one line each. Reads only. */
   wiringGaps(projectDir: string): string[] {
-    const { roleFiles, skillFiles } = this.parts;
-    return [...roleFiles.gaps(projectDir, projectSubagentRoles(projectDir, HOST_ID)), ...skillFiles.gaps(projectDir, SKILLS)];
+    const { userWide, roleFiles, skillFiles } = this.parts;
+    const twice = !userWide.isInside(projectDir) && this.parts.hooksFile.wiresTmb(projectDir) && userWide.hooks.wiresTmb();
+    return [
+      ...userWide.gaps(projectDir),
+      ...(twice ? [`both ${FILES.hooks} and ${userWide.hooks.file} wire tmb's hooks, so Codex runs each of them twice here`] : []),
+      ...roleFiles.gaps(projectDir, projectSubagentRoles(projectDir, HOST_ID)),
+      ...skillFiles.gaps(projectDir, SKILLS),
+    ];
   }
 
   remove(projectDir: string): string[] {
-    const { roleFiles, skillFiles } = this.parts;
+    const { userWide, roleFiles, skillFiles, toolServer, hooksFile } = this.parts;
+    // A user's file tmb cannot read stops the removal before anything of the project's goes.
+    if (userWide.lists(projectDir)) userWide.check();
     // Read before the files and the marker go: what is tmb's is told by them.
     const kept = this.gitTargets(projectDir);
     const keptOut = [...kept.machine, ...kept.files];
@@ -163,36 +244,55 @@ export class CodexAdapter implements HostAdapter {
       rmdirSync(skillsRoot);
       lines.push(`Removed the now-empty ${FILES.skillsRoot}/ tmb created.`);
     }
-    // The hooks go first: the config's removal then deletes the folder tmb created, when left empty, and the marker.
-    const hooks = this.parts.hooksFile.remove(projectDir);
-    const hooksFile = shown(projectDir, hooks.file);
-    if (hooks.hooksRemoved.length > 0) {
-      lines.push(hooks.fileDeleted ? `Removed ${hooksNamed(hooks.hooksRemoved)} and the now-empty ${hooksFile}.` : `Removed ${hooksNamed(hooks.hooksRemoved)} from ${hooksFile}.`);
+    const released = userWide.release(projectDir);
+    lines.push(...released);
+    if (userWide.isInside(projectDir)) clearCreated(projectDir);
+    else {
+      // The hooks go first: the config's removal then deletes the folder tmb created, when left empty, and the marker.
+      const hooks = hooksFile.remove(projectDir);
+      const file = shown(projectDir, hooks.file);
+      if (hooks.hooksRemoved.length > 0) lines.push(hooks.fileDeleted ? `Removed ${hooksNamed(hooks.hooksRemoved)} and the now-empty ${file}.` : `Removed ${hooksNamed(hooks.hooksRemoved)} from ${file}.`);
+      const server = toolServer.unregister(projectDir);
+      const configFile = shown(projectDir, server.file);
+      if (server.removed) lines.push(server.fileDeleted ? `Removed the tmb tool server and the now-empty ${configFile}.` : `Removed the tmb tool server from ${configFile}.`);
+      else if (released.length === 0) lines.push(`No tmb tool server found in ${configFile}; nothing to remove.`);
+      if (server.folderDeleted) lines.push(`Removed the now-empty ${FILES.codexDir}/ tmb created.`);
     }
-    const server = this.parts.toolServer.unregister(projectDir);
-    const configFile = shown(projectDir, server.file);
-    if (!server.removed) lines.push(`No tmb tool server found in ${configFile}; nothing to remove.`);
-    else lines.push(server.fileDeleted ? `Removed the tmb tool server and the now-empty ${configFile}.` : `Removed the tmb tool server from ${configFile}.`);
-    if (server.folderDeleted) lines.push(`Removed the now-empty ${FILES.codexDir}/ tmb created.`);
     releaseHostFromGit(projectDir, keptOut);
     lines.push(...keptRecordLine(projectDir));
     return lines;
   }
 
+  machineWiring(): MachineWiring | null {
+    return this.parts.userWide.machineWiring();
+  }
+
+  removeMachineWiring(): string[] {
+    return this.parts.userWide.takeOut();
+  }
+
   /**
-   * Codex loads a project's config only in a folder the Human trusted, and runs its hooks only once they reviewed them.
+   * Codex loads a project's own .codex folder only once the Human trusted the project, and runs no hook they have not reviewed.
    * Its sandbox keeps `.git` read-only, so the Human grants a worker the folders a commit writes; tmb never writes that grant.
    */
   pendingSteps(projectDir: string): string[] {
+    const { userWide, toolServer } = this.parts;
+    const { config, hooks } = userWide;
+    const sandbox = sandboxChange(projectDir, config.file, config.settings(), toolServer.settings(projectDir));
     return [
       `Trust this folder in Codex: start \`${HOST_COMMAND}\` in ${projectDir} and trust it when it asks. Codex keeps trust per path, so each worktree is trusted on its own.`,
-      `Let Codex workers commit in their worktrees: add these lines to ${FILES.codexDir}/config.toml in ${projectDir}, because Codex keeps \`.git\` read-only and a worktree's commits write under the git common dir. tmb does not write them; loosening the sandbox is your call.\n${sandboxWritableRootsToml(projectDir)}`,
-      `Review the project's hooks in Codex and allow tmb's.`,
+      ...(sandbox === null
+        ? []
+        : [`Let Codex workers commit in their worktrees, because Codex keeps \`.git\` read-only and a worktree's commits write under the git common dir. tmb does not write this; loosening the sandbox is your call. To allow it, ${sandbox}`]),
+      `Review tmb's hooks in Codex and allow them: once on this machine, as every project shares the ones in ${hooks.file}, and again whenever they change. Codex runs none of them before.`,
     ];
   }
 
+  /** The command of the project's own files, else of the user-wide entry when its list names the project. */
   wiredCommand(projectDir: string): string[] | null {
-    return this.parts.toolServer.wiredCommand(projectDir);
+    const { userWide, toolServer } = this.parts;
+    const own = userWide.isInside(projectDir) ? null : toolServer.wiredCommand(projectDir);
+    return own ?? userWide.wiredCommand(projectDir);
   }
 
   /** Codex names the session of each tool call in its `_meta.sessionId`, the same id its hooks give as session_id. */

@@ -30,6 +30,10 @@ process.env.CLAUDE_CONFIG_DIR = path.join(claudeDir, "config");
 mkdirSync(process.env.CLAUDE_CONFIG_DIR);
 process.env.PATH = `${fakeClaudeFolder(claudeDir)}${path.delimiter}${process.env.PATH ?? ""}`;
 afterAll(() => rmSync(claudeDir, { recursive: true, force: true }));
+// Setting up Codex writes tmb's entry into the user's Codex folder, which holds the developer's own config.
+const codexHome = mkdtempSync(path.join(tmpdir(), "tmb-test-codex-"));
+process.env.CODEX_HOME = codexHome;
+afterAll(() => rmSync(codexHome, { recursive: true, force: true }));
 process.env.TMB_NO_FEEDBACK ??= "1";
 // A test run looks for a project's record only in the folder it names, never in its parents, so a
 // test started inside a real tmb project cannot reach that project's record (trustmybot/tmb#444).

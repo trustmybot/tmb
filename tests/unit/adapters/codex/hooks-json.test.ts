@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { adapter } from "../../../../src/adapters/codex/index.ts";
 import { CodexHooksFile, hookCommand, isTmbHookCommand } from "../../../../src/adapters/codex/hooks-json.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -98,6 +97,15 @@ describe("setup", () => {
     expect(read().hooks.Stop).toEqual([{ hooks: [{ type: "command", command: "notify.sh" }] }]);
   });
 
+  test("refuses a file whose event is not a list, or that is not JSON, naming it, and leaves it as it is", () => {
+    const text = writeHuman({ hooks: { SessionStart: "mine" } });
+    expect(() => hooksFile.install(project, COMMAND)).toThrow(`hooks.SessionStart in ${file()} is not a list`);
+    expect(readFileSync(file(), "utf8")).toBe(text);
+    writeFileSync(file(), "{ not json");
+    expect(() => hooksFile.install(project, COMMAND)).toThrow(`${file()} is not a JSON object`);
+    expect(readFileSync(file(), "utf8")).toBe("{ not json");
+  });
+
   test("refuses a file whose hooks are not an object, and leaves it as it is", () => {
     const text = writeHuman({ hooks: ["not", "an", "object"] });
     expect(() => hooksFile.install(project, COMMAND)).toThrow("hooks in");
@@ -139,24 +147,5 @@ describe("remove", () => {
     const text = writeHuman();
     expect(hooksFile.remove(project).hooksRemoved).toEqual([]);
     expect(readFileSync(file(), "utf8")).toBe(text);
-  });
-});
-
-describe("through the adapter", () => {
-  test("setup wires the hooks next to the tool server, and remove deletes both files and the folder tmb created", () => {
-    adapter.setup(project, COMMAND);
-    expect(read()).toEqual({ hooks: tmbHooks(COMMAND) });
-    expect(adapter.ownFiles(project)).toContain(".codex/hooks.json");
-    adapter.remove(project);
-    expect(existsSync(path.join(project, ".codex"))).toBe(false);
-    expect(existsSync(path.join(project, ".tmb", "codex-created.json"))).toBe(false);
-  });
-
-  test("a config tmb created again after its hooks keeps the hooks file in the marker, so remove still deletes it", () => {
-    adapter.setup(project, COMMAND);
-    rmSync(path.join(project, ".codex", "config.toml"));
-    adapter.setup(project, COMMAND);
-    adapter.remove(project);
-    expect(existsSync(path.join(project, ".codex"))).toBe(false);
   });
 });

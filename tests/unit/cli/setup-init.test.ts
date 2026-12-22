@@ -37,6 +37,24 @@ describe("choosing the host", () => {
     expect(readFileSync(path.join(project, ".tmb", "config.toml"), "utf8")).toContain('a = "planner"');
   });
 
+  test("a set-up host whose wiring is not where setup puts it is set up again, beside a new host, and keeps its role", async () => {
+    await init({ adapters: [A] });
+    writeSettings(project, { host_roles: { a: "reviewer" } });
+    const moved = { ...A, needsSetup: () => true };
+    setUpWith.length = 0;
+    output.length = 0;
+    await init({ adapters: [moved] });
+    expect(output[0]).toBe("Host A is set up here, but not wired where this tmb wires it; setting it up again.");
+    expect(setUpWith).toEqual(["a"]);
+    output.length = 0;
+    await init({ adapters: [moved, B] });
+    expect(output[0]).toBe("Host A is set up here, but not wired where this tmb wires it; setting it up again and adding Host B.");
+    expect(settings().host_roles).toEqual({ a: "reviewer", b: "planner" });
+    output.length = 0;
+    await init({ adapters: [{ ...A, needsSetup: () => false }, B] });
+    expect(output[0]).toContain("already set up here; nothing to add");
+  });
+
   test("with several installed, never asks: sets up each, the stored host first, and names --host", async () => {
     await init({ adapters: [A, B] });
     expect(output[0]).toBe("Several hosts are installed (Host A and Host B); setting tmb up for each. Pass --host to set up one.");

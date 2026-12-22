@@ -1,17 +1,13 @@
 // The project's .mcp.json, where Claude Code finds project-scoped tool servers. tmb adds its
 // own entry only in a folder in no git work tree, takes it out anywhere, and never touches another server's.
-import { spawnSync } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { withoutHandOverVariables } from "../../engine/index.ts";
-import { deleteFile, isObject, type JsonObject, readJsonObject, writeJsonObject } from "../common/index.ts";
+import { deleteFile, gitVersionOf, isObject, type JsonObject, readJsonObject, writeJsonObject } from "../common/index.ts";
 import { FILES, HOST_ID, SERVER_KEY } from "./host.ts";
 
 /** The words tmb's entry puts after the tmb command: its tool server for this host. */
 export const SERVER_WORDS = ["mcp", "--host", HOST_ID] as const;
-
-const GIT_TIMEOUT_MS = 10_000;
 
 /** The command that starts the tool server: the tmb command, then its tool server for this host. */
 export function serverCommand(tmbCommand: readonly string[]): string[] {
@@ -100,7 +96,7 @@ export class McpJsonFile {
         config.mcpServers = servers;
         result.removed = true;
         const nowEmpty = Object.keys(servers).length === 0 && Object.keys(config).length === 1;
-        const held = this.gitVersion(projectDir);
+        const held = gitVersionOf(projectDir, FILES.mcpJson);
         const heldConfig = objectIn(held);
         if (held !== null && heldConfig !== null && isDeepStrictEqual(withoutEmptyServers(heldConfig), withoutEmptyServers(config))) {
           writeFileSync(file, held);
@@ -123,18 +119,9 @@ export class McpJsonFile {
     return isObject(entry) ? entry : null;
   }
 
-  /**
-   * The .mcp.json git holds for the project, as a checkout would write it: the one staged, which
-   * git status compares the file with. Null when git holds none.
-   */
-  private gitVersion(projectDir: string): Buffer | null {
-    const result = spawnSync("git", ["cat-file", "--filters", `:./${FILES.mcpJson}`], { cwd: projectDir, timeout: GIT_TIMEOUT_MS, env: withoutHandOverVariables(process.env) });
-    return result.error || result.status !== 0 ? null : result.stdout;
-  }
-
   /** Whether the .mcp.json git holds has a tmb entry of its own, so taking it out would show as a change. Reads only. */
   heldByGit(projectDir: string): boolean {
-    const servers = objectIn(this.gitVersion(projectDir))?.mcpServers;
+    const servers = objectIn(gitVersionOf(projectDir, FILES.mcpJson))?.mcpServers;
     return isObject(servers) && Object.hasOwn(servers, SERVER_KEY);
   }
 }

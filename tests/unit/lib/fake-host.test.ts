@@ -46,6 +46,10 @@ describe("the test setup", () => {
     expect(readFileSync(Bun.which("claude", { PATH: process.env.PATH! })!, "utf8")).toContain("fake-claude.ts");
     expect(process.env.CLAUDE_CONFIG_DIR).toStartWith(path.join(tmpdir(), "tmb-test-claude-"));
   });
+
+  test("gives Codex a folder of the tests' own", () => {
+    expect(process.env.CODEX_HOME).toStartWith(path.join(tmpdir(), "tmb-test-codex-"));
+  });
 });
 
 describe("antigravityNotInstalledFolder", () => {

@@ -242,7 +242,7 @@ export class InitRun extends SetupRun {
   /**
    * The hosts init wires: the one --host names, else every supported host installed, the first one
    * in host_roles first and the rest in adapter order. On a project whose host_roles is set, without --host, only the
-   * installed supported hosts not yet in host_roles, or all installed hosts on a program change. A host
+   * installed supported hosts not yet in host_roles or whose wiring is not where setup puts it, or all installed hosts on a program change. A host
    * that is installed but not supported is skipped, unnamed. Never asks.
    */
   private chooseHosts(storedRoles: Readonly<Record<string, HostRole>> | null, switching: boolean): readonly HostAdapter[] {
@@ -271,6 +271,11 @@ export class InitRun extends SetupRun {
     const wired = storedRoles === null ? [] : installed.filter((adapter) => storedRoles[adapter.id] !== undefined);
     if (wired.length > 0) {
       const added = installed.filter((adapter) => !wired.includes(adapter));
+      const again = wired.filter((adapter) => adapter.needsSetup?.(this.projectDir) === true);
+      if (again.length > 0) {
+        out(`${listed(again.map((adapter) => adapter.name))} ${again.length === 1 ? "is" : "are"} set up here, but not wired where this tmb wires it; setting it up again${added.length === 0 ? "" : ` and adding ${listed(added.map((adapter) => adapter.name))}`}.`);
+        return installed.filter((adapter) => again.includes(adapter) || added.includes(adapter));
+      }
       const kept = listed(wired.map((adapter) => adapter.name));
       if (added.length === 0) {
         out(`${kept} ${wired.length === 1 ? "is" : "are"} already set up here; nothing to add. Pass --host to set one up again.`);

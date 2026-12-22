@@ -54,7 +54,7 @@ Setup that more than one test needs lives once in [tests/lib](lib/), and a test 
 | [tmb-processes.ts](lib/tmb-processes.ts) | tmb, its tool server and its hooks run as separate processes on a prepared project |
 | [fake-host.ts](lib/fake-host.ts), [fake-gh.ts](lib/fake-gh.ts), [github-stand-in.ts](lib/github-stand-in.ts) | A fake Claude Code on PATH, which keeps the tool servers added through it in the folder `CLAUDE_CONFIG_DIR` names, a fake `gh` that logs its calls, and a stand-in for GitHub's API |
 | [as-human.ts](lib/as-human.ts), [human-terminal.ts](lib/human-terminal.ts) | A step only the Human may take, run on a pseudo-terminal |
-| [isolate-state.ts](lib/isolate-state.ts) | Each test run's own state folder and Claude Code config folder, removed after the run, and the fake Claude Code first on PATH |
+| [isolate-state.ts](lib/isolate-state.ts) | Each test run's own state folder, Claude Code config folder and Codex folder, removed after the run, and the fake Claude Code first on PATH |
 | [driver.ts](lib/driver.ts) | The plain scripts' shared runner ([below](#rules-for-every-test)) |
 | [pinned-tools.ts](lib/pinned-tools.ts) | The language tools at their pins |
 

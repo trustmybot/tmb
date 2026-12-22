@@ -52,6 +52,7 @@ const homeEnv = withEnv({
   HOME: home,
   ZDOTDIR: undefined,
   CLAUDE_CONFIG_DIR: home,
+  CODEX_HOME: path.join(home, ".codex"),
   ...(IS_WINDOWS ? { USERPROFILE: home, LOCALAPPDATA: path.join(home, "AppData", "Local") } : {}),
 });
 

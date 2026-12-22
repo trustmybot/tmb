@@ -36,7 +36,7 @@ const BINARY = [process.execPath, "tmb"];
 
 const HOSTS: [string, HostAdapter, string[]][] = [
   ["claude-code", claudeCode, ["/.claude/settings.local.json", "/.claude/agents/worker.md"]],
-  ["codex", codex, ["/.codex/config.toml", "/.codex/agents/worker.toml"]],
+  ["codex", codex, ["/.codex/agents/reviewer.toml", "/.codex/agents/worker.toml"]],
   ["antigravity", antigravity, ["/.agents/mcp_config.json", "/.agents/agents/worker.md"]],
 ];
 
