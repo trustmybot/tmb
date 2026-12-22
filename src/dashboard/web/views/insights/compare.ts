@@ -67,6 +67,7 @@ function signedAmount(amount: number, scale: 'percent' | 'points'): string {
 }
 
 export const TOO_FEW = 'too few to compare';
+export const NO_CLEAR_DIFFERENCE = 'no clear difference';
 
 /** What a value rests on, in words, a token measure's runs and main sessions told apart. */
 export function valueBasis(value: ComparedValue, basis: ComparedMeasure['basis'], minSample: number): string {
@@ -88,6 +89,7 @@ export function changeLook(change: MeasureChange): ChangeLook {
   if (change.kind === 'no_baseline') return { amount: '', word: 'no baseline', arrow: 'none' };
   if (change.kind === 'no_data') return { amount: '', word: 'no data in Period 2', arrow: 'none' };
   if (change.kind === 'too_few') return { amount: '', word: TOO_FEW, arrow: 'none' };
+  if (change.kind === 'no_clear_difference') return { amount: '', word: NO_CLEAR_DIFFERENCE, arrow: 'none' };
   return { amount: signedAmount(change.amount, change.scale), word: change.word, arrow: change.direction };
 }
 

@@ -1,10 +1,10 @@
 // Each Insights read's answer as the props its charts draw, with the rows of each card's table and
 // CSV, the finding in words, and the not-measured count. The reads compute every statistic; these
 // only pick, order, sum for a total and name.
-import type { BasisWords, DurationSpread, Granularity, InsightChecks, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, ModelTokens, Spread, StopCause, TimeBucket, TokenCounts, TokenSpread, WaitingGroup, WaitingItem } from '../../api/index.ts';
+import type { BasisWords, DurationSpread, Granularity, InsightChecks, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, Interval, ModelTokens, Spread, StopCause, TimeBucket, TokenCounts, TokenSpread, WaitingGroup, WaitingItem } from '../../api/index.ts';
 import { hrefFor, statusLook } from '../../shared/index.ts';
 import { type BarListItem, type ChartTable, type ColumnCategory, foldSeries, type HistogramBucket, type LegendEntry, type Series, type StackedSegment, type StatusSeries } from '../../ui/index.ts';
-import { bucketCell, bucketName, bucketPhrase, dayLabel, durationWords, exactCount, fewUnits, GRANULARITY_NAME, measuredUnitWords, measuredWords, percentileBasis, percentWords, plural, sampleWords, shortCount, type UnitCounts, unitWords } from './format.ts';
+import { bucketCell, bucketName, bucketPhrase, dayLabel, durationWords, exactCount, fewUnits, GRANULARITY_NAME, intervalWords, measuredUnitWords, measuredWords, percentileBasis, percentWords, plural, sampleWords, shortCount, type UnitCounts, unitWords } from './format.ts';
 import { sessionsLeftOutWords } from './filters.ts';
 import { type InsightPeriod, periodPhrase } from './period.ts';
 
@@ -44,9 +44,17 @@ export interface HistogramModel extends CardModel {
   markers: { label: string; value: number }[];
 }
 
+/** A rate as a RateTile draws it. */
+interface TileRate {
+  numerator: number;
+  denominator: number;
+  few?: string;
+  interval?: string;
+}
+
 export interface RatesModel extends CardModel {
-  firstPass: { numerator: number; denominator: number; few?: string };
-  checks: { numerator: number; denominator: number; few?: string };
+  firstPass: TileRate;
+  checks: TileRate;
 }
 
 export const noDataText = (period: InsightPeriod) => `No data ${periodPhrase(period)}`;
@@ -316,10 +324,14 @@ export const RATE_WORDS = {
   checks: { title: 'Check pass rate', of: 'check runs', did: 'passed' },
 } as const;
 
+const tileInterval = (interval: Interval | null) => (interval === null ? {} : { interval: intervalWords(interval) });
+/** A table's cell for a rate's interval. */
+export const intervalCell = (interval: Interval | null) => (interval === null ? 'not measured' : `${percentWords(interval.low)} to ${percentWords(interval.high)}`);
+
 export function qualityRates(read: InsightQuality): RatesModel {
   const fewWords = (count: number, basis: BasisWords) => (count > 0 && count < read.minSample ? { few: basis.few } : {});
-  const firstPass = { numerator: read.passedFirst, denominator: read.reviewed, ...fewWords(read.reviewed, REVIEWED_THINGS) };
-  const checks = { numerator: read.checksPassed, denominator: read.checkRuns, ...fewWords(read.checkRuns, CHECK_RUNS) };
+  const firstPass = { numerator: read.passedFirst, denominator: read.reviewed, ...fewWords(read.reviewed, REVIEWED_THINGS), ...tileInterval(read.intervals.firstPass) };
+  const checks = { numerator: read.checksPassed, denominator: read.checkRuns, ...fewWords(read.checkRuns, CHECK_RUNS), ...tileInterval(read.intervals.checkPass) };
   const words = (rate: number | null, title: string) => (rate === null ? `${title} not measured` : `${title} ${percentWords(rate)}`);
   return {
     firstPass,
@@ -327,10 +339,10 @@ export function qualityRates(read: InsightQuality): RatesModel {
     empty: read.reviewed === 0 && read.checkRuns === 0,
     label: `${words(read.firstPassRate, RATE_WORDS.firstPass.title)}; ${words(read.checkPassRate, RATE_WORDS.checks.title).toLowerCase()}.`,
     table: {
-      columns: ['Rate', 'Passed', 'Of', 'Percent'],
+      columns: ['Rate', 'Passed', 'Of', 'Percent', '95% interval'],
       rows: [
-        [RATE_WORDS.firstPass.title, read.passedFirst, read.reviewed, read.firstPassRate === null ? 'not measured' : percentWords(read.firstPassRate)],
-        [RATE_WORDS.checks.title, read.checksPassed, read.checkRuns, read.checkPassRate === null ? 'not measured' : percentWords(read.checkPassRate)],
+        [RATE_WORDS.firstPass.title, read.passedFirst, read.reviewed, read.firstPassRate === null ? 'not measured' : percentWords(read.firstPassRate), intervalCell(read.intervals.firstPass)],
+        [RATE_WORDS.checks.title, read.checksPassed, read.checkRuns, read.checkPassRate === null ? 'not measured' : percentWords(read.checkPassRate), intervalCell(read.intervals.checkPass)],
       ],
     },
     basis: `${measuredWords(read.reviewed, REVIEWED_THINGS, read.minSample)}; ${measuredWords(read.checkRuns, CHECK_RUNS, read.minSample)}`,
@@ -339,7 +351,7 @@ export function qualityRates(read: InsightQuality): RatesModel {
 }
 
 export interface FirstChecksModel extends StackedModel {
-  rate: { numerator: number; denominator: number; few?: string };
+  rate: TileRate;
 }
 
 export const FIRST_CHECK_WORDS = { title: 'First-time pass rate', of: 'tasks', did: 'passed their first check run' } as const;
@@ -360,7 +372,7 @@ export function firstChecks(read: InsightQuality): FirstChecksModel {
     { series: FIRST_CHECK_SERIES.failedSetup, value: failedSetup },
   ];
   return {
-    rate: { numerator: passed, denominator: tasks, ...(tasks > 0 && tasks < read.minSample ? { few: TOO_FEW } : {}) },
+    rate: { numerator: passed, denominator: tasks, ...(tasks > 0 && tasks < read.minSample ? { few: TOO_FEW } : {}), ...tileInterval(read.intervals.firstChecks) },
     segments,
     empty: tasks === 0,
     label: tasks === 0 ? 'No task has a first check run' : `${exactCount(passed)} of ${plural(tasks, 'task')} passed the first check run; ${exactCount(failedWork)} failed on the work and ${exactCount(failedSetup)} on setup.`,
@@ -381,7 +393,7 @@ export function reviewsPassed(read: InsightQuality): StackedModel {
     empty: total === 0,
     label: total === 0 ? 'No review verdicts' : `${percentWords(pass / total)} of reviews passed: ${exactCount(pass)} of ${plural(total, 'review')} passed and ${exactCount(fail)} failed.`,
     table: { columns: ['Verdict', 'Reviews'], rows: [['pass', pass], ['fail', fail]] },
-    basis: measuredWords(total, REVIEWS, read.minSample),
+    basis: `${measuredWords(total, REVIEWS, read.minSample)}${read.intervals.reviewsPassed === null ? '' : `; ${percentWords(pass / total)} passed, ${intervalWords(read.intervals.reviewsPassed)}`}`,
   };
 }
 

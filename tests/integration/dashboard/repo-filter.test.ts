@@ -172,6 +172,7 @@ describe("without a repo", () => {
     expect(await read<Row>("insights/quality")).toMatchObject({ reviewed: 2 });
     expect(await read<Row>("insights/work-mix")).toMatchObject({ taskRuns: { runs: 2, issues: 2 } });
     expect(await read<Row>("insights/models")).toMatchObject({ runs: 2 });
+    expect(await read<Row>("insights/prompts")).toMatchObject({ runs: 2 });
   });
 
   test("an empty repo parameter reads every repo", async () => {
@@ -179,7 +180,7 @@ describe("without a repo", () => {
   });
 });
 
-const INSIGHTS = ["tokens", "time", "quality", "throughput", "tools", "outcomes", "checks", "work-mix", "models"].map((read) => `insights/${read}`);
+const INSIGHTS = ["tokens", "time", "quality", "throughput", "tools", "outcomes", "checks", "work-mix", "models", "prompts"].map((read) => `insights/${read}`);
 
 test("a repo the workspace does not have is refused, with its repos named", async () => {
   for (const route of ["issues", "tasks", "features", "runs", "checks", "gate-decisions", "summary", "needs-attention", "live-activity", "run-measures/sessions", "run-measures/days", ...INSIGHTS]) {

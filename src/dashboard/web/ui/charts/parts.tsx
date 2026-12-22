@@ -243,6 +243,8 @@ export interface MarkProps {
   /** What pressing the mark does, when it opens no page. */
   onOpen?: () => void;
   tip: Omit<Tip, 'text'>;
+  /** -1 for a mark the arrow keys reach, in a chart of too many for a tab stop each. */
+  tabIndex?: 0 | -1;
   onShow: (tip: Tip) => void;
   onHide: () => void;
   children: ReactNode;
@@ -252,9 +254,9 @@ export interface MarkProps {
 const MARK_CLASS = 'outline-none [&:focus-visible>rect]:stroke-(--tmb-chart-marker) [&:focus-visible>rect]:[stroke-width:2] [&:focus-visible>path[data-shape]]:stroke-(--tmb-chart-marker) [&:focus-visible>path[data-shape]]:[stroke-width:2]';
 
 /** A focusable area of a chart, a link, a button or neither, showing its tooltip on focus and hover. */
-export function Mark({ words, href, onOpen, tip, onShow, onHide, children }: MarkProps) {
+export function Mark({ words, href, onOpen, tip, tabIndex = 0, onShow, onHide, children }: MarkProps) {
   const show = () => onShow({ ...tip, text: words });
-  const shared = { 'data-mark': '', 'aria-label': words, tabIndex: 0, onFocus: show, onBlur: onHide, onMouseEnter: show, onMouseLeave: onHide };
+  const shared = { 'data-mark': '', 'aria-label': words, tabIndex, onFocus: show, onBlur: onHide, onMouseEnter: show, onMouseLeave: onHide };
   if (href !== undefined) {
     return (
       <a href={href} {...shared} className={`cursor-pointer ${MARK_CLASS}`}>

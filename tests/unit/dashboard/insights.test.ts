@@ -1,7 +1,7 @@
 // The Insights page's numbers (dashboard-charts-design, "Server"): nearest-rank percentiles, the
 // histogram buckets, the period's days and its parser, the filters, and the top tools, computed in one place on the server.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { backlogOf, CHANGE_THRESHOLDS, heatStepOf, heatSteps, labelGroupOf, TOP_ISSUES, type WorkIssue, workMixOf, type WorkRun, COMPARE_MEASURES, comparedChange, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, highPercentile, MIN_SAMPLE, modelChangesOf, type ModelRun, modelsMixOf, PERCENTILE_FLOOR, slotsOf, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, summaryOf, timeBuckets, topWithOther, upperFarFence, vendorAndFamilyOf, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
+import { bootstrapInterval, byVersion, clearChange, type PromptRun, promptVersionsOf, wilsonInterval, backlogOf, CHANGE_THRESHOLDS, heatStepOf, heatSteps, labelGroupOf, TOP_ISSUES, type WorkIssue, workMixOf, type WorkRun, COMPARE_MEASURES, comparedChange, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, highPercentile, MIN_SAMPLE, modelChangesOf, type ModelRun, modelsMixOf, PERCENTILE_FLOOR, slotsOf, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, summaryOf, timeBuckets, topWithOther, upperFarFence, vendorAndFamilyOf, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -482,7 +482,7 @@ describe("the work mix", () => {
 });
 
 describe("models", () => {
-  const run = (model: string | null, outputTokens: number | null, of: Partial<ModelRun> = {}): ModelRun => ({ host: "claude-code", role: "worker", model, taskId: null, outputTokens, totalTokens: outputTokens === null ? null : outputTokens * 10, durationMs: 1000, ...of });
+  const run = (model: string | null, outputTokens: number | null, of: Partial<ModelRun> = {}): ModelRun => ({ host: "claude-code", role: "worker", model, taskId: null, issueKey: crypto.randomUUID(), outputTokens, totalTokens: outputTokens === null ? null : outputTokens * 10, durationMs: 1000, ...of });
   const runs = (count: number, model: string, output: number, of: Partial<ModelRun> = {}) => Array.from({ length: count }, () => run(model, output, of));
 
   test.each([
@@ -534,12 +534,97 @@ describe("models", () => {
     for (const level of ["models", "families", "vendors"] as const) expect(one[level][0]!.slot).toBe(all[level].find(({ name }) => name === one[level][0]!.name)!.slot);
   });
 
+  const changeOf = (before: ModelRun[], after: ModelRun[]) => modelChangesOf(before, after, ["opus"])[0]!;
+
   test("a change needs ten measured runs in both periods", () => {
-    const at = (count: number, output: number) => modelsMixOf([...runs(count, "opus", output), run("opus", null)], [], ["opus"]).models;
-    expect(modelChangesOf(at(10, 100), at(10, 150))[0]!.change).toMatchObject({ kind: "change", amount: 50, word: "more" });
-    expect(modelChangesOf(at(10, 100), at(10, 50))[0]!.change).toMatchObject({ kind: "change", amount: -50, word: "fewer" });
-    expect(modelChangesOf(at(9, 100), at(10, 900))[0]!.change.kind).toBe("too_few");
-    expect(modelChangesOf(at(10, 100), at(9, 900))[0]!.change.kind).toBe("too_few");
-    expect(modelChangesOf([], at(10, 900))[0]).toMatchObject({ before: { value: null, basis: 0 }, change: { kind: "too_few" } });
+    const at = (count: number, output: number) => [...runs(count, "opus", output), run("opus", null)];
+    expect(changeOf(at(10, 100), at(10, 150)).change).toMatchObject({ kind: "change", amount: 50, word: "more" });
+    expect(changeOf(at(10, 100), at(10, 50)).change).toMatchObject({ kind: "change", amount: -50, word: "fewer" });
+    expect(changeOf(at(9, 100), at(10, 900)).change.kind).toBe("too_few");
+    expect(changeOf(at(10, 100), at(9, 900)).change.kind).toBe("too_few");
+    expect(changeOf([], at(10, 900))).toMatchObject({ before: { value: null, basis: 0, interval: null }, change: { kind: "too_few" } });
+  });
+
+  test("ten runs are no clear difference where the intervals overlap, or where one issue holds them all", () => {
+    const spread = (from: number, of: Partial<ModelRun> = {}) => Array.from({ length: 12 }, (_, i) => run("opus", from + 100 * i, of));
+    expect(changeOf(spread(100), spread(300)).change).toEqual({ kind: "no_clear_difference" });
+    expect(changeOf(spread(100), spread(5000)).change).toMatchObject({ kind: "change", word: "more" });
+    expect(changeOf(spread(100), spread(5000, { issueKey: "one" }))).toMatchObject({ after: { interval: null }, change: { kind: "no_clear_difference" } });
+  });
+});
+
+describe("intervals", () => {
+  test.each([
+    [0, 10, 0, 0.2775],
+    [5, 10, 0.2366, 0.7634],
+    [10, 10, 0.7225, 1],
+    [81, 263, 0.2553, 0.3662],
+  ])("the Wilson interval of %d of %d runs from %d to %d", (count, total, low, high) => {
+    const interval = wilsonInterval(count, total)!;
+    expect(interval.low).toBeCloseTo(low, 3);
+    expect(interval.high).toBeCloseTo(high, 3);
+  });
+
+  test("nothing to rate has no interval", () => expect(wilsonInterval(0, 0)).toBeNull());
+
+  const values = (count: number, issueOf: (i: number) => string) => Array.from({ length: count }, (_, i) => ({ issueKey: issueOf(i), value: i + 1 }));
+
+  test("a bootstrap interval is the same on every call and in any order, and holds its estimate", () => {
+    const held = values(40, String);
+    const interval = bootstrapInterval(held, "median")!;
+    expect(bootstrapInterval(held.toReversed(), "median")).toEqual(interval);
+    expect(interval.low).toBeLessThan(20);
+    expect(interval.high).toBeGreaterThan(20);
+    expect(interval.low).toBeGreaterThan(10);
+    expect(interval.high).toBeLessThan(31);
+    const mean = bootstrapInterval(held, "mean")!;
+    expect(mean.low).toBeLessThan(20.5);
+    expect(mean.high).toBeGreaterThan(20.5);
+  });
+
+  test("it resamples issues, so runs alike within few issues give a wider interval than as many runs apart", () => {
+    const width = ({ low, high }: { low: number; high: number }) => high - low;
+    expect(width(bootstrapInterval(values(40, (i) => String(Math.floor(i / 10))), "median")!)).toBeGreaterThan(width(bootstrapInterval(values(40, String), "median")!));
+    expect(bootstrapInterval(values(40, () => "one"), "median")).toBeNull();
+  });
+
+  test("a change is clear only from ten rows on both sides and with intervals apart; ones that touch are not", () => {
+    const at = (value: number, basis: number, low: number, high: number) => ({ value, basis, interval: { low, high } });
+    const rate = { unit: "rate", better: "higher" } as const;
+    expect(clearChange(rate, at(0.4, 50, 0.3, 0.5), at(0.8, 50, 0.6, 0.9))).toMatchObject({ kind: "change", direction: "up", word: "better" });
+    expect(clearChange(rate, at(0.4, 50, 0.3, 0.6), at(0.8, 50, 0.6, 0.9)).kind).toBe("no_clear_difference");
+    expect(clearChange(rate, at(0.4, 9, 0.3, 0.5), at(0.8, 50, 0.6, 0.9)).kind).toBe("too_few");
+    expect(clearChange(rate, { value: 0.4, basis: 50, interval: null }, at(0.8, 50, 0.6, 0.9)).kind).toBe("no_clear_difference");
+  });
+});
+
+describe("prompt versions", () => {
+  const run = (version: string | null, of: Partial<PromptRun> = {}): PromptRun => ({ version, role: "worker", host: "claude-code", model: "opus", issueKey: crypto.randomUUID(), outputTokens: 100, durationMs: 1000, passedFirst: null, reviews: null, ...of });
+  const runs = (count: number, version: string, of: Partial<PromptRun> = {}) => Array.from({ length: count }, () => run(version, of));
+
+  test("semantic versions in their own order, then names that are none, then no version", () => {
+    const versions = [null, "nightly", "0.1.0", "0.1.0-dev.398.gh651", "0.2.0", "0.1.0-dev.98.gh1", "a build"];
+    expect(versions.toSorted(byVersion)).toEqual(["0.1.0-dev.98.gh1", "0.1.0-dev.398.gh651", "0.1.0", "0.2.0", "a build", "nightly", null]);
+    expect(promptVersionsOf(versions.map((version) => run(version)))[0]!.versions.map((held) => [held.version, held.ordered])).toEqual([["0.1.0-dev.98.gh1", true], ["0.1.0-dev.398.gh651", true], ["0.1.0", true], ["0.2.0", true], ["a build", false], ["nightly", false], [null, false]]);
+  });
+
+  test("each role apart, a rate and an average on the runs that hold them alone, against the version before in the same role", () => {
+    const [reviewer, worker] = promptVersionsOf([
+      ...runs(40, "1.0.0", { passedFirst: false, reviews: 3 }),
+      ...runs(40, "1.1.0", { passedFirst: true, reviews: 1, outputTokens: 50, durationMs: null, host: "codex" }),
+      ...runs(5, "1.1.0"),
+      ...runs(3, "1.1.0", { role: "reviewer" }),
+      run(null),
+    ]);
+    expect(reviewer).toMatchObject({ role: "reviewer", runs: 3, versions: [{ firstPassRate: { value: null, basis: 0, interval: null, change: null } }] });
+    expect(worker!.versions.map((held) => held.runs)).toEqual([40, 45, 1]);
+    expect(worker!.versions[1]).toMatchObject({
+      hosts: ["claude-code", "codex"],
+      firstPassRate: { value: 1, basis: 40, change: { kind: "change", direction: "up", word: "better" } },
+      outputTokens: { value: 50, basis: 45, change: { kind: "change", direction: "down", word: "fewer" } },
+      durationMs: { basis: 5, change: { kind: "too_few" } },
+      reviews: { value: 1, basis: 40, change: { kind: "change", direction: "down", word: "better" } },
+    });
+    expect(worker!.versions[2]!.outputTokens.change).toBeNull();
   });
 });

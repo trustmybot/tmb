@@ -45,6 +45,7 @@ export const optionsOf = (field: FilterField, options: InsightFilterOptions | un
 export const IGNORED_FILTERS = {
   throughput: { note: 'The role, model and effort filters do not apply here: a closed task has no one role, model or effort.', all: true },
   checks: { note: 'The role, model and effort filters do not apply here: a check run names no agent run.', all: true },
+  rework: { note: 'The role, model and effort filters do not apply here: a task or a feature branch has no one role, model or effort.', all: true },
   leadTime: { note: 'The role, model and effort filters do not apply here: a feature branch has no one role, model or effort.', all: true },
   waiting: { note: 'The role, model and effort filters do not apply here: what waits on the Human names no agent run.', all: true },
   backlog: { note: 'The role, model and effort filters do not apply here: an issue opened or closed names no agent run.', all: true },

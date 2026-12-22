@@ -3,15 +3,14 @@
 // baseline. The read computes every median, quartile, share and change; these only pick and name.
 import type { BasisWords, InsightModels, MeasureSummary, ModelChange, ModelGroup, RunShare } from '../../api/index.ts';
 import { type BarListItem, type BoxPlotRow, changeWords, type DonutSlice, foldValues, MAX_SLICES } from '../../ui/index.ts';
-import { changeLook, PERIOD_1, PERIOD_2 } from './compare.ts';
+import { changeLook, NO_CLEAR_DIFFERENCE, PERIOD_1, PERIOD_2 } from './compare.ts';
 import { sessionsLeftOutWords } from './filters.ts';
-import { durationWords, exactCount, percentWords, plural, sampleWords, shortCount } from './format.ts';
+import { durationWords, exactCount, NO_INTERVAL, percentWords, plural, sampleWords, shortCount } from './format.ts';
 import { type CardModel, notMeasuredNote, unitsNotMeasuredNote } from './mappings.ts';
 import { spanWords } from './period.ts';
 
 const FEW_RUNS = 'few runs';
 const NOT_MEASURED = 'not measured';
-const NO_CLEAR_DIFFERENCE = 'no clear difference';
 const RUNS: BasisWords = { one: 'run', many: 'runs', few: FEW_RUNS };
 const MEASURED_RUNS: BasisWords = { one: 'measured run', many: 'measured runs', few: FEW_RUNS };
 
@@ -239,6 +238,7 @@ function changeItem({ name, before, after, change }: ModelChange, minSample: num
   const item = { key: modelName(name), label: modelName(name), value: change.kind === 'change' ? change.amount : 0 };
   if (change.kind === 'too_few') return { ...item, verdict: NO_CLEAR_DIFFERENCE, basis: counts };
   const basis = `median ${shortCount(before.value!)} to ${shortCount(after.value!)} · ${counts}`;
+  if (change.kind === 'no_clear_difference') return { ...item, verdict: NO_CLEAR_DIFFERENCE, basis };
   const { amount, word } = changeLook(change);
   return change.kind === 'change' && (word === 'more' || word === 'fewer') ? { ...item, basis } : { ...item, verdict: [amount, word].filter(Boolean).join(', '), basis };
 }
@@ -255,14 +255,15 @@ export function modelChanges(read: InsightModels): ModelChangesModel {
     label: top === undefined ? 'No model used clearly more or fewer output tokens per run than in Period 1.' : `${sectionTitle(top)}: ${modelName(top.name)} changed most, ${changeWords(top.amount)} output tokens per run than in Period 1.`,
     ...(read.baseline === null ? {} : { subtitle: `Median output tokens per run in Period 2 against Period 1, ${spanWords(read.baseline.from, read.baseline.to)}` }),
     table: {
-      columns: ['Role', 'Host', 'Model', `${PERIOD_1} median`, `${PERIOD_1} measured runs`, `${PERIOD_2} median`, `${PERIOD_2} measured runs`, 'Change'],
+      columns: ['Role', 'Host', 'Model', ...[PERIOD_1, PERIOD_2].flatMap((period) => [`${period} median`, `${period} 95% interval`, `${period} measured runs`]), 'Change'],
       rows: changes.map((held) => {
         const { amount, word } = changeLook(held.change);
         const cell = (value: number | null) => (value === null ? NOT_MEASURED : exactCount(value));
-        return [held.role, hostName(held.host), modelName(held.name), cell(held.before.value), held.before.basis, cell(held.after.value), held.after.basis, held.change.kind === 'too_few' ? NO_CLEAR_DIFFERENCE : [amount, word].filter(Boolean).join(' ')];
+        const cells = ({ value, interval, basis }: ModelChange['before']) => [cell(value), interval === null ? NO_INTERVAL : `${exactCount(interval.low)} to ${exactCount(interval.high)}`, basis];
+        return [held.role, hostName(held.host), modelName(held.name), ...cells(held.before), ...cells(held.after), held.change.kind === 'too_few' ? NO_CLEAR_DIFFERENCE : [amount, word].filter(Boolean).join(' ')];
       }),
     },
-    remarks: [`A model with fewer than ${read.minSample} measured runs in either period shows ${NO_CLEAR_DIFFERENCE}. More or fewer tokens is neither better nor worse.`],
+    remarks: [`A model with fewer than ${read.minSample} measured runs in either period, or whose 95% intervals of the median overlap, shows ${NO_CLEAR_DIFFERENCE}. An interval needs runs of two issues or more. More or fewer tokens is neither better nor worse.`],
     note: notMeasuredNote(read.notMeasured, 'run of Period 2', 'runs of Period 2'),
   };
 }

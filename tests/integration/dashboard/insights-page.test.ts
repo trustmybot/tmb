@@ -131,7 +131,7 @@ describe("the Insights page", () => {
         { hash: "#/insights?by=day", texts: ["Summary shows two periods side by side"], selectors: [HEADING, CURRENT_TAB, TABS] },
         { hash: "#/insights/work-mix?by=day", texts: ["Most expensive tasks", "Output tokens per closed issue"], selectors: [HEADING, CURRENT_TAB, CARDS] },
         { hash: "#/insights/models?by=day", texts: ["Calls per tool", "Bash", "Run duration: worker"], selectors: [HEADING, CURRENT_TAB, CARDS] },
-        { hash: "#/insights/prompts?by=day", texts: ["The charts of this section come next"], selectors: [HEADING, CURRENT_TAB, CARDS] },
+        { hash: "#/insights/prompts?by=day", texts: ["A version stands for its prompts and skills", "Run time by version"], selectors: [HEADING, CURRENT_TAB, CARDS] },
         { hash: "#/insights/quality?by=day", texts: ["max turns", "Pass rates"], selectors: [HEADING, CURRENT_TAB, CARDS] },
         { hash: "#/insights/flow?by=day", texts: ["Slowest check commands", "No data in the last 30 days"], selectors: [HEADING, CURRENT_TAB, CARDS] },
       ]),
@@ -147,7 +147,7 @@ describe("the Insights page", () => {
     expect(steps[0]!.found[TABS]).toEqual(SECTIONS);
     expect(steps.map((s) => s.found[HEADING])).toEqual(SECTIONS.map((title) => [title]));
     expect(steps.map((s) => s.found[CURRENT_TAB])).toEqual(SECTIONS.map((title) => [title]));
-    expect(steps.map((s) => s.found[CARDS]?.length ?? 0)).toEqual([0, 6, 13, 0, 9, 5]);
+    expect(steps.map((s) => s.found[CARDS]?.length ?? 0)).toEqual([0, 6, 13, 4, 12, 5]);
     expect(steps[0]!.labels).toContain("Period");
     expect(steps[0]!.text).toContain("Last 30 Days");
     expect(steps[0]!.text).toContain("Custom Dates");
@@ -156,7 +156,7 @@ describe("the Insights page", () => {
   test("only the open section's reads are fetched, each with the default 30 days and the browser's time zone offset", () => {
     const names = (step: RenderedStep) => new Set(step.reads.flatMap((url) => /\/api\/insights\/([\w-]+)\?/.exec(url)?.[1] ?? []));
     const added = steps.map((step, i) => [...names(step)].filter((name) => i === 0 || !names(steps[i - 1]!).has(name)).sort());
-    expect(added).toEqual([["filters"], ["flow", "quality", "work-mix"], ["models", "time", "tokens", "tools"], [], ["outcomes"], ["checks", "throughput"]]);
+    expect(added).toEqual([["filters"], ["flow", "quality", "work-mix"], ["models", "time", "tokens", "tools"], ["prompts"], ["outcomes"], ["checks", "throughput"]]);
     for (const name of READS) {
       const urls = insightReads(flow, name);
       expect(urls.length).toBeGreaterThan(0);

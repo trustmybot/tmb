@@ -11,6 +11,8 @@ const BAR_TOP = 16;
 const BAR_HEIGHT = 12;
 const MARKER_OVERHANG = 3;
 const LABEL_GAP = 12;
+const WHISKER_LINE = 12;
+const WHISKER_CAP = 3;
 
 export interface BarListItem {
   key: string;
@@ -20,6 +22,8 @@ export interface BarListItem {
   marker?: { label: string; value: number };
   /** The page the item's label links to. */
   href?: string;
+  /** The ends of the value's interval, drawn as a whisker under the bar; null draws none. */
+  interval?: { low: number; high: number } | null;
   /** What the value rests on, written under its bar, such as "on 12 runs". */
   basis?: string;
   /** In the diverging form, words in place of the change, such as "no clear difference". */
@@ -36,6 +40,8 @@ export interface BarListProps {
   format?: (value: number) => string;
   /** The values in the tooltip and a bar's label, such as the exact count where `format` rounds; `format` when left out. */
   tipFormat?: (value: number) => string;
+  /** The value the axis ends on, such as 1 for a rate; the largest one drawn when left out. */
+  max?: number;
   /** Labels in the monospace font, as for commands. */
   mono?: boolean;
   /** Each value is a change in percent, drawn from a zero line in the middle: more to the right, fewer to the left. */
@@ -63,25 +69,27 @@ const DEFAULT_SERIES: LoneSeries = { key: 'value', label: 'Value' };
 export const rowText = (item: BarListItem, format: (value: number) => string, valueLabel?: string) =>
   [valueLabel ? `${valueLabel} ${format(item.value)}` : format(item.value), item.marker ? `${item.marker.label} ${format(item.marker.value)}` : null].filter(Boolean).join(' · ');
 
-function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defaultFormat, tipFormat = format, mono = false, width }: BarListProps & { width: number }) {
+function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defaultFormat, tipFormat = format, mono = false, max: end, width }: BarListProps & { width: number }) {
   const prefix = svgId(useId());
   const grow = useGrowOnce();
   const { tip, show, hide } = useTip();
   const look = loneLook(series);
-  const max = Math.max(1, ...items.map((i) => Math.max(i.value, i.marker?.value ?? 0)));
+  const max = end ?? Math.max(1, ...items.map((i) => Math.max(i.value, i.marker?.value ?? 0, i.interval?.high ?? 0)));
   const x = scaleLinear<number>({ domain: [0, max], range: [0, width - 1] });
-  const row = items.some((i) => i.basis) ? ROW + BASIS_LINE : ROW;
+  const whiskerLine = items.some((i) => i.interval) ? WHISKER_LINE : 0;
+  const row = (items.some((i) => i.basis) ? ROW + BASIS_LINE : ROW) + whiskerLine;
   const height = items.length * row;
 
   return (
     <>
-      <ChartSvg label={label} width={width} height={height} focusable={items.some((i) => i.href || i.value > 0)}>
+      <ChartSvg label={label} width={width} height={height} focusable={items.some((i) => i.href || i.value > 0 || i.interval)}>
         <SeriesPatterns prefix={prefix} looks={[look]} />
         {items.map((item, i) => {
           const top = i * row;
           const text = rowText(item, format, valueLabel);
           const tipText = `${item.label}: ${rowText(item, tipFormat, valueLabel)}${item.basis ? `, ${item.basis}` : ''}`;
           const shown = fitText(item.label, width - textWidth(text) - LABEL_GAP);
+          const whiskerY = top + BAR_TOP + BAR_HEIGHT + WHISKER_LINE / 2;
           const name = (
             <text x={0} y={top + 11} className={`${LABEL_CLASS} fill-(--tmb-chart-marker)${mono ? ' font-mono' : ''}${item.href ? ' underline' : ''}`}>
               {shown !== item.label && <title>{item.label}</title>}
@@ -116,9 +124,19 @@ function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defa
                 onShow={show}
                 onHide={hide}
               />
+              {item.interval && (
+                <Mark words={tipText} tip={{ x: Math.min(Math.max(x((item.interval.low + item.interval.high) / 2), width / 4), (3 * width) / 4), y: top + BAR_TOP }} onShow={show} onHide={hide}>
+                  <rect x={1} y={whiskerY - WHISKER_LINE / 2} width={Math.max(width - 2, 0)} height={WHISKER_LINE} style={{ fill: 'transparent' }} />
+                  <path
+                    data-whisker=""
+                    d={`M${x(item.interval.low)} ${whiskerY - WHISKER_CAP}V${whiskerY + WHISKER_CAP}M${x(item.interval.low)} ${whiskerY}H${x(item.interval.high)}M${x(item.interval.high)} ${whiskerY - WHISKER_CAP}V${whiskerY + WHISKER_CAP}`}
+                    className="pointer-events-none fill-none stroke-(--tmb-chart-marker) [stroke-width:1.5]"
+                  />
+                </Mark>
+              )}
               {item.basis && (
-                <text x={0} y={top + BAR_TOP + BAR_HEIGHT + BASIS_LINE} className={LABEL_CLASS}>
-                  {item.basis}
+                <text x={0} y={top + BAR_TOP + BAR_HEIGHT + whiskerLine + BASIS_LINE} className={LABEL_CLASS}>
+                  {fitText(item.basis, width)}
                 </text>
               )}
               {item.marker && (

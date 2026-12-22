@@ -231,13 +231,14 @@ export type ChangeWord = "better" | "worse" | "about the same" | "more" | "fewer
 /**
  * A measure's change from Period 1 to Period 2: none without a Period 1 value to measure from, none
  * without a Period 2 value, none when either period rests on fewer than MIN_SAMPLE rows, naming both
- * counts, else its amount, in percent of Period 1 or in percentage points for a rate,
+ * counts, none where their intervals leave it open whether they differ, else its amount, in percent of Period 1 or in percentage points for a rate,
  * its direction and its word.
  */
 export type MeasureChange =
   | { kind: "no_baseline" }
   | { kind: "no_data" }
   | { kind: "too_few"; before: number; after: number }
+  | { kind: "no_clear_difference" }
   | { kind: "change"; amount: number; scale: "percent" | "points"; direction: "up" | "down" | "flat"; word: ChangeWord };
 
 /**
@@ -270,6 +271,86 @@ export function measureChange(measure: Pick<CompareMeasure, "unit" | "better">, 
  * for a token measure how many of those are main sessions, and, for a duration, its 90th percentile, null under PERCENTILE_FLOOR.
  */
 export type ComparedValue = { value: number | null; basis: number; sessions?: number; p90?: number | null };
+
+/** The ends of a 95% confidence interval. */
+export type Interval = { low: number; high: number };
+/** The standard normal quantile of a two-sided 95% interval. */
+export const INTERVAL_Z = 1.96;
+/** The percentiles of the resampled values an interval of the same 95% runs between. */
+const INTERVAL_PERCENTILES = { low: 2.5, high: 97.5 } as const;
+/** How many times a bootstrap interval resamples, and the seed it draws from, fixed so that a reload shows the same interval. */
+export const BOOTSTRAP_RESAMPLES = 2000;
+export const BOOTSTRAP_SEED = 20261208;
+
+/** The Wilson score interval of a rate; null of nothing. */
+export function wilsonInterval(count: number, total: number): Interval | null {
+  if (total === 0) return null;
+  const share = count / total;
+  const zz = INTERVAL_Z ** 2;
+  const centre = share + zz / (2 * total);
+  const reach = INTERVAL_Z * Math.sqrt((share * (1 - share)) / total + zz / (4 * total ** 2));
+  const scale = 1 + zz / total;
+  return { low: count === 0 ? 0 : (centre - reach) / scale, high: count === total ? 1 : (centre + reach) / scale };
+}
+
+/** A repeatable stream of numbers from 0 up to 1 (the mulberry32 generator). */
+function seededRandom(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let mixed = Math.imul(state ^ (state >>> 15), state | 1);
+    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
+  };
+}
+
+/** One value of a measure and the issue its work was for, which a bootstrap keeps together. */
+export type IssueValue = { issueKey: string; value: number };
+
+/** What a bootstrap estimates again on each resample. */
+export type Estimate = "median" | "mean";
+
+/**
+ * The percentile bootstrap interval of a median or a mean, resampling whole issues, as the runs of
+ * one issue are alike. Null on fewer than two issues, where nothing says how issues differ.
+ */
+export function bootstrapInterval(values: readonly IssueValue[], estimate: Estimate): Interval | null {
+  const issueAt = new Map([...new Set(values.map((v) => v.issueKey))].sort().map((key, i) => [key, i]));
+  if (issueAt.size < 2) return null;
+  const sorted = values.map(({ issueKey, value }) => ({ issue: issueAt.get(issueKey)!, value })).sort((a, b) => a.value - b.value);
+  const random = seededRandom(BOOTSTRAP_SEED);
+  const drawn = new Uint32Array(issueAt.size);
+  const estimates = Array.from({ length: BOOTSTRAP_RESAMPLES }, () => {
+    drawn.fill(0);
+    for (let i = 0; i < drawn.length; i++) drawn[Math.floor(random() * drawn.length)]! += 1;
+    let count = 0;
+    let sum = 0;
+    for (const { issue, value } of sorted) {
+      count += drawn[issue]!;
+      sum += drawn[issue]! * value;
+    }
+    if (estimate === "mean") return sum / count;
+    let below = 0;
+    return sorted.find(({ issue }) => (below += drawn[issue]!) >= count / 2)!.value;
+  });
+  return { low: percentile(estimates, INTERVAL_PERCENTILES.low)!, high: percentile(estimates, INTERVAL_PERCENTILES.high)! };
+}
+
+/** A value with the interval around it, null where too little tells one. */
+export type IntervalValue = ComparedValue & { interval: Interval | null };
+
+export const rateValue = (count: number, total: number): IntervalValue => ({ value: total === 0 ? null : count / total, basis: total, interval: wilsonInterval(count, total) });
+export const medianValue = (values: readonly IssueValue[]): IntervalValue => ({ value: percentile(values.map((v) => v.value), 50), basis: values.length, interval: bootstrapInterval(values, "median") });
+export const meanValue = (values: readonly IssueValue[]): IntervalValue => ({ value: values.length === 0 ? null : sumOf(values.map((v) => v.value))! / values.length, basis: values.length, interval: bootstrapInterval(values, "mean") });
+
+const overlap = (a: Interval, b: Interval) => a.low <= b.high && b.low <= a.high;
+
+/** The change of `measure` between two groups, called only when both rest on MIN_SAMPLE rows or more and their intervals stand apart. */
+export function clearChange(measure: Pick<CompareMeasure, "unit" | "better">, before: IntervalValue, after: IntervalValue): MeasureChange {
+  if (before.basis < MIN_SAMPLE || after.basis < MIN_SAMPLE) return { kind: "too_few", before: before.basis, after: after.basis };
+  if (before.interval === null || after.interval === null || overlap(before.interval, after.interval)) return { kind: "no_clear_difference" };
+  return measureChange(measure, before.value, after.value);
+}
 
 /** The change of `measure` between two periods, called only when both rest on MIN_SAMPLE rows or more. */
 export function comparedChange(measure: Pick<CompareMeasure, "unit" | "better">, before: ComparedValue, after: ComparedValue): MeasureChange {
@@ -621,8 +702,8 @@ export function summaryOf(values: readonly number[], notMeasured: number): Summa
   };
 }
 
-/** A run as the models read counts it; its tokens and time are null when not measured. */
-export type ModelRun = { host: string | null; role: string; model: string | null; taskId: string | null; outputTokens: number | null; totalTokens: number | null; durationMs: number | null };
+/** A run as the models read counts it; its tokens and time are null when not measured, and `issueKey` names its issue, else the feature branch it judged, else itself. */
+export type ModelRun = { host: string | null; role: string; model: string | null; taskId: string | null; issueKey: string; outputTokens: number | null; totalTokens: number | null; durationMs: number | null };
 /** Tokens and time per run, or per task. */
 export type ModelMeasures = { outputTokens: Summary; totalTokens: Summary; durationMs: Summary };
 /** The runs of one role on one host by one model, family or vendor; `name` is null for runs that name no model. Tasks are those of its runs, a task with a run not measured being not measured itself, and `withoutTask` runs have none. */
@@ -730,22 +811,103 @@ export function modelsMixOf(runs: readonly ModelRun[], sessions: readonly ModelS
   };
 }
 
-/** A model's median output tokens per run in each period, and the change from the first to the second. */
-export type ModelChange = { host: string | null; role: string; name: string | null; slot: number; before: ComparedValue; after: ComparedValue; change: MeasureChange };
+/** The runs' values of one measure, those that have it. */
+const issueValues = <M extends string>(runs: ReadonlyArray<{ issueKey: string } & Record<M, number | null>>, measure: M): IssueValue[] =>
+  runs.flatMap((run) => (run[measure] === null ? [] : [{ issueKey: run.issueKey, value: run[measure] }]));
 
-/** The change of every model either period ran, on its host and in its role; too few to compare when either period has fewer than MIN_SAMPLE measured runs of it. */
-export function modelChangesOf(before: readonly ModelGroup[], after: readonly ModelGroup[]): ModelChange[] {
-  const keyOf = ({ role, host, name }: ModelGroup) => JSON.stringify([role, host, name]);
-  const valueIn = (groups: readonly ModelGroup[], key: string): ComparedValue => {
-    const tokens = groups.find((group) => keyOf(group) === key)?.perRun.outputTokens;
-    return { value: tokens?.median ?? null, basis: tokens?.count ?? 0 };
-  };
-  return [...new Map([...after, ...before].map((group) => [keyOf(group), group]))]
-    .map(([key, { host, role, name, slot }]) => {
-      const values = { before: valueIn(before, key), after: valueIn(after, key) };
-      return { host, role, name, slot, ...values, change: comparedChange({ unit: "tokens", better: "none" }, values.before, values.after) };
+/** A model's median output tokens per run in each period, and the change from the first to the second. */
+export type ModelChange = { host: string | null; role: string; name: string | null; slot: number; before: IntervalValue; after: IntervalValue; change: MeasureChange };
+
+/** The change of every model either period ran, on its host and in its role, as clearChange calls it. `recorded` gives the slots, as for modelsMixOf. */
+export function modelChangesOf(before: readonly ModelRun[], after: readonly ModelRun[], recorded: Iterable<string>): ModelChange[] {
+  const slots = slotsOf(recorded);
+  const byModel = (runs: readonly ModelRun[]) => Map.groupBy(runs, ({ role, host, model }) => JSON.stringify([role, host, model]));
+  const held = { before: byModel(before), after: byModel(after) };
+  return [...new Set([...held.after.keys(), ...held.before.keys()])]
+    .map((key) => {
+      const [was, is] = [held.before.get(key) ?? [], held.after.get(key) ?? []];
+      const { host, role, model } = (is[0] ?? was[0])!;
+      const values = { before: medianValue(issueValues(was, "outputTokens")), after: medianValue(issueValues(is, "outputTokens")) };
+      return { host, role, name: model, slot: model === null ? slots.size : slots.get(model)!, ...values, change: clearChange({ unit: "tokens", better: "none" }, values.before, values.after) };
     })
     .sort((a, b) => a.role.localeCompare(b.role) || byNameNoneLast(a.host, b.host) || b.after.basis - a.after.basis || a.slot - b.slot);
+}
+
+/** What the Prompts tab measures of a tmb version, and which way each gets better. */
+export const PROMPT_MEASURES = {
+  firstPassRate: { unit: "rate", better: "higher" },
+  outputTokens: { unit: "tokens", better: "none" },
+  durationMs: { unit: "duration", better: "lower" },
+  reviews: { unit: "count", better: "lower" },
+} as const satisfies Record<string, Pick<CompareMeasure, "unit" | "better">>;
+export type PromptMeasure = keyof typeof PROMPT_MEASURES;
+
+/**
+ * A run as the prompts read counts it, with the tmb version it ran on. `passedFirst` holds whether
+ * the task's first check run passed, and `reviews` how many reviews its branch or task took until
+ * the first pass, each on the role's first run on that work alone, so that work counts once per
+ * role, under the version that began it.
+ */
+export type PromptRun = { version: string | null; role: string; host: string | null; model: string | null; issueKey: string; outputTokens: number | null; durationMs: number | null; passedFirst: boolean | null; reviews: number | null };
+/** One measure of a version, and its change from the version before it, null for the first and for a version with no place in the order. */
+export type PromptValue = IntervalValue & { change: MeasureChange | null };
+/** One role's runs on one tmb version; `version` is null for runs that recorded none, and `ordered` false for a name with no place in the order. */
+export type PromptVersion = { version: string | null; ordered: boolean; runs: number; hosts: Array<string | null>; models: Array<string | null> } & Record<PromptMeasure, PromptValue>;
+export type PromptRole = { role: string; runs: number; versions: PromptVersion[] };
+
+/** Whether a version is a semantic version, which has a place in the order of versions. */
+export function isOrderedVersion(version: string | null): version is string {
+  if (version === null) return false;
+  try {
+    return Bun.semver.order(version, version) === 0;
+  } catch {
+    return false;
+  }
+}
+
+/** The order of versions: semantic versions oldest first, then the names that are none, then no version. */
+export function byVersion(a: string | null, b: string | null): number {
+  const ordered = [isOrderedVersion(a), isOrderedVersion(b)];
+  if (ordered[0] !== ordered[1]) return ordered[0] ? -1 : 1;
+  return (ordered[0] ? Bun.semver.order(a!, b!) : 0) || byNameNoneLast(a, b);
+}
+
+/** The runs of each role by the tmb version they ran on, in version order. */
+export function promptVersionsOf(runs: readonly PromptRun[]): PromptRole[] {
+  const valuesOf = (held: readonly PromptRun[]): Record<PromptMeasure, IntervalValue> => {
+    const checked = held.filter((run) => run.passedFirst !== null);
+    return {
+      firstPassRate: rateValue(checked.filter((run) => run.passedFirst).length, checked.length),
+      outputTokens: medianValue(issueValues(held, "outputTokens")),
+      durationMs: medianValue(issueValues(held, "durationMs")),
+      reviews: meanValue(issueValues(held, "reviews")),
+    };
+  };
+  return [...Map.groupBy(runs, (run) => run.role)]
+    .map(([role, ofRole]) => {
+      let previous: Record<PromptMeasure, IntervalValue> | null = null;
+      const versions = [...Map.groupBy(ofRole, (run) => run.version)]
+        .sort(([a], [b]) => byVersion(a, b))
+        .map(([version, held]): PromptVersion => {
+          const values = valuesOf(held);
+          const before = isOrderedVersion(version) ? previous : null;
+          previous = values;
+          const valueOf = (measure: PromptMeasure): PromptValue => ({ ...values[measure], change: before === null ? null : clearChange(PROMPT_MEASURES[measure], before[measure], values[measure]) });
+          return {
+            version,
+            ordered: isOrderedVersion(version),
+            runs: held.length,
+            hosts: [...new Set(held.map((run) => run.host))].sort(byNameNoneLast),
+            models: [...new Set(held.map((run) => run.model))].sort(byNameNoneLast),
+            firstPassRate: valueOf("firstPassRate"),
+            outputTokens: valueOf("outputTokens"),
+            durationMs: valueOf("durationMs"),
+            reviews: valueOf("reviews"),
+          };
+        });
+      return { role, runs: ofRole.length, versions };
+    })
+    .sort((a, b) => a.role.localeCompare(b.role));
 }
 
 /** Every calendar day from `from` through `to`, as YYYY-MM-DD, oldest first; none when `from` is after `to`. */

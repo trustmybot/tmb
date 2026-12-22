@@ -1,11 +1,14 @@
 // How the Insights page writes its numbers: durations in hours, minutes and seconds, token counts
 // short with the exact count beside them, days and weeks by their dates, shares as
 // percents, and what a figure rests on.
-import type { BasisWords, Granularity, TimeBucket } from '../../api/index.ts';
+import type { BasisWords, Granularity, Interval, TimeBucket } from '../../api/index.ts';
 
 const SECOND_MS = 1000;
 const MINUTE_MS = 60 * SECOND_MS;
 const HOUR_MS = 60 * MINUTE_MS;
+
+/** Round times on a clock, for the axis of a duration. */
+export const ROUND_DURATIONS = [1, 5, 15, 30].map((n) => n * SECOND_MS).concat([1, 2, 5, 10, 15, 30].map((n) => n * MINUTE_MS), [1, 2, 5, 10, 24, 100, 1000].map((n) => n * HOUR_MS));
 
 /** A duration in words: "1 h 5 min", "5 min 20 s", "42 s", "350 ms". */
 export function durationWords(ms: number): string {
@@ -60,6 +63,12 @@ export const countWithExact = (value: number) => {
 
 /** A share from 0 to 1 as a whole percent: "60%". */
 export const percentWords = (share: number) => `${Math.round(share * 100)}%`;
+
+/** What stands for the interval of a median or an average whose rows are all of one issue. */
+export const NO_INTERVAL = 'none, one issue';
+
+/** The interval around a figure: "95% interval 52% to 78%". */
+export const intervalWords = (interval: Interval, format: (value: number) => string = percentWords) => `95% interval ${format(interval.low)} to ${format(interval.high)}`;
 
 /** A calendar day, YYYY-MM-DD, as "Dec 21". */
 export const dayLabel = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });

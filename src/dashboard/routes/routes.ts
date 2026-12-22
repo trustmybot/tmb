@@ -108,6 +108,7 @@ export class DashboardRoutes {
         const compares = Object.values(BASELINE_PARAMS).some((name) => param(req, name));
         return q.insightModels(scope, compares ? this.baselineOf(req, scope.tzOffset) : undefined);
       }),
+      "/api/insights/prompts": this.read((req) => q.insightPrompts(this.insightScopeOf(req))),
       "/api/insights/filters": this.read((req) => q.insightFilterOptions(this.insightScopeOf(req))),
       "/api/insights/compare": this.read((req) => {
         const period2 = this.insightScopeOf(req);

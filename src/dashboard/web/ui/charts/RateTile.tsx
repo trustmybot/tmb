@@ -13,9 +13,11 @@ export interface RateTileProps {
   did: string;
   /** The words a rate over few rows gains, such as "few tasks". */
   few?: string;
+  /** The rate's interval in words, such as "95% interval 52% to 78%". */
+  interval?: string;
 }
 
-export const rateWords = ({ numerator, denominator, of, did, few }: Omit<RateTileProps, 'title'>) =>
+export const rateWords = ({ numerator, denominator, of, did, few }: Omit<RateTileProps, 'title' | 'interval'>) =>
   denominator > 0 ? `${numerator.toLocaleString('en-US')} of ${denominator.toLocaleString('en-US')} ${of} ${did}${few ? `, ${few}` : ''}` : `not measured: no ${of} yet`;
 
 export function RateTile(props: RateTileProps) {
@@ -37,6 +39,11 @@ export function RateTile(props: RateTileProps) {
         )}
       </span>
       <span className="text-xs text-fg-muted">{rateWords(props)}</span>
+      {measured && props.interval && (
+        <span data-interval="" className="text-xs text-fg-muted">
+          {props.interval}
+        </span>
+      )}
     </div>
   );
 }

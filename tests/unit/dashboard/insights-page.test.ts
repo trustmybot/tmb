@@ -23,6 +23,8 @@ const period = await import(path.join(INSIGHTS, "period.ts"));
 const filters = await import(path.join(INSIGHTS, "filters.ts"));
 const { InsightCard } = await import(path.join(INSIGHTS, "InsightCard.tsx"));
 const compare = await import(path.join(INSIGHTS, "compare.ts"));
+const prompts = await import(path.join(INSIGHTS, "prompts.ts"));
+const rework = await import(path.join(INSIGHTS, "rework.ts"));
 const { ChangeCell, ComparePickers, ValueCell } = await import(path.join(INSIGHTS, "ComparePeriods.tsx"));
 const ui = await import(path.join(WEB, "ui", "index.ts"));
 const { BarList, StackedBar } = ui;
@@ -113,8 +115,8 @@ describe("the sections", () => {
       summary: ["compare-periods"],
       "work-mix": ["label-tokens", "type-tokens", "issue-tokens", "area-by-type", "top-issues", "expensive-tasks"],
       models: ["model-share", "model-changes", "model-tokens", "model-durations", "model-averages", "output-tokens", "input-tokens", "cache-read-tokens", "cache-write-tokens", "run-duration", "tool-calls-per-run", "output-tokens-per-run", "cache-hit-share", "calls-per-tool"],
-      prompts: [],
-      quality: ["first-checks", "reviews-passed", "pass-rates", "review-attempts", "failing-checks", "run-outcomes", "stop-causes", "stopped-runs", "gate-refusals"],
+      prompts: ["prompt-pass-rate", "prompt-tokens", "prompt-durations", "prompt-reviews"],
+      quality: ["first-checks", "rework-rates", "reopen-causes", "task-runs", "reviews-passed", "pass-rates", "review-attempts", "failing-checks", "run-outcomes", "stop-causes", "stopped-runs", "gate-refusals"],
       flow: ["closed-tasks", "backlog", "slowest-checks", "lead-time", "waiting"],
     });
   });
@@ -615,7 +617,94 @@ const quality: InsightQuality = {
     notMeasured: 0,
     withoutRepo: 1,
   },
+  intervals: { firstChecks: { low: 0.47, high: 0.91 }, firstPass: { low: 0.06, high: 0.79 }, checkPass: { low: 0.09, high: 0.91 }, reviewsPassed: { low: 0.1, high: 0.7 } },
+  rework: {
+    tasks: { passedFirst: { count: 9, total: 12, interval: { low: 0.47, high: 0.91 } }, reopened: { count: 3, total: 13, interval: { low: 0.08, high: 0.5 } }, failedRemote: { count: 0, total: 0, interval: null } },
+    branches: { passedFirst: { count: 1, total: 4, interval: { low: 0.05, high: 0.7 } }, reopened: { count: 0, total: 4, interval: { low: 0, high: 0.49 } }, failedRemote: { count: 2, total: 3, interval: { low: 0.21, high: 0.94 } } },
+    causes: [{ cause: "reopened", count: 3 }, { cause: "pull_request_fix", count: 1 }],
+    tasksReopened: 3,
+  },
+  taskRuns: {
+    tasks: [
+      { id: "t1", title: "Dear", runs: 7, outputTokens: 90_000, outcome: "reworked" },
+      { id: "t2", title: "Easy", runs: 1, outputTokens: 2000, outcome: "passed_first" },
+    ],
+    notMeasured: 1,
+  },
 };
+
+describe("rework", () => {
+  test("tasks and feature branches apart, each rate with its count and interval, and one with nothing to rate named as not measured", () => {
+    const m = rework.reworkRates(quality);
+    expect(m.strips.map((strip: { title: string; items: { label: string }[] }) => [strip.title, strip.items.map((item) => item.label)])).toEqual([
+      ["Tasks", ["passed first time", "reopened"]],
+      ["Feature branches", ["passed first time (few branches)", "reopened (few branches)", "failed a remote check (few branches)"]],
+    ]);
+    expect(m.strips[0].items[0]).toMatchObject({ value: 0.75, interval: { low: 0.47, high: 0.91 }, basis: "9 of 12 tasks · 95% interval 47% to 91%" });
+    expect(m.table.rows).toContainEqual(["Tasks", "failed a remote check", 0, 0, "not measured", "not measured"]);
+    expect(m.remarks).toContain("Tasks, failed a remote check: not measured in this period.");
+    expect(m.basis).toBe("13 tasks; 4 feature branches, few branches");
+  });
+
+  test("the causes of reopening in words, and none where tasks were checked and none went back", () => {
+    const m = rework.reopenCauses(quality);
+    expect(m.items.map((item: { label: string; value: number }) => [item.label, item.value])).toEqual([["reopened for more work", 3], ["fix for its open pull request", 1]]);
+    expect(rework.reopenCauses({ ...quality, rework: { ...quality.rework, causes: [], tasksReopened: 0 } })).toMatchObject({ empty: true, emptyText: "No task was reopened in this period" });
+  });
+
+  test("each task is a point that opens it, its outcome in words", () => {
+    const m = rework.taskRuns(quality);
+    expect(m.points[0]).toMatchObject({ x: 7, y: 90_000, group: "reworked", href: "#/tasks/t1", words: "7 runs, 90,000 output tokens, failed its first check or was reopened" });
+    expect(m).toMatchObject({ note: "1 task not measured", basis: "2 tasks, few tasks" });
+  });
+});
+
+describe("prompts", () => {
+  const none = { value: null, basis: 0, interval: null, change: null };
+  const version = (name: string | null, of: Record<string, unknown> = {}) => ({ version: name, ordered: name !== null, runs: 20, hosts: ["claude-code"], models: ["opus"], firstPassRate: none, outputTokens: none, durationMs: none, reviews: none, ...of });
+  const rate = (value: number, basis: number, change: unknown) => ({ value, basis, interval: { low: value - 0.1, high: value + 0.1 }, change });
+  const read = {
+    minSample: 10,
+    runs: 60,
+    historyFrom: "2026-12-08",
+    hosts: 2,
+    models: 1,
+    roles: [
+      { role: "reviewer", runs: 20, versions: [version("1.0.0-dev.8.gh1")] },
+      {
+        role: "worker",
+        runs: 40,
+        versions: [version("1.0.0-dev.8.gh1", { firstPassRate: rate(0.5, 15, null) }), version("1.0.0-dev.9.gh2", { firstPassRate: rate(0.8, 14, { kind: "change", amount: 30, scale: "points", direction: "up", word: "better" }) }), version(null, { firstPassRate: rate(0.4, 3, null) })],
+      },
+    ],
+  };
+
+  test("a role's versions as points with their runs and tasks counted, few ones marked, and the newest against the one before in words", () => {
+    const m = prompts.promptPanels(read, "firstPassRate");
+    expect(m.sections).toHaveLength(1);
+    const { points, verdict } = m.sections[0];
+    expect(points.map((p: { short: string; counts: number[]; few: boolean }) => [p.short, p.counts, p.few])).toEqual([["8", [20, 15], false], ["9", [20, 14], false], [undefined, [20, 3], true]]);
+    expect(verdict).toBe("1.0.0-dev.9.gh2 against 1.0.0-dev.8.gh1: up 30 pp, better.");
+    expect(points[1].words).toBe("1.0.0-dev.9.gh2: first-time pass rate 80%, 95% interval 70% to 90%, on 14 tasks, of 20 runs; against the version before: up 30 pp, better");
+    expect(points[2]).toMatchObject({ key: "no version", label: "no version" });
+    expect(m.remarks).toEqual(["reviewer: not measured, as no run of this role began a task that was checked."]);
+    expect(m.table.rows).toHaveLength(4);
+  });
+
+  test("a change on too few rows and one whose intervals overlap both read no clear difference", () => {
+    const of = (change: unknown) => prompts.versionChange({ ...none, change });
+    expect(of({ kind: "too_few", before: 3, after: 20 })).toBe("no clear difference");
+    expect(of({ kind: "no_clear_difference" })).toBe("no clear difference");
+    expect(of({ kind: "change", amount: -20, scale: "percent", direction: "down", word: "fewer" })).toBe("down 20%");
+    expect(of(null)).toBeNull();
+  });
+
+  test("the text above says that a version stands for its prompts, what else changed and since when", () => {
+    const words = prompts.promptIntro(read).join(" ");
+    for (const part of ["stands for its prompts and skills", "keeps no prompt version yet", "Host and model changed over the same time", "2 hosts and 1 model", "starts on 8 Dec 2026"]) expect(words).toContain(part);
+    expect(prompts.promptIntro(undefined).join(" ")).toContain("stands for its prompts and skills");
+  });
+});
 
 describe("quality", () => {
   test("the first-time pass rate names passed, failed on the work and failed on setup, each with its own icon, word and pattern", () => {
@@ -624,7 +713,7 @@ describe("quality", () => {
     expect(new Set(m.segments.map((s) => s.series.icon)).size).toBe(3);
     const markup = renderToStaticMarkup(createElement(StackedBar, { label: m.label, segments: m.segments }));
     expect([...markup.matchAll(/data-swatch="([^"]+)"/g)].map((match) => match[1])).toEqual(["solid", "hatch", "dots"]);
-    expect(m.rate).toEqual({ numerator: 9, denominator: 12 });
+    expect(m.rate).toEqual({ numerator: 9, denominator: 12, interval: "95% interval 47% to 91%" });
     expect(m.label).toBe("9 of 12 tasks passed the first check run; 1 failed on the work and 2 on setup.");
     expect(m).toMatchObject({ basis: "12 tasks with a check run", note: "1 task not measured", empty: false });
   });
@@ -632,7 +721,7 @@ describe("quality", () => {
   test("under the sample size the first-time pass rate is too few to compare, and with no task it is empty", () => {
     const of = (tasks: number, passed: number) => map.firstChecks({ ...quality, firstChecks: { tasks, passed, failedWork: 0, failedSetup: 0, notMeasured: 0 } });
     expect(of(9, 9)).toMatchObject({ rate: { few: "too few to compare" }, basis: "9 tasks with a check run, too few to compare" });
-    expect(of(10, 10).rate).toEqual({ numerator: 10, denominator: 10 });
+    expect(of(10, 10).rate).not.toHaveProperty("few");
     expect(of(0, 0)).toMatchObject({ empty: true, label: "No task has a first check run" });
   });
 
@@ -677,11 +766,11 @@ describe("quality", () => {
 
   test("the two rates as numerator and denominator, each in the table, not measured with nothing to rate", () => {
     const m = map.qualityRates(quality);
-    expect(m.firstPass).toEqual({ numerator: 1, denominator: 3, few: "few reviewed" });
-    expect(m.checks).toEqual({ numerator: 1, denominator: 2, few: "few check runs" });
-    expect(m.table.rows).toEqual([["First-pass rate", 1, 3, "33%"], ["Check pass rate", 1, 2, "50%"]]);
+    expect(m.firstPass).toEqual({ numerator: 1, denominator: 3, few: "few reviewed", interval: "95% interval 6% to 79%" });
+    expect(m.checks).toEqual({ numerator: 1, denominator: 2, few: "few check runs", interval: "95% interval 9% to 91%" });
+    expect(m.table.rows).toEqual([["First-pass rate", 1, 3, "33%", "6% to 79%"], ["Check pass rate", 1, 2, "50%", "9% to 91%"]]);
     expect(m.note).toBe("1 review or check run not measured");
-    expect(map.qualityRates({ ...quality, checkRuns: 10 }).checks).toEqual({ numerator: 1, denominator: 10 });
+    expect(map.qualityRates({ ...quality, checkRuns: 10 }).checks).not.toHaveProperty("few");
     const none = map.qualityRates({ ...quality, firstPassRate: null, reviewed: 0, passedFirst: 0, checkPassRate: null, checkRuns: 0, checksPassed: 0 });
     expect(none.empty).toBe(true);
     expect(none.label).toBe("First-pass rate not measured; check pass rate not measured.");
@@ -694,7 +783,7 @@ describe("quality", () => {
       ["status", "fail", STATUS.fail.icon, "bad", 4],
     ]);
     expect(m.label).toBe("33% of reviews passed: 2 of 6 reviews passed and 4 failed.");
-    expect(m.basis).toBe("6 reviews, too few to compare");
+    expect(m.basis).toBe("6 reviews, too few to compare; 33% passed, 95% interval 10% to 70%");
     expect(map.reviewsPassed({ ...quality, verdicts: { pass: 0, fail: 0 } }).empty).toBe(true);
   });
 

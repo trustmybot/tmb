@@ -13,7 +13,7 @@ setDefaultTimeout(30_000);
 const RENDER = path.join(import.meta.dir, "charts-render.ts");
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 // The web's .tsx is imported at run time, as the other dashboard tests do: the root typecheck has no JSX or DOM.
-const { BarList, BoxPlot, changeWords, ChartCard, ColumnChart, csvCell, Donut, Heatmap, Histogram, Legend, logTicks, MAX_LEGEND_ENTRIES, MAX_NAMED_SERIES, MAX_SLICES, placeMarkers, RateTile, SERIES_PATTERNS, seriesLook, squarify, StackedBar, tileLines, toCsv, Treemap } = await import(path.join(WEB, "ui", "index.ts"));
+const { BarList, BoxPlot, changeWords, ChartCard, ColumnChart, csvCell, Donut, Heatmap, Histogram, Legend, LineChart, logTicks, MAX_LEGEND_ENTRIES, MAX_NAMED_SERIES, MAX_SLICES, placeMarkers, RateTile, ScatterPlot, shortNames, SERIES_PATTERNS, seriesLook, squarify, StackedBar, tileLines, toCsv, Treemap } = await import(path.join(WEB, "ui", "index.ts"));
 const { foldSeries, seriesLooks } = await import(path.join(WEB, "ui", "charts", "series.ts"));
 const { statusLook } = await import(path.join(WEB, "shared", "status.ts"));
 
@@ -327,6 +327,94 @@ describe("BarList of changes", () => {
     const wide = html(createElement(BarList, { label: "Change", items, diverging: true, reach: 118 })).replace(/<!-- -->/g, "");
     expect(wide).toContain("120% more");
     expect(wide).not.toContain("120% fewer");
+  });
+});
+
+describe("BarList with intervals", () => {
+  test("each rate draws its whisker on the axis given, and one of zero keeps its words", () => {
+    const items = [
+      { key: "a", label: "passed", value: 0.5, interval: { low: 0.25, high: 0.75 }, basis: "5 of 10 tasks" },
+      { key: "b", label: "reopened", value: 0, interval: { low: 0, high: 0.3 }, basis: "0 of 10 tasks" },
+    ];
+    const markup = html(createElement(BarList, { label: "Rates", items, max: 1, format: (v: number) => `${v * 100}%` }));
+    expect(markup.match(/data-whisker/g)).toHaveLength(2);
+    expect(markup).toContain('data-whisker="" d="M159.75 ');
+    expect(words(markup)).toContain("reopened: 0%, 0 of 10 tasks");
+  });
+});
+
+describe("LineChart", () => {
+  const point = (key: string, value: number | null, of: Record<string, unknown> = {}) => ({ key, label: key, value, interval: value === null ? null : { low: value / 2, high: value * 2 }, counts: [12], few: false, words: `${key}: ${value} tokens`, ...of });
+  const points = [point("1.0.0", 100), point("1.1.0", 150, { few: true, counts: [3] }), point("1.2.0", null, { counts: [0] })];
+  const chart = (of: Record<string, unknown> = {}) => html(createElement(LineChart, { label: "Tokens by version", points, counts: ["runs"], fewLabel: "few runs", ...of }));
+
+  test("a point per value with its whisker, words and count, none for a value not measured, on one axis from zero", () => {
+    const markup = chart();
+    expect(markup.match(/data-point="/g)).toHaveLength(2);
+    expect(markup.match(/data-whisker/g)).toHaveLength(2);
+    expect(words(markup)).toContain("1.0.0: 100 tokens");
+    expect([...markup.matchAll(/data-count="runs"[^>]*>([^<]*)</g)].map((m) => m[1])).toEqual(["12", "3", "0"]);
+    expect(markup).toContain('data-tick="0"');
+    expect(markup.match(/tabindex="0"/g)).toHaveLength(2);
+  });
+
+  test("a point on few rows is hollow, says so under it and is keyed in words", () => {
+    expect([...chart().matchAll(/data-point="(\w+)"/g)].map((m) => m[1])).toEqual(["filled", "hollow"]);
+    expect(chart()).toMatch(/data-few-words=""[^>]*>few runs</);
+    expect(words(chart())).toContain("hollow point: few runs");
+    expect(chart()).toContain("whisker: 95% interval");
+  });
+
+  test("points are joined only when the axis is time", () => {
+    expect(chart()).not.toContain("data-join");
+    expect(chart({ overTime: true })).toContain("data-join");
+  });
+
+  test("the axis counts in the steps given, and ends where it is told to", () => {
+    const ticks = (markup: string) => [...markup.matchAll(/data-tick="([\d.]+)"/g)].map((m) => Number(m[1]));
+    expect(ticks(chart({ steps: [60, 120, 300] }))).toEqual([0, 120, 240, 360]);
+    expect(ticks(chart({ points: [point("a", 0.4)], max: 1 })).at(-1)).toBe(1);
+  });
+
+  test("a version is shortened to the part that tells it from the others", () => {
+    expect(shortNames(["0.1.0-dev.398.gh651", "0.1.0-dev.467.gh869"])).toEqual(["398", "467"]);
+    expect(shortNames(["1.0.0", "1.0.0-dev.3"])).toEqual(["0", "0-dev"]);
+    expect(shortNames(["0.1.0"])).toEqual(["0"]);
+    expect(shortNames([])).toEqual([]);
+  });
+});
+
+describe("ScatterPlot", () => {
+  const groups = [{ key: "ok", label: "passed first time" }, { key: "bad", label: "reworked" }, { key: "none", label: "no check result" }];
+  const point = (key: string, x: number, y: number, group = "ok") => ({ key, label: `Task ${key}`, x, y, group, href: `#/tasks/${key}`, words: `${x} runs, ${y} output tokens` });
+  const chart = (points: unknown[]) => html(createElement(ScatterPlot, { label: "Runs and tokens", points, groups, xLabel: "runs per task", yLabel: "output tokens" }));
+  const shapes = (markup: string) => [...markup.matchAll(/data-shape-name="(\w+)"/g)].map((m) => m[1]);
+  const placeOf = (markup: string, key: string) => new RegExp(`data-scatter-point="${key}".*?cx="([\\d.]+)" cy="([\\d.]+)"`).exec(markup)!.slice(1).map(Number) as [number, number];
+
+  test("each point links to its page with its values in words, and its group is a shape keyed in words", () => {
+    const markup = chart([point("a", 1, 100), point("b", 5, 5000, "bad"), point("c", 1, 900, "none")]);
+    expect(shapes(markup)).toEqual(["circle", "diamond", "triangle"]);
+    expect(markup).toContain('href="#/tasks/b"');
+    const text = words(markup.replace(/<!-- -->/g, ""));
+    for (const part of ["Task b: 5 runs, 5000 output tokens", "circle: passed first time, 1", "diamond: reworked, 1", "triangle: no check result, 1", "runs per task", "output tokens"]) expect(text).toContain(part);
+  });
+
+  test("a group keeps its shape whichever groups the points hold", () => {
+    expect(shapes(chart([point("b", 5, 5000, "bad")]))).toEqual(["diamond"]);
+  });
+
+  test("both axes are logs: ten times as many tokens is the same step anywhere", () => {
+    const markup = chart([point("a", 1, 10), point("b", 2, 100), point("c", 4, 1000)]);
+    const [a, b, c] = ["a", "b", "c"].map((key) => placeOf(markup, key));
+    expect(a![1] - b![1]).toBeCloseTo(b![1] - c![1], 3);
+    expect(b![0] - a![0]).toBeCloseTo(c![0] - b![0], 3);
+  });
+
+  test("points with the same count stand side by side, and the chart is one tab stop", () => {
+    const markup = chart(Array.from({ length: 5 }, (_, i) => point(String(i), 1, 100)));
+    expect(new Set(Array.from({ length: 5 }, (_, i) => placeOf(markup, String(i))[0])).size).toBe(5);
+    expect(markup.match(/tabindex="0"/g)).toHaveLength(1);
+    expect(markup.match(/tabindex="-1"/g)).toHaveLength(4);
   });
 });
 

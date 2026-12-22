@@ -9,7 +9,7 @@ import path from "node:path";
 import { Database } from "bun:sqlite";
 import { type Actor, openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
 import { newId } from "../../../src/engine/platform/index.ts";
-import type { ComparedMeasure, InsightChecks, InsightCompare, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools } from "../../../src/dashboard/web/api/index.ts";
+import type { ComparedMeasure, InsightChecks, InsightCompare, InsightOutcomes, InsightPrompts, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools } from "../../../src/dashboard/web/api/index.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
 
@@ -584,6 +584,9 @@ describe("an empty record", () => {
     rmSync(empty, { recursive: true, force: true });
   });
 
+  const NO_RATE = { count: 0, total: 0, interval: null };
+  const NO_REWORK = { passedFirst: NO_RATE, reopened: NO_RATE, failedRemote: NO_RATE };
+
   const readEmpty = async <T>(route: string): Promise<T> => {
     const res = await fetch(new URL(`api/insights/${route}?days=7`, emptyDashboard.url));
     expect(res.status).toBe(200);
@@ -612,7 +615,11 @@ describe("an empty record", () => {
       expensiveTasks: { tasks: { rows: [], more: 0 }, measuredTasks: 0, notMeasured: 0, withoutTask: 0 },
       stoppedRuns: { runs: { rows: [], more: 0 }, stopped: 0, ended: 0, notMeasured: 0 },
       gateRefusals: { reasons: { rows: [], more: 0 }, latest: [], refused: 0, decisions: 0, notMeasured: 0, withoutRepo: 0 },
+      intervals: { firstChecks: null, firstPass: null, checkPass: null, reviewsPassed: null },
+      rework: { tasks: NO_REWORK, branches: NO_REWORK, causes: [], tasksReopened: 0 },
+      taskRuns: { tasks: [], notMeasured: 0 },
     });
+    expect(await readEmpty<InsightPrompts>("prompts")).toEqual({ minSample: 10, runs: 0, historyFrom: null, hosts: 0, models: 0, roles: [] });
     expect(await readEmpty<InsightThroughput>("throughput")).toEqual({ ...byDay, buckets: days.map((day) => ({ ...bucket(day), closed: 0 })), notMeasured: 0 });
     expect(await readEmpty<InsightTools>("tools")).toEqual({ minSample: 10, runs: 0, tools: [], other: { tools: 0, calls: 0 }, notMeasured: 0 });
     const outcomes = await readEmpty<InsightOutcomes>("outcomes");

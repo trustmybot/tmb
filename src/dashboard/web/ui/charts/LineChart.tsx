@@ -1,0 +1,194 @@
+// Values in order along one axis, each a point with its interval as a whisker and what it rests on
+// printed under it. The points are joined only where the axis is time: a line between two versions
+// would draw values that no version had. A point on too few rows is hollow and says so.
+import { scaleLinear } from '@visx/scale';
+import { motion } from 'motion/react';
+import { labelStep } from './ColumnChart.tsx';
+import { ChartFrame, ChartSvg, ChartTip, fitText, LABEL_CLASS, Mark, textWidth, useGrowOnce, useTip } from './parts.tsx';
+import { BAR_GROW_MS, BAR_STAGGER_MS, defaultFormat } from './series.ts';
+
+const PLOT = 130;
+const TOP = 10;
+const LINE = 14;
+const AXIS_GAP = 14;
+const RIGHT = 6;
+const LABEL_GAP = 8;
+const POINT = 5;
+const CAP = 5;
+const SMALL = 0.9;
+const Y_TICKS = 4;
+const FEW_SHORT = 'few';
+
+const SOLID = { fill: 'var(--tmb-chart-series-0)', stroke: 'var(--tmb-chart-series-0)' };
+const HOLLOW = { fill: 'var(--tmb-popover)', stroke: 'var(--tmb-chart-series-0)' };
+const WHISKER = { stroke: 'var(--tmb-chart-marker)' };
+const JOIN = { stroke: 'var(--tmb-chart-series-0)' };
+
+export interface LinePoint {
+  key: string;
+  label: string;
+  /** The label where the whole one has no room. */
+  short?: string;
+  /** Null draws no point. */
+  value: number | null;
+  /** The interval the whisker spans; null draws none. */
+  interval: { low: number; high: number } | null;
+  /** What the point rests on, one count per name of `counts`. */
+  counts: readonly number[];
+  /** On too few rows: drawn hollow. */
+  few: boolean;
+  /** The point in words, for its tooltip and label. */
+  words: string;
+}
+
+export interface LineChartProps {
+  /** The chart's finding in words, read as its label. */
+  label: string;
+  points: readonly LinePoint[];
+  /** The names of the counts printed under each point, such as "runs". */
+  counts: readonly string[];
+  /** What a hollow point is, such as "few runs". */
+  fewLabel: string;
+  format?: (value: number) => string;
+  /** The value the axis ends on, such as 1 for a rate; the largest value or whisker when left out. */
+  max?: number;
+  /** The steps the axis may count in, smallest first, such as round times; round numbers when left out. */
+  steps?: readonly number[];
+  /** Whether the x axis is time, whose points a line then joins. */
+  overTime?: boolean;
+}
+
+const partsOf = (name: string) => name.split(/(?<=[.-])/);
+
+/** Each name without the start all of them share, cut after the first part that tells them all apart. */
+export function shortNames(names: readonly string[]): string[] {
+  const parts = names.map(partsOf);
+  const longest = Math.max(0, ...parts.map((held) => held.length));
+  let shared = 0;
+  while (names.length > 1 && parts.every((held) => shared < held.length - 1 && held[shared] === parts[0]![shared])) shared += 1;
+  for (let end = shared + 1; end <= longest; end++) {
+    const cut = parts.map((held) => held.slice(shared, end).join('').replace(/[.-]$/, ''));
+    if (new Set(cut).size === new Set(names).size) return cut;
+  }
+  return [...names];
+}
+
+function axisTicks(top: number, steps: readonly number[] | undefined): number[] {
+  const step = steps?.find((s) => top / s <= Y_TICKS);
+  if (step === undefined) return scaleLinear<number>({ domain: [0, top], nice: Y_TICKS }).ticks(Y_TICKS);
+  return Array.from({ length: Math.ceil(top / step) + 1 }, (_, i) => i * step);
+}
+
+const Key = ({ points, fewLabel, overTime }: Pick<LineChartProps, 'points' | 'fewLabel' | 'overTime'>) => {
+  const samples = [
+    { name: 'point', words: `filled point${overTime ? ', joined over time' : ''}: the value`, look: SOLID, shown: points.some((p) => p.value !== null && !p.few) },
+    { name: 'few', words: `hollow point: ${fewLabel}`, look: HOLLOW, shown: points.some((p) => p.value !== null && p.few) },
+  ];
+  return (
+    <ul aria-label="How to read a point" className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fg-muted">
+      {samples
+        .filter((sample) => sample.shown)
+        .map(({ name, words, look }) => (
+          <li key={name} data-key={name} className="inline-flex items-center gap-1.5">
+            <svg aria-hidden="true" width={14} height={14} className="shrink-0">
+              <circle cx={7} cy={7} r={POINT} style={look} strokeWidth={2} />
+            </svg>
+            {words}
+          </li>
+        ))}
+      {points.some((p) => p.interval) && (
+        <li data-key="whisker" className="inline-flex items-center gap-1.5">
+          <svg aria-hidden="true" width={14} height={14} className="shrink-0">
+            <path d="M2 1H12M7 1V13M2 13H12" fill="none" style={WHISKER} strokeWidth={1.5} />
+          </svg>
+          whisker: 95% interval
+        </li>
+      )}
+    </ul>
+  );
+};
+
+function Plot({ label, points, counts, fewLabel, format = defaultFormat, max, steps, overTime = false, width }: LineChartProps & { width: number }) {
+  const grow = useGrowOnce();
+  const { tip, show, hide } = useTip();
+  const drawn = points.filter((p) => p.value !== null);
+  const highest = max ?? Math.max(...drawn.map((p) => Math.max(p.value!, p.interval?.high ?? 0)), 0);
+  const ticks = axisTicks(highest > 0 ? highest : 1, steps);
+  const floor = TOP + PLOT;
+  const y = scaleLinear<number>({ domain: [0, ticks.at(-1)!], range: [floor, TOP] });
+  const left = Math.max(...[...ticks.map(format), ...counts].map(textWidth)) + LABEL_GAP;
+  const slot = (width - left - RIGHT) / Math.max(1, points.length);
+  const x = (i: number) => left + slot * (i + 0.5);
+  const fits = (words: string) => textWidth(words) + LABEL_GAP <= slot;
+  const long = points.every((p) => fits(p.label));
+  const shorts = points.map((p) => p.short ?? p.label);
+  const step = long || shorts.every(fits) ? 1 : labelStep(points.length, width - left - RIGHT);
+  const few = points.some((p) => p.few && p.value !== null);
+  const height = floor + AXIS_GAP + LINE * (counts.length + (few ? 1 : 0)) + LINE / 2;
+  const joined = drawn.map((p) => `${x(points.indexOf(p))} ${y(p.value!)}`);
+
+  return (
+    <div className="space-y-2">
+      <div className="relative">
+        <ChartSvg label={label} width={width} height={height} focusable={drawn.length > 0}>
+          {ticks.map((tick) => (
+            <g key={tick} data-tick={tick}>
+              <line x1={left} x2={width - RIGHT} y1={y(tick)} y2={y(tick)} className={tick === 0 ? 'stroke-(--tmb-chart-axis)' : 'stroke-(--tmb-chart-grid)'} />
+              <text x={left - LABEL_GAP} y={y(tick)} dy="0.32em" textAnchor="end" className={LABEL_CLASS}>
+                {format(tick)}
+              </text>
+            </g>
+          ))}
+          {counts.map((name, row) => (
+            <text key={name} x={left - LABEL_GAP} y={floor + AXIS_GAP + LINE * (row + 1)} textAnchor="end" className={LABEL_CLASS}>
+              {name}
+            </text>
+          ))}
+          {overTime && joined.length > 1 && <path data-join="" d={`M${joined.join('L')}`} fill="none" style={JOIN} strokeWidth={2} />}
+          {points.map((point, i) => (
+            <g key={point.key} data-line-point={point.key} data-few={point.few ? '' : undefined}>
+              {i % step === 0 && (
+                <text x={x(i)} y={floor + AXIS_GAP} textAnchor="middle" className={`${LABEL_CLASS} fill-(--tmb-chart-marker)`}>
+                  {long ? point.label : fitText(shorts[i]!, slot * step - 2)}
+                </text>
+              )}
+              {point.counts.map((count, row) => (
+                <text key={counts[row]} data-count={counts[row]} x={x(i)} y={floor + AXIS_GAP + LINE * (row + 1)} textAnchor="middle" className={LABEL_CLASS}>
+                  {defaultFormat(count)}
+                </text>
+              ))}
+              {point.few && point.value !== null && (
+                <text data-few-words="" x={x(i)} y={floor + AXIS_GAP + LINE * (counts.length + 1)} textAnchor="middle" className={LABEL_CLASS}>
+                  {fits(fewLabel) ? fewLabel : FEW_SHORT}
+                </text>
+              )}
+              {point.value !== null && (
+                <Mark words={point.words} tip={{ x: Math.min(Math.max(x(i), width / 3), (2 * width) / 3), y: y(point.interval?.high ?? point.value) }} onShow={show} onHide={hide}>
+                  <rect x={x(i) - Math.min(slot, 40) / 2} y={TOP - 6} width={Math.min(slot, 40)} height={PLOT + 6} style={{ fill: 'transparent' }} />
+                  <motion.g className="pointer-events-none" initial={grow ? { scale: SMALL } : false} animate={{ scale: 1 }} transition={{ duration: BAR_GROW_MS / 1000, delay: (i * BAR_STAGGER_MS) / 1000, ease: 'easeOut' }}>
+                    {point.interval && (
+                      <path
+                        data-whisker=""
+                        fill="none"
+                        style={WHISKER}
+                        strokeWidth={1.5}
+                        d={`M${x(i) - CAP} ${y(point.interval.low)}H${x(i) + CAP}M${x(i)} ${y(point.interval.low)}V${y(point.interval.high)}M${x(i) - CAP} ${y(point.interval.high)}H${x(i) + CAP}`}
+                      />
+                    )}
+                    <circle data-point={point.few ? 'hollow' : 'filled'} cx={x(i)} cy={y(point.value)} r={POINT} style={point.few ? HOLLOW : SOLID} strokeWidth={2} />
+                  </motion.g>
+                </Mark>
+              )}
+            </g>
+          ))}
+        </ChartSvg>
+        <ChartTip tip={tip} />
+      </div>
+      <Key points={points} fewLabel={fewLabel} overTime={overTime} />
+    </div>
+  );
+}
+
+export function LineChart(props: LineChartProps) {
+  return <ChartFrame>{(width) => <Plot {...props} width={width} />}</ChartFrame>;
+}

@@ -33,6 +33,7 @@ export { Donut, type DonutProps, type DonutSlice, MAX_SLICES } from './charts/Do
 export { Heatmap, type HeatmapAxisItem, type HeatmapCell, type HeatmapProps } from './charts/Heatmap.tsx';
 export { Histogram, type HistogramBucket, type HistogramProps, placeMarkers } from './charts/Histogram.tsx';
 export { Legend, type LegendEntry } from './charts/parts.tsx';
+export { LineChart, type LineChartProps, type LinePoint, shortNames } from './charts/LineChart.tsx';
 export { RateTile, type RateTileProps, rateWords } from './charts/RateTile.tsx';
 export {
   BAR_GROW_MS,
@@ -55,6 +56,7 @@ export {
   type StatusSeries,
   TOOLTIP_OFFSET,
 } from './charts/series.ts';
+export { type ScatterGroup, ScatterPlot, type ScatterPlotProps, type ScatterPoint } from './charts/ScatterPlot.tsx';
 export { squarify } from './charts/squarify.ts';
 export { StackedBar, type StackedBarProps, type StackedSegment } from './charts/StackedBar.tsx';
 export { tileLines, Treemap, type TreemapProps, type TreemapTile } from './charts/Treemap.tsx';

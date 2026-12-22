@@ -34,8 +34,7 @@ beforeAll(async () => {
   if (!opened.ok) throw opened.error;
   const store = opened.store;
   try {
-    const issueId = store.createIssue(PLANNER, { title: "Charts" });
-    const task = () => store.appendTask(PLANNER, { issueId, title: "Task", state: "in_progress", kind: "code" });
+    const task = () => store.appendTask(PLANNER, { issueId: store.createIssue(PLANNER, { title: "Charts" }), title: "Task", state: "in_progress", kind: "code" });
     const run = (host: string, role: string, of: { model?: string; effort?: string; taskId?: string }, hours: number, output: number | null) => {
       const actor = { kind: "agent", role, host } as Actor;
       const id = store.appendRun(actor, { role, startedAt: hoursAgo(hours), ...of });
@@ -101,10 +100,10 @@ describe("the read", () => {
     expect((await fetch(new URL("api/insights/models?days=5", dashboard.url))).status).toBe(400);
   });
 
-  test("a baseline gives each model's change under the same filters, and too few in either period no change", async () => {
+  test("a baseline gives each model's change under the same filters with its intervals, and too few in either period no change", async () => {
     const { baseline } = await read(`?${BASELINE}`);
     const changeOf = (name: string) => baseline!.changes.find((held) => held.name === name)!;
-    expect(changeOf(OPUS)).toMatchObject({ before: { value: 2000, basis: 60 }, after: { value: 10_000, basis: 20 }, change: { kind: "change", amount: 400, word: "more" } });
+    expect(changeOf(OPUS)).toMatchObject({ before: { value: 2000, basis: 60, interval: { low: 2000 } }, after: { value: 10_000, basis: 20, interval: { high: expect.any(Number) } }, change: { kind: "change", amount: 400, word: "more" } });
     expect(changeOf("gpt-6").change.kind).toBe("too_few");
     expect((await read(`?${BASELINE}&role=reviewer`)).baseline!.changes.map(({ name }) => name)).toEqual(["gpt-6"]);
   });

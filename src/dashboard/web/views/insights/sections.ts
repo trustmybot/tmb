@@ -9,11 +9,11 @@ export const INSIGHT_SECTIONS = [
     title: 'Models',
     cards: ['model-share', 'model-changes', 'model-tokens', 'model-durations', 'model-averages', 'output-tokens', 'input-tokens', 'cache-read-tokens', 'cache-write-tokens', 'run-duration', 'tool-calls-per-run', 'output-tokens-per-run', 'cache-hit-share', 'calls-per-tool'],
   },
-  { key: 'prompts', title: 'Prompts', cards: [] },
+  { key: 'prompts', title: 'Prompts', cards: ['prompt-pass-rate', 'prompt-tokens', 'prompt-durations', 'prompt-reviews'] },
   {
     key: 'quality',
     title: 'Quality',
-    cards: ['first-checks', 'reviews-passed', 'pass-rates', 'review-attempts', 'failing-checks', 'run-outcomes', 'stop-causes', 'stopped-runs', 'gate-refusals'],
+    cards: ['first-checks', 'rework-rates', 'reopen-causes', 'task-runs', 'reviews-passed', 'pass-rates', 'review-attempts', 'failing-checks', 'run-outcomes', 'stop-causes', 'stopped-runs', 'gate-refusals'],
   },
   { key: 'flow', title: 'Flow', cards: ['closed-tasks', 'backlog', 'slowest-checks', 'lead-time', 'waiting'] },
 ] as const;

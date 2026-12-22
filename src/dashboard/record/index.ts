@@ -11,6 +11,7 @@ export {
   type InsightFlow,
   type InsightModels,
   type InsightOutcomes,
+  type InsightPrompts,
   type InsightQuality,
   type InsightThroughput,
   type InsightTime,

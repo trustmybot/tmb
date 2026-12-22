@@ -13,7 +13,9 @@ import { RunOutcomesCard, StopCausesCard } from './OutcomeCards.tsx';
 import { ModelAveragesCard, ModelBoxCard, ModelChangesCard, ModelShareCard } from './ModelCards.tsx';
 import { type InsightPeriod, periodWords } from './period.ts';
 import { PeriodControl } from './PeriodControl.tsx';
+import { PromptCard, PromptsIntro } from './PromptCards.tsx';
 import { ExpensiveTasksCard, FailingChecksCard, FirstChecksCard, GateRefusalsCard, PassRatesCard, ReviewAttemptsCard, ReviewsPassedCard, StoppedRunsCard } from './QualityCards.tsx';
+import { ReopenCausesCard, ReworkRatesCard, TaskRunsCard } from './ReworkCards.tsx';
 import { type InsightScope, SECTION_PARAM, useInsightScope } from './reads.ts';
 import { CardAnchor, CardGrid, scrollToCard, Section } from './Section.tsx';
 import { COMPARE_CARDS, type InsightCardKey, type InsightSection, linkedCard, openSection } from './sections.ts';
@@ -46,7 +48,14 @@ const CARDS: Readonly<Record<Exclude<InsightCardKey, 'compare-periods'>, ScopedC
   'output-tokens-per-run': ({ scope }) => <RoleMeasureCard scope={scope} measure="outputTokens" />,
   'cache-hit-share': ({ scope }) => <RoleMeasureCard scope={scope} measure="cacheHitShare" />,
   'calls-per-tool': ToolsCard,
+  'prompt-pass-rate': ({ scope }) => <PromptCard scope={scope} measure="firstPassRate" />,
+  'prompt-tokens': ({ scope }) => <PromptCard scope={scope} measure="outputTokens" />,
+  'prompt-durations': ({ scope }) => <PromptCard scope={scope} measure="durationMs" />,
+  'prompt-reviews': ({ scope }) => <PromptCard scope={scope} measure="reviews" />,
   'first-checks': FirstChecksCard,
+  'rework-rates': ReworkRatesCard,
+  'reopen-causes': ReopenCausesCard,
+  'task-runs': TaskRunsCard,
   'reviews-passed': ReviewsPassedCard,
   'pass-rates': PassRatesCard,
   'review-attempts': ReviewAttemptsCard,
@@ -107,20 +116,22 @@ export function InsightsView({ section }: { section?: string }) {
 
 function SectionBody({ section, scope, mode, period1 }: { section: InsightSection; scope: InsightScope; mode: InsightMode; period1: InsightPeriod }) {
   if (section.key === 'summary') return mode === 'compare' ? <CardAnchor card="compare-periods"><CompareResults scope={scope} period1={period1} /></CardAnchor> : <CompareInvite />;
-  if (section.key === 'prompts') return <p className="text-sm text-fg-muted">The charts of this section come next. Prompts are grouped by the tmb version each run started on.</p>;
   const cards = section.cards.filter((card) => mode === 'compare' || !COMPARE_CARDS.has(card));
   const compared = mode === 'compare' ? { ...scope, baseline: period1 } : scope;
   return (
-    <CardGrid>
-      {cards.map((card) => {
-        const Card = CARDS[card];
-        return (
-          <CardAnchor key={card} card={card}>
-            <Card scope={compared} />
-          </CardAnchor>
-        );
-      })}
-    </CardGrid>
+    <>
+      {section.key === 'prompts' && <PromptsIntro scope={scope} />}
+      <CardGrid>
+        {cards.map((card) => {
+          const Card = CARDS[card];
+          return (
+            <CardAnchor key={card} card={card}>
+              <Card scope={compared} />
+            </CardAnchor>
+          );
+        })}
+      </CardGrid>
+    </>
   );
 }
 

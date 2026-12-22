@@ -293,6 +293,38 @@ export interface InsightQuality extends Sampled {
   verdicts: { pass: number; fail: number };
   attempts: ReviewedThing[];
   notMeasured: number;
+  /** The 95% intervals of the rates above, null where there was nothing to rate. */
+  intervals: { firstChecks: Interval | null; firstPass: Interval | null; checkPass: Interval | null; reviewsPassed: Interval | null };
+  /** How the period's tasks and feature branches held up over their whole life, and why tasks went back to work in the period, `tasksReopened` of them. */
+  rework: { tasks: ReworkRates; branches: ReworkRates; causes: Array<{ cause: string; count: number }>; tasksReopened: number };
+  /** Each task's runs in the period and their output tokens, most first; `notMeasured` tasks have a run whose tokens were not measured. */
+  taskRuns: { tasks: TaskRunsRow[]; notMeasured: number };
+}
+
+/** The ends of a 95% confidence interval. */
+export interface Interval {
+  low: number;
+  high: number;
+}
+
+/** `count` of `total` tasks or feature branches. */
+export interface ReworkRate {
+  count: number;
+  total: number;
+  interval: Interval | null;
+}
+
+/** Which passed the first time, were reopened later, and passed here but failed a check on the remote. */
+export type ReworkRates = Record<'passedFirst' | 'reopened' | 'failedRemote', ReworkRate>;
+
+export type TaskOutcome = 'passed_first' | 'reworked' | 'not_checked';
+
+export interface TaskRunsRow {
+  id: string;
+  title: string;
+  runs: number;
+  outputTokens: number;
+  outcome: TaskOutcome;
 }
 
 /** One thing that waits on the Human; a pull request of no recorded work has its address as `id`. `atLeast` when the record learned of the wait after it began. */
@@ -458,14 +490,45 @@ export interface SessionGroup {
   totalTokens: MeasureSummary;
 }
 
+/** A value with its interval, null where too little tells one. */
+export interface IntervalValue extends ComparedValue {
+  interval: Interval | null;
+}
+
+export type PromptMeasure = 'firstPassRate' | 'outputTokens' | 'durationMs' | 'reviews';
+
+/** One measure of a tmb version, and its change from the version before it, null where none is before it. */
+export interface PromptValue extends IntervalValue {
+  change: MeasureChange | null;
+}
+
+/** One role's runs on one tmb version, null for runs that recorded none. */
+export interface PromptVersion extends Record<PromptMeasure, PromptValue> {
+  version: string | null;
+  /** False for a name that is no semantic version, listed last. */
+  ordered: boolean;
+  runs: number;
+  hosts: Array<string | null>;
+  models: Array<string | null>;
+}
+
+/** GET /api/insights/prompts: each role's runs by tmb version, in version order; `historyFrom` is the day of the first run the record holds. */
+export interface InsightPrompts extends Sampled {
+  runs: number;
+  historyFrom: string | null;
+  hosts: number;
+  models: number;
+  roles: Array<{ role: string; runs: number; versions: PromptVersion[] }>;
+}
+
 /** A model's median output tokens per run in the baseline and in the period, and the change between them. */
 export interface ModelChange {
   host: string | null;
   role: string;
   name: string | null;
   slot: number;
-  before: ComparedValue;
-  after: ComparedValue;
+  before: IntervalValue;
+  after: IntervalValue;
   change: MeasureChange;
 }
 
@@ -493,11 +556,12 @@ export interface InsightChecks extends Sampled {
 /** What a compared measure counts: a count, tokens, a duration in milliseconds, or a rate as a share from 0 to 1. */
 export type MeasureUnit = 'count' | 'tokens' | 'duration' | 'rate';
 
-/** A measure's change from Period 1 to Period 2, in percent of Period 1, or in percentage points for a rate; too_few names what each period rests on. */
+/** A measure's change from Period 1 to Period 2, in percent of Period 1, or in percentage points for a rate; too_few names what each period rests on, and no_clear_difference says their intervals overlap or one has none. */
 export type MeasureChange =
   | { kind: 'no_baseline' }
   | { kind: 'no_data' }
   | { kind: 'too_few'; before: number; after: number }
+  | { kind: 'no_clear_difference' }
   | { kind: 'change'; amount: number; scale: 'percent' | 'points'; direction: 'up' | 'down' | 'flat'; word: 'better' | 'worse' | 'about the same' | 'more' | 'fewer' | 'up' | 'down' };
 
 /** A measure's value in one period, null when nothing was there to measure, the rows it rests on, for a token measure how many of those are main sessions, and, for a duration, its p90, null on too few rows for one. */

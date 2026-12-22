@@ -59,6 +59,11 @@ import {
   type ModelSession,
   type ModelsMix,
   modelsMixOf,
+  type Interval,
+  type PromptRole,
+  type PromptRun,
+  promptVersionsOf,
+  wilsonInterval,
   NO_FILTERS,
   passesFilters,
   highPercentile,
@@ -224,6 +229,10 @@ FROM runs r LEFT JOIN tasks t ON t.id = r.task_id
 LEFT JOIN reviews v ON v.id = (SELECT id FROM reviews WHERE run_id = r.id ORDER BY id LIMIT 1)
 LEFT JOIN tasks vt ON vt.id = v.task_id
 LEFT JOIN features f ON f.id = COALESCE(r.feature_id, t.feature_id, v.feature_id, vt.feature_id)`;
+/** What a run's work was for, for issueKeyOf. */
+const ISSUE_KEY_COLUMNS = "r.id AS key_run_id, COALESCE(t.issue_id, vt.issue_id) AS key_issue_id, f.id AS key_feature_id";
+/** The issue a run worked for, else the feature branch it judged, else the run itself. */
+const issueKeyOf = (run: Row) => String(run.key_issue_id ?? run.key_feature_id ?? run.key_run_id);
 const RUN_SQL = `
 SELECT r.id, r.task_id, t.title AS task_title, COALESCE(r.feature_id, t.feature_id, v.feature_id, vt.feature_id) AS feature_id, f.name AS feature_name,
   r.role, r.started_at, r.ended_at, r.outcome, r.cost, r.host, r.model, r.requested_model, r.runner, r.stop_cause, r.usage_source, r.tool_calls,
@@ -427,7 +436,33 @@ export type GateRefusal = { id: string; gate: string; reason: string; by: string
 export type GateRefusals = { reasons: Listed<{ gate: string; reason: string; count: number }>; latest: GateRefusal[]; refused: number; decisions: number; notMeasured: number; withoutRepo: number };
 
 /** GET /api/insights/quality: the review and check rates, and where work fails. */
-export type InsightQuality = ReviewQuality & { firstChecks: FirstChecks; failingChecks: FailingChecks; expensiveTasks: ExpensiveTasks; stoppedRuns: StoppedRuns; gateRefusals: GateRefusals };
+export type InsightQuality = ReviewQuality & {
+  firstChecks: FirstChecks;
+  failingChecks: FailingChecks;
+  expensiveTasks: ExpensiveTasks;
+  stoppedRuns: StoppedRuns;
+  gateRefusals: GateRefusals;
+  /** The 95% intervals of the rates above. */
+  intervals: { firstChecks: Interval | null; firstPass: Interval | null; checkPass: Interval | null; reviewsPassed: Interval | null };
+  rework: Rework;
+  taskRuns: TaskRuns;
+};
+/** How many of `total` tasks or feature branches, and the Wilson interval of that share, null of none. */
+export type ReworkRate = { count: number; total: number; interval: Interval | null };
+export type ReworkRates = { passedFirst: ReworkRate; reopened: ReworkRate; failedRemote: ReworkRate };
+/**
+ * How work held up after it first ended, over its whole life: tasks by the period of their first
+ * check run, and feature branches by that of their first review. `failedRemote` is of the ones that
+ * passed here and whose pull request the record holds, for a branch with its checks. `causes` are why tasks went
+ * back to work in the period, most first, in `tasks` tasks.
+ */
+export type Rework = { tasks: ReworkRates; branches: ReworkRates; causes: Array<{ cause: ReworkCause; count: number }>; tasksReopened: number };
+/** How a task's work went: passed its first check run and was never reopened, did not, or has no check result. */
+export type TaskOutcome = "passed_first" | "reworked" | "not_checked";
+/** Each task's runs in the period and the output tokens they wrote; `notMeasured` tasks have a run whose tokens were not measured. */
+export type TaskRuns = { tasks: Array<{ id: string; title: string; runs: number; outputTokens: number; outcome: TaskOutcome }>; notMeasured: number };
+/** GET /api/insights/prompts: each role's runs by the tmb version they ran on, which stands for its prompts and skills; `historyFrom` is the day of the first run in the scope's repo, null with none. */
+export type InsightPrompts = Sampled & { runs: number; historyFrom: string | null; hosts: number; models: number; roles: PromptRole[] };
 /** The review and check rates of a period. A rate is null when nothing was there to rate. */
 export type ReviewQuality = Sampled & {
   firstPassRate: number | null;
@@ -531,6 +566,46 @@ const CHECK_FAILED = "failed";
 const CHECK_NOT_RUN = "not_run";
 const GATE_DENIED = "deny";
 const GATE_PENDING = "pending";
+
+/** Why a task that had ended, or was in review, went back to work. */
+const REWORK_CAUSES = ["reopened", "pull_request_fix", "review_failed", "rebase_conflict", "rebase_checks_failed"] as const;
+export type ReworkCause = (typeof REWORK_CAUSES)[number];
+const REMOTE_FAILURE_CAUSE: ReworkCause = "pull_request_fix";
+/** A pull request's checks as the remote answers them: a result, or still pending. */
+const REMOTE_CHECKS_PASSED = "success";
+const REMOTE_CHECKS_FAILED = ["failure", "error"];
+
+const rateOf = (count: number, total: number): ReworkRate => ({ count, total, interval: wilsonInterval(count, total) });
+
+/** A check run that is its task's first. */
+const FIRST_CHECK_RUN = "NOT EXISTS (SELECT 1 FROM check_runs e WHERE e.task_id = c.task_id AND (e.started_at < c.started_at OR (e.started_at = c.started_at AND e.id < c.id)))";
+
+type JudgedThing = ReviewedThing & { firstPassed: boolean };
+const thingKey = (kind: ReviewedThing["kind"], id: string) => `${kind}:${id}`;
+
+/** What `reviews`, oldest first, judged, each with its reviews until the first pass; a review of nothing named, or with no verdict, is not measured. */
+function reviewedThingsOf(reviews: readonly Row[]): { things: Map<string, JudgedThing>; notMeasured: number } {
+  const things = new Map<string, JudgedThing>();
+  let notMeasured = 0;
+  for (const review of reviews) {
+    const verdict = review.verdict;
+    const kind = review.feature_id !== null ? "feature" : review.task_id !== null ? "task" : null;
+    if (kind === null || (verdict !== VERDICT_PASS && verdict !== VERDICT_FAIL)) {
+      notMeasured += 1;
+      continue;
+    }
+    const id = String(kind === "feature" ? review.feature_id : review.task_id);
+    let thing = things.get(thingKey(kind, id));
+    if (thing === undefined) {
+      const name = String((kind === "feature" ? review.feature_name : review.task_title) ?? id);
+      things.set(thingKey(kind, id), (thing = { kind, id, name, attempts: 0, passed: false, firstPassed: verdict === VERDICT_PASS }));
+    }
+    if (thing.passed) continue;
+    thing.attempts += 1;
+    thing.passed = verdict === VERDICT_PASS;
+  }
+  return { things, notMeasured };
+}
 
 /** One command of a check run, as `check_runs.commands` holds it. */
 type CheckCommand = { command: string; status: string; outputTail?: string | null };
@@ -1066,28 +1141,11 @@ export class RecordQueries {
       .filter((review) => passesFilters(dimensionValues(review), scope.filters))
       .sort((a, b) => String(a.id).localeCompare(String(b.id)));
     const verdicts = { pass: 0, fail: 0 };
-    const things = new Map<string, ReviewedThing & { firstPassed: boolean }>();
-    let notMeasured = 0;
-    for (const review of reviews) {
-      const verdict = review.verdict;
+    for (const { verdict } of reviews) {
       if (verdict === VERDICT_PASS) verdicts.pass += 1;
       else if (verdict === VERDICT_FAIL) verdicts.fail += 1;
-      const kind = review.feature_id !== null ? "feature" : review.task_id !== null ? "task" : null;
-      if (kind === null || (verdict !== VERDICT_PASS && verdict !== VERDICT_FAIL)) {
-        notMeasured += 1;
-        continue;
-      }
-      const id = String(kind === "feature" ? review.feature_id : review.task_id);
-      const key = `${kind}:${id}`;
-      let thing = things.get(key);
-      if (thing === undefined) {
-        const name = String((kind === "feature" ? review.feature_name : review.task_title) ?? id);
-        things.set(key, (thing = { kind, id, name, attempts: 0, passed: false, firstPassed: verdict === VERDICT_PASS }));
-      }
-      if (thing.passed) continue;
-      thing.attempts += 1;
-      thing.passed = verdict === VERDICT_PASS;
     }
+    const { things, notMeasured } = reviewedThingsOf(reviews);
     const checks = this.inWindow(window, scope.repo, "SELECT c.started_at AS at, c.result FROM check_runs c JOIN tasks t ON t.id = c.task_id", TASK_IN_REPO, "c.started_at");
     const withResult = checks.filter((c) => c.result !== null);
     const checksPassed = withResult.filter((c) => c.result === CHECK_PASSED).length;
@@ -1110,9 +1168,19 @@ export class RecordQueries {
   /** How often work passes first time and where it fails, each figure over the period's rows. */
   insightQuality(scope: InsightScope): InsightQuality {
     const window = this.insightWindow(scope);
+    const reviews = this.reviewQuality(scope);
+    const firstChecks = this.firstChecks(window, scope.repo);
     return {
-      ...this.reviewQuality(scope),
-      firstChecks: this.firstChecks(window, scope.repo),
+      ...reviews,
+      intervals: {
+        firstChecks: wilsonInterval(firstChecks.passed, firstChecks.tasks),
+        firstPass: wilsonInterval(reviews.passedFirst, reviews.reviewed),
+        checkPass: wilsonInterval(reviews.checksPassed, reviews.checkRuns),
+        reviewsPassed: wilsonInterval(reviews.verdicts.pass, reviews.verdicts.pass + reviews.verdicts.fail),
+      },
+      rework: this.rework(window, scope.repo),
+      taskRuns: this.taskRuns(window, scope.repo),
+      firstChecks,
       failingChecks: this.failingChecks(window, scope.repo),
       expensiveTasks: this.expensiveTasks(window, scope.repo),
       stoppedRuns: this.stoppedRuns(window, scope.repo),
@@ -1123,8 +1191,7 @@ export class RecordQueries {
   /** Each task once, in the period its first check run started in. A first check run with no result, or whose commands did not run, is not measured. */
   private firstChecks(window: InsightWindow, repo: string | undefined): FirstChecks {
     const counts: FirstChecks = { tasks: 0, passed: 0, failedWork: 0, failedSetup: 0, notMeasured: 0 };
-    const isFirst = "NOT EXISTS (SELECT 1 FROM check_runs e WHERE e.task_id = c.task_id AND (e.started_at < c.started_at OR (e.started_at = c.started_at AND e.id < c.id)))";
-    for (const check of this.inWindow(window, repo, "SELECT c.started_at AS at, c.result, c.commands FROM check_runs c JOIN tasks t ON t.id = c.task_id", TASK_IN_REPO, "c.started_at", [isFirst])) {
+    for (const check of this.inWindow(window, repo, "SELECT c.started_at AS at, c.result, c.commands FROM check_runs c JOIN tasks t ON t.id = c.task_id", TASK_IN_REPO, "c.started_at", [FIRST_CHECK_RUN])) {
       if (check.result !== CHECK_PASSED && check.result !== CHECK_FAILED) {
         counts.notMeasured += 1;
         continue;
@@ -1177,6 +1244,151 @@ export class RecordQueries {
     }
     const measured = [...byTask.values()].filter((task) => task.runs > task.notMeasured).sort((a, b) => b.outputTokens - a.outputTokens || a.id.localeCompare(b.id));
     return { tasks: listed(measured), measuredTasks: measured.length, notMeasured, withoutTask };
+  }
+
+  /** Whether each checked task's first check run passed; a task whose first one has no result is in none. */
+  private firstCheckPassed(repo: string | undefined): Map<string, boolean> {
+    const checks = this.allIn(repo, "SELECT c.task_id, c.result FROM check_runs c JOIN tasks t ON t.id = c.task_id", TASK_IN_REPO, [FIRST_CHECK_RUN, `c.result IN ('${CHECK_PASSED}', '${CHECK_FAILED}')`], "");
+    return new Map(checks.map((check) => [String(check.task_id), check.result === CHECK_PASSED]));
+  }
+
+  /** Every move of a task back to work, with why. */
+  private reworkMoves(repo: string | undefined): Array<{ taskId: string; featureId: string | null; cause: ReworkCause; at: string }> {
+    const cause = "json_extract(e.data, '$.cause')";
+    return this.allIn(repo, `SELECT e.record_id AS task_id, t.feature_id, ${cause} AS cause, e.at FROM events e JOIN tasks t ON t.id = e.record_id`, TASK_IN_REPO, ["e.record_kind = 'task'", `${cause} IN (${REWORK_CAUSES.map((name) => `'${name}'`).join(", ")})`], "ORDER BY e.id").map((move) => ({
+      taskId: String(move.task_id),
+      featureId: move.feature_id as string | null,
+      cause: move.cause as ReworkCause,
+      at: String(move.at),
+    }));
+  }
+
+  /** How the period's tasks and feature branches held up. Neither holds one role, model or effort, so this read ignores the filters. */
+  private rework(window: InsightWindow, repo: string | undefined): Rework {
+    const inPeriod = (at: unknown) => {
+      const day = dayAt(String(at), window.tzOffset);
+      return day !== null && window.bucketOf.has(day);
+    };
+    const moves = this.reworkMoves(repo);
+    const reopened = new Set(moves.map((move) => move.taskId));
+    const remoteFailures = moves.filter((move) => move.cause === REMOTE_FAILURE_CAUSE);
+    const failedRemote = new Set(remoteFailures.map((move) => move.taskId));
+
+    const passedFirst = this.firstCheckPassed(repo);
+    const checked = this.inWindow(
+      window,
+      repo,
+      `SELECT c.started_at AS at, c.task_id, EXISTS (SELECT 1 FROM pull_requests p WHERE p.task_id = c.task_id) AS has_pull_request,
+         EXISTS (SELECT 1 FROM check_runs p WHERE p.task_id = c.task_id AND p.result = '${CHECK_PASSED}') AS passed
+       FROM check_runs c JOIN tasks t ON t.id = c.task_id`,
+      TASK_IN_REPO,
+      "c.started_at",
+      [FIRST_CHECK_RUN],
+    ).map((check) => ({ id: String(check.task_id), metRemote: check.passed === 1 && (check.has_pull_request === 1 || failedRemote.has(String(check.task_id))) }));
+    const tasks = checked.filter(({ id }) => passedFirst.has(id));
+    const tasksMetRemote = checked.filter((task) => task.metRemote);
+
+    const reviews = Map.groupBy(
+      this.allIn(repo, `SELECT v.created_at, v.verdict, v.feature_id, v.task_id, f.name AS feature_name, vt.title AS task_title ${REVIEW_FROM}`, REVIEW_IN_REPO, ["v.feature_id IS NOT NULL", "v.carried_from IS NULL", `v.verdict IN ('${VERDICT_PASS}', '${VERDICT_FAIL}')`], "ORDER BY v.id"),
+      (review) => String(review.feature_id),
+    );
+    const branches = [...reviews].filter(([, held]) => inPeriod(held[0]!.created_at));
+    const idsOf = (rows: Row[]) => new Set(rows.map((row) => String(row.feature_id)));
+    const branchesReopened = idsOf(this.allIn(repo, "SELECT e.record_id AS feature_id FROM events e JOIN features f ON f.id = e.record_id", FEATURE_IN_REPO, ["e.record_kind = 'feature'", "json_extract(e.data, '$.reopened') = 1"], ""));
+    const remoteResults = this.allIn(
+      repo,
+      "SELECT p.feature_id, json_extract(e.data, '$.checks') AS checks FROM events e JOIN pull_requests p ON p.id = e.record_id JOIN features f ON f.id = p.feature_id",
+      FEATURE_IN_REPO,
+      ["e.record_kind = 'pull_request'", "json_extract(e.data, '$.checks') IS NOT NULL"],
+      "",
+    );
+    const branchesFailedRemote = new Set([...idsOf(remoteResults.filter((row) => REMOTE_CHECKS_FAILED.includes(String(row.checks)))), ...remoteFailures.flatMap((move) => move.featureId ?? [])]);
+    const branchesPassedRemote = idsOf(remoteResults.filter((row) => row.checks === REMOTE_CHECKS_PASSED));
+    const branchesMetRemote = branches.filter(([id, held]) => held.some((review) => review.verdict === VERDICT_PASS) && (branchesFailedRemote.has(id) || branchesPassedRemote.has(id)));
+
+    const movesInPeriod = moves.filter((move) => inPeriod(move.at));
+    return {
+      tasks: {
+        passedFirst: rateOf(tasks.filter(({ id }) => passedFirst.get(id)).length, tasks.length),
+        reopened: rateOf(checked.filter(({ id }) => reopened.has(id)).length, checked.length),
+        failedRemote: rateOf(tasksMetRemote.filter(({ id }) => failedRemote.has(id)).length, tasksMetRemote.length),
+      },
+      branches: {
+        passedFirst: rateOf(branches.filter(([, held]) => held[0]!.verdict === VERDICT_PASS).length, branches.length),
+        reopened: rateOf(branches.filter(([id]) => branchesReopened.has(id)).length, branches.length),
+        failedRemote: rateOf(branchesMetRemote.filter(([id]) => branchesFailedRemote.has(id)).length, branchesMetRemote.length),
+      },
+      causes: [...Map.groupBy(movesInPeriod, (move) => move.cause)].map(([cause, held]) => ({ cause, count: held.length })).sort((a, b) => b.count - a.count || a.cause.localeCompare(b.cause)),
+      tasksReopened: new Set(movesInPeriod.map((move) => move.taskId)).size,
+    };
+  }
+
+  private taskRuns(window: InsightWindow, repo: string | undefined): TaskRuns {
+    const passedFirst = this.firstCheckPassed(repo);
+    const reopened = new Set(this.reworkMoves(repo).map((move) => move.taskId));
+    const outcomeOf = (id: string): TaskOutcome => (reopened.has(id) || passedFirst.get(id) === false ? "reworked" : passedFirst.has(id) ? "passed_first" : "not_checked");
+    const byTask = Map.groupBy(
+      this.runsInWindow(window, repo, "r.task_id, t.title AS task_title, r.cost, r.usage_source").filter((run) => run.task_id !== null),
+      (run) => String(run.task_id),
+    );
+    const tasks = [...byTask].flatMap(([id, runs]) => {
+      const tokens = runs.map((run) => tokensOf(measuredCost(run)));
+      if (tokens.includes(null)) return [];
+      return [{ id, title: String(runs[0]!.task_title), runs: runs.length, outputTokens: tokens.reduce((sum, held) => sum + held!.output, 0), outcome: outcomeOf(id) }];
+    });
+    return { tasks: tasks.sort((a, b) => b.outputTokens - a.outputTokens || a.id.localeCompare(b.id)), notMeasured: byTask.size - tasks.length };
+  }
+
+  /**
+   * Each role's runs by the tmb version they ran on. A task's first check run, and a reviewed
+   * branch's or task's reviews, count once per role, on the role's first run on that work: a worker
+   * works on a branch through its tasks. Both are read over the work's whole life, so a rework
+   * after the period, or on a later version, still counts for the version that began the work.
+   */
+  insightPrompts(scope: InsightScope): InsightPrompts {
+    const workedOn = "COALESCE(r.task_id, v.task_id) AS worked_task_id, f.id AS worked_feature_id";
+    const passedFirst = this.firstCheckPassed(scope.repo);
+    const { things } = reviewedThingsOf(this.allIn(scope.repo, `SELECT v.verdict, v.feature_id, v.task_id, f.name AS feature_name, vt.title AS task_title ${REVIEW_FROM}`, REVIEW_IN_REPO, ["v.carried_from IS NULL"], "ORDER BY v.id"));
+    const begun = new Set<string>();
+    const begins = (run: Row, key: string) => {
+      const work = JSON.stringify([run.role, key]);
+      if (begun.has(work)) return false;
+      begun.add(work);
+      return true;
+    };
+    const allRuns = this.allIn(scope.repo, `SELECT r.id, r.role, r.started_at, ${workedOn}${RUN_FROM}`, RUN_IN_REPO, [], "ORDER BY r.started_at, r.id");
+    const outcomes = new Map(
+      allRuns.map((run) => {
+        const task = run.worked_task_id === null ? null : thingKey("task", String(run.worked_task_id));
+        const feature = run.worked_feature_id === null ? null : thingKey("feature", String(run.worked_feature_id));
+        const beginsTask = task !== null && begins(run, task);
+        const beginsFeature = feature !== null && begins(run, feature);
+        const thing = (beginsFeature ? things.get(feature) : undefined) ?? (beginsTask ? things.get(task) : undefined);
+        return [String(run.id), { passedFirst: beginsTask ? (passedFirst.get(String(run.worked_task_id)) ?? null) : null, reviews: thing?.attempts ?? null }] as const;
+      }),
+    );
+    const runs = this.runsInWindow(this.insightWindow(scope), scope.repo, `r.id, r.host, r.tmb_version, r.started_at, r.ended_at, r.cost, r.usage_source, ${ISSUE_KEY_COLUMNS}`).map((run): PromptRun => {
+      const { role, model } = dimensionValues(run);
+      return {
+        version: (run.tmb_version as string | null) || null,
+        role: role!,
+        host: (run.host as string | null) || null,
+        model,
+        issueKey: issueKeyOf(run),
+        outputTokens: tokensOf(measuredCost(run))?.output ?? null,
+        durationMs: durationMs(run.started_at, run.ended_at),
+        ...outcomes.get(String(run.id))!,
+      };
+    });
+    const first = allRuns[0]?.started_at;
+    return {
+      minSample: MIN_SAMPLE,
+      runs: runs.length,
+      historyFrom: typeof first === "string" ? dayAt(first, scope.tzOffset) : null,
+      hosts: new Set(runs.map((run) => run.host)).size,
+      models: new Set(runs.map((run) => run.model)).size,
+      roles: promptVersionsOf(runs),
+    };
   }
 
   private stoppedRuns(window: InsightWindow, repo: string | undefined): StoppedRuns {
@@ -1558,11 +1770,11 @@ export class RecordQueries {
       ...this.runsInWindow(always, scope.repo, "r.id").flatMap((run) => dimensionValues(run).model ?? []),
       ...this.sessionsInWindow(always, scope.repo).flatMap((session) => session.models),
     ];
-    const mix = modelsMixOf(this.modelRuns(window, scope.repo), used, recorded);
+    const runs = this.modelRuns(window, scope.repo);
+    const mix = modelsMixOf(runs, used, recorded);
     const compared = (period: Period) => {
       const before = this.insightWindow({ ...scope, period });
-      const { models } = modelsMixOf(this.modelRuns(before, scope.repo), [], recorded);
-      return { from: before.buckets[0]!.from, to: before.buckets.at(-1)!.to, changes: modelChangesOf(models, mix.models) };
+      return { from: before.buckets[0]!.from, to: before.buckets.at(-1)!.to, changes: modelChangesOf(this.modelRuns(before, scope.repo), runs, recorded) };
     };
     return {
       minSample: MIN_SAMPLE,
@@ -1575,7 +1787,7 @@ export class RecordQueries {
   }
 
   private modelRuns(window: InsightWindow, repo: string | undefined): ModelRun[] {
-    return this.runsInWindow(window, repo, "r.host, r.task_id, r.started_at, r.ended_at, r.cost, r.usage_source").map((run) => {
+    return this.runsInWindow(window, repo, `r.host, r.task_id, r.started_at, r.ended_at, r.cost, r.usage_source, ${ISSUE_KEY_COLUMNS}`).map((run) => {
       const tokens = tokensOf(measuredCost(run));
       const { role, model } = dimensionValues(run);
       return {
@@ -1583,6 +1795,7 @@ export class RecordQueries {
         role: role!,
         model,
         taskId: run.task_id as string | null,
+        issueKey: issueKeyOf(run),
         outputTokens: tokens === null ? null : tokens.output,
         totalTokens: tokens === null ? null : allTokens(tokens),
         durationMs: durationMs(run.started_at, run.ended_at),
