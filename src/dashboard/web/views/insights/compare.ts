@@ -68,16 +68,16 @@ function signedAmount(amount: number, scale: 'percent' | 'points'): string {
 
 export const TOO_FEW = 'too few to compare';
 
-/** What a value rests on, in words, a token measure's runs and planner sessions told apart. */
+/** What a value rests on, in words, a token measure's runs and main sessions told apart. */
 export function valueBasis(value: ComparedValue, basis: ComparedMeasure['basis'], minSample: number): string {
   const { sessions = 0 } = value;
   if (sessions > 0) return measuredUnitWords({ runs: value.basis - sessions, sessions }, minSample);
   return (value.value === null ? measuredWords : sampleWords)(value.basis, basis, minSample);
 }
 
-const RUNS_AND_SESSIONS = 'measured runs and planner sessions';
+const RUNS_AND_SESSIONS = 'measured runs and main sessions';
 
-/** Both periods' counts behind a change too few to compare: "4 and 1 measured runs", naming planner sessions when either count holds some; null for any other change. */
+/** Both periods' counts behind a change too few to compare: "4 and 1 measured runs", naming main sessions when either count holds some; null for any other change. */
 export function tooFewWords({ change, basis, period1, period2 }: Pick<ComparedMeasure, 'change' | 'basis' | 'period1' | 'period2'>): string | null {
   if (change.kind !== 'too_few') return null;
   const withSessions = (period1.sessions ?? 0) + (period2.sessions ?? 0) > 0;
@@ -139,12 +139,12 @@ export const periodSeries = (read: Pick<Periods, 'period1' | 'period2'>): Series
   { key: SERIES_PERIOD_2, label: `${PERIOD_2}, ${spanWords(read.period2.from, read.period2.to)}` },
 ];
 
-/** Whether any run or planner session of the period was measured. */
+/** Whether any run or main session of the period was measured. */
 const anyMeasured = (period: InsightCompare['period1']) => period.runs + period.sessions > 0;
 
 const outputTotal = (period: InsightCompare['period1']) => period.buckets.reduce((sum, b) => sum + (b.outputTokens ?? 0), 0);
 
-/** Each period's output tokens with the runs and planner sessions they rest on, beside its name in the legend. */
+/** Each period's output tokens with the runs and main sessions they rest on, beside its name in the legend. */
 export function periodLegend(read: Periods): LegendEntry[] {
   const valueOf = (period: InsightCompare['period1']) => `${anyMeasured(period) ? shortCount(outputTotal(period)) : 'No data'} on ${measuredUnitWords(period, read.minSample)}`;
   const [first, second] = periodSeries(read);
@@ -154,12 +154,12 @@ export function periodLegend(read: Periods): LegendEntry[] {
   ];
 }
 
-/** How many runs, and how many planner sessions, of each period had no usage measured, in words; null when every one was measured. */
+/** How many runs, and how many main sessions, of each period had no usage measured, in words; null when every one was measured. */
 export function notMeasuredWords(read: Pick<Periods, 'period1' | 'period2'>): string | null {
   const { period1, period2 } = read;
   const line = (units: string, first: number, second: number) =>
     first + second === 0 ? [] : [`${units} not measured, left out of every token figure: ${exactCount(first)} in Period 1, ${exactCount(second)} in Period 2.`];
-  const lines = [...line('Runs', period1.notMeasured, period2.notMeasured), ...line('Planner sessions', period1.sessionsNotMeasured, period2.sessionsNotMeasured)];
+  const lines = [...line('Runs', period1.notMeasured, period2.notMeasured), ...line('Main sessions', period1.sessionsNotMeasured, period2.sessionsNotMeasured)];
   return lines.length === 0 ? null : lines.join(' ');
 }
 
@@ -168,7 +168,7 @@ const bucketPairs = (read: Pick<Periods, 'period1' | 'period2'>): Array<[Compare
 
 /**
  * Output tokens of both periods aligned by day or week number, 1 being each period's first; one past
- * a period's end, or with no run or planner session measured, has no value. A number is partial when either period's week is.
+ * a period's end, or with no run or main session measured, has no value. A number is partial when either period's week is.
  */
 export function alignedBuckets(read: Periods): ColumnCategory[] {
   const name = GRANULARITY_NAME[read.granularity];
@@ -184,11 +184,11 @@ export function alignedBuckets(read: Periods): ColumnCategory[] {
   });
 }
 
-/** The chart's rows for its table and CSV: each day or week number with each period's days, output tokens, measured runs and measured planner sessions. */
+/** The chart's rows for its table and CSV: each day or week number with each period's days, output tokens, measured runs and measured main sessions. */
 export function alignedTable(read: Periods) {
   const name = GRANULARITY_NAME[read.granularity];
   const cells = (b?: ComparedBucket) => (b === undefined ? ['', '', '', ''] : [bucketCell(b), b.outputTokens ?? 'not measured', b.runs, b.sessions]);
-  const headers = (period: string) => [`${period} ${name.toLowerCase()}`, `${period} output tokens`, `${period} measured runs`, `${period} measured planner sessions`];
+  const headers = (period: string) => [`${period} ${name.toLowerCase()}`, `${period} output tokens`, `${period} measured runs`, `${period} measured main sessions`];
   return {
     columns: [name, ...headers('Period 1'), ...headers('Period 2')],
     rows: bucketPairs(read).map(([first, second], i) => [i + 1, ...cells(first), ...cells(second)]),

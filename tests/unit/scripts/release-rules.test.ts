@@ -193,6 +193,62 @@ describe("check-stable", () => {
     expect(checkStable("v1.2.0", SHA, run)).toEqual({ ok: true, message: `v1.2.0 on ${SHA} passed as v1.2.0-rc.1` });
   });
 
+  test("checks later pages for failed and pending workflows and newest runs", () => {
+    const tag = "v1.2.0-rc.1";
+    for (const [status, conclusion] of [["completed", "failure"], ["in_progress", null]] as const) {
+      const first = Array.from({ length: 100 }, (_, i) => wfRun(tag, "ci", i + 1, "completed", "success", 1));
+      const last = wfRun(tag, "release", 101, status, conclusion, 2);
+      const { run, calls } = stub([
+        ({ program, args }) => {
+          if (program !== "gh" || args[0] !== "api") return undefined;
+          const page = new URLSearchParams(args[1]!.split("?")[1]).get("page") ?? "1";
+          return ok(JSON.stringify({ total_count: 101, workflow_runs: page === "1" ? first : [last] }));
+        },
+        ...repo({ [tag]: SHA }, [tag]),
+      ]);
+      expect(checkStable("v1.2.0", SHA, run, "workflow-token").ok).toBe(false);
+      const pages = calls.filter(c => c.program === "gh" && c.args[0] === "api");
+      expect(pages).toHaveLength(2);
+      for (const page of pages) expect(page.env).toEqual({ GH_TOKEN: "workflow-token" });
+    }
+  });
+
+  test("uses the newest run across pages", () => {
+    const tag = "v1.2.0-rc.1";
+    const first = Array.from({ length: 100 }, (_, i) => wfRun(tag, "ci", i + 1, "completed", "success", 1));
+    const { run } = stub([
+      ({ program, args }) => {
+        if (program !== "gh" || args[0] !== "api") return undefined;
+        const page = new URLSearchParams(args[1]!.split("?")[1]).get("page") ?? "1";
+        return ok(JSON.stringify({ total_count: 101, workflow_runs: page === "1" ? first : [wfRun(tag, "ci", 101, "completed", "failure", 1)] }));
+      },
+      ...repo({ [tag]: SHA }, [tag]),
+    ]);
+    expect(checkStable("v1.2.0", SHA, run).message).toContain("concluded failure");
+  });
+
+  test("fails closed when a later page fails or is incomplete or malformed", () => {
+    const tag = "v1.2.0-rc.1";
+    const first = Array.from({ length: 100 }, (_, i) => wfRun(tag, "ci", i + 1, "completed", "success", 1));
+    for (const second of [
+      fail("HTTP 403"),
+      ok("{"),
+      ok(JSON.stringify({ total_count: 101, workflow_runs: [] })),
+      ok(JSON.stringify({ total_count: 101, workflow_runs: [{}] })),
+      ok(JSON.stringify({ total_count: 101, workflow_runs: [first[0]] })),
+      ok(JSON.stringify({ total_count: 102, workflow_runs: [wfRun(tag, "ci", 101)] })),
+    ]) {
+      const { run } = stub([
+        ({ program, args }) => {
+          if (program !== "gh" || args[0] !== "api") return undefined;
+          return args[1]!.includes("page=2") ? second : ok(JSON.stringify({ total_count: 101, workflow_runs: first }));
+        },
+        ...repo({ [tag]: SHA }, [tag]),
+      ]);
+      expect(checkStable("v1.2.0", SHA, run).ok).toBe(false);
+    }
+  });
+
   test("refuses when the actions API fails, saying so", () => {
     const { run } = stub([
       ({ program, args }) => (program === "gh" && args[0] === "api" ? fail("HTTP 403: Resource not accessible") : undefined),

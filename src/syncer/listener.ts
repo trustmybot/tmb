@@ -28,6 +28,7 @@ import {
 import { type Repo, remoteName } from "./github.ts";
 import { FLOOR_MS } from "./reader.ts";
 import { foldPullRequest, type PullRequestFold, type SyncOutcome, syncProject } from "./sync.ts";
+import { remoteIssueWriter } from "./writer.ts";
 import { type Ask, askThroughGh } from "./transport.ts";
 
 /** The sync_state row of the session listener, on the origin remote. */
@@ -408,7 +409,7 @@ export async function runListener(projectDir: string, options: RunListenerOption
       const opened = openProjectStore(projectDir, { create: false });
       if (!opened.ok) return;
       try {
-        result = await foldPullRequest(opened.store, child.path, child.repo, askFor(child.dir), child.number, { now: clock, openOnly });
+        result = await foldPullRequest(opened.store, child.path, child.repo, askFor(child.dir), child.number, { now: clock, openOnly, issueWriter: options.askFor === undefined ? remoteIssueWriter(child.dir) : undefined });
       } finally {
         opened.store.close();
       }

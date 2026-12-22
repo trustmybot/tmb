@@ -1,6 +1,6 @@
 // The review queue (trustmybot/tmb#442): truest tasks in review grouped by the files their commits
-// changed. task_list shows the groups; task_review uses them to find a group reviewer's run.
-import type { Git } from "../../platform/index.ts";
+// changed. task_list shows the groups, and hosts can use them to assign reviewer runs.
+import { type Git, SYSTEM_GIT } from "../../platform/index.ts";
 import { repoOfRow } from "../../workspace/index.ts";
 import type { Store, Task } from "../../record/index.ts";
 import { IN_REVIEW, TRUEST } from "./common.ts";
@@ -65,4 +65,15 @@ export function reviewGroupsOf(tasks: readonly ChangedTask[]): Map<string, numbe
     groups.set(task.id, numbers.get(at)!);
   }
   return groups;
+}
+
+export function reviewGroupTaskIds(store: Store, projectDir: string, taskId: string): string[] {
+  const tasks = reviewQueueTasks(store);
+  if (!tasks.some((task) => task.id === taskId)) return [];
+  const groups = reviewGroupsOf(tasks.map((task) => ({
+    id: task.id,
+    repo: task.repo,
+    changedFiles: changedFilesOf(store, SYSTEM_GIT, projectDir, task),
+  })));
+  return tasks.filter((task) => groups.get(task.id) === groups.get(taskId)).map((task) => task.id);
 }

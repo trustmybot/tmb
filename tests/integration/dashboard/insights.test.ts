@@ -127,10 +127,10 @@ async function read<T>(route: string): Promise<T> {
   return (await res.json()) as T;
 }
 
-/** A record with no planner session: each count of sessions is 0. */
+/** A record with no main session: each count of sessions is 0. */
 const NO_SESSIONS = { sessions: 0, sessionsNotMeasured: 0 };
-const opusTokens = (input: number, output: number, cacheRead: number, cacheWrite: number, runs = 1) => ({ model: "opus", input, output, cacheRead, cacheWrite, runs, sessions: 0 });
-const HAIKU = { model: "haiku", input: 10, output: 1, cacheRead: 0, cacheWrite: 0, runs: 1, sessions: 0 };
+const opusTokens = (input: number, output: number, cacheRead: number, cacheWrite: number, runs = 1) => ({ model: "opus", input, output, cacheRead, cacheWrite, runs });
+const HAIKU = { model: "haiku", input: 10, output: 1, cacheRead: 0, cacheWrite: 0, runs: 1 };
 const oneDay = (daysAgo: number) => ({ from: dayBack(daysAgo), to: dayBack(daysAgo), partial: false });
 
 describe("tokens over time, by model", () => {
@@ -583,7 +583,7 @@ describe("an empty record", () => {
     const days = [6, 5, 4, 3, 2, 1, 0].map(dayBack);
     const bucket = (day: string) => ({ from: day, to: day, partial: false });
     const byDay = { granularity: "day", minSample: 10 } as const;
-    expect(await readEmpty<InsightTokens>("tokens")).toEqual({ ...byDay, buckets: days.map((day) => ({ ...bucket(day), runs: 0, notMeasured: 0, ...NO_SESSIONS, models: [] })), runs: 0, notMeasured: 0, ...NO_SESSIONS, sessionsLeftOut: [] });
+    expect(await readEmpty<InsightTokens>("tokens")).toEqual({ ...byDay, buckets: days.map((day) => ({ ...bucket(day), runs: 0, notMeasured: 0, ...NO_SESSIONS, models: [], mainModels: [] })), runs: 0, notMeasured: 0, ...NO_SESSIONS, sessionsLeftOut: [] });
     expect(await readEmpty<InsightTime>("time")).toEqual({ minSample: 10, sessionsLeftOut: [], roles: [], notMeasured: 0 });
     expect(await readEmpty<InsightQuality>("quality")).toEqual({
       minSample: 10,
@@ -608,5 +608,66 @@ describe("an empty record", () => {
     expect(outcomes.buckets.map((d) => [d.from, d.finished, d.stopped, Object.values(d.stopCauses).every((n) => n === 0)])).toEqual(days.map((day) => [day, 0, 0, true]));
     expect([outcomes.notMeasured, outcomes.stopCauseNotMeasured]).toEqual([0, 0]);
     expect(await readEmpty<InsightChecks>("checks")).toEqual({ minSample: 10, commands: [], notMeasured: 0 });
+  });
+});
+
+describe("main session attribution", () => {
+  test("legacy balances and observed increments reconcile with runs without changing run measures", async () => {
+    const folder = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-insights-sessions-")));
+    let server: RunningDashboard | undefined;
+    try {
+      gitRepo(folder, { "README.md": "sessions\n" });
+      const opened = openProjectStore(folder, { create: true });
+      if (!opened.ok) throw opened.error;
+      const store = opened.store;
+      let session: string;
+      try {
+        const open = () => store.openSession({ host: "test", hostSessionId: "planner", role: "planner" });
+        session = store.backdated(at(40, "10:00"), open);
+        const legacy = new Database(projectDbPath(folder));
+        try {
+          legacy.query("UPDATE sessions SET cost = ?, started_at = ? WHERE id = ?").run(JSON.stringify([opus(10, 2, 3, 4)]), at(40, "10:00"), session);
+        } finally {
+          legacy.close();
+        }
+        store.backdated(at(2, "10:00"), open);
+        store.backdated(at(2, "10:01"), () => store.endSession("test", "planner", [opus(20, 4, 6, 8)]));
+        store.backdated(at(1, "10:00"), open);
+        store.backdated(at(1, "10:01"), () => store.endSession("test", "planner", [opus(30, 6, 9, 12)]));
+        store.backdated(at(1, "11:00"), () => store.openSession({ host: "test", hostSessionId: "unknown", role: "worker" }));
+        const run = store.appendRun(WORKER, { role: "worker", startedAt: at(1, "12:00"), model: "opus" });
+        store.endRun(WORKER, run, { endedAt: at(1, "12:01"), outcome: "finished", cost: [opus(5, 0, 0, 0)] });
+      } finally {
+        store.close();
+      }
+      server = await spawnDashboard(folder);
+      const get = async <T>(route: string): Promise<T> => {
+        const response = await fetch(new URL(`api/insights/${route}`, server!.url));
+        expect(response.status).toBe(200);
+        return await response.json() as T;
+      };
+      const all = await get<InsightTokens>("tokens?days=all&by=day&role=planner&model=opus");
+      expect(all.buckets[0]!.from).toBe(dayBack(40));
+      const main = (n: number) => ({ role: "planner", model: "opus", input: 10 * n, output: 2 * n, cacheRead: 3 * n, cacheWrite: 4 * n, sessions: 1 });
+      for (const day of [40, 2, 1]) expect(all.buckets.find((b) => b.from === dayBack(day))!.mainModels).toEqual([main(1)]);
+      expect(all.sessions).toBe(1);
+      expect((await get<InsightTokens>("tokens?role=planner&model=other")).buckets.every((d) => d.mainModels.length === 0)).toBe(true);
+      const mixed = await get<InsightTokens>("tokens?days=all");
+      expect(mixed.sessionsNotMeasured).toBe(1);
+      const compare = await get<InsightCompare>("compare?days=all");
+      const total = mixed.buckets.flatMap((b) => [...b.models, ...b.mainModels]).reduce((n, m) => n + m.input + m.output + m.cacheRead + m.cacheWrite, 0);
+      expect(total).toBe(62);
+      const measures = Object.fromEntries(compare.measures.map((m) => [m.key, m]));
+      expect(measures.totalTokens!.period2.value).toBe(total);
+      expect(measures.tokensPerRun!.period2).toEqual({ value: 5, basis: 1 });
+      expect(measures.agentRuns!.period2.value).toBe(1);
+      expect((await get<InsightTokens>("tokens?effort=high")).sessionsLeftOut).toEqual(["effort"]);
+      const facets = await get<{ role: Array<{ value: string; sessions: number }>; model: Array<{ value: string; sessions: number }> }>("filters?days=all");
+      expect(facets.role).toContainEqual(expect.objectContaining({ value: "planner", sessions: 1 }));
+      expect(facets.model).toContainEqual(expect.objectContaining({ value: "opus", sessions: 1 }));
+    } finally {
+      server?.process.kill("SIGTERM");
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 });

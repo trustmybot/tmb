@@ -12,6 +12,7 @@ export type IssueListView = {
   titles: string[];
   tabs: Array<{ text: string; checked: string | null; bold: boolean; outlined: boolean }>;
   subIssues: Array<{ digits: string; words: string | null; now: string | null; max: string | null }>;
+  statuses: string[];
   chips: string[];
   clearFilters: boolean;
   selects: number;
@@ -63,6 +64,7 @@ async function main(): Promise<void> {
       const bar = s.querySelector("[role=progressbar]")!;
       return { digits: s.querySelector("[aria-hidden=true]")?.textContent ?? "", words: bar.getAttribute("aria-label"), now: bar.getAttribute("aria-valuenow"), max: bar.getAttribute("aria-valuemax") };
     }),
+    statuses: all(root, "tbody tr").map((tr) => all(tr, "td")[all(root, "th").findIndex((th) => th.textContent === "State")]?.textContent ?? "").filter((t) => t !== ""),
     chips: all(root, "[data-filter-chip]").map((c) => `${c.textContent}|${c.querySelector("button")?.getAttribute("aria-label")}`),
     clearFilters: all(bar(), "a").some((a) => a.textContent === "Clear filters"),
     selects: all(bar(), "select").length,
@@ -98,6 +100,10 @@ async function main(): Promise<void> {
   await settle();
   const out: IssueListView[] = [view("loaded")];
   if (only === "loaded") return void process.stdout.write(JSON.stringify(out));
+  await click(header("State"), "State header");
+  out.push(view("sorted by status"));
+  await click(header("Opened"), "Opened header");
+  await click(header("Opened"), "Opened header again");
   await click(menuItem("label", "ui"), "label ui");
   out.push(view("label ui"));
   await click(menuItem("priority", "High"), "priority High");

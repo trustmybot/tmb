@@ -73,20 +73,20 @@ export const sampleWords = (count: number, basis: BasisWords, minSample: number)
 /** What a figure that needs rows to have a value rests on: with none there is no figure, so nothing to call few. */
 export const measuredWords = (count: number, basis: BasisWords, minSample: number) => (count === 0 ? plural(0, basis.one, basis.many) : sampleWords(count, basis, minSample));
 
-/** The runs and planner sessions a token figure counts, kept apart. */
+/** The runs and main sessions a token figure counts, kept apart. */
 export type UnitCounts = { runs: number; sessions: number };
 
-/** Runs and planner sessions, each named: "158 runs and 16 planner sessions"; a kind with none is left out, runs last. */
+/** Runs and main sessions, each named: "158 runs and 16 main sessions"; a kind with none is left out, runs last. */
 export function unitWords({ runs, sessions }: UnitCounts, adjective = ''): string {
   const parts = sessions === 0 || runs > 0 ? [plural(runs, `${adjective}run`)] : [];
-  if (sessions > 0) parts.push(plural(sessions, `${adjective}planner session`));
+  if (sessions > 0) parts.push(plural(sessions, `${adjective}main session`));
   return parts.join(' and ');
 }
 
-/** What too few runs and planner sessions are called. */
+/** What too few runs and main sessions are called. */
 export const fewUnits = ({ runs, sessions }: UnitCounts) => (sessions === 0 ? 'few runs' : runs === 0 ? 'few sessions' : 'few runs and sessions');
 
-/** What a token figure rests on: "158 measured runs and 16 measured planner sessions", with the few words when both together are under the sample size. */
+/** What a token figure rests on: "158 measured runs and 16 measured main sessions", with the few words when both together are under the sample size. */
 export const measuredUnitWords = (counts: UnitCounts, minSample: number) => {
   const total = counts.runs + counts.sessions;
   return `${unitWords(counts, 'measured ')}${total > 0 && total < minSample ? `, ${fewUnits(counts)}` : ''}`;

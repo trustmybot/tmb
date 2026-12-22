@@ -60,6 +60,8 @@ beforeAll(async () => {
     const passedTask = store.appendTask(PLANNER, { issueId, title: "Passes first", state: "done", kind: "code", featureId: feature });
     const failedTask = store.appendTask(PLANNER, { issueId, title: "Fails once", state: "in_progress", kind: "code", featureId: feature });
 
+    store.backdated(at(1, "11:00"), () => store.openSession({ host: "test", hostSessionId: "planner", role: "planner" }));
+    store.backdated(at(1, "11:01"), () => store.endSession("test", "planner", [model("planner-model", 7, 3, 2, 1)]));
     const finished = store.appendRun(WORKER, { role: "worker", startedAt: RUN_START, model: "opus", effort: "high" });
     store.endRun(WORKER, finished, { endedAt: at(1, "12:05"), outcome: "finished", cost: [model("opus", 100, 50, 300, 100)], usage: { usageSource: "transcript", toolCalls: 4, tools: { Read: tool(3), Bash: tool(1) } } });
     const stopped = store.appendRun(WORKER, { role: "worker", startedAt: at(1, "12:10"), model: "sonnet" });
@@ -143,11 +145,15 @@ describe("the Insights page", () => {
     }
   });
 
+  test("main session attribution is visible in Insights and Overview", () => {
+    expect(words(page!)).toContain("Main session · planner · planner-model");
+  });
+
   test("the tokens, time, quality, throughput, tools and outcomes values are on the page in words", () => {
     const shown = words(page!);
     const day = dayLabelOf(RUN_START);
-    // Tokens: output per model on the run day, the other kinds beside it; the running worker and the reviewer have no cost.
-    for (const value of [`${day}, opus: 150`, `${day}, haiku: 1`, `${day}, opus: 300, column on 2 measured runs, few runs`, "On 2 measured runs, few runs", "2 runs not measured", "151 output tokens in the last 30 days"]) expect(shown).toContain(value);
+    // Tokens: output per source and model on the run day, the other kinds beside it; the running worker and the reviewer have no cost.
+    for (const value of [`${day}, Runs · opus: 150`, `${day}, Runs · haiku: 1`, `${day}, Runs · opus: 300, column on 2 measured runs and 1 measured main session, few runs and sessions`, "On 2 measured runs and 1 measured main session, few runs and sessions", "2 runs not measured", "154 output tokens in the last 30 days"]) expect(shown).toContain(value);
     // Time: the worker's 5 and 15 minute runs, its tool calls 4 and 10.
     for (const value of ["median 5 min", "p90 15 min", "worker: p95 10 · p50 4", "reviewer: p95 2 · p50 2"]) expect(shown).toContain(value);
     // Quality: 1 of 3 reviewed things passed first; 2 pass and 3 fail verdicts; the feature took 3 reviews.
@@ -226,6 +232,7 @@ describe("the Insights page", () => {
     expect(filtered!.found["[data-filter-chip]"]).toEqual(["Role: worker", "Model: opus", "Effort: high"]);
     expect(filtered!.labels).toContain("Remove filter Model: opus");
     expect(filtered!.found["[data-filters-ignored]"]!.join("\n")).toContain("a closed task has no one role, model or effort");
+    expect(filtered!.text).toContain("Main sessions are left out while the effort filter is set: a session records no effort.");
     expect(filtered!.text).toContain("The check pass rate ignores the role, model and effort filters");
     expect(filtered!.text).toContain("a check run names no agent run");
     const shown = words(filtered!);
@@ -248,7 +255,7 @@ describe("the Insights page", () => {
     expect(failed!.found['[data-card-state="error"]']![0]).toContain("Retry");
     expect(failed!.text).not.toContain("Bash");
     expect(words(failed!)).toContain("worker: p95 10 · p50 4");
-    expect(words(failed!)).toContain(`${dayLabelOf(RUN_START)}, opus: 150`);
+    expect(words(failed!)).toContain(`${dayLabelOf(RUN_START)}, Runs · opus: 150`);
   });
 
   test("Week or Day: 30 days opens on weeks, a choice in the address reaches every read over time, and Compare Periods too", () => {
@@ -263,7 +270,7 @@ describe("the Insights page", () => {
     expect(insightReads(compared!, "compare").every((url) => url.endsWith("&by=week"))).toBe(true);
     expect(compared!.found["[data-change]"]!.length).toBeGreaterThan(0);
     expect(compared!.found["[data-change]"]!.every((text) => text.startsWith("too few to compare"))).toBe(true);
-    expect(compared!.found["[data-change]"]![0]).toBe("too few to compare0 and 2 measured runs");
+    expect(compared!.found["[data-change]"]![0]).toBe("too few to compare0 and 3 measured runs and main sessions");
   });
 });
 
@@ -272,9 +279,10 @@ describe("the Overview", () => {
     const [overview] = render([{ hash: "#/overview", texts: ["Needs Attention", "Live Activity", "Output tokens", "Closed tasks"], selectors: ["[data-insights-link]", "[data-overview-charts]", "[data-token-measures]"] }]);
     expect(overview!.found["[data-insights-link]"]).toEqual(["Open Tokens in Insights", "Open Throughput in Insights"]);
     const shown = words(overview!);
-    expect(shown).toContain("151 output tokens in the last 30 days");
-    expect(shown).toContain(", opus: 150, column on 2 measured runs, few runs");
-    expect(overview!.found["[data-token-measures]"]).toEqual(["Input tokens310Cache read tokens300Cache write tokens100"]);
+    expect(shown).toContain("154 output tokens in the last 30 days");
+    expect(shown).toContain(", Runs · opus: 150, column on 2 measured runs and 1 measured main session, few runs and sessions");
+    expect(shown).toContain("Main session · planner · planner-model");
+    expect(overview!.found["[data-token-measures]"]).toEqual(["Input tokens317Cache read tokens302Cache write tokens101"]);
     expect(shown).toContain("1 task closed in the last 30 days");
     expect(shown).toContain("2 runs not measured");
     for (const name of ["tokens", "throughput"]) expect(insightReads(overview!, name).every((url) => url.endsWith(`?days=30&tz_offset=${PAGE_TZ_OFFSET}`))).toBe(true);

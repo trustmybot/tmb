@@ -28,12 +28,12 @@ export const filterWords = (filters: FilterChoice): string[] => FILTER_FIELDS.fl
 /** The address's changes that clear every filter. */
 export const clearFilterChanges = (): Record<string, null> => Object.fromEntries(FILTER_FIELDS.map((f) => [f.key, null]));
 
-/** A field's options as the menu lists them, by name, from the read's values and how many runs and planner sessions hold each. */
+/** A field's options as the menu lists them, by name, from the read's values and how many runs and main sessions hold each. */
 export const optionsOf = (field: FilterField, options: InsightFilterOptions | undefined): FacetOption[] =>
   (options?.[field.key as keyof InsightFilterOptions] ?? [])
     .map((o) => {
       const value = o.value ?? NO_VALUE;
-      return { value, name: valueName(field, value), count: o.runs + o.sessions };
+      return { value, name: valueName(field, value) + (o.sessions > 0 ? ' (main session)' : ''), count: o.runs + o.sessions };
     })
     .sort(byOptionName);
 
@@ -53,9 +53,9 @@ export const IGNORED_FILTERS = {
 } as const;
 
 const SESSIONS_LEFT_OUT: Record<SessionsLeftOut, string> = {
-  repo: "Planner sessions are not counted for one repo: a session's own tokens belong to no repo.",
-  effort: 'Planner sessions are left out while the effort filter is set: a session records no effort.',
+  repo: "Main sessions are not counted for one repo: a session's own tokens belong to no repo.",
+  effort: 'Main sessions are left out while the effort filter is set: a session records no effort.',
 };
 
-/** What a token card says when its read left planner sessions out; undefined when they are counted. */
+/** What a token card says when its read left main sessions out; undefined when they are counted. */
 export const sessionsLeftOutWords = (reasons: readonly SessionsLeftOut[]): string | undefined => (reasons.length === 0 ? undefined : reasons.map((reason) => SESSIONS_LEFT_OUT[reason]).join(' '));

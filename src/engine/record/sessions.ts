@@ -3,7 +3,7 @@
 // of an ended session clears its end, so the row stays one across a compaction and a resume.
 import { newId, version } from "../platform/index.ts";
 import type { Actor } from "./actor.ts";
-import type { ModelUsage } from "./runs.ts";
+import { type ModelUsage, runCostOf } from "./runs.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 
 /** A session to open: the host, the host's own id for it, the role its main agent takes, and the session that started it. */
@@ -17,7 +17,7 @@ export type Session = {
   parentId: string | null;
   startedAt: string;
   endedAt: string | null;
-  /** The main agent's own tokens per model, written at the session's end (trustmybot/tmb#254); null with no end or no usage read. */
+  /** The main agent's cumulative tokens per model, or null until usage is read. */
   cost: ModelUsage[] | null;
   tmbVersion: string;
   createdBy: Actor;
@@ -49,7 +49,7 @@ function toSession(row: SessionRow): Session {
     parentId: row.parent_id,
     startedAt: row.started_at,
     endedAt: row.ended_at,
-    cost: row.cost === null ? null : (JSON.parse(row.cost) as ModelUsage[]),
+    cost: runCostOf(row.cost),
     tmbVersion: row.tmb_version,
     createdBy: actorOf(row.created_by),
     createdAt: row.created_at,
@@ -65,6 +65,53 @@ function nonBlank(what: string, value: unknown): string {
 /** The session's main agent, acting in it: the writer of its own row's events. */
 function sessionActor(session: { id: string; host: string; role: string }): Actor {
   return { kind: "agent", role: session.role, host: session.host, session: session.id };
+}
+
+const TOKEN_COUNTS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
+
+/** Merge measured cumulative totals without letting stale readings reduce any counter. */
+function reconcileUsage(previous: ModelUsage[] | null, measured: ModelUsage[] | null | undefined): { cost: ModelUsage[]; delta: ModelUsage[] } {
+  const models = new Map((previous ?? []).map((usage) => [usage.model, { ...usage }]));
+  const increments = new Map<string, ModelUsage>();
+  for (const usage of measured ?? []) {
+    const total = models.get(usage.model) ?? { model: usage.model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    const hadUsage = TOKEN_COUNTS.some((key) => total[key] > 0);
+    const delta = increments.get(usage.model) ?? { model: usage.model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    for (const key of TOKEN_COUNTS) {
+      const advance = Number.isFinite(usage[key]) ? Math.max(0, usage[key] - total[key]) : 0;
+      total[key] += advance;
+      delta[key] += advance;
+    }
+    if (TOKEN_COUNTS.some((key) => delta[key] > 0)) {
+      if (usage.firstUsedAt !== undefined && (total.firstUsedAt === undefined || usage.firstUsedAt < total.firstUsedAt)) total.firstUsedAt = usage.firstUsedAt;
+      if (usage.lastUsedAt !== undefined && (total.lastUsedAt === undefined || usage.lastUsedAt > total.lastUsedAt)) total.lastUsedAt = usage.lastUsedAt;
+      const first = hadUsage ? (usage.lastUsedAt ?? usage.firstUsedAt) : usage.firstUsedAt;
+      if (first !== undefined) delta.firstUsedAt = first;
+      if (usage.lastUsedAt !== undefined) delta.lastUsedAt = usage.lastUsedAt;
+      increments.set(usage.model, delta);
+    }
+    if (TOKEN_COUNTS.some((key) => total[key] > 0)) models.set(usage.model, total);
+  }
+  return { cost: [...models.values()].sort((a, b) => a.model.localeCompare(b.model)), delta: [...increments.values()] };
+}
+
+/** Redistribute an untimed Codex balance across models only when the full reading covers it. */
+function legacyCodexBaseline(previous: ModelUsage[] | null, measured: ModelUsage[] | null | undefined): ModelUsage[] | null {
+  if (previous?.length !== 1 || !measured || measured.length < 2) return null;
+  const legacy = previous[0]!;
+  if (legacy.firstUsedAt !== undefined || legacy.lastUsedAt !== undefined || !measured.some((usage) => usage.model === legacy.model)) return null;
+  if (new Set(measured.map((usage) => usage.model)).size !== measured.length) return null;
+  if (TOKEN_COUNTS.some((key) => measured.some((usage) => !Number.isFinite(usage[key]) || usage[key] < 0) || measured.reduce((sum, usage) => sum + usage[key], 0) < legacy[key])) return null;
+  const ordered = [...measured].sort((a, b) => Number(b.model === legacy.model) - Number(a.model === legacy.model));
+  const remaining = { ...legacy };
+  return ordered.map((usage) => {
+    const baseline: ModelUsage = { model: usage.model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    for (const key of TOKEN_COUNTS) {
+      baseline[key] = Math.min(remaining[key], usage[key]);
+      remaining[key] -= baseline[key];
+    }
+    return baseline;
+  }).filter((usage) => TOKEN_COUNTS.some((key) => usage[key] > 0));
 }
 
 export class SessionRepository {
@@ -95,18 +142,31 @@ export class SessionRepository {
     });
   }
 
-  /**
-   * Ends the session the host names, once: true when it ended it, false when it had no row or had
-   * ended already. The main agent's tokens, when the host's end gave them, are written in the same
-   * event (trustmybot/tmb#254).
-   */
-  endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null): boolean {
+  /** Record a cumulative reading and optionally end the session under the same write lock. */
+  recordUsage(host: string, hostSessionId: string, cost: ModelUsage[] | null | undefined, end = false): boolean {
     return this.log.transaction(() => {
       const held = this.sessionOf(host, hostSessionId);
-      if (held === null || held.endedAt !== null) return false;
-      this.log.update(sessionActor(held), "session", held.id, { ended_at: nowIso(), ...(cost === undefined || cost === null ? {} : { cost }) });
+      if (held === null || (!end && held.endedAt !== null)) return false;
+      const legacyCandidate = host === "codex" && held.cost?.length === 1 && held.cost[0]?.firstUsedAt === undefined && held.cost[0]?.lastUsedAt === undefined
+        && (cost?.length ?? 0) > 1 && !this.log.history(held.id).some((event) => Array.isArray(event.data.usage_delta));
+      const baseline = legacyCandidate ? legacyCodexBaseline(held.cost, cost) : null;
+      const merged = legacyCandidate && baseline === null
+        ? { cost: held.cost!, delta: [] }
+        : reconcileUsage(baseline ?? held.cost, cost);
+      const ending = end && held.endedAt === null;
+      if (!ending && merged.delta.length === 0 && baseline === null) return false;
+      this.log.update(sessionActor(held), "session", held.id, {
+        ...(ending ? { ended_at: nowIso() } : {}),
+        ...(baseline !== null || merged.delta.length > 0 ? { cost: merged.cost } : {}),
+        ...(merged.delta.length > 0 ? { usage_delta: merged.delta } : {}),
+      });
       return true;
     });
+  }
+
+  /** End a known session, preserving the last measured cost if no reading is available. */
+  endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null): boolean {
+    return this.recordUsage(host, hostSessionId, cost, true);
   }
 
   /** The session with this record id; null when the record has none. */

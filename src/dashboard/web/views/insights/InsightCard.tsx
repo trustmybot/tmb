@@ -1,7 +1,7 @@
 // One chart card over one read: the skin's loading state while the read loads, its error with a
 // Retry button when it fails, the no-data text naming the period and the filters when they leave
 // no rows, and otherwise the chart in a ChartCard with its table, legend and notes: how many rows it rests on, not measured,
-// whether planner sessions are left out, and which filters in force it cannot apply.
+// whether main sessions are left out, and which filters in force it cannot apply.
 import { GraphIcon, SyncIcon, XIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
 import { queryHref } from '../../shared/index.ts';

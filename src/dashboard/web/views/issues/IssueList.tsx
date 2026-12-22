@@ -29,13 +29,22 @@ import {
 import { Label, ProgressBar } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 
+// The engine's ISSUE_STATUSES, in its order: the dashboard's web code may not import the engine (a test keeps the two equal).
+export const ISSUE_STATUS_ORDER = ['draft', 'backlog', 'todo', 'in_progress', 'in_review', 'done', 'not_planned', 'duplicate'] as const;
+
 export const PRIORITIES = ['urgent', 'high', 'medium', 'low'] as const;
 
 export const capitalized = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
 
 export const ISSUE_TABS: TabField = { key: 'state', label: 'State', icon: IssueOpenedIcon, values: textValues('state'), name: capitalized, order: ['open', 'closed'], defaults: ['open'] };
 
+const words = (v: string) => capitalized(v.replace(/_/g, ' '));
+
+// The status an issue shows: its own, or its state when it has none.
+const shownStatus = (r: Row) => String(r['status'] || (r['state'] === 'open' ? 'open' : 'closed'));
+
 export const ISSUE_FILTERS: readonly FilterField[] = [
+  { key: 'status', label: 'Status', icon: IssueOpenedIcon, values: textValues('status'), name: words, order: ISSUE_STATUS_ORDER, noneLabel: 'No status' },
   { key: 'author', label: 'Author', icon: PersonIcon, values: textValues('author') },
   { key: 'milestone', label: 'Milestone', icon: MilestoneIcon, values: textValues('milestone'), noneLabel: 'No milestone' },
   { key: 'type', label: 'Type', icon: TypographyIcon, values: textValues('type'), noneLabel: 'No type' },
@@ -68,12 +77,12 @@ const chips = (values: string[]) =>
   );
 
 function StateCell({ issue }: { issue: Row }) {
-  const open = issue['state'] === 'open';
-  const { icon: StateIcon, tone } = statusLook(open ? 'open' : 'closed');
+  const shown = shownStatus(issue);
+  const { icon: StateIcon, tone } = statusLook(shown);
   return (
     <span className="inline-flex items-center gap-1.5">
       <StateIcon size={16} aria-hidden="true" className={`${toneClass(tone)} text-(--tone-text)`} />
-      {open ? 'Open' : 'Closed'}
+      {words(shown)}
     </span>
   );
 }
@@ -95,7 +104,7 @@ function SubIssues({ issue }: { issue: Row }) {
 
 const COLUMNS: Column[] = [
   { key: 'priority', header: 'Priority', sortValue: priorityRank, cell: (r) => muted(r['priority'] ? capitalized(String(r['priority'])) : null) },
-  { key: 'state', header: 'State', cell: (r) => <StateCell issue={r} /> },
+  { key: 'state', header: 'State', sortValue: (r) => words(shownStatus(r)), cell: (r) => <StateCell issue={r} /> },
   {
     key: 'title',
     header: 'Title',

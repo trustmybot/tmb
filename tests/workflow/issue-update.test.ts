@@ -32,14 +32,14 @@ describe("an issue update: each change is recorded with who made it", () => {
       expect(await callJson(client, "issue_list", {})).toMatchObject({ issues: [{ id, title: "Rewritten title", milestone: "5. Code graph" }], total: 1 });
 
       // Refused: an update naming no field. Recorded as nothing: one that changes nothing.
-      expect(await callRefused(client, "issue_update", { id })).toContain("issue_update needs at least one of state, title, body, milestone");
+      expect(await callRefused(client, "issue_update", { id })).toContain("issue_update needs at least one of state, status, title, body, milestone, priority, type, labels, assignees, link, unlink, repo");
       expect((await callJson(client, "issue_update", { id, title: "Rewritten title" })).changed).toEqual([]);
 
       const events = await callJson<any[]>(client, "issue_history", { id });
       expect(events.map((event) => [event.type, event.data, event.actor])).toEqual([
         // No type, priority or area: the issue is created with the triage mark (docs/architecture/ISSUES.md).
         // The milestone is named by title and recorded as the milestones row of the issue's repo (decision 01M902CCS99MF4A471FYVSQSQA).
-        ["created", { title: "Original title", body: "Original body.", milestone_id: expect.any(String), labels: ["status/triage"], repo_id: expect.any(String) }, PLANNER],
+        ["created", { title: "Original title", body: "Original body.", milestone_id: expect.any(String), labels: ["status/triage"], repo_id: expect.any(String), status: "backlog" }, PLANNER],
         ["updated", { milestone_id: expect.any(String) }, PLANNER],
         ["updated", { title: "Rewritten title", body: "Rewritten body." }, PLANNER],
       ]);

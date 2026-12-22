@@ -1,5 +1,6 @@
 // `tmb doctor`: checks the machine and the project, prints one line per check with its fix, and
-// with `--fix` does each fix the Human says yes to (trustmybot/tmb#160). Doctor itself only reads.
+// with `--fix` runs non-destructive fixes without asking and asks at most once for the rest
+// (trustmybot/tmb#160, trustmybot/tmb#849). Doctor itself only reads.
 import { parseArgs } from "node:util";
 import { Database } from "bun:sqlite";
 import { keepLastError, projectDbPath, projectRootOf, readSettings, runningName, SCHEMA_VERSION, Store, unnamedRepos } from "../../../engine/index.ts";
@@ -7,7 +8,7 @@ import { asksHelp, type Command, listed, type Runtime } from "../../program/inde
 import { MACHINE_CHECKS } from "./machine.ts";
 import { projectFindings, runEach, UNFINISHED_CHECK } from "./project.ts";
 import { unfinishedCheck } from "./state-checks.ts";
-import { type DoctorEnv, type Finding, SLOW_CHECKS, type Status } from "./types.ts";
+import { type DoctorEnv, type Finding, type Fix, SLOW_CHECKS, type Status } from "./types.ts";
 
 export { type DoctorEnv, type Finding, SLOW_CHECKS } from "./types.ts";
 export { lastSynced } from "./state-checks.ts";
@@ -19,8 +20,9 @@ export const DOCTOR_USAGE = `  tmb doctor [--json] [--fix]
                             graph, gh, work that went around tmb, runs with no cost, tasks
                             with no repo and unwired worktrees. Prints one line per check with its fix, and exits 1
                             when a check failed. Changes nothing. --json prints the same as
-                            data. --fix asks about each fix in turn and does only what you say
-                            yes to; with no terminal it changes nothing`;
+                            data. --fix applies non-destructive fixes without asking, then
+                            lists any remaining fixes and asks once; with no terminal it
+                            changes nothing when a fix needs confirmation`;
 
 /** Every check's findings, the machine's first; `skip` names checks to leave out. */
 export function runChecks(env: DoctorEnv, skip: ReadonlySet<string> = new Set()): Finding[] {
@@ -54,7 +56,7 @@ export function formatFindings(findings: readonly Finding[], program: string = r
   lines.push(
     warnings + failures === 0
       ? "Everything is fine."
-      : `${count(failures, "failure")} and ${count(warnings, "warning")}.${findings.some((finding) => finding.fix?.apply !== undefined && finding.status !== "ok") ? ` \`${program} doctor --fix\` asks about each fix it can do.` : ""}`,
+      : `${count(failures, "failure")} and ${count(warnings, "warning")}.${findings.some((finding) => finding.fix?.apply !== undefined && finding.status !== "ok") ? ` Run \`${program} doctor --fix\` to apply the fixes it can do.` : ""}`,
   );
   return lines.join("\n");
 }
@@ -74,27 +76,52 @@ export function findingsJson(findings: readonly Finding[]): string {
 
 export type Ask = (prompt: string) => Promise<string | null>;
 
-/** Asks about each fix doctor can do, in turn, and does each one the Human says yes to. Returns how many it did. */
-export async function applyFixes(findings: readonly Finding[], ask: Ask, out: (text: string) => void): Promise<number> {
+function runFix(fix: Fix, out: (text: string) => void): boolean {
+  try {
+    out(`  ${fix.apply!()}`);
+    return true;
+  } catch (error) {
+    out(`  The fix failed: ${error instanceof Error ? error.message : String(error)}`);
+    return false;
+  }
+}
+
+function fixDescription(finding: Finding, fix: Fix): string {
+  return fix.ask !== undefined ? fix.ask.replace(/\?$/, "") : `${finding.check}: ${fix.say}`;
+}
+
+/**
+ * Applies non-destructive fixes (`confirm: false`) without asking, then asks at most once for the
+ * remaining fixes, listing them first when two or more remain. Returns how many it did.
+ */
+export async function applyFixes(findings: readonly Finding[], ask: Ask | null, out: (text: string) => void): Promise<number> {
+  const actionable = findings.filter((finding): finding is Finding & { fix: Fix & { apply: () => string } } => finding.status !== "ok" && finding.fix?.apply !== undefined);
   let done = 0;
-  for (const finding of findings) {
-    const fix = finding.fix;
-    if (finding.status === "ok" || fix?.apply === undefined) continue;
-    const answer = await ask(`${fix.ask ?? `Fix ${finding.check}: ${fix.say}?`} [y/N] `);
-    if (answer === null) {
-      out("No answer: stopped asking. Nothing more was changed.");
-      break;
-    }
-    if (!/^y(es)?$/i.test(answer.trim())) {
-      out("  Left as it is.");
-      continue;
-    }
-    try {
-      out(`  ${fix.apply()}`);
-      done++;
-    } catch (error) {
-      out(`  The fix failed: ${error instanceof Error ? error.message : String(error)}`);
-    }
+  for (const { fix } of actionable.filter((finding) => finding.fix.confirm === false)) {
+    if (runFix(fix, out)) done++;
+  }
+  const toAsk = actionable.filter((finding) => finding.fix.confirm !== false);
+  if (toAsk.length === 0) return done;
+  let prompt: string;
+  if (toAsk.length === 1) {
+    const [only] = toAsk;
+    prompt = `${only!.fix.ask ?? `Fix ${only!.check}: ${only!.fix.say}?`} [y/N] `;
+  } else {
+    out("Fixes to apply:");
+    for (const finding of toAsk) out(`  - ${fixDescription(finding, finding.fix)}`);
+    prompt = `Apply all ${toAsk.length} fixes? [y/N] `;
+  }
+  const answer = ask === null ? null : await ask(prompt);
+  if (answer === null) {
+    out("No answer: stopped asking. Nothing more was changed.");
+    return done;
+  }
+  if (!/^y(es)?$/i.test(answer.trim())) {
+    out("  Left as it is.");
+    return done;
+  }
+  for (const { fix } of toAsk) {
+    if (runFix(fix, out)) done++;
   }
   return done;
 }
@@ -102,7 +129,7 @@ export async function applyFixes(findings: readonly Finding[], ask: Ask, out: (t
 export type DoctorIo = {
   out: (text: string) => void;
   err: (text: string) => void;
-  /** Null when no one can answer: `--fix` then changes nothing. */
+  /** Null when no one can answer: `--fix` then changes nothing if any fix needs confirmation, while still running fixes with `confirm: false` when no other fix needs confirmation. */
   ask: Ask | null;
   /** Called once for each finding that looks like tmb's own bug, to keep it for `tmb feedback`. */
   keepBug?: (finding: Finding) => void;
@@ -119,8 +146,9 @@ export async function runDoctorCommand(args: string[], env: DoctorEnv, io: Docto
     io.err("Nothing here doctor can fix by itself.");
     return exitCode(findings);
   }
-  if (io.ask === null) {
-    io.err(`No terminal to ask on: nothing was changed. Run \`${env.program.name} doctor --fix\` in a terminal to choose each fix.`);
+  const needsConfirmation = fixable.some((finding) => finding.fix?.confirm !== false);
+  if (io.ask === null && needsConfirmation) {
+    io.err(`No terminal to ask on: nothing was changed. Run \`${env.program.name} doctor --fix\` in a terminal to review and apply fixes.`);
     return exitCode(findings);
   }
   io.err("");

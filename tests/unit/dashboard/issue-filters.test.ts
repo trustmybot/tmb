@@ -13,7 +13,7 @@ const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "we
 const RENDER = path.join(import.meta.dir, "issue-filters-render.ts");
 
 type Row = Record<string, unknown>;
-type Field = { key: string; label: string; multi?: boolean; noneLabel?: string; defaults?: readonly string[]; values: (row: Row) => string[] };
+type Field = { key: string; label: string; multi?: boolean; noneLabel?: string; defaults?: readonly string[]; order?: readonly string[]; values: (row: Row) => string[] };
 type Facets = {
   applyFilters(rows: Row[], fields: readonly Field[], choice: Record<string, string[]>, except?: string): Row[];
   facetOptions(rows: Row[], fields: readonly Field[], choice: Record<string, string[]>, field: Field): Array<{ value: string; name: string; count: number }>;
@@ -31,9 +31,9 @@ type Hash = {
 };
 
 const ROWS: Row[] = [
-  { id: "a", author: "human", title: "Alpha", state: "open", type: "bug", priority: "high", labels: ["ui", "dashboard"], assignees: ["zax"], milestone: "M1", opened_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-05T00:00:00Z", sub_issue_count: 7, sub_issues_closed: 3 },
+  { id: "a", author: "human", title: "Alpha", state: "open", status: "in_progress", type: "bug", priority: "high", labels: ["ui", "dashboard"], assignees: ["zax"], milestone: "M1", opened_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-05T00:00:00Z", sub_issue_count: 7, sub_issues_closed: 3 },
   { id: "b", author: "octocat", title: "Bravo", state: "open", type: "feature", priority: "low", labels: ["ui"], assignees: [], milestone: null, opened_at: "2026-01-03T00:00:00Z", updated_at: "2026-01-03T00:00:00Z", sub_issue_count: 0, sub_issues_closed: 0 },
-  { id: "c", author: "octocat", title: "Charlie", state: "closed", type: "bug", priority: null, labels: [], assignees: ["kim"], milestone: "M1", opened_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-04T00:00:00Z" },
+  { id: "c", author: "octocat", title: "Charlie", state: "closed", status: "not_planned", type: "bug", priority: null, labels: [], assignees: ["kim"], milestone: "M1", opened_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-04T00:00:00Z" },
   { id: "d", author: "planner", title: "Delta", state: "open", type: null, priority: "high", labels: ["dashboard"], assignees: ["zax", "kim"], milestone: "M2", opened_at: "2026-01-04T00:00:00Z", updated_at: "2026-01-06T00:00:00Z" },
 ];
 
@@ -56,12 +56,33 @@ const field = (key: string) => narrowing.find((f) => f.key === key)!;
 const ids = (choice: Record<string, string[]>) => facets.applyFilters(ROWS, narrowing, choice).map((r) => r.id);
 
 describe("the Issues page's filters", () => {
-  test("the Issues page offers author, milestone, type, label, assignee and priority filters, and no State filter", () => {
-    expect(fields.map((f) => f.key)).toEqual(["author", "milestone", "type", "label", "assignee", "priority"]);
+  test("the Issues page offers status, author, milestone, type, label, assignee and priority filters, status straight after the state's tabs, and no State filter", () => {
+    expect(narrowing.slice(0, 2).map((f) => f.key)).toEqual(["state", "status"]);
+    expect(fields.map((f) => f.key)).toEqual(["status", "author", "milestone", "type", "label", "assignee", "priority"]);
     expect(fields.filter((f) => f.multi).map((f) => f.key)).toEqual(["label", "assignee"]);
   });
 
+  test("the Status filter has no default, says No status for an issue without one and words statuses with spaces", () => {
+    const status = field("status");
+    expect(status.defaults).toBeUndefined();
+    expect(status.noneLabel).toBe("No status");
+    const rows: Row[] = [
+      { id: "p", state: "open", status: "in_progress" },
+      { id: "q", state: "closed", status: "not_planned" },
+      { id: "r", state: "open", status: null },
+    ];
+    expect(facets.facetOptions(rows, fields, {}, status).map((o) => o.name)).toEqual(["In progress", "Not planned", "No status"]);
+    expect(facets.applyFilters(rows, fields, { status: ["in_progress"] }).map((r) => r.id)).toEqual(["p"]);
+    expect(facets.applyFilters(rows, fields, { status: [facets.NO_VALUE] }).map((r) => r.id)).toEqual(["r"]);
+  });
+
+  test("the Status filter lists the statuses in the engine's order", async () => {
+    const { ISSUE_STATUSES } = await import(path.join(WEB, "..", "..", "engine", "record", "values.ts"));
+    expect(field("status").order).toEqual([...ISSUE_STATUSES]);
+  });
+
   test("each field filters alone", () => {
+    expect(ids({ status: ["in_progress"] })).toEqual(["a"]);
     expect(ids({ state: ["closed"] })).toEqual(["c"]);
     expect(ids({ author: ["octocat"] })).toEqual(["b", "c"]);
     expect(ids({ type: ["bug"] })).toEqual(["a", "c"]);
@@ -172,6 +193,11 @@ describe("the Issues page in a browser", () => {
     steps = await run("#/issues?repo=shop");
   });
 
+  test("the State column shows each issue's status, or its state when it has none, and sorts by that word", () => {
+    expect(step("loaded").statuses).toEqual(["Open", "Open", "In progress"]);
+    expect(step("sorted by status").statuses).toEqual(["In progress", "Open", "Open"]);
+  });
+
   test("the table's columns read Priority, State, Title, Milestone, Type, Labels, Assignees, Tasks, Opened, then Updated", () => {
     expect(step("loaded").headers.map((h) => h.text)).toEqual(["Priority", "State", "Title", "Milestone", "Type", "Labels", "Assignees", "Tasks", "Opened", "Updated"]);
   });
@@ -181,7 +207,7 @@ describe("the Issues page in a browser", () => {
     expect(loaded.titles).toEqual(["Delta", "Bravo", "Alpha"]);
     expect(loaded.selects).toBe(0);
     expect(loaded.sortWords).toBe(false);
-    expect(Object.keys(loaded.menus)).toEqual(["author", "milestone", "type", "label", "assignee", "priority"]);
+    expect(Object.keys(loaded.menus)).toEqual(["status", "author", "milestone", "type", "label", "assignee", "priority"]);
     expect(loaded.tabs).toEqual([
       { text: "Open 3", checked: "true", bold: true, outlined: true },
       { text: "Closed 1", checked: "false", bold: false, outlined: false },

@@ -98,8 +98,8 @@ At the first session the planner fills the settings init left empty ([Onboarding
 
 `tmb init` asks nothing and never waits for input, on a terminal or not.
 
-- **It looks for Claude Code.** Without it, init stops, says it needs Claude Code and changes nothing.
-- **It wires tmb into Claude Code** ([Settings](#settings) lists what it writes) and records the host and its role in `host_roles`. It sets no other setting: a setting stored before is kept, and the rest stay empty.
+- **It detects supported hosts.** With none installed, init stops before making changes. See the [first-session steps](../architecture/ADAPTERS.md#what-a-host-needs-before-its-first-session) for each host.
+- **It configures all installed supported hosts by default** and records each role in `host_roles`. Existing settings are kept.
 - **It takes three flags:**
 
   | Flag | Does |
@@ -107,8 +107,8 @@ At the first session the planner fills the settings init left empty ([Onboarding
   | `--host <id>` | The host to wire. One host per run. |
   | `--add-push-gate` | Adds tmb's one line first in a pre-push hook another tool owns. Without it tmb leaves that hook alone, prints the line to add, and the push gate is off in that repo. |
   | `--role <planner\|reviewer>` | The role this host's main agent takes in the project. Without it, a host keeps its stored role, and a new one is the planner. |
-- **It ends by printing the settings and the next steps:** the command that starts Claude Code in this folder and what to send first. The last line says which settings are still empty and how they get filled, or, with every setting stored, how to change them: ask the planner, or edit `.tmb/config.toml`. With no branching strategy stored, it says that none is set, that the planner applies one at the first session, and that no task starts until it is. The commands are coloured as in [Help and mistyped commands](#help-and-mistyped-commands).
-- **Run again, it replaces what an earlier tmb wrote** and takes out what this version no longer uses: tmb's role files for roles that no longer exist, and tmb's hooks under an event they no longer use. Your own entries stay.
+- **It ends by printing the settings and the next steps:** the command that starts each selected host in this folder and what to send first. The last line says which settings are still empty and how they get filled, or, with every setting stored, how to change them: ask the planner, or edit `.tmb/config.toml`. With no branching strategy stored, it says that none is set, that the planner applies one at the first session, and that no task starts until it is. The commands are coloured as in [Help and mistyped commands](#help-and-mistyped-commands).
+- **When you explicitly select a host again, init refreshes its managed files** and takes out what this version no longer uses: tmb's role files for roles that no longer exist, and tmb's hooks under an event they no longer use. Your own entries stay.
 - **It keeps a tmb file you edited, and then exits 1.** It writes everything else, and `.tmb/init-conflicts.log` names each such file, one line each: its path, whether this version still ships it, and how to settle it. Delete the file and run `tmb init --host <host>` again (a plain `tmb init` skips a host already set up) to take tmb's version back, or delete tmb's marker line to keep it as yours; tmb then never touches it. The last line names the log, which the planner reads and asks you about. The session start names the files too, while the log holds any. With no such file, init exits 0 and deletes the log ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
 
 ### One repo or a workspace of several
@@ -169,7 +169,7 @@ While none is set, tmb refuses to start a task. In an unattended run the planner
 
 The keys, and where they are kept, are in [CONFIG.md](../architecture/CONFIG.md). Init prints the settings in force, and `tmb config` shows them later.
 
-`tmb init` also:
+The following example shows what `tmb init` writes for Claude Code. Other [host adapters](../architecture/ADAPTERS.md) use their own files.
 
 - Creates the project's record, `.tmb/trajectory.db`, which holds issues, notes and decisions.
 - Registers tmb's tool server in the project's `.mcp.json` as `tmb`, keeping any other servers. It enables the server in `.claude/settings.local.json` so Claude Code loads it without asking.
@@ -236,7 +236,7 @@ For more information, try 'tmb --help'.
 |---|---|
 | `tmb doctor` | Runs every check and prints what it finds. |
 | `tmb doctor --json` | Prints the same findings as data. |
-| `tmb doctor --fix` | Asks about each fix it can do, one at a time, `[y/N]`, and does only what you say yes to. Without a terminal it changes nothing and says so. |
+| `tmb doctor --fix` | Runs fixes that delete nothing without asking, then lists the remaining fixes it can do and asks once, `[y/N]`. Without a terminal it changes nothing and says so when any fix needs confirmation, while still running fixes that delete nothing when no other fix needs a yes. |
 
 | On this machine | Fix |
 |---|---|
@@ -357,17 +357,17 @@ The planner records work through tmb's tools: issues and notes, feature branches
 | `tmb feature brief <name>` | Show a feature branch's tip, its tasks, reviews and waivers |
 | `tmb feature waive <name> --reason <text>` | Waive the review of a feature branch at its tip. The Human only, on a terminal: it asks you to type yes. |
 | `tmb task waive <id> --reason <text>` | Waive the review of a task on its own branch (GitHub Flow, trunk-based) at its commit. The Human only, on a terminal: it asks you to type yes. |
-| `tmb graph map\|find\|symbol\|scope\|concepts\|areas` | Look things up in the code graph ([Code graph lookups](#code-graph-lookups)) |
+| `tmb graph map\|find\|symbol\|scope\|concepts\|areas\|stats\|edges\|unresolved\|dead\|duplicates\|impact\|tests-for\|path` | Look things up in the code graph ([Code graph lookups](#code-graph-lookups)) |
 | `tmb index [--rebuild] [--repo <name>]` | Bring the code graph up to date, or build it again from nothing; in a workspace, `--repo` builds only the repo it names. It installs the pinned tool of each detected language the machine has no copy of, unless installs are off in `tools.json`; a lookup never does. It prints how many files could not be parsed and how many imports of the repo's own code link to no file |
 | `tmb dashboard [--port <n>] [--project <dir>]` | Open the dashboard, a local web page over the record |
 
-Add `--json` to any of them but `tmb sync` and `tmb dashboard` for JSON output. A change you make here is recorded as yours, and one made through the tools names the agent's role and host. To record an issue, in a milestone its repo has or a new one, to change one, to add a note or a decision, or to close or reopen it, use the dashboard or ask the planner, which is told of each change you make there. On the dashboard you can also pin up to three rows per repo on the Issues, Tasks and Runs & Gates lists; pinned rows stay above the list, and pins are kept in the record, never on GitHub. Its Milestones page, at `#/milestones`, lists each milestone with its open and closed issues and its percent complete, and changes none. Its Labels page, at `#/labels`, shows the label list in force by group, says whether it is tmb's default or the project's own, and saves your edits to the `labels` setting ([CONFIG.md](../architecture/CONFIG.md#the-labels-list)), never to GitHub. The Issues page links to both. Its Code Graph page indexes a repo's code graph with Index or Re-index, rebuilds it with Rebuild from scratch, or indexes every repo with Index all repos: the same run as `tmb index`, which also installs a missing language tool, run in the project folder while the dashboard keeps answering. A task changes only through the planner and its agents ([PERMISSIONS.md](../architecture/PERMISSIONS.md#2-the-human-shares-the-planners-decisions-and-stays-out-of-its-agents-work)).
+Add `--json` to any of them but `tmb sync` and `tmb dashboard` for JSON output. A change you make here is recorded as yours, and one made through the tools names the agent's role and host. To record an issue, in a milestone its repo has or a new one, to change one, to add a note or a decision, or to close or reopen it, use the dashboard or ask the planner, which is told of each change you make there. On the dashboard you can also pin up to three rows per repo on the Issues, Tasks and Runs & Gates lists; pinned rows stay above the list, and pins are kept in the record, never on GitHub. The Insights and Overview token charts include main session and run usage separately, including cache tokens. Repo and effort filters exclude main session usage because sessions name neither. Its Milestones page, at `#/milestones`, lists each milestone with its open and closed issues and its percent complete, and changes none. Its Labels page, at `#/labels`, shows the label list in force by group, says whether it is tmb's default or the project's own, and saves your edits to the `labels` setting ([CONFIG.md](../architecture/CONFIG.md#the-labels-list)), never to GitHub. The Issues page links to both. Its Code Graph page indexes a repo's code graph with Index or Re-index, rebuilds it with Rebuild from scratch, or indexes every repo with Index all repos: the same run as `tmb index`, which also installs a missing language tool, run in the project folder while the dashboard keeps answering. A task changes only through the planner and its agents ([PERMISSIONS.md](../architecture/PERMISSIONS.md#2-the-human-shares-the-planners-decisions-and-stays-out-of-its-agents-work)).
 
 ### Code graph lookups
 
 The code graph comes from the [@trustmybot/code-graph](https://github.com/trustmybot/code-graph) package; its [design](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md) says how it is built and what each lookup answers.
 
-`tmb graph` reads the project's files with their summaries (`map`), where a name lives (`find`), what calls it (`symbol`), a draft of a task's files (`scope`), the recorded concepts (`concepts`), and the project's areas with the files in no area (`areas`).
+`tmb graph` reads the project's files with their summaries (`map`), where a name lives (`find`), what calls it (`symbol`), a draft of a task's files (`scope`), the recorded concepts (`concepts`), and the project's areas with the files in no area (`areas`). Inspect the index with `stats`, calls between areas with `edges` and unresolved calls with `unresolved`. Look for unused or repeated code with `dead` and `duplicates`. Use `impact`, `tests-for` and `path` to trace callers, related tests and call paths.
 
 | Flag | Does |
 |---|---|
@@ -390,7 +390,7 @@ A task's close goes through these steps, whoever closes it, and a refusal at any
 | The commit | The worktree has uncommitted changes, or no commit past the point it was cut from | |
 | The checks: the project's, then the task's own, one after another in the worktree, 10 minutes each | A check fails, or the task has no checks at all | The command, and the end of its output |
 | The fast-forward merge: the feature branch moves to the task's commit. If another task was merged first, tmb rebases the task onto the new tip and runs every check again on the rebased commit | The rebase conflicts, a check fails, or a checkout of the feature branch has uncommitted changes | The conflicting paths, or the failing command |
-| The push of the feature branch to `origin`, never forced | Never: a failed push does not reopen the task | Whether the push went through, failed with git's message, or was skipped because there is no `origin` |
+| The backup push to `origin`, with a [lease exception after a squash merge](../flows/3_GIT.md#a-feature-branch-is-never-rewritten) | Never: a failed push does not reopen the task | Whether the push went through, failed with git's message, or was skipped because a pull request is open or there is no `origin` |
 
 - Every check run is recorded with its start, its end, each command's exit code and the end of its output.
 - If the feature branch is checked out somewhere, tmb moves it there too.
@@ -471,7 +471,7 @@ tmb uninstall
 
 The agents work through tmb's tool server, registered as `tmb`. Each call is gated by the caller's role and its [permissions](#roles-and-their-permissions).
 
-**A subagent role is offered only the tools its permissions allow.** Its agent file denies every tmb tool it can never call, read from the same permission table as the gate. Example: the worker keeps `task_brief`, `task_close` and the `code_graph_` lookups, and does not see `feature_pr` or `feature_review`. The planner is the session itself, so it sees every tool, and the gate still decides each call. Edge cases:
+**The permission gate checks every call.** Tool visibility depends on the host. Codex role files supply instructions and model settings without a tool deny list. In Claude Code, the role's agent file denies every tmb tool it can never call, read from the same permission table as the gate. Example: the worker keeps `task_brief`, `task_close` and the `code_graph_` lookups, and does not see `feature_pr` or `feature_review`. The planner is the main session. For Claude Code's agent files:
 - A tool whose permission depends on its input, such as `settings_set`, stays listed when the role holds any permission it can need.
 - A grant or revoke rewrites the agent files at once, through `team_role_change` or `tmb role grant` and `tmb role revoke`. A grant or revoke that changes nothing leaves them as they are.
 
@@ -498,7 +498,7 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 | `rules_` | `rules_scan`, `rules_merge` |
 | `paper_` | `paper_scan`, `paper_evaluate` |
 | `team_` | `team_role_list`, `team_role_create`, `team_role_change`, `team_role_delete` |
-| `code_graph_` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`, `code_graph_diff`, `code_graph_feedback`, `code_graph_area_list`, `code_graph_area_remove`, `code_graph_area_set`, `code_graph_concept_list`, `code_graph_concept_set`, `code_graph_database_list`, `code_graph_database_diagram`, `code_graph_database_remove`, `code_graph_database_set` |
+| `code_graph_` | `code_graph_map`, `code_graph_find`, `code_graph_symbol`, `code_graph_scope`, `code_graph_stats`, `code_graph_unresolved`, `code_graph_dead`, `code_graph_duplicates`, `code_graph_impact`, `code_graph_tests_for`, `code_graph_path`, `code_graph_diff`, `code_graph_feedback`, `code_graph_area_list`, `code_graph_area_remove`, `code_graph_area_set`, `code_graph_concept_list`, `code_graph_concept_set`, `code_graph_database_list`, `code_graph_database_diagram`, `code_graph_database_remove`, `code_graph_database_set` |
 | `skill_` | `skill_eval`, `skill_eval_report` |
 | `feedback_` | `feedback_draft`, `feedback_send` |
 | `doc` | `doc`, one tool whose `action` is `add`, `update`, `retire` or `list` |
@@ -507,7 +507,7 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 - A retired doc keeps its row and its location, so a new doc cannot take that location; update the retired one instead.
 - `task_start` refuses a doc that is retired or not in the record.
 
-**The issue tools carry an issue's fields.** `issue_create` and `issue_update` set its priority, type, labels and assignees, checked against the project's labels; `issue_update` also adds and removes links between issues, and its `repo` takes only the repo the issue already names, since every issue names one from when it is made; `issue_list` lists newest first or by priority, and its `repo` and `milestone` narrow the list to one repo's issues and one milestone's, as `repo` narrows `task_list` and `feature_list`. The rules are in [ISSUES.md](../architecture/ISSUES.md#how-fields-and-labels-are-applied). `issue_form_list` lists the project's GitHub issue forms with their fields, read from the base branch with git, and `issue_create` fills one in from its `form` and `fields`, in the repo `repo` names in a workspace of several repos, so the planner drafts an issue by the same fields a person's web form asks ([One board, two authors](../architecture/ISSUES.md#one-board-two-authors)).
+**The issue tools carry an issue's fields.** `issue_create` and `issue_update` set its priority, type, labels and assignees, checked against the project's labels; `issue_update` also sets its [status](../architecture/ISSUES.md#an-issues-status), adds and removes links between issues, and its `repo` takes only the repo the issue already names, since every issue names one from when it is made; `issue_list` lists newest first or by priority, and its `repo`, `milestone` and `status` narrow the list to one repo's issues, one milestone's and one status's, as `repo` narrows `task_list` and `feature_list`. The rules are in [ISSUES.md](../architecture/ISSUES.md#how-fields-and-labels-are-applied). `issue_form_list` lists the project's GitHub issue forms with their fields, read from the base branch with git, and `issue_create` fills one in from its `form` and `fields`, in the repo `repo` names in a workspace of several repos, so the planner drafts an issue by the same fields a person's web form asks ([One board, two authors](../architecture/ISSUES.md#one-board-two-authors)).
 
 **Former names**, for reading older transcripts: `discussion_append` is `issue_note`; `search` and `history` are `issue_search` and `issue_history`; `review_record` is `feature_review`; `onboard_questions` and `onboard_answer` are `settings_questions` and `settings_answer`; `role_list` is `team_role_list`, and `role_create`, `role_change` and `role_delete` take the `team_` prefix; each `graph_` tool takes the `code_graph_` prefix, with `graph_area_upsert` and `graph_concept_upsert` now `code_graph_area_set` and `code_graph_concept_set`. The actions `graph.read` and `graph.write` are `code_graph.read` and `code_graph.write`, and `role.create` and `role.delete` are `team.role_create` and `team.role_delete`. A grant or revoke recorded under a former action name still applies.
 

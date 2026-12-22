@@ -6,7 +6,7 @@ import { Database } from "bun:sqlite";
 import { type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { currentEventData } from "../../../../src/engine/record/projections.ts";
 import { NOTED_MOVE_CAUSES, TASK_MOVE_CAUSES } from "../../../../src/engine/record/values.ts";
-import { HUMAN, PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -78,7 +78,7 @@ describe("a task event an older tmb wrote with cause `dropped`", () => {
     const expected = peek(snapshot);
     current.close();
     writeOldCause();
-    const stored = peek((db) => db.query("SELECT * FROM events ORDER BY id").all());
+    const stored = peek((db) => db.query(EVENTS_SQL).all());
     expect(JSON.stringify(stored)).toContain('\\"cause\\":\\"dropped\\"');
 
     const result = openStore(dbPath, { create: false });
@@ -89,7 +89,7 @@ describe("a task event an older tmb wrote with cause `dropped`", () => {
 
     s.rebuildProjections();
     expect(peek(snapshot)).toEqual(expected);
-    expect(peek((db) => db.query("SELECT * FROM events ORDER BY id").all())).toEqual(stored);
+    expect(peek((db) => db.query(EVENTS_SQL).all())).toEqual(stored);
     expect(s.getTask(taskId)!.state).toBe("abandoned");
   });
 });

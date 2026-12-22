@@ -5,6 +5,7 @@ import { type Git, gitFailure, SYSTEM_GIT } from "../../platform/index.ts";
 import { graphDbPath, listAreas, openGraphDb } from "../../graph/index.ts";
 import { refreshLocalMerges, refreshPullRequestStates } from "./pull-request-state.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
+import { moveIssues } from "./issue-status.ts";
 import { resolveRepo } from "../../workspace/index.ts";
 import { presetOf, readSettings, reviewModeOf } from "../../workspace/index.ts";
 import { type Actor, type Feature, sessionOfActor, type Store } from "../../record/index.ts";
@@ -306,7 +307,9 @@ export class FeatureService {
     });
     const feature = store.findFeature(given.feature)!;
     // Abandoning a failed task can leave its issue's work all finished, as task_abandon can.
-    void closeIssuesIfDone(store, lifecycleActor(actor), [...new Set(store.listFeatureTasks(feature.id).map((task) => task.issueId))], this.context?.remoteIssues);
+    const issueIds = [...new Set(store.listFeatureTasks(feature.id).map((task) => task.issueId))];
+    void closeIssuesIfDone(store, lifecycleActor(actor), issueIds, this.context?.remoteIssues);
+    moveIssues(store, lifecycleActor(actor), issueIds, "backlog", this.context?.remoteIssues);
     const dir = featureDir(store, this.projectDir(), feature);
     const exists = this.git.run(dir, ["rev-parse", "--verify", "--quiet", `${branchRef(feature.name)}^{commit}`]).ok;
     const keptBranch = exists ? `the branch ${feature.name} was kept. Delete it once nothing there is needed: git branch -D ${feature.name}` : null;

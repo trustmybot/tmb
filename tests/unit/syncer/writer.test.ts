@@ -78,6 +78,7 @@ function remoteNow(issue: Partial<Changes["issues"][number]> = {}): Changes {
         body: "bring it in",
         state: "open",
         stateReason: null,
+        status: null,
         type: null,
         labels: [],
         assignees: [],
@@ -228,6 +229,100 @@ describe("a change to a mirrored issue", () => {
     expect((await refusal(update(HUMAN, { id, state: "closed" }, writerOf(remote)))).message).toContain("gone from the remote");
     expect(remote.sent).toEqual([]);
     expect(store.getIssue(id)!.state).toBe("open");
+  });
+});
+
+describe("a status written to a mirrored issue", () => {
+  const target = { remote: REMOTE, url: URL1, remoteUpdatedAt: null };
+  const now = new Date("2026-11-28T00:00:00Z");
+  const asking = (issue: Record<string, unknown>, paths: string[] = []): Ask => async (request) => (paths.push(request.path), printed(200, issue));
+  const sending = (sent: Change[], answer: Record<string, unknown>): Send => async (change) => (sent.push(change), printed(200, answer));
+
+  test("goes in the same PATCH as GitHub's name for it, and the answer carries the status the remote shows", async () => {
+    const sent: Change[] = [];
+    const answer = await writeIssue({ ask: asking(rawIssue()), send: sending(sent, rawIssue({ status: { name: "In progress" } })), target, edit: { status: "in_progress", title: "T" }, now });
+    expect(sent.map((change) => change.fields)).toEqual([{ title: "T", status: "In progress" }]);
+    expect(answer).toMatchObject({ ok: true, issue: { status: "in_progress" } });
+  });
+
+  test("with onlyFrom, reads the issue once and writes when the remote shows a status of the list, or none when the list holds null", async () => {
+    const sent: Change[] = [];
+    const paths: string[] = [];
+    const edit = { status: "in_review" as const, onlyFrom: ["todo", "in_progress", null] };
+    const first = await writeIssue({ ask: asking(rawIssue({ status: { name: "In progress" } }), paths), send: sending(sent, rawIssue({ status: { name: "In review" } })), target, edit, now });
+    expect(first).toMatchObject({ ok: true, issue: { status: "in_review" } });
+    await writeIssue({ ask: asking(rawIssue(), paths), send: sending(sent, rawIssue()), target, edit, now });
+    expect(sent.map((change) => change.fields)).toEqual([{ status: "In review" }, { status: "In review" }]);
+    expect(paths).toEqual(["repos/trustmybot/tmb/issues/1", "repos/trustmybot/tmb/issues/1"]);
+  });
+
+  test("with onlyFrom, sends nothing for a status off the list, and answers what the remote holds", async () => {
+    const sent: Change[] = [];
+    const answer = await writeIssue({
+      ask: asking(rawIssue({ status: { name: "Done" }, state: "open" })),
+      send: sending(sent, rawIssue()),
+      target,
+      edit: { status: "in_progress", onlyFrom: ["backlog", "todo"] },
+      now,
+    });
+    expect(sent).toEqual([]);
+    expect(answer).toMatchObject({ ok: true, issue: { state: "open", status: "done" } });
+  });
+
+  test("with onlyFrom, sends nothing for a closed issue even when its status is on the list", async () => {
+    const sent: Change[] = [];
+    const answer = await writeIssue({
+      ask: asking(rawIssue({ state: "closed", state_reason: "completed", status: { name: "Backlog" } })),
+      send: sending(sent, rawIssue()),
+      target,
+      edit: { status: "in_progress", onlyFrom: ["backlog"] },
+      now,
+    });
+    expect(sent).toEqual([]);
+    expect(answer).toMatchObject({ ok: true, issue: { state: "closed", stateReason: "completed", status: "backlog" } });
+  });
+
+  test("with onlyFrom, the answer carries the update time the read showed, written or not", async () => {
+    const before = "2026-11-27T00:00:00Z";
+    for (const onlyFrom of [["todo"], ["backlog"]]) {
+      const answer = await writeIssue({
+        ask: asking(rawIssue({ status: { name: "Todo" }, updated_at: before })),
+        send: sending([], rawIssue({ updated_at: "2026-11-28T00:00:00Z" })),
+        target,
+        edit: { status: "in_progress", onlyFrom },
+        now,
+      });
+      expect(answer).toMatchObject({ ok: true, remoteUpdatedAtBeforeWrite: before });
+    }
+  });
+
+  test("with onlyFrom and a remote time to compare, makes one read, not two", async () => {
+    const paths: string[] = [];
+    const sent: Change[] = [];
+    const answer = await writeIssue({
+      ask: asking(rawIssue({ status: { name: "Todo" } }), paths),
+      send: sending(sent, rawIssue({ status: { name: "In progress" } })),
+      target: { ...target, remoteUpdatedAt: "2026-11-27T00:00:00Z" },
+      edit: { status: "in_progress", onlyFrom: ["todo"] },
+      now,
+    });
+    expect(paths).toEqual(["repos/trustmybot/tmb/issues/1"]);
+    expect(answer).toMatchObject({ ok: true, issue: { status: "in_progress" } });
+    expect(sent).toHaveLength(1);
+  });
+
+  test("a close recorded from the remote's answer brings its status in at once", async () => {
+    const id = mirrored();
+    const done = { ...takingRemote(), send: (async () => printed(200, rawIssue({ state: "closed", state_reason: "completed", status: { name: "Done" }, updated_at: "2026-11-28T00:00:00Z" }))) as Send };
+    await update(HUMAN, { id, state: "closed" }, writerOf(done));
+    expect(store.mirror.rowOf("issue", id)).toMatchObject({ state: "closed", status: "done" });
+  });
+
+  test("a close answered with a status off the list is recorded without it, and does not throw", async () => {
+    const id = mirrored();
+    const odd = { ...takingRemote(), send: (async () => printed(200, rawIssue({ state: "closed", state_reason: "completed", status: { name: "Shipped" }, updated_at: "2026-11-28T00:00:00Z" }))) as Send };
+    await update(HUMAN, { id, state: "closed" }, writerOf(odd));
+    expect(store.mirror.rowOf("issue", id)).toMatchObject({ state: "closed", status: null });
   });
 });
 

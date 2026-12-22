@@ -50,7 +50,7 @@ import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type R
 import { type CheckRun, type CheckRunEnd, type ModelUsage, type NewCheckRun, type NewRun, type Run, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage } from "./runs.ts";
 import { SHAPE_WRITER_KEY, type ShapeWriter } from "./newer-record.ts";
 import { type NewSession, type Session, SessionRepository } from "./sessions.ts";
-import type { ExtensionKind, IssueLinkKind, IssueLinkStage } from "./values.ts";
+import type { ExtensionKind, IssueLinkKind, IssueLinkStage, IssueStatus } from "./values.ts";
 import { type ClosedTaskCommit, type NewTask, type Task, type TaskChanges, TaskRepository } from "./tasks.ts";
 
 export type { EntryDetail } from "./event-log.ts";
@@ -209,7 +209,7 @@ export class Store {
   milestoneOf(issueId: string): IssueMilestone | null { return this.issues.milestoneOf(issueId); }
   parentsOf(issueId: string, depth: number): Issue[] { return this.issues.parentsOf(issueId, depth); }
   listIssues(filter: { state?: IssueState; order?: IssueOrder } = {}): IssueSummary[] { return this.issues.listIssues(filter); }
-  pageIssues(filter: { state?: IssueState; limit: number; offset: number; order?: IssueOrder; repo?: string | null; milestone?: string }): IssuePage { return this.issues.pageIssues(filter); }
+  pageIssues(filter: { state?: IssueState; status?: IssueStatus; limit: number; offset: number; order?: IssueOrder; repo?: string | null; milestone?: string }): IssuePage { return this.issues.pageIssues(filter); }
   linkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor, stage?: IssueLinkStage): string { return this.issues.linkIssues(issueId, kind, targetId, actor, stage); }
   unlinkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor): void { this.issues.unlinkIssues(issueId, kind, targetId, actor); }
   publishIssue(actor: Actor, id: string, published: PublishedIssue): void { this.mirror.publishIssue(actor, id, published); }
@@ -290,6 +290,7 @@ export class Store {
   agentRun(role: RoleName, host: string, hostAgentId: string): Run | null { return this.runs.agentRun(role, host, hostAgentId); }
   boundAgentRun(role: RoleName, host: string, hostAgentId: string): Run | null { return this.runs.boundAgentRun(role, host, hostAgentId); }
   unboundOpenRun(role: RoleName, host: string, sessionId: string): Run | null { return this.runs.unboundOpenRun(role, host, sessionId); }
+  boundAgentId(id: string): string | null { return this.runs.boundAgentId(id); }
   bindRunAgent(actor: Actor, id: string, hostAgentId: string): void { this.runs.bindRunAgent(actor, id, hostAgentId); }
   hasLaterRun(run: Run): boolean { return this.runs.hasLaterRun(run); }
   reopenRun(actor: Actor, id: string, hostAgentId: string): void { this.runs.reopenRun(actor, id, hostAgentId); }
@@ -297,8 +298,8 @@ export class Store {
   openSessionRun(role: string, sessionId: string): string | null { return this.runs.openSessionRun(role, sessionId); }
   runsEndedSince(role: RoleName, since: string): Run[] { return this.runs.runsEndedSince(role, since); }
   unendedRuns(): Run[] { return this.runs.unendedRuns(); }
-  latestHostRun(role: RoleName, host: string, taskId?: string): Run | null { return this.runs.latestHostRun(role, host, taskId); }
-  setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null): void { this.runs.setRunCost(actor, id, cost, usage, model); }
+  latestHostRun(role: RoleName, host: string, taskId?: string, sessionId?: string, featureId?: string): Run | null { return this.runs.latestHostRun(role, host, taskId, sessionId, featureId); }
+  setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null, hostAgentId?: string): void { this.runs.setRunCost(actor, id, cost, usage, model, hostAgentId); }
   pageRuns(filter: RunFilter): RunPage { return this.runs.pageRuns(filter); }
   listTaskRuns(taskId: string): Run[] { return this.runs.listTaskRuns(taskId); }
   runCostCounts(): { ended: number; withoutCost: number } { return this.runs.runCostCounts(); }

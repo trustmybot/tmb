@@ -1,6 +1,6 @@
 # DB enums
 
-This page lists every set of allowed values in the record and the code graph, and the fixed vocabularies in tmb's code. A value follows an established convention where one exists and is invented only where none applies, the same rule as [`LABELS.md`](LABELS.md).
+This page lists every set of allowed values in the record and the code graph, and the fixed vocabularies in tmb's code. A value follows an established convention where one exists and is invented only where none applies, the same rule as [`LABELS.md`](LABELS.md). The price list's vocabularies (vendors, kinds, tiers) are in [`PRICE_LIST.md`](PRICE_LIST.md#4-the-fields), not copied here.
 
 The engine, the role prompts and the planner decide what to do from these values, so a typo or an unannounced rename breaks them without a compile error.
 
@@ -91,6 +91,21 @@ These two states deliberately match GitHub's issue states. The engine checks it.
 | `low` | tmb | Comes last of the list |
 
 Owned by the code (`src/engine/record/values.ts`). The engine checks it on tmb's own writes. A value outside the list that the syncer mirrors from the remote is kept as it is and ordered after `low`; an issue with no priority comes last. NULL on an issue from before version 26 (trustmybot/tmb#402).
+
+### `issues.status` — an issue's status, not a task's state
+
+| Value | Source | Meaning |
+|---|---|---|
+| `draft` | GitHub | Open, not yet ready to be planned |
+| `backlog` | GitHub | Open, waiting to be picked |
+| `todo` | GitHub | Open, picked for the next work |
+| `in_progress` | GitHub | Open, with work under way |
+| `in_review` | GitHub | Open, with work waiting for review |
+| `done` | GitHub | Closed as completed |
+| `not_planned` | GitHub | Closed, will not be done |
+| `duplicate` | GitHub | Closed as a duplicate of another issue |
+
+An issue's status in GitHub's words, lower case with `_` for a space; it is not a task's state (`tasks.state`). The first five are open, the last three closed, and tmb's own writes keep an issue's `state`, `state_reason` and status in agreement (`done` is `completed`), and the engine checks them. A mirrored issue holds what the remote last showed, so when the remote's answer to a close shows no status on the list, the status follows at the next sync. A name the syncer mirrors from the remote that is off the list is kept as GitHub wrote it; NULL on a mirrored issue until the syncer reads it.
 
 ### `issue_links.kind` — how one issue links to another
 

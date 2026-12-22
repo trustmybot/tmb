@@ -7,7 +7,7 @@ export { endReadyLine, FIRST_COMMIT_EXAMPLE, IN_REVIEW, type OperationContext, t
 export { type SpawnNameKind, type SpawnNamer } from "./common.ts";
 export { type SkillEvalCase, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./common.ts";
 export * from "./skill-eval.ts";
-export { keptCheckouts, removeTaskCheckout, retryKeptCheckouts, sweepMarkerOnlyFolders, tasksToCleanUp } from "./fold-checkout-cleanup.ts";
+export { type CheckoutBlocker, keptCheckouts, removeTaskCheckout, retryKeptCheckouts, sweepMarkerOnlyFolders, taskCheckoutBlocker, tasksToCleanUp } from "./fold-checkout-cleanup.ts";
 export { closedUnmergedTasks, featureStateAfterPullRequest, type PullRequestEnd, type PullRequestEndWindow, recordedPullRequestEnds, refreshPullRequestStates, settleFeatureByPullRequest, settleTaskByPullRequest } from "./pull-request-state.ts";
 export { HandlerError, type HandlerErrorCode } from "../errors.ts";
 export { type FieldSchema, type InputSchema } from "../input.ts";
@@ -29,6 +29,7 @@ export * from "./operations.ts";
 export { type PinChange, type PinnedRowRepo, pinListRow, unpinListRow } from "./pins.ts";
 export * from "./reviews.ts";
 export * from "./review-brief.ts";
+export { reviewGroupTaskIds } from "./review-queue.ts";
 export * from "./review-coverage.ts";
 export { lastTipTmbMade } from "./review-tree.ts";
 export * from "./review-inputs.ts";
@@ -49,3 +50,5 @@ export * from "./truest.ts";
 export * from "./truest-base.ts";
 export * from "./truest-coverage.ts";
 export * from "./truest-schemas.ts";
+
+export { closeIssuesIfDone, pendingIssueClose } from "./issue-close.ts";

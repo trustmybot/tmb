@@ -213,7 +213,7 @@ export const COMPARE_MEASURES: readonly CompareMeasure[] = [
   { key: "cacheReadTokens", name: "Cache read tokens", unit: "tokens", better: "none", basis: MEASURED_RUNS },
   { key: "cacheWriteTokens", name: "Cache write tokens", unit: "tokens", better: "none", basis: MEASURED_RUNS },
   { key: "totalTokens", name: "Total tokens", unit: "tokens", better: "lower", basis: MEASURED_RUNS },
-  { key: "tokensPerRun", name: "Total tokens per run or session", unit: "tokens", better: "lower", basis: MEASURED_RUNS },
+  { key: "tokensPerRun", name: "Total tokens per run", unit: "tokens", better: "lower", basis: MEASURED_RUNS },
   { key: "cacheHitShare", name: "Cache hit share", unit: "rate", better: "higher", basis: MEASURED_RUNS },
   { key: "agentRuns", name: "Agent runs", unit: "count", better: "none", basis: { one: "run", many: "runs", few: FEW_RUNS } },
   { key: "medianRunDurationMs", name: "Median run duration", unit: "duration", better: "lower", basis: { one: "ended run", many: "ended runs", few: FEW_RUNS } },
@@ -252,7 +252,9 @@ export function measureChange(measure: Pick<CompareMeasure, "unit" | "better">, 
   const direction = amount > 0 ? "up" : amount < 0 ? "down" : "flat";
   const threshold = rate ? CHANGE_THRESHOLDS.points : CHANGE_THRESHOLDS.percent;
   let word: ChangeWord = "about the same";
-  if (Math.abs(amount) > threshold) {
+  const inputScale = Math.max(Math.abs(before), Math.abs(after));
+  const tolerance = Number.EPSILON * inputScale * 100 / (rate ? 1 : Math.abs(before));
+  if (Math.abs(amount) - threshold > tolerance) {
     if (measure.better === "none") word = amount > 0 ? "up" : "down";
     else word = (amount > 0) === (measure.better === "higher") ? "better" : "worse";
   }
@@ -261,7 +263,7 @@ export function measureChange(measure: Pick<CompareMeasure, "unit" | "better">, 
 
 /**
  * A measure's value in one period, null when nothing was there to measure, how many rows it rests on,
- * for a token measure how many of those are planner sessions, and, for a duration, its 90th percentile.
+ * for a token measure how many of those are main sessions, and, for a duration, its 90th percentile.
  */
 export type ComparedValue = { value: number | null; basis: number; sessions?: number; p90?: number | null };
 
@@ -296,10 +298,10 @@ export function passesFilters(values: DimensionValues, filters: InsightFilters, 
   return INSIGHT_DIMENSIONS.every((d) => d === except || filters[d].length === 0 || filters[d].includes(values[d]));
 }
 
-/** Why a read leaves planner sessions out: a session's own cost is in no repo, and a session has no effort. */
+/** Why a read leaves main sessions out: a session's own cost is in no repo, and a session has no effort. */
 export type SessionsLeftOut = "repo" | "effort";
 
-/** What in the scope leaves planner sessions out of its token figures; empty when they are counted. */
+/** What in the scope leaves main sessions out of its token figures; empty when they are counted. */
 export function sessionsLeftOut(scope: Pick<InsightScope, "repo" | "filters">): SessionsLeftOut[] {
   return [...(scope.repo === undefined ? [] : ["repo" as const]), ...(scope.filters.effort.length === 0 ? [] : ["effort" as const])];
 }

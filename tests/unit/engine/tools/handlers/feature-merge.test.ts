@@ -1,7 +1,7 @@
 // feature_merge (trustmybot/tmb#570): the planner squash-merges a feature branch's open pull request
 // at its head, only when pr_merger lets it, a pass or a waiver covers the head, every check passed
 // and GitHub reports it clean; then the record holds the feature merged. GitHub is a fake: no gh runs.
-import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import {
@@ -18,6 +18,7 @@ import {
   statusArguments,
   taskClose,
 } from "../../../../../src/engine/tools/handlers/index.ts";
+import { fakeGh } from "../../../../lib/fake-gh.ts";
 import { git } from "../../../../lib/git.ts";
 import { commitFile, context, FEATURE, HUMAN, PLANNER, project, refusal, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
 
@@ -25,6 +26,17 @@ import { commitFile, context, FEATURE, HUMAN, PLANNER, project, refusal, scratch
 setDefaultTimeout(30_000);
 
 useFeatureProject();
+
+let priorPath: string | undefined;
+beforeEach(() => {
+  priorPath = process.env.PATH;
+  const { bin } = fakeGh(scratch, { answer: "exit 1" });
+  process.env.PATH = [bin, priorPath].filter(Boolean).join(path.delimiter);
+});
+afterEach(() => {
+  if (priorPath === undefined) delete process.env.PATH;
+  else process.env.PATH = priorPath;
+});
 
 const URL = "https://github.com/o/r/pull/7";
 
@@ -37,7 +49,7 @@ function fakeMerges(status: Partial<PullRequestStatus> = {}, squashes = true) {
   const merges: PullRequestMerges = {
     status: (_dir, url) => {
       reads.push(url);
-      return { ok: true, status: { state: "OPEN", headCommit: tip(), mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", checks: [{ name: "ci", outcome: "passed" }], ...status } };
+      return { ok: true, status: { url, baseBranch: "main", headBranch: FEATURE, headRepository: "o/r", state: "OPEN", headCommit: tip(), mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", checks: [{ name: "ci", outcome: "passed" }], ...status } };
     },
     squash: (_dir, url, head) => (squashed.push({ url, head }), squashes ? { ok: true } : { ok: false, why: "Head branch was modified" }),
   };
@@ -46,15 +58,17 @@ function fakeMerges(status: Partial<PullRequestStatus> = {}, squashes = true) {
 
 const featureEvents = () => store.history(store.findFeature(FEATURE)!.id);
 
-function addOrigin(): void {
+function addOrigin(owner = "o"): void {
   const origin = path.join(scratch, "origin.git");
   git(scratch, "init", "-q", "--bare", origin);
-  git(project, "remote", "add", "origin", origin);
+  const url = `https://github.com/${owner}/r.git`;
+  git(project, "remote", "add", "origin", url);
+  git(project, "config", `url.${origin}.insteadOf`, url);
 }
 
 /** A feature branch with one closed task, waived at its tip, and its pull request open at URL. */
-async function openPullRequest(): Promise<void> {
-  addOrigin();
+async function openPullRequest(owner?: string): Promise<void> {
+  addOrigin(owner);
   const task = startTask(["src/a"]);
   commitFile(task.worktree, "src/a/one.ts");
   await taskClose(store, WORKER, { id: task.id }, context());
@@ -86,6 +100,29 @@ describe("feature_merge", () => {
     expect(result).toEqual({ feature: FEATURE, url: URL, base: "main", head: tip(), coveredBy: "waiver", state: "merged" });
     expect(store.findFeature(FEATURE)).toMatchObject({ state: "merged" });
     expect(featureEvents().at(-1)!.data).toMatchObject({ state: "merged", merged_with: "feature_merge", head: tip() });
+  });
+
+  test("merges a fork's pull request from origin into the configured upstream", async () => {
+    writeSetting(store, HUMAN, "issue_remote", "o/r");
+    await openPullRequest("fork");
+    writeSetting(store, HUMAN, "pr_merger", "planner");
+    const { merges, squashed } = fakeMerges({ headRepository: "fork/r" });
+    expect(merge(merges)).toMatchObject({ state: "merged", url: URL, base: "main" });
+    expect(squashed).toEqual([{ url: URL, head: tip() }]);
+  });
+
+  test("refuses to squash a covered head when the live pull request identity is wrong or unknown", async () => {
+    await openPullRequest();
+    writeSetting(store, HUMAN, "pr_merger", "planner");
+    const events = featureEvents().length;
+    for (const status of [
+      { baseBranch: "release" }, { baseBranch: null }, { url: URL.replace("/o/r/", "/elsewhere/r/") },
+      { url: URL.replace("/7", "/8") }, { headBranch: "other" }, { headRepository: "o/other" }, { headRepository: null },
+    ]) {
+      const { merges, squashed } = fakeMerges(status);
+      expect(refusal(() => merge(merges)).message).toContain("expected pull request");
+      expectUnchanged(squashed, events);
+    }
   });
 
   test("a skipped or neutral check counts as passed, and no check at all blocks nothing", async () => {
@@ -218,11 +255,12 @@ describe("feature_merge", () => {
 describe("gh's arguments and output for feature_merge", () => {
   test("the merge squashes and matches the head commit", () => {
     expect(squashArguments(URL, "abc")).toEqual(["pr", "merge", URL, "--squash", "--match-head-commit", "abc"]);
-    expect(statusArguments(URL)).toEqual(["pr", "view", URL, "--json", "state,headRefOid,mergeable,mergeStateStatus,statusCheckRollup"]);
+    expect(statusArguments(URL)).toEqual(["pr", "view", URL, "--json", "url,baseRefName,headRefName,headRepository,state,headRefOid,mergeable,mergeStateStatus,statusCheckRollup"]);
   });
 
   test("reads gh's view: check runs by status and conclusion, status contexts by state", () => {
     const stdout = JSON.stringify({
+      url: URL, baseRefName: "main", headRefName: FEATURE, headRepository: { nameWithOwner: "o/r" },
       state: "OPEN",
       headRefOid: "abc",
       mergeable: "MERGEABLE",
@@ -238,6 +276,7 @@ describe("gh's arguments and output for feature_merge", () => {
       ],
     });
     expect(parsedPullRequestStatus(stdout)).toEqual({
+      url: URL, baseBranch: "main", headBranch: FEATURE, headRepository: "o/r",
       state: "OPEN",
       headCommit: "abc",
       mergeable: "MERGEABLE",

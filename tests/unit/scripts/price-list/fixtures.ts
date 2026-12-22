@@ -1,0 +1,237 @@
+// Small excerpts of each source's page, as the parsers see them; no network.
+export const ANTHROPIC_PRICING = `# Pricing
+
+## Model pricing
+
+| Model | Base input tokens | 5m cache writes | 1h cache writes | Cache hits and refreshes | Output tokens |
+| :---- | :---- | :---- | :---- | :---- | :---- |
+| Claude Opus 5.6 | $4 / MTok | $5 / MTok | $8 / MTok | $0.20 / MTok<sup>2</sup> | $20 / MTok |
+| Claude Opus 4.5 | $5 / MTok | $6.25 / MTok | $10 / MTok | $0.50 / MTok | $25 / MTok |
+| Claude Opus 4 ([retired, except on Claude Models on Google Cloud (Google managed)](https://x.test/deprecations)) | $15 / MTok | $18.75 / MTok | $30 / MTok | $1.50 / MTok | $75 / MTok |
+| Claude Haiku 5.5 (for prompts up to 100,000 tokens) | $0.10 / MTok | $0.125 / MTok | $0.20 / MTok | $0.01 / MTok | $0.50 / MTok |
+| Claude Haiku 5.5 (for prompts over 100,000 tokens) | $0.50 / MTok | $0.625 / MTok | $1 / MTok | $0.05 / MTok | $2.50 / MTok |
+| Claude Mythos 5.2 ([limited availability](https://x.test/access)) | $8 / MTok | $10 / MTok | $16 / MTok | $0.20 / MTok<sup>1</sup> | $40 / MTok |
+
+## Cloud platform pricing
+
+| Concept | Details |
+| ----- | ----- |
+| Billing unit | CCU |
+
+### Data residency pricing
+
+For Claude 4.6 and later models, specifying US-only inference through the \`inference_geo\` parameter incurs a 1.1x multiplier on all token pricing categories. Global routing uses standard pricing.
+
+### Fast mode pricing
+
+| Model | Input | Output |
+| ----- | ----- | ----- |
+| Claude Opus 5.6 | $8 USD / MTok | $40 USD / MTok |
+
+### Batch processing
+
+| Model | Batch input | Batch output |
+| :---- | :---- | :---- |
+| Claude Opus 5.6 | $2 / MTok | $10 / MTok |
+| Claude Opus 4.5 | $2.50 / MTok | $12.50 / MTok |
+| Claude Opus 4 ([retired](https://x.test/d)) | $7.50 / MTok | $37.50 / MTok |
+| Claude Haiku 5.5 (for prompts up to 100,000 tokens) | $0.05 / MTok | $0.25 / MTok |
+| Claude Haiku 5.5 (for prompts over 100,000 tokens) | $0.25 / MTok | $1.25 / MTok |
+| Claude Mythos 5.2 | $4 / MTok | $20 / MTok |
+`;
+
+export const ANTHROPIC_DEPRECATIONS = `# Model deprecations
+
+## Model status
+
+| API model name | Current state | Deprecated | Tentative retirement date |
+| :---- | :---- | :---- | :---- |
+| claude-mythos-5-2 | Active | N/A | Not sooner than November 9, 2027 |
+| claude-opus-5-6 | Active | N/A | Not sooner than December 21, 2027 |
+| claude-opus-4-5-20251101 | Deprecated | November 23, 2026 | January 22, 2027 |
+| claude-opus-4-20250514 | Retired | April 14, 2026 | June 15, 2026 |
+| claude-haiku-5-5 | Active | N/A | Not sooner than October 7, 2027 |
+`;
+
+export const OPENAI_PRICING = `# Pricing
+
+Flagship models
+
+For models and service tiers with **Long** rates, use **Short** for requests with up to 272,000 input tokens, including cached input. Above 272,000 input tokens, Long rates apply.
+
+Standard
+
+### Standard pricing data
+
+| Model | Short context input | Short context output | Short context cached input | Short context 30m write | Short context 12h write | Long context input | Long context output | Long context cached input | Long context 30m write | Long context 12h write |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| gpt-6.2-sol | $2.00 | $10.00 | $0.10 | $2.50 | $5.00 | $4.00 | $15.00 | $0.20 | $5.00 | $10.00 |
+| gpt-5.5 (<272K context length) | $5.00 | $30.00 | $0.50 | - | - | $10.00 | $45.00 | $1.00 | - | - |
+| gpt-5.5-pro (<272K context length) | $30.00 | $180.00 | - | - | - | - | - | - | - | - |
+
+| Model | Input | Output | Cached input |
+| --- | --- | --- | --- |
+| gpt-4.1 | $2.00 | $8.00 | $0.50 |
+| gpt-5.2-pro | $21.00 | $168.00 | - |
+
+Fast
+
+### Fast pricing data
+
+| Model | Input | Output | Cached input |
+| --- | --- | --- | --- |
+| gpt-4.1 | $3.50 | $14.00 | $0.875 |
+
+Ultrafast
+
+| Model | Short context input | Short context output | Short context cached input | Short context 30m write | Short context 12h write | Long context input | Long context output | Long context cached input | Long context 30m write | Long context 12h write |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| gpt-6.2-sol | $6.00 | $30.00 | $0.30 | $7.50 | $15.00 | $12.00 | $45.00 | $0.60 | $15.00 | $30.00 |
+
+Batch
+
+#### Batch
+
+| Model | Input | Output | Cached input |
+| --- | --- | --- | --- |
+| gpt-4.1 | $1.00 | $4.00 | - |
+
+#### Flex
+
+| Model | Input | Output | Cached input |
+| --- | --- | --- | --- |
+| gpt-5.4-mini | $0.375 | $2.25 | $0.0375 |
+
+Multimodal models
+
+Standard
+
+| Model | Modality | Input | Output | Cached input |
+| --- | --- | --- | --- | --- |
+| gpt-image-2 | Image | $8.00 | $30.00 | $2.00 |
+
+Specialized models
+
+Standard
+
+| Category | Model | Input | Output | Cached input | 30m write | 12h write |
+| --- | --- | --- | --- | --- | --- | --- |
+| Cyber — Trusted Access: [Daybreak](https://openai.com/daybreak/) | gpt-6.2-cyber (short context) | $40.00 | $200.00 | $2.00 | $50.00 | $100.00 |
+| Cyber — Trusted Access: [Daybreak](https://openai.com/daybreak/) | gpt-6.2-cyber (long context) | $80.00 | $300.00 | $4.00 | $100.00 | $200.00 |
+| Cyber — Trusted Access: [Daybreak](https://openai.com/daybreak/) | gpt-5.6-cyber (long context) | - | - | - | - | - |
+| Codex | gpt-5.3-codex | $1.75 | $14.00 | $0.175 | - | - |
+| Embedding | text-embedding-3-small | $0.02 | - | - | - | - |
+| Moderation | omni-moderation-latest | Free | - | - | - | - |
+
+Fast
+
+| Category | Model | Input | Output | Cached input |
+| --- | --- | --- | --- | --- |
+| Codex | gpt-5.3-codex | $3.50 | $28.00 | $0.35 |
+
+Tools
+
+| Tool | Details | Pricing |
+| --- | --- | --- |
+| Web search | Web search | $10.00 / 1k calls |
+`;
+
+const cell = (text: string, tag = "td"): string => `<${tag}>\n\n${text}\n\n</${tag}>`;
+export function googleTable(rows: [string, string][], header = "Paid Tier, per 1M tokens in USD"): string {
+  const head = ["Feature", "Free Tier", header].map((h) => cell(h, "th")).join("\n");
+  const body = rows.map(([label, paid]) => `<tr>\n${cell(label)}\n${cell("Not available")}\n${cell(paid)}\n</tr>`).join("\n");
+  return `<table>\n<thead>\n<tr>\n${head}\n</tr>\n</thead>\n<tbody>\n${body}\n</tbody>\n</table>`;
+}
+
+export const GOOGLE_PRICING = `# Gemini Developer API pricing
+
+> **Warning:**
+> 
+> Starting January 12, 2027, cache writes on all Gemini 4 models cost 1.25x your service tier's base input rate. In exchange, caching is more predictable.
+
+## Gemini Carbon {#gemini-4-carbon}
+
+*[\`gemini-4-carbon\`](/docs/models/gemini-4-carbon)*
+
+Standard
+
+${googleTable([
+  ["Input price", "$4.00"],
+  ["Output price (including thinking tokens)", "$20.00"],
+  ["Context caching price", "$0.20   \nImplicit caching only (explicit caching is not supported)."],
+  ["Grounding with Google Search*", "5,000 free search requests per month, then $14 per 1,000 requests"],
+])}
+
+Batch
+
+${googleTable([
+  ["Input price", "*Same as Standard*   \n$2.00"],
+  ["Output price (including thinking tokens)", "$10.00"],
+  ["Context caching price", "$0.10"],
+])}
+
+## Gemini 3.8 Flash {#gemini-3.8-flash}
+
+*[\`gemini-3.8-flash\`](/docs/models/gemini-3.8-flash),
+[\`gemini-3.8-flash-preview\`](/docs/models/gemini-3.8-flash-preview)*
+
+${googleTable([
+  ["Input price (text, image, video)", "$0.75 through December 31, 2026.   \n$1.50 starting January 1, 2027."],
+  ["Output price (including thinking tokens)", "$3.75 through December 31, 2026.   \n$7.50 starting January 1, 2027."],
+  ["Context caching price", "$0.075 through December 31, 2026.   \n$0.15 starting January 1, 2027.   \n$0.50 / 1,000,000 tokens per hour (storage price) through December 31, 2026.   \n$1.00 / 1,000,000 tokens per hour (storage price) starting January 1, 2027."],
+])}
+
+## Gemini 3.1 Pro Preview {#gemini-3.1-pro-preview}
+
+*[\`gemini-3.1-pro-preview\`](/docs/models/gemini-3.1-pro-preview)*
+
+${googleTable([
+  ["Input price", "$2.00, prompts <= 200k tokens   \n$4.00, prompts > 200k tokens"],
+  ["Output price (including thinking tokens)", "$12.00, prompts <= 200k tokens   \n$18.00, prompts > 200k tokens"],
+])}
+
+Flex
+
+${googleTable([
+  ["Input price", "$1.00, prompts <= 200k tokens   \n$2.00, prompts > 200k tokens"],
+  ["Output price (including thinking tokens)", "$6.00, prompts <= 200k tokens   \n$9.00, prompts > 200k tokens"],
+])}
+
+## Gemini 3.5 Flash Live {#gemini-3.5-live}
+
+*[\`gemini-3.5-live\`](/docs/models/gemini-3.5-live)*
+
+${googleTable([
+  ["Input price", "$0.50 (text) $3.00 or $0.005/min (audio)"],
+  ["Output price", "$2.00 (text) $12.00 (audio)"],
+])}
+
+## Gemini 3.5 Transcribe {#gemini-3.5-transcribe}
+
+*[\`gemini-3.5-transcribe\`](/docs/models/gemini-3.5-transcribe)*
+
+${googleTable([
+  ["Input price", "$1.00 or $0.006/min (audio)"],
+  ["Output price", "$2.50 (text)"],
+])}
+
+## Pricing for tools {#pricing-for-tools}
+
+${googleTable([["Search", "$14 / 1,000 requests"]], "Paid Tier, per request in USD")}
+`;
+
+export function openRouterModels(models: Record<string, unknown>[]): string {
+  const filler = Array.from({ length: 100 }, (_, i) => ({ id: `filler/m${i}`, pricing: { prompt: "0.000001", completion: "0.000002" } }));
+  return JSON.stringify({ data: [...models, ...filler] });
+}
+
+export const OPENROUTER_MODELS = openRouterModels([
+  { id: "openai/gpt-6.3-astra", pricing: { prompt: "0.000008", completion: "0.00004", input_cache_read: "0.0000004", input_cache_write: "0.00001", overrides: [{ min_prompt_tokens: 272000, prompt: "0.000016", completion: "0.00006" }] } },
+  { id: "anthropic/claude-opus-5", pricing: { prompt: "0.000005", completion: "0.000025", input_cache_write: "0.00000625", input_cache_write_1h: "0.00001" } },
+  { id: "google/gemini-helium:batch", pricing: { prompt: "0.00000075", completion: "0.00000375", web_search: "0.014" } },
+  { id: "openrouter/auto", pricing: { prompt: "-1", completion: "-1" } },
+  { id: "vendor/timed", pricing: { prompt: "0.000001", completion: "0.000002", overrides: [{ utc_start: "08:00", prompt: "0.000002" }] } },
+]);
+
+export const ECB_FEED = (date: string, usd = "1.0500", jpy = "160.50"): string =>
+  `<?xml version="1.0" encoding="UTF-8"?>\n<gesmes:Envelope xmlns:gesmes="http://www.gesmes.org/xml/2002-08-01"><Cube><Cube time='${date}'><Cube currency='USD' rate='${usd}'/><Cube currency='JPY' rate='${jpy}'/><Cube currency='GBP' rate='0.8400'/></Cube></Cube></gesmes:Envelope>`;

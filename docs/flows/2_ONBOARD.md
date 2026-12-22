@@ -43,18 +43,19 @@ Each step, who takes it and what it leaves in the record.
 | The areas | Once the code graph is built, the planner names the parts of the project, one line each, and writes them. It asks nothing ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#when-the-areas-change)). | the planner | the areas |
 | The design docs | Planned (trustmybot/tmb#302). Where the high-level design is, or in a project with none, where to keep it: a folder in the repo, a link outside it, or the record ([the three layers](../architecture/README.md#three-layers-of-knowledge)). | the planner's question | where the design is kept |
 | Issue sync | [The Human's choice](#issue-sync-is-the-humans-choice): only the open issues, all of them, or none. Open while unset. | the planner's card | the issue sync setting |
-| The models | A model and an effort for the worker and for the reviewer. The host's adapter names the choices and recommends one for each role ([ADAPTERS.md](../architecture/ADAPTERS.md#each-role-runs-on-its-own-model)). "Same as this session" runs a role on the session's model and effort. Unset, a role runs on its header's default pair, and an unattended run leaves it unset. | the planner's card | each role's model and effort |
+| The models | A model and an effort for the worker and for the reviewer. The host's adapter names the choices and recommends one for each role ([ADAPTERS.md](../architecture/ADAPTERS.md#each-role-runs-on-its-own-model)). "Same as this session" runs a role on the session's model and effort. Unset, a role runs on its header's default pair, or on the host's counterpart of it, and an unattended run leaves it unset. | the planner's card | each role's model and effort |
 
 Any of these values the Human can also set by editing `.tmb/config.toml`, or by asking the planner.
 
 ## Init asks nothing
 
-**Init never waits for input, on a terminal or not. It sets the host and leaves every other setting empty.** Two flags change what it wires: `--add-push-gate` adds tmb's line to a pre-push hook another tool owns, and `--role <planner|reviewer>` names the role this host's main agent takes ([the reference](../reference/README.md#init)).
+**Init never waits for input, on a terminal or not. It sets up the installed hosts and preserves existing roles by default.** Use `--host <id>` to configure a single host. Two other flags affect setup. `--add-push-gate` adds tmb's line to a pre-push hook another tool owns, and `--role <planner|reviewer>` names the role this host's main agent takes ([the reference](../reference/README.md#init)).
 
 - **Example 1.** The Human runs init in a repo. Init creates the record, wires the host, adds the push hook and indexes the code graph. The build installs the pinned tool of each detected language the machine has no copy of, such as the TypeScript compiler, and asks nothing: a language's own toolchain is never installed. A tool the build installed gets no line; a tool still missing, because the install failed or installs are off in the machine's `tools.json`, gets one naming the fix. Its last lines say how the empty settings get filled: ask the planner, or edit `.tmb/config.toml`.
 - **Example 2.** The folder is not a git work tree and holds repos. It becomes a multi-repo workspace: init records every top-level folder, repo or not, and finds repos up to two folders down. Here init also sets each repo's base branch and the checks found in it. Later steps never scan or guess ([3_GIT.md](3_GIT.md#multi-repo-workspaces)).
 - **Example 3.** The folder is not a git work tree and holds no repo. Init runs `git init`, and the folder is a project of one repo.
-- **Edge case.** No host is installed. Init stops and changes nothing.
+- **Example 4.** With Claude Code and Codex installed, init configures both. Choose one for your session and follow its [first-session steps](../architecture/ADAPTERS.md#what-a-host-needs-before-its-first-session). Running init later adds newly installed hosts.
+- **Edge case.** No supported host is installed. Init stops and changes nothing.
 - **Edge case.** Installs are turned off in `tools.json`, or an install fails (offline, a bad checksum). The build still succeeds by name-based resolution, and init names the missing tool and the command that installs it, or says installs are off.
 
 ## A repo with no commit
@@ -89,7 +90,7 @@ An exempt repo, and a folder that is no repo, keep their own refusals and lines.
 - **Example 2.** The branching strategy is empty too. The planner scans the repo, applies the preset it recommends and tells the Human which and why. Then it names the project's areas and writes them.
 - **Example 3.** The planner tells the Human it changes any value when asked, and that `.tmb/config.toml` holds them all.
 - **Example 4.** The base branch, the branching strategy, the checks and issue sync are stored. Later session starts say nothing more about settings.
-- **Edge case.** The run is unattended. The planner stores the base branch, the checks, the shared folders and the branching strategy it recommends, and names each value in its answer. It asks no card, so issue sync and the models stay unset: issue sync reads as open, and each role runs on its header's default pair, until the Human answers. Each later session start names issue sync in one line, with how to answer it, until the Human does.
+- **Edge case.** The run is unattended. The planner stores the base branch, the checks, the shared folders and the branching strategy it recommends, and names each value in its answer. It asks no card, so issue sync and the models stay unset: issue sync reads as open, and each role runs on its header's default pair, or on the host's counterpart of it, until the Human answers. Each later session start names issue sync in one line, with how to answer it, until the Human does.
 
 ## Changing the branching strategy is the Human's
 

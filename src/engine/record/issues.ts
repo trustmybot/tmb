@@ -2,7 +2,7 @@
 import type { Actor } from "./actor.ts";
 import { type EventLog, actorOf } from "./event-log.ts";
 import { PROJECT_FOLDER_PATH, repoIdOfPath } from "./repos.ts";
-import { type DocState, ISSUE_LINK_KINDS, ISSUE_LINK_STAGES, type PullRequestState, ISSUE_PRIORITIES, type IssueLinkKind, type IssueLinkStage, UNCERTAIN_STAGE, ValueError, assertOneOf } from "./values.ts";
+import { CLOSED_ISSUE_STATUSES, type DocState, ISSUE_LINK_KINDS, ISSUE_LINK_STAGES, ISSUE_STATES, ISSUE_STATUSES, type IssueStatus, type PullRequestState, ISSUE_PRIORITIES, type IssueLinkKind, type IssueLinkStage, UNCERTAIN_STAGE, ValueError, assertOneOf } from "./values.ts";
 
 export const SNIPPET_MAX = 200;
 export const SEARCH_LIMIT_MAX = 50;
@@ -28,6 +28,8 @@ type IssueFacts = {
   priority: string | null;
   /** The kind of work, such as bug or feature. */
   type: string | null;
+  /** Its status in GitHub's words; a name the syncer mirrored that is off the list is kept as it is. Null on a mirrored issue not read since version 43. */
+  status: string | null;
   labels: string[];
   /** Remote accounts it is assigned to. */
   assignees: string[];
@@ -125,7 +127,11 @@ export type IssueFields = { priority?: string | null; type?: string | null; labe
  * the issue's repo with that title, made with no remote when there is none; null clears it.
  */
 export type NewIssue = IssueFields & { id?: string; title: string; body?: string; milestone?: string | null };
-export type IssueChanges = IssueFields & { title?: string; body?: string; state?: IssueState; milestone?: string | null };
+/**
+ * `state` and `status` always agree (state_reason with them): `status` alone sets the state by its group and the reason;
+ * `state` alone sets the status, done or backlog; the two together must agree.
+ */
+export type IssueChanges = IssueFields & { title?: string; body?: string; state?: IssueState; status?: IssueStatus; milestone?: string | null };
 /** A note or a decision on an issue, or on a pull request in its place: exactly one of `issueId` and `pullRequestId` (trustmybot/tmb#411). */
 export type NewComment = { id?: string; issueId?: string; pullRequestId?: string; kind: Exclude<CommentKind, "comment">; body: string };
 
@@ -137,6 +143,7 @@ type IssueRow = {
   milestone: string | null;
   priority: string | null;
   type: string | null;
+  status: string | null;
   labels: string;
   assignees: string;
   repo_id: string;
@@ -146,15 +153,15 @@ type IssueRow = {
   created_at: string;
   updated_at: string;
 };
-type SummaryRow = Pick<IssueRow, "id" | "title" | "state" | "milestone" | "body" | "priority" | "type" | "labels" | "assignees" | "remote_url">;
+type SummaryRow = Pick<IssueRow, "id" | "title" | "state" | "milestone" | "body" | "priority" | "type" | "status" | "labels" | "assignees" | "remote_url">;
 type LinkRow = { id: string; issue_id: string; kind: IssueLinkKind; target_id: string; stage: IssueLinkStage | null; created_by: string; created_at: string };
 type CommentRow = { id: string; issue_id: string | null; pull_request_id: string | null; kind: CommentKind; body: string; remote_author: string | null; author_association: string | null; created_by: string; created_at: string };
 
 /** An issue's milestone by name: the title of the `milestones` row its `milestone_id` points at. */
 const ISSUE_COLUMNS =
-  "issues.id, issues.title, issues.body, issues.state, milestones.title AS milestone, issues.priority, issues.type, issues.labels, issues.assignees, issues.repo_id, issues.remote_url, issues.remote_gone_at, issues.created_by, issues.created_at, issues.updated_at";
+  "issues.id, issues.title, issues.body, issues.state, milestones.title AS milestone, issues.priority, issues.type, issues.status, issues.labels, issues.assignees, issues.repo_id, issues.remote_url, issues.remote_gone_at, issues.created_by, issues.created_at, issues.updated_at";
 const SUMMARY_COLUMNS =
-  "issues.id, issues.title, issues.state, milestones.title AS milestone, issues.body, issues.priority, issues.type, issues.labels, issues.assignees, issues.remote_url";
+  "issues.id, issues.title, issues.state, milestones.title AS milestone, issues.body, issues.priority, issues.type, issues.status, issues.labels, issues.assignees, issues.remote_url";
 const ISSUES_FROM = "issues LEFT JOIN milestones ON milestones.id = issues.milestone_id";
 /** Priority order: the list's values in order, then a value off it, then none. */
 const PRIORITY_RANK = `CASE ${ISSUE_PRIORITIES.map((priority, rank) => `WHEN issues.priority = '${priority}' THEN ${rank}`).join(" ")} WHEN issues.priority IS NOT NULL THEN ${ISSUE_PRIORITIES.length} ELSE ${ISSUE_PRIORITIES.length + 1} END`;
@@ -251,6 +258,7 @@ function toIssue(row: IssueRow, linked: Linked): Issue {
     repoId: row.repo_id,
     priority: row.priority,
     type: row.type,
+    status: row.status,
     labels: JSON.parse(row.labels) as string[],
     assignees: JSON.parse(row.assignees) as string[],
     links: linked.links.get(row.id) ?? [],
@@ -320,16 +328,16 @@ export class IssueRepository {
       const repoId = issue.repoId ?? this.defaultRepo(actor);
       const facts = factsData({ ...issue, repoId });
       const milestone = issue.milestone == null ? {} : { milestone_id: this.milestoneIdOf(actor, repoId, issue.milestone) };
-      return this.log.create(actor, "issue", { title: issue.title, body: issue.body ?? "", ...milestone, ...facts }, issue.id);
+      return this.log.create(actor, "issue", { title: issue.title, body: issue.body ?? "", status: "backlog", ...milestone, ...facts }, issue.id);
     });
   }
 
   updateIssue(actor: Actor, id: string, changes: IssueChanges): void {
-    const { priority, type, labels, assignees, repoId, milestone, ...rest } = changes;
+    const { priority, type, labels, assignees, repoId, milestone, state, status, ...rest } = changes;
     const facts = factsData({ priority, type, labels, assignees, repoId });
     this.assertRepo(facts.repo_id);
     this.log.transaction(() => {
-      const data: Record<string, unknown> = { ...rest, ...facts };
+      const data: Record<string, unknown> = { ...rest, ...facts, ...this.stateAndStatus(id, state, status) };
       if (milestone === null) data.milestone_id = null;
       else if (milestone === undefined && repoId !== undefined) {
         // An issue given a repo takes that repo's milestone of its milestone's title, made if none.
@@ -340,8 +348,36 @@ export class IssueRepository {
         if (held === null) throw new ValueError(`no issue ${id} in the record`);
         data.milestone_id = this.milestoneIdOf(actor, repoId === undefined ? held.repo_id : repoId, milestone);
       }
+      // A state or status the issue holds already is no change; an update that names nothing else is a no-op, not a refusal.
+      if (Object.keys(data).length === 0 && (state !== undefined || status !== undefined)) return;
       this.log.update(actor, "issue", id, data);
     });
+  }
+
+  /**
+   * The state, state_reason and status an update sets, so the three agree after it, leaving out what the issue holds
+   * already. An issue the record does not hold yields nothing, and the write refuses it.
+   */
+  private stateAndStatus(id: string, state: IssueState | undefined, status: IssueStatus | undefined): Record<string, unknown> {
+    if (state === undefined && status === undefined) return {};
+    if (state !== undefined) assertOneOf("an issue's state", ISSUE_STATES, state);
+    if (status !== undefined) assertOneOf("an issue's status", ISSUE_STATUSES, status);
+    const held = this.log.db.query("SELECT state, state_reason, status FROM issues WHERE id = ?").get(id) as { state: IssueState; state_reason: string | null; status: string | null } | null;
+    if (held === null) return state === undefined ? {} : { state };
+    const closes = (word: IssueStatus): boolean => (CLOSED_ISSUE_STATUSES as readonly string[]).includes(word);
+    let after: { state: IssueState; state_reason: string | null; status: IssueStatus };
+    if (status !== undefined) {
+      const inferred = closes(status) ? "closed" : "open";
+      if (state !== undefined && state !== inferred) throw new ValueError(`an issue's state ${state} and status ${status} disagree: status ${status} is ${inferred}`);
+      after = { state: inferred, state_reason: closes(status) ? (status === "done" ? "completed" : status) : null, status };
+    } else if (state === held.state) {
+      return {};
+    } else {
+      after = state === "closed" ? { state, state_reason: "completed", status: "done" } : { state: "open", state_reason: null, status: "backlog" };
+    }
+    const changes: Record<string, unknown> = {};
+    for (const column of ["state", "state_reason", "status"] as const) if (after[column] !== held[column]) changes[column] = after[column];
+    return changes;
   }
 
   getIssue(id: string): Issue | null {
@@ -386,12 +422,16 @@ export class IssueRepository {
    * workspace name, null for the project folder);
    * `milestone` keeps only those whose milestone has that title, of that repo when `repo` is given.
    */
-  pageIssues(filter: { state?: IssueState; limit: number; offset: number; order?: IssueOrder; repo?: string | null; milestone?: string }): IssuePage {
+  pageIssues(filter: { state?: IssueState; status?: IssueStatus; limit: number; offset: number; order?: IssueOrder; repo?: string | null; milestone?: string }): IssuePage {
     const conditions: string[] = [];
     const parameters: string[] = [];
     if (filter.state !== undefined) {
       conditions.push("issues.state = ?");
       parameters.push(filter.state);
+    }
+    if (filter.status !== undefined) {
+      conditions.push("issues.status = ?");
+      parameters.push(filter.status);
     }
     if (filter.milestone !== undefined) {
       conditions.push("milestones.title = ?");

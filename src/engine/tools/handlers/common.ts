@@ -5,7 +5,7 @@ import { hasNoCommit } from "../../platform/index.ts";
 import type { QuestionUi } from "../../session/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
 import type { ModelAdvice } from "../../team/index.ts";
-import { ABANDONED, type Actor, APPROVED, CLOSED, DONE, IN_PROGRESS, MERGED, OPEN, type Role, type Store, type Task } from "../../record/index.ts";
+import { ABANDONED, type Actor, APPROVED, CLOSED, DONE, IN_PROGRESS, ISSUE_STATUSES, type IssueStatus, MERGED, OPEN, type Role, type Store, type Task } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 
 /** Where an operation runs: the project's folder, and how long each check may take. */
@@ -73,7 +73,19 @@ export type SkillEvaluator = {
 export type RemoteIssueTarget = { remote: string; url: string; remoteUpdatedAt: string | null };
 
 /** A change to a mirrored issue as the remote takes it. A milestone is named by the remote's own id; null removes it. */
-export type RemoteIssueEdit = { title?: string; body?: string; state?: "open" | "closed"; milestone?: { remoteId: string } | null };
+export type RemoteIssueEdit = {
+  title?: string;
+  body?: string;
+  state?: "open" | "closed";
+  /** The status to set; the writer sends it by the remote's name for it. */
+  status?: IssueStatus;
+  /**
+   * Set only while the remote's issue is open and shows one of these statuses (null for none): the writer reads the
+   * issue first, and when it is closed or shows another status it sends nothing and answers what the remote holds.
+   */
+  onlyFrom?: readonly (string | null)[];
+  milestone?: { remoteId: string } | null;
+};
 
 /** What the remote holds after it took the change, in the columns the syncer folds, so the next poll finds nothing new. */
 export type RemoteIssueState = {
@@ -81,12 +93,25 @@ export type RemoteIssueState = {
   body: string;
   state: "open" | "closed";
   stateReason: string | null;
+  /** The status the remote shows after the write, in the record's word for it, or null when it shows none. */
+  status: string | null;
   milestoneRemoteId: string | null;
   remoteUpdatedAt: string;
 };
 
-/** The remote took the change, or it did not and `why` says so in plain words. */
-export type RemoteIssueAnswer = { ok: true; issue: RemoteIssueState } | { ok: false; why: string };
+/**
+ * The `status` column a writer's answer sets, or nothing: tmb's own actor is bound to the record's list, so a status
+ * off it, or none, is left as it is and never makes the write throw.
+ */
+export function recordableStatus(status: string | null): { status?: string } {
+  return status !== null && (ISSUE_STATUSES as readonly string[]).includes(status) ? { status } : {};
+}
+
+/**
+ * The remote took the change, or it did not and `why` says so in plain words.
+ * `remoteUpdatedAtBeforeWrite` is the remote's update time right before the write, when the writer read it (`onlyFrom`).
+ */
+export type RemoteIssueAnswer = { ok: true; issue: RemoteIssueState; remoteUpdatedAtBeforeWrite?: RemoteIssueState["remoteUpdatedAt"] } | { ok: false; why: string };
 
 /**
  * Writes a change to a mirrored issue on its remote, through the user's own login. The engine

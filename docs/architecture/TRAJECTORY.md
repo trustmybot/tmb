@@ -134,7 +134,7 @@ flowchart LR
 
 ### A change to a mirrored issue goes to the remote first
 
-**A change to a mirrored issue's title, body, milestone or state is written to the remote first, through the user's own `gh`, and recorded only once the remote took it.** It is one path for whoever holds the issue permission, the Human on the dashboard or the planner in its chat ([PERMISSIONS.md](PERMISSIONS.md)), and the event names that one. A change the remote did not take is refused with the reason, and the record is unchanged.
+**A change to a mirrored issue's title, body, milestone, state or [status](ISSUES.md#an-issues-status) is written to the remote first, through the user's own `gh`, and recorded only once the remote took it.** It is one path for whoever holds the issue permission, the Human on the dashboard or the planner in its chat ([PERMISSIONS.md](PERMISSIONS.md)), and the event names that one. A change the remote did not take is refused with the reason, and the record is unchanged.
 
 ```mermaid
 flowchart LR
@@ -151,6 +151,7 @@ flowchart LR
 - **Edge case 1.** The network is down, `gh` is missing or not signed in, the account has no write access, the remote's rate limit is reached, or the issue is gone. The close is refused and says which, and the issue stays open in the record.
 - **Edge case 2.** The milestone named is not one the record holds from that remote. The change is refused before anything is sent: a milestone is made on the remote first.
 - **Edge case 3.** Issue sync is off. Off stops the polls only, so a change to a mirrored issue is still written to the remote first.
+- **Edge case 4.** tmb itself moves an issue's status as a task starts or a pull request opens. The same path runs in the background, and a move the remote did not take is left out: it never holds up the work.
 - **Not sent.** A note or a decision stays local on every issue, unless the Human publishes it as a comment with `tmb issue publish --note <id>` (trustmybot/tmb#409). Its text in the record stands after that, whatever the remote's comment becomes.
 
 ### Every kind of repo
@@ -302,7 +303,7 @@ stateDiagram-v2
 - **The planner's own turns are not a run.** They belong to the session record ([§8](#8-a-session-holds-the-runs)).
 - **A reviewer that is a host's main agent** gets a run when its session starts, and a new one when it calls `feature_brief` after giving a verdict, so each verdict it records has a run.
 
-**Cost is tokens, per model:** input, output, cache read and cache write, given by the host's adapter.
+**Cost is tokens, per model:** input, output, cache read and cache write, given by the host's adapter. When the host log provides timestamps, each model also carries its first and last usage times. Older costs may omit them. Claude Code counts each assistant message ID once and excludes synthetic messages.
 
 - **Edge case 2.** A run whose usage cannot be read has no cost, and that is not an error.
 - **tmb records no price.** Prices change, and a subscription has none per run.
@@ -368,7 +369,7 @@ stateDiagram-v2
 - **A tool call names its session too.** tmb's tool server reads the host's session id once, when the host starts it; Claude Code gives it as `CLAUDE_CODE_SESSION_ID`. A call that comes before any session start was seen opens the row with the host's role. A host that gives no id has nothing stamped.
 - **Edge case.** After a Claude Code `/clear`, the tool server started before it keeps the id it was started with, so its calls name the earlier session's row while the hooks name the new one.
 - **A session with a start and no end is a finding,** like a run: `tmb doctor` names it by its host session id, role, host and start (trustmybot/tmb#63).
-- **A session's own tokens** are written at its end, once, with the same four counts per model as a run's (trustmybot/tmb#254). They are read from the main agent's transcript, which on Claude Code holds none of its runs', so a total counts nothing twice. A session with no end has none.
+- **A session's own tokens** are read from the main agent's transcript at prompt submission and reconciled at session end; on Antigravity, which has neither hook, at each end of the main agent's turn. Claude Code keeps its runs' tokens in separate transcripts. Each session updated event with new usage contains `usage_delta`, an array of positive per-model increments with available host time evidence, and `cost`, the cumulative replacement projected onto the session row. Sum deltas for reporting; replay uses the replacement cost. The dashboard charts main session tokens separately from run tokens by role and model. It buckets deltas by observation day and places any legacy balance on the session start day. Repo and effort filters exclude sessions, which name neither. Run statistics count runs only. Existing cost is the baseline, and stale or repeated readings add nothing. For Codex, an untimed single model legacy balance with no recorded deltas can be redistributed when a multi model reading includes that model and covers every legacy counter in aggregate. Only usage above that balance becomes a delta; the redistributed balance remains on the session start day. Attribution is inferred from cumulative counts and cannot recover historical usage times. Readings that do not cover the balance retain the prior coverage. Usage can lag by a turn; a host without a readable transcript or end hook retains the last measured cost, if any. Events contain no transcript paths, prompts or message content.
 - **tmb starts no session and assigns no work between sessions.** [ROLES.md](ROLES.md#parallel-sessions) covers parallel sessions.
 
 ## 9. Nothing is skipped silently
@@ -444,7 +445,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 42` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 43` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -566,6 +567,7 @@ Table constraint: a `human` actor has no role and no host; an `agent` actor has 
 | `body` | TEXT | NOT NULL | Default `''` |  |
 | `state` | TEXT | NOT NULL | Default `'open'`. `open` or `closed` |  |
 | `state_reason` | TEXT | nullable | Why it closed, in the remote's words, such as completed, not planned or duplicate |  |
+| `status` | TEXT | nullable | CHECK non-blank when set. Its status in GitHub's words, lower case with `_` for a space: `draft`, `backlog`, `todo`, `in_progress`, `in_review`, `done`, `not_planned`, `duplicate` ([ENUMS.md](../contributing/ENUMS.md)). The record's own writes are bound to that list, and `state` and `state_reason` agree with it; a name the syncer mirrors that is off the list is kept as it is. A local issue has one from the version-43 upgrade on, by its state and tasks; a mirrored issue stays NULL until the next poll reads every issue again |  |
 | `milestone_id` | TEXT | nullable | FK → `milestones.id`. On a local issue the record sets it: issue_create and issue_update name the milestone by title, take the `milestones` row of the issue's repo with that title, made with no remote when there is none (the project folder's repo when the issue names none), and `""` clears it. On a mirrored issue the syncer sets it, as does a milestone change the remote took. The upgrade to version 37 moved each older issue's milestone text into it, by the same rules |  |
 | `priority` | TEXT | nullable | `urgent`, `high`, `medium` or `low`, checked by the engine on tmb's own writes. A remote's value outside the list, written by the syncer, is kept as it is and ordered after `low`; no priority comes last. NULL on an issue from before version 26 |  |
 | `type` | TEXT | nullable | The kind of work, such as bug or feature. Set in the record or mirrored from the remote |  |
@@ -773,7 +775,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `parent_id` | TEXT | nullable | FK → `sessions.id`. The session that started this one. NULL on Claude Code, which names no parent |
 | `started_at` | TEXT | NOT NULL |  |
 | `ended_at` | TEXT | nullable | NULL while active. A resume clears it |
-| `cost` | TEXT | nullable | Tokens per model, the session's own, without its runs', written with its end. NULL with no end, or no usage read |
+| `cost` | TEXT | nullable | Tokens per model, the session's own, without its runs', updated on prompt submission and at end, or at each turn's end on Antigravity. NULL until usage is read |
 | `tmb_version` | TEXT | NOT NULL | The tmb program that served it |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
@@ -1127,3 +1129,5 @@ flowchart TD
     S --> R
     V -->|"newer"| X["Refuse, name the tmb that wrote it"]
 ```
+
+A late subagent stop can fill a missing run cost using its host binding and matching session, or an unambiguous target when no binding exists. The run keeps its end time and outcome. Repeated stops do not add cumulative totals; a resumed run records the later cumulative reading when it stops again.

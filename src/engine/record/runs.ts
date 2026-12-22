@@ -6,12 +6,19 @@ import { installedAgentOf } from "./extensions.ts";
 import { type StopCause, type UsageSource, ValueError } from "./values.ts";
 
 /** Tokens one model used in a run, as the host reported them; never money (trustmybot/tmb#133). */
-export type ModelUsage = { model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number };
+export type ModelUsage = { model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; firstUsedAt?: string; lastUsedAt?: string };
 const USAGE_COUNTS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
 /** The flat cost the plugin migration wrote, by the ModelUsage count each key holds. */
 const FLAT_COUNTS = { tokens_in: "inputTokens", tokens_out: "outputTokens", cache_read_tokens: "cacheReadTokens", cache_creation_tokens: "cacheWriteTokens" } as const;
 
 const isCount = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+
+function usageTimes(value: Record<string, unknown>): { firstUsedAt?: string; lastUsedAt?: string } {
+  return {
+    ...(typeof value.firstUsedAt === "string" ? { firstUsedAt: value.firstUsedAt } : {}),
+    ...(typeof value.lastUsedAt === "string" ? { lastUsedAt: value.lastUsedAt } : {}),
+  };
+}
 
 /**
  * A stored run or session cost, as its JSON text or parsed, read as tokens per model: the v25 shape,
@@ -30,7 +37,7 @@ export function runCostOf(value: unknown): ModelUsage[] | null {
   }
   if (Array.isArray(cost)) {
     const valid = cost.every((entry) => typeof entry === "object" && entry !== null && typeof entry.model === "string" && USAGE_COUNTS.every((key) => isCount(entry[key])));
-    return valid ? cost.map((entry) => ({ model: entry.model, inputTokens: entry.inputTokens, outputTokens: entry.outputTokens, cacheReadTokens: entry.cacheReadTokens, cacheWriteTokens: entry.cacheWriteTokens })) : null;
+    return valid ? cost.map((entry) => ({ model: entry.model, inputTokens: entry.inputTokens, outputTokens: entry.outputTokens, cacheReadTokens: entry.cacheReadTokens, cacheWriteTokens: entry.cacheWriteTokens, ...usageTimes(entry) })) : null;
   }
   if (typeof cost !== "object" || cost === null) return null;
   const flat = cost as Record<string, unknown>;
@@ -60,6 +67,7 @@ export type Run = {
   featureId: string | null;
   /** A role tmb ships, or one the project created (trustmybot/tmb#437). */
   role: RoleName;
+  sessionId: string | null;
   startedAt: string;
   endedAt: string | null;
   outcome: string | null;
@@ -144,6 +152,7 @@ export type NewRun = {
   model?: string | null;
   /** The name of the configured agent its host starts for it (trustmybot/tmb#411). */
   runner?: string | null;
+  reviewTaskIds?: readonly string[];
 };
 export type NewCheckRun = {
   id?: string;
@@ -157,6 +166,7 @@ export type NewCheckRun = {
 
 type RunRow = {
   id: string;
+  session_id: string | null;
   task_id: string | null;
   feature_id: string | null;
   role: RoleName;
@@ -193,13 +203,14 @@ type CheckRunRow = {
 function toRun(row: RunRow): Run {
   return {
     id: row.id,
+    sessionId: row.session_id,
     taskId: row.task_id,
     featureId: row.feature_id,
     role: row.role,
     startedAt: row.started_at,
     endedAt: row.ended_at,
     outcome: row.outcome,
-    cost: row.cost === null ? null : (JSON.parse(row.cost) as ModelUsage[]),
+    cost: row.cost === null ? null : (runCostOf(row.cost) as ModelUsage[]),
     host: row.host,
     effort: row.effort,
     resumedFrom: row.resumed_from,
@@ -277,6 +288,7 @@ export class RunRepository {
       ...(resumedFrom === null ? {} : { resumed_from: resumedFrom }),
       ...(session === null ? {} : { session_id: session }),
       task_id: run.taskId ?? null,
+      ...(run.reviewTaskIds === undefined ? {} : { review_task_ids: run.reviewTaskIds }),
       role: run.role,
       started_at: run.startedAt ?? nowIso(),
       ended_at: run.endedAt ?? null,
@@ -387,6 +399,16 @@ export class RunRepository {
     return row === null ? null : toRun(row);
   }
 
+  /** The subagent named by a start binding on this run, if any. */
+  boundAgentId(id: string): string | null {
+    const row = this.log.db.query(
+      `SELECT json_extract(data, '$.${HOST_AGENT_ID}') AS agent FROM events
+       WHERE record_kind = 'run' AND record_id = ? AND type = 'updated'
+         AND json_extract(data, '$.${BOUND_AT_START}') = 1 ORDER BY rowid DESC LIMIT 1`,
+    ).get(id) as { agent: string | null } | null;
+    return row?.agent ?? null;
+  }
+
   /**
    * The newest open run of `role` that session `sessionId` started on `host` and that names no subagent
    * yet: the run a subagent of that role starting in that session is bound to. Null when there is none.
@@ -464,16 +486,19 @@ export class RunRepository {
   }
 
   /**
-   * The newest run of a role an agent on `host` started, by start time; only on `taskId` when
-   * given. Null when that host started none.
+   * The newest run of a role an agent on `host` started, by start time, within the given task,
+   * session and feature when specified. Null when that host started none matching.
    */
-  latestHostRun(role: RoleName, host: string, taskId?: string): Run | null {
-    const where = "role = ? AND json_extract(created_by, '$.kind') = 'agent' AND json_extract(created_by, '$.host') = ?";
-    const row = (
-      taskId === undefined
-        ? this.log.db.query(`SELECT * FROM runs WHERE ${where} ORDER BY started_at DESC, id DESC LIMIT 1`).get(role, host)
-        : this.log.db.query(`SELECT * FROM runs WHERE ${where} AND task_id = ? ORDER BY started_at DESC, id DESC LIMIT 1`).get(role, host, taskId)
-    ) as RunRow | null;
+  latestHostRun(role: RoleName, host: string, taskId?: string, sessionId?: string, featureId?: string): Run | null {
+    const where = ["role = ?", "json_extract(created_by, '$.kind') = 'agent'", "json_extract(created_by, '$.host') = ?"];
+    const parameters = [role, host];
+    for (const [column, value] of [["task_id", taskId], ["session_id", sessionId], ["feature_id", featureId]] as const) {
+      if (value !== undefined) {
+        where.push(`${column} = ?`);
+        parameters.push(value);
+      }
+    }
+    const row = this.log.db.query(`SELECT * FROM runs WHERE ${where.join(" AND ")} ORDER BY started_at DESC, id DESC LIMIT 1`).get(...parameters) as RunRow | null;
     return row ? toRun(row) : null;
   }
 
@@ -481,9 +506,9 @@ export class RunRepository {
    * Writes a cost onto a run, ended or not, with the usage its stop carried; its end and outcome stay
    * as they are (trustmybot/tmb#133). A model, when given, replaces the one the start named (trustmybot/tmb#411).
    */
-  setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null): void {
+  setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null, hostAgentId?: string): void {
     assertName("model", model);
-    this.log.update(actor, "run", id, { cost, ...(usage === undefined ? {} : usageData(usage)), ...modelData(model) });
+    this.log.update(actor, "run", id, { cost, ...(usage === undefined ? {} : usageData(usage)), ...modelData(model), ...(hostAgentId === undefined ? {} : { [HOST_AGENT_ID]: hostAgentId }) });
   }
 
   /** Runs of any role that have a start and no end, oldest first: what is stuck, or still running. */

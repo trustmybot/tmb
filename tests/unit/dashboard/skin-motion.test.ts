@@ -52,6 +52,11 @@ describe("the status map", () => {
     }
   });
 
+  test("gives every issue status its own look", async () => {
+    const { ISSUE_STATUSES } = await import(path.join(WEB, "..", "..", "engine", "record", "values.ts"));
+    for (const value of ISSUE_STATUSES as readonly string[]) expect(status.STATUS[value], value).toBeDefined();
+  });
+
   test("never gives two statuses both the same tone and the same icon", () => {
     const seen = new Map<string, string>();
     for (const [value, look] of Object.entries(status.STATUS)) {

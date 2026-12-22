@@ -12,8 +12,8 @@ const runNoun = (count: number) => (count === 1 ? 'run' : 'runs');
 
 const MEASURES: { measure: RoleMeasure; title: string; subtitle: string; format: (value: number) => string; tipFormat?: (value: number) => string }[] = [
   { measure: 'toolCalls', title: 'Tool calls per run', subtitle: 'Tool calls per run by role, p95 with the p50 marked', format: exactCount },
-  { measure: 'outputTokens', title: 'Output tokens per run or session', subtitle: 'Output tokens per run, or per planner session, by role, p95 with the p50 marked', format: shortCount, tipFormat: exactCount },
-  { measure: 'cacheHitShare', title: 'Cache-hit share per run or session', subtitle: 'Share of prompt tokens read from cache per run, or per planner session, by role, p95 with the p50 marked', format: percentWords },
+  { measure: 'outputTokens', title: 'Output tokens per run or session', subtitle: 'Output tokens per run, or per main session, by role, p95 with the p50 marked', format: shortCount, tipFormat: exactCount },
+  { measure: 'cacheHitShare', title: 'Cache-hit share per run or session', subtitle: 'Share of prompt tokens read from cache per run, or per main session, by role, p95 with the p50 marked', format: percentWords },
 ];
 
 /** The runs above the far fence, longest first, each linking to its task, or to itself on Runs & Gates when it has none. */

@@ -6,7 +6,7 @@ import { type Actor, type Store, openStore } from "../../../../src/engine/record
 import { emptySyncRow } from "../../../../src/engine/record/mirror.ts";
 import { type RecordKind, applyEvent } from "../../../../src/engine/record/projections.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
-import { dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { dbPath, openTestStore, peek, snapshot, useStoreFixture, NOT_STATUS_UPGRADE } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -78,7 +78,7 @@ describe("remotes: every mirrored row names its remote by foreign key (trustmybo
     const s = (store = result.store);
 
     const urlOf = peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 42 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 43 });
       for (const table of [...MIRRORED_TABLES, "sync_state"]) {
         expect(db.query(`PRAGMA foreign_key_list(${table})`).all()).toContainEqual(expect.objectContaining({ table: "remotes", from: "remote", to: "id" }));
       }
@@ -132,7 +132,7 @@ describe("remotes: every mirrored row names its remote by foreign key (trustmybo
     expect(s.mirror.syncRows(TMB).map((row) => row.list)).toEqual(["issues", "milestones"]);
 
     // The upgrade's events are tmb's: the project folder's repo, then each remote, then each mirrored row.
-    const upgradeKinds = peek((db) => db.query("SELECT record_kind, type, count(*) AS n FROM events WHERE actor_source = 'upgrade' GROUP BY record_kind, type ORDER BY min(id)").all());
+    const upgradeKinds = peek((db) => db.query(`SELECT record_kind, type, count(*) AS n FROM events WHERE actor_source = 'upgrade' AND ${NOT_STATUS_UPGRADE} GROUP BY record_kind, type ORDER BY min(id)`).all());
     expect(upgradeKinds).toEqual([
       { record_kind: "repo", type: "created", n: 1 },
       { record_kind: "remote", type: "created", n: 3 },

@@ -28,7 +28,7 @@ export function TokensCard({ scope, measure = LEAD_TOKEN_MEASURE, action }: { sc
   return (
     <InsightCard
       title={title}
-      subtitle={`${title} over time, stacked by model`}
+      subtitle={`${title} over time, stacked by source and model`}
       q={q}
       scope={scope}
       model={(data) => tokensChart(data, scope.period, measure)}

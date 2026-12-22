@@ -16,6 +16,7 @@ flowchart LR
 | [RELEASE.md](RELEASE.md) | The dev, rc and stable channels, and how a release is cut |
 | [LABELS.md](LABELS.md) | The issue labels and the rule for them |
 | [ENUMS.md](ENUMS.md) | Every set of allowed values in the record, the code graph and the code |
+| [PRICE_LIST.md](PRICE_LIST.md) | The vendors' token prices: the published file's format, and the daily job that writes it |
 | [`TRAJECTORY.md`](../architecture/TRAJECTORY.md#details-schema), [`CODE_GRAPH.md`](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema) | The tables of the record and the code graph |
 | [`CONFIG.md`](../architecture/CONFIG.md) | The settings keys |
 
@@ -88,6 +89,7 @@ flowchart LR
 |---|---|
 | A pull request, or a push to `dev` | `test` (typecheck, the component boundary lint, `bun test` and the link lint) and `chain` (the whole chain in a container, without its model steps, trustmybot/tmb#260). `test` is the one required check. |
 | After each merge to `dev` | The dev channel's build. It does not block a pull request ([RELEASE.md](RELEASE.md)). |
+| Once a day | The price list's job. It does not touch `dev` or a pull request ([PRICE_LIST.md](PRICE_LIST.md)). |
 | A version tag | The heavy jobs. They do not block a pull request ([RELEASE.md](RELEASE.md)). |
 
 - **Example 1.** A docs pull request runs `test` and `chain` on Linux, and merges once `test` is green.
@@ -119,3 +121,15 @@ Two commands, run in your checkout of the branch:
 - **Example 3.** It never updates itself, like a pinned version, and keeps its own state folder beside the other programs ([install](../flows/1_INSTALL.md#install-one-program-three-channels)).
 - **Example 4.** `tmb doctor` names a project tied to it as tied to `tmb-local`, and lists a `tmb-local` on the PATH beside the other programs.
 - **Edge case 1.** There is one `tmb-local` per machine: a new build replaces it. A session that is running keeps the build it started with, since the new file is written beside the old one and renamed over it.
+
+### Recover Codex usage
+
+From the repository checkout, preview explicitly selected local rollout files:
+
+```sh
+bun scripts/reconcile-codex-usage.ts --project /path/to/workspace /path/to/rollout.jsonl
+```
+
+Review the target IDs and rejection reasons, then repeat with `--apply` before the file paths to write the matched measurements. Apply rechecks matches in one transaction. The project must already have a current record schema. No directories are searched. Use only rollouts you are authorized to read.
+
+Main rollouts can checkpoint active Codex sessions. Subagent rollouts must name a recorded parent session and an unambiguous ended worker or reviewer run; a thread binding, when present, must agree. Recovery records the Codex role and parent session as the actor and the rollout thread as the subagent identity, without claiming a start binding. Existing run measurements are retained. Missing metadata, ambiguous runs and duplicate inputs are rejected. Tests use synthetic rollouts only.

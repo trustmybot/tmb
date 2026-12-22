@@ -229,7 +229,7 @@ describe("the filters", () => {
     for (const effort of [["high"], [null]]) expect(sessionPassesFilters(session, chosen({ effort }))).toBe(false);
   });
 
-  test("a read leaves planner sessions out for a repo, for an effort filter, and for no other filter", () => {
+  test("a read leaves main sessions out for a repo, for an effort filter, and for no other filter", () => {
     const filters = { role: ["worker"], model: ["a"], effort: [] };
     expect(sessionsLeftOut({ filters })).toEqual([]);
     expect(sessionsLeftOut({ repo: "shop", filters })).toEqual(["repo"]);
@@ -301,6 +301,17 @@ describe("compare periods", () => {
     expect(measureChange(rate, 0.5, 0.4)).toMatchObject({ scale: "points", word: "worse" });
     expect(measureChange(rate, 0.5, 0.505)).toMatchObject({ word: "about the same" });
     expect(measureChange(rate, 0, 0.25)).toMatchObject({ kind: "change", amount: 25, word: "better" });
+  });
+
+  test("equal threshold changes are stable across baselines and directions", () => {
+    for (const [before, after] of [[0, 0.01], [0.5, 0.51], [0.99, 1]]) {
+      expect(measureChange(rate, before!, after!)).toMatchObject({ word: "about the same", direction: "up" });
+      expect(measureChange(rate, after!, before!)).toMatchObject({ word: "about the same", direction: "down" });
+    }
+    expect(measureChange(rate, 0.5, 0.510000001)).toMatchObject({ word: "better" });
+    expect(measureChange(rate, 0.510000001, 0.5)).toMatchObject({ word: "worse" });
+    expect(measureChange(tokens, 100, 95)).toMatchObject({ word: "about the same" });
+    expect(measureChange(tokens, 100, 94.999999)).toMatchObject({ word: "better" });
   });
 
   test("a Period 1 of zero or none has no baseline; a Period 2 of none has no data", () => {

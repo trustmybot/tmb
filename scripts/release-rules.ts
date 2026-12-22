@@ -114,22 +114,45 @@ function describeRun(run: WorkflowRun): string {
   return `"${run.name}" (${run.html_url})`;
 }
 
+function isWorkflowRun(value: unknown): value is WorkflowRun {
+  if (typeof value !== "object" || value === null) return false;
+  const run = value as Record<string, unknown>;
+  return Number.isSafeInteger(run.id) && Number.isSafeInteger(run.workflow_id)
+    && typeof run.name === "string" && typeof run.html_url === "string"
+    && (run.head_branch === null || typeof run.head_branch === "string")
+    && typeof run.status === "string" && (run.conclusion === null || typeof run.conclusion === "string");
+}
+
 /**
  * Why the workflows the push of `rcTag` started did not all conclude success, or undefined when
  * they did. A tag push's runs carry the tag as their head_branch; a re-pushed tag counts its
  * newest run of each workflow. `runsToken`, when given, is the GH_TOKEN for this read alone.
  */
 function rcRunsFailure(run: Runner, rcTag: string, sha: string, runsToken: string | undefined): string | undefined {
-  const args = ["api", `repos/${SOURCE_REPO}/actions/runs?head_sha=${sha}&event=push&per_page=100`];
-  const result = runsToken ? run("gh", args, { GH_TOKEN: runsToken }) : run("gh", args);
-  if (result.status !== 0) return `could not read the workflow runs of ${rcTag}: ${result.stderr.trim() || `exit ${result.status}`}`;
-  let runs: WorkflowRun[];
-  try {
-    const parsed = JSON.parse(result.stdout) as { workflow_runs?: WorkflowRun[] };
-    if (!Array.isArray(parsed.workflow_runs)) throw new Error("no workflow_runs array");
-    runs = parsed.workflow_runs;
-  } catch (error) {
-    return `could not read the workflow runs of ${rcTag}: GitHub's answer is not a run list (${(error as Error).message})`;
+  const runs: WorkflowRun[] = [];
+  const seen = new Set<number>();
+  let total: number | undefined;
+  for (let page = 1; total === undefined || runs.length < total; page++) {
+    const endpoint = `repos/${SOURCE_REPO}/actions/runs?head_sha=${sha}&event=push&per_page=100`;
+    const args = ["api", page === 1 ? endpoint : `${endpoint}&page=${page}`];
+    const result = runsToken ? run("gh", args, { GH_TOKEN: runsToken }) : run("gh", args);
+    if (result.status !== 0) return `could not read the workflow runs of ${rcTag}: ${result.stderr.trim() || `exit ${result.status}`}`;
+    try {
+      const parsed = JSON.parse(result.stdout) as { total_count?: number; workflow_runs?: unknown[] };
+      if (!Number.isSafeInteger(parsed.total_count) || parsed.total_count === undefined || parsed.total_count < 0 || parsed.total_count > 1000
+        || !Array.isArray(parsed.workflow_runs) || !parsed.workflow_runs.every(isWorkflowRun)) throw new Error("invalid run list or count");
+      if (total !== undefined && total !== parsed.total_count) throw new Error("run count changed");
+      total = parsed.total_count;
+      const expected = Math.min(100, total - runs.length);
+      if (parsed.workflow_runs.length !== expected) throw new Error("incomplete page");
+      for (const candidate of parsed.workflow_runs) {
+        if (seen.has(candidate.id)) throw new Error("duplicate run across pages");
+        seen.add(candidate.id);
+        runs.push(candidate);
+      }
+    } catch (error) {
+      return `could not read the workflow runs of ${rcTag}: GitHub's answer is not a complete run list (${(error as Error).message})`;
+    }
   }
   const newest = new Map<number, WorkflowRun>();
   for (const candidate of runs) {

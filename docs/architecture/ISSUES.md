@@ -2,15 +2,16 @@
 
 How a project's issue board stays searchable when agents file most of its issues: what an issue's own fields say, what labels say, and where a project sets its labels.
 
-**An issue's type and priority are the remote's own fields. Labels say only what no field says, and the project's list of labels is a setting.**
+**GitHub supplies issue types. Priority stays local to tmb. Labels say only what no field says, and the project's list of labels is a setting.**
 
-An issue in tmb's record is a goal with a title, a body, a state of open or closed, one optional milestone, and a type, a priority, labels and assignees, each optional. It carries notes and decisions, and ranked word search finds it by its words ([MEMORY.md](MEMORY.md#search)).
+An issue in tmb's record is a goal with a title, a body, a state of open or closed, a [status](#an-issues-status), one optional milestone, and a type, a priority, labels and assignees, each optional. It carries notes and decisions, and ranked word search finds it by its words ([MEMORY.md](MEMORY.md#search)).
 
 **Built** (trustmybot/tmb#417): the label list as a setting, tmb's default list, the check of an issue's labels against it, the triage mark, area labels from the code graph, and an area inferred from the paths an issue names. **Built** (trustmybot/tmb#402): type, priority, labels, assignees and links on an issue, set through issue_create and issue_update, with the label check on both ([how fields and labels are applied](#how-fields-and-labels-are-applied)), and the syncer mirrors the type, labels and assignees, and an issue's parent and blocked_by links (trustmybot/tmb#70). **Deferred:** the syncer reading the priority (trustmybot/tmb#402). GitHub has no built-in issue priority, only a Projects field, which tmb leaves out, so where the priority comes from is the Human's call. The syncer already reads the remote's issues, with their type, labels and milestone, into the record ([TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs)), and a change to a mirrored issue goes to the remote first ([TRAJECTORY.md](TRAJECTORY.md#a-change-to-a-mirrored-issue-goes-to-the-remote-first)).
 
 ```mermaid
 flowchart LR
     I[Issue] --> T["Title, body, open or closed"]
+    I --> S["Status, in GitHub's words"]
     I --> M["One milestone, optional"]
     I --> N["Notes and decisions"]
     I --> F["Type and priority: fields (built)"]
@@ -19,6 +20,39 @@ flowchart LR
     F --> H["The remote's own fields"]
     L --> H2["The remote's labels"]
 ```
+
+## An issue's status
+
+**An issue's status says where the work stands, in the words of [GitHub's issue statuses](https://docs.github.com/en/issues/tracking-your-work-with-issues/learning-about-issues/about-issue-statuses).** It is the issue's, not a task's: a task has its own states ([3_TASKS.md](../flows/3_TASKS.md)), and `in_progress` and `in_review` are words of both.
+
+| Status | The issue is | Who moves it there |
+|---|---|---|
+| `draft` | open | The Human or the planner, by hand |
+| `backlog` | open | Every new or reopened issue. tmb, when every task of an issue in progress or in review is abandoned |
+| `todo` | open | The Human or the planner, by hand |
+| `in_progress` | open | tmb, when a task on the issue starts or reopens |
+| `in_review` | open | tmb, when the pull request of its work opens, or its work is approved for a local merge; GitHub, when a pull request is linked to it |
+| `done` | closed | The close, as completed |
+| `not_planned` | closed | The Human or the planner, by hand |
+| `duplicate` | closed | The Human or the planner, by hand, naming the issue it duplicates |
+
+```mermaid
+flowchart LR
+    D[draft] --> B[backlog] --> T[todo] --> P["in_progress: a task starts"] --> R["in_review: the pull request opens"] --> C["done: the issue closes"]
+    P -->|"every task abandoned"| B
+    R -->|"every task abandoned"| B
+```
+
+- **Status and state agree.** A closed status closes the issue and an open one reopens it; a close with no status given is `done`.
+- **GitHub holds the truth for a published issue.** The syncer reads its status, and a name tmb does not know is kept as GitHub wrote it. tmb's own move is written to GitHub first, by the status's name, and recorded as GitHub then holds it.
+- **Only forward.** tmb moves an issue only to a later status, but for the return to `backlog`. It reads a published issue's status on GitHub right before it writes, so one set by hand stays.
+- **One way.** A status never starts, stops or reopens a task. A close does what a close did before ([3_TASKS.md](../flows/3_TASKS.md)).
+- **By hand.** issue_update takes `status`, and issue_list's `status` narrows the list to one.
+- **Example.** An issue is in `todo`. Its first task starts, and it reads In progress on the board. The pull request opens and it reads In review; the merge closes it as Done.
+- **Edge case 1.** The network is down, or the account may not change the issue. The task starts or the pull request opens all the same, and the status stays as it was.
+- **Edge case 2.** The remote has no statuses, as an older GitHub Enterprise Server. A published issue then has none, and its state says what there is.
+- **Edge case 3.** A pull request closes without a merge. GitHub moves a linked issue back to In progress; a local issue stays in `in_review` until its work ends or is abandoned.
+- **Edge case 4.** `duplicate` on a published issue is set on GitHub, which needs the other issue there. On a local issue it needs a duplicate_of link.
 
 ## Closing an issue
 
@@ -34,8 +68,8 @@ tmb closes an issue when every task on it that is not abandoned is merged. An is
 
 - **Example 1.** Every task on an issue merges, and its section still has two unmet items. The issue stays open, and the close lines say `its work is merged but 2 required outcomes are unmet, so it stays open`. Ticking or striking them out later does not close it by itself: the planner or the Human closes it with issue_update, or the next move that finishes work on it does.
 - **Example 2.** An issue has no such section. It closes exactly as it did before the section existed.
-- **Edge case 1.** Nested and indented items count like top-level ones. A heading of another case or level, such as `## required outcomes`, is not the section.
-- **Edge case 2.** A mirrored issue with an unmet outcome is not closed on the remote either: tmb checks the section before it writes the close there.
+- **Edge case 1.** Nested and indented items count like top-level ones, including ordered list items. Only a fully struck item is removed; partly struck text remains an outcome. A heading of another case or level, such as `## required outcomes`, is not the section.
+- **Edge case 2.** A mirrored issue with an unmet outcome is not closed on the remote either: tmb checks the section before it writes the close there. Automatic closure also requires the remote update time to match the mirror. A missing or changed timestamp leaves the issue open until it can be checked again. Blocked and failed closes are recorded as notes on the issue.
 - **Edge case 3.** A closing keyword in a pull request's body, such as `Closes #N`, is GitHub's own: GitHub closes the issue on the merge, and tmb cannot hold it. tmb's feature_pr and task_pr write no issue reference of their own; the body is the planner's, so the planner names an issue with unmet outcomes by a plain reference, never a closing keyword.
 - **Edge case 4.** The Human or the planner closing an issue by hand with issue_update is not held by the section; only tmb's automatic closure is.
 
@@ -48,16 +82,16 @@ tmb closes an issue when every task on it that is not abandoned is merged. An is
 | Fact | Per issue | In the record | On GitHub |
 |---|---|---|---|
 | Type: what kind of work | At most one | A field of the issue | The issue type |
-| Priority: how soon | At most one | A field of the issue | The Priority field |
+| Priority: how soon | At most one | A field of the issue | A separate Projects field, if configured |
 | Milestone: which body of work | At most one | A field of the issue | The milestone |
 | Everything else worth a search | See [the label groups](#the-label-groups) | Labels | Labels |
 
 - **Example 1.** The planner files a bug it rates high. The issue's type is bug and its priority is high. It carries no label for either.
-- **Example 2.** The Human changes the priority in the browser. The record takes the field's new value ([TRAJECTORY.md](TRAJECTORY.md#what-the-record-takes-from-a-github-issue)).
+- **Example 2.** The Human changes a Priority field in GitHub Projects. The record keeps its local value ([TRAJECTORY.md](TRAJECTORY.md#what-the-record-takes-from-a-github-issue)).
 - **Edge case 1.** The remote has no such field, such as a repo with no issue types. The record still keeps the type and the priority, and a search through tmb still uses them. tmb makes no label to stand in for the field.
 - **Edge case 2.** The remote's field has a value outside tmb's four priorities. The record keeps it as it is and orders it last.
 
-**Built** (trustmybot/tmb#403): tmb's own board uses issue types and the Priority field, not labels; its issue forms set the type. `tmb feedback` sends its report with the issue type Bug, and files it without a type when the repo refuses it, so a report is never lost. The type lands only when the sender can write to the repo ([bug reports, edge case 1](../flows/1_INSTALL.md#bug-reports)). The planner's issue_create sets the type in the record (trustmybot/tmb#402); filing the issue on the remote with it is Planned (trustmybot/tmb#409).
+**Built** (trustmybot/tmb#403): tmb's own board uses issue types and tracks priority separately from labels; its issue forms set the type. `tmb feedback` sends its report with the issue type Bug, and files it without a type when the repo refuses it, so a report is never lost. The type lands only when the sender can write to the repo ([bug reports, edge case 1](../flows/1_INSTALL.md#bug-reports)). The planner's issue_create sets the type in the record (trustmybot/tmb#402); `tmb issue publish` does not send it, and says so (trustmybot/tmb#409).
 
 ## The label groups
 
@@ -69,11 +103,11 @@ A search is only as good as the labels, so the list is small and closed, with on
 | Group | Answers | Per issue | Who sets it |
 |---|---|---|---|
 | Area | Which part of the project? | One or more | Whoever files it, or inferred from the paths the issue names |
-| Status | Is it ready to be worked on? | At most one | tmb, when something required is missing |
+| Status | Is something required missing, so the issue needs triage? | At most one | tmb, when something required is missing |
 | Decision | Did the planner decide something here for the Human? | At most one | the planner |
 | Theme | Which kind of problem is it, whatever the area? | Any number | Whoever files it |
 
-**A type, a priority and an area are required.** An issue without all three is not triaged, and its status says so until it has them.
+**A type, a priority and an area are required.** An issue without all three is not triaged, and the triage label says so until it has them. No [status](#an-issues-status) says that, so it stays a label.
 
 **Area says where, theme says what kind.**
 
@@ -94,7 +128,7 @@ A search is only as good as the labels, so the list is small and closed, with on
 
 | Group | Shipped default |
 |---|---|
-| Status, decision | The triage status and the two decision values |
+| Status, decision | The triage label `status/triage` and the two decision values |
 | Theme | Four problems common to software projects: a design gap, docs that have drifted from the code, a regression, and technical debt |
 | Area | None listed: the code graph's areas are the area labels ([below](#the-list-is-a-setting)) |
 
@@ -158,7 +192,7 @@ flowchart TD
 
 - **Links.** issue_update's `link` and `unlink` add and remove a parent, blocked_by or duplicate_of link to another issue. An issue blocked by an open issue reads as blocked in issue_get and issue_list, and both issues list the link. A link to itself, or two issues blocking each other, is refused. One call's fields and links are written together or not at all.
   - **Stage of a block** (IP-13). A blocked_by link may name what the target blocks: `implementation` (starting the work), `validation` (accepting it) or `integration` (merging it). issue_update's `link` takes it as `stage`, and sending the live link again with another stage changes it. A link with none set reads as `uncertain` in issue_get; a stage on a parent or duplicate_of link is refused. A link the syncer mirrors from GitHub carries no stage until one is set locally, and tmb never infers one.
-  - **Feature branch dependencies** (IP-13). An open feature branch depends on another when an issue a task of the first serves has a live blocked_by link to an open issue a task of the second serves, both branches in the same repo and cut from the same base branch. tmb derives these on each read and stores none. feature_brief lists them as `dependsOn`, each with the other branch's name, both issue ids and the stage, and the planner's open-work line for the branch says "waits on feat/x for integration (issue A blocked by B)". A dependency of uncertain stage says "uncertain stage" and is never leave to merge.
+  - **Feature branch dependencies** (IP-13). An open feature branch depends on another when an issue a task of the first serves has a live blocked_by link to an open issue a task of the second serves, both branches in the same repo and cut from the same base branch. Only outstanding tasks participate. Reopening a branch leaves its delivered work credited, and tasks still awaiting delivery continue to participate. tmb derives dependencies on each read. feature_brief lists them as `dependsOn`, each with the other branch's name, both issue ids and the stage, and the planner's open-work line for the branch says "waits on feat/x for integration (issue A blocked by B)". A dependency of uncertain stage says "uncertain stage" and is never leave to merge.
   - **Integration order** (IP-14, IP-15). `feature_list` with `order: true`, and `tmb feature order`, give the open feature branches in the order to integrate them, one group per repo and base branch. Within a group a branch comes after each branch it depends on, ties going to the older branch, then the name. Order and clearance are separate: each entry keeps its position from the order, and `ready` means the record's evidence clears it for the Human's merge decision. A branch is ready only when a pass or a Human waiver covers its current tip, that tip holds the base branch's current head, and no prerequisite is outstanding. Each blocked_by prerequisite of an issue the branch serves, whatever its stage, is *ordered* when another open branch of the same repo and base serves the upstream issue, whatever that issue's state; *satisfied* when the upstream issue is closed, no open branch serves it and every task of it not abandoned is merged; and *unverified* otherwise: open with no branch here, served only by a branch of another repo or base, or closed with no merge evidence. An unverified prerequisite draws no edge but keeps the branch from being ready. A link to an issue the same branch serves is no prerequisite, and no prerequisite refuses `task_start`. The reasons are "not reviewed at its tip", "review failed", "stale: review on an older commit", "its tip cannot be read", "base moved since the review: run feature_update", "its base could not be read", "waits on feat/x for integration (issue A blocked by B)", "waits on feat/y, uncertain stage (…)", "unverified prerequisite: issue A blocked by B for validation (open, and no open branch here serves it)" and "cycle with feat/…". An uncertain-stage dependency still orders the branch but never lets it be ready. The branches of a dependency cycle are listed together and are never ready, while every branch outside the cycle, or beside one with an unverified prerequisite, keeps its own place and readiness. The group's `nextCandidate` names its first ready branch. The order is derived on each read from the record and local git: nothing is fetched, queued or merged, no pull request state, remote check or branch protection is read, so GitHub's own mergeability still decides, and the record is not written. The planner's session start reads each tip through the same readers: a tip it cannot read shows the last recorded task commit's review as historical, not current coverage, and raises no review_stale.
 - **The goal above an issue.** issue_get's answer carries `intent` beside the issue, its comments and its newest decision: `intent.milestone` is the issue's milestone with its title and description (null when it has none, and a blank description reads as null), and `intent.parents` follows the issue's live parent links upward by issue id, nearest first, each with its id, `ref`, title, state, body, every decision on it oldest first, and its newest decision. A decision holds until a later one says it replaces it, so the newest alone is not the decision in force; `tmb issue show` prints each parent's title, the first line of its body, and the first line of each of its decisions, oldest first. It stops at an issue it has already seen and after 10 levels, ignores removed links, and writes nothing. A local issue and a mirrored one answer the same way.
 - **Order.** issue_list lists newest first, or by priority, urgent first and none last.
