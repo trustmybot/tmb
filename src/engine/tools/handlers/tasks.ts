@@ -93,6 +93,16 @@ function isNewTaskRequest(request: TaskStartRequest): request is NewTaskRequest 
   return NEW_TASK_FIELDS.every((field) => request[field] !== undefined);
 }
 
+/**
+ * The issue a task_start call would start a task on, once its input passes the start's own checks;
+ * null for a reopen or a call that is refused for its input.
+ */
+export function startedIssueOf(store: Store, input: unknown): string | null {
+  const request = validateInput<TaskStartRequest>("task_start", taskStartSchema, input);
+  requireNotFrozen(store, "task_start");
+  return request.reopen === undefined && request.note === undefined && isNewTaskRequest(request) ? request.issue_id : null;
+}
+
 /** Refuses a reopen of a task that is not in review, failed or open, naming its state. */
 function requireReopenable(task: Task): void {
   if (task.state !== IN_REVIEW && task.state !== FAILED && task.state !== IN_PROGRESS) {

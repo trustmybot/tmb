@@ -71,7 +71,7 @@ A person working with agents needs a memory that a remote has no place for: whic
 
 ### When the syncer runs
 
-**The syncer reads the remote when a session starts, when the planner reads the issues and when the dashboard reads a page's data, at most once in two minutes, and never holds the work up for it. The Human's `tmb sync` reads it at once: it skips the two minutes, never another poll's claim or the remote's wait.** While a session is open, one listener per project also waits for events on tmb's own pull requests and reads new comments every 2 minutes ([below](#the-listener-lives-only-while-a-session-is-open)). Nothing else runs between triggers, and no listener runs while no session is open; the dashboard and `tmb sync` still trigger polls then.
+**The syncer reads the remote when a session starts, when the planner reads the issues and when the dashboard reads a page's data, at most once in two minutes, and never holds the work up for it. The Human's `tmb sync` reads it at once: it skips the two minutes, never another poll's claim or the remote's wait.** While a session is open, one listener per project also waits for events on tmb's own pull requests and reads new comments every 2 minutes ([below](#the-listener-lives-only-while-a-session-is-open)). Nothing else runs between triggers, and no listener runs while no session is open; the dashboard and `tmb sync` still trigger polls then. Apart from polls, a tool naming an issue the record lacks asks for that one issue ([ISSUES.md](ISSUES.md#how-a-tool-names-an-issue)).
 
 ```mermaid
 flowchart LR

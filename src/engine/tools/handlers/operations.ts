@@ -59,7 +59,7 @@ const ISSUE_STATES = ["open", "closed"] as const;
 const COMMENT_KINDS = ["note", "decision"] as const;
 /** The issue's own fields issue_update sets, in the order its result lists them. */
 const FIELDS = ["state", "status", "title", "body", "milestone", "priority", "type", "labels", "assignees"] as const;
-const UPDATABLE = [...FIELDS, "link", "unlink", "repo"] as const;
+export const UPDATABLE = [...FIELDS, "link", "unlink", "repo"] as const;
 /** The fields tmb cannot write to a remote yet (trustmybot/tmb#70), so a mirrored issue's are not changed. */
 const LOCAL_ONLY_FIELDS = ["priority", "type", "labels", "assignees"] as const;
 const ISSUE_ORDERS = ["id", "priority"] as const;
@@ -112,8 +112,8 @@ const LINKS_ITEM = {
   },
 } as const;
 
-type IssueLinkInput = { kind: IssueLinkKind; target: string; stage?: IssueLinkStage };
-type IssueUpdateRequest = {
+export type IssueLinkInput = { kind: IssueLinkKind; target: string; stage?: IssueLinkStage };
+export type IssueUpdateRequest = {
   id: string;
   state?: IssueState;
   status?: IssueStatus;
@@ -250,7 +250,7 @@ export const historySchema: InputSchema = {
 };
 
 /** A GitHub issue's reference as a tool takes it: owner/repo#N, or #N. */
-const REFERENCE = /^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/u;
+export const REFERENCE = /^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/u;
 const RECORD_ID_FORM = new RegExp(RECORD_ID, "u");
 
 /**

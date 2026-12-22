@@ -35,6 +35,7 @@ import * as branchingStrategyScan from "./branching-strategy-scan.ts";
 import * as rulesScan from "./rules-scan.ts";
 import * as paperReview from "./paper-review.ts";
 import * as issueForms from "./issue-forms.ts";
+import { bringNamedIssues, ISSUE_NAMING_TOOLS } from "./issue-lookup.ts";
 
 /**
  * MCP's hints about a tool (modelcontextprotocol.io, Tools), sent in tools/list: readOnlyHint, the
@@ -604,17 +605,20 @@ const DEFINITIONS = {
 
 export type OperationName = keyof typeof DEFINITIONS;
 
+function requireAllowed(operation: Operation, store: Store, actor: Actor, input: unknown): void {
+  const permissions = typeof operation.permission === "function" ? operation.permission(input) : [operation.permission];
+  if (permissions.length === 0) return;
+  const changes = roles.changesInForce(store);
+  const consultant = actor.kind === "agent" && isConsultant(store, actor.role);
+  for (const permission of permissions) requirePermission(actor, permission, changes, consultant);
+}
+
 /** Each operation runs only for a role that holds its permission. */
 function guarded(operation: Operation): Operation {
   return {
     ...operation,
     run(store, actor, input, context) {
-      const permissions = typeof operation.permission === "function" ? operation.permission(input) : [operation.permission];
-      if (permissions.length > 0) {
-        const changes = roles.changesInForce(store);
-        const consultant = actor.kind === "agent" && isConsultant(store, actor.role);
-        for (const permission of permissions) requirePermission(actor, permission, changes, consultant);
-      }
+      requireAllowed(operation, store, actor, input);
       // A caller with no context gets none: only the operations that read the project need one.
       const withCatalog = context === undefined || context.toolCatalog !== undefined ? context : { ...context, toolCatalog: toolCatalog() };
       return operation.run(store, actor, input, withCatalog);
@@ -650,7 +654,18 @@ export function toolsOutOfReach(permissions: ReadonlySet<Permission>): string[] 
  * tool server and the record commands both call through here.
  */
 export async function runTool(name: string, store: Store, actor: Actor, input: Record<string, unknown>, context: task.OperationContext): Promise<unknown> {
-  if (isOperationName(name)) return OPERATIONS[name].run(store, actor, input, context);
+  if (isOperationName(name)) {
+    if (context.readRemoteIssue === undefined || !ISSUE_NAMING_TOOLS.includes(name)) return OPERATIONS[name].run(store, actor, input, context);
+    // An issue the record lacks is brought in before the handler runs, and only for a call that is allowed.
+    requireAllowed(OPERATIONS[name], store, actor, input);
+    const why = await bringNamedIssues(name, store, actor, input, context);
+    try {
+      return await OPERATIONS[name].run(store, actor, input, context);
+    } catch (error) {
+      if (why !== null && error instanceof HandlerError && error.code === "not_found") throw new HandlerError("not_found", `${error.message} ${why}`);
+      throw error;
+    }
+  }
   if (isServedCodeGraphTool(name)) return callCodeGraphTool(store, actor, name, input, context);
   throw new HandlerError("not_found", `unknown tool ${name}; tools/list names the tools`);
 }

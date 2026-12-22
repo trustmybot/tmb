@@ -278,6 +278,8 @@ export async function readItem(options: { repo: Repo; ask: Ask; kind: ItemKind; 
     raw = null;
   }
   if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return { ok: false, cannot: "failed", why: "the remote's answer was not an item", waitUntil: null };
+  // The issues address answers a pull request's number too; that is no issue.
+  if (kind === "issue" && isPullRequestInIssues(raw as Raw)) return { ok: true, gone: true };
   const remote = remoteName(repo);
   const item =
     kind === "issue" ? toIssue(raw as Raw, remote)
