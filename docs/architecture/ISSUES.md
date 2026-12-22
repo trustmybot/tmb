@@ -2,7 +2,7 @@
 
 How a project's issue board stays searchable when agents file most of its issues: what an issue's own fields say, what labels say, and where a project sets its labels.
 
-**An issue's type and priority are the remote's own fields. Labels say only what no field says, and the project's list of labels is a setting.**
+**GitHub supplies issue types. Priority stays local to tmb. Labels say only what no field says, and the project's list of labels is a setting.**
 
 An issue in tmb's record is a goal with a title, a body, a state of open or closed, one optional milestone, and a type, a priority, labels and assignees, each optional. It carries notes and decisions, and ranked word search finds it by its words ([MEMORY.md](MEMORY.md#search)).
 
@@ -48,16 +48,16 @@ tmb closes an issue when every task on it that is not abandoned is merged. An is
 | Fact | Per issue | In the record | On GitHub |
 |---|---|---|---|
 | Type: what kind of work | At most one | A field of the issue | The issue type |
-| Priority: how soon | At most one | A field of the issue | The Priority field |
+| Priority: how soon | At most one | A field of the issue | A separate Projects field, if configured |
 | Milestone: which body of work | At most one | A field of the issue | The milestone |
 | Everything else worth a search | See [the label groups](#the-label-groups) | Labels | Labels |
 
 - **Example 1.** The planner files a bug it rates high. The issue's type is bug and its priority is high. It carries no label for either.
-- **Example 2.** The Human changes the priority in the browser. The record takes the field's new value ([TRAJECTORY.md](TRAJECTORY.md#what-the-record-takes-from-a-github-issue)).
+- **Example 2.** The Human changes a Priority field in GitHub Projects. The record keeps its local value ([TRAJECTORY.md](TRAJECTORY.md#what-the-record-takes-from-a-github-issue)).
 - **Edge case 1.** The remote has no such field, such as a repo with no issue types. The record still keeps the type and the priority, and a search through tmb still uses them. tmb makes no label to stand in for the field.
 - **Edge case 2.** The remote's field has a value outside tmb's four priorities. The record keeps it as it is and orders it last.
 
-**Built** (trustmybot/tmb#403): tmb's own board uses issue types and the Priority field, not labels; its issue forms set the type. `tmb feedback` sends its report with the issue type Bug, and files it without a type when the repo refuses it, so a report is never lost. The type lands only when the sender can write to the repo ([bug reports, edge case 1](../flows/1_INSTALL.md#bug-reports)). The planner's issue_create sets the type in the record (trustmybot/tmb#402); filing the issue on the remote with it is Planned (trustmybot/tmb#409).
+**Built** (trustmybot/tmb#403): tmb's own board uses issue types and tracks priority separately from labels; its issue forms set the type. `tmb feedback` sends its report with the issue type Bug, and files it without a type when the repo refuses it, so a report is never lost. The type lands only when the sender can write to the repo ([bug reports, edge case 1](../flows/1_INSTALL.md#bug-reports)). The planner's issue_create sets the type in the record (trustmybot/tmb#402); filing the issue on the remote with it is Planned (trustmybot/tmb#409).
 
 ## The label groups
 
