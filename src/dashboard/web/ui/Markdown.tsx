@@ -31,7 +31,7 @@ const COMPONENTS: Components = {
       role="group"
       aria-label="Table"
       tabIndex={0}
-      className="mt-0 mb-4 overflow-x-auto last:mb-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)"
+      className="tmb-markdown-table mt-0 mb-4 overflow-x-auto last:mb-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)"
     >
       <table className="w-full border-separate border-spacing-0 text-left text-sm" {...p} />
     </Box>

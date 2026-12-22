@@ -347,6 +347,14 @@ html[data-tmb-reveal]::view-transition-new(root) {
     box-shadow: inset 0 0 0 1px var(--tmb-line), var(--tmb-hl), var(--tmb-shadow);
   }
 
+  /* A Markdown table inside a card shows that card's glass: a second wash and blur would lighten
+     the night sky behind it until its muted header is hard to read. */
+  .tmb-card .tmb-markdown-table {
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
   .tmb-lang-bar {
     display: flex;
     gap: 2px;

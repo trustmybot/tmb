@@ -1,6 +1,7 @@
 // A table written in Markdown is drawn as the dashboard's list tables are: DataTable's glass panel,
 // row lines, header and row padding, with the alignment its author wrote and its own sideways scroll.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -30,6 +31,14 @@ describe("a table written in Markdown", () => {
   test("sits in the list tables' glass panel, with the same table layout", () => {
     expect(markdown).toMatch(/<div[^>]*class="tmb-card [^"]*"[^>]*><table/);
     expect(classesOf(markdown, "table").sort()).toEqual(classesOf(list, "table").sort());
+  });
+
+  test("shows only the outer card's glass when it sits in a card, so the glass is not laid twice", () => {
+    expect(markdown).toMatch(/class="tmb-card tmb-markdown-table /);
+    const nested = /\.tmb-card \.tmb-markdown-table \{([^}]*)\}/.exec(readFileSync(path.join(WEB, "theme", "skin.css"), "utf8"))?.[1] ?? "";
+    expect(nested).toMatch(/\bbackground: none;/);
+    expect(nested).toMatch(/\s-webkit-backdrop-filter: none;/);
+    expect(nested).toMatch(/\sbackdrop-filter: none;/);
   });
 
   test("draws the list tables' row lines and padding, and no cell grid", () => {
