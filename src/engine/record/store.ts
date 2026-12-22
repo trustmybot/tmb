@@ -1,6 +1,7 @@
 // The record store: one facade over the event log and a repository per record area. Every
 // write appends one event and applies it to the projections in the same transaction; reads
 // come from the projections and return small pieces.
+import { reviewedCIRework, type ReviewedCIRework } from "./ci-rework.ts";
 import type { Database } from "bun:sqlite";
 import path from "node:path";
 import type { Actor, Role, RoleName } from "./actor.ts";
@@ -62,6 +63,7 @@ import { type ClosedTaskCommit, type NewTask, type Task, type TaskChanges, TaskR
 export type { EntryDetail } from "./event-log.ts";
 export * from "./audit.ts";
 export * from "./cost-amounts.ts";
+export type { ReviewedCIRework } from "./ci-rework.ts";
 export * from "./docs.ts";
 export * from "./extensions.ts";
 export * from "./features.ts";
@@ -181,7 +183,12 @@ export class Store {
   detailsPending(remoteId: string): boolean { return detailsPending(this.log, remoteId); }
   hasDevelopment(issueId: string, repoId: string, number: number | null): boolean { return hasDevelopment(this.log, issueId, repoId, number); }
 
-  /** Merged pull requests whose head commit holds no passing review and no waiver: a skipped review gate. */
+  /** Explicit CI rework linked to a passing review of the failed head. */
+  reviewedCIRework(): ReviewedCIRework[] {
+    return reviewedCIRework(this.log);
+  }
+
+  /** Merged pull requests whose head commit holds no passing review and no waiver. */
   ungatedMergedPullRequests(): UngatedPullRequest[] {
     return ungatedMergedPullRequests(this.log);
   }

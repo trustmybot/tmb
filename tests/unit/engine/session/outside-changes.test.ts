@@ -451,5 +451,6 @@ test("reports each failed check id even when the pull request aggregate is uncha
   const notice = takeOutsideChanges(store);
   expect(notice).toContain(first);
   expect(notice).toContain(second);
+  expect(notice).toContain(`pull request ${pr}, head "abc"`);
   expect(notice).not.toContain("\n- forged");
 });

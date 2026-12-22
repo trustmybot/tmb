@@ -92,7 +92,7 @@ function pullRequestNamed(store: Store, pullRequestId: string): string {
 function pullRequestCommentLine(store: Store, event: StoredEvent, pullRequestId: string): string {
   const { data } = event;
   const what = event.type === "created" ? `comment added: ${quoted(data.body)}` : "body" in data ? `comment edited: ${quoted(data.body)}` : "comment changed";
-  return `- ${pullRequestNamed(store, pullRequestId)}: ${what}, by ${commentWriter(store, event)} at ${event.at} (comment ${event.recordId})`;
+  return `- ${pullRequestNamed(store, pullRequestId)}: ${what}, by ${commentWriter(store, event)} at ${event.at} (comment ${event.recordId}; pull request ${pullRequestId})`;
 }
 
 function ownFailedCheck(store: Store, event: StoredEvent): boolean {
@@ -118,7 +118,7 @@ function checksLine(store: Store, event: StoredEvent): string {
 function changeLine(store: Store, event: StoredEvent): string {
   if (event.recordKind === "failed_pull_request_check") {
     const check = store.getFailedPullRequestCheck(event.recordId);
-    if (check !== null) return `- ${pullRequestNamed(store, check.pullRequestId)}: failed check ${check.id}, ${quoted(check.name)} at ${quoted(check.endedAt)}`;
+    if (check !== null) return `- ${pullRequestNamed(store, check.pullRequestId)}: failed check ${check.id}, ${quoted(check.name)} at ${quoted(check.endedAt)} (pull request ${check.pullRequestId}, head ${quoted(check.headCommit)})`;
   }
   if (event.recordKind === "pull_request") return checksLine(store, event);
   const { data } = event;

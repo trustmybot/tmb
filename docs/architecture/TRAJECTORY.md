@@ -1270,4 +1270,6 @@ flowchart TD
 
 A late subagent stop can fill a missing run cost using its host binding and matching session, or an unambiguous target when no binding exists. The run keeps its end time and outcome. Repeated stops do not add cumulative totals; a resumed run records the later cumulative reading when it stops again.
 
-Task events retain explicit rework provenance as `cause` and `cause_ref`: a failed check, pull request comment, or pull request for human feedback. The engine validates ownership before starting or reopening work. Planner notices identify individual failed checks and comments by local record id. Historical moves retain their original causes.
+Task events retain explicit rework provenance as `cause` and `cause_ref`: a failed check, pull request comment, or pull request for human feedback. The engine validates ownership before starting or reopening work. Planner notices identify individual failed checks and comments by local record id, the pull request id and the failed head commit. Historical moves retain their original causes.
+
+To trace CI rework, open the project store and call `store.reviewedCIRework()`. Each row identifies the task event, task branch, pull request, failed check and passing review of the exact failed commit. The latest verdict on the owning task or feature before the check ended determines inclusion. Later pull request heads do not change the recorded check. Waivers and moves without an explicit failed check cause are excluded.
