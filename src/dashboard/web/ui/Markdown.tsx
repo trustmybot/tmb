@@ -1,5 +1,6 @@
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { Box } from './Box.tsx';
 
 const COMPONENTS: Components = {
   h1: ({ node: _, ...p }) => <h1 className="mt-6 mb-4 border-b border-(--borderColor-muted) pb-[.3em] text-2xl font-semibold first:mt-0" {...p} />,
@@ -25,12 +26,25 @@ const COMPONENTS: Components = {
     <code className={`rounded-chip bg-(--tmb-field) px-[.4em] py-[.2em] font-mono text-[85%] ${className ?? ''}`} {...p} />
   ),
   table: ({ node: _, ...p }) => (
-    <div className="mt-0 mb-4 overflow-x-auto last:mb-0">
-      <table className="border-collapse text-left" {...p} />
-    </div>
+    <Box
+      spotlight={false}
+      role="group"
+      aria-label="Table"
+      tabIndex={0}
+      className="mt-0 mb-4 overflow-x-auto last:mb-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)"
+    >
+      <table className="w-full border-separate border-spacing-0 text-left text-sm" {...p} />
+    </Box>
   ),
-  th: ({ node: _, ...p }) => <th className="border border-(--borderColor-default) bg-(--tmb-surface-muted) px-3 py-1.5 font-semibold" {...p} />,
-  td: ({ node: _, ...p }) => <td className="border border-(--borderColor-default) px-3 py-1.5 align-top" {...p} />,
+  tr: ({ node: _, ...p }) => <tr className="group/row" {...p} />,
+  th: ({ node: _, ...p }) => (
+    <th
+      scope="col"
+      className="h-(--tmb-table-head-h) border-b border-(--tmb-line) px-4 py-0 text-(length:--tmb-table-head-text) font-semibold whitespace-nowrap text-fg-muted max-sm:px-2"
+      {...p}
+    />
+  ),
+  td: ({ node: _, ...p }) => <td className="border-t border-(--tmb-line) px-4 py-2 align-top group-first/row:border-t-0 max-sm:px-2" {...p} />,
   hr: ({ node: _, ...p }) => <hr className="my-6 h-px border-0 bg-(--tmb-line-strong)" {...p} />,
 };
 
