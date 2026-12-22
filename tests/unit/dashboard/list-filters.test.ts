@@ -232,9 +232,9 @@ describe("the Tasks page", () => {
 });
 
 const RUNS: Row[] = [
-  { id: 1, task_id: "t1", task_title: "Alpha task", feature_id: "f1", feature_name: "feat/one", role: "worker", host: "claude-code", model: "opus", outcome: "finished", started_at: "2026-01-01T10:00:00Z", ended_at: "2026-01-01T10:05:00Z", created_by: agent("worker"), tokens: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0 } },
-  { id: 2, task_id: "t2", task_title: "Bravo task", role: "reviewer", host: "codex", model: "gpt", outcome: null, started_at: "2026-01-03T10:00:00Z", ended_at: null, created_by: agent("reviewer", "codex"), tokens: null },
-  { id: 3, task_id: "t1", task_title: "Alpha task", role: "worker", host: "claude-code", model: null, outcome: "stopped", stop_cause: "max_turns", started_at: "2026-01-02T10:00:00Z", ended_at: "2026-01-02T11:00:00Z", created_by: agent("worker"), tokens: null },
+  { id: 1, task_id: "t1", task_title: "Alpha task", feature_id: "f1", feature_name: "feat/one", role: "worker", host: "claude-code", model: "opus", outcome: "finished", started_at: "2026-01-01T10:00:00Z", ended_at: "2026-01-01T10:05:00Z", created_by: agent("worker"), usage: { total: 15, kinds: [{ kind: "input", tokens: 10 }, { kind: "output", tokens: 5 }] } },
+  { id: 2, task_id: "t2", task_title: "Bravo task", role: "reviewer", host: "codex", model: "gpt", outcome: null, started_at: "2026-01-03T10:00:00Z", ended_at: null, created_by: agent("reviewer", "codex"), usage: null },
+  { id: 3, task_id: "t1", task_title: "Alpha task", role: "worker", host: "claude-code", model: null, outcome: "stopped", stop_cause: "max_turns", started_at: "2026-01-02T10:00:00Z", ended_at: "2026-01-02T11:00:00Z", created_by: agent("worker"), usage: null },
 ];
 const CHECKS: Row[] = [
   { id: 1, task_id: "t1", task_title: "Alpha task", feature_id: "f1", feature_name: "feat/one", commit_sha: "abc1234", result: "failed", commands: [{ status: "failed" }, { status: "passed" }], started_at: "2026-01-04T10:00:00Z", ended_at: "2026-01-04T10:01:00Z", created_by: agent("worker") },

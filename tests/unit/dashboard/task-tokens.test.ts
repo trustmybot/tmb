@@ -19,6 +19,8 @@ type Row = Record<string, unknown>;
 // Imported by a computed path: the tests' tsconfig has no JSX setting for a .tsx import.
 const { TaskPage } = await import(path.join(REPO_ROOT, "src", "dashboard", "web", "views", "tasks", "TaskPage.tsx"));
 
+const { RunList } = await import(path.join(REPO_ROOT, "src", "dashboard", "web", "views", "runs", "RunsView.tsx"));
+
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
 const WORKER: Actor = { kind: "agent", role: "worker", host: "claude-code" };
 const REVIEWER: Actor = { kind: "agent", role: "reviewer", host: "claude-code" };
@@ -143,5 +145,22 @@ describe("a run's kinds", () => {
     const id = task();
     reviewed({ taskId: id }, reviewRun([used(8)]));
     expect(detailOf(id).reviews[0]!.run!.usage).toMatchObject({ total: 8 });
+  });
+});
+
+describe("one run's total", () => {
+  const figureOf = (markup: string) => /<span data-usage[^>]*><span title="([\d,]+) tokens[^"]*">([^< ]+)/.exec(markup)!.slice(1);
+
+  test("is the same on Runs & Gates and on the task's timeline, over every kind, with the kinds in the list's tooltip", () => {
+    const id = task();
+    const runId = work(id, [used(1_000, 200, 30_000, 4_000)]);
+    const runs = queries.runs(10);
+    expect(runs.map((run) => run.id)).toEqual([runId]);
+    const list = renderToStaticMarkup(createElement(RunList, { runs, checks: [] }));
+    const page = renderToStaticMarkup(createElement(TaskPage, { detail: { ...detailOf(id), check_runs: [] } }));
+    const timeline = /<li[^>]*data-timeline="work".*?<\/summary>/s.exec(page)![0];
+    expect(figureOf(list)).toEqual(["35,200", "35k"]);
+    expect(figureOf(timeline)).toEqual(figureOf(list));
+    expect(list).toContain('title="35,200 tokens, input 1,000, output 200, cache read 30,000, cache write 4,000"');
   });
 });

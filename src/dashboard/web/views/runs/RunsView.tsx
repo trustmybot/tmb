@@ -19,6 +19,7 @@ import {
   runDurationCell,
   runModelCell,
   runTokensCell,
+  runTokenTotal,
   statusText,
   type TableSort,
   textValues,
@@ -137,11 +138,6 @@ function OutcomeCell({ row }: { row: Row }) {
   );
 }
 
-const tokenTotal = (r: Row) => {
-  const t = r['tokens'] as { input?: number; output?: number } | null | undefined;
-  return typeof t?.input === 'number' && typeof t.output === 'number' ? t.input + t.output : undefined;
-};
-
 const durationMs = (r: Row) => {
   const ms = Date.parse(String(r['ended_at'] ?? '')) - Date.parse(String(r['started_at'] ?? ''));
   return Number.isNaN(ms) ? undefined : ms;
@@ -167,7 +163,7 @@ export const RUN_LIST_COLUMNS: Column[] = [
   { key: 'feature_name', header: 'Feature branch', cell: (r) => <span className="block max-w-40 truncate font-mono text-xs">{entityLink('feature', 'feature_id', 'feature_name')(r)}</span>, hideBelow: '2xl' },
   { key: 'model', header: 'Model', cell: (r) => (isCheck(r) ? NOT_APPLICABLE : modelCell(r)), hideBelow: 'xl' },
   { key: 'host', header: 'Host', cell: (r) => muted(r['host']), hideBelow: '2xl' },
-  { key: 'tokens', header: 'Tokens', sortValue: tokenTotal, cell: (r) => (isCheck(r) ? NOT_APPLICABLE : runTokensCell(r)), hideBelow: 'xl' },
+  { key: 'tokens', header: 'Tokens', sortValue: runTokenTotal, cell: (r) => (isCheck(r) ? NOT_APPLICABLE : runTokensCell(r)), hideBelow: 'xl' },
   { key: 'duration', header: 'Duration', sortValue: durationMs, cell: runDurationCell, hideBelow: 'lg' },
   { key: 'started_at', header: 'Started', cell: time('started_at') },
 ];

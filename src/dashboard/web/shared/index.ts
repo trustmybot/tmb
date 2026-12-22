@@ -17,5 +17,5 @@ export { hrefWith, pageHref, REPO_PARAM, useHashParam } from './route.ts';
 export { Subhead } from './Subhead.tsx';
 export { isRunning, STATUS, statusLook, type StatusLook, type Tone, TONES, toneClass } from './status.ts';
 export { statusText, taskState } from './taskState.ts';
-export { hasRuns, TaskTokens, TokenFigure, UsageBreakdown } from './usage.tsx';
+export { hasRuns, runTokenTotal, runUsage, TaskTokens, TokenFigure, UsageBreakdown } from './usage.tsx';
 export { type PinShape, type TablePins, unpinned, useListPins } from './pins.ts';

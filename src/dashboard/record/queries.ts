@@ -445,9 +445,9 @@ function runRow(r: Row): Row {
   const cost = runCostOf(r.cost);
   out.cost = cost;
   out.tokens = tokensOf(cost);
+  out.usage = usageOf(r);
   return out;
 }
-const runWithUsage = (r: Row): Row => ({ ...runRow(r), usage: usageOf(r) });
 const checkRow = (r: Row) => shape(r, { commands: [] });
 
 /** A task as every read answers it: its spec through `specOf`. */
@@ -934,14 +934,14 @@ export class RecordQueries {
     return {
       task: this.withTokens([taskRow(task)])[0],
       check_runs: this.all(`${CHECK_RUN_SQL} WHERE c.task_id = ? ORDER BY c.id DESC`, id).map(checkRow),
-      runs: this.all(`${RUN_SQL} WHERE r.task_id = ? ORDER BY r.id DESC`, id).map(runWithUsage),
+      runs: this.all(`${RUN_SQL} WHERE r.task_id = ? ORDER BY r.id DESC`, id).map(runRow),
       reviews: this.all(TASK_REVIEW_SQL, id, String(task.feature_id ?? ""), id).map((r) => ({ ...shape(r, { findings: [] }), run: this.runById(r.run_id) })),
     };
   }
 
   private runById(id: unknown): Row | null {
     const run = this.db.query(`${RUN_SQL} WHERE r.id = ?`).get(id as string | null) as Row | null;
-    return run && runWithUsage(run);
+    return run && runRow(run);
   }
 
   features(repo?: string): Row[] {

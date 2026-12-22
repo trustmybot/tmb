@@ -1,7 +1,7 @@
 import { ChecklistIcon } from '@primer/octicons-react';
 import type { ReactNode } from 'react';
-import type { Actor, CheckCommand, ReviewFinding, Row, TaskDetail, TaskReview, TokenUsage } from '../../api/index.ts';
-import { Avatar, Badge, durationText, pageHref, RUN_COLUMNS, runModelCell, Sha, statusText, TokenFigure, UsageBreakdown } from '../../shared/index.ts';
+import type { Actor, CheckCommand, ReviewFinding, Row, TaskDetail, TaskReview } from '../../api/index.ts';
+import { Avatar, Badge, durationText, pageHref, RUN_COLUMNS, runModelCell, runTokenTotal, runUsage, Sha, statusText, TokenFigure, UsageBreakdown } from '../../shared/index.ts';
 import { CodeBlock, DescriptionList, Disclosure, Label, Markdown, RelativeTime } from '../../ui/index.ts';
 import { InlineCode, Meta, Muted, Section } from './Section.tsx';
 import { taskTimeline, type TimelineEntry } from './timeline.ts';
@@ -43,12 +43,10 @@ const RunsLink = ({ id, children }: { id: unknown; children: string }) => (
   </a>
 );
 
-const usageOf = (run: Row) => (run['usage'] ?? null) as TokenUsage | null;
-
 function RunDetails({ run }: { run: Row }) {
   return (
     <div className="space-y-3">
-      <DescriptionList items={RUN_DETAILS.map((c) => ({ term: c.header, detail: c.key === 'tokens' ? <UsageBreakdown usage={usageOf(run)} /> : c.cell?.(run) ?? String(run[c.key] ?? '—') }))} />
+      <DescriptionList items={RUN_DETAILS.map((c) => ({ term: c.header, detail: c.key === 'tokens' ? <UsageBreakdown usage={runUsage(run)} /> : c.cell?.(run) ?? String(run[c.key] ?? '—') }))} />
       <RunsLink id={run['id']}>Open this run on Runs & Gates</RunsLink>
     </div>
   );
@@ -193,7 +191,7 @@ function Entry({ entry, last }: { entry: TimelineEntry; last: boolean }) {
                 {facts.filter((fact) => fact !== null).map((fact) => `${fact} · `)}
                 <RelativeTime value={entry.startedAt} />
                 {entry.endedAt ? ` · took ${durationText(Date.parse(entry.endedAt) - Date.parse(entry.startedAt))}` : null}
-                {run ? <> · <TokenFigure total={usageOf(run)?.total ?? null} named /></> : null}
+                {run ? <> · <TokenFigure total={runTokenTotal(run)} named /></> : null}
               </Meta>
             </>
           }

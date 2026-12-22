@@ -1,4 +1,4 @@
-import type { TaskTokenTotal, TokenUsage } from '../api/index.ts';
+import type { Row, TaskTokenTotal, TokenUsage } from '../api/index.ts';
 import { exactCount, shortCount } from './counts.ts';
 
 const capitalized = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
@@ -26,6 +26,12 @@ export function TaskTokens({ tokens, named }: { tokens: TaskTokenTotal; named?: 
     </>
   );
 }
+
+/** A run's tokens as the record's reads give them, null when it was not measured; never money (trustmybot/tmb#133). */
+export const runUsage = (run: Row) => (run['usage'] ?? null) as TokenUsage | null;
+
+/** The one figure for a run's tokens wherever it is shown: the total over every kind, null when it was not measured. */
+export const runTokenTotal = (run: Row): number | null => runUsage(run)?.total ?? null;
 
 /** A run's tokens by kind and their sum. */
 export function UsageBreakdown({ usage }: { usage: TokenUsage | null | undefined }) {

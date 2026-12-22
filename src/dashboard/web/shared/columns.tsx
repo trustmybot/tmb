@@ -3,7 +3,9 @@ import type { Column } from './DataTable.tsx';
 import { RelativeTime } from '../ui/index.ts';
 import { Avatar } from './Avatar.tsx';
 import { Badge } from './Badge.tsx';
+import { exactCount } from './counts.ts';
 import { pageHref } from './route.ts';
+import { runTokenTotal, runUsage, TokenFigure } from './usage.tsx';
 
 export const SHA_LENGTH = 7;
 
@@ -72,13 +74,10 @@ export const endedBadge = (resultKey: string, done: string) => (r: Row) =>
 const MUTED_DASH = <span className="text-fg-muted">—</span>;
 const count = (n: number) => n.toLocaleString();
 
-/** A run's tokens as the record's reads give them; never money (trustmybot/tmb#133). */
-type Tokens = { input: number; output: number; cacheRead: number; cacheWrite: number };
-/** One model's tokens in a session or a day. */
-type ModelTokens = Tokens & { model: string };
+/** One model's tokens in a session or a day; never money (trustmybot/tmb#133). */
+type ModelTokens = { model: string; input: number; output: number; cacheRead: number; cacheWrite: number };
 
-const isTokens = (value: unknown): value is Tokens => typeof value === 'object' && value !== null && typeof (value as Tokens).input === 'number';
-const cacheText = (t: Tokens) => `cache read ${count(t.cacheRead)}, cache write ${count(t.cacheWrite)}`;
+const cacheText = (t: ModelTokens) => `cache read ${count(t.cacheRead)}, cache write ${count(t.cacheWrite)}`;
 
 /** How long something took, from milliseconds: seconds under a minute, minutes under an hour, else hours. */
 export function durationText(ms: number): string {
@@ -88,11 +87,11 @@ export function durationText(ms: number): string {
   return `${(ms / 3_600_000).toLocaleString(undefined, digits)} h`;
 }
 
-/** A run's input and output tokens, with its cache counts in the title; a dash when it was not measured. */
+/** A run's total over every kind of token, with each kind in the title; a dash when it was not measured. */
 export const runTokensCell = (r: Row) => {
-  const t = r['tokens'];
-  if (!isTokens(t)) return MUTED_DASH;
-  return <span title={`input ${count(t.input)}, output ${count(t.output)}, ${cacheText(t)}`}>{count(t.input + t.output)}</span>;
+  const total = runTokenTotal(r);
+  if (total === null) return MUTED_DASH;
+  return <TokenFigure total={total} note={runUsage(r)!.kinds.map(({ kind, tokens }) => `${kind} ${exactCount(tokens)}`).join(', ')} />;
 };
 
 /** Tokens per model as one input + output total, with each model's split in the title; a dash when none was measured. */
