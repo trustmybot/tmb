@@ -76,7 +76,7 @@ describe("DataTable", () => {
 
   test("DataTable shows a column only once its card is as wide as its hideBelow names", async () => {
     const { DataTable } = await import(DATA_TABLE);
-    for (const [width, hidden] of [["sm", "@max-[40rem]:hidden"], ["md", "@max-[48rem]:hidden"], ["lg", "@max-[70rem]:hidden"], ["xl", "@max-[80rem]:hidden"], ["2xl", "@max-[96rem]:hidden"]] as const) {
+    for (const [width, hidden] of [["sm", "@max-[40rem]:hidden"], ["md", "@max-[48rem]:hidden"], ["lg", "@max-[70rem]:hidden"], ["xl", "@max-[80rem]:hidden"], ["2xl", "@max-[96rem]:hidden"], ["3xl", "@max-[120rem]:hidden"]] as const) {
       const html = renderToStaticMarkup(createElement(DataTable, { rows, columns: [columns[0], { ...columns[1], hideBelow: width }] }));
       expect(html.split(hidden).length - 1).toBe(1 + rows.length);
     }

@@ -36,8 +36,8 @@ export interface Column {
   truncate?: boolean | 'fill';
   /** The table's main text column: it takes the room left and keeps 40 characters, so the table scrolls inside its card before it squeezes. */
   main?: boolean;
-  /** Shows the column only once the table's card is this wide (sm 40rem, md 48rem, lg 70rem, xl 80rem, 2xl 96rem), so a narrow card drops it before squeezing the main column. */
-  hideBelow?: 'sm' | 'md' | 'lg' | 'xl' | '2xl';
+  /** Shows the column only once the table's card is this wide (sm 40rem, md 48rem, lg 70rem, xl 80rem, 2xl 96rem, 3xl 120rem), so a narrow card drops it before squeezing the main column. */
+  hideBelow?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl';
   /** What the column sorts by, when not the value it shows, such as a priority's rank. */
   sortValue?: (row: Row) => unknown;
 }
@@ -49,6 +49,7 @@ const HIDE_BELOW = {
   lg: '@max-[70rem]:hidden',
   xl: '@max-[80rem]:hidden',
   '2xl': '@max-[96rem]:hidden',
+  '3xl': '@max-[120rem]:hidden',
 } as const;
 const FOCUS_RING = 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
 const ARIA_SORT = { asc: 'ascending', desc: 'descending' } as const;

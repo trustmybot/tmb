@@ -97,7 +97,7 @@ export const TASK_COLUMNS: Column[] = [
       </a>
     ),
   },
-  { key: 'kind', header: 'Kind', cell: (r) => muted(r['kind'] ? capitalized(String(r['kind'])) : null), hideBelow: '2xl' },
+  { key: 'kind', header: 'Kind', cell: (r) => muted(r['kind'] ? capitalized(String(r['kind'])) : null), hideBelow: '3xl' },
   {
     key: 'issue_title',
     header: 'Issue',
@@ -107,13 +107,13 @@ export const TASK_COLUMNS: Column[] = [
   {
     key: 'feature_name',
     header: 'Feature branch',
-    hideBelow: 'xl',
+    hideBelow: '2xl',
     cell: (r) => (r['feature_id'] ? narrowLink(hrefFor('feature', r['feature_id']), String(r['feature_name'] ?? r['feature_id']), true) : muted(null)),
   },
   {
     key: 'branch',
     header: 'Branch',
-    hideBelow: '2xl',
+    hideBelow: '3xl',
     cell: (r) => (r['branch'] ? <span className="block max-w-48 truncate font-mono text-xs text-fg-muted" title={String(r['branch'])}>{String(r['branch'])}</span> : muted(null)),
   },
   {

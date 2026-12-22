@@ -167,6 +167,12 @@ describe("the Tasks page", () => {
       expect(tokens.hideBelow).toBeDefined();
     });
 
+    test("Feature branch shows only on the widest cards, before Kind and Branch, so the list does not scroll sideways", () => {
+      const shownFrom = Object.fromEntries(columns.map((c) => [c.header, c.hideBelow]));
+      expect(shownFrom).toMatchObject({ "Feature branch": "2xl", Kind: "3xl", Branch: "3xl" });
+      for (const always of ["State", "Title", "Agent runs", "Updated"]) expect(shownFrom[always]).toBeUndefined();
+    });
+
     test("a typed number of agent runs filters with the repo, the search and the other filters, in a chip and the address", async () => {
       const typed = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks?repo=shop&q=task", [
         { type: "agent_runs", text: "3" },
