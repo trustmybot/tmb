@@ -1,11 +1,10 @@
-// Compare Periods: Period 1, the baseline, and Period 2 picked side by side with a Swap button, then
-// one card with each measure for both periods and its change, sortable from its headers, and output
+// Compare Periods' results: one card with each measure for both periods and its change, sortable from its headers, and output
 // tokens of both periods by day or week number. A change shows an arrow, its signed amount and its word, and
 // the two periods differ on the chart by pattern as well as colour, so none is told by colour alone.
-import { ArrowDownIcon, ArrowSwitchIcon, ArrowUpIcon, DashIcon, InfoIcon, SyncIcon } from '@primer/octicons-react';
+import { ArrowDownIcon, ArrowUpIcon, DashIcon, InfoIcon, SyncIcon } from '@primer/octicons-react';
 import type { ComparedMeasure, InsightCompare, MeasureChange } from '../../api/index.ts';
 import { useApi } from '../../api/index.ts';
-import { type Column, DataTable, goQuery, useRepoFilter } from '../../shared/index.ts';
+import { type Column, DataTable, useRepoFilter } from '../../shared/index.ts';
 import { Box, BoxHeader, Button, ChartCard, ColumnChart, Flash } from '../../ui/index.ts';
 import {
   alignedBuckets,
@@ -22,42 +21,14 @@ import {
   PERIOD_2,
   periodLegend,
   periodSeries,
-  swapChanges,
   tooFewWords,
   valueBasis,
   valueWords,
 } from './compare.ts';
 import { durationWords, exactCount, percentileBasis, shortCount } from './format.ts';
 import { sessionsLeftOutWords } from './filters.ts';
-import { BASELINE_NAMES, type InsightPeriod } from './period.ts';
-import { PeriodControl } from './PeriodControl.tsx';
+import type { InsightPeriod } from './period.ts';
 import { browserTzOffset, type InsightScope } from './reads.ts';
-
-/** Period 1 and Period 2's pickers and the Swap button that exchanges them. */
-export function ComparePickers({ scope, period1 }: { scope: InsightScope; period1: InsightPeriod }) {
-  return (
-    <div className="space-y-2" data-compare-pickers="">
-      <PickerRow label={PERIOD_1}>
-        <PeriodControl period={period1} today={scope.today} names={BASELINE_NAMES} label={PERIOD_1} />
-      </PickerRow>
-      <PickerRow label={PERIOD_2}>
-        <PeriodControl period={scope.period} today={scope.today} label={PERIOD_2} />
-      </PickerRow>
-      <Button size="small" leadingVisual={ArrowSwitchIcon} onClick={() => goQuery(swapChanges(period1, scope.period))} data-compare-swap="">
-        Swap periods
-      </Button>
-    </div>
-  );
-}
-
-function PickerRow({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-      <span className="w-36 shrink-0 text-sm font-semibold text-fg">{label}</span>
-      {children}
-    </div>
-  );
-}
 
 const ARROWS = { up: ArrowUpIcon, down: ArrowDownIcon, flat: DashIcon } as const;
 const WORD_TONE: Record<string, string | undefined> = { better: 'tmb-tone-ok', worse: 'tmb-tone-bad' };

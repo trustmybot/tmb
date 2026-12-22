@@ -41,6 +41,8 @@ function validDay(text: string): boolean {
 
 export const addDays = (day: string, by: number) => new Date(Date.parse(`${day}T00:00:00Z`) + by * DAY_MS).toISOString().slice(0, 10);
 
+const daysIn = (from: string, to: string) => (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS + 1;
+
 /** Today in the browser's time zone, as YYYY-MM-DD. */
 export function localToday(now: Date = new Date()): string {
   return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
@@ -113,6 +115,24 @@ export function periodWords(period: InsightPeriod, today: string): string {
   if (period.preset === 'all') return `All time, through ${dayWords(today)}`;
   const dates = spanWords(span.from!, span.to);
   return period.preset === 'custom' ? dates : `The last ${period.preset} days, ${dates}`;
+}
+
+/** The period as a control names it: "last 7 days", "all time", "1 Dec to 14 Dec 2026". */
+export function periodName(period: InsightPeriod): string {
+  if (period.preset === 'all') return 'all time';
+  if (period.preset === 'custom') return spanWords(period.from, period.to);
+  return `last ${period.preset} days`;
+}
+
+/** Period 1 as Period 2's control names it: "the 30 before" when it is as long as Period 2 and ends the day before it, else its own name. */
+export function baselineName(period1: InsightPeriod, period2: InsightPeriod, today: string): string {
+  const first = periodSpan(period1, today);
+  const second = periodSpan(period2, today);
+  if (first.from === null || second.from === null || first.to !== addDays(second.from, -1)) return periodName(period1);
+  const days = daysIn(second.from, second.to);
+  if (daysIn(first.from, first.to) !== days) return periodName(period1);
+  if (days === 1) return 'the day before';
+  return period2.preset === 'custom' ? `the ${days} days before` : `the ${days} before`;
 }
 
 /** The period as a phrase after a finding: "in the last 7 days", "from 1 Dec to 14 Dec 2026", "over all time". */

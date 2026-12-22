@@ -23,7 +23,12 @@ const REVIEWER: Actor = { kind: "agent", role: "reviewer", host: "claude-code" }
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const DAY_MS = 86_400_000;
 const COMPARED = "[data-compare] [data-change]";
-const CHOSEN = '[aria-label="Charts over time by"] [aria-checked="true"]';
+const PERIOD_BUTTON = ".tmb-theme-button[data-summary]";
+const tile = (setting: string) => `[data-setting="${setting}"] .tmb-theme-tile`;
+/** What the open menu shows of the one setting it has widened: its choices, and the one marked. */
+const CHOICES = ".tmb-theme-face .tmb-theme-choice";
+const MARKED = `${CHOICES}[aria-pressed="true"]`;
+const choice = (setting: string, nth: number) => `[data-setting="${setting}"] .tmb-theme-choice:nth-of-type(${nth})`;
 const READS = ["tokens", "time", "quality", "throughput", "tools", "outcomes", "checks"];
 const SECTIONS = ["Summary", "Work mix", "Models", "Prompts", "Quality", "Flow"];
 const SECTION_KEYS = ["summary", "work-mix", "models", "prompts", "quality", "flow"];
@@ -130,7 +135,7 @@ describe("the Insights page", () => {
   beforeAll(() => {
     steps.push(
       ...render([
-        { hash: "#/insights?by=day", texts: ["Summary shows two periods side by side", "As of now, whatever the period"], selectors: [HEADING, CURRENT_SECTION, SECTION_LINKS, CARDS] },
+        { hash: "#/insights?by=day", texts: ["Summary shows two periods side by side", "As of now, whatever the period"], selectors: [HEADING, CURRENT_SECTION, SECTION_LINKS, CARDS, PERIOD_BUTTON, CHOICES] },
         { hash: "#/insights/work-mix?by=day", texts: ["Most expensive tasks", "Output tokens per closed issue"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
         { hash: "#/insights/models?by=day", texts: ["Calls per tool", "Bash", "Run duration: worker"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
         { hash: "#/insights/prompts?by=day", texts: ["A version stands for its prompts and skills", "Run time by version"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
@@ -150,9 +155,35 @@ describe("the Insights page", () => {
     expect(steps.map((s) => s.found[HEADING])).toEqual(SECTIONS.map((title) => [title]));
     expect(steps.map((s) => s.found[CURRENT_SECTION])).toEqual(SECTIONS.map((title) => [title]));
     expect(steps.map((s) => s.found[CARDS]?.length ?? 0)).toEqual([1, 6, 13, 4, 12, 9]);
-    expect(steps[0]!.labels).toContain("Period");
-    expect(steps[0]!.text).toContain("Last 30 Days");
-    expect(steps[0]!.text).toContain("Custom Dates");
+  });
+
+  test("the period is one folded button that says the choice in words and shows no option until it opens", () => {
+    expect(steps[0]!.found[PERIOD_BUTTON]).toEqual(["Period: Last 30 days · by day"]);
+    expect(steps[0]!.found[CHOICES]).toEqual([]);
+    for (const label of ["Mode: Single Period", "Range: Last 30 Days", "Group by: Day"]) expect(steps[0]!.labels).toContain(label);
+  });
+
+  test("opened, it shows one setting's options at a time with the current one marked, and each choice lands in the address", () => {
+    const address = (hash: string) => ({ hash, texts: ["Calls per tool", "Output tokens"], selectors: [CHOICES, MARKED, PERIOD_BUTTON] });
+    const chosen = (step: RenderedStep) => Object.fromEntries(new URLSearchParams(step.hash.split("?")[1]));
+    const [mode, range, group, comparing, baseline, swapped] = render([
+      { ...address("#/insights/models?by=day&role=worker"), press: [PERIOD_BUTTON, tile("mode")] },
+      { ...address("#/insights/models?by=day&role=worker"), press: [tile("range"), choice("range", 1)] },
+      { ...address("#/insights/models?by=day&role=worker&days=7"), press: [tile("by"), choice("by", 1)] },
+      { ...address("#/insights/models?by=week&role=worker&days=7"), press: [tile("mode"), choice("mode", 2)] },
+      { ...address("#/insights/models?by=week&role=worker&days=7&compare=1"), press: [tile("baseline"), choice("baseline", 3)] },
+      { ...address("#/insights/models?by=week&role=worker&days=7&compare=1&p1_days=90"), press: [tile("mode"), "[data-compare-swap]"] },
+    ]);
+    expect(mode!.found).toMatchObject({ [CHOICES]: ["Single Period", "Compare Periods"], [MARKED]: ["Single Period"] });
+    expect(range!.found).toMatchObject({ [CHOICES]: ["Last 7 Days", "Last 30 Days", "Last 90 Days", "All Time", "Custom Dates"], [MARKED]: ["Last 7 Days"], [PERIOD_BUTTON]: ["Period: Last 7 days · by day"] });
+    expect(chosen(range!)).toEqual({ by: "day", role: "worker", days: "7" });
+    expect(group!.found).toMatchObject({ [CHOICES]: ["Week", "Day"], [MARKED]: ["Week"] });
+    expect(chosen(group!)).toEqual({ by: "week", role: "worker", days: "7" });
+    expect(chosen(comparing!)).toEqual({ by: "week", role: "worker", days: "7", compare: "1" });
+    expect(baseline!.found[MARKED]).toEqual(["Last 90 Days"]);
+    expect(chosen(baseline!)).toEqual({ by: "week", role: "worker", days: "7", compare: "1", p1_days: "90" });
+    expect(baseline!.found[PERIOD_BUTTON]).toEqual(["Period: Compare: last 7 days with last 90 days · by week"]);
+    expect(chosen(swapped!)).toEqual({ by: "week", role: "worker", days: "90", compare: "1", p1_days: "7" });
   });
 
   test("only the open section's reads are fetched, each with the default 30 days and the browser's time zone offset", () => {
@@ -228,11 +259,12 @@ describe("the Insights page", () => {
     const rendered = render([
       { hash: `#/insights/models?${query}`, texts: ["Calls per tool"] },
       { hash: `#/insights/quality?${query}`, texts: ["Pass rates"] },
-      { hash: `#/insights/flow?${query}`, texts: ["bun test", "From", "To"], selectors: ["[data-period-line]"] },
+      { hash: `#/insights/flow?${query}`, texts: ["bun test", "From", "To"], press: [PERIOD_BUTTON, tile("range")], selectors: ["[data-period-line]", MARKED] },
     ]);
     const custom = rendered[2]!;
     const span = from.slice(0, 4) === to.slice(0, 4) ? `${dayWords(from).slice(0, -5)} to ${dayWords(to)}` : `${dayWords(from)} to ${dayWords(to)}`;
     expect(custom.found["[data-period-line]"]).toEqual([`${span}, days in your time zone and weeks from Monday.`]);
+    expect(custom.found[MARKED]).toEqual(["Custom Dates"]);
     for (const name of [...READS, "filters"]) {
       const urls = insightReads(custom, name);
       expect(urls.length).toBeGreaterThan(0);
@@ -246,7 +278,7 @@ describe("the Insights page", () => {
     const to = dayBack(5);
     const later = dayBack(3);
     const hash = `#/insights/models?from=${from}&to=${to}`;
-    const [refused] = render([{ hash, texts: ["is after To"], fill: [{ selector: 'input[name="from"]', value: later }], selectors: ["[data-period-refusal]"] }]);
+    const [refused] = render([{ hash, texts: ["is after To"], press: [PERIOD_BUTTON, tile("range")], fill: [{ selector: 'input[name="from"]', value: later }], selectors: ["[data-period-refusal]"] }]);
     expect(refused!.found["[data-period-refusal]"]![0]).toContain(`From, ${dayWords(later)}, is after To, ${dayWords(to)}.`);
     expect(refused!.hash).toBe(hash);
     expect(refused!.reads.some((url) => url.includes(`from=${later}`))).toBe(false);
@@ -254,8 +286,15 @@ describe("the Insights page", () => {
 
   test("a good From typed in applies on leaving the field, and lands in the address", () => {
     const hash = `#/insights/models?from=${dayBack(10)}&to=${dayBack(5)}`;
-    const [applied] = render([{ hash, texts: ["Output tokens"], fill: [{ selector: 'input[name="from"]', value: dayBack(20) }] }, { hash: `#/insights/models?from=${dayBack(20)}&to=${dayBack(5)}`, texts: ["Output tokens"] }]);
+    const [applied] = render([{ hash, texts: ["Output tokens"], press: [PERIOD_BUTTON, tile("range")], fill: [{ selector: 'input[name="from"]', value: dayBack(20) }] }, { hash: `#/insights/models?from=${dayBack(20)}&to=${dayBack(5)}`, texts: ["Output tokens"] }]);
     expect(applied!.hash).toBe(`#/insights/models?from=${dayBack(20)}&to=${dayBack(5)}`);
+  });
+
+  test("a good To typed in lands in the address when a press outside closes the menu", () => {
+    const from = dayBack(10);
+    const [applied] = render([{ hash: `#/insights/models?from=${from}&to=${dayBack(5)}`, texts: ["Output tokens"], press: [PERIOD_BUTTON, tile("range")], fill: [{ selector: 'input[name="to"]', value: dayBack(4), pressOutside: true }], selectors: [CHOICES] }]);
+    expect(applied!.hash).toBe(`#/insights/models?from=${from}&to=${dayBack(4)}`);
+    expect(applied!.found[CHOICES]).toEqual([]);
   });
 
   test("role, model and effort in the address filter the reads, show as named chips with a count, and the cards that cannot apply them say so", () => {
@@ -302,14 +341,15 @@ describe("the Insights page", () => {
 
   test("Week or Day: 30 days opens on weeks, a choice in the address reaches every read over time, and Compare Periods too", () => {
     const [weeks, days, closed, ended, compared] = render([
-      { hash: "#/insights/models", texts: ["Output tokens per week"], selectors: [CHOSEN] },
-      { hash: "#/insights/models?by=day", texts: ["Output tokens per day"], selectors: [CHOSEN] },
+      { hash: "#/insights/models", texts: ["Output tokens per week"], selectors: [PERIOD_BUTTON] },
+      { hash: "#/insights/models?by=day", texts: ["Output tokens per day"], selectors: [PERIOD_BUTTON] },
       { hash: "#/insights/flow?by=day", texts: ["Tasks that reached done, per day"] },
       { hash: "#/insights/quality?by=day", texts: ["Runs by outcome"] },
-      { hash: "#/insights?compare=1&by=week", texts: ["Output tokens, both periods"], selectors: [COMPARED, CHOSEN] },
+      { hash: "#/insights?compare=1&by=week", texts: ["Output tokens, both periods"], selectors: [COMPARED, PERIOD_BUTTON] },
     ]);
-    expect(weeks!.found[CHOSEN]).toEqual(["Week"]);
-    expect(days!.found[CHOSEN]).toEqual(["Day"]);
+    expect(weeks!.found[PERIOD_BUTTON]).toEqual(["Period: Last 30 days · by week"]);
+    expect(days!.found[PERIOD_BUTTON]).toEqual(["Period: Last 30 days · by day"]);
+    expect(compared!.found[PERIOD_BUTTON]).toEqual(["Period: Compare: last 30 days with the 30 before · by week"]);
     expect(closed!.text).toContain("Tasks that reached done, per day");
     for (const name of ["tokens", "throughput", "outcomes"]) expect(insightReads(ended!, name).some((url) => url.endsWith("&by=day"))).toBe(true);
     expect(insightReads(compared!, "compare").every((url) => url.endsWith("&by=week"))).toBe(true);

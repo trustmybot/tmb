@@ -65,9 +65,10 @@ async function main(): Promise<void> {
   const { MotionGlobalConfig } = await import("motion/react");
   MotionGlobalConfig.skipAnimations = true;
   const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
-  const [{ BACKGROUND, FONT }, { ThemeMenu, THEME_MENU_OPEN_ATTRIBUTE }, { HELP, PageHelp }, { createRoot }, react] = await Promise.all([
+  const [{ BACKGROUND, FONT }, { ThemeMenu }, { THEME_MENU_OPEN_ATTRIBUTE }, { HELP, PageHelp }, { createRoot }, react] = await Promise.all([
     import(path.join(web, "theme", "index.ts")),
     import(path.join(web, "ui", "ThemeMenu.tsx")),
+    import(path.join(web, "ui", "SettingsMenu.tsx")),
     import(path.join(web, "shared", "index.ts")),
     import("react-dom/client"),
     import("react"),
@@ -100,6 +101,8 @@ async function main(): Promise<void> {
 
   const root = document.createElement("div");
   document.body.appendChild(root);
+  const outside = document.createElement("button");
+  document.body.appendChild(outside);
   const helpRoot = document.createElement("div");
   document.body.appendChild(helpRoot);
   await act(async () => {
@@ -212,6 +215,8 @@ async function main(): Promise<void> {
   await act(() => settle(300));
   watch.disconnect();
   record("after clicking the button while open");
+  await run("open to leave", () => button().click());
+  await run("focus leaves for the page", () => outside.focus());
   await run("focus the page help", () => helpTrigger().focus());
   await run("click the page help", () => helpTrigger().click());
 
@@ -241,8 +246,9 @@ async function closing(variant: ClosingVariant): Promise<void> {
   // happy-dom's Web Animations break motion's own; without them motion runs each animation on frames.
   delete (globalThis as unknown as { Element: { prototype: { animate?: unknown } } }).Element.prototype.animate;
   const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
-  const [{ ThemeMenu, THEME_MENU_OPEN_ATTRIBUTE, CLOSE_DEADLINE_MS }, { HELP, PageHelp }, { createRoot }, react] = await Promise.all([
+  const [{ ThemeMenu }, { THEME_MENU_OPEN_ATTRIBUTE, CLOSE_DEADLINE_MS }, { HELP, PageHelp }, { createRoot }, react] = await Promise.all([
     import(path.join(web, "ui", "ThemeMenu.tsx")),
+    import(path.join(web, "ui", "SettingsMenu.tsx")),
     import(path.join(web, "shared", "index.ts")),
     import("react-dom/client"),
     import("react"),

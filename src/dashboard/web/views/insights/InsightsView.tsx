@@ -1,18 +1,16 @@
 import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { type ComponentType, useEffect, useRef } from 'react';
-import { goQuery, queryHref, useHashParam, useListParams } from '../../shared/index.ts';
-import { SegmentedControl } from '../code/index.ts';
+import { queryHref, useHashParam, useListParams } from '../../shared/index.ts';
 import { SlowestChecksCard } from './ChecksCard.tsx';
-import { baselineOf, type InsightMode, MODE_CHOICES, modeChanges, modeOf } from './compare.ts';
-import { ComparePickers, CompareResults } from './ComparePeriods.tsx';
+import { baselineOf, type InsightMode, modeChanges, modeOf } from './compare.ts';
+import { CompareResults } from './ComparePeriods.tsx';
 import { BacklogCard, BurnUpCard, ClosesPerDayCard, IssueTokensCard, LeadTimeCard, RunHoursCard, StatusTodayCard, WaitingCard } from './FlowCards.tsx';
-import { GranularityControl } from './GranularityControl.tsx';
 import { InsightFilters } from './InsightFilters.tsx';
 import { InsightSectionNav } from './InsightSectionNav.tsx';
 import { RunOutcomesCard, StopCausesCard } from './OutcomeCards.tsx';
 import { ModelAveragesCard, ModelBoxCard, ModelChangesCard, ModelShareCard } from './ModelCards.tsx';
 import { type InsightPeriod, periodWords } from './period.ts';
-import { PeriodControl } from './PeriodControl.tsx';
+import { PeriodMenu } from './PeriodMenu.tsx';
 import { PromptCard, PromptsIntro } from './PromptCards.tsx';
 import { ExpensiveTasksCard, FailingChecksCard, FirstChecksCard, GateRefusalsCard, PassRatesCard, ReviewAttemptsCard, ReviewsPassedCard, StoppedRunsCard } from './QualityCards.tsx';
 import { ReopenCausesCard, ReworkRatesCard, TaskRunsCard } from './ReworkCards.tsx';
@@ -100,13 +98,10 @@ export function InsightsView({ section }: { section?: string }) {
   return (
     <div className="tmb-beside-side-dock min-w-0 space-y-6">
       <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <SegmentedControl label="Mode" segments={MODE_CHOICES} value={mode} onChange={(next) => goQuery(modeChanges(next))} />
-          {mode === 'single' && <PeriodControl period={scope.period} today={scope.today} />}
-          <GranularityControl scope={scope} />
+        <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+          <PeriodMenu scope={scope} mode={mode} period1={period1} />
+          <InsightFilters scope={scope} />
         </div>
-        {mode === 'compare' && <ComparePickers scope={scope} period1={period1} />}
-        <InsightFilters scope={scope} />
         <p className="text-sm text-fg-muted" data-period-line="">
           {mode === 'compare' ? `Summary compares the two periods, and Models each model's tokens per run in them; every other chart shows Period 2: ${period.replace(/^\w/, (c) => c.toLowerCase())}` : period}, days in your time zone and weeks from Monday.
         </p>

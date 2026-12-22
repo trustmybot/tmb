@@ -92,6 +92,12 @@ describe("the Theme menu", () => {
     expect(step("outside click")).toMatchObject({ open: "false", expanded: [], focus: "button" });
   });
 
+  test("closes once focus leaves it for the page, and leaves focus where it went", () => {
+    expect(step("open to leave").open).toBe("true");
+    expect(step("focus leaves for the page")).toMatchObject({ open: "false", expanded: [] });
+    expect(step("focus leaves for the page").focus).not.toBe("panel");
+  });
+
   test("the header's Theme button is a named glass control with aria-expanded, replacing the colour-mode toggle", async () => {
     const { AppHeader } = await import(path.join(WEB, "ui", "index.ts"));
     const html = renderToStaticMarkup(createElement(AppHeader, { home: "#/overview" }));
@@ -112,7 +118,7 @@ describe("the Theme menu's layer", () => {
     const others = [...css.matchAll(/z-index:\s*(-?\d+)/g)].map((m) => Number(m[1])).filter((z) => z !== layerZ);
     expect(others.length).toBeGreaterThan(0);
     expect(layerZ).toBeGreaterThan(Math.max(...others));
-    expect(readFileSync(path.join(WEB, "ui", "ThemeMenu.tsx"), "utf8")).toMatch(/createPortal\([\s\S]*tmb-theme-layer[\s\S]*document\.body\s*,?\s*\)/);
+    expect(readFileSync(path.join(WEB, "ui", "SettingsMenu.tsx"), "utf8")).toMatch(/createPortal\([\s\S]*tmb-theme-layer[\s\S]*document\.body\s*,?\s*\)/);
   });
 
   test("draws its tiles and their rows of choices on an opaque surface, so nothing behind reads through", () => {
@@ -165,7 +171,7 @@ describe("the page's help under the open Theme menu", () => {
   });
 
   test("keeps the close deadline as one constant derived from the close animation's duration", () => {
-    const source = readFileSync(path.join(WEB, "ui", "ThemeMenu.tsx"), "utf8");
+    const source = readFileSync(path.join(WEB, "ui", "SettingsMenu.tsx"), "utf8");
     expect(source).toMatch(/const CLOSE_S = [\d.]+;/);
     expect(source).toMatch(/export const CLOSE_DEADLINE_MS = CLOSE_S \* /);
     expect(source).toMatch(/duration: open \? [\d.]+ : CLOSE_S/);
@@ -187,7 +193,7 @@ describe("the page's help under the open Theme menu", () => {
 
   test("follows the menu's open state alone, with no position shared between the two", () => {
     expect(hidden).not.toMatch(/\d+(px|rem)|top|left|right|inset|transform/);
-    expect(readFileSync(path.join(WEB, "ui", "ThemeMenu.tsx"), "utf8")).not.toContain("tmb-page-help");
+    expect(readFileSync(path.join(WEB, "ui", "SettingsMenu.tsx"), "utf8")).not.toContain("tmb-page-help");
   });
 });
 

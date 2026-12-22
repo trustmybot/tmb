@@ -6,7 +6,7 @@ import { type FilterChoice, repoRead } from '../../shared/index.ts';
 import type { ColumnCategory, LegendEntry, Series } from '../../ui/index.ts';
 import { filterParams } from './filters.ts';
 import { bucketCell, durationWords, exactCount, GRANULARITY_NAME, measuredUnitWords, measuredWords, plural, sampleWords, shortCount } from './format.ts';
-import { BASELINE_NAMES, defaultBaseline, type InsightPeriod, PERIOD_NAMES, periodChanges, periodOf, periodParams, spanWords } from './period.ts';
+import { BASELINE_NAMES, baselineName, defaultBaseline, type InsightPeriod, PERIOD_NAMES, periodChanges, periodName, periodOf, periodParams, spanWords } from './period.ts';
 import { granularityParams } from './reads.ts';
 
 export const COMPARE_PARAM = 'compare';
@@ -34,6 +34,13 @@ export const swapChanges = (period1: InsightPeriod, period2: InsightPeriod): Rec
   ...periodChanges(period2, BASELINE_NAMES),
   ...periodChanges(period1, PERIOD_NAMES),
 });
+
+/** What the period button says while folded: "Last 30 days · by week", "Compare: last 30 days with the 30 before · by week"; no "by" until the granularity is known. */
+export function periodSummary(mode: InsightMode, period1: InsightPeriod, period2: InsightPeriod, today: string, by: Granularity | undefined): string {
+  const name = periodName(period2);
+  const chosen = mode === 'compare' ? `Compare: ${name} with ${baselineName(period1, period2, today)}` : name.replace(/^\w/, (c) => c.toUpperCase());
+  return by === undefined ? chosen : `${chosen} · by ${by}`;
+}
 
 /** The path of the compare read: Period 2 and Period 1, the time zone offset, the filters, the granularity chosen and the repo. */
 export const compareRead = (period1: InsightPeriod, period2: InsightPeriod, filters: FilterChoice, tzOffset: number, repo: string | null, by: Granularity | null = null) =>

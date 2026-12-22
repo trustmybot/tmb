@@ -28,7 +28,7 @@ const summary = await import(path.join(INSIGHTS, "summary.ts"));
 const { SummaryTiles } = await import(path.join(INSIGHTS, "SummaryCards.tsx"));
 const prompts = await import(path.join(INSIGHTS, "prompts.ts"));
 const rework = await import(path.join(INSIGHTS, "rework.ts"));
-const { ChangeCell, ComparePickers, ValueCell } = await import(path.join(INSIGHTS, "ComparePeriods.tsx"));
+const { ChangeCell, ValueCell } = await import(path.join(INSIGHTS, "ComparePeriods.tsx"));
 const ui = await import(path.join(WEB, "ui", "index.ts"));
 const { BarList, StackedBar } = ui;
 const { OutlierRuns } = await import(path.join(INSIGHTS, "TimeCards.tsx"));
@@ -1240,16 +1240,25 @@ describe("compare periods", () => {
     ]);
   });
 
-  test("the pickers: Period 1 (baseline) and Period 2, each with presets and Custom Dates under its own names, and a Swap button", () => {
-    const markup = renderToStaticMarkup(createElement(ComparePickers, { scope: { period: { preset: "30" }, filters: none, today }, period1: { preset: "custom", from: "2026-10-23", to: "2026-11-21" } }));
-    const text = textOf(markup);
-    expect(text).toContain("Period 1 (baseline)");
-    expect(text).toContain("Period 2");
-    expect(text).toContain("Swap periods");
-    expect(markup).toContain('aria-label="Period 1 (baseline)"');
-    expect(markup).toContain('aria-label="Period 2"');
-    expect(markup).toContain('name="p1_from"');
-    expect(markup).toContain('value="2026-10-23"');
+  test.each([
+    ["single", { preset: "30" }, "week", "Last 30 days · by week"],
+    ["single", { preset: "all" }, "week", "All time · by week"],
+    ["single", { preset: "custom", from: "2026-12-01", to: "2026-12-14" }, "day", "1 Dec to 14 Dec 2026 · by day"],
+    ["single", { preset: "7" }, undefined, "Last 7 days"],
+    ["compare", { preset: "30" }, "week", "Compare: last 30 days with the 30 before · by week"],
+    ["compare", { preset: "7" }, "day", "Compare: last 7 days with 23 Oct to 21 Nov 2026 · by day"],
+    ["compare", { preset: "custom", from: "2026-11-22", to: "2026-12-21" }, "day", "Compare: 22 Nov to 21 Dec 2026 with the 30 days before · by day"],
+    ["compare", { preset: "all" }, "week", "Compare: all time with 23 Oct to 21 Nov 2026 · by week"],
+  ])("the folded button in %s says %o by %s as %s", (mode, chosen, by, words) => {
+    expect(compare.periodSummary(mode, compare.baselineOf(params(""), today), chosen, today, by)).toBe(words);
+  });
+
+  test("a baseline of one day, of another length, or not just before Period 2 is named by what it is", () => {
+    const custom = (from: string, to: string) => ({ preset: "custom", from, to });
+    expect(period.baselineName(custom("2026-12-20", "2026-12-20"), custom("2026-12-21", "2026-12-21"), today)).toBe("the day before");
+    expect(period.baselineName(custom("2026-12-10", "2026-12-14"), { preset: "7" }, today)).toBe("10 Dec to 14 Dec 2026");
+    expect(period.baselineName(custom("2026-12-07", "2026-12-13"), { preset: "7" }, today)).toBe("7 Dec to 13 Dec 2026");
+    expect(period.baselineName({ preset: "all" }, { preset: "7" }, today)).toBe("all time");
   });
 });
 
