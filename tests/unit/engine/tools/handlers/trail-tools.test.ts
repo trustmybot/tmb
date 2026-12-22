@@ -158,6 +158,8 @@ describe("run_list", () => {
     store.endRun(WORKER, id, { outcome: "finished", cost: [{ ...totals, parts }] });
     expect(store.pageRuns({ limit: 1, offset: 0 }).runs[0]!.cost).toEqual([{ ...totals, parts }]);
     expect(runList(store, PLANNER, {}).runs[0]!.cost).toStrictEqual([totals]);
+    expect(store.getRun(id)!.amount).not.toBeNull();
+    expect(runList(store, PLANNER, {}).runs[0]).not.toHaveProperty("amount");
   });
 
   test("pages like issue_list", () => {

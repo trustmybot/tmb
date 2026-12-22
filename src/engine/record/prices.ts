@@ -1,7 +1,8 @@
 // The record's copy of the published price file (docs/contributing/PRICE_LIST.md): price rows and
 // exchange days, only ever added. They copy a public file, so they are not events and a rebuild
 // leaves them alone.
-import type { PriceRow } from "./amounts.ts";
+import type { Actor } from "./actor.ts";
+import { type Amount, amountOf, type PriceRow } from "./amounts.ts";
 import type { EventLog } from "./event-log.ts";
 import { type ModelUsage, runCostOf } from "./runs.ts";
 
@@ -15,6 +16,11 @@ export type PublishedPrices = { prices: PublishedPrice[]; days: ExchangeDay[] };
 export type PricesAdded = { rows: number; days: number };
 /** When the price file was last read whole and last tried, and why the last try failed; null after one that worked. */
 export type PriceCopyState = { readAt: string | null; triedAt: string | null; failure: string | null };
+
+/** An amount computed again is written by tmb on its own, after the copy that added the price. */
+const REPRICER: Actor = { kind: "tmb", source: "lifecycle" };
+/** The record kinds that hold a cost and its amount, with their tables. */
+const COSTED = { run: "runs", session: "sessions" } as const;
 
 /** The key under which `meta` keeps the PriceCopyState. */
 const PRICE_COPY_KEY = "price_copy";
@@ -87,6 +93,36 @@ export class PriceRepository {
     return rows.map(toPriceRow);
   }
 
+  /**
+   * What a cost comes to at the prices held now, to write beside it; null when it is not measured.
+   * Null too when the prices cannot be read: a missing amount must never fail a stop or a prompt.
+   */
+  amountFor(cost: unknown): Amount | null {
+    try {
+      return this.priced(runCostOf(cost));
+    } catch {
+      return null;
+    }
+  }
+
+  /** What a cost comes to at the prices held now; null when it is not measured. Throws when the prices cannot be read. */
+  priced(cost: ModelUsage[] | null): Amount | null {
+    return amountOf(cost, this.pricesOf((cost ?? []).map((usage) => usage.model)));
+  }
+
+  /** Computes again the amount of every run and session with split usage of one of `models`, and writes those that changed. */
+  private repriceUsesOf(models: ReadonlySet<string>): void {
+    for (const [kind, table] of Object.entries(COSTED) as [keyof typeof COSTED, string][]) {
+      const held = this.log.db.query(`SELECT id, cost, amount FROM ${table} WHERE instr(cost, '"parts"') > 0 ORDER BY id`).all() as { id: string; cost: string; amount: string | null }[];
+      for (const { id, cost, amount: before } of held) {
+        const usage = runCostOf(cost) ?? [];
+        if (!usage.some((each) => each.parts !== undefined && models.has(each.model))) continue;
+        const amount = this.priced(usage);
+        if (JSON.stringify(amount) !== before) this.log.update(REPRICER, kind, id, { amount });
+      }
+    }
+  }
+
   /** The exact model ids the runs and sessions used with their usage split into parts: only those can be priced. */
   usedModels(): string[] {
     const rows = this.log.db
@@ -98,7 +134,8 @@ export class PriceRepository {
 
   /**
    * Adds, in the file's order, each price of a used model and each exchange day the record does not
-   * hold. A model first used since the last copy gets its whole history.
+   * hold. A model first used since the last copy gets its whole history. The amounts that used a model
+   * with a new row are computed again, still at the prices in force when its tokens were used.
    */
   addPrices(file: PublishedPrices): PricesAdded {
     return this.log.write(() => {
@@ -106,12 +143,22 @@ export class PriceRepository {
       const addPrice = this.log.db.query(ADD_PRICE_SQL);
       const addDay = this.log.db.query("INSERT INTO exchange_rates (date, base, rates, fetched_at) VALUES (?, ?, ?, ?) ON CONFLICT (date) DO NOTHING");
       const added: PricesAdded = { rows: 0, days: 0 };
+      const repriced = new Set<string>();
       for (const price of file.prices) {
-        if (used.has(price.model)) added.rows += addPrice.run(...COLUMN_NAMES.map((column) => price[PRICE_COLUMNS[column]!])).changes;
+        if (!used.has(price.model) || addPrice.run(...COLUMN_NAMES.map((column) => price[PRICE_COLUMNS[column]!])).changes === 0) continue;
+        added.rows += 1;
+        repriced.add(price.model);
       }
+      if (repriced.size > 0) this.repriceUsesOf(repriced);
       for (const day of file.days) added.days += addDay.run(day.date, day.base, JSON.stringify(day.rates), day.fetchedAt).changes;
       return added;
     });
+  }
+
+  /** The held exchange rates of the latest day at or before `day`, a YYYY-MM-DD; null when none is held that early. */
+  exchangeRatesOn(day: string): ExchangeDay | null {
+    const row = this.log.db.query("SELECT date, base, rates, fetched_at FROM exchange_rates WHERE date <= ? ORDER BY date DESC LIMIT 1").get(day) as { date: string; base: string; rates: string; fetched_at: string } | null;
+    return row === null ? null : { date: row.date, base: row.base, rates: JSON.parse(row.rates) as Record<string, number>, fetchedAt: row.fetched_at };
   }
 
   /** How the last copy went; every field is null before the first try. */

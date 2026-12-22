@@ -24,6 +24,7 @@ import {
   type SettingChange,
   SettingChangeRepository,
 } from "./audit.ts";
+import { type CostAmounts, costAmounts, type CostPeriod } from "./cost-amounts.ts";
 import { type Doc, type DocChanges, DocRepository, type NewDoc } from "./docs.ts";
 import { type EntryDetail, EventLog } from "./event-log.ts";
 import { type Extension, type ExtensionFilter, ExtensionRepository, type NewExtensionInstall } from "./extensions.ts";
@@ -43,7 +44,7 @@ import {
   type SearchHit,
 } from "./issues.ts";
 import { MirrorRepository, type PublishedIssue } from "./mirror.ts";
-import { PriceRepository } from "./prices.ts";
+import { type ExchangeDay, PriceRepository } from "./prices.ts";
 import { type UngatedPullRequest, ungatedMergedPullRequests } from "./pull-requests.ts";
 import { findRepoIdOfName, recordRepoRoot, renameRepoRow, repoIdOfName, repoRootOfName } from "./repos.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
@@ -56,6 +57,7 @@ import { type ClosedTaskCommit, type NewTask, type Task, type TaskChanges, TaskR
 
 export type { EntryDetail } from "./event-log.ts";
 export * from "./audit.ts";
+export * from "./cost-amounts.ts";
 export * from "./docs.ts";
 export * from "./extensions.ts";
 export * from "./features.ts";
@@ -103,20 +105,20 @@ export class Store {
   /** Use openStore; it checks the file and its schema version first. */
   constructor(private readonly db: Database) {
     this.log = new EventLog(db);
+    this.prices = new PriceRepository(this.log);
     this.issues = new IssueRepository(this.log);
     this.tasks = new TaskRepository(this.log);
     this.features = new FeatureRepository(this.log);
-    this.runs = new RunRepository(this.log);
+    this.runs = new RunRepository(this.log, this.prices);
     this.reviews = new ReviewRepository(this.log);
     this.settingChanges = new SettingChangeRepository(this.log);
     this.roleChanges = new RoleChangeRepository(this.log);
     this.projectRoles = new ProjectRoleRepository(this.log);
     this.audit = new AuditRepository(this.log);
     this.mirror = new MirrorRepository(this.log);
-    this.sessions = new SessionRepository(this.log);
+    this.sessions = new SessionRepository(this.log, this.prices);
     this.docs = new DocRepository(this.log);
     this.extensions = new ExtensionRepository(this.log);
-    this.prices = new PriceRepository(this.log);
   }
 
   close(): void {
@@ -313,6 +315,12 @@ export class Store {
   endCheckRun(actor: Actor, id: string, end: CheckRunEnd): void { this.runs.endCheckRun(actor, id, end); }
   listCheckRuns(taskId: string): CheckRun[] { return this.runs.listCheckRuns(taskId); }
   unendedCheckRuns(): CheckRun[] { return this.runs.unendedCheckRuns(); }
+
+  // --- what runs and sessions cost ------------------------------------------------------
+
+  /** Every priced line and every gap of the period: a sum over lines is only whole when no gap falls in it (cost-amounts.ts). */
+  costAmounts(filter: CostPeriod = {}): CostAmounts { return costAmounts(this.log, this.prices, filter); }
+  exchangeRatesOn(day: string): ExchangeDay | null { return this.prices.exchangeRatesOn(day); }
 
   // --- reviews, waivers and review marks ------------------------------------------------
 

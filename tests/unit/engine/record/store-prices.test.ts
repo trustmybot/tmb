@@ -137,8 +137,9 @@ test("a v43 record opens at v44 with every row and event kept, and a rebuild lea
 
   s.prices.addPrices({ prices: [price(), price({ model: "b" })], days: [day("2026-12-18")] });
   const copied = peek((now) => [allPrices(now), allDays(now)]);
+  const priced = peek(snapshot);
   s.rebuildProjections();
-  expect(peek(snapshot)).toEqual(upgraded);
+  expect(peek(snapshot)).toEqual(priced);
   expect(peek((now) => [allPrices(now), allDays(now)])).toEqual(copied);
   expect(copied.map((rows) => rows.length)).toEqual([2, 1]);
 

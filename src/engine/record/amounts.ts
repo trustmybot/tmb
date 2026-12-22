@@ -32,6 +32,31 @@ export type MissingAmount = { model: string; day?: string; why: "not_split" | "b
 /** What a cost's tokens cost, by day then model. A total of `lines` is complete only when `missing` is empty; otherwise it leaves out the tokens `missing` names. */
 export type Amount = { lines: AmountLine[]; missing: MissingAmount[] };
 
+const isTextOrNone = (value: unknown): boolean => value === undefined || typeof value === "string";
+
+function isAmountLine(value: unknown): value is AmountLine {
+  if (typeof value !== "object" || value === null) return false;
+  const { model, day, currency, low, high, prices } = value as Record<string, unknown>;
+  return [model, day, currency].every((text) => typeof text === "string") && [low, high].every(Number.isFinite) && Array.isArray(prices) && prices.every(Number.isInteger);
+}
+
+function isMissingAmount(value: unknown): value is MissingAmount {
+  if (typeof value !== "object" || value === null) return false;
+  const { model, day, why } = value as Record<string, unknown>;
+  return typeof model === "string" && isTextOrNone(day) && ["not_split", "before_first_price", "no_price"].includes(why as string);
+}
+
+/** An `amount` column's text read back; null for null and for any text that is not an amount. */
+export function storedAmountOf(text: string | null): Amount | null {
+  if (text === null) return null;
+  try {
+    const { lines, missing } = JSON.parse(text) as Record<string, unknown>;
+    return Array.isArray(lines) && lines.every(isAmountLine) && Array.isArray(missing) && missing.every(isMissingAmount) ? { lines, missing } : null;
+  } catch {
+    return null;
+  }
+}
+
 type ListedRow = PriceRow & { amount: number };
 /** Tokens of one kind; `cacheTtls` holds the lifetimes whose rows may price them, and undefined is any. */
 type Count = { kind: PriceRow["kind"]; tokens: number; cacheTtls?: readonly (string | null)[] };

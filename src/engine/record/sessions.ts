@@ -3,6 +3,8 @@
 // of an ended session clears its end, so the row stays one across a compaction and a resume.
 import { newId, version } from "../platform/index.ts";
 import type { Actor } from "./actor.ts";
+import { type Amount, storedAmountOf } from "./amounts.ts";
+import type { PriceRepository } from "./prices.ts";
 import { type ModelUsage, runCostOf } from "./runs.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 
@@ -19,6 +21,8 @@ export type Session = {
   endedAt: string | null;
   /** The main agent's cumulative tokens per model, or null until usage is read. */
   cost: ModelUsage[] | null;
+  /** What `cost` comes to at the vendors' list prices, an estimate that leaves out the session's runs; null until usage is read, or when not priced yet. */
+  amount: Amount | null;
   tmbVersion: string;
   createdBy: Actor;
   createdAt: string;
@@ -34,6 +38,7 @@ type SessionRow = {
   started_at: string;
   ended_at: string | null;
   cost: string | null;
+  amount: string | null;
   tmb_version: string;
   created_by: string;
   created_at: string;
@@ -50,6 +55,7 @@ function toSession(row: SessionRow): Session {
     startedAt: row.started_at,
     endedAt: row.ended_at,
     cost: runCostOf(row.cost),
+    amount: storedAmountOf(row.amount),
     tmbVersion: row.tmb_version,
     createdBy: actorOf(row.created_by),
     createdAt: row.created_at,
@@ -125,7 +131,7 @@ function legacyCodexBaseline(previous: ModelUsage[] | null, measured: ModelUsage
 }
 
 export class SessionRepository {
-  constructor(private readonly log: EventLog) {}
+  constructor(private readonly log: EventLog, private readonly prices: PriceRepository) {}
 
   /**
    * The session's id: its row is made on first sight, started now by this tmb, and an ended one is
@@ -152,7 +158,7 @@ export class SessionRepository {
     });
   }
 
-  /** Record a cumulative reading and optionally end the session under the same write lock. */
+  /** Record a cumulative reading with its amount, and optionally end the session under the same write lock. */
   recordUsage(host: string, hostSessionId: string, cost: ModelUsage[] | null | undefined, end = false): boolean {
     return this.log.transaction(() => {
       const held = this.sessionOf(host, hostSessionId);
@@ -167,7 +173,7 @@ export class SessionRepository {
       if (!ending && merged.delta.length === 0 && baseline === null) return false;
       this.log.update(sessionActor(held), "session", held.id, {
         ...(ending ? { ended_at: nowIso() } : {}),
-        ...(baseline !== null || merged.delta.length > 0 ? { cost: merged.cost } : {}),
+        ...(baseline !== null || merged.delta.length > 0 ? { cost: merged.cost, amount: this.prices.amountFor(merged.cost) } : {}),
         ...(merged.delta.length > 0 ? { usage_delta: merged.delta } : {}),
       });
       return true;
