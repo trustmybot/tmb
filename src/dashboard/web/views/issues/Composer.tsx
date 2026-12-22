@@ -3,9 +3,17 @@ import { IssueClosedIcon, IssueReopenedIcon } from '@primer/octicons-react';
 import { useIssueWrite } from '../../api/index.ts';
 import { Markdown, Button } from '../../ui/index.ts';
 import { FIELD } from '../../shared/index.ts';
+import { SegmentedControl } from '../code/index.ts';
 import { WriteError } from './WriteError.tsx';
 
 type Tab = 'write' | 'preview';
+type Kind = 'note' | 'decision';
+
+const KIND_LABEL = 'Record as';
+const KINDS: readonly { value: Kind; label: string }[] = [
+  { value: 'note', label: 'Note' },
+  { value: 'decision', label: 'Decision' },
+];
 
 function ComposerTab({ tab, current, onSelect }: { tab: Tab; current: Tab; onSelect: (tab: Tab) => void }) {
   const selected = tab === current;
@@ -27,7 +35,7 @@ function ComposerTab({ tab, current, onSelect }: { tab: Tab; current: Tab; onSel
 export function Composer({ id, open, updatedAt }: { id: string; open: boolean; updatedAt: string }) {
   const [text, setText] = useState('');
   const [tab, setTab] = useState<Tab>('write');
-  const [kind, setKind] = useState<'note' | 'decision'>('note');
+  const [kind, setKind] = useState<Kind>('note');
   const comment = useIssueWrite(id, 'comment');
   const close = useIssueWrite(id, 'close');
   const reopen = useIssueWrite(id, 'reopen');
@@ -61,13 +69,10 @@ export function Composer({ id, open, updatedAt }: { id: string; open: boolean; u
         <WriteError error={close.error} />
         <WriteError error={reopen.error} />
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <label className="mr-auto flex items-center gap-2 text-sm text-fg-muted">
-            Record as
-            <select aria-label="Entry kind" className={`${FIELD} w-auto py-1`} value={kind} onChange={(e) => setKind(e.target.value as 'note' | 'decision')}>
-              <option value="note">Note</option>
-              <option value="decision">Decision</option>
-            </select>
-          </label>
+          <div className="mr-auto flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm text-fg-muted">
+            <span aria-hidden="true" className="whitespace-nowrap">{KIND_LABEL}</span>
+            <SegmentedControl label={KIND_LABEL} segments={KINDS} value={kind} onChange={setKind} />
+          </div>
           {open && (
             <Button
               leadingVisual={IssueClosedIcon}

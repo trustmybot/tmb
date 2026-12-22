@@ -18,11 +18,38 @@ export interface FilterField {
   name?: (value: string) => string;
   /** Offers the rows that hold no value under this name, such as "No milestone". */
   noneLabel?: string;
+  /** Whether the field applies to a row, every row when left out. A row it does not apply to is counted under no option, not even `noneLabel`. */
+  appliesTo?: (row: Row) => boolean;
   /** The order its values are listed in; most rows first when left out. */
   order?: readonly string[];
   /** Chosen while the address names none of this field's values. */
   defaults?: readonly string[];
 }
+
+/** One number a list filters by: the rows whose number is strictly above the whole number typed, kept in the address under `key` as typed. */
+export interface NumberField {
+  kind: 'number';
+  key: string;
+  label: string;
+  icon: Icon;
+  number: (row: Row) => number | null;
+}
+
+/** One field a list's tabs choose by: always exactly one of `order`, whose first is the tab an address that names none opens. */
+export interface TabField extends FilterField {
+  order: readonly [string, ...string[]];
+}
+
+export type ListField = FilterField | NumberField;
+
+export const isNumberField = (field: ListField): field is NumberField => 'kind' in field;
+
+/** A typed whole number 0 or above in its shortest digits, or null when the text is anything else. */
+const wholeNumber = (text: string): string | null => /^0*(\d+)$/.exec(text.trim())?.[1] ?? null;
+
+/** Why a typed number filters nothing, in words, or null when it is empty or a whole number 0 or above. */
+export const numberRefusal = (text: string): string | null =>
+  text.trim() === '' || wholeNumber(text) !== null ? null : 'Type a whole number, 0 or above. This filter is not applied.';
 
 /** A field's values from a row's own text column: none when it is empty. */
 export const textValues = (key: string) => (row: Row) => (row[key] === null || row[key] === undefined || row[key] === '' ? [] : [String(row[key])]);
@@ -47,44 +74,77 @@ export interface FacetOption {
   count: number;
 }
 
-export const valueName = (field: FilterField, value: string) => (value === NO_VALUE ? (field.noneLabel ?? `No ${field.label.toLowerCase()}`) : (field.name?.(value) ?? value));
+export function valueName(field: ListField, value: string): string {
+  if (isNumberField(field)) return `more than ${value}`;
+  return value === NO_VALUE ? (field.noneLabel ?? `No ${field.label.toLowerCase()}`) : (field.name?.(value) ?? value);
+}
 
-export function chosenValues(params: URLSearchParams, field: FilterField): string[] {
+export function chosenValues(params: URLSearchParams, field: ListField): string[] {
+  if (isNumberField(field)) {
+    const above = wholeNumber(params.get(field.key) ?? '');
+    return above === null ? [] : [above];
+  }
   const named = params.getAll(field.key).filter((v) => v !== '');
   if (named.includes(ANY_VALUE)) return [];
   return named.length > 0 ? [...new Set(named)] : [...(field.defaults ?? [])];
 }
 
-export const readChoice = (params: URLSearchParams, fields: readonly FilterField[]): FilterChoice =>
+/** The tab the address opens: the first one when it names none of them. */
+export function chosenTab(params: URLSearchParams, tabs: TabField): string {
+  const named = params.getAll(tabs.key);
+  return tabs.order.find((v) => named.includes(v)) ?? tabs.order[0];
+}
+
+/** Each tab with how many rows it holds under every filter in force. */
+export function tabCounts(rows: readonly Row[], fields: readonly ListField[], choice: FilterChoice, tabs: TabField): FacetOption[] {
+  const filtered = applyFilters(rows, fields, choice, tabs.key);
+  return tabs.order.map((value) => ({ value, name: valueName(tabs, value), count: filtered.filter((row) => tabs.values(row).includes(value)).length }));
+}
+
+export const readChoice = (params: URLSearchParams, fields: readonly ListField[]): FilterChoice =>
   Object.fromEntries(fields.map((f) => [f.key, chosenValues(params, f)]));
 
 /** What the address holds for `field` once `values` are chosen: nothing when they are its defaults. */
-export function paramValues(field: FilterField, values: readonly string[]): string[] {
+export function paramValues(field: ListField, values: readonly string[]): string[] {
+  if (isNumberField(field)) return [...values];
   const defaults = field.defaults ?? [];
   const same = values.length === defaults.length && values.every((v) => defaults.includes(v));
   if (same) return [];
   return values.length === 0 ? [ANY_VALUE] : [...values];
 }
 
-function holds(row: Row, field: FilterField, chosen: readonly string[]): boolean {
+const applies = (field: FilterField, row: Row) => field.appliesTo?.(row) ?? true;
+
+function holds(row: Row, field: ListField, chosen: readonly string[]): boolean {
   if (chosen.length === 0) return true;
+  if (isNumberField(field)) {
+    const n = field.number(row);
+    return n !== null && n > Number(chosen[0]);
+  }
+  if (!applies(field, row)) return false;
   const values = field.values(row);
   const has = (v: string) => (v === NO_VALUE ? values.length === 0 : values.includes(v));
   return field.multi ? chosen.every(has) : chosen.some(has);
 }
 
 /** The rows that hold what is chosen in every field, but `except`. */
-export const applyFilters = (rows: readonly Row[], fields: readonly FilterField[], choice: FilterChoice, except?: string): Row[] =>
+export const applyFilters = (rows: readonly Row[], fields: readonly ListField[], choice: FilterChoice, except?: string): Row[] =>
   rows.filter((row) => fields.every((f) => f.key === except || holds(row, f, choice[f.key] ?? [])));
+
+const NAMES = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+
+/** Orders a menu's options by name: A to Z, case ignored, numbers by their value, and the no-value option last. */
+export const byOptionName = (a: FacetOption, b: FacetOption) => Number(a.value === NO_VALUE) - Number(b.value === NO_VALUE) || NAMES.compare(a.name, b.name);
 
 /**
  * The values `field` offers: each one any row holds, and any chosen, with how many rows hold it
  * under the other fields' filters.
  */
-export function facetOptions(rows: readonly Row[], fields: readonly FilterField[], choice: FilterChoice, field: FilterField): FacetOption[] {
+export function facetOptions(rows: readonly Row[], fields: readonly ListField[], choice: FilterChoice, field: FilterField): FacetOption[] {
   const scoped = applyFilters(rows, fields, choice, field.key);
   const counts = new Map<string, number>();
   const note = (row: Row, n: number) => {
+    if (!applies(field, row)) return;
     const values = field.values(row);
     for (const v of values.length === 0 && field.noneLabel ? [NO_VALUE] : new Set(values)) counts.set(v, (counts.get(v) ?? 0) + n);
   };

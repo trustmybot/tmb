@@ -1,7 +1,7 @@
 // The Insights page's numbers (dashboard-charts-design, "Server"): nearest-rank percentiles, the
 // histogram buckets, the period's days and its parser, the filters, and the top tools, computed in one place on the server.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { CHANGE_THRESHOLDS, COMPARE_MEASURES, daysBetween, FILTER_NONE, measureChange, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, parseFilters, parsePeriod, passesFilters, PeriodError, percentile, spreadOf, topWithOther } from "../../../src/dashboard/record/insights.ts";
+import { backlogOf, CHANGE_THRESHOLDS, COMPARE_MEASURES, comparedChange, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, MIN_SAMPLE, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, timeBuckets, topWithOther, upperFarFence, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -64,6 +64,78 @@ describe("spreadOf", () => {
     const spread = spreadOf([2, 2, 8, 4], 1);
     expect(spread).toMatchObject({ count: 4, p50: 2, p95: 8, max: 8, notMeasured: 1 });
     expect(spread.buckets.reduce((n, b) => n + b.count, 0)).toBe(4);
+  });
+});
+
+describe("durations: the median, the 90th percentile and the runs far above the rest", () => {
+  const MINUTE = 60_000;
+  const run = (minutes: number, i: number) => ({ runId: `run${String(i).padStart(2, "0")}`, taskId: null, taskTitle: null, startedAt: "2026-12-14T00:00:00.000Z", durationMs: minutes * MINUTE });
+  const spreadOfMinutes = (...minutes: number[]) => durationSpreadOf(minutes.map(run), 0);
+
+  test("the fence is the third quartile plus three interquartile ranges, by nearest rank", () => {
+    expect(OUTLIER_FENCE).toBe(3);
+    expect(upperFarFence([1, 2, 3, 4, 5, 6, 7, 8])).toBe(6 + 3 * (6 - 2));
+    expect(upperFarFence([])).toBeNull();
+  });
+
+  test("one run of 7 days is listed apart and left out of the buckets, and stays in the median and p90", () => {
+    const week = 7 * 24 * 60;
+    const spread = spreadOfMinutes(5, 6, 7, 7, 8, 9, 10, week);
+    expect(spread).toMatchObject({ count: 8, p50: 7 * MINUTE, p90: week * MINUTE, outlierCount: 1 });
+    expect(spread.outliers.map((r) => r.durationMs)).toEqual([week * MINUTE]);
+    expect(spread.buckets.at(-1)!.to).toBe(10 * MINUTE);
+    expect(spread.buckets.reduce((n, b) => n + b.count, 0)).toBe(7);
+  });
+
+  test("a run exactly on the fence is no outlier; one above it is", () => {
+    const base = [1, 2, 3, 4, 5, 6, 7];
+    const fence = upperFarFence([...base, 18])!;
+    expect(fence).toBe(18);
+    expect(spreadOfMinutes(...base, fence).outlierCount).toBe(0);
+    expect(spreadOfMinutes(...base, fence + 1).outlierCount).toBe(1);
+  });
+
+  test("past the list's limit only the longest are named, longest first, and all are counted", () => {
+    const outliers = [1000, 3000, 2000, 6000, 5000, 4000, 7000];
+    const spread = spreadOfMinutes(...Array.from({ length: 40 }, (_, i) => 5 + (i % 4)), ...outliers);
+    expect(spread.outliers).toHaveLength(OUTLIER_LIST_LIMIT);
+    expect(spread.outliers.map((r) => r.durationMs / MINUTE)).toEqual([7000, 6000, 5000, 4000, 3000]);
+    expect(spread.outlierCount).toBe(7);
+  });
+
+  test("no ended run has no median, no fence and nothing listed", () => {
+    expect(durationSpreadOf([], 3)).toEqual({ count: 0, p50: null, p90: null, fence: null, buckets: [], outliers: [], outlierCount: 0, notMeasured: 3 });
+  });
+});
+
+describe("Week or Day", () => {
+  test("a period of more than 14 days is by the week, 14 days or fewer by the day", () => {
+    expect(WEEK_DEFAULT_OVER_DAYS).toBe(14);
+    expect(defaultGranularity(14)).toBe("day");
+    expect(defaultGranularity(15)).toBe("week");
+  });
+
+  test("by names week or day; none leaves it to the period, anything else is refused", () => {
+    expect(parseGranularity("week")).toBe("week");
+    expect(parseGranularity("day")).toBe("day");
+    expect(parseGranularity(null)).toBeNull();
+    expect(() => parseGranularity("hour")).toThrow(PeriodError);
+  });
+
+  test("weeks start on Monday, across a year, and one cut short by either edge is partial", () => {
+    // 2025-12-26 is a Friday and 2026-01-06 a Tuesday.
+    expect(timeBuckets(daysBetween("2025-12-26", "2026-01-06"), "week")).toEqual([
+      { from: "2025-12-26", to: "2025-12-28", partial: true },
+      { from: "2025-12-29", to: "2026-01-04", partial: false },
+      { from: "2026-01-05", to: "2026-01-06", partial: true },
+    ]);
+  });
+
+  test("by the day, each day is a whole bucket", () => {
+    expect(timeBuckets(["2026-12-20", "2026-12-21"], "day")).toEqual([
+      { from: "2026-12-20", to: "2026-12-20", partial: false },
+      { from: "2026-12-21", to: "2026-12-21", partial: false },
+    ]);
   });
 });
 
@@ -144,6 +216,25 @@ describe("the filters", () => {
     expect(passesFilters({ role: "worker", model: "a", effort: "high" }, filters)).toBe(false);
     expect(passesFilters({ role: "reviewer", model: "a", effort: null }, filters, "role")).toBe(true);
   });
+
+  test("a session passes by its role and any of its models, one with no measured model as naming none, and never under an effort filter", () => {
+    const session = { role: "planner", models: ["a", "b"] };
+    const chosen = (over: object) => ({ role: [], model: [], effort: [], ...over });
+    expect(sessionPassesFilters(session, chosen({}))).toBe(true);
+    expect(sessionPassesFilters(session, chosen({ role: ["planner"], model: ["b", "c"] }))).toBe(true);
+    expect(sessionPassesFilters(session, chosen({ role: ["worker"] }))).toBe(false);
+    expect(sessionPassesFilters(session, chosen({ role: ["worker"] }), "role")).toBe(true);
+    expect(sessionPassesFilters(session, chosen({ model: [null] }))).toBe(false);
+    expect(sessionPassesFilters({ role: "planner", models: [] }, chosen({ model: [null] }))).toBe(true);
+    for (const effort of [["high"], [null]]) expect(sessionPassesFilters(session, chosen({ effort }))).toBe(false);
+  });
+
+  test("a read leaves main sessions out for a repo, for an effort filter, and for no other filter", () => {
+    const filters = { role: ["worker"], model: ["a"], effort: [] };
+    expect(sessionsLeftOut({ filters })).toEqual([]);
+    expect(sessionsLeftOut({ repo: "shop", filters })).toEqual(["repo"]);
+    expect(sessionsLeftOut({ repo: "shop", filters: { ...filters, effort: [null] } })).toEqual(["repo", "effort"]);
+  });
 });
 
 describe("topWithOther", () => {
@@ -183,7 +274,8 @@ describe("compare periods", () => {
     expect(byKey.agentRuns).toMatchObject({ unit: "count", better: "none" });
     expect(byKey.closedTasks).toMatchObject({ unit: "count", better: "none" });
     expect(byKey.medianRunDurationMs).toMatchObject({ unit: "duration", better: "lower" });
-    expect(COMPARE_MEASURES).toHaveLength(12);
+    expect(COMPARE_MEASURES.map((m) => m.key).slice(0, 5)).toEqual(["outputTokens", "inputTokens", "cacheReadTokens", "cacheWriteTokens", "totalTokens"]);
+    expect(COMPARE_MEASURES).toHaveLength(13);
     expect(CHANGE_THRESHOLDS).toEqual({ percent: 5, points: 1 });
   });
 
@@ -230,6 +322,16 @@ describe("compare periods", () => {
     expect(measureChange(tokens, 40, null)).toEqual({ kind: "no_data" });
   });
 
+  test("a change is called only when both periods rest on MIN_SAMPLE rows; else it names both counts", () => {
+    expect(MIN_SAMPLE).toBe(10);
+    const on = (value: number | null, basis: number) => ({ value, basis });
+    expect(comparedChange(tokens, on(100, 10), on(80, 10))).toMatchObject({ kind: "change", word: "better" });
+    expect(comparedChange(tokens, on(100, 9), on(80, 10))).toEqual({ kind: "too_few", before: 9, after: 10 });
+    expect(comparedChange(tokens, on(100, 10), on(80, 9))).toEqual({ kind: "too_few", before: 10, after: 9 });
+    expect(comparedChange(tokens, on(null, 0), on(80, 12))).toEqual({ kind: "too_few", before: 0, after: 12 });
+    expect(comparedChange(tokens, on(0, 10), on(80, 12))).toEqual({ kind: "no_baseline" });
+  });
+
   test("Period 1 is parsed as any period, the 30 days before the last 30 when none is named", () => {
     const today = "2026-12-21";
     expect(parseBaselinePeriod({ days: null, from: null, to: null }, today)).toEqual({ from: "2026-10-23", to: "2026-11-21" });
@@ -243,5 +345,45 @@ describe("compare periods", () => {
     expect(periodOverlap({ from: "2026-12-01", to: "2026-12-10" }, { from: "2026-12-08", to: "2026-12-20" })).toEqual({ from: "2026-12-08", to: "2026-12-10" });
     expect(periodOverlap({ from: "2026-12-01", to: "2026-12-10" }, { from: "2026-12-10", to: "2026-12-20" })).toEqual({ from: "2026-12-10", to: "2026-12-10" });
     expect(periodOverlap({ from: "2026-12-01", to: "2026-12-09" }, { from: "2026-12-10", to: "2026-12-20" })).toBeNull();
+  });
+});
+
+describe("a failed check run's cause", () => {
+  test.each([
+    ["/bin/bash: tsc: command not found"],
+    ["sh: 1: tsc: not found"],
+    ["a.ts(3,90): error TS2307: Cannot find module '@visx/scale' or its corresponding type declarations."],
+    ["error: Cannot find package 'lucide-react' from '/repo/a.ts'"],
+    ["ModuleNotFoundError: No module named 'pytest'"],
+  ])("%s is a setup failure", (output) => expect(isSetupFailure([output])).toBe(true));
+
+  test("a relative import that does not resolve, any other output, no output and no failed command are not", () => {
+    for (const outputs of [["Cannot find module './missing.ts'"], [" 1 fail"], [""], []]) expect(isSetupFailure(outputs)).toBe(false);
+  });
+
+  test("every failed command must have failed on setup", () => {
+    expect(isSetupFailure(["tsc: command not found", " 1 fail"])).toBe(false);
+  });
+});
+
+test("a list holds up to its limit and counts the rest", () => {
+  const rows = Array.from({ length: OUTLIER_LIST_LIMIT + 2 }, (_, i) => i);
+  expect(listed(rows)).toEqual({ rows: rows.slice(0, OUTLIER_LIST_LIMIT), more: 2 });
+  expect(listed(rows.slice(0, OUTLIER_LIST_LIMIT)).more).toBe(0);
+  expect(listed([])).toEqual({ rows: [], more: 0 });
+});
+
+describe("the backlog", () => {
+  const days = timeBuckets(["2026-12-19", "2026-12-20", "2026-12-21"], "day");
+
+  test("an issue opened before the period is open in it, and a reopened one is opened again", () => {
+    const opened = [{ day: "2026-12-01", state: "open" }] as const;
+    const reopened = [{ day: "2026-12-10", state: "open" }, { day: "2026-12-19", state: "closed" }, { day: "2026-12-21", state: "open" }] as const;
+    expect(backlogOf([opened, reopened], days, "2026-12-01").map((b) => [b.opened, b.closed, b.open])).toEqual([[0, 1, 1], [0, 0, 1], [1, 0, 2]]);
+  });
+
+  test("a bucket that ended before the record held an issue is not measured; the one it began in is", () => {
+    expect(backlogOf([[{ day: "2026-12-01", state: "open" }]], days, "2026-12-20").map((b) => b.open)).toEqual([null, 1, 1]);
+    expect(backlogOf([], days, null).map((b) => b.open)).toEqual([null, null, null]);
   });
 });

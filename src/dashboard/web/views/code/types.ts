@@ -50,8 +50,9 @@ export type FileData = Base & {
   edges: { from: number; to: number; count: number }[];
 };
 
-/** The kinds of a proven edge between two files. */
-export type FileEdgeKind = 'calls' | 'imports' | 'runs' | 'sources' | 'instantiates';
+/** The kinds of a proven edge between two files: the code graph package's call edges and imports, which file-graph.test.ts holds this list to. */
+export const FILE_EDGE_KINDS = ['calls', 'imports', 'runs', 'sources', 'instantiates', 'references'] as const;
+export type FileEdgeKind = (typeof FILE_EDGE_KINDS)[number];
 /** Every file of the repo with its main area as its purpose ('' when none), and the edges between files; `src` and `dst` index `files`. */
 export type FileGraph = Base & {
   files: { path: string; purpose: string }[];

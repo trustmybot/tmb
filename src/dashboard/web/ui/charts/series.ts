@@ -45,19 +45,31 @@ export interface SeriesLook {
   key: string;
   label: string;
   pattern: SeriesPattern;
+  /** How many times its usual size the pattern is drawn, over 1 only past the last pattern. */
+  scale: number;
   colour: string;
   tone?: ChartTone;
   icon?: StatusIcon;
 }
 
-/** The look of the series at `index` in its chart: up to MAX_LEGEND_ENTRIES series, each takes a pattern no other series of the chart has, a status series too. */
+/** The patterns that look different when drawn larger: a solid fill and an outline do not. */
+const SCALING_PATTERNS = SERIES_PATTERNS.filter((pattern) => pattern !== 'solid' && pattern !== 'outline');
+
+/** The fill of the series at `index`: each pattern once, then the scaling ones again at twice their size, three times, and so on, so no two series share a fill. */
+function seriesFill(index: number): Pick<SeriesLook, 'pattern' | 'scale'> {
+  if (index < SERIES_PATTERNS.length) return { pattern: SERIES_PATTERNS[index]!, scale: 1 };
+  const past = index - SERIES_PATTERNS.length;
+  return { pattern: SCALING_PATTERNS[past % SCALING_PATTERNS.length]!, scale: 2 + Math.floor(past / SCALING_PATTERNS.length) };
+}
+
+/** The look of the series at `index` in its chart: a fill no other series of the chart has, a status series too. */
 export function seriesLook(series: Series, index: number): SeriesLook {
-  const pattern = SERIES_PATTERNS[index % SERIES_PATTERNS.length]!;
+  const fill = seriesFill(index);
   if (series.kind === 'status') {
-    return { key: series.key, label: series.word, pattern, colour: `var(--tone-${series.tone})`, tone: series.tone, icon: series.icon };
+    return { key: series.key, label: series.word, ...fill, colour: `var(--tone-${series.tone})`, tone: series.tone, icon: series.icon };
   }
   const colour = series.other ? OTHER_COLOUR : ORDINARY_COLOURS[index % ORDINARY_COLOURS.length]!;
-  return { key: series.key, label: series.label, pattern, colour };
+  return { key: series.key, label: series.label, ...fill, colour };
 }
 
 export const seriesLooks = (series: readonly Series[]) => series.map(seriesLook);

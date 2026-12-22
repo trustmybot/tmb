@@ -1,4 +1,5 @@
-import { IssueOpenedIcon, MilestoneIcon, PeopleIcon, TagIcon, TasklistIcon, TypographyIcon, FlameIcon } from '@primer/octicons-react';
+import type { ReactNode } from 'react';
+import { IssueOpenedIcon, MilestoneIcon, PeopleIcon, PersonIcon, TagIcon, TasklistIcon, TypographyIcon, FlameIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
 import {
   applyFilters,
@@ -8,10 +9,14 @@ import {
   FilterBar,
   FilteredEmpty,
   type FilterField,
+  goQuery,
   hrefFor,
   listValues,
   matchesSearch,
+  paramValues,
   statusLook,
+  type TabField,
+  tabCounts,
   type TableSort,
   textValues,
   time,
@@ -21,14 +26,17 @@ import {
   type TablePins,
   useListQuery,
 } from '../../shared/index.ts';
-import { Label } from '../../ui/index.ts';
+import { Label, ProgressBar } from '../../ui/index.ts';
+import { SegmentedControl } from '../code/index.ts';
 
 // The engine's ISSUE_STATUSES, in its order: the dashboard's web code may not import the engine (a test keeps the two equal).
 export const ISSUE_STATUS_ORDER = ['draft', 'backlog', 'todo', 'in_progress', 'in_review', 'done', 'not_planned', 'duplicate'] as const;
 
-const PRIORITIES = ['urgent', 'high', 'medium', 'low'] as const;
+export const PRIORITIES = ['urgent', 'high', 'medium', 'low'] as const;
 
-const capitalized = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
+export const capitalized = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
+
+export const ISSUE_TABS: TabField = { key: 'state', label: 'State', icon: IssueOpenedIcon, values: textValues('state'), name: capitalized, order: ['open', 'closed'], defaults: ['open'] };
 
 const words = (v: string) => capitalized(v.replace(/_/g, ' '));
 
@@ -36,12 +44,12 @@ const words = (v: string) => capitalized(v.replace(/_/g, ' '));
 const shownStatus = (r: Row) => String(r['status'] || (r['state'] === 'open' ? 'open' : 'closed'));
 
 export const ISSUE_FILTERS: readonly FilterField[] = [
-  { key: 'state', label: 'State', icon: IssueOpenedIcon, values: textValues('state'), name: capitalized, order: ['open', 'closed'], defaults: ['open'] },
   { key: 'status', label: 'Status', icon: IssueOpenedIcon, values: textValues('status'), name: words, order: ISSUE_STATUS_ORDER, noneLabel: 'No status' },
+  { key: 'author', label: 'Author', icon: PersonIcon, values: textValues('author') },
   { key: 'milestone', label: 'Milestone', icon: MilestoneIcon, values: textValues('milestone'), noneLabel: 'No milestone' },
   { key: 'type', label: 'Type', icon: TypographyIcon, values: textValues('type'), noneLabel: 'No type' },
   { key: 'label', label: 'Label', icon: TagIcon, values: listValues('labels'), multi: true, noneLabel: 'No labels' },
-  { key: 'assignee', label: 'Assignee', icon: PeopleIcon, values: listValues('assignees'), multi: true, noneLabel: 'No assignee' },
+  { key: 'assignee', label: 'Assignee', icon: PeopleIcon, values: listValues('assignees'), multi: true, noneLabel: 'No one' },
   { key: 'priority', label: 'Priority', icon: FlameIcon, values: textValues('priority'), name: capitalized, order: PRIORITIES, noneLabel: 'No priority' },
 ];
 
@@ -79,18 +87,36 @@ function StateCell({ issue }: { issue: Row }) {
   );
 }
 
+function SubIssues({ issue }: { issue: Row }) {
+  const total = Number(issue['sub_issue_count'] ?? 0);
+  if (total === 0) return null;
+  const closed = Number(issue['sub_issues_closed'] ?? 0);
+  const words = `${closed} of ${total} sub-issues closed`;
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-fg-muted tabular-nums" title={words} data-sub-issues="">
+      <span aria-hidden="true">
+        {closed}/{total}
+      </span>
+      <ProgressBar value={closed} max={total} label={words} fill={`${toneClass(statusLook('closed').tone)} bg-(--tone)`} className="h-2! w-12" />
+    </span>
+  );
+}
+
 const COLUMNS: Column[] = [
   { key: 'priority', header: 'Priority', sortValue: priorityRank, cell: (r) => muted(r['priority'] ? capitalized(String(r['priority'])) : null) },
-  { key: 'status', header: 'Status', sortValue: (r) => words(shownStatus(r)), cell: (r) => <StateCell issue={r} /> },
+  { key: 'state', header: 'State', sortValue: (r) => words(shownStatus(r)), cell: (r) => <StateCell issue={r} /> },
   {
     key: 'title',
     header: 'Title',
     main: true,
     truncate: true,
     cell: (r) => (
-      <a href={hrefFor('issue', r['id'])} className={`${ENTITY_LINK} block truncate font-semibold text-fg`} title={String(r['title'] ?? '')} onClick={(e) => e.stopPropagation()}>
-        {String(r['title'] ?? '')}
-      </a>
+      <span className="flex items-center gap-2">
+        <a href={hrefFor('issue', r['id'])} className={`${ENTITY_LINK} block min-w-0 truncate font-semibold text-fg`} title={String(r['title'] ?? '')} onClick={(e) => e.stopPropagation()}>
+          {String(r['title'] ?? '')}
+        </a>
+        <SubIssues issue={r} />
+      </span>
     ),
   },
   { key: 'milestone', header: 'Milestone', cell: (r) => narrow(String(r['milestone'] ?? '')), hideBelow: 'xl' },
@@ -118,17 +144,23 @@ const matches = (issue: Row, needle: string) =>
 
 export const ISSUE_PINS: PinShape = { refOf: (r) => ({ kind: 'issue', id: String(r['id']) }), nameOf: (r) => String(r['title'] || r['id']) };
 
-export function IssueList({ rows, pins }: { rows: Row[]; pins?: TablePins }) {
-  const query = useListQuery(ISSUE_FILTERS, ISSUE_DEFAULT_SORT);
+export function IssueList({ rows, pins, action }: { rows: Row[]; pins?: TablePins; action?: ReactNode }) {
+  const query = useListQuery(ISSUE_FILTERS, ISSUE_DEFAULT_SORT, ISSUE_TABS);
   const searched = rows.filter((r) => matches(r, query.needle));
-  const shown = applyFilters(searched, ISSUE_FILTERS, query.choice);
+  const shown = applyFilters(searched, query.narrowing, query.choice);
+  const tab = query.choice[ISSUE_TABS.key]![0]!;
+  const tabs = tabCounts(searched, query.narrowing, query.choice, ISSUE_TABS).map(({ value, name, count }) => ({ value, label: `${name} ${count}` }));
   const counted = unpinned(shown, pins).length;
   return (
     <div className="space-y-4">
-      <FilterBar list={query} rows={searched} searchLabel="Search issues" searchPlaceholder="Search by title, label, milestone or id" />
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <FilterBar list={query} rows={searched} searchLabel="Search issues" searchPlaceholder="Search by title, label, milestone or id" />
+        {action}
+      </div>
       <p className="sr-only" aria-live="polite">
-        {counted} {counted === 1 ? 'issue' : 'issues'}
+        {counted} {tab} {counted === 1 ? 'issue' : 'issues'}
       </p>
+      <SegmentedControl label="Issues by state" segments={tabs} value={tab} onChange={(next) => goQuery({ [ISSUE_TABS.key]: paramValues(ISSUE_TABS, [next]) })} />
       <DataTable
         rows={shown}
         columns={COLUMNS}
@@ -137,7 +169,7 @@ export function IssueList({ rows, pins }: { rows: Row[]; pins?: TablePins }) {
         onSort={query.setSort}
         pins={pins}
         onRowClick={(r) => (window.location.hash = hrefFor('issue', r['id']))}
-        empty={<FilteredEmpty list={query} noun="issues" />}
+        empty={<FilteredEmpty list={query} noun={`${tab} issues`} />}
       />
     </div>
   );

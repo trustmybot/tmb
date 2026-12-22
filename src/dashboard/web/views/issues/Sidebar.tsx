@@ -1,70 +1,59 @@
 import type { ReactNode } from 'react';
-import { GitBranchIcon } from '@primer/octicons-react';
-import type { Row } from '../../api/index.ts';
-import { Badge, actorText, ENTITY_LINK, hrefFor } from '../../shared/index.ts';
+import type { IssueDetail } from '../../api/index.ts';
+import { actorText, Avatar, chosenRepo, useRepoFilter } from '../../shared/index.ts';
+import { Label } from '../../ui/index.ts';
+import { Development } from './Development.tsx';
+import { EditableField } from './EditableField.tsx';
+import { capitalized, PRIORITIES } from './IssueList.tsx';
+import { Relationships } from './Relationships.tsx';
 import { MirroredFrom } from './remote.tsx';
+import { None, Section } from './Section.tsx';
 
-function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
+const asChoice = (name: string) => ({ value: name, name });
+const PRIORITY_CHOICES = PRIORITIES.map((value) => ({ value, name: capitalized(value) }));
+
+/** People and roles by name, each with its mark. */
+function Names({ names }: { names: string[] }) {
   return (
-    <section className="border-b border-(--tmb-line) py-4 text-xs first:pt-0 last:border-b-0">
-      <h3 className="mb-2 flex justify-between font-semibold text-fg-muted">
-        {title}
-        {aside}
-      </h3>
-      {children}
-    </section>
+    <ul className="space-y-1.5 text-fg">
+      {names.map((name) => (
+        <li key={name} className="flex items-center gap-2">
+          <Avatar author={name} size="small" />
+          <span className="min-w-0 break-words">{name}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
-const None = ({ children }: { children: ReactNode }) => <span className="text-fg-muted">{children}</span>;
+const Text = ({ children }: { children: ReactNode }) => <span className="break-words text-fg">{children}</span>;
 
-export function Sidebar({ issue, tasks }: { issue: Row; tasks: Row[] }) {
-  const features = [...new Map(tasks.filter((t) => t['feature_id']).map((t) => [String(t['feature_id']), String(t['feature_name'] ?? t['feature_id'])]))];
-  const done = tasks.filter((t) => t['state'] === 'done').length;
-  const pct = tasks.length ? Math.round((done / tasks.length) * 100) : 0;
+export function Sidebar({ detail }: { detail: IssueDetail }) {
+  const { issue, comments, tasks } = detail;
+  const repo = chosenRepo(detail.repo, useRepoFilter().repos);
+  const participants = [...new Set([issue, ...comments].map((row) => String(row['author'] ?? '')).filter((name) => name !== ''))];
   return (
     <aside aria-label="Issue details" className="min-w-0">
-      <Section title="Milestone">{issue['milestone'] ? <span className="text-fg">{String(issue['milestone'])}</span> : <None>No milestone</None>}</Section>
-      <Section title="Feature Branches">
-        {features.length ? (
-          <ul className="space-y-1">
-            {features.map(([featureId, name]) => (
-              <li key={featureId} className="font-mono break-all text-fg">
-                <a href={hrefFor('feature', featureId)} className={`${ENTITY_LINK} flex items-start gap-1`}>
-                  <GitBranchIcon size={16} className="shrink-0 text-fg-muted" aria-hidden="true" />
-                  {name}
-                </a>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <None>No feature branch yet</None>
+      <EditableField title="Assignees" field="assignees" issue={issue} repo={repo} multi typedName="Add a name" choicesOf={(o) => o.assignees.map(asChoice)}>
+        {(names) => <Names names={names} />}
+      </EditableField>
+      <EditableField title="Labels" field="labels" issue={issue} repo={repo} multi choicesOf={(o) => o.label_groups.flatMap((group) => group.labels.map((l) => ({ ...asChoice(l.name), hint: l.description })))}>
+        {(labels) => (
+          <span className="flex flex-wrap gap-1">
+            {labels.map((label) => <Label key={label}>{label}</Label>)}
+          </span>
         )}
-      </Section>
-      <Section title="Tasks" aside={<span data-progress>{done} / {tasks.length}</span>}>
-        <div
-          role="progressbar"
-          aria-label="Tasks closed"
-          aria-valuemin={0}
-          aria-valuemax={tasks.length}
-          aria-valuenow={done}
-          className="flex h-2 overflow-hidden rounded-chip border border-(--tmb-line) bg-(--tmb-field)"
-        >
-          <span className="tmb-tone-ok bg-(--tone)" style={{ width: `${pct}%` }} />
-        </div>
-        {tasks.length > 0 && (
-          <ul className="mt-2 space-y-1.5">
-            {tasks.map((t) => (
-              <li key={String(t['id'])}>
-                <a href={hrefFor('task', t['id'])} className={`${ENTITY_LINK} flex items-start justify-between gap-2`}>
-                  <span className="min-w-0 break-words">{String(t['title'] ?? '')}</span>
-                  <Badge value={t['state']} />
-                </a>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
+      </EditableField>
+      <EditableField title="Type" field="type" issue={issue} repo={repo} choicesOf={(o) => o.types.map(asChoice)}>
+        {([type]) => <Text>{type}</Text>}
+      </EditableField>
+      <EditableField title="Priority" field="priority" issue={issue} repo={repo} choicesOf={() => PRIORITY_CHOICES}>
+        {([priority]) => <Text>{capitalized(priority!)}</Text>}
+      </EditableField>
+      <Section title="Milestone">{issue['milestone'] ? <Text>{String(issue['milestone'])}</Text> : <None />}</Section>
+      <Relationships issue={issue} repo={repo} relationships={detail.relationships} />
+      <Development tasks={tasks} pullRequests={detail.pull_requests} />
+      <Section title="Participants">{participants.length > 0 ? <Names names={participants} /> : <None />}</Section>
       {issue['remote_url'] ? (
         <Section title="Remote">
           <span className="text-fg">

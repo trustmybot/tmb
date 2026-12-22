@@ -6,6 +6,7 @@
 // the menu closes and once its close animation ends; closing-calm does the same under reduced motion,
 // closing-calm-midway switches reduced motion on once the close has begun, and closing-stalled stops
 // every animation frame once the menu is open, so that the close animation never reports its end.
+// Each closing mode ends with a click on the page's help, to show whether it works again.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
@@ -15,7 +16,7 @@ export type Box = { left: number; top: number; right: number; bottom: number };
 export type ScrimHole = { button: Box; hole: Record<keyof Box, string | null>; viewport: { width: number; height: number } };
 export type MenuStep = { step: string; open: string | null; expanded: string[]; groups: string[]; focus: string; colorMode: string | null; tabOrder: string[]; pageHelp: PageHelpState; scrim: ScrimState };
 export type ClosingSample = { open: string | null; rootMarked: boolean; helpInert: boolean; scrimPresent: boolean; scrimTakesPointer: boolean; gooOpacity: string | null; tileOpacities: string[] };
-export type ClosingReport = { opened: ClosingSample; closing: ClosingSample; released: ClosingSample | null; releasedAfterMs: number | null; deadlineMs: number };
+export type ClosingReport = { opened: ClosingSample; closing: ClosingSample; released: ClosingSample | null; releasedAfterMs: number | null; deadlineMs: number; helpExpandedOnClick: string | null };
 export type ClosingVariant = "closing" | "closing-calm" | "closing-calm-midway" | "closing-stalled";
 export type SettingsReport = {
   background: { unknown: string; missing: string; kept: string; storedAfterSet: string | null; attributeAfterSet: string | null };
@@ -284,7 +285,10 @@ async function closing(variant: ClosingVariant): Promise<void> {
       releasedAfterMs = Math.round(performance.now() - closedAt);
     }
   }
-  process.stdout.write(JSON.stringify({ opened, closing: closingSample, released, releasedAfterMs, deadlineMs: CLOSE_DEADLINE_MS as number } satisfies ClosingReport));
+  const helpTrigger = document.querySelector(".tmb-page-help button")!;
+  await act(async () => helpTrigger.click());
+  const helpExpandedOnClick = helpTrigger.getAttribute("aria-expanded");
+  process.stdout.write(JSON.stringify({ opened, closing: closingSample, released, releasedAfterMs, deadlineMs: CLOSE_DEADLINE_MS as number, helpExpandedOnClick } satisfies ClosingReport));
 }
 
 const CLOSING_VARIANTS: readonly string[] = ["closing", "closing-calm", "closing-calm-midway", "closing-stalled"] satisfies ClosingVariant[];

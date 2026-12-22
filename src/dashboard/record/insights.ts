@@ -1,5 +1,5 @@
 // The numbers the Insights page draws (dashboard-charts-design, "Server"): its period and filters,
-// its day buckets, every percentile and histogram, and Compare Periods' measures and their change,
+// its day and week buckets, every percentile and histogram, and Compare Periods' measures and their change,
 // computed here and nowhere else.
 
 /** The presets the Insights page offers, in days back from today, today included. */
@@ -82,6 +82,95 @@ export function periodOverlap(a: { from: string; to: string }, b: { from: string
   return from <= to ? { from, to } : null;
 }
 
+/** The fewest rows a figure rests on before the page calls it few, or a comparison too few to compare. */
+export const MIN_SAMPLE = 10;
+/** The upper far fence is the third quartile plus this many interquartile ranges; a duration above it is an outlier. */
+export const OUTLIER_FENCE = 3;
+/** The most rows a card lists, such as outlier runs, stopped runs, tasks or check commands; the rest are counted. */
+export const OUTLIER_LIST_LIMIT = 5;
+/**
+ * What a failed check command prints when its worktree was not set up, and not the work, made it
+ * fail: a command the shell cannot find, or a package that does not resolve. A relative path that
+ * does not resolve is a mistake in the work, so it is left out.
+ */
+export const SETUP_FAILURE_PATTERNS: readonly RegExp[] = [
+  /command not found/i,
+  /^\S*sh: \d+: .+: not found$/m,
+  /Cannot find (?:module|package) ['"](?!\.)/,
+  /ModuleNotFoundError: No module named/,
+];
+
+/** Whether a failed check run failed on its worktree's setup: it has failed commands, and each one's output says so. */
+export const isSetupFailure = (failedOutputs: readonly string[]): boolean =>
+  failedOutputs.length > 0 && failedOutputs.every((output) => SETUP_FAILURE_PATTERNS.some((pattern) => pattern.test(output)));
+
+/** The first OUTLIER_LIST_LIMIT of `rows`, and how many are past the list. */
+export const listed = <T>(rows: readonly T[]): { rows: T[]; more: number } => ({ rows: rows.slice(0, OUTLIER_LIST_LIMIT), more: Math.max(0, rows.length - OUTLIER_LIST_LIMIT) });
+
+/** A period longer than this many days is drawn by the week when the read names no granularity. */
+export const WEEK_DEFAULT_OVER_DAYS = 14;
+
+/** What a chart over time draws one column for. */
+export const GRANULARITIES = ["week", "day"] as const;
+export type Granularity = (typeof GRANULARITIES)[number];
+
+/** The granularity the `by` parameter names, null when it names none. Throws PeriodError for any other value. */
+export function parseGranularity(by: string | null): Granularity | null {
+  if (!by) return null;
+  const named = GRANULARITIES.find((g) => g === by);
+  if (named === undefined) throw new PeriodError(`by must be one of ${GRANULARITIES.join(", ")}, got ${JSON.stringify(by)}`);
+  return named;
+}
+
+/** The granularity a period of `dayCount` days is drawn by when none is named. */
+export const defaultGranularity = (dayCount: number): Granularity => (dayCount > WEEK_DEFAULT_OVER_DAYS ? "week" : "day");
+
+/** The days one column covers, both inclusive; `partial` marks a week the period's edge cut short. */
+export type TimeBucket = { from: string; to: string; partial: boolean };
+
+const DAYS_IN_WEEK = 7;
+
+/** The Monday of the week `day` falls in. */
+function mondayOf(day: string): string {
+  const daysSinceMonday = (new Date(`${day}T00:00:00.000Z`).getUTCDay() + 6) % DAYS_IN_WEEK;
+  return addDays(day, -daysSinceMonday);
+}
+
+/** `days`, consecutive and oldest first, as one bucket per day, or per week from Monday. */
+export function timeBuckets(days: readonly string[], granularity: Granularity): TimeBucket[] {
+  if (granularity === "day") return days.map((day) => ({ from: day, to: day, partial: false }));
+  const weeks = new Map<string, string[]>();
+  for (const day of days) {
+    const monday = mondayOf(day);
+    const held = weeks.get(monday);
+    if (held === undefined) weeks.set(monday, [day]);
+    else held.push(day);
+  }
+  return [...weeks.values()].map((week) => ({ from: week[0]!, to: week[week.length - 1]!, partial: week.length < DAYS_IN_WEEK }));
+}
+
+/** An issue's changes of state, oldest first, each on its local day: the first is its opening, and any later opening is a reopening. */
+export type IssueTimeline = ReadonlyArray<{ day: string; state: "open" | "closed" }>;
+
+/** One bucket of the backlog: issues opened, reopened ones included, issues closed, and those open at its end; all null for a bucket that ended before the record held issues. */
+export type BacklogBucket = TimeBucket & ({ opened: number; closed: number; open: number } | { opened: null; closed: null; open: null });
+
+/** The issues opened and closed in each bucket and open at its end. A bucket that ended before `heldFrom`, the first day the record held an issue, is not measured: issues closed by then were never recorded. */
+export function backlogOf(timelines: readonly IssueTimeline[], buckets: readonly TimeBucket[], heldFrom: string | null): BacklogBucket[] {
+  const changes = timelines.flat().sort((a, b) => a.day.localeCompare(b.day));
+  let next = 0;
+  let open = 0;
+  return buckets.map((bucket) => {
+    const counts = { opened: 0, closed: 0 };
+    for (; next < changes.length && changes[next]!.day <= bucket.to; next++) {
+      const { day, state } = changes[next]!;
+      open += state === "open" ? 1 : -1;
+      if (day >= bucket.from) counts[state === "open" ? "opened" : "closed"] += 1;
+    }
+    return heldFrom === null || bucket.to < heldFrom ? { ...bucket, opened: null, closed: null, open: null } : { ...bucket, ...counts, open };
+  });
+}
+
 /** What a compared measure counts: a count, tokens, a duration in milliseconds, or a rate as a share from 0 to 1. */
 export type MeasureUnit = "count" | "tokens" | "duration" | "rate";
 /** Which way a measure gets better; "none" for a measure that is neither, such as how many runs there were. */
@@ -98,6 +187,7 @@ export type CompareMeasureKey =
   | "inputTokens"
   | "outputTokens"
   | "cacheReadTokens"
+  | "cacheWriteTokens"
   | "cacheHitShare"
   | "agentRuns"
   | "tokensPerRun"
@@ -107,23 +197,30 @@ export type CompareMeasureKey =
   | "checkPassRate"
   | "toolCallsPerRun";
 
-/** A measure Compare Periods shows: its name, unit, better direction and what its value rests on. */
-export type CompareMeasure = { key: CompareMeasureKey; name: string; unit: MeasureUnit; better: BetterDirection; basis: { one: string; many: string } };
+/** What a value rests on, in words: for one, for many, and for fewer than MIN_SAMPLE of them. */
+export type BasisWords = { one: string; many: string; few: string };
 
-/** Every measure Compare Periods shows, in the order the table lists them. */
+const FEW_RUNS = "few runs";
+const MEASURED_RUNS: BasisWords = { one: "measured run", many: "measured runs", few: FEW_RUNS };
+
+/** A measure Compare Periods shows: its name, unit, better direction and what its value rests on. */
+export type CompareMeasure = { key: CompareMeasureKey; name: string; unit: MeasureUnit; better: BetterDirection; basis: BasisWords };
+
+/** Every measure Compare Periods shows, in the order the table lists them: output tokens lead, since cache reads swamp any total. */
 export const COMPARE_MEASURES: readonly CompareMeasure[] = [
-  { key: "totalTokens", name: "Total tokens", unit: "tokens", better: "lower", basis: { one: "measured run or session", many: "measured runs and sessions" } },
-  { key: "inputTokens", name: "Input tokens", unit: "tokens", better: "lower", basis: { one: "measured run or session", many: "measured runs and sessions" } },
-  { key: "outputTokens", name: "Output tokens", unit: "tokens", better: "lower", basis: { one: "measured run or session", many: "measured runs and sessions" } },
-  { key: "cacheReadTokens", name: "Cache read tokens", unit: "tokens", better: "none", basis: { one: "measured run or session", many: "measured runs and sessions" } },
-  { key: "cacheHitShare", name: "Cache hit share", unit: "rate", better: "higher", basis: { one: "measured run", many: "measured runs" } },
-  { key: "agentRuns", name: "Agent runs", unit: "count", better: "none", basis: { one: "run", many: "runs" } },
-  { key: "tokensPerRun", name: "Tokens per run", unit: "tokens", better: "lower", basis: { one: "measured run", many: "measured runs" } },
-  { key: "medianRunDurationMs", name: "Median run duration", unit: "duration", better: "lower", basis: { one: "ended run", many: "ended runs" } },
-  { key: "closedTasks", name: "Closed tasks", unit: "count", better: "none", basis: { one: "closed task", many: "closed tasks" } },
-  { key: "firstPassRate", name: "First-pass review rate", unit: "rate", better: "higher", basis: { one: "reviewed branch or task", many: "reviewed branches and tasks" } },
-  { key: "checkPassRate", name: "Check pass rate", unit: "rate", better: "higher", basis: { one: "check run", many: "check runs" } },
-  { key: "toolCallsPerRun", name: "Tool calls per run", unit: "count", better: "lower", basis: { one: "run with tool counts", many: "runs with tool counts" } },
+  { key: "outputTokens", name: "Output tokens", unit: "tokens", better: "lower", basis: MEASURED_RUNS },
+  { key: "inputTokens", name: "Input tokens", unit: "tokens", better: "lower", basis: MEASURED_RUNS },
+  { key: "cacheReadTokens", name: "Cache read tokens", unit: "tokens", better: "none", basis: MEASURED_RUNS },
+  { key: "cacheWriteTokens", name: "Cache write tokens", unit: "tokens", better: "none", basis: MEASURED_RUNS },
+  { key: "totalTokens", name: "Total tokens", unit: "tokens", better: "lower", basis: MEASURED_RUNS },
+  { key: "tokensPerRun", name: "Total tokens per run", unit: "tokens", better: "lower", basis: MEASURED_RUNS },
+  { key: "cacheHitShare", name: "Cache hit share", unit: "rate", better: "higher", basis: MEASURED_RUNS },
+  { key: "agentRuns", name: "Agent runs", unit: "count", better: "none", basis: { one: "run", many: "runs", few: FEW_RUNS } },
+  { key: "medianRunDurationMs", name: "Median run duration", unit: "duration", better: "lower", basis: { one: "ended run", many: "ended runs", few: FEW_RUNS } },
+  { key: "closedTasks", name: "Closed tasks", unit: "count", better: "none", basis: { one: "closed task", many: "closed tasks", few: "few tasks" } },
+  { key: "firstPassRate", name: "First-pass review rate", unit: "rate", better: "higher", basis: { one: "reviewed branch or task", many: "reviewed branches and tasks", few: "few reviewed" } },
+  { key: "checkPassRate", name: "Check pass rate", unit: "rate", better: "higher", basis: { one: "check run", many: "check runs", few: "few check runs" } },
+  { key: "toolCallsPerRun", name: "Tool calls per run", unit: "count", better: "lower", basis: { one: "run with tool counts", many: "runs with tool counts", few: FEW_RUNS } },
 ];
 
 /** The word a change is called by. */
@@ -131,12 +228,14 @@ export type ChangeWord = "better" | "worse" | "about the same" | "up" | "down";
 
 /**
  * A measure's change from Period 1 to Period 2: none without a Period 1 value to measure from, none
- * without a Period 2 value, else its amount, in percent of Period 1 or in percentage points for a rate,
+ * without a Period 2 value, none when either period rests on fewer than MIN_SAMPLE rows, naming both
+ * counts, else its amount, in percent of Period 1 or in percentage points for a rate,
  * its direction and its word.
  */
 export type MeasureChange =
   | { kind: "no_baseline" }
   | { kind: "no_data" }
+  | { kind: "too_few"; before: number; after: number }
   | { kind: "change"; amount: number; scale: "percent" | "points"; direction: "up" | "down" | "flat"; word: ChangeWord };
 
 /**
@@ -160,6 +259,18 @@ export function measureChange(measure: Pick<CompareMeasure, "unit" | "better">, 
     else word = (amount > 0) === (measure.better === "higher") ? "better" : "worse";
   }
   return { kind: "change", amount, scale: rate ? "points" : "percent", direction, word };
+}
+
+/**
+ * A measure's value in one period, null when nothing was there to measure, how many rows it rests on,
+ * for a token measure how many of those are main sessions, and, for a duration, its 90th percentile.
+ */
+export type ComparedValue = { value: number | null; basis: number; sessions?: number; p90?: number | null };
+
+/** The change of `measure` between two periods, called only when both rest on MIN_SAMPLE rows or more. */
+export function comparedChange(measure: Pick<CompareMeasure, "unit" | "better">, before: ComparedValue, after: ComparedValue): MeasureChange {
+  if (before.basis < MIN_SAMPLE || after.basis < MIN_SAMPLE) return { kind: "too_few", before: before.basis, after: after.basis };
+  return measureChange(measure, before.value, after.value);
 }
 
 /** The dimensions an Insights read filters its runs by, each a column of the run. */
@@ -187,8 +298,25 @@ export function passesFilters(values: DimensionValues, filters: InsightFilters, 
   return INSIGHT_DIMENSIONS.every((d) => d === except || filters[d].length === 0 || filters[d].includes(values[d]));
 }
 
-/** One Insights read: its period and filters, the browser's offset from UTC, and the repo it narrows to. */
-export type InsightScope = { period: Period; filters: InsightFilters; tzOffset: number; repo?: string };
+/** Why a read leaves main sessions out: a session's own cost is in no repo, and a session has no effort. */
+export type SessionsLeftOut = "repo" | "effort";
+
+/** What in the scope leaves main sessions out of its token figures; empty when they are counted. */
+export function sessionsLeftOut(scope: Pick<InsightScope, "repo" | "filters">): SessionsLeftOut[] {
+  return [...(scope.repo === undefined ? [] : ["repo" as const]), ...(scope.filters.effort.length === 0 ? [] : ["effort" as const])];
+}
+
+/** A session's values in the filters' dimensions: its role, and every model its cost names. */
+export type SessionValues = { role: string; models: readonly string[] };
+
+/** Whether the filters, but `except`'s, keep a session: by its role and any of its models, none standing for "names none"; an effort filter keeps no session. */
+export function sessionPassesFilters({ role, models }: SessionValues, filters: InsightFilters, except?: InsightDimension): boolean {
+  const held: Record<InsightDimension, ReadonlyArray<string | null>> = { role: [role], model: models.length === 0 ? [null] : models, effort: [] };
+  return INSIGHT_DIMENSIONS.every((d) => d === except || filters[d].length === 0 || held[d].some((value) => filters[d].includes(value)));
+}
+
+/** One Insights read: its period and filters, the browser's offset from UTC, the repo it narrows to, and what a chart over time draws a column for, by the period's length when left out. */
+export type InsightScope = { period: Period; filters: InsightFilters; tzOffset: number; repo?: string; granularity?: Granularity | null };
 
 /** How many equal-width buckets a histogram has, from its smallest value to its largest. */
 export const HISTOGRAM_BUCKETS = 10;
@@ -237,6 +365,47 @@ export function spreadOf(values: readonly number[], notMeasured: number): Spread
     p95: percentile(values, 95),
     max: values.length === 0 ? null : Math.max(...values),
     buckets: histogram(values),
+    notMeasured,
+  };
+}
+
+/** One ended run: what a duration card needs to name it and link to it. */
+export type TimedRun = { runId: string; taskId: string | null; taskTitle: string | null; startedAt: string; durationMs: number };
+
+/**
+ * The spread of run durations: the median and p90 over every ended run; the histogram over those up
+ * to `fence`, the upper far fence; and the `outlierCount` runs above it, the longest OUTLIER_LIST_LIMIT named.
+ */
+export type DurationSpread = {
+  count: number;
+  p50: number | null;
+  p90: number | null;
+  fence: number | null;
+  buckets: HistogramBucket[];
+  outliers: TimedRun[];
+  outlierCount: number;
+  notMeasured: number;
+};
+
+/** The upper far fence of `values`: the third quartile plus OUTLIER_FENCE interquartile ranges; null when there are none. */
+export function upperFarFence(values: readonly number[]): number | null {
+  const q1 = percentile(values, 25);
+  const q3 = percentile(values, 75);
+  return q1 === null || q3 === null ? null : q3 + OUTLIER_FENCE * (q3 - q1);
+}
+
+export function durationSpreadOf(runs: readonly TimedRun[], notMeasured: number): DurationSpread {
+  const values = runs.map((run) => run.durationMs);
+  const fence = upperFarFence(values);
+  const outliers = runs.filter((run) => fence !== null && run.durationMs > fence).sort((a, b) => b.durationMs - a.durationMs || a.runId.localeCompare(b.runId));
+  return {
+    count: values.length,
+    p50: percentile(values, 50),
+    p90: percentile(values, 90),
+    fence,
+    buckets: histogram(values.filter((ms) => fence !== null && ms <= fence)),
+    outliers: outliers.slice(0, OUTLIER_LIST_LIMIT),
+    outlierCount: outliers.length,
     notMeasured,
   };
 }
