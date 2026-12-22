@@ -151,12 +151,12 @@ describe("the Tasks page", () => {
 });
 
 const RUNS: Row[] = [
-  { id: 1, task_id: "t1", task_title: "Alpha task", role: "worker", host: "claude-code", model: "opus", outcome: "finished", started_at: "2026-01-01T10:00:00Z", ended_at: "2026-01-01T10:05:00Z", created_by: agent("worker"), tokens: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0 } },
+  { id: 1, task_id: "t1", task_title: "Alpha task", feature_id: "f1", feature_name: "feat/one", role: "worker", host: "claude-code", model: "opus", outcome: "finished", started_at: "2026-01-01T10:00:00Z", ended_at: "2026-01-01T10:05:00Z", created_by: agent("worker"), tokens: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0 } },
   { id: 2, task_id: "t2", task_title: "Bravo task", role: "reviewer", host: "codex", model: "gpt", outcome: null, started_at: "2026-01-03T10:00:00Z", ended_at: null, created_by: agent("reviewer", "codex"), tokens: null },
   { id: 3, task_id: "t1", task_title: "Alpha task", role: "worker", host: "claude-code", model: null, outcome: "stopped", stop_cause: "max_turns", started_at: "2026-01-02T10:00:00Z", ended_at: "2026-01-02T11:00:00Z", created_by: agent("worker"), tokens: null },
 ];
 const CHECKS: Row[] = [
-  { id: 1, task_id: "t1", task_title: "Alpha task", commit_sha: "abc1234", result: "failed", commands: [{ status: "failed" }, { status: "passed" }], started_at: "2026-01-04T10:00:00Z", ended_at: "2026-01-04T10:01:00Z", created_by: agent("worker") },
+  { id: 1, task_id: "t1", task_title: "Alpha task", feature_id: "f1", feature_name: "feat/one", commit_sha: "abc1234", result: "failed", commands: [{ status: "failed" }, { status: "passed" }], started_at: "2026-01-04T10:00:00Z", ended_at: "2026-01-04T10:01:00Z", created_by: agent("worker") },
 ];
 
 describe("the Runs & Gates page", () => {
@@ -183,10 +183,17 @@ describe("the Runs & Gates page", () => {
     expect(filtered({ kind: ["check"] })).toEqual(["check:1"]);
     expect(filtered({ role: ["reviewer"] })).toEqual(["run:2"]);
     expect(filtered({ outcome: ["running"] })).toEqual(["run:2"]);
-    expect(filtered({ model: [facets.NO_VALUE] })).toEqual(["run:3", "check:1"]);
+    expect(filtered({ model: [facets.NO_VALUE] })).toEqual(["run:3"]);
     expect(filtered({ host: ["claude-code"] })).toEqual(["run:1", "run:3", "check:1"]);
     expect(filtered({ kind: ["run"], role: ["worker"], outcome: ["stopped"] })).toEqual(["run:3"]);
     expect(filtered({ kind: ["check"], host: ["codex"] })).toEqual([]);
+  });
+
+  test("the Model filter counts an agent run with no model recorded, and never a check run", () => {
+    const model = fields.find((f) => f.key === "model")!;
+    const counts = (choice: Record<string, string[]>) => facets.facetOptions(rows, fields, choice, model).map((o) => [o.name, o.count]);
+    expect(counts({})).toEqual([["gpt", 1], ["opus", 1], ["No model", 1]]);
+    expect(counts({ kind: ["check"] })).toEqual([["gpt", 0], ["opus", 0], ["No model", 0]]);
   });
 
   describe("in a browser", () => {
@@ -205,6 +212,20 @@ describe("the Runs & Gates page", () => {
       expect(loaded.sortWords).toBe(false);
       expect(loaded.headers.every((h) => h.button)).toBe(true);
       expect(loaded.headers.find((h) => h.text === "Started")!.ariaSort).toBe("descending");
+    });
+
+    test("a check run's Model and Tokens say they do not apply, and an agent run missing them keeps its dash", () => {
+      const NOT_APPLICABLE = "not applicable to a check run";
+      expect(cell(step("loaded"), "Model")).toEqual([NOT_APPLICABLE, "gpt", "—", "opus"]);
+      expect(cell(step("loaded"), "Tokens")).toEqual([NOT_APPLICABLE, "—", "—", "15"]);
+    });
+
+    test("the feature branch shows, is searched and sorts the same for a check run as for an agent run", async () => {
+      expect(cell(step("loaded"), "Feature branch")).toEqual(["feat/one", "—", "—", "feat/one"]);
+      const [found] = await render("views/runs/RunsView.tsx", "RunList", { runs: RUNS, checks: CHECKS }, "#/runs?q=feat/one");
+      expect(cell(found!, "Kind")).toEqual(["Check", "Agent run"]);
+      const [sorted] = await render("views/runs/RunsView.tsx", "RunList", { runs: RUNS, checks: CHECKS }, "#/runs?sort=feature_name&order=desc");
+      expect(cell(sorted!, "Feature branch")).toEqual(["feat/one", "feat/one", "—", "—"]);
     });
 
     test("filters combine and a header sorts, all kept in the address and restored on reload", async () => {

@@ -190,9 +190,10 @@ const RUN_IN_REPO = `COALESCE(t.repo_id, vt.repo_id, f.repo_id) = ${CHOSEN_ID}`;
 /** The runs of the chosen repo, for a row that names its run. */
 const RUNS_IN_REPO = `(SELECT r.id${RUN_FROM} WHERE ${RUN_IN_REPO})`;
 
+// A check run's row names no feature branch, so it is its task's.
 const CHECK_RUN_SQL = `
-SELECT c.id, c.task_id, t.title AS task_title, c.commit_sha, c.started_at, c.ended_at, c.result, c.commands, c.created_by, c.created_at
-FROM check_runs c JOIN tasks t ON t.id = c.task_id`;
+SELECT c.id, c.task_id, t.title AS task_title, t.feature_id, f.name AS feature_name, c.commit_sha, c.started_at, c.ended_at, c.result, c.commands, c.created_by, c.created_at
+FROM check_runs c JOIN tasks t ON t.id = c.task_id LEFT JOIN features f ON f.id = t.feature_id`;
 
 /** A run's or a day's token counts, summed over its models; never money (trustmybot/tmb#133). */
 type Tokens = { input: number; output: number; cacheRead: number; cacheWrite: number };

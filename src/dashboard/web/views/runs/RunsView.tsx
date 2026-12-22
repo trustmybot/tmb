@@ -68,6 +68,7 @@ const actorOf = (r: Row) => (r['created_by'] ?? null) as Actor | null;
 const roleOf = (actor: Actor | null) => (actor === null ? null : actor.kind === 'agent' ? actor.role : actor.kind);
 const hostOf = (actor: Actor | null) => (actor?.kind === 'agent' ? actor.host : null);
 const statusOf = (r: Row, resultKey: string) => (r['ended_at'] ? (r[resultKey] ?? 'ended') : 'running');
+const isCheck = (r: Row) => r['kind'] === 'check';
 const failedCommands = (r: Row) => (Array.isArray(r['commands']) ? (r['commands'] as Row[]) : []).filter((c) => c['status'] === 'failed').length;
 const commandCount = (r: Row) => (Array.isArray(r['commands']) ? r['commands'].length : 0);
 
@@ -88,13 +89,29 @@ export const RUN_FILTERS: readonly FilterField[] = [
   { key: 'kind', label: 'Kind', icon: StackIcon, values: textValues('kind'), name: (v) => KIND_NAME[v as RunKind] ?? v, order: ['run', 'check'] },
   { key: 'role', label: 'Role', icon: PersonIcon, values: textValues('role'), noneLabel: 'No role' },
   { key: 'outcome', label: 'Outcome', icon: VerifiedIcon, values: textValues('status'), name: capitalized },
-  { key: 'model', label: 'Model', icon: CpuIcon, values: textValues('model'), noneLabel: 'No model' },
+  { key: 'model', label: 'Model', icon: CpuIcon, values: textValues('model'), noneLabel: 'No model', appliesTo: (r) => !isCheck(r) },
   { key: 'host', label: 'Host', icon: ServerIcon, values: textValues('host'), noneLabel: 'No host' },
 ];
 
 export const RUN_DEFAULT_SORT: TableSort = { key: 'started_at', desc: true };
 
 const muted = (v: unknown) => <span className="text-fg-muted">{v === null || v === undefined || v === '' ? '—' : String(v)}</span>;
+
+/** A cell whose column has no meaning for a check run: it runs shell commands, not a model. */
+const NOT_APPLICABLE = (
+  <span className="text-fg-muted" title="A check run runs shell commands, not a model">
+    not applicable<span className="sr-only"> to a check run</span>
+  </span>
+);
+
+const modelCell = (r: Row) =>
+  r['model'] ? (
+    <span className="block max-w-48 truncate text-fg-muted" title={String(runModelCell(r))}>
+      {runModelCell(r)}
+    </span>
+  ) : (
+    muted(null)
+  );
 
 function KindCell({ kind }: { kind: unknown }) {
   const KindIcon = kind === 'check' ? ChecklistIcon : PlayIcon;
@@ -109,7 +126,7 @@ function KindCell({ kind }: { kind: unknown }) {
 /** The run's status, with why it stopped or, for a check, how many commands failed. */
 function OutcomeCell({ row }: { row: Row }) {
   const note =
-    row['kind'] === 'check'
+    isCheck(row)
       ? failedCommands(row) > 0
         ? `${failedCommands(row)} of ${commandCount(row)} failed`
         : null
@@ -152,9 +169,9 @@ export const RUN_LIST_COLUMNS: Column[] = [
   { key: 'status', header: 'Outcome', cell: (r) => <OutcomeCell row={r} /> },
   { key: 'task_title', header: 'Task', main: true, truncate: true, cell: entityLink('task', 'task_id', 'task_title') },
   { key: 'feature_name', header: 'Feature branch', cell: (r) => <span className="block max-w-40 truncate font-mono text-xs">{entityLink('feature', 'feature_id', 'feature_name')(r)}</span>, hideBelow: '2xl' },
-  { key: 'model', header: 'Model', cell: (r) => (r['model'] ? <span className="block max-w-48 truncate text-fg-muted" title={String(runModelCell(r))}>{runModelCell(r)}</span> : muted(null)), hideBelow: 'xl' },
+  { key: 'model', header: 'Model', cell: (r) => (isCheck(r) ? NOT_APPLICABLE : modelCell(r)), hideBelow: 'xl' },
   { key: 'host', header: 'Host', cell: (r) => muted(r['host']), hideBelow: '2xl' },
-  { key: 'tokens', header: 'Tokens', sortValue: tokenTotal, cell: runTokensCell, hideBelow: 'xl' },
+  { key: 'tokens', header: 'Tokens', sortValue: tokenTotal, cell: (r) => (isCheck(r) ? NOT_APPLICABLE : runTokensCell(r)), hideBelow: 'xl' },
   { key: 'duration', header: 'Duration', sortValue: durationMs, cell: runDurationCell, hideBelow: 'lg' },
   { key: 'started_at', header: 'Started', cell: time('started_at') },
 ];

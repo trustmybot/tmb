@@ -18,6 +18,8 @@ export interface FilterField {
   name?: (value: string) => string;
   /** Offers the rows that hold no value under this name, such as "No milestone". */
   noneLabel?: string;
+  /** Whether the field applies to a row, every row when left out. A row it does not apply to is counted under no option, not even `noneLabel`. */
+  appliesTo?: (row: Row) => boolean;
   /** The order its values are listed in; most rows first when left out. */
   order?: readonly string[];
   /** Chosen while the address names none of this field's values. */
@@ -66,8 +68,11 @@ export function paramValues(field: FilterField, values: readonly string[]): stri
   return values.length === 0 ? [ANY_VALUE] : [...values];
 }
 
+const applies = (field: FilterField, row: Row) => field.appliesTo?.(row) ?? true;
+
 function holds(row: Row, field: FilterField, chosen: readonly string[]): boolean {
   if (chosen.length === 0) return true;
+  if (!applies(field, row)) return false;
   const values = field.values(row);
   const has = (v: string) => (v === NO_VALUE ? values.length === 0 : values.includes(v));
   return field.multi ? chosen.every(has) : chosen.some(has);
@@ -90,6 +95,7 @@ export function facetOptions(rows: readonly Row[], fields: readonly FilterField[
   const scoped = applyFilters(rows, fields, choice, field.key);
   const counts = new Map<string, number>();
   const note = (row: Row, n: number) => {
+    if (!applies(field, row)) return;
     const values = field.values(row);
     for (const v of values.length === 0 && field.noneLabel ? [NO_VALUE] : new Set(values)) counts.set(v, (counts.get(v) ?? 0) + n);
   };

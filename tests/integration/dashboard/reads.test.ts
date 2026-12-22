@@ -124,7 +124,7 @@ describe("the API reads the record", () => {
     // A reviewer's run that names no branch itself names the one its review judged.
     expect(runs.find((r) => r.role === "reviewer")).toMatchObject({ feature_id: ids.featureId, feature_name: SEED.featureName });
     expect(await api<Row[]>("runs?limit=1")).toHaveLength(1);
-    expect((await api<Row[]>("checks"))[0]).toMatchObject({ task_id: ids.taskId, result: "failed" });
+    expect((await api<Row[]>("checks"))[0]).toMatchObject({ task_id: ids.taskId, result: "failed", feature_id: ids.featureId, feature_name: SEED.featureName });
     expect((await api<Row[]>("gate-decisions"))[0]).toMatchObject({ decision: "deny", reason: SEED.guardReason, author: "worker" });
     // A setting's new value comes parsed from its JSON, for the page to show as fields.
     expect((await api<Row[]>("audit"))[0]).toMatchObject({ what: SEED.auditWhat, detail: "", value: JSON.parse(SEED.auditDetail), author: "human" });
