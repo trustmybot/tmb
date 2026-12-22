@@ -4,6 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { handleEvent, keepRemoteLists, keptRemoteLists, readSettings, type RemoteLists, type Store, writeSetting } from "../../../src/engine/index.ts";
+import { openedPullRequestLacks } from "../../../src/engine/session/index.ts";
 import { markTaken, settingsFromRemoteLists } from "../../../src/engine/workspace/index.ts";
 import { type Request, syncProject } from "../../../src/syncer/index.ts";
 import { dir, everyList, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
@@ -48,7 +49,7 @@ async function poll(now: RemoteLists | null, options: { at?: Date; lists?: ("com
       labels: { nodes: now.labels, pageInfo: { hasNextPage: false, endCursor: null } },
       issueTypes: now.types === null ? null : { nodes: now.types },
       issueFields: { nodes: [] },
-      milestones: { totalCount: 1 },
+      milestones: { totalCount: now.openMilestone === false ? 0 : 1 },
     };
     return { sent: true, status: 200, headers: {}, body: JSON.stringify({ data: { repository } }) };
   };
@@ -107,9 +108,44 @@ describe("a list as taken", () => {
     withStore((store) => expect(names(store)).toEqual({ x: "x." }));
   });
 
-  test("with nothing taken is not read", async () => {
-    withStore((store) => keepRemoteLists(store, REMOTE, BEFORE, new Date(0)));
+});
+
+describe("lists with nothing taken", () => {
+  const later = (hours: number) => ({ at: new Date(NOW.getTime() + hours * HOUR) });
+  const kept = () => withStore((store) => keptRemoteLists(store, REMOTE));
+  const requireMilestone = () => withStore((store) => writeSetting(store, HUMAN, "required", { milestone: true }));
+
+  test("are not read while none were kept and nothing is required", async () => {
     expect(await poll(lists([]))).toBe(0);
+    expect(kept()).toBeNull();
+  });
+
+  test("kept before are read again each hour, and none is taken", async () => {
+    withStore((store) => keepRemoteLists(store, REMOTE, BEFORE, new Date(0)));
+    expect(await poll(lists(["x"]))).toBe(1);
+    expect(kept()!.lists.labels.map((label) => label.name)).toEqual(["x"]);
+    expect(kept()!.taken).toBeUndefined();
+    expect(settings().labels).toBeNull();
+    expect(await poll(lists([]), later(0.5))).toBe(0);
+  });
+
+  test("never read are read where something is required, so a first milestone counts within the hour", async () => {
+    withStore((store) => writeSetting(store, HUMAN, "labels", { groups: {} }));
+    requireMilestone();
+    const lacks = () => withStore((store) => openedPullRequestLacks(store, null));
+    expect(await poll({ ...BEFORE, openMilestone: false })).toBe(1);
+    expect(lacks()).toEqual([]);
+    expect(start()).not.toContain("Which issue lists");
+    expect(await poll(BEFORE, later(2))).toBe(1);
+    expect(lacks()).toEqual(["milestone"]);
+    expect(settings().labels).toEqual({ groups: {} });
+  });
+
+  test("whose first read failed wait an hour for the next", async () => {
+    requireMilestone();
+    expect(await poll(null)).toBe(1);
+    expect(await poll(BEFORE, later(0.5))).toBe(0);
+    expect(await poll(BEFORE, later(2))).toBe(1);
   });
 });
 

@@ -5,7 +5,7 @@ import { type Actor, emptySyncRow, type Store } from "../record/index.ts";
 import { settingsFromRemoteLists, type RemoteLists } from "./remote-lists.ts";
 import { repoDirOf, workingRepos } from "./repos.ts";
 import type { IssueFields, IssueTypes, LabelList, Settings } from "./setting-types.ts";
-import { issueRemoteOf, readSettings, writeSetting } from "./settings.ts";
+import { issueRemoteOf, readSettings, requiredOf, writeSetting } from "./settings.ts";
 
 export const REMOTE_LISTS_ROW = "remote_lists";
 
@@ -25,18 +25,24 @@ export type NewNames = { [K in ListName]?: string[] };
  */
 export type KeptLists = { readAt: string; lists: RemoteLists; taken?: Record<string, TakenLists>; news?: Record<string, { waiting: NewNames; told: NewNames }> };
 
-/** The last lists read of `remote`, a `host/owner/name`, or null when none is kept or the row cannot be read. */
-export function keptRemoteLists(store: Store, remote: string): KeptLists | null {
+/** What the row holds; with no lists while the remote was only ever asked in vain. */
+function rowOf(store: Store, remote: string): KeptLists | { readAt: string; lists?: undefined } | null {
   const row = store.mirror.syncRows(remote).find((each) => each.list === REMOTE_LISTS_ROW);
   try {
     const kept = JSON.parse(row?.resume ?? "null") as KeptLists | null;
-    return kept !== null && typeof kept.readAt === "string" && Array.isArray(kept.lists?.labels) ? kept : null;
+    return kept !== null && typeof kept.readAt === "string" ? kept : null;
   } catch {
     return null;
   }
 }
 
-function keep(store: Store, remote: string, kept: KeptLists): void {
+/** The last lists read of `remote`, a `host/owner/name`, or null when none is kept or the row cannot be read. */
+export function keptRemoteLists(store: Store, remote: string): KeptLists | null {
+  const kept = rowOf(store, remote);
+  return kept !== null && Array.isArray(kept.lists?.labels) ? (kept as KeptLists) : null;
+}
+
+function keep(store: Store, remote: string, kept: KeptLists | { readAt: string }): void {
   store.mirror.putSyncRow({ ...emptySyncRow(remote, REMOTE_LISTS_ROW), resume: JSON.stringify(kept) });
 }
 
@@ -48,16 +54,19 @@ export function keepRemoteLists(store: Store, remote: string, lists: RemoteLists
 /** The least time between two reads of one remote's lists by the syncer. */
 export const LISTS_EVERY_MS = 60 * 60_000;
 
-/** Whether the syncer should read the remote's lists again: the repo took one, and the last read is old enough. */
+/**
+ * Whether the syncer should read the remote's lists: they were never asked for or not for a while,
+ * and they are of use, as lists kept before or as what `required` in the repo is narrowed by.
+ */
 export function listsReadDue(store: Store, remote: string, repo: string | null, now: Date): boolean {
-  const kept = keptRemoteLists(store, remote);
-  return kept?.taken?.[repo ?? "."] !== undefined && now.getTime() - Date.parse(kept.readAt) >= LISTS_EVERY_MS;
+  const asked = rowOf(store, remote);
+  if (asked !== null && now.getTime() - Date.parse(asked.readAt) < LISTS_EVERY_MS) return false;
+  return keptRemoteLists(store, remote) !== null || Object.values(requiredOf(readSettings(store), repo)).some((value) => value !== false);
 }
 
 /** A read that failed changes nothing, and counts as the last one, so the next waits its turn. */
 export function listsReadFailed(store: Store, remote: string, now: Date): void {
-  const kept = keptRemoteLists(store, remote);
-  if (kept !== null) keep(store, remote, { ...kept, readAt: now.toISOString() });
+  keep(store, remote, { ...rowOf(store, remote), readAt: now.toISOString() });
 }
 
 function namesOf(name: ListName, list: TakenLists[ListName] | null): string[] {
@@ -68,7 +77,8 @@ function namesOf(name: ListName, list: TakenLists[ListName] | null): string[] {
 }
 
 /**
- * Puts a new read of the remote in step with what `repo` took. A list still as taken is written to
+ * Keeps a new read of the remote and puts what `repo` took in step with it; with nothing taken,
+ * the lists are kept and no setting is touched. A list still as taken is written to
  * what the remote now holds, by `actor`; one the Human edited is left, and the names new on the
  * remote are kept for the planner. A list that was not read is left. The settings are read inside
  * the transaction that writes them, so an edit of the config file made before it is never undone.
@@ -81,7 +91,7 @@ export function followRemoteLists(store: Store, actor: Actor, remote: string, re
     const taken = kept?.taken?.[key];
     const settings = readSettings(store);
     const own = repo === null ? settings : settings.repos?.[repo];
-    if (kept === null || taken === undefined || own === undefined) return;
+    if (kept === null || taken === undefined || own === undefined) return keepRemoteLists(store, remote, lists, readAt);
     const told = kept.news?.[key]?.told ?? {};
     const waiting: NewNames = {};
     const writes: TakenLists = {};

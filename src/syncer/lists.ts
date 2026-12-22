@@ -128,8 +128,8 @@ export function readListsThroughGh(repoDir: string, issueRemote: string | null, 
 }
 
 /**
- * After a whole poll, puts the lists a repo took in step with its remote, at most once in
- * LISTS_EVERY_MS. A failed read or write changes nothing and never fails the poll. `path` is the
+ * After a whole poll, reads the repo's lists where they are of use (listsReadDue) and puts what it
+ * took in step with them, at most once in LISTS_EVERY_MS. A failed read or write changes nothing and never fails the poll. `path` is the
  * repo's workspace name, `.` for the project folder.
  */
 export async function followLists(store: Store, path: string, remote: string, repo: Repo, ask: Ask, now: Date): Promise<void> {
