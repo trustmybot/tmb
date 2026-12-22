@@ -2,8 +2,8 @@
 // merged, `closed` when it was closed without a merge. Nothing here reads GitHub (trustmybot/tmb#458):
 // tmb's syncer is the one reader of a pull request's state, and it settles the feature or the truest
 // task as it folds the pull request's end into the record. With issue sync off nothing reads GitHub,
-// so a feature in pr_open counts as merged once the fetched copy of origin's base branch holds its
-// tip; a pull request closed without a merge cannot be seen then, and the feature stays pr_open. The
+// so a feature in pr_open counts as merged once the fetched copy of the base branch holds its
+// tip (deliveryBases: on a fork, the upstream's); a pull request closed without a merge cannot be seen then, and the feature stays pr_open. The
 // change is kept in the record like any other change of state. tmb never deletes the local branch of
 // a merged feature. In a repo with no remote there is no pull request: a ready feature or truest task
 // moves on once the local base branch holds its tip (trustmybot/tmb#183), or the work of it, after a
@@ -14,19 +14,20 @@
 // covered takes cause `merged_unreviewed`, the bypass (trustmybot/tmb#438); after each move that
 // can finish an issue's work, the issue closes itself once it is done (issue-close.ts).
 import path from "node:path";
-import { runGit } from "../../platform/index.ts";
+import { type GithubRepo, parseRemoteUrl, runGit } from "../../platform/index.ts";
 import { endTaskRuns, FINISHED } from "../../team/index.ts";
 import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, MERGED, TRUEST } from "./common.ts";
 import { featureDir } from "./feature-branches.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { moveIssues } from "./issue-status.ts";
+import { pullRequestTargetOf } from "./review-pull-requests.ts";
 import { checkoutLeftAlone, removeTaskCheckout } from "./fold-checkout-cleanup.ts";
 import { branchRef, isAncestor } from "./fold.ts";
 import { PR_OPEN } from "./review-inputs.ts";
 import { allWaivers, coverageAt } from "./review-coverage.ts";
 import { coveringRecordOf } from "./truest-coverage.ts";
 import { truestBase } from "./truest-base.ts";
-import { issueSyncOn, readSettings, repoOfRow } from "../../workspace/index.ts";
+import { issueRemoteOf, issueSyncOn, readSettings, repoOfRow } from "../../workspace/index.ts";
 import { type Actor, type Feature, sessionOfActor, type StoredEvent, type Store, type Task } from "../../record/index.ts";
 import { removeEndedReviewWorktrees } from "./review-brief.ts";
 
@@ -279,8 +280,8 @@ export function refreshPullRequestStates(store: Store, actor: Actor, projectDir:
 }
 
 /**
- * With issue sync off, moves each feature in pr_open to merged once the fetched copy of origin's
- * base branch holds the work of its tip. A pull request closed without a merge is not seen, so its
+ * With issue sync off, moves each feature in pr_open to merged once the fetched copy of its pull
+ * request's base branch (deliveryBases) holds the work of its tip. A pull request closed without a merge is not seen, so its
  * feature stays pr_open. One line per feature it moved.
  */
 function fetchedMerges(store: Store, actor: Actor, projectDir: string): string[] {
@@ -289,16 +290,17 @@ function fetchedMerges(store: Store, actor: Actor, projectDir: string): string[]
     const dir = featureDir(store, projectDir, feature);
     const tip = runGit(dir, ["rev-parse", "--verify", "--quiet", `${branchRef(feature.name)}^{commit}`]);
     if (!tip.ok) continue;
-    let base: string;
+    let base: string | undefined;
     try {
-      base = truestBase(dir, feature.baseBranch, `feature ${feature.name}`);
+      base = deliveryBases(store, dir, feature.repo, feature.baseBranch, `feature ${feature.name}`).find((ref) => refHolds(dir, ref, tip.stdout, feature.baseCommit));
     } catch {
       continue;
     }
-    if (!refHolds(dir, base, tip.stdout, feature.baseCommit)) continue;
+    if (base === undefined) continue;
+    const held = base;
     store.updateFeature(actor, feature.id, { state: MERGED });
     const pullRequest = feature.prUrl === null ? null : store.mirror.pullRequestAt(feature.prUrl);
-    closeHeldTasks(store, actor, feature, pullRequest?.id ?? null, dir, (repoDir, task) => refHolds(repoDir, base, task.commitSha, task.baseCommit));
+    closeHeldTasks(store, actor, feature, pullRequest?.id ?? null, dir, (repoDir, task) => refHolds(repoDir, held, task.commitSha, task.baseCommit));
     moved.push(
       `${feature.name}: the base branch ${feature.baseBranch} at ${base} holds the work of its tip ${tip.stdout}, so its pull request${feature.prUrl === null ? "" : ` ${feature.prUrl}`} counts as merged and the feature branch is ${MERGED}`,
     );
@@ -307,10 +309,40 @@ function fetchedMerges(store: Store, actor: Actor, projectDir: string): string[]
 }
 
 /**
+ * The commits that show what the base branch `baseBranch` of the repo a pull request would target
+ * holds (pullRequestTargetOf, as feature_pr chooses it); work is delivered once one of them holds
+ * it. For origin's own repository, truestBase. For a fork's upstream, the refs already fetched from
+ * the remotes that name it, with no fetch here. None when the clone has no such ref, or
+ * issue_remote is set and the target cannot be told: unknown is not merged. Throws when origin's
+ * base branch cannot be read.
+ */
+function deliveryBases(store: Store, dir: string, repo: string | null, baseBranch: string, cutting: string): string[] {
+  const issueRemote = issueRemoteOf(readSettings(store), repo);
+  const target = pullRequestTargetOf(dir, issueRemote);
+  if (target.repo === undefined && issueRemote !== null) return [];
+  if (target.headOwner === undefined) return [truestBase(dir, baseBranch, cutting)];
+  return remotesNaming(dir, target.repo!).flatMap((remote) => {
+    const ref = runGit(dir, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remote}/${baseBranch}^{commit}`]);
+    return ref.ok ? [ref.stdout] : [];
+  });
+}
+
+/** The names of the git remotes in `dir` whose URL names the GitHub repository `repo`, case ignored. */
+function remotesNaming(dir: string, repo: GithubRepo): string[] {
+  const name = (found: GithubRepo) => `${found.host}/${found.owner}/${found.name}`.toLowerCase();
+  return runGit(dir, ["remote"]).stdout.split("\n").filter((remote) => {
+    const url = runGit(dir, ["config", "--get", `remote.${remote}.url`]);
+    const found = url.ok ? parseRemoteUrl(url.stdout) : null;
+    return found !== null && name(found) === name(repo);
+  });
+}
+
+/**
  * Reviewed work whose pull request tmb did not open, or that was merged with none: an open feature
  * branch whose tasks are all over, or a truest task in review with no pull request, moves once the
- * base branch, fetched from origin when there is one, holds it. Work no pass or waiver covers stays.
- * No tmb pull request moved its issues to in_review, so this does before closing them.
+ * base branch of its pull request's target (deliveryBases) holds it. Work no pass or waiver covers
+ * stays. No tmb pull request moved its issues to in_review, so this does before closing them. One
+ * that cannot be read or written stays for the next read and does not stop the others.
  */
 function mergedElsewhere(store: Store, actor: Actor, projectDir: string): string[] {
   const moved: string[] = [];
@@ -318,27 +350,36 @@ function mergedElsewhere(store: Store, actor: Actor, projectDir: string): string
   for (const feature of store.listFeatures(FEATURE_OPEN)) {
     const own = tasks.filter((task) => task.featureId === feature.id);
     if (own.some((task) => task.state !== DONE && task.state !== ABANDONED)) continue;
-    const dir = featureDir(store, projectDir, feature);
-    const tip = runGit(dir, ["rev-parse", "--verify", "--quiet", `${branchRef(feature.name)}^{commit}`]);
-    if (!tip.ok || !featureCoveredCommits(store, feature).includes(tip.stdout)) continue;
-    // A task of this round is on the branch: not one of a round before a reopen, which the base already held.
-    if (!own.some((task) => task.state === DONE && task.commitSha !== null && !isAncestor(dir, task.commitSha, feature.baseCommit) && isAncestor(dir, task.commitSha, tip.stdout))) continue;
-    const base = truestBase(dir, feature.baseBranch, `feature ${feature.name}`);
-    if (!refHolds(dir, base, tip.stdout, feature.baseCommit)) continue;
-    store.updateFeature(actor, feature.id, { state: MERGED });
-    moveIssues(store, lifecycleActor(actor), own.filter((task) => task.state !== ABANDONED).map((task) => task.issueId), "in_review");
-    void closeIssuesIfDone(store, lifecycleActor(actor), issuesOfFeature(store, feature.id));
-    moved.push(`${feature.name}: the base branch ${feature.baseBranch} at ${base} holds the work of its reviewed tip ${tip.stdout}, so the feature branch is ${MERGED}`);
+    try {
+      const dir = featureDir(store, projectDir, feature);
+      const tip = runGit(dir, ["rev-parse", "--verify", "--quiet", `${branchRef(feature.name)}^{commit}`]);
+      if (!tip.ok || !featureCoveredCommits(store, feature).includes(tip.stdout)) continue;
+      // A task of this round is on the branch: not one of a round before a reopen, which the base already held.
+      if (!own.some((task) => task.state === DONE && task.commitSha !== null && !isAncestor(dir, task.commitSha, feature.baseCommit) && isAncestor(dir, task.commitSha, tip.stdout))) continue;
+      const base = deliveryBases(store, dir, feature.repo, feature.baseBranch, `feature ${feature.name}`).find((ref) => refHolds(dir, ref, tip.stdout, feature.baseCommit));
+      if (base === undefined) continue;
+      store.updateFeature(actor, feature.id, { state: MERGED });
+      moveIssues(store, lifecycleActor(actor), own.filter((task) => task.state !== ABANDONED).map((task) => task.issueId), "in_review");
+      void closeIssuesIfDone(store, lifecycleActor(actor), issuesOfFeature(store, feature.id));
+      moved.push(`${feature.name}: the base branch ${feature.baseBranch} at ${base} holds the work of its reviewed tip ${tip.stdout}, so the feature branch is ${MERGED}`);
+    } catch {
+      continue;
+    }
   }
   for (const task of tasks) {
-    if (task.reviewMode !== TRUEST || task.state !== IN_REVIEW || task.prUrl !== null || !commitCovered(store, task, null, null)) continue;
-    const repo = repoOfRow(store, projectDir, task);
-    if (repo.baseBranch === null) continue;
-    const base = truestBase(repo.dir, repo.baseBranch, `task ${task.id}`);
-    if (!refHolds(repo.dir, base, task.commitSha, task.baseCommit)) continue;
-    moveIssues(store, lifecycleActor(actor), [task.issueId], "in_review");
-    closeMergedTask(store, actor, task, task.commitSha, true);
-    moved.push(`task ${task.id}: the base branch ${repo.baseBranch} at ${base} holds the work of its reviewed commit ${task.commitSha}, so the task is ${DONE}`);
+    if (task.reviewMode !== TRUEST || task.state !== IN_REVIEW || task.prUrl !== null) continue;
+    try {
+      if (!commitCovered(store, task, null, null)) continue;
+      const repo = repoOfRow(store, projectDir, task);
+      if (repo.baseBranch === null) continue;
+      const base = deliveryBases(store, repo.dir, task.repo, repo.baseBranch, `task ${task.id}`).find((ref) => refHolds(repo.dir, ref, task.commitSha, task.baseCommit));
+      if (base === undefined) continue;
+      moveIssues(store, lifecycleActor(actor), [task.issueId], "in_review");
+      closeMergedTask(store, actor, task, task.commitSha, true);
+      moved.push(`task ${task.id}: the base branch ${repo.baseBranch} at ${base} holds the work of its reviewed commit ${task.commitSha}, so the task is ${DONE}`);
+    } catch {
+      continue;
+    }
   }
   return moved;
 }
@@ -425,13 +466,13 @@ export function refreshLocalMerges(store: Store, actor: Actor, projectDir: strin
         if (!waitsOnPullRequest(task, null)) continue;
         const repo = repoOfRow(store, projectDir, task);
         if (repo.baseBranch === null) continue;
-        let base: string;
+        let base: string | undefined;
         try {
-          base = truestBase(repo.dir, repo.baseBranch, `task ${task.id}`);
+          base = deliveryBases(store, repo.dir, task.repo, repo.baseBranch, `task ${task.id}`).find((ref) => refHolds(repo.dir, ref, task.commitSha, task.baseCommit));
         } catch {
           continue;
         }
-        if (!refHolds(repo.dir, base, task.commitSha, task.baseCommit)) continue;
+        if (base === undefined) continue;
         closeMergedTask(store, actor, task, task.commitSha, commitCovered(store, task, null, null));
         moved.push(`task ${task.id}: the base branch ${repo.baseBranch} at ${base} holds the work of its commit ${task.commitSha}, so its pull request ${task.prUrl} counts as merged and the task is ${DONE}`);
       }

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { featureList } from "../../../../../src/engine/tools/handlers/index.ts";
+import { featureList, FeatureReviewService } from "../../../../../src/engine/tools/handlers/index.ts";
 import { handleEvent, openProjectStore, PLUGIN_IMPORT, PULL_REQUESTS_ENDED_HEADING } from "../../../../../src/engine/index.ts";
 import { CLOSED_UNMERGED, MERGED, refreshLocalMerges, refreshPullRequestStates } from "../../../../../src/engine/tools/handlers/pull-request-state.ts";
 import { featureStateAfterPullRequest, settleFeatureByPullRequest, settleTaskByPullRequest } from "../../../../../src/engine/index.ts";
@@ -693,5 +693,142 @@ describe("reviewed work merged without tmb's pull request tools", () => {
     refreshPullRequestStates(store, PLANNER, project);
     expect(store.getTask(id)!.state).toBe("done");
     expect(store.getIssue(issueId)).toMatchObject({ state: "open", status: "in_review" });
+  });
+
+  test("a reviewed feature whose base branch is gone does not keep another feature or a task from being settled", () => {
+    const { id, base, tip } = openFeature();
+    writeSetting(store, HUMAN, "issue_sync", "open");
+    const gone = store.createFeature(HUMAN, { name: "feat/gone", baseBranch: "release-1", baseCommit: base });
+    git(project, "branch", "feat/gone", tip);
+    store.appendTask(PLANNER, { issueId: store.createIssue(PLANNER, { title: "gone" }), title: "t", state: "done", commitSha: tip, baseCommit: base, featureId: gone, branch: "tmb/gone" });
+    store.appendReview(PLANNER, { featureId: gone, commitSha: tip, verdict: "pass" });
+    store.appendReview(PLANNER, { featureId: id, commitSha: tip, verdict: "pass" });
+    const task = truestTask(null, null, { commitSha: tip, baseCommit: base, branch: "tmb/t1" });
+    store.appendReview(PLANNER, { taskId: task, commitSha: tip, verdict: "pass" });
+    // The one that cannot be read comes first.
+    expect(store.listFeatures("open").map((each) => each.id).sort()).toEqual([id, gone].sort());
+    mergeElsewhere("feat/x", base, "merge");
+    expect(refreshPullRequestStates(store, PLANNER, project)).toHaveLength(2);
+    expect(store.getFeature(id)!.state).toBe(MERGED);
+    expect(store.getTask(task)!.state).toBe("done");
+    expect(store.getFeature(gone)!.state).toBe("open");
+  });
+});
+
+describe("on a fork, only the base branch of the pull request's target delivers work", () => {
+  let origin: string;
+  let upstream: string;
+
+  beforeEach(() => {
+    origin = mkdtempSync(path.join(tmpdir(), "tmb-pr-fork-"));
+    upstream = mkdtempSync(path.join(tmpdir(), "tmb-pr-upstream-"));
+  });
+
+  afterEach(() => {
+    rmSync(origin, { recursive: true, force: true });
+    rmSync(upstream, { recursive: true, force: true });
+  });
+
+  /** origin is the fork and upstream the target, both read as GitHub repositories while git reaches the bare folders. */
+  function fork(): string {
+    const base = gitRepo(project, { ".gitignore": RECORD_IGNORE, "a.txt": "a\n" });
+    for (const [name, dir, address] of [["origin", origin, "https://github.com/me/shop.git"], ["upstream", upstream, "https://github.com/octo/shop.git"]] as const) {
+      git(dir, "init", "-q", "--bare", "-b", "main");
+      git(project, "config", `url.${dir}.insteadOf`, address);
+      git(project, "remote", "add", name, address);
+      git(project, "push", "-q", name, "main");
+    }
+    writeSetting(store, HUMAN, "base_branch", "main");
+    writeSetting(store, HUMAN, "issue_remote", "upstream");
+    writeSetting(store, HUMAN, "issue_sync", "open");
+    return base;
+  }
+
+  function branchWithWork(branch: string, base: string): string {
+    git(project, "checkout", "-q", "-b", branch, base);
+    const tip = commitFiles(project, { [`${branch.replace("/", "-")}.txt`]: "b\n" }, `work on ${branch}`);
+    git(project, "checkout", "-q", "main");
+    return tip;
+  }
+
+  /** A reviewed open feature branch and a reviewed truest task in review, each with its own commit. */
+  function reviewedWork(): { id: string; issueId: string; task: string } {
+    const base = fork();
+    const tip = branchWithWork("feat/x", base);
+    const id = store.createFeature(HUMAN, { name: "feat/x", baseBranch: "main", baseCommit: base });
+    const issueId = store.createIssue(PLANNER, { title: "goal" });
+    // Closed by an update, as task_close does, so the record holds the tip as one tmb made.
+    const folded = store.appendTask(PLANNER, { issueId, title: "t", state: "in_progress", baseCommit: base, featureId: id, branch: "tmb/t" });
+    store.updateTask(PLANNER, folded, { state: "done", commitSha: tip, move: { cause: "folded", causeRef: tip } });
+    store.appendReview(PLANNER, { featureId: id, commitSha: tip, verdict: "pass" });
+    const taskTip = branchWithWork("tmb/t1", base);
+    const task = truestTask(null, null, { commitSha: taskTip, baseCommit: base, branch: "tmb/t1" });
+    store.appendReview(PLANNER, { taskId: task, commitSha: taskTip, verdict: "pass" });
+    return { id, issueId, task };
+  }
+
+  function mergeBothInto(remote: string): void {
+    git(project, "checkout", "-q", "-b", "merging", "main");
+    git(project, "merge", "-q", "--no-ff", "-m", "merge feature", "feat/x");
+    git(project, "merge", "-q", "--no-ff", "-m", "merge task", "tmb/t1");
+    git(project, "push", "-q", remote, "merging:main");
+    git(project, "checkout", "-q", "main");
+    git(project, "branch", "-q", "-D", "merging");
+  }
+
+  test("work merged only into the fork's own base stays open, and feature_pr still opens its pull request", async () => {
+    const { id, issueId, task } = reviewedWork();
+    mergeBothInto("origin");
+    expect(refreshPullRequestStates(store, PLANNER, project)).toEqual([]);
+    expect(store.getFeature(id)!.state).toBe("open");
+    expect(store.getTask(task)!.state).toBe("in_review");
+    expect(store.getIssue(issueId)!.state).toBe("open");
+    // A fast-forward of the fork's base, so the branch still holds it and feature_pr has no other reason to refuse.
+    git(project, "push", "-q", "--force", "origin", "feat/x:main");
+    expect(refreshPullRequestStates(store, PLANNER, project)).toEqual([]);
+    const url = "https://github.com/octo/shop/pull/1";
+    const service = new FeatureReviewService(store, PLANNER, { projectDir: project } as never, { open: () => ({ ok: true, url }), existing: () => null });
+    expect(await service.pr({ feature: "feat/x", title: "T" })).toMatchObject({ url });
+  });
+
+  test("work the fetched upstream base holds is merged", () => {
+    const { id, task } = reviewedWork();
+    mergeBothInto("upstream");
+    expect(refreshPullRequestStates(store, PLANNER, project)).toHaveLength(2);
+    expect(store.getFeature(id)!.state).toBe(MERGED);
+    expect(store.getTask(task)!.state).toBe("done");
+  });
+
+  test("an owner/name issue_remote is read through the remote that names that repository", () => {
+    const { id } = reviewedWork();
+    writeSetting(store, HUMAN, "issue_remote", "octo/shop");
+    mergeBothInto("upstream");
+    refreshPullRequestStates(store, PLANNER, project);
+    expect(store.getFeature(id)!.state).toBe(MERGED);
+  });
+
+  test("with no ref of the upstream base in the clone, nothing is settled, though the fork's base holds the work", () => {
+    const { id, task } = reviewedWork();
+    mergeBothInto("upstream");
+    mergeBothInto("origin");
+    git(project, "update-ref", "-d", "refs/remotes/upstream/main");
+    expect(refreshPullRequestStates(store, PLANNER, project)).toEqual([]);
+    expect(store.getFeature(id)!.state).toBe("open");
+    expect(store.getTask(task)!.state).toBe("in_review");
+  });
+
+  test("with issue sync off, tmb's own pull requests too wait for the upstream base", () => {
+    const { id, task } = reviewedWork();
+    writeSetting(store, HUMAN, "issue_sync", "off");
+    store.updateFeature(PLANNER, id, { state: "pr_open", prUrl: "https://github.com/octo/shop/pull/1" });
+    store.updateTask(PLANNER, task, { prUrl: "https://github.com/octo/shop/pull/2" });
+    mergeBothInto("origin");
+    expect(refreshPullRequestStates(store, PLANNER, project)).toEqual([]);
+    expect(store.getFeature(id)!.state).toBe("pr_open");
+    expect(store.getTask(task)!.state).toBe("in_review");
+    mergeBothInto("upstream");
+    expect(refreshPullRequestStates(store, PLANNER, project)).toHaveLength(2);
+    expect(store.getFeature(id)!.state).toBe(MERGED);
+    expect(store.getTask(task)!.state).toBe("done");
   });
 });
