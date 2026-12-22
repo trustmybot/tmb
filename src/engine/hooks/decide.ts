@@ -96,6 +96,8 @@ function message(error: unknown): string {
 }
 
 function unreadableRecord(error: StoreOpenError): Decision {
+  // The message of a record tmb may not write ends in its own fix.
+  if (error.failure === "unwritable") return { decision: "deny", reason: `tmb cannot open the project's record, so it allows nothing: ${message(error)}.` };
   const remedy = error.failure === "newer" ? "upgrade tmb to work in this project" : "repair or move the record so tmb can read it";
   return { decision: "deny", reason: `tmb cannot read the project's record, so it allows nothing: ${message(error)}. To go on, ${remedy}.` };
 }

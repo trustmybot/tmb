@@ -1,6 +1,6 @@
 // tmb moves an open issue's status as its tasks move (trustmybot/tmb#438's neighbour, the issue
-// statuses): in_progress when a task starts or reopens, in_review when a pull request opens or a
-// local merge is approved, backlog when every task on it is abandoned. Moves go forward only, from
+// statuses): in_progress when a task starts or reopens, in_review when a pull request opens, a local
+// merge is approved or reviewed work is found merged without tmb's pull request tools, backlog when every task on it is abandoned. Moves go forward only, from
 // the statuses each move names, and an issue whose status is off tmb's list is never overwritten.
 // A move is made after the record's own change succeeded, in the style of closeIssuesIfDone: it never
 // throws and never rejects, so it never fails or delays the call that made it.

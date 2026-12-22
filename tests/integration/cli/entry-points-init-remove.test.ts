@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { excludeLines } from "../../lib/git.ts";
 import { CLI, human, newGitProject, openScratch, readJson, removeScratch, tmb, writeBaseBranch } from "./entry-points-harness.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -33,10 +34,12 @@ describe("init and remove", () => {
     expect(settings.permissions).toEqual(originalSettings.permissions);
     expect(settings.enabledMcpjsonServers).toEqual(["other", "tmb"]);
     expect(settings.hooks.SessionStart).toEqual(["session-start-role", "session-start"].map((name) => ({ hooks: [{ type: "command", command: `"${process.execPath}" "${CLI}" hook ${name}` }] })));
-    // The Human made .mcp.json, so it stays tracked; tmb's own files are ignored.
-    expect(readFileSync(path.join(project, ".gitignore"), "utf8")).toBe(".tmb/\n.claude/settings.local.json\n");
+    // The Human made .mcp.json, so it stays tracked and gets no line; tmb's own files are kept out of git, with no .gitignore.
+    expect(existsSync(path.join(project, ".gitignore"))).toBe(false);
+    expect(excludeLines(project)).toContain("/.claude/settings.local.json");
+    expect(excludeLines(project)).not.toContain("/.mcp.json");
 
-    const files = [mcpFile, settingsFile, path.join(project, ".gitignore")];
+    const files = [mcpFile, settingsFile, path.join(project, ".git", "info", "exclude")];
     const before = files.map((file) => readFileSync(file, "utf8"));
     tmb(["init"], project);
     writeBaseBranch(project);
@@ -53,7 +56,8 @@ describe("init and remove", () => {
     const project = newGitProject();
     tmb(["init"], project);
     writeBaseBranch(project);
-    expect(readFileSync(path.join(project, ".gitignore"), "utf8")).toBe(".tmb/\n.mcp.json\n.claude/settings.local.json\n");
+    expect(existsSync(path.join(project, ".gitignore"))).toBe(false);
+    expect(excludeLines(project)).toEqual(expect.arrayContaining(["/.tmb/", "/.mcp.json", "/.claude/settings.local.json"]));
     human(["remove", path.basename(project)], project);
     expect(existsSync(path.join(project, ".mcp.json"))).toBe(false);
     expect(existsSync(path.join(project, ".claude"))).toBe(false);

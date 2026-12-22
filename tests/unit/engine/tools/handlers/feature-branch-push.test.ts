@@ -200,7 +200,7 @@ describe("feature_pr while a task on the branch is open", () => {
       const error = await asyncRefusal(() => new FeatureReviewService(store, PLANNER, context(), pullRequests).pr({ feature: FEATURE, needed_by: NEEDER, ...given }));
       expect(error.code).toBe("refused");
       expect(error.message).toContain(id);
-      expect(error.message).toContain("name it by its title, with its GitHub link once published, or its dashboard link marked local only");
+      expect(error.message).toContain("name it by its title, with its GitHub link once it is on GitHub, or its dashboard link marked local only");
     }
     expect(git(origin, "for-each-ref", "refs/heads")).toBe("");
     expect(pullRequests.calls).toEqual([]);

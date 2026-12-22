@@ -3,7 +3,7 @@
 // takes out whole; every other set is the Human's and stays.
 import { existsSync, rmSync } from "node:fs";
 import path from "node:path";
-import { commandGroup, hookCommandLine, ignoreInGit, isObject, type JsonObject, readJsonObject, writeJsonObject } from "../common/index.ts";
+import { commandGroup, hookCommandLine, isObject, type JsonObject, readJsonObject, writeJsonObject } from "../common/index.ts";
 import { readCreated, recordCreated } from "./created-marker.ts";
 import { FILES, HOOK_SET_KEY, HOST_ID, PRE_TOOL_MATCHER, SPAWN_TOOL } from "./host.ts";
 
@@ -44,7 +44,7 @@ function read(file: string): JsonObject {
   }
 }
 
-export type HooksInstallResult = { file: string; changed: boolean; created: boolean; gitignoreChanged: boolean };
+export type HooksInstallResult = { file: string; changed: boolean; created: boolean };
 export type HooksRemoveResult = { file: string; removed: boolean; fileDeleted: boolean };
 
 /** tmb's hook set in the project's .agents/hooks.json. */
@@ -73,9 +73,7 @@ export class AntigravityHooksFile {
       writeJsonObject(file, content);
       if (!existed) recordCreated(projectDir, { hooks: true });
     }
-    // A hooks file tmb made holds only machine-specific paths, so it stays out of git.
-    const gitignoreChanged = readCreated(projectDir).hooks && ignoreInGit(projectDir, FILES.hooksGitignoreEntry);
-    return { file, changed, created: !existed && changed, gitignoreChanged };
+    return { file, changed, created: !existed && changed };
   }
 
   /** Takes tmb's set out; deletes the file when tmb created it and nothing else is left. The folder and the marker are the config's to settle, after this. */

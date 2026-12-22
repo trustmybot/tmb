@@ -115,7 +115,7 @@ The project's checks pass on the tip, and each new test check runs and fails onl
 Call MCP tool: `task_start`
 Parameters: issue_id, kind (`code` or `docs`), feature, intent, files, criteria, checks, doc (from Step 5), replaces (an abandoned task this one takes over)
 Wait for: the task id, its worktree, and the open tasks that share a file with this one, as information: git settles an overlap at the fast-forward merge.
-Leave `repo` out: the task works in its feature branch's repo; with several branches open, name it. An open pull request on the branch changes nothing: `feature_pr` updates it, so say the pull request grows and don't ask whether to stack.
+Leave `repo` out: the task works in its feature branch's repo; with several branches open, name it. An open pull request on the branch changes nothing: the reviewed tip, pushed, updates it (`feature_pr` also records that), so say the pull request grows and don't ask whether to stack.
 A code task: its worktree links the main folder's dependency folders, so keep those installed and current, after onboarding and after a merge that changed them. Start the worker with the brief's `task_id=<id>` line at the head of its prompt. A docs task: write it yourself with the tmb-docs skill. Steps 11 to 13 are for the Feature branch strategy; on GitHub Flow or trunk-based development, follow the tmb-truest skill from here.
 
 ### Phase 2: While the task runs
@@ -143,6 +143,7 @@ When the topic is done, and earlier whenever the base moved, so the review judge
 Call MCP tool: `feature_update`
 Parameters: feature
 Wait for: the base branch brought in; a conflict changes nothing and names the files (tmb-recovery)
+The review takes only a tip that a task's close or `feature_update` made: a commit put on the branch another way fails it.
 
 #### Step 12: Review the branch
 Call MCP tool: `feature_brief`
@@ -152,12 +153,12 @@ Start the reviewer with that line at the head of its prompt. A fail: the tmb-rec
 On a pass, judge the design fit: each group in the brief names its task's design `doc`; read it and check the task's commits follow it. A task that names no doc is judged against its issue's decisions. Misfits are fixed one task per root cause, like a fail.
 Then run the product check and the risk check in `references/acceptance.md` (its acceptance checkpoint), and give the Human the delivery report with the pull request.
 
-#### Step 13: Open the pull request, and merge it when the project allows
-One pull request per topic: when the topic is done and a pass, or a waiver the Human recorded, holds the tip; earlier only when another branch needs this one's code, named in `needed_by`:
+#### Step 13: Get the pull request open, and merged when the project allows
+One pull request per topic: when the topic is done and a pass, or a waiver the Human recorded, holds the tip; earlier only when another branch needs this one's code, named in `needed_by`. tmb's way, which also records it:
 Call MCP tool: `feature_pr`
 Parameters: feature, title, body, needed_by (when opened early)
 Wait for: the pull request's link, which you give the Human
-Its checks run on the remote, and tmb tells you each finished result, pass or fail, at your next prompt or session start. While they are pending, do other work or end your turn; do not poll them. On a fail, start a fix task on the branch for the failing check. On a pass, only when `settings_get` shows `pr_merger` as `planner`, merge it; otherwise the Human merges it:
+Its checks run on the remote, and tmb tells you each finished result, pass or fail, at your next prompt or session start. While they are pending, do other work or end your turn; do not poll them. On a fail, start a fix task on the branch for the failing check. Merge it only when `settings_get` shows `pr_merger` as `planner`, a pass or waiver covers its head and every check passed; otherwise the Human merges it. tmb's way checks all three and records the merge:
 Call MCP tool: `feature_merge`
 Parameters: feature
 Wait for: the feature merged; a refusal names what to settle first (an uncovered head, a failing or pending check, a pull request GitHub does not report clean)
@@ -172,7 +173,7 @@ User says: "add a CSV download to the orders report"
 Actions:
 1. Phase 1: `issue_get` → `code_graph_find` shows the project already depends on a CSV library → `issue_note` decision "build on the CSV library" → `code_graph_scope` drafts `src/reports/orders/` and its tests → `code_graph_impact` on the report's query shows two callers, both in scope → dry-run the checks → `task_start` → worker.
 2. Phase 2: `task_brief` shows the task in progress with no commit yet: wait.
-3. Phase 3: the close passes → `feature_update` → reviewer → `feature_pr`.
+3. Phase 3: the close passes → `feature_update` → reviewer → pull request.
 Result: one pull request with the button and its tests, from this spec:
 
 ```text

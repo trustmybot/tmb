@@ -21,8 +21,6 @@ export const FILES = {
   sharedFoldersMarker: path.join(PROJECT_DIR_NAME, "claude-code-shared-folders.json"),
   /** The Human's per-user, per-project settings: tmb's hooks, the enabled tool server and the worktree links. */
   settings: path.join(".claude", "settings.local.json"),
-  /** The settings file as .gitignore names it. */
-  settingsGitignoreEntry: ".claude/settings.local.json",
   /** Subagent definitions, one `<name>.md` each. */
   agentsDir: path.join(".claude", "agents"),
   /** Skills, one `<name>/SKILL.md` each. */

@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { git } from "./git.ts";
 
-/** The `.gitignore` line that keeps tmb's record out of git, as `tmb init` writes it. */
+/** The `.gitignore` line a project may hold to keep tmb's record out of git: older tmb versions wrote it, and a test uses it to keep the record from dirtying a folder. */
 export const RECORD_IGNORE = ".tmb/\n";
 
 /** Writes each file under `dir`, making its folders. */

@@ -5,7 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type Actor, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { currentRecordKind, storedRecordKinds } from "../../../../src/engine/record/projections.ts";
-import { HUMAN, PLANNER, WORKER, dbPath, downgradeTableNamesToV31, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, WORKER, dbPath, downgradeTableNamesToV31, openTestStore, peek, snapshot, useStoreFixture, publishedByOlderTmb, EVENTS_SQL } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -25,9 +25,9 @@ type Written = { issueId: string; note: string; decision: string; mirrored: stri
 /** Writes a record at the current version holding every comment kind, a pull request's comment, and gate decisions asked, allowed and denied. */
 function writeRecord(s: Store): Written {
   const issueId = s.createIssue(HUMAN, { title: "rename the tables", body: "the widget words" });
-  s.publishIssue(HUMAN, issueId, { remote: REMOTE, remoteId: "I_3", remoteUrl: "https://github.com/acme/web/issues/3" });
+  publishedByOlderTmb(s, "issue", issueId, { remote: REMOTE, remoteId: "I_3", remoteUrl: "https://github.com/acme/web/issues/3" });
   const note = s.appendComment(PLANNER, { issueId, kind: "note", body: "a widget note" });
-  s.publishComment(HUMAN, note, { remote: REMOTE, remoteId: "IC_11", remoteUrl: COMMENT_URL });
+  publishedByOlderTmb(s, "comment", note, { remote: REMOTE, remoteId: "IC_11", remoteUrl: COMMENT_URL });
   const decision = s.appendComment(HUMAN, { issueId, kind: "decision", body: "adopt all" });
   const mirrored = s.mirror.createMirrored(SYNCER, "comment", { issue_id: issueId, kind: "comment", body: "first words", remote_author: "octocat", remote: REMOTE, remote_id: "IC_12" });
   s.mirror.updateMirrored(SYNCER, "comment", mirrored, { body: "edited widget words", updated_at: "2026-12-01T00:00:00.000Z" });
@@ -120,7 +120,7 @@ describe("an upgrade from v31 to the adopted table names", () => {
     ]);
     expect(s.listPullRequestComments(written.pullRequestId).map((comment) => comment.id)).toEqual([written.onPullRequest]);
     expect(s.newestDecision(written.issueId)?.id).toBe(written.decision);
-    expect(s.mirror.commentUrl(written.note)).toBe(COMMENT_URL);
+    expect(s.history(written.note).at(-1)!.data.remote_url).toBe(COMMENT_URL);
     expect(s.mirror.findMirrored("comment", "IC_12")?.id).toBe(written.mirrored);
     expect(s.listGateDecisions().map((gate) => gate.decision)).toEqual(["pending", "deny", "allow"]);
     expect(s.history(written.note).map((event) => event.recordKind)).toEqual(["comment", "comment"]);

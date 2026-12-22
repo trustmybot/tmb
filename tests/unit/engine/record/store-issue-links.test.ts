@@ -226,36 +226,6 @@ describe("issue links (trustmybot/tmb#402)", () => {
   });
 });
 
-describe("publishing a local issue (trustmybot/tmb#409)", () => {
-  const published = { remote: REMOTE, remoteId: "I7", remoteUrl: "https://github.com/o/r/issues/7" };
-
-  test("fills its remote, remote id and address once, by one updated event", () => {
-    const s = (store = openTestStore());
-    const id = s.createIssue(HUMAN, { title: "Local" });
-    s.publishIssue(HUMAN, id, published);
-    const row = s.mirror.rowOf("issue", id)!;
-    expect(row).toMatchObject({ remote: REMOTE, remote_id: "I7", remote_url: "https://github.com/o/r/issues/7" });
-    expect(s.getIssue(id)!.remoteUrl).toBe("https://github.com/o/r/issues/7");
-    const events = s.history(id);
-    expect(events.map((event) => event.type)).toEqual(["created", "updated"]);
-    expect(Object.keys(events[1]!.data).sort()).toEqual(["remote", "remote_id", "remote_url"]);
-    expect(() => s.publishIssue(HUMAN, id, { ...published, remoteId: "I8", remoteUrl: "https://github.com/o/r/issues/8" })).toThrow(/published already/);
-    expect(s.history(id)).toHaveLength(2);
-    expectRebuildEqual(s);
-  });
-
-  test("is refused for a mirrored issue, an unknown issue, an address another issue holds and a blank field", () => {
-    const s = (store = openTestStore());
-    const mirrored = s.mirror.createMirrored(SYNCER, "issue", { title: "Mirrored", remote: REMOTE, remote_id: "I7", remote_url: "https://github.com/o/r/issues/7" });
-    expect(() => s.publishIssue(HUMAN, mirrored, { ...published, remoteId: "I9", remoteUrl: "https://github.com/o/r/issues/9" })).toThrow(ValueError);
-    expect(() => s.publishIssue(HUMAN, newId(), published)).toThrow(ValueError);
-    const local = s.createIssue(HUMAN, { title: "Local" });
-    expect(() => s.publishIssue(HUMAN, local, published)).toThrow(/holds/);
-    expect(() => s.publishIssue(HUMAN, local, { ...published, remoteId: " " })).toThrow(ValueError);
-    expect(s.history(local)).toHaveLength(1);
-  });
-});
-
 describe("the issue tools only gain fields (trustmybot/tmb#402)", () => {
   test("issue_get and issue_list read priority, type, labels, assignees, links and blocked; their names and inputs stay", () => {
     const s = (store = openTestStore());

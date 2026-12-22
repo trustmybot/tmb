@@ -82,7 +82,7 @@ flowchart LR
 | An agent takes a step its role holds no permission for | The permission check refuses it, and the command line's terminal check holds the Human's rows ([Ways into the engine](#ways-into-the-engine)) |
 | Two tasks change the same file | No lock. git settles it when the work is merged, and a clash holds back the later task's close. |
 
-- **The engine does the git steps itself.** It, not an agent, cuts branches and worktrees, fast-forward merges, pushes and opens pull requests, so every step is recorded.
+- **The engine does the git steps of a task.** It cuts branches and worktrees and fast-forward merges. It also pushes and opens pull requests when asked through its tools, which records them. A push or a pull request made with other tools is not refused: git's pre-push hook still guards the base branch.
 - **A freeze stops all work in a project until the Human lifts it** (trustmybot/tmb#64). `tmb freeze --reason` and `tmb unfreeze` are the Human's alone. While a freeze is in force the gate denies every agent start whose role the host names (a worker's, a reviewer's, a created role's) and opens no run, and `task_start`, `task_close`, `task_pr` and `feature_pr` refuse, each with the one refusal text that names who froze, when, why and `tmb unfreeze`. Reads, `feature_abandon` and the other steps [3_TASKS.md](../flows/3_TASKS.md#31-task) lists stay allowed.
 - **Edge case: deliberate evasion.** It is out of the threat model. Agents make mistakes but do not attack tmb. The fences stop the plain path, and the record shows each deny.
 
@@ -118,12 +118,16 @@ Planned:
 - **Example 3.** The syncer brings in a remote comment. It joins the same list, named as the remote's.
 - **Edge case 3.** The planner's first turn in a project lists nothing: it starts from the record as it is, and is told of each change from then on.
 
+### A code graph that cannot be built
+
+**A repo whose code graph cannot be built stops its own work that rests on it.** The graph is a must-have, so when a repo's graph file is damaged, not writable or made by a newer tmb, or a build of its base branch fails, that repo's graph lookups, `task_start` and review briefs are refused with one line naming the repo, the reason and the fix, and `feature_brief` shows the planner that line as what blocks the branch. `index`, `tools`, `doctor` and the session start say that same line once for the repo (`doctor` as a failure, the two commands with a failing exit code), and go on with the others. Issues, notes, the close of work already under way and every other repo keep working. A language resolved by name, a layer a newer reader wrote and a repo with no commit refuse nothing here. A damaged graph file is never deleted by tmb: the line says to delete it, which also loses the areas, concepts and databases written into it.
+
 ### One program, one build, one engine
 
 **A gate never runs twice or at two versions.** Several things could answer for one project: two channels' programs, or an old build beside a new one. Three rules keep it to one:
 
 1. **One program per project.** The project is tied to the program whose init last wired it. Its host events, its tool server and git's push hook all call that program. A command typed with another channel's program still runs, with one warning line that names the project's program. These commands never say that line: `init`, `remove`, `mcp`, `hook`, `help`, `version`, `update` and `purge`; `pre-push` does. tmb reads the tie from the wiring, never from the record. To find the wiring it reads the hosts the settings name from `config.toml` alone, so the lookup never opens the record and never upgrades one at an older schema; when the settings name no host, it asks every host adapter in turn and takes the first wired one. The record keeps the version that last wired the project as history, which a refresh starts from.
-2. **One build at a time.** Every tmb call in a project runs the installed build, and a running session's tool server moves to it at its next tool call, whatever tasks are open. The host files are refreshed at the next session start ([1_INSTALL.md](../flows/1_INSTALL.md#hot-update)).
+2. **One build at a time.** Every tmb call in a project runs the installed build, and a running session's tool server moves to it at its next tool call, whatever tasks are open. The host files are refreshed at the next session start ([1_INSTALL.md](../flows/1_INSTALL.md#hot-update)). Until a session has moved, a code graph that a newer reader wrote is never rebuilt by the older build: it answers from it as it is and says so.
 3. **One engine.** Every way in asks the same engine.
 
 One host event, answered ([Gates fail closed](#gates-fail-closed) has every case):
@@ -150,12 +154,55 @@ flowchart TD
 
 | Case | Result |
 |---|---|
-| **A record tmb cannot read** | Closed. A record that is damaged, empty, or reshaped by a newer tmb denies every agent start and push. The deny names the cause and the way out. |
+| **A record tmb cannot read** | Closed. A record that is damaged, empty, reshaped by a newer tmb, or not writable where opening it needs a write, denies every agent start and push. The deny names the cause and the way out. |
 | **A decision tmb cannot record** | Closed: it denies. |
 | **A push hook that fails** | Closed: it refuses the push. |
 | **No record** | Open: it allows, and nothing is recorded. A project tmb was never set up in is not tmb's to gate. A push hook left in such a repo lets the push go and says so in one line. |
 | **A host event tmb itself cannot answer**, such as input it cannot parse | Open: the host goes on and tmb writes a note. A tmb fault must never break the Human's session. The close and the push still check everything. |
 | **tmb's line in another tool's push hook**, on a machine without tmb | Open: it does nothing, so a teammate's push is not blocked. |
+
+### A graph that is incomplete says so
+
+**Wherever a language's tool is missing or could not run, tmb says so: the language, its code files, what it costs (its calls are resolved by name, so callers may be missing) and the one fix.** Languages that share one tool and one reason, such as typescript, tsx and javascript, are one line. They count when together they hold at least 5% of their repo's code files; the rule is `src/engine/workspace/tool-gaps.ts`.
+
+| Where | What it says |
+|---|---|
+| The planner's session start | A section near the top, one line per missing tool, to tell the Human in the first answer |
+| Every graph answer | `freshness.warning`, ahead of the results; on the command line, the first line |
+| `tmb doctor` | A warning per repo. A language under 5% is listed as information. A tool installed since the graph was built leaves only `tmb index` |
+| `tmb init` and `tmb index` | Name the languages that count; `tmb tools` lists every language |
+
+- **Example 1.** A TypeScript repo's compiler was never installed. Every answer opens with the warning until `tmb tools install` and `tmb index` have run.
+- **Example 2.** Two Java files in a Rust repo, and no JDK: no warning anywhere; `tmb tools` and `tmb doctor` list it.
+- **Edge case 1.** A session start and a read judge from what the graph stores, and start no tool's process; only `tmb doctor` looks for the tools now.
+- **Edge case 2.** A graph a newer tmb wrote is left as it is, so the fix is to update or restart, never `tmb index`.
+- **Edge case 3.** `tmb tools install` ends with status 0 when all it left out is a language whose own toolchain is missing, and 1 when an install it tried failed or the language named cannot be installed.
+
+### A missing tool is installed without a command
+
+**As a tool server starts serving a project, tmb installs each tool it may install that the project's languages miss, and rebuilds those repos' base layers, in the background.** It also rebuilds a layer built while a tool was missing or could not run that is found now. A repo with no graph yet is waited for until a lookup builds it. Task and feature layers follow at their next read. The rule is `src/engine/workspace/graph-tools.ts`.
+
+While this runs, a warning about such a gap says so in place of a command. After a failed install, the warning, the session start and `tmb doctor` say that it failed and when it is tried again.
+
+- **Example 1.** A project set up before tmb installed tools gets the TypeScript compiler and a type-based graph at its next session, with no command run.
+- **Example 2.** Two sessions start together: one holds `.tmb/graph-tools.claim`, the other does nothing. A claim whose process is gone is taken over.
+- **Edge case 1.** A build that leaves a tool missing is kept with its reason in `.tmb/graph-tools.json`, and not tried again for 24 hours unless the program's version, the missing tools, the tools found on the machine or its JavaScript runtime change.
+- **Edge case 2.** The server downloads nothing when `tools.json` turns installs off or `TMB_NO_UPDATE=1` is set. `TMB_NO_UPDATE=1` does not stop `tmb init`, which still installs; `tools.json` does. A language's own toolchain is never installed.
+- **Edge case 3.** A server whose host closes its input waits 1.5 seconds for a build under way, then ends: a download that never answers cannot keep it alive. A build cut off leaves the graph as it was, and the next server takes its claim over.
+
+### The TypeScript compiler needs no installed runtime
+
+**The compiler runs on the user's `node`, else their `bun`, else on tmb's own binary, which acts as Bun.** tmb writes a `bun` script for that into its state folder and names the folder last on the PATH given to graph builds (`src/engine/graph/typescript-runtime.ts`). The programs tmb starts, such as checks and hosts, keep the PATH they had.
+
+- **Edge case 1.** The script starts in its own folder, so the built-in runtime reads no `bunfig.toml` or `.env` of the repo being indexed.
+- **Edge case 2.** Windows has no built-in runtime, since a script cannot be named `bun.exe`. With neither Node.js nor Bun there, TypeScript and JavaScript calls are resolved by name, and the warning says to install one.
+
+### What a compiled tmb loads from its folder
+
+**A compiled tmb's runtime loads no configuration from the folder it starts in: no `bunfig.toml`, `.env`, `tsconfig.json` or `package.json`.** That folder is a repo's, and tmb is configured only through its own settings and the environment it is started with. The compile options of every build say so (`scripts/build.ts`).
+
+- **Example.** A repo's `.env` sets `TMB_STATE_DIR`; tmb started there keeps the state folder it had.
+- **Edge case.** tmb run from source with `bun` is Bun's own program, which reads the folder's `bunfig.toml` and `.env`.
 
 ### What tmb writes, and where
 
@@ -210,7 +257,7 @@ The skill files tmb ships follow the same table; a skill whose SKILL.md is kept 
 | Where | Holds |
 |---|---|
 | The user's program folder | The program, under its channel's name. The installer adds the folder to PATH unless told not to. |
-| The program's state folder | Kept builds, the one code-graph copy the program loads ([RELEASE.md](../contributing/RELEASE.md#9-tmb-pins-one-code-graph-release)), the time of the last look for an update, a marker per running session, the person's feedback setting, drafts of bug reports and the last error |
+| The program's state folder | Kept builds, the time of the last look for an update, a marker per running session, the person's feedback setting, drafts of bug reports and the last error |
 
 - **Edge case 2.** Nothing is deleted by itself. An old build goes only on the Human's yes ([1_INSTALL.md](../flows/1_INSTALL.md#upgrade)).
 - **Edge case 3.** Scratch files go to the system's temp folder and are removed when the step ends.

@@ -253,7 +253,7 @@ describe("truest mode", () => {
         const error = await refusal(() => service.pr({ id: task.id, ...given }));
         expect(error.code).toBe("refused");
         expect(error.message).toContain(task.id);
-        expect(error.message).toContain("name it by its title, with its GitHub link once published, or its dashboard link marked local only");
+        expect(error.message).toContain("name it by its title, with its GitHub link once it is on GitHub, or its dashboard link marked local only");
       }
       expect(git(origin, "for-each-ref", "--format=%(refname)", "refs/heads")).toBe("refs/heads/main");
       expect(opened).toEqual([]);

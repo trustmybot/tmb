@@ -6,9 +6,8 @@
 // conflict log; init writes everything else, then ends with exit status 1 while the log names any
 // (trustmybot/tmb#461): the planner reads it and asks the Human.
 import { readdirSync } from "node:fs";
-import { CONFLICT_LOG_SHOWN, readConflictLog, type HostAdapter, type HostFileConflict, SUPPORTED_HOST_IDS, writeConflictLog } from "../../../adapters/index.ts";
+import { applyTmbFiles, CONFLICT_LOG_SHOWN, type HostAdapter, type HostFileConflict, readConflictLog, SUPPORTED_HOST_IDS, writeConflictLog } from "../../../adapters/index.ts";
 import {
-  codeGraphUnavailableParts,
   DEFAULT_HOST_ROLE,
   detectBaseBranch,
   detectBaseBranchWithEvidence,
@@ -20,15 +19,18 @@ import {
   hasNoCommit,
   type HostRole,
   inGitWorkTree,
+  LANGUAGES,
   installPushGates,
   installsOff,
   hostsSetUp,
   machinePlaces,
-  missingTools,
+  lackingRuntime, languageList, missingTools,
   openProjectStore,
   otherProjectInRepo,
+  projectElsewhereInWorktree,
   repoDirOf,
   sharedFoldersOf,
+  type Repo,
   type RepoPolicies,
   repoPolicyLine,
   rootCommit,
@@ -41,9 +43,11 @@ import {
   tiedProgram,
   version as packageVersion,
   workingRepos,
+  type WorktreeProject,
+  worktreeProjectOf,
 } from "../../../engine/index.ts";
 import { HUMAN } from "../../program/index.ts";
-import { projectLanguages } from "../code-languages.ts";
+import { warnedLanguages } from "../code-languages.ts";
 import { CONFIG_FILE, branchingStrategyMissing, howBranchingStrategyIsChosen, howEmptySettingsFill, listed, noCommitYetLine, supportedHosts } from "./lines.ts";
 import { DEFAULT_PROGRAM_NAME, FALLBACK_BASE_BRANCH, SetupError, validatedFlags } from "./options.ts";
 import { NO_SETTINGS, SetupRun } from "./run.ts";
@@ -64,9 +68,24 @@ type Initialised = {
 /** How init ended, for its exit status: it fails while a file of tmb's the Human edited is in the way. */
 export type InitOutcome = { readonly conflicts: readonly HostFileConflict[] };
 
+/** What init says in a linked worktree that already uses a project: nothing to set up. */
+function worktreeLine({ mainCheckout, projectDir }: WorktreeProject): string {
+  const uses = projectDir === mainCheckout ? "whose tmb project it already uses" : `so it already uses the tmb project in ${projectDir}`;
+  return `This folder is a linked worktree of ${mainCheckout}, ${uses}; there is nothing to set up.`;
+}
+
 export class InitRun extends SetupRun {
+  /** The tools the code graph's build installed in this run, each once. */
+  private readonly installedTools = new Set<string>();
+
   async run(): Promise<InitOutcome> {
     const { out } = this;
+    // A linked worktree outside its project's folder already uses that project: a second init would make a second one.
+    const shared = worktreeProjectOf(this.projectDir);
+    if (shared !== null) {
+      out(worktreeLine(shared));
+      return { conflicts: [] };
+    }
     const init = await this.wire();
     this.printSettings(init.recorded);
     // Before the next steps, so they stay the last thing read.
@@ -134,13 +153,16 @@ export class InitRun extends SetupRun {
     // One repo holds one tmb project for now: a second project in it would share the first one's push hook (trustmybot/tmb#178).
     const other = inGitWorkTree(projectDir) ? otherProjectInRepo(projectDir, projectDir) : null;
     if (other !== null) {
+      const elsewhere = projectElsewhereInWorktree(projectDir);
+      // From a linked worktree the same place is named as the other commands name: this worktree's folder of the project.
+      const next = elsewhere === null ? `Work in ${other}` : `Work from ${elsewhere.workFrom}`;
       throw new Error(
-        `this repo already holds the tmb project in ${other}, whose push gate is the repo's pre-push hook; one repo holds one tmb project for now, so ${runningName()} init stops here. Work in ${other}, or run \`${runningName()} remove\` there first`,
+        `this repo already holds the tmb project in ${other}, whose push gate is the repo's pre-push hook; one repo holds one tmb project for now, so ${runningName()} init stops here. ${next}, or run \`${runningName()} remove\` ${elsewhere === null ? "there" : `in ${other}`} first`,
       );
     }
     // A folder that is not a git work tree and holds repos, or held them at an earlier init, is a workspace.
     // One that holds none, and never did, gets git init: it is then a project of one repo. git init runs
-    // before anything is written, so the host's registrations find a work tree and add their .gitignore lines.
+    // before anything is written, so the host's registrations find a work tree and add their .git/info/exclude lines.
     const scan = inGitWorkTree(projectDir) ? null : scanWorkspace(projectDir);
     const workspace = scan !== null && (stored.repos !== null || scan.repos.length > 0);
     if (scan !== null && !workspace) this.initGit();
@@ -183,6 +205,8 @@ export class InitRun extends SetupRun {
     const first = adapters[0];
     const setsHost = first !== undefined && (this.flags.host !== undefined || hostsSetUp(stored).length === 0);
     const recorded = this.storeAnswers({ host_roles: hostRoles }, "init");
+    // A hand edit of tmb_files reaches the hosts set up earlier too, which init wires no second time.
+    for (const line of applyTmbFiles(projectDir, this.options.adapters)) out(line);
     const mainHost = setsHost ? first.id : (hostsSetUp(stored)[0] ?? null);
     const mainRole = (mainHost === null ? undefined : hostRoles[mainHost]) ?? DEFAULT_HOST_ROLE;
     // A repo with no commit has no graph to build yet: init names it, and the Human makes its first commit (trustmybot/tmb#464).
@@ -190,17 +214,29 @@ export class InitRun extends SetupRun {
       for (const name of workingRepos(repos)) {
         const repo = this.repoOfPolicy(name, repos[name]!);
         if (hasNoCommit(repo.dir)) out(noCommitYetLine(name));
-        else if (codeGraphUnavailableParts === null) await this.indexCodeGraph(repo);
+        else await this.indexNamingInstalls(repo);
       }
     } else if (hasNoCommit(projectDir)) {
       out(noCommitYetLine(null));
-    } else if (codeGraphUnavailableParts === null && (stored.base_branch ?? detectBaseBranch(projectDir)) !== null) {
+    } else if ((stored.base_branch ?? detectBaseBranch(projectDir)) !== null) {
       // With no base branch set, the graph is built from the one tmb detects.
-      await this.indexCodeGraph();
+      await this.indexNamingInstalls();
     }
-    // With code-graph unavailable there is no graph to build: init says why once, naming the fix, and the rest of tmb works.
-    if (codeGraphUnavailableParts !== null) out(`The code graph is not built: ${codeGraphUnavailableParts.reason}; ${codeGraphUnavailableParts.fix}. tmb's own tools work without it.`);
     return { hosts, mainRole, recorded, warning, conflicts: conflicts.map(({ file, shipped }) => ({ file, shipped })) };
+  }
+
+  /**
+   * Indexes a repo's code graph, noting each tool the build installed: one the find order had no
+   * copy of before the build and has one of after it.
+   */
+  private async indexNamingInstalls(repo?: Repo): Promise<void> {
+    const places = this.options.tools?.places ?? machinePlaces();
+    if (installsOff(places.stateDir)) return this.indexCodeGraph(repo);
+    const missing = () => missingTools(LANGUAGES.map((language) => language.name), places, repo?.dir ?? this.projectDir).offers.map((offer) => offer.tool);
+    const before = missing();
+    await this.indexCodeGraph(repo);
+    const after = new Set(missing());
+    for (const tool of before) if (!after.has(tool)) this.installedTools.add(tool);
   }
 
   /**
@@ -453,11 +489,11 @@ export class InitRun extends SetupRun {
    */
   private nameMissingTools(): void {
     const { out } = this;
-    // The tools are the code graph's, and init has already said why it is unavailable.
-    if (codeGraphUnavailableParts !== null) return;
     const places = this.options.tools?.places ?? machinePlaces();
-    const languages = projectLanguages(this.projectDir);
-    if (languages === null) return;
+    for (const tool of this.installedTools) out(`Installed ${tool}, a language tool the code graph uses.`);
+    // A language with little of the code is left to `tools` and doctor.
+    const languages = warnedLanguages(this.projectDir);
+    if (languages === null || languages.length === 0) return;
     const { offers, notes } = missingTools(languages, places);
     const falls = "its calls are resolved name-based, so the code graph's answers for it are less precise";
     // A note reads "<language>: <missing>; <fix>, as <program> installs no language; name-based resolution makes its edges":
@@ -472,8 +508,13 @@ export class InitRun extends SetupRun {
     const off = installsOff(places.stateDir);
     const command = this.code(`${this.programName()} tools install`);
     for (const offer of offers) {
-      const fix = off ? `installs are off on this machine, so install ${offer.tool} yourself` : `run ${command} to install ${offer.tool}`;
-      for (const language of offer.languages) out(`${language}: ${offer.why}; ${falls}. ${fix[0]!.toUpperCase()}${fix.slice(1)}.`);
+      // With installs off, the reason's own advice to run `tools install` would not work: only what is missing is kept.
+      const line = off
+        ? `${offer.why.split(/[:;] /)[0]}, so its calls are resolved name-based; installs are off on this machine, so install ${offer.tool} yourself.`
+        : `${offer.why.split("; ").filter((part) => !part.includes("tools install`")).join("; ")}; ${falls}. Run ${command} to install ${offer.tool}.`;
+      out(`${languageList(offer.languages)}: ${line}`);
     }
+    const stuck = lackingRuntime(languages, places);
+    if (stuck.length > 0) out(`${languageList(stuck)}: no \`node\` or \`bun\` on PATH to run the TypeScript compiler; ${falls}. Install Node.js or Bun, then run ${this.code(`${this.programName()} index`)}.`);
   }
 }

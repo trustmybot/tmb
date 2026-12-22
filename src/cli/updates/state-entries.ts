@@ -18,7 +18,6 @@ export const STATE_FOLDER_ENTRIES: readonly string[] = [
   "feedback.json", // the feedback setting (engine/feedback/setting.ts, FEEDBACK_FILE)
   "feedback", // feedback drafts and the last-error file (engine/feedback/drafts.ts, last-error.ts)
   "explanation.json", // the explanation style (engine/explain/style.ts, EXPLANATION_FILE)
-  "code-graph", // the code-graph copy tmb loads (engine/graph/load.ts, codeGraphHome)
   "tools", // code-graph's tools folder (@trustmybot/code-graph, TOOLS_FOLDER)
   "tools.json", // code-graph's tool path and install settings (@trustmybot/code-graph)
   "typescript-process", // code-graph's TypeScript process script, one folder per version (engine/graph/typescript-script.ts)

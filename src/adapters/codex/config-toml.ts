@@ -4,7 +4,7 @@
 // Bun's built-in parser reads the file; tmb takes no TOML package.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { ignoreInGit, isObject, type JsonObject } from "../common/index.ts";
+import { isObject, type JsonObject } from "../common/index.ts";
 import { clearCreated, readCreated, recordCreated } from "./created-marker.ts";
 import { APPROVAL_KEY, APPROVAL_NONE_PER_CALL, FILES, HOST_ID, SERVER_KEY, SERVERS_TABLE } from "./host.ts";
 
@@ -169,7 +169,7 @@ function withoutTable(text: string, region: { start: number; end: number }): str
   return lines.join("\n");
 }
 
-export type RegisterResult = { file: string; changed: boolean; created: boolean; gitignoreChanged: boolean };
+export type RegisterResult = { file: string; changed: boolean; created: boolean };
 export type UnregisterResult = { file: string; removed: boolean; fileDeleted: boolean; folderDeleted: boolean };
 
 /** tmb's tool server table in the project's .codex/config.toml. */
@@ -211,9 +211,7 @@ export class CodexConfigFile {
       writeFileSync(file, withTable(text, region, entry));
       if (!existed) recordCreated(projectDir, { config: true, folder: !folderExisted });
     }
-    // A config tmb made holds only a machine-specific path, so it stays out of git.
-    const gitignoreChanged = readCreated(projectDir).config && ignoreInGit(projectDir, FILES.configGitignoreEntry);
-    return { file, changed, created: !existed && changed, gitignoreChanged };
+    return { file, changed, created: !existed && changed };
   }
 
   unregister(projectDir: string): UnregisterResult {

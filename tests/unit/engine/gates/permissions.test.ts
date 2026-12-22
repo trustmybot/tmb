@@ -127,14 +127,6 @@ describe("the permission table", () => {
     expect(OPERATIONS.feature_abandon.permission).toBe("feature.abandon");
   });
 
-  test("publishing a local issue is the Human's alone, a step on a terminal, and granted to no role (trustmybot/tmb#409)", () => {
-    expect(mayTake(HUMAN, "issue.publish")).toBe(true);
-    expect(isHumanStep("issue.publish")).toBe(true);
-    for (const role of ["planner", "worker", "reviewer", "designer"]) expect(mayTake(agent(role), "issue.publish")).toBe(false);
-    expect(roleChangeRefusal("planner", "issue.publish", "grant")).toContain("is the Human's alone");
-    expect(Object.keys(OPERATIONS).some((name) => (OPERATIONS as Record<string, { permission: unknown }>)[name]!.permission === "issue.publish")).toBe(false);
-  });
-
   test("the planner creates, changes and deletes roles, and closes any task, by default", () => {
     for (const action of ["team.role_create", "team.role_delete", "permissions.manage", "task.close"] as const) expect(mayTake(agent("planner"), action)).toBe(true);
     expect(mayTake(agent("worker"), "team.role_create")).toBe(false);

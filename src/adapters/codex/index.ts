@@ -4,14 +4,14 @@
 import { existsSync, readdirSync, rmdirSync } from "node:fs";
 import path from "node:path";
 import { type ActivityTarget, type ProjectSkillHost, projectSubagentRoles, registerHostModels, SKILLS, type SubagentRole, type TeamFilesHost } from "../../engine/index.ts";
-import { detectProgram, ignoreInGit, keptRecordLine, listed, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
-import type { HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, SessionListenerHooks } from "../host-adapter.ts";
+import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, releaseHostFromGit, setUpRecord, shown, SkillFiles, TmbMark } from "../common/index.ts";
+import type { HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, SessionListenerHooks } from "../host-adapter.ts";
 import { lastActivityOf } from "./activity.ts";
 import { CodexConfigFile } from "./config-toml.ts";
 import { readCreated, recordCreated } from "./created-marker.ts";
 import { CODEX_EVENTS, CodexHookTranslator, sessionIdOfMeta } from "./hook.ts";
 import { CodexHooksFile, type HookName } from "./hooks-json.ts";
-import { CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, gitignoreEntry, HOST_COMMAND, HOST_ID, HOST_NAME, LISTENER_LEASE_MS, MARKERS, RECONNECT_TOOL_SERVER, spawnNameOf } from "./host.ts";
+import { CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, LISTENER_LEASE_MS, MARKERS, RECONNECT_TOOL_SERVER, spawnNameOf } from "./host.ts";
 import { CodexRoleFiles } from "./role-files.ts";
 import { sandboxWritableRootsToml } from "./sandbox.ts";
 
@@ -49,11 +49,6 @@ const SESSION_LISTENER = {
   stop: ["session-end"],
   leaseMs: LISTENER_LEASE_MS,
 } as const satisfies { start: readonly HookName[]; renew: readonly HookName[]; stop: readonly HookName[]; leaseMs: number };
-
-/** Adds each entry to .gitignore when git does not ignore its probe, a path the entry covers, yet; one line each. */
-function ignored(projectDir: string, entries: readonly { entry: string; probe: string }[]): string[] {
-  return entries.flatMap(({ entry, probe }) => (ignoreInGit(projectDir, entry, probe) ? [`Added ${entry} to .gitignore.`] : []));
-}
 
 const hooksNamed = (events: readonly string[]) => `the ${listed(events)} hook${events.length > 1 ? "s" : ""}`;
 
@@ -95,36 +90,44 @@ export class CodexAdapter implements HostAdapter {
     const configFile = shown(projectDir, server.file);
     if (!server.changed) lines.push(`${configFile} already registers the tmb tool server; nothing to add.`);
     else lines.push(server.created ? `Created ${configFile} with the tmb tool server.` : `Registered the tmb tool server in ${configFile}.`);
-    if (server.gitignoreChanged) lines.push(`Added ${configFile} to .gitignore.`);
 
     const hooks = this.parts.hooksFile.install(projectDir, tmbCommand);
     const hooksFile = shown(projectDir, hooks.file);
     if (hooks.hooksAdded.length === 0) lines.push(`${hooksFile} already wires tmb's hooks; nothing to add.`);
     else lines.push(hooks.created ? `Created ${hooksFile} with ${hooksNamed(hooks.hooksAdded)}.` : `Added ${hooksNamed(hooks.hooksAdded)} to ${hooksFile}.`);
-    if (hooks.gitignoreChanged) lines.push(`Added ${hooksFile} to .gitignore.`);
 
-    lines.push(...this.writeRoles(projectDir, roles), ...this.writeSkills(projectDir));
+    lines.push(...this.parts.roleFiles.setUp(projectDir, roles), ...this.writeSkills(projectDir), ...keepHostOutOfGit(projectDir, HOST_NAME, this.gitTargets(projectDir)));
     return lines;
+  }
+
+  /**
+   * What tmb keeps out of git: the config and hooks files when tmb made them, always; each agent file
+   * and skill folder of tmb's, unless tmb_files is shared; never the .codex or .agents folder, where the Human keeps their own files.
+   */
+  gitTargets(projectDir: string): HostGitTargets {
+    const { roleFiles, skillFiles } = this.parts;
+    const made = readCreated(projectDir);
+    const machine: string[] = [];
+    // A config or hooks file tmb made holds only a machine-specific path; one the Human made stays theirs.
+    if (made.config) machine.push(path.join(projectDir, FILES.config));
+    if (made.hooks) machine.push(path.join(projectDir, FILES.hooks));
+    // A skill's folder, reference files and all, is tmb's while its SKILL.md is.
+    const folders = skillFiles.owned(projectDir).filter((file) => path.basename(file) === FILES.skillFile).map((main) => ({ path: path.dirname(main), folder: true }));
+    return { machine: machine.map((file) => ({ path: file })), files: [...roleFiles.owned(projectDir).map((file) => ({ path: file })), ...folders] };
   }
 
   /** Writes the roles to .codex/agents as setup does, and keeps each agent file of tmb's out of git. */
   writeRoles(projectDir: string, roles: readonly SubagentRole[]): string[] {
-    const { roleFiles } = this.parts;
-    const lines = roleFiles.setUp(projectDir, roles);
-    const files = roleFiles.owned(projectDir).map((file) => gitignoreEntry(path.relative(projectDir, file)));
-    return [...lines, ...ignored(projectDir, files.map((file) => ({ entry: file, probe: file })))];
+    return [...this.parts.roleFiles.setUp(projectDir, roles), ...keepHostOutOfGit(projectDir, HOST_NAME, this.gitTargets(projectDir))];
   }
 
-  /** Writes tmb's skills to .agents/skills, records the .agents folder when it made it, and keeps each skill folder of tmb's out of git. */
+  /** Writes tmb's skills to .agents/skills, and records the .agents folder when it made it. */
   private writeSkills(projectDir: string): string[] {
     const { skillFiles } = this.parts;
     const rootExisted = existsSync(path.join(projectDir, FILES.skillsRoot));
     const lines = skillFiles.setUp(projectDir, SKILLS);
     if (!rootExisted && existsSync(path.join(projectDir, FILES.skillsRoot))) recordCreated(projectDir, { skillsRoot: true });
-    const mains = skillFiles.owned(projectDir).filter((file) => path.basename(file) === FILES.skillFile);
-    // A skill's folder, reference files and all, is tmb's while its SKILL.md is.
-    const folders = mains.map((main) => ({ entry: `${gitignoreEntry(path.relative(projectDir, path.dirname(main)))}/`, probe: gitignoreEntry(path.relative(projectDir, main)) }));
-    return [...lines, ...ignored(projectDir, folders)];
+    return lines;
   }
 
   /** The agent and skill files of tmb's the Human edited since tmb wrote them, kept as theirs. */
@@ -136,9 +139,9 @@ export class CodexAdapter implements HostAdapter {
   /** tmb's agent and skill files, the config file, when it holds tmb's tool server, and the hooks file, when it wires tmb's hooks. */
   ownFiles(projectDir: string): string[] {
     const { roleFiles, skillFiles } = this.parts;
-    const files = [...roleFiles.owned(projectDir), ...skillFiles.owned(projectDir)].map((file) => gitignoreEntry(path.relative(projectDir, file)));
-    if (this.parts.toolServer.registers(projectDir)) files.push(FILES.configGitignoreEntry);
-    if (this.parts.hooksFile.wiresTmb(projectDir)) files.push(FILES.hooksGitignoreEntry);
+    const files = [...roleFiles.owned(projectDir), ...skillFiles.owned(projectDir)].map((file) => posixPath(path.relative(projectDir, file)));
+    if (this.parts.toolServer.registers(projectDir)) files.push(FILES.configPosixPath);
+    if (this.parts.hooksFile.wiresTmb(projectDir)) files.push(FILES.hooksPosixPath);
     return files;
   }
 
@@ -150,6 +153,9 @@ export class CodexAdapter implements HostAdapter {
 
   remove(projectDir: string): string[] {
     const { roleFiles, skillFiles } = this.parts;
+    // Read before the files and the marker go: what is tmb's is told by them.
+    const kept = this.gitTargets(projectDir);
+    const keptOut = [...kept.machine, ...kept.files];
     // Agent and skill files go first, so the config's removal can drop the .codex folder they leave empty.
     const lines = [...roleFiles.tearDown(projectDir), ...skillFiles.tearDown(projectDir)];
     const skillsRoot = path.join(projectDir, FILES.skillsRoot);
@@ -168,6 +174,7 @@ export class CodexAdapter implements HostAdapter {
     if (!server.removed) lines.push(`No tmb tool server found in ${configFile}; nothing to remove.`);
     else lines.push(server.fileDeleted ? `Removed the tmb tool server and the now-empty ${configFile}.` : `Removed the tmb tool server from ${configFile}.`);
     if (server.folderDeleted) lines.push(`Removed the now-empty ${FILES.codexDir}/ tmb created.`);
+    releaseHostFromGit(projectDir, keptOut);
     lines.push(...keptRecordLine(projectDir));
     return lines;
   }

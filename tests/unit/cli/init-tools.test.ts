@@ -125,6 +125,31 @@ describe("tmb init and the tools a repo misses", () => {
     expect(output.join("\n")).toContain("installs are off");
   });
 
+  test("a tool the build installed is named in one line", async () => {
+    repoWith(RUST);
+    rmSync(path.join(state, "tools.json"));
+    const build = graph.buildLayer;
+    // The build's install, without a download: a copy the find order then finds.
+    const spy = spyOn(graph, "buildLayer").mockImplementation((db, repoDir, commit, layer, options) => {
+      writeFileSync(path.join(userBin, "rust-analyzer"), "#!/bin/sh\necho 'rust-analyzer 1.93.0 (abcdef0123 2026-01-05)'\n", { mode: 0o755 });
+      return build(db, repoDir, commit, layer, { ...options, installTools: false });
+    });
+    try {
+      await init();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(output.filter((line) => line.startsWith("Installed "))).toEqual(["Installed rust-analyzer, a language tool the code graph uses."]);
+  });
+
+  test("with installs off, a missing tool's line is one sentence with one fix", async () => {
+    repoWith(RUST);
+    await init();
+    expect(output.filter((line) => line.startsWith("rust: "))).toEqual(["rust: rust-analyzer is missing, so its calls are resolved name-based; installs are off on this machine, so install rust-analyzer yourself."]);
+    expect(output.join("\n")).not.toContain("tools install");
+    expect(output.filter((line) => line.startsWith("Installed "))).toEqual([]);
+  });
+
   test("a language's toolchain is never offered: a Go repo with no `go` downloads nothing", async () => {
     repoWith(GO);
     await init();
@@ -146,11 +171,47 @@ describe("tmb init and the tools a repo misses", () => {
     expect(lines("go")[0]).toContain("Install go's own toolchain");
   });
 
+  test.each([
+    ["not installed yet", null],
+    ["whose install failed", "rust-analyzer is missing: the build's install failed: it could not be downloaded; `tmb tools install` installs it"],
+  ])("with installs on, the line for a tool %s gives the `tools install` advice once", async (_, why) => {
+    repoWith(RUST);
+    writeFileSync(path.join(state, "tools.json"), JSON.stringify({ install: true }));
+    const build = graph.buildLayer;
+    const missing = graph.missingTools;
+    // The build's install is left out, so the test downloads nothing.
+    const built = spyOn(graph, "buildLayer").mockImplementation((db, repoDir, commit, layer, options) => build(db, repoDir, commit, layer, { ...options, installTools: false }));
+    const offered = spyOn(graph, "missingTools").mockImplementation((...args) => {
+      const real = missing(...args);
+      return why === null ? real : { ...real, offers: real.offers.map((offer) => ({ ...offer, why })) };
+    });
+    try {
+      await init();
+    } finally {
+      built.mockRestore();
+      offered.mockRestore();
+    }
+    const [line, ...rest] = output.filter((each) => each.startsWith("rust: "));
+    expect(rest).toEqual([]);
+    expect(line?.match(/tools install/g)).toHaveLength(1);
+    if (why !== null) expect(line).toContain("the build's install failed: it could not be downloaded; ");
+  });
+
   test("a language's own toolchain line does not repeat the 'installs no language' clause", async () => {
     repoWith(GO);
     await init();
     const said = output.join("\n");
     expect(said).not.toContain("installs no language");
     expect(said.match(/name-based/g)).toHaveLength(1);
+  });
+
+  test("one missing TypeScript compiler is one line for its languages, and one more says nothing can run it", async () => {
+    repoWith({ "a.ts": "export const a = 1;\n", "b.js": "export const b = 2;\n" });
+    await init();
+    const lines = output.filter((line) => line.startsWith("typescript and javascript: ") || line.startsWith("javascript and typescript: "));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain("installs are off");
+    expect(lines[1]).toContain("no `node` or `bun` on PATH to run the TypeScript compiler");
+    expect(lines[1]).toContain("Install Node.js or Bun, then run `tmb index`");
   });
 });

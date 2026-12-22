@@ -44,17 +44,10 @@ describe(".mcp.json", () => {
     expect(readJson(toolServer.path(project))).toEqual({ mcpServers: {} });
   });
 
-  test("ignores the file in git only when tmb created it", () => {
+  test("writes no .gitignore: the adapter keeps a file tmb created out of git through .git/info/exclude", () => {
     gitInit(project);
-    expect(toolServer.register(project, BINARY).gitignoreChanged).toBe(true);
-    expect(readFileSync(path.join(project, ".gitignore"), "utf8")).toBe(".mcp.json\n");
-    expect(toolServer.register(project, BINARY).gitignoreChanged).toBe(false);
-
-    const other = mkdtempSync(path.join(project, "other-"));
-    gitInit(other);
-    writeFileSync(toolServer.path(other), "{}");
-    expect(toolServer.register(other, BINARY).gitignoreChanged).toBe(false);
-    expect(existsSync(path.join(other, ".gitignore"))).toBe(false);
+    toolServer.register(project, BINARY);
+    expect(existsSync(path.join(project, ".gitignore"))).toBe(false);
   });
 
   test("refuses a file that is not a JSON object", () => {

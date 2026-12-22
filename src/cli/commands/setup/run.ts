@@ -1,12 +1,12 @@
 // What a setup run works with: the project it works on, where it writes, and its way into the
 // project's record.
-import { addToForeignHook, chooseBranchingStrategy, foreignHooks, HandlerError, indexProject, notReadSummary, openProjectStore, readSettings, type Repo, repoDirOf, type RepoPolicies, type RepoPolicy, type BranchingStrategyChooser, runningName, SETTING_NAMES, settingLines, type Settings, type SettingValues, writeRepos, writeSetting } from "../../../engine/index.ts";
+import { addToForeignHook, chooseBranchingStrategy, foreignHooks, GraphUnusable, HandlerError, indexProject, LeftToNewerReader, notReadSummary, openProjectStore, readSettings, type Repo, repoDirOf, type RepoPolicies, type RepoPolicy, type BranchingStrategyChooser, runningName, SETTING_NAMES, settingLines, type Settings, type SettingValues, writeRepos, writeSetting } from "../../../engine/index.ts";
 import type { HostAdapter } from "../../../adapters/index.ts";
 import { HUMAN, Paint } from "../../program/index.ts";
 import { wiredProgramAt } from "../../updates/index.ts";
 import { DEFAULT_PROGRAM_NAME, type SetupFlags, SetupError, type SetupOptions } from "./options.ts";
 
-export const NO_SETTINGS: Settings = { host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null, account: null, issue_remote: null, pr_merger: null, pr_tests: null };
+export const NO_SETTINGS: Settings = { host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null, account: null, issue_remote: null, pr_merger: null, pr_tests: null, tmb_files: null };
 
 export abstract class SetupRun {
   protected readonly projectDir: string;
@@ -35,7 +35,7 @@ export abstract class SetupRun {
     const opened = openProjectStore(this.projectDir, { create: false });
     if (!opened.ok) {
       if (opened.error.failure === "missing") return null;
-      throw new SetupError(`cannot read the record: ${opened.error.message}`);
+      throw new SetupError(`cannot ${opened.error.failure === "unwritable" ? "open" : "read"} the record: ${opened.error.message}`);
     }
     try {
       return readSettings(opened.store);
@@ -99,6 +99,8 @@ export abstract class SetupRun {
     } catch (error) {
       // The settings are stored by now, and every lookup indexes the graph itself, so a failed index never fails the run.
       const message = error instanceof Error ? error.message : String(error);
+      // Both say themselves what is wrong and what comes next.
+      if (error instanceof LeftToNewerReader || error instanceof GraphUnusable) return out(message);
       out(
         error instanceof HandlerError
           ? `The code graph${of} is not indexed yet: ${message}. Lookups index it once the base branch has a commit.`

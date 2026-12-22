@@ -32,7 +32,7 @@ beforeEach(() => {
   stateDir = path.join(root, "state", "tmb");
   mkdirSync(path.join(stateDir, "builds", "1.2.3"), { recursive: true });
   writeFileSync(path.join(stateDir, "builds", "1.2.3", "tmb"), "old build");
-  mkdirSync(path.join(stateDir, "code-graph"));
+  mkdirSync(path.join(stateDir, "projects"));
 });
 
 afterEach(() => {
@@ -215,7 +215,7 @@ describe("only tmb's own state folder is deleted", () => {
   test("every name the source joins onto a state folder is in STATE_FOLDER_ENTRIES", () => {
     const named = stateFolderNamesInSource(path.join(import.meta.dir, "..", "..", "..", "src"));
     // The scan must still see the writers it was written against, or it proves nothing.
-    for (const known of ["builds", "sessions", "projects", "staged", "staged.json", "update.lock", "check.json", "last-check.json", "feedback", "feedback.json", "explanation.json", "code-graph"]) {
+    for (const known of ["builds", "sessions", "projects", "staged", "staged.json", "update.lock", "check.json", "last-check.json", "feedback", "feedback.json", "explanation.json"]) {
       expect(named).toContain(known);
     }
     expect(named.filter((name) => !isStateFolderEntry(name))).toEqual([]);

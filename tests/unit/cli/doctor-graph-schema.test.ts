@@ -48,7 +48,8 @@ describe("the code graph check and the graph file's schema version", () => {
     rewriteGraph(GRAPH_SCHEMA_VERSION + 1);
     const [finding] = of(runChecks(env()), "code graph");
     expect(finding!.status).toBe("warn");
-    expect(finding!.summary).toBe(`the code graph: the code graph at ${graphDbPath(project)} was made by a newer tmb (schema ${GRAPH_SCHEMA_VERSION + 1}); update tmb`);
+    // The same line and fix as the lookups refuse with.
+    expect(finding!.summary).toStartWith(`The code graph of this project cannot be built: the code graph at ${graphDbPath(project)} was made by a newer tmb (schema ${GRAPH_SCHEMA_VERSION + 1}). To fix it, run \`tmb update\`.`);
   });
 
   test("a graph at the current schema: the check is ok", () => {

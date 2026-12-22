@@ -77,7 +77,7 @@ describe("the planner's tools", () => {
         expect(error.message).toContain(id);
         expect(error.message).not.toContain("GitHub did not take");
         expect(error.message).toContain("Draft it again without them");
-        expect(error.message).toContain("name it by its title, with its GitHub link once published, or its dashboard link marked local only");
+        expect(error.message).toContain("name it by its title, with its GitHub link once it is on GitHub, or its dashboard link marked local only");
         expect(env.github.issues).toHaveLength(0);
         expect(opened).toHaveLength(0);
         expect(store.listFeedbackReports()).toHaveLength(0);

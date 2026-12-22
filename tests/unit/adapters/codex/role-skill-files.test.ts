@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
+import { excludeLines, statusLines } from "../../../lib/git.ts";
 import { CODEX_MODELS } from "../../../../src/adapters/codex/host.ts";
 import { agentFileText, CodexRoleFiles } from "../../../../src/adapters/codex/role-files.ts";
 import { openProjectStore, SESSION_MODEL, SKILLS, SUBAGENT_ROLES, type SubagentRole, writeSetting } from "../../../../src/engine/index.ts";
@@ -192,15 +193,43 @@ describe("edits, conflicts and gaps", () => {
   });
 });
 
-describe.skipIf(process.platform === "win32")(".gitignore", () => {
-  test("setup keeps each agent file and skill folder of tmb's out of git, once", () => {
+describe.skipIf(process.platform === "win32")(".git/info/exclude", () => {
+  test("setup keeps each file and folder of tmb's out of git in one line, once, and no file of the Human's", () => {
     expect(spawnSync("git", ["init", "-q"], { cwd: dir }).status).toBe(0);
+    mkdirSync(path.join(dir, ".codex", "agents"), { recursive: true });
+    mkdirSync(path.join(dir, ".agents", "skills", "mine"), { recursive: true });
+    writeFileSync(path.join(dir, ".codex", "agents", "mine.toml"), "name = 'mine'\n");
+    writeFileSync(path.join(dir, ".agents", "skills", "mine", "SKILL.md"), "mine\n");
     const lines = adapter.setup(dir, COMMAND);
-    expect(lines).toContain("Added .codex/agents/worker.toml to .gitignore.");
-    expect(lines).toContain("Added .agents/skills/tmb-planning/ to .gitignore.");
-    const gitignore = readFileSync(path.join(dir, ".gitignore"), "utf8");
-    expect(gitignore).toContain(".codex/agents/reviewer.toml\n");
-    expect(adapter.setup(dir, COMMAND).filter((line) => line.endsWith("to .gitignore."))).toEqual([]);
-    expect(readFileSync(path.join(dir, ".gitignore"), "utf8")).toBe(gitignore);
+    expect(lines.filter((line) => line.includes(".git/info/exclude"))).toHaveLength(1);
+    const excluded = excludeLines(dir);
+    expect(excluded).toEqual(expect.arrayContaining(["/.tmb/", "/.codex/agents/worker.toml", "/.codex/agents/reviewer.toml", "/.codex/config.toml", "/.codex/hooks.json", "/.agents/skills/tmb-planning/"]));
+    expect(existsSync(path.join(dir, ".gitignore"))).toBe(false);
+    expect(statusLines(dir)).toEqual(["?? .agents/skills/mine/SKILL.md", "?? .codex/agents/mine.toml"]);
+
+    expect(adapter.setup(dir, COMMAND).filter((line) => line.includes(".git/info/exclude"))).toEqual([]);
+    expect(excludeLines(dir)).toEqual(excluded);
+  });
+
+  test("a project an earlier tmb set up, with its lines in .gitignore, gets the missing ones and no change to .gitignore", () => {
+    expect(spawnSync("git", ["init", "-q"], { cwd: dir }).status).toBe(0);
+    adapter.setup(dir, COMMAND);
+    writeFileSync(path.join(dir, ".gitignore"), ".tmb/\n.codex/config.toml\n");
+    writeFileSync(path.join(dir, ".git", "info", "exclude"), "/mine\n");
+    expect(statusLines(dir)).toContain("?? .agents/skills/tmb-planning/SKILL.md");
+    adapter.setup(dir, COMMAND);
+    expect(statusLines(dir)).toEqual(["?? .gitignore"]);
+    expect(readFileSync(path.join(dir, ".gitignore"), "utf8")).toBe(".tmb/\n.codex/config.toml\n");
+    expect(excludeLines(dir)).not.toContain("/.tmb/");
+    expect(excludeLines(dir)).not.toContain("/.codex/config.toml");
+    expect(excludeLines(dir)).toContain("/.codex/hooks.json");
+  });
+
+  test("remove takes its lines out, keeps the Human's, and keeps the record's while the record stays", () => {
+    expect(spawnSync("git", ["init", "-q"], { cwd: dir }).status).toBe(0);
+    writeFileSync(path.join(dir, ".git", "info", "exclude"), "/mine\n");
+    adapter.setup(dir, COMMAND);
+    adapter.remove(dir);
+    expect(excludeLines(dir)).toEqual(["/mine", "/.tmb/"]);
   });
 });
