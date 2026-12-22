@@ -534,3 +534,5 @@ Some commands are rows of yours in the [permission table](../architecture/PERMIS
 - Each runs only on a terminal, and asks you to type yes first. Anything else changes nothing.
 - Without a terminal, as in an agent's shell, it is refused, does nothing and records nothing.
 - Changing the branching strategy is yours too, but no command sets it: you ask the planner, or edit `.tmb/config.toml`. The planner sets it by itself only where none is set.
+
+`task_history` includes `failedChecks` when relevant failures exist. Each entry identifies the local check and pull request, head commit, name, conclusion, end time, link and ownership. Use the check id as `cause_ref` for `failed_check`.

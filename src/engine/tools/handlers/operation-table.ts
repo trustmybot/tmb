@@ -330,7 +330,7 @@ const DEFINITIONS = {
     title: "Read a task's history",
     permission: "record.read",
     description:
-      "Show a task's trail, oldest first: closes with check results, pushes, runs, reviews, waivers, gate denials and drop. Use it when a task failed or stalled.",
+      "Show a task's trail, oldest first: closes with check results, pushes, runs, reviews, waivers, gate denials and drop. Use it when a task failed or stalled. Recorded pull request failures include local check IDs and ownership.",
     inputSchema: trail.taskHistorySchema,
     run: trail.taskHistory,
     annotations: { readOnlyHint: true, openWorldHint: false },

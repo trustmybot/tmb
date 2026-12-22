@@ -176,7 +176,10 @@ export type TrailEntry =
   | { what: "gate_denial"; at: string; by: Actor; id: string; event: string; reason: string }
   | { what: "replaced_by"; at: string; by: Actor; task: string; title: string };
 
-export type TaskHistory = { id: string; title: string; state: string; trail: TrailEntry[] };
+export type TaskHistory = {
+  id: string; title: string; state: string; trail: TrailEntry[];
+  failedChecks?: ReturnType<Store["failedPullRequestChecks"]["forTask"]>;
+};
 
 const CLOSE_STATES: readonly string[] = [DONE, IN_REVIEW, APPROVED];
 
@@ -236,8 +239,13 @@ function checkRunEntry(check: CheckRun): TrailEntry {
 export function taskHistory(store: Store, _actor: Actor, input: unknown): TaskHistory {
   const { id } = validateInput<{ id: string }>("task_history", taskHistorySchema, input);
   const task = requireTask(store, id);
+  const events = store.history(id);
+  const referencedChecks = events.flatMap((event) =>
+    event.data.cause === "failed_check" && typeof event.data.cause_ref === "string" ? [event.data.cause_ref] : [],
+  );
+  const failedChecks = store.failedPullRequestChecks.forTask(id, task.featureId, referencedChecks);
   const trail: TrailEntry[] = [
-    ...store.history(id).map(eventEntry),
+    ...events.map(eventEntry),
     ...store.listCheckRuns(id).map(checkRunEntry),
     ...store.listTaskRuns(id).map((run): TrailEntry => ({ what: "run", at: run.startedAt, by: run.createdBy, id: run.id, role: run.role, endedAt: run.endedAt, outcome: run.outcome })),
     ...store.listTaskReviews(id).map((review): TrailEntry => ({ what: "review", at: review.createdAt, by: review.createdBy, id: review.id, verdict: review.verdict, commit: review.commitSha, findings: review.findings })),
@@ -253,5 +261,5 @@ export function taskHistory(store: Store, _actor: Actor, input: unknown): TaskHi
   ];
   // Stable: entries at the same moment keep the order above, the task's own event first.
   trail.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
-  return { id: task.id, title: task.title, state: task.state, trail };
+  return { id: task.id, title: task.title, state: task.state, trail, ...(failedChecks.length ? { failedChecks } : {}) };
 }

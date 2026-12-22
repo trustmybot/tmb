@@ -51,6 +51,21 @@ export class FailedPullRequestCheckRepository {
     return this.log.db.query(`${SELECT_CHECK} WHERE id = ?`).get(id) as FailedPullRequestCheck | null;
   }
 
+  forTask(taskId: string, featureId: string | null, referencedChecks: string[]): (FailedPullRequestCheck & { pullRequestUrl: string; ownership: "task" | "feature"; ownerTaskId: string | null; ownerFeatureId: string | null })[] {
+    return this.log.db.query(`
+      SELECT c.id, c.pull_request_id AS pullRequestId, c.remote_run_id AS remoteRunId,
+        c.attempt, c.head_commit AS headCommit, c.name, c.conclusion, c.ended_at AS endedAt,
+        c.url, c.created_at AS createdAt, p.url AS pullRequestUrl,
+        CASE WHEN p.task_id IS NOT NULL THEN 'task' ELSE 'feature' END AS ownership,
+        p.task_id AS ownerTaskId, p.feature_id AS ownerFeatureId
+      FROM failed_pull_request_checks c JOIN pull_requests p ON p.id = c.pull_request_id
+      WHERE p.task_id = ? OR p.id = (
+        SELECT id FROM pull_requests WHERE feature_id = ? ORDER BY id DESC LIMIT 1
+      ) OR c.id IN (SELECT value FROM json_each(?))
+      ORDER BY (c.id IN (SELECT value FROM json_each(?))) DESC, c.created_at DESC, c.id DESC LIMIT 50
+    `).all(taskId, featureId, JSON.stringify(referencedChecks), JSON.stringify(referencedChecks)) as (FailedPullRequestCheck & { pullRequestUrl: string; ownership: "task" | "feature"; ownerTaskId: string | null; ownerFeatureId: string | null })[];
+  }
+
   list(pullRequestId: string): FailedPullRequestCheck[] {
     return this.log.db.query(`${SELECT_CHECK} WHERE pull_request_id = ? ORDER BY id`).all(pullRequestId) as FailedPullRequestCheck[];
   }
