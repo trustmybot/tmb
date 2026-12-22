@@ -1,7 +1,7 @@
 // Shows the settings as text, one line per setting, as the command line prints them.
-import { labelListInForce } from "./label-list.ts";
+import { labelListInForce, type LabelListInForce } from "./label-list.ts";
 import { WORKFLOW_PRESETS } from "./workflow-presets.ts";
-import { type BranchingStrategy, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, type HostRoles, type LabelList, type PrTests, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
+import { type BranchingStrategy, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, type HostRoles, type IssueFields, type IssueTypes, type LabelList, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
 
 const LABELS: Record<SettingName, string> = {
   host_roles: "host roles",
@@ -18,6 +18,9 @@ const LABELS: Record<SettingName, string> = {
   issue_remote: "issue remote",
   pr_merger: "pull request merger",
   pr_tests: "pull request tests",
+  types: "issue types",
+  fields: "issue fields",
+  required: "required on issues and pull requests",
 };
 
 /** A role's model as one text: the model, then a colon and the effort when one is named. */
@@ -28,6 +31,29 @@ export function roleModelText(pair: RoleModel): string {
 /** A branching strategy as a line shows it: the preset's name, then its id. */
 function strategyText(strategy: BranchingStrategy): string {
   return `${WORKFLOW_PRESETS[strategy].name} (${strategy})`;
+}
+
+function typesText(types: IssueTypes): string {
+  return Object.entries(types).map(([name, meaning]) => `${name} (${meaning})`).join(", ") || "(none)";
+}
+
+function fieldsText(fields: IssueFields): string {
+  return Object.entries(fields).map(([name, values]) => `${name}: ${values.length === 0 ? "any value" : values.join(", ")}`).join("; ") || "(none)";
+}
+
+function requiredText(required: RequiredMetadata): string {
+  const set = REQUIRED_KEYS.flatMap((key) => {
+    const value = required[key];
+    if (value === undefined) return [];
+    return [`${key} ${value === true ? "yes" : value === false ? "no" : value.join(", ")}`];
+  });
+  return set.join("; ") || "(none)";
+}
+
+/** A label list in force in a line, saying so when it stands in for a set list that fails the rules. */
+function listInForceText({ list, default: isDefault, problem }: LabelListInForce): string {
+  const why = problem !== null ? " (tmb's default: the list set fails the rules)" : isDefault ? " (tmb's default, not set)" : "";
+  return `${labelListText(list)}${why}`;
 }
 
 /**
@@ -48,7 +74,11 @@ export function repoPolicyLine(name: string, policy: RepoPolicy, workspaceStrate
   const issues = policy.issue_remote === undefined ? "" : `, issues from ${policy.issue_remote}`;
   const shared = (policy.shared_folders ?? []).length === 0 ? "" : `, shared folders ${policy.shared_folders!.join(", ")}`;
   const prTests = policy.pr_tests === undefined ? "" : `, pull request tests ${JSON.stringify(policy.pr_tests.command)}, report ${policy.pr_tests.report}`;
-  return `${name} on ${policy.base_branch}${checks.length === 0 ? "" : `, checks ${checks.map((check) => JSON.stringify(check)).join(", ")}`}${shared}${mode}${strategy}${issues}${prTests}`;
+  const labels = policy.labels === undefined ? "" : `, labels ${listInForceText(labelListInForce({ labels: policy.labels } as Settings))}`;
+  const types = policy.types === undefined ? "" : `, issue types ${typesText(policy.types)}`;
+  const fields = policy.fields === undefined ? "" : `, issue fields ${fieldsText(policy.fields)}`;
+  const required = policy.required === undefined ? "" : `, required ${requiredText(policy.required)}`;
+  return `${name} on ${policy.base_branch}${checks.length === 0 ? "" : `, checks ${checks.map((check) => JSON.stringify(check)).join(", ")}`}${shared}${mode}${strategy}${issues}${prTests}${labels}${types}${fields}${required}`;
 }
 
 /** A label list in a line: each group with its limit and labels, then the mapping when there is one. */
@@ -84,11 +114,11 @@ export function settingLines(settings: Settings): string[] {
       const tests = value as PrTests | null;
       return `${LABELS[name]}: ${tests === null ? "(not set; feature_pr runs no tests)" : `${JSON.stringify(tests.command)}, report ${tests.report}`}`;
     }
-    if (name === "labels") {
-      const inForce = labelListInForce(settings);
-      const why = inForce.problem !== null ? " (tmb's default: the list set fails the rules)" : inForce.default ? " (tmb's default, not set)" : "";
-      return `${LABELS[name]}: ${labelListText(inForce.list)}${why}`;
-    }
+    if (name === "labels") return `${LABELS[name]}: ${listInForceText(labelListInForce(settings))}`;
+    // These three have a line only when set: unset, tmb checks nothing.
+    if (name === "types") return value === null ? null : `${LABELS[name]}: ${typesText(value as IssueTypes)}`;
+    if (name === "fields") return value === null ? null : `${LABELS[name]}: ${fieldsText(value as IssueFields)}`;
+    if (name === "required") return value === null ? null : `${LABELS[name]}: ${requiredText(value as RequiredMetadata)}`;
     if (name === "role_models") {
       const hosts = Object.entries((value ?? {}) as HostRoleModels).filter(([, roles]) => Object.keys(roles).length > 0);
       const shown = hosts.map(([host, roles]) => `${host}: ${Object.entries(roles).map(([role, pair]) => `${role} ${roleModelText(pair)}`).join(", ")}`).join("; ");

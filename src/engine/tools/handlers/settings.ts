@@ -160,6 +160,21 @@ export const settingsSetSchema: InputSchema = {
         "Only on the Human's word: {command, report}, the full test suite feature_pr runs on the feature tip and the base, refusing a test that fails only on the tip. command writes a JUnit XML report at report, a path relative to the checkout.",
       additionalProperties: { type: "string", pattern: NOT_BLANK },
     },
+    types: {
+      type: "object",
+      description: "Only on the Human's word: {<GitHub issue type>: what it means}.",
+      additionalProperties: { type: "string", pattern: NOT_BLANK },
+    },
+    fields: {
+      type: "object",
+      description: "Only on the Human's word: {<GitHub issue field>: [allowed values]}; [] allows any.",
+      additionalProperties: { type: "array", items: { type: "string", pattern: NOT_BLANK } },
+    },
+    required: {
+      type: "object",
+      description: "Only on the Human's word: what a new issue and pull request must carry. assignees, labels, type, fields, projects, milestone, relationships, development: true or false; labels also a list of groups, fields of names.",
+      additionalProperties: {},
+    },
     repos: {
       type: "object",
       description: "In a workspace: each named repo's settings, replacing its own; others keep theirs. exempt: true for a repo tmb does no work in.",
@@ -181,6 +196,10 @@ export const settingsSetSchema: InputSchema = {
             description: "Only on the Human's word: as pr_tests, for this repo's feature branches alone; it wins over the workspace's. Left out, it follows the workspace's.",
             additionalProperties: { type: "string", pattern: NOT_BLANK },
           },
+          labels: { type: "object", description: "As labels, for this repo.", additionalProperties: { type: "object" } },
+          types: { type: "object", description: "As types, for this repo.", additionalProperties: { type: "string", pattern: NOT_BLANK } },
+          fields: { type: "object", description: "As fields, for this repo.", additionalProperties: { type: "array", items: { type: "string", pattern: NOT_BLANK } } },
+          required: { type: "object", description: "As required, for this repo, key by key.", additionalProperties: {} },
           exempt: { type: "boolean" },
         },
         required: [],
@@ -192,8 +211,8 @@ export const settingsSetSchema: InputSchema = {
   additionalProperties: false,
 };
 
-type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "issue_sync" | "role_models" | "labels" | "account" | "issue_remote" | "pr_merger" | "pr_tests";
-const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests"];
+type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "issue_sync" | "role_models" | "labels" | "account" | "issue_remote" | "pr_merger" | "pr_tests" | "types" | "fields" | "required";
+const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests", "types", "fields", "required"];
 
 export type SettingsSetResult = SettingsView & { changed: SetName[] };
 

@@ -9,7 +9,7 @@ import { CONFIG_FILE_NAME } from "./project.ts";
 import { LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, repoPolicyRenamed, resolutionRenamed, STRATEGY_KEY_BEFORE_RENAME, strategyRenamed } from "./setting-renames.ts";
 import { CONFIG_FILE_HEADER, configFileContents } from "./config-layout.ts";
 import { DEFAULT_HOST_ROLE, type HostRoles, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
-import { SettingError, validateLegacyHost, validateSetting } from "./setting-validation.ts";
+import { SettingError, validateLegacyHost, validateRepoPolicies, validateSetting } from "./setting-validation.ts";
 import { tomlKeyLines } from "./toml.ts";
 
 export { CONFIG_FILE_HEADER, configFileContents };
@@ -128,8 +128,8 @@ function keyLine(lineOf: (path: readonly string[]) => number | null, keyPath: re
 
 /**
  * Checks each key the file sets, in the file's order, by the rules a write is checked by, on the
- * value as normalisedSettings reads it (CONFIG.md, Example 9). `labels` is left to its own rule: a
- * list that breaks it reads as the default (Edge case 2). Throws SettingError naming the file, the
+ * value as normalisedSettings reads it (CONFIG.md, Example 9). `labels`, a repo's own included, is
+ * left to its own rule: a list that breaks it reads as the default (Edge case 2). Throws SettingError naming the file, the
  * key's line and the rule.
  */
 function checkStoredSettings(file: string, text: string, storedFile: Record<string, unknown>, settings: Settings): void {
@@ -162,7 +162,8 @@ function checkStoredSettings(file: string, text: string, storedFile: Record<stri
     }
     if (name === RESOLUTION_KEY_BEFORE_RENAME || name === STRATEGY_KEY_BEFORE_RENAME || name === "labels") continue;
     try {
-      validateSetting(name as SettingName, SETTING_NAMES.includes(name as SettingName) ? settings[name as SettingName] : stored[key]);
+      if (name === "repos") validateRepoPolicies(settings.repos, () => true);
+      else validateSetting(name as SettingName, SETTING_NAMES.includes(name as SettingName) ? settings[name as SettingName] : stored[key]);
     } catch (error) {
       if (!(error instanceof SettingError)) throw error;
       refuse(error.message, [...where, ...(error.keyPath ?? [key])]);

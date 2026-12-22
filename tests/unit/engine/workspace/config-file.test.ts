@@ -135,11 +135,10 @@ describe("writes go through tmb", () => {
     const settings = { ...defaultSettings(), pr_merger: "planner", base_branch: "main", issue_sync: "open", account: "octo", host_roles: { codex: "reviewer" }, role_models: { codex: { worker: { model: "gpt-6-luna", effort: "high" } }, "claude-code": { reviewer: { model: "claude-opus-5-5" } } }, labels: { groups: { area: { labels: {} } } }, branching_strategy: "github-flow", graph_resolution: "type-based", issue_remote: "upstream", pr_tests: { command: "bun test", report: "r.xml" }, repos: { web: { base_branch: "main", checks: ["a"] }, api: { exempt: true }, "apps/x": { base_branch: "dev" } } } as Settings;
     const text = configFileContents(settings);
     const headings = text.split("\n").filter((line) => /^# [A-Z]/.test(line) && !line.startsWith("# Only") && !line.startsWith("# For") && !line.startsWith("# Every"));
-    expect(headings).toEqual(["# Workflow", "# Issues", "# Labels", "# Hosts", "# Repo defaults: what a repo follows when it sets none", "# Repos"]);
-    expect(text.indexOf("[repo_defaults]")).toBeGreaterThan(text.indexOf("labels.groups"));
+    expect(headings).toEqual(["# Workflow", "# Issues", "# Hosts", "# Repo defaults: what a repo follows when it sets none", "# Repos"]);
+    expect(text.indexOf("labels.groups")).toBeGreaterThan(text.indexOf("[repo_defaults]"));
     // One table per host, in id order, each role an inline table, after every scalar key of the file's groups.
     expect(text).toContain('[role_models.claude-code]\nreviewer = { model = "claude-opus-5-5" }\n\n[role_models.codex]\nworker = { model = "gpt-6-luna", effort = "high" }\n');
-    expect(text.indexOf("labels.groups")).toBeLessThan(text.indexOf("[role_models.claude-code]"));
     expect(text.indexOf("host_roles.codex")).toBeLessThan(text.indexOf("[role_models.claude-code]"));
     expect(text.indexOf("[role_models.codex]")).toBeLessThan(text.indexOf("[repo_defaults]"));
     expect(text.split("\n").filter((line) => line.startsWith("[repos"))).toEqual(["[repos.api]", '[repos."apps/x"]', "[repos.web]"]);
@@ -374,7 +373,7 @@ describe("a hand edit a write would refuse", () => {
 
   test("a key [repo_defaults] does not take is refused at its line", () => {
     handEdit("[repo_defaults]", 'checks = ["x"]');
-    expect(refusal().message).toBe(`${file()}:3: repo_defaults takes branching_strategy, graph_resolution, issue_remote, pr_tests, not checks`);
+    expect(refusal().message).toBe(`${file()}:3: repo_defaults takes branching_strategy, graph_resolution, issue_remote, pr_tests, labels, types, fields, required, not checks`);
   });
 
   test("a valid file written by tmb reads back as written", () => {
@@ -465,7 +464,7 @@ describe("TOML", () => {
       shared_folders: [],
       graph_resolution: "type-based",
       repos: {
-        "apps/web": { base_branch: "main", checks: ["bun test"], shared_folders: ["node_modules"], branching_strategy: "feature-branch", graph_resolution: "name-based", issue_remote: "octo/shop" },
+        "apps/web": { base_branch: "main", checks: ["bun test"], shared_folders: ["node_modules"], branching_strategy: "feature-branch", graph_resolution: "name-based", issue_remote: "octo/shop", types: { "Tech Debt": "Old." }, fields: { "Start date": [] }, required: { labels: ["theme"], type: false } },
         api: { exempt: true },
         "docs folder": { git: false },
         "empty.policy": {},
@@ -484,6 +483,9 @@ describe("TOML", () => {
       issue_remote: "upstream",
       pr_merger: "planner",
       pr_tests: { command: "bun test --reporter=junit --reporter-outfile=.tmb-pr-tests.xml", report: ".tmb-pr-tests.xml" },
+      types: { Bug: "Broken." },
+      fields: { Priority: ["High", "Low"], "Start date": [] },
+      required: { assignees: true, fields: ["Priority"] },
     };
     const table = settings as unknown as TomlTable;
     expect(roundTrip(table)).toEqual(table);

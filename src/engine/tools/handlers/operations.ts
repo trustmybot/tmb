@@ -670,15 +670,25 @@ export class IssueService {
 
   /**
    * The label list in force for an issue of the repo `repo` names, else of the project's main
-   * repo: the project's list, with that repo's code-graph areas as the area labels while the list
+   * repo: that repo's own list, else the default, with that repo's code-graph areas as the area labels while the list
    * names none. `area/tests` is always one, as tests is built in, even before the first index.
    */
   private labelList(repo: GraphRepo): LabelList {
-    const { list } = labelListInForce(readSettings(this.store));
+    const { list } = labelListInForce(readSettings(this.store), "name" in repo ? repo.name : this.issueRepoName(repo.id));
     return withGraphAreas(list, () => {
       const areas: AreaOfGraph[] = this.readGraph(repo, (db) => listAreas(db).map(({ name, purpose }) => ({ name, purpose })), []);
       return areas.some((area) => area.name === TESTS_AREA) ? areas : [{ name: TESTS_AREA, purpose: TESTS_AREA_PURPOSE }, ...areas];
     });
+  }
+
+  /** The workspace name of an issue's repo, by its row; with none, of the repo the record will give it: its only one, else the main repo. */
+  private issueRepoName(repoId: string | null): string | null {
+    if (this.projectDir === undefined) return null;
+    if (repoId === null && this.store.repoCount() === 1) {
+      const recorded = Object.keys(readSettings(this.store).repos ?? {}).find((name) => this.store.findRepo(name) !== null);
+      return recorded ?? null;
+    }
+    return this.repoNameOf(repoId, this.projectDir) ?? null;
   }
 
   /** `area/<name>` for the main area of each file the text names, as a file or a folder, that the graph of the repo `repo` names holds and the list has. */
