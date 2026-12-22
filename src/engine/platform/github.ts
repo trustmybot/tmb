@@ -42,6 +42,38 @@ export function issueRepoOf(projectDir: string, issueRemote: string | null): Git
   return url.ok ? parseRemoteUrl(url.stdout) : null;
 }
 
+/**
+ * Which repository's base branch a branch in `projectDir` belongs on: the one its pull request opens
+ * on. Null for origin's: no issue_remote, no origin, or issue_remote names origin's repository. On a
+ * fork, the git remotes of the upstream: the remote issue_remote names, or for an owner/name every
+ * remote with that host, owner and name. `missing` says why the clone has no such remote.
+ */
+export function upstreamRemotesOf(projectDir: string, issueRemote: string | null): { remotes: string[] } | { missing: string } | null {
+  if (issueRemote === null || issueRemote === "origin" || !runGit(projectDir, ["remote", "get-url", "origin"]).ok) return null;
+  const origin = githubRepoOf(projectDir);
+  const upstream = issueRepoOf(projectDir, issueRemote);
+  const name = (repo: GithubRepo) => `${repo.host}/${repo.owner}/${repo.name}`.toLowerCase();
+  if (origin !== null && upstream !== null && name(origin) === name(upstream)) return null;
+  const listed = runGit(projectDir, ["remote"]).stdout.split("\n");
+  if (!issueRemote.includes("/")) return listed.includes(issueRemote) ? { remotes: [issueRemote] } : { missing: `there is no git remote named ${issueRemote}` };
+  if (upstream === null) return { missing: `origin's URL names no repository, so the host of ${issueRemote} is unknown` };
+  const remotes = listed.filter((remote) => {
+    // The URL as configured, as githubRepoOf reads origin's.
+    const url = runGit(projectDir, ["config", "--get", `remote.${remote}.url`]);
+    const found = url.ok ? parseRemoteUrl(url.stdout) : null;
+    return found !== null && name(found) === name(upstream);
+  });
+  return remotes.length > 0 ? { remotes } : { missing: `no git remote names ${name(upstream)}` };
+}
+
+/** The commits of the base branch `baseBranch` as `remotes` were last fetched, one per remote that has it. */
+export function fetchedRefs(projectDir: string, remotes: readonly string[], baseBranch: string): string[] {
+  return remotes.flatMap((remote) => {
+    const ref = runGit(projectDir, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remote}/${baseBranch}^{commit}`]);
+    return ref.ok ? [ref.stdout] : [];
+  });
+}
+
 /** Parses https://host/owner/name(.git), ssh://user@host[:port]/owner/name(.git) and user@host:owner/name(.git). */
 export function parseRemoteUrl(url: string): GithubRepo | null {
   const trimmed = url.trim();

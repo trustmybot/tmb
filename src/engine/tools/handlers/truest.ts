@@ -15,7 +15,7 @@ import { openedPullRequestLacks, pullRequestLacks } from "../../session/index.ts
 import { APPROVED, DONE, endReadyLine, IN_PROGRESS, IN_REVIEW, type LocalMerge, localMergeCommand, type OperationContext, TRUEST, lacksEntry } from "./common.ts";
 import { endTaskRuns, FINISHED, openRunsOf, verdictRunOf } from "../../team/index.ts";
 import { HandlerError } from "../errors.ts";
-import { noBaseBranch } from "./feature-branches.ts";
+import { fetchedBase, noBaseBranch } from "./feature-branches.ts";
 import { hasOrigin, isAncestor, pushFeature, rebaseOnto, undoRebase } from "./fold.ts";
 import { removeTaskCheckout } from "./fold-checkout-cleanup.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
@@ -39,7 +39,7 @@ import {
 } from "./task-close.ts";
 import { requireTask, worktreeReady } from "./task-brief.ts";
 import { allTaskWaivers, coveringRecordOf, firstOf, taskReviewLine, truestReviewOf } from "./truest-coverage.ts";
-import { movedBase, ORIGIN, patchId, truestBase } from "./truest-base.ts";
+import { movedBase, ORIGIN, patchId } from "./truest-base.ts";
 import {
   type TaskPrResult,
   taskPrSchema,
@@ -68,7 +68,7 @@ export class TruestService {
     const runs: CheckRunOutcome[] = [await checkCommit(store, actor, task, head, commands, context)];
     const repo = repoOfRow(store, context.projectDir, task);
     const findings = await closeFindings(store, task, head, repo.dir, context.projectDir);
-    const baseCommit = movedBase(task, head, repo.dir, repo.baseBranch);
+    const baseCommit = movedBase(task, head, repo.dir, issueRemoteOf(readSettings(store), task.repo), repo.baseBranch);
     store.transaction(() => {
       if (requireTask(store, task.id).state !== IN_PROGRESS) throw new HandlerError("refused", `task ${task.id} was closed while its checks ran`);
       requireHeadAt(worktree, head);
@@ -271,7 +271,7 @@ export class TruestService {
     const worktree = task.worktree!;
     const reviewed = task.commitSha!;
     const dir = repoOfRow(store, context.projectDir, task).dir;
-    const tip = truestBase(dir, baseBranch, `task ${task.id}`);
+    const tip = fetchedBase(dir, issueRemoteOf(readSettings(store), task.repo), baseBranch, `task ${task.id}`);
     if (isAncestor(worktree, tip, reviewed)) return { commit: reviewed, onto: null };
     requireHeadAt(worktree, reviewed);
     const what = `the base branch ${baseBranch}`;

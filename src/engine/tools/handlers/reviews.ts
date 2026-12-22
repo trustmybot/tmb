@@ -128,7 +128,7 @@ export class FeatureReviewService {
       const reviewWorktree = reviewWorktreePath(this.context.projectDir, feature);
       if (existsSync(reviewWorktree)) requireUntouchedReview(reviewWorktree, tip, this.context.hostOwnFiles?.(reviewWorktree));
       requireTipTmbMade(store, dir, feature, tip);
-      requireTipHoldsBase(dir, feature, tip, "the verdict was not recorded");
+      const base = requireTipHoldsBase(store, dir, feature, tip, "the verdict was not recorded");
       refuseReviewerWhoWrote(store, actor, feature);
       // The review names the run that wrote it: the open run naming this feature branch, else one naming nothing, which then
       // names the branch, since a branch review's start prompt may not name it (trustmybot/tmb#135, trustmybot/tmb#459).
@@ -139,10 +139,10 @@ export class FeatureReviewService {
           `no open reviewer run of this host names the feature branch ${feature.name} or names nothing: each open one reviews another change. Start the reviewer with the ${reviewLine(feature.name)} line in its prompt, so its run names the branch`,
         );
       }
-      return { feature, dir, tip, run };
+      return { feature, dir, tip, base, run };
     };
     let state = checked();
-    if (given.verdict === "pass" && (await this.runPrTests(state.feature, state.dir, state.tip, PASS_NOT_RECORDED))) state = checked();
+    if (given.verdict === "pass" && (await this.runPrTests(state.feature, state.dir, state.tip, state.base, PASS_NOT_RECORDED))) state = checked();
     const { feature, dir, tip, run } = state;
 
     const findings: Finding[] = [...blocking.map((text) => ({ text, blocking: true })), ...notes.map((text) => ({ text, blocking: false }))];
@@ -169,13 +169,17 @@ export class FeatureReviewService {
    */
   private afterCoverage(feature: Feature, dir: string, tip: string): { localMerge: LocalMerge | null; next: string } {
     const open = this.store.listFeatureTasks(feature.id).filter((task) => task.state !== DONE && task.state !== ABANDONED);
-    const base = knownBase(dir, feature.baseBranch, `the feature branch ${feature.name}`);
-    const waits =
-      open.length > 0
-        ? `${open.length} task(s) on ${feature.name} are not done yet`
-        : isAncestor(dir, base, tip)
-          ? null
-          : `${tip} does not hold the tip of the base branch ${feature.baseBranch} (${base})`;
+    // The verdict or waiver is already recorded, so a base that cannot be read is a reason to wait, not a refusal.
+    const behind = (): string | null => {
+      try {
+        const base = knownBase(dir, issueRemoteOf(readSettings(this.store), feature.repo), feature.baseBranch, `the feature branch ${feature.name}`);
+        return isAncestor(dir, base, tip) ? null : `${tip} does not hold the tip of the base branch ${feature.baseBranch} (${base})`;
+      } catch (error) {
+        if (error instanceof HandlerError) return error.message;
+        throw error;
+      }
+    };
+    const waits = open.length > 0 ? `${open.length} task(s) on ${feature.name} are not done yet` : behind();
     if (hasOrigin(dir)) {
       const next = waits === null ? `the pull request may open, from ${feature.name} at ${tip} into ${feature.baseBranch}` : `the pull request waits: ${waits}`;
       return { localMerge: null, next };
@@ -198,13 +202,13 @@ export class FeatureReviewService {
       const commit = featureTip(dir, feature);
       requireTipTmbMade(store, dir, feature, commit, WAIVER_NOT_RECORDED);
       // The suite compares the tip with the base it holds.
-      if (prTestsOf(readSettings(store), feature.repo) !== null) requireTipHoldsBase(dir, feature, commit, WAIVER_NOT_RECORDED.notDone);
+      const base = prTestsOf(readSettings(store), feature.repo) === null ? null : requireTipHoldsBase(store, dir, feature, commit, WAIVER_NOT_RECORDED.notDone);
       const open = store.listFeatureTasks(feature.id).filter((task) => task.state !== DONE && task.state !== ABANDONED).map((task) => task.id);
-      return { feature, dir, commit, open };
+      return { feature, dir, commit, base, open };
     };
     const before = checked();
     const { feature, dir, commit } = before;
-    if (await this.runPrTests(feature, dir, commit, WAIVER_NOT_RECORDED)) {
+    if (before.base !== null && (await this.runPrTests(feature, dir, commit, before.base, WAIVER_NOT_RECORDED))) {
       const after = checked();
       const started = after.open.filter((id) => !before.open.includes(id));
       if (after.commit !== commit || started.length > 0) {
@@ -240,7 +244,7 @@ export class FeatureReviewService {
     const dir = featureDir(store, this.context.projectDir, feature);
     requireTipTmbMade(store, dir, feature, brief.tip, PR_NOT_OPENED);
     // An early pull request (needed_by) merges into the base branch too, so it must hold the base as well.
-    requireTipHoldsBase(dir, feature, brief.tip, "its pull request does not open");
+    requireTipHoldsBase(store, dir, feature, brief.tip, "its pull request does not open");
     if (brief.coveredBy === null) {
       const newest = brief.reviews.at(-1);
       const why =
@@ -314,10 +318,9 @@ export class FeatureReviewService {
    * either reused), and a test that fails on the tip and passed on the base, or is new, refuses the
    * record. A report tmb cannot read refuses too. Returns false when no pr_tests is set.
    */
-  private async runPrTests(feature: Feature, dir: string, tip: string, refusal: TipRefusal): Promise<boolean> {
+  private async runPrTests(feature: Feature, dir: string, tip: string, base: string, refusal: TipRefusal): Promise<boolean> {
     const prTests = prTestsOf(readSettings(this.store), feature.repo);
     if (prTests === null) return false;
-    const base = knownBase(dir, feature.baseBranch, `the feature branch ${feature.name}`);
     const shared = sharedFoldersOf(readSettings(this.store), feature.repo);
     const runAt = async (commit: string): Promise<SuiteRun> => {
       const worktree = path.join(this.context.projectDir, PROJECT_DIR_NAME, WORKTREES_DIR, `pr-tests-${shortTaskId(newId())}`);

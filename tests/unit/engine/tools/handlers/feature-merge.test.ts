@@ -104,6 +104,9 @@ describe("feature_merge", () => {
 
   test("merges a fork's pull request from origin into the configured upstream", async () => {
     writeSetting(store, HUMAN, "issue_remote", "o/r");
+    // The upstream's base as the clone last fetched it.
+    git(project, "remote", "add", "upstream", "https://github.com/o/r.git");
+    git(project, "update-ref", "refs/remotes/upstream/main", "main");
     await openPullRequest("fork");
     writeSetting(store, HUMAN, "pr_merger", "planner");
     const { merges, squashed } = fakeMerges({ headRepository: "fork/r" });

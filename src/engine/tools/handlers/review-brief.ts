@@ -6,7 +6,7 @@ import path from "node:path";
 import { PROJECT_DIR_NAME, runGit } from "../../platform/index.ts";
 import { type Feature, type Review, type Store, featureDependencies } from "../../record/index.ts";
 import { keepOnChangedLines, reviewChange } from "../../rules/index.ts";
-import { readSettings, sharedFoldersOf } from "../../workspace/index.ts";
+import { issueRemoteOf, readSettings, sharedFoldersOf } from "../../workspace/index.ts";
 import { APPROVED, docOf, FEATURE_OPEN, type OperationContext, PR_OPEN } from "./common.ts";
 import { SharedFolders } from "../../workspace/index.ts";
 import { addDetachedWorktree, cleanDetachedWorktreeAt, type DetachedWorktree, removeDetachedWorktree } from "./detached-worktree.ts";
@@ -80,24 +80,31 @@ function groupsOf(store: Store, projectDir: string, feature: Feature, mergeBase:
   return groups;
 }
 
-/**
- * Where the branch leaves the base branch on origin, so a commit made on the local base branch
- * and never pushed is part of the diff the reviewer sees; the local base branch when there is no origin copy.
- */
-export function mergeBaseOf(projectDir: string, feature: Feature, tip: string): string {
-  const remoteBase = `refs/remotes/origin/${feature.baseBranch}`;
-  const onOrigin = runGit(projectDir, ["rev-parse", "--verify", "--quiet", remoteBase]).ok;
-  const merged = runGit(projectDir, ["merge-base", onOrigin ? remoteBase : feature.baseBranch, tip]);
-  return merged.ok ? merged.stdout : feature.baseCommit;
+/** The tip of the feature's base branch (knownBase), without fetching. */
+function baseOf(store: Store, dir: string, feature: Feature): string {
+  return knownBase(dir, issueRemoteOf(readSettings(store), feature.repo), feature.baseBranch, `the feature branch ${feature.name}`);
 }
 
 /**
- * Refuses when `tip` does not hold the tip of the feature's base branch: its fetched copy on origin,
- * or the local base branch when there is no origin copy, as the brief's holdsBase reads it. `doing` names what was refused. A base branch git cannot read refuses with git's reason.
+ * Where the branch leaves its base branch (baseOf), so a commit made on the local base branch and
+ * never pushed is part of the diff the reviewer sees; the commit it was cut at when that cannot be read.
  */
-export function requireTipHoldsBase(dir: string, feature: Feature, tip: string, doing: string): void {
-  const base = knownBase(dir, feature.baseBranch, `the feature branch ${feature.name}`);
-  if (isAncestor(dir, base, tip)) return;
+export function mergeBaseOf(store: Store, dir: string, feature: Feature, tip: string): string {
+  try {
+    const merged = runGit(dir, ["merge-base", baseOf(store, dir, feature), tip]);
+    return merged.ok ? merged.stdout : feature.baseCommit;
+  } catch {
+    return feature.baseCommit;
+  }
+}
+
+/**
+ * The tip of the feature's base branch, refusing when `tip` does not hold it; the brief's holdsBase
+ * reads it the same way. `doing` names what was refused. A base git cannot read refuses with why.
+ */
+export function requireTipHoldsBase(store: Store, dir: string, feature: Feature, tip: string, doing: string): string {
+  const base = baseOf(store, dir, feature);
+  if (isAncestor(dir, base, tip)) return base;
   throw new HandlerError(
     "refused",
     `the feature branch ${feature.name} at ${tip} does not hold the tip of its base branch ${feature.baseBranch} (${base}), so ${doing}. The planner runs feature_update for ${feature.name} to take the base in, then the branch is reviewed again at its new tip`,
@@ -196,10 +203,10 @@ export function featureBriefOf(store: Store, projectDir: string, feature: Featur
   const tip = featureTip(dir, feature);
   const reviews = store.listFeatureReviews(feature.id);
   const waivers = allWaivers(store).filter((waiver) => waiver.featureId === feature.id);
-  const mergeBase = mergeBaseOf(dir, feature, tip);
+  const mergeBase = mergeBaseOf(store, dir, feature, tip);
   let base: string | null = null;
   try {
-    base = knownBase(dir, feature.baseBranch, `the feature branch ${feature.name}`);
+    base = baseOf(store, dir, feature);
   } catch {
     // A base branch git cannot read leaves the brief without it.
   }

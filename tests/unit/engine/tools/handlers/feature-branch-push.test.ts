@@ -238,6 +238,8 @@ function useFork(): { origin: string } {
   git(project, "remote", "add", "origin", "https://github.com/me/r.git");
   git(project, "config", `url.${origin}.insteadOf`, "https://github.com/me/r.git");
   git(project, "remote", "add", "upstream", "https://github.com/Up/R.git");
+  // The upstream's base as the clone last fetched it.
+  git(project, "update-ref", "refs/remotes/upstream/main", "main");
   return { origin };
 }
 

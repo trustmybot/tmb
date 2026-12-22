@@ -7,7 +7,7 @@ import { refreshLocalMerges, refreshPullRequestStates } from "./pull-request-sta
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { moveIssues } from "./issue-status.ts";
 import { resolveRepo } from "../../workspace/index.ts";
-import { presetOf, readSettings, reviewModeOf } from "../../workspace/index.ts";
+import { issueRemoteOf, presetOf, readSettings, reviewModeOf } from "../../workspace/index.ts";
 import { type Actor, type Feature, sessionOfActor, type Store } from "../../record/index.ts";
 import { ABANDONED, APPROVED, CLOSED_UNMERGED, FAILED, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, MERGED, type OperationContext, PR_OPEN, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
 import { HandlerError } from "../errors.ts";
@@ -98,7 +98,7 @@ export class FeatureService {
     if (this.git.run(dir, ["rev-parse", "--verify", "--quiet", ref]).ok) {
       throw new HandlerError("refused", `the branch ${name} already exists in git; pick another name`);
     }
-    const baseCommit = fetchedBase(dir, baseBranch, `the feature branch ${name}`);
+    const baseCommit = fetchedBase(dir, issueRemoteOf(settings, repo.name), baseBranch, `the feature branch ${name}`);
 
     // The empty old value makes git refuse when the branch appeared since the check above.
     const created = this.git.run(dir, ["update-ref", "-m", `tmb: feature_start ${name} at ${baseBranch}`, ref, baseCommit, ""]);
@@ -114,7 +114,7 @@ export class FeatureService {
       this.git.run(dir, ["update-ref", "-d", ref, baseCommit]);
       throw error;
     }
-    return withWarning(summaryOf(store, store.getFeature(id)!), joinWarnings(area === null ? rule.warning : undefined, localOnlyBaseWarning(dir, baseBranch)));
+    return withWarning(summaryOf(store, store.getFeature(id)!), joinWarnings(area === null ? rule.warning : undefined, localOnlyBaseWarning(dir, issueRemoteOf(settings, repo.name), baseBranch)));
   }
 
   /**
@@ -134,7 +134,7 @@ export class FeatureService {
     }
     const dir = featureDir(store, this.projectDir(), feature);
     const from = featureTip(dir, feature);
-    const base = fetchedBase(dir, feature.baseBranch, `into the feature branch ${feature.name}`);
+    const base = fetchedBase(dir, issueRemoteOf(readSettings(store), feature.repo), feature.baseBranch, `into the feature branch ${feature.name}`);
     const result = (to: string, how: FeatureUpdateResult["how"], push: PushOutcome | null): FeatureUpdateResult => ({
       feature: feature.name,
       baseBranch: feature.baseBranch,
@@ -196,7 +196,7 @@ export class FeatureService {
     if (area !== null) this.refuseAreaHeld(repo, area, feature.id, null);
     const dir = featureDir(store, this.projectDir(), feature);
     const from = featureTip(dir, feature);
-    const base = fetchedBase(dir, feature.baseBranch, `the feature branch ${feature.name}`);
+    const base = fetchedBase(dir, issueRemoteOf(readSettings(store), feature.repo), feature.baseBranch, `the feature branch ${feature.name}`);
     const merge: BaseMerge = isAncestor(dir, base, from)
       ? { to: from, how: "none", undo: () => {} }
       : !isAncestor(dir, from, base) && feature.state === MERGED && this.mergedHead(feature) === from
@@ -219,7 +219,7 @@ export class FeatureService {
       merge.undo();
       throw error;
     }
-    return withWarning(summaryOf(store, store.getFeature(feature.id)!), joinWarnings(area === null ? rule.warning : undefined, localOnlyBaseWarning(dir, feature.baseBranch)));
+    return withWarning(summaryOf(store, store.getFeature(feature.id)!), joinWarnings(area === null ? rule.warning : undefined, localOnlyBaseWarning(dir, issueRemoteOf(readSettings(store), feature.repo), feature.baseBranch)));
   }
 
   /** The head commit of the feature's linked pull request as the record holds it, or null when none is known. */

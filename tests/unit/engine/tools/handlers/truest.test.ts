@@ -278,6 +278,9 @@ describe("truest mode", () => {
       git(project, "config", `url.${origin}.insteadOf`, "https://github.com/me/r.git");
       git(project, "remote", "add", "upstream", "https://github.com/up/r.git");
       git(project, "push", "-q", "origin", "main");
+      // The upstream's base as last fetched; its URL reaches nothing, so no fetch leaves the machine.
+      git(project, "config", `url.${path.join(origin, "gone")}.insteadOf`, "https://github.com/up/r.git");
+      git(project, "update-ref", "refs/remotes/upstream/main", "main");
       const calls: { args: readonly string[]; target: unknown }[] = [];
       const listed: { branch: string; target: unknown; base: string }[] = [];
       const pullRequests: PullRequests = {

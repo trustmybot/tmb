@@ -14,19 +14,17 @@
 // covered takes cause `merged_unreviewed`, the bypass (trustmybot/tmb#438); after each move that
 // can finish an issue's work, the issue closes itself once it is done (issue-close.ts).
 import path from "node:path";
-import { type GithubRepo, parseRemoteUrl, runGit } from "../../platform/index.ts";
+import { fetchedRefs, runGit } from "../../platform/index.ts";
 import { endTaskRuns, FINISHED } from "../../team/index.ts";
 import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, MERGED, TRUEST } from "./common.ts";
-import { featureDir } from "./feature-branches.ts";
+import { baseRemotes, featureDir, fetchedBase } from "./feature-branches.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { moveIssues } from "./issue-status.ts";
-import { pullRequestTargetOf } from "./review-pull-requests.ts";
 import { checkoutLeftAlone, removeTaskCheckout } from "./fold-checkout-cleanup.ts";
 import { branchRef, isAncestor } from "./fold.ts";
 import { PR_OPEN } from "./review-inputs.ts";
 import { allWaivers, coverageAt } from "./review-coverage.ts";
 import { coveringRecordOf } from "./truest-coverage.ts";
-import { truestBase } from "./truest-base.ts";
 import { issueRemoteOf, issueSyncOn, readSettings, repoOfRow } from "../../workspace/index.ts";
 import { type Actor, type Feature, sessionOfActor, type StoredEvent, type Store, type Task } from "../../record/index.ts";
 import { removeEndedReviewWorktrees } from "./review-brief.ts";
@@ -309,32 +307,15 @@ function fetchedMerges(store: Store, actor: Actor, projectDir: string): string[]
 }
 
 /**
- * The commits that show what the base branch `baseBranch` of the repo a pull request would target
- * holds (pullRequestTargetOf, as feature_pr chooses it); work is delivered once one of them holds
- * it. For origin's own repository, truestBase. For a fork's upstream, the refs already fetched from
- * the remotes that name it, with no fetch here. None when the clone has no such ref, or
- * issue_remote is set and the target cannot be told: unknown is not merged. Throws when origin's
- * base branch cannot be read.
+ * The commits that show what the base branch `baseBranch` of the repository a pull request opens on
+ * holds (baseRemotes); work is delivered once one of them holds it. For origin's own repository,
+ * fetchedBase. For a fork's upstream, the refs already fetched from its remotes, with no fetch here:
+ * none when the clone has none, since unknown is not merged. Throws when the base cannot be read.
  */
 function deliveryBases(store: Store, dir: string, repo: string | null, baseBranch: string, cutting: string): string[] {
   const issueRemote = issueRemoteOf(readSettings(store), repo);
-  const target = pullRequestTargetOf(dir, issueRemote);
-  if (target.repo === undefined && issueRemote !== null) return [];
-  if (target.headOwner === undefined) return [truestBase(dir, baseBranch, cutting)];
-  return remotesNaming(dir, target.repo!).flatMap((remote) => {
-    const ref = runGit(dir, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remote}/${baseBranch}^{commit}`]);
-    return ref.ok ? [ref.stdout] : [];
-  });
-}
-
-/** The names of the git remotes in `dir` whose URL names the GitHub repository `repo`, case ignored. */
-function remotesNaming(dir: string, repo: GithubRepo): string[] {
-  const name = (found: GithubRepo) => `${found.host}/${found.owner}/${found.name}`.toLowerCase();
-  return runGit(dir, ["remote"]).stdout.split("\n").filter((remote) => {
-    const url = runGit(dir, ["config", "--get", `remote.${remote}.url`]);
-    const found = url.ok ? parseRemoteUrl(url.stdout) : null;
-    return found !== null && name(found) === name(repo);
-  });
+  const { fork, remotes } = baseRemotes(dir, issueRemote, baseBranch, cutting);
+  return fork ? fetchedRefs(dir, remotes, baseBranch) : [fetchedBase(dir, issueRemote, baseBranch, cutting)];
 }
 
 /**

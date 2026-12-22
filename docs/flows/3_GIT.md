@@ -56,18 +56,21 @@ Every case of both modes is in [3_WORKFLOW.md](3_WORKFLOW.md).
 
 ## Keeping the base fresh
 
-**The engine fetches the base branch from origin before it cuts a branch from it, so new work starts from the newest base.**
+**A branch's base is the base branch of the repository its pull request opens on, and the engine fetches it before it cuts a branch from it, so new work starts from the newest base.**
+
+That repository is origin's. On a fork, where [`issue_remote`](../architecture/CONFIG.md) names another one, it is the upstream's: the git remote the setting names, or for an `owner/name` the remote with that host, owner and name. The same base is the one a branch takes in, is reviewed against, is compared with by `pr_tests` and is checked at by a dry run. The branch itself is still pushed to origin.
 
 | What is cut | Cut from |
 |---|---|
-| A feature branch | Origin's base branch, fetched first |
-| A feature branch, when there is no origin, or origin lacks the base branch | The local base branch |
-| A feature branch, when the fetch fails | What git already holds of origin's |
-| A task on its own branch | Fetched the same way; origin's base branch, the local one only with no origin |
+| A feature branch | The base, fetched first |
+| A feature branch, when there is no origin, or, with no fork, origin lacks the base branch | The local base branch |
+| A feature branch, when the fetch fails | What git last fetched of the base |
+| Any branch on a fork whose upstream has no git remote or no fetched base branch | Nothing: the engine refuses and names what is missing |
+| A task on its own branch | The same as a feature branch |
 | A feature-branch task | The feature branch's tip |
 
 - **Edge case 1.** A new branch never reuses a name. The engine refuses a feature branch whose name already exists.
-- **Edge case 3.** The local base branch holds commits origin's lacks, ahead of it or diverged from it. They are left out, since they would sit below the branch's base commit, outside every review, yet ride in its pull request. `feature_start` names how many there are, the first few short SHAs and subjects, and that the Human pushes them through a reviewed branch if they are meant to land.
+- **Edge case 3.** The local base branch holds commits the base lacks, ahead of it or diverged from it. They are left out, since they would sit below the branch's base commit, outside every review, yet ride in its pull request. `feature_start` names how many there are, the first few short SHAs and subjects, and that the Human pushes them through a reviewed branch if they are meant to land.
 
 **When the base branch moves later, an feature branch merges it in and a task on its own branch is rebased onto it.**
 

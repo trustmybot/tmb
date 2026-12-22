@@ -9,6 +9,7 @@ import type { Feature, Store } from "../../record/index.ts";
 import { DONE } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { knownBase } from "./feature-branches.ts";
+import { issueRemoteOf, readSettings } from "../../workspace/index.ts";
 import { branchRef, checkoutOf, isAncestor } from "./fold.ts";
 
 /** One entry of `git status`: whether it is untracked, staged, or new to the index, and its path. */
@@ -197,7 +198,7 @@ export function requireTipTmbMade(store: Store, dir: string, feature: Feature, t
   const made = lastTipTmbMade(store, feature);
   const from = made ?? feature.baseCommit;
   if (from === tip) return;
-  if (onlyMergesBase(dir, from, tip, knownBase(dir, feature.baseBranch, `the feature branch ${feature.name}`))) return;
+  if (onlyMergesBase(dir, from, tip, knownBase(dir, issueRemoteOf(readSettings(store), feature.repo), feature.baseBranch, `the feature branch ${feature.name}`))) return;
   const what = made === null ? `tmb made no tip on it yet and it was cut at ${feature.baseCommit}` : `the last tip tmb made is ${made}`;
   throw new HandlerError(
     "refused",
