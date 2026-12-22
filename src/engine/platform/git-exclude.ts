@@ -1,5 +1,5 @@
-// Keeps tmb's files out of a user's git without touching their tracked files: a line in the repository's
-// `.git/info/exclude`, which git reads like a .gitignore and which no commit carries. tmb init, tmb
+// Keeps tmb's files out of a user's git without touching their tracked files: a line in a section of
+// tmb's own in the repository's `.git/info/exclude`, which git reads like a .gitignore and which no commit carries. tmb init, tmb
 // remove and tmb skill install (a published skill's folder) all go through this file, so one set of
 // rules covers a linked worktree, a project in a subfolder of its repository and a path with special characters.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -51,21 +51,57 @@ function readLines(file: string): string[] {
   return existsSync(file) ? readFileSync(file, "utf8").split("\n") : [];
 }
 
-/** Adds `line` to the exclude file once; true when it was not there before. */
+/** The comment lines around tmb's section of the exclude file. tmb changes no line outside them. */
+const SECTION_START = "# tmb: start of the lines tmb added; tmb takes them out again";
+const SECTION_END = "# tmb: end";
+
+/** tmb's section: the index of its start line, that of the first line after its own, and whether its end line is there. */
+type Section = { start: number; stop: number; ended: boolean };
+
+/**
+ * Finds tmb's section in `lines`, which may end in a CR; null when the file has none. With the end line
+ * missing, the section holds only the lines right after the start that are anchored with a slash, as
+ * each line tmb writes is, so nothing of the user's after it is taken for tmb's.
+ */
+function sectionOf(lines: readonly string[]): Section | null {
+  const bare = lines.map((each) => each.replace(/\r$/, ""));
+  const start = bare.indexOf(SECTION_START);
+  if (start === -1) return null;
+  const end = bare.indexOf(SECTION_END, start + 1);
+  if (end !== -1) return { start, stop: end, ended: true };
+  let stop = start + 1;
+  while (bare[stop]?.startsWith("/")) stop += 1;
+  return { start, stop, ended: false };
+}
+
+/** Adds `line` to tmb's section of the exclude file, unless the file holds it anywhere already; true when added. */
 export function addExcludeLine(file: string, line: string): boolean {
   const lines = readLines(file);
-  if (lines.includes(line)) return false;
-  const text = existsSync(file) ? readFileSync(file, "utf8") : "";
+  if (lines.some((each) => each.replace(/\r$/, "") === line)) return false;
+  const section = sectionOf(lines);
   mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}${line}\n`);
+  if (section === null) {
+    const text = lines.join("\n");
+    writeFileSync(file, `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}${SECTION_START}\n${line}\n${SECTION_END}\n`);
+  } else {
+    lines.splice(section.stop, 0, line);
+    writeFileSync(file, lines.join("\n"));
+  }
   return true;
 }
 
-/** Takes every copy of `line` out of the exclude file; true when one was there. */
+/** Takes `line` out of tmb's section of the exclude file, and the section with its last line; true when it was there. */
 export function removeExcludeLine(file: string, line: string): boolean {
   const lines = readLines(file);
-  if (!lines.includes(line)) return false;
-  writeFileSync(file, lines.filter((each) => each !== line).join("\n"));
+  const section = sectionOf(lines);
+  if (section === null) return false;
+  const { start, stop, ended } = section;
+  const inside = lines.slice(start + 1, stop);
+  const kept = inside.filter((each) => each.replace(/\r$/, "") !== line);
+  if (kept.length === inside.length) return false;
+  if (kept.every((each) => each.trim() === "")) lines.splice(start, stop - start + (ended ? 1 : 0));
+  else lines.splice(start + 1, inside.length, ...kept);
+  writeFileSync(file, lines.join("\n"));
   return true;
 }
 
@@ -124,7 +160,7 @@ export function keepOutOfGit(projectDir: string, targets: readonly GitTarget[]):
   return wanted.filter((target) => addExcludeLine(file, excludeLineOf(projectDir, target))).length;
 }
 
-/** Takes the line of each target out of `.git/info/exclude`, leaving every other line; returns how many it took out. A project in no git work tree has none. */
+/** Takes the line of each target out of tmb's section of `.git/info/exclude`, leaving every other line; returns how many it took out. A project in no git work tree has none. */
 export function releaseFromGit(projectDir: string, targets: readonly GitTarget[]): number {
   if (targets.length === 0 || !inWorkTree(projectDir)) return 0;
   const file = excludeFileOf(projectDir);

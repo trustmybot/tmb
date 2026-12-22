@@ -31,7 +31,7 @@ export type Claim = {
 
 /**
  * Claims the project for this process: a file with its id and the time. Returns null while another
- * running process holds it; a claim whose process is gone is taken over.
+ * running process holds it or is taking it over; a claim whose process is gone is taken over.
  */
 export function claim(folder: string, now: () => number): Claim | null {
   mkdirSync(folder, { recursive: true });
@@ -55,18 +55,43 @@ export function claim(folder: string, now: () => number): Claim | null {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     }
-    const held = readText(file);
-    if (held !== null && holds(file, held, now())) return null;
-    // Moved aside before it is deleted, so of two processes taking over one claim, one removes it.
-    const aside = `${file}.${process.pid}.stale`;
+    let held: string;
     try {
-      renameSync(file, aside);
-    } catch {
-      continue;
+      held = readFileSync(file, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw error;
     }
-    rmSync(aside, { force: true });
+    if (holds(file, held, now())) return null;
+    return takeOver(file, held, mine) ? taken : null;
   }
   return null;
+}
+
+/**
+ * Replaces the stale claim `held` with `mine`, in a turn only one process has at a time, made by an
+ * exclusive create. The claim is read again in the turn, so a process that read `held` before another
+ * replaced it takes nothing. A turn older than a claim's write is a crashed process's and is cleared,
+ * for the next call to take.
+ */
+function takeOver(file: string, held: string, mine: string): boolean {
+  const turn = `${file}.takeover`;
+  try {
+    writeFileSync(turn, "", { flag: "wx" });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    const made = statSync(turn, { throwIfNoEntry: false })?.mtimeMs;
+    if (made === undefined || Date.now() - made < CLAIM_WRITE_MS) return false;
+    rmSync(turn, { force: true });
+    return false;
+  }
+  try {
+    if (readText(file) !== held) return false;
+    replace(file, mine);
+    return true;
+  } finally {
+    rmSync(turn, { force: true });
+  }
 }
 
 /** Whether a running process is installing tools for the repo's graph and rebuilding it now. */

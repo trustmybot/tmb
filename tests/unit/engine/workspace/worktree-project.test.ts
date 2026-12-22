@@ -147,6 +147,16 @@ describe("a linked worktree outside its project's folder", () => {
     expect(projectRootOf(path.join(outer, "lib"))).toBe(path.join(outer, "lib"));
   });
 
+  test("is not one for a repo made with --separate-git-dir, whose .git is a file too", () => {
+    const stranger = path.join(scratch, "stranger");
+    record(stranger);
+    mkdirSync(path.join(stranger, "store"));
+    const mine = path.join(scratch, "mine");
+    git(scratch, "init", "-q", `--separate-git-dir=${path.join(stranger, "store", ".git")}`, mine);
+    expect(projectRootOf(mine)).toBe(mine);
+    expect(worktreeProjectOf(mine)).toBeNull();
+  });
+
   test("is not looked for in a test run", () => {
     const repo = repoAt(path.join(scratch, "repo"));
     record(repo);
@@ -187,6 +197,6 @@ describe("git processes", () => {
     const wt = worktreeOf(repo, path.join(scratch, "wt"));
     logGit();
     expect(projectRootOf(wt)).toBe(repo);
-    expect(gitCalls()).toEqual(["rev-parse --path-format=absolute --git-common-dir"]);
+    expect(gitCalls()).toEqual(["rev-parse --path-format=absolute --git-dir --git-common-dir"]);
   });
 });

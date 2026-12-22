@@ -42,15 +42,17 @@ function recordAtOrAbove(from: string): string | null {
 /**
  * The linked worktree `from` is in: its top folder and its main checkout; null when it is in none.
  * Git is asked only where the nearest `.git` is a file, as in a linked worktree; a main checkout's
- * is a folder. A submodule's `.git` is a file too, and its common folder is no `.git`, so it gives null.
+ * is a folder. A submodule and a repo made with --separate-git-dir have a `.git` file too, so only a
+ * git folder that differs from the common one is a linked worktree's.
  */
 export function linkedWorktreeOf(from: string): { top: string; mainCheckout: string } | null {
   for (let dir = from; ; dir = path.dirname(dir)) {
     const dotGit = statSync(path.join(dir, ".git"), { throwIfNoEntry: false });
     if (dotGit !== undefined) {
       if (!dotGit.isFile()) return null;
-      const common = runGit(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-      return common.ok && path.basename(common.stdout) === ".git" ? { top: dir, mainCheckout: path.dirname(common.stdout) } : null;
+      const folders = runGit(dir, ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"]);
+      const [gitDir, common = ""] = folders.stdout.split("\n");
+      return folders.ok && gitDir !== common && path.basename(common) === ".git" ? { top: dir, mainCheckout: path.dirname(common) } : null;
     }
     if (path.dirname(dir) === dir) return null;
   }
