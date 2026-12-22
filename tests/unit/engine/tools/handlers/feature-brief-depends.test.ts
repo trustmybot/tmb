@@ -10,7 +10,7 @@ setDefaultTimeout(30_000);
 
 useTaskProject();
 
-const featureBrief = () => OPERATIONS.feature_brief.run(store, PLANNER, { feature: FEATURE }, context()) as FeatureBrief;
+const featureBrief = async (): Promise<FeatureBrief> => (await OPERATIONS.feature_brief.run(store, PLANNER, { feature: FEATURE }, context())) as FeatureBrief;
 
 /** Serves the fixture's issue on FEATURE and `upstream` on a second open branch of the same repo and base. */
 function twoBranches(upstream: string, base?: string): void {
@@ -25,17 +25,17 @@ describe("feature_brief's dependsOn", () => {
     const upstream = store.createIssue(HUMAN, { title: "Upstream" });
     twoBranches(upstream);
     await issueUpdate(store, HUMAN, { id: issueId, link: [{ kind: "blocked_by", target: upstream, stage: "integration" }] }, { projectDir: project });
-    expect(featureBrief().dependsOn).toEqual([{ feature: "feat/upstream", issueId, blockedById: upstream, stage: "integration" }]);
+    expect((await featureBrief()).dependsOn).toEqual([{ feature: "feat/upstream", issueId, blockedById: upstream, stage: "integration" }]);
 
     await issueUpdate(store, HUMAN, { id: issueId, unlink: [{ kind: "blocked_by", target: upstream }] }, { projectDir: project });
     await issueUpdate(store, HUMAN, { id: issueId, link: [{ kind: "blocked_by", target: upstream }] }, { projectDir: project });
-    expect(featureBrief().dependsOn).toEqual([{ feature: "feat/upstream", issueId, blockedById: upstream, stage: "uncertain" }]);
+    expect((await featureBrief()).dependsOn).toEqual([{ feature: "feat/upstream", issueId, blockedById: upstream, stage: "uncertain" }]);
   });
 
-  test("is empty when the branch waited on is cut from another base", () => {
+  test("is empty when the branch waited on is cut from another base", async () => {
     const upstream = store.createIssue(HUMAN, { title: "Upstream" });
     twoBranches(upstream, "release");
     store.linkIssues(issueId, "blocked_by", upstream, HUMAN, "validation");
-    expect(featureBrief().dependsOn).toEqual([]);
+    expect((await featureBrief()).dependsOn).toEqual([]);
   });
 });

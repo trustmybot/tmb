@@ -1,6 +1,6 @@
 // What the command line asks of a host, whichever it is. An adapter implements this and keeps its
 // host's files, formats and numbers to itself: nothing outside src/adapters names them.
-import type { FeedbackEnv, ModelAdvice, ModelUsage, ProjectSkillHost, QuestionUi, SkillEvaluator, SpawnNamer, SubagentRole, TeamFilesHost, TmbEventType } from "../engine/index.ts";
+import type { FeedbackEnv, GitTarget, ModelAdvice, ModelUsage, ProjectSkillHost, QuestionUi, SkillEvaluator, SpawnNamer, SubagentRole, TeamFilesHost, TmbEventType } from "../engine/index.ts";
 
 /** Whether the host is installed on this machine, and its version when it says. */
 export type HostDetection = { readonly installed: boolean; readonly version?: string };
@@ -77,6 +77,13 @@ export type SessionListenerHooks = {
   readonly leaseMs: number;
 };
 
+/**
+ * What a host's wiring writes into the project. `machine` files, the config and hooks files tmb
+ * made, hold paths of one machine and stay out of git whatever `tmb_files` says. `files`, the agent
+ * and skill files, stay out of git while it is private and show to git while it is shared.
+ */
+export type HostGitTargets = { machine: readonly GitTarget[]; files: readonly GitTarget[] };
+
 /** What every host adapter gives the command line. */
 export interface HostAdapter {
   /** The host's id: what `--host` takes and what the record stores as the project's host. */
@@ -107,6 +114,11 @@ export interface HostAdapter {
    * role no longer listed, as setup does; returns what changed, one line each.
    */
   writeRoles?(projectDir: string, roles: readonly SubagentRole[]): string[];
+  /**
+   * What of this host's wiring git is asked to leave out, which `tmb_files` decides between hidden
+   * and shown; absent when the host writes no file into the project. Reads only.
+   */
+  gitTargets?(projectDir: string): HostGitTargets;
   /**
    * The files of tmb's the Human edited since tmb wrote them, which `setup` keeps as theirs, for the
    * caller's conflict log; none when there are none. Absent when the host writes no file it keeps. Reads only.
@@ -166,7 +178,7 @@ export interface HostAdapter {
   /**
    * The files tmb's wiring wrote for the host in the project, paths from the project folder with `/`
    * between their parts, such as tmb's agent files; none when it wrote none. A reviewer's folder is
-   * clean with these left aside, and each one tmb keeps out of git is a .gitignore line of tmb's. Reads only.
+   * clean with these left aside, and each one tmb keeps out of git is a .git/info/exclude line of tmb's. Reads only.
    */
   ownFiles?(projectDir: string): string[];
   /** Undoes exactly what init added; returns what changed, one line each. */

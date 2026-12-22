@@ -1,18 +1,30 @@
 // Embeds the TypeScript compiler's process script in a compiled tmb: a Bun plugin that replaces
 // src/engine/graph/typescript-files.ts, which holds no files, with a module that embeds the platform
 // package's script. A build without the plugin still works; its tmb just has no script to extract.
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { codeGraphAddonFile } from "../src/engine/graph/load.ts";
 
 const root = path.resolve(import.meta.dir, "..");
 
 /** The module the plugin replaces. */
 const FILES_MODULE = path.join(root, "src", "engine", "graph", "typescript-files.ts");
 
-/** This machine's code-graph platform package suffix (darwin-arm64, linux-x64-gnu, ...), the addon file's name between `code-graph.` and `.node`. */
-function thisMachine(): string {
-  return codeGraphAddonFile().slice("code-graph.".length, -".node".length);
+/** Whether this Linux host's C library is musl rather than glibc: the process report's glibc version, else Alpine's release file, else ldd naming musl. */
+function isMusl(): boolean {
+  const report = process.report?.getReport?.() as { header?: { glibcVersionRuntime?: string } } | undefined;
+  if (report?.header !== undefined) return report.header.glibcVersionRuntime === undefined;
+  if (existsSync("/etc/alpine-release")) return true;
+  try {
+    return readFileSync("/usr/bin/ldd", "utf8").includes("musl");
+  } catch {
+    return false;
+  }
+}
+
+/** This machine's code-graph platform package suffix, named as its platform packages are: `<platform>-<arch>[-<abi>]`, the abi gnu or musl on Linux and msvc on Windows. */
+function thisMachine(platform: string = process.platform, arch: string = process.arch): string {
+  const abi = platform === "linux" ? (isMusl() ? "-musl" : "-gnu") : platform === "win32" ? "-msvc" : "";
+  return `${platform}-${arch}${abi}`;
 }
 
 /**

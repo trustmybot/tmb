@@ -68,6 +68,8 @@ export type FeatureBrief = {
   covered: boolean;
   coveredBy: "review" | "waiver" | null;
   prUrl: string | null;
+  /** Why no review of this branch can start: its repo's code graph cannot be built. Absent otherwise. */
+  blockedBy?: string;
   /** The line a reviewer's start prompt carries. */
   reviewLine: string;
   /** The `task_name` to spawn the reviewer with, on a host that names a start by it; absent on any other. */

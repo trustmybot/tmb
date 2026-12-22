@@ -284,7 +284,7 @@ describe("a mirrored issue", () => {
       const error = await refused(issueUpdate(store, HUMAN, { id, ...change }, { projectDir: project, remoteIssues: writer }));
       expect(error.code).toBe("refused");
       expect(error.message).toContain(other);
-      expect(error.message).toContain("name it by its title, with its GitHub link once published, or its dashboard link marked local only");
+      expect(error.message).toContain("name it by its title, with its GitHub link once it is on GitHub, or its dashboard link marked local only");
     }
     expect(sent).toEqual([]);
     expect(issueGet(store, HUMAN, { id }).issue).toMatchObject({ title: "From the remote" });
@@ -293,7 +293,7 @@ describe("a mirrored issue", () => {
     expect(linked.changed).toEqual(["body"]);
   });
 
-  test("a local issue's text may hold a record id: it stays on this machine until published", async () => {
+  test("a local issue's text may hold a record id: it stays on this machine", async () => {
     const other = issueCreate(store, HUMAN, { title: "other" }).id;
     const local = issueCreate(store, HUMAN, { title: "local" }).id;
     const result = await update({ id: local, title: `Follows ${other}`, body: `See ${other}.` });

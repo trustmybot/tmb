@@ -83,7 +83,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | The main folder never switches onto a branch an open task owns | 6 only; the close reports what changed in the main folder |
 | A skill installs only after the Human approves that candidate: `tmb skill install` runs only on a terminal after a typed yes | 1 (command line); the registry is Planned (trustmybot/tmb#112) |
 | The planner's open work restored from the record at each session start | 2 (injection) |
-| Project `.gitignore` excludes tmb's project folder | 1 (init) |
+| The repo's `.git/info/exclude` keeps tmb's project folder and files out of git, and `.gitignore` is not edited | 1 (init) |
 | tmb cuts every task branch and worktree; a worker starts only on a task whose worktree is ready | 1 + 2 |
 | Feature branch cut from the fetched base branch; a task on its own branch rebased onto a moved base before its pull request | 1 |
 | Base branch brought into a feature branch before its review | 1: the verdict and the pull request are refused on a tip that lacks the base |

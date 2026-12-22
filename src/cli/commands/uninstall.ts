@@ -93,7 +93,7 @@ function isInside(file: string, dir: string): boolean {
 export function uninstallPlanLines(plan: UninstallPlan): string[] {
   const name = runningName();
   const lines = ["tmb uninstall deletes:", `  ${plan.program} (the program)`];
-  if (plan.stateDir !== null) lines.push(`  ${plan.stateDir} (its state folder, with the code-graph copy and the kept builds)`);
+  if (plan.stateDir !== null) lines.push(`  ${plan.stateDir} (its state folder, with the kept builds)`);
   for (const build of plan.builds) lines.push(`    ${build} (a kept build)`);
   lines.push(
     "Nothing else is deleted. tmb keeps no list of the projects wired to this program: each keeps its wiring and its record.",

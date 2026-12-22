@@ -3,7 +3,7 @@
 // project finding, the one-line error and the record test the other project checks share.
 import { Database } from "bun:sqlite";
 import { existsSync, renameSync, rmSync, statSync } from "node:fs";
-import { configFilePath, defaultSettings, projectDbPath, readSettings, runningName, SCHEMA_VERSION, SettingError, type Settings, SHAPE_WRITER_KEY, Store } from "../../../engine/index.ts";
+import { configFilePath, defaultSettings, projectDbPath, readSettings, runningName, SCHEMA_VERSION, SettingError, type Settings, SHAPE_WRITER_KEY, Store, unwritableRecord } from "../../../engine/index.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 
 export const finding = (check: string, rest: Omit<Finding, "check" | "scope">): Finding => ({ check, scope: "project", ...rest });
@@ -73,11 +73,17 @@ export function recordCheck(env: DoctorEnv, projectDir: string): { finding: Find
     ask: `Move the record aside, so \`${name} init\` can make a new one?`,
     apply: () => `Moved the record to ${moveAside(dbPath, `broken-${stamp(env.now())}`)}. Run \`${name} init\` to make a new one.`,
   };
+  // A record tmb may not write is healthy, so it is never offered to be moved aside.
+  const threw = (error: unknown, summary: string): { finding: Finding; state: RecordState } => {
+    const unwritable = unwritableRecord(dbPath, error);
+    if (unwritable === null) return broken(summary, moveFix);
+    return { finding: finding("record", { status: "fail", summary: unwritable.reason, fix: { say: unwritable.fix } }), state: { store: null, why: "the record cannot be opened" } };
+  };
   let db: Database;
   try {
     db = new Database(dbPath, { readonly: true });
   } catch (error) {
-    return broken(`${dbPath} cannot be opened: ${oneLine(error)}`, moveFix);
+    return threw(error, `${dbPath} cannot be opened: ${oneLine(error)}`);
   }
   let version: number;
   try {
@@ -89,7 +95,7 @@ export function recordCheck(env: DoctorEnv, projectDir: string): { finding: Find
     }
   } catch (error) {
     db.close();
-    return broken(`${dbPath} is not a readable SQLite database: ${oneLine(error)}`, moveFix);
+    return threw(error, `${dbPath} is not a readable SQLite database: ${oneLine(error)}`);
   }
   let writer: { program: string; version: string } | null = null;
   try {

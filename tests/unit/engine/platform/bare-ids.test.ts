@@ -41,7 +41,7 @@ describe("findBareIds", () => {
 describe("bareIdRefusal", () => {
   test("names each id and how to name the record instead", () => {
     expect(bareIdRefusal("the body", [ID])).toBe(
-      `the body holds the record id ${ID}, which nobody on GitHub can open, so nothing was sent: name it by its title, with its GitHub link once published, or its dashboard link marked local only`,
+      `the body holds the record id ${ID}, which nobody on GitHub can open, so nothing was sent: name it by its title, with its GitHub link once it is on GitHub, or its dashboard link marked local only`,
     );
     expect(bareIdRefusal("the body", [ID, OTHER])).toContain(`the record ids ${ID}, ${OTHER}`);
   });

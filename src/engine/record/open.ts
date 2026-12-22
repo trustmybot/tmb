@@ -2,7 +2,7 @@
 // the path; the store never works out where the file lives.
 import { Database, SQLiteError } from "bun:sqlite";
 import { existsSync } from "node:fs";
-import { runningProgram } from "../platform/index.ts";
+import { notWritableParts, runningProgram, unwritableOf } from "../platform/index.ts";
 import { version as tmbVersion } from "../platform/index.ts";
 import { newerRecordMessage, readShapeWriter, SHAPE_WRITER_KEY, type ShapeWriter } from "./newer-record.ts";
 import { SCHEMA_STEPS, SCHEMA_VERSION, runStep } from "./schema.ts";
@@ -10,7 +10,7 @@ import { Store } from "./store.ts";
 
 const BUSY_TIMEOUT_MS = 5000;
 
-export type StoreOpenFailure = "missing" | "unreadable" | "newer";
+export type StoreOpenFailure = "missing" | "unreadable" | "unwritable" | "newer";
 
 export class StoreOpenError extends Error {
   override name = "StoreOpenError";
@@ -37,6 +37,26 @@ function failed(failure: StoreOpenFailure, message: string, writer: ShapeWriter 
 
 function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** What SQLite says of a file that is not the database it was. */
+const DAMAGED = /not a database|malformed|database corruption/i;
+
+/**
+ * Why the record at `dbPath` could not be opened, when its file or folder may not be written; null
+ * when that is not it, or the error says the file is damaged. Asked only after an open failed: a
+ * record in a read-only folder still opens where SQLite's side files are there.
+ */
+export function unwritableRecord(dbPath: string, error: unknown): { reason: string; fix: string } | null {
+  if (DAMAGED.test(describe(error))) return null;
+  const found = unwritableOf(dbPath);
+  return found === null ? null : notWritableParts(found.target, describe(error));
+}
+
+/** The refusal of an open that threw: the record may not be written, or else `message` says what is wrong with it. */
+function threw(dbPath: string, error: unknown, message: string): OpenResult {
+  const unwritable = unwritableRecord(dbPath, error);
+  return unwritable === null ? failed("unreadable", message) : failed("unwritable", `${unwritable.reason}. To fix it, ${unwritable.fix}`);
 }
 
 /**
@@ -118,7 +138,7 @@ export function peekOpenTask(dbPath: string): boolean | null {
 /**
  * Opens the record database at `dbPath`. With `create`, a missing file is made and
  * given the current schema; a database an older tmb made is upgraded. Refuses a missing file without `create`, an empty file without `create`, a file that is not
- * a readable tmb database, and a database made by a newer tmb, naming the tmb that wrote it.
+ * a readable tmb database, one whose open needs a write it may not make, and a database made by a newer tmb, naming the tmb that wrote it.
  * `writer` signs a shape this open writes; the running tmb unless given.
  */
 export function openStore(dbPath: string, options: { create: boolean; writer?: ShapeWriter }): OpenResult {
@@ -128,7 +148,7 @@ export function openStore(dbPath: string, options: { create: boolean; writer?: S
   try {
     db = new Database(dbPath, { create: options.create, readwrite: true, strict: true });
   } catch (error) {
-    return failed("unreadable", `cannot open ${dbPath}: ${describe(error)}`);
+    return threw(dbPath, error, `cannot open ${dbPath}: ${describe(error)}`);
   }
 
   try {
@@ -138,7 +158,7 @@ export function openStore(dbPath: string, options: { create: boolean; writer?: S
       header = readHeader(db);
     } catch (error) {
       db.close();
-      return failed("unreadable", `${dbPath} is not a readable SQLite database: ${describe(error)}`);
+      return threw(dbPath, error, `${dbPath} is not a readable SQLite database: ${describe(error)}`);
     }
 
     if (header.version > SCHEMA_VERSION) {
@@ -163,6 +183,6 @@ export function openStore(dbPath: string, options: { create: boolean; writer?: S
     return { ok: true, store: new Store(db) };
   } catch (error) {
     db.close();
-    return failed("unreadable", `cannot use ${dbPath}: ${describe(error)}`);
+    return threw(dbPath, error, `cannot use ${dbPath}: ${describe(error)}`);
   }
 }

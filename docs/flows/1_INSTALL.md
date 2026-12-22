@@ -93,7 +93,7 @@ An unattended first contact stores the base branch, the checks, the shared folde
 | The record and one code graph per repo | `.tmb/` |
 | Each host's project files | The project |
 | git's pre-push hook | Each repo tmb works in |
-| Ignore lines | `.gitignore` |
+| Lines that keep tmb's files out of git | the repo's `.git/info/exclude`, never `.gitignore`, in a section between two comment lines that name tmb; tmb adds and removes lines only there, so a line of yours that reads the same stays; with `tmb_files = "shared"` in `.tmb/config.toml`, none for the agent and skill files, which git then shows ([CONFIG.md](../architecture/CONFIG.md#tmb_files)) |
 
 The limits on each are in [ENGINE.md](../architecture/ENGINE.md).
 
@@ -101,6 +101,7 @@ The limits on each are in [ENGINE.md](../architecture/ENGINE.md).
 - **Example 2.** Only Codex is installed. Init sets it up and lists the trust, sandbox and hook steps.
 - **Example 3.** Init installs git's pre-push hook; session start does not. A repo marked exempt gets none, and a hook that is another tool's is kept ([3_GIT.md](3_GIT.md)).
 - **Example 4.** A tmb file you edited is in the way. Init keeps it, writes everything else and names it in `.tmb/init-conflicts.log` with how to settle it, then exits 1. Its last line names the log; the planner reads it and asks you. The session start names the file too, while the log holds it ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
+- **Example 5.** `git worktree add ../wt` beside a set-up repo. Every command in `../wt` uses the repo's record, code graph and settings, and `init` there says so and writes nothing ([TRAJECTORY.md](../architecture/TRAJECTORY.md)).
 - **Edge case.** Run again, init replaces only what tmb wrote. It takes out what this version does not wire: role files for roles it does not have, and hooks under an event it does not use. The Human's own entries stay. Files marked as written by `tmb setup` count as tmb's. A file of tmb's that the Human edited is kept, init says so and exits 1 with the log, and the session start names it ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
 
 ## Session start
@@ -217,7 +218,7 @@ Every tmb call there runs the installed build from the moment it is installed: H
 After `tmb remove`, three things stay:
 
 - the record, which is the Human's data;
-- the lines init added to `.gitignore`;
+- the `.tmb/` line in `.git/info/exclude`, while the record stays (remove takes out every other line init added there, and keeps yours);
 - the repo from `git init` in a folder that had none.
 
 **`tmb uninstall` removes the program itself from the machine:** the program it runs as, from `~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`), and that program's state folder with its kept builds. It runs only on a terminal, after a typed yes, and lists each path it deletes before it asks ([reference](../reference/README.md#remove-tmb-from-the-machine)).

@@ -3,7 +3,7 @@
 // or a transfer changes the row and never makes a second one. A held row that already says what
 // the remote says gets no event, so a poll that finds nothing new writes nothing. A local row,
 // with no remote id, is never found here and never changed; notes and decisions stay local, and
-// one the Human published is found by its comment's id and left as the record holds it.
+// one an older tmb published is found by its comment's id and left as the record holds it.
 import { dirname } from "node:path";
 import { closeIssuesIfDone, pendingIssueClose, type RemoteIssueWriter, type Actor, type GithubRepo, githubRepoOf, issueRemoteOf, issueRepoOf, type MirroredRow, readSettings, repoOfRow, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
@@ -14,7 +14,7 @@ import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, Re
  */
 export type DetailsWanted = { kind: "issue" | "pull_request"; remoteId: string; close: boolean };
 
-/** What one fold did. A comment whose issue or pull request the record does not hold is skipped, as is a blank one, a note or a decision the Human published, and a closed issue never held when only the open ones are copied. */
+/** What one fold did. A comment whose issue or pull request the record does not hold is skipped, as is a blank one, a note or a decision an older tmb published, and a closed issue never held when only the open ones are copied. */
 export type FoldCount = { created: number; updated: number; skipped: number };
 
 /** A blank title on the remote still makes an issue the record can show. */
@@ -367,7 +367,7 @@ export class Folder {
   private comment(comment: RemoteComment): void {
     // A held comment is found by its own id, so its issue's move does not lose it.
     const held = this.store.mirror.findMirrored("comment", comment.remoteId);
-    // A note or a decision the Human published is held by the comment's id, but the record's text
+    // A note or a decision an older tmb published is held by the comment's id, but the record's text
     // stands: an edit on the remote is not folded in (trustmybot/tmb#409).
     if (held !== null && held.kind !== "comment") {
       this.count.skipped += 1;

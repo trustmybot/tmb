@@ -1,7 +1,7 @@
 // The project's checks in the order they print, and the runner that keeps one failing check from
 // stopping the rest (trustmybot/tmb#160). The checks themselves live beside this file.
 import path from "node:path";
-import { projectRootOf, runningName } from "../../../engine/index.ts";
+import { projectRootOf, runningName, projectElsewhereLine } from "../../../engine/index.ts";
 import { ghCheck, otherRecordsCheck } from "./place-checks.ts";
 import { extensionsCheck } from "./extensions-check.ts";
 import { GITHUB_GUARD_CHECK, githubGuardCheck } from "./github-guard-check.ts";
@@ -73,7 +73,9 @@ export function projectFindings(env: DoctorEnv, skip: ReadonlySet<string> = new 
   const start = path.resolve(env.cwd);
   const projectDir = projectRootOf(start);
   if (!holdsRecord(projectDir)) {
-    return [finding("record", { status: "ok", summary: `no tmb record in ${start} or above it: the project's checks are skipped`, fix: { say: `\`${env.program.name} init\` sets one up` } })];
+    const skipped = `no tmb record in ${start} or above it: the project's checks are skipped`;
+    const elsewhere = projectElsewhereLine(start);
+    return [finding("record", elsewhere === null ? { status: "ok", summary: skipped, fix: { say: `\`${env.program.name} init\` sets one up` } } : { status: "ok", summary: `${skipped}. ${elsewhere}` })];
   }
   const findings: Finding[] = [];
   let state: RecordState = { store: null, why: "the record check failed" };

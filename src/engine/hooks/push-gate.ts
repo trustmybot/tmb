@@ -65,8 +65,8 @@ class PushJudge {
     if (found.lines.length > SHOWN_COMMITS) shown.push(`  and ${found.lines.length - SHOWN_COMMITS} more`);
     const holder = this.truest ? "task commit" : "feature branch tip";
     const how = this.truest
-      ? `In truest mode work reaches the base branch through a task's own pull request: the reviewer passes the task at its commit (or the Human runs \`${runningName()} task waive <id> --reason <text>\`), then task_pr opens it.`
-      : `In agile mode work reaches the base branch through a feature branch: the reviewer passes it at its tip (or the Human runs \`${runningName()} feature waive <name> --reason <text>\`), then its pull request opens with feature_pr.`;
+      ? `In truest mode work reaches the base branch through a task's own pull request: the reviewer passes the task at its commit (or the Human runs \`${runningName()} task waive <id> --reason <text>\`), then its pull request can be opened.`
+      : `In agile mode work reaches the base branch through a feature branch: the reviewer passes it at its tip (or the Human runs \`${runningName()} feature waive <name> --reason <text>\`), then its pull request can be opened.`;
     return [
       `it brings ${found.lines.length} commit${found.lines.length === 1 ? "" : "s"} onto the base branch ${base} at ${short(ref.localSha)} that no ${holder} the reviewer passed, or the Human waived, holds:`,
       ...shown,
@@ -156,7 +156,7 @@ export function judgePush(projectDir: string, remote: string, stdin: string, pus
     if (opened.error.failure === "missing") {
       return { decision: "allow", reason: `${NO_RECORD} in ${projectDir}, so the push gate judged nothing; run \`${runningName()} init\` there, or \`${runningName()} remove\` to take the hook away` };
     }
-    return denied(remote, `tmb cannot read the project's record, so it allows nothing: ${opened.error.message}`);
+    return denied(remote, `tmb cannot ${opened.error.failure === "unwritable" ? "open" : "read"} the project's record, so it allows nothing: ${opened.error.message}`);
   }
   const store = opened.store;
   try {

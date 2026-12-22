@@ -1,6 +1,6 @@
 ---
 name: tmb-truest
-description: Runs a task on its own branch from task_start to its own pull request - each task gets its own review, its rework after a fail, and its pull request with task_pr. Use whenever the project's or a repo's branching strategy is GitHub Flow or trunk-based, or the Human asks for "a PR per task" or "review every task". Do NOT use for the Feature branch strategy, where the reviewer reviews a feature branch as a whole (use tmb-planning instead), or a refused close (use tmb-recovery instead).
+description: Runs a task on its own branch from task_start to its own pull request - each task gets its own review, its rework after a fail, and its own pull request. Use whenever the project's or a repo's branching strategy is GitHub Flow or trunk-based, or the Human asks for "a PR per task" or "review every task". Do NOT use for the Feature branch strategy, where the reviewer reviews a feature branch as a whole (use tmb-planning instead), or a refused close (use tmb-recovery instead).
 metadata:
   mcp-server: tmb
 ---
@@ -31,7 +31,7 @@ On a pass, judge the design fit against the task's `doc` in `task_brief` before 
 The task reopens in the same worktree. For docs, fix the blocking findings yourself. For code, restart the worker with those findings in its prompt. Repeat Steps 2 and 3. After a second fail with no pass since, the gate refuses the worker until you record the root cause: Call MCP tool: `issue_note`, Parameters: issue_id, kind `decision`, body (the cause). Or replace the task (the tmb-recovery skill).
 
 ### Step 5: On a pass, open the pull request
-On a pass, or a waiver the Human recorded with `tmb task waive`, open it yourself without waiting to be asked. Run the product check and the risk check of the tmb-planning skill first, after a waiver too, and give the Human its delivery report with the link; when the pull request delivers only a slice, say which outcomes it leaves open.
+On a pass, or a waiver the Human recorded with `tmb task waive`, open it yourself without waiting to be asked. Run the product check and the risk check of the tmb-planning skill first, after a waiver too, and give the Human its delivery report with the link; when the pull request delivers only a slice, say which outcomes it leaves open. tmb's way, which also records it:
 Call MCP tool: `task_pr`
 Parameters: id (from Step 1), title, body
 Wait for: the pull request's link, which you give the Human. The Human merges it. With no remote: the local merge command instead, which you give the Human to run.
@@ -40,12 +40,12 @@ Wait for: the pull request's link, which you give the Human. The Human merges it
 
 Example 1: a one-line fix
 User says: "fix the typo in the signup email, PR per task as usual"
-Actions: `task_start` → worker → `task_close` → reviewer → `task_review` pass → `task_pr`.
+Actions: `task_start` → worker → `task_close` → reviewer → `task_review` pass → pull request.
 Result: one pull request holding only that fix.
 
 Example 2: a fail, then rework
 User says: "the reviewer failed the signup task on a missing test"
-Actions: a worker started with the finding in its prompt → `task_close` → reviewer again → pass → `task_pr`.
+Actions: a worker started with the finding in its prompt → `task_close` → reviewer again → pass → pull request.
 Result: the pull request opens on the reworked commit.
 
 ## Troubleshooting

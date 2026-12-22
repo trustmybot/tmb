@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { adapter, settingsFile, toolServer } from "../../../../src/adapters/claude-code/index.ts";
 import { openProjectStore, plannerRole, projectDbPath, subagentRolesOf } from "../../../../src/engine/index.ts";
+import { excludeLines } from "../../../lib/git.ts";
 import { CLI_ENTRY } from "../../../lib/paths.ts";
 import { BINARY, gitInit, project, SOURCE, useTempProject } from "./adapter-fixture.ts";
 
@@ -25,8 +26,9 @@ describe("adapter setup and remove", () => {
     const first = adapter.setup(project, BINARY);
     expect(first.join("\n")).toContain("Created the record at");
     expect(existsSync(projectDbPath(project))).toBe(true);
-    expect(readFileSync(path.join(project, ".gitignore"), "utf8")).toBe(".tmb/\n.mcp.json\n.claude/settings.local.json\n");
-    const files = [toolServer.path(project), settingsFile.path(project), path.join(project, ".gitignore")];
+    expect(existsSync(path.join(project, ".gitignore"))).toBe(false);
+    expect(excludeLines(project)).toEqual(expect.arrayContaining(["/.tmb/", "/.mcp.json", "/.claude/settings.local.json"]));
+    const files = [toolServer.path(project), settingsFile.path(project), path.join(project, ".git", "info", "exclude")];
     const before = files.map((file) => readFileSync(file, "utf8"));
 
     const second = adapter.setup(project, BINARY);
@@ -123,9 +125,9 @@ describe("tmb's own files (trustmybot/tmb#303)", () => {
     expect(own.some((file) => /^\.claude\/skills\/[^/]+\/SKILL\.md$/.test(file))).toBe(true);
     expect(own).toContain(".mcp.json");
     expect(own).toContain(".claude/settings.local.json");
-    // Each file tmb keeps out of git is one of its own files, so its .gitignore lines come from this list.
-    const ignored = readFileSync(path.join(project, ".gitignore"), "utf8").trim().split("\n");
-    expect(ignored.filter((line) => line !== ".tmb/").every((line) => own.includes(line))).toBe(true);
+    // Each file tmb keeps out of git is one of its own files, or the folder of one, so its exclude lines come from this list.
+    const ignored = excludeLines(project).map((line) => line.replace(/^\//, "").replace(/\/$/, ""));
+    expect(ignored.filter((line) => line !== ".tmb").every((line) => own.some((file) => file === line || file.startsWith(`${line}/`)))).toBe(true);
     expect(own.every((file) => existsSync(path.join(project, file)))).toBe(true);
   });
 

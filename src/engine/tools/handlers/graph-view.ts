@@ -1,7 +1,7 @@
 // The view every graph tool reads through: the answer type, the input fields the tools share,
 // and the area filter. withView brings the graph forward first and answers in one transaction.
 import { type Actor as GraphActor, areaFilter, type AreaFilters, recordMiss, symbolAreaFilter, TESTS_AREA, UnknownAreaError, UNTRUSTED_NOTE } from "../../graph/index.ts";
-import { type Freshness, type GraphView, openView, type ViewTarget } from "../../workspace/index.ts";
+import { type Freshness, type GraphView, openView, readFault, type ViewTarget } from "../../workspace/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
@@ -96,7 +96,11 @@ export async function withViewAsync<T>(store: Store, actor: Actor, context: Oper
     const misses: Parameters<Miss>[] = [];
     const answer = await read(view, (...miss) => misses.push(miss));
     for (const [lookup, query, detail] of misses) recordMiss(view.db, graphActor(actor), lookup, query, detail);
-    return { ...answer, freshness: view.freshness, untrusted: UNTRUSTED_NOTE };
+    // Freshness goes first: its warning is to be met before the results.
+    return { freshness: view.freshness, ...answer, untrusted: UNTRUSTED_NOTE };
+  } catch (error) {
+    // Damage past what opening the graph read shows only when a lookup reaches it.
+    throw readFault(context.projectDir, view.repo.name, error) ?? error;
   } finally {
     view.db.close();
   }

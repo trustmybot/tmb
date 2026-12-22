@@ -589,7 +589,7 @@ export class IssueRepository {
 
   /** The newest decision on an issue, or null when it has none. */
   newestDecision(issueId: string): Comment | null {
-    // Id order is right here: decisions are local, and publishing a note sets no `remote_created_at`.
+    // Id order is right here: decisions are local, and a note an older tmb published has no `remote_created_at`.
     const row = this.log.db
       .query("SELECT * FROM comments WHERE issue_id = ? AND kind = 'decision' ORDER BY id DESC LIMIT 1")
       .get(issueId) as CommentRow | null;
