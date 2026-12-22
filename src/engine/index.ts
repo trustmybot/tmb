@@ -14,16 +14,19 @@ import { plannerTurnContext } from "./session/index.ts";
  * `hostSessionId` is the host's own id for the session, when it gives one: a session start opens
  * its `sessions` row, or makes an ended one active again, and a session end ends it (trustmybot/tmb#63),
  * writing the main agent's own tokens, per model, when the host read them (trustmybot/tmb#254).
+ * `session-usage` only saves those tokens so far, for a host with no session end event: it ends
+ * nothing and takes no change the planner is still to be told of.
  */
 export type EngineEvent =
   | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string, startingSession: string | null) => string | null; texts?: SessionStartTexts; hostSessionId?: string }
   | { type: "session-role"; projectDir: string; host?: string }
   | { type: "planner-turn"; projectDir: string; host?: string; hostSessionId?: string; cost?: ModelUsage[] | null }
+  | { type: "session-usage"; projectDir: string; host: string; hostSessionId?: string; cost: ModelUsage[] | null }
   | { type: "session-end"; projectDir: string; host: string; hostSessionId?: string; cost?: ModelUsage[] | null };
 
 export type EngineAnswer = { context: string };
 
-/** Usage accounting must never interrupt a host's prompt submission. */
+/** Usage accounting must never interrupt a host's hook. */
 function recordTurnUsage(projectDir: string, host: string | undefined, hostSessionId: string | undefined, cost: ModelUsage[] | null | undefined): void {
   if (host === undefined || hostSessionId === undefined || cost == null) return;
   try {
@@ -35,7 +38,7 @@ function recordTurnUsage(projectDir: string, host: string | undefined, hostSessi
       opened.store.close();
     }
   } catch {
-    // A later prompt or session end can reconcile the next reading.
+    // A later turn or session end can reconcile the next reading.
   }
 }
 
@@ -72,6 +75,9 @@ export function handleEvent(event: EngineEvent): EngineAnswer {
     case "planner-turn":
       recordTurnUsage(event.projectDir, event.host, event.hostSessionId, event.cost);
       return { context: plannerTurnContext(event.projectDir, event.host) };
+    case "session-usage":
+      recordTurnUsage(event.projectDir, event.host, event.hostSessionId, event.cost);
+      return { context: "" };
     case "session-end":
       sessionEnd(event.projectDir, event.host, event.hostSessionId, event.cost ?? null);
       return { context: "" };
