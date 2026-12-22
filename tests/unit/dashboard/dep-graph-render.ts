@@ -1,0 +1,186 @@
+// Renders the dependency graph in a DOM of its own process, as data-table-render.ts does, focused on
+// a file with 288 dependents in a graph stage 1200 by 600 pixels, and prints as JSON what a user would
+// meet: which controls sit outside the scrolling columns, the columns' entries and edges before and
+// after the "Used by" column is scrolled to its end, and the hover card of a node.
+//
+// Usage: bun dep-graph-render.ts
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import path from "node:path";
+
+export const DEPENDENTS = 288;
+export const USES = 5;
+export const FOCUS = "src/engine/index.ts";
+export const STAGE = { width: 1200, height: 600 };
+
+export type EdgeState = { from: string; to: string; visible: boolean; opacity: number };
+export type ControlState = { present: boolean; inScroller: boolean };
+export type DepGraphReport = {
+  sectionClasses: string[];
+  viewportToken: string;
+  focusPath: ControlState & { text: string };
+  search: ControlState;
+  depth: ControlState & { buttons: string[] };
+  panelUsedBy: { classes: string[]; entries: number; lastIsButton: boolean; lastText: string; lastFocused: boolean };
+  panelUses: { classes: string[]; entries: number };
+  laneUsedBy: { classes: string[]; nodes: number; lowestKey: string; scrolledTo: number };
+  edgesTop: EdgeState[];
+  edgesScrolled: EdgeState[];
+  tooltip: { classes: string[]; text: string; afterNodes: boolean } | null;
+};
+
+type El = {
+  className: string;
+  textContent: string | null;
+  tagName: string;
+  parentElement: El | null;
+  tabIndex: number;
+  scrollTop: number;
+  style: { opacity: string; visibility: string; transform: string; top: string; height: string };
+  firstElementChild: El | null;
+  getAttribute(name: string): string | null;
+  hasAttribute(name: string): boolean;
+  querySelector(selector: string): El | null;
+  querySelectorAll(selector: string): ArrayLike<El>;
+  closest(selector: string): El | null;
+  dispatchEvent(event: unknown): boolean;
+  compareDocumentPosition(other: El): number;
+  focus(): void;
+};
+type Dom = {
+  document: { body: { appendChild(child: El): void }; createElement(tag: string): El; activeElement: El | null };
+  HTMLElement: { prototype: object };
+  Event: new (type: string, init?: { bubbles: boolean }) => unknown;
+  MouseEvent: new (type: string, init?: { bubbles: boolean }) => unknown;
+  matchMedia(query: string): unknown;
+  IS_REACT_ACT_ENVIRONMENT?: boolean;
+};
+
+const settle = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** 288 files in 48 folders that each use the focus, and five files the focus uses. */
+function graph() {
+  const files = [{ path: FOCUS, purpose: "engine" }];
+  const edges: Array<{ src: number; dst: number; kind: string; weight: number }> = [];
+  for (let i = 0; i < DEPENDENTS; i++) {
+    files.push({ path: `src/part-${String(Math.floor(i / 6)).padStart(2, "0")}/caller-${i}.ts`, purpose: "" });
+    edges.push({ src: files.length - 1, dst: 0, kind: "imports", weight: 1 + (i % 7) });
+  }
+  for (let i = 0; i < USES; i++) {
+    files.push({ path: `src/lib/used-${i}.ts`, purpose: "" });
+    edges.push({ src: 0, dst: files.length - 1, kind: "calls", weight: 2 });
+  }
+  return { commit: "abc", baseBranch: "main", files, edges };
+}
+
+async function main(): Promise<void> {
+  GlobalRegistrator.register({ url: "http://127.0.0.1/" });
+  const dom = globalThis as unknown as Dom;
+  dom.matchMedia = (q: string) => ({ matches: q.includes("reduce"), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+  const stageSize = (el: El, key: "width" | "height") => (el.hasAttribute("data-graph-stage") ? STAGE[key] : 0);
+  Object.defineProperty(dom.HTMLElement.prototype, "clientWidth", { configurable: true, get(this: El) { return stageSize(this, "width"); } });
+  Object.defineProperty(dom.HTMLElement.prototype, "clientHeight", { configurable: true, get(this: El) { return stageSize(this, "height"); } });
+  const scrolls = new WeakMap<object, number>();
+  Object.defineProperty(dom.HTMLElement.prototype, "scrollTop", {
+    configurable: true,
+    get(this: object) { return scrolls.get(this) ?? 0; },
+    set(this: object, v: number) { scrolls.set(this, v); },
+  });
+  dom.IS_REACT_ACT_ENVIRONMENT = true;
+
+  // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
+  const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
+  const [{ DepGraph }, { graphQuery }, { createRoot }, react, { QueryClient, QueryClientProvider }, fs] = await Promise.all([
+    import(path.join(web, "views", "code", "DepGraph.tsx")),
+    import(path.join(web, "views", "code", "navigation.tsx")),
+    import("react-dom/client"),
+    import("react"),
+    import("@tanstack/react-query"),
+    import("node:fs"),
+  ]);
+  const { act } = react;
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, enabled: false } } });
+  client.setQueryData([`graph/files?${graphQuery({}, null)}`], graph());
+  const root = dom.document.createElement("div");
+  dom.document.body.appendChild(root);
+  await act(async () => {
+    createRoot(root).render(react.createElement(QueryClientProvider, { client }, react.createElement(DepGraph, { focus: FOCUS, repo: null })));
+  });
+  await act(() => settle());
+
+  const scroller = (el: El | null) => el?.parentElement?.closest('[class*="overflow-y-auto"]') ?? null;
+  const control = (el: El | null): ControlState => ({ present: el !== null, inScroller: el !== null && scroller(el) !== null });
+  const edges = (): EdgeState[] =>
+    Array.from(root.querySelectorAll("path[data-from]"), (p) => ({
+      from: p.getAttribute("data-from") ?? "",
+      to: p.getAttribute("data-to") ?? "",
+      visible: p.style.visibility !== "hidden",
+      opacity: Number(p.style.opacity || "0"),
+    }));
+  const section = root.querySelector("section[data-graph-viewport]")!;
+  const focusPath = root.querySelector("[data-focus-path]");
+  const depth = root.querySelector('[role="group"][aria-label="Depth"]');
+  const usedByList = root.querySelector('ul[data-list="in"]')!;
+  const usedByRows = Array.from(usedByList.querySelectorAll("button"));
+  const last = usedByRows.at(-1)!;
+  await act(async () => last.focus());
+  const lastFocused = dom.document.activeElement === last;
+  const lane = root.querySelector('[data-lane="used-by"]')!;
+  const laneNodes = Array.from(lane.querySelectorAll("[data-node]"));
+  const nodeY = (n: El) => Number(/translate\([^,]+,\s*([-\d.]+)px\)/.exec(n.style.transform)?.[1] ?? "0");
+  const lowest = laneNodes.reduce((a, b) => (nodeY(b) > nodeY(a) ? b : a));
+  const laneTop = Number.parseFloat(lane.style.top);
+  const scrolledTo = Number.parseFloat(lane.firstElementChild!.style.height) - (STAGE.height - laneTop);
+  const edgesTop = edges();
+  await act(async () => {
+    lane.scrollTop = scrolledTo;
+    lane.dispatchEvent(new dom.Event("scroll", { bubbles: false }));
+  });
+  const edgesScrolled = edges();
+
+  const firstNode = laneNodes[0]!;
+  await act(async () => {
+    firstNode.dispatchEvent(new dom.MouseEvent("mouseover", { bubbles: true }));
+  });
+  await act(() => settle());
+  const tip = root.querySelector('[role="tooltip"]');
+  const skin = fs.readFileSync(path.join(web, "theme", "skin.css"), "utf8");
+  const report: DepGraphReport = {
+    sectionClasses: section.className.split(/\s+/),
+    viewportToken: /--tmb-graph-viewport:\s*([^;]+);/.exec(skin)?.[1] ?? "",
+    focusPath: { ...control(focusPath), text: focusPath?.textContent ?? "" },
+    search: control(root.querySelector(".tmb-search-trigger")),
+    depth: { ...control(depth), buttons: Array.from(depth?.querySelectorAll("button") ?? [], (b) => b.textContent ?? "") },
+    panelUsedBy: {
+      classes: usedByList.className.split(/\s+/),
+      entries: usedByRows.length,
+      lastIsButton: last.tagName === "BUTTON" && last.tabIndex >= 0,
+      lastText: last.textContent ?? "",
+      lastFocused,
+    },
+    panelUses: {
+      classes: root.querySelector('ul[data-list="out"]')!.className.split(/\s+/),
+      entries: root.querySelector('ul[data-list="out"]')!.querySelectorAll("button").length,
+    },
+    laneUsedBy: { classes: lane.className.split(/\s+/), nodes: laneNodes.length, lowestKey: lowest.getAttribute("data-node") ?? "", scrolledTo },
+    edgesTop,
+    edgesScrolled,
+    tooltip: tip
+      ? {
+          classes: tip.className.split(/\s+/),
+          text: tip.textContent ?? "",
+          afterNodes: laneNodes.every((n) => (n.compareDocumentPosition(tip) & 4) !== 0),
+        }
+      : null,
+  };
+  process.stdout.write(JSON.stringify(report));
+}
+
+if (import.meta.main) {
+  main().then(
+    () => process.exit(0),
+    (error: unknown) => {
+      process.stderr.write(String(error instanceof Error ? error.stack : error));
+      process.exit(1);
+    },
+  );
+}

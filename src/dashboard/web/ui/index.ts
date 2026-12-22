@@ -18,7 +18,31 @@ export { type NavTab, PageDock, PageNav, PageTabBar, type TabHref } from './Page
 export { ProgressBar } from './ProgressBar.tsx';
 export { RelativeTime } from './RelativeTime.tsx';
 export { ALL_REPOS, RepoMenu } from './RepoMenu.tsx';
+export { currentSection, scrollProgress, scrolls, SECTION_RAIL_SHOWN, SectionRail, useSectionAnchors } from './SectionRail.tsx';
 export { SlidingNumber } from './SlidingNumber.tsx';
 export { DEFAULT_SPOT_TONE, SPOT_HOST, SPOT_ROW, SPOT_TONE, Spotlight, spotTarget, STATUS_TONE } from './Spotlight.tsx';
 export { TextShimmerWave } from './TextShimmerWave.tsx';
 export { BACKGROUND_CHOICES, COLOR_MODE_CHOICES, FONT_CHOICES, ThemeMenu, type ThemeSetting, useThemeMenuOpen } from './ThemeMenu.tsx';
+export { BarList, type BarListItem, type BarListProps } from './charts/BarList.tsx';
+export { ChartCard, type ChartCardProps, ChartTableView, type ChartView } from './charts/ChartCard.tsx';
+export { ColumnChart, type ColumnCategory, type ColumnChartProps } from './charts/ColumnChart.tsx';
+export { type Cell, type ChartTable, csvCell, csvFileName, downloadCsv, toCsv } from './charts/csv.ts';
+export { Histogram, type HistogramBucket, type HistogramProps, placeMarkers } from './charts/Histogram.tsx';
+export { Legend, type LegendEntry } from './charts/parts.tsx';
+export { RateTile, type RateTileProps, rateWords } from './charts/RateTile.tsx';
+export {
+  BAR_GROW_MS,
+  BAR_STAGGER_MS,
+  CHART_TONES,
+  type ChartTone,
+  MAX_LEGEND_ENTRIES,
+  type OrdinarySeries,
+  type Series,
+  SERIES_PATTERNS,
+  type SeriesPattern,
+  seriesLook,
+  type StatusIcon,
+  type StatusSeries,
+  TOOLTIP_OFFSET,
+} from './charts/series.ts';
+export { StackedBar, type StackedBarProps, type StackedSegment } from './charts/StackedBar.tsx';

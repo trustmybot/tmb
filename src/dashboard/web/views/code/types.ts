@@ -20,6 +20,7 @@ export type LanguageCount = { language: string | null; files: number };
 export type RepoCard =
   | { repo: string; state: 'indexed'; commit: string; indexedAt: string; files: number; symbols: number; languages: LanguageCount[] }
   | { repo: string; state: 'not_indexed' }
+  | { repo: string; state: 'no_commit' }
   | { repo: string; state: 'unreadable'; reason: string };
 
 export type FileSymbol = {

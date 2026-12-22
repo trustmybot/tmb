@@ -1,0 +1,110 @@
+// Renders one list page's component in a DOM of its own process, as issue-filters-render.ts does,
+// at the address given, then takes the steps given, and prints what a user would see after each as JSON.
+//
+// Usage: bun list-filters-render.ts '<file under src/dashboard/web>' '<export>' '<props as JSON>' '<hash>' '<steps as JSON>'
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import path from "node:path";
+
+export type ListStep = { menu: string; item: string } | { header: string } | { removeChip: number };
+
+export type ListView = {
+  step: string;
+  hash: string;
+  rows: string[][];
+  chips: string[];
+  selects: number;
+  sortWords: boolean;
+  headers: Array<{ text: string; ariaSort: string | null; button: boolean }>;
+  menus: Record<string, { trigger: string; items: Array<{ name: string; role: string | null; checked: string | null; checkShown: boolean }> }>;
+  spotTones: Array<string | null>;
+  empty: string | null;
+  emptyDescription: string | null;
+  emptyActions: string[];
+};
+
+type El = {
+  textContent: string | null;
+  getAttribute(name: string): string | null;
+  querySelector(selector: string): El | null;
+  querySelectorAll(selector: string): ArrayLike<El>;
+  click(): void;
+  classList: { contains(name: string): boolean };
+};
+type Dom = { document: { body: { appendChild(child: El): void }; createElement(tag: string): El }; location: { hash: string } };
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
+
+async function main(): Promise<void> {
+  const [file, exportName, propsJson, hash, stepsJson] = process.argv.slice(2);
+  if (file === undefined || exportName === undefined || propsJson === undefined || hash === undefined) {
+    throw new Error("usage: bun list-filters-render.ts '<file>' '<export>' '<props>' '<hash>' '<steps>'");
+  }
+  GlobalRegistrator.register({ url: `http://127.0.0.1/${hash}` });
+  // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
+  const page = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", file);
+  const [mod, { createRoot }, react] = await Promise.all([import(page), import("react-dom/client"), import("react")]);
+  const dom = globalThis as unknown as Dom;
+  const root = dom.document.createElement("div");
+  dom.document.body.appendChild(root);
+  createRoot(root).render(react.createElement(mod[exportName], JSON.parse(propsJson)));
+
+  const all = (el: El, selector: string) => Array.from(el.querySelectorAll(selector));
+  const bar = () => root.querySelector("[data-filter-bar]")!;
+  const view = (step: string): ListView => ({
+    step,
+    hash: dom.location.hash,
+    rows: all(root, "tbody tr[data-spot-row]").map((tr) => all(tr, "td").map((td) => td.textContent ?? "")),
+    chips: all(root, "[data-filter-chip]").map((c) => `${c.textContent}|${c.querySelector("button")?.getAttribute("aria-label")}`),
+    selects: all(bar(), "select").length,
+    sortWords: /\bSort\b/.test(bar().textContent ?? ""),
+    headers: all(root, "th").map((th) => ({ text: th.textContent ?? "", ariaSort: th.getAttribute("aria-sort"), button: th.querySelector("button") !== null })),
+    menus: Object.fromEntries(
+      all(root, "[data-filter-menu]").map((m) => [
+        m.getAttribute("data-filter-menu")!,
+        {
+          trigger: m.querySelector("button")?.textContent ?? "",
+          items: all(m, "[role=menu] button").map((b) => ({
+            name: all(b, "span")[0]?.textContent ?? "",
+            role: b.getAttribute("role"),
+            checked: b.getAttribute("aria-checked"),
+            checkShown: !(b.querySelector("svg")?.classList.contains("invisible") ?? true),
+          })),
+        },
+      ]),
+    ),
+    spotTones: all(root, "tbody tr[data-spot-row]").map((tr) => tr.getAttribute("data-spot-tone")),
+    empty: root.querySelector("tbody h2")?.textContent ?? null,
+    emptyDescription: root.querySelector("tbody p")?.textContent ?? null,
+    emptyActions: all(root, "tbody a").map((a) => a.textContent ?? ""),
+  });
+  const click = async (el: El | null | undefined, what: string) => {
+    if (!el) throw new Error(`nothing to click: ${what}`);
+    el.click();
+    await settle();
+  };
+
+  await settle();
+  const out: ListView[] = [view("loaded")];
+  for (const step of JSON.parse(stepsJson ?? "[]") as ListStep[]) {
+    if ("menu" in step) {
+      const item = all(root, `[data-filter-menu="${step.menu}"] [role=menu] button`).find((b) => all(b, "span")[0]?.textContent === step.item);
+      await click(item, `${step.menu} ${step.item}`);
+      out.push(view(`${step.menu} ${step.item}`));
+    } else if ("header" in step) {
+      await click(all(root, "th").find((th) => th.textContent === step.header)?.querySelector("button"), `${step.header} header`);
+      out.push(view(`header ${step.header}`));
+    } else {
+      await click(all(root, "[data-filter-chip] button")[step.removeChip], `chip ${step.removeChip}`);
+      out.push(view(`chip ${step.removeChip} removed`));
+    }
+  }
+  process.stdout.write(JSON.stringify(out));
+}
+
+main().then(
+  () => process.exit(0),
+  (error: unknown) => {
+    process.stderr.write(String(error instanceof Error ? error.message : error));
+    process.exit(1);
+  },
+);
