@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { configFilePath, decide, openProjectStore, SESSION_MODEL, writeSetting } from "../../../../src/engine/index.ts";
+import { configFilePath, decide, openProjectStore, registerHostModels, SESSION_MODEL, writeSetting } from "../../../../src/engine/index.ts";
 import type { Run, Store } from "../../../../src/engine/record/index.ts";
 import { createRecord, event, project, useDecideProject } from "./decide-fixtures.ts";
 
@@ -64,6 +64,22 @@ describe("the effort a start asks for", () => {
       setModels({ "host-a": { worker: pair } });
       start(task);
       expect(runOf(task)).toMatchObject({ effort: null, effortSource: null });
+    }
+  });
+
+  test("is none on a host that takes no effort, whatever the role's header or pair names", () => {
+    registerHostModels("host-a", { takesNoEffort: true });
+    try {
+      for (const models of [{}, { "host-a": { worker: { model: "x", effort: "high" } } }]) {
+        const task = openTask();
+        setModels(models);
+        start(task);
+        expect(runOf(task)).toMatchObject({ effort: null, effortSource: null });
+        stop(task, "low");
+        expect(runOf(task)).toMatchObject({ effort: "low", effortSource: "transcript" });
+      }
+    } finally {
+      registerHostModels("host-a", {});
     }
   });
 

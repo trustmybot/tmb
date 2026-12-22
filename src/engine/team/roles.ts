@@ -3,7 +3,7 @@
 import { type Permission, effectivePermissions } from "../gates/index.ts";
 import { namingProgram } from "../platform/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
-import { type HostRoleModels, readSettings } from "../workspace/index.ts";
+import { type HostRoleModels, hostTakesEffort, readSettings } from "../workspace/index.ts";
 import type { ProjectRole, Store } from "../record/index.ts";
 import { projectSkillsOf } from "./project-skills.ts";
 import { REVIEWER_FILE, WORKER_FILE, withRules } from "./prompt-files.ts";
@@ -111,8 +111,9 @@ function rolesOf(store: Store): SubagentRole[] {
   return [...SUBAGENT_ROLES, ...store.listRoles().map(createdSubagentRole)];
 }
 
-/** The effort a role runs at on `host`: the project's pair for it, else its header's; undefined when it runs on the session's, or its pair names none. */
+/** The effort a role runs at on `host`: the project's pair for it, else its header's; undefined when it runs on the session's, its pair names none, or the host takes none. */
 export function roleEffort(store: Store, host: string, role: string): string | undefined {
+  if (!hostTakesEffort(host)) return undefined;
   const own = rolesOf(store).filter((each) => each.name === role);
   return withRoleModels(own, readSettings(store).role_models, host)[0]?.effort;
 }

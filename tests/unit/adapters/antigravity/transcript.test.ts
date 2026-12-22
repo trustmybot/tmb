@@ -17,8 +17,12 @@ describe("effortOfUsage", () => {
     expect(effortOfUsage([usage("gemini-4-neon-high", 900, 0, 1), usage("gemini-4-neon-low", 1, 0, 2)])).toBe("low");
   });
 
+  test("is each level agy lists, xhigh apart from high", () => {
+    for (const level of ["low", "medium", "high", "xhigh"]) expect(effortOfUsage([usage(`gemini-4-neon-${level}`, 1, 0, 1)])).toBe(level);
+  });
+
   test("is none when that name ends in no known level", () => {
-    for (const model of ["gemini-4-neon", "gemini-4-high-neon", "gemini-4-neon-turbo", "low"]) expect(effortOfUsage([usage(model, 1, 0, 9), usage("x-high", 1, 0, 1)])).toBeNull();
+    for (const model of ["gemini-4-neon", "gemini-4-high-neon", "gemini-4-neon-turbo", "gemini-4-neon-minimal", "gemini-pro-orchestrator", "low"]) expect(effortOfUsage([usage(model, 1, 0, 9), usage("x-high", 1, 0, 1)])).toBeNull();
     expect(effortOfUsage([])).toBeNull();
   });
 });

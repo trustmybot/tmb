@@ -16,7 +16,7 @@ export { followsRemote, keepRemoteLists, type KeptLists, keptListsOf, keptRemote
 export { labelsInForce, listsInForce, type ListsInForce, unreadLists } from "./lists-in-force.ts";
 export { type RemoteLists, type RemoteListsReader, type RemoteSettings, type RepoKind, settingsFromRemoteLists } from "./remote-lists.ts";
 export { labelListText, repoPolicyLine, roleModelText, settingLines } from "./setting-lines.ts";
-export { type HostModelRules, registerHostModels } from "./host-models.ts";
+export { type HostModelRules, hostTakesEffort, registerHostModels } from "./host-models.ts";
 export { renamedHint } from "./setting-renames.ts";
 export { ACCOUNT_PATTERN, BRANCHING_STRATEGIES, type BranchingStrategy, DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, type IssueSync, DEFAULT_PR_MERGER, DEFAULT_TMB_FILES, PR_MERGERS, TMB_FILES_VALUES, type TmbFiles, type PrMerger, type PrTests, type IssueFields, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, type RequiredKey, type RequiredMetadata, type LabelGroup, type LabelList, type RepoPolicies, type RepoPolicy, REVIEW_MODES, type ReviewMode, type BranchingStrategyChooser, type HostRoleModels, type RoleModel, type RoleModels, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./setting-types.ts";
 export { SettingError, validateHostRole, validateRepoName, validateSetting } from "./setting-validation.ts";

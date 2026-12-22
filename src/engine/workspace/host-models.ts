@@ -1,5 +1,5 @@
 // What the engine is told about each host's models, by the host's adapter when it loads: the models
-// a host knows, and whether it is the host an old `role_models` of roles straight to pairs belonged
+// a host knows, whether its agent files take an effort, and whether it is the host an old `role_models` of roles straight to pairs belonged
 // to. The engine names no host and no model: an adapter registers its own.
 
 export type HostModelRules = {
@@ -7,6 +7,8 @@ export type HostModelRules = {
   knownModels?: readonly string[];
   /** Whether a `role_models` that maps roles straight to pairs, as files did before one table per host, reads as this host's. */
   readsOldRoleModels?: boolean;
+  /** Whether the host's agent files take no effort, so a role's start there asks for none, whatever its pair or header names. */
+  takesNoEffort?: boolean;
 };
 
 const hosts = new Map<string, HostModelRules>();
@@ -19,6 +21,11 @@ export function registerHostModels(id: string, rules: HostModelRules): void {
 /** The full model IDs host `id` knows, or null while it lists none. */
 export function knownModelsOf(id: string): readonly string[] | null {
   return hosts.get(id)?.knownModels ?? null;
+}
+
+/** Whether a role on host `id` can be given an effort; true for a host that says nothing of it. */
+export function hostTakesEffort(id: string): boolean {
+  return hosts.get(id)?.takesNoEffort !== true;
 }
 
 /** The id of the host an old role-to-pair `role_models` reads as, or null while no host claims it. */

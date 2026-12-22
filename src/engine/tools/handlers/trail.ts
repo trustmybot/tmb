@@ -43,8 +43,10 @@ export type RunView = {
   outcome: string | null;
   /** Each model's totals and times, without the parts they split into, which would only lengthen the answer. */
   cost: Omit<ModelUsage, "parts">[] | null;
-  /** The effort the host ran it at, when the host said (trustmybot/tmb#256). */
+  /** The effort its host's transcript says it ran at; until that is known, the one its start asked for (trustmybot/tmb#256). */
   effort: string | null;
+  /** Where `effort` came from, such as `backfilled` for one tmb filled in later; null when `effort` is. */
+  effortSource: Run["effortSource"];
   /** The stopped run it resumes. */
   resumedFrom: string | null;
   /** Why a stopped run stopped, when tmb knows, and in what words. */
@@ -96,6 +98,7 @@ function runView(run: Run): RunView {
     outcome: run.outcome,
     cost: cost?.map(({ parts: _parts, ...totals }) => totals) ?? null,
     effort: run.effort,
+    effortSource: run.effortSource,
     resumedFrom: run.resumedFrom,
     stopCause: run.stopCause,
     stopDetail: run.stopDetail,
