@@ -25,6 +25,7 @@ const { ChangeCell, ComparePickers, ValueCell } = await import(path.join(INSIGHT
 const ui = await import(path.join(WEB, "ui", "index.ts"));
 const { BarList, StackedBar } = ui;
 const { OutlierRuns } = await import(path.join(INSIGHTS, "TimeSection.tsx"));
+const { LatestRefusals, StoppedRunList } = await import(path.join(INSIGHTS, "QualitySection.tsx"));
 const { STATUS } = await import(path.join(WEB, "shared", "status.ts"));
 
 type Column = { series: { key: string; label?: string; kind?: string; word?: string; icon?: unknown; tone?: string; other?: boolean }[]; categories: { key: string; label: string; values: Record<string, number>; axis?: { text: string; note?: string }; basis?: string; notMeasured?: boolean }[] };
@@ -456,9 +457,95 @@ const quality: InsightQuality = {
     { kind: "task", id: "t2", name: "Fails once", attempts: 1, passed: false },
   ],
   notMeasured: 1,
+  firstChecks: { tasks: 12, passed: 9, failedWork: 1, failedSetup: 2, notMeasured: 1 },
+  failingChecks: {
+    commands: {
+      rows: [
+        { command: "bun test", runs: 3, failed: 2 },
+        { command: "tsc", runs: 40, failed: 1 },
+        { command: "lint", runs: 40, failed: 0 },
+      ],
+      more: 2,
+    },
+    runs: 90,
+    failed: 3,
+    notRun: 4,
+  },
+  expensiveTasks: { tasks: { rows: [{ id: "t1", title: "Dear", outputTokens: 12_345, runs: 3, notMeasured: 1 }], more: 1 }, measuredTasks: 2, notMeasured: 1, withoutTask: 2 },
+  stoppedRuns: {
+    runs: { rows: [{ runId: "r1", taskId: null, taskTitle: null, role: "reviewer", model: null, startedAt: "2026-12-21T12:00:00.000Z", durationMs: null, stopCause: null }], more: 4 },
+    stopped: 5,
+    ended: 20,
+    notMeasured: 0,
+  },
+  gateRefusals: {
+    reasons: { rows: [{ gate: "before-push", reason: "no review", count: 2 }], more: 0 },
+    latest: [{ id: "g1", gate: "before-push", reason: "no review", by: "human", at: "2026-12-21T12:00:00.000Z" }],
+    refused: 2,
+    decisions: 30,
+    notMeasured: 0,
+    withoutRepo: 1,
+  },
 };
 
 describe("quality", () => {
+  test("the first-time pass rate names passed, failed on the work and failed on setup, each with its own icon, word and pattern", () => {
+    const m: Segments & Card & { rate: unknown } = map.firstChecks(quality);
+    expect(m.segments.map((s) => [s.series.word, s.value])).toEqual([["passed first time", 9], ["failed on the work", 1], ["failed on setup", 2]]);
+    expect(new Set(m.segments.map((s) => s.series.icon)).size).toBe(3);
+    const markup = renderToStaticMarkup(createElement(StackedBar, { label: m.label, segments: m.segments }));
+    expect([...markup.matchAll(/data-swatch="([^"]+)"/g)].map((match) => match[1])).toEqual(["solid", "hatch", "dots"]);
+    expect(m.rate).toEqual({ numerator: 9, denominator: 12 });
+    expect(m.label).toBe("9 of 12 tasks passed the first check run; 1 failed on the work and 2 on setup.");
+    expect(m).toMatchObject({ basis: "12 tasks with a check run", note: "1 task not measured", empty: false });
+  });
+
+  test("under the sample size the first-time pass rate is too few to compare, and with no task it is empty", () => {
+    const of = (tasks: number, passed: number) => map.firstChecks({ ...quality, firstChecks: { tasks, passed, failedWork: 0, failedSetup: 0, notMeasured: 0 } });
+    expect(of(9, 9)).toMatchObject({ rate: { few: "too few to compare" }, basis: "9 tasks with a check run, too few to compare" });
+    expect(of(10, 10).rate).toEqual({ numerator: 10, denominator: 10 });
+    expect(of(0, 0)).toMatchObject({ empty: true, label: "No task has a first check run" });
+  });
+
+  test("failing check commands: each on its runs, one with too few never named as failing most", () => {
+    const m: Items & Card & { more?: string } = map.failingChecks(quality);
+    expect(m.items.map((i) => [i.label, i.value, i.basis])).toEqual([["bun test", 2, "on 3 command runs, too few to compare"], ["tsc", 1, "on 40 command runs"], ["lint", 0, "on 40 command runs"]]);
+    expect(m.label).toBe("Check command failures. tsc failed most, 1 of 40 runs. Too few to compare: bun test 3 runs.");
+    expect(m).toMatchObject({ more: "and 2 more commands", note: "4 commands not run", basis: "90 command runs" });
+    const clean = { commands: { rows: [{ command: "tsc", runs: 4, failed: 0 }], more: 0 }, runs: 4, failed: 0, notRun: 0 };
+    expect(map.failingChecks({ ...quality, failingChecks: clean })).toMatchObject({ empty: true, emptyText: "No check command failed" });
+    expect(map.failingChecks({ ...quality, failingChecks: { ...clean, commands: { rows: [], more: 0 }, runs: 0 } })).toMatchObject({ empty: true, emptyText: undefined });
+  });
+
+  test("the most expensive tasks link to their task and say their runs, measured and not", () => {
+    const m: Items & Card & { more?: string } = map.expensiveTasks(quality);
+    expect(m.items).toEqual([expect.objectContaining({ label: "Dear", value: 12_345, href: "#/tasks/t1", basis: "3 runs; 1 run not measured" })]);
+    expect(m).toMatchObject({ more: "and 1 more task", basis: "2 tasks with measured runs, too few to compare", note: "1 run not measured; 2 runs of no one task left out" });
+    const markup = renderToStaticMarkup(createElement(BarList, { label: m.label, items: m.items }));
+    expect(markup).toContain('<a href="#/tasks/t1" aria-label="Dear"');
+    expect(markup).toContain('<svg role="group"');
+  });
+
+  test("stopped runs say what was not measured or recorded, and link a run with no task to Runs & Gates", () => {
+    const m = map.stoppedRunList(quality);
+    expect(m).toMatchObject({ label: "5 of 20 ended runs stopped.", basis: "5 stopped runs of 20 ended runs", more: "and 4 more stopped runs" });
+    const markup = renderToStaticMarkup(createElement(StoppedRunList, { model: m }));
+    expect(textOf(markup)).toContain("model not recorded");
+    expect(textOf(markup)).toContain("duration not measured · cause not recorded");
+    expect(markup).toContain('href="#/runs?q=r1"');
+    expect(markup).toContain('href="#/runs?outcome=stopped"');
+  });
+
+  test("gate refusals name the gate, the reason and the decisions they are of, and list the latest", () => {
+    const m: Items & Card = map.gateRefusals(quality);
+    expect(m.items).toEqual([{ key: "before-push:no review", label: "before push: no review", value: 2 }]);
+    expect(m).toMatchObject({ basis: "2 refusals, too few to compare, of 30 gate decisions", note: "1 refusal that names no repo left out" });
+    expect(textOf(renderToStaticMarkup(createElement(LatestRefusals, { model: m })))).toContain("before push · human");
+    const nothing = { ...quality.gateRefusals, reasons: { rows: [], more: 0 }, latest: [], refused: 0 };
+    expect(map.gateRefusals({ ...quality, gateRefusals: nothing })).toMatchObject({ empty: true, emptyText: "The gate refused nothing", basis: "30 gate decisions" });
+    expect(map.gateRefusals({ ...quality, gateRefusals: { ...nothing, decisions: 0 } }).emptyText).toBeUndefined();
+  });
+
   test("the two rates as numerator and denominator, each in the table, not measured with nothing to rate", () => {
     const m = map.qualityRates(quality);
     expect(m.firstPass).toEqual({ numerator: 1, denominator: 3, few: "few reviewed" });
@@ -471,15 +558,15 @@ describe("quality", () => {
     expect(none.label).toBe("First-pass rate not measured; check pass rate not measured.");
   });
 
-  test("the verdict mix is pass and fail as status series with the Badge's icon and word", () => {
-    const m: Segments & Card = map.verdictMix(quality);
+  test("reviews passed is the share with both counts, pass and fail as status series with the Badge's icon and word", () => {
+    const m: Segments & Card = map.reviewsPassed(quality);
     expect(m.segments.map((s) => [s.series.kind, s.series.word, s.series.icon, s.series.tone, s.value])).toEqual([
       ["status", "pass", STATUS.pass.icon, "ok", 2],
       ["status", "fail", STATUS.fail.icon, "bad", 4],
     ]);
-    expect(m.label).toBe("2 of 6 reviews passed and 4 failed.");
-    expect(m.basis).toBe("6 reviews, few reviews");
-    expect(map.verdictMix({ ...quality, verdicts: { pass: 0, fail: 0 } }).empty).toBe(true);
+    expect(m.label).toBe("33% of reviews passed: 2 of 6 reviews passed and 4 failed.");
+    expect(m.basis).toBe("6 reviews, too few to compare");
+    expect(map.reviewsPassed({ ...quality, verdicts: { pass: 0, fail: 0 } }).empty).toBe(true);
   });
 
   test("reviews until the first pass, one bar per reviewed thing, the ones not passed said so", () => {

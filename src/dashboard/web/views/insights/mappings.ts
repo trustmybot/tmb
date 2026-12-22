@@ -2,7 +2,7 @@
 // CSV, the finding in words, and the not-measured count. The reads compute every statistic; these
 // only pick, order, sum for a total and name.
 import type { BasisWords, DurationSpread, Granularity, InsightChecks, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, Spread, StopCause, TimeBucket, TokenCounts, TokenSpread } from '../../api/index.ts';
-import { statusLook } from '../../shared/index.ts';
+import { hrefFor, statusLook } from '../../shared/index.ts';
 import type { BarListItem, ChartTable, ColumnCategory, HistogramBucket, LegendEntry, Series, StackedSegment, StatusSeries } from '../../ui/index.ts';
 import { bucketCell, bucketName, bucketPhrase, dayLabel, durationWords, exactCount, fewUnits, GRANULARITY_NAME, measuredUnitWords, measuredWords, percentWords, plural, sampleWords, shortCount, type UnitCounts, unitWords } from './format.ts';
 import { sessionsLeftOutWords } from './filters.ts';
@@ -70,7 +70,13 @@ const STOPPED_RUNS: BasisWords = { one: 'stopped run with a cause', many: 'stopp
 const RUNS: BasisWords = { one: 'run', many: 'runs', few: FEW_RUNS };
 const TIMED_COMMAND_RUNS: BasisWords = { one: 'timed command run', many: 'timed command runs', few: FEW_RUNS };
 const CLOSED_TASKS: BasisWords = { one: 'closed task', many: 'closed tasks', few: 'few tasks' };
-const REVIEWS: BasisWords = { one: 'review', many: 'reviews', few: 'few reviews' };
+/** What a figure on fewer than the sample size's rows is called. */
+const TOO_FEW = 'too few to compare';
+const REVIEWS: BasisWords = { one: 'review', many: 'reviews', few: TOO_FEW };
+const CHECKED_TASKS: BasisWords = { one: 'task with a check run', many: 'tasks with a check run', few: TOO_FEW };
+const COMMAND_RUNS: BasisWords = { one: 'command run', many: 'command runs', few: TOO_FEW };
+const MEASURED_TASKS: BasisWords = { one: 'task with measured runs', many: 'tasks with measured runs', few: TOO_FEW };
+const REFUSALS: BasisWords = { one: 'refusal', many: 'refusals', few: TOO_FEW };
 const REVIEWED_THINGS: BasisWords = { one: 'reviewed branch or task', many: 'reviewed branches and tasks', few: 'few reviewed' };
 const CHECK_RUNS: BasisWords = { one: 'check run', many: 'check runs', few: 'few check runs' };
 
@@ -322,7 +328,39 @@ export function qualityRates(read: InsightQuality): RatesModel {
   };
 }
 
-export function verdictMix(read: InsightQuality): StackedModel {
+export interface FirstChecksModel extends StackedModel {
+  rate: { numerator: number; denominator: number; few?: string };
+}
+
+export const FIRST_CHECK_WORDS = { title: 'First-time pass rate', of: 'tasks', did: 'passed their first check run' } as const;
+
+/** How a task's first check run ended, each with its own icon and words; a setup failure is no failure of the work, so it takes a warning's look. */
+const FIRST_CHECK_SERIES: Record<'passed' | 'failedWork' | 'failedSetup', StatusSeries> = {
+  passed: { ...statusSeries('passed'), word: 'passed first time' },
+  failedWork: { ...statusSeries('failed'), key: 'failed_work', word: 'failed on the work' },
+  failedSetup: { ...statusSeries('not_run'), key: 'failed_setup', word: 'failed on setup' },
+};
+
+/** The first-time pass rate, and every task's first check run as passed, failed on the work or failed on its worktree's setup. */
+export function firstChecks(read: InsightQuality): FirstChecksModel {
+  const { tasks, passed, failedWork, failedSetup, notMeasured } = read.firstChecks;
+  const segments = [
+    { series: FIRST_CHECK_SERIES.passed, value: passed },
+    { series: FIRST_CHECK_SERIES.failedWork, value: failedWork },
+    { series: FIRST_CHECK_SERIES.failedSetup, value: failedSetup },
+  ];
+  return {
+    rate: { numerator: passed, denominator: tasks, ...(tasks > 0 && tasks < read.minSample ? { few: TOO_FEW } : {}) },
+    segments,
+    empty: tasks === 0,
+    label: tasks === 0 ? 'No task has a first check run' : `${exactCount(passed)} of ${plural(tasks, 'task')} passed the first check run; ${exactCount(failedWork)} failed on the work and ${exactCount(failedSetup)} on setup.`,
+    table: { columns: ['First check run', 'Tasks'], rows: segments.map((s) => [s.series.word, s.value]) },
+    basis: measuredWords(tasks, CHECKED_TASKS, read.minSample),
+    note: notMeasuredNote(notMeasured, 'task'),
+  };
+}
+
+export function reviewsPassed(read: InsightQuality): StackedModel {
   const { pass, fail } = read.verdicts;
   const total = pass + fail;
   return {
@@ -331,9 +369,106 @@ export function verdictMix(read: InsightQuality): StackedModel {
       { series: statusSeries('fail'), value: fail },
     ],
     empty: total === 0,
-    label: total === 0 ? 'No review verdicts' : `${exactCount(pass)} of ${plural(total, 'review')} passed and ${exactCount(fail)} failed.`,
+    label: total === 0 ? 'No review verdicts' : `${percentWords(pass / total)} of reviews passed: ${exactCount(pass)} of ${plural(total, 'review')} passed and ${exactCount(fail)} failed.`,
     table: { columns: ['Verdict', 'Reviews'], rows: [['pass', pass], ['fail', fail]] },
-    basis: sampleWords(total, REVIEWS, read.minSample),
+    basis: measuredWords(total, REVIEWS, read.minSample),
+  };
+}
+
+export interface ListedModel extends BarListModel {
+  /** The rows past the list, in words; undefined when it holds them all. */
+  more?: string;
+}
+
+const moreWords = (count: number, noun: string, many?: string) => (count > 0 ? `and ${plural(count, `more ${noun}`, many && `more ${many}`)}` : undefined);
+
+const joined = (...notes: (string | undefined)[]) => notes.filter(Boolean).join('; ') || undefined;
+
+/** One bar per check command, most failures first, each on how many times it ran. */
+export function failingChecks(read: InsightQuality): ListedModel {
+  const { commands, runs, failed, notRun } = read.failingChecks;
+  const failing = commands.rows.filter((c) => c.failed > 0);
+  const lead = (name: string) => {
+    const top = failing.find((c) => c.command === name)!;
+    return `${name} failed most, ${exactCount(top.failed)} of ${plural(top.runs, 'run')}.`;
+  };
+  return {
+    items: commands.rows.map((c) => ({ key: c.command, label: c.command, value: c.failed, basis: `on ${sampleWords(c.runs, COMMAND_RUNS, read.minSample)}` })),
+    more: moreWords(commands.more, 'command'),
+    empty: failed === 0,
+    emptyText: runs > 0 ? 'No check command failed' : undefined,
+    label: failed === 0 ? 'No check command failed' : `Check command failures. ${leadWords(failing.map((c) => ({ name: c.command, count: c.runs })), read.minSample, lead)}`,
+    table: { columns: ['Command', 'Failed', 'Runs'], rows: commands.rows.map((c) => [c.command, c.failed, c.runs]) },
+    basis: measuredWords(runs, COMMAND_RUNS, read.minSample),
+    note: notRun > 0 ? `${plural(notRun, 'command')} not run` : undefined,
+  };
+}
+
+/** One bar per task, linked to it, most output tokens first, each on its runs. */
+export function expensiveTasks(read: InsightQuality): ListedModel {
+  const { tasks, measuredTasks, notMeasured, withoutTask } = read.expensiveTasks;
+  const top = tasks.rows[0];
+  return {
+    items: tasks.rows.map((t) => ({ key: t.id, label: t.title, value: t.outputTokens, href: hrefFor('task', t.id), basis: joined(plural(t.runs, 'run'), notMeasuredNote(t.notMeasured)) })),
+    more: moreWords(tasks.more, 'task'),
+    empty: top === undefined,
+    label: top === undefined ? 'No task has a measured run' : `${top.title} used the most output tokens, ${shortCount(top.outputTokens)} over ${plural(top.runs, 'run')}.`,
+    table: { columns: ['Task', 'Output tokens', 'Runs', 'Runs not measured'], rows: tasks.rows.map((t) => [t.title, t.outputTokens, t.runs, t.notMeasured]) },
+    basis: measuredWords(measuredTasks, MEASURED_TASKS, read.minSample),
+    note: joined(notMeasuredNote(notMeasured), withoutTask > 0 ? `${plural(withoutTask, 'run')} of no one task left out` : undefined),
+  };
+}
+
+export interface StoppedRunsModel extends CardModel {
+  runs: { key: string; taskId: string | null; name: string; role: string; model: string; startedAt: string; duration: string; cause: string }[];
+  more?: string;
+}
+
+/** The stopped runs, newest first, each measure it lacks said in words. */
+export function stoppedRunList(read: InsightQuality): StoppedRunsModel {
+  const { runs: listedRuns, stopped, ended, notMeasured } = read.stoppedRuns;
+  const runs = listedRuns.rows.map((run) => ({
+    key: run.runId,
+    taskId: run.taskId,
+    name: run.taskTitle ?? `${run.role} run`,
+    role: run.role,
+    model: run.model ?? 'model not recorded',
+    startedAt: run.startedAt,
+    duration: run.durationMs === null ? 'duration not measured' : durationWords(run.durationMs),
+    cause: run.stopCause === null ? 'cause not recorded' : causeWord(run.stopCause),
+  }));
+  return {
+    runs,
+    more: moreWords(listedRuns.more, 'stopped run'),
+    empty: stopped === 0,
+    emptyText: ended > 0 ? 'No run stopped' : undefined,
+    label: stopped === 0 ? 'No run stopped' : `${exactCount(stopped)} of ${plural(ended, 'ended run')} stopped.`,
+    table: { columns: ['Run', 'Role', 'Model', 'Started', 'Duration', 'Cause'], rows: runs.map((r) => [r.name, r.role, r.model, r.startedAt, r.duration, r.cause]) },
+    basis: `${stopped > 0 ? `${plural(stopped, 'stopped run')} of ` : ''}${measuredWords(ended, { ...ENDED_RUNS, few: TOO_FEW }, read.minSample)}`,
+    note: notMeasuredNote(notMeasured),
+  };
+}
+
+export interface GateRefusalsModel extends ListedModel {
+  latest: InsightQuality['gateRefusals']['latest'];
+}
+
+export const gateWord = (gate: string) => gate.replace(/[-_]/g, ' ');
+
+/** One bar per gate and reason, most frequent first, with the newest refusals. */
+export function gateRefusals(read: InsightQuality): GateRefusalsModel {
+  const { reasons, latest, refused, decisions, notMeasured, withoutRepo } = read.gateRefusals;
+  const top = reasons.rows[0];
+  return {
+    items: reasons.rows.map((r) => ({ key: `${r.gate}:${r.reason}`, label: `${gateWord(r.gate)}: ${r.reason}`, value: r.count })),
+    more: moreWords(reasons.more, 'reason'),
+    latest,
+    empty: refused === 0,
+    emptyText: decisions > 0 ? 'The gate refused nothing' : undefined,
+    label: top === undefined ? 'The gate refused nothing' : `${plural(refused, 'refusal')}${refused < read.minSample ? `, ${TOO_FEW}` : `; most often ${gateWord(top.gate)}, ${exactCount(top.count)}: ${top.reason}`}.`,
+    table: { columns: ['Gate', 'Reason', 'Refusals'], rows: reasons.rows.map((r) => [gateWord(r.gate), r.reason, r.count]) },
+    basis: `${refused > 0 ? `${measuredWords(refused, REFUSALS, read.minSample)}, of ` : ''}${plural(decisions, 'gate decision')}`,
+    note: joined(notMeasured > 0 ? `${plural(notMeasured, 'gate decision')} not answered` : undefined, withoutRepo > 0 ? `${plural(withoutRepo, 'refusal')} that ${withoutRepo === 1 ? 'names' : 'name'} no repo left out` : undefined),
   };
 }
 

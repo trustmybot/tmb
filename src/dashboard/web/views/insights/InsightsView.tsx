@@ -43,10 +43,10 @@ export function InsightsView() {
       {mode === 'compare' && <CompareResults scope={scope} period1={period1} />}
       <TokensSection scope={scope} />
       <TimeSection scope={scope} />
-      <QualitySection scope={scope} />
       <ThroughputSection scope={scope} />
       <ToolsSection scope={scope} />
       <OutcomesSection scope={scope} />
+      <QualitySection scope={scope} />
       <ChecksSection scope={scope} />
     </div>
   );

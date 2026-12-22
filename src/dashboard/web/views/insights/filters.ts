@@ -37,11 +37,12 @@ export const optionsOf = (field: FilterField, options: InsightFilterOptions | un
 
 /**
  * What a card says when the filters in force do not reach its numbers, decided per read from the
- * rows it reads: a closed task and a check run name no agent run.
+ * rows it reads: a closed task and a check run name no agent run, and a gate decision may name none.
  */
 export const IGNORED_FILTERS = {
   throughput: { note: 'The role, model and effort filters do not apply here: a closed task has no one role, model or effort.', all: true },
   checks: { note: 'The role, model and effort filters do not apply here: a check run names no agent run.', all: true },
+  gateRefusals: { note: 'The role, model and effort filters do not apply here: a gate decision can name no agent run.', all: true },
   checkPassRate: { note: 'The check pass rate ignores the role, model and effort filters: a check run names no agent run.', all: false },
 } as const;
 

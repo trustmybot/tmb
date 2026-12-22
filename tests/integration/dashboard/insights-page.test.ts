@@ -24,7 +24,7 @@ const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const DAY_MS = 86_400_000;
 const CHOSEN = '[aria-label="Charts over time by"] [aria-checked="true"]';
 const READS = ["tokens", "time", "quality", "throughput", "tools", "outcomes", "checks"];
-const SECTIONS = ["Tokens", "Time", "Quality", "Throughput", "Tools", "Outcomes", "Checks"];
+const SECTIONS = ["Tokens", "Time", "Throughput", "Tools", "Outcomes", "Quality", "Checks"];
 
 const dayBack = (daysAgo: number) => new Date(Date.now() - daysAgo * DAY_MS).toISOString().slice(0, 10);
 const at = (daysAgo: number, time: string) => `${dayBack(daysAgo)}T${time}:00.000Z`;

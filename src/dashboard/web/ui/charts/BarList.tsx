@@ -18,6 +18,8 @@ export interface BarListItem {
   value: number;
   /** A second value marked on the bar, with its name, such as { label: 'p50', value: 3 }. */
   marker?: { label: string; value: number };
+  /** The page the item's label links to. */
+  href?: string;
   /** What the value rests on, written under its bar, such as "on 12 runs". */
   basis?: string;
 }
@@ -53,19 +55,28 @@ function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defa
 
   return (
     <>
-      <ChartSvg label={label} width={width} height={height}>
+      <ChartSvg label={label} width={width} height={height} role={items.some((i) => i.href) ? 'group' : 'img'}>
         <SeriesPatterns prefix={prefix} looks={[look]} />
         {items.map((item, i) => {
           const top = i * row;
           const text = rowText(item, format, valueLabel);
           const tipText = `${item.label}: ${rowText(item, tipFormat, valueLabel)}${item.basis ? `, ${item.basis}` : ''}`;
           const shown = fitText(item.label, width - textWidth(text) - LABEL_GAP);
+          const name = (
+            <text x={0} y={top + 11} className={`${LABEL_CLASS} fill-(--tmb-chart-marker)${mono ? ' font-mono' : ''}${item.href ? ' underline' : ''}`}>
+              {shown !== item.label && <title>{item.label}</title>}
+              {shown}
+            </text>
+          );
           return (
             <g key={item.key} data-item={item.key}>
-              <text x={0} y={top + 11} className={`${LABEL_CLASS} fill-(--tmb-chart-marker)${mono ? ' font-mono' : ''}`}>
-                {shown !== item.label && <title>{item.label}</title>}
-                {shown}
-              </text>
+              {item.href ? (
+                <a href={item.href} aria-label={item.label} className="focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)">
+                  {name}
+                </a>
+              ) : (
+                name
+              )}
               <text x={width} y={top + 11} textAnchor="end" className={LABEL_CLASS}>
                 {text}
               </text>

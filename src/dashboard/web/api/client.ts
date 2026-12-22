@@ -189,8 +189,45 @@ export interface ReviewedThing {
   passed: boolean;
 }
 
+/** The first rows of a ranked list, and how many are past it. */
+export interface Listed<T> {
+  rows: T[];
+  more: number;
+}
+
+/** One stopped run, to name and link to; its duration is null with no end, its cause when none was recorded. */
+export interface StoppedRun {
+  runId: string;
+  taskId: string | null;
+  taskTitle: string | null;
+  role: string;
+  model: string | null;
+  startedAt: string;
+  durationMs: number | null;
+  stopCause: string | null;
+}
+
+/** One refused gate decision, with its reason's first line. */
+export interface GateRefusal {
+  id: string;
+  gate: string;
+  reason: string;
+  by: string | null;
+  at: string;
+}
+
 /** GET /api/insights/quality. A rate is null when there was nothing to rate. */
 export interface InsightQuality extends Sampled {
+  /** The period's tasks by how their first check run ended. */
+  firstChecks: { tasks: number; passed: number; failedWork: number; failedSetup: number; notMeasured: number };
+  /** Check commands, most failures first; `notRun` were skipped or could not start. */
+  failingChecks: { commands: Listed<{ command: string; runs: number; failed: number }>; runs: number; failed: number; notRun: number };
+  /** Tasks by the output tokens of their measured runs, most first; `notMeasured` and `withoutTask` count runs. */
+  expensiveTasks: { tasks: Listed<{ id: string; title: string; outputTokens: number; runs: number; notMeasured: number }>; measuredTasks: number; notMeasured: number; withoutTask: number };
+  /** Stopped runs, newest first, of the `ended` ones. */
+  stoppedRuns: { runs: Listed<StoppedRun>; stopped: number; ended: number; notMeasured: number };
+  /** Refusals by gate and reason, most frequent first, and the newest; `withoutRepo` are left out of a read of one repo. */
+  gateRefusals: { reasons: Listed<{ gate: string; reason: string; count: number }>; latest: GateRefusal[]; refused: number; decisions: number; notMeasured: number; withoutRepo: number };
   firstPassRate: number | null;
   reviewed: number;
   passedFirst: number;

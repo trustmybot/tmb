@@ -1,7 +1,7 @@
 // The Insights page's numbers (dashboard-charts-design, "Server"): nearest-rank percentiles, the
 // histogram buckets, the period's days and its parser, the filters, and the top tools, computed in one place on the server.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { CHANGE_THRESHOLDS, COMPARE_MEASURES, comparedChange, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, MIN_SAMPLE, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, timeBuckets, topWithOther, upperFarFence, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
+import { CHANGE_THRESHOLDS, COMPARE_MEASURES, comparedChange, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, MIN_SAMPLE, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, timeBuckets, topWithOther, upperFarFence, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -335,4 +335,29 @@ describe("compare periods", () => {
     expect(periodOverlap({ from: "2026-12-01", to: "2026-12-10" }, { from: "2026-12-10", to: "2026-12-20" })).toEqual({ from: "2026-12-10", to: "2026-12-10" });
     expect(periodOverlap({ from: "2026-12-01", to: "2026-12-09" }, { from: "2026-12-10", to: "2026-12-20" })).toBeNull();
   });
+});
+
+describe("a failed check run's cause", () => {
+  test.each([
+    ["/bin/bash: tsc: command not found"],
+    ["sh: 1: tsc: not found"],
+    ["a.ts(3,90): error TS2307: Cannot find module '@visx/scale' or its corresponding type declarations."],
+    ["error: Cannot find package 'lucide-react' from '/repo/a.ts'"],
+    ["ModuleNotFoundError: No module named 'pytest'"],
+  ])("%s is a setup failure", (output) => expect(isSetupFailure([output])).toBe(true));
+
+  test("a relative import that does not resolve, any other output, no output and no failed command are not", () => {
+    for (const outputs of [["Cannot find module './missing.ts'"], [" 1 fail"], [""], []]) expect(isSetupFailure(outputs)).toBe(false);
+  });
+
+  test("every failed command must have failed on setup", () => {
+    expect(isSetupFailure(["tsc: command not found", " 1 fail"])).toBe(false);
+  });
+});
+
+test("a list holds up to its limit and counts the rest", () => {
+  const rows = Array.from({ length: OUTLIER_LIST_LIMIT + 2 }, (_, i) => i);
+  expect(listed(rows)).toEqual({ rows: rows.slice(0, OUTLIER_LIST_LIMIT), more: 2 });
+  expect(listed(rows.slice(0, OUTLIER_LIST_LIMIT)).more).toBe(0);
+  expect(listed([])).toEqual({ rows: [], more: 0 });
 });

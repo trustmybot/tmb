@@ -44,6 +44,8 @@ import {
   type InsightDimension,
   type InsightFilters,
   type InsightScope,
+  isSetupFailure,
+  listed,
   type MeasureChange,
   MIN_SAMPLE,
   NO_FILTERS,
@@ -297,8 +299,30 @@ export type RoleSpreads = { role: string; runs: number; sessions: number; durati
 export type InsightTime = Sampled & WithSessions & { roles: RoleSpreads[]; notMeasured: number };
 /** A feature branch or task the period's reviews judged: reviews until its first pass, all of them when none passed. */
 export type ReviewedThing = { kind: "feature" | "task"; id: string; name: string; attempts: number; passed: boolean };
-/** GET /api/insights/quality. A rate is null when nothing was there to rate. */
-export type InsightQuality = Sampled & {
+/** The first `rows` of a ranked list, and how many are past it. */
+export type Listed<T> = { rows: T[]; more: number };
+/** The period's tasks by how their first check run ended: passed, failed on the work, or failed on the worktree's setup. */
+export type FirstChecks = { tasks: number; passed: number; failedWork: number; failedSetup: number; notMeasured: number };
+/** The check commands that ran, most failures first; `notRun` were skipped or could not start. */
+export type FailingChecks = { commands: Listed<{ command: string; runs: number; failed: number }>; runs: number; failed: number; notRun: number };
+/** The tasks whose measured runs wrote the most output tokens; a task with no measured run is in none, and its runs are among `notMeasured`. */
+export type ExpensiveTasks = { tasks: Listed<{ id: string; title: string; outputTokens: number; runs: number; notMeasured: number }>; measuredTasks: number; notMeasured: number; withoutTask: number };
+/** One stopped run; its duration is null when it has no end, its cause when none was recorded. */
+export type StoppedRun = { runId: string; taskId: string | null; taskTitle: string | null; role: string; model: string | null; startedAt: string; durationMs: number | null; stopCause: string | null };
+/** The period's stopped runs, newest first, `stopped` of the `ended` ones. */
+export type StoppedRuns = { runs: Listed<StoppedRun>; stopped: number; ended: number; notMeasured: number };
+/** One refused gate decision; `reason` is its reason's first line. */
+export type GateRefusal = { id: string; gate: string; reason: string; by: string | null; at: string };
+/**
+ * The gate's refusals by gate and reason, most frequent first, and the newest ones, over its
+ * answered decisions; `withoutRepo` counts the refusals a read of one repo leaves out as they name none.
+ */
+export type GateRefusals = { reasons: Listed<{ gate: string; reason: string; count: number }>; latest: GateRefusal[]; refused: number; decisions: number; notMeasured: number; withoutRepo: number };
+
+/** GET /api/insights/quality: the review and check rates, and where work fails. */
+export type InsightQuality = ReviewQuality & { firstChecks: FirstChecks; failingChecks: FailingChecks; expensiveTasks: ExpensiveTasks; stoppedRuns: StoppedRuns; gateRefusals: GateRefusals };
+/** The review and check rates of a period. A rate is null when nothing was there to rate. */
+export type ReviewQuality = Sampled & {
   firstPassRate: number | null;
   reviewed: number;
   passedFirst: number;
@@ -367,6 +391,25 @@ function cacheHitShare(tokens: Tokens): number | null {
 const VERDICT_PASS = "pass";
 const VERDICT_FAIL = "fail";
 const CHECK_PASSED = "passed";
+const CHECK_FAILED = "failed";
+const CHECK_NOT_RUN = "not_run";
+const GATE_DENIED = "deny";
+const GATE_PENDING = "pending";
+
+/** One command of a check run, as `check_runs.commands` holds it. */
+type CheckCommand = { command: string; status: string; outputTail?: string | null };
+const commandsOf = (check: Row) => parseJson(check.commands, []) as CheckCommand[];
+
+/** The repo a gate decision's event names, as a push does; null for an event that names none or is no JSON. */
+const GATE_EVENT_REPO = "CASE WHEN json_valid(g.event) THEN json_extract(g.event, '$.repo') END";
+
+/** The gate that made a decision: its event's type, or the event's own text when it is no JSON, as an older one is. */
+function gateOf(event: string): string {
+  const parsed = parseJson(event, null) as { type?: unknown } | null;
+  return typeof parsed?.type === "string" ? parsed.type : event;
+}
+
+const firstLine = (text: string) => text.trim().split("\n", 1)[0]!;
 
 const REVIEW_FROM = "FROM reviews v LEFT JOIN features f ON f.id = v.feature_id LEFT JOIN tasks vt ON vt.id = v.task_id";
 const REVIEW_IN_REPO = `COALESCE(vt.repo_id, f.repo_id) = ${CHOSEN_ID}`;
@@ -775,7 +818,7 @@ export class RecordQueries {
    * and a check run with no result, are not measured. The filters keep the reviews whose reviewer
    * run they keep; a check run names no run, so the check pass rate ignores them.
    */
-  insightQuality(scope: InsightScope): InsightQuality {
+  private reviewQuality(scope: InsightScope): ReviewQuality {
     const window = this.insightWindow(scope);
     const reviews = this.inWindow(
       window,
@@ -827,6 +870,120 @@ export class RecordQueries {
       attempts: attempts.map(({ firstPassed: _, ...thing }) => thing),
       notMeasured: notMeasured + checks.length - withResult.length,
     };
+  }
+
+  /** How often work passes first time and where it fails, each figure over the period's rows. */
+  insightQuality(scope: InsightScope): InsightQuality {
+    const window = this.insightWindow(scope);
+    return {
+      ...this.reviewQuality(scope),
+      firstChecks: this.firstChecks(window, scope.repo),
+      failingChecks: this.failingChecks(window, scope.repo),
+      expensiveTasks: this.expensiveTasks(window, scope.repo),
+      stoppedRuns: this.stoppedRuns(window, scope.repo),
+      gateRefusals: this.gateRefusals(window, scope.repo),
+    };
+  }
+
+  /** Each task once, in the period its first check run started in. A first check run with no result, or whose commands did not run, is not measured. */
+  private firstChecks(window: InsightWindow, repo: string | undefined): FirstChecks {
+    const counts: FirstChecks = { tasks: 0, passed: 0, failedWork: 0, failedSetup: 0, notMeasured: 0 };
+    const isFirst = "NOT EXISTS (SELECT 1 FROM check_runs e WHERE e.task_id = c.task_id AND (e.started_at < c.started_at OR (e.started_at = c.started_at AND e.id < c.id)))";
+    for (const check of this.inWindow(window, repo, "SELECT c.started_at AS at, c.result, c.commands FROM check_runs c JOIN tasks t ON t.id = c.task_id", TASK_IN_REPO, "c.started_at", [isFirst])) {
+      if (check.result !== CHECK_PASSED && check.result !== CHECK_FAILED) {
+        counts.notMeasured += 1;
+        continue;
+      }
+      counts.tasks += 1;
+      if (check.result === CHECK_PASSED) counts.passed += 1;
+      else if (isSetupFailure(commandsOf(check).filter((c) => c.status === CHECK_FAILED).map((c) => c.outputTail ?? ""))) counts.failedSetup += 1;
+      else counts.failedWork += 1;
+    }
+    return counts;
+  }
+
+  private failingChecks(window: InsightWindow, repo: string | undefined): FailingChecks {
+    const byCommand = new Map<string, { command: string; runs: number; failed: number }>();
+    let notRun = 0;
+    for (const check of this.inWindow(window, repo, "SELECT c.started_at AS at, c.commands FROM check_runs c JOIN tasks t ON t.id = c.task_id", TASK_IN_REPO, "c.started_at")) {
+      for (const { command, status } of commandsOf(check)) {
+        if (status === CHECK_NOT_RUN) {
+          notRun += 1;
+          continue;
+        }
+        let held = byCommand.get(command);
+        if (held === undefined) byCommand.set(command, (held = { command, runs: 0, failed: 0 }));
+        held.runs += 1;
+        if (status === CHECK_FAILED) held.failed += 1;
+      }
+    }
+    const commands = [...byCommand.values()].sort((a, b) => b.failed - a.failed || b.runs - a.runs || a.command.localeCompare(b.command));
+    return { commands: listed(commands), runs: commands.reduce((sum, c) => sum + c.runs, 0), failed: commands.reduce((sum, c) => sum + c.failed, 0), notRun };
+  }
+
+  private expensiveTasks(window: InsightWindow, repo: string | undefined): ExpensiveTasks {
+    const byTask = new Map<string, { id: string; title: string; outputTokens: number; runs: number; notMeasured: number }>();
+    let notMeasured = 0;
+    let withoutTask = 0;
+    for (const run of this.runsInWindow(window, repo, "r.task_id, t.title AS task_title, r.cost, r.usage_source")) {
+      if (run.task_id === null) {
+        withoutTask += 1;
+        continue;
+      }
+      const id = String(run.task_id);
+      let held = byTask.get(id);
+      if (held === undefined) byTask.set(id, (held = { id, title: String(run.task_title), outputTokens: 0, runs: 0, notMeasured: 0 }));
+      held.runs += 1;
+      const tokens = tokensOf(measuredCost(run));
+      if (tokens === null) {
+        held.notMeasured += 1;
+        notMeasured += 1;
+      } else held.outputTokens += tokens.output;
+    }
+    const measured = [...byTask.values()].filter((task) => task.runs > task.notMeasured).sort((a, b) => b.outputTokens - a.outputTokens || a.id.localeCompare(b.id));
+    return { tasks: listed(measured), measuredTasks: measured.length, notMeasured, withoutTask };
+  }
+
+  private stoppedRuns(window: InsightWindow, repo: string | undefined): StoppedRuns {
+    const runs = this.runsInWindow(window, repo, "r.id, r.task_id, t.title AS task_title, r.role, r.model, r.started_at, r.ended_at, r.outcome, r.stop_cause");
+    const stopped = runs.filter((run) => run.outcome === STOPPED).sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)) || String(b.id).localeCompare(String(a.id)));
+    const ended = stopped.length + runs.filter((run) => run.outcome === FINISHED).length;
+    const rows = stopped.map((run) => ({
+      runId: String(run.id),
+      taskId: run.task_id as string | null,
+      taskTitle: run.task_title as string | null,
+      role: String(run.role),
+      model: run.model as string | null,
+      startedAt: String(run.started_at),
+      durationMs: durationMs(run.started_at, run.ended_at),
+      stopCause: run.stop_cause as string | null,
+    }));
+    return { runs: listed(rows), stopped: stopped.length, ended, notMeasured: runs.length - ended };
+  }
+
+  /**
+   * The gate's refusals. A decision is in the repo of the run it names, or in the one its event
+   * names, as a push does. A person or a planner session holds no run, so this read ignores the filters.
+   */
+  private gateRefusals(window: InsightWindow, repo: string | undefined): GateRefusals {
+    const select = "SELECT g.created_at AS at, g.id, g.event, g.decision, g.reason, g.created_by FROM gate_decisions g";
+    const inRepo = `(g.run_id IN ${RUNS_IN_REPO} OR ${GATE_EVENT_REPO} = (SELECT path FROM repos WHERE id = ${CHOSEN_ID}))`;
+    const decisions = this.inWindow(window, repo, select, inRepo, "g.created_at");
+    const answered = decisions.filter((g) => g.decision !== GATE_PENDING);
+    const refusals = answered
+      .filter((g) => g.decision === GATE_DENIED)
+      .map((g): GateRefusal => ({ id: String(g.id), gate: gateOf(String(g.event)), reason: firstLine(String(g.reason ?? "")), by: shape(g).author as string | null, at: String(g.at) }))
+      .sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
+    const byReason = new Map<string, { gate: string; reason: string; count: number }>();
+    for (const { gate, reason } of refusals) {
+      const key = JSON.stringify([gate, reason]);
+      const held = byReason.get(key);
+      if (held === undefined) byReason.set(key, { gate, reason, count: 1 });
+      else held.count += 1;
+    }
+    const reasons = [...byReason.values()].sort((a, b) => b.count - a.count || a.gate.localeCompare(b.gate) || a.reason.localeCompare(b.reason));
+    const withoutRepo = repo === undefined ? 0 : this.inWindow(window, undefined, select, "", "g.created_at", [`g.decision = '${GATE_DENIED}'`, "g.run_id IS NULL", `${GATE_EVENT_REPO} IS NULL`]).length;
+    return { reasons: listed(reasons), latest: listed(refusals).rows, refused: refusals.length, decisions: answered.length, notMeasured: decisions.length - answered.length, withoutRepo };
   }
 
   /**
@@ -940,7 +1097,7 @@ export class RecordQueries {
   /** One period of a comparison: its days, its output tokens over time, and each measure's value. */
   private comparedPeriod(scope: InsightScope): { granularity: Granularity; period: ComparedPeriod; values: Record<CompareMeasureKey, ComparedValue> } {
     const tokens = this.insightTokens(scope);
-    const quality = this.insightQuality(scope);
+    const quality = this.reviewQuality(scope);
     const tools = this.insightTools(scope);
     const closed = this.insightThroughput(scope).buckets.reduce((sum, b) => sum + b.closed, 0);
     const durations = this.runsInWindow(this.insightWindow(scope), scope.repo, "r.ended_at").flatMap((run) => {

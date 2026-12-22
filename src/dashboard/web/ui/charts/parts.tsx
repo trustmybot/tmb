@@ -152,7 +152,7 @@ export function ChartTip({ tip }: { tip: Tip | null }) {
   return (
     <div
       role="tooltip"
-      className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-chip border border-(--tmb-line-strong) bg-(--tmb-popover) px-2 py-1 text-xs text-fg tabular-nums shadow-(--tmb-shadow)"
+      className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full w-max max-w-xs break-words rounded-chip border border-(--tmb-line-strong) bg-(--tmb-popover) px-2 py-1 text-xs text-fg tabular-nums shadow-(--tmb-shadow)"
       style={{ left: tip.x, top: tip.y - TOOLTIP_OFFSET }}
     >
       {tip.text}
@@ -220,10 +220,10 @@ export function ChartFrame({ children }: { children: (width: number) => ReactNod
   );
 }
 
-/** The chart's svg: an image whose label states its finding, scaled to the frame's width. */
-export function ChartSvg({ label, width, height, children }: { label: string; width: number; height: number; children: ReactNode }) {
+/** The chart's svg: an image whose label states its finding, or a group when it holds links, scaled to the frame's width. */
+export function ChartSvg({ label, width, height, role = 'img', children }: { label: string; width: number; height: number; role?: 'img' | 'group'; children: ReactNode }) {
   return (
-    <svg role="img" aria-label={label} viewBox={`0 0 ${width} ${height}`} width="100%" height={height} preserveAspectRatio="xMinYMin meet" className="block overflow-visible tabular-nums">
+    <svg role={role} aria-label={label} viewBox={`0 0 ${width} ${height}`} width="100%" height={height} preserveAspectRatio="xMinYMin meet" className="block overflow-visible tabular-nums">
       {children}
     </svg>
   );
