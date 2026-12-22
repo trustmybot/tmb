@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Actor, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { type RecordKind, applyEvent } from "../../../../src/engine/record/projections.ts";
-import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
+import { SCHEMA_STEPS, SCHEMA_VERSION, runStep } from "../../../../src/engine/record/schema.ts";
 import { Folder } from "../../../../src/syncer/index.ts";
 import { changes } from "../../syncer/sync-fixtures.ts";
 import { PLANNER, WORKER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
@@ -84,7 +84,7 @@ describe("a pull request is a pull_requests row linked to its feature branch or 
     const s = (store = result.store);
 
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 45 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(columnsOf(db, "features")).not.toContain("pr_url");
       expect(columnsOf(db, "tasks")).not.toContain("pr_url");
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
@@ -207,4 +207,39 @@ describe("a pull request is a pull_requests row linked to its feature branch or 
     new Folder(s, ".").fold(changes());
     expect(peek(pullRequestEvents)).toBe(events);
   });
+});
+
+test("failed checks retain distinct runs, attempts and commits across polls and replay", () => {
+  const s = (store = openTestStore());
+  const feature = s.createFeature(PLANNER, { name: "feat/checks", baseBranch: "dev", baseCommit: "abc1234" });
+  s.updateFeature(PLANNER, feature, { state: "pr_open", prUrl: pr(20), prHeadCommit: "abc1234" });
+  const pullRequestId = peek((db) => (db.query("SELECT id FROM pull_requests WHERE url = ?").get(pr(20)) as { id: string }).id);
+  const check = { pullRequestId, remoteRunId: "123", attempt: 1, headCommit: "abc1234", name: "build", conclusion: "failure", endedAt: at(1), url: "https://github.com/check/123" };
+  const first = s.ingestFailedPullRequestCheck({ kind: "tmb", source: "syncer" }, check);
+  const eventCount = () => peek((db) => (db.query("SELECT count(*) AS n FROM events WHERE record_kind = 'failed_pull_request_check'").get() as { n: number }).n);
+  expect(s.ingestFailedPullRequestCheck(WORKER, check)).toBe(first);
+  expect(eventCount()).toBe(1);
+  const second = s.ingestFailedPullRequestCheck(WORKER, { ...check, attempt: 2 });
+  const third = s.ingestFailedPullRequestCheck(WORKER, { ...check, headCommit: "def5678" });
+  const fourth = s.ingestFailedPullRequestCheck(WORKER, { ...check, remoteRunId: "456" });
+  expect(new Set([first, second, third, fourth]).size).toBe(4);
+  expect(s.getFailedPullRequestCheck(first)).toMatchObject({ id: first, ...check });
+  expect(s.getFailedPullRequestCheck("missing")).toBeNull();
+  expect(s.listFailedPullRequestChecks("missing")).toEqual([]);
+  expect(s.listFailedPullRequestChecks(pullRequestId).map((row) => row.id)).toEqual([first, second, third, fourth]);
+  expect(() => s.ingestFailedPullRequestCheck(WORKER, { ...check, pullRequestId: "missing" })).toThrow();
+  expect(() => s.ingestFailedPullRequestCheck(WORKER, { ...check, attempt: 0 })).toThrow();
+  expect(() => s.ingestFailedPullRequestCheck(WORKER, { ...check, conclusion: "success" })).toThrow();
+  expect(eventCount()).toBe(4);
+  const otherFeature = s.createFeature(PLANNER, { name: "feat/other-checks", baseBranch: "dev", baseCommit: "abc1234" });
+  s.updateFeature(PLANNER, otherFeature, { state: "pr_open", prUrl: pr(21) });
+  const otherId = peek((db) => (db.query("SELECT id FROM pull_requests WHERE url = ?").get(pr(21)) as { id: string }).id);
+  const otherCheck = s.ingestFailedPullRequestCheck(WORKER, { ...check, pullRequestId: otherId });
+  expect(otherCheck).not.toBe(first);
+  expect(s.listFailedPullRequestChecks(otherId).map((row) => row.id)).toEqual([otherCheck]);
+  expect(s.listFailedPullRequestChecks(pullRequestId)).toHaveLength(4);
+  const before = peek(snapshot);
+  s.rebuildProjections();
+  expect(peek(snapshot)).toEqual(before);
+  expect(s.getFailedPullRequestCheck(first)).toMatchObject(check);
 });

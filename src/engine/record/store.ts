@@ -28,6 +28,7 @@ import { type CostAmounts, costAmounts, type CostPeriod } from "./cost-amounts.t
 import { type Doc, type DocChanges, DocRepository, type NewDoc } from "./docs.ts";
 import { type EntryDetail, EventLog } from "./event-log.ts";
 import { type Extension, type ExtensionFilter, ExtensionRepository, type NewExtensionInstall } from "./extensions.ts";
+import { type FailedPullRequestCheck, FailedPullRequestCheckRepository, type NewFailedPullRequestCheck } from "./failed-pull-request-checks.ts";
 import { type Feature, type FeatureChanges, FeatureRepository, type NewFeature } from "./features.ts";
 import {
   type Comment,
@@ -64,6 +65,7 @@ export * from "./cost-amounts.ts";
 export * from "./docs.ts";
 export * from "./extensions.ts";
 export * from "./features.ts";
+export * from "./failed-pull-request-checks.ts";
 export * from "./issues.ts";
 export * from "./mirror.ts";
 export * from "./prices.ts";
@@ -86,6 +88,7 @@ export class Store {
   private readonly log: EventLog;
   // One list of undos per open transaction, the innermost last; a committed one's pass to its parent.
   private readonly rollbackUndos: (() => void)[][] = [];
+  readonly failedPullRequestChecks: FailedPullRequestCheckRepository;
   readonly issues: IssueRepository;
   readonly tasks: TaskRepository;
   readonly features: FeatureRepository;
@@ -110,6 +113,7 @@ export class Store {
   constructor(private readonly db: Database) {
     this.log = new EventLog(db);
     this.prices = new PriceRepository(this.log);
+    this.failedPullRequestChecks = new FailedPullRequestCheckRepository(this.log);
     this.issues = new IssueRepository(this.log);
     this.tasks = new TaskRepository(this.log);
     this.features = new FeatureRepository(this.log);
@@ -189,6 +193,10 @@ export class Store {
   firstEntryAt(): string | null { return this.log.firstEntryAt(); }
   outsideEvents(afterId: string, kinds: readonly RecordKind[]): StoredEvent[] { return this.log.outsideEvents(afterId, kinds); }
   newestEventId(): string | null { return this.log.newestEventId(); }
+  ingestFailedPullRequestCheck(actor: Actor, check: NewFailedPullRequestCheck): string { return this.failedPullRequestChecks.ingest(actor, check); }
+  getFailedPullRequestCheck(id: string): FailedPullRequestCheck | null { return this.failedPullRequestChecks.get(id); }
+  listFailedPullRequestChecks(pullRequestId: string): FailedPullRequestCheck[] { return this.failedPullRequestChecks.list(pullRequestId); }
+
   rebuildProjections(): void { this.log.rebuildProjections(); }
   /**
    * Runs `work` in one transaction. When it throws, the undos registered with onRollback inside it

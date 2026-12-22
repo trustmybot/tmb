@@ -26,6 +26,7 @@ export const RECORD_KINDS = [
   "remote",
   "milestone",
   "pull_request",
+  "failed_pull_request_check",
   "session",
   "issue_link",
   "doc",
@@ -204,6 +205,13 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     hasUpdatedAt: true,
     searchable: false,
     lists: { state: MILESTONE_STATES },
+  },
+  failed_pull_request_check: {
+    table: "failed_pull_request_checks",
+    columns: ["pull_request_id", "remote_run_id", "attempt", "head_commit", "name", "conclusion", "ended_at", "url"],
+    updatable: [],
+    hasUpdatedAt: false,
+    searchable: false,
   },
   pull_request: {
     table: "pull_requests",

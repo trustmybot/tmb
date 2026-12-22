@@ -502,7 +502,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 45` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 46` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -596,7 +596,7 @@ In each table an empty last cell means built. In a Planned column, "Goes" marks 
 | Column | Type | Null | Holds and constraints | Planned |
 |---|---|---|---|---|
 | `id` | TEXT | PK | A ULID |  |
-| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `session`, `issue_link`, `doc`, `extension`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
+| `record_kind` | TEXT | NOT NULL | One of `issue`, `comment`, `task`, `run`, `check_run`, `review`, `gate_decision`, `feature`, `waiver`, `review_mark`, `setting_change`, `freeze`, `feedback_report`, `import`, `role_change`, `role`, `repo`, `remote`, `milestone`, `pull_request`, `failed_pull_request_check`, `session`, `issue_link`, `doc`, `extension`, checked by the engine. Old `audit` events stay and the fold skips them. Planned: one kind per planned projection |  |
 | `record_id` | TEXT | NOT NULL |  |  |
 | `type` | TEXT | NOT NULL | `created` or `updated` |  |
 | `data` | TEXT | NOT NULL | CHECK `json_valid(data)` |  |
@@ -880,6 +880,28 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 
 - **Example.** The planner's session is on one vendor's host and the worker runs on a local model. The run's `host` and `runner` say so from its start and its `model` from its stop; the session's row does not change.
 - **Edge case.** A worker starts with `sonnet` asked for, and its host dies before any stop. Its `requested_model` is `sonnet` and its `model` stays NULL: no one reported what it ran on.
+
+#### `failed_pull_request_checks`
+
+Each `failed_pull_request_check` belongs to one pull request. Its immutable row holds the
+remote run ID, attempt, head commit, name, conclusion, end time and URL. The pull request,
+remote run ID, attempt and head commit together identify a failure. Repeated polls reuse
+the local ID without writing another event; later passing checks do not remove failures.
+The rows are rebuilt from their created events. Older records start with no rows.
+
+| Column | Type | Null | Holds and constraints | Planned |
+|---|---|---|---|---|
+| `id` | TEXT | PK | | |
+| `pull_request_id` | TEXT | NOT NULL | FK → `pull_requests.id` | |
+| `remote_run_id` | TEXT | NOT NULL | Remote run identity | |
+| `attempt` | INTEGER | NOT NULL | Positive attempt number | |
+| `head_commit` | TEXT | NOT NULL | Commit checked | |
+| `name` | TEXT | NOT NULL | Check name | |
+| `conclusion` | TEXT | NOT NULL | Remote conclusion | |
+| `ended_at` | TEXT | NOT NULL | Remote completion time | |
+| `url` | TEXT | NOT NULL | Remote check URL | |
+| `created_by` | TEXT | NOT NULL | Actor as JSON | |
+| `created_at` | TEXT | NOT NULL | Time recorded | |
 
 #### `check_runs`
 
@@ -1175,6 +1197,7 @@ It covers issues, comments, and a task's title and spec, with the task's issue i
 | `idx_issues_remote_url` | `issues` | `remote_url` | yes |
 | `idx_milestones_title` | `milestones` | `repo_id, title` | yes |
 | `idx_remotes_repo` | `remotes` | `repo_id, id` | no |
+| `idx_failed_pull_request_checks_pr` | `failed_pull_request_checks` | `pull_request_id, id` | no |
 | `idx_pull_requests_repo`, `idx_pull_requests_feature`, `idx_pull_requests_task` | `pull_requests` | the column, then `id` | no |
 | `idx_waivers_task`, `idx_waivers_feature`, `idx_waivers_commit` | `waivers` | `task_id`, `feature_id` or `commit_sha`, then `id` | no |
 | `idx_review_marks_commit` | `review_marks` | `commit_sha, id` | no |

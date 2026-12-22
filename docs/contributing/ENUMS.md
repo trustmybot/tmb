@@ -28,6 +28,7 @@ A vocabulary is owned in one of three places:
 | `feature` | `features` |
 | `run` | `runs` |
 | `check_run` | `check_runs` |
+| `failed_pull_request_check` | `failed_pull_request_checks` |
 | `review` | `reviews` |
 | `gate_decision` | `gate_decisions` |
 | `waiver` | `waivers` |
