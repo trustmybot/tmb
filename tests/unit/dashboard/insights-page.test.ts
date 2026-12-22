@@ -189,6 +189,21 @@ describe("the filters", () => {
       { value: "~none", name: "No model recorded", count: 1 },
     ]);
   });
+
+  test("each menu lists its options A to Z, case ignored and numbers in natural order, with the missing value last", () => {
+    const given: Record<string, (string | null)[]> = {
+      role: ["worker", null, "Reviewer", "planner"],
+      model: ["opus", "gpt-6.10-sol", null, "gpt-6.2-sol", "Haiku", "gpt-6.1-sol", "zeta"],
+      effort: ["medium", "high", null, "low"],
+    };
+    const read = Object.fromEntries(Object.entries(given).map(([key, values]) => [key, values.map((value, i) => ({ value, runs: 9 - i, sessions: 0 }))]));
+    const names = filters.FILTER_FIELDS.map((field: { key: string }) => filters.optionsOf(field, read).map((o: { name: string }) => o.name));
+    expect(names).toEqual([
+      ["planner", "Reviewer", "worker", "No role"],
+      ["gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.10-sol", "Haiku", "opus", "zeta", "No model recorded"],
+      ["high", "low", "medium", "No effort recorded"],
+    ]);
+  });
 });
 
 const tokens = (model: string, input: number, output: number, runs = 1, sessions = 0) => ({ model, input, output, cacheRead: 5000, cacheWrite: 1, runs, sessions });

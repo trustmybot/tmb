@@ -1,4 +1,4 @@
-/* tmb's skin over the Primer tokens: the radius family, the teal-to-green accent, glass surfaces,
+/* tmb's skin over the Primer tokens: the radius family, the teal accent, glass surfaces,
    the status tones and the fluid size, each colour as light-dark(day, night),
    so it follows the colour mode's color-scheme, auto following the system. */
 
@@ -49,7 +49,6 @@
   --tmb-pin-button: 1.75rem;
 
   --tmb-teal: light-dark(#0d9488, #2dd4bf);
-  --tmb-green: light-dark(#1a7f37, #3fb950);
   --tmb-bg: light-dark(#edf6f3, #070b10);
   --tmb-surface: light-dark(rgb(255 255 255 / 0.6), rgb(255 255 255 / 0.05));
   --tmb-surface-hover: light-dark(rgb(255 255 255 / 0.78), rgb(255 255 255 / 0.075));
@@ -70,11 +69,13 @@
   --tmb-scroll-thumb: light-dark(rgb(77 97 102 / 0.4), rgb(148 163 179 / 0.35));
   --tmb-wash:
     radial-gradient(50% 44% at 10% 0%, light-dark(rgb(45 212 191 / 0.36), rgb(45 212 191 / 0.24)), transparent 70%),
-    radial-gradient(44% 46% at 94% 6%, light-dark(rgb(63 185 80 / 0.2), rgb(63 185 80 / 0.15)), transparent 70%),
+    radial-gradient(44% 46% at 94% 6%, light-dark(rgb(45 212 191 / 0.2), rgb(45 212 191 / 0.15)), transparent 70%),
     radial-gradient(60% 48% at 50% 108%, light-dark(rgb(20 184 166 / 0.28), rgb(20 184 166 / 0.18)), transparent 70%);
 
-  --tone-ok: light-dark(#2ea043, #3fb950);
-  --tone-ok-text: light-dark(#1a7f37, #7ee787);
+  /* Success is the accent's teal, so an icon, a word or a pattern tells it from a plain quantity.
+     By day its text is that teal darkened, since the teal itself is under 4.5:1 on a card. */
+  --tone-ok: var(--tmb-teal);
+  --tone-ok-text: light-dark(color-mix(in srgb, var(--tmb-teal) 68%, black), var(--tmb-teal));
   --tone-run: light-dark(#5b5fe9, #6e79f6);
   --tone-run-text: light-dark(#3730a3, #a5b4fc);
   --tone-run-shine: light-dark(#4338ca, #f5f7ff);
@@ -133,6 +134,7 @@
   --bgColor-accent-muted: rgb(from var(--tmb-teal) r g b / 12%);
   --bgColor-accent-emphasis: var(--tmb-teal);
   --bgColor-success-emphasis: var(--tone-ok);
+  --bgColor-success-muted: rgb(from var(--tone-ok) r g b / 15%);
   --bgColor-open-emphasis: var(--tone-ok);
   --bgColor-attention-emphasis: var(--tone-warn);
   --bgColor-severe-emphasis: var(--tone-warn);
@@ -143,6 +145,8 @@
   --borderColor-emphasis: rgb(from var(--tmb-teal) r g b / 60%);
   --borderColor-accent-muted: rgb(from var(--tmb-teal) r g b / 40%);
   --borderColor-accent-emphasis: var(--tmb-teal);
+  --borderColor-success-emphasis: var(--tone-ok);
+  --borderColor-success-muted: rgb(from var(--tone-ok) r g b / 40%);
   --borderColor-danger-muted: rgb(from var(--tone-bad) r g b / 50%);
   --control-transparent-bgColor-hover: rgb(from var(--fgColor-default) r g b / 7%);
   --control-transparent-bgColor-active: rgb(from var(--fgColor-default) r g b / 10%);
@@ -158,6 +162,21 @@
   --fgColor-done: var(--tmb-teal);
   --fgColor-disabled: rgb(from var(--fgColor-muted) r g b / 75%);
   --treeViewItem-leadingVisual-iconColor-rest: var(--tmb-teal);
+
+  /* Primer's remaining greens, which no component reads today, so that one read later is the teal. */
+  --button-primary-bgColor-hover: var(--tmb-teal);
+  --button-primary-bgColor-active: var(--tmb-teal);
+  --button-primary-bgColor-disabled: rgb(from var(--tmb-teal) r g b / 40%);
+  --button-primary-borderColor-disabled: rgb(from var(--tmb-teal) r g b / 40%);
+  --button-primary-shadow-selected: inset 0 1px 0 0 rgb(from var(--tmb-teal) r g b / 30%);
+  --data-green-color-emphasis: var(--tmb-teal);
+  --data-green-color-muted: rgb(from var(--tmb-teal) r g b / 15%);
+  --data-lime-color-emphasis: var(--tmb-teal);
+  --data-lime-color-muted: rgb(from var(--tmb-teal) r g b / 15%);
+  --data-olive-color-emphasis: var(--tmb-teal);
+  --data-olive-color-muted: rgb(from var(--tmb-teal) r g b / 15%);
+  --data-pine-color-emphasis: var(--tmb-teal);
+  --data-pine-color-muted: rgb(from var(--tmb-teal) r g b / 15%);
 
   /* The code graph's palette (graphStyle.ts names it): node and group surfaces, edges, and the
      language swatches, which step down the teal as the repo cards' language bar does. */
@@ -377,13 +396,13 @@ html[data-tmb-reveal]::view-transition-new(root) {
 
   .tmb-button-primary {
     --tmb-primary-from: rgb(from var(--tmb-teal) r g b / 30%);
-    --tmb-primary-to: rgb(from var(--tmb-green) r g b / 26%);
+    --tmb-primary-to: rgb(from var(--tmb-teal) r g b / 26%);
     border-color: rgb(from var(--tmb-teal) r g b / 45%);
     background: linear-gradient(135deg, var(--tmb-primary-from), var(--tmb-primary-to)), var(--tmb-field);
   }
   .tmb-button-primary:not(:disabled):hover {
     --tmb-primary-from: rgb(from var(--tmb-teal) r g b / 40%);
-    --tmb-primary-to: rgb(from var(--tmb-green) r g b / 34%);
+    --tmb-primary-to: rgb(from var(--tmb-teal) r g b / 34%);
     border-color: rgb(from var(--tmb-teal) r g b / 65%);
   }
 
@@ -503,7 +522,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-selected,
   .tmb-dock-item[aria-current="page"] {
     --tmb-selected-from: rgb(from var(--tmb-teal) r g b / 20%);
-    --tmb-selected-to: rgb(from var(--tmb-green) r g b / 14%);
+    --tmb-selected-to: rgb(from var(--tmb-teal) r g b / 14%);
     border-color: rgb(from var(--tmb-teal) r g b / 42%);
     background: linear-gradient(135deg, var(--tmb-selected-from), var(--tmb-selected-to));
     box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.16);
@@ -761,7 +780,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     --tmb-spot-grey: light-dark(rgb(from var(--tone-neutral) r g b / 6%), rgb(from var(--tone-neutral) r g b / 8%));
     --tmb-spot-light: light-dark(rgb(from var(--tone) r g b / 9%), rgb(from var(--tone) r g b / 7%));
     --tmb-spot-mid: light-dark(rgb(from var(--tone) r g b / 13%), rgb(from var(--tone) r g b / 11%));
-    --tmb-spot-dark: light-dark(rgb(from var(--tone) r g b / 18%), rgb(from var(--tone) r g b / 16%));
+    --tmb-spot-dark: light-dark(rgb(from var(--tone) r g b / 18%), rgb(from var(--tone) r g b / 15%));
     position: absolute;
     inset: 0;
     transition: clip-path var(--tmb-spot-fade) ease-out;
@@ -980,7 +999,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
 
   .tmb-live-pulse {
-    color: var(--tmb-green);
+    color: var(--tone-ok);
     animation: tmb-pulse 2s ease-in-out infinite;
   }
 }

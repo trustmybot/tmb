@@ -77,6 +77,11 @@ function holds(row: Row, field: FilterField, chosen: readonly string[]): boolean
 export const applyFilters = (rows: readonly Row[], fields: readonly FilterField[], choice: FilterChoice, except?: string): Row[] =>
   rows.filter((row) => fields.every((f) => f.key === except || holds(row, f, choice[f.key] ?? [])));
 
+const NAMES = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+
+/** Orders a menu's options by name: A to Z, case ignored, numbers by their value, and the no-value option last. */
+export const byOptionName = (a: FacetOption, b: FacetOption) => Number(a.value === NO_VALUE) - Number(b.value === NO_VALUE) || NAMES.compare(a.name, b.name);
+
 /**
  * The values `field` offers: each one any row holds, and any chosen, with how many rows hold it
  * under the other fields' filters.

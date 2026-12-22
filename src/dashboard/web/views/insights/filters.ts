@@ -2,7 +2,7 @@
 // in the address, the reads taking the same parameters, and which cards cannot apply them.
 import { CpuIcon, PersonIcon, ZapIcon } from '@primer/octicons-react';
 import type { InsightFilterOptions, SessionsLeftOut } from '../../api/index.ts';
-import { type FacetOption, type FilterChoice, type FilterField, NO_VALUE, readChoice, valueName } from '../../shared/index.ts';
+import { byOptionName, type FacetOption, type FilterChoice, type FilterField, NO_VALUE, readChoice, valueName } from '../../shared/index.ts';
 
 const noValues = () => [];
 
@@ -28,12 +28,14 @@ export const filterWords = (filters: FilterChoice): string[] => FILTER_FIELDS.fl
 /** The address's changes that clear every filter. */
 export const clearFilterChanges = (): Record<string, null> => Object.fromEntries(FILTER_FIELDS.map((f) => [f.key, null]));
 
-/** A field's options as the menu lists them, from the read's values and how many runs and planner sessions hold each. */
+/** A field's options as the menu lists them, by name, from the read's values and how many runs and planner sessions hold each. */
 export const optionsOf = (field: FilterField, options: InsightFilterOptions | undefined): FacetOption[] =>
-  (options?.[field.key as keyof InsightFilterOptions] ?? []).map((o) => {
-    const value = o.value ?? NO_VALUE;
-    return { value, name: valueName(field, value), count: o.runs + o.sessions };
-  });
+  (options?.[field.key as keyof InsightFilterOptions] ?? [])
+    .map((o) => {
+      const value = o.value ?? NO_VALUE;
+      return { value, name: valueName(field, value), count: o.runs + o.sessions };
+    })
+    .sort(byOptionName);
 
 /**
  * What a card says when the filters in force do not reach its numbers, decided per read from the
