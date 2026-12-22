@@ -149,37 +149,50 @@ describe("the filters", () => {
   });
 });
 
-const days = (...rows: InsightTokens["days"]) => rows;
+const days = (...rows: Array<{ day: string; models: InsightTokens["days"][number]["models"]; mainModels?: InsightTokens["days"][number]["mainModels"] }>) => rows.map((d) => ({ ...d, mainModels: d.mainModels ?? [] }));
 const tokens = (model: string, input: number, output: number) => ({ model, input, output, cacheRead: 5, cacheWrite: 1 });
 
 describe("tokens per day", () => {
   test("one stacked series per model, input plus output, each day a column; the table holds every model's row", () => {
-    const read: InsightTokens = { days: days({ day: "2026-12-20", models: [tokens("opus", 100, 50), tokens("haiku", 10, 1)] }, { day: "2026-12-21", models: [] }), notMeasured: 2 };
+    const read: InsightTokens = { days: days({ day: "2026-12-20", models: [tokens("opus", 100, 50), tokens("haiku", 10, 1)] }, { day: "2026-12-21", models: [] }), notMeasured: 2, mainNotMeasured: 0, mainMeasured: 0, sessionsInScope: true };
     const m: Column & Card = map.tokensChart(read, { preset: "30" });
-    expect(m.series.map((s) => s.label)).toEqual(["opus", "haiku"]);
+    expect(m.series.map((s) => s.label)).toEqual(["Runs · opus", "Runs · haiku"]);
     expect(m.categories).toEqual([
-      { key: "2026-12-20", label: "Dec 20", values: { "model:opus": 150, "model:haiku": 11 } },
+      { key: "2026-12-20", label: "Dec 20", values: { "run:opus": 156, "run:haiku": 17 } },
       { key: "2026-12-21", label: "Dec 21", values: {} },
     ]);
     expect(m.table.rows).toEqual([
-      ["2026-12-20", "opus", 100, 50, 150],
-      ["2026-12-20", "haiku", 10, 1, 11],
+      ["2026-12-20", "Runs", "opus", 100, 50, 5, 1, 156],
+      ["2026-12-20", "Runs", "haiku", 10, 1, 5, 1, 17],
     ]);
-    expect(m.note).toBe("2 not measured");
+    expect(m.note).toBe("2 runs not measured");
     expect(m.empty).toBe(false);
-    expect(m.label).toContain("161 input and output tokens in the last 30 days, most on Dec 20");
-    expect(m.legend!.map((l) => l.value)).toEqual(["150", "11"]);
+    expect(m.label).toContain("173 tokens in the last 30 days, most on Dec 20");
+    expect(m.legend!.map((l) => l.value)).toEqual(["156", "17"]);
+  });
+
+  test("main sessions retain their role and model, with separate missing counts and scope notes", () => {
+    const read: InsightTokens = {
+      days: days({ day: "2026-12-21", models: [tokens("opus", 10, 2)], mainModels: [{ ...tokens("opus", 20, 3), role: "planner" }] }),
+      notMeasured: 2, mainNotMeasured: 1, mainMeasured: 1, sessionsInScope: false,
+    };
+    const chart: Column & Card = map.tokensChart(read, { preset: "7" });
+    expect(chart.series.map((s) => s.label)).toEqual(["Runs · opus", "Main session · planner · opus"]);
+    expect(chart.categories[0]!.values).toEqual({ "run:opus": 18, "main:planner:opus": 29 });
+    expect(chart.note).toContain("2 runs not measured 1 main sessions not measured");
+    expect(chart.note).toContain("sessions have no repo or effort");
+    expect(chart.table.rows[1]).toEqual(["2026-12-21", "Main session · planner", "opus", 20, 3, 5, 1, 29]);
   });
 
   test("past the top models the rest is one other series in the neutral grey", () => {
-    const read: InsightTokens = { days: days({ day: "2026-12-21", models: ["a", "b", "c", "d", "e"].map((model, i) => tokens(model, 100 - i, 0)) }), notMeasured: 0 };
+    const read: InsightTokens = { days: days({ day: "2026-12-21", models: ["a", "b", "c", "d", "e"].map((model, i) => tokens(model, 100 - i, 0)) }), notMeasured: 0, mainNotMeasured: 0, mainMeasured: 0, sessionsInScope: true };
     const m: Column & Card = map.tokensChart(read, { preset: "7" });
-    expect(m.series.map((s) => [s.label, s.other ?? false])).toEqual([["a", false], ["b", false], ["c", false], ["other models", true]]);
-    expect(m.categories[0]!.values).toEqual({ "model:a": 100, "model:b": 99, "model:c": 98, other: 97 + 96 });
+    expect(m.series.map((s) => [s.label, s.other ?? false])).toEqual([["Runs · a", false], ["Runs · b", false], ["Runs · c", false], ["Other run models", true]]);
+    expect(m.categories[0]!.values).toEqual({ "run:a": 106, "run:b": 105, "run:c": 104, "other-runs": 103 + 102 });
   });
 
   test("a range with no tokens is empty, with no note when nothing went unmeasured", () => {
-    const m: Card = map.tokensChart({ days: days({ day: "2026-12-21", models: [] }), notMeasured: 0 }, { preset: "7" });
+    const m: Card = map.tokensChart({ days: days({ day: "2026-12-21", models: [] }), notMeasured: 0, mainNotMeasured: 0, mainMeasured: 0, sessionsInScope: true }, { preset: "7" });
     expect(m.empty).toBe(true);
     expect(m.note).toBeUndefined();
   });
