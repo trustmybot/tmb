@@ -19,6 +19,7 @@ import {
   hasNoCommit,
   type HostRole,
   inGitWorkTree,
+  LANGUAGES,
   installPushGates,
   installsOff,
   hostsSetUp,
@@ -28,6 +29,7 @@ import {
   otherProjectInRepo,
   repoDirOf,
   sharedFoldersOf,
+  type Repo,
   type RepoPolicies,
   repoPolicyLine,
   rootCommit,
@@ -39,6 +41,8 @@ import {
   tieProgram,
   version as packageVersion,
   workingRepos,
+  type WorktreeProject,
+  worktreeProjectOf,
 } from "../../../engine/index.ts";
 import { HUMAN } from "../../program/index.ts";
 import { warnedLanguages } from "../code-languages.ts";
@@ -62,9 +66,24 @@ type Initialised = {
 /** How init ended, for its exit status: it fails while a file of tmb's the Human edited is in the way. */
 export type InitOutcome = { readonly conflicts: readonly HostFileConflict[] };
 
+/** What init says in a linked worktree that already uses a project: nothing to set up. */
+function worktreeLine({ mainCheckout, projectDir }: WorktreeProject): string {
+  const uses = projectDir === mainCheckout ? "whose tmb project it already uses" : `so it already uses the tmb project in ${projectDir}`;
+  return `This folder is a linked worktree of ${mainCheckout}, ${uses}; there is nothing to set up.`;
+}
+
 export class InitRun extends SetupRun {
+  /** The tools the code graph's build installed in this run, each once. */
+  private readonly installedTools = new Set<string>();
+
   async run(): Promise<InitOutcome> {
     const { out } = this;
+    // A linked worktree outside its project's folder already uses that project: a second init would make a second one.
+    const shared = worktreeProjectOf(this.projectDir);
+    if (shared !== null) {
+      out(worktreeLine(shared));
+      return { conflicts: [] };
+    }
     const init = await this.wire();
     this.printSettings(init.recorded);
     // Before the next steps, so they stay the last thing read.
@@ -161,15 +180,29 @@ export class InitRun extends SetupRun {
       for (const name of workingRepos(repos)) {
         const repo = this.repoOfPolicy(name, repos[name]!);
         if (hasNoCommit(repo.dir)) out(noCommitYetLine(name));
-        else await this.indexCodeGraph(repo);
+        else await this.indexNamingInstalls(repo);
       }
     } else if (hasNoCommit(projectDir)) {
       out(noCommitYetLine(null));
     } else if ((stored.base_branch ?? detectBaseBranch(projectDir)) !== null) {
       // With no base branch set, the graph is built from the one tmb detects.
-      await this.indexCodeGraph();
+      await this.indexNamingInstalls();
     }
     return { hosts, mainRole, recorded, warning, conflicts };
+  }
+
+  /**
+   * Indexes a repo's code graph, noting each tool the build installed: one the find order had no
+   * copy of before the build and has one of after it.
+   */
+  private async indexNamingInstalls(repo?: Repo): Promise<void> {
+    const places = this.options.tools?.places ?? machinePlaces();
+    if (installsOff(places.stateDir)) return this.indexCodeGraph(repo);
+    const missing = () => missingTools(LANGUAGES.map((language) => language.name), places, repo?.dir ?? this.projectDir).offers.map((offer) => offer.tool);
+    const before = missing();
+    await this.indexCodeGraph(repo);
+    const after = new Set(missing());
+    for (const tool of before) if (!after.has(tool)) this.installedTools.add(tool);
   }
 
   /**
@@ -416,6 +449,7 @@ export class InitRun extends SetupRun {
   private nameMissingTools(): void {
     const { out } = this;
     const places = this.options.tools?.places ?? machinePlaces();
+    for (const tool of this.installedTools) out(`Installed ${tool}, a language tool the code graph uses.`);
     // A language with little of the code is left to `tools` and doctor.
     const languages = warnedLanguages(this.projectDir);
     if (languages === null || languages.length === 0) return;
@@ -433,8 +467,11 @@ export class InitRun extends SetupRun {
     const off = installsOff(places.stateDir);
     const command = this.code(`${this.programName()} tools install`);
     for (const offer of offers) {
-      const fix = off ? `installs are off on this machine, so install ${offer.tool} yourself` : `run ${command} to install ${offer.tool}`;
-      for (const language of offer.languages) out(`${language}: ${offer.why}; ${falls}. ${fix[0]!.toUpperCase()}${fix.slice(1)}.`);
+      // With installs off, the reason's own advice to run `tools install` would not work: only what is missing is kept.
+      const line = off
+        ? `${offer.why.split(/[:;] /)[0]}, so its calls are resolved name-based; installs are off on this machine, so install ${offer.tool} yourself.`
+        : `${offer.why}; ${falls}. Run ${command} to install ${offer.tool}.`;
+      for (const language of offer.languages) out(`${language}: ${line}`);
     }
   }
 }

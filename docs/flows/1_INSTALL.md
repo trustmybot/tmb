@@ -101,6 +101,7 @@ The limits on each are in [ENGINE.md](../architecture/ENGINE.md).
 - **Example 2.** Claude Code is not installed. Init stops, says it needs Claude Code and changes nothing.
 - **Example 3.** Init installs git's pre-push hook; session start does not. A repo marked exempt gets none, and a hook that is another tool's is kept ([3_GIT.md](3_GIT.md)).
 - **Example 4.** A tmb file you edited is in the way. Init keeps it, writes everything else and names it in `.tmb/init-conflicts.log` with how to settle it, then exits 1. Its last line names the log; the planner reads it and asks you. The session start names the file too, while the log holds it ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
+- **Example 5.** `git worktree add ../wt` beside a set-up repo. Every command in `../wt` uses the repo's record, code graph and settings, and `init` there says so and writes nothing ([TRAJECTORY.md](../architecture/TRAJECTORY.md)).
 - **Edge case.** Run again, init replaces only what tmb wrote. It takes out what this version does not wire: role files for roles it does not have, and hooks under an event it does not use. The Human's own entries stay. Files marked as written by `tmb setup` count as tmb's. A file of tmb's that the Human edited is kept, init says so and exits 1 with the log, and the session start names it ([ENGINE.md](../architecture/ENGINE.md#a-file-tmb-wrote-at-an-update)).
 
 ## Session start

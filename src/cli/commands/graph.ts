@@ -254,7 +254,10 @@ function freshnessLine({ freshness }: GraphAnswer<object>): string {
     ...(freshness.toolChanged ? ["the language's tool or the installed packages changed"] : []),
   ].join(", and ");
   const forward =
-    freshness.broughtForwardFrom !== null
+    // "none" is the base layer's first build, as after the graph file was deleted.
+    freshness.broughtForwardFrom === "none"
+      ? " (built new)"
+      : freshness.broughtForwardFrom !== null
       ? ` (brought forward from ${freshness.broughtForwardFrom.slice(0, 12)}${why === "" ? "" : `, and rebuilt because ${why}`})`
       : why !== ""
         ? ` (rebuilt because ${why})`

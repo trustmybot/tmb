@@ -125,6 +125,31 @@ describe("tmb init and the tools a repo misses", () => {
     expect(output.join("\n")).toContain("installs are off");
   });
 
+  test("a tool the build installed is named in one line", async () => {
+    repoWith(RUST);
+    rmSync(path.join(state, "tools.json"));
+    const build = graph.buildLayer;
+    // The build's install, without a download: a copy the find order then finds.
+    const spy = spyOn(graph, "buildLayer").mockImplementation((db, repoDir, commit, layer, options) => {
+      writeFileSync(path.join(userBin, "rust-analyzer"), "#!/bin/sh\necho 'rust-analyzer 1.93.0 (abcdef0123 2026-01-05)'\n", { mode: 0o755 });
+      return build(db, repoDir, commit, layer, { ...options, installTools: false });
+    });
+    try {
+      await init();
+    } finally {
+      spy.mockRestore();
+    }
+    expect(output.filter((line) => line.startsWith("Installed "))).toEqual(["Installed rust-analyzer, a language tool the code graph uses."]);
+  });
+
+  test("with installs off, a missing tool's line is one sentence with one fix", async () => {
+    repoWith(RUST);
+    await init();
+    expect(output.filter((line) => line.startsWith("rust: "))).toEqual(["rust: rust-analyzer is missing, so its calls are resolved name-based; installs are off on this machine, so install rust-analyzer yourself."]);
+    expect(output.join("\n")).not.toContain("tools install");
+    expect(output.filter((line) => line.startsWith("Installed "))).toEqual([]);
+  });
+
   test("a language's toolchain is never offered: a Go repo with no `go` downloads nothing", async () => {
     repoWith(GO);
     await init();
