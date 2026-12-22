@@ -164,7 +164,7 @@ export { emptySettings, MARK_CONTEXT } from "./tools/handlers/index.ts";
 export { PERMISSIONS, type Permission, DEFAULT_ROLES, defaultPermissions, effectivePermissions, EVERY_ROLE, FIXED_HUMAN_PERMISSIONS, HUMAN_ROLE, isPermission, isHumanStep, mayTake, requirePermission, type RolePermissionChange, roleChangeRefusal, type RoleName } from "./gates/index.ts";
 export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerminalRefusal } from "./gates/index.ts";
 export { bareIdRefusal, createIdFactory, findBareIds } from "./platform/index.ts";
-export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, programName, programOf, programStateDir, runningName, runningProgram, runningProgramOf } from "./platform/index.ts";
+export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, programName, programOf, programOfCommand, programStateDir, runningName, runningProgram, runningProgramOf } from "./platform/index.ts";
 export { INIT_CONFLICTS_LOG_NAME, PROJECT_DIR_NAME } from "./platform/index.ts";
 export { configFileContents, configFilePath, configFileText, defaultSettings, isKnownKey, readProjectSettings, removeRetiredKey, restoreConfigFile, RETIRED_KEYS, type RetiredKey, retiredKey } from "./workspace/index.ts";
 export { closeIssuesIfDone, pendingIssueClose, featureStateAfterPullRequest, type PullRequestEnd, refreshPullRequestStates, settleFeatureByPullRequest, settleTaskByPullRequest } from "./tools/handlers/index.ts";

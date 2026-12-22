@@ -5,6 +5,7 @@ import { existsSync, rmSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { commandGroup, commandOf, gitVersionOf, hookCommandLine, hooksOf, isObject, type JsonObject, readHumanJson, tmbHookNameReader, wiredOnce, withoutHooks, writeWhole } from "../common/index.ts";
+import { programOfCommand } from "../../engine/index.ts";
 import { readCreated, recordCreated } from "./created-marker.ts";
 import { FILES, HOST_ID } from "./host.ts";
 
@@ -31,6 +32,9 @@ const HOST_WORDS = ["--host", HOST_ID] as const;
 
 /** The word that marks a hook line as the one all projects share, in the user's hooks file. */
 const SHARED_WORD = "--shared";
+
+/** The program a hook line starts with, which `hookCommandLine` quotes. */
+const QUOTED_PROGRAM = /^"([^"]*)"/;
 
 const hookNames = TMB_HOOKS.map((hook) => hook.name);
 const unsharedHookName = tmbHookNameReader(hookNames, HOST_WORDS);
@@ -152,6 +156,13 @@ export class HooksJson {
     } catch {
       return false;
     }
+  }
+
+  /** The tmb programs the file's hooks run, each once. Throws when the file cannot be read. */
+  programs(): string[] {
+    const { hooks } = this.read();
+    const commands = Object.keys(hooks).flatMap((event) => groupsOf(hooks, event).flatMap(hooksOf).map(commandOf).filter((command) => isTmbHookCommand(command)));
+    return [...new Set(commands.map((command) => programOfCommand([QUOTED_PROGRAM.exec(command as string)![1]!])))];
   }
 
   /** The hook events the file wires no hook of tmb's for. Throws when the file cannot be read. */

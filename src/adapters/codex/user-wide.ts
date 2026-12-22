@@ -4,7 +4,7 @@
 // none of it is in a repo.
 import { existsSync, realpathSync, rmSync } from "node:fs";
 import path from "node:path";
-import { projectDbPath } from "../../engine/index.ts";
+import { programOfCommand, projectDbPath } from "../../engine/index.ts";
 import { hostFolder, listed, readHumanJson, writeWhole } from "../common/index.ts";
 import type { MachineWiring } from "../host-adapter.ts";
 import { ConfigTable } from "./config-toml.ts";
@@ -84,10 +84,31 @@ export class UserWideWiring {
     }
   }
 
-  /** Whether the entry wires the project and each of tmb's hooks is there. Never throws. */
+  /** The program the tool server runs; null when it cannot be told. Never throws. */
+  private serverProgram(): string | null {
+    const command = this.config.command();
+    return command === null ? null : programOfCommand(command);
+  }
+
+  /** Whether the server or a hook runs another tmb program than `tmbCommand`'s; the same program at another path is not another. Throws when the hooks cannot be read. */
+  runsAnother(tmbCommand: readonly string[]): boolean {
+    const program = programOfCommand(tmbCommand);
+    const server = this.serverProgram();
+    return (server !== null && server !== program) || this.hooks.programs().some((other) => other !== program);
+  }
+
+  /** What to say when the server and the hooks do not all run one program; null when they do. Throws when the hooks cannot be read. */
+  private splitPrograms(): string | null {
+    const server = this.serverProgram();
+    const hooks = this.hooks.programs();
+    if (new Set([...(server === null ? [] : [server]), ...hooks]).size <= 1) return null;
+    return `${this.config.file} runs ${server ?? "no program tmb can read"} and tmb's hooks in ${this.hooks.file} run ${listed(hooks)}; init with the program you want sets both, for every project that uses them`;
+  }
+
+  /** Whether the entry wires the project, each of tmb's hooks is there, and the server and the hooks run one program. Never throws. */
   wiresFully(projectDir: string): boolean {
     try {
-      return this.wires(projectDir) && this.hooks.missing().length === 0;
+      return this.wires(projectDir) && this.hooks.missing().length === 0 && this.splitPrograms() === null;
     } catch {
       return false;
     }
@@ -174,9 +195,11 @@ export class UserWideWiring {
       const { config, hooks } = this;
       config.check();
       const missing = hooks.missing();
+      const split = this.splitPrograms();
       return [
         ...(config.registers() ? [] : [`${config.file} does not register the tmb tool server`]),
         ...(missing.length === 0 ? [] : [`${hooks.file} does not wire ${hooksNamed(missing)} of tmb's`]),
+        ...(split === null ? [] : [split]),
       ];
     } catch (error) {
       return [error instanceof Error ? error.message : String(error)];

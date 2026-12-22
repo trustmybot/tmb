@@ -119,7 +119,7 @@ export interface HostAdapter {
   setup(projectDir: string, tmbCommand: readonly string[], roles?: readonly SubagentRole[]): string[];
   /**
    * Brings the project's wiring to this tmb where it already is, as the automatic refresh does: it moves
-   * none of it, and wires no project that is not wired. Absent when the refresh may do all that setup does.
+   * none of it, wires no project that is not wired, and leaves an entry projects share to the program it names. Absent when the refresh may do all that setup does.
    */
   refresh?(projectDir: string, tmbCommand: readonly string[]): string[];
   /** Whether the wiring of a project set up for this host is missing or not where setup puts it, so a plain init sets it up again. Never throws. */
@@ -190,6 +190,8 @@ export interface HostAdapter {
    * when the host's files wire no tmb here, or cannot be read. Never throws.
    */
   wiredCommand?(projectDir: string): string[] | null;
+  /** Whether that command is in an entry other projects share, which an init in any of them changes. Absent when the host has none. Never throws. */
+  sharesWiring?(projectDir: string): boolean;
   /**
    * The files tmb's wiring wrote for the host in the project, paths from the project folder with `/`
    * between their parts, such as tmb's agent files; none when it wrote none. A reviewer's folder is

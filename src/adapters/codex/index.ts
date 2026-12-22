@@ -105,7 +105,8 @@ export class CodexAdapter implements HostAdapter {
 
   /**
    * As setup, but moves nothing: wiring in the project's own files stays there. Codex runs no hook the
-   * Human has not reviewed, so hooks moved with no one watching would leave tmb's gates off, unsaid.
+   * Human has not reviewed, so hooks moved with no one watching would leave tmb's gates off, unsaid. For the same reason it
+   * leaves the user-wide entry alone when another program is named there.
    */
   refresh(projectDir: string, tmbCommand: readonly string[]): string[] {
     const { userWide, toolServer, hooksFile } = this.parts;
@@ -123,7 +124,8 @@ export class CodexAdapter implements HostAdapter {
       if (hooks.hooksAdded.length === 0) lines.push(`${file} already wires tmb's hooks; nothing to add.`);
       else lines.push(hooks.created ? `Created ${file} with ${hooksNamed(hooks.hooksAdded)}.` : `Added ${hooksNamed(hooks.hooksAdded)} to ${file}.`);
     } else if (userWide.lists(projectDir) && userWide.wires(projectDir)) {
-      lines.push(...userWide.register(projectDir, tmbCommand));
+      if (userWide.runsAnother(tmbCommand)) lines.push(`Codex's entry in ${userWide.folder()}, which projects share, runs another tmb program, and only init changes that; nothing to change.`);
+      else lines.push(...userWide.register(projectDir, tmbCommand));
     }
     lines.push(...this.writeProjectFiles(projectDir, roles));
     return lines;
@@ -135,7 +137,7 @@ export class CodexAdapter implements HostAdapter {
     return !userWide.isInside(projectDir) && (toolServer.registers(projectDir) || hooksFile.wiresTmb(projectDir));
   }
 
-  /** A project not on the user-wide entry, or on one that lacks a hook of tmb's, or with wiring in its own files too, is set up again by a plain init. */
+  /** A project not on the user-wide entry, or on one that lacks a hook of tmb's or runs two programs, or with wiring in its own files too, is set up again by a plain init. */
   needsSetup(projectDir: string): boolean {
     return !this.parts.userWide.wiresFully(projectDir) || this.wiredInProject(projectDir);
   }
@@ -291,11 +293,19 @@ export class CodexAdapter implements HostAdapter {
     ];
   }
 
+  /** The command of the project's own files; null when they wire none, or are the user's. */
+  private ownCommand(projectDir: string): string[] | null {
+    const { userWide, toolServer } = this.parts;
+    return userWide.isInside(projectDir) ? null : toolServer.wiredCommand(projectDir);
+  }
+
   /** The command of the project's own files, else of the user-wide entry when its list names the project. */
   wiredCommand(projectDir: string): string[] | null {
-    const { userWide, toolServer } = this.parts;
-    const own = userWide.isInside(projectDir) ? null : toolServer.wiredCommand(projectDir);
-    return own ?? userWide.wiredCommand(projectDir);
+    return this.ownCommand(projectDir) ?? this.parts.userWide.wiredCommand(projectDir);
+  }
+
+  sharesWiring(projectDir: string): boolean {
+    return this.ownCommand(projectDir) === null && this.parts.userWide.wires(projectDir);
   }
 
   /** Codex names the session of each tool call in its `_meta.sessionId`, the same id its hooks give as session_id. */

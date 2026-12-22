@@ -48,7 +48,7 @@ An unattended first contact stores the base branch, the checks, the shared folde
 
 - **Example 1.** Every printed command names the running program. A project set up by `tmb-dev` is told to run `tmb-dev init`.
 - **Example 2.** A test builds tmb as `tmb-dev` and fails on any printed `tmb <command>`.
-- **Edge case 3.** Running another program's `init` moves the project, in either direction, whenever that program can read the record. The record keeps every move. On Codex it moves every project on the shared entry ([ENGINE.md](../architecture/ENGINE.md#one-program-one-build-one-engine)).
+- **Edge case 3.** Running another program's `init` moves the project, in either direction, whenever that program can read the record. The record keeps every move. It also changes the program Codex runs in every project on the shared entry ([ENGINE.md](../architecture/ENGINE.md#one-program-one-build-one-engine)).
 
 **Releases are plain downloads** from one public repo, separate from the source repo. What publishes each channel is in [RELEASE.md](../contributing/RELEASE.md).
 
@@ -207,7 +207,7 @@ Every tmb call there runs the installed build from the moment it is installed: H
 - **Example 3.** A Codex project an earlier tmb wired in its own `.codex/` files is refreshed there, in place. Only `tmb init` moves it to the shared entry ([ADAPTERS.md](../architecture/ADAPTERS.md#where-codex-finds-the-tool-server-and-the-hooks)).
 - **Example 4.** The record keeps each refresh as a change of the program tie: the program, from which version to which, and what changed.
 - **Edge case 1.** A task is in progress, with a live run or not. The refresh does not wait for it (see "Hot update").
-- **Edge case 2.** The project's wiring calls another channel's program. The refresh does not run: moving a project stays the Human's `init`. On Codex that may be an init in another project on the shared entry: the wiring then calls the new program, so the refresh runs and its line names both programs ([ENGINE.md](../architecture/ENGINE.md#one-program-one-build-one-engine)).
+- **Edge case 2.** The project's wiring calls another channel's program. The refresh does not run: moving a project stays the Human's `init`. For a project whose only host is Codex, that may be an init in another project on the shared entry: the wiring then calls the new program, so the refresh runs and its line names both programs. A refresh never changes the program that entry names ([ENGINE.md](../architecture/ENGINE.md#one-program-one-build-one-engine)).
 - **Edge case 3.** A refresh fails. It never stops the session: the line says what failed and names `init`.
 
 ### Switch channels
@@ -215,7 +215,7 @@ Every tmb call there runs the installed build from the moment it is installed: H
 **To switch, install the other channel's program and run its `init` in the project.**
 
 - **Example.** The record is per project, so the data carries over.
-- **Edge case.** Projects on Codex's shared entry switch together ([ENGINE.md](../architecture/ENGINE.md#one-program-one-build-one-engine)).
+- **Edge case.** Codex switches in every project on its shared entry, not only in this one ([ENGINE.md](../architecture/ENGINE.md#one-program-one-build-one-engine)).
 
 ## Uninstall
 

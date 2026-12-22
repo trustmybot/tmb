@@ -42,7 +42,7 @@ On Windows, set `$env:TMB_CHANNEL` or `$env:TMB_INSTALL_VERSION` before running 
 
 The examples on this page say `tmb`; use the name of the program you installed.
 
-- **A project runs the program that initialised it.** Its hooks, its tool server and git's push hook call that program, so a project initialised with `tmb-dev` always runs dev. To move a project to another program, run that program's `init` in it. Projects that share tmb's one Codex entry move together: the last `init` in any of them sets the program for all ([ENGINE.md](../architecture/ENGINE.md#one-program-one-build-one-engine)).
+- **A project runs the program that initialised it.** Its hooks, its tool server and git's push hook call that program, so a project initialised with `tmb-dev` always runs dev. To move a project to another program, run that program's `init` in it. Codex is the exception: projects share one entry, and the last `init` in any of them sets the program Codex runs in all of them. A project that also uses Claude Code keeps its own program there, and `tmb doctor` says when the two differ ([ENGINE.md](../architecture/ENGINE.md#one-program-one-build-one-engine)).
 - **A program refuses a project whose record a newer tmb has reshaped,** and names the program that did. Run that one there, or update this program with its `update` command; a program pinned to one release names the installer command instead. A session still on an older build when a newer one reshapes the record writes nothing: its call is refused with the same words and "call the tool again", and the session moves to the installed build at its next tool call.
 - **A `tmb` whose version names dev or rc keeps following that channel.** The installer points it out when it installs the channel's own name.
 
@@ -258,6 +258,7 @@ For more information, try 'tmb --help'.
 |---|---|
 | The record: readable, its shape's version, and which program wrote it | Repairs a damaged record on your yes, keeping the damaged file beside it; for a newer shape, the program to use |
 | The host files and git's pre-push hook match what this tmb wires | `tmb init` |
+| Each host runs the program the project is tied to; Codex may not, as projects share its entry | `init` with the program you want, which sets Codex's for every project on that entry |
 | A project folder that is not a git repo and holds repos the record does not name: the push gate is off there, the repos are not set and no code graph can be built | `tmb init`, run again in the project folder |
 | The program the project is tied to, and any running session that keeps it on an older build | Shown only |
 | Empty settings, and the branching strategy not set | Ask the planner, or edit `.tmb/config.toml` |
