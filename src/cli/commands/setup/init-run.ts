@@ -470,7 +470,7 @@ export class InitRun extends SetupRun {
       // With installs off, the reason's own advice to run `tools install` would not work: only what is missing is kept.
       const line = off
         ? `${offer.why.split(/[:;] /)[0]}, so its calls are resolved name-based; installs are off on this machine, so install ${offer.tool} yourself.`
-        : `${offer.why}; ${falls}. Run ${command} to install ${offer.tool}.`;
+        : `${offer.why.split("; ").filter((part) => !part.includes("tools install`")).join("; ")}; ${falls}. Run ${command} to install ${offer.tool}.`;
       for (const language of offer.languages) out(`${language}: ${line}`);
     }
   }

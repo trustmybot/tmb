@@ -171,6 +171,32 @@ describe("tmb init and the tools a repo misses", () => {
     expect(lines("go")[0]).toContain("Install go's own toolchain");
   });
 
+  test.each([
+    ["not installed yet", null],
+    ["whose install failed", "rust-analyzer is missing: the build's install failed: it could not be downloaded; `tmb tools install` installs it"],
+  ])("with installs on, the line for a tool %s gives the `tools install` advice once", async (_, why) => {
+    repoWith(RUST);
+    writeFileSync(path.join(state, "tools.json"), JSON.stringify({ install: true }));
+    const build = graph.buildLayer;
+    const missing = graph.missingTools;
+    // The build's install is left out, so the test downloads nothing.
+    const built = spyOn(graph, "buildLayer").mockImplementation((db, repoDir, commit, layer, options) => build(db, repoDir, commit, layer, { ...options, installTools: false }));
+    const offered = spyOn(graph, "missingTools").mockImplementation((...args) => {
+      const real = missing(...args);
+      return why === null ? real : { ...real, offers: real.offers.map((offer) => ({ ...offer, why })) };
+    });
+    try {
+      await init();
+    } finally {
+      built.mockRestore();
+      offered.mockRestore();
+    }
+    const [line, ...rest] = output.filter((each) => each.startsWith("rust: "));
+    expect(rest).toEqual([]);
+    expect(line?.match(/tools install/g)).toHaveLength(1);
+    if (why !== null) expect(line).toContain("the build's install failed: it could not be downloaded; ");
+  });
+
   test("a language's own toolchain line does not repeat the 'installs no language' clause", async () => {
     repoWith(GO);
     await init();

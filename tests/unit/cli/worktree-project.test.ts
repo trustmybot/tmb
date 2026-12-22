@@ -112,6 +112,63 @@ describe("a linked worktree beside a set-up repo", () => {
   });
 });
 
+describe("the commands that open the record from a linked worktree", () => {
+  test("`index`, `config` and `tools` act on the main folder's project, and index the base branch, not the worktree", () => {
+    const repo = repoAt(path.join(scratch, "repo"));
+    expect(tmb(repo, "init", "--host", "claude-code").status).toBe(0);
+    const wt = worktreeOf(repo);
+    writeFileSync(path.join(wt, "b.ts"), "export function onlyInWorktree() {}\n");
+    run(wt, "git", "add", "-A");
+    run(wt, "git", "commit", "-q", "-m", "side");
+    const base = run(repo, "git", "rev-parse", "main").stdout.trim();
+
+    const indexed = tmb(wt, "index");
+    expect(indexed.stderr).toBe("");
+    expect(indexed.stdout).toContain(`main at ${base.slice(0, 12)}: 1 files`);
+    expect(tmb(wt, "graph", "symbol", "onlyInWorktree").stdout).not.toContain("b.ts");
+
+    const config = tmb(wt, "config");
+    expect(config.status).toBe(0);
+    expect(config.stdout).toBe(tmb(repo, "config").stdout);
+
+    const listed = tmb(wt, "tools");
+    expect(listed.status).toBe(0);
+    expect(listed.stdout).toBe(tmb(repo, "tools").stdout);
+    expect(listed.stdout).toContain("typescript");
+
+    // Installs are off on this machine, so nothing is downloaded: the languages are still the project's.
+    expect(tmb(wt, "tools", "install").stderr).not.toContain("no indexed code");
+    expect(existsSync(path.join(wt, ".tmb"))).toBe(false);
+  });
+
+  test("in no project, `tools install <language>` still works and `tools` says there is no record", () => {
+    const plain = path.join(scratch, "plain");
+    mkdirSync(plain);
+    expect(tmb(plain, "tools", "install", "bash").status).toBe(0);
+    expect(tmb(plain, "tools").stderr).toContain(`no tmb record in ${plain}`);
+  });
+});
+
+describe("a linked worktree of a repo whose project is in a subfolder", () => {
+  test("the commands find that project from the same subfolder of the worktree", () => {
+    const repo = repoAt(path.join(scratch, "repo"));
+    const app = path.join(repo, "packages", "app");
+    mkdirSync(app, { recursive: true });
+    writeFileSync(path.join(app, "c.ts"), "export function packaged() {}\n");
+    run(repo, "git", "add", "-A");
+    run(repo, "git", "commit", "-q", "-m", "app");
+    expect(tmb(app, "init", "--host", "claude-code").status).toBe(0);
+    const inWt = path.join(worktreeOf(repo), "packages", "app");
+
+    const found = tmb(inWt, "graph", "symbol", "packaged");
+    expect(found.stderr).toBe("");
+    expect(found.stdout).toContain("c.ts");
+    for (const command of ["index", "config", "tools"]) expect(tmb(inWt, command).status).toBe(0);
+    expect(tmb(inWt, "init").stdout).toBe(`This folder is a linked worktree of ${repo}, so it already uses the tmb project in ${app}; there is nothing to set up.\n`);
+    expect(existsSync(path.join(inWt, ".tmb"))).toBe(false);
+  });
+});
+
 describe("a linked worktree of a repo inside a workspace", () => {
   test("a lookup reads that repo without naming it, and init names the workspace", () => {
     const workspace = path.join(scratch, "ws");

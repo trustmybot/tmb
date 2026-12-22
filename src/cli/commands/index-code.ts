@@ -1,5 +1,5 @@
 // `tmb index`: index the base branch into the code graph now.
-import { BASE_LAYER, HandlerError, hasNoCommit, indexProject, type LanguageCount, languageCounts, layerRow, LeftToNewerReader, noteOfCounted, notReadSummary, openGraphDb, openProjectStore, repoOfRow, runningName, workingRepos, workspaceRepos } from "../../engine/index.ts";
+import { BASE_LAYER, HandlerError, hasNoCommit, indexProject, type LanguageCount, languageCounts, layerRow, LeftToNewerReader, noteOfCounted, notReadSummary, openGraphDb, openProjectStore, projectRootOf, repoOfRow, runningName, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import { listed, ParsedCommand, parseWithJson, UsageError } from "../program/index.ts";
 import type { ProjectContext } from "./config.ts";
 import { callCountsText } from "./graph.ts";
@@ -30,7 +30,7 @@ export class IndexCommand extends ParsedCommand<IndexOptions> {
   }
 
   protected async execute({ rebuild, json }: IndexOptions): Promise<number> {
-    const projectDir = this.context.cwd();
+    const projectDir = projectRootOf(this.context.cwd());
     const { output } = this.context;
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) {

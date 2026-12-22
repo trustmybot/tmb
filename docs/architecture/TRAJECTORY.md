@@ -411,7 +411,7 @@ The file sits inside the project's folder and is left out of git. The engine cre
 | Readable | Decides normally | Run normally |
 | Unreadable, empty, or made by a newer tmb | Denies, naming the cause, and for a newer one the version that wrote it | None runs. `tmb doctor` still runs and reads the record read-only |
 
-- **The nearest record wins.** A tmb call looks in its folder, then in each folder above it. A session that moved into a subfolder still finds its project. With none found, a linked git worktree uses the project at or above its main checkout, so it never gets a record or a code graph of its own, and `init` there says so and changes nothing. Any other folder is its own project.
+- **The nearest record wins.** A tmb call looks in its folder, then in each folder above it. A session that moved into a subfolder still finds its project. With none found, a linked git worktree uses the project at the same path in its main checkout, or above that path, so a project in a subfolder of its repo is found too and the worktree never gets a record or a code graph of its own, and `init` there says so and changes nothing. Any other folder is its own project.
   - **Edge case 1.** A `.tmb` folder with no database in it is passed over.
   - **Edge case 2.** A second record above or below the project is listed by the health check, never merged.
 - **A denied gate still lets the agent look.** Reading files and running shell commands go on, because tmb watches neither, so the agent can see what is wrong and tell the Human.

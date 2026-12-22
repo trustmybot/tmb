@@ -1,5 +1,5 @@
 // `tmb tools`: list each language's tool and whose copy the code graph would use, or install one.
-import { installsTool, installTool, type InstallOptions, languageNamed, machinePlaces, missingTools, openProjectStore, runningName, toolLine, type ToolRow, toolRows, workingRepos, workspaceRepos } from "../../engine/index.ts";
+import { installsTool, installTool, type InstallOptions, languageNamed, machinePlaces, missingTools, openProjectStore, projectRootOf, runningName, toolLine, type ToolRow, toolRows, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import { listed, type Output, ParsedCommand, parseWithJson, UsageError, writeUsageError } from "../program/index.ts";
 import { indexedLanguages, projectLanguages } from "./code-languages.ts";
 import type { ProjectContext } from "./config.ts";
@@ -49,7 +49,7 @@ export class ToolsCommand extends ParsedCommand<ToolsOptions> {
   }
 
   private list(json: boolean): number {
-    const projectDir = this.context.cwd();
+    const projectDir = projectRootOf(this.context.cwd());
     const { output } = this.context;
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) {
@@ -102,7 +102,7 @@ export class ToolsCommand extends ParsedCommand<ToolsOptions> {
       }
       languages = [named];
     } else {
-      const indexed = projectLanguages(this.context.cwd());
+      const indexed = projectLanguages(projectRootOf(this.context.cwd()));
       if (indexed === null) {
         output.err(`tmb: no indexed code here to read the languages of; run \`${program} index\`, or name a language: \`${program} tools install <language>\``);
         return 1;

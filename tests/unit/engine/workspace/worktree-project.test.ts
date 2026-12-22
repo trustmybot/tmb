@@ -83,6 +83,39 @@ describe("a linked worktree outside its project's folder", () => {
     expect(worktreeProjectOf(wt)).toEqual({ mainCheckout: repo, projectDir: workspace });
   });
 
+  test("of a project in a subfolder of its repo, finds it from the same path in the worktree and below it", () => {
+    const repo = repoAt(path.join(scratch, "repo"));
+    const app = path.join(repo, "packages", "app");
+    record(app);
+    const wt = worktreeOf(repo, path.join(scratch, "wt"));
+    const inWt = path.join(wt, "packages", "app");
+    mkdirSync(path.join(inWt, "src"), { recursive: true });
+    expect(projectRootOf(inWt)).toBe(app);
+    expect(projectRootOf(path.join(inWt, "src"))).toBe(app);
+    expect(worktreeProjectOf(inWt)).toEqual({ mainCheckout: repo, projectDir: app });
+  });
+
+  test("searches the path and its parents only, so a project in another subfolder is not found", () => {
+    const repo = repoAt(path.join(scratch, "repo"));
+    record(path.join(repo, "packages", "app"));
+    const wt = worktreeOf(repo, path.join(scratch, "wt"));
+    const other = path.join(wt, "packages", "other");
+    mkdirSync(other, { recursive: true });
+    expect(projectRootOf(wt)).toBe(wt);
+    expect(projectRootOf(other)).toBe(other);
+  });
+
+  test("passes over a path the main checkout lacks, or holds as a file", () => {
+    const repo = repoAt(path.join(scratch, "repo"));
+    record(repo);
+    writeFileSync(path.join(repo, "docs"), "a file here, a folder in the worktree\n");
+    const wt = worktreeOf(repo, path.join(scratch, "wt"));
+    for (const folder of ["docs/deep", "new/deep"]) {
+      mkdirSync(path.join(wt, folder), { recursive: true });
+      expect(projectRootOf(path.join(wt, folder))).toBe(repo);
+    }
+  });
+
   test("keeps a record of its own, or of a folder above it, over the main checkout's", () => {
     const repo = repoAt(path.join(scratch, "repo"));
     record(repo);

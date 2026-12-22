@@ -16,8 +16,14 @@ function isFile(file: string): boolean {
   return statSync(file, { throwIfNoEntry: false })?.isFile() ?? false;
 }
 
+// False too for a path through a file, which stat throws on: a worktree's folder may be a file in the main checkout.
 function isDirectory(dir: string): boolean {
-  return statSync(dir, { throwIfNoEntry: false })?.isDirectory() ?? false;
+  try {
+    return statSync(dir, { throwIfNoEntry: false })?.isDirectory() ?? false;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOTDIR") return false;
+    throw error;
+  }
 }
 
 // The project folder is checked first: stat throws ENOTDIR on a path through a file of that name.
@@ -34,17 +40,17 @@ function recordAtOrAbove(from: string): string | null {
 }
 
 /**
- * The main checkout of the linked worktree `from` is in, or null when it is in none. Git is asked
- * only where the nearest `.git` is a file, as in a linked worktree; a main checkout's is a folder.
- * A submodule's `.git` is a file too, and its common folder is no `.git`, so it gives null.
+ * The linked worktree `from` is in: its top folder and its main checkout; null when it is in none.
+ * Git is asked only where the nearest `.git` is a file, as in a linked worktree; a main checkout's
+ * is a folder. A submodule's `.git` is a file too, and its common folder is no `.git`, so it gives null.
  */
-function mainCheckoutOf(from: string): string | null {
+function linkedWorktreeOf(from: string): { top: string; mainCheckout: string } | null {
   for (let dir = from; ; dir = path.dirname(dir)) {
     const dotGit = statSync(path.join(dir, ".git"), { throwIfNoEntry: false });
     if (dotGit !== undefined) {
       if (!dotGit.isFile()) return null;
       const common = runGit(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-      return common.ok && path.basename(common.stdout) === ".git" ? path.dirname(common.stdout) : null;
+      return common.ok && path.basename(common.stdout) === ".git" ? { top: dir, mainCheckout: path.dirname(common.stdout) } : null;
     }
     if (path.dirname(dir) === dir) return null;
   }
@@ -55,8 +61,9 @@ export type WorktreeProject = { mainCheckout: string; projectDir: string };
 
 /**
  * The project a linked worktree uses when neither `start` nor a folder above it holds a record: the
- * one at or above the worktree's main checkout, so a repo in a workspace finds the workspace's.
- * Null when there is none, when a record is at or above `start`, or in a test run.
+ * nearest one at `start`'s path inside the worktree, taken in the main checkout, or above it. So a
+ * project in a subfolder of its repo is found from the same subfolder, and a repo in a workspace
+ * finds the workspace's. No other folder is searched. Null when there is none, when a record is at or above `start`, or in a test run.
  */
 export function worktreeProjectOf(start: string): WorktreeProject | null {
   const from = path.resolve(start);
@@ -65,16 +72,17 @@ export function worktreeProjectOf(start: string): WorktreeProject | null {
 }
 
 function projectOfMainCheckout(from: string): WorktreeProject | null {
-  const mainCheckout = mainCheckoutOf(from);
-  const projectDir = mainCheckout === null ? null : recordAtOrAbove(mainCheckout);
-  return mainCheckout === null || projectDir === null ? null : { mainCheckout, projectDir };
+  const worktree = linkedWorktreeOf(from);
+  if (worktree === null) return null;
+  const projectDir = recordAtOrAbove(path.join(worktree.mainCheckout, path.relative(worktree.top, from)));
+  return projectDir === null ? null : { mainCheckout: worktree.mainCheckout, projectDir };
 }
 
 /**
  * The project a folder belongs to: the nearest of it and its parents that holds a record,
  * so a session that moved into a subfolder still finds it. A stray project folder with no
- * database in it is passed over. With none found, a linked worktree belongs to the project of its
- * main checkout; any other folder is its own, and has no record. In a test run (TMB_TEST=1) only
+ * database in it is passed over. With none found, a linked worktree belongs to the project its
+ * main checkout holds for it (worktreeProjectOf); any other folder is its own, and has no record. In a test run (TMB_TEST=1) only
  * the folder itself is looked at, so a test's folder inside a real project never reaches that
  * project's record.
  */

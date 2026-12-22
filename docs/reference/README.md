@@ -99,7 +99,7 @@ At the first session the planner fills the settings init left empty ([Onboarding
 `tmb init` asks nothing and never waits for input, on a terminal or not.
 
 - **It looks for Claude Code.** Without it, init stops, says it needs Claude Code and changes nothing.
-- **In a linked git worktree outside its project's folder there is nothing to set up.** It says that the folder is a linked worktree whose project it already uses, naming the main checkout, changes nothing and exits 0. Every other command there already acts on that project.
+- **In a linked git worktree outside its project's folder there is nothing to set up.** It says that the folder is a linked worktree whose project it already uses, naming the main checkout, changes nothing and exits 0. Every other command there already acts on that project. In a repo whose project sits in a subfolder, this holds in that subfolder of the worktree and below it.
 - **It wires tmb into Claude Code** ([Settings](#settings) lists what it writes) and records the host and its role in `host_roles`. It sets no other setting: a setting stored before is kept, and the rest stay empty.
 - **It takes three flags:**
 
