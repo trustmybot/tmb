@@ -6,12 +6,19 @@ import { installedAgentOf } from "./extensions.ts";
 import { type StopCause, type UsageSource, ValueError } from "./values.ts";
 
 /** Tokens one model used in a run, as the host reported them; never money (trustmybot/tmb#133). */
-export type ModelUsage = { model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number };
+export type ModelUsage = { model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; firstUsedAt?: string; lastUsedAt?: string };
 const USAGE_COUNTS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
 /** The flat cost the plugin migration wrote, by the ModelUsage count each key holds. */
 const FLAT_COUNTS = { tokens_in: "inputTokens", tokens_out: "outputTokens", cache_read_tokens: "cacheReadTokens", cache_creation_tokens: "cacheWriteTokens" } as const;
 
 const isCount = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+
+function usageTimes(value: Record<string, unknown>): { firstUsedAt?: string; lastUsedAt?: string } {
+  return {
+    ...(typeof value.firstUsedAt === "string" ? { firstUsedAt: value.firstUsedAt } : {}),
+    ...(typeof value.lastUsedAt === "string" ? { lastUsedAt: value.lastUsedAt } : {}),
+  };
+}
 
 /**
  * A stored run or session cost, as its JSON text or parsed, read as tokens per model: the v25 shape,
@@ -30,7 +37,7 @@ export function runCostOf(value: unknown): ModelUsage[] | null {
   }
   if (Array.isArray(cost)) {
     const valid = cost.every((entry) => typeof entry === "object" && entry !== null && typeof entry.model === "string" && USAGE_COUNTS.every((key) => isCount(entry[key])));
-    return valid ? cost.map((entry) => ({ model: entry.model, inputTokens: entry.inputTokens, outputTokens: entry.outputTokens, cacheReadTokens: entry.cacheReadTokens, cacheWriteTokens: entry.cacheWriteTokens })) : null;
+    return valid ? cost.map((entry) => ({ model: entry.model, inputTokens: entry.inputTokens, outputTokens: entry.outputTokens, cacheReadTokens: entry.cacheReadTokens, cacheWriteTokens: entry.cacheWriteTokens, ...usageTimes(entry) })) : null;
   }
   if (typeof cost !== "object" || cost === null) return null;
   const flat = cost as Record<string, unknown>;
@@ -200,7 +207,7 @@ function toRun(row: RunRow): Run {
     startedAt: row.started_at,
     endedAt: row.ended_at,
     outcome: row.outcome,
-    cost: row.cost === null ? null : (JSON.parse(row.cost) as ModelUsage[]),
+    cost: row.cost === null ? null : (runCostOf(row.cost) as ModelUsage[]),
     host: row.host,
     effort: row.effort,
     resumedFrom: row.resumed_from,

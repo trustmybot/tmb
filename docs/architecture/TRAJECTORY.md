@@ -302,7 +302,7 @@ stateDiagram-v2
 - **The planner's own turns are not a run.** They belong to the session record ([§8](#8-a-session-holds-the-runs)).
 - **A reviewer that is a host's main agent** gets a run when its session starts, and a new one when it calls `feature_brief` after giving a verdict, so each verdict it records has a run.
 
-**Cost is tokens, per model:** input, output, cache read and cache write, given by the host's adapter.
+**Cost is tokens, per model:** input, output, cache read and cache write, given by the host's adapter. When the host log provides timestamps, each model also carries its first and last usage times. Older costs may omit them. Claude Code counts each assistant message ID once and excludes synthetic messages.
 
 - **Edge case 2.** A run whose usage cannot be read has no cost, and that is not an error.
 - **tmb records no price.** Prices change, and a subscription has none per run.

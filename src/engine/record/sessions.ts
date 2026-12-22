@@ -3,7 +3,7 @@
 // of an ended session clears its end, so the row stays one across a compaction and a resume.
 import { newId, version } from "../platform/index.ts";
 import type { Actor } from "./actor.ts";
-import type { ModelUsage } from "./runs.ts";
+import { type ModelUsage, runCostOf } from "./runs.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 
 /** A session to open: the host, the host's own id for it, the role its main agent takes, and the session that started it. */
@@ -49,7 +49,7 @@ function toSession(row: SessionRow): Session {
     parentId: row.parent_id,
     startedAt: row.started_at,
     endedAt: row.ended_at,
-    cost: row.cost === null ? null : (JSON.parse(row.cost) as ModelUsage[]),
+    cost: runCostOf(row.cost),
     tmbVersion: row.tmb_version,
     createdBy: actorOf(row.created_by),
     createdAt: row.created_at,
