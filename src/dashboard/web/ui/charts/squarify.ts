@@ -1,4 +1,4 @@
-// The folder treemap's layout, ported from the TMB plugin's Project Map.
+// The layout of every treemap, ported from the TMB plugin's Project Map.
 // Squarified treemap layout after d3-hierarchy's treemapSquarify (github.com/d3/d3-hierarchy, ISC):
 // rows are filled greedily while the worst aspect ratio improves against the golden ratio.
 

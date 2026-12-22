@@ -11,12 +11,15 @@ export const SECTION_PARAM = 'section';
 /** The address's and the reads' name for what a chart over time draws a column for. */
 export const GRANULARITY_PARAM = 'by';
 
+/** The address's and the work mix read's name for the group of labels the tokens are split by. */
+export const LABEL_GROUP_PARAM = 'label_group';
+
 export const GRANULARITY_CHOICES: readonly { value: Granularity; label: string }[] = [
   { value: 'week', label: 'Week' },
   { value: 'day', label: 'Day' },
 ];
 
-export type InsightName = 'tokens' | 'time' | 'quality' | 'flow' | 'throughput' | 'tools' | 'outcomes' | 'checks' | 'filters';
+export type InsightName = 'tokens' | 'time' | 'quality' | 'flow' | 'throughput' | 'tools' | 'outcomes' | 'checks' | 'work-mix' | 'filters';
 
 /** The reads that answer a chart over time, the only ones that take a granularity. */
 const TIMED_READS: ReadonlySet<InsightName> = new Set(['tokens', 'flow', 'throughput', 'outcomes']);
@@ -27,10 +30,12 @@ export interface InsightScope {
   filters: FilterChoice;
   today: string;
   by: Granularity | null;
+  /** The label group chosen, null for the read's own default. */
+  labelGroup: string | null;
 }
 
 /** The Overview's scope: the default period and no filters. */
-export const defaultScope = (): InsightScope => ({ period: DEFAULT_PERIOD, filters: NO_FILTERS, today: localToday(), by: null });
+export const defaultScope = (): InsightScope => ({ period: DEFAULT_PERIOD, filters: NO_FILTERS, today: localToday(), by: null, labelGroup: null });
 
 export const filtersActive = (scope: InsightScope) => activeFilterCount(scope.filters) > 0;
 
@@ -44,15 +49,15 @@ export const granularityParams = (by: Granularity | null): Array<[string, string
 export function useInsightScope(): InsightScope {
   const params = useListParams();
   const today = localToday();
-  return useMemo(() => ({ period: periodOf(params, today), filters: filtersOf(params), today, by: granularityOf(params) }), [params, today]);
+  return useMemo(() => ({ period: periodOf(params, today), filters: filtersOf(params), today, by: granularityOf(params), labelGroup: params.get(LABEL_GROUP_PARAM) || null }), [params, today]);
 }
 
 /** The browser's offset from UTC in minutes east, as the reads take it. */
 export const browserTzOffset = () => -new Date().getTimezoneOffset();
 
 /** The path of a read over the scope's period, filters and, for a chart over time, granularity at `tzOffset`, for the repo `repo` names, null for every repo. */
-export const insightRead = (name: InsightName, scope: Pick<InsightScope, 'period' | 'filters' | 'by'>, tzOffset: number, repo: string | null) =>
-  repoRead(`insights/${name}?${new URLSearchParams([...periodParams(scope.period), ['tz_offset', String(tzOffset)], ...filterParams(scope.filters), ...(TIMED_READS.has(name) ? granularityParams(scope.by) : [])])}`, repo);
+export const insightRead = (name: InsightName, scope: Pick<InsightScope, 'period' | 'filters' | 'by'> & Partial<Pick<InsightScope, 'labelGroup'>>, tzOffset: number, repo: string | null) =>
+  repoRead(`insights/${name}?${new URLSearchParams([...periodParams(scope.period), ['tz_offset', String(tzOffset)], ...filterParams(scope.filters), ...(TIMED_READS.has(name) ? granularityParams(scope.by) : []), ...(name === 'work-mix' && scope.labelGroup ? [[LABEL_GROUP_PARAM, scope.labelGroup]] : [])])}`, repo);
 
 export function useInsight<T>(name: InsightName, scope: InsightScope) {
   const { chosen, ready } = useRepoFilter();

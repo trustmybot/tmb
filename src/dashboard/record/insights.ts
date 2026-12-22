@@ -420,6 +420,157 @@ export function durationSpreadOf(runs: readonly TimedRun[], notMeasured: number)
 /** Each name's slot, its place in their alphabetical order: a chart draws a series by it, so the look follows the name and not the answer. */
 export const slotsOf = (names: Iterable<string>): Map<string, number> => new Map([...new Set(names)].sort((a, b) => a.localeCompare(b)).map((name, slot) => [name, slot]));
 
+/** The label group the work mix is read by when none is named, and the one its heatmap always reads. */
+export const DEFAULT_LABEL_GROUP = "area";
+/** How many of the issues that used the most the page lists, and whose share of the tokens it gives. */
+export const TOP_ISSUES = 10;
+/** How many steps of strength a heatmap's cells take, each an equal part of the way to the largest. */
+export const HEAT_STEPS = 5;
+
+/** The group of a label, the part before its first slash; null for a label of no group. */
+export function labelGroupOf(label: string): string | null {
+  const slash = label.indexOf("/");
+  return slash > 0 && slash < label.length - 1 ? label.slice(0, slash) : null;
+}
+
+/** An issue as the work mix groups it: its type and labels as they stand now. */
+export type WorkIssue = { id: string; title: string; type: string | null; labels: readonly string[] };
+/** A run as the work mix counts it: the issue of its task, null for none, and its tokens and time, null when not measured. */
+export type WorkRun = { issueId: string | null; outputTokens: number | null; totalTokens: number | null; durationMs: number | null };
+/** What a group of runs adds up to: tokens over its measured runs, null when it has none, run time over its ended ones, and its part of every run's output tokens. */
+export type WorkTally = { runs: number; notMeasured: number; issues: number; outputTokens: number | null; totalTokens: number | null; durationMs: number | null; notEnded: number; share: number | null };
+/** One label or type, null for the issues that have none, at its slot among the names the record holds. */
+export type WorkName = { name: string | null; slot: number };
+/** Output tokens per measured issue: the median, the quartiles and the mean, all null on fewer than MIN_SAMPLE measured runs. */
+export type PerIssue = { issues: number; median: number | null; q1: number | null; q3: number | null; mean: number | null };
+/** An area and type with runs; `step` is its strength, from 1 to HEAT_STEPS, null when it has no tokens to show. */
+export type WorkCell = WorkTally & { area: string | null; type: string | null; step: number | null };
+
+export type WorkMix = {
+  labelGroup: string;
+  /** Every label group the record holds, the default one always among them. */
+  labelGroups: string[];
+  /** The runs of tasks, each once. */
+  taskRuns: WorkTally;
+  /** The runs with neither a task nor a branch to review. */
+  withoutIssue: WorkTally;
+  /** The reviews of a whole feature branch, in no other group; `issues` are those of the branches' tasks. */
+  branchReviews: WorkTally;
+  /** The task runs whose issue has a label of the group, an area, and a type. */
+  coverage: { labelled: number; withArea: number; typed: number };
+  /** The issues counted under each of their several labels of the group, and under each of their several areas. */
+  counted: { severalLabels: number; severalAreas: number };
+  labels: Array<WorkName & WorkTally>;
+  types: Array<WorkName & WorkTally & { perIssue: PerIssue }>;
+  areaByType: { areas: WorkName[]; types: WorkName[]; cells: WorkCell[]; steps: number[] };
+  /** Every issue with a run, most output tokens first, those not measured last; `labels` are its labels of the group. */
+  issues: Array<WorkTally & { id: string; title: string; type: string | null; labels: string[] }>;
+  /** The first TOP_ISSUES measured issues' part of every run's output tokens. */
+  topIssues: { count: number; share: number | null };
+};
+
+const sumOf = (values: ReadonlyArray<number | null>): number | null => {
+  const measured = values.filter((value) => value !== null);
+  return measured.length === 0 ? null : measured.reduce((sum, value) => sum + value, 0);
+};
+
+function perIssueOf(runs: readonly WorkRun[]): PerIssue {
+  const measured = Map.groupBy(runs.filter((run) => run.outputTokens !== null), (run) => run.issueId);
+  const values = [...measured.values()].map((held) => sumOf(held.map((run) => run.outputTokens))!);
+  const measuredRuns = [...measured.values()].reduce((sum, held) => sum + held.length, 0);
+  if (measuredRuns < MIN_SAMPLE) return { issues: values.length, median: null, q1: null, q3: null, mean: null };
+  return { issues: values.length, median: percentile(values, 50), q1: percentile(values, 25), q3: percentile(values, 75), mean: sumOf(values)! / values.length };
+}
+
+/** The upper bounds of HEAT_STEPS equal steps up to the largest of `values`; none when nothing is above 0. */
+export function heatSteps(values: ReadonlyArray<number | null>): number[] {
+  const max = Math.max(0, ...values.filter((value) => value !== null));
+  return max === 0 ? [] : Array.from({ length: HEAT_STEPS }, (_, i) => (max * (i + 1)) / HEAT_STEPS);
+}
+
+/** The step `value` falls in, from 1; null when there is none to show. */
+export const heatStepOf = (value: number | null, steps: readonly number[]): number | null => (value === null || value === 0 || steps.length === 0 ? null : Math.min(steps.findIndex((upTo) => value <= upTo) + 1 || steps.length, steps.length));
+
+/**
+ * Where the runs' tokens and time went. `issues` are all the record holds in the scope, whatever the
+ * period, so that groups and slots do not change with it. An issue with several labels of a group
+ * counts under each; one with none, or no type, under null.
+ */
+export function workMixOf(taskRuns: readonly WorkRun[], apart: { withoutIssue: readonly WorkRun[]; branchReviews: readonly WorkRun[]; reviewedIssues: number }, issues: readonly WorkIssue[], labelGroup: string): WorkMix {
+  const total = sumOf([...taskRuns, ...apart.withoutIssue, ...apart.branchReviews].map((run) => run.outputTokens));
+  const shareOf = (tokens: number | null) => (tokens === null || total === null || total === 0 ? null : tokens / total);
+  const tally = (runs: readonly WorkRun[]): WorkTally => {
+    const outputTokens = sumOf(runs.map((run) => run.outputTokens));
+    return {
+      runs: runs.length,
+      notMeasured: runs.filter((run) => run.outputTokens === null).length,
+      issues: new Set(runs.flatMap((run) => run.issueId ?? [])).size,
+      outputTokens,
+      totalTokens: sumOf(runs.map((run) => run.totalTokens)),
+      durationMs: sumOf(runs.map((run) => run.durationMs)),
+      notEnded: runs.filter((run) => run.durationMs === null).length,
+      share: shareOf(outputTokens),
+    };
+  };
+  const issueOf = new Map(issues.map((issue) => [issue.id, issue]));
+  const heldIn = (group: string, issue: WorkIssue) => [...new Set(issue.labels.filter((label) => labelGroupOf(label) === group))];
+  const labelsOf = (group: string) => (run: WorkRun) => heldIn(group, issueOf.get(run.issueId!)!);
+  const typesOf = (run: WorkRun) => issueOf.get(run.issueId!)!.type ?? [];
+  const orNone = (names: readonly string[]): Array<string | null> => (names.length === 0 ? [null] : [...names]);
+  const slotIn = (names: Iterable<string>) => {
+    const slots = slotsOf(names);
+    return (name: string | null) => (name === null ? slots.size : slots.get(name)!);
+  };
+  const labelSlot = slotIn(issues.flatMap((issue) => heldIn(labelGroup, issue)));
+  const areaSlot = slotIn(issues.flatMap((issue) => heldIn(DEFAULT_LABEL_GROUP, issue)));
+  const typeSlot = slotIn(issues.flatMap((issue) => issue.type ?? []));
+  const grouped = (namesOf: (run: WorkRun) => string | readonly string[]) => {
+    const groups = new Map<string | null, WorkRun[]>();
+    for (const run of taskRuns) for (const name of orNone([namesOf(run)].flat())) groups.set(name, [...(groups.get(name) ?? []), run]);
+    return groups;
+  };
+  const mostFirst = <T extends WorkTally>(a: T, b: T) => (b.outputTokens ?? -1) - (a.outputTokens ?? -1);
+  const bySlot = (a: WorkName, b: WorkName) => a.slot - b.slot;
+
+  const ranked = [...Map.groupBy(taskRuns, (run) => run.issueId!)]
+    .map(([id, runs]) => {
+      const issue = issueOf.get(id)!;
+      return { id, title: issue.title, type: issue.type, labels: heldIn(labelGroup, issue), ...tally(runs) };
+    })
+    .sort((a, b) => mostFirst(a, b) || a.id.localeCompare(b.id));
+  const top = ranked.filter((issue) => issue.outputTokens !== null).slice(0, TOP_ISSUES);
+
+  const areas = grouped(labelsOf(DEFAULT_LABEL_GROUP));
+  const cells = [...areas].flatMap(([area, runs]) => [...Map.groupBy(runs, (run) => issueOf.get(run.issueId!)!.type)].map(([type, held]) => ({ area, type, ...tally(held) })));
+  const steps = heatSteps(cells.map((cell) => cell.outputTokens));
+  const types = grouped(typesOf);
+  const several = (group: string) => ranked.filter((issue) => heldIn(group, issueOf.get(issue.id)!).length > 1).length;
+
+  return {
+    labelGroup,
+    labelGroups: [...new Set([DEFAULT_LABEL_GROUP, ...issues.flatMap((issue) => issue.labels.flatMap((label) => labelGroupOf(label) ?? []))])].sort((a, b) => Number(b === DEFAULT_LABEL_GROUP) - Number(a === DEFAULT_LABEL_GROUP) || a.localeCompare(b)),
+    taskRuns: tally(taskRuns),
+    withoutIssue: tally(apart.withoutIssue),
+    branchReviews: { ...tally(apart.branchReviews), issues: apart.reviewedIssues },
+    coverage: {
+      labelled: taskRuns.filter((run) => labelsOf(labelGroup)(run).length > 0).length,
+      withArea: taskRuns.length - (areas.get(null)?.length ?? 0),
+      typed: taskRuns.length - (types.get(null)?.length ?? 0),
+    },
+    counted: { severalLabels: several(labelGroup), severalAreas: several(DEFAULT_LABEL_GROUP) },
+    labels: [...grouped(labelsOf(labelGroup))].map(([name, runs]) => ({ name, slot: labelSlot(name), ...tally(runs) })).sort((a, b) => mostFirst(a, b) || bySlot(a, b)),
+    types: [...types].map(([name, runs]) => ({ name, slot: typeSlot(name), ...tally(runs), perIssue: perIssueOf(runs) })).sort((a, b) => mostFirst(a, b) || bySlot(a, b)),
+    areaByType: {
+      areas: [...areas.keys()].map((name) => ({ name, slot: areaSlot(name) })).sort(bySlot),
+      types: [...types.keys()].map((name) => ({ name, slot: typeSlot(name) })).sort(bySlot),
+      cells: cells.map((cell) => ({ ...cell, step: heatStepOf(cell.outputTokens, steps) })),
+      steps,
+    },
+    issues: ranked,
+    topIssues: { count: top.length, share: shareOf(sumOf(top.map((issue) => issue.outputTokens))) },
+  };
+}
+
 /** Every calendar day from `from` through `to`, as YYYY-MM-DD, oldest first; none when `from` is after `to`. */
 export function daysBetween(from: string, to: string): string[] {
   const start = Date.parse(`${from}T00:00:00.000Z`);

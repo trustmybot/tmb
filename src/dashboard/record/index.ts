@@ -15,6 +15,7 @@ export {
   type InsightTime,
   type InsightTokens,
   type InsightTools,
+  type InsightWorkMix,
   LIVE_ACTIVITY_ROWS,
   RecordQueries,
   type ReviewedThing,

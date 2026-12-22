@@ -3,7 +3,7 @@
 import { useParentSize } from '@visx/responsive';
 import { BarRounded } from '@visx/shape';
 import { motion, useReducedMotion } from 'motion/react';
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { BAR_GROW_MS, BAR_STAGGER_MS, CHIP_RADIUS, MAX_LEGEND_ENTRIES, patternId, type Series, type SeriesLook, seriesLook, type SeriesPattern, svgId, TOOLTIP_OFFSET } from './series.ts';
 
 const PATTERN_SIZE = 6;
@@ -18,18 +18,41 @@ const LINE_WIDTH = 1.5;
 const FINE_SIZE = 4;
 const DENSE_SIZE = 3;
 
+const WIDE_SIZE = 8;
+
+/** The marks of the patterns that are one path on their tile: a line drawn along `d`, or a shape filled with it. */
+const PATH_TILES: Partial<Record<SeriesPattern, { size: number; d: string; filled?: true }>> = {
+  grid: { size: PATTERN_SIZE, d: 'M3 0V6M0 3H6' },
+  rings: { size: WIDE_SIZE, d: 'M4 1.6A2.4 2.4 0 1 1 4 6.4A2.4 2.4 0 1 1 4 1.6Z' },
+  squares: { size: PATTERN_SIZE, d: 'M1.5 1.5H4.5V4.5H1.5Z', filled: true },
+  dashes: { size: PATTERN_SIZE, d: 'M0 1.5H3.5M3 4.5H6M0 4.5H0.5' },
+  zigzag: { size: PATTERN_SIZE, d: 'M0 4.5L3 1.5L6 4.5' },
+  triangles: { size: WIDE_SIZE, d: 'M4 1L7.2 7H0.8Z', filled: true },
+  plus: { size: WIDE_SIZE, d: 'M4 1.5V6.5M1.5 4H6.5' },
+  checks: { size: PATTERN_SIZE, d: 'M0 0H3V3H0ZM3 3H6V6H3Z', filled: true },
+  bricks: { size: WIDE_SIZE, d: 'M0 0.75H8M0 4.75H8M2 0.75V4.75M6 4.75V8' },
+  diamonds: { size: WIDE_SIZE, d: 'M4 0.8L7.2 4L4 7.2L0.8 4Z', filled: true },
+  crosses: { size: WIDE_SIZE, d: 'M2 2L6 6M6 2L2 6' },
+  waves: { size: WIDE_SIZE, d: 'M0 4C1.3 1 2.7 1 4 4S6.7 7 8 4' },
+  'dotted-lines': { size: WIDE_SIZE, d: 'M0 1.5H8M1 5.5H3M5 5.5H7' },
+  corners: { size: WIDE_SIZE, d: 'M1.5 6.5V1.5H6.5' },
+  chevrons: { size: WIDE_SIZE, d: 'M2 0L6 4L2 8' },
+};
+
 /** The tile each pattern repeats: its size, its turn, and the marks drawn on the wash. */
 function patternTile(pattern: SeriesPattern, colour: string): { size: number; turn?: string; marks: ReactNode } {
   const stroke = { stroke: colour, strokeWidth: LINE_WIDTH };
+  const path = PATH_TILES[pattern];
+  if (path) return { size: path.size, marks: <path d={path.d} style={path.filled ? { fill: colour } : { ...stroke, fill: 'none' }} /> };
   switch (pattern) {
     case 'solid':
       return { size: PATTERN_SIZE, marks: <rect width={PATTERN_SIZE} height={PATTERN_SIZE} style={{ fill: colour }} /> };
     case 'hatch':
       return { size: PATTERN_SIZE, turn: 'rotate(45)', marks: <line x1={1} x2={1} y1={0} y2={PATTERN_SIZE} style={{ stroke: colour, strokeWidth: 2 }} /> };
+    case 'back-hatch':
+      return { size: PATTERN_SIZE, turn: 'rotate(-45)', marks: <line x1={1} x2={1} y1={0} y2={PATTERN_SIZE} style={{ stroke: colour, strokeWidth: 2 }} /> };
     case 'dots':
       return { size: PATTERN_SIZE, marks: <circle cx={PATTERN_SIZE / 2} cy={PATTERN_SIZE / 2} r={1.4} style={{ fill: colour }} /> };
-    case 'outline':
-      return { size: PATTERN_SIZE, marks: null };
     case 'crosshatch':
       return {
         size: PATTERN_SIZE,
@@ -47,6 +70,8 @@ function patternTile(pattern: SeriesPattern, colour: string): { size: number; tu
       return { size: FINE_SIZE, marks: <line x1={0} x2={FINE_SIZE} y1={1} y2={1} style={stroke} /> };
     case 'dense-dots':
       return { size: DENSE_SIZE, marks: <circle cx={DENSE_SIZE / 2} cy={DENSE_SIZE / 2} r={0.8} style={{ fill: colour }} /> };
+    default:
+      return { size: PATTERN_SIZE, marks: null };
   }
 }
 
@@ -75,9 +100,9 @@ export const barStyle = (prefix: string, index: number, look: SeriesLook): CSSPr
 export function Swatch({ look }: { look: SeriesLook }) {
   const prefix = svgId(useId());
   return (
-    <svg width={16} height={10} aria-hidden="true" data-swatch={look.pattern} className="shrink-0">
+    <svg width={26} height={14} aria-hidden="true" data-swatch={look.pattern} className="shrink-0">
       <SeriesPatterns prefix={prefix} looks={[look]} />
-      <BarRounded x={0.75} y={0.75} width={14.5} height={8.5} radius={CHIP_RADIUS} all style={barStyle(prefix, 0, look)} className="stroke-(--series) [stroke-width:var(--series-stroke)]" />
+      <BarRounded x={0.75} y={0.75} width={24.5} height={12.5} radius={CHIP_RADIUS} all style={barStyle(prefix, 0, look)} className="stroke-(--series) [stroke-width:var(--series-stroke)]" />
     </svg>
   );
 }
@@ -207,6 +232,51 @@ export function Bar({ x, y, width, height, corner, grows, grow, order, style, la
         onMouseLeave={onHide}
       />
     </motion.g>
+  );
+}
+
+export interface MarkProps {
+  /** What the mark is and holds, read as its label and shown as its tooltip. */
+  words: string;
+  /** The page the mark opens. */
+  href?: string;
+  /** What pressing the mark does, when it opens no page. */
+  onOpen?: () => void;
+  tip: Omit<Tip, 'text'>;
+  onShow: (tip: Tip) => void;
+  onHide: () => void;
+  children: ReactNode;
+}
+
+const MARK_CLASS = 'outline-none [&:focus-visible>rect]:stroke-(--tmb-chart-marker) [&:focus-visible>rect]:[stroke-width:2]';
+
+/** A focusable area of a chart, a link, a button or neither, showing its tooltip on focus and hover. */
+export function Mark({ words, href, onOpen, tip, onShow, onHide, children }: MarkProps) {
+  const show = () => onShow({ ...tip, text: words });
+  const shared = { 'data-mark': '', 'aria-label': words, tabIndex: 0, onFocus: show, onBlur: onHide, onMouseEnter: show, onMouseLeave: onHide };
+  if (href !== undefined) {
+    return (
+      <a href={href} {...shared} className={`cursor-pointer ${MARK_CLASS}`}>
+        {children}
+      </a>
+    );
+  }
+  if (onOpen === undefined) {
+    return (
+      <g role="img" {...shared} className={`cursor-default ${MARK_CLASS}`}>
+        {children}
+      </g>
+    );
+  }
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    onOpen();
+  };
+  return (
+    <g role="button" {...shared} onClick={onOpen} onKeyDown={onKeyDown} className={`cursor-pointer ${MARK_CLASS}`}>
+      {children}
+    </g>
   );
 }
 

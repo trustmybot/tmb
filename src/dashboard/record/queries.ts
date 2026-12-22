@@ -38,6 +38,7 @@ import {
   type CompareMeasure,
   type CompareMeasureKey,
   daysBetween,
+  DEFAULT_LABEL_GROUP,
   defaultGranularity,
   type DimensionValues,
   type DurationSpread,
@@ -69,6 +70,10 @@ import {
   type TimedRun,
   TOP_TOOLS,
   topWithOther,
+  type WorkIssue,
+  type WorkMix,
+  workMixOf,
+  type WorkRun,
 } from "./insights.ts";
 
 export type Row = Record<string, unknown>;
@@ -140,6 +145,8 @@ const CHOSEN_ID = "(SELECT id FROM chosen)";
  */
 const ISSUE_IN_REPO = `i.repo_id = ${CHOSEN_ID}`;
 const TASK_IN_REPO = `t.repo_id = ${CHOSEN_ID}`;
+/** An issue may belong to one repo and have tasks in another, whose runs a read of that repo counts. */
+const ISSUE_OR_ITS_TASK_IN_REPO = `(${ISSUE_IN_REPO} OR EXISTS (SELECT 1 FROM tasks t WHERE t.issue_id = i.id AND ${TASK_IN_REPO}))`;
 const FEATURE_IN_REPO = `f.repo_id = ${CHOSEN_ID}`;
 
 /** One condition per kind of row in a read, true when the row is in the chosen repo. */
@@ -456,6 +463,8 @@ export type OutcomeBucket = TimeBucket & { finished: number; stopped: number; st
  * older outcome); stopCauseNotMeasured the stopped runs that name no cause.
  */
 export type InsightOutcomes = Timed & { causes: ReadonlyArray<{ cause: StopCause; slot: number }>; buckets: OutcomeBucket[]; notMeasured: number; stopCauseNotMeasured: number };
+/** GET /api/insights/work-mix: where the period's run tokens and time went, by one label group, by issue type, by area and type, and by issue. */
+export type InsightWorkMix = Sampled & WorkMix;
 /** GET /api/insights/checks: per command, slowest median first, over its runs with both times. */
 export type InsightChecks = Sampled & { commands: Array<{ command: string; runs: number; p50Ms: number; p90Ms: number | null }>; notMeasured: number };
 
@@ -503,6 +512,7 @@ function cacheHitShare(tokens: Tokens): number | null {
   return prompt === 0 ? null : tokens.cacheRead / prompt;
 }
 
+const REVIEWER = "reviewer";
 const VERDICT_PASS = "pass";
 const VERDICT_FAIL = "fail";
 const CHECK_PASSED = "passed";
@@ -1492,6 +1502,34 @@ export class RecordQueries {
       } else notMeasured += 1;
     }
     return { granularity: window.granularity, minSample: MIN_SAMPLE, causes: STOP_CAUSES.map((cause) => ({ cause, slot: STOP_CAUSE_SLOTS.get(cause)! })), buckets, notMeasured, stopCauseNotMeasured };
+  }
+
+  /**
+   * Where the runs the filters keep spent tokens and time. A run reaches its issue through its task. A
+   * reviewer run with no task judged a whole feature branch, so it is counted apart, with the
+   * issues of the branch's tasks. Labels and types are the issues' own today, not those at the time of the run.
+   */
+  insightWorkMix(scope: InsightScope, labelGroup: string = DEFAULT_LABEL_GROUP): InsightWorkMix {
+    const held = this.runsInWindow(this.insightWindow(scope), scope.repo, "r.task_id, r.role, r.started_at, r.ended_at, r.cost, r.usage_source, t.issue_id, f.id AS feature_id, vt.id AS reviewed_task_id").map((run) => {
+      const tokens = tokensOf(measuredCost(run));
+      const work: WorkRun = {
+        issueId: run.issue_id as string | null,
+        outputTokens: tokens === null ? null : tokens.output,
+        totalTokens: tokens === null ? null : tokens.input + tokens.output + tokens.cacheRead + tokens.cacheWrite,
+        durationMs: durationMs(run.started_at, run.ended_at),
+      };
+      return { work, judged: { feature: run.feature_id as string | null, task: run.reviewed_task_id as string | null }, from: run.task_id !== null ? "task" : run.role === REVIEWER ? "branch" : "none" };
+    });
+    const workOf = (from: string) => held.filter((run) => run.from === from).map((run) => run.work);
+    const judged = held.flatMap((run) => (run.from === "branch" ? [run.judged] : []));
+    const reviewed = this.db
+      .query("SELECT count(DISTINCT issue_id) AS n FROM tasks WHERE feature_id IN (SELECT value FROM json_each(?)) OR id IN (SELECT value FROM json_each(?))")
+      .get(JSON.stringify(judged.flatMap((j) => j.feature ?? [])), JSON.stringify(judged.flatMap((j) => j.task ?? []))) as { n: number };
+    const issues = this.allIn(scope.repo, "SELECT i.id, i.title, i.type, i.labels FROM issues i", ISSUE_OR_ITS_TASK_IN_REPO, [], "ORDER BY i.id").map((issue): WorkIssue => {
+      const labels = parseJson(issue.labels, []);
+      return { id: String(issue.id), title: String(issue.title), type: (issue.type as string | null) || null, labels: Array.isArray(labels) ? labels.map(String) : [] };
+    });
+    return { minSample: MIN_SAMPLE, ...workMixOf(workOf("task"), { withoutIssue: workOf("none"), branchReviews: workOf("branch"), reviewedIssues: reviewed.n }, issues, labelGroup) };
   }
 
   /** Per check command, the median and p90 of its duration over the period's check runs, slowest median first; a command with no times is not measured. A check run names no run, so this read ignores the filters. */

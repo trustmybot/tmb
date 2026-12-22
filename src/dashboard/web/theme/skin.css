@@ -95,6 +95,11 @@
   --tmb-chart-series-2: light-dark(rgb(13 148 136 / 0.48), rgb(45 212 191 / 0.48));
   --tmb-chart-series-3: light-dark(rgb(13 148 136 / 0.3), rgb(45 212 191 / 0.3));
   --tmb-chart-other: light-dark(rgb(110 119 129 / 0.55), rgb(139 148 158 / 0.55));
+  --tmb-chart-heat-1: light-dark(rgb(13 148 136 / 0.1), rgb(45 212 191 / 0.08));
+  --tmb-chart-heat-2: light-dark(rgb(13 148 136 / 0.22), rgb(45 212 191 / 0.17));
+  --tmb-chart-heat-3: light-dark(rgb(13 148 136 / 0.34), rgb(45 212 191 / 0.26));
+  --tmb-chart-heat-4: light-dark(rgb(13 148 136 / 0.47), rgb(45 212 191 / 0.35));
+  --tmb-chart-heat-5: light-dark(rgb(13 148 136 / 0.6), rgb(45 212 191 / 0.45));
   --tmb-chart-wash: 0.16;
   --tmb-chart-grid: light-dark(rgb(12 60 54 / 0.1), rgb(255 255 255 / 0.08));
   --tmb-chart-axis: light-dark(rgb(12 60 54 / 0.32), rgb(255 255 255 / 0.26));

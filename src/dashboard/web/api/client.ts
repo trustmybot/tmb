@@ -354,6 +354,57 @@ export interface InsightOutcomes extends Timed {
   stopCauseNotMeasured: number;
 }
 
+/** What a group of runs adds up to: tokens over its measured runs, null when it has none, run time over its ended ones, and its part of every run's output tokens. */
+export interface WorkTally {
+  runs: number;
+  notMeasured: number;
+  issues: number;
+  outputTokens: number | null;
+  totalTokens: number | null;
+  durationMs: number | null;
+  notEnded: number;
+  share: number | null;
+}
+
+/** One label or type, null for the issues that have none, at its slot among the names the record holds. */
+export interface WorkName {
+  name: string | null;
+  slot: number;
+}
+
+/** Output tokens per measured issue, all but the count null on too few runs. */
+export interface PerIssue {
+  issues: number;
+  median: number | null;
+  q1: number | null;
+  q3: number | null;
+  mean: number | null;
+}
+
+export type WorkIssue = WorkTally & { id: string; title: string; type: string | null; labels: string[] };
+
+/** GET /api/insights/work-mix: where the run tokens and time went, by one label group, by issue type, by area and type, and by issue. Reviews of a whole branch, and runs with no issue, are in none of these but counted apart. */
+export interface InsightWorkMix extends Sampled {
+  labelGroup: string;
+  /** Every label group the record holds. */
+  labelGroups: string[];
+  taskRuns: WorkTally;
+  withoutIssue: WorkTally;
+  branchReviews: WorkTally;
+  /** The task runs whose issue has a label of the group, an area, and a type. */
+  coverage: { labelled: number; withArea: number; typed: number };
+  /** The issues counted under each of their several labels of the group, and of their several areas. */
+  counted: { severalLabels: number; severalAreas: number };
+  labels: Array<WorkName & WorkTally>;
+  types: Array<WorkName & WorkTally & { perIssue: PerIssue }>;
+  /** `steps` are the upper bounds of the cells' steps of strength; a cell's `step` is from 1, null with no tokens to show. */
+  areaByType: { areas: WorkName[]; types: WorkName[]; cells: Array<WorkTally & { area: string | null; type: string | null; step: number | null }>; steps: number[] };
+  /** Every issue with a run, most output tokens first, those not measured last. */
+  issues: WorkIssue[];
+  /** The first issues' part of every run's output tokens. */
+  topIssues: { count: number; share: number | null };
+}
+
 /** GET /api/insights/checks: per check command, slowest median first; its p90 is null on too few runs for one. */
 export interface InsightChecks extends Sampled {
   commands: Array<{ command: string; runs: number; p50Ms: number; p90Ms: number | null }>;

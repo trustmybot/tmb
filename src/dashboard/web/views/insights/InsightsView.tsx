@@ -20,10 +20,15 @@ import { ThroughputCard } from './ThroughputCard.tsx';
 import { RoleMeasureCard, RunDurationCards } from './TimeCards.tsx';
 import { TokensCard } from './TokensCard.tsx';
 import { ToolsCard } from './ToolsCard.tsx';
+import { AreaByTypeCard, LabelTokensCard, TopIssuesCard, TypeTokensCard } from './WorkMixCards.tsx';
 
 type ScopedCard = ComponentType<{ scope: InsightScope }>;
 
 const CARDS: Readonly<Record<Exclude<InsightCardKey, 'compare-periods'>, ScopedCard>> = {
+  'label-tokens': LabelTokensCard,
+  'type-tokens': TypeTokensCard,
+  'area-by-type': AreaByTypeCard,
+  'top-issues': TopIssuesCard,
   'expensive-tasks': ExpensiveTasksCard,
   'issue-tokens': IssueTokensCard,
   'output-tokens': ({ scope }) => <TokensCard scope={scope} measure="output" />,

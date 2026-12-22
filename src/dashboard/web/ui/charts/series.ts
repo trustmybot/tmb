@@ -3,7 +3,10 @@
 // which the caller passes in from the dashboard's one status map.
 import type { ComponentType } from 'react';
 
-export const SERIES_PATTERNS = ['solid', 'hatch', 'dots', 'outline', 'crosshatch', 'vertical', 'horizontal', 'dense-dots'] as const;
+export const SERIES_PATTERNS = [
+  'solid', 'hatch', 'dots', 'outline', 'crosshatch', 'vertical', 'horizontal', 'dense-dots',
+  'back-hatch', 'grid', 'rings', 'squares', 'dashes', 'zigzag', 'triangles', 'plus', 'checks', 'bricks', 'diamonds', 'crosses', 'waves', 'dotted-lines', 'corners', 'chevrons',
+] as const;
 export type SeriesPattern = (typeof SERIES_PATTERNS)[number];
 
 export const CHART_TONES = ['ok', 'run', 'bad', 'warn', 'neutral'] as const;
@@ -70,9 +73,8 @@ const OTHER_PATTERN: SeriesPattern = 'dense-dots';
 const SLOT_PATTERNS = SERIES_PATTERNS.filter((pattern) => pattern !== OTHER_PATTERN);
 
 /**
- * The look of a series, from its slot alone. Patterns and tints repeat after 7 and after 4 slots, so
- * two slots under 28 apart never share both: past the seventh, a repeated pattern has a tint of
- * another lightness, and is never redrawn at another size.
+ * The look of a series, from its slot alone, never its rank or the series beside it. Slots a whole
+ * turn of the patterns apart share one; `foldSeries` keeps two such series out of one chart.
  */
 export function seriesLook(series: Series): SeriesLook {
   if (series.other) return { key: series.key, label: series.label, pattern: OTHER_PATTERN, colour: OTHER_COLOUR };
@@ -91,11 +93,20 @@ export interface FoldedSeries {
   drawnKey: (key: string) => string;
 }
 
-/** The series a chart draws: past MAX_NAMED_SERIES, the first ones keep their place and the rest fold into one "other" series. */
+/**
+ * The series a chart draws, no two with one pattern: the first MAX_NAMED_SERIES keep their place, and
+ * the rest, with any whose pattern an earlier one has, fold into one "other" series.
+ */
 export function foldSeries(series: readonly Series[]): FoldedSeries {
   const named = series.filter((s) => s.key !== OTHER_KEY);
-  if (named.length <= MAX_NAMED_SERIES) return { series: [...series], drawnKey: (key) => key };
-  const kept = named.slice(0, MAX_NAMED_SERIES);
+  const drawn = new Set<SeriesPattern>();
+  const kept = named
+    .filter((s) => {
+      const { pattern } = seriesLook(s);
+      return !drawn.has(pattern) && drawn.add(pattern);
+    })
+    .slice(0, MAX_NAMED_SERIES);
+  if (kept.length === named.length) return { series: [...series], drawnKey: (key) => key };
   const keptKeys = new Set(kept.map((s) => s.key));
   return { series: [...kept, { key: OTHER_KEY, label: OTHER_LABEL, other: true }], drawnKey: (key) => (keptKeys.has(key) ? key : OTHER_KEY) };
 }

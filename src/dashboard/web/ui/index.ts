@@ -28,6 +28,7 @@ export { BarList, type BarListItem, type BarListProps } from './charts/BarList.t
 export { ChartCard, type ChartCardProps, ChartTableView, type ChartView } from './charts/ChartCard.tsx';
 export { ColumnChart, type ColumnCategory, type ColumnChartProps } from './charts/ColumnChart.tsx';
 export { type Cell, type ChartTable, csvCell, csvFileName, downloadCsv, toCsv } from './charts/csv.ts';
+export { Heatmap, type HeatmapAxisItem, type HeatmapCell, type HeatmapProps } from './charts/Heatmap.tsx';
 export { Histogram, type HistogramBucket, type HistogramProps, placeMarkers } from './charts/Histogram.tsx';
 export { Legend, type LegendEntry } from './charts/parts.tsx';
 export { RateTile, type RateTileProps, rateWords } from './charts/RateTile.tsx';
@@ -50,4 +51,6 @@ export {
   type StatusSeries,
   TOOLTIP_OFFSET,
 } from './charts/series.ts';
+export { squarify } from './charts/squarify.ts';
 export { StackedBar, type StackedBarProps, type StackedSegment } from './charts/StackedBar.tsx';
+export { tileLines, Treemap, type TreemapProps, type TreemapTile } from './charts/Treemap.tsx';
