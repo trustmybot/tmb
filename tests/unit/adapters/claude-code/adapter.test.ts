@@ -81,7 +81,10 @@ describe("cli hook", () => {
   }
 
   test("prints the hook output and exits 0", () => {
-    const result = runHook(["session-start"], JSON.stringify({ cwd: project }));
+    const opened = openProjectStore(project, { create: true });
+    if (!opened.ok) throw opened.error;
+    opened.store.close();
+    const result = runHook(["session-start-role"], JSON.stringify({ cwd: project }));
     expect(result.status).toBe(0);
     expect(JSON.parse(result.stdout).hookSpecificOutput.additionalContext).toBe(plannerRole);
   });
