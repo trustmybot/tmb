@@ -1,16 +1,11 @@
 // The published price file (docs/contributing/PRICE_LIST.md): one read of it, checked by type and form.
-import type { PriceRow } from "../engine/index.ts";
+import type { ExchangeDay, PriceRow, PublishedPrice, PublishedPrices } from "../engine/index.ts";
 
 export const PRICE_FILE_URL = "https://raw.githubusercontent.com/trustmybot/tmb/prices/prices.json";
 const TIMEOUT_MS = 20_000;
 const MAX_MB = 20;
 const MAX_BYTES = MAX_MB * 1024 * 1024;
 
-/** A row of the file; its place in the list is its place in the file. */
-export type PublishedPrice = Omit<PriceRow, "id"> & { validFromBasis: string; fetchedAt: string; source: string };
-/** One day's rates: units of each currency for one of `base`. */
-export type ExchangeDay = { date: string; base: string; rates: Record<string, number>; fetchedAt: string };
-export type PublishedPrices = { prices: PublishedPrice[]; days: ExchangeDay[] };
 export type PriceFileAnswer = { ok: true; file: PublishedPrices } | { ok: false; why: string };
 export type ReadPriceFileOptions = { url?: string; fetch?: typeof fetch; timeoutMs?: number };
 

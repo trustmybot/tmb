@@ -43,6 +43,7 @@ import {
   type SearchHit,
 } from "./issues.ts";
 import { MirrorRepository, type PublishedIssue } from "./mirror.ts";
+import { PriceRepository } from "./prices.ts";
 import { type UngatedPullRequest, ungatedMergedPullRequests } from "./pull-requests.ts";
 import { findRepoIdOfName, recordRepoRoot, renameRepoRow, repoIdOfName, repoRootOfName } from "./repos.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
@@ -60,6 +61,7 @@ export * from "./extensions.ts";
 export * from "./features.ts";
 export * from "./issues.ts";
 export * from "./mirror.ts";
+export * from "./prices.ts";
 export * from "./reviews.ts";
 export * from "./runs.ts";
 export * from "./sessions.ts";
@@ -95,6 +97,8 @@ export class Store {
   readonly docs: DocRepository;
   /** The agents, skills, tool servers and host plugins a project added to its team (trustmybot/tmb#468). */
   readonly extensions: ExtensionRepository;
+  /** The copied price file: its rows, its exchange days and when it was read. */
+  readonly prices: PriceRepository;
 
   /** Use openStore; it checks the file and its schema version first. */
   constructor(private readonly db: Database) {
@@ -112,6 +116,7 @@ export class Store {
     this.sessions = new SessionRepository(this.log);
     this.docs = new DocRepository(this.log);
     this.extensions = new ExtensionRepository(this.log);
+    this.prices = new PriceRepository(this.log);
   }
 
   close(): void {

@@ -117,6 +117,19 @@ flowchart LR
 - **Edge case 2.** The host is killed, so the session's end hook never runs. The lease runs out and the listener exits by itself. Nothing restarts it until a session's hook runs again.
 - **Edge case 3.** The Human turns issue sync off. No listener starts.
 
+### Prices are copied once a day
+
+**A session start copies what is new in the [published price file](../contributing/PRICE_LIST.md) into the record, at most once a day, in a process of its own that no session waits for.** Only the models that the record's runs and sessions used with their usage split into parts are copied, with every day's exchange rates. Rows are only added, so an old run keeps the price of its day.
+
+- **When it starts.** After the session start has given its answer, when the last good read is over 24 hours old and the last try over 1 hour old. The try is noted first, so sessions that start together start one copy.
+- **What stops it.** `TMB_NO_UPDATE=1` ([CONFIG.md](CONFIG.md#environment-variables)), or a tmb run from source. Turning issue sync off does not: the copy reads no issue and sends nothing about the user.
+- **By hand.** `tmb sync prices` copies at once, whatever the time of the last copy and whatever the switch says.
+- **Where it is kept.** The tables [`prices`](#prices) and [`exchange_rates`](#exchange_rates), and in [`meta`](#meta) when the file was last read and last tried, and why the last try failed.
+
+- **Example 1.** A vendor lowers a price. The next copy adds one row, and the row before it stays.
+- **Example 2.** A run uses a model for the first time. The next copy adds that model's whole price history.
+- **Edge case.** The file cannot be read, such as with no network. No price changes, and the reason is noted. Once the last good read is over 7 days old, or when none ever worked, `tmb doctor` says the prices are old and why.
+
 ### How much of the remote comes in
 
 **The Human chooses the open issues, all of them, or none ([2_ONBOARD.md](../flows/2_ONBOARD.md#issue-sync-is-the-humans-choice)). Under open, the first import asks the remote for its open issues only; every later poll asks for every issue changed since the last, copies a change to a held issue, and copies in a new open one; it never copies in a closed issue the record doesn't hold.** So a held issue that closes on the remote is closed in the record by the next poll, and a closed issue the record never held is never copied in.
@@ -454,7 +467,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 43` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 44` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -463,7 +476,7 @@ The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of t
 - **Events** — `events`, the one append-only table. Every write to the record is one event; nothing else is the source of truth.
 - **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`.
 - **Search** — `search`, one full-text index.
-- **Not folded from events** — `meta`, the record's own facts, and `sync_state`, where each poll of the remote stopped.
+- **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, and `prices` and `exchange_rates`, copied from the public price file. A rebuild leaves them alone.
 
 ```mermaid
 flowchart LR
@@ -472,6 +485,7 @@ flowchart LR
     E -->|"titles and bodies"| S["search"]
     Y["The syncer"] -->|"a change on the remote"| W
     Y --> T["sync_state"]
+    Y -->|"the published price file"| Q["prices, exchange_rates (append-only)"]
 ```
 
 ### Design requirements
@@ -785,6 +799,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `started_at` | TEXT | NOT NULL |  |
 | `ended_at` | TEXT | nullable | NULL while active. A resume clears it |
 | `cost` | TEXT | nullable | Tokens per model, the session's own, without its runs', updated on prompt submission and at end, or at each turn's end on Antigravity. NULL until usage is read |
+| `amount` | TEXT | nullable | As [`runs.amount`](#runs), for the session's own `cost`. CHECK `amount IS NULL OR json_valid(amount)` |
 | `tmb_version` | TEXT | NOT NULL | The tmb program that served it |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
@@ -816,6 +831,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `cost` | TEXT | nullable | Tokens per model. CHECK `cost IS NULL OR json_valid(cost)` |  |
 | `usage_source` | TEXT | nullable | Where the token count came from: `transcript`, `host_report` or `not_measured`, checked by the engine. Set by the stop; NULL on a run that ended with no stop, or before version 25 |  |
 | `tool_calls` | INTEGER | nullable | Its number of tool calls, counted from the run's transcript |  |
+| `amount` | TEXT | nullable | JSON: what `cost` comes to at the copied [`prices`](#prices). NULL on every run so far: nothing writes it yet. CHECK `amount IS NULL OR json_valid(amount)` |  |
 | `tools` | TEXT | nullable | JSON `{name: {calls, resultChars}}`: per tool, the calls and the characters of their results. CHECK `tools IS NULL OR json_valid(tools)` |  |
 | `tmb_version` | TEXT | nullable | The tmb program that served it, written when the run opens. NULL on a run from before version 24 |  |
 | `created_by` | TEXT | NOT NULL |  |  |
@@ -1000,7 +1016,35 @@ One row per remote repository and list. It is not folded from events: a poll tha
 | `key` | TEXT | PK |  |
 | `value` | TEXT | NOT NULL | CHECK `json_valid(value)` |
 
-- **Example.** The record's facts apart from its history: which tmb wrote its shape, and the newest change the planner was told of ([ENGINE.md](ENGINE.md#tmbs-own-events)). Writing one is not an event.
+- **Example.** The record's facts apart from its history: which tmb wrote its shape, the newest change the planner was told of ([ENGINE.md](ENGINE.md#tmbs-own-events)), and how the last [price copy](#prices-are-copied-once-a-day) went. Writing one is not an event.
+
+#### `prices`
+
+One row per price copied from the [published price file](../contributing/PRICE_LIST.md#4-the-fields), whose fields its columns are. It is not folded from events, and rows are only added ([Prices are copied once a day](#prices-are-copied-once-a-day)).
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `id` | INTEGER | PK | SQLite's own row number, not a ULID: it grows in the file's order for each model, which settles two prices valid from the same time |
+| `vendor`, `model`, `kind` | TEXT | NOT NULL |  |
+| `cache_ttl` | TEXT | nullable |  |
+| `tier` | TEXT | NOT NULL |  |
+| `prompt_over`, `prompt_up_to` | INTEGER | nullable |  |
+| `region` | TEXT | nullable |  |
+| `amount` | REAL | nullable | NULL once the vendor no longer lists the price |
+| `currency`, `valid_from`, `valid_from_basis`, `fetched_at`, `source` | TEXT | NOT NULL |  |
+
+- **Edge case.** A row equal to a held one in every field is not added again.
+
+#### `exchange_rates`
+
+One row per day of the published file's exchange rates, copied with the prices. It is not folded from events, and rows are only added.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `date` | TEXT | PK | The day, as `2026-12-21` |
+| `base` | TEXT | NOT NULL | The currency the rates are for one unit of |
+| `rates` | TEXT | NOT NULL | JSON `{currency: units}`. CHECK: a JSON object |
+| `fetched_at` | TEXT | NOT NULL |  |
 
 ### The remote columns
 
@@ -1090,6 +1134,7 @@ It covers issues, comments, and a task's title and spec, with the task's issue i
 | `idx_pull_requests_repo`, `idx_pull_requests_feature`, `idx_pull_requests_task` | `pull_requests` | the column, then `id` | no |
 | `idx_waivers_task`, `idx_waivers_feature`, `idx_waivers_commit` | `waivers` | `task_id`, `feature_id` or `commit_sha`, then `id` | no |
 | `idx_review_marks_commit` | `review_marks` | `commit_sha, id` | no |
+| `idx_prices_model` | `prices` | `model, id` | no |
 | `idx_setting_changes_key` | `setting_changes` | `key, repo_id, id` | no |
 | `idx_issues_remote`, `idx_comments_remote`, `idx_milestones_remote`, `idx_pull_requests_remote` | each mirrored table | `remote, remote_id` | yes |
 
@@ -1099,6 +1144,8 @@ It covers issues, comments, and a task's title and spec, with the task's issue i
 |---|---|---|
 | `events_no_update` | `events` | Refuses every UPDATE: events are append-only |
 | `events_no_delete` | `events` | Refuses every DELETE: events are append-only |
+| `prices_no_update`, `prices_no_delete` | `prices` | Refuse every UPDATE and DELETE: a price is only added |
+| `exchange_rates_no_update`, `exchange_rates_no_delete` | `exchange_rates` | Refuse every UPDATE and DELETE: a day is only added |
 
 ### How the groups connect
 

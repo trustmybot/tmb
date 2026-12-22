@@ -1,0 +1,127 @@
+// The record's copy of the published price file (docs/contributing/PRICE_LIST.md): price rows and
+// exchange days, only ever added. They copy a public file, so they are not events and a rebuild
+// leaves them alone.
+import type { PriceRow } from "./amounts.ts";
+import type { EventLog } from "./event-log.ts";
+import { type ModelUsage, runCostOf } from "./runs.ts";
+
+/** A row of the file; its place in the list is its place in the file. */
+export type PublishedPrice = Omit<PriceRow, "id"> & { validFromBasis: string; fetchedAt: string; source: string };
+/** One day's rates: units of each currency for one of `base`. */
+export type ExchangeDay = { date: string; base: string; rates: Record<string, number>; fetchedAt: string };
+export type PublishedPrices = { prices: PublishedPrice[]; days: ExchangeDay[] };
+
+/** How many price rows and exchange days a copy added. */
+export type PricesAdded = { rows: number; days: number };
+/** When the price file was last read whole and last tried, and why the last try failed; null after one that worked. */
+export type PriceCopyState = { readAt: string | null; triedAt: string | null; failure: string | null };
+
+/** The key under which `meta` keeps the PriceCopyState. */
+const PRICE_COPY_KEY = "price_copy";
+
+/** The published columns of `prices`, each with the field that fills it. */
+const PRICE_COLUMNS: Record<string, keyof PublishedPrice> = {
+  vendor: "vendor",
+  model: "model",
+  kind: "kind",
+  cache_ttl: "cacheTtl",
+  tier: "tier",
+  prompt_over: "promptOver",
+  prompt_up_to: "promptUpTo",
+  region: "region",
+  amount: "amount",
+  currency: "currency",
+  valid_from: "validFrom",
+  valid_from_basis: "validFromBasis",
+  fetched_at: "fetchedAt",
+  source: "source",
+};
+const COLUMN_NAMES = Object.keys(PRICE_COLUMNS);
+/** Adds a row unless one equal in every field is held; IS holds for two NULLs, where = does not. */
+const ADD_PRICE_SQL = `INSERT INTO prices (${COLUMN_NAMES.join(", ")}) SELECT ${COLUMN_NAMES.map((_, i) => `?${i + 1}`).join(", ")}
+  WHERE NOT EXISTS (SELECT 1 FROM prices WHERE ${COLUMN_NAMES.map((column, i) => `${column} IS ?${i + 1}`).join(" AND ")})`;
+
+type StoredPrice = {
+  id: number;
+  vendor: string;
+  model: string;
+  kind: PriceRow["kind"];
+  cache_ttl: string | null;
+  tier: string;
+  prompt_over: number | null;
+  prompt_up_to: number | null;
+  region: string | null;
+  amount: number | null;
+  currency: string;
+  valid_from: string;
+};
+
+function toPriceRow(row: StoredPrice): PriceRow {
+  return {
+    id: row.id,
+    vendor: row.vendor,
+    model: row.model,
+    kind: row.kind,
+    cacheTtl: row.cache_ttl,
+    tier: row.tier,
+    promptOver: row.prompt_over,
+    promptUpTo: row.prompt_up_to,
+    region: row.region,
+    amount: row.amount,
+    currency: row.currency,
+    validFrom: row.valid_from,
+  };
+}
+
+export class PriceRepository {
+  constructor(private readonly log: EventLog) {}
+
+  /** The price rows of these exact model ids, by id: the published file's order for each model. */
+  pricesOf(models: readonly string[]): PriceRow[] {
+    const rows = this.log.db
+      .query(
+        `SELECT id, vendor, model, kind, cache_ttl, tier, prompt_over, prompt_up_to, region, amount, currency, valid_from
+         FROM prices WHERE model IN (SELECT value FROM json_each(?)) ORDER BY id`,
+      )
+      .all(JSON.stringify(models)) as StoredPrice[];
+    return rows.map(toPriceRow);
+  }
+
+  /** The exact model ids the runs and sessions used with their usage split into parts: only those can be priced. */
+  usedModels(): string[] {
+    const rows = this.log.db
+      .query(`SELECT cost FROM runs WHERE instr(cost, '"parts"') > 0 UNION SELECT cost FROM sessions WHERE instr(cost, '"parts"') > 0`)
+      .all() as { cost: string }[];
+    const split = rows.flatMap((row): ModelUsage[] => runCostOf(row.cost) ?? []).filter((usage) => usage.parts !== undefined);
+    return [...new Set(split.map((usage) => usage.model))].sort();
+  }
+
+  /**
+   * Adds, in the file's order, each price of a used model and each exchange day the record does not
+   * hold. A model first used since the last copy gets its whole history.
+   */
+  addPrices(file: PublishedPrices): PricesAdded {
+    return this.log.write(() => {
+      const used = new Set(this.usedModels());
+      const addPrice = this.log.db.query(ADD_PRICE_SQL);
+      const addDay = this.log.db.query("INSERT INTO exchange_rates (date, base, rates, fetched_at) VALUES (?, ?, ?, ?) ON CONFLICT (date) DO NOTHING");
+      const added: PricesAdded = { rows: 0, days: 0 };
+      for (const price of file.prices) {
+        if (used.has(price.model)) added.rows += addPrice.run(...COLUMN_NAMES.map((column) => price[PRICE_COLUMNS[column]!])).changes;
+      }
+      for (const day of file.days) added.days += addDay.run(day.date, day.base, JSON.stringify(day.rates), day.fetchedAt).changes;
+      return added;
+    });
+  }
+
+  /** How the last copy went; every field is null before the first try. */
+  copyState(): PriceCopyState {
+    const row = this.log.db.query("SELECT value FROM meta WHERE key = ?").get(PRICE_COPY_KEY) as { value: string } | null;
+    return row === null ? { readAt: null, triedAt: null, failure: null } : (JSON.parse(row.value) as PriceCopyState);
+  }
+
+  /** Notes how a copy goes. Not an event: a meta row. */
+  setCopyState(state: PriceCopyState): void {
+    this.log.write(() => this.log.db.query("INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)").run(PRICE_COPY_KEY, JSON.stringify(state)));
+  }
+}

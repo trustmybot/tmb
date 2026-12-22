@@ -135,7 +135,7 @@ function ownCommand(): string[] {
   return main === "" || isCompiledEntry(main) ? [process.execPath] : [process.execPath, main];
 }
 
-/** Starts the listener detached and unref'd, its stdout and stderr to the log file, so this process holds neither. */
+/** Starts a command of tmb's, the listener or the price copy, detached and unref'd, its stdout and stderr to the log file, so this process holds neither. */
 export const spawnDetached: SpawnListener = (command, { cwd, logFile }) => {
   mkdirSync(path.dirname(logFile), { recursive: true });
   const out = openSync(logFile, "a");
