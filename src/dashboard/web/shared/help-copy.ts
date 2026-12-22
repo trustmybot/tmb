@@ -1,4 +1,4 @@
-export type HelpKey = 'overview' | 'issues' | 'tasks' | 'runs' | 'insights' | 'code' | 'issue' | 'task';
+export type HelpKey = 'overview' | 'issues' | 'milestones' | 'tasks' | 'runs' | 'insights' | 'code' | 'issue' | 'task';
 
 export interface HelpEntry {
   intro: string;
@@ -20,6 +20,10 @@ export const HELP: Record<HelpKey, HelpEntry> = {
   issue: {
     intro: "One issue's history: its notes, its decisions and the tasks it was split into. A decision stays in force until a later one says it replaces it; a later one that conflicts without saying so goes to the Human.",
     uses: ['Read why a decision was made.', 'Record a note or a decision for the planner to read.', 'Edit the title, body or milestone, or close the issue.'],
+  },
+  milestones: {
+    intro: 'Every milestone in the record, open or closed, with how many of its issues are open and closed and the percent complete, rounded down. A milestone is made when an issue names a new one; this page changes none.',
+    uses: ['See how far each milestone is.', 'Switch between open and closed milestones.', 'Open a milestone to read its description and its issues, open ones first.'],
   },
   tasks: {
     intro: 'All tasks across issues, each a unit of work a worker picks up in its own worktree. A task closes once its checks pass and its branch is folded in.',
@@ -54,6 +58,7 @@ export const DETAIL_PAGE: Record<'issue' | 'task', string> = { issue: 'Issue Det
 export const PAGE_NAME: Record<HelpKey, string> = {
   overview: 'Overview',
   issues: 'Issues',
+  milestones: 'Milestones',
   tasks: 'Tasks',
   runs: 'Runs & Gates',
   insights: 'Insights',

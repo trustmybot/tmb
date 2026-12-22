@@ -75,6 +75,8 @@ export class DashboardRoutes {
         POST: this.write((_, body) => OPERATIONS.issue_create.run(this.store, this.actor, pick(body, NEW_ISSUE_FIELDS), this.context), { create: true }),
       },
       "/api/issues/:id": this.read((req) => q.issueDetail(req.params.id!)),
+      "/api/milestones": this.read((req) => q.milestones(this.repoOf(req))),
+      "/api/milestones/:id": this.read((req) => q.milestoneDetail(req.params.id!)),
       "/api/tasks": this.read((req) => refreshed(() => q.tasks(this.repoOf(req)))),
       "/api/tasks/:id": this.read((req) => refreshed(() => q.taskDetail(req.params.id!))),
       "/api/features": this.read((req) => refreshed(() => q.features(this.repoOf(req)))),

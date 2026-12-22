@@ -3,3 +3,4 @@ export { type ActivityRun, type Actor, type AttentionEntry, type AttentionWorkKi
 export { ApiError, buildActive, endedBuilds, retryRead, type GraphBuild, useGraphBuild, useGraphBuilds } from './client.ts';
 export { type ListPins, type PinList, type PinRef, usePinWrite } from './client.ts';
 export { type IssueForm, type IssueFormField, type IssueOptions, useIssueCreate } from './client.ts';
+export { type Milestone, type MilestoneDetail } from './client.ts';

@@ -42,6 +42,23 @@ export interface IssueDetail {
   milestones: string[];
 }
 
+/** GET /api/milestones: a milestone with its issues counted; `repo` is null for one of the project folder. */
+export interface Milestone {
+  id: string;
+  title: string;
+  description: string;
+  state: 'open' | 'closed';
+  repo: string | null;
+  open_issues: number;
+  closed_issues: number;
+}
+
+/** GET /api/milestones/:id: the milestone, and its issues as the Issues list reads them, open ones first. */
+export interface MilestoneDetail {
+  milestone: Milestone;
+  issues: Row[];
+}
+
 /** One command of a check run, as the engine records it. */
 export interface CheckCommand {
   command: string;
