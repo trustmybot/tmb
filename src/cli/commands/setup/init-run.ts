@@ -6,7 +6,7 @@
 // conflict log; init writes everything else, then ends with exit status 1 while the log names any
 // (trustmybot/tmb#461): the planner reads it and asks the Human.
 import { readdirSync } from "node:fs";
-import { CONFLICT_LOG_SHOWN, type HostAdapter, type HostFileConflict, SUPPORTED_HOST_IDS, writeConflictLog } from "../../../adapters/index.ts";
+import { CONFLICT_LOG_SHOWN, readConflictLog, type HostAdapter, type HostFileConflict, SUPPORTED_HOST_IDS, writeConflictLog } from "../../../adapters/index.ts";
 import {
   codeGraphUnavailableParts,
   DEFAULT_HOST_ROLE,
@@ -38,6 +38,7 @@ import {
   scanWorkspace,
   type Store,
   tieProgram,
+  tiedProgram,
   version as packageVersion,
   workingRepos,
 } from "../../../engine/index.ts";
@@ -109,7 +110,20 @@ export class InitRun extends SetupRun {
     const answered = validatedFlags({ role: this.flags.role });
     const stored = this.storedSettings() ?? NO_SETTINGS;
 
-    const adapters = this.chooseHosts(stored.host_roles);
+    const opened = openProjectStore(projectDir, { create: false });
+    let previous: ReturnType<typeof tiedProgram> = null;
+    if (opened.ok) {
+      try { previous = tiedProgram(opened.store); } finally { opened.store.close(); }
+    }
+    const program = options.program ?? { name: DEFAULT_PROGRAM_NAME, version: packageVersion };
+    const commandChanged = (command: readonly string[]) => JSON.stringify(command) !== JSON.stringify(options.tmbCommand);
+    const switching = (previous !== null && (previous.program !== program.name || commandChanged(previous.command))) ||
+      options.adapters.some((adapter) => {
+        if (stored.host_roles?.[adapter.id] === undefined || !adapter.detect().installed) return false;
+        const command = adapter.wiredCommand?.(projectDir);
+        return command != null && commandChanged(command);
+      });
+    const adapters = this.chooseHosts(stored.host_roles, switching);
     const supported = options.supportedHostIds ?? SUPPORTED_HOST_IDS;
     // Only a host --host names can be unsupported: without it, init skips every host that is not.
     const unsupported = adapters.find((adapter) => !supported.includes(adapter.id));
@@ -131,10 +145,17 @@ export class InitRun extends SetupRun {
     const workspace = scan !== null && (stored.repos !== null || scan.repos.length > 0);
     if (scan !== null && !workspace) this.initGit();
     // The wiring: the host's registrations, which create the record, then the workspace's repos, then git's push hooks.
-    const conflicts: HostFileConflict[] = [];
+    const previousConflicts = readConflictLog(projectDir);
+    const checked = new Set(adapters.map((adapter) => adapter.id));
+    const conflicts = previousConflicts.filter((conflict) => conflict.host === undefined || !checked.has(conflict.host));
     for (const adapter of adapters) {
+      const before = adapter.conflicts?.(projectDir) ?? [];
+      for (const conflict of before) {
+        const index = conflicts.findIndex((old) => old.file === conflict.file && old.host === undefined);
+        if (index !== -1) conflicts.splice(index, 1);
+      }
       for (const line of adapter.setup(projectDir, options.tmbCommand)) out(line);
-      conflicts.push(...(adapter.conflicts?.(projectDir) ?? []));
+      conflicts.push(...(adapter.conflicts?.(projectDir) ?? []).map((conflict) => ({ ...conflict, host: adapter.id })));
     }
     writeConflictLog(projectDir, conflicts);
     this.shareFolders(adapters, sharedFoldersOf(stored, null));
@@ -144,10 +165,19 @@ export class InitRun extends SetupRun {
     // With --add-push-gate, tmb's line goes first in each hook another tool owns, so the install below finds the gate on there.
     if (this.flags.addPushGate === true) this.gateForeignHooks(repos);
     for (const line of installPushGates(projectDir, repos, options.tmbCommand)) out(line);
-    this.tieToProgram(options.program ?? { name: DEFAULT_PROGRAM_NAME, version: packageVersion });
+    const configured = hostsSetUp(stored);
+    const pending = switching ? configured.filter((id) => {
+      if (checked.has(id)) return false;
+      const adapter = options.adapters.find((candidate) => candidate.id === id);
+      if (!adapter || !adapter.detect().installed) return true;
+      const command = adapter.wiredCommand?.(projectDir);
+      return command == null || commandChanged(command);
+    }) : [];
+    if (pending.length === 0) this.tieToProgram(program);
+    else out(`The project still has hosts to wire to ${program.name}: ${listed(pending)}. Install them and run \`${program.name} init\` again.`);
 
     // The role is the host's main agent's: kept from an earlier init of this host unless --role names another.
-    const hosts = adapters.map((adapter) => ({ adapter, role: answered.role ?? stored.host_roles?.[adapter.id] ?? DEFAULT_HOST_ROLE }));
+    const hosts = adapters.map((adapter) => ({ adapter, role: (switching && this.flags.host === undefined ? stored.host_roles?.[adapter.id] : undefined) ?? answered.role ?? stored.host_roles?.[adapter.id] ?? DEFAULT_HOST_ROLE }));
     const hostRoles = { ...(stored.host_roles ?? {}), ...Object.fromEntries(hosts.map(({ adapter, role }) => [adapter.id, role])) };
     // Only --host, or a record with no host yet, makes the first host wired the main one: appending leaves the earlier main host and every stored role as they are.
     const first = adapters[0];
@@ -170,16 +200,16 @@ export class InitRun extends SetupRun {
     }
     // With code-graph unavailable there is no graph to build: init says why once, naming the fix, and the rest of tmb works.
     if (codeGraphUnavailableParts !== null) out(`The code graph is not built: ${codeGraphUnavailableParts.reason}; ${codeGraphUnavailableParts.fix}. tmb's own tools work without it.`);
-    return { hosts, mainRole, recorded, warning, conflicts };
+    return { hosts, mainRole, recorded, warning, conflicts: conflicts.map(({ file, shipped }) => ({ file, shipped })) };
   }
 
   /**
    * The hosts init wires: the one --host names, else every supported host installed, the first one
    * in host_roles first and the rest in adapter order. On a project whose host_roles is set, without --host, only the
-   * installed supported hosts not yet in host_roles: init appends and never wires a host again. A host
+   * installed supported hosts not yet in host_roles, or all installed hosts on a program change. A host
    * that is installed but not supported is skipped, unnamed. Never asks.
    */
-  private chooseHosts(storedRoles: Readonly<Record<string, HostRole>> | null): readonly HostAdapter[] {
+  private chooseHosts(storedRoles: Readonly<Record<string, HostRole>> | null, switching: boolean): readonly HostAdapter[] {
     const { out, flags } = this;
     const { adapters } = this.options;
     const supportedAdapters = adapters.filter((adapter) => (this.options.supportedHostIds ?? SUPPORTED_HOST_IDS).includes(adapter.id));
@@ -194,6 +224,13 @@ export class InitRun extends SetupRun {
     const installed = supportedAdapters.filter((adapter) => adapter.detect().installed);
     if (installed.length === 0) {
       throw new SetupError(`no supported host is installed; tmb supports ${supportedHosts(supportedAdapters)}. Install one, then run ${runningName()} init again.`);
+    }
+    if (switching) {
+      const configured = installed.filter((adapter) => storedRoles?.[adapter.id] !== undefined);
+      if (configured.length > 0) {
+        out(`Setting tmb up for ${listed(configured.map((adapter) => adapter.name))} for the program change.`);
+        return configured;
+      }
     }
     const wired = storedRoles === null ? [] : installed.filter((adapter) => storedRoles[adapter.id] !== undefined);
     if (wired.length > 0) {
