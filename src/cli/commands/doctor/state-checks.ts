@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { activityProbeOf } from "../../../adapters/index.ts";
-import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, issueSyncOn, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists } from "../../../engine/index.ts";
+import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, issueSyncOn, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, shellWord, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists } from "../../../engine/index.ts";
 import type { LayerGaps } from "../../../engine/index.ts";
 import { LISTENER_ROW } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
@@ -195,7 +195,52 @@ function graphFix(program: string, projectDir: string, repo: string | null, gaps
   return fixes.length === 0 ? `\`${program} index\`` : [...new Set(fixes)].join("; ");
 }
 
+const sizeOf = (bytes: number): string => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.ceil(bytes / 1e3)} kB`);
+
+/** A graph an earlier tmb kept under .tmb/: tmb never deletes one. One all carried over is information, with the command that does. */
+function oldGraphFinding(env: DoctorEnv, projectDir: string, settings: Settings, graph: OldGraph): Finding {
+  const name = `${path.relative(projectDir, graph.file)} (${sizeOf(graph.bytes)})`;
+  const target = graphDbPath(projectDir, graph.repo);
+  if (graph.orphan) {
+    const why =
+      graph.repo !== null && settings.repos?.[graph.repo]?.exempt === true
+        ? `is of the exempt repo ${graph.repo}: tmb reads no graph for it, so no lookup copies it`
+        : "belongs to no repo of this project any more, so no lookup copies it";
+    const summary = `an old code graph, ${name}, ${why}; ${graph.lacks?.length === 0 ? "it declares nothing, and " : ""}it stays`;
+    const details = graph.problem === null ? graph.lacks?.map(({ what }) => what) : [`it ${graph.problem}`];
+    return finding("code graph", { status: "warn", summary, ...(details === undefined ? {} : { details }) });
+  }
+  const stays = `an old code graph, ${name}, stays:`;
+  if (graph.problem !== null) return finding("code graph", { status: "warn", summary: `${stays} it ${graph.problem}` });
+  if (graph.lacks === null) {
+    return finding("code graph", { status: "warn", summary: `${stays} what it declares is not copied into ${target} yet`, fix: { say: `the next lookup of the code graph copies it, or \`${env.program.name} index\`` } });
+  }
+  if (graph.lacks.length > 0) {
+    const named = graph.lacks.filter(({ key }) => !key.startsWith("miss:"));
+    const misses = graph.lacks.length - named.length;
+    const details = named.map(({ what, reads, differs }) => `${what} (${differs ? "different" : "missing"}): ${reads.replaceAll("\n", "\n        ")}`);
+    if (misses > 0) details.push(`${misses} recorded ${misses === 1 ? "miss" : "misses"} (missing): ${misses === 1 ? "it goes" : "they go"} with the file`);
+    return finding("code graph", {
+      status: "warn",
+      summary: `${stays} ${target} does not hold all it declares`,
+      details,
+      fix: { say: `write what you want to keep in ${target} with the code_graph_*_set tools, then delete ${path.relative(projectDir, graph.file)} by hand; that drops the rest named here` },
+    });
+  }
+  const files = ["", "-wal", "-shm"].map((suffix) => shellWord(`${graph.file}${suffix}`)).join(" ");
+  return finding("code graph", {
+    status: "ok",
+    summary: `an old code graph, ${name}, is all carried over into ${target}; only a session on an older ${env.program.name} still reads it`,
+    details: [`once no session on an older ${env.program.name} is open, delete it with: rm -f -- ${files}`],
+  });
+}
+
 export function graphChecks(env: DoctorEnv, projectDir: string, settings: Settings): Finding[] {
+  // No lookup reads an exempt repo, or a folder that is no repo, so neither gets a copy.
+  return [...currentGraphChecks(env, projectDir, settings), ...oldGraphs(projectDir, settings.repos === null ? null : workingRepos(settings.repos)).map((graph) => oldGraphFinding(env, projectDir, settings, graph))];
+}
+
+function currentGraphChecks(env: DoctorEnv, projectDir: string, settings: Settings): Finding[] {
   // `tmb index` cannot build a graph of a folder that is no repo: init run again names its repos and builds theirs.
   const unnamed = unnamedRepos(projectDir, settings.repos);
   if (unnamed.length > 0) return [finding("code graph", { status: "warn", summary: unnamedSummary("no code graph can be built here", unnamed), details: unnamed, fix: unnamedFix(env) })];

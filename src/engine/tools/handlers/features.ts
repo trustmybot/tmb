@@ -2,7 +2,7 @@
 // from the base branch, and each task of that work is cut from its tip and folds back into it.
 import { existsSync } from "node:fs";
 import { type Git, gitFailure, SYSTEM_GIT } from "../../platform/index.ts";
-import { graphDbPath, listAreas, openGraphDb } from "../../graph/index.ts";
+import { BASE_LAYER, graphDbPath, layerRow, listAreas, openGraphDb } from "../../graph/index.ts";
 import { refreshLocalMerges, refreshPullRequestStates, sendArrivedMarks } from "./pull-request-state.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { moveIssues } from "./issue-status.ts";
@@ -268,11 +268,13 @@ export class FeatureService {
   private requireKnownArea(repo: string | null, area: string): void {
     const where = repo === null ? "this project" : `the repo ${repo}`;
     let known: string[] = [];
+    let built = false;
     if (existsSync(graphDbPath(this.projectDir(), repo))) {
       try {
         const db = openGraphDb(this.projectDir(), repo);
         try {
           known = listAreas(db).map((listed) => listed.name);
+          built = layerRow(db, BASE_LAYER) !== null;
         } finally {
           db.close();
         }
@@ -283,8 +285,9 @@ export class FeatureService {
       }
     }
     if (known.includes(area)) return;
-    const listed = known.length === 0 ? `the code graph of ${where} holds no areas; start it with no area, or write the areas first with code_graph_area_set` : `the areas are: ${known.join(", ")}`;
-    throw new HandlerError("refused", `${JSON.stringify(area)} is not a code graph area of ${where}; ${listed}`);
+    // Before the first build an earlier tmb's areas are not copied yet, so writing them would be wrong advice.
+    if (!built) throw new HandlerError("refused", `the code graph of ${where} is not built yet, so it cannot check the area ${JSON.stringify(area)}; run a code graph lookup first, such as code_graph_map, or start the branch with no area`);
+    throw new HandlerError("refused", `${JSON.stringify(area)} is not a code graph area of ${where}; the areas are: ${known.join(", ")}`);
   }
 
   private refuseRecorded(name: string): void {
