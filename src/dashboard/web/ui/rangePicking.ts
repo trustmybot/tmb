@@ -13,7 +13,7 @@ export const QUARTER_LEVEL = 'Quarter';
 export const RANGE_LEVELS = [...LISTED_LEVELS, QUARTER_LEVEL] as const;
 export type RangeLevel = (typeof RANGE_LEVELS)[number];
 
-/** A range of no level is in no roll: the calendar gives it a button of its own beside "Add a period". */
+/** A range of no level is in no wheel picker: the calendar gives it a button of its own beside "Add a period". */
 export type FixedRange = { level: ListedLevel | null; key: string; label: string; span: DaySpan };
 
 /** `slots[i]` is Period i + 1, null while it has no days; `active` is the one a click or a fixed range fills, and `pivot` the first day clicked of it. */

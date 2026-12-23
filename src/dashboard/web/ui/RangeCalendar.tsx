@@ -7,13 +7,13 @@ import { Button } from './Button.tsx';
 import { barStyle, SeriesPatterns, Swatch } from './charts/parts.tsx';
 import { type SeriesLook, svgId } from './charts/series.ts';
 import { addDays, addMonths, type DaySpan, daysIn, dayWords, firstOfMonth, monthAt, monthOf, monthWeeks, monthWords, quarterSpan, sameDayMonthsOn, spanWords, WEEKDAY_NAMES, weekStart, yearOf } from './days.ts';
-import { ListRoll, MonthYearRoll, QuarterRoll } from './MonthYearRoll.tsx';
+import { ListWheelPicker, MonthYearWheelPicker, QuarterWheelPicker } from './MonthYearWheelPicker.tsx';
 import { addPeriod, type DayPaint, type DayPart, type FixedRange, levelPick, paintDay, partOn, periodColour, periodLook, type PickedPeriod, pickDay, pickPeriod, type Picking, QUARTER_LEVEL, RANGE_LEVELS, type RangeLevel, removePeriod, spanOf, startPicking, wholePeriods } from './rangePicking.ts';
 
 export interface RangeCalendarProps {
   /** The last day that can be picked, as YYYY-MM-DD. */
   today: string;
-  /** The record's first day, whose year is the first the year roll offers; null while it is not known. */
+  /** The record's first day, whose year is the first the year wheel picker offers; null while it is not known. */
   firstDay: string | null;
   fixed: readonly FixedRange[];
   /** The periods in force, in their order. */
@@ -98,7 +98,7 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
   const latestLeft = addMonths(thisMonth, -1);
   const [left, setLeft] = useState(() => addMonths(monthOf(spans[active]?.to ?? today), -1));
   const [cursor, setCursor] = useState(today);
-  const [rollAt, setRollAt] = useState<number | RangeLevel | null>(null);
+  const [wheelPickerAt, setWheelPickerAt] = useState<number | RangeLevel | null>(null);
   const calendar = useRef<HTMLDivElement>(null);
   const months = useRef<HTMLDivElement>(null);
   const cursorTakesFocus = useRef(false);
@@ -134,7 +134,7 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
     setPicking(pickPeriod(picking, period));
     const last = monthOf(spanOf(period, fixed).to);
     if (!shown.includes(last)) showLeft(addMonths(last, -1));
-    closeRoll(true);
+    closeWheelPicker(true);
   };
   const remove = (slot: number) => {
     cursorTakesFocus.current = true;
@@ -163,9 +163,9 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
     if (day !== null && e.target.matches(':focus-visible')) setPointed({ day });
   };
   const unpoint = () => setPointed(null);
-  const closeRoll = useCallback((returnFocus: boolean) => {
+  const closeWheelPicker = useCallback((returnFocus: boolean) => {
     if (returnFocus) calendar.current?.querySelector<HTMLElement>('[aria-haspopup="dialog"][aria-expanded="true"]')?.focus();
-    setRollAt(null);
+    setWheelPickerAt(null);
   }, []);
 
   const note = noteOn(picking, max, fullReason);
@@ -221,11 +221,11 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
   const picked = levelPick(slots[active], fixed, today);
   const activePeriod = slots[active];
   const activeFixed = activePeriod && 'fixed' in activePeriod ? activePeriod.fixed : null;
-  const levelRoll = (level: RangeLevel) => {
-    if (level === QUARTER_LEVEL) return <QuarterRoll today={today} firstYear={firstYear} onPick={(year, quarter) => choose(quarterSpan(year, quarter, today))} onClose={closeRoll} />;
+  const levelWheelPicker = (level: RangeLevel) => {
+    if (level === QUARTER_LEVEL) return <QuarterWheelPicker today={today} firstYear={firstYear} onPick={(year, quarter) => choose(quarterSpan(year, quarter, today))} onClose={closeWheelPicker} />;
     const ranges = fixed.filter((range) => range.level === level);
     const at = picked?.level === level ? ranges.findIndex(({ label }) => label === picked.label) : 0;
-    return <ListRoll label={level} items={ranges.map(({ label }) => label)} opensAt={at} onPick={(i) => choose({ fixed: ranges[i]!.key })} onClose={closeRoll} />;
+    return <ListWheelPicker label={level} items={ranges.map(({ label }) => label)} opensAt={at} onPick={(i) => choose({ fixed: ranges[i]!.key })} onClose={closeWheelPicker} />;
   };
 
   return (
@@ -237,10 +237,10 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
       <div role="group" aria-label={slots.length > 1 ? `Fixed ranges for ${periodName(active)}` : 'Fixed ranges'} className="tmb-calendar-fixed">
         {RANGE_LEVELS.map((level) => (
           <div key={level} className="tmb-calendar-level">
-            <Button size="small" aria-pressed={picked?.level === level} aria-haspopup="dialog" aria-expanded={rollAt === level} data-range-level={level} onClick={() => setRollAt(rollAt === level ? null : level)}>
+            <Button size="small" aria-pressed={picked?.level === level} aria-haspopup="dialog" aria-expanded={wheelPickerAt === level} data-range-level={level} onClick={() => setWheelPickerAt(wheelPickerAt === level ? null : level)}>
               {picked?.level === level ? `${level}: ${picked.label}` : level}
             </Button>
-            {rollAt === level && levelRoll(level)}
+            {wheelPickerAt === level && levelWheelPicker(level)}
           </div>
         ))}
       </div>
@@ -250,11 +250,11 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
             <div className="tmb-calendar-head">
               {at === 0 && step(-1, atStart)}
               <div className="tmb-calendar-name">
-                <button type="button" className="tmb-calendar-month-button" data-month-button={at} aria-haspopup="dialog" aria-expanded={rollAt === at} onClick={() => setRollAt(rollAt === at ? null : at)}>
+                <button type="button" className="tmb-calendar-month-button" data-month-button={at} aria-haspopup="dialog" aria-expanded={wheelPickerAt === at} onClick={() => setWheelPickerAt(wheelPickerAt === at ? null : at)}>
                   {monthWords(month)}
                   <ChevronDownIcon size={14} aria-hidden="true" />
                 </button>
-                {rollAt === at && <MonthYearRoll month={month} today={today} firstYear={firstYear} onChoose={(chosen) => showLeft(addMonths(chosen, -at))} onClose={closeRoll} />}
+                {wheelPickerAt === at && <MonthYearWheelPicker month={month} today={today} firstYear={firstYear} onChoose={(chosen) => showLeft(addMonths(chosen, -at))} onClose={closeWheelPicker} />}
               </div>
               {at === 1 && step(1, atEnd)}
             </div>

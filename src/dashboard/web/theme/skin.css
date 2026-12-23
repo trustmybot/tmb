@@ -49,10 +49,10 @@
   --tmb-calendar-chip-offset: -0.1875rem;
   --tmb-calendar-chip-text: 0.6875rem;
   --tmb-calendar-swatch: 1.375rem;
-  --tmb-roll-width: 12.25rem;
-  --tmb-roll-height: 9.4rem;
-  --tmb-roll-item: 1.875rem;
-  --tmb-roll-year: 4.25rem;
+  --tmb-wheel-picker-width: 12.25rem;
+  --tmb-wheel-picker-height: 9.4rem;
+  --tmb-wheel-picker-item: 1.875rem;
+  --tmb-wheel-picker-year: 4.25rem;
   --tmb-rail-edge: 0.375rem;
   --tmb-rail-top: 5rem;
   --tmb-rail-bottom: var(--tmb-dock-clearance);
@@ -155,8 +155,8 @@
   --tmb-calendar-blur: 18px;
   /* Ends above the calendar's first muted text, the months' own row, which would not read at 4.5:1 on it. */
   --tmb-calendar-aurora: radial-gradient(20rem 8.25rem at 0% 0%, var(--tmb-wash-corner), transparent 70%);
-  --tmb-roll-band: rgb(from var(--tmb-teal) r g b / 16%);
-  --tmb-roll-band-line: rgb(from var(--tmb-teal) r g b / 55%);
+  --tmb-wheel-picker-band: rgb(from var(--tmb-teal) r g b / 16%);
+  --tmb-wheel-picker-band-line: rgb(from var(--tmb-teal) r g b / 55%);
 
   --tmb-font: "JetBrains Mono Variable", var(--fontStack-monospace);
   --tmb-backdrop-fill: var(--tmb-wash), var(--tmb-bg);
@@ -1807,15 +1807,15 @@ html[data-tmb-reveal]::view-transition-new(root) {
     font-size: var(--tmb-calendar-text-small);
   }
 
-  .tmb-roll-window {
+  .tmb-wheel-picker-window {
     position: absolute;
     top: 100%;
     left: 50%;
     z-index: 2;
     display: grid;
-    grid-template-columns: 1fr var(--tmb-roll-year);
-    width: var(--tmb-roll-width);
-    height: var(--tmb-roll-height);
+    grid-template-columns: 1fr var(--tmb-wheel-picker-year);
+    width: var(--tmb-wheel-picker-width);
+    height: var(--tmb-wheel-picker-height);
     overflow: hidden;
     border: 1px solid var(--tmb-line-strong);
     border-radius: var(--radius-control);
@@ -1823,50 +1823,50 @@ html[data-tmb-reveal]::view-transition-new(root) {
     box-shadow: var(--tmb-bar-shadow);
     transform: translateX(-50%);
   }
-  .tmb-calendar-level .tmb-roll-window {
+  .tmb-calendar-level .tmb-wheel-picker-window {
     left: 0;
     transform: none;
   }
-  .tmb-roll-window::before {
+  .tmb-wheel-picker-window::before {
     content: "";
     position: absolute;
-    inset: calc((100% - var(--tmb-roll-item)) / 2) var(--tmb-calendar-space-small);
-    border: 1px solid var(--tmb-roll-band-line);
+    inset: calc((100% - var(--tmb-wheel-picker-item)) / 2) var(--tmb-calendar-space-small);
+    border: 1px solid var(--tmb-wheel-picker-band-line);
     border-radius: var(--radius-inner);
-    background: var(--tmb-roll-band);
+    background: var(--tmb-wheel-picker-band);
     pointer-events: none;
   }
-  .tmb-roll {
+  .tmb-wheel-picker {
     position: relative;
     overflow-y: auto;
     overscroll-behavior: contain;
     scroll-snap-type: y mandatory;
     scrollbar-width: none;
-    padding-block: calc((var(--tmb-roll-height) - 2px - var(--tmb-roll-item)) / 2);
+    padding-block: calc((var(--tmb-wheel-picker-height) - 2px - var(--tmb-wheel-picker-item)) / 2);
     border-radius: var(--radius-control);
   }
-  .tmb-roll:only-child {
+  .tmb-wheel-picker:only-child {
     grid-column: 1 / -1;
   }
-  .tmb-roll::-webkit-scrollbar {
+  .tmb-wheel-picker::-webkit-scrollbar {
     display: none;
   }
-  .tmb-theme-panel .tmb-roll:focus-visible {
+  .tmb-theme-panel .tmb-wheel-picker:focus-visible {
     outline-offset: -3px;
   }
-  .tmb-roll-item {
-    height: var(--tmb-roll-item);
-    line-height: var(--tmb-roll-item);
+  .tmb-wheel-picker-item {
+    height: var(--tmb-wheel-picker-item);
+    line-height: var(--tmb-wheel-picker-item);
     scroll-snap-align: center;
     color: var(--fgColor-muted);
     text-align: center;
     cursor: pointer;
   }
-  .tmb-roll-item[aria-selected="true"] {
+  .tmb-wheel-picker-item[aria-selected="true"] {
     color: var(--fgColor-default);
     font-weight: 700;
   }
-  .tmb-roll-item[aria-disabled="true"] {
+  .tmb-wheel-picker-item[aria-disabled="true"] {
     text-decoration: line-through;
   }
 
@@ -1879,7 +1879,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
 /* Outside the layers, since these states outrank the buttons' own utility classes. */
 .tmb-calendar [aria-pressed="true"] {
   border-color: var(--tmb-teal);
-  background: var(--tmb-roll-band);
+  background: var(--tmb-wheel-picker-band);
   box-shadow: inset 0 0 0 1px var(--tmb-teal);
 }
 .tmb-calendar [aria-disabled="true"]:not([role="option"]) {

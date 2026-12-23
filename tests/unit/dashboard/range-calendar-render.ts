@@ -29,10 +29,10 @@ export type CalendarStep = {
   note: string;
   addDisabled: boolean | null;
   saveDisabled: boolean;
-  roll: string[] | null;
-  /** Every item of each open roll, left to right. */
-  rollItems: string[][];
-  /** The months or quarters the roll strikes through. */
+  wheelPicker: string[] | null;
+  /** Every item of each open wheel picker, left to right. */
+  wheelPickerItems: string[][];
+  /** The months or quarters the wheel picker strikes through. */
   afterToday: string[];
   focus: string;
   sameDays: boolean;
@@ -155,9 +155,9 @@ async function main(): Promise<void> {
       note: document.querySelector("[data-calendar-note]")?.textContent ?? "",
       addDisabled: document.querySelector("[data-add-period]") && document.querySelector("[data-add-period]")!.getAttribute("aria-disabled") === "true",
       saveDisabled: document.querySelector("[data-calendar-save]")?.getAttribute("aria-disabled") === "true",
-      roll: document.querySelector(".tmb-roll-window") && all('.tmb-roll [aria-selected="true"]').map((e) => e.textContent ?? ""),
-      rollItems: all(".tmb-roll").map((roll) => Array.from(roll.querySelectorAll('[role="option"]'), (e) => e.textContent ?? "")),
-      afterToday: all('.tmb-roll [aria-disabled="true"]').map((e) => e.textContent ?? ""),
+      wheelPicker: document.querySelector(".tmb-wheel-picker-window") && all('.tmb-wheel-picker [aria-selected="true"]').map((e) => e.textContent ?? ""),
+      wheelPickerItems: all(".tmb-wheel-picker").map((wheelPicker) => Array.from(wheelPicker.querySelectorAll('[role="option"]'), (e) => e.textContent ?? "")),
+      afterToday: all('.tmb-wheel-picker [aria-disabled="true"]').map((e) => e.textContent ?? ""),
       focus: active?.getAttribute("aria-label") ?? active?.textContent ?? "",
       sameDays: days.length === before.length && days.every((e, i) => e === before[i]),
       saved: structuredClone(saved),
@@ -186,7 +186,7 @@ async function main(): Promise<void> {
   const out = (selector: string) => () => void get(selector).dispatchEvent(new PointerEvent("pointerout", { bubbles: true, relatedTarget: document.body }));
   const level = (name: string) => `[data-range-level="${name}"]`;
   const item = (label: string) => () => {
-    const found = all(".tmb-roll-item").find((e) => e.textContent === label);
+    const found = all(".tmb-wheel-picker-item").find((e) => e.textContent === label);
     if (!found) throw new Error(`no item "${label}"`);
     found.click();
   };
@@ -224,17 +224,17 @@ async function main(): Promise<void> {
   await run("remove Period 1", click('[aria-label="Remove Period 1"]'));
   await run("Escape closes unsaved", press("Escape"), 60);
   await run("opens again", click(menu));
-  await run("open the roll", click('[data-month-button="0"]'));
+  await run("open the wheel picker", click('[data-month-button="0"]'));
   await run("ArrowUp", press("ArrowUp"));
-  await run("Escape closes the roll", press("Escape"));
-  await run("open the right roll", click('[data-month-button="1"]'));
-  await run("click 2025", () => all(".tmb-roll-item").find((e) => e.textContent === "2025")!.click());
-  await run("click December", () => all(".tmb-roll-item").find((e) => e.textContent === "December")!.click());
-  await run("click March", () => all(".tmb-roll-item").find((e) => e.textContent === "March")!.click());
-  await run("click 2026", () => all(".tmb-roll-item").find((e) => e.textContent === "2026")!.click());
-  await run("Enter closes the roll", press("Enter"));
-  await run("open the roll once more", click('[data-month-button="1"]'));
-  await run("press outside the roll", click('[aria-label="Next month"]'));
+  await run("Escape closes the wheel picker", press("Escape"));
+  await run("open the right wheel picker", click('[data-month-button="1"]'));
+  await run("click 2025", () => all(".tmb-wheel-picker-item").find((e) => e.textContent === "2025")!.click());
+  await run("click December", () => all(".tmb-wheel-picker-item").find((e) => e.textContent === "December")!.click());
+  await run("click March", () => all(".tmb-wheel-picker-item").find((e) => e.textContent === "March")!.click());
+  await run("click 2026", () => all(".tmb-wheel-picker-item").find((e) => e.textContent === "2026")!.click());
+  await run("Enter closes the wheel picker", press("Enter"));
+  await run("open the wheel picker once more", click('[data-month-button="1"]'));
+  await run("press outside the wheel picker", click('[aria-label="Next month"]'));
   await run("previous month", click('[aria-label="Previous month"]'));
   await run("start a range across two months", click(day("2026-03-30")));
   await run("save half picked", click("[data-calendar-save]"));
@@ -258,9 +258,9 @@ async function main(): Promise<void> {
   await run("closes", click(menu), 60);
   await act(async () => root.render(createElement(Page, { max: 1, today: "2026-10-07", periods: [{ from: "2026-09-01", to: "2026-10-07" }] })));
   await run("opens in October", click(menu));
-  await run("open October's roll", click('[data-month-button="1"]'));
+  await run("open October's wheel picker", click('[data-month-button="1"]'));
   await run("End turns to December", press("End"));
-  await run("the roll settles", () => {}, 400);
+  await run("the wheel picker settles", () => {}, 400);
   await run("closes October", press("Escape"), 60);
   await run("closes October's calendar", press("Escape"), 60);
   const five = [1, 3, 5, 7, 9].map((from) => ({ from: `2026-12-0${from}`, to: `2026-12-${String(from + 1).padStart(2, "0")}` }));

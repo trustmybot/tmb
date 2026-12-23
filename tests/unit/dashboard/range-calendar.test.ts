@@ -1,5 +1,5 @@
-// The dashboard's range calendar: two clicks make a range, its ends cancel it and a day inside shortens it, four buttons open rolls of ranges, each period keeps its number and
-// its colour, pointing at one fades the others, the month and year rolls turn the calendar, Save alone hands the
+// The dashboard's range calendar: two clicks make a range, its ends cancel it and a day inside shortens it, four buttons open wheel pickers of ranges, each period keeps its number and
+// its colour, pointing at one fades the others, the month and year wheel pickers turn the calendar, Save alone hands the
 // periods over, and all of it by keyboard; with the days' arithmetic, and the period colours in the skin.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -95,7 +95,7 @@ describe("several periods", () => {
   test("Add a period keeps the first on the calendar and starts the next, which a fixed range can fill", () => {
     expect(step("add a period")).toMatchObject({ days: ["2026-12-14: start 1", "2026-12-15: end 1"], rows: ["1 | Period 1 | 14 Dec to 15 Dec 2026 | 2 days", "2 | Period 2 | No days yet"], addDisabled: true, saveDisabled: false });
     const both = step("fill it with last month");
-    expect(both).toMatchObject({ numbers: ["2026-11-01: 2", "2026-12-14: 1"], pressed: ["Month: Last month"], roll: null, focus: "Month: Last month", rows: ["1 | Period 1 | 14 Dec to 15 Dec 2026 | 2 days", "2 | Period 2 | 1 Nov to 30 Nov 2026 | 30 days"] });
+    expect(both).toMatchObject({ numbers: ["2026-11-01: 2", "2026-12-14: 1"], pressed: ["Month: Last month"], wheelPicker: null, focus: "Month: Last month", rows: ["1 | Period 1 | 14 Dec to 15 Dec 2026 | 2 days", "2 | Period 2 | 1 Nov to 30 Nov 2026 | 30 days"] });
     expect(both.days).toHaveLength(32);
   });
 
@@ -175,12 +175,12 @@ describe("several periods", () => {
   });
 });
 
-describe("the rolls of ranges", () => {
-  test("a level's button opens one roll of its ranges, the pick closes it, and one roll is open at a time", () => {
-    expect(step("open Month")).toMatchObject({ rollItems: [["This month", "Last month"]], roll: ["This month"], focus: "Month" });
-    expect(step("open Days").rollItems).toEqual([["Last 7 days"]]);
-    expect(step("open Week instead").rollItems).toEqual([["Last week"]]);
-    expect(step("press outside Week")).toMatchObject({ open: true, roll: null });
+describe("the wheel pickers of ranges", () => {
+  test("a level's button opens one wheel picker of its ranges, the pick closes it, and one wheel picker is open at a time", () => {
+    expect(step("open Month")).toMatchObject({ wheelPickerItems: [["This month", "Last month"]], wheelPicker: ["This month"], focus: "Month" });
+    expect(step("open Days").wheelPickerItems).toEqual([["Last 7 days"]]);
+    expect(step("open Week instead").wheelPickerItems).toEqual([["Last week"]]);
+    expect(step("press outside Week")).toMatchObject({ open: true, wheelPicker: null });
   });
 
   test("All time is a button right of Add a period that fills the period being edited, and no level names it", () => {
@@ -191,42 +191,42 @@ describe("the rolls of ranges", () => {
   });
 
   test("Quarter opens on the current quarter, quarters on the left and years on the right", () => {
-    expect(step("open Quarter")).toMatchObject({ rollItems: [["Q1", "Q2", "Q3", "Q4"], ["2025", "2026"]], roll: ["Q3", "2026"], afterToday: ["Q4"], focus: "Quarter" });
+    expect(step("open Quarter")).toMatchObject({ wheelPickerItems: [["Q1", "Q2", "Q3", "Q4"], ["2025", "2026"]], wheelPicker: ["Q3", "2026"], afterToday: ["Q4"], focus: "Quarter" });
   });
 
-  test("a quarter not started is struck through and cannot be picked, by pointer or by keyboard, and the roll turns back", () => {
-    expect(step("click a quarter not started")).toMatchObject({ roll: ["Q3", "2026"], rows: NONE.rows });
-    expect(step("ArrowDown to a quarter not started").roll).toEqual(["Q4", "2026"]);
-    expect(step("Enter on a quarter not started")).toMatchObject({ roll: ["Q4", "2026"], rows: NONE.rows });
-    expect(step("the quarters settle").roll).toEqual(["Q3", "2026"]);
+  test("a quarter not started is struck through and cannot be picked, by pointer or by keyboard, and the wheel picker turns back", () => {
+    expect(step("click a quarter not started")).toMatchObject({ wheelPicker: ["Q3", "2026"], rows: NONE.rows });
+    expect(step("ArrowDown to a quarter not started").wheelPicker).toEqual(["Q4", "2026"]);
+    expect(step("Enter on a quarter not started")).toMatchObject({ wheelPicker: ["Q4", "2026"], rows: NONE.rows });
+    expect(step("the quarters settle").wheelPicker).toEqual(["Q3", "2026"]);
   });
 
-  test("a quarter picked closes the roll, turns the calendar to it and names it on the button; the current one ends today", () => {
-    expect(step("turn the year")).toMatchObject({ roll: ["Q3", "2025"], afterToday: [], rows: NONE.rows });
-    expect(step("pick Q2")).toMatchObject({ roll: null, focus: "Quarter: Q2 2025", pressed: ["Quarter: Q2 2025"], months: ["May 2025", "June 2025"], rows: ["1 | Period 1 | 1 Apr to 30 Jun 2025 | 91 days"] });
-    expect(step("Escape leaves the quarter")).toMatchObject({ open: true, roll: null, rows: step("pick Q2").rows });
+  test("a quarter picked closes the wheel picker, turns the calendar to it and names it on the button; the current one ends today", () => {
+    expect(step("turn the year")).toMatchObject({ wheelPicker: ["Q3", "2025"], afterToday: [], rows: NONE.rows });
+    expect(step("pick Q2")).toMatchObject({ wheelPicker: null, focus: "Quarter: Q2 2025", pressed: ["Quarter: Q2 2025"], months: ["May 2025", "June 2025"], rows: ["1 | Period 1 | 1 Apr to 30 Jun 2025 | 91 days"] });
+    expect(step("Escape leaves the quarter")).toMatchObject({ open: true, wheelPicker: null, rows: step("pick Q2").rows });
     expect(step("Enter picks this quarter")).toMatchObject({ pressed: ["Quarter: Q3 2026"], rows: ["1 | Period 1 | 1 Jul to 20 Aug 2026 | 51 days"] });
   });
 });
 
-describe("the month and year roll", () => {
+describe("the month and year wheel picker", () => {
   test("one button opens a month and a year, and the calendar follows each turn", () => {
-    expect(step("open the roll")).toMatchObject({ roll: ["November", "2026"], focus: "Month" });
-    expect(step("ArrowUp")).toMatchObject({ roll: ["October", "2026"], months: ["October 2026", "November 2026"] });
+    expect(step("open the wheel picker")).toMatchObject({ wheelPicker: ["November", "2026"], focus: "Month" });
+    expect(step("ArrowUp")).toMatchObject({ wheelPicker: ["October", "2026"], months: ["October 2026", "November 2026"] });
     expect(step("click 2025").months).toEqual(["October 2025", "November 2025"]);
-    expect(step("click March")).toMatchObject({ roll: ["March", "2025"], months: ["February 2025", "March 2025"] });
+    expect(step("click March")).toMatchObject({ wheelPicker: ["March", "2025"], months: ["February 2025", "March 2025"] });
   });
 
-  test("Escape, Enter and a press outside close the roll and leave the calendar open on the month chosen", () => {
-    expect(step("Escape closes the roll")).toMatchObject({ open: true, roll: null, focus: "October 2026", months: ["October 2026", "November 2026"] });
-    expect(step("Enter closes the roll")).toMatchObject({ open: true, roll: null, focus: "March 2026" });
-    expect(step("press outside the roll")).toMatchObject({ open: true, roll: null, months: ["March 2026", "April 2026"] });
+  test("Escape, Enter and a press outside close the wheel picker and leave the calendar open on the month chosen", () => {
+    expect(step("Escape closes the wheel picker")).toMatchObject({ open: true, wheelPicker: null, focus: "October 2026", months: ["October 2026", "November 2026"] });
+    expect(step("Enter closes the wheel picker")).toMatchObject({ open: true, wheelPicker: null, focus: "March 2026" });
+    expect(step("press outside the wheel picker")).toMatchObject({ open: true, wheelPicker: null, months: ["March 2026", "April 2026"] });
     expect(step("previous month").months).toEqual(["February 2026", "March 2026"]);
   });
 
-  test("months after today are struck through, and the roll turns back from one to today's month", () => {
-    expect(step("End turns to December")).toMatchObject({ roll: ["December", "2026"], afterToday: ["November", "December"], months: ["September 2026", "October 2026"] });
-    expect(step("the roll settles")).toMatchObject({ roll: ["October", "2026"], months: ["September 2026", "October 2026"] });
+  test("months after today are struck through, and the wheel picker turns back from one to today's month", () => {
+    expect(step("End turns to December")).toMatchObject({ wheelPicker: ["December", "2026"], afterToday: ["November", "December"], months: ["September 2026", "October 2026"] });
+    expect(step("the wheel picker settles")).toMatchObject({ wheelPicker: ["October", "2026"], months: ["September 2026", "October 2026"] });
   });
 });
 
@@ -320,7 +320,7 @@ describe("the calendar's text over the page behind its glass", () => {
     const muted = primer("--fgColor-muted", mode);
     const glass = over(popover, percent(/--tmb-calendar-glass: rgb\(from var\(--tmb-popover\) r g b \/ (\d+)%\);/), STRONGEST_BEHIND[mode]);
     const pointed = over(plain, percent(/--control-transparent-bgColor-active: rgb\(from var\(--fgColor-default\) r g b \/ (\d+)%\);/), glass);
-    const band = percent(/--tmb-roll-band: rgb\(from var\(--tmb-teal\) r g b \/ (\d+)%\);/);
+    const band = percent(/--tmb-wheel-picker-band: rgb\(from var\(--tmb-teal\) r g b \/ (\d+)%\);/);
     const primary = percent(/\.tmb-button-primary:not\(:disabled\):hover \{\s*--tmb-primary-from: rgb\(from var\(--tmb-teal\) r g b \/ (\d+)%\);/);
     const faded = over(plain, percent(/--tmb-period-faded-text: color-mix\(in srgb, var\(--fgColor-default\) (\d+)%, var\(--fgColor-muted\)\);/), muted);
     const field = white("--tmb-field", mode);
@@ -345,9 +345,9 @@ describe("the calendar's text over the page behind its glass", () => {
       ["a pointed button in the aurora", plain, white("--tmb-surface-hover", mode)(lit)],
       ["the pressed level in the aurora", plain, over(teal, band, lit)],
       ["a pointed Save", plain, over(teal, primary, field(glass))],
-      ["the roll's months", muted, popover],
-      ["the roll's months passing its band", muted, over(teal, band, popover)],
-      ["the roll's chosen month", plain, over(teal, band, popover)],
+      ["the wheel picker's months", muted, popover],
+      ["the wheel picker's months passing its band", muted, over(teal, band, popover)],
+      ["the wheel picker's chosen month", plain, over(teal, band, popover)],
     ];
     const between = opacity("--tmb-period-between");
     const fade = opacity("--tmb-period-faded");
@@ -380,9 +380,9 @@ describe("the calendar's text over the page behind its glass", () => {
     expect(rule('.tmb-day[data-part="between"]::before')).toContain("opacity: var(--tmb-period-between);");
     expect(rule(".tmb-day:disabled")).toContain("background: none;");
     expect(rule(".tmb-day-period")).toContain("background: var(--tmb-popover);");
-    expect(rule(".tmb-roll-window")).toContain("background: var(--tmb-popover);");
+    expect(rule(".tmb-wheel-picker-window")).toContain("background: var(--tmb-popover);");
     expect(rule(".tmb-calendar-period[data-faded] .tmb-period-swatch")).toContain("background: transparent;");
-    for (const selector of [".tmb-calendar-weekday", ".tmb-day:disabled", ".tmb-day[data-faded] .tmb-day-period", ".tmb-period-count", ".tmb-calendar-note", ".tmb-roll-item"]) expect(rule(selector)).toContain("color: var(--fgColor-muted);");
+    for (const selector of [".tmb-calendar-weekday", ".tmb-day:disabled", ".tmb-day[data-faded] .tmb-day-period", ".tmb-period-count", ".tmb-calendar-note", ".tmb-wheel-picker-item"]) expect(rule(selector)).toContain("color: var(--fgColor-muted);");
     expect(SKIN).toMatch(/\n\.tmb-calendar \[aria-disabled="true"\][^{]*\{[^}]*background: transparent;[^}]*color: var\(--fgColor-muted\);/);
     expect(BUTTON).toMatch(/default: '[^']*bg-\(--tmb-field\)[^']*hover:bg-\(--tmb-surface-hover\)/);
   });
