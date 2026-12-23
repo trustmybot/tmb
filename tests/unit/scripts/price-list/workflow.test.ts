@@ -8,7 +8,7 @@ const FILE = path.join(import.meta.dir, "..", "..", "..", "..", ".github", "work
 const text = readFileSync(FILE, "utf8");
 type Step = { name?: string; uses?: string; run?: string; id?: string; if?: string; env?: Record<string, string>; with?: Record<string, unknown>; "continue-on-error"?: boolean };
 const workflow = Bun.YAML.parse(text) as {
-  on: { schedule: { cron: string }[]; workflow_dispatch: { inputs: { accept: { type: string; options: string[] } } } };
+  on: { schedule: { cron: string }[]; workflow_dispatch: { inputs: { accept: { type: string; options: string[] }; history_since: { type: string; default: string } } } };
   permissions: Record<string, string>;
   concurrency: { group: string };
   jobs: { update: { steps: Step[] } };
@@ -54,8 +54,16 @@ describe("the price-list workflow", () => {
     expect(run["continue-on-error"]).toBe(true);
     expect(run.run).toContain("scripts/price-list/index.ts");
     const last = steps.at(-1)!;
-    expect(last.if).toBe("steps.update.outcome == 'failure'");
+    expect(last.if).toBe("steps.update.outcome == 'failure' || steps.history.outcome == 'failure'");
     expect(last.run).toContain("exit 1");
+  });
+
+  test("reads the archived pages before the sources, only when asked, and goes on when that fails", () => {
+    expect(workflow.on.workflow_dispatch.inputs.history_since).toMatchObject({ type: "string", default: "" });
+    const history = steps.find((s) => s.id === "history")!;
+    expect(history).toMatchObject({ if: "inputs.history_since != ''", "continue-on-error": true, env: { HISTORY_SINCE: "${{ inputs.history_since }}" } });
+    expect(history.run).toContain('--history-since "$HISTORY_SINCE"');
+    expect(steps.indexOf(history)).toBeLessThan(steps.findIndex((s) => s.id === "update"));
   });
 
   test("the token is only in the env of the steps that need it, and the choice reaches the shell through env", () => {

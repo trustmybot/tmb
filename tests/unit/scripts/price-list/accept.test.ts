@@ -31,6 +31,9 @@ function setup() {
   const err: string[] = [];
   const io = (over: Record<string, string>, time: string): Io => ({
     fetchText: async (url) => over[url] ?? PAGES[url]!,
+    fetchArchived: async (url) => {
+      throw new Error(`the daily read asked the archive for ${url}`);
+    },
     now: () => new Date(time),
     out: () => {},
     err: (l) => err.push(l),
