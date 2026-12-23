@@ -125,6 +125,21 @@ describe("tmb sync prices", () => {
     }
   });
 
+  test("a failed search for older usage's split is told on the line of the copied prices, and exits 0", async () => {
+    withStore((store) => {
+      openSplitSession(store, "a");
+      store.appendRun({ kind: "tmb", source: "lifecycle" }, { role: "worker", startedAt: "2026-12-21T09:00:00.000Z", endedAt: "2026-12-21T11:00:00.000Z", cost: [totals("a", 5)] });
+    });
+    forgetAmounts(recordFile());
+    const splitsOf = () => {
+      throw new Error("broken");
+    };
+    expect(await sync({ prices: { fetch: priceFetch({ prices: [price({ model: "a" })] }), splitsOf } }, ["prices"])).toEqual({
+      code: 0,
+      lines: ["prices: rows added: 1, exchange days added: 1, runs and sessions split: 0; could not split the older usage: broken"],
+    });
+  });
+
   test("a file that cannot be read says why on one line and exits 1", async () => {
     const { code, lines } = await sync({ prices: { fetch: priceFetch(null) } }, ["prices"]);
     expect(code).toBe(1);
