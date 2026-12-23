@@ -2,6 +2,7 @@
 // tool: the build itself runs, with installs left out, so no test downloads anything.
 import { spyOn } from "bun:test";
 import * as graph from "../../src/engine/graph/index.ts";
+import { spyOnBuildLayer } from "./spy-build.ts";
 
 export type BuildStandIn = {
   /** What each build asked for: whether to install the tools its languages miss. */
@@ -17,7 +18,7 @@ export function standInForBuild(standIn: { install?: () => void; offerWhy?: stri
   const build = graph.buildLayer;
   const missing = graph.missingTools;
   const installAsked: (boolean | undefined)[] = [];
-  const built = spyOn(graph, "buildLayer").mockImplementation((db, repoDir, commit, layer, options) => {
+  const built = spyOnBuildLayer().mockImplementation((db, repoDir, commit, layer, options) => {
     installAsked.push(options?.installTools);
     standIn.install?.();
     return build(db, repoDir, commit, layer, { ...options, installTools: false });
