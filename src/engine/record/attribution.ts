@@ -85,7 +85,7 @@ const FAMILY_BY_VENDOR: Readonly<Record<string, string>> = { Anthropic: "Claude"
 const RESELLER_PREFIX = /^(?:.*\/|(?:[a-z-]{1,12}\.)?anthropic\.)/i;
 
 /** The family of the planner's model, else `hostFamily` when no model is named or its name tells no vendor. */
-function familyOf(model: string | undefined, hostFamily: string): string {
+function agentFamilyOf(model: string | undefined, hostFamily: string): string {
   const { vendor } = vendorAndFamilyOf(model?.replace(RESELLER_PREFIX, "") ?? null);
   return FAMILY_BY_VENDOR[vendor] ?? hostFamily;
 }
@@ -94,7 +94,7 @@ function familyOf(model: string | undefined, hostFamily: string): string {
 export function attributionLines(model: string | undefined, hostFamily: string): { human: string; planner: string } {
   return {
     human: writeAttribution("", { decidedBy: "human", family: null }),
-    planner: writeAttribution("", { decidedBy: "planner", family: familyOf(model, hostFamily) }),
+    planner: writeAttribution("", { decidedBy: "planner", family: agentFamilyOf(model, hostFamily) }),
   };
 }
 
