@@ -33,9 +33,10 @@ describe("a healthy machine and project", () => {
   });
 
   test("doctor writes nothing to the record or the graph", () => {
-    // The fixture keeps the record open, so a write stays in the write-ahead log beside the file.
-    const held = () =>
-      [record.path, record.graphFile()].flatMap((file) => [file, `${file}-wal`]).map((file) => (existsSync(file) ? Bun.hash(readFileSync(file)) : null));
+    // The fixture keeps the record open, so a write stays in the write-ahead log beside the file. An empty log
+    // is no log: Linux's SQLite deletes it when the writer closes, and a read-only open leaves an empty one.
+    const contents = (file: string) => (existsSync(file) ? readFileSync(file) : Buffer.alloc(0));
+    const held = () => [record.path, record.graphFile()].flatMap((file) => [Bun.hash(contents(file)), Bun.hash(contents(`${file}-wal`))]);
     const before = held();
     runChecks(env());
     expect(held()).toEqual(before);
