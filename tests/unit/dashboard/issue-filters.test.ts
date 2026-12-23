@@ -202,10 +202,16 @@ describe("the Issues page in a browser", () => {
     expect(step("loaded").headers.map((h) => h.text)).toEqual(["Priority", "State", "Title", "Remote", "Milestone", "Type", "Labels", "Assignees", "Tasks", "Opened", "Updated"]);
   });
 
-  // At a 1512 px window the card is 88rem wide, which the columns fit only without these three.
-  test("a card of a 14-inch laptop leaves out Milestone, Type and Updated, so the table fits it", () => {
-    const hidden = step("loaded").headers.filter((h) => h.hiddenBelow !== null && parseInt(h.hiddenBelow) > 88);
-    expect(hidden.map((h) => [h.text, h.hiddenBelow])).toEqual([["Milestone", "96rem"], ["Type", "96rem"], ["Updated", "120rem"]]);
+  // The card's width in rem at each window's width, as a browser lays it out; the columns fit it only without the ones named.
+  test.each([
+    ["1280 px", 80, ["Type", "Assignees", "Opened", "Updated"]],
+    ["1512 px", 88, ["Type", "Assignees", "Opened", "Updated"]],
+    ["1920 px", 85, ["Type", "Assignees", "Opened", "Updated"]],
+    ["2400 px", 96, ["Assignees", "Updated"]],
+    ["2560 px", 102, ["Assignees", "Updated"]],
+  ])("at a %s window the table keeps Milestone and hides Assignees before it", (_window, cardRem, hidden) => {
+    const below = step("loaded").headers.filter((h) => h.hiddenBelow !== null && parseInt(h.hiddenBelow) > cardRem);
+    expect(below.map((h) => h.text)).toEqual(hidden);
   });
 
   const REMOTE_ROWS: Row[] = [

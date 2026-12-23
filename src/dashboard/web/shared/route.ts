@@ -31,10 +31,22 @@ export function hrefWith(params: ParamOverrides, path: string = hashPath()): str
   return `#/${path}${query ? `?${query}` : ''}`;
 }
 
+/** Told when replaceHash changes the address, for which the browser fires no hashchange. */
+const HASH_REPLACED = 'tmb:hashreplaced';
+const HASH_EVENTS = ['hashchange', HASH_REPLACED];
+
 export const subscribeHash = (onChange: () => void) => {
-  window.addEventListener('hashchange', onChange);
-  return () => window.removeEventListener('hashchange', onChange);
+  for (const event of HASH_EVENTS) window.addEventListener(event, onChange);
+  return () => {
+    for (const event of HASH_EVENTS) window.removeEventListener(event, onChange);
+  };
 };
+
+/** Moves the address to `href` with no new history entry, as typing does, and tells every reader of it. */
+export function replaceHash(href: string): void {
+  window.history.replaceState(null, '', href);
+  window.dispatchEvent(new Event(HASH_REPLACED));
+}
 
 export function useHashParam(key: string): string | null {
   return useSyncExternalStore(subscribeHash, () => hashParams().get(key), () => null);

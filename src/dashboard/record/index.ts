@@ -52,7 +52,6 @@ export {
   type InsightFilters,
   type InsightRange,
   type InsightScope,
-  parseChosen,
   parseFilters,
   parseGranularity,
   parsePeriod,
@@ -63,4 +62,5 @@ export {
   type Spread,
   TOP_TOOLS,
 } from "./insights.ts";
+export { parseRunFilters, type RunFilters } from "./run-filters.ts";
 export { type ListPins, PAGE_PIN_LISTS, type PagePinList, type PinnedRow } from "./queries.ts";

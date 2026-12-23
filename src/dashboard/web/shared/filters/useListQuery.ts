@@ -1,7 +1,8 @@
-import { useMemo, useReducer, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { syncSearch, typedSearch, type SearchState, useListParams } from '../list/index.ts';
 import { chosenTab, chosenValues, type FilterChoice, type ListField, type NumberField, paramValues, readChoice, type TabField } from './facets.ts';
 import type { TableSort } from '../DataTable.tsx';
+import { replaceHash } from '../route.ts';
 import { goQuery, queryHref, readSort, sortChanges, type QueryChanges } from './hashQuery.ts';
 
 /** A list page's search, filters and sort, kept in its address so a link or a reload restores them. */
@@ -29,8 +30,6 @@ export interface ListQuery {
 /** `tabs` is the field the list's tabs choose by; it is no filter, so it has no menu or chip and Clear filters keeps it. */
 export function useListQuery(fields: readonly ListField[], defaultSort: TableSort, tabs?: TabField): ListQuery {
   const params = useListParams();
-  // replaceState fires no hashchange, so typing renders the list again itself.
-  const [, readAddress] = useReducer((n: number) => n + 1, 0);
   const hashQ = params.get('q') ?? '';
   const [searchState, setSearchState] = useState<SearchState>(() => ({ text: hashQ, synced: hashQ }));
   const synced = syncSearch(searchState, hashQ);
@@ -47,13 +46,12 @@ export function useListQuery(fields: readonly ListField[], defaultSort: TableSor
     needle,
     setSearch: (value) => {
       setSearchState(typedSearch(value));
-      window.history.replaceState(null, '', queryHref({ q: value.trim() || null }));
+      replaceHash(queryHref({ q: value.trim() || null }));
     },
     setValues: (field, values) => goQuery({ [field.key]: paramValues(field, values) }),
     typed: (field) => params.get(field.key) ?? '',
     setTyped: (field, text) => {
-      window.history.replaceState(null, '', queryHref({ [field.key]: text.trim() === '' ? null : text }));
-      readAddress();
+      replaceHash(queryHref({ [field.key]: text.trim() === '' ? null : text }));
     },
     clearChanges,
     clear: () => goQuery(clearChanges),

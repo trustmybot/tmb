@@ -136,10 +136,10 @@ const COLUMNS: Column[] = [
       </span>
     ),
   },
-  { key: 'milestone', header: 'Milestone', cell: (r) => narrow(String(r['milestone'] ?? '')), hideBelow: '2xl' },
+  { key: 'milestone', header: 'Milestone', cell: (r) => narrow(String(r['milestone'] ?? '')), hideBelow: 'xl' },
   { key: 'type', header: 'Type', cell: (r) => muted(r['type']), hideBelow: '2xl' },
   { key: 'labels', header: 'Labels', sortValue: (r) => listValues('labels')(r).join(', ') || undefined, cell: (r) => chips(listValues('labels')(r)), hideBelow: 'lg' },
-  { key: 'assignees', header: 'Assignees', sortValue: (r) => listValues('assignees')(r).join(', ') || undefined, cell: (r) => narrow(listValues('assignees')(r).join(', ')), hideBelow: 'lg' },
+  { key: 'assignees', header: 'Assignees', sortValue: (r) => listValues('assignees')(r).join(', ') || undefined, cell: (r) => narrow(listValues('assignees')(r).join(', ')), hideBelow: '3xl' },
   {
     key: 'task_count',
     header: 'Tasks',
@@ -152,7 +152,7 @@ const COLUMNS: Column[] = [
       </span>
     ),
   },
-  { key: 'opened_at', header: 'Opened', cell: time('opened_at') },
+  { key: 'opened_at', header: 'Opened', cell: time('opened_at'), hideBelow: '2xl' },
   { key: 'updated_at', header: 'Updated', cell: time('updated_at'), hideBelow: '3xl' },
 ];
 

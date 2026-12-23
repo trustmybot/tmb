@@ -126,6 +126,12 @@ describe("the cards", () => {
     expect(cost.taskTokensAmount(readOf(TASK_RUNS)).points[0]).toMatchObject({ label: "Task t1", x: 2_000_000, y: 3, href: "#/tasks/t1", words: "2,000,000 tokens, amount USD 3.00, 2 of 2 runs priced" });
   });
 
+  test.each([["Count the runs.", "Count the runs"], ["Count the runs:", "Count the runs"], ["v1.2 counts runs", "v1.2 counts runs"], ["Which runs?", "Which runs?"]])("the title %p starts its point's tooltip with no stop before the colon", (title, label) => {
+    const read = readOf(TASK_RUNS);
+    const titled = { ...read, tasks: { ...read.tasks, tasks: read.tasks.tasks.map((task) => ({ ...task, title })) } };
+    expect(cost.taskTokensAmount(titled).points[0]).toMatchObject({ label });
+  });
+
   test("a part with no priced run is a row of words, not an amount of zero", () => {
     const runs = [run({ amount: usd(1) }), run({ taskId: "t3" })];
     expect(cost.reworkAmount(readOf(runs)).items).toMatchObject([{ label: "First attempt", basis: "100% of the priced amount, 1 of 1 run priced" }, { label: "Rework", verdict: "no amount", basis: "0 of 1 run priced" }]);

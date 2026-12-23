@@ -1,4 +1,4 @@
-import { ChecklistIcon, CloudIcon, FilterIcon, IterationsIcon, PersonIcon, PlayIcon, ServerIcon, StackIcon, VerifiedIcon, type Icon } from '@primer/octicons-react';
+import { ChecklistIcon, CloudIcon, IterationsIcon, PersonIcon, PlayIcon, ServerIcon, StackIcon, VerifiedIcon, type Icon } from '@primer/octicons-react';
 import { useMemo } from 'react';
 import type { Actor, FailedRemoteCheck, InsightFilterOptions, Row } from '../../api/index.ts';
 import {
@@ -24,7 +24,6 @@ import {
   ModelMenu,
   modelTokensCell,
   pullRequestName,
-  readChoice,
   RemoteLink,
   runAmountCell,
   runDurationCell,
@@ -40,15 +39,12 @@ import {
   unpinned,
   useChosenRepo,
   useDropExcluded,
-  useListParams,
   useListPins,
   type PinShape,
   type TablePins,
   useListQuery,
   useRepoRead,
-  valueName,
 } from '../../shared/index.ts';
-import { Blankslate } from '../../ui/index.ts';
 
 export const GATE_DECISION_COLUMNS: Column[] = [
   { key: 'created_at', header: 'At', cell: time('created_at') },
@@ -158,12 +154,6 @@ export const RUN_FILTERS: readonly FilterField[] = [
   { key: 'host', label: 'Host', icon: ServerIcon, values: textValues('host'), noneLabel: 'No host', appliesTo: isLocal },
 ];
 
-/** The filters the Per Day read applies; it counts only agent runs, so a Kind choice either keeps them or leaves none. */
-const DAY_FILTER_KEYS = ['role', ...MODEL_FIELDS.map((field) => field.key), 'host'];
-const DAY_FIELDS = RUN_FILTERS.filter((field) => DAY_FILTER_KEYS.includes(field.key));
-/** Every filter that can leave Per Day empty, for its empty state to name. */
-const DAY_EMPTY_FIELDS = RUN_FILTERS.filter((field) => field.key === 'kind' || DAY_FIELDS.includes(field));
-
 export const RUN_DEFAULT_SORT: TableSort = { key: 'started_at', desc: true };
 
 const muted = (v: unknown) => <span className="text-fg-muted">{v === null || v === undefined || v === '' ? '—' : String(v)}</span>;
@@ -269,12 +259,16 @@ const RUN_PINS: PinShape = {
   nameOf: (r) => `${KIND_NAME[r['kind'] as RunKind] ?? String(r['kind'])} of ${String(r['task_title'] || r['role'] || 'no task')}, started ${String(r['started_at'] ?? 'at no time')}`,
 };
 
-/** The runs, check runs and failed remote checks in one list. `runs` are those the Model menu's choice keeps, and `modelOptions` what that menu offers. */
-export function RunList({ runs, checks, remoteChecks, pins, modelOptions }: { runs: Row[]; checks: Row[]; remoteChecks?: FailedRemoteCheck[]; pins?: TablePins; modelOptions?: InsightFilterOptions }) {
-  const rows = useMemo(() => runsAndChecks(runs, checks, remoteChecks), [runs, checks, remoteChecks]);
+/**
+ * The runs, check runs and failed remote checks in one list. `runs` are those the runs' read keeps under every filter,
+ * filtered here again only so that a new choice applies at once, before its read answers. `offered` are the runs the
+ * menus count, those the search and the Model menu leave, `runs` when left out; `modelOptions` is what that menu offers.
+ */
+export function RunList({ runs, offered = runs, checks, remoteChecks, pins, modelOptions }: { runs: Row[]; offered?: Row[]; checks: Row[]; remoteChecks?: FailedRemoteCheck[]; pins?: TablePins; modelOptions?: InsightFilterOptions }) {
   const query = useListQuery(RUN_FILTERS, RUN_DEFAULT_SORT);
-  const searched = rows.filter((r) => matches(r, query.needle));
-  const shown = applyFilters(searched, RUN_FILTERS, query.choice);
+  const rows = useMemo(() => runsAndChecks(runs, checks, remoteChecks), [runs, checks, remoteChecks]);
+  const offeredRows = useMemo(() => (offered === runs ? rows : runsAndChecks(offered, checks, remoteChecks)), [offered, runs, rows, checks, remoteChecks]);
+  const shown = applyFilters(rows.filter((r) => matches(r, query.needle)), RUN_FILTERS, query.choice);
   const counted = unpinned(shown, pins).length;
   const kinds = kindsShown(query.choice);
   const columns = columnsFor(kinds);
@@ -282,7 +276,7 @@ export function RunList({ runs, checks, remoteChecks, pins, modelOptions }: { ru
   const modelMenu = <ModelMenu filters={query.choice} options={modelOptions} onChange={query.setValues} disabledReason={noModelReason(kinds)} />;
   return (
     <div className="space-y-4">
-      <FilterBar list={query} rows={searched} searchLabel="Search runs" searchPlaceholder="Search by task, feature branch, remote check, pull request, model, role or host" folded={{ fields: RUN_MODEL_FIELDS, menu: modelMenu }} />
+      <FilterBar list={query} rows={offeredRows.filter((r) => matches(r, query.needle))} searchLabel="Search runs" searchPlaceholder="Search by task, feature branch, remote check, pull request, model, role or host" folded={{ fields: RUN_MODEL_FIELDS, menu: modelMenu }} />
       <p className="sr-only" aria-live="polite">
         {counted} {counted === 1 ? 'run' : 'runs'}
       </p>
@@ -291,13 +285,10 @@ export function RunList({ runs, checks, remoteChecks, pins, modelOptions }: { ru
   );
 }
 
-const withParams = (path: string, params: Array<[string, string]>) => (params.length === 0 ? path : `${path}&${new URLSearchParams(params)}`);
+/** The most rows each read of runs answers, the server's own cap: the list must hold every run Per Session and Per Day count. */
+const RUN_LIMIT = 1000;
 
-/** Said in place of a table's rows when the choice in `fields` leaves none. */
-function NoneMatch({ noun, fields, filters }: { noun: string; fields: readonly FilterField[]; filters: FilterChoice }) {
-  const named = fields.flatMap((field) => (filters[field.key] ?? []).map((value) => `${field.label}: ${valueName(field, value)}`));
-  return <Blankslate icon={FilterIcon} heading={`No ${noun} match these filters`} description={`Filters in force: ${named.join(', ')}.`} />;
-}
+const withParams = (path: string, params: Array<[string, string]>) => (params.length === 0 ? path : `${path}&${new URLSearchParams(params)}`);
 
 /** Mounted afresh for each repo, so that the rows kept while a filter's read loads are never another repo's. */
 export function RunsView() {
@@ -305,22 +296,25 @@ export function RunsView() {
 }
 
 function RunsPage() {
-  const params = useListParams();
-  const filters = useMemo(() => readChoice(params, RUN_FILTERS), [params]);
+  const query = useListQuery(RUN_FILTERS, RUN_DEFAULT_SORT);
+  const filters = query.choice;
   const chosen = fieldParams(MODEL_FIELDS, filters);
-  const chosenForDays = fieldParams(DAY_FIELDS, filters);
-  const showsAgentRuns = kindsShown(filters).includes('run');
+  const search: Array<[string, string]> = query.needle ? [['q', query.needle]] : [];
+  const offeredFilters = [...chosen, ...search];
+  const everyFilter = [...fieldParams(RUN_FILTERS, filters), ...search];
   // The browser's time zone, as minutes east of UTC.
   const tzOffset = -new Date().getTimezoneOffset();
-  const options = useRepoRead<InsightFilterOptions>(withParams(`insights/filters?days=all&tz_offset=${tzOffset}`, [...params.getAll('role').map((role): [string, string] => ['role', role]), ...chosen]), { keepPrevious: true });
+  const options = useRepoRead<InsightFilterOptions>(withParams(`insights/filters?days=all&tz_offset=${tzOffset}`, [...(filters['role'] ?? []).map((role): [string, string] => ['role', role]), ...chosen]), { keepPrevious: true });
   useDropExcluded(filters, options);
-  const runs = useRepoRead<Row[]>(withParams('runs?limit=300', chosen), { keepPrevious: true });
-  const sessions = useRepoRead<Row[]>(withParams('run-measures/sessions?limit=300', chosen), { keepPrevious: true });
-  const days = useRepoRead<Row[]>(withParams(`run-measures/days?tz_offset=${tzOffset}&limit=300`, chosenForDays), { keepPrevious: true });
+  const runs = useRepoRead<Row[]>(withParams(`runs?limit=${RUN_LIMIT}`, everyFilter), { keepPrevious: true });
+  const offered = useRepoRead<Row[]>(withParams(`runs?limit=${RUN_LIMIT}`, offeredFilters), { keepPrevious: true });
+  const sessions = useRepoRead<Row[]>(withParams(`run-measures/sessions?limit=${RUN_LIMIT}`, everyFilter), { keepPrevious: true });
+  const days = useRepoRead<Row[]>(withParams(`run-measures/days?tz_offset=${tzOffset}&limit=${RUN_LIMIT}`, everyFilter), { keepPrevious: true });
   const checks = useRepoRead<Row[]>('checks?limit=300');
   const remoteChecks = useRepoRead<FailedRemoteCheck[]>('failed-checks?limit=300');
   const guards = useRepoRead<Row[]>('gate-decisions?limit=300');
   const pins = useListPins('runs', RUN_PINS);
+  const noneMatch = (rows: Row[], noun: string) => (rows.length === 0 && query.active ? <FilteredEmpty list={query} noun={noun} /> : undefined);
   return (
     <div className="space-y-8">
       <section>
@@ -328,24 +322,18 @@ function RunsPage() {
         <Loading q={runs}>
           {(runRows) => (
             <Loading q={checks}>
-              {(checkRows) => <Loading q={remoteChecks}>{(remoteRows) => <RunList runs={runRows} checks={checkRows} remoteChecks={remoteRows} pins={pins} modelOptions={options.data} />}</Loading>}
+              {(checkRows) => <Loading q={remoteChecks}>{(remoteRows) => <RunList runs={runRows} offered={offered.data} checks={checkRows} remoteChecks={remoteRows} pins={pins} modelOptions={options.data} />}</Loading>}
             </Loading>
           )}
         </Loading>
       </section>
       <section>
         <Subhead>Per Session</Subhead>
-        <Loading q={sessions}>{(rows) => <DataTable rows={rows} columns={SESSION_MEASURE_COLUMNS} empty={rows.length === 0 && chosen.length > 0 ? <NoneMatch noun="sessions" fields={MODEL_FIELDS} filters={filters} /> : undefined} />}</Loading>
+        <Loading q={sessions}>{(rows) => <DataTable rows={rows} columns={SESSION_MEASURE_COLUMNS} empty={noneMatch(rows, 'sessions')} />}</Loading>
       </section>
       <section>
         <Subhead>Per Day</Subhead>
-        <Loading q={days}>
-          {(rows) => {
-            const shown = showsAgentRuns ? rows : [];
-            const filtered = !showsAgentRuns || chosenForDays.length > 0;
-            return <DataTable rows={shown} columns={DAY_MEASURE_COLUMNS} empty={shown.length === 0 && filtered ? <NoneMatch noun="agent runs" fields={DAY_EMPTY_FIELDS} filters={filters} /> : undefined} />;
-          }}
-        </Loading>
+        <Loading q={days}>{(rows) => <DataTable rows={rows} columns={DAY_MEASURE_COLUMNS} empty={noneMatch(rows, 'agent runs')} />}</Loading>
       </section>
       <section>
         <Subhead>Gate Decisions</Subhead>

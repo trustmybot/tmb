@@ -243,7 +243,7 @@ export function areaByType(read: InsightWorkMix, measure: UsageMeasure = DEFAULT
     table: { columns: ['Area', 'Type', ...TALLY_COLUMNS], rows: cells.map((cell) => [labelName(cell.area, AREA), typeName(cell.type), ...tallyCells(cell)]) },
     basis: coverageWords(read, read.coverage.withArea, 'an area label'),
     note: notMeasuredNote(read.taskRuns.notMeasured),
-    remarks: [...(lacks ? [`${missingShort}: none of the cell's runs has ${inTokens ? 'its tokens measured' : 'a price'}.`] : []), ...severalWords(read.counted.severalAreas, AREA, 'rows'), ...apartWords(read, view)],
+    remarks: [...(lacks ? [`${missing}, or ${missingShort} in a narrow cell: none of the cell's runs has ${inTokens ? 'its tokens measured' : 'a price'}.`] : []), ...severalWords(read.counted.severalAreas, AREA, 'rows'), ...apartWords(read, view)],
     view,
     ...view.state,
   };

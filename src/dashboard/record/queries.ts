@@ -63,7 +63,6 @@ import {
   type DurationSpread,
   durationSpreadOf,
   type Granularity,
-  hasFilters,
   type HistogramBucket,
   type InsightDimension,
   type InsightFilters,
@@ -138,6 +137,7 @@ import {
   workMixOf,
   type WorkRun,
 } from "./insights.ts";
+import { type FilteredRun, hasRunFilters, NO_RUN_FILTERS, passesRunFilters, type RunFilters } from "./run-filters.ts";
 
 export type Row = Record<string, unknown>;
 
@@ -148,8 +148,6 @@ export const TIP_CACHE_MS = 1500;
 export const LIVE_ACTIVITY_ROWS = 8;
 export const LIST_LIMIT_MAX = 1000;
 const LIST_LIMIT_DEFAULT = 300;
-/** SQLite's LIMIT for every row. */
-const NO_LIMIT = -1;
 
 /**
  * The Human, the agent's role, or tmb; the host and source stay in `created_by`. A row the syncer
@@ -293,8 +291,6 @@ SELECT r.id, r.task_id, t.title AS task_title, COALESCE(r.feature_id, t.feature_
   r.created_by, r.created_at${RUN_FROM}`;
 /** A run is in its task's repo, else in the repo of the task its review judged, else in its feature branch's. */
 const RUN_IN_REPO = `COALESCE(t.repo_id, vt.repo_id, f.repo_id) = ${CHOSEN_ID}`;
-/** A run on one of a JSON list's hosts, null for no host: its own, else its creator's, as Runs & Gates lists it. */
-const RUN_ON_HOSTS = "EXISTS (SELECT 1 FROM json_each(?) WHERE value IS NULLIF(COALESCE(r.host, json_extract(r.created_by, '$.host')), ''))";
 /** The runs of the chosen repo, for a row that names its run. */
 const RUNS_IN_REPO = `(SELECT r.id${RUN_FROM} WHERE ${RUN_IN_REPO})`;
 
@@ -771,6 +767,19 @@ const dimensionValues = (row: Row): DimensionValues => {
   return dimensionValuesOf({ role: valueOf("role"), model: valueOf("model"), effort: valueOf("effort") });
 };
 
+/** The values of a JSON list given as a parameter. */
+const LISTED = "(SELECT value FROM json_each(?))";
+const RUN_FILTER_SQL = `
+SELECT r.id, ${dimensionColumns("r")}, r.requested_model, r.runner, r.stop_cause, r.ended_at, r.outcome, t.title AS task_title, f.name AS feature_name,
+  NULLIF(COALESCE(r.host, json_extract(r.created_by, '$.host')), '') AS host${RUN_FROM}`;
+/** A run as the Runs & Gates list shows it: running until it ends, on its own host or else its creator's, its id after its kind. */
+const filteredRunOf = (run: Row): FilteredRun => ({
+  dimensions: dimensionValues(run),
+  outcome: run.ended_at ? String(run.outcome ?? "ended") : "running",
+  host: run.host as string | null,
+  texts: [`run:${String(run.id)}`, run.task_title, run.feature_name, run.run_model, run.requested_model, run.run_role, run.host, run.runner, run.stop_cause],
+});
+
 /** One value a filter offers, null for "names none", and how many of the period's runs and main sessions hold it under the other filters. */
 export type FilterOption = { value: string | null; runs: number; sessions: number };
 /** GET /api/insights/filters: per dimension, the values the period's runs and main sessions hold, most held first; and the granularity the period's charts over time have when none is chosen. */
@@ -1139,71 +1148,55 @@ export class RecordQueries {
   }
 
   /** The newest `limit` of the runs the filters keep. */
-  runs(limit: number, repo?: string, filters: InsightFilters = NO_FILTERS): Row[] {
+  runs(limit: number, repo?: string, filters: RunFilters = NO_RUN_FILTERS): Row[] {
     const kept = this.keptRuns(filters);
     return this.withAmounts(this.allIn(repo, RUN_SQL, RUN_IN_REPO, kept.conditions, "ORDER BY r.id DESC LIMIT ?", ...kept.params, limit).map(runRow));
   }
 
-  /** The condition on a run `r`, and its parameters, that keeps what the filters keep; none without a filter. */
-  private keptRuns(filters: InsightFilters): { conditions: string[]; params: string[] } {
-    if (!hasFilters(filters)) return { conditions: [], params: [] };
-    const kept = this.all(`SELECT r.id, ${dimensionColumns("r")} FROM runs r`).filter((run) => passesFilters(dimensionValues(run), filters));
-    return { conditions: ["r.id IN (SELECT value FROM json_each(?))"], params: [JSON.stringify(kept.map((run) => run.id))] };
+  /**
+   * The condition on a run `r`, and its parameters, that keeps what the filters keep; none without a
+   * filter. The Runs & Gates list, Per Session and Per Day all read through it, so they count the same runs.
+   */
+  private keptRuns(filters: RunFilters): { conditions: string[]; params: string[] } {
+    if (!hasRunFilters(filters)) return { conditions: [], params: [] };
+    const kept = this.all(RUN_FILTER_SQL).filter((run) => passesRunFilters(filteredRunOf(run), filters));
+    return { conditions: [`r.id IN ${LISTED}`], params: [JSON.stringify(kept.map((run) => run.id))] };
   }
 
   /**
    * One row per session, newest first: its runs, those with no cost, and its tokens per model, the
-   * session's own cost and its runs' summed. Narrowed to a repo: the sessions with a run in it, each
-   * with only those runs; a session's own cost is in no repo, so only the read of every repo counts it.
-   * Filtered: the sessions with a run the filters keep, each with only those runs, and those whose own
-   * role and models they keep, each with its own tokens on the models kept.
+   * session's own cost and its runs' summed. Narrowed to a repo or filtered: only the sessions with a
+   * run kept, each with only those runs and their tokens, as a session's own cost is no run's.
    */
-  sessionMeasures(limit: number, repo?: string, filters: InsightFilters = NO_FILTERS): Row[] {
-    const filtered = hasFilters(filters);
-    const sessions = this.allIn(
-      repo,
-      "SELECT s.id, s.role, s.host, s.started_at, s.ended_at, s.cost FROM sessions s",
-      `s.id IN (SELECT r.session_id${RUN_FROM} WHERE ${RUN_IN_REPO})`,
-      [],
-      "ORDER BY s.started_at DESC, s.id DESC LIMIT ?",
-      filtered ? NO_LIMIT : limit,
-    );
+  sessionMeasures(limit: number, repo?: string, filters: RunFilters = NO_RUN_FILTERS): Row[] {
+    const every = repo === undefined && !hasRunFilters(filters);
     const kept = this.keptRuns(filters);
-    const inSessions = ["r.session_id IN (SELECT value FROM json_each(?))", ...kept.conditions];
-    const runs = this.allIn(repo, `SELECT r.session_id, r.cost${RUN_FROM}`, RUN_IN_REPO, inSessions, "", JSON.stringify(sessions.map((s) => s.id)), ...kept.params);
-    const measured = sessions.flatMap((s) => {
-      const keeps = (...models: string[]) => sessionPassesFilters({ role: String(s.role), models }, filters);
-      const named = measuredCost(s) ?? [];
-      const keptItself = repo === undefined && keeps(...named.map((usage) => usage.model));
+    const runsOf = new Map<unknown, Row[]>();
+    for (const run of this.allIn(repo, `SELECT r.session_id, r.cost${RUN_FROM}`, RUN_IN_REPO, ["r.session_id IS NOT NULL", ...kept.conditions], "", ...kept.params)) {
+      runsOf.set(run.session_id, [...(runsOf.get(run.session_id) ?? []), run]);
+    }
+    const select = "SELECT s.id, s.role, s.host, s.started_at, s.ended_at, s.cost FROM sessions s";
+    const newest = "ORDER BY s.started_at DESC, s.id DESC LIMIT ?";
+    const sessions = every ? this.all(`${select} ${newest}`, limit) : this.all(`${select} WHERE s.id IN ${LISTED} ${newest}`, JSON.stringify([...runsOf.keys()]), limit);
+    return sessions.map((s) => {
+      const costs = (runsOf.get(s.id) ?? []).map((run) => runCostOf(run.cost));
       const tokens = new TokensPerModel();
-      if (keptItself) tokens.add(filtered ? named.filter((usage) => keeps(usage.model)) : runCostOf(s.cost));
-      let count = 0;
-      let unmeasured = 0;
-      for (const run of runs) {
-        if (run.session_id !== s.id) continue;
-        count += 1;
-        const cost = runCostOf(run.cost);
-        if (cost === null) unmeasured += 1;
-        tokens.add(cost);
-      }
-      if (filtered && !keptItself && count === 0) return [];
-      return [{ id: s.id, role: s.role, host: s.host, started_at: s.started_at, ended_at: s.ended_at, runs: count, unmeasured, tokens: tokens.rows() }];
+      if (every) tokens.add(runCostOf(s.cost));
+      for (const cost of costs) tokens.add(cost);
+      return { id: s.id, role: s.role, host: s.host, started_at: s.started_at, ended_at: s.ended_at, runs: costs.length, unmeasured: costs.filter((cost) => cost === null).length, tokens: tokens.rows() };
     });
-    return measured.slice(0, limit);
   }
 
   /**
    * One row per day a run started on, newest first, the day read at `tzOffset` minutes east of UTC:
    * its runs, those with no cost, its tokens per model, and the summed duration of those that ended.
-   * Filtered: only the runs the filters keep, on one of `hosts` when it names any, null for no host.
+   * Filtered: only the runs the filters keep.
    */
-  dayMeasures(tzOffset: number, limit: number, repo?: string, filters: InsightFilters = NO_FILTERS, hosts: ReadonlyArray<string | null> = []): Row[] {
+  dayMeasures(tzOffset: number, limit: number, repo?: string, filters: RunFilters = NO_RUN_FILTERS): Row[] {
     type Day = { day: string; runs: number; unmeasured: number; tokens: TokensPerModel; duration_ms: number };
     const days = new Map<string, Day>();
     const kept = this.keptRuns(filters);
-    const conditions = [...kept.conditions, ...(hosts.length === 0 ? [] : [RUN_ON_HOSTS])];
-    const params = [...kept.params, ...(hosts.length === 0 ? [] : [JSON.stringify(hosts)])];
-    for (const run of this.allIn(repo, `SELECT r.started_at, r.ended_at, r.cost${RUN_FROM}`, RUN_IN_REPO, conditions, "", ...params)) {
+    for (const run of this.allIn(repo, `SELECT r.started_at, r.ended_at, r.cost${RUN_FROM}`, RUN_IN_REPO, kept.conditions, "", ...kept.params)) {
       const day = dayAt(String(run.started_at), tzOffset);
       if (day === null) continue;
       let held = days.get(day);

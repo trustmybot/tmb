@@ -63,6 +63,9 @@ export interface TaskPointsModel extends CostCard {
   points: ScatterPoint[];
 }
 
+/** A title as the start of a tooltip, which puts a colon after it. */
+const withoutFullStop = (title: string) => title.replace(/[.:]+$/, '');
+
 export const PRICED_TASK = { key: 'task', label: 'a task with every run priced' };
 
 export function taskTokensAmount(read: InsightCost): TaskPointsModel {
@@ -74,7 +77,7 @@ export function taskTokensAmount(read: InsightCost): TaskPointsModel {
       ? []
       : tasks.map((task) => ({
           key: task.id,
-          label: task.title,
+          label: withoutFullStop(task.title),
           x: task.totalTokens,
           y: lowOf(task.amount)!,
           group: PRICED_TASK.key,

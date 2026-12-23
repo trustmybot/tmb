@@ -269,11 +269,11 @@ describe("Runs & Gates under the same filters", () => {
     expect([(await list("runs?repo=shop&model=opus")).length, (await list("runs?repo=lint&model=opus")).length]).toEqual([3, 0]);
   });
 
-  test("the sessions read keeps a session by its own models or its runs', with only the tokens and runs kept", async () => {
+  test("the sessions read keeps a session by its runs alone, with only the runs kept and their tokens", async () => {
     expect(await list("run-measures/sessions")).toHaveLength(6);
-    expect(shown(await list("run-measures/sessions?model=haiku&limit=1"))).toEqual([{ runs: 0, unmeasured: 0, tokens: [["haiku", 7]] }]);
+    expect(await list("run-measures/sessions?model=haiku")).toEqual([]);
     expect(shown(await list("run-measures/sessions?effort=high"))).toEqual([{ runs: 3, unmeasured: 1, tokens: [["opus", 50], ["sonnet", 4]] }]);
-    expect(shown(await list("run-measures/sessions?model=~none"))).toEqual(Array.from({ length: 3 }, () => ({ runs: 0, unmeasured: 0, tokens: [] })));
+    expect(await list("run-measures/sessions?model=~none")).toEqual([]);
     expect(shown(await list("run-measures/sessions?model=opus&repo=shop"))).toEqual([{ runs: 3, unmeasured: 1, tokens: [["opus", 50], ["sonnet", 4]] }]);
     expect(await list("run-measures/sessions?vendor=OpenAI")).toEqual([]);
   });
@@ -286,7 +286,7 @@ describe("Runs & Gates under the same filters", () => {
     ]);
     expect(opened!.found['[data-setting="model"] .tmb-theme-choice']).toEqual(["All models", "haiku 1", "opus 6", "No model recorded 3"]);
     expect(old!.found["[data-filter-chip]"]).toEqual(["Model: haiku"]);
-    for (const route of ["runs?limit=300&model=haiku", "run-measures/sessions?limit=300&model=haiku"]) expect(old!.reads.some((read) => read.includes(route))).toBe(true);
+    for (const route of ["runs?limit=1000&model=haiku", "run-measures/sessions?limit=1000&model=haiku"]) expect(old!.reads.some((read) => read.includes(route))).toBe(true);
     expect(excluded!.hash).toBe("#/runs?vendor=OpenAI");
   });
 });

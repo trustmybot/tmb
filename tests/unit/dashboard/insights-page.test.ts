@@ -1467,6 +1467,14 @@ describe("work mix", () => {
     expect(m.stepLabels[0]).toBe("up to 600");
   });
 
+  test.each([["tokens", "not measured, or n/m in a narrow cell: none of the cell's runs has its tokens measured."], ["amount", "not priced, or n/p in a narrow cell: none of the cell's runs has a price."]])("by area and type in %s: the note explains a cell without a figure in the cell's own words", (measure, note) => {
+    const m = workMix.areaByType(read, measure);
+    expect(m.remarks[0]).toBe(note);
+    const without = m.cells.filter((cell: { short?: string }) => cell.short !== undefined);
+    expect(without.length).toBeGreaterThan(0);
+    for (const cell of without) expect(note.startsWith(`${cell.text}, or ${cell.short} `)).toBe(true);
+  });
+
   test("the issues that used the most link to their pages with their share; one not measured is in the table alone", () => {
     const m = workMix.topIssues(read);
     expect(m.items).toMatchObject([{ label: "Charts", value: 5000, href: "#/issues/i1", basis: "50% · Feature · 5 runs" }, { label: "Tabs", href: "#/issues/i2", basis: "30% · no type · 2 runs" }]);
