@@ -23,7 +23,7 @@ export type FailedCheckWork = {
   ending: FailedCheckEnding | null;
   /** The other pull requests of its repo on which the same check failed the same way (repeatsOf), newest first. */
   repeats: RepeatedFailure[];
-  /** The remote account that opened its pull request; null when tmb opened it, or the record names none. */
+  /** The remote account that opened its pull request; null when the record names none. */
   author: string | null;
   /** False when its pull request has no feature branch or task: it is not tied to local work. */
   linked: boolean;

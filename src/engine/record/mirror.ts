@@ -216,7 +216,7 @@ export class MirrorRepository {
       .all(remote) as { id: string; remoteId: string; url: string | null; state: string }[];
   }
 
-  /** The remote ids of the pull requests tmb opened for a feature branch or a task on one remote, not gone from it, the newest opened first. */
+  /** The remote ids of the pull requests linked to a feature branch or a task on one remote, not gone from it, the newest opened first. */
   pullRequestsTmbOpened(remote: string): string[] {
     const rows = this.log.db
       .query(

@@ -3,7 +3,7 @@
 // was read is kept even when the rest of an ask fails, and a pull request not read to its end is asked
 // for again at a later poll. A pull request that holds a failure with no known ending is also asked for the
 // later passes of that check. An open one whose checks are not known to have passed is read again at each
-// poll, in turns, as a check that finishes does not change it. Those tmb opened before the first such poll
+// poll, in turns, as a check that finishes does not change it. Those linked to its work before the first such poll
 // are read once, a few a poll.
 import { type CheckPass, emptySyncRow, type FailedCheck, type MirroredRow, type NewFailedCheck, type PassesAround, type Store, type SyncRow } from "../engine/index.ts";
 import { syncerActor } from "./fold.ts";
