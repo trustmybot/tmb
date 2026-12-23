@@ -555,7 +555,7 @@ describe("the Runs & Gates page", () => {
 
     test("a screen reader is told a check run's blank Model, Tokens and Amount do not apply", () => {
       const NOT_APPLICABLE = "not applicable to a check run";
-      expect(cell(step("loaded"), "Model")).toEqual([NOT_APPLICABLE, "gpt", "—", "opus"]);
+      expect(cell(step("loaded"), "Model")).toEqual([NOT_APPLICABLE, "gpt", "—The model was not recorded for this run", "opus"]);
       expect(cell(step("loaded"), "Tokens")).toEqual([NOT_APPLICABLE, "not measured", "not measured", "15"]);
       expect(cell(step("loaded"), "Amount")[0]).toBe(NOT_APPLICABLE);
     });
