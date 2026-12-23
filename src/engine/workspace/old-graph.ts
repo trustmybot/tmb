@@ -1,31 +1,39 @@
 // The graph an earlier tmb kept under .tmb/ (graph.db, or graphs/<repo>.db), before a repo's graph moved
 // to the file the `code-graph` command uses. What that graph declares, which no build can make again, is
-// copied into the shared file once its base layer is built. A mark beside the old file says what was
-// copied, so a declaration removed later never comes back. tmb never deletes an old graph by itself.
+// copied into the shared file once its base layer is built. A mark beside the old file keeps what each
+// declaration said when it was copied or settled, so one removed later never comes back, and one written
+// or changed in the old file since is told apart. tmb never deletes an old graph by itself.
 import type { Database } from "bun:sqlite";
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { PROJECT_DIR_NAME, runningName } from "../platform/index.ts";
-import { type Actor, type Area, BASE_LAYER, layerRow, listAreas, listConcepts, listDatabases, oldGraphDbPath, openOldGraphDb, recordMiss, TESTS_AREA, upsertArea, upsertConcept, upsertDatabase } from "../graph/index.ts";
+import { type Actor, BASE_LAYER, graphDbPath, layerRow, listAreas, listConcepts, listDatabases, oldGraphDbPath, openGraphDbReadOnly, openOldGraphDb, openOldGraphDbReadOnly, recordMiss, TESTS_AREA, upsertArea, upsertConcept, upsertDatabase } from "../graph/index.ts";
 import type { Repo } from "./repos.ts";
 
-type Refused = { what: string; why: string };
-/** `copied` holds each declaration the shared file has had, so none is written a second time. */
-type Mark = { done: boolean; copied: string[]; refused: Refused[] };
+/** A declaration a graph holds: the key that names it, and everything it says. */
+type Said = { key: string; what: string; said: string };
+/** One of the old graph's that is not carried over, and why. */
+type Left = Said & { why: string };
+/** `said` is what each declaration said when it was copied or settled; `at` is what the last comparison read. */
+type Mark = { said: Record<string, string>; left: Left[]; at: string };
 
-/** An old graph file, the bytes it and its side files take, and whether its declarations are all copied. */
-export type OldGraph = { repo: string | null; file: string; bytes: number; done: boolean; refused: Refused[] };
+/**
+ * An old graph file and the bytes it and its side files take. `left` is what it declares that is not
+ * carried over, or all it declares when it belongs to no repo of the project (`orphan`); null when
+ * that is not known, as before its first copy. Only an empty `left` lets it be removed.
+ */
+export type OldGraph = { repo: string | null; file: string; bytes: number; orphan: boolean; left: Left[] | null };
 
-const MISSES = "misses";
+const CHANGED = "changed in the old graph after its copy";
 const filesOf = (file: string): string[] => [file, `${file}-wal`, `${file}-shm`];
 const markFile = (file: string): string => `${file}.copied.json`;
 
-function readMark(file: string): Mark {
+function readMark(file: string): Mark | null {
   try {
-    const mark = JSON.parse(readFileSync(markFile(file), "utf8")) as Mark;
-    return { done: mark.done === true, copied: mark.copied ?? [], refused: mark.refused ?? [] };
+    const { said, left, at } = JSON.parse(readFileSync(markFile(file), "utf8")) as Mark;
+    return typeof said === "object" && Array.isArray(left) ? { said, left, at } : null;
   } catch {
-    return { done: false, copied: [], refused: [] };
+    return null;
   }
 }
 
@@ -35,153 +43,206 @@ function writeMark(file: string, mark: Mark): void {
   renameSync(temporary, markFile(file));
 }
 
+/** Changes when the file or its -wal is written; an empty -wal holds nothing, as none does. */
+const stampOf = (file: string): string =>
+  [file, `${file}-wal`]
+    .map((part) => {
+      const stat = statSync(part, { bigint: true, throwIfNoEntry: false });
+      return stat === undefined || stat.size === 0n ? "" : `${stat.ino}:${stat.size}:${stat.mtimeNs}`;
+    })
+    .join(" ");
+
+/** A declaration and how it is written into another graph: `write` returns why code-graph refused it, or null. */
+type Declared = Said & { write: (db: Database, repoDir: string, commit: string) => string | null };
 type MissRow = { actor: string; lookup: string; query: string; detail: string };
-const missesOf = (db: Database): MissRow[] => db.query("SELECT actor, lookup, query, detail FROM misses ORDER BY id").all() as MissRow[];
-const missKey = (miss: MissRow): string => JSON.stringify([miss.actor, miss.lookup, miss.query, miss.detail]);
 
-const sameArea = (area: Area): string => JSON.stringify([area.purpose, area.parent, area.include, area.exclude, area.placements.map((p) => [p.path, p.qualifiedName])]);
-/** An area that says nothing of its own, as the built-in tests area does until someone writes it. */
-const unwritten = (area: Area): boolean => area.include.length === 0 && area.exclude.length === 0 && area.placements.length === 0;
-
-/** Writes into `db` what `old` declares and `db` has not had, and reads each write back; throws when one differs. */
-function copyDeclarations(old: Database, db: Database, repoDir: string, commit: string, copied: Set<string>): Refused[] {
+/** All that `db` declares, parents before the areas nested in them. */
+function declared(db: Database): Declared[] {
   const actor: Actor = { kind: "program", source: runningName() };
-  const refused: Refused[] = [];
-  const differs = (what: string): never => {
-    throw new Error(`${what} reads back differently from the old graph`);
-  };
-
-  const held = new Map(listAreas(db).map((area) => [area.name, area]));
-  // Top-level areas first: a nested one needs its parent.
-  for (const area of listAreas(old).sort((a, b) => Number(a.parent !== null) - Number(b.parent !== null))) {
-    const key = `area:${area.name}`;
-    if (copied.has(key)) continue;
-    const theirs = held.get(area.name);
-    if (theirs !== undefined && !(area.name === TESTS_AREA && theirs.builtin && unwritten(theirs) && !unwritten(area))) {
-      copied.add(key);
-      continue;
-    }
-    if (area.name === TESTS_AREA && unwritten(area)) continue;
-    const placements = area.placements.map(({ path, qualifiedName }) => ({ path, qualifiedName }));
-    const result = upsertArea(db, actor, { name: area.name, purpose: area.purpose, include: area.include, exclude: area.exclude, parent: area.parent ?? undefined, placements }, commit);
-    if ("reason" in result) {
-      refused.push({ what: `area ${area.name}`, why: result.reason });
-      continue;
-    }
-    if (sameArea(listAreas(db).find((written) => written.name === area.name)!) !== sameArea(area)) differs(`the area ${area.name}`);
-    copied.add(key);
-  }
-
-  const concepts = new Set(listConcepts(db).map((concept) => concept.name));
-  for (const concept of listConcepts(old)) {
-    const key = `concept:${concept.name}`;
-    if (copied.has(key)) continue;
-    if (!concepts.has(concept.name)) {
-      const anchors = concept.anchors.map(({ path, qualifiedName }) => ({ path, qualifiedName }));
-      const result = upsertConcept(db, actor, { name: concept.name, kind: concept.kind, body: concept.body, anchors, designPage: concept.designPage ?? undefined }, { repoDir, commit });
-      if (result.concept === null) {
+  const areas = listAreas(db)
+    // An area that says nothing of its own, as the built-in tests area does until someone writes it, is no declaration.
+    .filter((area) => !(area.name === TESTS_AREA && area.builtin && area.include.length === 0 && area.exclude.length === 0 && area.placements.length === 0))
+    .sort((a, b) => Number(a.parent !== null) - Number(b.parent !== null))
+    .map(({ name, purpose, parent, include, exclude, placements }): Declared => {
+      const placed = placements.map(({ path, qualifiedName }) => ({ path, qualifiedName }));
+      return {
+        key: `area:${name}`,
+        what: `area ${name}`,
+        said: JSON.stringify([purpose, parent, include, exclude, placed]),
+        write: (to, _repoDir, commit) => {
+          const result = upsertArea(to, actor, { name, purpose, include, exclude, parent: parent ?? undefined, placements: placed }, commit);
+          return "reason" in result ? result.reason : null;
+        },
+      };
+    });
+  const concepts = listConcepts(db).map(({ name, kind, body, designPage, anchors }): Declared => {
+    const anchored = anchors.map(({ path, qualifiedName }) => ({ path, qualifiedName }));
+    return {
+      key: `concept:${name}`,
+      what: `concept ${name}`,
+      said: JSON.stringify([kind, body, designPage, anchored]),
+      write: (to, repoDir, commit) => {
+        const result = upsertConcept(to, actor, { name, kind, body, anchors: anchored, designPage: designPage ?? undefined }, { repoDir, commit });
+        if (result.concept !== null) return null;
         const why = [...(result.missing.length > 0 ? [`not in the base branch: ${result.missing.join(", ")}`] : []), ...(result.pageGone === null ? [] : [`its design page: there is ${result.pageGone}`])];
-        refused.push({ what: `concept ${concept.name}`, why: why.join("; ") });
-        continue;
-      }
-      const written = listConcepts(db).find((row) => row.name === concept.name)!;
-      const said = (row: typeof concept) => JSON.stringify([row.kind, row.body, row.designPage, row.anchors.map((a) => [a.path, a.qualifiedName])]);
-      if (said(written) !== said(concept)) differs(`the concept ${concept.name}`);
-    }
-    copied.add(key);
-  }
+        return why.join("; ");
+      },
+    };
+  });
+  const databases = listDatabases(db).map(({ name, purpose, include, exclude }): Declared => ({
+    key: `database:${name}`,
+    what: `database ${name}`,
+    said: JSON.stringify([purpose, include, exclude]),
+    write: (to) => {
+      const result = upsertDatabase(to, actor, { name, purpose, include, exclude });
+      return "reason" in result ? result.reason : null;
+    },
+  }));
+  // Misses have no name, and the same one can be recorded twice: each is named by what it says and which time it is.
+  const times = new Map<string, number>();
+  const misses = (db.query("SELECT actor, lookup, query, detail FROM misses ORDER BY id").all() as MissRow[]).map((miss): Declared => {
+    const said = JSON.stringify([miss.actor, miss.lookup, miss.query, miss.detail]);
+    times.set(said, (times.get(said) ?? 0) + 1);
+    return {
+      key: `miss:${said}#${times.get(said)}`,
+      what: `miss ${miss.lookup} ${miss.query}`,
+      said,
+      write: (to) => {
+        recordMiss(to, JSON.parse(miss.actor) as Actor, miss.lookup, miss.query, miss.detail);
+        return null;
+      },
+    };
+  });
+  return [...areas, ...concepts, ...databases, ...misses];
+}
 
-  const databases = new Set(listDatabases(db).map((database) => database.name));
-  for (const database of listDatabases(old)) {
-    const key = `database:${database.name}`;
-    if (copied.has(key)) continue;
-    if (!databases.has(database.name)) {
-      const { name, purpose, include, exclude } = database;
-      const result = upsertDatabase(db, actor, { name, purpose, include, exclude });
-      if ("reason" in result) {
-        refused.push({ what: `database ${name}`, why: result.reason });
-        continue;
-      }
-      const said = (row: typeof database) => JSON.stringify([row.purpose, row.include, row.exclude]);
-      if (said(listDatabases(db).find((row) => row.name === name)!) !== said(database)) differs(`the database ${name}`);
-    }
-    copied.add(key);
-  }
+const saidBy = (db: Database): Map<string, string> => new Map(declared(db).map(({ key, said }) => [key, said]));
 
-  if (!copied.has(MISSES)) {
-    const there = new Map<string, number>();
-    for (const miss of missesOf(db)) there.set(missKey(miss), (there.get(missKey(miss)) ?? 0) + 1);
-    const misses = missesOf(old);
-    for (const miss of misses) {
-      const left = there.get(missKey(miss)) ?? 0;
-      if (left > 0) there.set(missKey(miss), left - 1);
-      else recordMiss(db, JSON.parse(miss.actor) as Actor, miss.lookup, miss.query, miss.detail);
+/**
+ * What of `old` is not carried over to the graph that says `shared`. Settled are: one that says what it
+ * said when it was copied or settled, so one removed from the shared graph since stays removed; one the
+ * shared graph says the same; and, the first time, any name the shared graph holds, whose own stays.
+ */
+function compare(old: readonly Said[], shared: Map<string, string>, mark: Mark): Pick<Mark, "said" | "left"> {
+  const said = { ...mark.said };
+  const left: Left[] = [];
+  for (const { key, what, said: says } of old) {
+    const before = Object.hasOwn(said, key);
+    if (said[key] === says || shared.get(key) === says || (!before && shared.has(key))) {
+      said[key] = says;
+      continue;
     }
-    const now = new Map<string, number>();
-    for (const miss of missesOf(db)) now.set(missKey(miss), (now.get(missKey(miss)) ?? 0) + 1);
-    for (const miss of misses) {
-      const count = now.get(missKey(miss)) ?? 0;
-      if (count === 0) differs(`the miss of ${miss.lookup} ${miss.query}`);
-      now.set(missKey(miss), count - 1);
-    }
-    copied.add(MISSES);
+    const why = before ? CHANGED : (mark.left.find((entry) => entry.key === key && entry.said === says)?.why ?? "not copied yet");
+    left.push({ key, what, said: says, why });
   }
-  return refused;
+  return { said, left };
+}
+
+/** Writes into `db` what `old` declares and neither the mark nor `db` has, and reads each write back; throws when one differs. */
+function copyDeclarations(old: Database, db: Database, repoDir: string, commit: string, mark: Mark): Pick<Mark, "said" | "left"> {
+  const theirs = declared(old);
+  const held = saidBy(db);
+  const written: Declared[] = [];
+  const refused: Left[] = [];
+  for (const entry of theirs) {
+    if (Object.hasOwn(mark.said, entry.key) || held.has(entry.key)) continue;
+    const why = entry.write(db, repoDir, commit);
+    if (why === null) written.push(entry);
+    else refused.push({ key: entry.key, what: entry.what, said: entry.said, why });
+  }
+  const now = saidBy(db);
+  const differs = written.find((entry) => now.get(entry.key) !== entry.said);
+  if (differs !== undefined) throw new Error(`the ${differs.what} reads back differently from the old graph`);
+  return compare(theirs, now, { ...mark, left: refused });
 }
 
 const notCopied = (file: string, db: Database, why: string): string => `WARNING, the areas, concepts, databases and misses of the old code graph ${file} are not all copied into ${db.filename}: ${why}`;
 
 /**
- * Copies the old graph's declarations into `db`, the repo's shared graph, once it holds a base layer,
- * unless the mark says it is done. Returns the warning to give when something was not copied, else null.
- * Never throws: a read does not fail for a copy, which the next one tries again.
+ * Copies the old graph's declarations into `db`, the repo's shared graph, once it holds a base layer. The
+ * old graph is opened only when it or the base moved since the last comparison. Returns the warning to
+ * give when something is not carried over, else null. Never throws: a read does not fail for a copy,
+ * which the next one tries again.
  */
 export function copyOldGraph(projectDir: string, repo: Repo, db: Database): string | null {
   const file = oldGraphDbPath(projectDir, repo.name);
-  if (!existsSync(file) || readMark(file).done) return null;
+  if (!existsSync(file)) return null;
   try {
     const base = layerRow(db, BASE_LAYER);
     if (base === null) return null;
-    const old = openOldGraphDb(projectDir, repo.name);
-    let mark: Mark;
-    try {
-      // The write lock first: of two processes copying at once, the second sees what the first wrote.
-      mark = db
-        .transaction(() => {
-          const before = readMark(file);
-          if (before.done) return before;
-          const copied = new Set(before.copied);
-          const refused = copyDeclarations(old, db, repo.dir, base.commit_sha, copied);
-          return { done: refused.length === 0, copied: [...copied], refused };
-        })
-        .immediate();
-    } finally {
-      old.close();
+    // Read before the old graph is: a write made while it is copied changes the stamp again.
+    const at = `${base.commit_sha} ${stampOf(file)}`;
+    let mark = readMark(file);
+    if (mark?.at !== at) {
+      const old = openOldGraphDb(projectDir, repo.name);
+      try {
+        // The write lock first: of two processes copying at once, the second sees what the first wrote.
+        mark = db.transaction(() => ({ ...copyDeclarations(old, db, repo.dir, base.commit_sha, readMark(file) ?? { said: {}, left: [], at }), at })).immediate();
+      } finally {
+        old.close();
+      }
+      writeMark(file, mark);
+    } else if (mark.left.length > 0) {
+      // Writing one in the shared graph settles it, which needs nothing from the old graph.
+      const now = compare(mark.left, saidBy(db), mark);
+      if (now.left.length < mark.left.length) {
+        mark = { ...now, at };
+        writeMark(file, mark);
+      }
     }
-    writeMark(file, mark);
-    if (mark.done) return null;
-    const list = mark.refused.map(({ what, why }) => `${what} (${why})`).join("; ");
-    return notCopied(file, db, `${list}. Write each again under the same name with code_graph_area_set, code_graph_concept_set or code_graph_database_set, which then stands.`);
+    if (mark.left.length === 0) return null;
+    const list = mark.left.map(({ what, why }) => `${what} (${why})`).join("; ");
+    const advice = [
+      ...(mark.left.some(({ why }) => why !== CHANGED) ? ["Write each refused one again under the same name with code_graph_area_set, code_graph_concept_set or code_graph_database_set, which then stands."] : []),
+      ...(mark.left.some(({ why }) => why === CHANGED) ? ["A changed one is not written over the shared graph's: write it there as the old graph now says it."] : []),
+    ];
+    return notCopied(file, db, `${list}. ${advice.join(" ")}`);
   } catch (error) {
     return notCopied(file, db, `${(error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim()}. The next lookup tries again.`);
   }
 }
 
-/** The project's old graph files: .tmb/graph.db and every .db under .tmb/graphs. */
-export function oldGraphs(projectDir: string): OldGraph[] {
+/** Compares the old graph with the shared one as both are now; null when that cannot be told. */
+function leftIn(projectDir: string, repo: string | null, orphan: boolean): Left[] | null {
+  try {
+    const mark = readMark(oldGraphDbPath(projectDir, repo));
+    if (!orphan && (mark === null || !existsSync(graphDbPath(projectDir, repo)))) return null;
+    const old = openOldGraphDbReadOnly(projectDir, repo);
+    try {
+      if (orphan) return declared(old).map(({ key, what, said }) => ({ key, what, said, why: "no repo to copy it to" }));
+      const shared = openGraphDbReadOnly(projectDir, repo);
+      try {
+        return compare(declared(old), saidBy(shared), mark!).left;
+      } finally {
+        shared.close();
+      }
+    } finally {
+      old.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
+/** The project's old graph files: .tmb/graph.db and every .db under .tmb/graphs. `repos` names a workspace's repos; null, the project is its one repo. */
+export function oldGraphs(projectDir: string, repos: readonly string[] | null): OldGraph[] {
   const graphs = path.join(projectDir, PROJECT_DIR_NAME, "graphs");
   const names = existsSync(graphs) ? (readdirSync(graphs, { recursive: true }) as string[]).filter((name) => name.endsWith(".db")).sort() : [];
   return [null, ...names.map((name) => name.slice(0, -".db".length).split(path.sep).join("/"))].flatMap((repo) => {
     const file = oldGraphDbPath(projectDir, repo);
     if (!existsSync(file)) return [];
     const bytes = filesOf(file).reduce((sum, part) => sum + (statSync(part, { throwIfNoEntry: false })?.size ?? 0), 0);
-    const { done, refused } = readMark(file);
-    return [{ repo, file, bytes, done, refused }];
+    const orphan = repos === null ? repo !== null : repo === null || !repos.includes(repo);
+    return [{ repo, file, bytes, orphan, left: leftIn(projectDir, repo, orphan) }];
   });
 }
 
-/** Removes an old graph whose declarations are all copied, with its side files; the mark stays. */
-export function removeOldGraph(graph: OldGraph): void {
-  if (!readMark(graph.file).done) throw new Error(`${graph.file} is not copied yet, so it stays`);
+/**
+ * Removes an old graph that holds nothing left to carry over, with its side files, comparing again right
+ * before. The mark stays: a file an older tmb makes again is compared with it, so a declaration removed
+ * from the shared graph does not come back.
+ */
+export function removeOldGraph(projectDir: string, graph: OldGraph): void {
+  if (leftIn(projectDir, graph.repo, graph.orphan)?.length !== 0) throw new Error(`${graph.file} holds what is not carried over, so it stays`);
   for (const part of filesOf(graph.file)) rmSync(part, { force: true });
 }

@@ -1,9 +1,10 @@
 // The one graph file tmb and the `code-graph` command share, a repo's .code-graph/graph.db, and the copy
 // of an earlier tmb's graph into it. Runs against real git repositories and the pinned code-graph command.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { openGraphDb as openCodeGraphDb } from "@trustmybot/code-graph";
 import {
   BASE_LAYER,
   buildLayer,
@@ -22,7 +23,7 @@ import {
   upsertDatabase,
 } from "../../../../src/engine/graph/index.ts";
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
-import { oldGraphs } from "../../../../src/engine/workspace/old-graph.ts";
+import { oldGraphs, removeOldGraph } from "../../../../src/engine/workspace/old-graph.ts";
 import { writeSetting } from "../../../../src/engine/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
@@ -122,6 +123,21 @@ async function makeOldGraph(repo: string | null = null, more: (db: Db) => void =
   return was;
 }
 
+/** Writes into the old file as a session on an older tmb does, making it when it is not there. */
+async function olderTmb<T>(use: (db: Db) => T | Promise<T>): Promise<T> {
+  const db = openCodeGraphDb(project, null, { program: "tmb", dataDir: ".tmb" });
+  try {
+    return await use(db);
+  } finally {
+    db.close();
+  }
+}
+
+/** What doctor finds left to carry over in the project's one old graph. */
+const leftOver = () => oldGraphs(project, null)[0]!.left;
+const names = (db: Db) => listAreas(db).map((area) => area.name).sort();
+const writeArea = (db: Db, name: string, purpose: string) => refusedNot(upsertArea(db, HUMAN, { name, purpose, include: ["src/pricing"], exclude: [], placements: [{ path: "src/cart.ts", qualifiedName: "cartTotal" }] }, git(project, "rev-parse", "main")));
+
 const read = async (repo?: string) => {
   const view = await openView(project, store, repo === undefined ? {} : { repo });
   view.db.close();
@@ -160,7 +176,7 @@ describe("an earlier tmb's graph", () => {
     const was = await makeOldGraph();
     expect(await copyWarning()).toBe("");
     expect(withGraph(declared)).toEqual(was);
-    expect(oldGraphs(project)).toMatchObject([{ repo: null, done: true }]);
+    expect(oldGraphs(project, null)).toMatchObject([{ repo: null, orphan: false, left: [] }]);
     expect(existsSync(oldGraphDbPath(project, null))).toBe(true);
 
     withGraph((db) => refusedNot(removeArea(db, "discounts")));
@@ -191,7 +207,7 @@ describe("an earlier tmb's graph", () => {
     const now = withGraph(declared);
     expect(now.databases).toEqual([["shop", "Ours.", ["other/**"], []]]);
     expect(now.areas.find(([name]) => name === "tests")).toContainEqual(["docs/**"]);
-    expect(oldGraphs(project)[0]!.done).toBe(true);
+    expect(leftOver()).toEqual([]);
   });
 
   test("a refused declaration is named with why, the rest are copied, and the copy is not done until it is written", async () => {
@@ -201,15 +217,98 @@ describe("an earlier tmb's graph", () => {
     expect(warning).toContain("concept Loyalty (not in the base branch: src/cart.ts#gone)");
     expect(warning).toContain(oldGraphDbPath(project, null));
     expect(withGraph(declared).areas.map(([name]) => name)).toEqual(["discounts", "pricing", "tests"]);
-    expect(oldGraphs(project)[0]).toMatchObject({ done: false, refused: [{ what: "concept Loyalty" }] });
+    expect(leftOver()).toMatchObject([{ what: "concept Loyalty" }]);
 
     // A copied area removed while the copy is unfinished stays removed.
     withGraph((db) => refusedNot(removeArea(db, "discounts")));
     withGraph((db) => upsertConcept(db, HUMAN, { name: "Loyalty", kind: "rule", body: "New.", anchors: [{ path: "src/cart.ts", qualifiedName: "cartTotal" }] }, { repoDir: project, commit: git(project, "rev-parse", "main") }));
     expect(await copyWarning()).toBe("");
-    expect(oldGraphs(project)[0]!.done).toBe(true);
+    expect(leftOver()).toEqual([]);
     expect(withGraph(declared).areas.map(([name]) => name)).toEqual(["pricing", "tests"]);
     expect(withGraph(declared).concepts[0]).toContain("New.");
+  });
+
+  test("keeps what an older tmb writes into it after the copy until the next lookup has carried it over", async () => {
+    newProject();
+    await makeOldGraph();
+    await read();
+    await olderTmb((db) => {
+      writeArea(db, "late", "Late.");
+      refusedNot(upsertDatabase(db, HUMAN, { name: "audit", purpose: "Audit.", include: ["audit/**"] }));
+      upsertConcept(db, HUMAN, { name: "Refunds", kind: "rule", body: "No refunds.", anchors: [{ path: "src/cart.ts", qualifiedName: "cartTotal" }] }, { repoDir: project, commit: git(project, "rev-parse", "main") });
+      recordMiss(db, HUMAN, "code_graph_find", "coupon", "nothing");
+    });
+    expect(leftOver()!.map((entry) => entry.what)).toEqual(["area late", "concept Refunds", "database audit", "miss code_graph_find coupon"]);
+    expect(() => removeOldGraph(project, oldGraphs(project, null)[0]!)).toThrow("stays");
+
+    expect(await copyWarning()).toBe("");
+    const now = withGraph(declared);
+    expect(withGraph(names)).toContain("late");
+    expect(now.databases.map(([name]) => name)).toContain("audit");
+    expect(now.concepts.map(([name]) => name)).toContain("Refunds");
+    expect(now.misses).toHaveLength(3);
+    expect(leftOver()).toEqual([]);
+  });
+
+  test("names one changed there after its copy, keeps the file, and writes it over nothing", async () => {
+    newProject();
+    await makeOldGraph();
+    await read();
+    withGraph((db) => refusedNot(removeArea(db, "discounts")));
+    await olderTmb((db) => {
+      writeArea(db, "pricing", "Changed.");
+      refusedNot(upsertArea(db, HUMAN, { name: "discounts", purpose: "Changed too.", include: ["src/pricing/discount.ts"], exclude: [], parent: "pricing" }, git(project, "rev-parse", "main")));
+    });
+    const warning = await copyWarning();
+    expect(warning).toContain("area pricing (changed in the old graph after its copy)");
+    expect(warning).toContain("area discounts (changed in the old graph after its copy)");
+    expect(withGraph(declared).areas.find(([name]) => name === "pricing")![1]).toBe("Prices.");
+    expect(withGraph(names)).not.toContain("discounts");
+    expect(() => removeOldGraph(project, oldGraphs(project, null)[0]!)).toThrow("stays");
+    expect(existsSync(oldGraphDbPath(project, null))).toBe(true);
+
+    // Written in the shared graph as the old one says it, it is carried over.
+    withGraph((db) => writeArea(db, "pricing", "Changed."));
+    expect(await copyWarning()).not.toContain("area pricing");
+    expect(leftOver()!.map((entry) => entry.what)).toEqual(["area discounts"]);
+  });
+
+  test("made again after a removal is compared afresh, and what was removed from the shared graph stays removed", async () => {
+    newProject();
+    await makeOldGraph();
+    await read();
+    withGraph((db) => refusedNot(removeArea(db, "discounts")));
+    removeOldGraph(project, oldGraphs(project, null)[0]!);
+    expect(existsSync(oldGraphDbPath(project, null))).toBe(false);
+
+    await olderTmb(async (db) => {
+      await buildLayer(db, project, git(project, "rev-parse", "main"), BASE_LAYER);
+      declare(db, project);
+      writeArea(db, "late", "Late.");
+    });
+    expect(leftOver()!.map((entry) => entry.what)).toEqual(["area late"]);
+    expect(await copyWarning()).toBe("");
+    expect(withGraph(names)).toEqual(["late", "pricing", "tests"]);
+    expect(leftOver()).toEqual([]);
+  });
+
+  test("is not opened by a lookup while neither it nor the base has moved", async () => {
+    newProject();
+    await makeOldGraph(null, (db) => db.run("UPDATE concept_anchors SET qualified_name = 'gone'"));
+    await read();
+    const old = oldGraphDbPath(project, null);
+    // Takes the right to open it away, which moves neither its size nor its time of writing.
+    chmodSync(old, 0o000);
+    try {
+      expect(await copyWarning()).toContain("concept Loyalty (not in the base branch");
+    } finally {
+      chmodSync(old, 0o644);
+    }
+    // The base moving is what has the refused one tried again.
+    writeFileSync(path.join(project, "src", "cart.ts"), `${FILES["src/cart.ts"]}export function gone() {}\n`);
+    git(project, "commit", "-qam", "gone");
+    expect(await copyWarning()).toBe("");
+    expect(withGraph(declared).concepts.map(([name]) => name)).toEqual(["Loyalty"]);
   });
 
   test("that cannot be read is said, and fails no lookup", async () => {
@@ -217,7 +316,7 @@ describe("an earlier tmb's graph", () => {
     mkdirSync(path.join(project, ".tmb"), { recursive: true });
     writeFileSync(oldGraphDbPath(project, null), "not a database ".repeat(500));
     expect((await read()).warning).toContain("are not all copied");
-    expect(oldGraphs(project)[0]!.done).toBe(false);
+    expect(leftOver()).toBeNull();
   });
 
   test("is copied once by two processes at once", async () => {
@@ -236,7 +335,7 @@ describe("an earlier tmb's graph", () => {
     const ended = await Promise.all(runs.map(async (run) => [await new Response(run.stdout).text(), await run.exited]));
     expect(ended).toEqual([["false", 0], ["false", 0]]);
     expect(withGraph(declared)).toEqual(was);
-    expect(oldGraphs(project)[0]!.done).toBe(true);
+    expect(leftOver()).toEqual([]);
   });
 
   test("in a workspace goes to each repo's own folder, and no tracked file changes", async () => {
@@ -259,7 +358,7 @@ describe("an earlier tmb's graph", () => {
       }
       expect(withGraph(declared, "two")).toEqual(was);
       expect(withGraph(declared, "one").concepts).toEqual([]);
-      expect(oldGraphs(project)).toMatchObject([{ repo: "two", done: true }]);
+      expect(oldGraphs(project, names)).toMatchObject([{ repo: "two", orphan: false, left: [] }]);
     } finally {
       project = scratch;
     }

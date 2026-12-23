@@ -125,13 +125,15 @@ export const openGraphDbReadOnly = (projectDir: string, repo: string | null = nu
 
 /** Where an earlier tmb kept a repo's graph: in the project's .tmb folder. */
 export const oldGraphDbPath = (projectDir: string, repo: string | null): string => cg.graphDbPath(projectDir, repo, PROJECT_DIR_NAME);
-/** Opens an old graph that is there, to read it; one of an older schema is upgraded first. */
+const oldGraphFiles = (): CodeGraph.GraphFiles => ({ ...graphFiles(), dataDir: PROJECT_DIR_NAME });
+/** Opens an old graph to read it, never changing it; one of an older schema cannot be opened this way. */
+export const openOldGraphDbReadOnly = (projectDir: string, repo: string | null): Database => cg.openGraphDbReadOnly(projectDir, repo, oldGraphFiles());
+/** Opens an old graph that is there, to copy from it; one of an older schema is upgraded first. */
 export function openOldGraphDb(projectDir: string, repo: string | null): Database {
-  const files = { ...graphFiles(), dataDir: PROJECT_DIR_NAME };
   try {
-    return cg.openGraphDbReadOnly(projectDir, repo, files);
+    return openOldGraphDbReadOnly(projectDir, repo);
   } catch {
-    return cg.openGraphDb(projectDir, repo, files);
+    return cg.openGraphDb(projectDir, repo, oldGraphFiles());
   }
 }
 export const newerGraphRefusal = (file: string, version: number): string => cg.newerGraphRefusal(file, version, runningName());
