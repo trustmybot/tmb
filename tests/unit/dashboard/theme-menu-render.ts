@@ -221,6 +221,9 @@ async function main(): Promise<void> {
   await run("focus leaves for the page", () => outside.focus());
   await run("focus the page help", () => helpTrigger().focus());
   await run("click the page help", () => helpTrigger().click());
+  await run("open over the open page help", () => button().click());
+  await run("Escape over the open page help", () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+  await run("Escape again", () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
 
   const report: ThemeMenuReport = { settings, steps, scrimHole, buttonClickWhileOpen: { expandedChanges } };
   process.stdout.write(JSON.stringify(report));

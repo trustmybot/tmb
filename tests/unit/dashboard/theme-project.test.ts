@@ -40,3 +40,17 @@ test("a choice shows at once; refused, the page returns to the project's value, 
 test("shows the project's value where the browser's storage takes none", () => {
   expect(report["the project's value where storage takes none"]).toMatchObject({ background: "stars", stored: "stars" });
 });
+
+test("a read that fails keeps the values on show and says why, until a read answers", () => {
+  expect(report["a read that failed"]).toMatchObject({ background: "aurora", font: "system", failure: "read: no answer" });
+  expect(report["a read that answers after one that failed"]).toMatchObject({ background: "aurora", failure: null });
+});
+
+test("a refused choice keeps its own reason when the read after it fails too", () => {
+  expect(report["a refused choice whose read fails too"]).toMatchObject({ background: "aurora", failure: "background: not saved" });
+});
+
+test("starts from the values the page was served with, and from the browser's cache for one that is missing or unknown", () => {
+  expect(report["the values the page was served with"]).toMatchObject({ background: "stars", stored: "stars", font: "system" });
+  expect(report["a page served without the project's values"]).toMatchObject({ background: "rain", font: "system" });
+});

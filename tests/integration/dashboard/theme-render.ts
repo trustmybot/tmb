@@ -1,18 +1,21 @@
-// Opens the dashboard's page in a browser of its own, from its entry file main.tsx, against a running
-// server, and prints what its theme showed after each action as JSON.
+// Opens the dashboard's page in a browser of its own, against a running server: the served HTML's data
+// block and inline script first, then the entry file main.tsx. Prints what its theme showed at first
+// paint and after each action as JSON.
+// A first action { unreachable: true } loses the server before main.tsx runs.
 //
 // Usage: bun theme-render.ts <base url> '<localStorage as JSON>' '<actions as JSON>'
 // An action picks a choice in the Theme menu by its setting and name, waits until <html> carries a
-// value, waits for a text, waits until the server answers those values, writes a file as a person
+// value, waits for a text, opens the Theme menu, waits until the server answers those values, writes a file as a person
 // editing it would, or loses the server from then on.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
+import { inlineScript } from "../../unit/dashboard/html-text.ts";
 
-export type ThemeAction = { pick: string; choice: string } | { wait: Record<string, string> } | { waitText: string } | { saved: Record<string, string> } | { write: string; text: string } | { unreachable: true };
+export type ThemeAction = { pick: string; choice: string } | { wait: Record<string, string> } | { waitText: string } | { saved: Record<string, string> } | { write: string; text: string } | { open: true } | { unreachable: true };
 export type ThemeView = { attributes: Record<string, string | null>; stored: Record<string, string | null>; alert: string | null };
 
 type El = { textContent: string | null; getAttribute(name: string): string | null; querySelector(selector: string): El | null; querySelectorAll(selector: string): ArrayLike<El>; appendChild(child: El): void; click(): void; id: string };
-type Dom = { document: { documentElement: El; body: El; querySelector(selector: string): El | null; createElement(tag: string): El }; localStorage: { getItem(key: string): string | null; setItem(key: string, value: string): void } };
+type Dom = { document: { documentElement: El; head: El & { innerHTML: string }; body: El; querySelector(selector: string): El | null; createElement(tag: string): El }; localStorage: { getItem(key: string): string | null; setItem(key: string, value: string): void } };
 
 const NAMES = ["color-mode", "background", "font", "docks"];
 
@@ -33,9 +36,15 @@ async function main(): Promise<void> {
     stored: Object.fromEntries(NAMES.map((name) => [name, localStorage.getItem(`tmb-${name}`)])),
     alert: document.querySelector('.tmb-theme-panel [role="alert"]')?.textContent ?? null,
   });
+  const served = await (await fetch(base)).text();
+  document.head.innerHTML = /<head>([\s\S]*?)<\/head>/.exec(served)![1]!.replace(/<(?:link|script)\b[^>]*\b(?:href|src)=[^>]*>/g, "");
+  new Function(inlineScript(served))();
+  const views = [view()];
+  const actions = JSON.parse(actionsJson) as ThemeAction[];
+  const loseServer = () => (globalThis.fetch = (() => Promise.reject(new TypeError("Failed to fetch"))) as unknown as typeof fetch);
+  if (actions[0] !== undefined && "unreachable" in actions[0]) loseServer();
   // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
   await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "main.tsx"));
-  const views = [view()];
 
   const until = async <T>(what: string, find: () => T | null | undefined | false): Promise<T> => {
     const deadline = Date.now() + 10_000;
@@ -46,7 +55,7 @@ async function main(): Promise<void> {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
   };
-  for (const action of JSON.parse(actionsJson) as ThemeAction[]) {
+  for (const action of actions) {
     if ("pick" in action) {
       const button = await until("the Theme button", () => document.querySelector(".tmb-theme-button"));
       if (button.getAttribute("aria-expanded") !== "true") button.click();
@@ -62,7 +71,8 @@ async function main(): Promise<void> {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
     } else if ("write" in action) await Bun.write(action.write, action.text);
-    else globalThis.fetch = (() => Promise.reject(new TypeError("Failed to fetch"))) as unknown as typeof fetch;
+    else if ("open" in action) (await until("the Theme button", () => document.querySelector(".tmb-theme-button"))).click();
+    else loseServer();
     views.push(view());
   }
   process.stdout.write(JSON.stringify(views));

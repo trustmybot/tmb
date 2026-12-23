@@ -11,13 +11,13 @@ export type ThemeProject = {
   save(name: ThemeSettingName, value: string): Promise<void>;
 };
 
-/** A choice the project did not take, and why, in words. */
-export type ThemeSaveFailure = { readonly name: ThemeSettingName; readonly reason: string };
+/** A choice the project did not take, or a read of its values that failed, and why, in words. */
+export type ThemeFailure = { readonly kind: 'save'; readonly name: ThemeSettingName; readonly reason: string } | { readonly kind: 'read'; readonly reason: string };
 
 const SETTINGS: { readonly [N in ThemeSettingName]: Setting<ThemeValues[N]> } = { color_mode: COLOR_MODE, background: BACKGROUND, font: FONT, docks: DOCKS };
 
 let project: ThemeProject | null = null;
-let failure: ThemeSaveFailure | null = null;
+let failure: ThemeFailure | null = null;
 const listeners = new Set<() => void>();
 /** How many saves of each setting are under way: its newest choice stays on show until the last one ends. */
 const saving = new Map<ThemeSettingName, number>();
@@ -27,10 +27,10 @@ let queue: Promise<void> = Promise.resolve();
 
 const shown = () => Object.fromEntries(THEME_SETTING_NAMES.map((name) => [name, SETTINGS[name].stored()])) as ThemeValues;
 
-/** The project's values as last known: this browser's cache of them until the first read answers. */
+/** The project's values as last known: those the page was served with, or else this browser's cache of them, until the first read answers. */
 let known: ThemeValues = shown();
 
-function setFailure(next: ThemeSaveFailure | null) {
+function setFailure(next: ThemeFailure | null) {
   failure = next;
   for (const listener of listeners) listener();
 }
@@ -39,18 +39,40 @@ function showKnown<N extends ThemeSettingName>(name: N) {
   if (!isSaving(name)) SETTINGS[name].set(SETTINGS[name].parse(known[name]));
 }
 
-/** Reads the project's values and shows them; a read that fails leaves those last known. */
+const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** Reads the project's values and shows them; a read that fails leaves those last known and says why, unless a failed save is already being told. */
 async function readProject(from: ThemeProject) {
   try {
     known = await from.read();
-  } catch {
+  } catch (error) {
+    if (failure === null) setFailure({ kind: 'read', reason: reasonOf(error) });
     return;
   }
+  if (failure?.kind === 'read') setFailure(null);
   for (const name of THEME_SETTING_NAMES) showKnown(name);
 }
 
+/** The project's values the server wrote into the page (index.html's `tmb-theme` block); none when it could not read them. */
+function servedValues(): Partial<Record<ThemeSettingName, unknown>> {
+  try {
+    return JSON.parse(document.getElementById('tmb-theme')?.textContent ?? '') ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function restoreSetting<N extends ThemeSettingName>(name: N, served: unknown) {
+  const setting = SETTINGS[name];
+  const value = setting.parse(served);
+  if (value === served) setting.set(value);
+  else setting.restore();
+}
+
+/** Shows what the page's first paint showed: the project's values it was served with, and this browser's cache for any that is missing. */
 export function restoreTheme() {
-  for (const name of THEME_SETTING_NAMES) SETTINGS[name].restore();
+  const served = servedValues();
+  for (const name of THEME_SETTING_NAMES) restoreSetting(name, served[name]);
 }
 
 /** Shows the project's values in place of this browser's, and saves each later choice to the project. */
@@ -74,13 +96,13 @@ export function chooseTheme<N extends ThemeSettingName>(name: N, value: ThemeVal
       await to.save(name, value);
       known = { ...known, [name]: value };
     } catch (error) {
-      reason = error instanceof Error ? error.message : String(error);
+      reason = reasonOf(error);
     }
     saving.set(name, saving.get(name)! - 1);
     // A newer choice of the same setting is on show, and its own save says how it ended.
     if (reason === null || isSaving(name)) return;
     showKnown(name);
-    setFailure({ name, reason });
+    setFailure({ kind: 'save', name, reason });
     await readProject(to);
   });
 }
@@ -90,5 +112,5 @@ const subscribe = (listener: () => void) => {
   return () => void listeners.delete(listener);
 };
 
-/** The newest choice's failure to save, until the next choice. */
-export const useThemeSaveFailure = (): ThemeSaveFailure | null => useSyncExternalStore(subscribe, () => failure, () => null);
+/** Why the page may not show the project's values or the newest choice was not saved, until the next choice. */
+export const useThemeFailure = (): ThemeFailure | null => useSyncExternalStore(subscribe, () => failure, () => null);

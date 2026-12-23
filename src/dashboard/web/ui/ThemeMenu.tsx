@@ -1,5 +1,5 @@
 // The header's Theme button: a settings menu of the page's background, font, Day/Night and docks choice,
-// each saved to the project, with a save that failed said in words.
+// each saved to the project, with a save or a read of them that failed said in words.
 import {
   DeviceDesktopIcon,
   EyeClosedIcon,
@@ -15,7 +15,7 @@ import {
   SunIcon,
   TypographyIcon,
 } from '@primer/octicons-react';
-import { BACKGROUND, type Background, chooseTheme, COLOR_MODE, type ColorMode, DOCKS, type Docks, FONT, type Font, revealColorMode, type ThemeSaveFailure, useNight, useThemeSaveFailure } from '../theme/index.ts';
+import { BACKGROUND, type Background, chooseTheme, COLOR_MODE, type ColorMode, DOCKS, type Docks, FONT, type Font, revealColorMode, type ThemeFailure, useNight, useThemeFailure } from '../theme/index.ts';
 import { ChoiceGroup, type MenuSetting, type SettingChoice, SettingsMenu } from './SettingsMenu.tsx';
 
 export type ThemeSetting = 'background' | 'font' | 'colorMode' | 'docks';
@@ -41,7 +41,12 @@ export const DOCKS_CHOICES: readonly SettingChoice<Docks>[] = [
   { value: 'shown', label: 'Always shown', icon: EyeIcon },
 ];
 
-const SAVED_AS: Readonly<Record<ThemeSaveFailure['name'], string>> = { background: 'Background', font: 'Font', color_mode: 'Day/Night', docks: 'Docks' };
+const SAVED_AS = { background: 'Background', font: 'Font', color_mode: 'Day/Night', docks: 'Docks' } as const;
+
+const problemOf = (failure: ThemeFailure) =>
+  failure.kind === 'save'
+    ? `${SAVED_AS[failure.name]} was not saved: ${failure.reason}. The page is back to the project's value.`
+    : `The project's Theme settings could not be read: ${failure.reason}. The page shows the values it last had.`;
 
 const centre = (el: Element) => {
   const box = el.getBoundingClientRect();
@@ -53,7 +58,7 @@ export function ThemeMenu() {
   const font = FONT.use();
   const docks = DOCKS.use();
   const mode = COLOR_MODE.use();
-  const failure = useThemeSaveFailure();
+  const failure = useThemeFailure();
   const night = useNight();
   const label = (choices: readonly SettingChoice<string>[], value: string) => choices.find((c) => c.value === value)?.label ?? value;
   const rows: (MenuSetting & { key: ThemeSetting })[] = [
@@ -94,5 +99,5 @@ export function ThemeMenu() {
     },
   ];
 
-  return <SettingsMenu name="Theme" icon={PaintbrushIcon} rows={rows} problem={failure && `${SAVED_AS[failure.name]} was not saved: ${failure.reason}. The page is back to the project's value.`} />;
+  return <SettingsMenu name="Theme" icon={PaintbrushIcon} rows={rows} problem={failure && problemOf(failure)} />;
 }

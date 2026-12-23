@@ -19,7 +19,7 @@ const CHOICES: { readonly [N in ThemeSettingName]: { readonly values: readonly T
 /**
  * One Theme setting as this page shows it: mirrored on <html> as `data-<name>` and kept in
  * localStorage under `tmb-<name>`, a cache of the project's value that index.html's inline script
- * writes on <html> before first paint. `set` shows and caches a value and saves nothing to the
+ * writes on <html> before first paint when the served page holds none of the project's own. `set` shows and caches a value and saves nothing to the
  * project, which project.ts does. A stored value that is not one of the setting's reads as its default.
  */
 export function createSetting<N extends ThemeSettingName>(name: N): Setting<ThemeValues[N]> {

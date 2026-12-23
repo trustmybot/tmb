@@ -197,13 +197,14 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 
 ### The project's Theme settings win
 
-**The page shows the project's `dashboard` values, whatever a browser kept.** A browser keeps the last values it saw in its `localStorage`, for the first paint alone.
+**The page shows the project's `dashboard` values, whatever a browser kept.** The server writes them into the page at each load, so the first paint already shows them. A browser keeps the last values it saw in its `localStorage`, and paints them first only when the page came without the project's.
 
 - **Example 1.** The Human picks Digital rain in one browser. The page changes at once and saves `background = "rain"`, recorded as the Human's change. Another browser, on another port, shows Digital rain at its next load.
-- **Example 2.** A browser kept Aurora and the project says Digital rain. The first paint shows Aurora, and Digital rain replaces it as soon as the project's values arrive.
+- **Example 2.** A browser kept Aurora and the project says Digital rain. The first paint shows Digital rain, and the browser keeps that in place of Aurora.
 - **Example 3.** The save fails, because the server refuses it or does not answer. The Theme menu says so in words, and the page returns to the project's value.
 - **Edge case 1.** Another tab is open when a setting changes. It shows the change at its next load.
-- **Edge case 2.** A browser opens the dashboard on a port it has not seen. It kept nothing for that address, so the first paint shows the defaults until the project's values arrive.
+- **Edge case 2.** A browser opens the dashboard on a port it has not seen. It kept nothing for that address, and the first paint shows the project's values all the same.
+- **Edge case 3.** The project's values cannot be read, as when `config.toml` holds a value `dashboard` does not take. The page shows the values the browser kept, or else the defaults, and the Theme menu says in words that the read failed and why.
 - **Refused.** The dashboard's `/api/theme` route takes one Theme setting's key and value. It writes the `dashboard` table and no other setting.
 
 ## Repo defaults

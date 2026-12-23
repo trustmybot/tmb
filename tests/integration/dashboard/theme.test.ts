@@ -115,9 +115,53 @@ describe("the page", () => {
     ]);
     const project = { "color-mode": "dark", background: "rain", font: "geist", docks: "shown" };
     const views = await browser(second, [{ wait: project }], { "tmb-background": "aurora", "tmb-color-mode": "light" });
-    // The first paint is this browser's cache; the project's values then replace it, in the cache too.
-    expect(views[0]!.attributes).toMatchObject({ background: "aurora", "color-mode": "light" });
+    expect(views[0]!.attributes).toEqual(project);
     expect(views[1]!).toEqual({ attributes: project, stored: project, alert: null });
+  });
+
+  test("the served HTML carries the values in force at each load, so a browser with empty storage first paints them", async () => {
+    const url = await launch();
+    const block = async () => {
+      const page = await fetch(url);
+      expect(page.headers.get("cache-control")).toBe("no-store");
+      return JSON.parse(/<script type="application\/json" id="tmb-theme">([^<]*)<\/script>/.exec(await page.text())![1]!) as unknown;
+    };
+    expect(await block()).toEqual(DEFAULTS);
+    writeFileSync(configFile(), `${configText()}\n[dashboard]\ncolor_mode = "dark"\nbackground = "rain"\nfont = "geist"\n`);
+    expect(await block()).toEqual({ color_mode: "dark", background: "rain", font: "geist", docks: "hide" });
+    const [first] = await browser(url, []);
+    expect(first).toMatchObject({ attributes: { "color-mode": "dark", background: "rain", font: "geist", docks: "hide" }, stored: { background: null } });
+  });
+
+  test("the page is served whole through a proxy setting that leads nowhere, with its styles and script", async () => {
+    const dashboard = await spawnDashboard(dir, { HTTP_PROXY: "http://127.0.0.1:1", http_proxy: "http://127.0.0.1:1", NO_PROXY: "", no_proxy: "" });
+    running.push(dashboard);
+    const page = await fetch(dashboard.url);
+    expect(page.status).toBe(200);
+    const assets = [...(await page.text()).matchAll(/(?:href|src)="(\/[^"]+\.(?:css|js))"/g)].map((m) => m[1]!);
+    expect(assets.length).toBeGreaterThanOrEqual(2);
+    for (const asset of assets) expect((await fetch(new URL(asset, dashboard.url))).status).toBe(200);
+  });
+
+  test("a value the settings refuse never reaches the page, which paints the browser's own and says in words why the read failed", async () => {
+    const url = await launch();
+    writeFileSync(configFile(), `${configText()}\n[dashboard]\nbackground = '</script><script>globalThis.ran = "yes"</script>'\n`);
+    const page = await fetch(url);
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).not.toContain("globalThis.ran");
+    expect(html).toContain('id="tmb-theme">null</script>');
+    const views = await browser(url, [{ open: true }, { waitText: "Theme settings could not be read" }], { "tmb-background": "stars" });
+    expect(views[0]!.attributes["background"]).toBe("stars");
+    expect(views.at(-1)!.alert).toContain("dashboard's background must be static, rain, aurora or stars");
+    expect(views.at(-1)!.attributes["background"]).toBe("stars");
+  });
+
+  test("a server that does not answer the read after load is said in the Theme menu, and the page keeps the values it was served with", async () => {
+    const url = await launch();
+    await post(url, { key: "background", value: "stars" });
+    const views = await browser(url, [{ unreachable: true }, { open: true }, { waitText: "Theme settings could not be read" }]);
+    expect(views.at(-1)!).toMatchObject({ alert: "The project's Theme settings could not be read: Failed to fetch. The page shows the values it last had.", attributes: { background: "stars" } });
   });
 
   test("a refused save says why in words and returns the page to the project's value", async () => {

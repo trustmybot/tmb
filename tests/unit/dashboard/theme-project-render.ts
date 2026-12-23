@@ -9,7 +9,7 @@ export type Shown = { background: string | null; font: string | null; stored: st
 export type ThemeProjectReport = Record<string, Shown> & { agreeing: Shown & { changes: string[] } };
 
 type Dom = {
-  document: { documentElement: { getAttribute(name: string): string | null }; createElement(tag: string): never };
+  document: { documentElement: { getAttribute(name: string): string | null }; createElement(tag: string): { id: string; textContent: string }; head: { appendChild(child: unknown): void } };
   localStorage: { getItem(key: string): string | null; setItem(key: string, value: string): void };
   MutationObserver: new (callback: () => void) => { observe(target: unknown, init: { attributes: boolean }): void };
   Storage: { prototype: { setItem(key: string, value: string): void } };
@@ -24,11 +24,11 @@ async function main(): Promise<void> {
   const html = document.documentElement;
   localStorage.setItem("tmb-background", "rain");
   const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
-  const [{ BACKGROUND, chooseTheme, connectTheme, restoreTheme, useThemeSaveFailure }, { createElement }, { createRoot }, { flushSync }] = await Promise.all([import(path.join(web, "theme", "index.ts")), import("react"), import("react-dom/client"), import("react-dom")]);
+  const [{ BACKGROUND, chooseTheme, connectTheme, restoreTheme, useThemeFailure }, { createElement }, { createRoot }, { flushSync }] = await Promise.all([import(path.join(web, "theme", "index.ts")), import("react"), import("react-dom/client"), import("react-dom")]);
 
-  let failure: { name: string; reason: string } | null = null;
-  const Probe = () => ((failure = useThemeSaveFailure()), null);
-  flushSync(() => createRoot(document.createElement("div")).render(createElement(Probe)));
+  let failure: { kind: string; name?: string; reason: string } | null = null;
+  const Probe = () => ((failure = useThemeFailure()), null);
+  flushSync(() => createRoot(document.createElement("div") as never).render(createElement(Probe)));
 
   const requests: Request[] = [];
   const ask = (what: string) => new Promise((resolve, reject) => requests.push({ what, answer: resolve, refuse: (reason) => reject(new Error(reason)) }));
@@ -41,7 +41,7 @@ async function main(): Promise<void> {
     end(request);
     await settle();
   };
-  const shown = (): Shown => ({ background: html.getAttribute("data-background"), font: html.getAttribute("data-font"), stored: BACKGROUND.stored(), failure: failure && `${failure.name}: ${failure.reason}` });
+  const shown = (): Shown => ({ background: html.getAttribute("data-background"), font: html.getAttribute("data-font"), stored: BACKGROUND.stored(), failure: failure && `${failure.name ?? failure.kind}: ${failure.reason}` });
   const report: Record<string, unknown> = {};
 
   restoreTheme();
@@ -71,6 +71,30 @@ async function main(): Promise<void> {
   await settle();
   report["the next choice"] = shown();
   await next("font=system", (r) => r.answer());
+
+  void connectTheme(project);
+  await next("read", (r) => r.refuse("no answer"));
+  report["a read that failed"] = shown();
+  void connectTheme(project);
+  await next("read", (r) => r.answer({ ...DEFAULTS, background: "aurora" }));
+  report["a read that answers after one that failed"] = shown();
+
+  chooseTheme("background", "rain");
+  await next("background=rain", (r) => r.refuse("not saved"));
+  await next("read", (r) => r.refuse("no answer"));
+  report["a refused choice whose read fails too"] = shown();
+
+  const served = document.createElement("script");
+  served.id = "tmb-theme";
+  document.head.appendChild(served);
+  localStorage.setItem("tmb-font", "system");
+  served.textContent = JSON.stringify({ background: "stars", font: "Comic Sans" });
+  restoreTheme();
+  report["the values the page was served with"] = shown();
+  served.textContent = "null";
+  localStorage.setItem("tmb-background", "rain");
+  restoreTheme();
+  report["a page served without the project's values"] = shown();
 
   Storage.prototype.setItem = () => {
     throw new Error("quota");

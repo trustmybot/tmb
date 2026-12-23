@@ -212,6 +212,12 @@ describe("the page's help under the open Theme menu", () => {
     expect(step("focus the page help")).toMatchObject({ focus: "page help", pageHelp: { inert: false, expanded: "true" } });
   });
 
+  test("keeps an open guide open under the menu: the first Escape closes the menu, the next the guide", () => {
+    expect(step("open over the open page help")).toMatchObject({ open: "true", pageHelp: { inert: true, expanded: "true" } });
+    expect(step("Escape over the open page help")).toMatchObject({ open: "false", pageHelp: { inert: false, expanded: "true" } });
+    expect(step("Escape again").pageHelp).toMatchObject({ expanded: "false" });
+  });
+
   test("stays aside while the menu's close animation runs, and returns once its tiles are gone", () => {
     expect(closing.opened).toMatchObject({ open: "true", rootMarked: true, helpInert: true });
     expect(closing.closing).toMatchObject({ open: "false", rootMarked: true, helpInert: true });
@@ -378,13 +384,24 @@ describe("index.html's first-paint script", () => {
   const page = readFileSync(path.join(WEB, "index.html"), "utf8");
   const script = inlineScript(page);
 
-  function firstPaint(stored: Record<string, string>): Record<string, string> {
+  function firstPaint(stored: Record<string, string>, project: Record<string, string> | null = null): Record<string, string> {
     const attributes: Record<string, string> = {};
     const localStorage = { getItem: (key: string) => stored[key] ?? null };
-    const document = { documentElement: { setAttribute: (name: string, value: string) => (attributes[name] = value) } };
+    const document = { getElementById: (id: string) => (id === "tmb-theme" ? { textContent: JSON.stringify(project) } : null), documentElement: { setAttribute: (name: string, value: string) => (attributes[name] = value) } };
     new Function("localStorage", "document", script)(localStorage, document);
     return attributes;
   }
+
+  test("applies the project's values the page was served with, whatever the browser stored", () => {
+    const project = { color_mode: "dark", background: "rain", font: "geist", docks: "shown" };
+    const applied = { "data-color-mode": "dark", "data-background": "rain", "data-font": "geist", "data-docks": "shown" };
+    expect(firstPaint({}, project)).toEqual(applied);
+    expect(firstPaint({ "tmb-color-mode": "light", "tmb-background": "aurora", "tmb-font": "system", "tmb-docks": "hide" }, project)).toEqual(applied);
+  });
+
+  test("falls back to the stored choice for each value the page was served without, or with one it does not know", () => {
+    expect(firstPaint({ "tmb-background": "stars", "tmb-font": "geist" }, { color_mode: "dark", font: "Comic Sans" })).toEqual({ "data-color-mode": "dark", "data-background": "stars", "data-font": "geist" });
+  });
 
   test("applies each stored choice before the app loads", () => {
     expect(firstPaint({ "tmb-color-mode": "dark", "tmb-background": "stars", "tmb-font": "geist", "tmb-docks": "shown" })).toEqual({
@@ -403,7 +420,9 @@ describe("index.html's first-paint script", () => {
     const { BACKGROUND, FONT, COLOR_MODE, DOCKS } = await import(path.join(WEB, "theme", "index.ts"));
     for (const setting of [BACKGROUND, FONT, COLOR_MODE, DOCKS]) {
       for (const value of setting.values) {
-        expect(firstPaint({ [setting.key]: value })).toEqual({ [`data-${setting.key.replace(/^tmb-/, "")}`]: value });
+        const attribute = setting.key.replace(/^tmb-/, "");
+        expect(firstPaint({ [setting.key]: value })).toEqual({ [`data-${attribute}`]: value });
+        expect(firstPaint({}, { [attribute.replaceAll("-", "_")]: value })).toEqual({ [`data-${attribute}`]: value });
       }
     }
   });

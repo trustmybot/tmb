@@ -147,17 +147,19 @@ export function HelpToggletip({
       if (!root.current?.contains(e.target as Node)) dispatch({ type: 'outside' });
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      // An Escape that closes a menu or a field over the page is that one's, not the guide's.
+      if (e.key !== 'Escape' || e.defaultPrevented || root.current?.closest('[inert]')) return;
       e.stopPropagation();
       dispatch({ type: 'escape', focusInside: !!root.current?.contains(document.activeElement) });
     };
-    document.addEventListener('pointerdown', onDown);
+    // A page's guide stays open while its steps are followed on the page.
+    if (term) document.addEventListener('pointerdown', onDown);
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('pointerdown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [state.open]);
+  }, [state.open, term]);
 
   const hover = (type: 'pointerenter' | 'pointerleave') => (e: PointerEvent) => {
     if (e.pointerType === 'mouse') dispatch({ type, at: now() });

@@ -188,4 +188,25 @@ describe("folded guides", () => {
     expect(report.openAfterLeaving).toBe(true);
     expect(report.openAfterEscape).toBe(false);
   });
+
+  test("stays open while the user presses and focuses other parts of the page", () => {
+    expect(report.openAfterPressElsewhere).toBe(true);
+    expect(report.openAfterFocusElsewhere).toBe(true);
+  });
+
+  test("leaves an Escape that a menu or a field took to that menu or field", () => {
+    expect(report.openAfterEscapeTakenByAField).toBe(true);
+  });
+
+  test("its button opens it and closes it", () => {
+    expect(report.openAfterButton).toEqual([true, false]);
+  });
+
+  test("stays open as a filter changes the address, and closes on going to another page", () => {
+    expect(report.page).toEqual({ onIssues: true, afterFilter: true, afterPageChange: false });
+  });
+
+  test("a term's help still closes on a press elsewhere", () => {
+    expect(report.termOpenAfterPressElsewhere).toBe(false);
+  });
 });

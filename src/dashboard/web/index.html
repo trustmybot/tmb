@@ -7,19 +7,27 @@
     <title>TMB Dashboard</title>
     <link rel="icon" type="image/svg+xml" href="./assets/trustmybot-mark-light.svg" media="(prefers-color-scheme: light)" />
     <link rel="icon" type="image/svg+xml" href="./assets/trustmybot-mark-dark.svg" media="(prefers-color-scheme: dark)" />
+    <script type="application/json" id="tmb-theme">null</script>
     <script>
       (function () {
+        var project = null;
+        try {
+          project = JSON.parse(document.getElementById('tmb-theme').textContent);
+        } catch (e) {}
         var settings = [
-          ['tmb-color-mode', 'data-color-mode', ['auto', 'light', 'dark']],
-          ['tmb-background', 'data-background', ['static', 'rain', 'aurora', 'stars']],
-          ['tmb-font', 'data-font', ['jetbrains-mono', 'geist', 'system']],
-          ['tmb-docks', 'data-docks', ['hide', 'shown']],
+          ['color_mode', 'color-mode', ['auto', 'light', 'dark']],
+          ['background', 'background', ['static', 'rain', 'aurora', 'stars']],
+          ['font', 'font', ['jetbrains-mono', 'geist', 'system']],
+          ['docks', 'docks', ['hide', 'shown']],
         ];
         for (var i = 0; i < settings.length; i++) {
-          try {
-            var value = localStorage.getItem(settings[i][0]);
-            if (settings[i][2].indexOf(value) !== -1) document.documentElement.setAttribute(settings[i][1], value);
-          } catch (e) {}
+          var value = project && project[settings[i][0]];
+          if (settings[i][2].indexOf(value) === -1) {
+            try {
+              value = localStorage.getItem('tmb-' + settings[i][1]);
+            } catch (e) {}
+          }
+          if (settings[i][2].indexOf(value) !== -1) document.documentElement.setAttribute('data-' + settings[i][1], value);
         }
       })();
     </script>

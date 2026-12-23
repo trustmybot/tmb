@@ -2,5 +2,5 @@
 export { COLOR_MODE, type ColorMode, isNight, subscribeNight, useNight } from './colorMode.ts';
 export { BACKGROUND, type Background, createSetting, DOCKS, type Docks, FONT, type Font, type Setting } from './settings.ts';
 export { revealColorMode, REVEAL_MS } from './reveal.ts';
-export { chooseTheme, connectTheme, restoreTheme, type ThemeProject, type ThemeSaveFailure, useThemeSaveFailure } from './project.ts';
+export { chooseTheme, connectTheme, restoreTheme, type ThemeProject, type ThemeFailure, useThemeFailure } from './project.ts';
 export { RAIN_PALETTE } from './palette.ts';
