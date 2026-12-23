@@ -37,7 +37,8 @@ export const AMOUNT_COLUMNS = ['Amount', 'Amount covers'];
 
 /** What an amount covers: "23 of 261 runs priced", or "2 of 4 runs and 1 of 3 main sessions priced". */
 export function coverageWords({ runs, priced, sessions, pricedSessions, partial }: UsageAmount): string {
-  const parts = [...(runs > 0 || sessions === 0 ? [`${exactCount(priced)} of ${plural(runs, 'run')}`] : []), ...(sessions > 0 ? [`${exactCount(pricedSessions)} of ${plural(sessions, 'main session')}`] : [])];
+  if (runs + sessions === 0) return 'no runs';
+  const parts = [...(runs > 0 ? [`${exactCount(priced)} of ${plural(runs, 'run')}`] : []), ...(sessions > 0 ? [`${exactCount(pricedSessions)} of ${plural(sessions, 'main session')}`] : [])];
   return `${parts.join(' and ')} priced${partial ? ', some of their tokens with no price' : ''}`;
 }
 

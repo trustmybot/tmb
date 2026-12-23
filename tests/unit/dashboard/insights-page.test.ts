@@ -1323,8 +1323,8 @@ describe("compare periods", () => {
       ["Period 2, 1 Dec to 2 Dec 2026", "No data on 0 measured runs"],
     ]);
     expect(compare.alignedBuckets(both)).toEqual([
-      { key: "day-1", label: "Day 1", axis: { text: "Day 1" }, values: { period1: 10, period2: 0 }, tips: { period1: "no amount, 0 of 6 runs priced", period2: "no amount, 0 of 0 runs priced" } },
-      { key: "day-2", label: "Day 2", axis: { text: "Day 2" }, values: { period1: 20, period2: 0 }, tips: { period1: "no amount, 0 of 6 runs priced", period2: "no amount, 0 of 0 runs priced" } },
+      { key: "day-1", label: "Day 1", axis: { text: "Day 1" }, values: { period1: 10, period2: 0 }, tips: { period1: "no amount, 0 of 6 runs priced", period2: "no amount, no runs" } },
+      { key: "day-2", label: "Day 2", axis: { text: "Day 2" }, values: { period1: 20, period2: 0 }, tips: { period1: "no amount, 0 of 6 runs priced", period2: "no amount, no runs" } },
       { key: "day-3", label: "Day 3", axis: { text: "Day 3" }, values: { period1: undefined, period2: undefined }, tips: { period1: "no amount, 0 of 1 run priced" } },
     ]);
     expect(compare.alignedTable(both).columns.slice(0, 4)).toEqual(["Day", "Period 1 day", "Period 1 output tokens", "Period 1 measured runs"]);

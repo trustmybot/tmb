@@ -83,7 +83,7 @@ export function RoleTokensCard({ scope }: { scope: InsightScope }) {
 
 export function AreaByTypeCard({ scope }: { scope: InsightScope }) {
   return (
-    <InsightCard title={byMeasure(scope.measure, { tokens: 'Output tokens by area and type', amount: 'Amount by area and type' })} subtitle={byMeasure(scope.measure, { tokens: 'Each cell prints its tokens and runs; a stronger shade is more tokens', amount: 'Each cell prints its amount and how many runs are priced; a stronger shade is a larger amount' })} q={useWorkMix(scope)} scope={scope} model={(read) => areaByType(read, scope.measure)} footer={(m) => <Remarks remarks={m.remarks} />}>
+    <InsightCard title={byMeasure(scope.measure, { tokens: 'Output tokens by area and type', amount: 'Amount by area and type' })} subtitle={byMeasure(scope.measure, { tokens: 'Each cell prints its tokens and runs; a stronger shade is more tokens', amount: 'Each cell prints its amount and priced runs; a stronger shade is a larger amount' })} q={useWorkMix(scope)} scope={scope} model={(read) => areaByType(read, scope.measure)} footer={(m) => <Remarks remarks={m.remarks} />}>
       {(m) => <Heatmap label={m.label} rows={m.rows} columns={m.columns} cells={m.cells} stepLabels={m.stepLabels} fewLabel={byMeasure(scope.measure, { tokens: 'hatched edge: few runs', amount: 'hatched edge: few priced runs' })} />}
     </InsightCard>
   );

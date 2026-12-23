@@ -454,13 +454,15 @@ export type AmountUse = { session: number | null; amount: HeldAmount | null };
 export const isPriced = (amount: HeldAmount | null): amount is HeldAmount => amount !== null && amount.totals.length > 0;
 export const useOfRun = (amount: HeldAmount | null): AmountUse => ({ session: null, amount });
 
-/** The amount of a figure over `uses`: the one rule for what an amount covers. A main session with several uses counts once. */
+/** The amount of a figure over `uses`: the one rule for what an amount covers. A main session with several uses counts once, and is priced in part when only some of them are. */
 export function usageAmountOf(uses: readonly AmountUse[]): UsageAmount {
   const { totals, partial } = taskAmountOf(uses.map((use) => use.amount));
   const priced = uses.filter((use) => isPriced(use.amount));
   const runsIn = (held: readonly AmountUse[]) => held.filter((use) => use.session === null).length;
-  const sessionsIn = (held: readonly AmountUse[]) => new Set(held.flatMap((use) => use.session ?? [])).size;
-  return { totals, partial, runs: runsIn(uses), priced: runsIn(priced), sessions: sessionsIn(uses), pricedSessions: sessionsIn(priced) };
+  const sessionsIn = (held: readonly AmountUse[]) => new Set(held.flatMap((use) => use.session ?? []));
+  const pricedSessions = sessionsIn(priced);
+  const partlyPriced = uses.some((use) => use.session !== null && !isPriced(use.amount) && pricedSessions.has(use.session));
+  return { totals, partial: partial || partlyPriced, runs: runsIn(uses), priced: runsIn(priced), sessions: sessionsIn(uses).size, pricedSessions: pricedSessions.size };
 }
 
 const inOneCurrency = (amount: Pick<UsageAmount, "totals">) => amount.totals.length === 1;

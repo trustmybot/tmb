@@ -284,7 +284,7 @@ export function topIssues(read: InsightWorkMix, measure: UsageMeasure = DEFAULT_
 export function roleTokens(read: InsightTokens, period: InsightPeriod, measure: UsageMeasure = DEFAULT_MEASURE): ColumnModel & Viewed {
   const view = usageView(measure, read.amount);
   const inTokens = measure === 'tokens';
-  const roles = mostFirst(view, read.roles);
+  const roles = mostFirst(view, read.roles).filter((held) => view.valueOf(held) !== null);
   const values = roles.map((held) => ({ series: { key: held.role, label: held.role, slot: held.slot }, value: view.valueOf(held) ?? 0 }));
   const { series, drawnKey } = foldSeries(values.map((held) => held.series));
   const shareOf = (key: string) => {
@@ -296,7 +296,7 @@ export function roleTokens(read: InsightTokens, period: InsightPeriod, measure: 
   return {
     series,
     categories: read.buckets.map((bucket) => {
-      const drawn = [...grouped(bucket.roles, (held) => drawnKey(held.role))];
+      const drawn = [...grouped(bucket.roles.filter((held) => view.valueOf(held) !== null), (held) => drawnKey(held.role))];
       return {
         ...bucketColumn(bucket),
         values: Object.fromEntries(drawn.map(([key, held]) => [key, held.reduce((sum, role) => sum + (view.valueOf(role) ?? 0), 0)])),

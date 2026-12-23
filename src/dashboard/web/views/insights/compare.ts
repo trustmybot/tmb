@@ -244,6 +244,7 @@ export interface PeriodsModel extends CardModel, Viewed {
 export function periodsChart(read: InsightCompare, measure: UsageMeasure): PeriodsModel {
   const view = periodsView(read, measure);
   const notMeasured = notMeasuredWords(read);
+  const state = periodsState(read.period1.amount, read.period2.amount);
   return {
     view,
     series: periodSeries(read),
@@ -255,6 +256,6 @@ export function periodsChart(read: InsightCompare, measure: UsageMeasure): Perio
     empty: false,
     note: notMeasured ?? undefined,
     leftOut: sessionsLeftOutWords(read.sessionsLeftOut),
-    ...(measure === 'amount' ? periodsState(read.period1.amount, read.period2.amount) : {}),
+    ...(measure === 'amount' ? { ...state, coverage: state.empty ? state.coverage : undefined } : {}),
   };
 }

@@ -160,9 +160,10 @@ type TokenEntry = ReturnType<typeof tokenEntries>[number];
 export function tokensChart(read: InsightTokens, period: InsightPeriod, kind: TokenMeasure = LEAD_TOKEN_MEASURE, measure: UsageMeasure = DEFAULT_MEASURE): TokensModel {
   const view = usageView(measure, read.amount);
   const inTokens = measure === 'tokens';
-  const buckets = read.buckets.map((bucket) => ({ ...bucket, entries: tokenEntries(bucket) }));
-  const entries = buckets.flatMap((b) => b.entries);
   const usedOf = (e: TokenEntry) => ({ outputTokens: e.output, amount: e.amount });
+  const buckets = read.buckets.map((bucket) => ({ ...bucket, entries: tokenEntries(bucket) }));
+  const isDrawn = (e: TokenEntry) => view.valueOf(usedOf(e)) !== null;
+  const entries = buckets.flatMap((b) => b.entries.filter(isDrawn));
   const valueOf = (e: TokenEntry) => (inTokens ? e[kind] : (view.valueOf(usedOf(e)) ?? 0));
   const rankOf = (e: TokenEntry) => view.valueOf(usedOf(e)) ?? 0;
   const totalOf = (of: (e: TokenEntry) => number, key?: string) => sum(entries.filter((e) => key === undefined || e.key === key).map(of));
@@ -179,8 +180,8 @@ export function tokensChart(read: InsightTokens, period: InsightPeriod, kind: To
   const legend: LegendEntry[] = series.map((s) => ({ series: s, value: view.format(totals[s.key] ?? 0) }));
   const categories = buckets.map((b) => ({
     ...bucketColumn(b),
-    values: drawn(b.entries),
-    tips: Object.fromEntries([...grouped(b.entries, (e) => drawnKey(e.key))].map(([key, held]) => [key, stackedTip(view, held.map(usedOf), b.amount)])),
+    values: drawn(b.entries.filter(isDrawn)),
+    tips: Object.fromEntries([...grouped(b.entries.filter(isDrawn), (e) => drawnKey(e.key))].map(([key, held]) => [key, stackedTip(view, held.map(usedOf), b.amount)])),
     ...columnRests(view, b, read.minSample),
   }));
   const { words } = inTokens ? TOKEN_MEASURES.find((t) => t.measure === kind)! : { words: view.noun };

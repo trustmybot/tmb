@@ -77,7 +77,7 @@ export function summaryTiles(read: InsightSummary, measure: UsageMeasure = DEFAU
       href: queryHref({ [SECTION_PARAM]: MEASURE_CARD[m.key] }, sectionPath(sectionOfCard(MEASURE_CARD[m.key]).key)),
       value: valueWords(value, m.unit, m.period.tally),
       ...(held.amount !== null ? { exact: `${value === null ? valueWords(value, m.unit, m.period.tally) : m.unit === 'tokens' ? `${exactCount(value)} output tokens` : valueWords(value, m.unit, m.period.tally)}${otherWords(held, measure, (of) => of.period)}` } : {}),
-      basis: `on ${basisOf(m, basis)}${m.unit === 'amount' ? coveredWords(m.period) : m.notMeasured > 0 ? `, ${exactCount(m.notMeasured)} not measured` : ''}`,
+      basis: m.key === 'outputTokensPerRun' && m.period.tally ? coverageWords(m.period.tally) : `on ${basisOf(m, basis)}${m.unit === 'amount' ? coveredWords(m.period) : m.notMeasured > 0 ? `, ${exactCount(m.notMeasured)} not measured` : ''}`,
       ...(!now && basis < read.minSample ? { few: m.basis.few } : {}),
       interval: intervalOf(m),
       sparkline: sparklineOf(m, (i) => otherWords(held, measure, (of) => of.series![i]!), read.granularity),
