@@ -101,5 +101,5 @@ jobs:
       - name: Fail when a source failed
         if: steps.update.outcome == 'failure' || steps.history.outcome == 'failure'
         run: |
-          echo "At least one source failed; see the steps 'Read the archived pages' and 'Read the sources'."
+          echo "At least one source failed or had prices held back; see the steps 'Read the archived pages' and 'Read the sources'."
           exit 1

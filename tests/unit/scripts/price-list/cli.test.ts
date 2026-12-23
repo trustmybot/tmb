@@ -330,7 +330,10 @@ describe("one price that jumps on another vendor's page", () => {
       const before = rowsOf(t.file).prices;
       expect(jumped).not.toBe(page);
       expect(await main([t.file], t.io({ [url]: jumped }, "2026-12-22T17:17:00.000Z"))).toBe(1);
-      expect(t.err.join("\n")).toMatch(new RegExp(`^${vendor}: refused: \\d+ prices change by more than 10x`));
+      const refusal = `${vendor}: refused: `;
+      const err = t.err.join("\n");
+      expect(err).toStartWith(refusal);
+      expect(err.slice(refusal.length)).toMatch(/^\d+ prices change by more than 10x/);
       expect(rowsOf(t.file).prices).toEqual(before);
       t.done();
     });
