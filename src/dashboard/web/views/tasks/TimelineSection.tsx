@@ -1,8 +1,9 @@
-import { ChecklistIcon } from '@primer/octicons-react';
+import { ChecklistIcon, CloudIcon, type Icon } from '@primer/octicons-react';
 import type { ComponentProps, ReactNode } from 'react';
-import type { Actor, CheckCommand, ReviewFinding, Row, TaskDetail, TaskReview } from '../../api/index.ts';
-import { AmountBreakdown, amountOf, Avatar, Badge, durationText, pageHref, RUN_COLUMNS, RunAmount, runModelText, runTokenTotal, runUsage, Sha, statusText, TokenFigure, UsageBreakdown } from '../../shared/index.ts';
+import type { Actor, CheckCommand, FailedRemoteCheck, ReviewFinding, Row, TaskDetail, TaskReview } from '../../api/index.ts';
+import { AmountBreakdown, amountOf, Avatar, Badge, durationText, endingStatus, pageHref, RUN_COLUMNS, RunAmount, runModelText, runTokenTotal, runUsage, Sha, statusText, TokenFigure, UsageBreakdown } from '../../shared/index.ts';
 import { CodeBlock, DescriptionList, Disclosure, Label, Markdown, RelativeTime } from '../../ui/index.ts';
+import { RemoteCheckDetails } from './RemoteChecks.tsx';
 import { InlineCode, Meta, Muted, Section } from './Section.tsx';
 import { taskTimeline, type TimelineEntry } from './timeline.ts';
 
@@ -149,15 +150,17 @@ function CheckDetails({ check }: { check: TaskDetail['check_runs'][number] }) {
   );
 }
 
+const CheckMarker = ({ icon: MarkerIcon }: { icon: Icon }) => (
+  <span className={`grid shrink-0 place-items-center tmb-control text-fg-muted ${MARKER.tile}`}>
+    <MarkerIcon size={MARKER.icon} aria-hidden="true" />
+  </span>
+);
+
 function drawnCheck(check: TaskDetail['check_runs'][number]): Drawn {
   const failed = check.commands.filter((c) => c.status === 'failed').length;
   const commands = counted(check.commands.length, 'command');
   return {
-    marker: (
-      <span className={`grid shrink-0 place-items-center tmb-control text-fg-muted ${MARKER.tile}`}>
-        <ChecklistIcon size={MARKER.icon} aria-hidden="true" />
-      </span>
-    ),
+    marker: <CheckMarker icon={ChecklistIcon} />,
     head: (
       <>
         <span>Check run</span>
@@ -170,7 +173,23 @@ function drawnCheck(check: TaskDetail['check_runs'][number]): Drawn {
   };
 }
 
-function drawn(entry: TimelineEntry): Drawn {
+function drawnRemoteCheck(check: FailedRemoteCheck, taskId: string): Drawn {
+  const others = check.may_come_from.filter((task) => task.id !== taskId);
+  return {
+    marker: <CheckMarker icon={CloudIcon} />,
+    head: (
+      <>
+        <span>Failed remote check</span>
+        <span className="font-semibold wrap-anywhere">{check.name}</span>
+        <Badge value={endingStatus(check.ending)} />
+      </>
+    ),
+    facts: [others.length === 0 ? 'may come from this task' : `may come from this task or ${counted(others.length, 'other')}`],
+    details: <RemoteCheckDetails check={check} others={others} />,
+  };
+}
+
+function drawn(entry: TimelineEntry, taskId: string): Drawn {
   switch (entry.kind) {
     case 'work':
       return drawnRun(`Work ${entry.number}`, <Avatar author="worker" size={MARKER.avatar} />, entry.run);
@@ -178,6 +197,8 @@ function drawn(entry: TimelineEntry): Drawn {
       return drawnReview(entry.number, entry.review);
     case 'check':
       return drawnCheck(entry.check);
+    case 'remote_check':
+      return drawnRemoteCheck(entry.check, taskId);
     case 'run': {
       const role = String(entry.run['role']);
       return drawnRun(`Run by the ${role}`, <Avatar author={role} size={MARKER.avatar} />, entry.run);
@@ -185,8 +206,8 @@ function drawn(entry: TimelineEntry): Drawn {
   }
 }
 
-function Entry({ entry, last }: { entry: TimelineEntry; last: boolean }) {
-  const { marker, head, facts, run, details } = drawn(entry);
+function Entry({ entry, taskId, last }: { entry: TimelineEntry; taskId: string; last: boolean }) {
+  const { marker, head, facts, run, details } = drawn(entry, taskId);
   const amount = run ? amountOf(run) : null;
   return (
     <li className="flex gap-3" data-timeline={entry.kind}>
@@ -223,7 +244,7 @@ export function TimelineSection({ detail }: { detail: TaskDetail }) {
       {entries.length ? (
         <ol>
           {entries.map((entry, i) => (
-            <Entry key={`${entry.kind}:${entry.id}`} entry={entry} last={i === entries.length - 1} />
+            <Entry key={`${entry.kind}:${entry.id}`} entry={entry} taskId={String(detail.task['id'])} last={i === entries.length - 1} />
           ))}
         </ol>
       ) : (

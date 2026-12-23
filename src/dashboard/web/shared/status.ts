@@ -2,6 +2,7 @@
 // icon and spotlight reads it, so no page picks a status's colour; colour is never the only signal,
 // as each status has its own icon and its word.
 import {
+  AlertIcon,
   BlockedIcon,
   CheckCircleFillIcon,
   CheckCircleIcon,
@@ -16,6 +17,7 @@ import {
   DotFillIcon,
   EyeIcon,
   GitMergeIcon,
+  GitPullRequestClosedIcon,
   GitPullRequestIcon,
   HistoryIcon,
   InboxIcon,
@@ -26,12 +28,16 @@ import {
   ListUnorderedIcon,
   NoteIcon,
   PlayIcon,
+  QuestionIcon,
   ShieldCheckIcon,
   ShieldXIcon,
   SkipIcon,
   SquareFillIcon,
   SquareIcon,
+  StopIcon,
+  SyncIcon,
   ThumbsupIcon,
+  ToolsIcon,
   TrashIcon,
   UploadIcon,
   VerifiedIcon,
@@ -94,6 +100,13 @@ export const STATUS: Readonly<Record<string, StatusLook>> = {
   ended: look('neutral', SquareIcon, 'ended'),
   note: look('neutral', NoteIcon, 'note'),
   decision: look('neutral', LawIcon, 'decision'),
+
+  check_fixed: look('ok', ToolsIcon, 'fixed'),
+  check_rerun: look('ok', SyncIcon, 'passed on a rerun'),
+  check_merged_red: look('bad', AlertIcon, 'merged while failing'),
+  check_open: look('bad', StopIcon, 'still failing'),
+  check_closed: look('neutral', GitPullRequestClosedIcon, 'closed while failing'),
+  check_not_known: look('neutral', QuestionIcon, 'not known yet'),
 };
 
 const UNKNOWN_ICON = CircleIcon;

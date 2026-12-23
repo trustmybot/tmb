@@ -1,4 +1,4 @@
-import { GitBranchIcon, IssueOpenedIcon, PackageIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
+import { CloudIcon, GitBranchIcon, IssueOpenedIcon, PackageIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
 import { useMemo } from 'react';
 import type { Row } from '../../api/index.ts';
 import {
@@ -13,6 +13,7 @@ import {
   hasRuns,
   hrefFor,
   type ListField,
+  listValues,
   Loading,
   matchesSearch,
   statusLook,
@@ -54,6 +55,9 @@ const namesBy = (rows: readonly Row[], idKey: string, nameKey: string) => {
 
 const agentRuns = (task: Row) => (typeof task['agent_runs'] === 'number' ? task['agent_runs'] : null);
 
+/** How a task is tied to a failed remote check, by the engine's read; a candidate is never named the cause. */
+const REMOTE_CHECK_NAME: Readonly<Record<string, string>> = { may_come_from: 'a failed check may come from it', fixes: 'fixes a failed check' };
+
 /**
  * The Tasks page's filters. Feature branch and issue keep the ids the address has always held under
  * `feature` and `issue`, so a link from a feature branch or an issue still shows its tasks.
@@ -64,6 +68,7 @@ export function taskFilters(rows: readonly Row[]): ListField[] {
     { key: 'kind', label: 'Kind', icon: PackageIcon, values: textValues('kind'), name: capitalized },
     { key: 'feature', label: 'Feature branch', icon: GitBranchIcon, values: textValues('feature_id'), name: namesBy(rows, 'feature_id', 'feature_name'), noneLabel: 'No feature branch' },
     { key: 'issue', label: 'Issue', icon: IssueOpenedIcon, values: textValues('issue_id'), name: namesBy(rows, 'issue_id', 'issue_title') },
+    { key: 'remote_check', label: 'Remote check', icon: CloudIcon, values: listValues('remote_checks'), name: (v) => REMOTE_CHECK_NAME[v] ?? v, order: Object.keys(REMOTE_CHECK_NAME) },
     { kind: 'number', key: 'agent_runs', label: 'Agent runs', icon: PlayIcon, number: agentRuns },
   ];
 }

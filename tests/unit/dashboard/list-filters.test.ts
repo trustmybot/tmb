@@ -46,10 +46,10 @@ const cell = (view: ListView, header: string) => column(view, view.rows, header)
 const visibleCell = (view: ListView, header: string) => column(view, view.visibleRows, header);
 
 const TASKS: Row[] = [
-  { id: "t1", title: "Alpha task", state: "in_progress", kind: "code", branch: "tmb/a", issue_id: "i1", issue_title: "Issue One", feature_id: "f1", feature_name: "feat/one", last_check: "passed", agent_runs: 4, tokens: { total: 9_500, runs: 4, notMeasured: 1 }, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-04T00:00:00Z" },
-  { id: "t2", title: "Bravo task", state: "done", kind: "docs", branch: "tmb/b", issue_id: "i1", issue_title: "Issue One", feature_id: "f1", feature_name: "feat/one", last_check: null, agent_runs: 0, tokens: { total: null, runs: 0, notMeasured: 0 }, created_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-02T00:00:00Z" },
-  { id: "t3", title: "Charlie task", state: "in_review", kind: "code", branch: "tmb/c", issue_id: "i2", issue_title: "Issue Two", feature_id: null, feature_name: null, last_check: "failed", agent_runs: 12, tokens: { total: 1_234_567, runs: 12, notMeasured: 0 }, created_at: "2026-01-03T00:00:00Z", updated_at: "2026-01-03T00:00:00Z" },
-  { id: "t4", title: "Delta task", state: "done", kind: "code", branch: "tmb/d", issue_id: "i2", issue_title: "Issue Two", feature_id: "f2", feature_name: "feat/two", last_check: "passed", agent_runs: 3, tokens: { total: null, runs: 3, notMeasured: 3 }, created_at: "2026-01-04T00:00:00Z", updated_at: "2026-01-05T00:00:00Z" },
+  { id: "t1", title: "Alpha task", state: "in_progress", kind: "code", branch: "tmb/a", issue_id: "i1", issue_title: "Issue One", feature_id: "f1", feature_name: "feat/one", last_check: "passed", remote_checks: ["may_come_from"], agent_runs: 4, tokens: { total: 9_500, runs: 4, notMeasured: 1 }, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-04T00:00:00Z" },
+  { id: "t2", title: "Bravo task", state: "done", kind: "docs", branch: "tmb/b", issue_id: "i1", issue_title: "Issue One", feature_id: "f1", feature_name: "feat/one", last_check: null, remote_checks: [], agent_runs: 0, tokens: { total: null, runs: 0, notMeasured: 0 }, created_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-02T00:00:00Z" },
+  { id: "t3", title: "Charlie task", state: "in_review", kind: "code", branch: "tmb/c", issue_id: "i2", issue_title: "Issue Two", feature_id: null, feature_name: null, last_check: "failed", remote_checks: ["fixes"], agent_runs: 12, tokens: { total: 1_234_567, runs: 12, notMeasured: 0 }, created_at: "2026-01-03T00:00:00Z", updated_at: "2026-01-03T00:00:00Z" },
+  { id: "t4", title: "Delta task", state: "done", kind: "code", branch: "tmb/d", issue_id: "i2", issue_title: "Issue Two", feature_id: "f2", feature_name: "feat/two", last_check: "passed", remote_checks: ["may_come_from", "fixes"], agent_runs: 3, tokens: { total: null, runs: 3, notMeasured: 3 }, created_at: "2026-01-04T00:00:00Z", updated_at: "2026-01-05T00:00:00Z" },
 ];
 
 describe("the Tasks page", () => {
@@ -63,7 +63,7 @@ describe("the Tasks page", () => {
   const filtered = (choice: Record<string, string[]>) => ids(facets.applyFilters(TASKS, fields, choice));
 
   test("filters by state, kind, feature branch and issue, alone and combined", () => {
-    expect(fields.map((f) => f.key)).toEqual(["state", "kind", "feature", "issue", "agent_runs"]);
+    expect(fields.map((f) => f.key)).toEqual(["state", "kind", "feature", "issue", "remote_check", "agent_runs"]);
     expect(filtered({ state: ["done"] })).toEqual(["t2", "t4"]);
     expect(filtered({ kind: ["docs"] })).toEqual(["t2"]);
     expect(filtered({ feature: ["f1"] })).toEqual(["t1", "t2"]);
@@ -76,6 +76,14 @@ describe("the Tasks page", () => {
   test("names a feature branch and an issue by their names, not their ids", () => {
     expect(facets.facetOptions(TASKS, fields, {}, fields.find((f) => f.key === "feature")!).map((o) => o.name)).toEqual(["feat/one", "feat/two", "No feature branch"]);
     expect(facets.facetOptions(TASKS, fields, {}, fields.find((f) => f.key === "issue")!).map((o) => o.name)).toEqual(["Issue One", "Issue Two"]);
+  });
+
+  test("filters to the tasks a failed remote check may come from and to those that fix one, combined with the other filters", () => {
+    const remote = fields.find((f) => f.key === "remote_check")!;
+    expect(facets.facetOptions(TASKS, fields, {}, remote).map((o) => [o.name, o.count])).toEqual([["a failed check may come from it", 2], ["fixes a failed check", 2]]);
+    expect(filtered({ remote_check: ["may_come_from"] })).toEqual(["t1", "t4"]);
+    expect(filtered({ remote_check: ["fixes"] })).toEqual(["t3", "t4"]);
+    expect(filtered({ remote_check: ["may_come_from"], state: ["done"], issue: ["i2"] })).toEqual(["t4"]);
   });
 
   test("agent runs keeps the tasks with strictly more than the number, combined with the other filters", () => {
@@ -107,7 +115,7 @@ describe("the Tasks page", () => {
     test("shows every task, most recently updated first, with menus and no sort control among the filters", () => {
       const loaded = step("loaded");
       expect(cell(loaded, "Title")).toEqual(["Delta task", "Alpha task", "Charlie task", "Bravo task"]);
-      expect(Object.keys(loaded.menus)).toEqual(["state", "kind", "feature", "issue"]);
+      expect(Object.keys(loaded.menus)).toEqual(["state", "kind", "feature", "issue", "remote_check"]);
       expect(loaded.selects).toBe(0);
       expect(loaded.sortWords).toBe(false);
       expect(loaded.headers.every((h) => h.button)).toBe(true);
@@ -242,12 +250,23 @@ const CHECKS: Row[] = [
   { id: 1, task_id: "t1", task_title: "Alpha task", feature_id: "f1", feature_name: "feat/one", commit_sha: "abc1234", result: "failed", commands: [{ status: "failed" }, { status: "passed" }], started_at: "2026-01-04T10:00:00Z", ended_at: "2026-01-04T10:01:00Z", created_by: agent("worker") },
 ];
 
+const remoteCheck = (id: string, name: string, ending: string | null, ended_at: string | null, url: string | null = `https://ci.example/${id}`): Row => ({
+  id, name, url, ending, ended_at, pull_request_url: "https://github.com/o/r/pull/12", recorded_at: "2026-01-06T00:00:00Z", may_come_from: [], fixed_by: [],
+});
+const REMOTE_CHECKS: Row[] = [
+  remoteCheck("c1", "test", "fixed", "2026-01-05T10:00:00Z"),
+  remoteCheck("c2", "lint", "merged_red", "2026-01-01T09:00:00Z"),
+  remoteCheck("c3", "build", null, null, null),
+];
+
 describe("the Runs & Gates page", () => {
   let fields: Field[];
   let rows: Row[];
   let columns: { key: string; cell?: (r: Row) => unknown }[];
+  let runsAndChecks: (runs: Row[], checks: Row[], remoteChecks?: Row[]) => Row[];
   beforeAll(async () => {
-    const mod = (await import(path.join(WEB, "views", "runs", "RunsView.tsx"))) as { RUN_FILTERS: Field[]; RUN_LIST_COLUMNS: typeof columns; runsAndChecks(runs: Row[], checks: Row[]): Row[] };
+    const mod = (await import(path.join(WEB, "views", "runs", "RunsView.tsx"))) as { RUN_FILTERS: Field[]; RUN_LIST_COLUMNS: typeof columns; runsAndChecks(runs: Row[], checks: Row[], remoteChecks?: Row[]): Row[] };
+    runsAndChecks = mod.runsAndChecks;
     fields = mod.RUN_FILTERS;
     columns = mod.RUN_LIST_COLUMNS;
     rows = mod.runsAndChecks(RUNS, CHECKS);
@@ -273,7 +292,7 @@ describe("the Runs & Gates page", () => {
   });
 
   test("filters by kind, role, outcome, model and host, alone and combined", () => {
-    expect(fields.map((f) => f.key)).toEqual(["kind", "role", "outcome", "model", "host"]);
+    expect(fields.map((f) => f.key)).toEqual(["kind", "role", "outcome", "ended_as", "model", "host"]);
     expect(filtered({ kind: ["check"] })).toEqual(["check:1"]);
     expect(filtered({ role: ["reviewer"] })).toEqual(["run:2"]);
     expect(filtered({ outcome: ["running"] })).toEqual(["run:2"]);
@@ -290,6 +309,42 @@ describe("the Runs & Gates page", () => {
     expect(counts({ kind: ["check"] })).toEqual([["gpt", 0], ["opus", 0], ["No model", 0]]);
   });
 
+  test("Ended as offers each ending in words and keeps only remote checks, which the run filters never count", () => {
+    const all = runsAndChecks(RUNS, CHECKS, REMOTE_CHECKS);
+    const options = (key: string) => facets.facetOptions(all, fields, {}, fields.find((f) => f.key === key)!).map((o) => [o.name, o.count]);
+    const kept = (choice: Record<string, string[]>) => ids(facets.applyFilters(all, fields, choice));
+    expect(options("kind")).toEqual([["Agent run", 3], ["Check", 1], ["Remote check", 3]]);
+    expect(options("ended_as")).toEqual([["Merged while failing", 1], ["Fixed", 1], ["Not known yet", 1]]);
+    expect(options("role").map(([name]) => name)).not.toContain("No role");
+    expect(options("host").map(([name]) => name)).not.toContain("No host");
+    expect(options("model")).toContainEqual(["No model", 1]);
+    expect(options("outcome").map(([name]) => name)).not.toContain("Fixed");
+    expect(kept({ kind: ["remote_check"] })).toEqual(["remote_check:c1", "remote_check:c2", "remote_check:c3"]);
+    expect(kept({ ended_as: ["merged_red"] })).toEqual(["remote_check:c2"]);
+    expect(kept({ ended_as: [facets.NO_VALUE] })).toEqual(["remote_check:c3"]);
+    expect(kept({ kind: ["check"], ended_as: ["fixed"] })).toEqual([]);
+    expect(kept({ role: ["worker"], ended_as: ["fixed"] })).toEqual([]);
+  });
+
+  test("a remote check fills only the columns that say something of it, by its end, with links to the remote", async () => {
+    const [view] = await render("views/runs/RunsView.tsx", "RunList", { runs: RUNS, checks: CHECKS, remoteChecks: REMOTE_CHECKS }, "#/runs");
+    expect(cell(view!, "Kind")).toEqual(["Remote check", "Check", "Agent run", "Agent run", "Agent run", "Remote check", "Remote check"]);
+    const [first] = view!.rows;
+    const shown = Object.fromEntries(view!.headers.map((h, i) => [h.text, first![i]]));
+    expect(shown).toMatchObject({ Kind: "Remote check", Outcome: "fixed", Task: "test on #12", Role: "", "Feature branch": "", Model: "", Host: "", Tokens: "", Amount: "", Duration: "" });
+    expect(shown["Started"]).not.toBe("");
+    const noTime = view!.rows.at(-1)!;
+    expect(noTime.filter((text) => text !== "")).toEqual(["Remote check", "not known yet", "build on #12"]);
+    const task = columns.find((c) => c.key === "task_title")!.cell!;
+    const links = (row: Row) => [...renderToStaticMarkup(task(row) as ReactElement).matchAll(/href="([^"]+)" target="_blank"/g)].map((m) => m[1]);
+    const [linked, , unlinked] = runsAndChecks([], [], REMOTE_CHECKS);
+    expect(links(linked!)).toEqual(["https://ci.example/c1", "https://github.com/o/r/pull/12"]);
+    expect(links(unlinked!)).toEqual(["https://github.com/o/r/pull/12"]);
+    const [searched] = await render("views/runs/RunsView.tsx", "RunList", { runs: RUNS, checks: CHECKS, remoteChecks: REMOTE_CHECKS }, "#/runs?q=lint&ended_as=merged_red");
+    expect(cell(searched!, "Task")).toEqual(["lint on #12"]);
+    expect(searched!.chips).toEqual(["Ended as: Merged while failing|Remove filter Ended as: Merged while failing"]);
+  });
+
   describe("in a browser", () => {
     let steps: ListView[];
     const step = (name: string) => steps.find((s) => s.step === name)!;
@@ -301,7 +356,7 @@ describe("the Runs & Gates page", () => {
       const loaded = step("loaded");
       expect(cell(loaded, "Kind")).toEqual(["Check", "Agent run", "Agent run", "Agent run"]);
       expect(cell(loaded, "Outcome").map((o) => o!.replace("runningrunning", "running"))).toEqual(["failed1 of 2 failed", "running", "stoppedmax turns", "finished"]);
-      expect(Object.keys(loaded.menus)).toEqual(["kind", "role", "outcome", "model", "host"]);
+      expect(Object.keys(loaded.menus)).toEqual(["kind", "role", "outcome", "ended_as", "model", "host"]);
       expect(loaded.selects).toBe(0);
       expect(loaded.sortWords).toBe(false);
       expect(loaded.headers.every((h) => h.button)).toBe(true);

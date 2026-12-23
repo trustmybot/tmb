@@ -142,12 +142,36 @@ export interface TaskAmountTotal {
   priced: number;
 }
 
+export interface LinkedTask {
+  id: string;
+  title: string;
+}
+
+/** A failed attempt of a pull request's check on the remote; `ending` is null while how it ended is not known. */
+export interface FailedRemoteCheck {
+  id: string;
+  name: string;
+  url: string | null;
+  pull_request_url: string;
+  ended_at: string | null;
+  recorded_at: string;
+  ending: 'fixed' | 'rerun' | 'merged_red' | 'closed' | 'open' | null;
+  /** The tasks it may come from: candidates, never the cause. */
+  may_come_from: LinkedTask[];
+  /** The tasks started or reopened to fix it. */
+  fixed_by: LinkedTask[];
+}
+
 export interface TaskDetail {
   task: Row;
   check_runs: Array<Row & { commands: CheckCommand[] }>;
   runs: Row[];
   /** The reviews of the task, and those of its feature branch made after the task's first run started. */
   reviews: TaskReview[];
+  /** The failed remote checks that may come from the task. */
+  failed_checks: FailedRemoteCheck[];
+  /** The failed remote checks it was started or reopened to fix. */
+  fixes: FailedRemoteCheck[];
 }
 
 /** One value an Insights filter offers, null for runs that name none, and how many of the period's runs and main sessions hold it under the other filters. */

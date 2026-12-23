@@ -12,6 +12,7 @@ export { DETAIL_PAGE, HELP, helpKey, type HelpKey, PAGE_NAME } from './help-copy
 export { HelpToggletip, PageHelp } from './HelpToggletip.tsx';
 export { useListParams } from './list/index.ts';
 export { Loading } from './Loading.tsx';
+export { endingStatus, endingWord, pullRequestName, RemoteLink } from './remoteChecks.tsx';
 export { chosenRepo, hrefChoosing, inRepo, repoRead, type RepoChoice, showsRepoMenu, useChosenRepo, useRepoFilter, useRepoRead } from './repo.ts';
 export { RepoFilter } from './RepoFilter.tsx';
 export { hrefWith, pageHref, REPO_PARAM, useHashParam } from './route.ts';

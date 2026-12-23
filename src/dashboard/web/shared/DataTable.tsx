@@ -238,7 +238,7 @@ export function DataTable({
     >
       {pins && (
         <td className={cx('tmb-row-cell tmb-pin-cell align-top transition-colors', rowBorder(row, afterPins))}>
-          <PinButton row={row} pinned={pinned} pins={pins} />
+          {(pins.canPin?.(row) ?? true) && <PinButton row={row} pinned={pinned} pins={pins} />}
           {pinned && <span className="sr-only">Pinned</span>}
         </td>
       )}

@@ -34,6 +34,7 @@ import {
   type UsageSource,
 } from "../../engine/index.ts";
 import { type ShownAmount, shownAmountOf, type TaskAmountTotal, totalsOf } from "./amounts.ts";
+import { type FailedRemoteCheck, failedRemoteChecks, type LinkedTask } from "./failed-checks.ts";
 import {
   addDays,
   type BacklogBucket,
@@ -195,6 +196,7 @@ const TASK_IN_REPO = `t.repo_id = ${CHOSEN_ID}`;
 /** An issue may belong to one repo and have tasks in another, whose runs a read of that repo counts. */
 const ISSUE_OR_ITS_TASK_IN_REPO = `(${ISSUE_IN_REPO} OR EXISTS (SELECT 1 FROM tasks t WHERE t.issue_id = i.id AND ${TASK_IN_REPO}))`;
 const FEATURE_IN_REPO = `f.repo_id = ${CHOSEN_ID}`;
+const PULL_REQUEST_IN_REPO = `p.repo_id = ${CHOSEN_ID}`;
 
 /** One condition per kind of row in a read, true when the row is in the chosen repo. */
 type RepoCondition = string;
@@ -952,7 +954,19 @@ export class RecordQueries {
   }
 
   tasks(repo?: string): Row[] {
-    return this.withTotals(this.allIn(repo, TASK_LIST_SQL, TASK_IN_REPO, [], "ORDER BY t.id").map(taskRow));
+    const tasks = this.allIn(repo, TASK_LIST_SQL, TASK_IN_REPO, [], "ORDER BY t.id").map(taskRow);
+    return this.withRemoteChecks(this.withTotals(tasks), failedRemoteChecks(this.store));
+  }
+
+  /** The tasks given, each with how `checks` tie it to a failed remote check: one may come from it, or it fixes one. */
+  private withRemoteChecks(tasks: Row[], checks: FailedRemoteCheck[]): Row[] {
+    const idsOf = (linked: (check: FailedRemoteCheck) => LinkedTask[]) => new Set(checks.flatMap((check) => linked(check).map((task) => task.id)));
+    const mayComeFrom = idsOf((check) => check.may_come_from);
+    const fixes = idsOf((check) => check.fixed_by);
+    return tasks.map((task) => {
+      const id = String(task.id);
+      return { ...task, remote_checks: [...(mayComeFrom.has(id) ? ["may_come_from"] : []), ...(fixes.has(id) ? ["fixes"] : [])] };
+    });
   }
 
   /** The tasks given, each with its token total and its amount total. */
@@ -1006,11 +1020,15 @@ export class RecordQueries {
   taskDetail(id: string): Row | null {
     const task = this.db.query(`${TASK_SQL} WHERE t.id = ?`).get(id) as Row | null;
     if (!task) return null;
+    const checks = failedRemoteChecks(this.store);
+    const names = (tasks: LinkedTask[]) => tasks.some((each) => each.id === id);
     return {
       task: this.withTotals([taskRow(task)])[0],
       check_runs: this.all(`${CHECK_RUN_SQL} WHERE c.task_id = ? ORDER BY c.id DESC`, id).map(checkRow),
       runs: this.withAmounts(this.all(`${RUN_SQL} WHERE r.task_id = ? ORDER BY r.id DESC`, id).map(runRow)),
       reviews: this.all(TASK_REVIEW_SQL, id, String(task.feature_id ?? ""), id).map((r) => ({ ...shape(r, { findings: [] }), run: this.runById(r.run_id) })),
+      failed_checks: checks.filter((check) => names(check.may_come_from)),
+      fixes: checks.filter((check) => names(check.fixed_by)),
     };
   }
 
@@ -2308,6 +2326,12 @@ export class RecordQueries {
     return this.allIn(repo, CHECK_RUN_SQL, TASK_IN_REPO, [], "ORDER BY c.id DESC LIMIT ?", limit).map(checkRow);
   }
 
+  /** The failed remote checks, newest failure first; narrowed to a repo, those of its pull requests. */
+  failedChecks(limit: number, repo?: string): FailedRemoteCheck[] {
+    const pullRequestIds = repo === undefined ? undefined : this.allIn(repo, "SELECT p.id FROM pull_requests p", PULL_REQUEST_IN_REPO, [], "").map((r) => String(r.id));
+    return failedRemoteChecks(this.store, { pullRequestIds, limit });
+  }
+
   /** The gate's decisions, newest first; narrowed to a repo, those made in one of its runs. */
   gateDecisions(limit: number, repo?: string): Row[] {
     return this.allIn(repo, "SELECT g.* FROM gate_decisions g", `g.run_id IN ${RUNS_IN_REPO}`, [], "ORDER BY g.id DESC LIMIT ?", limit).map((r) => shape(r));
@@ -2395,6 +2419,7 @@ export class RecordQueries {
   pins(list: PagePinList, repo?: string): ListPins {
     const held = repo === undefined ? pinsByRepo(this.store, list) : [{ repo, pins: pinsIn(this.store, list, repo) }];
     const pins = held.flatMap((entry) => entry.pins.map((pin) => ({ ...pin, repo: entry.repo }))).sort((a, b) => b.at.localeCompare(a.at));
+    const checks = pins.some((pin) => pin.kind === "task") ? failedRemoteChecks(this.store) : [];
     return {
       cap: PINS_PER_LIST,
       pins: pins.flatMap(({ kind, ...pin }) => {
@@ -2403,7 +2428,7 @@ export class RecordQueries {
         const found = this.db.query(read.sql).get(pin.id) as Row | null;
         if (found === null) return [];
         const row = read.row(found);
-        const complete = kind === "task" ? this.withTotals([row])[0]! : kind === "run" ? this.withAmounts([row])[0]! : row;
+        const complete = kind === "task" ? this.withRemoteChecks(this.withTotals([row]), checks)[0]! : kind === "run" ? this.withAmounts([row])[0]! : row;
         return [{ kind, ...pin, row: complete }];
       }),
     };

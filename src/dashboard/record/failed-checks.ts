@@ -1,0 +1,37 @@
+// The failed remote checks the pages show. The engine's read works out how each ended, the tasks it may
+// come from and the tasks that fix it (failed-check-work.ts); this only shapes its answer and links nothing itself.
+import { type FailedCheckEnding, pageFailedCheckWork, type Store } from "../../engine/index.ts";
+
+export type LinkedTask = { id: string; title: string };
+
+export type FailedRemoteCheck = {
+  id: string;
+  name: string;
+  /** Its page on the remote; null when the remote gives none. */
+  url: string | null;
+  pull_request_url: string;
+  /** When it ended; null when the remote names no time. */
+  ended_at: string | null;
+  recorded_at: string;
+  /** How it ended; null while that is not known. */
+  ending: FailedCheckEnding | null;
+  /** Candidates, never the cause. */
+  may_come_from: LinkedTask[];
+  fixed_by: LinkedTask[];
+};
+
+/** The failed checks of `pullRequestIds`, or of every pull request when left out, the newest failure first. */
+export function failedRemoteChecks(store: Store, { pullRequestIds, limit = Number.MAX_SAFE_INTEGER }: { pullRequestIds?: string[]; limit?: number } = {}): FailedRemoteCheck[] {
+  const linked = ({ task }: { task: LinkedTask }): LinkedTask => ({ id: task.id, title: task.title });
+  return pageFailedCheckWork(store, { pullRequestIds, limit, offset: 0 }).checks.map(({ check, pullRequestUrl, ending, mayComeFrom, fixedBy }) => ({
+    id: check.id,
+    name: check.name,
+    url: check.url,
+    pull_request_url: pullRequestUrl,
+    ended_at: check.endedAt,
+    recorded_at: check.createdAt,
+    ending,
+    may_come_from: mayComeFrom.map(linked),
+    fixed_by: fixedBy.map(linked),
+  }));
+}

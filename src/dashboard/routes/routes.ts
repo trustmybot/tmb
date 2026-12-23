@@ -126,6 +126,7 @@ export class DashboardRoutes {
         return q.insightCompare({ ...period2, period: this.baselineOf(req, period2.tzOffset) }, period2);
       }),
       "/api/checks": this.read((req) => q.checkRuns(limit(req), this.repoOf(req))),
+      "/api/failed-checks": this.read((req) => q.failedChecks(limit(req), this.repoOf(req))),
       "/api/gate-decisions": this.read((req) => q.gateDecisions(limit(req), this.repoOf(req))),
       // The repos whose graphs the Code page can show: none in a project of one repo, which opens
       // straight on its graph.

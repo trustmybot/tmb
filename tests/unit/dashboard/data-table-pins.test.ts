@@ -68,6 +68,14 @@ describe("DataTable's pinned rows", () => {
     expect(listSection(html)).not.toContain("octicon-pin-fill");
   });
 
+  test("a row that cannot be pinned has no pin button, and the others keep theirs", async () => {
+    const { DataTable } = await import(DATA_TABLE);
+    const html = renderToStaticMarkup(createElement(DataTable, { rows, columns, pins: { ...pinsOf([]), canPin: (r: Row) => r["name"] !== "beta" } }));
+    expect(listSection(html)).toContain("beta");
+    expect(html).not.toContain('aria-label="Pin beta"');
+    expect(html).toContain('aria-label="Pin alpha"');
+  });
+
   test("no pins draws no Pinned section, and a refused pin shows its message in words", async () => {
     const none = await markup([]);
     expect(none).not.toContain(">Pinned<");
