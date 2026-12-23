@@ -115,6 +115,9 @@ describe.each(REPOS)("narrowed to %s", (repo) => {
   test("Runs & Gates: runs, check runs and gate decisions through their task", async () => {
     expect(ids(await read<Row[]>("runs?limit=50", repo))).toEqual(sorted([mine().run, mine().recentRun]));
     expect(ids(await read<Row[]>("checks?limit=50", repo))).toEqual(sorted([mine().check, mine().recentCheck]));
+    const list = await read<{ rows: Array<{ row: Row }>; matching: number; total: number }>("run-list", repo);
+    expect(ids(list.rows.map(({ row }) => row))).toEqual(sorted([mine().run, mine().recentRun, mine().check, mine().recentCheck]));
+    expect(list).toMatchObject({ matching: 4, total: 4 });
     expect(ids(await read<Row[]>("gate-decisions?limit=50", repo))).toEqual([mine().gate]);
     expect(await read<Row>("run-totals", repo)).toEqual({ runs: 2, sessions: 1, days: 2, checks: 2, failedChecks: 0, gateDecisions: 1 });
     const [session, ...more] = await read<Row[]>("run-measures/sessions?limit=50", repo);
@@ -185,7 +188,7 @@ describe("without a repo", () => {
 const INSIGHTS = ["summary", "flow", "tokens", "time", "quality", "throughput", "tools", "outcomes", "checks", "work-mix", "models", "hosts", "prompts"].map((read) => `insights/${read}`);
 
 test("a repo the workspace does not have is refused, with its repos named", async () => {
-  for (const route of ["issues", "tasks", "features", "runs", "run-totals", "checks", "gate-decisions", "summary", "needs-attention", "live-activity", "run-measures/sessions", "run-measures/days", ...INSIGHTS]) {
+  for (const route of ["issues", "tasks", "features", "runs", "run-list", "run-totals", "checks", "gate-decisions", "summary", "needs-attention", "live-activity", "run-measures/sessions", "run-measures/days", ...INSIGHTS]) {
     const res = await fetch(new URL(`api/${route}?repo=nope`, dashboard.url));
     expect(res.status).toBe(404);
     expect(((await res.json()) as { message: string }).message).toContain("its repos are shop, tools/lint");
