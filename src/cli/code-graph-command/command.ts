@@ -5,15 +5,15 @@ import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, type Stats, sta
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
 import { runningProgramOf } from "../../engine/index.ts";
-import { compareVersions, type UpdaterOptions } from "../updates/index.ts";
+import { BUILDS_DIR, compareVersions, type UpdaterOptions } from "../updates/index.ts";
 import embeddedFiles, { type EmbeddedCodeGraph } from "./embedded-files.ts";
-import { binaryName, copiesDir, discard, type Link, linkFile, LOCAL_PROGRAM, namesIn, newestOther, readLink, type Site, siteOf, writeLink } from "./link.ts";
+import { binaryName, copiesDir, discard, type Link, linkFile, LOCAL_PROGRAM, namesIn, newestOther, partsBelow, readLink, type Site, siteOf, writeLink } from "./link.ts";
 
 /** Which install, as `updaterOptions` answers it. */
 export type Install = Pick<UpdaterOptions, "version" | "target" | "stateDir" | "program" | "handedOver">;
 
 /** What differs in a test. */
-export type Ports = { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform; embedded?: EmbeddedCodeGraph | null };
+export type CodeGraphPorts = { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform; embedded?: EmbeddedCodeGraph | null };
 
 export type CodeGraphState =
   /** This tmb installs no code-graph: it runs from source, or is tmb-local. */
@@ -23,7 +23,8 @@ export type CodeGraphState =
   | { state: "missing" | "damaged"; link: string; version: string; detail: string }
   /** The link leads to another program's code-graph, no older than this one's; null when it is not known whose. */
   | { state: "another-tmbs"; link: string; version: string; program: string | null }
-  | { state: "users"; link: string; leadsTo: string; version: string | null };
+  /** `carried` is the version this tmb would install. */
+  | { state: "users"; link: string; leadsTo: string; version: string | null; carried: string };
 
 const FROM_SOURCE = "this tmb runs from source and carries no code-graph command";
 
@@ -38,10 +39,10 @@ type Look = {
 };
 
 /** What is on disk, from file sizes and modes alone: cheap enough for every session start. A string says why this tmb installs none. */
-function look(install: Install, ports: Ports): Look | string {
+function look(install: Install, ports: CodeGraphPorts): Look | string {
   const embedded = ports.embedded === undefined ? embeddedFiles : ports.embedded;
   if (isLocal(install)) return `${LOCAL_PROGRAM} leaves the code-graph command to the installed tmb programs`;
-  if (install.handedOver) return "a kept build leaves the code-graph command to the installed tmb";
+  if (install.handedOver || isKeptBuild(install)) return "a kept build leaves the code-graph command to the installed tmb";
   if (embedded === null || install.target === null) return FROM_SOURCE;
   const platform = ports.platform ?? process.platform;
   const site = siteOf(install.target, install.stateDir, ports.env ?? process.env, platform);
@@ -53,6 +54,11 @@ function look(install: Install, ports: Ports): Look | string {
 
 function isLocal(install: Install): boolean {
   return (install.program ?? runningProgramOf(install.target, install.version)).name === LOCAL_PROGRAM;
+}
+
+/** Whether the program is one of the builds an update kept for running sessions, started by hand. */
+function isKeptBuild(install: Install): boolean {
+  return install.target !== null && partsBelow(install.stateDir, install.target)[0] === BUILDS_DIR;
 }
 
 /** Null when nothing can be read there; writing then says why. */
@@ -81,7 +87,7 @@ function takesLink(link: Link, version: string): boolean {
  * did in one line, or null when all was in place or the command there is the user's. Throws, saying
  * what failed, when it cannot write.
  */
-export function placeCodeGraph(install: Install, ports: Ports = {}): string | null {
+export function placeCodeGraph(install: Install, ports: CodeGraphPorts = {}): string | null {
   const found = look(install, ports);
   if (typeof found === "string") return found === FROM_SOURCE ? `${FROM_SOURCE}, so it installed none` : null;
   const { site, embedded, dir, copy, bad, link } = found;
@@ -130,13 +136,13 @@ function removeLeftovers(dir: string): void {
 }
 
 /** How the code-graph command stands, changing nothing. "missing" and "damaged" are what `placeCodeGraph` would put right. */
-export function codeGraphState(install: Install, ports: Ports = {}): CodeGraphState {
+export function codeGraphState(install: Install, ports: CodeGraphPorts = {}): CodeGraphState {
   const found = look(install, ports);
   if (typeof found === "string") return { state: "not-installed-by-this-tmb", reason: found };
   const { site, dir, copy, bad, link } = found;
   const { version } = found.embedded;
   const at = linkFile(site);
-  if (link.kind === "users") return { state: "users", link: at, leadsTo: link.leadsTo, version: link.version };
+  if (link.kind === "users") return { state: "users", link: at, leadsTo: link.leadsTo, version: link.version, carried: version };
   if (copy === "missing") return { state: "missing", link: at, version, detail: `${dir} is not there` };
   if (copy === "damaged") return { state: "damaged", link: at, version, detail: `in ${dir}, ${bad.map((file) => file.name).join(", ")} is missing or damaged` };
   if (link.kind === "none") return { state: "missing", link: at, version, detail: `${at} is not there` };
@@ -144,16 +150,30 @@ export function codeGraphState(install: Install, ports: Ports = {}): CodeGraphSt
   return link.own ? { state: "whole", link: at, version } : { state: "another-tmbs", link: at, version: link.version, program: link.program };
 }
 
-/**
- * For an uninstall, before the state folder goes: a link that is this program's own is handed to the newest
- * code-graph of another tmb program, or removed. Returns what it did in one line, or null when the
- * link is not this program's. Throws, saying what failed, when it cannot.
- */
-export function releaseCodeGraph(install: Install, ports: Ports = {}): string | null {
+/** What an uninstall does with this program's own link: hands it to the newest code-graph of another tmb program, or deletes it. */
+export type CodeGraphRelease = { readonly link: string; readonly handedTo: { readonly program: string; readonly version: string; readonly binary: string } | null };
+
+/** What `releaseCodeGraph` would do, changing nothing; null when the link is not this program's. */
+export function codeGraphRelease(install: Install, ports: CodeGraphPorts = {}): CodeGraphRelease | null {
+  const found = ownLink(install, ports);
+  return found === null ? null : { link: linkFile(found), handedTo: newestOther(found) };
+}
+
+/** Where this program's own link is; null when the link there is not its own. */
+function ownLink(install: Install, ports: CodeGraphPorts): Site | null {
   if (install.target === null || isLocal(install)) return null;
   const site = siteOf(install.target, install.stateDir, ports.env ?? process.env, ports.platform ?? process.platform);
   const link = readLink(site);
-  if (link.kind !== "tmb" || !link.own) return null;
+  return link.kind === "tmb" && link.own ? site : null;
+}
+
+/**
+ * For an uninstall, before the state folder goes: does what `codeGraphRelease` answers. Returns what it
+ * did in one line, or null when the link is not this program's. Throws, saying what failed, when it cannot.
+ */
+export function releaseCodeGraph(install: Install, ports: CodeGraphPorts = {}): string | null {
+  const site = ownLink(install, ports);
+  if (site === null) return null;
   const other = newestOther(site);
   if (other === null) {
     rmSync(linkFile(site), { force: true });

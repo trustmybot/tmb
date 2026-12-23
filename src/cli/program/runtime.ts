@@ -4,6 +4,7 @@
 import { spawnSync } from "node:child_process";
 import { HOST_ADAPTERS, type HookRun, type HostAdapter } from "../../adapters/index.ts";
 import { type FeedbackEnv, feedbackEnv, GH_FEEDBACK_GITHUB, ghApi, type Program, runningProgram, UNATTENDED_VARIABLE, version, versionLine } from "../../engine/index.ts";
+import type { CodeGraphPorts } from "../code-graph-command/index.ts";
 import type { Output } from "./command.ts";
 import { ancestorsOf, HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, isCompiledEntry, isProcessRunning, refreshProject, Updater, type UpdaterOptions, updaterOptions, type WiredProgram, wiredProgramAt } from "../updates/index.ts";
 import type { DoctorEnv } from "./doctor-env.ts";
@@ -118,6 +119,11 @@ export class Runtime {
     return this.compiled && this.updaterOptions().enabled;
   }
 
+  /** What placing, checking or releasing the code-graph command reads of this process. */
+  codeGraphPorts(): CodeGraphPorts {
+    return { env: this.ports.env, platform: this.ports.platform };
+  }
+
   /** The program this build is, as its version line names it. */
   program(): Program {
     return this.updaterOptions().program!;
@@ -181,6 +187,7 @@ export class Runtime {
       version,
       installed: this.installed,
       stateDir: options.stateDir,
+      codeGraph: this.codeGraphPorts(),
       tmbCommand: this.tmbCommand(),
       adapters: HOST_ADAPTERS,
       copiesPrices: this.copiesPrices,

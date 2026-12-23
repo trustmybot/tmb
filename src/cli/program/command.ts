@@ -8,9 +8,9 @@ export const GROUP_HEADINGS = ["Project", "Work", "Code", "Program"] as const;
 export type GroupHeading = (typeof GROUP_HEADINGS)[number];
 
 /** The heading `tmb help --all` lists the hidden commands under. */
-export const HIDDEN_HEADING = "Called by a host or git";
+export const HIDDEN_HEADING = "Called by a host, git or tmb itself";
 
-/** Where the help lists a command: under a group, or only with `--all` when only a host or git calls it. */
+/** Where the help lists a command: under a group, or only with `--all` when only a host, git or tmb itself calls it. */
 export type Listing = { readonly kind: "listed"; readonly group: GroupHeading } | { readonly kind: "hidden" };
 
 export const listed = (group: GroupHeading): Listing => ({ kind: "listed", group });

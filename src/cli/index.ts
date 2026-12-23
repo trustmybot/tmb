@@ -11,7 +11,7 @@ function failedCommand(argv: readonly string[]): string {
 }
 
 /** The words that name a call that never reads the graph, so it runs when code-graph did not load: it is how a broken install gets mended. */
-const RUNS_WITHOUT_CODE_GRAPH: ReadonlySet<string> = new Set(["update", "uninstall", "help", "--help", "-h", "version", "--version", "-v"]);
+const RUNS_WITHOUT_CODE_GRAPH: ReadonlySet<string> = new Set(["update", "place-code-graph", "uninstall", "help", "--help", "-h", "version", "--version", "-v"]);
 
 /**
  * The one report of a code-graph that did not load, for a call that needs it; null when it loaded or

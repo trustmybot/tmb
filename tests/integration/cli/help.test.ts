@@ -44,18 +44,18 @@ describe("tmb help", () => {
     expect(result.stderr).toStartWith("Usage: tmb <COMMAND>\n");
   });
 
-  test("the commands only a host or git calls are hidden, and listed last with --all", () => {
+  test("the commands only a host, git or tmb itself calls are hidden, and listed last with --all", () => {
     const short = run(["--help"]).stdout;
-    for (const hidden of ["mcp", "hook", "pre-push"]) expect(short).not.toContain(`  ${hidden} `);
-    expect(short).not.toContain("Called by a host or git:");
+    for (const hidden of ["mcp", "hook", "pre-push", "place-code-graph"]) expect(short).not.toContain(`  ${hidden} `);
+    expect(short).not.toContain("Called by a host, git or tmb itself:");
     const all = run(["help", "--all"]).stdout;
-    expect(all).toContain("\nCalled by a host or git:\n  mcp ");
-    expect(all.indexOf("Called by a host or git:")).toBeGreaterThan(all.indexOf("Program:"));
+    expect(all).toContain("\nCalled by a host, git or tmb itself:\n  mcp ");
+    expect(all.indexOf("Called by a host, git or tmb itself:")).toBeGreaterThan(all.indexOf("Program:"));
     expect(run(["--help", "--all"]).stdout).toBe(all);
   });
 
   test("every command answers --help with its own detail", () => {
-    for (const command of ["init", "config", "remove", "purge", "role", "issue", "feature", "task", "search", "history", "graph", "index", "tools", "dashboard", "update", "help", "mcp", "hook", "pre-push"]) {
+    for (const command of ["init", "config", "remove", "purge", "role", "issue", "feature", "task", "search", "history", "graph", "index", "tools", "dashboard", "update", "help", "mcp", "hook", "pre-push", "place-code-graph"]) {
       const result = run([command, "--help"]);
       expect(result.status).toBe(0);
       expect(result.stdout).toStartWith(`Usage:\n  tmb ${command}`);

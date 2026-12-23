@@ -7,11 +7,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { applyAtSessionEnd, checkAtSessionStart } from "../../../src/cli/commands/mcp.ts";
 import { UpdateCommand } from "../../../src/cli/commands/update.ts";
+import type { CodeGraphPorts } from "../../../src/cli/code-graph-command/index.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import { assetName, type UpdateProgress } from "../../../src/cli/updates/release-channel.ts";
 import { Updater } from "../../../src/cli/updates/updater.ts";
 import { updateLeftovers } from "../../../src/cli/commands/doctor/update-checks.ts";
 import type { DoctorEnv } from "../../../src/cli/commands/doctor/types.ts";
+import { embeddedCodeGraph } from "./code-graph-command/embedded.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -36,10 +38,14 @@ const NEXT = { stable: "999.0.0", rc: "999.0.0-rc.1", dev: "999.0.0-dev.1" } as 
 type ChannelName = keyof typeof NEXT;
 const PROGRAM: Record<ChannelName, string> = { stable: "tmb", rc: "tmb-rc", dev: "tmb-dev" };
 
+/** What a build starts with, so the installed file runs: a script that answers its first argument by the variables of the test, and else does nothing. */
+const RUNS = new TextEncoder().encode('#!/bin/sh\n[ -z "$PLACE_LOG" ] || echo "$1 ${TMB_HANDED_OVER:-own}" >>"$PLACE_LOG"\n[ -z "$PLACE_SAYS" ] || echo "$PLACE_SAYS"\n[ -z "$PLACE_FAILS" ] || echo "$PLACE_FAILS" >&2\nexit ${PLACE_EXIT:-0}\n');
+
 /** A build's bytes: big enough to arrive in more than one read. */
 function buildBytes(size = 3 * 1024 * 1024): Uint8Array {
   const bytes = new Uint8Array(size);
   for (let i = 0; i < size; i++) bytes[i] = (i * 31 + 7) & 0xff;
+  bytes.set(RUNS.subarray(0, size));
   return bytes;
 }
 
@@ -103,10 +109,10 @@ function updater(program = "tmb-dev"): Updater {
 }
 
 /** Runs `tmb update` as `program`; what it wrote to stdout and stderr, and the requests made when the first stderr line was written. */
-async function runUpdate(program: string, args: string[], options: { tty: boolean; seen: string[]; keepTarget?: boolean }) {
+async function runUpdate(program: string, args: string[], options: { tty: boolean; seen: string[]; keepTarget?: boolean; env?: Record<string, string>; codeGraph?: CodeGraphPorts }) {
   const file = options.keepTarget ? path.join(scratch, "bin", program) : target(program);
   const { releasesUrl, releasesApi } = releaseUrls();
-  const env = { TMB_UPDATE_FILE: file, TMB_STATE_DIR: path.join(scratch, "state"), TMB_RELEASES_URL: releasesUrl, TMB_RELEASES_API: releasesApi, PATH: process.env.PATH };
+  const env = { TMB_UPDATE_FILE: file, TMB_STATE_DIR: path.join(scratch, "state"), TMB_RELEASES_URL: releasesUrl, TMB_RELEASES_API: releasesApi, PATH: process.env.PATH, ...options.env };
   let stdout = "";
   let stderr = "";
   let requestsAtFirstLine = null as number | null;
@@ -120,7 +126,7 @@ async function runUpdate(program: string, args: string[], options: { tty: boolea
     isTTY: options.tty,
   };
   const ports = { env, stdout: out, stderr: err, stdin: { isTTY: false }, cwd: () => scratch, main: "/src/main.ts", pid: process.pid, ppid: process.ppid, platform: process.platform, execPath: process.execPath } as unknown as ProcessPorts;
-  const status = await new UpdateCommand(new Runtime(ports)).run(args);
+  const status = await new UpdateCommand(new Runtime(ports), options.codeGraph).run(args);
   return { status, stdout, stderr, requestsAtFirstLine, file };
 }
 
@@ -207,6 +213,69 @@ describe("the download's progress", () => {
     expect(run.status).toBe(0);
     expect(run.stderr).not.toContain("\r");
     expect(run.stderr.split("\n")[1]).toBe(`Downloading ${NEXT.dev}`);
+  });
+});
+
+describe.skipIf(process.platform === "win32")("an update and the code-graph command", () => {
+  const log = () => path.join(scratch, "place.log");
+  const link = () => path.join(scratch, "bin", "code-graph");
+
+  test("the program just installed puts its own in place, as no kept build, and tmb update says what it did", async () => {
+    const seen = serveRelease({ version: NEXT.dev, build: buildBytes(1024) });
+    const run = await runUpdate("tmb-dev", [], { tty: false, seen, env: { PLACE_LOG: log(), PLACE_SAYS: "code-graph is in place", TMB_INSTALLED_FILE: "/x/tmb-dev" } });
+    expect(run.status).toBe(0);
+    expect(readFileSync(log(), "utf8")).toBe("place-code-graph own\n");
+    expect(run.stdout).toBe(`Updated tmb-dev from ${version} to ${NEXT.dev}.\ncode-graph is in place\n`);
+  });
+
+  test("a failure is told with its fix, and the update stands", async () => {
+    const seen = serveRelease({ version: NEXT.dev, build: buildBytes(1024) });
+    const run = await runUpdate("tmb-dev", [], { tty: false, seen, env: { PLACE_FAILS: "the disk is full", PLACE_EXIT: "1" } });
+    expect(run.status).toBe(0);
+    expect(run.stdout).toBe(`Updated tmb-dev from ${version} to ${NEXT.dev}.\n`);
+    expect(run.stderr).toEndWith("tmb-dev update: the code-graph command was not put in place: the disk is full. Run `tmb-dev doctor --fix` to try again.\n");
+  });
+
+  test("an update to a build that has no such command says nothing of it", async () => {
+    const seen = serveRelease({ version: NEXT.dev, build: buildBytes(1024) });
+    const run = await runUpdate("tmb-dev", [], { tty: false, seen, env: { PLACE_FAILS: "unrecognized command", PLACE_EXIT: "2" } });
+    expect(run.status).toBe(0);
+    expect(run.stderr).toEndWith("Installing…\n");
+  });
+
+  test("a session's end does the same, and its failure is one more line on the host's log", async () => {
+    // Too short for its own shebang line, so the system cannot run it.
+    serveRelease({ version: NEXT.dev, build: new Uint8Array([0, 1, 2, 3]) });
+    const tmb = updater();
+    await tmb.check({ force: true });
+    const lines: string[] = [];
+    applyAtSessionEnd(tmb, (line) => lines.push(line));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toBe(`tmb: updated to ${NEXT.dev}; the next session runs it`);
+    expect(lines[1]).toMatch(/^tmb: the code-graph command was not put in place: .+\. Run `tmb-dev doctor --fix` to try again$/);
+  });
+
+  test("with nothing newer, tmb update puts back a missing one of its own and --check does not", async () => {
+    const seen = serveRelease({ version, build: buildBytes(16) });
+    const codeGraph: CodeGraphPorts = { env: { HOME: scratch }, embedded: embeddedCodeGraph(scratch, "0.2.0", process.platform) };
+    await runUpdate("tmb", ["--check"], { tty: false, seen, codeGraph });
+    expect(existsSync(link())).toBe(false);
+    const run = await runUpdate("tmb", [], { tty: false, seen, codeGraph });
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain(`${link()} now runs code-graph 0.2.0`);
+    expect(existsSync(link())).toBe(true);
+    const again = await runUpdate("tmb", [], { tty: false, seen, codeGraph });
+    expect(again.stdout).toBe(`tmb ${version} is the newest on the stable channel.\n`);
+  });
+
+  test("with nothing newer and a folder that cannot be written, it names the fix and exits 0", async () => {
+    const seen = serveRelease({ version, build: buildBytes(16) });
+    const codeGraph: CodeGraphPorts = { env: { HOME: scratch }, embedded: embeddedCodeGraph(scratch, "0.2.0", process.platform) };
+    mkdirSync(path.join(scratch, "state"));
+    writeFileSync(path.join(scratch, "state", "code-graph"), "a file in the folder's place");
+    const run = await runUpdate("tmb", [], { tty: false, seen, codeGraph });
+    expect(run.status).toBe(0);
+    expect(run.stderr).toMatch(/tmb update: the code-graph command was not put in place: could not write .+ Run `tmb doctor --fix` to try again\.\n$/);
   });
 });
 

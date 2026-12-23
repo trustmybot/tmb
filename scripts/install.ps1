@@ -72,6 +72,25 @@ try {
     }
     Write-Host "Installed $name at ${target}: $installed"
 
+    # The program carries the code-graph command and puts it beside itself. A failure never fails the
+    # install; 2 is the answer of a release from before tmb came with the command.
+    # Under Stop, Windows PowerShell throws on the first line a program writes to stderr.
+    $ErrorActionPreference = 'Continue'
+    try {
+        $codeGraph = (& $target place-code-graph 2>&1 | ForEach-Object { "$_" }) -join ' '
+        $codeGraphExit = $LASTEXITCODE
+    }
+    catch {
+        $codeGraph = "$_"
+        $codeGraphExit = 1
+    }
+    finally { $ErrorActionPreference = 'Stop' }
+    if ($codeGraphExit -eq 2) { Write-Host "This release of $name does not come with the code-graph command, so none was installed." }
+    elseif ($codeGraphExit -ne 0) { Write-Host "The code-graph command was not installed: $codeGraph. Run $name doctor --fix to try again." }
+    elseif ($codeGraph) { Write-Host $codeGraph }
+    # So a shell that reads the last program's exit code does not take the install for failed.
+    $global:LASTEXITCODE = 0
+
     # Before the channels had their own names, every channel installed as tmb. Such a tmb keeps
     # following the channel it was on, and projects set up with it keep calling it.
     $plain = Join-Path $binDir 'tmb.exe'

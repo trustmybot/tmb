@@ -15,7 +15,8 @@ export { lastSynced } from "./state-checks.ts";
 
 export const DOCTOR_USAGE = `  tmb doctor [--json] [--fix]
                             Check this machine and this project: the program and its old
-                            builds, its update, the state folder, the record, the host files,
+                            builds, its update, the code-graph command, the state folder, the
+                            record, the host files,
                             the settings, unfinished work, done tasks' checkouts, the code
                             graph, gh, work that went around tmb, runs with no cost or duration, old
                             prices, tasks with no repo and unwired worktrees. Prints one line per check with its fix, and exits 1

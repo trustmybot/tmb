@@ -73,7 +73,8 @@ function realFolder(file: string): string {
   return path.join(folder, path.basename(file));
 }
 
-function partsBelow(dir: string, file: string): string[] {
+/** The names on the way from `dir` to `file`, symlinks resolved; ".." first when `file` is elsewhere. */
+export function partsBelow(dir: string, file: string): string[] {
   return path.relative(realFolder(dir), realFolder(file)).split(path.sep);
 }
 
@@ -88,13 +89,18 @@ function versionIn(file: string): string | null {
 }
 
 function usersLink(file: string): Link {
+  return { kind: "users", ...whereItLeads(file) };
+}
+
+/** The file a `code-graph` on the PATH leads to, and the version its path names; null when it names none. */
+export function whereItLeads(file: string): { leadsTo: string; version: string | null } {
   let leadsTo = file;
   try {
     leadsTo = realpathSync(file);
   } catch {
     // A broken link of the user's is still the user's.
   }
-  return { kind: "users", leadsTo, version: versionIn(leadsTo) };
+  return { leadsTo, version: versionIn(leadsTo) };
 }
 
 /** What is at the link's place, and whose it is. */

@@ -5,8 +5,8 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { gzipSync } from "node:zlib";
-import { codeGraphState, type Install, placeCodeGraph, type Ports, releaseCodeGraph } from "../../../../src/cli/code-graph-command/command.ts";
+import { type CodeGraphPorts, codeGraphState, type Install, placeCodeGraph, releaseCodeGraph } from "../../../../src/cli/code-graph-command/command.ts";
+import { embeddedCodeGraph } from "./embedded.ts";
 
 setDefaultTimeout(30_000);
 
@@ -24,25 +24,9 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 const install = (name: string): Install => ({ version: "1.0.0", target: path.join(bin, name), stateDir: path.join(root, "state", name) });
 
-/** A tmb built with code-graph `version`: a script that names its version stands for the binary. */
-function built(version: string, platform: NodeJS.Platform = "linux"): Ports {
-  const binary = platform === "win32" ? "code-graph.exe" : "code-graph";
-  const sources = path.join(root, "embedded", platform, version);
-  mkdirSync(sources, { recursive: true });
-  const text = `#!/bin/sh\necho ${version} "$@"\n`;
-  writeFileSync(path.join(sources, "script.js"), "script");
-  writeFileSync(path.join(sources, "binary.gz"), gzipSync(text));
-  return {
-    env,
-    platform,
-    embedded: {
-      version,
-      files: [
-        { name: "typescript-process.js", size: 6, source: path.join(sources, "script.js"), gzip: false },
-        { name: binary, size: text.length, source: path.join(sources, "binary.gz"), gzip: true },
-      ],
-    },
-  };
+/** A tmb built with code-graph `version`. */
+function built(version: string, platform: NodeJS.Platform = "linux"): CodeGraphPorts {
+  return { env, platform, embedded: embeddedCodeGraph(root, version, platform) };
 }
 
 const link = () => path.join(bin, "code-graph");
@@ -110,6 +94,15 @@ describe.skipIf(process.platform === "win32")("on macOS and Linux", () => {
       expect(() => placeCodeGraph(install("tmb"), built("0.2.0"))).toThrow(/could not write .*typescript-process\.js/);
     });
 
+    test("a build kept for running sessions, started by hand, puts none in place", () => {
+      placeCodeGraph(install("tmb"), built("0.2.0"));
+      const before = snapshot();
+      const kept = { ...install("tmb"), target: path.join(root, "state", "tmb", "builds", "0.9.0", "tmb") };
+      expect(placeCodeGraph(kept, built("0.1.0"))).toBeNull();
+      expect(codeGraphState(kept, built("0.1.0")).state).toBe("not-installed-by-this-tmb");
+      expect(snapshot().filter((line) => !line.startsWith("embedded"))).toEqual(before.filter((line) => !line.startsWith("embedded")));
+    });
+
     test("a TMB_STATE_DIR of its own holds the copy", () => {
       const ports = built("0.2.0");
       const own = { ...install("tmb"), stateDir: path.join(root, "elsewhere") };
@@ -143,7 +136,7 @@ describe.skipIf(process.platform === "win32")("on macOS and Linux", () => {
 
     test("is named with its path and the version its path names", () => {
       users[1]![1]();
-      expect(codeGraphState(install("tmb"), built("0.2.0"))).toEqual({ state: "users", link: link(), leadsTo: path.join(root, "share", "code-graph", "0.0.9", "code-graph"), version: "0.0.9" });
+      expect(codeGraphState(install("tmb"), built("0.2.0"))).toEqual({ state: "users", link: link(), leadsTo: path.join(root, "share", "code-graph", "0.0.9", "code-graph"), version: "0.0.9", carried: "0.2.0" });
     });
   });
 

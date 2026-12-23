@@ -145,10 +145,10 @@ describe("one line before a command typed with another program", () => {
     expect(otherProgramLine("search", "tmb", "tmb-dev")).toBe("This project runs tmb-dev; you ran tmb. Use `tmb-dev search`, or `tmb init` to move the project to tmb.");
   });
 
-  test("says nothing for the same program, no wiring, or init, remove, mcp, hook, help, version, update and purge", () => {
+  test("says nothing for the same program, no wiring, or init, remove, mcp, hook, help, version, update, purge and place-code-graph", () => {
     expect(otherProgramLine("search", "tmb", "tmb")).toBeNull();
     expect(otherProgramLine("search", "tmb", null)).toBeNull();
-    for (const command of ["init", "remove", "mcp", "hook", "help", "version", "update", "purge"]) expect(otherProgramLine(command, "tmb", "tmb-dev")).toBeNull();
+    for (const command of ["init", "remove", "mcp", "hook", "help", "version", "update", "purge", "place-code-graph"]) expect(otherProgramLine(command, "tmb", "tmb-dev")).toBeNull();
   });
 
   test("pre-push still says the line", () => {
