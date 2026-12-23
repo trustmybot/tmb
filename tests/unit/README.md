@@ -39,7 +39,7 @@ One engine rule at a time, called directly. A pull request runs those of the mod
 
 | Test | What it proves |
 |---|---|
-| [engine/graph/graph.test.ts](engine/graph/graph.test.ts) | Each language is parsed and looked up from the base branch commit, never the working folder; a reference links only on proof; a concept whose code is gone is marked broken and kept; a task's commit is laid on top for its reads and dropped once it closes; misses are recorded. |
+| [engine/graph/graph.test.ts](engine/graph/graph.test.ts) | tmb's use of the code graph: it lives in tmb's folder; a read brings it forward to tmb's base branch; a task's and a feature branch's layer follow tmb's record; tmb's tools and the session start word its refusals and map; a graph an older tmb wrote is upgraded. |
 
 The code graph's own tests, the ones that read public repos at a fixed commit among them, are in the [@trustmybot/code-graph](https://github.com/trustmybot/code-graph) package; the tests here cover tmb's use of it.
 
