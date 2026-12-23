@@ -5,7 +5,7 @@ import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon, XIcon } f
 import { type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Button } from './Button.tsx';
 import { barStyle, SeriesPatterns, Swatch } from './charts/parts.tsx';
-import { svgId } from './charts/series.ts';
+import { type SeriesLook, svgId } from './charts/series.ts';
 import { addDays, addMonths, type DaySpan, daysIn, dayWords, firstOfMonth, monthAt, monthOf, monthWeeks, monthWords, quarterSpan, sameDayMonthsOn, spanWords, WEEKDAY_NAMES, weekStart, yearOf } from './days.ts';
 import { ListRoll, MonthYearRoll, QuarterRoll } from './MonthYearRoll.tsx';
 import { addPeriod, type DayPaint, type DayPart, type FixedRange, levelPick, paintDay, partOn, periodColour, periodLook, type PickedPeriod, pickDay, pickPeriod, type Picking, QUARTER_LEVEL, RANGE_LEVELS, type RangeLevel, removePeriod, spanOf, startPicking, wholePeriods } from './rangePicking.ts';
@@ -59,16 +59,20 @@ function noteOn({ slots, active, pivot }: Picking, max: number, fullReason: stri
   return max > 1 && slots.length >= max ? fullReason : null;
 }
 
+/** A period's look on a day filled with its own colour, where only the numeral's colour shows. */
+const endLook = (slot: number): SeriesLook => ({ ...periodLook(slot), colour: 'var(--tmb-period-numeral)' });
+
 /**
- * The patterns of the periods on one day, over its band and clear of its number, `prefix` naming their fills. Each
+ * The patterns of the periods on one day, over its band and clear of its number, `prefix` naming their fills and
+ * `lookOf` giving the look those were made from, whose colour an outline is drawn in. Each
  * shape runs past the day's sides and foot, so an outlined period keeps the line along its head alone.
  */
-function DayPattern({ paint, prefix }: { paint: readonly DayPaint[]; prefix: string }) {
+function DayPattern({ paint, prefix, lookOf }: { paint: readonly DayPaint[]; prefix: string; lookOf: (slot: number) => SeriesLook }) {
   const share = 100 / paint.length;
   return (
     <svg className="tmb-day-pattern" aria-hidden="true">
       {paint.map(({ slot }, i) => {
-        const look = periodLook(slot);
+        const look = lookOf(slot);
         if (look.pattern === 'solid') return null;
         return (
           <svg key={slot} data-day-pattern={look.pattern} y={`${i * share}%`} height={`${share}%`}>
@@ -193,7 +197,7 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
         data-preview={(preview && partOn(day, preview)) ?? undefined}
         onClick={() => pick(day)}
       >
-        {first && <DayPattern paint={paint} prefix={part === 'between' || first.faded ? onBand : onEnd} />}
+        {first && <DayPattern paint={paint} {...(part === 'between' || first.faded ? { prefix: onBand, lookOf: periodLook } : { prefix: onEnd, lookOf: endLook })} />}
         <span className="tmb-day-number">{Number(day.slice(8, 10))}</span>
         <span className="tmb-day-period" aria-hidden="true">
           {numbered.join(' ')}
@@ -223,7 +227,7 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
     <div ref={calendar} className="tmb-calendar" data-calendar="" onKeyDown={(e) => e.key.startsWith('Arrow') && e.stopPropagation()}>
       <svg className="tmb-calendar-patterns" width={0} height={0} aria-hidden="true">
         <SeriesPatterns prefix={onBand} looks={looks} />
-        <SeriesPatterns prefix={onEnd} looks={looks.map((look) => ({ ...look, colour: 'var(--tmb-period-numeral)' }))} />
+        <SeriesPatterns prefix={onEnd} looks={slots.map((_, slot) => endLook(slot))} />
       </svg>
       <div role="group" aria-label={slots.length > 1 ? `Fixed ranges for ${periodName(active)}` : 'Fixed ranges'} className="tmb-calendar-fixed">
         {RANGE_LEVELS.map((level) => (

@@ -123,6 +123,15 @@ describe("several periods", () => {
     expect(step("point at Period 1 on the calendar").dayPatterns).toEqual(step("add a third").dayPatterns);
   });
 
+  test("Period 4's outline is stroked in the numeral's colour on the days filled with its own, and in its own on the others", () => {
+    const outlines = (name: string) => step(name).dayOutlines;
+    const [own, numeral] = ["var(--tmb-period-4)", "var(--tmb-period-numeral)"];
+    expect(outlines("opens on an outlined period")).toEqual([`2026-12-10: ${numeral}`, `2026-12-11: ${own}`, `2026-12-12: ${numeral}`]);
+    expect(outlines("opens on an outlined day")).toEqual([`2026-12-10: ${numeral}`]);
+    expect(outlines("pick its last day")).toEqual([`2026-12-07: ${numeral}`, `2026-12-08: ${numeral}`]);
+    expect(outlines("fade the outlined period")).toEqual([`2026-12-10: ${own}`, `2026-12-11: ${own}`, `2026-12-12: ${own}`]);
+  });
+
   test("pointing at a period, on the calendar, in the list or by keyboard focus, fades every other one", () => {
     const faded = (name: string) => [...new Set(step(name).days.filter((d) => d.endsWith("faded")).map((d) => d.match(/: \w+ (\d)/)![1]))];
     expect([faded("point at Period 1 on the calendar"), step("point at Period 1 on the calendar").fadedRows]).toEqual([["2"], ["2"]]);
@@ -406,6 +415,7 @@ describe("the calendar's text over the page behind its glass", () => {
     const pattern = rule(".tmb-day-pattern");
     expect(pattern).toContain("height: calc(100% - 2 * var(--tmb-calendar-day-inset));");
     expect(pattern).toContain("overflow: hidden;");
+    expect(rule(".tmb-day-pattern rect")).toContain("stroke: var(--series);");
     expect(pattern).not.toMatch(/border-(block|bottom)|bottom:|box-shadow/);
     expect(SKIN).not.toContain("--tmb-calendar-pattern:");
   });
