@@ -1158,11 +1158,11 @@ html[data-tmb-reveal]::view-transition-new(root) {
     --tmb-spot-breath: 4s;
     --tmb-spot-breath-depth: 0.3;
     --tmb-spot-fade: 0.45s;
-    /* The pointer's wave: seconds between waves, how far its front travels in a second, how much it adds to a square at rest, how wide its lit ring is, and how late its last squares light. */
+    /* The pointer's wave: seconds between waves, how far its front travels in a second, how much it adds to a square at rest, how much of its radius stays lit behind the front, and how late its last squares light. */
     --tmb-spot-period: 1.6;
     --tmb-spot-speed: 450px;
     --tmb-spot-strength: 0.7;
-    --tmb-spot-ring: 170px;
+    --tmb-spot-ring: 65%;
     --tmb-spot-ragged: 0.09s;
     --tmb-spot-reach: calc(var(--tmb-spot-speed) * var(--tmb-spot-period));
     position: absolute;
@@ -1217,16 +1217,18 @@ html[data-tmb-reveal]::view-transition-new(root) {
     left: 0;
     will-change: transform;
   }
+  /* The ring grows by scale and its squares shrink by the inverse, so both stay on the compositor and nothing repaints. */
   .tmb-spot-ring {
     position: absolute;
     top: calc(-1 * var(--tmb-spot-reach));
     left: calc(-1 * var(--tmb-spot-reach));
     width: calc(2 * var(--tmb-spot-reach));
     height: calc(2 * var(--tmb-spot-reach));
-    overflow: hidden;
     opacity: 0;
-    mask-image: radial-gradient(circle, transparent calc(var(--tmb-spot-front) - var(--tmb-spot-ring)), #000 calc(var(--tmb-spot-front) - 0.3 * var(--tmb-spot-ring)), transparent var(--tmb-spot-front));
+    scale: var(--tmb-spot-grown);
+    mask-image: radial-gradient(closest-side, transparent calc(100% - var(--tmb-spot-ring)), #000 calc(100% - 0.3 * var(--tmb-spot-ring)), transparent);
     animation: tmb-spot-spread calc(var(--tmb-spot-period) * 1s) linear calc(var(--tmb-spot-ragged) * var(--tmb-spot-late)) infinite;
+    will-change: scale, opacity;
   }
   .tmb-spot-clip:not([data-lit]) .tmb-spot-ring {
     animation-play-state: paused;
@@ -1237,7 +1239,9 @@ html[data-tmb-reveal]::view-transition-new(root) {
     left: var(--tmb-spot-reach);
     width: var(--tmb-spot-item-width);
     height: var(--tmb-spot-item-height);
-    will-change: transform;
+    transform-origin: 0 0;
+    scale: calc(1 / var(--tmb-spot-grown));
+    will-change: scale, transform;
   }
 
   .tmb-shimmer {
@@ -1796,22 +1800,22 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
 }
 
-@property --tmb-spot-front {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
+@property --tmb-spot-grown {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
 }
 
 @keyframes tmb-spot-spread {
   from {
-    --tmb-spot-front: 0px;
+    --tmb-spot-grown: 0.02;
     opacity: 0;
   }
   15% {
     opacity: var(--tmb-spot-strength);
   }
   to {
-    --tmb-spot-front: var(--tmb-spot-reach);
+    --tmb-spot-grown: 1;
     opacity: 0;
   }
 }

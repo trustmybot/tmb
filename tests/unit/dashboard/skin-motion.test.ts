@@ -142,7 +142,7 @@ describe("the spotlight", () => {
     }
   });
 
-  test("names its waves, highlight, breath and fade in one place, and animates opacity and the ring of a mask, never layout", () => {
+  test("names its waves, highlight, breath and fade in one place, and animates opacity and the scale of the wave's ring, never layout", () => {
     const rule = spotCss();
     const token = (name: string) => Number.parseFloat(rule(".tmb-spot").match(new RegExp(`--tmb-spot-${name}:\\s*([\\d.]+)`))?.[1] ?? "NaN");
     expect(token("rise")).toBeLessThan(token("wave"));
@@ -159,7 +159,7 @@ describe("the spotlight", () => {
     for (const name of ["wave", "breathe", "out", "in", "spread"]) {
       const frames = css.match(new RegExp(`@keyframes tmb-spot-${name} \\{([^]*?)\\n\\}`))?.[1] ?? "";
       const properties = [...frames.matchAll(/([\w-]+):/g)].map((m) => m[1]);
-      expect(new Set(properties), name).toEqual(new Set(name === "spread" ? ["--tmb-spot-front", "opacity"] : ["opacity"]));
+      expect(new Set(properties), name).toEqual(new Set(name === "spread" ? ["--tmb-spot-grown", "opacity"] : ["opacity"]));
     }
   });
 
