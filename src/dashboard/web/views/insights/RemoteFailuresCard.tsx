@@ -26,9 +26,13 @@ export function RemoteFailureEndings({ model, initial = 'all' }: { model: Remote
 export function RemoteFailuresCard({ scope }: { scope: InsightScope }) {
   const q = useInsight<InsightQuality>('quality', scope);
   return (
-    <InsightCard title="Failed remote checks" subtitle="Checks that failed on a pull request, by how they ended" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.remoteFailures} model={remoteFailures} footer={(m) => <Remarks remarks={m.remarks} />}>
+    <InsightCard title="Failed remote checks" subtitle="Tasks and checks that failed on a pull request" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.remoteFailures} model={remoteFailures} footer={(m) => <Remarks remarks={m.remarks} />}>
       {(m) => (
         <div className="space-y-3">
+          <div className="space-y-1.5" data-tasks-past-review="">
+            <RateTile {...m.tasks} />
+            {m.tasksLeftOut && <p className="text-xs text-fg-muted">{m.tasksLeftOut}.</p>}
+          </div>
           <RateTile {...m.passedReview} />
           <RemoteFailureEndings model={m} />
         </div>

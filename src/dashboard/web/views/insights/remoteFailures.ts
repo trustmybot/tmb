@@ -1,5 +1,5 @@
-// The quality read's failed remote checks as the props their card draws: how many failed, how many of
-// those our own review had passed first, and how each ended.
+// The quality read's failed remote checks as the props their card draws: how many tasks passed our review
+// and then failed one, how many checks failed, how many of those our own review had passed first, and how each ended.
 import type { FailedRemoteCheck, InsightQuality } from '../../api/index.ts';
 import { endingStatus, endingWord } from '../../shared/index.ts';
 import type { RateTileProps, StackedSegment } from '../../ui/index.ts';
@@ -26,13 +26,16 @@ interface Endings {
 }
 
 export interface RemoteFailuresModel extends CardModel {
+  tasks: RateTileProps;
+  /** How many finished tasks the task count leaves out, and why; undefined when it leaves out none. */
+  tasksLeftOut?: string;
   passedReview: RateTileProps;
   endings: Record<RemoteFailureChoice, Endings>;
   remarks: string[];
 }
 
 export function remoteFailures(read: InsightQuality): RemoteFailuresModel {
-  const { passedReview, endings } = read.remoteFailures;
+  const { passedReview, endings, tasks } = read.remoteFailures;
   const { count, total, interval } = passedReview;
   const held = ENDINGS.flatMap((ending, slot) => {
     const found = endings.find((each) => each.ending === ending);
@@ -42,27 +45,43 @@ export function remoteFailures(read: InsightQuality): RemoteFailuresModel {
     const segments = held.map((each) => ({ series: each.series, value: value(each) })).filter((segment) => segment.value > 0);
     return { title, segments, label: `${title}: ${segments.map((segment) => `${exactCount(segment.value)} ${segment.series.word}`).join(', ')}` };
   };
+  const few = (rated: number) => (rated > 0 && rated < read.minSample ? { few: TOO_FEW } : {});
+  const reviewed = tasks.failedAfter;
+  const tasksLeftOut = tasks.withoutReview === 0 ? undefined : `${plural(tasks.withoutReview, 'finished task')} left out, with no review of ${tasks.withoutReview === 1 ? 'its' : 'their'} own: on a long-lived branch, one review covers the whole branch`;
+  const empty = total === 0 && reviewed.total === 0;
   return {
+    tasks: {
+      title: 'Tasks that passed our review, then failed a remote check',
+      numerator: reviewed.count,
+      denominator: reviewed.total,
+      of: 'tasks that passed a review of their own',
+      did: 'then had a failed remote check or were reopened for one',
+      ...few(reviewed.total),
+      ...tileInterval(reviewed.interval),
+    },
+    tasksLeftOut,
     passedReview: {
-      title: 'Passed our review, then failed a remote check',
+      title: 'Failed remote checks that our review had passed',
       numerator: count,
       denominator: total,
       of: FAILED_CHECKS.many,
       did: 'had passed our review',
-      ...(total > 0 && total < read.minSample ? { few: TOO_FEW } : {}),
+      ...few(total),
       ...tileInterval(interval),
     },
     endings: {
-      all: endingsOf(plural(total, FAILED_CHECKS.one), (each) => each.failed),
+      all: endingsOf(total === 0 ? 'No remote check failed' : plural(total, FAILED_CHECKS.one), (each) => each.failed),
       passed_review: endingsOf(count === 0 ? 'No failed remote check had passed our review' : `${plural(count, FAILED_CHECKS.one)} our review had passed`, (each) => each.passedReview),
     },
-    empty: total === 0,
-    label: `${plural(total, FAILED_CHECKS.one)}, ${exactCount(count)} of them passed by our review first`,
+    empty,
+    ...(empty && tasksLeftOut !== undefined ? { note: tasksLeftOut } : {}),
+    label: `${plural(total, FAILED_CHECKS.one)}, ${exactCount(count)} of them passed by our review first; ${exactCount(reviewed.count)} of ${plural(reviewed.total, 'reviewed task')} then failed one`,
     table: { columns: ['How it ended', 'Failed remote checks', 'Of those, passed our review'], rows: held.map(({ ending, failed, passedReview: passed }) => [endingWord(ending), failed, passed]) },
     basis: total === 0 ? undefined : sampleWords(total, FAILED_CHECKS, read.minSample),
     remarks: [
       'The record holds the remote checks that failed, not how many ran, so this counts failures and gives no failure rate.',
       'Passed our review means that the latest review of the failing commit before the check ended was a pass.',
+      'A task counts in the period its own review passed, whenever the check failed after that. A remote check names no task, so a failed one counts for every task it may come from.',
     ],
   };
 }

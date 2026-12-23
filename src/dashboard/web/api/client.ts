@@ -420,8 +420,8 @@ export interface InsightQuality extends Sampled {
   intervals: { firstChecks: Interval | null; firstPass: Interval | null; checkPass: Interval | null; reviewsPassed: Interval | null };
   /** How the period's tasks and feature branches held up over their whole life, and why tasks went back to work in the period, `tasksReopened` of them. */
   rework: { tasks: ReworkRates; branches: ReworkRates; causes: Array<{ cause: string; count: number }>; tasksReopened: number };
-  /** The remote checks that failed in the period, `passedReview` of them after our own review had passed the commit, by how they ended, most first. How many checks ran is not recorded. */
-  remoteFailures: { passedReview: ReworkRate; endings: Array<{ ending: FailedRemoteCheck['ending']; failed: number; passedReview: number }> };
+  /** The remote checks that failed in the period, `passedReview` of them after our own review had passed the commit, by how they ended, most first. How many checks ran is not recorded. `tasks.failedAfter` are, of the tasks whose own review passed in the period, those that then had a failed remote check that may come from them or were reopened for one; `tasks.withoutReview` finished in the period with no review of their own and are in neither count. */
+  remoteFailures: { passedReview: ReworkRate; endings: Array<{ ending: FailedRemoteCheck['ending']; failed: number; passedReview: number }>; tasks: { failedAfter: ReworkRate; withoutReview: number } };
   /** Each task's runs in the period and their output tokens, most first; `notMeasured` tasks have a run whose tokens were not measured. */
   taskRuns: { amount: UsageAmount; tasks: TaskRunsRow[]; notMeasured: number };
   /** Tasks with more than one worker run in the period, most runs first: `rerun` of the `withRuns` tasks with any. */

@@ -611,9 +611,15 @@ export type Rework = { tasks: ReworkRates; branches: ReworkRates; causes: Array<
 /**
  * The remote checks that failed in the period, `passedReview` of them after our own review had passed
  * the commit, by how they ended, null while that is not known. The record holds failures alone, never
- * how many checks ran.
+ * how many checks ran. `tasks` counts the tasks beside the checks.
  */
-export type RemoteFailures = { passedReview: ReworkRate; endings: Array<{ ending: FailedRemoteCheck["ending"]; failed: number; passedReview: number }> };
+export type RemoteFailures = { passedReview: ReworkRate; endings: Array<{ ending: FailedRemoteCheck["ending"]; failed: number; passedReview: number }>; tasks: TasksPastReview };
+/**
+ * `failedAfter` are, of the tasks with a review of their own that passed in the period, those that then had a failed
+ * remote check that may come from them, or went back to work to fix one, at any time since, their latest verdict before
+ * it being a pass. `withoutReview` are the tasks finished in the period that no review of their own ever judged, in neither count.
+ */
+export type TasksPastReview = { failedAfter: ReworkRate; withoutReview: number };
 /** How a task's work went: passed its first check run and was never reopened, did not, or has no check result. */
 export type TaskOutcome = "passed_first" | "reworked" | "not_checked";
 /** Each task's runs in the period, the output tokens they wrote and their amount; `notMeasured` tasks have a run whose tokens were not measured. */
@@ -1682,12 +1688,44 @@ export class RecordQueries {
 
   /** A failure counts in the period its check ended in, or was recorded in when the remote names no time. */
   private remoteFailures(window: InsightWindow, repo: string | undefined): RemoteFailures {
-    const failed = this.failedChecks(Number.MAX_SAFE_INTEGER, repo).filter((check) => isInWindow(window, check.ended_at ?? check.recorded_at));
+    const checks = this.failedChecks(Number.MAX_SAFE_INTEGER, repo);
+    const failed = checks.filter((check) => isInWindow(window, check.ended_at ?? check.recorded_at));
     const escaped = (checks: FailedRemoteCheck[]) => checks.filter((check) => check.escaped_review).length;
     return {
       passedReview: rateOf(escaped(failed), failed.length),
       endings: [...Map.groupBy(failed, (check) => check.ending)].map(([ending, held]) => ({ ending, failed: held.length, passedReview: escaped(held) })).sort((a, b) => b.failed - a.failed || String(a.ending).localeCompare(String(b.ending))),
+      tasks: this.tasksPastReview(window, repo, checks),
     };
+  }
+
+  private tasksPastReview(window: InsightWindow, repo: string | undefined, checks: FailedRemoteCheck[]): TasksPastReview {
+    const reviews = this.allIn(repo, "SELECT v.task_id, v.verdict, v.created_at FROM reviews v JOIN tasks t ON t.id = v.task_id", TASK_IN_REPO, ["v.carried_from IS NULL", `v.verdict IN ('${VERDICT_PASS}', '${VERDICT_FAIL}')`], "").map((review) => ({
+      taskId: String(review.task_id),
+      at: Date.parse(String(review.created_at)),
+      passed: review.verdict === VERDICT_PASS,
+      passedInPeriod: review.verdict === VERDICT_PASS && isInWindow(window, String(review.created_at)),
+    }));
+    const failures = Map.groupBy(
+      [
+        ...checks.flatMap((check) => check.may_come_from.map(({ id }) => ({ taskId: id, at: Date.parse(check.ended_at ?? check.recorded_at) }))),
+        ...this.reworkMoves(repo).filter((move) => move.cause === "failed_check").map((move) => ({ taskId: move.taskId, at: Date.parse(move.at) })),
+      ],
+      (failure) => failure.taskId,
+    );
+    const passed = [...Map.groupBy(reviews.sort((a, b) => a.at - b.at), (review) => review.taskId)].filter(([, held]) => held.some((review) => review.passedInPeriod));
+    const failedAfter = passed.filter(([id, held]) =>
+      failures.get(id)?.some((failure) => {
+        const before = held.filter((review) => review.at <= failure.at);
+        return before.at(-1)?.passed === true && before.some((review) => review.passedInPeriod);
+      }),
+    );
+    const doneNames = DONE_NAMES.map((name) => `'${name}'`).join(", ");
+    const withoutReview = this.inWindow(window, repo, "SELECT e.record_id AS task_id, e.at FROM events e JOIN tasks t ON t.id = e.record_id", TASK_IN_REPO, "e.at", [
+      "e.record_kind = 'task'",
+      `json_extract(e.data, '$.state') IN (${doneNames})`,
+      "NOT EXISTS (SELECT 1 FROM reviews v WHERE v.task_id = t.id)",
+    ]);
+    return { failedAfter: rateOf(failedAfter.length, passed.length), withoutReview: new Set(withoutReview.map((move) => move.task_id)).size };
   }
 
   private taskRuns(window: InsightWindow, repo: string | undefined): TaskRuns {

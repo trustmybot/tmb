@@ -654,7 +654,7 @@ describe("an empty record", () => {
       gateRefusals: { reasons: { rows: [], more: 0 }, latest: [], refused: 0, decisions: 0, notMeasured: 0, withoutRepo: 0 },
       intervals: { firstChecks: null, firstPass: null, checkPass: null, reviewsPassed: null },
       rework: { tasks: NO_REWORK, branches: NO_REWORK, causes: [], tasksReopened: 0 },
-      remoteFailures: { passedReview: NO_RATE, endings: [] },
+      remoteFailures: { passedReview: NO_RATE, endings: [], tasks: { failedAfter: NO_RATE, withoutReview: 0 } },
       taskRuns: { amount: unpriced(), tasks: [], notMeasured: 0 },
       rerunTasks: { tasks: { rows: [], more: 0 }, rerun: 0, withRuns: 0 },
       reviewFailures: { reviews: 0, failed: 0, findings: 0, areas: [], severalAreas: 0, withoutBlocking: 0 },

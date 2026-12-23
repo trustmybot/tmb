@@ -118,6 +118,7 @@ describe("the Quality section's failed remote checks", () => {
     expect(quality(DAY, DAY).remoteFailures).toEqual({
       passedReview: { count: 1, total: 3, interval: { low: expect.any(Number), high: expect.any(Number) } },
       endings: [{ ending: "open", failed: 2, passedReview: 0 }, { ending: "fixed", failed: 1, passedReview: 1 }],
+      tasks: { failedAfter: { count: 0, total: 0, interval: null }, withoutReview: 0 },
     });
   });
 
@@ -126,8 +127,39 @@ describe("the Quality section's failed remote checks", () => {
     fail(branch(2, ["bbb"], "shop").pullRequest, "test", "bbb", "2099-01-03T00:00:00Z");
     expect(quality(DAY, "2099-01-03").remoteFailures.passedReview).toMatchObject({ count: 0, total: 2 });
     expect(quality(DAY, "2099-01-03", "shop").remoteFailures.passedReview.total).toBe(1);
-    expect(quality(DAY, DAY, "shop").remoteFailures).toEqual({ passedReview: { count: 0, total: 0, interval: null }, endings: [] });
+    expect(quality(DAY, DAY, "shop").remoteFailures).toMatchObject({ passedReview: { count: 0, total: 0, interval: null }, endings: [] });
     expect(quality("2098-01-01", "2098-12-31").remoteFailures.endings).toEqual([]);
+  });
+
+  test("count the tasks whose own review passed in the period and then failed a remote check or went back for one", () => {
+    const { tasks: [escaped, caught, clean, reopened], pullRequest } = branch(1, ["aaa", "bbb", "ccc", "ddd"]);
+    const judge = (taskId: string | undefined, verdict: string, at: string) => store.backdated(at, () => store.appendReview(REVIEWER, { taskId, commitSha: "own", verdict }));
+    for (const task of [escaped, caught, clean, reopened]) judge(task, "pass", ended(1));
+    judge(caught, "fail", ended(2));
+    const check = fail(pullRequest, "lint", "bbb", ended(3));
+    store.backdated("2099-01-05T00:00:00Z", () => store.updateTask(PLANNER, reopened!, { state: "in_progress", move: { cause: "failed_check", causeRef: check } }));
+    expect(quality(DAY, DAY).remoteFailures.tasks.failedAfter).toEqual({ count: 2, total: 4, interval: { low: expect.any(Number), high: expect.any(Number) } });
+    expect(quality("2099-01-02", "2099-01-05").remoteFailures.tasks.failedAfter).toEqual({ count: 0, total: 0, interval: null });
+    expect(quality(DAY, DAY, "shop").remoteFailures.tasks.failedAfter.total).toBe(0);
+  });
+
+  test("a failure before the task's review passed does not count against that review", () => {
+    const { tasks, pullRequest } = branch(1, ["aaa"]);
+    fail(pullRequest, "lint", "aaa", ended(1));
+    store.backdated(ended(2), () => store.appendReview(REVIEWER, { taskId: tasks[0], commitSha: "own", verdict: "pass" }));
+    expect(quality(DAY, DAY).remoteFailures.tasks.failedAfter).toMatchObject({ count: 0, total: 1 });
+  });
+
+  test("a finished task with no review of its own is left out and counted once, though its branch was reviewed", () => {
+    const { feature, tasks } = store.backdated(ended(1), () => branch(1, ["aaa", "bbb", "ccc"]));
+    review(feature, "ccc", "pass", ended(2));
+    store.backdated(ended(2), () => {
+      store.appendReview(REVIEWER, { taskId: tasks[0], commitSha: "own", verdict: "fail" });
+      store.updateTask(PLANNER, tasks[1]!, { state: "in_progress", move: { cause: "human_feedback", causeRef: null } });
+      store.updateTask(PLANNER, tasks[1]!, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: "ddd" });
+    });
+    expect(quality(DAY, DAY).remoteFailures.tasks).toEqual({ failedAfter: { count: 0, total: 0, interval: null }, withoutReview: 2 });
+    expect(quality("2098-01-01", "2098-12-31").remoteFailures.tasks.withoutReview).toBe(0);
   });
 
   test("a task sent back for a failed check, a pull request comment or the Human's words counts as reopened by that cause; a new fix task does not", () => {
