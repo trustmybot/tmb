@@ -199,9 +199,9 @@ describe("the Tasks page", () => {
 
     test("at a 1512 px window the columns shown are no wider together than their card", async () => {
       // Every width is measured in Chrome at 1512 px in the widest font, JetBrains Mono, rounded up: a row was given the
-      // longest usual content (tokens not all measured, a partial amount, branch reviews under both), and the columns
+      // longest usual content (tokens with 12 of 15 runs not measured, a partial amount), and the columns
       // hidden at that width were shown for the measurement. None is worked out.
-      const LEAST_PX: Record<string, number> = { State: 137, Title: 363, Kind: 76, Issue: 184, "Feature branch": 184, Branch: 109, "Last check": 127, "Agent runs": 127, Tokens: 154, Amount: 192, Updated: 149 };
+      const LEAST_PX: Record<string, number> = { State: 137, Title: 363, Kind: 76, Issue: 184, "Feature branch": 184, Branch: 109, "Last check": 127, "Agent runs": 127, Tokens: 212, Amount: 151, Updated: 149 };
       const [PIN_PX, CARD_PX, CARD_REM] = [37, 1436, 88];
       const [view] = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks");
       const widthOf = (headers: ListView["headers"]) => headers.reduce((sum, h) => sum + LEAST_PX[h.text]!, PIN_PX);

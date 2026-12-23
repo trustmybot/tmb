@@ -149,7 +149,11 @@ export const TASK_COLUMNS: Column[] = [
   amountColumn({
     title: `What the tokens of the same runs as under Tokens cost at the vendors' list prices, per currency: ${RUNS_COUNTED}`,
     hideBelow: 'md',
-    cell: (r) => <TaskAmountOrNone amount={r['amount'] as TaskAmountTotal | null | undefined} />,
+    cell: (r) => (
+      <span className="flex min-w-32 flex-col items-end">
+        <TaskAmountOrNone amount={r['amount'] as TaskAmountTotal | null | undefined} />
+      </span>
+    ),
   }),
   { key: 'updated_at', header: 'Updated', cell: time('updated_at') },
 ];
