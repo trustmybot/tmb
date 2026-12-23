@@ -1,6 +1,7 @@
 // The lists last read of each remote, once per remote, on a sync_state row of its own, kept in
-// `resume`: not a polled list, so it has no claim, full pass, synced time or error. No settings
-// are written from them: a list that follows the remote is read from here (lists-in-force.ts).
+// `resume`: not a polled list, so it has no claim, full pass, synced time or error, only the wait
+// the remote asked for when it refused the read. No settings are written
+// from them: a list that follows the remote is read from here (lists-in-force.ts).
 import { issueRepoOf } from "../platform/index.ts";
 import { emptySyncRow, type Store } from "../record/index.ts";
 import { settingsFromRemoteLists, type RemoteLists } from "./remote-lists.ts";
@@ -40,8 +41,10 @@ export function keptRemoteLists(store: Store, remote: string): KeptLists | null 
   return kept !== null && Array.isArray(kept.lists?.labels) ? (kept as KeptLists) : null;
 }
 
-function keep(store: Store, remote: string, kept: KeptLists | { readAt: string }): void {
-  store.mirror.putSyncRow({ ...emptySyncRow(remote, REMOTE_LISTS_ROW), resume: JSON.stringify(kept) });
+/** Writes the row; the wait on it stays as it is unless `wait` gives another. */
+function keep(store: Store, remote: string, kept: KeptLists | { readAt: string }, wait: { waitUntil?: string | null } = {}): void {
+  const row = store.mirror.syncRows(remote).find((each) => each.list === REMOTE_LISTS_ROW) ?? emptySyncRow(remote, REMOTE_LISTS_ROW);
+  store.mirror.putSyncRow({ ...row, ...wait, resume: JSON.stringify(kept) });
 }
 
 function namesOf(lists: RemoteLists): Record<ListName, string[]> {
@@ -67,7 +70,7 @@ export function keepRemoteLists(store: Store, remote: string, lists: RemoteLists
       const all = [...new Set([...(kept?.added?.[name] ?? []), ...fresh])].filter((each) => merged[name] === null || now[name].includes(each));
       if (all.length > 0) added[name] = all;
     }
-    keep(store, remote, { ...kept, readAt: readAt.toISOString(), lists: merged, ...(Object.keys(added).length === 0 && kept?.added === undefined ? {} : { added }) });
+    keep(store, remote, { ...kept, readAt: readAt.toISOString(), lists: merged, ...(Object.keys(added).length === 0 && kept?.added === undefined ? {} : { added }) }, { waitUntil: null });
   });
 }
 
@@ -95,9 +98,12 @@ export function listsReadDue(store: Store, projectDir: string, remote: string, n
   );
 }
 
-/** A read that failed changes nothing, and counts as the last one, so the next waits its turn. */
-export function listsReadFailed(store: Store, remote: string, now: Date): void {
-  keep(store, remote, { ...rowOf(store, remote), readAt: now.toISOString() });
+/**
+ * A read that failed changes no list, and counts as the last one, so the next waits its turn. The wait
+ * the remote asked for is kept on the row, where every other ask that heeds a wait on any row finds it.
+ */
+export function listsReadFailed(store: Store, remote: string, now: Date, waitUntil: string | null): void {
+  keep(store, remote, { ...rowOf(store, remote), readAt: now.toISOString() }, { waitUntil });
 }
 
 /** The names new on the remote that a list written in the config file lacks, by repo, not told yet. */

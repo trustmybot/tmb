@@ -10,7 +10,7 @@ import { HookCommand, SESSION_START_SYNC_WAIT_MS, type SessionStartSync } from "
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import { emptySyncRow, openProjectStore, type Store } from "../../../src/engine/index.ts";
 import { type Ask, LISTENER_ROW, syncBriefly, type SyncOutcome } from "../../../src/syncer/index.ts";
-import { everyList, onePage, recorded, recordedAsk } from "../syncer/sync-fixtures.ts";
+import { everyList, onePage, recorded, type Recording, recordedAsk } from "../syncer/sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -224,7 +224,7 @@ test("a session start whose poll folds a merged pull request moves its feature b
     createIssue("Already in the record");
     const merged = onePage(recorded("pulls")).replace('"closed_at": null,\n  "merged_at": null', '"closed_at": "2026-11-28T00:00:00Z",\n  "merged_at": "2026-11-28T00:00:00Z"').replace('"state": "open"', '"state": "closed"');
     expect(merged).toContain('"merged_at": "2026-11-28T00:00:00Z"');
-    const answers = everyList().map(([key, raw]): [string, string] => [key, key === "/pulls?" ? merged : raw]);
+    const answers = everyList().map(([key, raw]): [string, Recording] => [key, key === "/pulls?" ? merged : raw]);
 
     const { code, context } = await hook("session-start", realPoll(recordedAsk(answers).ask));
     expect(code).toBe(0);

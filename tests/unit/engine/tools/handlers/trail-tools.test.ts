@@ -146,7 +146,7 @@ describe("run_list", () => {
     const list = (input: unknown) => runList(store, PLANNER, input, { ...context(), activity: () => lastActive }).runs;
 
     const byId = new Map(list({ state: "stale" }).map((run) => [run.id, run]));
-    expect(byId.get(late)!.stall).toEqual({ judgment: "quiet", ranMinutes: 200, thresholdMinutes: 30, lastActiveAt: lastActive.toISOString() });
+    expect(byId.get(late)!.stall).toEqual({ judgment: "quiet", ranMinutes: 200, thresholdMinutes: 15, lastActiveAt: lastActive.toISOString() });
     expect(byId.get(fresh)).not.toHaveProperty("stall");
     for (const input of [{}, { state: "running" }]) for (const run of list(input)) expect(run).not.toHaveProperty("stall");
     expect(runList(store, PLANNER, { state: "stale" }).runs.find((run) => run.id === late)!.stall).toMatchObject({ judgment: "unknown", lastActiveAt: null });

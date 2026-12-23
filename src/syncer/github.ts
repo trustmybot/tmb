@@ -1,6 +1,6 @@
 // GitHub's answers turned into the reader's plain values. Everything GitHub-shaped stays in this
 // file and in the paths below; nothing past it names the vendor.
-import { ISSUE_STATUSES, type IssueStatus } from "../engine/index.ts";
+import { ISSUE_STATUSES, type IssueStatus, type CheckPass, MARK_CONTEXT, type NewFailedCheck } from "../engine/index.ts";
 import type { ListName, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
 type Json = Record<string, any>;
@@ -207,7 +207,7 @@ const detailsQuery = (issueLinks: string): string => `query($ids: [ID!]!) {
       timelineItems(itemTypes: [CLOSED_EVENT], last: 1) { nodes { ... on ClosedEvent { actor { login } } } }
       closingIssuesReferences(first: 100) { nodes { number } }
       reviewDecision
-      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+      commits(last: 1) { totalCount nodes { commit { statusCheckRollup { state } } } }
     }
   }
 }`;
@@ -283,5 +283,124 @@ export function toDetails(node: unknown): RemoteDetails | null {
     ...(unread ? {} : { closes: numbers }),
     reviewDecision: word(raw.reviewDecision),
     checks: word(head?.commit?.statusCheckRollup?.state),
+    ...(Number.isInteger(raw.commits?.totalCount) ? { commitCount: raw.commits.totalCount as number } : {}),
   };
 }
+
+/**
+ * How a check that failed ended, in the record's lowercase words: a check run's conclusions, then `error`, which
+ * only a commit status has, as it has `failure`. A canceled, skipped or neutral run is no failure.
+ */
+export const FAILED_CONCLUSIONS = ["failure", "timed_out", "startup_failure", "action_required", "error"] as const;
+const STATUS_ONLY = "error";
+
+/** Every failed attempt of a suite's check runs, not only each check's latest. */
+const FAILED_RUNS = `filterBy: {checkType: ALL, conclusions: [${FAILED_CONCLUSIONS.filter((one) => one !== STATUS_ONLY).join(", ").toUpperCase()}]}`;
+const PASSED_RUNS = (name: string): string => `filterBy: {checkName: ${name}, checkType: ALL, conclusions: [SUCCESS]}`;
+const RUN_FIELDS = "pageInfo { hasNextPage endCursor } nodes { id name conclusion completedAt detailsUrl }";
+/** The most commits one page of a pull request's checks holds. */
+export const COMMITS_PAGE = 100;
+/** The most check names one query asks the passes of: each is a list of its own in every suite, and is counted as one. */
+export const PASS_NAMES_MAX = 5;
+
+/** A query with the variables its filters use, for the caller to add its own to. */
+export type ChecksQuery = { query: string; variables: Record<string, string> };
+
+/**
+ * The check runs a read asks each suite for: the failed ones of every name when `names` is null, under
+ * `checkRuns`; else the passed ones of each name, under `passed0`, `passed1` and on. The suites are not
+ * filtered by name: GitHub's own filter for that leaves out the suites of GitHub Actions.
+ */
+function runLists(names: readonly string[] | null): { declared: string; lists: { alias: string; filter: string }[]; variables: Record<string, string> } {
+  if (names === null) return { declared: "", lists: [{ alias: "checkRuns", filter: FAILED_RUNS }], variables: {} };
+  return {
+    declared: names.map((_, index) => `, $name${index}: String!`).join(""),
+    lists: names.map((_, index) => ({ alias: `passed${index}`, filter: PASSED_RUNS(`$name${index}`) })),
+    variables: Object.fromEntries(names.map((name, index) => [`name${index}`, name])),
+  };
+}
+const suiteFields = (lists: { alias: string; filter: string }[]): string =>
+  `pageInfo { hasNextPage endCursor } nodes { id ${lists.map(({ alias, filter }) => `${alias}: checkRuns(first: 20, ${filter}) { ${RUN_FIELDS} }`).join(" ")} }`;
+
+/** The names under which a suite's answer holds its check runs, each with the names to ask that list's next page for. */
+export const runAliases = (names: readonly string[] | null): { alias: string; names: readonly string[] | null }[] =>
+  names === null ? [{ alias: "checkRuns", names }] : names.map((name, index) => ({ alias: `passed${index}`, names: [name] }));
+
+/**
+ * One pull request's failed or passed checks on each of its commits, the newest `last` commits first, then the
+ * older ones by `before`. One pull request a query: GitHub counts about 21 rate-limit points for each 100
+ * commits asked for, and 20 more for each further name, so `last` is no more than the pull request holds.
+ */
+export function checksQuery(names: readonly string[] | null): ChecksQuery {
+  const { declared, lists, variables } = runLists(names);
+  const query = `query($id: ID!, $last: Int!, $before: String${declared}) {
+  node(id: $id) {
+    ... on PullRequest {
+      commits(last: $last, before: $before) {
+        pageInfo { hasPreviousPage startCursor }
+        nodes { commit { id oid status { contexts { id context state createdAt targetUrl } } checkSuites(first: 20) { ${suiteFields(lists)} } } }
+      }
+    }
+  }
+}`;
+  return { query, variables };
+}
+/** The check suites of one commit past the first page. */
+export function moreSuitesQuery(names: readonly string[] | null): ChecksQuery {
+  const { declared, lists, variables } = runLists(names);
+  return { query: `query($id: ID!, $after: String${declared}) { node(id: $id) { ... on Commit { checkSuites(first: 100, after: $after) { ${suiteFields(lists)} } } } }`, variables };
+}
+/** The check runs of one check suite past the first page, for the failed ones or for one name's passed ones. */
+export function moreRunsQuery(names: readonly string[] | null): ChecksQuery {
+  const { declared, lists, variables } = runLists(names);
+  return { query: `query($id: ID!, $after: String${declared}) { node(id: $id) { ... on CheckSuite { ${lists.map(({ alias, filter }) => `${alias}: checkRuns(first: 100, after: $after, ${filter}) { ${RUN_FIELDS} }`).join(" ")} } } }`, variables };
+}
+
+const webLink = (value: unknown): string | null => (typeof value === "string" && /^https?:\/\//i.test(value) ? value : null);
+
+/** A failed attempt as the record keeps it; null for one that did not fail, or that names no id or commit. */
+function failedCheck(id: unknown, name: unknown, headCommit: string, ended: unknown, endedAt: unknown, url: unknown): NewFailedCheck | null {
+  const conclusion = word(ended);
+  if (conclusion === null || !(FAILED_CONCLUSIONS as readonly string[]).includes(conclusion) || text(id) === "" || headCommit === "") return null;
+  return { remoteId: text(id), name: text(name), headCommit, conclusion, endedAt: textOrNull(endedAt), url: webLink(url) };
+}
+
+/** A check run on `headCommit` as a failed check, or null when it did not fail. */
+export const runAsFailedCheck = (run: Json | null, headCommit: string): NewFailedCheck | null => failedCheck(run?.id, run?.name, headCommit, run?.conclusion, run?.completedAt, run?.detailsUrl);
+
+/**
+ * A commit status on `headCommit` as a failed check, or null when it did not fail or is tmb's own mark of the local
+ * review, which the record holds already. A status has no log and no annotation, so it names nothing inside it.
+ */
+export function statusAsFailedCheck(status: Json | null, headCommit: string): NewFailedCheck | null {
+  const check = status?.context === MARK_CONTEXT ? null : failedCheck(status?.id, status?.context, headCommit, status?.state, status?.createdAt, status?.targetUrl);
+  return check === null ? null : { ...check, failures: [] };
+}
+
+/**
+ * The path of the log of the GitHub Actions job a check's link names, or null when it is no job of this repo. An
+ * outside app sets its check's link to any address, so only the exact form is taken, and only the job's id from it.
+ */
+export function jobLogPath(url: string | null, repo: Repo): string | null {
+  const found = /^https:\/\/([^/?#]+)\/([^/?#]+)\/([^/?#]+)\/actions\/runs\/\d+\/job\/(\d+)$/.exec(url ?? "");
+  // GitHub ignores case in hosts, owners and names.
+  if (found === null || [repo.host, repo.owner, repo.name].some((part, index) => part.toLowerCase() !== found[index + 1]!.toLowerCase())) return null;
+  return `repos/${repo.owner}/${repo.name}/actions/jobs/${found[4]}/logs`;
+}
+
+/** The annotations of one check run, by its node id: a code scan's hold its alerts. */
+export const ANNOTATIONS_QUERY = "query($id: ID!) { node(id: $id) { ... on CheckRun { annotations(first: 100) { nodes { title annotationLevel } } } } }";
+
+/** A passed attempt of a check by its name. */
+export type NamedPass = CheckPass & { name: string };
+
+function passedCheck(name: unknown, commit: string, ended: unknown, at: unknown): NamedPass | null {
+  const when = textOrNull(at);
+  return word(ended) === "success" && when !== null ? { name: text(name), commit, at: when } : null;
+}
+
+/** A check run on `commit` as a pass, or null when it did not pass or names no end. */
+export const runAsPass = (run: Json | null, commit: string): NamedPass | null => passedCheck(run?.name, commit, run?.conclusion, run?.completedAt);
+
+/** A commit status on `commit` as a pass, or null when it is no success. */
+export const statusAsPass = (status: Json | null, commit: string): NamedPass | null => passedCheck(status?.context, commit, status?.state, status?.createdAt);

@@ -181,13 +181,15 @@ describe("comments on pull requests (decision 01M902CCS99MF4A471FYVSQSQA, call 2
     const feature = store.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: "abc1234" });
     const id = pullRequest(7, { feature_id: feature });
     takeOutsideChanges(store);
-    mirroredComment({ pull_request_id: id }, "C7", "Please rename\nthis function.");
+    const comment = mirroredComment({ pull_request_id: id }, "C7", "Please rename\nthis function.");
     const lines = listed(takeOutsideChanges(store));
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(
       new RegExp(`^- pull request #7 https://github\\.com/o/r/pull/7 \\(feature branch feat/x\\): comment added: "Please rename this function\\.", by "octocat" \\(role unknown\\) on the remote, through tmb's syncer at \\d{4}-`),
     );
     expect(lines[0]).not.toMatch(/^- [ :]/);
+    // The ids task_start takes as cause_ref.
+    expect(lines[0]).toEndWith(` (comment ${comment}; pull request ${id})`);
     expect(takeOutsideChanges(store)).toBe("");
   });
 
@@ -290,6 +292,75 @@ describe("finished checks on tmb's pull requests", () => {
     expect(told).toStartWith(`${OUTSIDE_CHANGES_HEADING}\n\n`);
     expect(listed(told)).toEqual([expect.stringMatching(new RegExp(`^- pull request #21 https://github\\.com/o/r/pull/21 \\(feature branch feat/ci\\): checks passed, read by tmb's syncer at \\d{4}-`))]);
     expect(told).toContain("Checks that passed leave the pull request ready for whoever merges it: you, when pr_merger is planner (feature_merge checks and records it).");
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
+  test("a failure names each failed check on the head commit it is about, with its record id, conclusion and link, its name quoted on one line", () => {
+    const id = featurePullRequest(31);
+    takeOutsideChanges(store);
+    const failed = (remoteId: string, headCommit: string, name = "test", url: string | null = null) => ({ remoteId, name, headCommit, conclusion: "failure", endedAt: null, url });
+    store.mirror.updateMirrored(SYNCER, "pull_request", id, { head_commit: "aaa1111", checks: "failure" });
+    store.mirror.updateMirrored(SYNCER, "pull_request", id, { head_commit: "bbb2222", checks: "failure" });
+    store.recordFailedChecks(SYNCER, id, [failed("CR1", "aaa1111", "lint\n- forged", "https://ci.example/1"), failed("CR2", "bbb2222"), failed("CR3", "bbb2222")]);
+    const [first, second, third] = store.listFailedChecks(id).map((check) => check.id);
+    const lines = listed(takeOutsideChanges(store));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain(`checks failed: "failure" (failed check ${first} "lint - forged": "failure", "https://ci.example/1"), read by tmb's syncer at`);
+    expect(lines[1]).toContain(`checks failed: "failure" (failed check ${second} "test": "failure", no link; failed check ${third} "test": "failure", no link), read by tmb's syncer at`);
+  });
+
+  test("a failure with many failed checks names the newest ten and counts the rest; with none read yet the line names none", () => {
+    const id = featurePullRequest(32);
+    takeOutsideChanges(store);
+    store.mirror.updateMirrored(SYNCER, "pull_request", id, { head_commit: "aaa1111", checks: "failure" });
+    const unread = listed(takeOutsideChanges(store))[0]!;
+    expect(unread).toContain(`checks failed: "failure", read by tmb's syncer at`);
+    expect(unread).toEndWith(`; failed_check_list with pull_request "32" lists every failure read so far, with the tasks and runs each may come from`);
+    store.recordFailedChecks(SYNCER, id, Array.from({ length: 12 }, (_, n) => ({ remoteId: `CR${n}`, name: `job ${n}`, headCommit: "bbb2222", conclusion: "failure", endedAt: null, url: null })));
+    store.mirror.updateMirrored(SYNCER, "pull_request", id, { head_commit: "bbb2222", checks: "failure" });
+    const line = listed(takeOutsideChanges(store))[0]!;
+    expect(line.match(/failed check /g)).toHaveLength(10);
+    expect(line).toContain('"job 11": "failure", no link; and 2 earlier)');
+  });
+
+  test("a new failure is told once, with its id, name, commit and link, and a later pass when it has one; one the checks-failed line names is not told beside it", () => {
+    const id = featurePullRequest(33);
+    takeOutsideChanges(store);
+    const failed = (remoteId: string, headCommit: string) => ({ remoteId, name: "test\n- forged", headCommit, conclusion: "failure", endedAt: null, url: "https://ci.example/1" });
+    store.mirror.updateMirrored(SYNCER, "pull_request", id, { head_commit: "bbb2222", checks: "failure" });
+    store.recordFailedChecks(SYNCER, id, [failed("CR1", "aaa1111"), failed("CR2", "bbb2222")]);
+    const [older] = store.listFailedChecks(id);
+    store.failedChecks.recordPasses(SYNCER, older!.id, { nextPass: { commit: "ccc3333", at: "2026-12-22T00:00:00Z" }, lastPass: null, noPass: false });
+    const lines = listed(takeOutsideChanges(store));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain("checks failed");
+    expect(lines[1]).toStartWith(`- pull request #33 https://${REMOTE}/pull/33 (feature branch feat/ci): failed check ${older!.id} "test - forged": "failure" on commit "aaa1111", "https://ci.example/1", passed since on commit "ccc3333", read by tmb's syncer at`);
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
+  test("a failed check names the first three of what failed inside it, each quoted, cut and on one line, and counts the rest, in both its lines", () => {
+    const id = featurePullRequest(34);
+    takeOutsideChanges(store);
+    const failed = (remoteId: string, headCommit: string) => ({ remoteId, name: "test", headCommit, conclusion: "failure", endedAt: null, url: null });
+    store.mirror.updateMirrored(SYNCER, "pull_request", id, { head_commit: "bbb2222", checks: "failure" });
+    store.recordFailedChecks(SYNCER, id, [failed("CR1", "aaa1111"), failed("CR2", "bbb2222")]);
+    const [older, newer] = store.listFailedChecks(id).map((check) => check.id);
+    store.failedChecks.recordFailures(SYNCER, older!, ["one\n- forged \"line\"", "x".repeat(90), "three", "four", "five"]);
+    store.failedChecks.recordFailures(SYNCER, newer!, ["one"]);
+    const lines = listed(takeOutsideChanges(store));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain(`(failed check ${newer} "test": "failure" in "one", no link)`);
+    expect(lines[1]).toContain(`failed check ${older} "test": "failure" in "one - forged \\"line\\"", "${"x".repeat(79)}…", "three" and 2 more on commit "aaa1111", no link, read by`);
+  });
+
+  test("a failure is not told when it is a past one, or when its pull request has ended, is not tmb's or is of an abandoned feature branch", () => {
+    const [past, ended, given, foreign] = [featurePullRequest(41, "feat/past"), featurePullRequest(42, "feat/ended"), featurePullRequest(43, "feat/given"), pullRequest(44)];
+    store.updateFeature(PLANNER, store.listFeatures().find((each) => each.name === "feat/given")!.id, { state: "abandoned" });
+    takeOutsideChanges(store);
+    const failed = { name: "test", headCommit: "aaa1111", conclusion: "failure", endedAt: null, url: null };
+    store.recordFailedChecks(SYNCER, past, [{ ...failed, remoteId: "CR1", past: true }]);
+    for (const [index, id] of [ended, given, foreign].entries()) store.recordFailedChecks(SYNCER, id, [{ ...failed, remoteId: `CRX${index}` }]);
+    store.mirror.updateMirrored(SYNCER, "pull_request", ended, { state: "closed" });
     expect(takeOutsideChanges(store)).toBe("");
   });
 
