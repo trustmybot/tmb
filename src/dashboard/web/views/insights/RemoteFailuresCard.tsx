@@ -31,6 +31,7 @@ export function RemoteFailuresCard({ scope }: { scope: InsightScope }) {
         <div className="space-y-3">
           <div className="space-y-1.5" data-tasks-past-review="">
             <RateTile {...m.tasks} />
+            {m.tasksReviewed && <p className="text-xs text-fg-muted">{m.tasksReviewed}.</p>}
             {m.tasksLeftOut && <p className="text-xs text-fg-muted">{m.tasksLeftOut}.</p>}
           </div>
           <RateTile {...m.passedReview} />

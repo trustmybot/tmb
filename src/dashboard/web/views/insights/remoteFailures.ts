@@ -27,6 +27,8 @@ interface Endings {
 
 export interface RemoteFailuresModel extends CardModel {
   tasks: RateTileProps;
+  /** How many of the counted tasks passed a review of their own and how many one of their feature branch; undefined when none is counted. */
+  tasksReviewed?: string;
   /** How many finished tasks the task count leaves out, and why; undefined when it leaves out none. */
   tasksLeftOut?: string;
   passedReview: RateTileProps;
@@ -47,18 +49,24 @@ export function remoteFailures(read: InsightQuality): RemoteFailuresModel {
   };
   const few = (rated: number) => (rated > 0 && rated < read.minSample ? { few: TOO_FEW } : {});
   const reviewed = tasks.failedAfter;
-  const tasksLeftOut = tasks.withoutReview === 0 ? undefined : `${plural(tasks.withoutReview, 'finished task')} left out, with no review of ${tasks.withoutReview === 1 ? 'its' : 'their'} own: on a long-lived branch, one review covers the whole branch`;
+  const tasksLeftOut = tasks.withoutReview === 0 ? undefined : `${plural(tasks.withoutReview, 'finished task')} left out: no passing review covers ${tasks.withoutReview === 1 ? 'it' : 'them'}`;
+  const own = (count: number) => (count === 1 ? 'its' : 'their');
+  const tasksReviewed =
+    reviewed.total === 0
+      ? undefined
+      : `Of ${plural(reviewed.total, 'counted task')}, ${exactCount(tasks.reviewedAlone)} passed a review of ${own(tasks.reviewedAlone)} own and ${exactCount(tasks.reviewedWithBranch)} passed with ${own(tasks.reviewedWithBranch)} feature branch`;
   const empty = total === 0 && reviewed.total === 0;
   return {
     tasks: {
       title: 'Tasks that passed our review, then failed a remote check',
       numerator: reviewed.count,
       denominator: reviewed.total,
-      of: 'tasks that passed a review of their own',
+      of: 'tasks that passed our review',
       did: 'then had a failed remote check or were reopened for one',
       ...few(reviewed.total),
       ...tileInterval(reviewed.interval),
     },
+    tasksReviewed,
     tasksLeftOut,
     passedReview: {
       title: 'Failed remote checks that our review had passed',
@@ -81,7 +89,8 @@ export function remoteFailures(read: InsightQuality): RemoteFailuresModel {
     remarks: [
       'The record holds the remote checks that failed, not how many ran, so this counts failures and gives no failure rate.',
       'Passed our review means that the latest review of the failing commit before the check ended was a pass.',
-      'A task counts in the period its own review passed, whenever the check failed after that. A remote check names no task, so a failed one counts for every task it may come from.',
+      'A task passed our review when a review of the task passed, or one of its feature branch at a commit that holds the task. One that passed both ways counts under its own review.',
+      'A task counts in the period that review passed, whenever the check failed after that. A remote check names no task, so a failed one counts for every task it may come from.',
     ],
   };
 }

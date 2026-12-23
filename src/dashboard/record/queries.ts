@@ -615,11 +615,13 @@ export type Rework = { tasks: ReworkRates; branches: ReworkRates; causes: Array<
  */
 export type RemoteFailures = { passedReview: ReworkRate; endings: Array<{ ending: FailedRemoteCheck["ending"]; failed: number; passedReview: number }>; tasks: TasksPastReview };
 /**
- * `failedAfter` are, of the tasks with a review of their own that passed in the period, those that then had a failed
+ * `failedAfter` are, of the tasks a review that passed in the period covers (TASK_COVERAGE), those that then had a failed
  * remote check that may come from them, or went back to work to fix one, at any time since, their latest verdict before
- * it being a pass. `withoutReview` are the tasks finished in the period that no review of their own ever judged, in neither count.
+ * it being a pass. Of the tasks it is out of, `reviewedAlone` passed a review of their own in the period and
+ * `reviewedWithBranch` only one of their feature branch. `withoutReview` are the tasks finished in the period that no
+ * passing review ever covered, in none of these.
  */
-export type TasksPastReview = { failedAfter: ReworkRate; withoutReview: number };
+export type TasksPastReview = { failedAfter: ReworkRate; reviewedAlone: number; reviewedWithBranch: number; withoutReview: number };
 /** How a task's work went: passed its first check run and was never reopened, did not, or has no check result. */
 export type TaskOutcome = "passed_first" | "reworked" | "not_checked";
 /** Each task's runs in the period, the output tokens they wrote and their amount; `notMeasured` tasks have a run whose tokens were not measured. */
@@ -753,9 +755,31 @@ const figureChange = (measure: CompareMeasure, before: ComparedFigure, after: Co
 
 /** A task being worked on, as the record names its state. */
 const IN_PROGRESS = "in_progress";
+/** The state a feature branch was reopened from when its reopen starts a new round. */
+const MERGED = "merged";
 
 /** The task states an event sets when it closes a task: done, and the name an older event used for it. */
 const DONE_NAMES = [DONE, ...Object.entries(RENAMED_STATES.task).flatMap(([old, now]) => (now === DONE ? [old] : []))];
+const DONE_NAMES_SQL = DONE_NAMES.map((name) => `'${name}'`).join(", ");
+
+/**
+ * Each review with each task it covers: the task it names, or every task folded into its feature branch up to the
+ * reviewed commit. As in the engine's failed-check-work.ts, a branch's tips are its folds and its merges of the base
+ * branch in event order, and a tip holds every fold up to it. A branch reopened after its merge starts a new round, whose
+ * reviews cover none of the merged round's tasks. A review of a commit that is no recorded tip covers no task.
+ */
+const TASK_COVERAGE = `(
+  WITH tips AS (
+    SELECT e.id, t.feature_id, t.id AS task_id, json_extract(e.data, '$.commit_sha') AS commit_sha, 0 AS new_round FROM events e JOIN tasks t ON t.id = e.record_id
+    WHERE e.record_kind = 'task' AND json_extract(e.data, '$.state') IN (${DONE_NAMES_SQL}) AND json_extract(e.data, '$.commit_sha') IS NOT NULL
+    UNION ALL SELECT id, record_id, NULL, json_extract(data, '$.to'), json_extract(data, '$.reopened_from') IS '${MERGED}' FROM events WHERE record_kind = 'feature' AND json_extract(data, '$.to') IS NOT NULL
+  ), last_tips AS (SELECT feature_id, commit_sha, max(id) AS id FROM tips GROUP BY feature_id, commit_sha)
+  SELECT id AS review_id, task_id, 0 AS with_branch FROM reviews WHERE task_id IS NOT NULL
+  UNION SELECT v.id, fold.task_id, 1 FROM reviews v
+    JOIN last_tips tip ON tip.feature_id = v.feature_id AND tip.commit_sha = v.commit_sha
+    JOIN tips fold ON fold.feature_id = v.feature_id AND fold.id <= tip.id AND fold.task_id IS NOT NULL
+    WHERE NOT EXISTS (SELECT 1 FROM tips round WHERE round.feature_id = v.feature_id AND round.new_round AND round.id > fold.id AND round.id <= tip.id)
+)`;
 
 /**
  * The days of an Insights read, the buckets a chart over time draws them in, `bucketOf` giving each
@@ -1699,8 +1723,9 @@ export class RecordQueries {
   }
 
   private tasksPastReview(window: InsightWindow, repo: string | undefined, checks: FailedRemoteCheck[]): TasksPastReview {
-    const reviews = this.allIn(repo, "SELECT v.task_id, v.verdict, v.created_at FROM reviews v JOIN tasks t ON t.id = v.task_id", TASK_IN_REPO, ["v.carried_from IS NULL", `v.verdict IN ('${VERDICT_PASS}', '${VERDICT_FAIL}')`], "").map((review) => ({
+    const reviews = this.allIn(repo, `SELECT c.task_id, c.with_branch, v.verdict, v.created_at FROM ${TASK_COVERAGE} c JOIN reviews v ON v.id = c.review_id JOIN tasks t ON t.id = c.task_id`, TASK_IN_REPO, ["v.carried_from IS NULL", `v.verdict IN ('${VERDICT_PASS}', '${VERDICT_FAIL}')`], "ORDER BY v.id").map((review) => ({
       taskId: String(review.task_id),
+      alone: review.with_branch === 0,
       at: Date.parse(String(review.created_at)),
       passed: review.verdict === VERDICT_PASS,
       passedInPeriod: review.verdict === VERDICT_PASS && isInWindow(window, String(review.created_at)),
@@ -1719,13 +1744,18 @@ export class RecordQueries {
         return before.at(-1)?.passed === true && before.some((review) => review.passedInPeriod);
       }),
     );
-    const doneNames = DONE_NAMES.map((name) => `'${name}'`).join(", ");
-    const withoutReview = this.inWindow(window, repo, "SELECT e.record_id AS task_id, e.at FROM events e JOIN tasks t ON t.id = e.record_id", TASK_IN_REPO, "e.at", [
+    const reviewedAlone = passed.filter(([, held]) => held.some((review) => review.alone && review.passedInPeriod)).length;
+    const everPassed = new Set(reviews.filter((review) => review.passed).map((review) => review.taskId));
+    const finished = this.inWindow(window, repo, "SELECT e.record_id AS task_id, e.at FROM events e JOIN tasks t ON t.id = e.record_id", TASK_IN_REPO, "e.at", [
       "e.record_kind = 'task'",
-      `json_extract(e.data, '$.state') IN (${doneNames})`,
-      "NOT EXISTS (SELECT 1 FROM reviews v WHERE v.task_id = t.id)",
+      `json_extract(e.data, '$.state') IN (${DONE_NAMES_SQL})`,
     ]);
-    return { failedAfter: rateOf(failedAfter.length, passed.length), withoutReview: new Set(withoutReview.map((move) => move.task_id)).size };
+    return {
+      failedAfter: rateOf(failedAfter.length, passed.length),
+      reviewedAlone,
+      reviewedWithBranch: passed.length - reviewedAlone,
+      withoutReview: new Set(finished.map((move) => String(move.task_id)).filter((id) => !everPassed.has(id))).size,
+    };
   }
 
   private taskRuns(window: InsightWindow, repo: string | undefined): TaskRuns {

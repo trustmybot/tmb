@@ -118,7 +118,7 @@ describe("the Quality section's failed remote checks", () => {
     expect(quality(DAY, DAY).remoteFailures).toEqual({
       passedReview: { count: 1, total: 3, interval: { low: expect.any(Number), high: expect.any(Number) } },
       endings: [{ ending: "open", failed: 2, passedReview: 0 }, { ending: "fixed", failed: 1, passedReview: 1 }],
-      tasks: { failedAfter: { count: 0, total: 0, interval: null }, withoutReview: 0 },
+      tasks: { failedAfter: { count: 0, total: 3, interval: { low: 0, high: expect.any(Number) } }, reviewedAlone: 0, reviewedWithBranch: 3, withoutReview: 0 },
     });
   });
 
@@ -150,15 +150,56 @@ describe("the Quality section's failed remote checks", () => {
     expect(quality(DAY, DAY).remoteFailures.tasks.failedAfter).toMatchObject({ count: 0, total: 1 });
   });
 
-  test("a finished task with no review of its own is left out and counted once, though its branch was reviewed", () => {
-    const { feature, tasks } = store.backdated(ended(1), () => branch(1, ["aaa", "bbb", "ccc"]));
+  test("a task reviewed alone, two reviewed with their branch and one no review covers each land in their figure", () => {
+    const { feature, tasks: [alone, , , uncovered], pullRequest } = store.backdated(ended(1), () => branch(1, ["aaa", "bbb", "ccc", "ddd"]));
+    store.backdated(ended(2), () => store.appendReview(REVIEWER, { taskId: alone, commitSha: "own", verdict: "pass" }));
     review(feature, "ccc", "pass", ended(2));
+    fail(pullRequest, "lint", "bbb", ended(3));
+    expect(quality(DAY, DAY).remoteFailures.tasks).toEqual({ failedAfter: { count: 2, total: 3, interval: { low: expect.any(Number), high: expect.any(Number) } }, reviewedAlone: 1, reviewedWithBranch: 2, withoutReview: 1 });
+    expect(quality(DAY, DAY, "shop").remoteFailures.tasks).toMatchObject({ failedAfter: { total: 0 }, withoutReview: 0 });
+    store.backdated(ended(4), () => store.appendReview(REVIEWER, { taskId: uncovered, commitSha: "own", verdict: "pass" }));
+    expect(quality(DAY, DAY).remoteFailures.tasks).toMatchObject({ failedAfter: { count: 2, total: 4 }, reviewedAlone: 2, reviewedWithBranch: 2, withoutReview: 0 });
+  });
+
+  test("a branch review counts in the period it passed in, and a later failed one before the failure takes its tasks out", () => {
+    const { feature, tasks, pullRequest } = store.backdated(ended(1), () => branch(1, ["aaa", "bbb"]));
+    review(feature, "bbb", "pass", ended(2));
+    review(feature, "aaa", "fail", ended(3));
+    const check = fail(pullRequest, "lint", "bbb", ended(4));
+    expect(quality(DAY, DAY).remoteFailures.tasks).toMatchObject({ failedAfter: { count: 1, total: 2 }, reviewedAlone: 0, reviewedWithBranch: 2 });
+    store.backdated("2099-01-05T00:00:00Z", () => store.updateTask(PLANNER, tasks[1]!, { state: "in_progress", move: { cause: "failed_check", causeRef: check } }));
+    expect(quality(DAY, DAY).remoteFailures.tasks.failedAfter).toMatchObject({ count: 1, total: 2 });
+    expect(quality("2099-01-02", "2099-01-05").remoteFailures.tasks).toMatchObject({ failedAfter: { total: 0 }, reviewedWithBranch: 0, withoutReview: 0 });
+  });
+
+  test("a branch review of a merge of the base branch covers the tasks folded before it, and keeps covering one that went back to work", () => {
+    const { feature, issueId, tasks: [task] } = store.backdated(ended(1), () => branch(1, ["aaa"]));
+    store.updateFeature(PLANNER, feature, { baseMergedCommit: "base2" }, { from: "aaa", to: "merge", how: "merge" });
+    const later = store.appendTask(PLANNER, { issueId, title: "Later", featureId: feature, state: "in_progress", repo: "tools" });
+    store.backdated(ended(3), () => store.updateTask(PLANNER, later, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: "bbb" }));
+    review(feature, "merge", "pass", ended(4));
+    store.backdated(ended(5), () => store.updateTask(PLANNER, task!, { state: "in_progress", move: { cause: "failed_check", causeRef: null } }));
+    expect(quality(DAY, DAY).remoteFailures.tasks).toMatchObject({ failedAfter: { count: 1, total: 1 }, reviewedWithBranch: 1, withoutReview: 1 });
+  });
+
+  test("a review of a branch reopened after its merge covers the new round's tasks, not the merged round's", () => {
+    const { feature, issueId } = store.backdated(ended(1), () => branch(1, ["aaa"]));
+    store.updateFeature(PLANNER, feature, { state: "open" }, { from: "aaa", to: "base2", how: "moved_to_base", reopened_from: "merged" });
+    const next = store.appendTask(PLANNER, { issueId, title: "Next round", featureId: feature, state: "in_progress", repo: "tools" });
+    store.backdated(ended(2), () => store.updateTask(PLANNER, next, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: "bbb" }));
+    review(feature, "bbb", "pass", ended(3));
+    expect(quality(DAY, DAY).remoteFailures.tasks).toMatchObject({ failedAfter: { total: 1 }, reviewedWithBranch: 1, withoutReview: 1 });
+  });
+
+  test("a finished task that only failed reviews cover, or whose branch was reviewed at a commit the record does not place, is left out and counted once", () => {
+    const { feature, tasks } = store.backdated(ended(1), () => branch(1, ["aaa", "bbb", "ccc"]));
+    review(feature, "ccc", "fail", ended(2));
+    review(feature, "unknown", "pass", ended(2));
     store.backdated(ended(2), () => {
-      store.appendReview(REVIEWER, { taskId: tasks[0], commitSha: "own", verdict: "fail" });
       store.updateTask(PLANNER, tasks[1]!, { state: "in_progress", move: { cause: "human_feedback", causeRef: null } });
       store.updateTask(PLANNER, tasks[1]!, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: "ddd" });
     });
-    expect(quality(DAY, DAY).remoteFailures.tasks).toEqual({ failedAfter: { count: 0, total: 0, interval: null }, withoutReview: 2 });
+    expect(quality(DAY, DAY).remoteFailures.tasks).toEqual({ failedAfter: { count: 0, total: 0, interval: null }, reviewedAlone: 0, reviewedWithBranch: 0, withoutReview: 3 });
     expect(quality("2098-01-01", "2098-12-31").remoteFailures.tasks.withoutReview).toBe(0);
   });
 
