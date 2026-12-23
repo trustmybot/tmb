@@ -4,8 +4,7 @@
 // record's events show them. The
 // planner is told at its session start and before its next turn, only when there is something new,
 // and each change once: the record keeps the newest event it was told of.
-import { ABANDONED, type Actor, attributionOf, type FailedCheck, type RecordKind, type StoredEvent, type Store } from "../record/index.ts";
-import { readSettings } from "../workspace/index.ts";
+import { ABANDONED, type Actor, type FailedCheck, type RecordKind, type StoredEvent, type Store } from "../record/index.ts";
 
 export const OUTSIDE_CHANGES_HEADING = "## Issues and pull requests changed outside this chat";
 /** The most changes listed one by one; the rest are counted. */
@@ -99,7 +98,7 @@ function pullRequestNamed(store: Store, pullRequestId: string): string {
 function pullRequestCommentLine(store: Store, event: StoredEvent, pullRequestId: string): string {
   const { data } = event;
   const what = event.type === "created" ? `comment added: ${quoted(data.body)}` : "body" in data ? `comment edited: ${quoted(data.body)}` : "comment changed";
-  return `- ${pullRequestNamed(store, pullRequestId)}: ${what}, by ${commentWriter(store, event)} at ${event.at} (comment ${event.recordId}; pull request ${pullRequestId})${unsignedNote(store, event)}`;
+  return `- ${pullRequestNamed(store, pullRequestId)}: ${what}, by ${commentWriter(store, event)} at ${event.at} (comment ${event.recordId}; pull request ${pullRequestId})`;
 }
 
 /** Whether a pull request's event sets its checks to a finished run, on a pull request of a feature branch or a task. */
@@ -162,20 +161,6 @@ function checksLine(store: Store, event: StoredEvent): string {
   return `- ${pullRequestNamed(store, event.recordId)}: ${result}, read by tmb's syncer at ${event.at}${howToList}`;
 }
 
-/**
- * A few words for a new issue or comment the syncer brought in that the project's account wrote with
- * no attribution line, so the planner can sign its own; empty for any other event.
- */
-function unsignedNote(store: Store, event: StoredEvent): string {
-  const { recordKind, actor } = event;
-  if (event.type !== "created" || actor.kind !== "tmb" || actor.source !== "syncer" || (recordKind !== "issue" && recordKind !== "comment")) return "";
-  const row = store.mirror.rowOf(recordKind, event.recordId);
-  const author = recordKind === "comment" ? row?.remote_author : actor.remote;
-  const account = readSettings(store).account?.toLowerCase();
-  if (row === null || attributionOf(row) !== null || account === undefined || typeof author !== "string" || author.toLowerCase() !== account) return "";
-  return "; your account's post with no attribution line";
-}
-
 /** One change as a line: the issue, or the pull request a comment is on, what changed, who and when. */
 function changeLine(store: Store, event: StoredEvent): string {
   if (event.recordKind === "pull_request") return checksLine(store, event);
@@ -193,7 +178,7 @@ function changeLine(store: Store, event: StoredEvent): string {
   else what = "a note or decision changed";
   const title = store.getIssue(issueId)?.title;
   const writer = event.recordKind === "comment" ? commentWriter(store, event) : who(event.actor);
-  return `- ${issueId}${title === undefined ? "" : ` ${quoted(title)}`}: ${what}, by ${writer} at ${event.at}${unsignedNote(store, event)}`;
+  return `- ${issueId}${title === undefined ? "" : ` ${quoted(title)}`}: ${what}, by ${writer} at ${event.at}`;
 }
 
 /**

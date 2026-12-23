@@ -1,5 +1,5 @@
 // The attribution line on a post the syncer folds: stored apart from the text for the project's own
-// account only, told to the planner when missing, and read back by issue_get. On made-up answers.
+// account only and read back by issue_get. On made-up answers.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readSettings, type Store, takeOutsideChanges } from "../../../src/engine/index.ts";
 import { OPERATIONS } from "../../../src/engine/tools/handlers/index.ts";
@@ -103,30 +103,19 @@ describe("the same words anywhere else", () => {
   });
 });
 
-describe("the planner's outside changes", () => {
-  const told = () => withStore((store) => takeOutsideChanges(store)).split("\n").filter((line) => line.startsWith("- "));
-  const UNSIGNED = "your account's post with no attribution line";
-
-  test("name a new issue or comment by the account that has no line", () => {
+describe("a post with neither line", () => {
+  test("is stored byte for byte with no author, and nothing is said about it", () => {
     set("account", "octocat");
     withStore((store) => takeOutsideChanges(store));
-    fold(posted("Goal", "Note", ""));
-    const lines = told();
-    expect(lines.find((line) => line.includes("recorded"))).toContain(UNSIGNED);
-    expect(lines.find((line) => line.includes('comment added: "Note"') || line.includes('added: "Note"'))).toContain(UNSIGNED);
-  });
-
-  test("say nothing of it for a signed post or another account's", () => {
-    set("account", "octocat");
-    withStore((store) => takeOutsideChanges(store));
-    fold(posted(`Goal\n\n${HUMAN}`, `Note\n\n${PLANNER}`, ""));
-    expect(told().filter((line) => line.includes("Mirror the remote") && !line.includes("pull request")).join("\n")).not.toContain(UNSIGNED);
-    set("account", "someone-else");
-    const later = changes();
-    later.issues = [{ ...later.issues[0]!, remoteId: "I9", number: 9, url: "https://github.com/trustmybot/tmb/issues/9" }];
-    later.comments = [];
-    later.pullRequests = [];
-    fold(later);
-    expect(told().join("\n")).not.toContain(UNSIGNED);
+    fold(posted("Goal  \r\n\r\n", "Note\n\n", ""));
+    withStore((store) => {
+      expect(held(store).issue).toMatchObject({ body: "Goal  \r\n\r\n", decided_by: null, agent_family: null });
+      expect(held(store).comment).toMatchObject({ body: "Note\n\n", decided_by: null, agent_family: null });
+      expect(get(store).issue).not.toHaveProperty("author");
+      expect(get(store).comments[0]).not.toHaveProperty("author");
+      const told = takeOutsideChanges(store);
+      expect(told).toContain("Note");
+      expect(told).not.toContain("attribution");
+    });
   });
 });
