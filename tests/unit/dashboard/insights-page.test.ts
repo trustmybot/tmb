@@ -1710,7 +1710,7 @@ describe("summary", () => {
 describe("summary of three periods or more", () => {
   const held = (value: number | null, basis: number) => ({ value, basis, interval: null });
   const passRate: SummaryValue = {
-    key: "firstCheckRate", name: "First-time pass rate", unit: "rate", better: "higher", basis: { one: "task", many: "tasks", few: "few tasks" },
+    key: "firstCheckRate", name: "First-time pass rate", unit: "rate", better: "higher", basis: { one: "task", many: "tasks", few: "too few to compare" },
     period: held(0.75, 20), series: null, notMeasured: 0, baseline: held(0.4, 12), change: { kind: "no_clear_difference" }, amount: null,
     later: [{ ...held(0.8, 30), change: { kind: "change", amount: 40, scale: "points", direction: "up", word: "better" } }, { ...held(null, 0), change: { kind: "too_few", before: 12, after: 0 } }],
   };
@@ -1719,10 +1719,10 @@ describe("summary of three periods or more", () => {
   test("a tile and the table hold every period by its number, each with its change from Period 1", () => {
     const m = summary.summaryTiles(read);
     const text = textOf(renderToStaticMarkup(createElement(SummaryTiles, { tiles: m.tiles })), " ").replace(/\s+/g, " ");
-    for (const words of ["Period 1: 40% on 12 tasks", "Period 3: 80% on 30 tasks +40 pp better", "Period 4: No data on 0 tasks, few tasks no clear difference"]) expect(text).toContain(words);
+    for (const words of ["Period 1: 40% on 12 tasks", "Period 3: 80% on 30 tasks +40 pp better", "Period 4: No data on 0 tasks, too few to compare no clear difference"]) expect(text).toContain(words);
     expect(m.subtitle).toStartWith("Period 2, then Period 3, Period 4, each with its change from Period 1");
     expect(m.table.columns.slice(5)).toEqual(["Period 1", "Period 1 rests on", "Period 2 change", "Period 3", "Period 3 rests on", "Period 3 change", "Period 4", "Period 4 rests on", "Period 4 change"]);
-    expect(m.table.rows[0].slice(5)).toEqual(["40%", "12 tasks", "no clear difference", "80%", "30 tasks", "+40 pp better", "No data", "0 tasks", "no clear difference"]);
+    expect(m.table.rows[0].slice(5)).toEqual(["40%", "12 tasks", "no clear difference", "80%", "30 tasks", "+40 pp better", "No data", "0 tasks", "too few to compare"]);
   });
 });
 
