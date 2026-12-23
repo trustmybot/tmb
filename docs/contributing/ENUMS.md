@@ -478,8 +478,8 @@ Schema enforces via `CHECK`.
 | Value | Meaning |
 |---|---|
 | `calls` | A call |
-| `instantiates` | A construction of an object of a class |
-| `references` | A name or a member read as a value, not called. A member read on no proof is kept unresolved, with no target |
+| `instantiates` | A construction of an object of a class, or a class's own `extends` |
+| `references` | A name or a member read as a value, not called. A member read on no proof is kept unresolved, with no target, when a function, method or class of the repo has its name and the member is not known to hold data; otherwise it makes no edge |
 | `imports` | An import |
 | `sources` | A shell script reads in another script |
 | `runs` | Code runs a script in a process of its own |
