@@ -29,6 +29,9 @@ function setup(pages: Record<string, string> = PAGES, at = "2026-12-21T17:17:00.
       if (page instanceof Error) throw page;
       return page;
     },
+    fetchArchived: async (url) => {
+      throw new Error(`the daily read asked the archive for ${url}`);
+    },
     now: () => new Date(time),
     out: (l) => out.push(l),
     err: (l) => err.push(l),
@@ -42,7 +45,8 @@ describe("the command line", () => {
     expect(parseArgs(["f.json"])).toEqual({ file: "f.json", check: false, accept: new Set() });
     expect(parseArgs(["f.json", "--accept", "ecb", "--accept", "google"])).toEqual({ file: "f.json", check: false, accept: new Set(["ecb", "google"]) });
     expect(parseArgs(["--check", "f.json"])).toEqual({ file: "f.json", check: true, accept: new Set() });
-    for (const bad of [[], ["f.json", "--accept"], ["f.json", "--accept", "meta"], ["--check"], ["a.json", "b.json"], ["f.json", "--force"]]) {
+    expect(parseArgs(["f.json", "--history-since", "2026-11-01"])).toEqual({ file: "f.json", check: false, accept: new Set(), historySince: "2026-11-01" });
+    for (const bad of [[], ["f.json", "--accept"], ["f.json", "--accept", "meta"], ["--check"], ["a.json", "b.json"], ["f.json", "--force"], ["f.json", "--history-since"], ["f.json", "--history-since", "2026-02-30"], ["f.json", "--history-since", "20261101"], ["f.json", "--history-since", "2026-11-01", "--accept", "openai"], ["--check", "f.json", "--history-since", "2026-11-01"]]) {
       expect(typeof parseArgs(bad)).toBe("string");
     }
   });

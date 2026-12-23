@@ -1,11 +1,25 @@
-// A record for a test of a module above the engine, so the test imports no engine source
+// A record for a test: openRecord for a module above the engine, so the test imports no engine source
 // (.dependency-cruiser.json, unit-tests-of-<module>). The empty record is made once per test process
 // and copied for each test: a copy takes a few milliseconds, a new record about 40 times as long.
 import type { Database } from "bun:sqlite";
-import { cpSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { EXTRACTOR_VERSION, graphDbPath, openGraphDb, openProjectStore, projectDbPath, type Store, writeSetting } from "../../src/engine/index.ts";
+import {
+  emptySyncRow,
+  EXTRACTOR_VERSION,
+  graphDbPath,
+  openGraphDb,
+  openProjectStore,
+  projectDbPath,
+  readSettings,
+  type Settings,
+  type Store,
+  tiedProgram,
+  writeSetting,
+  type SyncRow,
+} from "../../src/engine/index.ts";
+import { madeOnce } from "./made-once.ts";
 
 type SettingName = Parameters<typeof writeSetting>[2];
 
@@ -17,6 +31,12 @@ export type TestRecord = {
   store: Store;
   /** Stores a setting as the Human does. */
   set(name: SettingName, value: unknown): void;
+  /** Every setting as the engine reads it. */
+  settings(): Settings;
+  /** The program that last wired the project, null when none did. */
+  tied(): ReturnType<typeof tiedProgram>;
+  /** Stores a remote's sync row for `list`, empty but for `fields`. */
+  putSyncRow(remote: string, list: string, fields?: Partial<SyncRow>): void;
   /** Where the code graph of `repo`, or of the project's one repo, is kept. */
   graphFile(repo?: string): string;
   /** That graph open for hand-made rows, made empty when it is not there; the caller closes it. */
@@ -27,21 +47,28 @@ export type TestRecord = {
   close(): void;
 };
 
-/** The empty record's folder, under the run's state folder (isolate-state.ts), which the run removes. */
-let template: string | undefined;
-
 function open(dir: string, create: boolean): Store {
   const opened = openProjectStore(dir, { create });
   if (!opened.ok) throw opened.error;
   return opened.store;
 }
 
+/** The project folder that holds the empty record, closed, so its database file is the whole record. */
 function emptyRecord(): string {
-  if (template === undefined || !Bun.file(projectDbPath(template)).size) {
-    template = mkdtempSync(path.join(process.env.TMB_STATE_DIR ?? tmpdir(), "record-template-"));
-    open(template, true).close();
-  }
-  return template;
+  return madeOnce("empty record", (folder) => open(folder, true).close()).folder;
+}
+
+/** Puts a copy of the empty record at `dbPath`, unless a file is there. */
+export function copyEmptyRecord(dbPath: string): void {
+  if (existsSync(dbPath)) return;
+  mkdirSync(path.dirname(dbPath), { recursive: true });
+  cpSync(projectDbPath(emptyRecord()), dbPath);
+}
+
+/** openProjectStore with `create`, for a test whose subject is not the new record: a folder with none starts from a copy of the empty one. */
+export function openCopiedProjectStore(projectDir: string): ReturnType<typeof openProjectStore> {
+  copyEmptyRecord(projectDbPath(projectDir));
+  return openProjectStore(projectDir, { create: true });
 }
 
 /**
@@ -60,6 +87,9 @@ export function openRecord(settings: Partial<Record<SettingName, unknown>> = {},
     path: projectDbPath(dir),
     store,
     set,
+    settings: () => readSettings(store),
+    tied: () => tiedProgram(store),
+    putSyncRow: (remote, list, fields = {}) => store.mirror.putSyncRow({ ...emptySyncRow(remote, list), ...fields }),
     graphFile: (repo) => graphDbPath(dir, repo),
     openGraph: (repo) => openGraphDb(dir, repo),
     builtAt: (commit, repo) => {
@@ -75,4 +105,10 @@ export function openRecord(settings: Partial<Record<SettingName, unknown>> = {},
       if (at === undefined) rmSync(dir, { recursive: true, force: true });
     },
   };
+}
+
+/** The record the folder already holds, for reading what a command left; throws when there is none, as it makes none. */
+export function existingRecord(dir: string): TestRecord {
+  if (!existsSync(projectDbPath(dir))) throw new Error(`no record in ${dir}`);
+  return openRecord({}, dir);
 }

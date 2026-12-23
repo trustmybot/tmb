@@ -50,6 +50,12 @@ export function updaterOptions(version: string, compiled: boolean, env: NodeJS.P
   };
 }
 
+/** What tells one installed file from the next at `file`; null when none is there. */
+export function stampOf(file: string): string | null {
+  const stat = statSync(file, { throwIfNoEntry: false });
+  return stat ? `${stat.mtimeMs}:${stat.size}:${stat.ino}` : null;
+}
+
 /**
  * The version of the tmb installed at `file`, as it reports it; null when it cannot say. An answer
  * is asked again only when the file changes; a failure, at the next call.
@@ -65,9 +71,8 @@ export function installedVersionOf(file: string): string | null {
  * read) is not kept, so one slow or failed run never stands for the file.
  */
 function askInstalled<T>(cache: Map<string, { stamp: string; version: T }>, file: string, args: string[], read: (stdout: string) => T | null): T | null {
-  const stat = statSync(file, { throwIfNoEntry: false });
-  if (!stat) return null;
-  const stamp = `${stat.mtimeMs}:${stat.size}:${stat.ino}`;
+  const stamp = stampOf(file);
+  if (stamp === null) return null;
   const known = cache.get(file);
   if (known && known.stamp === stamp) return known.version;
   // Asked as a handed-over call, so the installed tmb answers for itself and hands nothing over.

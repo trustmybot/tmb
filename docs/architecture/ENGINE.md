@@ -29,7 +29,7 @@ Everything before [Containment](#containment) is the design. Containment is deta
 
 **In a folder with no tmb project, host events and the tool server act as if tmb were not installed.** A folder has a project when the project folder tmb resolves for it, from a subfolder, a linked worktree or a repo in a workspace too, holds a record file, or `.tmb/config.toml` without its database, or when its repo's project is in another folder. In any other folder each host event gets the host's own answer for nothing to say, and the tool server starts, lists no tool and sends no instructions. Neither writes a file or asks a remote.
 
-- **Example.** The Human runs `tmb init` while a session is open there. The session sees tmb's tools once it reconnects the tool server or restarts.
+- **Example.** The Human runs `tmb init` while a session is open there. The session sees tmb's tools once the host restarts.
 - **Edge case.** The record file is damaged. tmb looks for the file and does not open it, so the folder still has a project, and the session start and each tool call say what is wrong.
 
 tmb has no slash commands: each action is a terminal command or a tool the planner calls.

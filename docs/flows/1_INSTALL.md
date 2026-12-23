@@ -140,10 +140,7 @@ flowchart TD
     D -- yes --> E["Keep it"]
     E --> F["Installed at a session's end, or by the update command"]
     F --> G["Every tmb call runs the installed build at once: host events, git's push hook, a command the Human types, the dashboard"]
-    G --> I{"A running session's next tool call, with none of its own calls still running?"}
-    I -- no --> H["Waits for that call to end"]
-    H --> I
-    I -- yes --> J["Its tool server moves to the new build and says so"]
+    G --> J["A running session's next tool call runs on the new build and says so; a call already running ends on the old one"]
     J --> K["The next open of the record upgrades it"]
     K --> M["Next session start: init's wiring is redone; the host reads the new files at the following session"]
 ```
@@ -178,18 +175,26 @@ flowchart TD
 
 **After an install, every running session moves to the installed build at its next tool call, and every command typed runs it at once. Open tasks and their runs never hold a build,** whether in progress, with a live run, this session's or another's.
 
-Every tmb call there runs the installed build from the moment it is installed: Host events, git's push hook, `tmb dashboard`, a command the Human types. Only a session's tool server stays on the build it started with until its next tool call, then moves by itself, says so in one line and keeps its conversation. The one thing that delays the move is a call of the session's own that is still running: the server never swaps its engine under an unanswered call. A call the Human cancels no longer counts. The record's schema moves forward with the newest build, and a build that meets a record newer than it reads moves on the same way. tmb never closes or drops a task, nor ends a run, because of an update.
+Every tmb call there runs the installed build from the moment it is installed: Host events, git's push hook, `tmb dashboard`, a command the Human types. Only a session's tool server started before the install, and it has two parts. The engine serves the tools. The front holds the host's connection and passes each message to the engine. Both move while the host runs, and the conversation is kept:
+
+| Part | When it moves | What still needs a restart of the host |
+|---|---|---|
+| Engine | At the session's next tool call, which runs on the new build and says so in one line | A move that failed |
+| Front | Once the session has moved its engine and no call is running: its process is replaced by the installed build, on the same connection | Windows, where a running process cannot be replaced; a front from a build that could not yet replace itself |
+
+A front that stays passes messages on as before: the session has the new build's tools, and gets what changed in the front when its host is next restarted. A call that is still running when the update lands ends on the engine it started on, and the calls after it run on the new one. The old engine ends with its last call. The record's schema moves forward with the newest build. tmb never closes or drops a task, nor ends a run, because of an update.
 
 - **Example 1.** A worker has a task in progress and a live run, and `tmb update` installs a newer build. `tmb --version` in the project shows the update at once. At the worker's next tool call its tool server moves to the new build and says so.
-- **Example 2.** `tmb update` names each session still on an old build, with its folder, title and start time; several in one folder are counted in one line. The reason is that it moves at its next tool call, or the reason the session recorded: a call of its own is still running, or a move failed. `tmb doctor` shows the same reason; the reason clears once the session moves.
+- **Example 2.** `tmb update` names each session still on an old build, with its folder, title and start time; several in one folder are counted in one line. The reason is that it moves at its next tool call, or that a move failed. It names the same way each session whose front stays: it keeps working, gets the rest of the new build when its host is next restarted, and needs nothing from the Human. `tmb doctor` shows the same reasons; each clears once the session moves or ends.
 - **Example 3.** The Human quits every session and starts one again. A task is still in progress and its worker run has no end. The new session's tool server starts on the installed build, as does every call. tmb leaves the task and its run as they are.
 - **Example 4.** A session's tool call runs git, as `task_close` does when it pushes. git's pre-push hook calls the installed build.
-- **Edge case 1.** The move fails. The session keeps its build and gives the host’s instructions for reconnecting the tool server.
+- **Example 5.** A subagent's `task_close` is running its checks when the update lands. The session's other calls move to the new build at once and write.
+- **Edge case 1.** The installed build cannot be started, does not answer its opening exchange or does not say its version. The old engine keeps serving, and when a move failed the session says why and to restart the host, in the host's own words.
 - **Edge case 2.** Several sessions run in one project. Each moves at its own next tool call.
-- **Edge case 3.** The installed build cannot be started or does not answer its opening exchange. The old engine keeps serving and the session is told how to restart the tool server.
-- **Edge case 4.** A newer build reshapes the record while an old engine has it open. Every write checks the record's schema version under the write lock, in its own transaction: the old engine writes nothing and refuses with the newer-record wording and "call the tool again". The session moves to the installed build at its next tool call, so the same call then succeeds. A session that cannot move adds how to reconnect to the refusal. The session's listener ends at its next check, without looping.
-- **Edge case 5.** The host speaks MCP 2026-07-28: it opens with `server/discover`, not `initialize`. The session moves the same way, also after the engine refused its `server/discover`: the front then asks the engine for its version itself. An open `subscriptions/listen` does not delay the move: the new engine takes it over, and the host is told there that the tool list changed.
-- **Edge case 6.** The session cannot move: a tool call names no protocol version and the host sent no `initialize`, the engine does not say which version it runs, or a move failed. It keeps its build, and `tmb update` and `tmb doctor` show why and how to reconnect, not that it moves at its next tool call, until it moves. Every refused tool call also says how to reconnect.
+- **Edge case 3.** A newer build reshapes the record while an old engine still runs a call. Every write checks the record's schema version under the write lock, in its own transaction, so the old engine writes nothing. The front runs that call once more on the new build by itself, and the host sees one answer, which says that it ran twice: a `task_close` runs its checks again. A call that had already changed something outside the record that a second run would repeat, such as a feedback report it sent, is not run again: its refusal says so. The session's listener ends at its next check, without looping.
+- **Edge case 4.** The host speaks MCP 2026-07-28: it opens with `server/discover`, not `initialize`. The session moves the same way, also after the engine refused its `server/discover`: the front then asks the engine for its version itself. An open `subscriptions/listen` holds neither move: the new engine takes it over, and the host is told there that the tool list changed.
+- **Edge case 5.** The session cannot move: a tool call names no protocol version and the host sent no `initialize`, the engine does not say which version it runs, or a move failed. It keeps its build, and `tmb update` and `tmb doctor` show why and to restart the host, not that it moves at its next tool call, until it moves. Every refused tool call also says to restart the host.
+- **Edge case 6.** The installed build cannot take a front over, as after a move back to an older build. The front asks it first, and stays when it does not say yes.
 
 ### The record follows the program
 
@@ -295,6 +300,6 @@ flowchart TD
 | `task_start` is refused: no branching strategy | None is set yet | Ask the planner to set the one it recommends, or set `branching_strategy` in `.tmb/config.toml` |
 | Session start says the push gate is off in a repo | The repo's pre-push hook is another tool's, or the record names none of the folder's repos | `tmb init --add-push-gate`; or `tmb init` again in the project folder |
 | Host files are still an older version's | No session has started in the project since the update | The next session start refreshes them |
-| A session stays on an old build | It has not made its next tool call yet, or the move failed | `tmb update` says which and why; reconnect the tool server as the session says (`/mcp`, then Reconnect on tmb) |
+| A session stays on an old build | It has not made its next tool call yet, or the move failed | `tmb update` says which and why; if the move failed, restart the host (in Claude Code: restart Claude) |
 | A Homebrew install on macOS does not run | The build is not notarized | Use the installer script |
 | A tmb check fails by itself | It looks like tmb's own bug | `tmb feedback` drafts a report |

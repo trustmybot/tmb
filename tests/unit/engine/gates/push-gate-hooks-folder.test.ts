@@ -82,3 +82,13 @@ describe("installPushGates in a workspace", () => {
     expect(again).toEqual(Object.keys(REPOS).map((name) => `git's pre-push hook ${hookOf(name)} already runs the push gate.`));
   });
 });
+
+describe("PUSH_GATE_NOT_WRITTEN", () => {
+  test("recognises the line it builds, with its folder and reason, and no other push gate line", () => {
+    const line = PUSH_GATE_NOT_WRITTEN.line("/work/web", "ENOTDIR: not a directory (open)");
+    expect(line).toBe("git's pre-push hook could not be written in /work/web (ENOTDIR: not a directory (open)), so the push gate there is off or still runs an older hook.");
+    expect(PUSH_GATE_NOT_WRITTEN.parse(line)).toEqual({ dir: "/work/web", reason: "ENOTDIR: not a directory (open)" });
+    expect(PUSH_GATE_NOT_WRITTEN.parse("git's pre-push hook /work/web/.git/hooks/pre-push already runs the push gate.")).toBeNull();
+    expect(PUSH_GATE_NOT_WRITTEN.parse("Wrote git's pre-push hook /work/web/.git/hooks/pre-push: every push from this project asks tmb first.")).toBeNull();
+  });
+});

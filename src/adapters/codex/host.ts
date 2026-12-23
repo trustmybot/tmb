@@ -8,7 +8,7 @@ export const HOST_NAME = "Codex";
 /** The program the Human runs to start Codex. */
 export const HOST_COMMAND = "codex";
 /** Codex starts a project's tool servers when a session starts, so a new session picks up a moved one. */
-export const RECONNECT_TOOL_SERVER = "quit Codex and start it again in this folder";
+export const RESTART_HOST = "quit Codex and start it again in this folder";
 
 /** tmb's key among Codex's tool servers. */
 export const SERVER_KEY = "tmb";

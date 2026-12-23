@@ -4,10 +4,11 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { writeSetting } from "../../../../../src/engine/index.ts";
 import { type Actor, pageFailedCheckWork, type PassesAround, type Store } from "../../../../../src/engine/record/index.ts";
 import { type FailedCheckList, HandlerError, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { TaskHistory } from "../../../../../src/engine/tools/handlers/trail.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -25,7 +26,7 @@ let issueId: string;
 
 beforeEach(() => {
   dir = mkdtempSync(path.join(tmpdir(), "tmb-failed-check-list-"));
-  const opened = openProjectStore(dir, { create: true });
+  const opened = openCopiedProjectStore(dir);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   issueId = store.createIssue(PLANNER, { title: "The goal" });

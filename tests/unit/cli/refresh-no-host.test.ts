@@ -4,17 +4,15 @@ import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
-import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
 import { refreshProject } from "../../../src/cli/updates/refresh.ts";
-import { openProjectStore, readSettings, tiedProgram, tieProgram } from "../../../src/engine/index.ts";
-import type { Actor } from "../../../src/engine/record/index.ts";
 import { git } from "../../lib/git.ts";
+import { openRecord } from "../../lib/record.ts";
+import { wireProject } from "../../lib/wired-project.ts";
+import { testHost } from "./doctor-host.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-const HUMAN: Actor = { kind: "human" };
 const COMMAND = ["/opt/bin/tmb"];
 
 let root: string;
@@ -40,24 +38,22 @@ afterEach(() => {
 });
 
 test("a wired project whose settings name no host is refreshed for the host its wiring names", () => {
-  claudeCode.setup(project, COMMAND);
-  const opened = openProjectStore(project, { create: false });
-  if (!opened.ok) throw new Error(opened.error.message);
+  const hosts = [testHost(), testHost("codex", "Codex")];
+  hosts[0]!.setup(project, COMMAND);
+  const wired = openRecord({}, project);
   try {
-    tieProgram(opened.store, HUMAN, { program: "tmb", version: "1.0.0", command: COMMAND });
-    const settings = readSettings(opened.store);
-    expect(settings.host_roles).toBeNull();
+    wireProject(wired, { program: "tmb", version: "1.0.0", command: COMMAND });
+    expect(wired.settings().host_roles).toBeNull();
   } finally {
-    opened.store.close();
+    wired.close();
   }
-  const line = refreshProject({ projectDir: project, program: { name: "tmb", version: "1.1.0" }, tmbCommand: COMMAND, adapters: HOST_ADAPTERS });
+  const line = refreshProject({ projectDir: project, program: { name: "tmb", version: "1.1.0" }, tmbCommand: COMMAND, adapters: hosts });
   expect(line).toStartWith("tmb refreshed this project's host files from tmb 1.0.0 to 1.1.0:");
   expect(line).toContain("Claude Code reads them");
-  const after = openProjectStore(project, { create: false });
-  if (!after.ok) throw new Error(after.error.message);
+  const after = openRecord({}, project);
   try {
-    expect(tiedProgram(after.store)?.version).toBe("1.1.0");
+    expect(after.tied()?.version).toBe("1.1.0");
   } finally {
-    after.store.close();
+    after.close();
   }
 });

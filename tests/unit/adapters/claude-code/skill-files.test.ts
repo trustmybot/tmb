@@ -357,3 +357,15 @@ describe("skill files", () => {
     expect(() => skillFiles.write(project, [{ ...OTHER, name: "../escape" }])).toThrow(/skill name/);
   });
 });
+
+describe("the project skills the adapter reads", () => {
+  test("are where it writes tmb's own, and it knows its mark", () => {
+    const file = adapter.projectSkills.skillFile(project, "tidy-css");
+    expect(file).toBe(adapter.parts.skillFiles.filePath(project, "tidy-css"));
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, `---\n${MARKERS.current}\nname: tidy-css\n---\n`);
+    expect(adapter.projectSkills.isTmbSkill(file)).toBe(true);
+    writeFileSync(file, "---\nname: tidy-css\n---\n");
+    expect(adapter.projectSkills.isTmbSkill(file)).toBe(false);
+  });
+});

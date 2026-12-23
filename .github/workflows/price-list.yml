@@ -18,6 +18,10 @@ on:
         type: choice
         options: [none, anthropic, openai, google, openrouter, ecb]
         default: none
+      history_since:
+        description: Give prices an earlier start from archived copies of the price pages taken since this date (YYYY-MM-DD)
+        type: string
+        default: ""
 
 permissions:
   contents: write
@@ -57,6 +61,13 @@ jobs:
             fi
             git init -b prices "$RUNNER_TEMP/prices"
           fi
+      - name: Read the archived pages
+        id: history
+        if: inputs.history_since != ''
+        continue-on-error: true
+        env:
+          HISTORY_SINCE: ${{ inputs.history_since }}
+        run: bun scripts/price-list/index.ts "$RUNNER_TEMP/prices/prices.json" --history-since "$HISTORY_SINCE"
       - name: Read the sources
         id: update
         continue-on-error: true
@@ -87,7 +98,7 @@ jobs:
           git commit -q -m "Prices of $(date -u +%Y-%m-%d)"
           git push "https://x-access-token:${TOKEN}@github.com/${REPO}.git" HEAD:refs/heads/prices
       - name: Fail when a source failed
-        if: steps.update.outcome == 'failure'
+        if: steps.update.outcome == 'failure' || steps.history.outcome == 'failure'
         run: |
-          echo "At least one source failed; see the step 'Read the sources'."
+          echo "At least one source failed; see the steps 'Read the archived pages' and 'Read the sources'."
           exit 1

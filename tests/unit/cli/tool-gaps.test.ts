@@ -8,13 +8,13 @@ import { graphChecks } from "../../../src/cli/commands/doctor/state-checks.ts";
 import type { DoctorEnv } from "../../../src/cli/commands/doctor/types.ts";
 import { GraphCommand } from "../../../src/cli/commands/index.ts";
 import { warnedLanguages } from "../../../src/cli/commands/code-languages.ts";
+import { IndexCommand } from "../../../src/cli/commands/index-code.ts";
 import { runToolsCommand } from "../../../src/cli/commands/tools.ts";
-import { indexProject, openProjectStore, readSettings, writeSetting } from "../../../src/engine/index.ts";
-import { BASE_LAYER, EXTRACTOR_VERSION, openGraphDb } from "../../../src/engine/graph/index.ts";
 import { restoreEnv } from "../../lib/env.ts";
 import { git } from "../../lib/git.ts";
 import { machineWithoutTools, MOSTLY_RUST } from "../../lib/no-tools.ts";
 import { commitFiles, RECORD_IGNORE } from "../../lib/project.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -22,6 +22,7 @@ let scratch: string;
 let project: string;
 let bin: string;
 let state: string;
+let record: TestRecord;
 
 beforeEach(async () => {
   scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-cli-gaps-")));
@@ -30,20 +31,20 @@ beforeEach(async () => {
   mkdirSync(project);
   git(project, "init", "-q", "-b", "main");
   commitFiles(project, { ".gitignore": RECORD_IGNORE, ...MOSTLY_RUST });
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw opened.error;
-  try {
-    writeSetting(opened.store, { kind: "human" }, "base_branch", "main");
-    await indexProject(project, opened.store, { rebuild: false });
-  } finally {
-    opened.store.close();
-  }
+  record = openRecord({ base_branch: "main" }, project);
+  await build();
 });
 
 afterEach(() => {
+  record.close();
   restoreEnv();
   rmSync(scratch, { recursive: true, force: true });
 });
+
+/** Builds the code graph of the project's main, as `tmb index` does. */
+async function build(): Promise<void> {
+  expect(await new IndexCommand({ output: sink().output, cwd: () => project }).run([])).toBe(0);
+}
 
 function sink() {
   const lines = { out: [] as string[], err: [] as string[] };
@@ -52,13 +53,7 @@ function sink() {
 
 /** Doctor's code graph check, which reads only the program's name, the PATH and the state folder of its environment. */
 function doctor() {
-  const opened = openProjectStore(project, { create: false });
-  if (!opened.ok) throw opened.error;
-  try {
-    return graphChecks({ program: { name: "tmb", channel: "stable" }, path: bin, stateDir: state } as DoctorEnv, project, readSettings(opened.store));
-  } finally {
-    opened.store.close();
-  }
+  return graphChecks({ program: { name: "tmb", channel: "stable" }, path: bin, stateDir: state } as DoctorEnv, project, record.settings());
 }
 const install = () => ({ places: { searchPath: bin, stateDir: state, program: "tmb" } });
 const tools = async (...args: string[]) => {
@@ -68,9 +63,9 @@ const tools = async (...args: string[]) => {
 
 /** The base layer as a newer reader left it, behind its base branch. */
 function writtenByNewerReader(): void {
-  const db = openGraphDb(project);
+  const db = record.openGraph();
   try {
-    db.run("UPDATE layers SET extractor = ? WHERE layer = ?", [EXTRACTOR_VERSION + 1, BASE_LAYER]);
+    db.run("UPDATE layers SET extractor = extractor + 1 WHERE layer = 'base'");
   } finally {
     db.close();
   }
@@ -146,13 +141,7 @@ describe("the languages init names a missing tool of", () => {
 describe("a TypeScript compiler nothing can run", () => {
   beforeEach(async () => {
     commitFiles(project, Object.fromEntries(Array.from({ length: 4 }, (_, n) => [`web/t${n}.ts`, `export const t${n} = ${n};\n`])));
-    const opened = openProjectStore(project, { create: false });
-    if (!opened.ok) throw opened.error;
-    try {
-      await indexProject(project, opened.store, { rebuild: false });
-    } finally {
-      opened.store.close();
-    }
+    await build();
   });
 
   test("tools says so with the fix, listing and installing, until a runtime is there", async () => {

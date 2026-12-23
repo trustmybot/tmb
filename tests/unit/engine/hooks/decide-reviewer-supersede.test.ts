@@ -1,9 +1,10 @@
 // A reviewer's new start on a feature branch or task stops its host's earlier open reviewer runs there:
 // their agents are gone, and while several are open no stop there could end any of them.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { decide, openProjectStore } from "../../../../src/engine/index.ts";
+import { decide } from "../../../../src/engine/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { project, useDecideProject, event, createRecord } from "./decide-fixtures.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -16,7 +17,7 @@ const PLANNER = { kind: "agent", role: "planner", host: HOST } as const;
 const COST = [{ model: "claude-opus-5-5", inputTokens: 5, outputTokens: 6, cacheReadTokens: 7, cacheWriteTokens: 8 }];
 
 function withStore<T>(use: (store: Store) => T): T {
-  const opened = openProjectStore(project, { create: true });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   try {
     return use(opened.store);

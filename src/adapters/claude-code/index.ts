@@ -1,19 +1,20 @@
 // The Claude Code adapter: one class over small collaborators, each owning one of the host's files
 // or formats. Its names, paths and caps are in host.ts.
 import path from "node:path";
-import { type ActivityTarget, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerHostModels, releaseFromGit, type SkillEvaluator, SKILLS, type SubagentRole, type TeamFilesHost, TMB_EVENT_TYPES } from "../../engine/index.ts";
+import { type ActivityTarget, type ModelAdvice, type ModelUsage, type ProjectSkillHost, projectSubagentRoles, registerHostModels, releaseFromGit, type SkillEvaluator, SKILLS, type SubagentRole, type TeamFilesHost, TMB_EVENT_TYPES, type EndedUsage } from "../../engine/index.ts";
 import { detectProgram, keepHostOutOfGit, keptRecordLine, listed, releaseHostFromGit, setUpRecord, shown } from "../common/index.ts";
 import type { AskHuman, HookRun, HostAdapter, HostDetection, HostFileConflict, HostGitTargets, HostLimits, SessionListenerHooks, SessionTextLimit } from "../host-adapter.ts";
 import { lastActivityOf } from "./activity.ts";
 import { askUserQuestion, inSession } from "./ask-user-question.ts";
 import { HookTranslator } from "./hook.ts";
-import { FILES, HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, RECONNECT_TOOL_SERVER, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
+import { FILES, HOOK_TEXT_CAP, HOST_COMMAND, HOST_ID, HOST_NAME, RESTART_HOST, SESSION_TEXT_BUDGET, WRITE_MARKERS } from "./host.ts";
 import { claudeCodeModels } from "./models.ts";
 import { isTmbFile, RoleFiles } from "./role-files.ts";
 import { type HookName, SettingsFile } from "./settings.ts";
 import { SkillFiles } from "./skill-files.ts";
 import { PluginEval } from "./skill-eval.ts";
 import { ToolServer } from "./tool-server.ts";
+import { splitsOf } from "./splits.ts";
 import { subagentTranscriptFile, usageOfTranscriptFile } from "./usage.ts";
 import { WorktreeLinks } from "./worktree-links.ts";
 
@@ -66,7 +67,7 @@ export class ClaudeCodeAdapter implements HostAdapter {
   readonly id = HOST_ID;
   readonly name = HOST_NAME;
   readonly command = HOST_COMMAND;
-  readonly reconnectToolServer = RECONNECT_TOOL_SERVER;
+  readonly restartHost = RESTART_HOST;
   readonly limits: HostLimits = {
     canDenyToolCall: true,
     modelPerRole: true,
@@ -245,6 +246,10 @@ export class ClaudeCodeAdapter implements HostAdapter {
 
   readUsage(transcriptFile: string | undefined): ModelUsage[] | null {
     return usageOfTranscriptFile(transcriptFile);
+  }
+
+  splitsOf(waiting: readonly EndedUsage[], split: readonly EndedUsage[]): Map<string, ModelUsage[]> {
+    return splitsOf(waiting, split);
   }
 
   /** The last write of the subagent's own transcript, or of any of the session's. */

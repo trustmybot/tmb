@@ -3,10 +3,11 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { PERMISSIONS, DEFAULT_ROLES, effectivePermissions, FIXED_HUMAN_PERMISSIONS, HandlerError, isHumanStep, mayTake, OPERATIONS, openProjectStore, requirePermission, roleChangeRefusal } from "../../../../src/engine/index.ts";
+import { PERMISSIONS, DEFAULT_ROLES, effectivePermissions, FIXED_HUMAN_PERMISSIONS, HandlerError, isHumanStep, mayTake, OPERATIONS, requirePermission, roleChangeRefusal } from "../../../../src/engine/index.ts";
 import { settingsSetPermissions } from "../../../../src/engine/tools/handlers/settings.ts";
 import { type Actor, isShippedRole, SHIPPED_ROLES, type Store } from "../../../../src/engine/record/index.ts";
 import { isShippedRole as gatesIsShippedRole } from "../../../../src/engine/gates/index.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -152,7 +153,7 @@ describe("a project's grants and revokes", () => {
   let store: Store;
   beforeEach(() => {
     scratch = mkdtempSync(path.join(tmpdir(), "tmb-roles-"));
-    const opened = openProjectStore(scratch, { create: true });
+    const opened = openCopiedProjectStore(scratch);
     if (!opened.ok) throw opened.error;
     store = opened.store;
   });
@@ -242,7 +243,7 @@ describe("roles a project creates", () => {
   let store: Store;
   beforeEach(() => {
     scratch = mkdtempSync(path.join(tmpdir(), "tmb-created-roles-"));
-    const opened = openProjectStore(scratch, { create: true });
+    const opened = openCopiedProjectStore(scratch);
     if (!opened.ok) throw opened.error;
     store = opened.store;
   });

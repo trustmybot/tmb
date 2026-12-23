@@ -6,8 +6,10 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
-import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
+import { writeSetting } from "../../../../src/engine/index.ts";
 import { git } from "../../../lib/git.ts";
+import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -23,14 +25,8 @@ const sessions: ToolSession[] = [];
 
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-check-env-wiring-")));
-  git(project, "init", "-q", "-b", "main");
-  git(project, "config", "user.name", "t");
-  git(project, "config", "user.email", "t@example.com");
-  writeFileSync(path.join(project, ".gitignore"), ".tmb/\n");
-  writeFileSync(path.join(project, "README.md"), "hello\n");
-  git(project, "add", ".");
-  git(project, "commit", "-q", "-m", "first");
-  const opened = openProjectStore(project, { create: true });
+  gitRepo(project, { ".gitignore": ".tmb/\n", "README.md": "hello\n" }, "main", OWN_IDENTITY);
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   writeSetting(opened.store, { kind: "human" }, "base_branch", "main");
   writeSetting(opened.store, { kind: "human" }, "checks", [CHECK]);

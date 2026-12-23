@@ -32,7 +32,7 @@ export function newerRecordMessage(dbPath: string, version: number, writer: Shap
   return `${dbPath} has schema version ${version}, ${by}; this tmb (${tmbVersion}) reads up to version ${SCHEMA_VERSION}${remedy}`;
 }
 
-/** A write refused because a newer tmb reshaped the record after this store opened it. */
+/** A call refused because a newer tmb reshaped the record: at a write after this store opened it, or at the open. */
 export class NewerRecordError extends Error {
   override name = "NewerRecordError";
 }
@@ -46,6 +46,7 @@ export function assertRecordNotNewer(db: Database): void {
   const { user_version: version } = db.query("PRAGMA user_version").get() as { user_version: number };
   if (version <= SCHEMA_VERSION) return;
   throw new NewerRecordError(
-    `${newerRecordMessage(db.filename, version, readShapeWriter(db))}. Nothing was written. Call the tool again: the session moves to the installed build at its next tool call`,
+    // Only this write is refused: a call may have written before it, while the record was still this tmb's.
+    `${newerRecordMessage(db.filename, version, readShapeWriter(db))}. This write was refused; anything written before it stays`,
   );
 }

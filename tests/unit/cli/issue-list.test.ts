@@ -1,36 +1,29 @@
 // `tmb issue list` shows an issue's status, or its state when it has none.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { OPERATIONS, openProjectStore, type Store } from "../../../src/engine/index.ts";
+import type { Store } from "../../../src/engine/index.ts";
 import { IssueCommand } from "../../../src/cli/commands/issue.ts";
+import { git } from "../../lib/git.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const HUMAN = { kind: "human" } as const;
 
+let record: TestRecord;
 let dir: string;
 let store: Store;
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "tmb-issue-list-"));
-  const ran = spawnSync("git", ["init", "-q"], { cwd: dir, encoding: "utf8" });
-  if (ran.status !== 0) throw new Error(ran.stderr);
-  const opened = openProjectStore(dir, { create: true });
-  if (!opened.ok) throw opened.error;
-  store = opened.store;
+  record = openRecord();
+  ({ dir, store } = record);
+  git(dir, "init", "-q");
 });
 
-afterEach(() => {
-  store.close();
-  rmSync(dir, { recursive: true, force: true });
-});
+afterEach(() => record.close());
 
 const localIssue = (status?: string): string => {
-  const id = OPERATIONS.issue_create.run(store, HUMAN, { title: "Show me" }).id;
+  const id = store.createIssue(HUMAN, { title: "Show me" });
   if (status !== undefined) store.updateIssue(HUMAN, id, { status: status as never });
   return id;
 };

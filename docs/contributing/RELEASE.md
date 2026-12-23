@@ -97,6 +97,8 @@ Planned (trustmybot/tmb#260): a gate on GitHub that an rc must pass before it pu
 
 **An rc is tagged from `dev` only after the whole chain passes on a maintainer's own machine.** The maintainer runs it in the container, with a model login and the session steps: see [the whole chain in a container](https://github.com/trustmybot/tmb/blob/dev/tests/README.md#the-whole-chain-in-a-container). The run on GitHub comes after the local one, never in its place.
 
+`bun run test:hot-update` also runs on the maintainer's own machine, outside the container, on a release candidate only, never on a pull request or on `dev`: a real Claude Code session goes through an update that changes the record's schema ([agent runs](https://github.com/trustmybot/tmb/blob/dev/tests/agent-run/README.md)).
+
 - **Example 1.** The chain passes locally on a `dev` commit. The maintainer may tag that commit.
 - **Example 2.** An earlier tag's `chain` job was green on GitHub, but nobody ran the chain locally on this commit. No rc is tagged: the GitHub job runs only on a tag, and leaves out the model steps.
 - **Edge case.** A maintainer wants the model steps run on GitHub. `agent-run.yml` runs them, by hand only, and needs the `CLAUDE_CODE_OAUTH_TOKEN` secret. It does not replace the local run.

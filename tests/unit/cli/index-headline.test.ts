@@ -7,17 +7,16 @@
 // tools folder (tests/lib/pinned-tools.ts): code-graph's Rust core runs each language's tool itself,
 // so the test reads what the real tool answers. The first run downloads the compiler from the npm
 // registry into a cache in the temporary files; a later run copies it from there, offline.
-import { afterAll, beforeAll, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { IndexCommand, languageCountsLine } from "../../../src/cli/commands/index-code.ts";
-import * as graph from "../../../src/engine/graph/index.ts";
-import { graphDbPath, openProjectStore, writeSetting } from "../../../src/engine/index.ts";
-import { indexProject } from "../../../src/engine/workspace/fresh.ts";
 import { git } from "../../lib/git.ts";
 import { installPinnedTools } from "../../lib/pinned-tools.ts";
 import { commitFiles, RECORD_IGNORE } from "../../lib/project.ts";
+import { openRecord } from "../../lib/record.ts";
+import { spyOnBuildLayer } from "../../lib/spy-build.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -48,9 +47,7 @@ function projectOf(files: Record<string, string>): string {
   scratch.push(dir);
   git(dir, "init", "-q", "-b", "main");
   commitFiles(dir, { ".gitignore": RECORD_IGNORE, ...files });
-  const store = openProjectStore(dir, { create: true });
-  if (!store.ok) throw store.error;
-  store.store.close();
+  openRecord({}, dir).close();
   return dir;
 }
 
@@ -183,21 +180,16 @@ describe("tmb index and a repo with no commit", () => {
     const scratch = emptyFolder();
     repo(path.join(scratch, "api"), true);
     repo(path.join(scratch, "web"), false);
-    const opened = openProjectStore(scratch, { create: true });
-    if (!opened.ok) throw opened.error;
-    try {
-      writeSetting(opened.store, { kind: "human" }, "repos", { api: { base_branch: "main", checks: [] }, web: { base_branch: "main", checks: [] } });
-    } finally {
-      opened.store.close();
-    }
+    const record = openRecord({ repos: { api: { base_branch: "main", checks: [] }, web: { base_branch: "main", checks: [] } } }, scratch);
+    record.close();
 
     const first = await runIndex(scratch);
     expect(first.code).toBe(0);
     expect(first.err).toEqual([]);
     expect(first.out).toContainEqual(expect.stringMatching(/^Indexed api from main at /));
     expect(first.out).toContainEqual(expect.stringContaining("Skipped web: no commit yet"));
-    expect(existsSync(graphDbPath(scratch, "api"))).toBe(true);
-    expect(existsSync(graphDbPath(scratch, "web"))).toBe(false);
+    expect(existsSync(record.graphFile("api"))).toBe(true);
+    expect(existsSync(record.graphFile("web"))).toBe(false);
 
     const json = await runIndex(scratch, ["--json"]);
     expect(JSON.parse(json.out.join("\n"))).toContainEqual({ repo: "web", skipped: "no commit yet" });
@@ -214,13 +206,7 @@ describe("tmb index and a repo with no commit", () => {
   test("in a single-repo project with no commit, skips it with the reason and exits 0", async () => {
     const scratch = emptyFolder();
     repo(scratch, false);
-    const opened = openProjectStore(scratch, { create: true });
-    if (!opened.ok) throw opened.error;
-    try {
-      writeSetting(opened.store, { kind: "human" }, "base_branch", "main");
-    } finally {
-      opened.store.close();
-    }
+    openRecord({ base_branch: "main" }, scratch).close();
     const run = await runIndex(scratch);
     expect(run).toEqual({ code: 0, out: [expect.stringContaining("Skipped the project's repo: no commit yet")], err: [] });
   });
@@ -229,16 +215,12 @@ describe("tmb index and a repo with no commit", () => {
 describe("tmb index and a layer a newer reader wrote", () => {
   test("tmb index says it in one line and exits 0", async () => {
     const project = projectOf({ "main.ts": "export function hello() {}\n" });
-    const opened = openProjectStore(project, { create: false });
-    if (!opened.ok) throw opened.error;
-    try {
-      await indexProject(project, opened.store, { rebuild: false });
-    } finally {
-      opened.store.close();
-    }
-    const db = graph.openGraphDb(project);
-    db.query("UPDATE layers SET extractor = ?").run(graph.EXTRACTOR_VERSION + 1);
+    expect((await runIndex(project)).code).toBe(0);
+    const record = openRecord({}, project);
+    const db = record.openGraph();
+    db.query("UPDATE layers SET extractor = extractor + 1").run();
     db.close();
+    record.close();
     const out: string[] = [];
     const err: string[] = [];
     const context = { cwd: () => project, output: { out: (line: string) => out.push(line), err: (line: string) => err.push(line) } };
@@ -253,7 +235,7 @@ describe("tmb index and a layer a newer reader wrote", () => {
 describe("tmb index and installTools", () => {
   test("`tmb index` passes installTools: true", async () => {
     const project = projectOf({ "main.ts": "export function hello() {}\n" });
-    const spy = spyOn(graph, "buildLayer");
+    const spy = spyOnBuildLayer();
     try {
       expect((await runIndex(project)).code).toBe(0);
       expect(spy.mock.calls).toHaveLength(1);

@@ -7,9 +7,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { listTools } from "../../../../src/engine/tools/server.ts";
 import { graphScope } from "./code-graph-calls.ts";
-import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
+import { writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -36,7 +37,7 @@ beforeAll(() => {
   }
   git(project, "add", "-A");
   git(project, "commit", "-q", "-m", "first");
-  const opened = openProjectStore(project, { create: true });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");

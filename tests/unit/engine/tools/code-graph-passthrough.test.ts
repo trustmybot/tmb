@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { GraphSession } from "@trustmybot/code-graph/mcp";
 import { graphDbPath, openGraphDb, UNTRUSTED_NOTE } from "../../../../src/engine/graph/index.ts";
-import { defaultPermissions, openProjectStore, toolsOutOfReach, writeSetting } from "../../../../src/engine/index.ts";
+import { defaultPermissions, toolsOutOfReach, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store, TaskMove } from "../../../../src/engine/record/index.ts";
 import {
   CODE_GRAPH_TITLES,
@@ -27,6 +27,8 @@ import {
 } from "../../../../src/engine/tools/handlers/index.ts";
 import { listTools, ToolSession } from "../../../../src/engine/tools/server.ts";
 import { git } from "../../../lib/git.ts";
+import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -91,15 +93,12 @@ function servedListing(): ReturnType<typeof listTools> {
 
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-code-graph-passthrough-")));
-  git(project, "init", "-q", "-b", "main");
-  git(project, "config", "user.name", "t");
-  git(project, "config", "user.email", "t@example.com");
-  commit(project, {
+  gitRepo(project, {
     ".gitignore": ".tmb/\n",
     "src/pricing/discount.ts": "/** Discounts for loyal customers. */\nexport function applyDiscount(total: number, percent: number): number {\n  return total - (total * percent) / 100;\n}\n",
     "src/cart.ts": 'import { applyDiscount } from "./pricing/discount";\n\nexport function cartTotal(items: number[]): number {\n  return applyDiscount(items.reduce((a, b) => a + b, 0), 10);\n}\n',
-  });
-  const opened = openProjectStore(project, { create: true });
+  }, "main", OWN_IDENTITY);
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");

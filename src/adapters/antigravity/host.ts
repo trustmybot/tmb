@@ -9,7 +9,7 @@ export const HOST_NAME = "Antigravity";
 /** The program the Human runs to start Antigravity's command line. */
 export const HOST_COMMAND = "agy";
 /** agy starts a project's tool servers when a session starts, so a new session picks up a moved one. */
-export const RECONNECT_TOOL_SERVER = "quit agy and start it again in this folder";
+export const RESTART_HOST = "quit agy and start it again in this folder";
 
 /** tmb's key among the project's tool servers. */
 export const SERVER_KEY = "tmb";

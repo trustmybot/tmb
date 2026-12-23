@@ -12,10 +12,12 @@ import { assetName, type UpdateProgress } from "../../../src/cli/updates/release
 import { Updater } from "../../../src/cli/updates/updater.ts";
 import { updateLeftovers } from "../../../src/cli/commands/doctor/update-checks.ts";
 import type { DoctorEnv } from "../../../src/cli/commands/doctor/types.ts";
-import { version } from "../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
+
+/** The version this build is, as the commands under test name it. */
+const { version } = new Runtime({ main: "/src/main.ts", env: {}, stderr: { isTTY: false } } as unknown as ProcessPorts);
 
 let scratch: string;
 let server: ReturnType<typeof Bun.serve> | undefined;

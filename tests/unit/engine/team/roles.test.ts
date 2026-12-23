@@ -7,6 +7,7 @@ import { roleCreate, roleDelete } from "../../../../src/engine/tools/handlers/ro
 import { CAPABILITIES, createdSubagentRole, effectivePermissions, parseRoleFolder, readSettings, RULES_HEADING, SUBAGENT_ROLES, subagentRolesOf, withRoleModels, withRules, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, ROLES } from "../../../../src/engine/record/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
+import { copyEmptyRecord } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -90,6 +91,7 @@ describe("each role's own model", () => {
 
   test("each host's roles take that host's own pairs alone", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "tmb-role-models-"));
+    copyEmptyRecord(path.join(dir, "tmb.db"));
     const opened = openStore(path.join(dir, "tmb.db"), { create: true });
     if (!opened.ok) throw opened.error;
     try {
@@ -107,6 +109,7 @@ describe("each role's own model", () => {
 
   test("the project's roles carry the stored setting, a created role's too", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "tmb-role-models-"));
+    copyEmptyRecord(path.join(dir, "tmb.db"));
     const opened = openStore(path.join(dir, "tmb.db"), { create: true });
     if (!opened.ok) throw opened.error;
     try {
@@ -126,6 +129,7 @@ describe("each role's own model", () => {
 
   test("the project's roles carry their actions as the call-time gate reads them: defaults with the recorded grants and revokes", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "tmb-role-actions-"));
+    copyEmptyRecord(path.join(dir, "tmb.db"));
     const opened = openStore(path.join(dir, "tmb.db"), { create: true });
     if (!opened.ok) throw opened.error;
     try {
@@ -147,6 +151,7 @@ describe("each role's own model", () => {
 
   test("team_role_delete takes the deleted role's pair out of the setting, and leaves the others", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "tmb-role-models-"));
+    copyEmptyRecord(path.join(dir, "tmb.db"));
     const opened = openStore(path.join(dir, "tmb.db"), { create: true });
     if (!opened.ok) throw opened.error;
     try {

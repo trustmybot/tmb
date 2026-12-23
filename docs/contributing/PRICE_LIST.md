@@ -60,9 +60,9 @@ A price row. The fields marked key identify the price:
 | `currency` | yes | The currency the vendor prices in |
 | `amount` | | Per million tokens; `null` once the vendor no longer lists the price |
 | `valid_from` | | When it starts, in UTC |
-| `valid_from_basis` | | `published`: the vendor gave the date. `first_seen`: it did not, so this is when the job first saw the price |
-| `fetched_at` | | When the page was read |
-| `source` | | The page's link |
+| `valid_from_basis` | | `published`: the vendor gave the date. `first_seen`: it did not, so this is the earliest time the price was seen on the page, by the job or in an archived copy ([section 6](#6-an-earlier-start-from-archived-pages)) |
+| `fetched_at` | | When the page, or its archived copy, was read |
+| `source` | | The link of what was read: the page, or its archived copy |
 
 A published date without a time starts at 00:00 UTC.
 
@@ -82,7 +82,21 @@ A published date without a time starts at 00:00 UTC.
 - **Example 2.** `bun scripts/price-list/index.ts --check <file>` checks a file against the format.
 - **Edge case.** A weekend or a bank holiday has no new rates. Use the last day before it.
 
-## 6. A source that looks wrong changes nothing
+## 6. An earlier start, from archived pages
+
+**A price that did not change before the job's first read can start earlier, with an archived copy of the vendor's page as the evidence.** `bun scripts/price-list/index.ts <file> --history-since <YYYY-MM-DD>` reads the [Wayback Machine](https://web.archive.org)'s copies of the vendors' pages in [section 5](#5-the-daily-job) since that date, at most one a day, and only adds rows. To run it on the published file, start the workflow by hand with that date as `history_since`: it runs before the daily read.
+
+From the newest copy back, it stops at the first one that shows another amount or lacks the price. The row starts at the oldest copy that agreed.
+
+Anthropic's [HTML pricing page](https://platform.claude.com/docs/en/about-claude/pricing) is archived more often than its markdown page, so its copies are read too, up to one an hour, where they can take a price further back. Its first table shows standard prices only: a price it does not list is no evidence either way.
+
+- **Example.** Copies of December 1, 6 and 11 all list $4. One row is added, valid from the copy of December 1.
+- **Edge case 1.** The copy of December 1 lists $5 instead. The row starts at the copy of December 6.
+- **Edge case 2.** The job's reader cannot read a copy, such as one with an older layout. It is skipped, and the output says so.
+- **Edge case 3.** The archive does not answer for a copy. The search ends there and the run is red; a later run can reach further back.
+- **Edge case 4.** A price appeared after the job's first read. It keeps its start: the reads before did not list it.
+
+## 7. A source that looks wrong changes nothing
 
 **A page the job cannot read, or whose prices moved implausibly, changes nothing for that source, and the run is red.** The job never writes a guess.
 
@@ -97,7 +111,7 @@ A published date without a time starts at 00:00 UTC.
 - **Example 2.** A vendor really did retire many models. Check the page, then start the workflow by hand from the Actions tab with that vendor as `accept`.
 - **Edge case.** `accept` skips the limits above, never a page that cannot be read.
 
-## 7. What has no row
+## 8. What has no row
 
 **A price the pages do not state in a form that can be read exactly has no row.**
 

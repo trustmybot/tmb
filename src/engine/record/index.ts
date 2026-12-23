@@ -38,6 +38,8 @@ export {
   type PricesAdded,
   type PublishedPrice,
   type PublishedPrices,
+  type SplitReader,
+  type EndedUsage,
   emptySyncRow,
   type CheckRunEnd,
   type Doc,
@@ -109,7 +111,7 @@ export { type ProgramTie, recordProgramMove, tiedProgram, tieProgram } from "./p
 export { isPinKind, isPinList, type Pin, PIN_KINDS, PIN_LISTS, type PinKind, type PinList, type PinTarget, pinKey, pinRow, pinsByRepo, pinsIn, PINS_PER_LIST, type RepoPins, unpinRow } from "./pins.ts";
 export { isConsultant } from "./extensions.ts";
 export { DURATION_WINDOW_DAYS, type UsualDuration, windowStart } from "./run-durations.ts";
-export { mainModelOf, runCostOf, type UsagePart } from "./usage.ts";
+export { hasTokens, mainModelOf, runCostOf, type UsagePart } from "./usage.ts";
 export { type Amount, type AmountLine, amountOf, type MissingAmount, type PriceRow } from "./amounts.ts";
 export { issueWorkDone } from "./issue-work.ts";
 export { type RequiredOutcomes, requiredOutcomes } from "./required-outcomes.ts";

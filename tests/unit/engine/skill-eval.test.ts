@@ -6,8 +6,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { HandlerError, NO_EVALUATOR, OPERATIONS, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "../../../src/engine/tools/handlers/index.ts";
 import { DEFAULT_ROLES } from "../../../src/engine/gates/index.ts";
-import { openProjectStore } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
+import { openCopiedProjectStore } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -40,7 +40,7 @@ let store: Store;
 
 beforeEach(() => {
   project = mkdtempSync(path.join(tmpdir(), "tmb-skill-eval-"));
-  const opened = openProjectStore(project, { create: true });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
 });

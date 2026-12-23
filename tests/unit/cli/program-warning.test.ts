@@ -2,25 +2,25 @@
 // and a command typed with another program runs after one line naming the project's program.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
-import { HOST_ADAPTERS, type HostAdapter } from "../../../src/adapters/index.ts";
+import type { HostAdapter } from "../../../src/adapters/index.ts";
 import { CommandLine } from "../../../src/cli/dispatch/command-line.ts";
 import { otherProgramLine } from "../../../src/cli/dispatch/program-warning.ts";
 import type { CommandTable } from "../../../src/cli/dispatch/registry.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import { wiredProgram, wiredProgramAt } from "../../../src/cli/updates/wired-program.ts";
-import { openProjectStore, PROJECT_DIR_NAME, projectDbPath, readSettings, type Settings, tieProgram, writeSetting } from "../../../src/engine/index.ts";
-import { runStep, SCHEMA_STEPS } from "../../../src/engine/record/schema.ts";
-import type { Actor } from "../../../src/engine/record/index.ts";
+import type { Settings } from "../../../src/engine/index.ts";
 import { git } from "../../lib/git.ts";
+import { makeOlderRecord } from "../../lib/older-record.ts";
+import { openRecord } from "../../lib/record.ts";
+import { wireProject } from "../../lib/wired-project.ts";
+import { testHost } from "./doctor-host.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-const HUMAN: Actor = { kind: "human" };
 const DEV = "/opt/bin/tmb-dev";
 
 let root: string;
@@ -45,52 +45,47 @@ afterEach(() => {
   }
 });
 
-/** A project set up for Claude Code and wired with `command`; the record's newest program row names `recorded`. */
+/** A made-up host that reads the command `wire` wrote, standing for the project's one host. */
+const host = testHost();
+/** The folder a project's record and settings are in. */
+const tmbDir = () => path.join(project, ".tmb");
+
+/** A project set up for the host and wired with `command`; the record names the host, and its newest program row names `recorded`. */
 function wiredWith(command: string[] | null, recorded = "tmb"): void {
-  if (command !== null) claudeCode.setup(project, command);
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw new Error(opened.error.message);
+  if (command !== null) host.setup(project, command);
+  const record = openRecord({ host_roles: { "claude-code": "planner" } }, project);
   try {
-    writeSetting(opened.store, HUMAN, "host_roles", { "claude-code": "planner" });
-    tieProgram(opened.store, HUMAN, { program: recorded, version: "1.0.0", command: [`/opt/bin/${recorded}`] });
+    wireProject(record, { program: recorded, version: "1.0.0", command: [`/opt/bin/${recorded}`] });
   } finally {
-    opened.store.close();
+    record.close();
   }
 }
 
 function settingsOf(dir: string): Settings {
-  const opened = openProjectStore(dir, { create: false });
-  if (!opened.ok) throw new Error(opened.error.message);
+  const record = openRecord({}, dir);
   try {
-    return readSettings(opened.store);
+    return record.settings();
   } finally {
-    opened.store.close();
+    record.close();
   }
 }
 
+/** The entry the command line reads its wiring from: the project's .mcp.json, as Claude Code's adapter writes it. */
+function wireMcpJson(command: string[]): void {
+  const [program, ...args] = command;
+  writeFileSync(path.join(project, ".mcp.json"), JSON.stringify({ mcpServers: { tmb: { command: program, args: [...args, "mcp", "--host", "claude-code"] } } }));
+}
+
 describe("the program the wiring names", () => {
-  test("Claude Code's wired command is .mcp.json's entry without the tool server words", () => {
-    claudeCode.setup(project, ["/usr/bin/bun", "/src/cli/index.ts"]);
-    expect(claudeCode.wiredCommand(project)).toEqual(["/usr/bin/bun", "/src/cli/index.ts"]);
-  });
-
-  test("no entry, or a file that cannot be read, wires nothing", () => {
-    expect(claudeCode.wiredCommand(project)).toBeNull();
-    writeFileSync(path.join(project, ".mcp.json"), "{ not json");
-    expect(claudeCode.wiredCommand(project)).toBeNull();
-    writeFileSync(path.join(project, ".mcp.json"), JSON.stringify({ mcpServers: { tmb: { args: ["mcp"] } } }));
-    expect(claudeCode.wiredCommand(project)).toBeNull();
-  });
-
   test("the wiring names the program even when the record's newest row names another", () => {
     wiredWith([DEV], "tmb");
-    expect(wiredProgram(project, HOST_ADAPTERS, settingsOf(project))).toEqual({ program: "tmb-dev", command: [DEV] });
-    expect(wiredProgramAt(project, HOST_ADAPTERS)).toEqual({ program: "tmb-dev", command: [DEV] });
+    expect(wiredProgram(project, [host], settingsOf(project))).toEqual({ program: "tmb-dev", command: [DEV] });
+    expect(wiredProgramAt(project, [host])).toEqual({ program: "tmb-dev", command: [DEV] });
   });
 
   test("a first word that is no tmb program, as bun from source, reads as plain tmb", () => {
     wiredWith(["/usr/bin/bun", "/src/cli/index.ts"], "tmb-dev");
-    expect(wiredProgramAt(project, HOST_ADAPTERS)?.program).toBe("tmb");
+    expect(wiredProgramAt(project, [host])?.program).toBe("tmb");
   });
 
   test("the first host the settings name whose adapter reads a command wins: host, then host_roles", () => {
@@ -103,26 +98,28 @@ describe("the program the wiring names", () => {
 
   test("no wiring, or no record, is null", () => {
     wiredWith(null);
-    expect(wiredProgramAt(project, HOST_ADAPTERS)).toBeNull();
-    expect(wiredProgramAt(path.join(root, "none"), HOST_ADAPTERS)).toBeNull();
+    expect(wiredProgramAt(project, [host])).toBeNull();
+    expect(wiredProgramAt(path.join(root, "none"), [host])).toBeNull();
   });
 
   test("a wired folder with no project folder is null", () => {
-    claudeCode.setup(project, [DEV]);
-    rmSync(path.join(project, PROJECT_DIR_NAME), { recursive: true, force: true });
-    expect(wiredProgramAt(project, HOST_ADAPTERS)).toBeNull();
+    host.setup(project, [DEV]);
+    expect(existsSync(tmbDir())).toBe(false);
+    expect(wiredProgramAt(project, [host])).toBeNull();
   });
 
   test("an unparsable config.toml is null, never a throw", () => {
     wiredWith([DEV]);
-    writeFileSync(path.join(project, PROJECT_DIR_NAME, "config.toml"), "host = [not toml");
-    expect(wiredProgramAt(project, HOST_ADAPTERS)).toBeNull();
+    writeFileSync(path.join(tmbDir(), "config.toml"), "host = [not toml");
+    expect(wiredProgramAt(project, [host])).toBeNull();
   });
 
   test("reads config.toml alone: a record this tmb cannot open does not hide the wiring", () => {
     wiredWith([DEV]);
-    writeFileSync(projectDbPath(project), "not a database");
-    expect(wiredProgramAt(project, HOST_ADAPTERS)).toEqual({ program: "tmb-dev", command: [DEV] });
+    const record = openRecord({}, project);
+    record.close();
+    writeFileSync(record.path, "not a database");
+    expect(wiredProgramAt(project, [host])).toEqual({ program: "tmb-dev", command: [DEV] });
   });
 
   test("with no host setting, every adapter is asked in order and the first wired one wins", () => {
@@ -137,11 +134,9 @@ describe("the program the wiring names", () => {
   });
 
   test("a wired project whose settings name no host still reads its wiring", () => {
-    claudeCode.setup(project, [DEV]);
-    const opened = openProjectStore(project, { create: true });
-    if (!opened.ok) throw new Error(opened.error.message);
-    opened.store.close();
-    expect(wiredProgramAt(project, HOST_ADAPTERS)).toEqual({ program: "tmb-dev", command: [DEV] });
+    host.setup(project, [DEV]);
+    openRecord({}, project).close();
+    expect(wiredProgramAt(project, [host])).toEqual({ program: "tmb-dev", command: [DEV] });
   });
 });
 
@@ -174,45 +169,41 @@ describe("one line before a command typed with another program", () => {
   }
 
   test("a command in a project wired by another program runs after the line on stderr", async () => {
-    wiredWith([DEV]);
+    wireMcpJson([DEV]);
+    wiredWith(null);
     const result = await run("search", project);
     expect(result).toEqual({ stderr: "This project runs tmb-dev; you ran tmb. Use `tmb-dev search`, or `tmb init` to move the project to tmb.\n", ran: true, status: 0 });
   });
 
   test("tmb-local running in a project wired to tmb says the line (review 01M8QM7JHDQM63ZYTRBVNEPEDR)", async () => {
-    wiredWith(["/x/tmb"]);
+    wireMcpJson(["/x/tmb"]);
+    wiredWith(null);
     const result = await run("search", project, { TMB_UPDATE_FILE: "/x/tmb-local", TMB_NO_UPDATE: "1" });
     expect(result).toEqual({ stderr: "This project runs tmb; you ran tmb-local. Use `tmb search`, or `tmb-local init` to move the project to tmb-local.\n", ran: true, status: 0 });
   });
 
   test("doctor in a project whose record is at an older schema says the line and leaves the record unupgraded", async () => {
     // The reviewer's probe (review 01M8QENT8DEGKEQ9NPRGG4YSSP): a record one schema step behind, with no config.toml yet.
-    claudeCode.setup(project, [DEV]);
-    rmSync(path.join(project, PROJECT_DIR_NAME), { recursive: true, force: true });
-    mkdirSync(path.join(project, PROJECT_DIR_NAME));
-    const older = SCHEMA_STEPS.length - 1;
-    const made = new Database(projectDbPath(project), { create: true });
-    made.run("PRAGMA journal_mode = WAL");
-    for (const step of SCHEMA_STEPS.slice(0, older)) runStep(made, step);
-    made.run(`PRAGMA user_version = ${older}`);
-    made.close();
+    wireMcpJson([DEV]);
+    const older = makeOlderRecord(project);
     const result = await run("doctor", project);
     expect(result).toEqual({ stderr: "This project runs tmb-dev; you ran tmb. Use `tmb-dev doctor`, or `tmb init` to move the project to tmb.\n", ran: true, status: 0 });
-    const read = new Database(projectDbPath(project), { readonly: true });
+    const read = new Database(older.path, { readonly: true });
     try {
-      expect((read.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(older);
+      expect((read.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(older.version);
     } finally {
       read.close();
     }
   });
 
   test("the wiring's own calls, a project wired by this program, and a folder outside any project print no line", async () => {
-    wiredWith([DEV]);
+    wireMcpJson([DEV]);
+    wiredWith(null);
     for (const name of ["mcp", "hook"]) expect(await run(name, project)).toEqual({ stderr: "", ran: true, status: 0 });
     const outside = path.join(root, "outside");
     mkdirSync(outside);
     expect((await run("search", outside)).stderr).toBe("");
-    claudeCode.setup(project, ["/usr/bin/bun", "/src/cli/index.ts"]);
+    wireMcpJson(["/usr/bin/bun", "/src/cli/index.ts"]);
     expect((await run("search", project)).stderr).toBe("");
   });
 });

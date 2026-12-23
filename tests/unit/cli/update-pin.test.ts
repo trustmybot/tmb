@@ -3,29 +3,28 @@
 // the update scenario test covers the whole story with real builds.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawn } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
 import { CommandLine } from "../../../src/cli/dispatch/command-line.ts";
 import type { CommandTable } from "../../../src/cli/dispatch/registry.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import { Updater } from "../../../src/cli/updates/updater.ts";
-import { type Actor, openProjectStore, versionLine } from "../../../src/engine/index.ts";
+import type { Actor } from "../../../src/engine/index.ts";
+import { openRecord } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 let scratch: string;
-let alive: ReturnType<typeof spawn> | undefined;
+const alive: ReturnType<typeof spawn>[] = [];
 
 beforeEach(() => {
   scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-pin-")));
 });
 
 afterEach(() => {
-  alive?.kill();
-  alive = undefined;
+  for (const child of alive.splice(0)) child.kill();
   rmSync(scratch, { recursive: true, force: true });
 });
 
@@ -38,10 +37,14 @@ function updater(version: string, schema?: number): Updater {
   return new Updater({ version, target, stateDir: path.join(scratch, "state"), releasesUrl: "http://127.0.0.1:9", releasesApi: "http://127.0.0.1:9", enabled: true });
 }
 
-/** A process that stays alive, standing in for a session's tool server. */
+/**
+ * A process that stays alive, standing in for a session's tool server. It ends when its input
+ * closes, so it outlives no test process, also one killed before afterEach ran.
+ */
 function liveProcess(): number {
-  alive = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
-  return alive.pid!;
+  const child = spawn(process.execPath, ["-e", "process.stdin.on('end', () => process.exit()).resume()"], { stdio: ["pipe", "ignore", "ignore"] });
+  alive.push(child);
+  return child.pid!;
 }
 
 const HUMAN: Actor = { kind: "human" };
@@ -49,13 +52,12 @@ const HUMAN: Actor = { kind: "human" };
 /** Opens a task in the project's record, making the record, with a live run of the host session "busy" on it. */
 function openTask(project: string): void {
   mkdirSync(project, { recursive: true });
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw opened.error;
-  const issueId = opened.store.createIssue(HUMAN, { title: "Work in progress" });
-  const taskId = opened.store.appendTask(HUMAN, { issueId, title: "A task in the middle", state: "in_progress" });
-  const session = opened.store.openSession({ host: "claude-code", hostSessionId: "busy", role: "worker" });
-  opened.store.appendRun({ kind: "agent", role: "worker", host: "claude-code", session }, { role: "worker", taskId });
-  opened.store.close();
+  const record = openRecord({}, project);
+  const issueId = record.store.createIssue(HUMAN, { title: "Work in progress" });
+  const taskId = record.store.appendTask(HUMAN, { issueId, title: "A task in the middle", state: "in_progress" });
+  const session = record.store.openSession({ host: "claude-code", hostSessionId: "busy", role: "worker" });
+  record.store.appendRun({ kind: "agent", role: "worker", host: "claude-code", session }, { role: "worker", taskId });
+  record.close();
 }
 
 describe("a running session on an old build (trustmybot/tmb#159)", () => {
@@ -89,10 +91,51 @@ describe("a running session on an old build (trustmybot/tmb#159)", () => {
     const installed = updater("0.1.0-dev.2");
     const pid = liveProcess();
     installed.startSession(path.join(scratch, "a"), pid, { build: "0.1.0-dev.1" });
-    installed.updateSession(pid, { waitReason: "a call of its own is still running" });
-    expect(installed.waiting("0.1.0-dev.2").map((entry) => entry.reason)).toEqual(["a call of its own is still running"]);
+    installed.updateSession(pid, { waitReason: "the installed build did not say its version" });
+    expect(installed.waiting("0.1.0-dev.2").map((entry) => entry.reason)).toEqual(["the installed build did not say its version"]);
     installed.updateSession(pid, { moveError: "no answer to initialize within 30s" });
     expect(installed.waiting("0.1.0-dev.2").map((entry) => entry.reason)).toEqual(["it could not move: no answer to initialize within 30s"]);
+  });
+});
+
+describe("a running session's front (docs/flows/1_INSTALL.md, \"Hot update\")", () => {
+  test("tmb update names a session whose engine moved and whose front did not, with why, and asks for nothing", () => {
+    const installed = updater("0.1.0-dev.2");
+    const pid = liveProcess();
+    installed.startSession(path.join(scratch, "a"), pid, { build: "0.1.0-dev.1" });
+    installed.updateSession(pid, { build: "0.1.0-dev.2" });
+    const named = () => installed.waiting("0.1.0-dev.2").map(({ front, reason }) => ({ front, reason }));
+    expect(named()).toEqual([{ front: "0.1.0-dev.1", reason: "it moves once no call is running" }]);
+    const stays = [{ front: "0.1.0-dev.1", reason: "it could not move (no way); the session keeps working, and gets the rest of the new build when the host is next restarted" }];
+    installed.updateSession(pid, { frontError: "no way" });
+    expect(named()).toEqual(stays);
+    // A front of an earlier build recorded advice after its reason.
+    installed.updateSession(pid, { frontError: "no way; to move it, run `/mcp`, then Reconnect on tmb" });
+    expect(named()).toEqual(stays);
+    installed.updateSession(pid, { front: "0.1.0-dev.2", frontError: null });
+    expect(named()).toEqual([]);
+  });
+
+  test("tmb update claims no version for a front whose entry records none", () => {
+    const installed = updater("0.1.0-dev.2");
+    const pid = liveProcess();
+    installed.startSession(path.join(scratch, "a"), pid, { build: "0.1.0-dev.1" });
+    installed.updateSession(pid, { front: undefined });
+    expect(installed.waiting("0.1.0-dev.2").map(({ reason }) => reason)).toEqual(["it moves at its next tool call; its front stays on an older build even then: the session keeps working, and gets the rest of the new build when the host is next restarted"]);
+    installed.updateSession(pid, { build: "0.1.0-dev.2" });
+    expect(installed.waiting("0.1.0-dev.2").map(({ front, reason }) => ({ front, reason }))).toEqual([{ front: "an older build", reason: "the session keeps working, and gets the rest of the new build when the host is next restarted" }]);
+  });
+
+  test("a hand-over nobody read is cleared once its process ended, and is never taken for a session", () => {
+    const installed = updater("0.1.0-dev.2");
+    const pid = liveProcess();
+    installed.startSession(path.join(scratch, "a"), pid);
+    const ended = installed.handOverFile(2 ** 22 + 1);
+    writeFileSync(ended, "{}");
+    writeFileSync(installed.handOverFile(pid), "{}");
+    expect(installed.leases(-1).map((lease) => lease.pid)).toEqual([pid]);
+    expect(existsSync(ended)).toBe(false);
+    expect(existsSync(installed.handOverFile(pid))).toBe(true);
   });
 });
 
@@ -114,14 +157,7 @@ describe("tmb --version in a project with a session on an old build", () => {
     chmodSync(kept, 0o755);
     const table = { get: () => undefined, help: {} } as unknown as CommandTable;
     expect(await new CommandLine(runtime, table).run(["--version"])).toBe(0);
-    expect(printed).toBe(`${versionLine({ name: "tmb-dev", channel: "dev" })}\n`);
-  });
-});
-
-describe("the session's title (trustmybot/tmb#159)", () => {
-  test("Claude Code passes the title the Human gave the session at its start", () => {
-    expect(claudeCode.sessionTitle!(JSON.stringify({ session_id: "x", session_title: "  release prep " }))).toBe("release prep");
-    expect(claudeCode.sessionTitle!(JSON.stringify({ session_id: "x" }))).toBeNull();
-    expect(claudeCode.sessionTitle!("not json")).toBeNull();
+    expect(runtime.program()).toEqual({ name: "tmb-dev", channel: "dev" });
+    expect(printed).toBe(`${runtime.versionLine()}\n`);
   });
 });

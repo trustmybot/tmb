@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { baseBranchTip, featureDrop, featureList, featureStart, noBaseBranch } from "../../../../../src/engine/tools/handlers/index.ts";
 import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
-import { openProjectStore, type SettingName, writeSetting } from "../../../../../src/engine/index.ts";
+import { type SettingName, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 import {
@@ -23,6 +23,7 @@ import {
   startTask,
   tip,
 } from "./feature-branch-fixtures.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -75,7 +76,7 @@ describe("feature_start", () => {
   });
 
   test("refuses a project with no base branch set, and the worker and the reviewer", () => {
-    const fresh = openProjectStore(mkdtempSync(path.join(scratch, "fresh-")), { create: true });
+    const fresh = openCopiedProjectStore(mkdtempSync(path.join(scratch, "fresh-")));
     if (!fresh.ok) throw fresh.error;
     try {
       const error = refusal(() => featureStart(fresh.store, PLANNER, { name: FEATURE }, context()));
@@ -134,7 +135,7 @@ describe("feature_start in a repo with no commit (trustmybot/tmb#464)", () => {
     const dir = mkdtempSync(path.join(scratch, "no-commit-"));
     git(dir, "init", "-q", "-b", "main");
     writeFileSync(path.join(dir, "a.ts"), "export const a = 1;\n");
-    const opened = openProjectStore(dir, { create: true });
+    const opened = openCopiedProjectStore(dir);
     if (!opened.ok) throw opened.error;
     try {
       for (const [key, value] of Object.entries(settings)) writeSetting(opened.store, HUMAN, key as SettingName, value);
@@ -168,7 +169,7 @@ describe("feature_start in a repo with no commit (trustmybot/tmb#464)", () => {
     }
     git(path.join(dir, "api"), "add", ".");
     git(path.join(dir, "api"), "commit", "-q", "-m", "first");
-    const opened = openProjectStore(dir, { create: true });
+    const opened = openCopiedProjectStore(dir);
     if (!opened.ok) throw opened.error;
     try {
       writeSetting(opened.store, HUMAN, "repos", { api: { base_branch: "main", checks: [] }, web: { base_branch: "main", checks: [] } });

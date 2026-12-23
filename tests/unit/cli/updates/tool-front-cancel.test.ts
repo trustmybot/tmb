@@ -1,5 +1,5 @@
-// A tool call the host cancels no longer holds the session on its build, and a session that stays
-// records why (docs/flows/1_INSTALL.md, "Hot update"). The engines are a
+// A tool call never holds the session on its build, whether it still runs or the host cancelled it,
+// and none is recorded as a reason to wait (docs/flows/1_INSTALL.md, "Hot update"). The engines are a
 // stand-in that never answers a call to `stall`, as tmb's engine never answers a cancelled call.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
@@ -38,7 +38,7 @@ function session() {
     onVersion: () => {},
     onWait: (reason) => waits.push(reason),
     onMoveFailed: () => {},
-    reconnect: "restart it",
+    restartHost: "restart it",
     program: "tmb",
     input,
     output,
@@ -72,7 +72,7 @@ function session() {
 const texts = (answer: Answer) => (answer.result?.content ?? []).map((item) => item.text);
 
 describe("a cancelled tool call", () => {
-  test("no longer holds the session: the next call moves it to the installed build", async () => {
+  test("does not hold the session: the next call moves it to the installed build", async () => {
     const host = session();
     await host.open();
     await host.stall(2);
@@ -84,30 +84,29 @@ describe("a cancelled tool call", () => {
     await host.close();
   });
 
-  test("a call still running, not cancelled, keeps the session and says why", async () => {
+  test("a call still running, not cancelled, does not hold it either", async () => {
     const host = session();
     await host.open();
     await host.stall(2);
     host.install();
     const next = await host.call(3, "echo");
-    expect(texts(next)).toEqual([OWN]);
-    expect(host.waits).toEqual(["a call of its own is still running"]);
+    expect(texts(next)).toEqual([INSTALLED, `tmb moved this session from ${OWN} to ${INSTALLED}.`]);
+    expect(host.waits).toEqual([]);
     await host.close();
   });
 });
 
 describe("why a session waits", () => {
-  test("a call of its own still running is recorded once while it holds, and cleared when the session moves", async () => {
+  test("a call of its own still running is never the reason, before or after its cancel", async () => {
     const host = session();
     await host.open();
     await host.stall(2);
     host.install();
-    expect(texts(await host.call(3, "echo"))).toEqual([OWN]);
-    expect(texts(await host.call(4, "echo"))).toEqual([OWN]);
-    expect(host.waits).toEqual(["a call of its own is still running"]);
+    expect(texts(await host.call(3, "echo"))[0]).toBe(INSTALLED);
+    expect(texts(await host.call(4, "echo"))).toEqual([INSTALLED]);
     host.send({ method: "notifications/cancelled", params: { requestId: 2 } });
-    expect(texts(await host.call(5, "echo"))[0]).toBe(INSTALLED);
-    expect(host.waits).toEqual(["a call of its own is still running", null]);
+    expect(texts(await host.call(5, "echo"))).toEqual([INSTALLED]);
+    expect(host.waits).toEqual([]);
     await host.close();
   });
 });

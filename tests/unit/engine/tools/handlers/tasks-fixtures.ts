@@ -5,9 +5,11 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { featureStart, HandlerError, issueCreate, taskList, toolCatalog } from "../../../../../src/engine/tools/handlers/index.ts";
-import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
+import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 export const HUMAN: Actor = { kind: "human" };
 export const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };
@@ -22,15 +24,8 @@ export let issueId: string;
 export function useTaskProject(): void {
   beforeEach(() => {
     project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-tasks-")));
-    git(project, "init", "-q", "-b", "main");
-    // The close's rebase commits through tmb's own git calls, which a CI runner gives no global identity.
-    git(project, "config", "user.name", "t");
-    git(project, "config", "user.email", "t@example.com");
-    writeFileSync(path.join(project, ".gitignore"), ".tmb/\n");
-    writeFileSync(path.join(project, "README.md"), "hello\n");
-    git(project, "add", ".");
-    git(project, "commit", "-q", "-m", "first");
-    const opened = openProjectStore(project, { create: true });
+    gitRepo(project, { ".gitignore": ".tmb/\n", "README.md": "hello\n" }, "main", OWN_IDENTITY);
+    const opened = openCopiedProjectStore(project);
     if (!opened.ok) throw opened.error;
     store = opened.store;
     writeSetting(store, HUMAN, "base_branch", "main");

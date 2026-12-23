@@ -1,14 +1,12 @@
 // `tmb hook session-start` starts the day's price copy after its answer, on every host, from an installed
 // build only and never with TMB_NO_UPDATE=1. Every process is a stand-in: no network, no detached process.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { followPrices, HookCommand, type SessionStartSync } from "../../../src/cli/commands/hook.ts";
 import type { HostAdapter } from "../../../src/adapters/host-adapter.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
-import { openProjectStore } from "../../../src/engine/index.ts";
 import { openSplitSession } from "../../lib/prices.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -17,22 +15,21 @@ const INSTALLED = "/$bunfs/root/tmb";
 const SOURCE = "/opt/tmb/src/cli/index.ts";
 const COPY = ["/opt/tmb/bin/tmb", "sync", "prices"];
 const savedProjectDir = process.env.CLAUDE_PROJECT_DIR;
+let record: TestRecord;
 let project: string;
 
 beforeEach(() => {
   delete process.env.CLAUDE_PROJECT_DIR;
   // Not a git repo, so no listener starts and each spawn is the copy's.
-  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-hook-prices-")));
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw opened.error;
-  openSplitSession(opened.store, "a");
-  opened.store.close();
+  record = openRecord();
+  project = record.dir;
+  openSplitSession(record.store, "a");
 });
 
 afterEach(() => {
   if (savedProjectDir === undefined) delete process.env.CLAUDE_PROJECT_DIR;
   else process.env.CLAUDE_PROJECT_DIR = savedProjectDir;
-  rmSync(project, { recursive: true, force: true });
+  record.close();
 });
 
 const noPoll: SessionStartSync = async () => ({ ended: () => true, outcomes: () => [], giveUp: () => false });

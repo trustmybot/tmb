@@ -8,8 +8,9 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { checkoutLeftAlone, tasksToCleanUp } from "../../../../../src/engine/tools/handlers/fold-checkout-cleanup.ts";
-import { openProjectStore, PLUGIN_IMPORT, writeSetting } from "../../../../../src/engine/index.ts";
+import { PLUGIN_IMPORT, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 const HUMAN: Actor = { kind: "human" };
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };
@@ -22,7 +23,7 @@ let unmigrated: string;
 
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-migrated-")));
-  const opened = openProjectStore(project, { create: true });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "repos", { [REPO]: { base_branch: "main" } });
@@ -54,7 +55,7 @@ describe("the checkout of a task migrated from the plugin", () => {
 
   test("with no imports row, no task is left alone for a migration", () => {
     const fresh = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-unmigrated-")));
-    const opened = openProjectStore(fresh, { create: true });
+    const opened = openCopiedProjectStore(fresh);
     if (!opened.ok) throw opened.error;
     try {
       writeSetting(opened.store, HUMAN, "repos", { [REPO]: { base_branch: "main" } });
