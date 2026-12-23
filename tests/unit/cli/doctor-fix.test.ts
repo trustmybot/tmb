@@ -22,6 +22,16 @@ describe("--fix", () => {
     expect(err.join("\n")).toContain("nothing was changed");
   });
 
+  test("the summary ends with the advice to run --fix only when run without it", async () => {
+    mkdirSync(path.join(stateDir, "builds", "1.1.0"), { recursive: true });
+    const plain = io(null);
+    await runDoctorCommand([], env(), plain.io);
+    expect(plain.out.join("\n")).toEndWith("Run `tmb doctor --fix` to apply the fixes it can do.");
+    const fixing = io(answering("n").ask);
+    await runDoctorCommand(["--fix"], env(), fixing.io);
+    expect(fixing.out.join("\n")).toMatch(/\d+ failures? and \d+ warnings?\.$/);
+  });
+
   test("several fixes requiring confirmation print one list, ask once, and apply all on y or none on n", async () => {
     const old = path.join(stateDir, "builds", "1.1.0");
     mkdirSync(old, { recursive: true });

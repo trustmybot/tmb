@@ -458,7 +458,7 @@ stateDiagram-v2
 ```
 
 - **It ends one of three ways.** Passed: every command passed. Failed, naming the command. Not run, with the reason.
-- **Edge case.** A check run killed with its session keeps its start and has no end, so it shows as a finding.
+- **Edge case.** A check run killed with its session keeps its start and has no end, so it shows as a finding until its task is done or abandoned, or a later check run of the task ends.
 
 ## 7. A gate decision is one answer of the gate
 
@@ -521,7 +521,7 @@ flowchart TD
     D --> G[Abandon the task with a reason]
 ```
 
-- **What is listed.** At a session start, and by the health check: runs past their role's threshold, check runs with a start and no end, and code tasks in progress with no run. A docs task has no run, because the planner writes it, so it is not listed. The planner is told in one line, and the health check lists them in full ([1_INSTALL.md](../flows/1_INSTALL.md)). The health check also lists each session with a start and no end, by its host's session id, role and host, unless its host shows it active in the last 30 minutes. At a session start, the line of a task in progress names the session its run is in.
+- **What is listed.** At a session start, and by the health check: runs past their role's threshold, check runs with a start and no end, and code tasks in progress with no run. A check run is left out once its task is done or abandoned, or a check run of the task that started later has ended. A docs task has no run, because the planner writes it, so it is not listed. The planner is told in one line, and the health check lists them in full ([1_INSTALL.md](../flows/1_INSTALL.md)). The health check also lists each session with a start and no end, by its host's session id, role and host, unless its host shows it active in the last 30 minutes. At a session start, the line of a task in progress names the session its run is in.
 - **One rule for "never ended".** A run with a start and no end. The planner's list of stale runs holds every one of them.
 - **One rule for "may have stalled".** A run with no end that has run longer than its role's threshold. The threshold is the 75th percentile (p75) of how long the role's finished runs of the last 30 days took, read from the project's own record. Runs that ended stopped are left out, because many are closed days later. A run reopened after a stop counts from its reopening. A run under its threshold is running normally, and nothing names it as stuck.
 - **Each such run gets a judgment,** from when its host last saw its subagent do something ([ADAPTERS.md](ADAPTERS.md#when-an-agent-last-did-something)):
@@ -572,7 +572,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 | Question | Where the answer is |
 |---|---|
-| What is stuck? | `tmb doctor`: runs past their role's usual time, sessions and check runs with a start and no end, and code tasks in progress with no run |
+| What is stuck? | `tmb doctor`: runs past their role's usual time, sessions with a start and no end, check runs with a start and no end whose task is not done or abandoned and has no later check run that ended, and code tasks in progress with no run |
 | Why did the worker never start? | The gate decision for its start: the deny names the reason and what would be allowed |
 | Did the worker finish? | Its run's outcome: finished or stopped |
 | Why did the close fail? | The task's newest check run: each command and its result |

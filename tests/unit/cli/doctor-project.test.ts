@@ -252,6 +252,27 @@ describe("the project", () => {
     expect(work!.details!.some((line) => line.includes('"code nobody runs" is in progress and no agent run is on it'))).toBe(true);
   });
 
+  test("a check run with no end is named only while its task is open and no later check run of it ended", () => {
+    const open = withStore(project, (store) => {
+      const issue = store.createIssue(PLANNER, { title: "x" });
+      const at = (minute: number) => `2026-11-20T09:${minute}:00.000Z`;
+      const task = (state: "in_progress" | "done" | "abandoned") => store.appendTask(PLANNER, { issueId: issue, title: state, state });
+      const checkRun = (taskId: string, startedAt: string, endedAt?: string) => store.appendCheckRun(PLANNER, { taskId, commitSha: "a".repeat(40), startedAt, ...(endedAt === undefined ? {} : { endedAt, result: "pass" }) });
+      checkRun(task("done"), at(10));
+      checkRun(task("abandoned"), at(10));
+      const superseded = task("in_progress");
+      checkRun(superseded, at(10));
+      checkRun(superseded, at(20), at(21));
+      const current = task("in_progress");
+      checkRun(current, at(10), at(11));
+      const first = checkRun(current, at(20));
+      const second = checkRun(current, at(30));
+      return [[first, at(20)], [second, at(30)]].map(([id, startedAt]) => `check run ${id} (task ${current}) started ${startedAt} and has no end`);
+    });
+    const lines = withStore(project, (store) => unfinishedWork(store)).filter((line) => line.startsWith("check run"));
+    expect(lines).toEqual(open);
+  });
+
   test("a gate decision still pending after 10 minutes is named, not before", () => {
     const gate = withStore(project, (store) => {
       store.askGateDecision(PLANNER, "before-agent-start");

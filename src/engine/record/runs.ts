@@ -632,8 +632,16 @@ export class RunRepository {
     return rows.map(toCheckRun);
   }
 
-  /** Check runs that have a start and no end, oldest first. */
+  /** Check runs with a start and no end that still matter, oldest first: the task is not done or abandoned, and no check run of it that started later has ended. */
   unendedCheckRuns(): CheckRun[] {
-    return (this.log.db.query("SELECT * FROM check_runs WHERE ended_at IS NULL ORDER BY id").all() as CheckRunRow[]).map(toCheckRun);
+    const rows = this.log.db
+      .query(
+        `SELECT check_runs.* FROM check_runs JOIN tasks ON tasks.id = check_runs.task_id
+         WHERE check_runs.ended_at IS NULL AND tasks.state NOT IN ('done', 'abandoned')
+           AND NOT EXISTS (SELECT 1 FROM check_runs AS later WHERE later.task_id = check_runs.task_id AND later.ended_at IS NOT NULL AND later.started_at > check_runs.started_at)
+         ORDER BY check_runs.id`,
+      )
+      .all() as CheckRunRow[];
+    return rows.map(toCheckRun);
   }
 }
