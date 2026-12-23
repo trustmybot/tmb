@@ -201,6 +201,89 @@ describe("a remote milestone renamed onto a title another row holds", () => {
   });
 });
 
+describe("a title that steps aside is one no other milestone of the repo holds", () => {
+  test("a stand-in title already taken gets a counter, and a full pass still knows it for a stand-in", () => {
+    fold(remoteV1("MV1", 7));
+    const holder = milestoneRows()[0]!.id;
+    const planted = { ...remoteV1("MV2", 8), title: `v1 (stand-in ${shortId(holder)})` };
+    const second = { ...remoteV1("MV3", 9), title: `v1 (stand-in ${shortId(holder)} 2)` };
+    fold(planted, second);
+
+    const answer = [planted, second, remoteV1("MV4", 10)];
+    expect(fold(...answer)).toEqual({ created: 1, updated: 1, skipped: 0 });
+    expect(titleOf(holder)).toBe(`v1 (stand-in ${shortId(holder)} 3)`);
+    expectNothingNew(...answer);
+
+    withStore((store) => new Folder(store, ".").markGone("milestone", holder, "2026-11-29T00:00:00Z"));
+    expect(titleOf(holder)).toBe("v1 (gone)");
+    expectNothingNew(...answer);
+  });
+
+  test("a local row whose `(local)` titles are taken, the one with its short id too, gets a counter", () => {
+    withStore((store) => store.createIssue(HUMAN, { title: "Ship it", milestone: "v1" }));
+    const holder = localId();
+    const others = [remoteV1("MV1", 7), { ...remoteV1("MV2", 8), title: "v1 (local)" }, { ...remoteV1("MV3", 9), title: `v1 (local ${shortId(holder)})` }];
+    fold({ ...others[0]!, title: "v0" }, others[1]!, others[2]!);
+
+    fold(...others);
+    expect(titleOf(holder)).toBe(`v1 (local ${shortId(holder)} 2)`);
+    expectNothingNew(...others);
+  });
+
+  test("a gone row whose `(gone)` titles are taken, the one with its short id too, gets a counter", () => {
+    fold(remoteV1("MV1", 7));
+    const holder = milestoneRows()[0]!.id;
+    withStore((store) => new Folder(store, ".").markGone("milestone", holder, "2026-11-27T00:00:00Z"));
+    const answer = [{ ...remoteV1("MV2", 8), title: "v1 (gone)" }, { ...remoteV1("MV3", 9), title: `v1 (gone ${shortId(holder)})` }, remoteV1("MV4", 10)];
+
+    expect(fold(...answer)).toEqual({ created: 3, updated: 1, skipped: 0 });
+    expect(titleOf(holder)).toBe(`v1 (gone ${shortId(holder)} 2)`);
+    expectNothingNew(...answer);
+  });
+
+  test("a stand-in found gone whose own title and `(gone)` titles are all taken gets a counter", () => {
+    fold(remoteV1("MV1", 7));
+    const holder = milestoneRows()[0]!.id;
+    const answer = [remoteV1("MV2", 8), { ...remoteV1("MV3", 9), title: "v1 (gone)" }, { ...remoteV1("MV4", 10), title: `v1 (gone ${shortId(holder)})` }];
+    fold(...answer);
+    withStore((store) => new Folder(store, ".").markGone("milestone", holder, "2026-11-29T00:00:00Z"));
+    expect(titleOf(holder)).toBe(`v1 (gone ${shortId(holder)} 2)`);
+    expectNothingNew(...answer);
+  });
+});
+
+describe("a milestone of a remote the repo no longer reads", () => {
+  const FORK = "github.com/octocat/tmb";
+  const onFork = { ...remoteV1("MF1", 7), remote: FORK, url: `https://${FORK}/milestone/7` };
+
+  test("becomes `(gone)` in the fold that takes its title, all else as it was, and has its own title again once its remote is read again", () => {
+    fold(onFork);
+    const holder = milestoneRows()[0]!.id;
+    const before = withStore((store) => store.mirror.rowOf("milestone", holder)!);
+
+    expect(fold(remoteV1("MV1", 1))).toEqual({ created: 1, updated: 1, skipped: 0 });
+    withStore((store) => {
+      const { updated_at: _then, ...kept } = before;
+      expect(store.mirror.rowOf("milestone", holder)).toMatchObject({ ...kept, title: "v1 (gone)", remote: FORK, remote_gone_at: null });
+      expect(store.history(holder).at(-1)!.data).toEqual({ title: "v1 (gone)" });
+    });
+    expectNothingNew(remoteV1("MV1", 1));
+
+    fold(onFork);
+    expect(titleOf(holder)).toBe("v1");
+    expectNothingNew(onFork);
+  });
+
+  test("gets its short id when `(gone)` is taken too", () => {
+    fold(onFork);
+    const holder = milestoneRows()[0]!.id;
+    const answer = [{ ...remoteV1("MV1", 1), title: "v1 (gone)" }, remoteV1("MV2", 2)];
+    fold(...answer);
+    expect(titleOf(holder)).toBe(`v1 (gone ${shortId(holder)})`);
+    expectNothingNew(...answer);
+  });
+});
+
 test("polls go on when the remote renames a milestone to a local one's title, and the second writes no event", async () => {
   const raw = (title: string) => ({ node_id: "MV1", number: 7, html_url: `https://${REMOTE}/milestone/7`, title, description: "", state: "open", updated_at: "2026-12-01T00:00:00Z", due_on: null });
   const poll = async (title: string) => {
