@@ -40,6 +40,7 @@ One engine rule at a time, called directly. A pull request runs those of the mod
 | Test | What it proves |
 |---|---|
 | [engine/graph/graph.test.ts](engine/graph/graph.test.ts) | tmb's use of the code graph: it lives in tmb's folder; a read brings it forward to tmb's base branch; a task's and a feature branch's layer follow tmb's record; tmb's tools and the session start word its refusals and map; a graph an older tmb wrote is upgraded. |
+| [engine/graph/overloads.test.ts](engine/graph/overloads.test.ts) | An overloaded function or method is one symbol in the graph, at its implementation. |
 
 The code graph's own tests, the ones that read public repos at a fixed commit among them, are in the [@trustmybot/code-graph](https://github.com/trustmybot/code-graph) package; the tests here cover tmb's use of it.
 

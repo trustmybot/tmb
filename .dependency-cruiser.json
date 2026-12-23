@@ -802,26 +802,10 @@
     },
     {
       "name": "unit-tests-of-dashboard",
-      "comment": "The unit tests of dashboard import src/dashboard only, type imports aside: a pull request runs only the unit tests of the modules it changes. Move a test to the module it tests, or take its setup from tests/lib. pathNot lists the files that broke this when the rule came; the list only shrinks (tests/lint/test-boundaries.test.ts).",
+      "comment": "The unit tests of dashboard import src/dashboard only, type imports aside: a pull request runs only the unit tests of the modules it changes. Move a test to the module it tests, or take its setup from tests/lib.",
       "severity": "error",
       "from": {
-        "path": "^tests/unit/dashboard/",
-        "pathNot": [
-          "tests/unit/dashboard/code-graph.test.ts",
-          "tests/unit/dashboard/file-graph.test.ts",
-          "tests/unit/dashboard/function-link.test.ts",
-          "tests/unit/dashboard/graph-builds.test.ts",
-          "tests/unit/dashboard/graph-rebuild-answers.test.ts",
-          "tests/unit/dashboard/graph-status.test.ts",
-          "tests/unit/dashboard/labels.test.ts",
-          "tests/unit/dashboard/needs-attention-cache.test.ts",
-          "tests/unit/dashboard/remote-first.test.ts",
-          "tests/unit/dashboard/run-feature-branch.test.ts",
-          "tests/unit/dashboard/sub-issue-counts.test.ts",
-          "tests/unit/dashboard/task-agent-runs.test.ts",
-          "tests/unit/dashboard/task-timeline.test.ts",
-          "tests/unit/dashboard/triage-mapping.test.ts"
-        ]
+        "path": "^tests/unit/dashboard/"
       },
       "to": {
         "path": "^src/",

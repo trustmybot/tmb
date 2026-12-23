@@ -3,16 +3,16 @@
 // once; GET /api/graph/builds answers each repo's build; a read of a repo being built is refused, and
 // a read of a repo with no graph says why in words instead of a bare error.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { type BuildRunner, childIndexer, GraphBuilds, GraphReads, indexCommand, lastLines, ownCommand, REASON_LINES } from "../../../src/dashboard/graph/index.ts";
 import { HOST, RequestGuard } from "../../../src/dashboard/http/index.ts";
 import { DashboardRoutes } from "../../../src/dashboard/routes/routes.ts";
-import { graphDbPath, openProjectStore, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { git } from "../../lib/git.ts";
 import { gitRepo } from "../../lib/project.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
+import { handOpen, insertGraph } from "./graph-rows.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -21,28 +21,35 @@ const HUMAN: Actor = { kind: "human" };
 const PORT = 4323;
 const SELF = ["/bin/tmb"];
 
+let record: TestRecord;
 let scratch: string;
 let store: Store;
 
 beforeAll(() => {
-  scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-graph-builds-")));
+  record = openRecord();
+  ({ dir: scratch, store } = record);
   gitRepo(path.join(scratch, "shop"), { "src/main.ts": "export function checkout(): number {\n  return 1;\n}\n" });
   gitRepo(path.join(scratch, "api"), { "src/app.ts": "export function serve(): number {\n  return 1;\n}\n" });
   mkdirSync(path.join(scratch, "empty"), { recursive: true });
   git(path.join(scratch, "empty"), "init", "-q", "-b", "main");
   gitRepo(path.join(scratch, "broken"), { "src/b.ts": "export function b(): void {}\n" });
-  const opened = openProjectStore(scratch, { create: true });
-  if (!opened.ok) throw opened.error;
-  store = opened.store;
-  writeSetting(store, HUMAN, "repos", { shop: { base_branch: "main" }, api: { base_branch: "main" }, empty: { base_branch: "main" }, broken: { base_branch: "main" } });
-  writeSetting(store, HUMAN, "graph_resolution", "name-based");
-  mkdirSync(path.dirname(graphDbPath(scratch, "broken")), { recursive: true });
-  writeFileSync(graphDbPath(scratch, "broken"), "not a graph");
+  record.set("repos", { shop: { base_branch: "main" }, api: { base_branch: "main" }, empty: { base_branch: "main" }, broken: { base_branch: "main" } });
+  mkdirSync(path.dirname(record.graphFile("broken")), { recursive: true });
+  writeFileSync(record.graphFile("broken"), "not a graph");
 });
 
-afterAll(() => {
-  store.close();
-  rmSync(scratch, { recursive: true, force: true });
+afterAll(() => record.close());
+
+/** The graph of shop, holding no file, so a read of its top folder answers. */
+function shopGraph() {
+  const db = record.openGraph("shop");
+  insertGraph(db, { files: {} });
+  return db;
+}
+
+/** A read with no graph to open, as a repo with none gives. */
+const nothingToOpen = handOpen(() => {
+  throw new Error("no graph to open");
 });
 
 /** A build runner the test ends by hand: each call is recorded with its command and folder, and waits for `end`. */
@@ -58,7 +65,7 @@ function heldRunner() {
   return { runner, calls, nextStart };
 }
 
-function dashboard(runner: BuildRunner, open?: ConstructorParameters<typeof GraphReads>[3]) {
+function dashboard(runner: BuildRunner, open: ConstructorParameters<typeof GraphReads>[3] = nothingToOpen) {
   const guard = new RequestGuard();
   guard.listenOn(PORT);
   const builds = new GraphBuilds(scratch, store, childIndexer(scratch, runner, () => SELF));
@@ -140,17 +147,18 @@ describe("POST /api/graph/build", () => {
   });
 
   test("never two writers to one graph: a build waits for a read that may update it, and reads after its start are refused", async () => {
-    const { openView } = await import("../../../src/engine/index.ts");
     let release = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));
     let entered = () => {};
     const inRead = new Promise<void>((resolve) => (entered = resolve));
     const { runner, calls, nextStart } = heldRunner();
-    const { post, get, buildsNow } = dashboard(runner, async (...args) => {
-      entered();
-      await held;
-      return openView(...args);
-    });
+    const { post, get, buildsNow } = dashboard(
+      runner,
+      handOpen(shopGraph, "c0ffee", () => {
+        entered();
+        return held;
+      }),
+    );
     // A read of shop is under way and may update its graph.
     const read = get("/api/graph/tree?path=.&repo=shop");
     await inRead;

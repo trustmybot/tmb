@@ -2,11 +2,9 @@
 // cache period: every read within it shares that one read, and the next read after it reads git again.
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { RecordQueries, TIP_CACHE_MS } from "../../../src/dashboard/record/index.ts";
-import { type Actor, openProjectStore, projectDbPath, type Store } from "../../../src/engine/index.ts";
+import type { Actor, Store } from "../../../src/engine/index.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -17,26 +15,23 @@ const sha = (n: number) => String(n).repeat(40);
 const READS_PER_PERIOD = 5;
 
 describe("the Needs attention read's feature tips", () => {
-  let project: string;
+  let record: TestRecord;
   let store: Store;
   let db: Database;
   let reviewed: string;
 
   beforeAll(() => {
-    project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-attention-cache-")));
-    const opened = openProjectStore(project, { create: true });
-    if (!opened.ok) throw opened.error;
-    store = opened.store;
+    record = openRecord();
+    ({ store } = record);
     reviewed = store.createFeature(PLANNER, { name: "feat/reviewed", baseBranch: "main", baseCommit: sha(9) });
     store.createFeature(PLANNER, { name: "feat/gone", baseBranch: "main", baseCommit: sha(9) });
     store.appendReview(HUMAN, { featureId: reviewed, commitSha: sha(1), verdict: "fail" });
-    db = new Database(projectDbPath(project), { readonly: true });
+    db = new Database(record.path, { readonly: true });
   });
 
   afterAll(() => {
     db.close();
-    store.close();
-    rmSync(project, { recursive: true, force: true });
+    record.close();
   });
 
   test("git runs once per feature branch per cache period, however many reads, and again after it", () => {
@@ -51,7 +46,7 @@ describe("the Needs attention read's feature tips", () => {
       },
       () => clock,
     );
-    const causes = () => queries.needsAttention(project).map((entry) => [entry.work_id, entry.cause, entry.revision]);
+    const causes = () => queries.needsAttention(record.dir).map((entry) => [entry.work_id, entry.cause, entry.revision]);
     const failedAtFirstTip = [[reviewed, "review_failed", sha(1)]];
 
     for (let i = 0; i < READS_PER_PERIOD; i++) expect(causes()).toEqual(failedAtFirstTip);

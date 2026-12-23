@@ -2,14 +2,13 @@
 // and what the page says of each in words and icons.
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RecordQueries } from "../../../src/dashboard/record/index.ts";
-import { type Actor, openProjectStore, projectDbPath, type Store } from "../../../src/engine/index.ts";
+import type { Actor, Store } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -160,26 +159,23 @@ describe("the reviews a task's read answers", () => {
   const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
   const WORKER: Actor = { kind: "agent", role: "worker", host: "claude-code" };
   const REVIEWER: Actor = { kind: "agent", role: "reviewer", host: "claude-code" };
-  let project: string;
+  let record: TestRecord;
   let store: Store;
   let db: Database;
   let queries: RecordQueries;
   let issueId: string;
 
   beforeAll(() => {
-    project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-task-timeline-")));
-    const opened = openProjectStore(project, { create: true });
-    if (!opened.ok) throw opened.error;
-    store = opened.store;
+    record = openRecord();
+    ({ store } = record);
     issueId = store.createIssue(PLANNER, { title: "An issue" });
-    db = new Database(projectDbPath(project), { readonly: true });
+    db = new Database(record.path, { readonly: true });
     queries = new RecordQueries(db);
   });
 
   afterAll(() => {
     db.close();
-    store.close();
-    rmSync(project, { recursive: true, force: true });
+    record.close();
   });
 
   const task = (featureId?: string) => store.appendTask(PLANNER, { issueId, title: "A task", state: "in_progress", kind: "code", ...(featureId === undefined ? {} : { featureId }) });

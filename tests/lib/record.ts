@@ -1,10 +1,11 @@
 // A record for a test of a module above the engine, so the test imports no engine source
 // (.dependency-cruiser.json, unit-tests-of-<module>). The empty record is made once per test process
 // and copied for each test: a copy takes a few milliseconds, a new record about 40 times as long.
+import type { Database } from "bun:sqlite";
 import { cpSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { openProjectStore, projectDbPath, type Store, writeSetting } from "../../src/engine/index.ts";
+import { graphDbPath, openGraphDb, openProjectStore, projectDbPath, type Store, writeSetting } from "../../src/engine/index.ts";
 
 type SettingName = Parameters<typeof writeSetting>[2];
 
@@ -16,6 +17,10 @@ export type TestRecord = {
   store: Store;
   /** Stores a setting as the Human does. */
   set(name: SettingName, value: unknown): void;
+  /** Where the code graph of `repo`, or of the project's one repo, is kept. */
+  graphFile(repo?: string): string;
+  /** That graph open for hand-made rows, made empty when it is not there; the caller closes it. */
+  openGraph(repo?: string): Database;
   /** Closes the record and removes the project's folder. */
   close(): void;
 };
@@ -50,6 +55,8 @@ export function openRecord(settings: Partial<Record<SettingName, unknown>> = {})
     path: projectDbPath(dir),
     store,
     set,
+    graphFile: (repo) => graphDbPath(dir, repo),
+    openGraph: (repo) => openGraphDb(dir, repo),
     close: () => {
       store.close();
       rmSync(dir, { recursive: true, force: true });

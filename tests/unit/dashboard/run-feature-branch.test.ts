@@ -2,11 +2,9 @@
 // and none only when neither names one. A check run's row never names one itself.
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { RecordQueries } from "../../../src/dashboard/record/index.ts";
-import { type Actor, openProjectStore, projectDbPath, type Store } from "../../../src/engine/index.ts";
+import type { Actor, Store } from "../../../src/engine/index.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -17,7 +15,7 @@ const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const STARTED = "2026-01-01T10:00:00.000Z";
 
 describe("a run's feature branch", () => {
-  let project: string;
+  let record: TestRecord;
   let store: Store;
   let db: Database;
   let queries: RecordQueries;
@@ -27,23 +25,20 @@ describe("a run's feature branch", () => {
   let taskOnNone: string;
 
   beforeAll(() => {
-    project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-run-feature-")));
-    const opened = openProjectStore(project, { create: true });
-    if (!opened.ok) throw opened.error;
-    store = opened.store;
+    record = openRecord();
+    ({ store } = record);
     const issueId = store.createIssue(PLANNER, { title: "An issue" });
     tasksFeature = store.createFeature(PLANNER, { name: "feat/task", baseBranch: "main", baseCommit: COMMIT });
     runsFeature = store.createFeature(PLANNER, { name: "feat/run", baseBranch: "main", baseCommit: COMMIT });
     taskOnFeature = store.appendTask(PLANNER, { issueId, title: "On a feature branch", state: "in_progress", featureId: tasksFeature, kind: "code" });
     taskOnNone = store.appendTask(PLANNER, { issueId, title: "On none", state: "in_progress", kind: "code" });
-    db = new Database(projectDbPath(project), { readonly: true });
+    db = new Database(record.path, { readonly: true });
     queries = new RecordQueries(db);
   });
 
   afterAll(() => {
     db.close();
-    store.close();
-    rmSync(project, { recursive: true, force: true });
+    record.close();
   });
 
   const agentRun = (taskId: string, featureId?: string) => {
