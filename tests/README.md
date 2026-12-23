@@ -70,6 +70,7 @@ Setup that more than one test needs lives once in [tests/lib](lib/), and a test 
 | Every push to `dev` | On Linux: the static checks and Lint |
 | Every rc or stable tag | Everything `bun test` runs (Lint, Unit, Integration, Workflow simulation) on macOS and on Linux, the whole chain's steps that use no model, the update scenario on macOS and Windows, the pre-push hook line's test on Windows, and Install after the publish |
 | On request | Agent run, Agent chain, the whole chain with its session steps, [the whole suite in a Linux container](#the-whole-suite-in-a-linux-container) |
+| On a release candidate only, by the maintainer | The [hot-update run](agent-run/README.md) (`bun run test:hot-update`): a real Claude Code session with a scripted model, so it needs no login |
 | Before `dev` becomes an rc | The prompt cases, and the whole chain, session steps included, run by the Human on their own machine with their own login. It must pass there first; the run on GitHub comes after ([contributing](../docs/contributing/README.md)). |
 | Before an rc or stable release | All of them. |
 

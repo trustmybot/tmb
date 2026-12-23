@@ -1,6 +1,7 @@
 // Truest mode's rules on the record, against a real git repository: the mode is fixed when a task
 // starts, a task is cut from the base branch, its close waits for review, and what covers its
 // commit for the push gate. The whole flow with origin and the push hook is in tests/workflow.
+import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,7 +19,7 @@ import {
 } from "../../../../../src/engine/tools/handlers/index.ts";
 import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import { TruestService } from "../../../../../src/engine/tools/handlers/truest.ts";
-import { openProjectStore, PLUGIN_IMPORT, writeSetting } from "../../../../../src/engine/index.ts";
+import { NewerRecordError, openProjectStore, PLUGIN_IMPORT, projectDbPath, SCHEMA_VERSION, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 
@@ -114,6 +115,24 @@ describe("truest mode", () => {
     expect(taskBrief(store, PLANNER, { id: open.id }, context()).reviewRange).toBeUndefined();
     const task = await inReview();
     expect(taskBrief(store, PLANNER, { id: task.id }, context()).reviewRange).toMatchObject({ from: main, to: task.sha, round: "first" });
+  });
+
+  test("a pass stopped by a newer record after its rebase leaves the worktree at the reviewed commit, so it can run again", async () => {
+    const task = await inReview();
+    commit(project, "b.txt", "the base moves\n");
+    // A newer tmb reshapes the record while the rebased commit's checks run.
+    const reshape = path.join(project, ".tmb", "reshape.ts");
+    writeFileSync(reshape, `import { Database } from "bun:sqlite"; new Database(${JSON.stringify(projectDbPath(project))}).run("PRAGMA user_version = ${SCHEMA_VERSION + 1}");`);
+    writeSetting(store, HUMAN, "checks", [`"${process.execPath}" "${reshape}"`]);
+    await expect(review(task.id, task.sha, "pass")).rejects.toBeInstanceOf(NewerRecordError);
+    expect(git(task.worktree, "rev-parse", "HEAD")).toBe(task.sha);
+    // The second run, on a tmb that reads the record.
+    const db = new Database(projectDbPath(project));
+    db.run(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+    db.close();
+    writeSetting(store, HUMAN, "checks", ["true"]);
+    expect(await review(task.id, task.sha, "pass")).toMatchObject({ state: "approved" });
+    expect(store.getTask(task.id)!.commitSha).not.toBe(task.sha);
   });
 
   test("a task the worker rebased onto a moved base is reviewed from the commit's real parent on the base, not from where it was cut", async () => {
