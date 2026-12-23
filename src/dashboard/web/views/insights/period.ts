@@ -2,7 +2,7 @@
 // browser's time zone, kept in the address as the reads take it, `days` or `from` and `to`, and
 // named in words; and the ranges its calendar offers and hands back.
 import { MAX_PERIODS, periodParamNames, type PeriodParamNames } from '../../../../compare-periods.ts';
-import { addDays, dayWords, daysIn, type DaySpan, firstOfMonth, type FixedRange, lastOfMonth, addMonths, monthOf, type PickedPeriod, spanWords, weekStart } from '../../ui/index.ts';
+import { addDays, dayWords, daysIn, type DaySpan, firstOfMonth, type FixedRange, lastOfMonth, type ListedLevel, addMonths, monthOf, type PickedPeriod, spanWords, weekStart } from '../../ui/index.ts';
 
 export { addDays, dayWords, MAX_PERIODS, spanWords };
 
@@ -125,26 +125,50 @@ export function periodSpan(period: InsightPeriod, today: string): { from: string
   return { from: addDays(today, 1 - Number(period.preset)), to: today };
 }
 
-/** The calendar's fixed ranges: this and last week and month end by today and become two dates, the presets stay `days`. `firstDay` is the record's first day, null until known. */
-export function fixedRanges(today: string, firstDay: string | null): FixedRange[] {
-  const monday = weekStart(today);
-  const month = monthOf(today);
-  const lastMonth = addMonths(month, -1);
-  const preset = (key: PresetKey, label: string): FixedRange => {
-    const { from, to } = periodSpan({ preset: key }, today);
-    return { key, label, span: { from: from ?? firstDay, to } };
-  };
-  return [
-    { key: 'this-week', label: 'This week', span: { from: monday, to: today } },
-    { key: 'last-week', label: 'Last week', span: { from: addDays(monday, -7), to: addDays(monday, -1) } },
-    { key: 'this-month', label: 'This month', span: { from: firstOfMonth(month), to: today } },
-    { key: 'last-month', label: 'Last month', span: { from: firstOfMonth(lastMonth), to: lastOfMonth(lastMonth) } },
-    preset('7', 'Last 7 days'),
-    preset('30', 'Last 30 days'),
-    preset('90', 'Last 90 days'),
-    preset('all', 'All time'),
-  ];
-}
+type RangeItem = { key: string; label: string; span: (today: string) => DaySpan };
+
+const lastDays = (days: number) => (today: string) => ({ from: addDays(today, 1 - days), to: today });
+const weekBack = (weeks: number) => (today: string) => {
+  const monday = addDays(weekStart(today), -7 * weeks);
+  return { from: monday, to: addDays(monday, 6) };
+};
+
+const DAYS_ITEMS: readonly RangeItem[] = [
+  { key: '7', label: 'Last 7 days', span: lastDays(7) },
+  { key: '14', label: 'Last 14 days', span: lastDays(14) },
+  { key: '30', label: 'Last 30 days', span: lastDays(30) },
+  { key: '90', label: 'Last 90 days', span: lastDays(90) },
+  { key: 'all', label: 'All time', span: (today) => ({ from: null, to: today }) },
+];
+
+const WEEK_ITEMS: readonly RangeItem[] = [
+  { key: 'this-week', label: 'This week', span: (today) => ({ from: weekStart(today), to: today }) },
+  { key: 'last-week', label: 'Last week', span: weekBack(1) },
+  { key: 'two-weeks-ago', label: 'Two weeks ago', span: weekBack(2) },
+];
+
+const MONTH_ITEMS: readonly RangeItem[] = [
+  { key: 'this-month', label: 'This month', span: (today) => ({ from: firstOfMonth(monthOf(today)), to: today }) },
+  {
+    key: 'last-month',
+    label: 'Last month',
+    span: (today) => {
+      const month = addMonths(monthOf(today), -1);
+      return { from: firstOfMonth(month), to: lastOfMonth(month) };
+    },
+  },
+];
+
+const LEVEL_ITEMS: Record<ListedLevel, readonly RangeItem[]> = { Days: DAYS_ITEMS, Week: WEEK_ITEMS, Month: MONTH_ITEMS };
+
+/** The ranges the calendar's Days, Week and Month offer, none past today; All time starts on `firstDay`, the record's first day, null until known. */
+export const fixedRanges = (today: string, firstDay: string | null): FixedRange[] =>
+  (Object.keys(LEVEL_ITEMS) as ListedLevel[]).flatMap((level) =>
+    LEVEL_ITEMS[level].map(({ key, label, span }) => {
+      const { from, to } = span(today);
+      return { level, key, label, span: { from: from ?? firstDay, to } };
+    }),
+  );
 
 export const pickedOf = (period: InsightPeriod): PickedPeriod => (period.preset === 'custom' ? { from: period.from, to: period.to } : { fixed: period.preset });
 

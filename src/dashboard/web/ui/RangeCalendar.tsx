@@ -1,13 +1,13 @@
-// The dashboard's one date-range picker: fixed ranges, two months side by side, and a numbered list of the
-// periods picked. Nothing is applied before Save. A period is told by its number and its pattern, on the
-// calendar and in the list, its colour only repeating them. Pointing changes the days' attributes, never the elements themselves.
+// The dashboard's one date-range picker: four levels of ready-made ranges, two months side by side, and a numbered
+// list of the periods picked. Nothing is applied before Save. A period is told by its number, on its first day and
+// in the list, and by its pattern in the list, its colour only repeating them. Pointing changes the days' attributes, never the elements themselves.
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon, XIcon } from '@primer/octicons-react';
 import { type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Button } from './Button.tsx';
 import { Swatch } from './charts/parts.tsx';
-import { addDays, addMonths, type DaySpan, daysIn, dayWords, firstOfMonth, monthAt, monthOf, monthWeeks, monthWords, sameDayMonthsOn, spanWords, WEEKDAY_NAMES, weekStart, yearOf } from './days.ts';
-import { MonthYearRoll } from './MonthYearRoll.tsx';
-import { addPeriod, type DayPart, type FixedRange, paintDay, partOn, periodColour, periodLook, type PickedPeriod, pickDay, pickFixed, type Picking, removePeriod, spanOf, startPicking, wholePeriods } from './rangePicking.ts';
+import { addDays, addMonths, type DaySpan, daysIn, dayWords, firstOfMonth, monthAt, monthOf, monthWeeks, monthWords, quarterSpan, sameDayMonthsOn, spanWords, WEEKDAY_NAMES, weekStart, yearOf } from './days.ts';
+import { ListRoll, MonthYearRoll, QuarterRoll } from './MonthYearRoll.tsx';
+import { addPeriod, type DayPart, type FixedRange, levelPick, paintDay, partOn, periodColour, periodLook, type PickedPeriod, pickDay, pickPeriod, type Picking, QUARTER_LEVEL, RANGE_LEVELS, type RangeLevel, removePeriod, spanOf, startPicking, wholePeriods } from './rangePicking.ts';
 
 export interface RangeCalendarProps {
   /** The last day that can be picked, as YYYY-MM-DD. */
@@ -53,7 +53,7 @@ const dayUnder = (target: EventTarget) => (target as Element).closest<HTMLButton
 
 function noteOn({ slots, active, pivot }: Picking, max: number, fullReason: string): string | null {
   if (pivot !== null) return `Pick the other end of ${periodName(active)} to save it, or ${dayWords(pivot)} again to cancel.`;
-  if (slots.every((slot) => slot === null)) return 'Pick a first day, or one of the fixed ranges.';
+  if (slots.every((slot) => slot === null)) return 'Pick a first day, or press Days, Week, Month or Quarter.';
   if (slots[active] === null) return `${periodName(active)} has no days yet: pick them, or save without it.`;
   return max > 1 && slots.length >= max ? fullReason : null;
 }
@@ -67,7 +67,8 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
   const latestLeft = addMonths(thisMonth, -1);
   const [left, setLeft] = useState(() => addMonths(monthOf(spans[active]?.to ?? today), -1));
   const [cursor, setCursor] = useState(today);
-  const [rollAt, setRollAt] = useState<number | null>(null);
+  const [rollAt, setRollAt] = useState<number | RangeLevel | null>(null);
+  const calendar = useRef<HTMLDivElement>(null);
   const months = useRef<HTMLDivElement>(null);
   const cursorTakesFocus = useRef(false);
   const noteId = useId();
@@ -96,10 +97,11 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
     setCursor(day);
     setPicking(pickDay(picking, day, fixed));
   };
-  const chooseFixed = (range: FixedRange) => {
-    setPicking(pickFixed(picking, range.key));
-    const last = monthOf(range.span.to);
+  const choose = (period: PickedPeriod) => {
+    setPicking(pickPeriod(picking, period));
+    const last = monthOf(spanOf(period, fixed).to);
     if (!shown.includes(last)) showLeft(addMonths(last, -1));
+    closeRoll(true);
   };
   const remove = (slot: number) => {
     cursorTakesFocus.current = true;
@@ -129,7 +131,7 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
   };
   const unpoint = () => setPointed(null);
   const closeRoll = useCallback((returnFocus: boolean) => {
-    if (returnFocus) months.current?.querySelector<HTMLElement>('[data-month-button][aria-expanded="true"]')?.focus();
+    if (returnFocus) calendar.current?.querySelector<HTMLElement>('[aria-haspopup="dialog"][aria-expanded="true"]')?.focus();
     setRollAt(null);
   }, []);
 
@@ -170,9 +172,6 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
         <span className="tmb-day-period" aria-hidden="true">
           {numbered.join(' ')}
         </span>
-        {paint.map(({ slot }) => (
-          <span key={slot} className="tmb-day-pattern" data-pattern={periodLook(slot).pattern} data-pattern-colour={periodColour(slot)} aria-hidden="true" />
-        ))}
       </button>
     );
   };
@@ -183,17 +182,25 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
     </button>
   );
 
+  const picked = levelPick(slots[active], fixed, today);
+  const levelRoll = (level: RangeLevel) => {
+    if (level === QUARTER_LEVEL) return <QuarterRoll today={today} firstYear={firstYear} onPick={(year, quarter) => choose(quarterSpan(year, quarter, today))} onClose={closeRoll} />;
+    const ranges = fixed.filter((range) => range.level === level);
+    const at = picked?.level === level ? ranges.findIndex(({ label }) => label === picked.label) : 0;
+    return <ListRoll label={level} items={ranges.map(({ label }) => label)} opensAt={at} onPick={(i) => choose({ fixed: ranges[i]!.key })} onClose={closeRoll} />;
+  };
+
   return (
-    <div className="tmb-calendar" data-calendar="" onKeyDown={(e) => e.key.startsWith('Arrow') && e.stopPropagation()}>
+    <div ref={calendar} className="tmb-calendar" data-calendar="" onKeyDown={(e) => e.key.startsWith('Arrow') && e.stopPropagation()}>
       <div role="group" aria-label={slots.length > 1 ? `Fixed ranges for ${periodName(active)}` : 'Fixed ranges'} className="tmb-calendar-fixed">
-        {fixed.map((range) => {
-          const chosen = slots[active];
-          return (
-            <Button key={range.key} size="small" aria-pressed={Boolean(chosen && 'fixed' in chosen && chosen.fixed === range.key)} data-fixed-range={range.key} onClick={() => chooseFixed(range)}>
-              {range.label}
+        {RANGE_LEVELS.map((level) => (
+          <div key={level} className="tmb-calendar-level">
+            <Button size="small" aria-pressed={picked?.level === level} aria-haspopup="dialog" aria-expanded={rollAt === level} data-range-level={level} onClick={() => setRollAt(rollAt === level ? null : level)}>
+              {picked?.level === level ? `${level}: ${picked.label}` : level}
             </Button>
-          );
-        })}
+            {rollAt === level && levelRoll(level)}
+          </div>
+        ))}
       </div>
       <div ref={months} className="tmb-calendar-months" data-picking={pivot === null ? undefined : ''} onPointerOver={onDayOver} onPointerLeave={unpoint} onFocus={onDayFocus} onBlur={unpoint} onKeyDown={onDayKey}>
         {shown.map((month, at) => (

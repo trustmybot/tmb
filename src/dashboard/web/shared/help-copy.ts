@@ -387,7 +387,7 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
         name: 'Choose the days',
         steps: [
           'Press the period button, the first one above the charts. It shows the days in use and opens a calendar.',
-          'Press a fixed range, such as [Last week] or [Last month].',
+          'Press [Days], [Week], [Month] or [Quarter] and pick a range, such as [Last week] or [Last month].',
           'Or pick your own days: press the first day, then the last day. Press the first day again to cancel it.',
           'Press [Save]. The charts keep the old days until you do.',
         ],
@@ -398,7 +398,7 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
           'Open [Summary] and press [Compare Periods] under the figures.',
           'To choose the periods yourself, press the period button. The calendar lists each period with its number and its days.',
           `Press [Add a period] for each one more you want. ${MAX_PERIODS} is the most.`,
-          'Press a fixed range, such as [Last month], or a first and a last day. This sets the last period in the list.',
+          'Press [Days], [Week], [Month] or [Quarter] and pick a range, or press a first and a last day. This sets the last period in the list.',
           'To drop a period, press the cross at the end of its row. The numbers close up.',
           'Press [Save]. Every other period is measured against Period 1, the first in the list.',
           'Read each change in the table. An arrow and a word say what went up or down. No clear difference means it is too close or too little to tell.',

@@ -21,7 +21,7 @@ export { MoreCues, useOverflow } from './MoreCue.tsx';
 export { type NavTab, PageDock, PageNav, PageTabBar, type TabHref } from './PageNav.tsx';
 export { ProgressBar } from './ProgressBar.tsx';
 export { RangeCalendar, type RangeCalendarProps } from './RangeCalendar.tsx';
-export { type FixedRange, type PickedPeriod } from './rangePicking.ts';
+export { type FixedRange, type ListedLevel, type PickedPeriod } from './rangePicking.ts';
 export { RelativeTime } from './RelativeTime.tsx';
 export { ALL_REPOS, RepoMenu } from './RepoMenu.tsx';
 export { currentSection, railStops, scrollProgress, scrolls, SECTION_RAIL_SHOWN, SectionRail, stopRows, useSectionAnchors } from './SectionRail.tsx';

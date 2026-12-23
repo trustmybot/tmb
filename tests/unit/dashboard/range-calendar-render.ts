@@ -14,16 +14,19 @@ export type CalendarStep = {
   /** The period numbers written on the calendar, each with its day. */
   numbers: string[];
   rows: string[];
-  /** The patterns each day in a period shows, as "2026-12-03: hatch", and those of the list, by its swatches. */
-  patterns: string[];
+  /** The patterns of the list, by its swatches. */
   rowPatterns: string[];
   fadedRows: string[];
+  /** The four level buttons' words. */
+  levels: string[];
   pressed: string[];
   note: string;
   addDisabled: boolean | null;
   saveDisabled: boolean;
   roll: string[] | null;
-  /** The months the roll strikes through. */
+  /** Every item of each open roll, left to right. */
+  rollItems: string[][];
+  /** The months or quarters the roll strikes through. */
   afterToday: string[];
   focus: string;
   sameDays: boolean;
@@ -53,9 +56,11 @@ type Dom = {
 
 const TODAY = "2026-12-22";
 const FIXED = [
-  { key: "last-month", label: "Last month", span: { from: "2026-11-01", to: "2026-11-30" } },
-  { key: "7", label: "Last 7 days", span: { from: "2026-12-16", to: TODAY } },
-  { key: "all", label: "All time", span: { from: null, to: TODAY } },
+  { level: "Week", key: "last-week", label: "Last week", span: { from: "2026-12-14", to: "2026-12-20" } },
+  { level: "Month", key: "this-month", label: "This month", span: { from: "2026-12-01", to: TODAY } },
+  { level: "Month", key: "last-month", label: "Last month", span: { from: "2026-11-01", to: "2026-11-30" } },
+  { level: "Days", key: "7", label: "Last 7 days", span: { from: "2026-12-16", to: TODAY } },
+  { level: "Days", key: "all", label: "All time", span: { from: null, to: TODAY } },
 ];
 
 async function main(): Promise<void> {
@@ -134,14 +139,15 @@ async function main(): Promise<void> {
       }),
       numbers: days.flatMap((e) => (e.querySelector(".tmb-day-period")!.textContent ? [`${e.dataset["day"]}: ${e.querySelector(".tmb-day-period")!.textContent}`] : [])),
       rows: all("[data-period-row]").map((row) => Array.from(row.querySelectorAll("span"), (e) => e.textContent).filter(Boolean).join(" | ")),
-      patterns: days.flatMap((e) => (e.dataset["part"] ? [`${e.dataset["day"]}: ${Array.from(e.querySelectorAll("[data-pattern]"), (mark) => mark.dataset["pattern"]).join("+")}`] : [])),
       rowPatterns: all("[data-period-row]").map((row) => row.querySelector("[data-swatch]")!.dataset["swatch"]!),
       fadedRows: all("[data-period-row][data-faded]").map((row) => row.dataset["periodRow"]!),
-      pressed: all('[data-fixed-range][aria-pressed="true"]').map((e) => e.textContent ?? ""),
+      levels: all("[data-range-level]").map((e) => e.textContent ?? ""),
+      pressed: all('[data-range-level][aria-pressed="true"]').map((e) => e.textContent ?? ""),
       note: document.querySelector("[data-calendar-note]")?.textContent ?? "",
       addDisabled: document.querySelector("[data-add-period]") && document.querySelector("[data-add-period]")!.getAttribute("aria-disabled") === "true",
       saveDisabled: document.querySelector("[data-calendar-save]")?.getAttribute("aria-disabled") === "true",
       roll: document.querySelector(".tmb-roll-window") && all('.tmb-roll [aria-selected="true"]').map((e) => e.textContent ?? ""),
+      rollItems: all(".tmb-roll").map((roll) => Array.from(roll.querySelectorAll('[role="option"]'), (e) => e.textContent ?? "")),
       afterToday: all('.tmb-roll [aria-disabled="true"]').map((e) => e.textContent ?? ""),
       focus: active?.getAttribute("aria-label") ?? active?.textContent ?? "",
       sameDays: days.length === before.length && days.every((e, i) => e === before[i]),
@@ -169,6 +175,12 @@ async function main(): Promise<void> {
     if (!event.defaultPrevented && key === "Enter") active.click();
   };
   const out = (selector: string) => () => void get(selector).dispatchEvent(new PointerEvent("pointerout", { bubbles: true, relatedTarget: document.body }));
+  const level = (name: string) => `[data-range-level="${name}"]`;
+  const item = (label: string) => () => {
+    const found = all(".tmb-roll-item").find((e) => e.textContent === label);
+    if (!found) throw new Error(`no item "${label}"`);
+    found.click();
+  };
   const menu = ".tmb-theme-button";
 
   await run("opens", click(menu));
@@ -187,7 +199,8 @@ async function main(): Promise<void> {
   await run("click elsewhere", click(day("2026-12-14")));
   await run("complete elsewhere", click(day("2026-12-15")));
   await run("add a period", click("[data-add-period]"));
-  await run("fill it with last month", click('[data-fixed-range="last-month"]'));
+  await run("open Month", click(level("Month")));
+  await run("fill it with last month", item("Last month"));
   await run("pointer leaves", out(".tmb-calendar-months"));
   await run("add a third", click("[data-add-period]"));
   await run("point at Period 1 on the calendar", over(day("2026-12-14")));
@@ -249,6 +262,24 @@ async function main(): Promise<void> {
   await run("pick its last day", click(day("2026-12-12")));
   await run("add a seventh", click("[data-add-period]"));
   await run("save the six", click("[data-calendar-save]"), 60);
+  await act(async () => root.render(createElement(Page, { key: "levels", max: 2, today: "2026-08-20", periods: [{ from: "2026-08-01", to: "2026-08-07" }] })));
+  await run("opens in August", click(menu));
+  await run("click inside the range", click(day("2026-08-05")));
+  await run("click its new end", click(day("2026-08-05")));
+  await run("open Quarter", click(level("Quarter")));
+  await run("click a quarter not started", item("Q4"));
+  await run("ArrowDown to a quarter not started", press("ArrowDown"));
+  await run("Enter on a quarter not started", press("Enter"));
+  await run("the quarters settle", () => {}, 400);
+  await run("turn the year", item("2025"));
+  await run("pick Q2", item("Q2"));
+  await run("open Quarter again", click(level("Quarter")));
+  await run("Escape leaves the quarter", press("Escape"));
+  await run("open Quarter for Enter", click(level("Quarter")));
+  await run("Enter picks this quarter", press("Enter"));
+  await run("open Days", click(level("Days")));
+  await run("open Week instead", click(level("Week")));
+  await run("press outside Week", click('[aria-label="Previous month"]'));
   process.stdout.write(JSON.stringify(steps));
 }
 

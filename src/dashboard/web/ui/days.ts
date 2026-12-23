@@ -4,8 +4,10 @@
 const DAY_MS = 86_400_000;
 const DAYS_IN_WEEK = 7;
 const MONTHS_IN_YEAR = 12;
+const MONTHS_IN_QUARTER = 3;
 
 export const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'] as const;
+export const QUARTER_NAMES = ['Q1', 'Q2', 'Q3', 'Q4'] as const;
 export const WEEKDAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const;
 
 /** A stretch of days, both ends in it; `from` is null when only its last day is known. */
@@ -34,6 +36,15 @@ export function addMonths(month: string, by: number): string {
 
 export const firstOfMonth = (month: string) => `${month}-01`;
 export const lastOfMonth = (month: string) => addDays(firstOfMonth(addMonths(month, 1)), -1);
+
+export const quarterNumber = (day: string) => Math.ceil(monthNumber(day) / MONTHS_IN_QUARTER);
+
+/** A quarter's days, those after `today` left out. */
+export function quarterSpan(year: number, quarter: number, today: string): { from: string; to: string } {
+  const lastMonth = quarter * MONTHS_IN_QUARTER;
+  const last = lastOfMonth(monthAt(year, lastMonth));
+  return { from: firstOfMonth(monthAt(year, lastMonth - MONTHS_IN_QUARTER + 1)), to: last < today ? last : today };
+}
 
 /** The same day `by` months on, or that month's last day when it is shorter. */
 export function sameDayMonthsOn(day: string, by: number): string {

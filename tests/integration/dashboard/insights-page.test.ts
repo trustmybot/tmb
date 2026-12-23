@@ -31,11 +31,15 @@ const tile = (setting: string) => `[data-setting="${setting}"] .tmb-theme-tile`;
 const CHOICES = ".tmb-theme-face .tmb-theme-choice";
 const MARKED = `${CHOICES}[aria-pressed="true"]`;
 const day = (date: string) => `[data-day="${date}"]`;
-const fixedRange = (key: string) => `[data-fixed-range="${key}"]`;
+const level = (name: string) => `[data-range-level="${name}"]`;
+const rollItem = (nth: number) => `.tmb-roll-item:nth-of-type(${nth})`;
+const DAYS_ITEMS = ["Last 7 days", "Last 14 days", "Last 30 days", "Last 90 days", "All time"];
+const daysRange = (label: string) => [level("Days"), rollItem(DAYS_ITEMS.indexOf(label) + 1)];
+const LAST_MONTH = [level("Month"), rollItem(2)];
 const SAVE = "[data-calendar-save]";
 const ADD = "[data-add-period]";
 const PERIOD_ROWS = "[data-period-row]";
-const PRESSED_RANGE = '[data-fixed-range][aria-pressed="true"]';
+const PRESSED_RANGE = '[data-range-level][aria-pressed="true"]';
 const choice = (setting: string, nth: number) => `[data-setting="${setting}"] .tmb-theme-choice:nth-of-type(${nth})`;
 const READS = ["tokens", "time", "quality", "throughput", "tools", "outcomes", "checks"];
 const SECTIONS = ["Summary", "Work mix", "Models", "Cost", "Hosts", "Prompts", "Quality", "Flow"];
@@ -180,12 +184,12 @@ describe("the Insights page", () => {
   test("it opens on one calendar with no date input, where a fixed range reaches the address only on Save", () => {
     const at = "#/insights/models?by=day&role=worker";
     const [opened, unsaved, saved, group] = render([
-      { hash: at, texts: ["Calls per tool"], press: [PERIOD_BUTTON], selectors: ["[data-calendar]", "[data-fixed-range]", PRESSED_RANGE, 'input[type="date"]', '[data-setting="mode"]'] },
-      { hash: at, texts: ["Calls per tool"], press: [fixedRange("7"), PERIOD_BUTTON], selectors: ["[data-calendar]"] },
-      { hash: at, texts: ["Calls per tool"], press: [PERIOD_BUTTON, fixedRange("7"), SAVE], selectors: ["[data-calendar]", PERIOD_BUTTON] },
+      { hash: at, texts: ["Calls per tool"], press: [PERIOD_BUTTON], selectors: ["[data-calendar]", "[data-range-level]", PRESSED_RANGE, 'input[type="date"]', '[data-setting="mode"]'] },
+      { hash: at, texts: ["Calls per tool"], press: [...daysRange("Last 7 days"), PERIOD_BUTTON], selectors: ["[data-calendar]"] },
+      { hash: at, texts: ["Calls per tool"], press: [PERIOD_BUTTON, ...daysRange("Last 7 days"), SAVE], selectors: ["[data-calendar]", PERIOD_BUTTON] },
       { hash: `${at}&days=7`, texts: ["Calls per tool"], press: [PERIOD_BUTTON, tile("by"), choice("by", 1)], selectors: [CHOICES, MARKED] },
     ]);
-    expect(opened!.found).toMatchObject({ "[data-fixed-range]": ["This week", "Last week", "This month", "Last month", "Last 7 days", "Last 30 days", "Last 90 days", "All time"], [PRESSED_RANGE]: ["Last 30 days"], 'input[type="date"]': [], '[data-setting="mode"]': [] });
+    expect(opened!.found).toMatchObject({ "[data-range-level]": ["Days: Last 30 days", "Week", "Month", "Quarter"], [PRESSED_RANGE]: ["Days: Last 30 days"], 'input[type="date"]': [], '[data-setting="mode"]': [] });
     expect(opened!.found["[data-calendar]"]).toHaveLength(1);
     expect(unsaved!.hash).toBe(at);
     expect(unsaved!.found["[data-calendar]"]).toEqual([]);
@@ -198,7 +202,7 @@ describe("the Insights page", () => {
   test("a second period saved is Compare Periods with Period 1 as the baseline, and removing back to one clears it", () => {
     const comparison = "#/insights/models?by=week&compare=1&p1_days=90&days=7";
     const [added, removed] = render([
-      { hash: "#/insights/models?by=week&days=90", texts: ["Calls per tool"], press: [PERIOD_BUTTON, ADD, fixedRange("7"), SAVE], selectors: [PERIOD_BUTTON] },
+      { hash: "#/insights/models?by=week&days=90", texts: ["Calls per tool"], press: [PERIOD_BUTTON, ADD, ...daysRange("Last 7 days"), SAVE], selectors: [PERIOD_BUTTON] },
       { hash: comparison, texts: ["Calls per tool"], press: [PERIOD_BUTTON, '[aria-label="Remove Period 1"]', SAVE], selectors: [PERIOD_BUTTON] },
     ]);
     expect(chosen(added!)).toEqual({ by: "week", compare: "1", p1_days: "90", days: "7" });
@@ -207,8 +211,8 @@ describe("the Insights page", () => {
   });
 
   test("six periods added on the calendar all reach the address on Save, a seventh cannot be added, and the address opens the six again", () => {
-    const ranges = ["last-month", "7", "30", "90", "all"];
-    const added = ranges.flatMap((range) => [ADD, fixedRange(range)]);
+    const ranges = [LAST_MONTH, ...["Last 7 days", "Last 30 days", "Last 90 days", "All time"].map(daysRange)];
+    const added = ranges.flatMap((range) => [ADD, ...range]);
     const start = "#/insights/summary?by=week&from=2026-01-05&to=2026-01-11";
     const [saved, seventh] = render([
       { hash: start, texts: ["Output tokens, all 6 periods"], press: [PERIOD_BUTTON, ...added, SAVE], selectors: [PERIOD_BUTTON] },
@@ -326,7 +330,7 @@ describe("the Insights page", () => {
 
   test("two days clicked, the later one first, land in the address as From and To on Save", () => {
     const [from, to] = [dayBack(6), dayBack(2)];
-    const [saved] = render([{ hash: "#/insights/models?by=day", texts: ["Output tokens"], press: [PERIOD_BUTTON, day(to), day(from), SAVE] }]);
+    const [saved] = render([{ hash: "#/insights/models?by=day", texts: ["Output tokens"], press: [PERIOD_BUTTON, '[aria-label="Remove Period 1"]', day(to), day(from), SAVE] }]);
     expect(chosen(saved!)).toEqual({ by: "day", from, to });
   });
 

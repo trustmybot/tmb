@@ -44,7 +44,6 @@
   --tmb-calendar-day-inset: 1px;
   --tmb-calendar-line: 1.5px;
   --tmb-calendar-underline: 2px;
-  --tmb-calendar-pattern: 0.3125rem;
   --tmb-calendar-chip: 0.9375rem;
   --tmb-calendar-chip-offset: -0.1875rem;
   --tmb-calendar-chip-text: 0.6875rem;
@@ -97,8 +96,9 @@
     0 1px 3px light-dark(rgb(13 60 55 / 0.16), rgb(0 0 0 / 0.5)),
     0 16px 36px -4px light-dark(rgb(13 60 55 / 0.26), rgb(0 0 0 / 0.55));
   --tmb-scroll-thumb: light-dark(rgb(77 97 102 / 0.4), rgb(148 163 179 / 0.35));
+  --tmb-wash-corner: light-dark(rgb(45 212 191 / 0.36), rgb(45 212 191 / 0.24));
   --tmb-wash:
-    radial-gradient(50% 44% at 10% 0%, light-dark(rgb(45 212 191 / 0.36), rgb(45 212 191 / 0.24)), transparent 70%),
+    radial-gradient(50% 44% at 10% 0%, var(--tmb-wash-corner), transparent 70%),
     radial-gradient(44% 46% at 94% 6%, light-dark(rgb(45 212 191 / 0.2), rgb(45 212 191 / 0.15)), transparent 70%),
     radial-gradient(60% 48% at 50% 108%, light-dark(rgb(20 184 166 / 0.28), rgb(20 184 166 / 0.18)), transparent 70%);
 
@@ -151,6 +151,8 @@
   --tmb-period-fade: 160ms;
   --tmb-calendar-glass: rgb(from var(--tmb-popover) r g b / 90%);
   --tmb-calendar-blur: 18px;
+  /* Ends above the calendar's first muted text, the months' own row, which would not read at 4.5:1 on it. */
+  --tmb-calendar-aurora: radial-gradient(20rem 8.25rem at 0% 0%, var(--tmb-wash-corner), transparent 70%);
   --tmb-roll-band: rgb(from var(--tmb-teal) r g b / 16%);
   --tmb-roll-band-line: rgb(from var(--tmb-teal) r g b / 55%);
 
@@ -1083,11 +1085,16 @@ html[data-tmb-reveal]::view-transition-new(root) {
     padding: var(--tmb-calendar-space);
     border-radius: var(--radius-card);
     background: var(--tmb-calendar-glass);
+    background-image: var(--tmb-calendar-aurora);
+    background-attachment: local;
     -webkit-backdrop-filter: blur(var(--tmb-calendar-blur)) saturate(160%);
     backdrop-filter: blur(var(--tmb-calendar-blur)) saturate(160%);
   }
   .tmb-theme-stretch[data-wide] .tmb-theme-label {
     padding-inline: 0;
+  }
+  .tmb-theme-stretch[data-wide] .tmb-theme-label small {
+    color: var(--fgColor-default);
   }
   .tmb-theme-problem {
     position: absolute;
@@ -1535,9 +1542,18 @@ html[data-tmb-reveal]::view-transition-new(root) {
     font-size: var(--tmb-calendar-text);
   }
   .tmb-calendar-fixed {
+    position: relative;
     display: flex;
     flex-wrap: wrap;
     gap: var(--tmb-calendar-space-small);
+  }
+  .tmb-calendar-level {
+    position: relative;
+  }
+  @media (max-width: 767.98px) {
+    .tmb-calendar-level {
+      position: static;
+    }
   }
   .tmb-calendar-months {
     display: flex;
@@ -1677,72 +1693,6 @@ html[data-tmb-reveal]::view-transition-new(root) {
     text-decoration: line-through;
     cursor: not-allowed;
   }
-  /* A strip of the period's pattern along the day's foot, clear of its numeral: the charts' pattern of the same
-     slot, white over an end day's fill. Two periods sharing a day have one strip each, the first along its head. */
-  .tmb-day-pattern {
-    position: absolute;
-    inset-inline: 0;
-    bottom: var(--tmb-calendar-day-inset);
-    z-index: -1;
-    height: var(--tmb-calendar-pattern);
-    pointer-events: none;
-    transition: opacity var(--tmb-period-fade);
-  }
-  .tmb-day-pattern:has(+ .tmb-day-pattern) {
-    top: var(--tmb-calendar-day-inset);
-    bottom: auto;
-  }
-  .tmb-day:is([data-part="start"], [data-part="end"], [data-part="single"]):not([data-faded]) .tmb-day-pattern {
-    --period-mark: var(--tmb-period-numeral);
-  }
-  .tmb-day[data-part="start"] .tmb-day-pattern {
-    border-end-start-radius: var(--radius-inner);
-  }
-  .tmb-day[data-part="end"] .tmb-day-pattern {
-    border-end-end-radius: var(--radius-inner);
-  }
-  .tmb-day[data-part="single"] .tmb-day-pattern {
-    inset-inline: var(--radius-inner);
-  }
-  .tmb-day[data-faded] .tmb-day-pattern {
-    opacity: 0.4;
-  }
-  .tmb-day-pattern[data-pattern-colour="1"] {
-    --period-mark: var(--tmb-period-1);
-  }
-  .tmb-day-pattern[data-pattern-colour="2"] {
-    --period-mark: var(--tmb-period-2);
-  }
-  .tmb-day-pattern[data-pattern-colour="3"] {
-    --period-mark: var(--tmb-period-3);
-  }
-  .tmb-day-pattern[data-pattern-colour="4"] {
-    --period-mark: var(--tmb-period-4);
-  }
-  .tmb-day-pattern[data-pattern-colour="5"] {
-    --period-mark: var(--tmb-period-5);
-  }
-  .tmb-day-pattern[data-pattern-colour="6"] {
-    --period-mark: var(--tmb-period-6);
-  }
-  .tmb-day:is([data-faded], :not([data-part="start"], [data-part="end"], [data-part="single"])) .tmb-day-pattern[data-pattern="solid"] {
-    background: var(--period-mark);
-  }
-  .tmb-day-pattern[data-pattern="hatch"] {
-    background: repeating-linear-gradient(-45deg, var(--period-mark) 0 2px, transparent 2px 5px);
-  }
-  .tmb-day-pattern[data-pattern="dots"] {
-    background: radial-gradient(circle, var(--period-mark) 1.5px, transparent 2px) center / 6px 100%;
-  }
-  .tmb-day-pattern[data-pattern="outline"] {
-    border-block: 1.5px solid var(--period-mark);
-  }
-  .tmb-day-pattern[data-pattern="crosshatch"] {
-    background: repeating-linear-gradient(45deg, var(--period-mark) 0 1px, transparent 1px 4px), repeating-linear-gradient(-45deg, var(--period-mark) 0 1px, transparent 1px 4px);
-  }
-  .tmb-day-pattern[data-pattern="vertical"] {
-    background: repeating-linear-gradient(90deg, var(--period-mark) 0 2px, transparent 2px 5px);
-  }
   .tmb-day-period {
     position: absolute;
     top: var(--tmb-calendar-chip-offset);
@@ -1842,6 +1792,10 @@ html[data-tmb-reveal]::view-transition-new(root) {
     box-shadow: var(--tmb-bar-shadow);
     transform: translateX(-50%);
   }
+  .tmb-calendar-level .tmb-roll-window {
+    left: 0;
+    transform: none;
+  }
   .tmb-roll-window::before {
     content: "";
     position: absolute;
@@ -1859,6 +1813,9 @@ html[data-tmb-reveal]::view-transition-new(root) {
     scrollbar-width: none;
     padding-block: calc((var(--tmb-roll-height) - 2px - var(--tmb-roll-item)) / 2);
     border-radius: var(--radius-control);
+  }
+  .tmb-roll:only-child {
+    grid-column: 1 / -1;
   }
   .tmb-roll::-webkit-scrollbar {
     display: none;

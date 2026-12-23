@@ -1,12 +1,19 @@
 // What a range calendar holds between its opening and its Save: numbered periods, at most one of them
 // not whole yet, and how each click, fixed range and removal changes them; and how a day is painted.
 import { type SeriesLook, seriesLook } from './charts/series.ts';
-import { type DaySpan } from './days.ts';
+import { type DaySpan, QUARTER_NAMES, quarterNumber, quarterSpan, yearOf } from './days.ts';
 
 /** A whole period: two dates, or a fixed range's key, whose days the calendar's `fixed` list gives. */
 export type PickedPeriod = { from: string; to: string } | { fixed: string };
 
-export type FixedRange = { key: string; label: string; span: DaySpan };
+/** The levels whose button opens a list of fixed ranges. */
+const LISTED_LEVELS = ['Days', 'Week', 'Month'] as const;
+export type ListedLevel = (typeof LISTED_LEVELS)[number];
+export const QUARTER_LEVEL = 'Quarter';
+export const RANGE_LEVELS = [...LISTED_LEVELS, QUARTER_LEVEL] as const;
+export type RangeLevel = (typeof RANGE_LEVELS)[number];
+
+export type FixedRange = { level: ListedLevel; key: string; label: string; span: DaySpan };
 
 /** `slots[i]` is Period i + 1, null while it has no days; `active` is the one a click or a fixed range fills, and `pivot` the first day clicked of it. */
 export type Picking = { slots: readonly (PickedPeriod | null)[]; active: number; pivot: string | null };
@@ -40,7 +47,8 @@ function cancel({ slots }: Picking, at: number): Picking {
 
 /**
  * A click on `day`: the first of two starts a range and the second completes it, whichever is earlier; the same
- * day again, or either end of a whole range, cancels it; any other day starts the active period anew.
+ * day again, or either end of a whole range, cancels it; a day inside the active period becomes its last; any
+ * other day starts the active period anew.
  */
 export function pickDay(picking: Picking, day: string, fixed: readonly FixedRange[]): Picking {
   const { slots, active, pivot } = picking;
@@ -51,12 +59,24 @@ export function pickDay(picking: Picking, day: string, fixed: readonly FixedRang
     const { from, to } = spanOf(slot, fixed);
     return day === from || day === to;
   };
-  const ended = endsOn(slots[active]) ? active : slots.findIndex(endsOn);
+  if (endsOn(slots[active])) return cancel(picking, active);
+  const { from, to } = slots[active] ? spanOf(slots[active], fixed) : { from: null, to: day };
+  if (from !== null && from < day && day < to) return { ...picking, slots: setSlot(slots, active, { from, to: day }) };
+  const ended = slots.findIndex(endsOn);
   if (ended >= 0) return cancel(picking, ended);
   return { slots: setSlot(slots, active, null), active, pivot: day };
 }
 
-export const pickFixed = ({ slots, active }: Picking, key: string): Picking => ({ slots: setSlot(slots, active, { fixed: key }), active, pivot: null });
+export const pickPeriod = ({ slots, active }: Picking, period: PickedPeriod): Picking => ({ slots: setSlot(slots, active, period), active, pivot: null });
+
+/** Which level's button names `period`, and by what words; null for days that are no level's pick. */
+export function levelPick(period: PickedPeriod | null | undefined, fixed: readonly FixedRange[], today: string): { level: RangeLevel; label: string } | null {
+  if (!period) return null;
+  if ('fixed' in period) return fixed.find((range) => range.key === period.fixed) ?? null;
+  const [year, quarter] = [yearOf(period.from), quarterNumber(period.from)];
+  const { from, to } = quarterSpan(year, quarter, today);
+  return period.from === from && period.to === to ? { level: QUARTER_LEVEL, label: `${QUARTER_NAMES[quarter - 1]} ${year}` } : null;
+}
 
 export const addPeriod = ({ slots }: Picking): Picking => ({ slots: [...slots, null], active: slots.length, pivot: null });
 

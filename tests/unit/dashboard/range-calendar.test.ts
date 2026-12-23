@@ -1,4 +1,4 @@
-// The dashboard's range calendar: two clicks make a range, its ends cancel it, each period keeps its number and
+// The dashboard's range calendar: two clicks make a range, its ends cancel it and a day inside shortens it, four buttons open rolls of ranges, each period keeps its number and
 // its colour, pointing at one fades the others, the month and year rolls turn the calendar, Save alone hands the
 // periods over, and all of it by keyboard; with the days' arithmetic, and the period colours in the skin.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -34,7 +34,7 @@ const NONE = { days: [], rows: ["1 | Period 1 | No days yet"], saveDisabled: tru
 
 describe("picking a range", () => {
   test("the menu opens on the calendar: two months, the period in force numbered on its first day and in the list", () => {
-    expect(step("opens")).toMatchObject({ open: true, months: ["November 2026", "December 2026"], numbers: ["2026-12-16: 1"], rows: ["1 | Period 1 | 16 Dec to 22 Dec 2026 | 7 days"], pressed: ["Last 7 days"], saveDisabled: false });
+    expect(step("opens")).toMatchObject({ open: true, months: ["November 2026", "December 2026"], numbers: ["2026-12-16: 1"], rows: ["1 | Period 1 | 16 Dec to 22 Dec 2026 | 7 days"], levels: ["Days: Last 7 days", "Week", "Month", "Quarter"], pressed: ["Days: Last 7 days"], saveDisabled: false });
   });
 
   test("two clicks make a range that starts on the earlier day, whichever came first", () => {
@@ -45,6 +45,31 @@ describe("picking a range", () => {
 
   test("a click on either end cancels the range, and so does the same day while half picked", () => {
     for (const name of ["click the start again", "click the end again", "click 10 Dec again"]) expect(step(name)).toMatchObject(NONE);
+  });
+
+  test("a click inside a whole range moves its end there, and a click on the new end clears it", () => {
+    expect(step("click inside the range").rows).toEqual(["1 | Period 1 | 1 Aug to 5 Aug 2026 | 5 days"]);
+    expect(step("click its new end")).toMatchObject(NONE);
+    const week = { from: "2026-12-01", to: "2026-12-07" };
+    const click = (day: string) => picking.pickDay(picking.startPicking([week]), day, []);
+    expect(click("2026-12-05")).toEqual({ slots: [{ from: "2026-12-01", to: "2026-12-05" }], active: 0, pivot: null });
+    for (const end of ["2026-12-01", "2026-12-07"]) expect(click(end)).toEqual({ slots: [null], active: 0, pivot: null });
+    for (const outside of ["2026-11-30", "2026-12-08"]) expect(click(outside)).toEqual({ slots: [null], active: 0, pivot: outside });
+  });
+
+  test("with several periods a click inside shortens the one being edited alone, even on another's end", () => {
+    const first = { from: "2026-12-01", to: "2026-12-10" };
+    const edited = { from: "2026-12-05", to: "2026-12-20" };
+    const click = (day: string) => picking.pickDay(picking.startPicking([first, edited]), day, []).slots;
+    expect(click("2026-12-10")).toEqual([first, { from: "2026-12-05", to: "2026-12-10" }]);
+    expect(click("2026-12-03")).toEqual([first, null]);
+  });
+
+  test("a click inside a fixed range shortens it to dates; All time with no known first day has none to keep", () => {
+    const fixed = (from: string | null) => [{ level: "Days", key: "all", label: "All time", span: { from, to: "2026-12-22" } }];
+    const click = (from: string | null) => picking.pickDay(picking.startPicking([{ fixed: "all" }]), "2026-12-10", fixed(from));
+    expect(click("2026-11-02").slots).toEqual([{ from: "2026-11-02", to: "2026-12-10" }]);
+    expect(click(null)).toEqual({ slots: [null], active: 0, pivot: "2026-12-10" });
   });
 
   test("a click elsewhere on a whole range starts a new one", () => {
@@ -70,7 +95,7 @@ describe("several periods", () => {
   test("Add a period keeps the first on the calendar and starts the next, which a fixed range can fill", () => {
     expect(step("add a period")).toMatchObject({ days: ["2026-12-14: start 1", "2026-12-15: end 1"], rows: ["1 | Period 1 | 14 Dec to 15 Dec 2026 | 2 days", "2 | Period 2 | No days yet"], addDisabled: true, saveDisabled: false });
     const both = step("fill it with last month");
-    expect(both).toMatchObject({ numbers: ["2026-11-01: 2", "2026-12-14: 1"], pressed: ["Last month"], rows: ["1 | Period 1 | 14 Dec to 15 Dec 2026 | 2 days", "2 | Period 2 | 1 Nov to 30 Nov 2026 | 30 days"] });
+    expect(both).toMatchObject({ numbers: ["2026-11-01: 2", "2026-12-14: 1"], pressed: ["Month: Last month"], roll: null, focus: "Month: Last month", rows: ["1 | Period 1 | 14 Dec to 15 Dec 2026 | 2 days", "2 | Period 2 | 1 Nov to 30 Nov 2026 | 30 days"] });
     expect(both.days).toHaveLength(32);
   });
 
@@ -80,12 +105,11 @@ describe("several periods", () => {
     expect(step("one period only").addDisabled).toBeNull();
   });
 
-  test("six periods can be picked and saved, each with a number, a pattern and a colour of its own on the calendar and in the list", () => {
+  test("six periods can be picked and saved, each with a number on the calendar and in the list, where it has a pattern of its own too", () => {
     const six = step("pick its last day");
     expect(step("add a seventh").rows).toEqual(six.rows);
     expect(step("add a seventh")).toMatchObject({ addDisabled: true, note: "Two at most." });
     expect(six.rowPatterns).toEqual(["solid", "hatch", "dots", "outline", "crosshatch", "vertical"]);
-    expect(six.patterns.map((mark) => mark.split(": ")[1]!)).toEqual(six.rowPatterns.flatMap((pattern) => [pattern, pattern]));
     expect(six.numbers).toEqual([1, 3, 5, 7, 9, 11].map((from, i) => `2026-12-${String(from).padStart(2, "0")}: ${i + 1}`));
     expect((step("save the six").saved.at(-1) as unknown[]).length).toBe(6);
   });
@@ -133,6 +157,33 @@ describe("several periods", () => {
   });
 });
 
+describe("the rolls of ranges", () => {
+  test("a level's button opens one roll of its ranges, the pick closes it, and one roll is open at a time", () => {
+    expect(step("open Month")).toMatchObject({ rollItems: [["This month", "Last month"]], roll: ["This month"], focus: "Month" });
+    expect(step("open Days").rollItems).toEqual([["Last 7 days", "All time"]]);
+    expect(step("open Week instead").rollItems).toEqual([["Last week"]]);
+    expect(step("press outside Week")).toMatchObject({ open: true, roll: null });
+  });
+
+  test("Quarter opens on the current quarter, quarters on the left and years on the right", () => {
+    expect(step("open Quarter")).toMatchObject({ rollItems: [["Q1", "Q2", "Q3", "Q4"], ["2025", "2026"]], roll: ["Q3", "2026"], afterToday: ["Q4"], focus: "Quarter" });
+  });
+
+  test("a quarter not started is struck through and cannot be picked, by pointer or by keyboard, and the roll turns back", () => {
+    expect(step("click a quarter not started")).toMatchObject({ roll: ["Q3", "2026"], rows: NONE.rows });
+    expect(step("ArrowDown to a quarter not started").roll).toEqual(["Q4", "2026"]);
+    expect(step("Enter on a quarter not started")).toMatchObject({ roll: ["Q4", "2026"], rows: NONE.rows });
+    expect(step("the quarters settle").roll).toEqual(["Q3", "2026"]);
+  });
+
+  test("a quarter picked closes the roll, turns the calendar to it and names it on the button; the current one ends today", () => {
+    expect(step("turn the year")).toMatchObject({ roll: ["Q3", "2025"], afterToday: [], rows: NONE.rows });
+    expect(step("pick Q2")).toMatchObject({ roll: null, focus: "Quarter: Q2 2025", pressed: ["Quarter: Q2 2025"], months: ["May 2025", "June 2025"], rows: ["1 | Period 1 | 1 Apr to 30 Jun 2025 | 91 days"] });
+    expect(step("Escape leaves the quarter")).toMatchObject({ open: true, roll: null, rows: step("pick Q2").rows });
+    expect(step("Enter picks this quarter")).toMatchObject({ pressed: ["Quarter: Q3 2026"], rows: ["1 | Period 1 | 1 Jul to 20 Aug 2026 | 51 days"] });
+  });
+});
+
 describe("the month and year roll", () => {
   test("one button opens a month and a year, and the calendar follows each turn", () => {
     expect(step("open the roll")).toMatchObject({ roll: ["November", "2026"], focus: "Month" });
@@ -177,6 +228,12 @@ describe("days", () => {
     const december = days.monthWeeks("2026-12");
     expect(december[0]).toEqual([null, "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"]);
     expect(december.flat().filter(Boolean)).toHaveLength(31);
+  });
+
+  test("a quarter has its three months, and the current one stops at today", () => {
+    expect(days.quarterSpan(2026, 1, "2026-12-22")).toEqual({ from: "2026-01-01", to: "2026-03-31" });
+    expect(days.quarterSpan(2026, 4, "2026-12-22")).toEqual({ from: "2026-10-01", to: "2026-12-22" });
+    expect(["2026-01-31", "2026-03-31", "2026-04-01", "2026-12-01"].map(days.quarterNumber)).toEqual([1, 1, 2, 4]);
   });
 
   test("months step across years, and a day a month on stays in that month", () => {
@@ -242,11 +299,13 @@ describe("the calendar's text over the page behind its glass", () => {
     const primary = percent(/\.tmb-button-primary:not\(:disabled\):hover \{\s*--tmb-primary-from: rgb\(from var\(--tmb-teal\) r g b \/ (\d+)%\);/);
     const faded = over(plain, percent(/--tmb-period-faded-text: color-mix\(in srgb, var\(--fgColor-default\) (\d+)%, var\(--fgColor-muted\)\);/), muted);
     const field = white("--tmb-field", mode);
-    return { popover, teal, plain, muted, glass, pointed, band, primary, faded, field };
+    const glow = read(/--tmb-wash-corner: light-dark\(rgb\(45 212 191 \/ ([\d.]+)\), rgb\(45 212 191 \/ ([\d.]+)\)\);/)[mode === "day" ? 0 : 1];
+    const lit = over([45, 212, 191], Number(glow), glass);
+    return { lit, popover, teal, plain, muted, glass, pointed, band, primary, faded, field };
   }
 
   function texts(mode: Mode): [string, Rgb, Rgb][] {
-    const { popover, teal, plain, muted, glass, pointed, band, primary, faded, field } = surfaces(mode);
+    const { lit, popover, teal, plain, muted, glass, pointed, band, primary, faded, field } = surfaces(mode);
     const fixed: [string, Rgb, Rgb][] = [
       ["a day, a month, a period's words", plain, glass],
       ["a pointed day", plain, pointed],
@@ -255,7 +314,11 @@ describe("the calendar's text over the page behind its glass", () => {
       ["a faded period's number on its first day", muted, popover],
       ["a button", plain, field(glass)],
       ["a pointed button", plain, white("--tmb-surface-hover", mode)(glass)],
-      ["the pressed fixed range", plain, over(teal, band, glass)],
+      ["the pressed level", plain, over(teal, band, glass)],
+      ["the panel's name and choice in the aurora", plain, lit],
+      ["a button in the aurora", plain, field(lit)],
+      ["a pointed button in the aurora", plain, white("--tmb-surface-hover", mode)(lit)],
+      ["the pressed level in the aurora", plain, over(teal, band, lit)],
       ["a pointed Save", plain, over(teal, primary, field(glass))],
       ["the roll's months", muted, popover],
       ["the roll's months passing its band", muted, over(teal, band, popover)],
@@ -297,6 +360,26 @@ describe("the calendar's text over the page behind its glass", () => {
     for (const selector of [".tmb-calendar-weekday", ".tmb-day:disabled", ".tmb-day[data-faded] .tmb-day-period", ".tmb-period-count", ".tmb-calendar-note", ".tmb-roll-item"]) expect(rule(selector)).toContain("color: var(--fgColor-muted);");
     expect(SKIN).toMatch(/\n\.tmb-calendar \[aria-disabled="true"\][^{]*\{[^}]*background: transparent;[^}]*color: var\(--fgColor-muted\);/);
     expect(BUTTON).toMatch(/default: '[^']*bg-\(--tmb-field\)[^']*hover:bg-\(--tmb-surface-hover\)/);
+  });
+
+  test("the panel's aurora is one teal glow in its top-left corner, gone before the first muted text under it", () => {
+    const [width, height, fade] = read(/--tmb-calendar-aurora: radial-gradient\(([\d.]+)rem ([\d.]+)rem at 0% 0%, var\(--tmb-wash-corner\), transparent (\d+)%\);/).map(Number);
+    const months = 0.75 + (0.1 + 0.8125 * 1.2 + 0.7 * 1.2) + 0.75 + 1.75 + 0.75;
+    expect((height! * fade!) / 100).toBeLessThan(months);
+    expect((width! * fade!) / 100).toBeLessThan(35.75 / 2);
+    const panel = rule(".tmb-theme-stretch[data-wide] .tmb-theme-face");
+    expect(panel).toContain("background-image: var(--tmb-calendar-aurora);");
+    expect(panel).toContain("background-attachment: local;");
+    expect(rule(".tmb-theme-stretch[data-wide] .tmb-theme-label small")).toContain("color: var(--fgColor-default);");
+    for (const mode of ["day", "night"] as const) {
+      const { popover } = surfaces(mode);
+      const [red, green, blue] = over([45, 212, 191], mode === "day" ? 0.36 : 0.24, popover);
+      expect(Math.min(green!, blue!) - red!).toBeGreaterThan(40);
+    }
+  });
+
+  test("a marked range has no line along its foot", () => {
+    expect(SKIN).not.toContain(".tmb-day-pattern");
   });
 
   test("a faded period is dimmer than the highlighted one: a lighter fill, weaker text, and ends neither solid nor bold", () => {
