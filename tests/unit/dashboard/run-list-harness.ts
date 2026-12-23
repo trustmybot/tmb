@@ -1,0 +1,70 @@
+// Runs & Gates' list over rows a test gives, answered as the server answers them: each address is filtered,
+// searched, sorted and cut by the record's own pageOfRuns, so a step that changes the address shows what the
+// page would. `onMore` reads the next page.
+import path from "node:path";
+import { createElement, useState } from "react";
+import type { Actor } from "../../../src/engine/index.ts";
+import { type ListedRun, pageOfRuns, parseRunFilters, parseRunSort } from "../../../src/dashboard/record/run-filters.ts";
+
+type Row = Record<string, unknown>;
+export type HarnessProps = { runs?: Row[]; checks?: Row[]; remoteChecks?: Row[] };
+
+const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
+// Non-literal paths keep the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
+const { RunList } = await import(path.join(WEB, "views", "runs", "RunsView.tsx"));
+const { useListParams } = (await import(path.join(WEB, "shared", "list", "index.ts"))) as { useListParams: () => URLSearchParams };
+
+const textOrNull = (value: unknown) => (value === undefined || value === null ? null : String(value));
+const msBetween = (row: Row) => (row.ended_at ? Date.parse(String(row.ended_at)) - Date.parse(String(row.started_at)) : null);
+
+function listed(kind: "run" | "check", row: Row): ListedRun {
+  const actor = row.created_by as Extract<Actor, { kind: "agent" }>;
+  return {
+    kind,
+    id: String(row.id),
+    title: textOrNull(row.task_title),
+    feature: textOrNull(row.feature_name),
+    dimensions: { role: actor.role, vendor: null, family: null, model: textOrNull(row.model), effort: null },
+    outcome: row.ended_at ? String(kind === "run" ? row.outcome : row.result) : "running",
+    ending: null,
+    host: actor.host,
+    startedAt: String(row.started_at),
+    durationMs: msBetween(row),
+    tokens: () => (row.usage as { total: number } | null | undefined)?.total ?? null,
+    amount: () => [],
+    texts: [`${kind}:${String(row.id)}`, row.task_title, row.feature_name, row.model, actor.role, actor.host],
+  };
+}
+
+const listedRemote = (row: Row): ListedRun => ({
+  ...listed("check", { ...row, created_by: {} }),
+  kind: "remote_check",
+  title: String(row.name),
+  dimensions: { role: null, vendor: null, family: null, model: null, effort: null },
+  outcome: `check_${textOrNull(row.ending) ?? "not_known"}`,
+  ending: textOrNull(row.ending),
+  host: null,
+  startedAt: textOrNull(row.ended_at),
+  durationMs: null,
+  texts: [`remote_check:${String(row.id)}`, row.name, row.pull_request_url],
+});
+
+/** The answers of the first `pages` reads of the list at an address. */
+export function answers({ runs = [], checks = [], remoteChecks = [] }: HarnessProps, params: URLSearchParams, pages = 1) {
+  const rows = { run: runs, check: checks, remote_check: remoteChecks };
+  const all = [...runs.map((row) => listed("run", row)), ...checks.map((row) => listed("check", row)), ...remoteChecks.map(listedRemote)];
+  const read: Array<{ rows: Array<{ kind: string; row: Row }>; matching: number }> = [];
+  for (let offset = 0; read.length < pages; offset += read.at(-1)!.rows.length) {
+    const { page, ...counts } = pageOfRuns(all, { filters: parseRunFilters(params), sort: parseRunSort(params), offset });
+    read.push({ rows: page.map(({ kind, id }) => ({ kind, row: rows[kind].find((row) => String(row.id) === id)! })), ...counts });
+  }
+  return read;
+}
+
+export function ServedRunList(props: HarnessProps) {
+  const params = useListParams();
+  const [pages, setPages] = useState(1);
+  const read = answers(props, params, pages);
+  const shown = read.reduce((sum, page) => sum + page.rows.length, 0);
+  return createElement(RunList, { pages: read, onMore: shown < read[0]!.matching ? () => setPages(pages + 1) : undefined });
+}

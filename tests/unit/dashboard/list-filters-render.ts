@@ -5,7 +5,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
-export type ListStep = { menu: string; item: string } | { header: string } | { removeChip: number } | { modelMenu: true } | { type: string; text: string } | { clear: true } | { openAmount: number } | { key: string };
+export type ListStep = { menu: string; item: string } | { header: string } | { removeChip: number } | { modelMenu: true } | { type: string; text: string } | { clear: true } | { more: true } | { openAmount: number } | { key: string };
 
 export type ListView = {
   step: string;
@@ -19,6 +19,10 @@ export type ListView = {
   headers: Array<{ text: string; hiddenBelow: string | null; ariaSort: string | null; button: boolean }>;
   /** Whether every cell of the table has the narrower padding. */
   compact: boolean;
+  /** What the list says of how many rows it shows. */
+  listCount: string | null;
+  /** Whether the list offers its next page. */
+  more: boolean;
   /** What each list cut at its limit says above the table. */
   cutLists: string[];
   /** The rows of the panel that holds the prices behind an amount, null while none is open. */
@@ -74,6 +78,7 @@ async function main(): Promise<void> {
   };
   const modelMenuOf = (button: El | null) => button && { text: button.textContent ?? "", disabled: button.getAttribute("aria-disabled"), tooltip: button.getAttribute("title"), open: button.getAttribute("aria-expanded") };
   const amountPanelOf = (panel: El | null) => panel && all(panel, "tr").map((tr) => all(tr, "th, td").map((each) => each.textContent ?? ""));
+  const moreButton = () => all(root, "button").find((button) => button.textContent === "Show more");
   const view = (step: string): ListView => ({
     step,
     hash: dom.location.hash,
@@ -84,6 +89,8 @@ async function main(): Promise<void> {
     sortWords: /\bSort\b/.test(bar().textContent ?? ""),
     headers: all(root, "th").map((th) => ({ text: th.textContent ?? "", hiddenBelow: /@max-\[(\w+)\]:hidden/.exec(th.getAttribute("class") ?? "")?.[1] ?? null, ariaSort: th.getAttribute("aria-sort"), button: th.querySelector("button") !== null })),
     compact: all(root, "tbody tr[data-spot-row] td:not(.tmb-pin-cell)").every((td) => td.classList.contains("px-2.5")),
+    listCount: root.querySelector("[data-list-count]")?.textContent ?? null,
+    more: moreButton() !== undefined,
     cutLists: all(root, "[data-cut-list]").map((p) => p.textContent ?? ""),
     amountPanel: amountPanelOf(dom.document.body.querySelector("[data-amount-panel]")),
     menus: Object.fromEntries(
@@ -156,6 +163,9 @@ async function main(): Promise<void> {
       dom.document.body.dispatchEvent(Object.assign(new Event("keydown", { bubbles: true }), { key: step.key }));
       await settle();
       out.push(view(`key ${step.key}`));
+    } else if ("more" in step) {
+      await click(moreButton(), "Show more");
+      out.push(view("show more"));
     } else if ("clear" in step) {
       const link = all(bar(), "a").find((a) => a.textContent === "Clear filters");
       if (!link) throw new Error("no Clear filters link");

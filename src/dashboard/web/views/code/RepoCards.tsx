@@ -1,6 +1,6 @@
 // The Code Graph's first screen in a workspace of several repos: one card per working repo, read from
 // its graph as last indexed, each card one link into that repo's graph, its whole face the link's target.
-import { ArrowRightIcon, GitCommitIcon } from '@primer/octicons-react';
+import { AlertIcon, ArrowRightIcon, CircleIcon, CircleSlashIcon, ClockIcon, GitCommitIcon, HistoryIcon, type Icon } from '@primer/octicons-react';
 import { useId, type ReactNode } from 'react';
 import { buildActive, type GraphBuild, useApi, useGraphBuilds, useGraphStatus } from '../../api/index.ts';
 import { HelpToggletip, Loading, Subhead } from '../../shared/index.ts';
@@ -66,9 +66,8 @@ export function RepoCards({ hrefOf }: { hrefOf: (repo: string) => string }) {
  * A card's index buttons: Re-index for a graph that is there, with Rebuild from scratch in the menu
  * beside it, Index for one that is not or cannot be read, Retry after a failure; none with no commit.
  */
-function CardBuildButton({ card, build }: { card: RepoCard; build: GraphBuild | undefined }) {
+function CardBuildButton({ card, build, busy }: { card: RepoCard; build: GraphBuild | undefined; busy: boolean }) {
   if (card.state === 'no_commit') return null;
-  const busy = buildActive(build);
   const label = build?.state === 'failed' ? RETRY_LABEL : card.state === 'indexed' ? REINDEX_LABEL : INDEX_LABEL;
   return (
     <span className="inline-flex items-center gap-1">
@@ -83,14 +82,15 @@ export const SYMBOLS_HELP = { intro: "The symbols in this repo's graph: it count
 
 export function RepoCardLink({ card, href, build }: { card: RepoCard; href: string; build?: GraphBuild }) {
   const status = useGraphStatus(graphQuery({}, card.repo));
-  const running = status?.rebuilding === true;
+  const running = build?.state === 'running' ? build : status?.rebuilding === true ? status : null;
+  const active = running !== null || build?.state === 'queued';
   const nameId = useId();
   const detailId = useId();
   return (
     <div
       data-repo-card={card.repo}
       data-spot-host=""
-      data-spot-tone={running ? 'run' : undefined}
+      data-spot-tone={running !== null ? 'run' : undefined}
       className="tmb-card group relative flex w-full min-w-0 flex-col gap-4 p-5 text-fg has-[a:focus-visible]:outline-(length:--focus-outline-width) has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-(--focus-outline-color)"
     >
       <a
@@ -114,32 +114,26 @@ export function RepoCardLink({ card, href, build }: { card: RepoCard; href: stri
             </div>
             <LanguageBar counts={card.languages} />
           </>
-        ) : card.state === 'not_indexed' ? (
-          <span className="text-sm text-fg-muted">No graph yet: index it here, or open this repo to index it.</span>
-        ) : card.state === 'no_commit' ? (
-          <span className="text-sm text-fg-muted">No commit on its base branch yet, so there is no code to index.</span>
         ) : (
-          <span className="text-sm text-fg-muted" title={card.reason}>
-            Its graph cannot be read, so there are no numbers to show.
-          </span>
+          <NoGraph card={card} active={active} />
         )}
-        {build?.state === 'failed' && (
+        {build?.state === 'failed' && running === null && (
           <p data-build-reason="" className="line-clamp-3 font-mono text-xs whitespace-pre-wrap text-fg-muted" title={build.reason}>
             {build.reason}
           </p>
         )}
         <div className="mt-auto flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted">
-          {build?.state === 'queued' || build?.state === 'failed' || build?.state === 'succeeded' ? (
-            <BuildState build={build} />
-          ) : running ? (
+          {running !== null ? (
             <>
-              <RebuildBadge since={status.since} />
-              {status.target !== null && (
+              <RebuildBadge since={running.since} />
+              {running.target !== null && (
                 <span>
-                  to <span className="font-mono">{status.target.slice(0, 7)}</span>
+                  to <span className="font-mono">{running.target.slice(0, 7)}</span>
                 </span>
               )}
             </>
+          ) : build !== undefined && build.state !== 'idle' ? (
+            <BuildState build={build} />
           ) : (
             card.state === 'indexed' && (
               <>
@@ -154,11 +148,46 @@ export function RepoCardLink({ card, href, build }: { card: RepoCard; href: stri
             )
           )}
           <span className="ml-auto">
-            <CardBuildButton card={card} build={build} />
+            <CardBuildButton card={card} build={build} busy={active} />
           </span>
         </div>
       </div>
       <Spotlight />
+    </div>
+  );
+}
+
+type NoGraphState = Exclude<RepoCard['state'], 'indexed'>;
+
+const NO_GRAPH: Record<NoGraphState, { icon: Icon; title: string }> = {
+  not_indexed: { icon: CircleIcon, title: 'Not indexed' },
+  old_place: { icon: HistoryIcon, title: 'Older graph found' },
+  no_commit: { icon: CircleSlashIcon, title: 'Nothing to index' },
+  unreadable: { icon: AlertIcon, title: 'Unreadable graph' },
+};
+
+/** In place of a card's numbers: why it has none, as an icon and words, and what to do about it. */
+function NoGraph({ card, active }: { card: Extract<RepoCard, { state: NoGraphState }>; active: boolean }) {
+  const { icon: StateIcon, title } = active ? { icon: ClockIcon, title: 'No graph yet' } : NO_GRAPH[card.state];
+  return (
+    <div data-no-graph={active ? 'building' : card.state} className="flex flex-col gap-1 text-sm text-fg-muted">
+      <span className="inline-flex items-center gap-1.5 font-semibold text-fg">
+        <StateIcon size={16} aria-hidden="true" className="shrink-0" />
+        {title}
+      </span>
+      {active ? (
+        <span>Its files and symbols show here once its build is done.</span>
+      ) : card.state === 'old_place' ? (
+        <span>
+          An earlier tmb left this repo's graph at <span className="font-mono text-xs break-all">{card.file}</span>, which is no longer read. Index this repo to build a new one: the areas, concepts and databases written in the old one are copied into it.
+        </span>
+      ) : card.state === 'not_indexed' ? (
+        <span>No graph yet: index it here, or open this repo to index it.</span>
+      ) : card.state === 'no_commit' ? (
+        <span>No commit on its base branch yet, so there is no code to index.</span>
+      ) : (
+        <span title={card.reason}>Its graph cannot be read, so there are no numbers to show.</span>
+      )}
     </div>
   );
 }

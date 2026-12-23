@@ -8,7 +8,7 @@ import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { SEED } from "./record.ts";
-import { WEB, api, type ApiFailure, base, type GraphRead, ids, post, projectDir, realFetch, startServer, stopDom, stopServer, token } from "./server.ts";
+import { WEB, api, type ApiFailure, base, type GraphRead, ids, onceBuilt, post, projectDir, realFetch, startServer, stopDom, stopServer, token } from "./server.ts";
 import { openProjectStore } from "../../../src/engine/workspace/project.ts";
 import type { FileResult } from "../../../src/dashboard/graph/code-graph-types.ts";
 import type { IssueDetail, TaskDetail } from "../../../src/dashboard/web/api/index.ts";
@@ -244,6 +244,9 @@ describe("every page shows its data", () => {
   });
 
   test("code: folders, then a file's functions, then one function", async () => {
+    // Built first: query-core polls only when it was first loaded with a window, which another file of the
+    // run may have done without. graph-builds.test.ts shows the page wait for a build, in its own process.
+    await onceBuilt(() => realFetch(new URL("api/graph/tree?path=.", base)));
     await show("#/code", "Code Graph", "3 functions", "From the graph of main", "Files per Language", "Treemap", "Dependency graph");
     // The tests' types have no DOM library, so the queries used here are typed by hand.
     type Found = { getAttribute(name: string): string | null; textContent: string | null; querySelectorAll(selector: string): ArrayLike<Found>; };

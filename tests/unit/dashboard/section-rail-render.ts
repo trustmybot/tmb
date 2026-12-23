@@ -17,6 +17,8 @@ export type RailReport = {
   added: RailView;
   oneHeading: RailView;
   noScroll: RailView;
+  list: RailView;
+  listJump: { top: number; behavior: string } | null;
 };
 
 type Rect = { top: number; bottom: number; left: number; right: number; width: number; height: number };
@@ -48,7 +50,7 @@ const PAGE = 3000;
 async function main(): Promise<void> {
   GlobalRegistrator.register({ url: "http://127.0.0.1/#/overview", width: 1440, height: VIEWPORT });
   const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
-  const [{ SectionRail }, { createRoot }, react] = await Promise.all([import(path.join(web, "ui", "index.ts")), import("react-dom/client"), import("react")]);
+  const [{ railStops, SectionRail }, { createRoot }, react] = await Promise.all([import(path.join(web, "ui", "index.ts")), import("react-dom/client"), import("react")]);
   const { act, createElement, useRef } = react;
   const dom = globalThis as unknown as Dom;
   const { window, document } = dom;
@@ -157,12 +159,30 @@ async function main(): Promise<void> {
   const oneHeading = view();
   await single.unmount();
 
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const rows = (count: number) => Array.from({ length: count }, (_, i) => createElement("tr", { key: i, "data-spot-row": "" }, createElement("td", null, String(i))));
+  function ListPage() {
+    const ref = useRef(null);
+    const table = createElement("table", null, createElement("tbody", { "data-pinned-rows": "" }, rows(2)), createElement("tbody", null, rows(30)));
+    return createElement("div", null, createElement("main", { ref }, createElement("div", railStops("Issue"), table)), createElement(SectionRail, { root: ref, page: "issues" }));
+  }
+  const listRoot = createRoot(host as unknown as Parameters<typeof createRoot>[0]);
+  await act(async () => listRoot.render(createElement(ListPage)));
+  Array.from(host.querySelectorAll("tbody:not([data-pinned-rows]) tr")).forEach((row, i) => placeHeading(row, 100 + i * 80));
+  await scrollTo(700);
+  const list = view();
+  await act(async () => document.querySelectorAll("nav.tmb-rail a")[5]!.click());
+  const listJump = scrolls.at(-1) ?? null;
+  await act(async () => listRoot.unmount());
+  host.remove();
+
   pageHeight = VIEWPORT;
   const flat = await mount(three);
   const noScroll = view();
   await flat.unmount();
 
-  const report: RailReport = { scrolled, top, end, jump, calmJump, added, oneHeading, noScroll };
+  const report: RailReport = { scrolled, top, end, jump, calmJump, added, oneHeading, noScroll, list, listJump };
   process.stdout.write(JSON.stringify(report));
   process.exit(0);
 }

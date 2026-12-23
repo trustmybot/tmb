@@ -3,7 +3,7 @@ import { PlusIcon } from '@primer/octicons-react';
 import { type LabelList, type ProjectTypes, useTypesSave } from '../../api/index.ts';
 import { BackToIssues, Loading, useRepoRead } from '../../shared/index.ts';
 import { Box, BoxHeader, BoxRow, Button } from '../../ui/index.ts';
-import { type Editing, EntryRows, IDLE, listOf, NO_GROUP, ownListsText, readOnlyReason, ReadOnlyRows, SaveBar, useListDraft } from '../labels/index.ts';
+import { type Editing, EntryRows, IDLE, listOf, NO_GROUP, ownListsText, readOnlyReason, ReadOnlyRows, ResetToDefaults, SaveBar, useListDraft } from '../labels/index.ts';
 
 /** The types as the shared draft holds a list: one group, with no name in front of its entries. */
 const asGroup = (types: ProjectTypes['list']): LabelList => ({ groups: { [NO_GROUP]: { labels: types } } });
@@ -78,6 +78,16 @@ function TypesPage({ data, editing, setEditing }: { data: ProjectTypes; editing:
         {rows.draft.entries.length === 0 && <NoTypes />}
       </Box>
       <SaveBar {...saveBar} />
+      <ResetToDefaults
+        noun="type"
+        names={Object.keys(data.list)}
+        isDefault={data.unset}
+        after="tmb has no list of types by default, so an issue takes any type again."
+        unsaved={saveBar.changed}
+        busy={save.isPending}
+        reset={(answer) => save.mutate({ list: null, read: data.list }, answer)}
+        onReset={() => setEditing(IDLE)}
+      />
     </>
   );
 }

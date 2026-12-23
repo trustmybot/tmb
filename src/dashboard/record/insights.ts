@@ -1,6 +1,7 @@
 // The numbers the Insights page draws (dashboard-charts-design, "Server"): its period and filters,
 // its day and week buckets, every percentile and histogram, and Compare Periods' measures and their change,
 // computed here and nowhere else.
+import { MAX_PERIODS, periodParamNames } from "../../compare-periods.ts";
 import { type AmountTotal, type HeldAmount, taskAmountOf } from "./amounts.ts";
 
 /** The presets the Insights page offers, in days back from today, today included. */
@@ -65,9 +66,6 @@ export function parsePeriod(params: PeriodParams, today: string): Period {
   return { from, to };
 }
 
-/** The parameter names of Compare Periods' Period 1, the baseline: Period 2 keeps `days`, `from` and `to`. */
-export const BASELINE_PARAMS = { days: "p1_days", from: "p1_from", to: "p1_to" } as const;
-
 /**
  * Period 1 of a comparison, as parsePeriod reads it; when the parameters name none, the 30 days
  * before the last 30, so that it sits right before Period 2's default.
@@ -75,6 +73,40 @@ export const BASELINE_PARAMS = { days: "p1_days", from: "p1_from", to: "p1_to" }
 export function parseBaselinePeriod(params: PeriodParams, today: string): Period {
   if (!params.days && !params.from && !params.to) return { from: addDays(today, 1 - 2 * DEFAULT_INSIGHT_RANGE), to: addDays(today, -DEFAULT_INSIGHT_RANGE) };
   return parsePeriod(params, today);
+}
+
+/** The periods compared with Period 2, a read's own: Period 1, the baseline, and Periods 3 and on. */
+export type ComparedWith = { baseline: Period; later: readonly Period[] };
+
+/** The numbers of the periods, other than Period 2, that the parameters name. */
+const comparedNumbers = (params: URLSearchParams): number[] =>
+  [...params].flatMap(([name, value]) => (value === "" ? [] : [Number(/^p(\d+)_(?:days|from|to)$/.exec(name)?.[1] ?? 0)])).filter((number) => number === 1 || number > 2);
+
+/** Whether the parameters name any period to compare with. */
+export const namesComparedWith = (params: URLSearchParams): boolean => comparedNumbers(params).length > 0;
+
+/**
+ * Periods 1, 3 and on from their own parameters, `p1_days` or `p1_from` and `p1_to` and so on, each read as
+ * parsePeriod reads `days`, `from` and `to`, and refused by its number: a period past MAX_PERIODS, and one that leaves out the period before it.
+ */
+export function parseComparedWith(params: URLSearchParams, today: string): ComparedWith {
+  const read = (place: number, parse: (params: PeriodParams, today: string) => Period): Period => {
+    const names = periodParamNames(place);
+    try {
+      return parse({ days: params.get(names.days), from: params.get(names.from), to: params.get(names.to) }, today);
+    } catch (error) {
+      if (error instanceof PeriodError) throw new PeriodError(`Period ${place + 1}: ${error.message.replace(/\b(days|from|to)\b/g, (name) => names[name as keyof typeof names])}`);
+      throw error;
+    }
+  };
+  const named = comparedNumbers(params);
+  const last = Math.max(2, ...named);
+  if (last > MAX_PERIODS) throw new PeriodError(`at most ${MAX_PERIODS} periods are compared, got Period ${last}`);
+  const later = Array.from({ length: last - 2 }, (_, i) => i + 2).map((place) => {
+    if (!named.includes(place + 1)) throw new PeriodError(`Period ${place + 1} names no days, though Period ${last} is asked for`);
+    return read(place, parsePeriod);
+  });
+  return { baseline: read(0, parseBaselinePeriod), later };
 }
 
 /** The days two periods share, both inclusive; null when they share none. */
@@ -94,6 +126,8 @@ export const OUTLIER_FENCE = 3;
 export const OUTLIER_LIST_LIMIT = 5;
 /** How many of the tasks with the most worker runs the page lists. */
 export const TOP_RERUN_TASKS = 10;
+/** How many of the newest gate refusals the page lists. */
+export const NEWEST_REFUSALS = 20;
 /**
  * What a failed check command prints when its worktree was not set up, and not the work, made it
  * fail: a command the shell cannot find, or a package that does not resolve. A relative path that
@@ -252,9 +286,10 @@ export type CompareMeasureKey =
 /** What a value rests on, in words: for one, for many, and for fewer than MIN_SAMPLE of them. */
 export type BasisWords = { one: string; many: string; few: string };
 
-const FEW_RUNS = "few runs";
-const MEASURED_RUNS: BasisWords = { one: "measured run", many: "measured runs", few: FEW_RUNS };
-const PRICED_RUNS: BasisWords = { one: "priced run", many: "priced runs", few: FEW_RUNS };
+/** What a value on fewer than MIN_SAMPLE rows is called, whatever it counts. */
+const TOO_FEW = "too few to compare";
+const MEASURED_RUNS: BasisWords = { one: "measured run", many: "measured runs", few: TOO_FEW };
+const PRICED_RUNS: BasisWords = { one: "priced run", many: "priced runs", few: TOO_FEW };
 
 /** A measure Compare Periods shows: its name, unit, better direction and what its value rests on. */
 export type CompareMeasure = { key: CompareMeasureKey; name: string; unit: MeasureUnit; better: BetterDirection; basis: BasisWords };
@@ -270,12 +305,12 @@ export const COMPARE_MEASURES: readonly CompareMeasure[] = [
   { key: "totalAmount", name: "Amount", unit: "amount", better: "none", basis: PRICED_RUNS },
   { key: "amountPerRun", name: "Amount per run", unit: "amount", better: "none", basis: PRICED_RUNS },
   { key: "cacheHitShare", name: "Cache hit share", unit: "rate", better: "higher", basis: MEASURED_RUNS },
-  { key: "agentRuns", name: "Agent runs", unit: "count", better: "none", basis: { one: "run", many: "runs", few: FEW_RUNS } },
-  { key: "medianRunDurationMs", name: "Median run duration", unit: "duration", better: "lower", basis: { one: "ended run", many: "ended runs", few: FEW_RUNS } },
-  { key: "closedTasks", name: "Closed tasks", unit: "count", better: "none", basis: { one: "closed task", many: "closed tasks", few: "few tasks" } },
-  { key: "firstPassRate", name: "First-pass review rate", unit: "rate", better: "higher", basis: { one: "reviewed branch or task", many: "reviewed branches and tasks", few: "few reviewed" } },
-  { key: "checkPassRate", name: "Check pass rate", unit: "rate", better: "higher", basis: { one: "check run", many: "check runs", few: "few check runs" } },
-  { key: "toolCallsPerRun", name: "Tool calls per run", unit: "count", better: "lower", basis: { one: "run with tool counts", many: "runs with tool counts", few: FEW_RUNS } },
+  { key: "agentRuns", name: "Agent runs", unit: "count", better: "none", basis: { one: "run", many: "runs", few: TOO_FEW } },
+  { key: "medianRunDurationMs", name: "Median run duration", unit: "duration", better: "lower", basis: { one: "ended run", many: "ended runs", few: TOO_FEW } },
+  { key: "closedTasks", name: "Closed tasks", unit: "count", better: "none", basis: { one: "closed task", many: "closed tasks", few: TOO_FEW } },
+  { key: "firstPassRate", name: "First-pass review rate", unit: "rate", better: "higher", basis: { one: "reviewed branch or task", many: "reviewed branches and tasks", few: TOO_FEW } },
+  { key: "checkPassRate", name: "Check pass rate", unit: "rate", better: "higher", basis: { one: "check run", many: "check runs", few: TOO_FEW } },
+  { key: "toolCallsPerRun", name: "Tool calls per run", unit: "count", better: "lower", basis: { one: "run with tool counts", many: "runs with tool counts", few: TOO_FEW } },
 ];
 
 export type SummaryMeasureKey = "firstCheckRate" | "reopenRate" | "closedTasks" | "medianLeadMs" | "tokensPerClosedIssue" | "outputTokensPerRun" | "waitingOnHuman";
@@ -285,21 +320,21 @@ export type SummaryMeasure = { key: SummaryMeasureKey; name: string; unit: Measu
 
 /** The Summary tab's headline measures, in the order its tiles stand. */
 export const SUMMARY_MEASURES: readonly SummaryMeasure[] = [
-  { key: "firstCheckRate", name: "First-time pass rate", unit: "rate", better: "higher", basis: { one: "task with a check run", many: "tasks with a check run", few: "few tasks" } },
-  { key: "reopenRate", name: "Reopen rate", unit: "rate", better: "lower", basis: { one: "task with a check run", many: "tasks with a check run", few: "few tasks" } },
-  { key: "closedTasks", name: "Tasks closed", unit: "count", better: "none", basis: { one: "closed task", many: "closed tasks", few: "few tasks" } },
-  { key: "medianLeadMs", name: "Median lead time", unit: "duration", better: "lower", basis: { one: "feature branch", many: "feature branches", few: "few feature branches" } },
-  { key: "tokensPerClosedIssue", name: "Output tokens per closed issue", unit: "tokens", better: "none", basis: { one: "closed issue with measured runs", many: "closed issues with measured runs", few: "few issues" }, inAmount: { name: "Amount per closed issue", basis: { one: "closed issue with priced runs", many: "closed issues with priced runs", few: "few issues" } } },
+  { key: "firstCheckRate", name: "First-time pass rate", unit: "rate", better: "higher", basis: { one: "task with a check run", many: "tasks with a check run", few: TOO_FEW } },
+  { key: "reopenRate", name: "Reopen rate", unit: "rate", better: "lower", basis: { one: "task with a check run", many: "tasks with a check run", few: TOO_FEW } },
+  { key: "closedTasks", name: "Tasks closed", unit: "count", better: "none", basis: { one: "closed task", many: "closed tasks", few: TOO_FEW } },
+  { key: "medianLeadMs", name: "Median lead time", unit: "duration", better: "lower", basis: { one: "feature branch", many: "feature branches", few: TOO_FEW } },
+  { key: "tokensPerClosedIssue", name: "Output tokens per closed issue", unit: "tokens", better: "none", basis: { one: "closed issue with measured runs", many: "closed issues with measured runs", few: TOO_FEW }, inAmount: { name: "Amount per closed issue", basis: { one: "closed issue with priced runs", many: "closed issues with priced runs", few: TOO_FEW } } },
   { key: "outputTokensPerRun", name: "Median output tokens per run", unit: "tokens", better: "none", basis: MEASURED_RUNS, inAmount: { name: "Median amount per run", basis: PRICED_RUNS } },
-  { key: "waitingOnHuman", name: "Waiting on the Human", unit: "count", better: "lower", basis: { one: "item waiting now", many: "items waiting now", few: "few items" } },
+  { key: "waitingOnHuman", name: "Waiting on the Human", unit: "count", better: "lower", basis: { one: "item waiting now", many: "items waiting now", few: TOO_FEW } },
 ];
 
 /** The word a change is called by. */
 export type ChangeWord = "better" | "worse" | "about the same" | "more" | "fewer" | "less" | "up" | "down";
 
 /**
- * A measure's change from Period 1 to Period 2: none without a Period 1 value to measure from, none
- * without a Period 2 value, none when either period rests on fewer than MIN_SAMPLE rows, naming both
+ * A measure's change from Period 1 to a later period: none without a Period 1 value to measure from, none
+ * without a value in the later one, none when either period rests on fewer than MIN_SAMPLE rows, naming both
  * counts, none where their intervals leave it open whether they differ, none between amounts in different currencies, else its amount, in percent of Period 1 or in percentage points for a rate,
  * its direction and its word.
  */
@@ -312,7 +347,7 @@ export type MeasureChange =
   | { kind: "change"; amount: number; scale: "percent" | "points"; direction: "up" | "down" | "flat"; word: ChangeWord };
 
 /**
- * The change of `measure` from `before`, Period 1's value, to `after`, Period 2's. A count, tokens, an
+ * The change of `measure` from `before`, Period 1's value, to `after`, a later period's. A count, tokens, an
  * amount or a duration changes in percent of `before`, so a `before` of zero or none has no baseline; a rate
  * changes in percentage points. Within the threshold the change is "about the same"; past it, better
  * or worse in the measure's own direction, more or fewer for tokens, and more or less for an amount, which are neither good nor bad,
@@ -938,9 +973,10 @@ export type ModelRun = { host: string | null; role: string; model: string | null
 export type ModelMeasures = { outputTokens: Summary; totalTokens: Summary; durationMs: Summary; amount: WithTally<Summary> };
 /** The runs of one role on one host by one model, family or vendor; `name` is null for runs that name no model. Tasks are those of its runs, a task with a run not measured being not measured itself, and `withoutTask` runs have none. */
 export type ModelGroup = { host: string | null; role: string; name: string | null; slot: number; runs: number; few: boolean; perRun: ModelMeasures; tasks: number; withoutTask: number; perTask: ModelMeasures };
-/** A vendor's or a family's part of one role's runs, on every host, each host named. */
-export type RunShare = { name: string; slot: number; runs: number; share: number; hosts: Array<string | null> };
-export type RoleShares = { role: string; runs: number; vendors: RunShare[]; families: RunShare[] };
+/** A vendor's or a family's part of one role's runs, and of their output tokens, on every host, each host named; the tokens are null when no run of it was measured. */
+export type RunShare = { name: string; slot: number; runs: number; share: number; outputTokens: number | null; tokenShare: number | null; hosts: Array<string | null> };
+/** `outputTokens` sums the `measured` of the runs. */
+export type RoleShares = { role: string; runs: number; measured: number; outputTokens: number | null; vendors: RunShare[]; families: RunShare[] };
 /** A main session's use of one model, as one of the units of a SessionGroup. */
 export type ModelSession = { host: string; role: string; model: string; outputTokens: number; totalTokens: number; amount: HeldAmount | null };
 /** The main sessions of one role on one host that used a model, apart from every run. */
@@ -1021,10 +1057,16 @@ export function modelsMixOf(runs: readonly ModelRun[], sessions: readonly ModelS
       })
       .sort((a, b) => a.role.localeCompare(b.role) || byNameNoneLast(a.host, b.host) || b.runs - a.runs || a.slot - b.slot);
 
-  const sharesBy = (held: readonly ModelRun[], nameOf: (run: ModelRun) => string, slots: ReadonlyMap<string, number>): RunShare[] =>
-    [...Map.groupBy(held, nameOf)]
-      .map(([name, of]) => ({ name, slot: slots.get(name)!, runs: of.length, share: of.length / held.length, hosts: [...new Set(of.map((run) => run.host))].sort(byNameNoneLast) }))
+  const outputOf = (held: readonly ModelRun[]) => sumOf(held.map((run) => run.outputTokens));
+  const sharesBy = (held: readonly ModelRun[], nameOf: (run: ModelRun) => string, slots: ReadonlyMap<string, number>): RunShare[] => {
+    const whole = outputOf(held);
+    return [...Map.groupBy(held, nameOf)]
+      .map(([name, of]) => {
+        const outputTokens = outputOf(of);
+        return { name, slot: slots.get(name)!, runs: of.length, share: of.length / held.length, outputTokens, tokenShare: outputTokens === null || !whole ? null : outputTokens / whole, hosts: [...new Set(of.map((run) => run.host))].sort(byNameNoneLast) };
+      })
       .sort((a, b) => b.runs - a.runs || a.slot - b.slot);
+  };
 
   return {
     runs: runs.length,
@@ -1032,7 +1074,7 @@ export function modelsMixOf(runs: readonly ModelRun[], sessions: readonly ModelS
     notMeasured: runs.filter((run) => run.outputTokens === null).length,
     notEnded: runs.filter((run) => run.durationMs === null).length,
     shares: [...Map.groupBy(runs, (run) => run.role)]
-      .map(([role, held]) => ({ role, runs: held.length, vendors: sharesBy(held, vendorOf, vendorSlots), families: sharesBy(held, familyOf, familySlots) }))
+      .map(([role, held]) => ({ role, runs: held.length, measured: held.filter((run) => run.outputTokens !== null).length, outputTokens: outputOf(held), vendors: sharesBy(held, vendorOf, vendorSlots), families: sharesBy(held, familyOf, familySlots) }))
       .sort((a, b) => a.role.localeCompare(b.role)),
     models: groupsBy((run) => run.model, modelSlot).map((group) => ({ ...group, ...vendorAndFamilyOf(group.name) })),
     families: groupsBy(familyOf, (name) => familySlots.get(name)!),
@@ -1105,23 +1147,29 @@ export function hostsMixOf(runs: ReadonlyArray<Pick<ModelRun, "host" | "role" | 
 const issueValues = <M extends string>(runs: ReadonlyArray<{ issueKey: string } & Record<M, number | null>>, measure: M): IssueValue[] =>
   runs.flatMap((run) => (run[measure] === null ? [] : [{ issueKey: run.issueKey, value: run[measure] }]));
 
-/** A model's median output tokens per run in each period, and the change from the first to the second; `amount` is the same of its amount per run. */
+/** A model's median output tokens per run in Period 1 and in a later period, and the change between them; `amount` is the same of its amount per run. */
 export type ModelChange = { host: string | null; role: string; name: string | null; slot: number; before: IntervalValue; after: IntervalValue; change: MeasureChange; amount: { before: AmountValue; after: AmountValue; change: MeasureChange } };
 
-/** The change of every model either period ran, on its host and in its role, as clearChange calls it. `recorded` gives the slots, as for modelsMixOf. */
-export function modelChangesOf(before: readonly ModelRun[], after: readonly ModelRun[], recorded: Iterable<string>): ModelChange[] {
+/**
+ * The change from `before` to each of `afters` of every model any of them ran, on its host and in its role, as clearChange
+ * calls it: one list per later period, all of the same models in the first's order. `recorded` gives the slots, as for modelsMixOf.
+ */
+export function modelChangesOf(before: readonly ModelRun[], afters: ReadonlyArray<readonly ModelRun[]>, recorded: Iterable<string>): ModelChange[][] {
   const slots = slotsOf(recorded);
   const byModel = (runs: readonly ModelRun[]) => Map.groupBy(runs, ({ role, host, model }) => JSON.stringify([role, host, model]));
-  const held = { before: byModel(before), after: byModel(after) };
-  return [...new Set([...held.after.keys(), ...held.before.keys()])]
-    .map((key) => {
-      const [was, is] = [held.before.get(key) ?? [], held.after.get(key) ?? []];
-      const { host, role, model } = (is[0] ?? was[0])!;
+  const held = { before: byModel(before), afters: afters.map(byModel) };
+  const models = [...new Set([...held.afters, held.before].flatMap((runs) => [...runs.keys()]))].map((key) => {
+    const was = held.before.get(key) ?? [];
+    const { host, role, model } = [was, ...held.afters.map((runs) => runs.get(key) ?? [])].find((runs) => runs.length > 0)![0]!;
+    return held.afters.map((runs): ModelChange => {
+      const is = runs.get(key) ?? [];
       const values = { before: medianValue(issueValues(was, "outputTokens")), after: medianValue(issueValues(is, "outputTokens")) };
       const amounts = { before: medianAmount(was), after: medianAmount(is) };
       return { host, role, name: model, slot: model === null ? slots.size : slots.get(model)!, ...values, change: clearChange({ unit: "tokens", better: "none" }, values.before, values.after), amount: { ...amounts, change: amountChange(amounts.before, amounts.after) } };
-    })
-    .sort((a, b) => a.role.localeCompare(b.role) || byNameNoneLast(a.host, b.host) || b.after.basis - a.after.basis || a.slot - b.slot);
+    });
+  });
+  models.sort(([a], [b]) => a!.role.localeCompare(b!.role) || byNameNoneLast(a!.host, b!.host) || b!.after.basis - a!.after.basis || a!.slot - b!.slot);
+  return afters.map((_, i) => models.map((changes) => changes[i]!));
 }
 
 /** What the Prompts tab measures of a tmb version, and which way each gets better. */

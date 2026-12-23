@@ -479,20 +479,20 @@ describe("compare periods", () => {
 
   test("each measure in both periods, with what it rests on and its change from Period 1, tokens among them", async () => {
     const compared = await read<InsightCompare>(`compare?days=7&${PERIOD_1}`);
-    expect(compared.period1).toMatchObject({ from: dayBack(41), to: dayBack(39), hasData: true });
-    expect(compared.period2).toMatchObject({ from: dayBack(6), to: dayBack(0), hasData: true });
-    expect(compared.overlap).toBeNull();
+    expect(compared.periods[0]!).toMatchObject({ from: dayBack(41), to: dayBack(39), hasData: true });
+    expect(compared.periods[1]!).toMatchObject({ from: dayBack(6), to: dayBack(0), hasData: true });
+    expect(compared.overlaps).toEqual([]);
     expect(compared.thresholds).toEqual({ percent: 5, points: 1 });
     expect(compared).toMatchObject({ granularity: "day", minSample: 10 });
-    expect(compared.period1.buckets).toEqual([
+    expect(compared.periods[0]!.buckets).toEqual([
       { ...oneDay(41), outputTokens: 0, runs: 0, notMeasured: 0, ...NO_SESSIONS, amount: unpriced() },
       { ...oneDay(40), outputTokens: 10, runs: 1, notMeasured: 0, ...NO_SESSIONS, amount: unpriced(1) },
       { ...oneDay(39), outputTokens: 0, runs: 0, notMeasured: 0, ...NO_SESSIONS, amount: unpriced() },
     ]);
-    expect(compared.period2.buckets.find((d) => d.from === dayBack(1))).toMatchObject({ outputTokens: 151, runs: 2 });
+    expect(compared.periods[1]!.buckets.find((d) => d.from === dayBack(1))).toMatchObject({ outputTokens: 151, runs: 2 });
     // The running worker and the reviewer: today's only runs, neither measured, so today has no value.
-    expect(compared.period2.buckets.at(-1)).toMatchObject({ outputTokens: null, runs: 0, notMeasured: 2 });
-    expect(compared.period2).toMatchObject({ runs: 3, notMeasured: 2 });
+    expect(compared.periods[1]!.buckets.at(-1)).toMatchObject({ outputTokens: null, runs: 0, notMeasured: 2 });
+    expect(compared.periods[1]!).toMatchObject({ runs: 3, notMeasured: 2 });
     const m = byKey(compared);
     expect(compared.measures.map((x) => x.key)).toEqual([
       "outputTokens",
@@ -509,45 +509,67 @@ describe("compare periods", () => {
       "checkPassRate",
       "toolCallsPerRun",
     ]);
-    expect(m.totalTokens!).toMatchObject({ unit: "tokens", better: "none", period1: { value: 1010, basis: 1 }, period2: { value: 861, basis: 3 }, change: { kind: "too_few", before: 1, after: 3 } });
-    expect(m.cacheWriteTokens!.period2.value).toBe(100);
-    expect(m.inputTokens!.period2.value).toBe(310);
-    expect(m.outputTokens!.period2.value).toBe(151);
-    expect(m.cacheReadTokens!.period2.value).toBe(300);
-    expect(m.agentRuns!).toMatchObject({ better: "none", period1: { value: 1, basis: 1 }, period2: { value: 5, basis: 5 }, change: { kind: "too_few", before: 1, after: 5 } });
-    expect(m.tokensPerRun!).toMatchObject({ period1: { value: 1010, basis: 1 }, period2: { value: 287, basis: 3 } });
-    expect(m.medianRunDurationMs!).toMatchObject({ unit: "duration", period1: { value: 60_000, basis: 1, p90: null }, period2: { value: 300_000, basis: 4, p90: null } });
-    expect(m.toolCallsPerRun!).toMatchObject({ period1: { value: 9, basis: 1 }, period2: { value: 7, basis: 2 } });
-    expect(m.closedTasks!).toMatchObject({ period1: { value: 0, basis: 0 }, period2: { value: 2, basis: 2 }, change: { kind: "too_few", before: 0, after: 2 } });
-    expect(m.firstPassRate!).toMatchObject({ unit: "rate", period1: { value: null, basis: 0 }, change: { kind: "too_few" } });
-    expect(m.checkPassRate!).toMatchObject({ period1: { value: 1, basis: 1 }, period2: { value: 0.5, basis: 2 } });
-    expect(m.cacheHitShare!.period1.value).toBe(0);
-    expect(m.cacheHitShare!.period2.value).toBeCloseTo(300 / 710, 10);
-    expect(compared.measures.every((x) => x.change.kind === "too_few")).toBe(true);
+    expect(m.totalTokens!).toMatchObject({ unit: "tokens", better: "none", periods: [{ value: 1010, basis: 1 }, { value: 861, basis: 3, change: { kind: "too_few", before: 1, after: 3 } }] });
+    expect(m.cacheWriteTokens!.periods[1]!.value).toBe(100);
+    expect(m.inputTokens!.periods[1]!.value).toBe(310);
+    expect(m.outputTokens!.periods[1]!.value).toBe(151);
+    expect(m.cacheReadTokens!.periods[1]!.value).toBe(300);
+    expect(m.agentRuns!).toMatchObject({ better: "none", periods: [{ value: 1, basis: 1 }, { value: 5, basis: 5, change: { kind: "too_few", before: 1, after: 5 } }] });
+    expect(m.tokensPerRun!).toMatchObject({ periods: [{ value: 1010, basis: 1 }, { value: 287, basis: 3 }] });
+    expect(m.medianRunDurationMs!).toMatchObject({ unit: "duration", periods: [{ value: 60_000, basis: 1, p90: null }, { value: 300_000, basis: 4, p90: null }] });
+    expect(m.toolCallsPerRun!).toMatchObject({ periods: [{ value: 9, basis: 1 }, { value: 7, basis: 2 }] });
+    expect(m.closedTasks!).toMatchObject({ periods: [{ value: 0, basis: 0 }, { value: 2, basis: 2, change: { kind: "too_few", before: 0, after: 2 } }] });
+    expect(m.firstPassRate!).toMatchObject({ unit: "rate", periods: [{ value: null, basis: 0 }, { change: { kind: "too_few" } }] });
+    expect(m.checkPassRate!).toMatchObject({ periods: [{ value: 1, basis: 1 }, { value: 0.5, basis: 2 }] });
+    expect(m.cacheHitShare!.periods[0]!.value).toBe(0);
+    expect(m.cacheHitShare!.periods[1]!.value).toBeCloseTo(300 / 710, 10);
+    expect(compared.measures.every((x) => x.periods[1]!.change?.kind === "too_few")).toBe(true);
   });
 
   test("the filters and the repo apply to both periods", async () => {
     const m = byKey(await read<InsightCompare>(`compare?days=7&${PERIOD_1}&role=worker`));
-    expect(m.agentRuns!.period1.value).toBe(1);
-    expect(m.agentRuns!.period2.value).toBe(3);
+    expect(m.agentRuns!.periods[0]!.value).toBe(1);
+    expect(m.agentRuns!.periods[1]!.value).toBe(3);
     const planners = byKey(await read<InsightCompare>(`compare?days=7&${PERIOD_1}&role=planner`));
-    expect(planners.agentRuns!).toMatchObject({ period1: { value: 0 }, period2: { value: 1 }, change: { kind: "too_few", before: 0, after: 1 } });
+    expect(planners.agentRuns!).toMatchObject({ periods: [{ value: 0 }, { value: 1, change: { kind: "too_few", before: 0, after: 1 } }] });
     expect((await fetch(new URL(`api/insights/compare?days=7&${PERIOD_1}&repo=nope`, dashboard.url))).status).toBe(404);
   });
 
   test("Period 1 with no parameters is the 30 days before the last 30; periods that share days name them", async () => {
     const compared = await read<InsightCompare>("compare");
-    expect(compared.period1).toMatchObject({ from: dayBack(59), to: dayBack(30) });
-    expect(compared.period2).toMatchObject({ from: dayBack(29), to: dayBack(0) });
-    expect(compared.overlap).toBeNull();
-    expect((await read<InsightCompare>("compare?days=7&p1_days=30")).overlap).toEqual({ from: dayBack(6), to: dayBack(0) });
+    expect(compared.periods[0]!).toMatchObject({ from: dayBack(59), to: dayBack(30) });
+    expect(compared.periods[1]!).toMatchObject({ from: dayBack(29), to: dayBack(0) });
+    expect(compared.overlaps).toEqual([]);
+    expect((await read<InsightCompare>("compare?days=7&p1_days=30")).overlaps).toEqual([{ periods: [1, 2], from: dayBack(6), to: dayBack(0) }]);
   });
 
   test("a period with nothing in it says so, and its measures are too few to compare, its token figures no data rather than zero", async () => {
     const compared = await read<InsightCompare>(`compare?from=${dayBack(20)}&to=${dayBack(10)}&${PERIOD_1}`);
-    expect(compared.period2.hasData).toBe(false);
-    expect(byKey(compared).checkPassRate!.change).toEqual({ kind: "too_few", before: 1, after: 0 });
-    expect(byKey(compared).outputTokens!.period2).toMatchObject({ value: null, basis: 0, sessions: 0 });
+    expect(compared.periods[1]!.hasData).toBe(false);
+    expect(byKey(compared).checkPassRate!.periods[1]!.change).toEqual({ kind: "too_few", before: 1, after: 0 });
+    expect(byKey(compared).outputTokens!.periods[1]!).toMatchObject({ value: null, basis: 0, sessions: 0 });
+  });
+
+  test("six periods are each read in order, drawn at Period 2's granularity and set against Period 1, with the days each two share", async () => {
+    const one = (place: number, daysAgo: number) => `p${place}_from=${dayBack(daysAgo)}&p${place}_to=${dayBack(daysAgo)}`;
+    const compared = await read<InsightCompare>(`compare?days=7&${PERIOD_1}&${one(3, 40)}&${one(4, 1)}&${one(5, 100)}&p6_days=90`);
+    expect(compared.periods.map(({ from, to }) => [from, to])).toEqual([[dayBack(41), dayBack(39)], [dayBack(6), dayBack(0)], [dayBack(40), dayBack(40)], [dayBack(1), dayBack(1)], [dayBack(100), dayBack(100)], [dayBack(89), dayBack(0)]]);
+    expect(compared.periods.at(-1)!.buckets).toHaveLength(90);
+    const { outputTokens } = byKey(compared);
+    expect(outputTokens!.periods.map(({ value }) => value)).toEqual([10, 151, 10, 151, null, expect.any(Number)]);
+    expect(outputTokens!.periods.map(({ change }) => change)).toMatchObject([null, { kind: "too_few", before: 1, after: 3 }, { kind: "too_few", before: 1, after: 1 }, { kind: "too_few", before: 1, after: 2 }, { kind: "too_few", before: 1, after: 0 }, { kind: "too_few", before: 1 }]);
+    expect(compared.overlaps.map(({ periods }) => periods)).toEqual([[1, 3], [1, 6], [2, 4], [2, 6], [3, 6], [4, 6]]);
+    expect(compared.overlaps[0]).toEqual({ periods: [1, 3], from: dayBack(40), to: dayBack(40) });
+  });
+
+  test("a seventh period, one that leaves a number out, and one it cannot name are refused by their numbers", async () => {
+    const refusal = async (query: string) => {
+      const res = await fetch(new URL(`api/insights/compare?${query}`, dashboard.url));
+      return [res.status, ((await res.json()) as { message: string }).message];
+    };
+    expect(await refusal([3, 4, 5, 6, 7].map((n) => `p${n}_days=7`).join("&"))).toEqual([400, "at most 6 periods are compared, got Period 7"]);
+    expect(await refusal("p4_days=7")).toEqual([400, "Period 3 names no days, though Period 4 is asked for"]);
+    expect(await refusal(`p3_from=${dayBack(1)}&p3_to=${dayBack(2)}`)).toEqual([400, `Period 3: p3_from ${dayBack(1)} is after p3_to ${dayBack(2)}`]);
   });
 
   test("a Period 1 it cannot name is refused under its own parameter names", async () => {
@@ -651,10 +673,10 @@ describe("an empty record", () => {
       failingChecks: { commands: { rows: [], more: 0 }, runs: 0, failed: 0, notRun: 0 },
       expensiveTasks: { amount: unpriced(), byAmount: { rows: [], more: 0 }, tasks: { rows: [], more: 0 }, measuredTasks: 0, notMeasured: 0, withoutTask: 0 },
       stoppedRuns: { runs: { rows: [], more: 0 }, stopped: 0, ended: 0, notMeasured: 0 },
-      gateRefusals: { reasons: { rows: [], more: 0 }, latest: [], refused: 0, decisions: 0, notMeasured: 0, withoutRepo: 0 },
+      gateRefusals: { refusals: { rows: [], more: 0 }, refused: 0, decisions: 0, notMeasured: 0, withoutRepo: 0 },
       intervals: { firstChecks: null, firstPass: null, checkPass: null, reviewsPassed: null },
       rework: { tasks: NO_REWORK, branches: NO_REWORK, causes: [], tasksReopened: 0 },
-      remoteFailures: { passedReview: NO_RATE, endings: [], tasks: { failedAfter: NO_RATE, reviewedAlone: 0, reviewedWithBranch: 0, withoutReview: 0 } },
+      remoteFailures: { passedReview: NO_RATE, escapes: [], endings: [], tasks: { failedAfter: NO_RATE, reviewedAlone: 0, reviewedWithBranch: 0, withoutReview: 0 } },
       taskRuns: { amount: unpriced(), tasks: [], notMeasured: 0 },
       rerunTasks: { tasks: { rows: [], more: 0 }, rerun: 0, withRuns: 0 },
       reviewFailures: { reviews: 0, failed: 0, findings: 0, areas: [], severalAreas: 0, withoutBlocking: 0 },
@@ -716,9 +738,9 @@ describe("main session attribution", () => {
       const total = mixed.buckets.flatMap((b) => [...b.models, ...b.mainModels]).reduce((n, m) => n + m.input + m.output + m.cacheRead + m.cacheWrite, 0);
       expect(total).toBe(62);
       const measures = Object.fromEntries(compare.measures.map((m) => [m.key, m]));
-      expect(measures.totalTokens!.period2.value).toBe(total);
-      expect(measures.tokensPerRun!.period2).toMatchObject({ value: 5, basis: 1 });
-      expect(measures.agentRuns!.period2.value).toBe(1);
+      expect(measures.totalTokens!.periods[1]!.value).toBe(total);
+      expect(measures.tokensPerRun!.periods[1]!).toMatchObject({ value: 5, basis: 1 });
+      expect(measures.agentRuns!.periods[1]!.value).toBe(1);
       expect((await get<InsightTokens>("tokens?effort=high")).sessionsLeftOut).toEqual(["effort"]);
       const facets = await get<{ role: Array<{ value: string; sessions: number }>; model: Array<{ value: string; sessions: number }> }>("filters?days=all");
       expect(facets.role).toContainEqual(expect.objectContaining({ value: "planner", sessions: 1 }));

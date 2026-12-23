@@ -1,12 +1,14 @@
+import { useState } from 'react';
 import type { InsightFlow } from '../../api/index.ts';
 import { ENTITY_LINK, goQuery } from '../../shared/index.ts';
-import { BarList, CalendarStrip, ChoiceMenu, ColumnChart, Heatmap, Histogram, LineChart, StackedBar } from '../../ui/index.ts';
+import { BarList, CalendarStrip, ChoiceMenu, ColumnChart, ColumnPanels, Heatmap, Histogram, LineChart, StackedBar } from '../../ui/index.ts';
+import { SegmentedControl } from '../code/index.ts';
 import { IGNORED_FILTERS } from './filters.ts';
 import { burnUp, closesPerDay, milestoneChoices, runHours, statusToday } from './flow.ts';
-import { durationWords, exactCount } from './format.ts';
+import { durationWords, exactCount, TOO_FEW } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
 import { byMeasure } from './measure.ts';
-import { backlogTrend, issueTokens, type LeadTimeModel, leadTimes, waitingOnHuman, type WaitingModel } from './mappings.ts';
+import { BACKLOG_SPLITS, backlogByMilestone, type BacklogSplit, backlogTrend, issueTokens, type LeadTimeModel, leadTimes, waitingOnHuman, type WaitingModel } from './mappings.ts';
 import { dayWords, localToday } from './period.ts';
 import { type InsightScope, MILESTONE_PARAM, useInsight } from './reads.ts';
 import { More, Remarks } from './Section.tsx';
@@ -52,7 +54,7 @@ export function WaitingList({ model }: { model: WaitingModel }) {
                   {item.name}
                 </a>
                 <p className="text-fg-muted tabular-nums">
-                  waiting {item.waited}, since {dayWords(localToday(new Date(item.since)))}
+                  {item.review && `${item.review} · `}waiting {item.waited}, since {dayWords(localToday(new Date(item.since)))}
                 </p>
               </li>
             ))}
@@ -89,8 +91,17 @@ export function WaitingCard({ scope }: { scope: InsightScope }) {
 
 export function BacklogCard({ scope }: { scope: InsightScope }) {
   const q = useFlow(scope);
+  const [split, setSplit] = useState<BacklogSplit>('all');
+  const controls = <SegmentedControl label="Backlog to show" segments={BACKLOG_SPLITS} value={split} onChange={setSplit} />;
+  if (split === 'milestone') {
+    return (
+      <InsightCard title="Backlog trend" subtitle="Open issues by milestone" q={q} scope={scope} controls={controls} ignoredFilters={IGNORED_FILTERS.backlog} model={(data) => backlogByMilestone(data, scope.period)}>
+        {(m) => <ColumnPanels panels={m.panels} />}
+      </InsightCard>
+    );
+  }
   return (
-    <InsightCard title="Backlog trend" subtitle="Issues opened and closed over time, and how many stay open" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.backlog} model={(data) => backlogTrend(data, scope.period)}>
+    <InsightCard title="Backlog trend" subtitle="Issues opened and closed over time, and how many stay open" q={q} scope={scope} controls={controls} ignoredFilters={IGNORED_FILTERS.backlog} model={(data) => backlogTrend(data, scope.period)}>
       {(m) => (
         <div className="space-y-2">
           <p className="text-xs text-fg-muted">{m.open.title}</p>
@@ -141,7 +152,7 @@ export function BurnUpCard({ scope }: { scope: InsightScope }) {
     <div className="min-w-0 space-y-2">
       <MilestoneControl scope={scope} />
       <InsightCard title="Milestone burn-up" subtitle="Issues closed against all issues of the milestone" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.backlog} model={(data) => burnUp(data, scope.period)} footer={(m) => <Remarks remarks={m.remarks} />}>
-        {(m) => <LineChart label={m.label} points={m.points} counts={[]} fewLabel="few issues" format={exactCount} steps={m.steps} overTime name="closed issues" against={m.total} />}
+        {(m) => <LineChart label={m.label} points={m.points} counts={[]} fewLabel={TOO_FEW} format={exactCount} steps={m.steps} overTime name="closed issues" against={m.total} />}
       </InsightCard>
     </div>
   );
@@ -158,7 +169,7 @@ export function ClosesPerDayCard({ scope }: { scope: InsightScope }) {
 export function RunHoursCard({ scope }: { scope: InsightScope }) {
   return (
     <InsightCard title="When agents run" subtitle="Agent runs by the weekday and hour they started, in your time zone" q={useFlow(scope)} scope={scope} model={(data) => runHours(data, scope.period)}>
-      {(m) => <Heatmap label={m.label} rows={m.rows} columns={m.columns} cells={m.cells} stepLabels={m.stepLabels} fewLabel="few runs" />}
+      {(m) => <Heatmap label={m.label} rows={m.rows} columns={m.columns} cells={m.cells} stepLabels={m.stepLabels} fewLabel={TOO_FEW} />}
     </InsightCard>
   );
 }

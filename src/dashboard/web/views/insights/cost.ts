@@ -5,15 +5,15 @@ import type { InsightCost, InsightTokens, TaskCostGroup, TaskCostGrouping, Usage
 import { hrefFor, moneyFormat } from '../../shared/index.ts';
 import type { BarListItem, BoxPlotRow, ColumnPanel, ScatterPoint } from '../../ui/index.ts';
 import { sessionsLeftOutWords } from './filters.ts';
-import { bucketCell, bucketPhrase, exactCount, GRANULARITY_NAME, measuredWords, percentWords, plural, shortCount, withoutFullStop } from './format.ts';
+import { bucketCell, bucketPhrase, exactCount, GRANULARITY_NAME, measuredWords, percentWords, plural, shortCount, TOO_FEW, withoutFullStop } from './format.ts';
 import { type BarListModel, bucketColumn, type CardModel, perWords } from './mappings.ts';
-import { AMOUNT_COLUMNS, amountCells, amountState, amountTip, coverageWords, medianTokensTip, NO_AMOUNT } from './measure.ts';
+import { AMOUNT_COLUMNS, amountCells, amountState, amountTip, coverageWords, medianTokensTip, NO_AMOUNT, restsOn } from './measure.ts';
 import { FIGURE_NAMES, FIGURES, figureCell, modelName, NOT_PRICED } from './models.ts';
 import { type InsightPeriod, periodPhrase } from './period.ts';
 import { labelName, typeName } from './workMix.ts';
 
-const TASKS = { one: 'task', many: 'tasks', few: 'few tasks' };
-const PULL_REQUESTS = { one: 'pull request', many: 'pull requests', few: 'few pull requests' };
+const TASKS = { one: 'task', many: 'tasks', few: TOO_FEW };
+const PULL_REQUESTS = { one: 'pull request', many: 'pull requests', few: TOO_FEW };
 
 interface CostCard extends CardModel {
   format: (value: number) => string;
@@ -21,7 +21,7 @@ interface CostCard extends CardModel {
 }
 
 /** How a card's amounts are written, what they cover, and what it says when nothing has a price. */
-const costState = (amount: UsageAmount) => ({ format: moneyFormat(amount.totals[0]?.currency ?? ''), empty: false, ...amountState(amount) });
+const costState = (amount: UsageAmount, minSample: number) => ({ format: moneyFormat(amount.totals[0]?.currency ?? ''), empty: false, ...amountState(amount, minSample) });
 const lowOf = (amount: UsageAmount) => amount.totals[0]?.low ?? null;
 const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
 const remarksOf = (...remarks: Array<string | false>) => remarks.filter((remark) => remark !== false);
@@ -29,14 +29,14 @@ const remarksOf = (...remarks: Array<string | false>) => remarks.filter((remark)
 export type CostBarsModel = CostCard & BarListModel;
 
 export function costPerMillion(read: InsightCost): CostBarsModel {
-  const { format, ...state } = costState(read.amount);
+  const { format, ...state } = costState(read.amount, read.minSample);
   const drawn = read.models.flatMap((of) => (of.perMillion === null ? [] : [{ ...of, perMillion: of.perMillion }]));
   const none = read.models.filter((of) => of.perMillion === null).map((of) => modelName(of.model));
   const partly = sum(read.models.map((of) => of.partly));
   const top = [...drawn].sort((a, b) => b.perMillion - a.perMillion)[0];
   const unit = shortCount(read.perTokens);
   return {
-    items: drawn.map(({ model, perMillion, pricedTokens, amount }) => ({ key: model ?? '', label: modelName(model), value: perMillion, basis: coverageWords(amount), tip: `${amountTip(amount)} on ${exactCount(pricedTokens)} tokens of every kind` })),
+    items: drawn.map(({ model, perMillion, pricedTokens, amount }) => ({ key: model ?? '', label: modelName(model), value: perMillion, basis: restsOn(amount, read.minSample), tip: `${amountTip(amount)} on ${exactCount(pricedTokens)} tokens of every kind` })),
     label: top === undefined ? 'No model has a cost' : `${modelName(top.model)} costs ${format(top.perMillion)} per ${unit} tokens${drawn.length > 1 ? ', the most of the models with a price' : ''}.`,
     table: {
       columns: ['Model', `Amount per ${unit} tokens`, 'Tokens of its wholly priced runs', ...AMOUNT_COLUMNS],
@@ -67,7 +67,7 @@ export const PRICED_TASK = { key: 'task', label: 'a task with every run priced' 
 
 export function taskTokensAmount(read: InsightCost): TaskPointsModel {
   const { amount, tasks, notPriced } = read.tasks;
-  const { format, ...state } = costState(amount);
+  const { format, ...state } = costState(amount, read.minSample);
   const top = [...tasks].sort((a, b) => (lowOf(b.amount) ?? 0) - (lowOf(a.amount) ?? 0))[0];
   return {
     points: state.empty
@@ -100,7 +100,7 @@ export interface UsagePanelsModel extends CostCard {
 const allKinds = (used: { input: number; output: number; cacheRead: number; cacheWrite: number }) => used.input + used.output + used.cacheRead + used.cacheWrite;
 
 export function usageOverTime(read: InsightTokens, period: InsightPeriod): UsagePanelsModel {
-  const { format, ...state } = costState(read.amount);
+  const { format, ...state } = costState(read.amount, read.minSample);
   const buckets = read.buckets.map((bucket) => ({ ...bucket, tokens: sum([...bucket.models, ...bucket.mainModels].map(allKinds)), low: lowOf(bucket.amount), units: bucket.runs + bucket.notMeasured + bucket.sessions + bucket.sessionsNotMeasured }));
   const peak = [...buckets].sort((a, b) => (b.low ?? 0) - (a.low ?? 0))[0];
   const total = sum(buckets.map(({ tokens }) => tokens));
@@ -159,12 +159,12 @@ export interface AmountBoxModel extends CostCard {
 }
 
 const boxOf = (key: string, label: string, { median, mean, q1, q3, p10, p90, values, tally }: TaskCostGroup['amount'], tip: string): BoxPlotRow => ({ key, label, median, mean, q1, q3, p10, p90, values, basis: coverageWords(tally), tip });
-const figureCells = (summary: TaskCostGroup['amount'], format: (value: number) => string) => [summary.count, summary.notMeasured, ...FIGURES.map((figure) => (summary.count > 0 && summary[figure] === null ? TASKS.few : figureCell(summary, summary[figure], format, NOT_PRICED))), coverageWords(summary.tally)];
+const figureCells = (summary: TaskCostGroup['amount'], format: (value: number) => string) => [summary.count, summary.notMeasured, ...FIGURES.map((figure) => (summary.count > 0 && summary[figure] === null ? TOO_FEW : figureCell(summary, summary[figure], format, NOT_PRICED))), coverageWords(summary.tally)];
 const figureColumns = (things: string) => [`${things} priced`, `${things} not priced`, ...FIGURE_NAMES, AMOUNT_COLUMNS[1]!];
 
 export function amountPerTask(read: InsightCost, by: TaskCostGrouping): AmountBoxModel {
   const { amount, tasks, notPriced, groups, several } = read.tasks;
-  const { format, ...state } = costState(amount);
+  const { format, ...state } = costState(amount, read.minSample);
   const { words, nameOf, rule, several: many } = GROUPINGS[by];
   const drawn = groups[by].filter((group) => group.amount.count > 0);
   const none = groups[by].filter((group) => group.amount.count === 0).map((group) => nameOf(group.name));
@@ -192,7 +192,7 @@ const medianTokensOfEveryKind = (median: number | null) => medianTokensTip(media
 
 export function amountPerPullRequest(read: InsightCost): AmountBoxModel {
   const { amount, pullRequests, withoutRuns } = read.pullRequests;
-  const { format, ...state } = costState(amount.tally);
+  const { format, ...state } = costState(amount.tally, read.minSample);
   return {
     rows: amount.count === 0 ? [] : [boxOf('merged', 'Merged pull requests', amount, plural(amount.count, 'pull request'))],
     label: amount.median === null ? 'No merged pull request has every run priced' : `A merged pull request cost ${format(amount.median)} at the median, over ${plural(amount.count, 'pull request')}.`,
@@ -214,23 +214,23 @@ export function amountPerPullRequest(read: InsightCost): AmountBoxModel {
 }
 
 /** A part of the amount as a bar: its share in words and what it covers, or that nothing in it has a price. */
-function shareBar(key: string, label: string, amount: UsageAmount, share: number | null, tip: string): BarListItem {
+function shareBar(key: string, label: string, amount: UsageAmount, share: number | null, tip: string, minSample: number): BarListItem {
   const low = lowOf(amount);
-  return { key, label, value: low ?? 0, ...(low === null ? { verdict: NO_AMOUNT } : {}), basis: `${share === null ? '' : `${percentWords(share)} of the priced amount, `}${coverageWords(amount)}`, tip };
+  return { key, label, value: low ?? 0, ...(low === null ? { verdict: NO_AMOUNT } : {}), basis: `${share === null ? '' : `${percentWords(share)} of the priced amount, `}${restsOn(amount, minSample)}`, tip };
 }
 
 const shareCell = (share: number | null) => (share === null ? NO_AMOUNT : percentWords(share));
 
 export function reworkAmount(read: InsightCost): CostBarsModel {
   const { amount, firstAttempt, rework, withoutTask } = read.rework;
-  const { format, ...state } = costState(amount);
+  const { format, ...state } = costState(amount, read.minSample);
   const parts = [
     { key: 'first', name: 'First attempt', ...firstAttempt },
     { key: 'rework', name: 'Rework', ...rework },
   ];
   const tokensTip = (tokens: number | null) => (tokens === null ? 'tokens not measured' : `${exactCount(tokens)} tokens of every kind`);
   return {
-    items: parts.map((part) => shareBar(part.key, part.name, part.amount, part.share, tokensTip(part.totalTokens))),
+    items: parts.map((part) => shareBar(part.key, part.name, part.amount, part.share, tokensTip(part.totalTokens), read.minSample)),
     label: rework.share === null ? `No rework has a price: ${coverageWords(rework.amount)}.` : `Rework was ${percentWords(rework.share)} of the priced amount, ${format(lowOf(rework.amount)!)}.`,
     table: { columns: ['Runs', 'Share of the priced amount', 'Tokens', ...AMOUNT_COLUMNS], rows: parts.map((part) => [part.name, shareCell(part.share), part.totalTokens ?? 'not measured', ...amountCells(part.amount)]) },
     remarks: remarksOf(
@@ -244,12 +244,12 @@ export function reworkAmount(read: InsightCost): CostBarsModel {
 
 export function roleAmount(read: InsightCost): CostBarsModel {
   const { amount, roles } = read.roles;
-  const { format, ...state } = costState(amount);
+  const { format, ...state } = costState(amount, read.minSample);
   const top = [...roles].sort((a, b) => (lowOf(b.amount) ?? 0) - (lowOf(a.amount) ?? 0))[0];
   const sessionWords = ({ amount: whole, mainSessions }: (typeof roles)[number]) => (mainSessions === null ? [] : [whole.runs === 0 ? 'all of it main sessions' : `of it main sessions: ${amountTip(mainSessions)}`]);
   const tipOf = (role: (typeof roles)[number]) => [...sessionWords(role), `${exactCount(role.outputTokens)} output tokens`].join(', ');
   return {
-    items: roles.map((role) => shareBar(role.role, role.role, role.amount, role.share, tipOf(role))),
+    items: roles.map((role) => shareBar(role.role, role.role, role.amount, role.share, tipOf(role), read.minSample)),
     label: top === undefined || top.share === null ? 'No role has an amount' : `${top.role} took the most, ${percentWords(top.share)} of the priced amount.`,
     table: {
       columns: ['Role', 'Share of the priced amount', 'Output tokens', ...AMOUNT_COLUMNS, 'Of it main sessions'],

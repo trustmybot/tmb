@@ -5,7 +5,7 @@ import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, t
 import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { BASELINE_PARAMS, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, parseBaselinePeriod, parseFilters, parseGranularity, parsePeriod, parseRunFilters, type Period, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
+import { type ComparedWith, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, namesComparedWith, parseComparedWith, parseFilters, parseGranularity, parsePeriod, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
 import { issueOptions } from "./issue-options.ts";
 import { labelsInForce, saveLabels } from "./labels.ts";
 import { fieldsChangedOnRemote } from "./remote-fields.ts";
@@ -27,6 +27,14 @@ function tzOffsetOf(req: Request): number {
 
 /** The runs the Runs & Gates reads keep, from the parameters the page's own address names its filters and search by. */
 const runFiltersOf = (req: Request): RunFilters => parseRunFilters(new URL(req.url).searchParams);
+
+/** How many rows of the list the page already shows, 0 when it sends none. */
+function offsetOf(req: Request): number {
+  const raw = param(req, "offset") || "0";
+  const offset = Number(raw);
+  if (!Number.isSafeInteger(offset) || offset < 0) throw new HttpError(400, "invalid_input", `offset must be a whole number, 0 or above, got ${JSON.stringify(raw)}`);
+  return offset;
+}
 
 /** What the New issue form sends to issue_create. */
 const NEW_ISSUE_FIELDS = ["title", "body", "form", "fields", "repo", "milestone", "priority", "type", "labels"];
@@ -109,6 +117,7 @@ export class DashboardRoutes {
       "/api/tasks/:id": this.read((req) => refreshed(() => q.taskDetail(req.params.id!))),
       "/api/features": this.read((req) => refreshed(() => q.features(this.repoOf(req)))),
       "/api/runs": this.read((req) => q.runs(limit(req), this.repoOf(req), runFiltersOf(req))),
+      "/api/run-list": this.read((req) => q.runList({ filters: runFiltersOf(req), sort: parseRunSort(new URL(req.url).searchParams), offset: offsetOf(req) }, this.repoOf(req))),
       "/api/run-totals": this.read((req) => q.runTotals(tzOffsetOf(req), this.repoOf(req), runFiltersOf(req))),
       "/api/needs-attention": this.read((req) => q.needsAttention(this.context.projectDir, this.repoOf(req))),
       "/api/live-activity": this.read((req) => q.liveActivity(this.repoOf(req))),
@@ -125,20 +134,20 @@ export class DashboardRoutes {
       "/api/insights/work-mix": this.read((req) => q.insightWorkMix(this.insightScopeOf(req), param(req, "label_group") || undefined)),
       "/api/insights/models": this.read((req) => {
         const scope = this.insightScopeOf(req);
-        return q.insightModels(scope, this.namedBaselineOf(req, scope.tzOffset));
+        return q.insightModels(scope, this.namedComparedWith(req, scope.tzOffset));
       }),
       "/api/insights/hosts": this.read((req) => q.insightHosts(this.insightScopeOf(req))),
       "/api/insights/cost": this.read((req) => q.insightCost(this.insightScopeOf(req))),
       "/api/insights/summary": this.read((req) => {
         const scope = this.insightScopeOf(req);
-        const baseline = this.namedBaselineOf(req, scope.tzOffset);
-        return refreshed(() => q.insightSummary(this.context.projectDir, scope, baseline));
+        const compared = this.namedComparedWith(req, scope.tzOffset);
+        return refreshed(() => q.insightSummary(this.context.projectDir, scope, compared));
       }),
       "/api/insights/prompts": this.read((req) => q.insightPrompts(this.insightScopeOf(req))),
       "/api/insights/filters": this.read((req) => q.insightFilterOptions(this.insightScopeOf(req))),
       "/api/insights/compare": this.read((req) => {
-        const period2 = this.insightScopeOf(req);
-        return q.insightCompare({ ...period2, period: this.baselineOf(req, period2.tzOffset) }, period2);
+        const scope = this.insightScopeOf(req);
+        return q.insightCompare(scope, this.comparedWith(req, scope.tzOffset));
       }),
       "/api/checks": this.read((req) => q.checkRuns(limit(req), this.repoOf(req))),
       "/api/failed-checks": this.read((req) => q.failedChecks(limit(req), this.repoOf(req))),
@@ -149,12 +158,11 @@ export class DashboardRoutes {
         const repos = workspaceRepos(this.store);
         return { repos: repos === null ? [] : workingRepos(repos) };
       }),
-      // The commit the graph is at and whether a read is rebuilding it: answered at once, never
-      // behind that read, so the page can say what it waits for.
+      // The commit the graph is at and whether a build of it runs, so the page can say what it waits for.
       "/api/graph/status": (req: RouteRequest) => this.graph.status(req),
-      // Each repo's card on the Code Graph's first screen, from its graph as last indexed: never a rebuild.
+      // Each repo's card on the Code Graph's first screen, from its graph as last indexed: asks for no build.
       "/api/graph/repo-cards": (req: RouteRequest) => this.graph.repoCards(req),
-      // Each repo's build the Human started here: queued, running since when, or how it ended.
+      // Each repo's build here, whoever asked for it: queued, running since when, or how it ended.
       "/api/graph/builds": (req: RouteRequest) => this.graph.buildList(req),
       "/api/graph/build": { POST: this.write((_, body) => this.graph.builds.start(body), { build: true }) },
       "/api/graph/tree": this.graph.route((graph, req) => graph.tree(param(req, "path") ?? ".")),
@@ -206,23 +214,19 @@ export class DashboardRoutes {
     return parseFilters((name) => params.getAll(name));
   }
 
-  /**
-   * Compare Periods' Period 1 from its own parameters, `p1_days` or `p1_from` and `p1_to`, read as
-   * `days`, `from` and `to` are; none names the 30 days before the last 30. Refused as they are.
-   */
-  private baselineOf(req: Request, tzOffset: number): Period {
-    const params = new URL(req.url).searchParams;
+  /** The periods compared with the read's own, from their parameters: Period 1, the 30 days before the last 30 when none names it, and Periods 3 and on. */
+  private comparedWith(req: Request, tzOffset: number): ComparedWith {
     try {
-      return parseBaselinePeriod({ days: params.get(BASELINE_PARAMS.days), from: params.get(BASELINE_PARAMS.from), to: params.get(BASELINE_PARAMS.to) }, this.queries.today(tzOffset));
+      return parseComparedWith(new URL(req.url).searchParams, this.queries.today(tzOffset));
     } catch (error) {
-      if (error instanceof PeriodError) throw new HttpError(400, "invalid_input", `Period 1: ${error.message.replace(/\b(days|from|to)\b/g, (name) => `p1_${name}`)}`);
+      if (error instanceof PeriodError) throw new HttpError(400, "invalid_input", error.message);
       throw error;
     }
   }
 
-  /** Period 1 for a read that compares only when its parameters name one. */
-  private namedBaselineOf(req: Request, tzOffset: number): Period | undefined {
-    return Object.values(BASELINE_PARAMS).some((name) => param(req, name)) ? this.baselineOf(req, tzOffset) : undefined;
+  /** The same for a read that compares only when its parameters name a period to compare with. */
+  private namedComparedWith(req: Request, tzOffset: number): ComparedWith | undefined {
+    return namesComparedWith(new URL(req.url).searchParams) ? this.comparedWith(req, tzOffset) : undefined;
   }
 
   /**

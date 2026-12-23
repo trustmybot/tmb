@@ -4,14 +4,15 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import path from "node:path";
-import { CodeGraphView, GraphReads } from "../../../src/dashboard/graph/index.ts";
+import { CodeGraphView, GraphBuilds, GraphReads } from "../../../src/dashboard/graph/index.ts";
 import { HOST, RequestGuard } from "../../../src/dashboard/http/index.ts";
 import { DashboardRoutes } from "../../../src/dashboard/routes/routes.ts";
 import { functionAddress, functionPlace, functionRead, placeParams, refPlace } from "../../../src/dashboard/web/views/code/address.ts";
 import { FOCUS_ANCHOR, layoutColumn } from "../../../src/dashboard/web/views/code/graphStyle.ts";
 import type { NodeRef } from "../../../src/dashboard/web/views/code/types.ts";
+import { gitRepo } from "../../lib/project.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
-import { type HandGraph, handOpen, insertGraph, LAYER } from "./graph-rows.ts";
+import { type HandGraph, insertGraph, LAYER } from "./graph-rows.ts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -38,11 +39,14 @@ const SHOP: HandGraph = {
 describe("a function found by its file and qualified name", () => {
   let record: TestRecord;
   let db: Database;
+  let commit: string;
   let idOf: (at: string) => number;
   let graph: CodeGraphView;
 
   beforeAll(() => {
-    record = openRecord();
+    record = openRecord({ base_branch: "main" });
+    commit = gitRepo(record.dir, { "a.txt": "a\n" });
+    record.builtAt(commit);
     db = record.openGraph();
     idOf = insertGraph(db, SHOP);
     graph = new CodeGraphView(db, LAYER);
@@ -80,7 +84,7 @@ describe("a function found by its file and qualified name", () => {
   test("GET /api/graph/function?path=&name= answers it, and the numeric route still does", async () => {
     const guard = new RequestGuard();
     guard.listenOn(PORT);
-    const reads = new GraphReads(record.dir, record.store, guard, handOpen(() => record.openGraph()));
+    const reads = new GraphReads(record.dir, record.store, guard, new GraphBuilds(record.dir, record.store, async () => ({ ok: true })));
     const routes = new DashboardRoutes(record.store, { kind: "human" }, {} as never, guard, reads, {} as never, {} as never).table(null);
     const get = (route: "/api/graph/function" | "/api/graph/function/:id", url: string, params: Record<string, string> = {}) =>
       routes[route](Object.assign(new Request(`http://${HOST}:${PORT}${url}`, { headers: { host: `${HOST}:${PORT}` } }), { params }));

@@ -40,12 +40,18 @@ export const modelSummary = (filters: FilterChoice): string => MODEL_FIELDS.flat
 /** The parameters a read takes for what is chosen in `fields`, each value repeated under its field's key. */
 export const fieldParams = (fields: readonly FilterField[], filters: FilterChoice): Array<[string, string]> => fields.flatMap((f) => (filters[f.key] ?? []).map((v): [string, string] => [f.key, v]));
 
+const counted = (count: number, noun: string) => `${count.toLocaleString('en-US')} ${noun}${count === 1 ? '' : 's'}`;
+
+/** What "No model recorded" counts: "2 runs and 30 main sessions whose record names no model". */
+const noModelTitle = ({ runs, sessions }: InsightFilterOption) =>
+  `${[...(runs > 0 || sessions === 0 ? [counted(runs, 'run')] : []), ...(sessions > 0 ? [counted(sessions, 'main session')] : [])].join(' and ')} whose record names no model`;
+
 /** A field's options as the menu lists them, by name, from the read's values and how many runs and main sessions hold each; only a role is marked as a main session's. */
 export const optionsOf = (field: FilterField, options: InsightFilterOptions | undefined): FacetOption[] =>
   ((options as Record<string, InsightFilterOption[] | undefined> | undefined)?.[field.key] ?? [])
     .map((o) => {
       const value = o.value ?? NO_VALUE;
-      return { value, name: valueName(field, value) + (field.key === 'role' && o.sessions > 0 ? ' (main session)' : ''), count: o.runs + o.sessions };
+      return { value, name: valueName(field, value) + (field.key === 'role' && o.sessions > 0 ? ' (main session)' : ''), count: o.runs + o.sessions, ...(field.key === 'model' && o.value === null ? { title: noModelTitle(o) } : {}) };
     })
     .sort(byOptionName);
 

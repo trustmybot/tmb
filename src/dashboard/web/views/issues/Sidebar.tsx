@@ -4,7 +4,7 @@ import { actorText, Avatar, chosenRepo, useRepoFilter } from '../../shared/index
 import { Label } from '../../ui/index.ts';
 import { Development } from './Development.tsx';
 import { EditableField } from './EditableField.tsx';
-import { capitalized, PRIORITIES } from './IssueList.tsx';
+import { capitalized, PRIORITIES } from './issueColumns.tsx';
 import { Relationships } from './Relationships.tsx';
 import { MirroredFrom } from './remote.tsx';
 import { None, Section } from './Section.tsx';

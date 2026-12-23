@@ -117,7 +117,7 @@ test("the tab: tiles by area, bars by type, area by type and the issues that use
   expect(area!.found[CHOSEN]).toEqual(["Area"]);
   expect(area!.found[LINK]).toHaveLength(1);
   const labels = area!.labels.join("\n");
-  for (const words of ["dashboard: 900, 90% of all run tokens, 3 runs on 2 issues, few runs", "Feature: 700", "dashboard, Feature: 700 output tokens", "branch review: 100"]) expect(labels).toContain(words);
+  for (const words of ["dashboard: 900, 90% of all run tokens, 3 runs on 2 issues, too few to compare", "Feature: 700", "dashboard, Feature: 700 output tokens", "branch review: 100"]) expect(labels).toContain(words);
   expect(theme!.found[CHOSEN]).toEqual(["Theme"]);
   expect(theme!.labels.join("\n")).toContain("tech-debt: 600");
   expect(theme!.reads.some((url) => url.includes("/api/insights/work-mix?") && url.includes("role=worker&label_group=theme"))).toBe(true);

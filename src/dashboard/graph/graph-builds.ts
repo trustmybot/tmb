@@ -1,8 +1,9 @@
-// Code graph builds the Human starts from the dashboard. Each runs `tmb dashboard --build-graph`, in
-// no help, in the project folder as a child process of this dashboard's own executable, so the
-// dashboard keeps answering while it runs: one repo with --repo, or every repo in one run. The builds
-// run one after another, and their state lives in this process only.
-import { baseBranchOf, baseCommit, HandlerError, isCompiledEntry, type Repo, resolveRepo, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
+// Every code graph build of the dashboard, whoever asked for it: a page's read, a repo's button or
+// "Index all repos". Each runs `tmb dashboard --build-graph`, in no help, in the project folder as a
+// child process of this dashboard's own executable, so the dashboard keeps answering while it runs. A
+// build is of one repo, and builds run one after another; a request for a repo whose build is queued
+// or running joins it. Their state lives in this process only.
+import { baseBranchOf, baseCommit, baseLayerState, HandlerError, isCompiledEntry, type Repo, resolveRepo, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import { HttpError, type Json } from "../http/index.ts";
 
 /** The key a repo's build and status are kept under: its name, or "." for the project folder. */
@@ -10,15 +11,20 @@ export const repoKey = (repo: Repo) => repo.name ?? ".";
 
 /**
  * One repo's build as GET /api/graph/builds answers it: `idle` when the dashboard started none,
- * `queued` behind another, `running` since when, `succeeded` or `failed` when it ended, a failure
+ * `queued` behind another, `running` since when and to which commit (null when it cannot be read), `succeeded` or `failed` when it ended, a failure
  * with the build's last output lines as its reason. `repo` is null in a project of one repo.
  */
 export type GraphBuild =
   | { repo: string | null; state: "idle" }
   | { repo: string | null; state: "queued"; since: string; rebuild: boolean }
-  | { repo: string | null; state: "running"; since: string; rebuild: boolean }
+  | { repo: string | null; state: "running"; since: string; rebuild: boolean; target: string | null }
   | { repo: string | null; state: "succeeded"; endedAt: string }
   | { repo: string | null; state: "failed"; endedAt: string; reason: string };
+
+/** A build queued or running, which a second request for its repo joins. */
+export type ActiveBuild = Extract<GraphBuild, { state: "queued" | "running" }>;
+
+const isActive = (build: GraphBuild | undefined): build is ActiveBuild => build?.state === "queued" || build?.state === "running";
 
 /** What POST /api/graph/build answers for each repo it names: the build it started, or why it started none. */
 export type BuildAnswer = { repo: string | null; started: boolean; state: GraphBuild["state"]; message: string };
@@ -26,23 +32,14 @@ export type BuildAnswer = { repo: string | null; started: boolean; state: GraphB
 /** How a build runs a command: in the project folder, with its exit code and its output. */
 export type BuildRunner = (command: readonly string[], cwd: string) => Promise<{ exitCode: number; stdout: string; stderr: string }>;
 
-/** One repo's outcome of an index run: built, or failed with why. */
+/** How a build of one repo ended: built, or failed with why. */
 export type RepoOutcome = { ok: true } | { ok: false; reason: string };
 
 /**
- * Indexes the one repo `repo` names, or, null, every repo of the project in one run, and tells each
- * repo's outcome by its name. The only place a build touches the code graph: today a child process,
- * later a direct call of the engine's index, by swapping this one function.
+ * Indexes the one repo `repo` names, null in a project of one repo. The only place a build touches the
+ * code graph: today a child process, later a direct call of the engine's index, by swapping this one function.
  */
-export type Indexer = (repo: string | null, rebuild: boolean) => Promise<(repo: string | null) => RepoOutcome>;
-
-/** The graph reads' side of each build: the turn it takes among them, and what it tells them as it starts and ends. */
-export type BuildHooks = {
-  /** Runs `start` in a turn of the graph reads' queue, so no read updates a graph while the build takes it. */
-  turn: (start: () => void) => Promise<void>;
-  started: (repo: Repo, since: string) => void;
-  ended: (repo: Repo) => void;
-};
+export type Indexer = (repo: string | null, rebuild: boolean) => Promise<RepoOutcome>;
 
 /** How many of a failed build's last output lines its reason keeps. */
 export const REASON_LINES = 12;
@@ -53,8 +50,7 @@ export function ownCommand(main: string = process.argv[1] ?? "", execPath: strin
 }
 
 /**
- * The command a build runs: for the one repo `repo` names, or, null, for the project's repo or every
- * repo of the workspace. A run that leaves a graph as it is exits 0, and only the outcome it prints
+ * The command a build runs: for the one repo `repo` names, or, null, for the project's one repo. A run that leaves a graph as it is exits 0, and only the outcome it prints
  * tells that from a build.
  */
 export function indexCommand(repo: string | null, rebuild: boolean, self: readonly string[] = ownCommand()): string[] {
@@ -92,33 +88,44 @@ function outcomesOf(stdout: string): IndexOutcome[] | null {
 }
 
 /**
- * The indexer that runs a build as a child process in `projectDir`, so the dashboard keeps
- * answering while it runs: with --repo for one repo, and reading the answer so each repo's outcome is
- * told apart. A run that gives no outcome for a repo fails it, whatever its exit code: with its last
- * lines when it exits non-zero, else saying it gave no result.
+ * The indexer that runs a build as a child process in `projectDir`, so the dashboard keeps answering
+ * while it runs. A run that gives no outcome for the repo fails it, whatever its exit code: with its
+ * last lines when it exits non-zero, else saying it gave no result.
  */
 export function childIndexer(projectDir: string, run: BuildRunner = runChild, self: () => readonly string[] = ownCommand): Indexer {
   return async (repo, rebuild) => {
     const { exitCode, stdout, stderr } = await run(indexCommand(repo, rebuild, self()), projectDir);
-    const outcomes = outcomesOf(stdout);
-    const noOutcome = (name: string | null) =>
-      exitCode === 0 ? `the build gave no result for ${name ?? "the project's repo"}` : lastLines(`${stdout}\n${stderr}`) || `the build exited ${exitCode} and printed nothing`;
-    return (name) => {
-      const outcome = outcomes?.find((o) => o.repo === name);
-      if (outcome === undefined) return { ok: false, reason: noOutcome(name) };
-      if (outcome.error !== undefined) return { ok: false, reason: outcome.error };
-      if (outcome.skipped !== undefined) return { ok: false, reason: `not built: ${outcome.skipped}` };
-      return { ok: true };
-    };
+    const outcome = outcomesOf(stdout)?.find((o) => o.repo === repo);
+    if (outcome === undefined) {
+      return { ok: false, reason: exitCode === 0 ? `the build gave no result for ${repo ?? "the project's repo"}` : lastLines(`${stdout}\n${stderr}`) || `the build exited ${exitCode} and printed nothing` };
+    }
+    if (outcome.error !== undefined) return { ok: false, reason: outcome.error };
+    if (outcome.skipped !== undefined) return { ok: false, reason: `not built: ${outcome.skipped}` };
+    return { ok: true };
   };
 }
 
 const nameOf = (repo: Repo) => repo.name ?? "the project's repo";
 
+/** The commit a build of `repo` brings its graph to: its base branch's, or null when that cannot be read. */
+function targetOf(repo: Repo): string | null {
+  try {
+    return baseCommit(repo.dir, baseBranchOf(repo));
+  } catch {
+    return null;
+  }
+}
+
 export class GraphBuilds {
-  private chain: Promise<void> = Promise.resolve();
+  private building = false;
+  private readonly waiting: { repo: Repo; queued: ActiveBuild }[] = [];
   private readonly builds = new Map<string, GraphBuild>();
-  private hooks: BuildHooks = { turn: async (start) => start(), started: () => {}, ended: () => {} };
+  /**
+   * Each repo's last build that did not leave its graph current, by `repoKey` the repo: the commit it was
+   * for, and whether it left a graph at all. A read starts no second one there, or a page would build it
+   * again and again, as when a language tool cannot be installed.
+   */
+  private readonly unmet = new Map<string, { target: string | null; leftGraph: boolean }>();
 
   constructor(
     private readonly projectDir: string,
@@ -128,15 +135,9 @@ export class GraphBuilds {
     private readonly now: () => number = Date.now,
   ) {}
 
-  /** Joins the builds to the graph reads: each build's turn among them, and its start and end. */
-  attach(hooks: BuildHooks): void {
-    this.hooks = hooks;
-  }
-
-  /** Whether the repo under `key` has a build queued or running, so a read must not build it too. */
-  busy(key: string): boolean {
-    const state = this.builds.get(key)?.state;
-    return state === "queued" || state === "running";
+  /** The last build of the repo under `key`, or undefined when the dashboard started none. */
+  of(key: string): GraphBuild | undefined {
+    return this.builds.get(key);
   }
 
   /** Every repo the dashboard can build, each with its build: the workspace's working repos, or the project's one. */
@@ -147,7 +148,7 @@ export class GraphBuilds {
   /**
    * Starts the builds `body` asks for: `{ repo }` for one repo, none named in a project of one repo,
    * or `{ all: true }` for every repo; `rebuild` reparses every file. A repo whose build is queued or
-   * running starts nothing and says so; a repo with no commit cannot be built, refused alone, skipped in `all`.
+   * running joins it and says so; a repo with no commit cannot be built, refused alone, skipped in `all`.
    */
   start(body: Json): { builds: BuildAnswer[] } {
     const rebuild = body.rebuild === undefined ? false : body.rebuild;
@@ -155,9 +156,24 @@ export class GraphBuilds {
     if (body.all !== undefined && typeof body.all !== "boolean") throw new HttpError(400, "invalid_input", "all must be true or false");
     if (body.repo !== undefined && typeof body.repo !== "string") throw new HttpError(400, "invalid_input", "repo must be a repo's name");
     if (body.all === true && body.repo !== undefined) throw new HttpError(400, "invalid_input", "name a repo or ask for all, not both");
-    if (body.all === true) return { builds: this.startAll(rebuild) };
+    if (body.all === true) return { builds: this.repos().map((repo) => this.request(repo, rebuild)) };
     const named = body.repo === undefined || body.repo === "" ? undefined : body.repo;
-    return { builds: [this.startOne(resolveRepo(this.store, this.projectDir, named), rebuild)] };
+    const answer = this.request(resolveRepo(this.store, this.projectDir, named), rebuild);
+    if (!answer.started && answer.state !== "queued" && answer.state !== "running") throw new HandlerError("refused", answer.message);
+    return { builds: [answer] };
+  }
+
+  /**
+   * The build a page's read of `repo` waits for, its graph missing or not current at `target`: the one
+   * queued or running, or one it starts. Null when the last build of that commit left it so, which only
+   * the Human's request tries again; a graph gone since that build left one is built again.
+   */
+  forRead(repo: Repo, target: string, hasGraph: boolean): ActiveBuild | null {
+    const key = repoKey(repo);
+    const held = this.builds.get(key);
+    if (isActive(held)) return held;
+    const unmet = this.unmet.get(key);
+    return unmet !== undefined && unmet.target === target && unmet.leftGraph === hasGraph ? null : this.queue(repo, false);
   }
 
   private repos(): Repo[] {
@@ -166,49 +182,40 @@ export class GraphBuilds {
     return workingRepos(repos).map((name) => resolveRepo(this.store, this.projectDir, name));
   }
 
-  /** One repo's build with --repo, or the project's own in a project of one repo; a repo that cannot be built is refused. */
-  private startOne(repo: Repo, rebuild: boolean): BuildAnswer {
-    const already = this.already(repo);
-    if (already !== null) return already;
-    const unbuildable = this.unbuildable(repo);
-    if (unbuildable !== null) throw new HandlerError("refused", unbuildable);
-    this.queue(repo, rebuild);
-    this.chain = this.chain.then(() => this.build([repo], repo.name, rebuild));
-    return { repo: repo.name, started: true, state: "queued", message: `building the code graph of ${nameOf(repo)}` };
-  }
-
-  /**
-   * Every repo in one build run in the project folder. A repo already queued or running, or
-   * with nothing to build, is answered as it is; the run builds the others, and none starts when
-   * there are none.
-   */
-  private startAll(rebuild: boolean): BuildAnswer[] {
-    const answers: BuildAnswer[] = [];
-    const run: Repo[] = [];
-    for (const repo of this.repos()) {
-      const already = this.already(repo);
-      const unbuildable = already === null ? this.unbuildable(repo) : null;
-      if (already !== null) answers.push(already);
-      else if (unbuildable !== null) answers.push({ repo: repo.name, started: false, state: this.builds.get(repoKey(repo))?.state ?? "idle", message: unbuildable });
-      else {
-        this.queue(repo, rebuild);
-        run.push(repo);
-        answers.push({ repo: repo.name, started: true, state: "queued", message: `building the code graph of ${nameOf(repo)}` });
-      }
-    }
-    if (run.length > 0) this.chain = this.chain.then(() => this.build(run, null, rebuild));
-    return answers;
-  }
-
-  /** The answer for a repo whose build is queued or running already, which starts nothing; null when none is. */
-  private already(repo: Repo): BuildAnswer | null {
+  /** Starts the build of `repo`, or joins the one queued or running; a repo that cannot be built is answered as it is, with why. */
+  private request(repo: Repo, rebuild: boolean): BuildAnswer {
     const held = this.builds.get(repoKey(repo));
-    if (held === undefined || (held.state !== "queued" && held.state !== "running")) return null;
-    return { repo: repo.name, started: false, state: held.state, message: `the code graph of ${nameOf(repo)} is already ${held.state === "running" ? "being built" : "queued to build"}` };
+    if (isActive(held)) {
+      // Not started yet, so the build that both share can still reparse every file.
+      if (held.state === "queued" && rebuild) held.rebuild = true;
+      return { repo: repo.name, started: false, state: held.state, message: `the code graph of ${nameOf(repo)} is already ${held.state === "running" ? "being built" : "queued to build"}` };
+    }
+    const unbuildable = this.unbuildable(repo);
+    if (unbuildable !== null) return { repo: repo.name, started: false, state: held?.state ?? "idle", message: unbuildable };
+    return { repo: repo.name, started: true, state: this.queue(repo, rebuild).state, message: `building the code graph of ${nameOf(repo)}` };
   }
 
-  private queue(repo: Repo, rebuild: boolean): void {
-    this.builds.set(repoKey(repo), { repo: repo.name, state: "queued", since: this.stamp(), rebuild });
+  /** Queues the build of `repo`, which runs at once when no other does; answers it as it then is. */
+  private queue(repo: Repo, rebuild: boolean): ActiveBuild {
+    const queued: ActiveBuild = { repo: repo.name, state: "queued", since: this.stamp(), rebuild };
+    this.builds.set(repoKey(repo), queued);
+    this.waiting.push({ repo, queued });
+    return this.runNext() ?? queued;
+  }
+
+  /** Runs the first build that waits, unless one runs; answers it as running, or null when it runs none. */
+  private runNext(): ActiveBuild | null {
+    if (this.building) return null;
+    const next = this.waiting.shift();
+    if (next === undefined) return null;
+    this.building = true;
+    const running: ActiveBuild = { repo: next.repo.name, state: "running", since: this.stamp(), rebuild: next.queued.rebuild, target: targetOf(next.repo) };
+    this.builds.set(repoKey(next.repo), running);
+    void this.build(next.repo, running.rebuild, running.target).then(() => {
+      this.building = false;
+      this.runNext();
+    });
+    return running;
   }
 
   /** Why `repo` cannot be built now, as a build would refuse or skip it; null when it can. */
@@ -223,30 +230,25 @@ export class GraphBuilds {
     }
   }
 
-  /**
-   * Indexes `repos`: the one `named`, or, null, every repo of the project in one run. It marks them
-   * running in a turn of the graph reads, so a read that may update one of their graphs has ended
-   * before it, and every read after it finds them busy and updates none.
-   */
-  private async build(repos: readonly Repo[], named: string | null, rebuild: boolean): Promise<void> {
-    await this.hooks.turn(() => {
-      const since = this.stamp();
-      for (const repo of repos) {
-        this.builds.set(repoKey(repo), { repo: repo.name, state: "running", since, rebuild });
-        this.hooks.started(repo, since);
-      }
-    });
-    let outcome: (repo: string | null) => RepoOutcome;
+  private async build(repo: Repo, rebuild: boolean, target: string | null): Promise<void> {
+    const key = repoKey(repo);
+    let outcome: RepoOutcome;
     try {
-      outcome = await this.index(named, rebuild);
+      outcome = await this.index(repo.name, rebuild);
     } catch (error) {
-      const reason = `the build could not start: ${error instanceof Error ? error.message : String(error)}`;
-      outcome = () => ({ ok: false, reason });
+      outcome = { ok: false, reason: `the build could not start: ${error instanceof Error ? error.message : String(error)}` };
     }
-    for (const repo of repos) {
-      const ended = outcome(repo.name);
-      this.builds.set(repoKey(repo), ended.ok ? { repo: repo.name, state: "succeeded", endedAt: this.stamp() } : { repo: repo.name, state: "failed", endedAt: this.stamp(), reason: ended.reason });
-      this.hooks.ended(repo);
+    const left = this.graphState(repo, target);
+    if (outcome.ok && left?.current === true) this.unmet.delete(key);
+    else this.unmet.set(key, { target, leftGraph: left !== null });
+    this.builds.set(key, outcome.ok ? { repo: repo.name, state: "succeeded", endedAt: this.stamp() } : { repo: repo.name, state: "failed", endedAt: this.stamp(), reason: outcome.reason });
+  }
+
+  private graphState(repo: Repo, commit: string | null): ReturnType<typeof baseLayerState> {
+    try {
+      return baseLayerState(this.projectDir, this.store, repo, commit);
+    } catch {
+      return null;
     }
   }
 

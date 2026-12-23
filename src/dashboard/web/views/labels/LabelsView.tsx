@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { type ProjectLabels, useLabelsSave } from '../../api/index.ts';
 import { BackToIssues, Loading, useRepoRead } from '../../shared/index.ts';
 import { Flash } from '../../ui/index.ts';
-import { groupNames, listOf } from './draft.ts';
+import { groupNames, labelNames, listOf } from './draft.ts';
 import { FollowedList, LabelGroup, UngroupedLabels } from './LabelGroup.tsx';
 import { ownListsText, readOnlyReason } from './listSource.ts';
+import { ResetToDefaults } from './ResetToDefaults.tsx';
 import { SaveBar } from './SaveBar.tsx';
 import { type Editing, IDLE, useListDraft } from './useListDraft.ts';
 
@@ -70,6 +71,16 @@ function LabelsPage({ data, editing, setEditing }: { data: ProjectLabels; editin
       ))}
       <UngroupedLabels labels={draft.read.other ?? {}} openIssuesBy={data.open_issues} />
       <SaveBar {...saveBar} />
+      <ResetToDefaults
+        noun="label"
+        names={data.problem === null ? labelNames(data.list) : null}
+        isDefault={data.default && data.problem === null}
+        after="tmb's default labels are in force again."
+        unsaved={saveBar.changed}
+        busy={save.isPending}
+        reset={(answer) => save.mutate({ list: null, read: data.list }, answer)}
+        onReset={() => setEditing(IDLE)}
+      />
     </>
   );
 }

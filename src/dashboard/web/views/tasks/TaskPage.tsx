@@ -1,6 +1,6 @@
 import { GitBranchIcon, IssueOpenedIcon } from '@primer/octicons-react';
 import type { TaskAmountTotal, TaskDetail } from '../../api/index.ts';
-import { Badge, BranchReviewTotals, hasRuns, hrefFor, TaskAmount, TaskTokens } from '../../shared/index.ts';
+import { Badge, hasRuns, hrefFor, TaskAmount, TaskTokens } from '../../shared/index.ts';
 import { TaskSidebar } from './TaskSidebar.tsx';
 import { FixesRemoteChecks } from './RemoteChecks.tsx';
 import { SpecSection } from './sections.tsx';
@@ -10,7 +10,7 @@ export function TaskPage({ detail }: { detail: TaskDetail }) {
   const { task } = detail;
   const issueId = String(task['issue_id']);
   return (
-    <div className="space-y-6">
+    <div className="tmb-pane space-y-6">
       <div className="space-y-2 border-b border-(--borderColor-default) pb-4">
         <h2 className="text-2xl leading-tight break-words text-fg md:text-[32px]">{String(task['title'] ?? '')}</h2>
         <div className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
@@ -32,7 +32,6 @@ export function TaskPage({ detail }: { detail: TaskDetail }) {
           ) : null}
           {task['amount'] ? <TaskAmount amount={task['amount'] as TaskAmountTotal} /> : null}
         </div>
-        <BranchReviewTotals task={task} />
         <FixesRemoteChecks checks={detail.fixes} />
         <p className="text-sm text-fg-muted">Tasks are written by the planner. To change this one, ask the planner.</p>
       </div>

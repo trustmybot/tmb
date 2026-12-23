@@ -44,6 +44,7 @@
   --tmb-calendar-day-inset: 1px;
   --tmb-calendar-line: 1.5px;
   --tmb-calendar-underline: 2px;
+  --tmb-calendar-pattern: 0.3125rem;
   --tmb-calendar-chip: 0.9375rem;
   --tmb-calendar-chip-offset: -0.1875rem;
   --tmb-calendar-chip-text: 0.6875rem;
@@ -136,7 +137,7 @@
   --tmb-chart-marker: light-dark(#1f2328, #e6edf3);
 
   /* The range calendar's periods: teal, amber, violet, pink, blue, grey, none the red of a failure. White reads
-     on each at 4.5:1 or more, so an end day's numeral does; the period's number, not the hue, tells two apart. */
+     on each at 4.5:1 or more, so an end day's numeral does; the period's number and pattern, not the hue, tell two apart. */
   --tmb-period-1: light-dark(#0f766e, #0d7d74);
   --tmb-period-2: light-dark(#a85a00, #b06000);
   --tmb-period-3: light-dark(#5a2ea6, #7f56e0);
@@ -163,6 +164,13 @@
   --tmb-aurora-card-fill: 72%;
   --tmb-aurora-veil: rgb(from var(--tmb-bg) r g b / var(--tmb-aurora-card-fill));
   --tmb-card-veil: transparent;
+  /* Muted text outside a card. Each background sets its own below: 4.5:1 or more on its darkest and lightest part. */
+  --tmb-page-muted: light-dark(#525c67, #a3abb4);
+  --tmb-card-muted: var(--fgColor-muted);
+  --tmb-pane-fill: none;
+  --tmb-pane-filter: none;
+  --tmb-pane-shadow: none;
+  --tmb-chip-fill: 80%;
   --tmb-scrim: rgb(from var(--tmb-bg) r g b / 62%);
   --tmb-scrim-blur: 6px;
 }
@@ -260,6 +268,9 @@
 }
 [data-color-mode="dark"][data-background="aurora"] {
   --tmb-card-veil: var(--tmb-aurora-veil);
+  --tmb-pane-fill: linear-gradient(var(--tmb-surface), var(--tmb-surface)), var(--tmb-aurora-veil);
+  --tmb-pane-filter: blur(14px) saturate(160%);
+  --tmb-pane-shadow: inset 0 0 0 1px var(--tmb-line), var(--tmb-hl);
 }
 [data-color-mode="dark"][data-background="stars"] {
   --tmb-card-veil: var(--tmb-painting-veil);
@@ -275,16 +286,27 @@
   }
   [data-color-mode="auto"][data-background="aurora"] {
     --tmb-card-veil: var(--tmb-aurora-veil);
+    --tmb-pane-fill: linear-gradient(var(--tmb-surface), var(--tmb-surface)), var(--tmb-aurora-veil);
+    --tmb-pane-filter: blur(14px) saturate(160%);
+    --tmb-pane-shadow: inset 0 0 0 1px var(--tmb-line), var(--tmb-hl);
   }
   [data-color-mode="auto"][data-background="stars"] {
     --tmb-card-veil: var(--tmb-painting-veil);
   }
 }
 
+:root[data-background="aurora"] {
+  --tmb-page-muted: light-dark(#47515b, #b4bcc5);
+}
+:root[data-background="stars"] {
+  --tmb-page-muted: light-dark(#242a31, #e3e7eb);
+}
+
 /* The digital rain moves in steps, and a repaint between two steps covers only part of the window. A backdrop
    filter at that part's edge blurs in the surface's own text from the last frame, so the surface flashes.
    Over the rain nothing filters its backdrop: a denser fill quiets the glyphs instead. */
 :root[data-background="rain"] {
+  --tmb-page-muted: light-dark(#47515b, #d8dde3);
   --tmb-rain-card-fill: 90%;
   --tmb-rain-card-tint: 3%;
   --tmb-rain-chrome-fill: 97%;
@@ -404,6 +426,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
 
   .tmb-column {
+    --fgColor-muted: var(--tmb-page-muted);
     position: relative;
     z-index: 1;
     width: 100%;
@@ -424,6 +447,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
 
   .tmb-card {
+    --fgColor-muted: var(--tmb-card-muted);
     border-radius: var(--radius-card);
     background: linear-gradient(var(--tmb-surface), var(--tmb-surface)), var(--tmb-card-veil);
     -webkit-backdrop-filter: blur(14px) saturate(160%);
@@ -433,6 +457,25 @@ html[data-tmb-reveal]::view-transition-new(root) {
 
   :root[data-background="rain"] .tmb-card .tmb-card {
     --tmb-card-veil: transparent;
+  }
+
+  /* A page that sets text outside its cards. No ink reads on the brightest night aurora, so there the page
+     lies on the cards' glass; on every other background the pane is empty. */
+  .tmb-pane {
+    position: relative;
+    isolation: isolate;
+  }
+  .tmb-pane::before {
+    content: "";
+    position: absolute;
+    inset: -0.75rem;
+    z-index: -1;
+    border-radius: var(--radius-card);
+    background: var(--tmb-pane-fill);
+    -webkit-backdrop-filter: var(--tmb-pane-filter);
+    backdrop-filter: var(--tmb-pane-filter);
+    box-shadow: var(--tmb-pane-shadow);
+    pointer-events: none;
   }
 
   /* A Markdown table inside a card shows that card's glass: a second wash and blur would lighten
@@ -501,6 +544,9 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-tinted:where(.tmb-tone-neutral, .tmb-tone-accent) {
     border-color: rgb(from var(--tone) r g b / 38%);
     background-color: rgb(from var(--tone) r g b / 11%);
+  }
+  :root:is([data-background="rain"], [data-background="aurora"], [data-background="stars"]) .tmb-tinted[data-status-tone]:not(.tmb-card *) {
+    background-color: rgb(from color-mix(in srgb, var(--tone) 21%, var(--tmb-bg)) r g b / var(--tmb-chip-fill));
   }
 
   .tmb-button-primary {
@@ -1158,6 +1204,13 @@ html[data-tmb-reveal]::view-transition-new(root) {
     --tmb-spot-breath: 4s;
     --tmb-spot-breath-depth: 0.3;
     --tmb-spot-fade: 0.45s;
+    /* The pointer's wave: seconds between waves, how far its front travels in a second, how much it adds to a square at rest, how much of its radius stays lit behind the front, and how late its last squares light. */
+    --tmb-spot-period: 1.6;
+    --tmb-spot-speed: 450px;
+    --tmb-spot-strength: 0.7;
+    --tmb-spot-ring: 65%;
+    --tmb-spot-ragged: 0.09s;
+    --tmb-spot-reach: calc(var(--tmb-spot-speed) * var(--tmb-spot-period));
     position: absolute;
     top: 0;
     left: 0;
@@ -1195,6 +1248,46 @@ html[data-tmb-reveal]::view-transition-new(root) {
     height: 100%;
     opacity: calc(var(--tmb-spot-lit) + (var(--tmb-spot-highlight) - var(--tmb-spot-lit)) * var(--tmb-spot-near));
     animation: tmb-spot-wave var(--tmb-spot-rise) ease-in-out calc((var(--tmb-spot-wave) - var(--tmb-spot-rise)) * var(--tmb-spot-turn)) backwards;
+  }
+  .tmb-spot-base {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: var(--tmb-spot-lit);
+    animation: tmb-spot-in var(--tmb-spot-rise) ease-out;
+  }
+  .tmb-spot-source {
+    position: absolute;
+    top: 0;
+    left: 0;
+    will-change: transform;
+  }
+  /* The ring grows by scale and its squares shrink by the inverse, so both stay on the compositor and nothing repaints. */
+  .tmb-spot-ring {
+    position: absolute;
+    top: calc(-1 * var(--tmb-spot-reach));
+    left: calc(-1 * var(--tmb-spot-reach));
+    width: calc(2 * var(--tmb-spot-reach));
+    height: calc(2 * var(--tmb-spot-reach));
+    opacity: 0;
+    scale: var(--tmb-spot-grown);
+    mask-image: radial-gradient(closest-side, transparent calc(100% - var(--tmb-spot-ring)), #000 calc(100% - 0.3 * var(--tmb-spot-ring)), transparent);
+    animation: tmb-spot-spread calc(var(--tmb-spot-period) * 1s) linear calc(var(--tmb-spot-ragged) * var(--tmb-spot-late)) infinite;
+    will-change: scale, opacity;
+  }
+  .tmb-spot-clip:not([data-lit]) .tmb-spot-ring {
+    animation-play-state: paused;
+  }
+  .tmb-spot-squares {
+    position: absolute;
+    top: var(--tmb-spot-reach);
+    left: var(--tmb-spot-reach);
+    width: var(--tmb-spot-item-width);
+    height: var(--tmb-spot-item-height);
+    transform-origin: 0 0;
+    scale: calc(1 / var(--tmb-spot-grown));
+    will-change: scale, transform;
   }
 
   .tmb-shimmer {
@@ -1584,6 +1677,72 @@ html[data-tmb-reveal]::view-transition-new(root) {
     text-decoration: line-through;
     cursor: not-allowed;
   }
+  /* A strip of the period's pattern along the day's foot, clear of its numeral: the charts' pattern of the same
+     slot, white over an end day's fill. Two periods sharing a day have one strip each, the first along its head. */
+  .tmb-day-pattern {
+    position: absolute;
+    inset-inline: 0;
+    bottom: var(--tmb-calendar-day-inset);
+    z-index: -1;
+    height: var(--tmb-calendar-pattern);
+    pointer-events: none;
+    transition: opacity var(--tmb-period-fade);
+  }
+  .tmb-day-pattern:has(+ .tmb-day-pattern) {
+    top: var(--tmb-calendar-day-inset);
+    bottom: auto;
+  }
+  .tmb-day:is([data-part="start"], [data-part="end"], [data-part="single"]):not([data-faded]) .tmb-day-pattern {
+    --period-mark: var(--tmb-period-numeral);
+  }
+  .tmb-day[data-part="start"] .tmb-day-pattern {
+    border-end-start-radius: var(--radius-inner);
+  }
+  .tmb-day[data-part="end"] .tmb-day-pattern {
+    border-end-end-radius: var(--radius-inner);
+  }
+  .tmb-day[data-part="single"] .tmb-day-pattern {
+    inset-inline: var(--radius-inner);
+  }
+  .tmb-day[data-faded] .tmb-day-pattern {
+    opacity: 0.4;
+  }
+  .tmb-day-pattern[data-pattern-colour="1"] {
+    --period-mark: var(--tmb-period-1);
+  }
+  .tmb-day-pattern[data-pattern-colour="2"] {
+    --period-mark: var(--tmb-period-2);
+  }
+  .tmb-day-pattern[data-pattern-colour="3"] {
+    --period-mark: var(--tmb-period-3);
+  }
+  .tmb-day-pattern[data-pattern-colour="4"] {
+    --period-mark: var(--tmb-period-4);
+  }
+  .tmb-day-pattern[data-pattern-colour="5"] {
+    --period-mark: var(--tmb-period-5);
+  }
+  .tmb-day-pattern[data-pattern-colour="6"] {
+    --period-mark: var(--tmb-period-6);
+  }
+  .tmb-day:is([data-faded], :not([data-part="start"], [data-part="end"], [data-part="single"])) .tmb-day-pattern[data-pattern="solid"] {
+    background: var(--period-mark);
+  }
+  .tmb-day-pattern[data-pattern="hatch"] {
+    background: repeating-linear-gradient(-45deg, var(--period-mark) 0 2px, transparent 2px 5px);
+  }
+  .tmb-day-pattern[data-pattern="dots"] {
+    background: radial-gradient(circle, var(--period-mark) 1.5px, transparent 2px) center / 6px 100%;
+  }
+  .tmb-day-pattern[data-pattern="outline"] {
+    border-block: 1.5px solid var(--period-mark);
+  }
+  .tmb-day-pattern[data-pattern="crosshatch"] {
+    background: repeating-linear-gradient(45deg, var(--period-mark) 0 1px, transparent 1px 4px), repeating-linear-gradient(-45deg, var(--period-mark) 0 1px, transparent 1px 4px);
+  }
+  .tmb-day-pattern[data-pattern="vertical"] {
+    background: repeating-linear-gradient(90deg, var(--period-mark) 0 2px, transparent 2px 5px);
+  }
   .tmb-day-period {
     position: absolute;
     top: var(--tmb-calendar-chip-offset);
@@ -1750,6 +1909,32 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
   55% {
     opacity: var(--tmb-spot-crest);
+  }
+}
+
+@property --tmb-spot-grown {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+
+@keyframes tmb-spot-spread {
+  from {
+    --tmb-spot-grown: 0.02;
+    opacity: 0;
+  }
+  15% {
+    opacity: var(--tmb-spot-strength);
+  }
+  to {
+    --tmb-spot-grown: 1;
+    opacity: 0;
+  }
+}
+
+@keyframes tmb-spot-in {
+  from {
+    opacity: 0;
   }
 }
 

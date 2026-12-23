@@ -265,18 +265,18 @@ describe("the reviews a task's read answers", () => {
     store.backdated(at(time), () => store.appendReview(REVIEWER, { ...target, commitSha: COMMIT, verdict: "fail", findings: [{ text: "Broken.", blocking: true }], runId }));
   const reviewsOf = (taskId: string) => queries.taskDetail(taskId)!.reviews as Row[];
 
-  test("are its own and its branch's from its first run on, not an earlier one or another branch's", () => {
+  test("are its own and every one of its branch's, an earlier one included, not another branch's", () => {
     const branch = feature("feat/one");
     const taskId = task(branch);
-    reviewed("09:00", { featureId: branch });
+    const early = reviewed("09:00", { featureId: branch });
     store.appendRun(WORKER, { taskId, role: "worker", startedAt: at("10:00") });
     const onBranch = reviewed("11:00", { featureId: branch });
     reviewed("11:30", { featureId: feature("feat/other") });
     const onTask = reviewed("12:00", { taskId });
-    expect(reviewsOf(taskId).map((r) => r.id).sort()).toEqual([onBranch, onTask].sort());
+    expect(reviewsOf(taskId).map((r) => r.id).sort()).toEqual([early, onBranch, onTask].sort());
   });
 
-  test("say how many tasks each branch review covered, and none for a review of the task", () => {
+  test("say how many tasks the branch of each branch review has, and none for a review of the task", () => {
     const branch = feature("feat/shared");
     const [early, late] = [task(branch), task(branch)];
     task(branch);
@@ -285,8 +285,8 @@ describe("the reviews a task's read answers", () => {
     reviewed("11:00", { featureId: branch });
     reviewed("13:00", { featureId: branch });
     reviewed("14:00", { taskId: early });
-    expect(reviewsOf(early).map((r) => r.shared_with)).toEqual([1, 2, null]);
-    expect(reviewsOf(late).map((r) => r.shared_with)).toEqual([2]);
+    expect(reviewsOf(early).map((r) => r.shared_with)).toEqual([3, 3, null]);
+    expect(reviewsOf(late).map((r) => r.shared_with)).toEqual([3, 3]);
   });
 
   test("hold their findings and the reviewer's run", () => {
@@ -296,10 +296,10 @@ describe("the reviews a task's read answers", () => {
     expect(reviewsOf(taskId)).toMatchObject([{ verdict: "fail", findings: [{ text: "Broken.", blocking: true }], run: { id: runId, role: "reviewer", model: null, requested_model: "opus" } }]);
   });
 
-  test("leave out the branch's while the task has no run", () => {
+  test("hold the branch's while the task has no run, as its total does", () => {
     const branch = feature("feat/unstarted");
     const taskId = task(branch);
-    reviewed("11:00", { featureId: branch });
-    expect(reviewsOf(taskId)).toEqual([]);
+    const onBranch = reviewed("11:00", { featureId: branch });
+    expect(reviewsOf(taskId).map((r) => r.id)).toEqual([onBranch]);
   });
 });

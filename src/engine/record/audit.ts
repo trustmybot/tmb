@@ -109,7 +109,8 @@ export class SettingChangeRepository {
   /**
    * The newest change to `key`: for one repo's own setting when `repo` is given, else the project's.
    * With `valued`, the newest that set a value: that value is the one in force until the config
-   * file holds it (trustmybot/tmb#305). A change with no value records only how a mode was chosen.
+   * file holds it (trustmybot/tmb#305). A change with no value records
+   * that the setting was removed, or only how a mode was chosen.
    */
   newestSettingChange(key: string, repo: string | null = null, valued = false): SettingChange | null {
     const value = valued ? " AND new_value IS NOT NULL" : "";

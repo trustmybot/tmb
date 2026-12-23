@@ -1,12 +1,13 @@
 // The dashboard's one date-range picker: fixed ranges, two months side by side, and a numbered list of the
-// periods picked. Nothing is applied before Save. A period is told by its number, on the calendar and in the
-// list, its colour only repeating it. Pointing changes the days' attributes, never the elements themselves.
+// periods picked. Nothing is applied before Save. A period is told by its number and its pattern, on the
+// calendar and in the list, its colour only repeating them. Pointing changes the days' attributes, never the elements themselves.
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon, XIcon } from '@primer/octicons-react';
 import { type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Button } from './Button.tsx';
+import { Swatch } from './charts/parts.tsx';
 import { addDays, addMonths, type DaySpan, daysIn, dayWords, firstOfMonth, monthAt, monthOf, monthWeeks, monthWords, sameDayMonthsOn, spanWords, WEEKDAY_NAMES, weekStart, yearOf } from './days.ts';
 import { MonthYearRoll } from './MonthYearRoll.tsx';
-import { addPeriod, type DayPart, type FixedRange, paintDay, partOn, periodColour, type PickedPeriod, pickDay, pickFixed, type Picking, removePeriod, spanOf, startPicking, wholePeriods } from './rangePicking.ts';
+import { addPeriod, type DayPart, type FixedRange, paintDay, partOn, periodColour, periodLook, type PickedPeriod, pickDay, pickFixed, type Picking, removePeriod, spanOf, startPicking, wholePeriods } from './rangePicking.ts';
 
 export interface RangeCalendarProps {
   /** The last day that can be picked, as YYYY-MM-DD. */
@@ -169,6 +170,9 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
         <span className="tmb-day-period" aria-hidden="true">
           {numbered.join(' ')}
         </span>
+        {paint.map(({ slot }) => (
+          <span key={slot} className="tmb-day-pattern" data-pattern={periodLook(slot).pattern} data-pattern-colour={periodColour(slot)} aria-hidden="true" />
+        ))}
       </button>
     );
   };
@@ -245,6 +249,7 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
               <span className="tmb-period-swatch" aria-hidden="true">
                 {slot + 1}
               </span>
+              <Swatch look={periodLook(slot)} />
               <span className="tmb-period-name">{periodName(slot)}</span>
               <span className="tmb-period-dates">{half ? `${dayWords(pivot)} to …` : span ? datesWords(span) : 'No days yet'}</span>
               <span className="tmb-period-count">{span && !half ? countWords(span) : ''}</span>

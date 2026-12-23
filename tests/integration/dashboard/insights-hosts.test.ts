@@ -140,6 +140,6 @@ test("the section: each host by name in shares, spreads and pass rates, with the
   expect(all!.found[IGNORED]).toEqual([]);
   expect(all!.text).toContain("1 task not measured; 1 task with no worker run left out");
   const labels = all!.labels.join("\n");
-  for (const words of ["claude-code: 11 of 13 runs, 85%", "No host: 1 run", "claude-code: median 5,000", "codex: few runs, each a point: 300, on 1 measured run"]) expect(labels).toContain(words);
+  for (const words of ["claude-code: 11 of 13 runs, 85%", "No host: 1 run", "claude-code: median 5,000", "codex: too few to compare, each a point: 300, on 1 measured run"]) expect(labels).toContain(words);
   expect(reviewers!.found[IGNORED]).toEqual(["The role filter does not apply here: a task counts by its worker run."]);
 });

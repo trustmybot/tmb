@@ -3,13 +3,13 @@
 // these only pick and name.
 import type { InsightFlow } from '../../api/index.ts';
 import type { CalendarStripProps, Choice, HeatmapProps, LineChartProps, LinePoint, StackedSegment } from '../../ui/index.ts';
-import { bucketCell, bucketName, dayLabel, exactCount, GRANULARITY_NAME, measuredWords, plural, sampleWords } from './format.ts';
-import { bucketColumn, type CardModel, joined, NOT_MEASURED, statusSeries, TOO_FEW } from './mappings.ts';
+import { bucketCell, bucketName, dayLabel, exactCount, GRANULARITY_NAME, measuredWords, plural, sampleWords, TOO_FEW } from './format.ts';
+import { bucketColumn, type CardModel, joined, NOT_MEASURED, statusSeries } from './mappings.ts';
 import { type InsightPeriod, periodPhrase } from './period.ts';
 
 const ISSUES = { one: 'issue', many: 'issues', few: TOO_FEW };
 const CLOSINGS = { one: 'closing', many: 'closings', few: TOO_FEW };
-const RUNS = { one: 'run', many: 'runs', few: 'few runs' };
+const RUNS = { one: 'run', many: 'runs', few: TOO_FEW };
 const NO_STATUS = 'no status';
 
 const total = (counts: readonly number[]) => counts.reduce((sum, n) => sum + n, 0);
@@ -37,7 +37,7 @@ export function statusToday(read: InsightFlow): CardModel & { segments: StackedS
     emptyText: now.held ? 'No issue is open now' : 'The record holds no issue',
     label: `${plural(issues, noun)} now: ${segments.map((s) => `${nameOf(s)} ${exactCount(s.value)}`).join(', ')}.`,
     table: { columns: ['Status', 'Issues'], rows: segments.map((s) => [nameOf(s), s.value]) },
-    basis: plural(issues, noun),
+    basis: measuredWords(issues, { one: noun, many: `${noun}s`, few: TOO_FEW }, read.minSample),
   };
 }
 

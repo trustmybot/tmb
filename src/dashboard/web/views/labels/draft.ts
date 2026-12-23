@@ -77,6 +77,9 @@ const kept = (draft: Draft) => draft.entries.filter((entry) => !entry.removed);
 /** The groups to show, in the list's order, with the area group last when the list names none. */
 export const groupNames = (list: LabelList) => [...new Set([...Object.keys(list.groups), AREA_GROUP])];
 
+/** Every name in the list, those in no group last. */
+export const labelNames = (list: LabelList) => [...Object.values(list.groups).flatMap(({ labels }) => Object.keys(labels)), ...Object.keys(list.other ?? {})];
+
 export const takesGraphAreas = (draft: Draft) => !kept(draft).some((entry) => entry.group === AREA_GROUP);
 
 /** The first added or renamed label that has another one's name, which a list cannot hold twice; null when every name differs. */

@@ -8,7 +8,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
 export type LabelsAction = { click: string } | { type: string; text: string } | { wait: string } | { savedElsewhere: { list: unknown; read: unknown } };
-export type LabelsView = { title: string; text: string; dock: string[]; alerts: { row: string | null; text: string }[]; rows: Record<string, string>; areas: string[]; buttons: string[]; fields: Record<string, string>; links: Record<string, string>; selects: number };
+export type LabelsView = { title: string; text: string; dock: string[]; alerts: { row: string | null; text: string }[]; rows: Record<string, string>; areas: string[]; buttons: string[]; disabled: string[]; fields: Record<string, string>; links: Record<string, string>; selects: number };
 
 type El = {
   textContent: string | null;
@@ -74,6 +74,7 @@ async function main(): Promise<void> {
       rows: Object.fromEntries(all("main [data-label-row]").map((el) => [el.getAttribute("data-label-row"), text(el)])),
       areas: all("main [data-graph-area]").map(text),
       buttons: all("main button").map(nameOf),
+      disabled: all("main button").filter((b) => b.disabled).map(nameOf),
       fields: Object.fromEntries(all("main input").map((el) => [nameOf(el), el.value])),
       links: Object.fromEntries(all("main a").map((el) => [text(el), el.getAttribute("href") ?? ""])),
       selects: all("select").length,
