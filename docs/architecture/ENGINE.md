@@ -123,6 +123,15 @@ Planned:
 - **Example 3.** The syncer brings in a remote comment. It joins the same list, named as the remote's.
 - **Edge case 3.** The planner's first turn in a project lists nothing: it starts from the record as it is, and is told of each change from then on.
 
+### Where a repo's code graph lives
+
+**tmb and the `code-graph` command share one graph file per repo: the repo's own `.code-graph/graph.db`.** A linked worktree reads its main checkout's file, and in a workspace each repo has its own; they are never merged. The folder ignores itself in git, so no tracked file changes. tmb and the command each write their own layers ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#what-the-file-holds)); the areas, concepts, named databases and misses are one set per file.
+
+- **An earlier tmb's graph is copied once.** It was `.tmb/graph.db`, or `.tmb/graphs/<repo>.db`. After the repo's base layer is built in the shared file, tmb copies what the old one declares, reads it back and marks the copy done in `<old file>.copied.json`, so a declaration you remove later does not come back. Where both hold a name, the shared file's stays, except the built-in `tests` area while nobody has written it there.
+- **A declaration code-graph refuses**, such as a concept anchored to code that is gone, is named with its reason in the lookups' warning and in `tmb doctor`. The rest are copied, and the copy is not marked done. Write it again under the same name, which then stands.
+- **tmb never deletes an old graph by itself:** a session on an older build may still read it. What that session writes into it after the copy is not carried over. [`tmb doctor --fix`](../reference/README.md#check-this-machine-and-project) removes one whose copy is done, on your yes.
+- **A layer tmb drops is one its record holds as ended.** A `task:` or `feature:` layer of an id the record does not know may be another project's, and stays.
+
 ### A code graph that cannot be built
 
 **A repo whose code graph cannot be built stops its own work that rests on it.** The graph is a must-have, so when a repo's graph file is damaged, not writable or made by a newer tmb, or a build of its base branch fails, that repo's graph lookups, `task_start` and review briefs are refused with one line naming the repo, the reason and the fix, and `feature_brief` shows the planner that line as what blocks the branch. `index`, `tools`, `doctor` and the session start say that same line once for the repo (`doctor` as a failure, the two commands with a failing exit code), and go on with the others. Issues, notes, the close of work already under way and every other repo keep working. A language resolved by name, a layer a newer reader wrote and a repo with no commit refuse nothing here. A damaged graph file is never deleted by tmb: the line says to delete it, which also loses the areas, concepts and databases written into it.
@@ -225,7 +234,7 @@ While this runs, a warning about such a gap says so in place of a command. After
 
 | Rule | What it means |
 |---|---|
-| **A project's data stays in the project** | The record, one code graph per repo, the task worktrees and small notes on which host files init created sit in tmb's own folder there. Elsewhere on the machine is only what a host's own files need to find tmb: the entry in the user's files, and for Codex the paths of the projects that share it ([ADAPTERS.md](ADAPTERS.md#where-codex-finds-the-tool-server-and-the-hooks)). |
+| **A project's data stays in the project** | The record, the task worktrees and small notes on which host files init created sit in tmb's own folder there, and each repo's code graph in that repo's `.code-graph/` ([above](#where-a-repos-code-graph-lives)). Elsewhere on the machine is only what a host's own files need to find tmb: the entry in the user's files, and for Codex the paths of the projects that share it ([ADAPTERS.md](ADAPTERS.md#where-codex-finds-the-tool-server-and-the-hooks)). |
 | **tmb writes only where the Human ran it** | A project gets tmb's files when the Human runs init in it, never because a session opened there. |
 | **tmb changes only what it wrote** | In a host file or a hook it shares with the Human or another tool, tmb adds its own marked entries and leaves the rest. Remove takes out exactly those ([1_INSTALL.md](../flows/1_INSTALL.md#upgrade)). |
 | **Reads outside the project are read-only and named** | tmb looks for the host's program on the machine and reads GitHub through the Human's own command line. |

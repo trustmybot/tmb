@@ -1,4 +1,4 @@
-// tmb's use of the code graph: it lives in tmb's folder, a read brings it forward to tmb's base branch,
+// tmb's use of the code graph: it lives in the repo's .code-graph folder, a read brings it forward to tmb's base branch,
 // a task's and a feature branch's layer follow tmb's record, tmb's tools and session start word it, and a
 // graph an older tmb wrote is upgraded. How the graph is built and read is @trustmybot/code-graph's, and
 // its tests hold it. Runs against real git repositories.
@@ -133,8 +133,8 @@ describe("indexing", () => {
     expect(rebuilt.symbols).toBe(first.symbols);
   });
 
-  test("the graph lives in tmb's folder, and its places are the running program's", async () => {
-    expect(graphDbPath(project)).toBe(path.join(project, ".tmb", "graph.db"));
+  test("the graph lives in the repo's .code-graph folder, and its places are the running program's", async () => {
+    expect(graphDbPath(project)).toBe(path.join(project, ".code-graph", "graph.db"));
     await indexProject(project, store, { rebuild: false });
     expect(existsSync(graphDbPath(project))).toBe(true);
     const db = openGraphDbReadOnly(project);

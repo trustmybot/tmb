@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { activityProbeOf } from "../../../adapters/index.ts";
-import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, issueSyncOn, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, openGraphDbReadOnly, openProjectStore, otherNote, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists } from "../../../engine/index.ts";
+import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, issueSyncOn, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, presetLabel, presetOf, PROJECT_DIR_NAME, removeOldGraph, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists } from "../../../engine/index.ts";
 import type { LayerGaps } from "../../../engine/index.ts";
 import { LISTENER_ROW } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
@@ -210,7 +210,38 @@ function graphFix(program: string, projectDir: string, repo: string | null, gaps
   return fixes.length === 0 ? `\`${program} index\`` : [...new Set(fixes)].join("; ");
 }
 
+const sizeOf = (bytes: number): string => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.ceil(bytes / 1e3)} kB`);
+
+/** A graph an earlier tmb kept under .tmb/: removed only on the Human's yes, and only once all it declares is copied. */
+function oldGraphFinding(env: DoctorEnv, projectDir: string, graph: OldGraph): Finding {
+  const name = `${path.relative(projectDir, graph.file)} (${sizeOf(graph.bytes)})`;
+  if (!graph.done) {
+    return finding("code graph", {
+      status: "warn",
+      summary: `an old code graph, ${name}, stays: what it declares is not all copied into ${graphDbPath(projectDir, graph.repo)}`,
+      details: graph.refused.map(({ what, why }) => `${what}: ${why}`),
+      fix: { say: graph.refused.length === 0 ? `the next lookup of the code graph copies it, or \`${env.program.name} index\`` : "write each again under the same name with the code_graph_*_set tools" },
+    });
+  }
+  return finding("code graph", {
+    status: "warn",
+    summary: `an old code graph, ${name}, is copied into ${graphDbPath(projectDir, graph.repo)}; only a session on an older ${env.program.name} still reads it`,
+    fix: {
+      say: `\`${env.program.name} doctor --fix\` removes it`,
+      ask: `Remove the old code graph ${name}? End sessions on an older ${env.program.name} first.`,
+      apply: () => {
+        removeOldGraph(graph);
+        return `removed ${name}`;
+      },
+    },
+  });
+}
+
 export function graphChecks(env: DoctorEnv, projectDir: string, settings: Settings): Finding[] {
+  return [...currentGraphChecks(env, projectDir, settings), ...oldGraphs(projectDir).map((graph) => oldGraphFinding(env, projectDir, graph))];
+}
+
+function currentGraphChecks(env: DoctorEnv, projectDir: string, settings: Settings): Finding[] {
   // `tmb index` cannot build a graph of a folder that is no repo: init run again names its repos and builds theirs.
   const unnamed = unnamedRepos(projectDir, settings.repos);
   if (unnamed.length > 0) return [finding("code graph", { status: "warn", summary: unnamedSummary("no code graph can be built here", unnamed), details: unnamed, fix: unnamedFix(env) })];

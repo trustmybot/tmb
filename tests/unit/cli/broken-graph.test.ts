@@ -91,7 +91,7 @@ describe("a workspace with one damaged graph", () => {
     const root = path.join(scratch, "workspace");
     for (const repo of ["one", "two"]) repoAt(path.join(root, repo), { "a.ts": "export function pick() {}\n" });
     expect(tmb(root, "init", "--host", "claude-code").status).toBe(0);
-    damage(path.join(root, ".tmb/graphs/one.db"));
+    damage(path.join(root, "one/.code-graph/graph.db"));
     writeFileSync(path.join(root, "two/b.ts"), "export function newer() {}\n");
     run(path.join(root, "two"), "git", ["add", "-A"]);
     run(path.join(root, "two"), "git", ["commit", "-q", "-m", "second"]);
@@ -154,8 +154,8 @@ describe("a graph that cannot be used", () => {
   const PREFIX = "The code graph of this project cannot be built: ";
 
   for (const [name, target, mode] of [
-    ["a read-only file", ".tmb/graph.db", 0o444],
-    ["a read-only folder", ".tmb", 0o555],
+    ["a read-only file", ".code-graph/graph.db", 0o444],
+    ["a read-only folder", ".code-graph", 0o555],
   ] as const) {
     test(`${name}: index, doctor and the session start say the lookups' line and fix`, () => {
       const dir = project();
@@ -208,7 +208,7 @@ describe("a graph that cannot be used", () => {
 
   test("a healthy graph whose side files are gone is not reported", () => {
     const dir = project();
-    const file = path.join(dir, ".tmb/graph.db");
+    const file = path.join(dir, ".code-graph/graph.db");
     const db = new Database(file);
     db.run("PRAGMA wal_checkpoint(TRUNCATE)");
     db.close();
@@ -222,7 +222,7 @@ describe("a graph that cannot be used", () => {
 
   test("an older graph is no fault: the session start names no unusable graph", () => {
     const dir = project();
-    const db = new Database(path.join(dir, ".tmb/graph.db"));
+    const db = new Database(path.join(dir, ".code-graph/graph.db"));
     db.run("PRAGMA user_version = 1");
     db.close();
     expect(sessionStart(dir)).not.toContain("cannot be built");
@@ -230,17 +230,17 @@ describe("a graph that cannot be used", () => {
 
   test("a newer tmb's graph: doctor and the session start give the refusal's line", () => {
     const dir = project();
-    const db = new Database(path.join(dir, ".tmb/graph.db"));
+    const db = new Database(path.join(dir, ".code-graph/graph.db"));
     db.run("PRAGMA user_version = 100000");
     db.close();
-    const line = `${PREFIX}the code graph at ${path.join(dir, ".tmb/graph.db")} was made by a newer tmb`;
+    const line = `${PREFIX}the code graph at ${path.join(dir, ".code-graph/graph.db")} was made by a newer tmb`;
     expect(tmb(dir, "doctor").stdout).toContain(line);
     expect(sessionStart(dir)).toContain(line);
   });
 
   test("a damaged file: the commands give the same line, never only SQLite's", () => {
     const dir = project();
-    const file = path.join(dir, ".tmb/graph.db");
+    const file = path.join(dir, ".code-graph/graph.db");
     damage(file);
     const line = `${PREFIX}its graph file ${file} is damaged (file is not a database). To fix it, delete `;
     expect(tmb(dir, "index").stderr).toStartWith(`tmb index: ${line}`);

@@ -94,7 +94,7 @@ describe("a linked worktree beside a set-up repo", () => {
   test("a graph built by the lookup says it was built new", () => {
     const repo = repoAt(path.join(scratch, "repo"));
     tmb(repo, "init", "--host", "claude-code");
-    for (const file of readdirSync(path.join(repo, ".tmb"))) if (file.startsWith("graph.db")) rmSync(path.join(repo, ".tmb", file));
+    rmSync(path.join(repo, ".code-graph"), { recursive: true, force: true });
     const head = tmb(repo, "graph", "symbol", "pick").stdout.split("\n").find((line) => line.startsWith("Code graph of "));
     expect(head).toContain("(built new)");
     expect(head).not.toContain("none");

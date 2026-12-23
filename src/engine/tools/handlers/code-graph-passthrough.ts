@@ -50,7 +50,6 @@ export const CODE_GRAPH_TITLES: Readonly<Record<string, string>> = {
 export const WRITING_CODE_GRAPH_TOOLS: Readonly<Record<string, string>> = {
   // It writes each side as a diff layer to a graph database, a cache, never the project's files, its index
   // or its refs; tmb fills both sides with commits, so it never reads the main folder's working tree.
-  // Known limit: that database is the repo's own .code-graph/graph.db, not tmb's, until trustmybot/code-graph#65 is fixed.
   code_graph_diff: "it writes diff layers only to a graph database, a cache, so the reviewer may call it under code_graph.read",
 };
 
@@ -158,8 +157,6 @@ const DIFF_TOOL = "code_graph_diff";
  * against its tip; with `task_id`, the task's base commit against its commit. A base or candidate the
  * caller gives wins. Both sides are always commits, so the diff never reads the main folder's working
  * tree or index: `cached`, and a side left open, are refused.
- * Known limit: code-graph ignores the session's database for this tool and keeps its diff layers in the
- * repo's own .code-graph/graph.db, not tmb's graph.db, until trustmybot/code-graph#65 is fixed.
  */
 function diffSides(store: Store, view: GraphView, target: { task_id?: string; feature?: string }, input: Record<string, unknown>): Record<string, unknown> {
   if (input.cached !== undefined) throw new HandlerError("refused", `${DIFF_TOOL} compares two commits as tmb holds them, never the main folder's index; leave cached out and name feature, task_id, or base and candidate`);
