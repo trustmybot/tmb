@@ -15,13 +15,15 @@ useStoreFixture(() => {
 });
 
 const SYNCER = { kind: "tmb", source: "syncer" } as const;
+const jobUrl = (run: number, job: number): string => `https://github.com/o/r/actions/runs/${run}/job/${job}`;
+/** A failed job, each in an Actions run of its own unless `url` says otherwise. */
 const check = (remoteId: string, fields: Partial<NewFailedCheck> = {}): NewFailedCheck => ({
   remoteId,
   name: "test",
   headCommit: "aaa1111",
   conclusion: "failure",
   endedAt: "2026-12-21T10:00:00Z",
-  url: "https://github.com/o/r/actions/runs/1",
+  url: jobUrl(Number(remoteId.replace(/\D/g, "")), 1),
   ...fields,
 });
 const pullRequest = (s: Store, number: number): string =>
@@ -45,6 +47,41 @@ describe("failed checks", () => {
     expect(s.recordFailedChecks(SYNCER, first, [check("CR1"), check("CR2")])).toBe(0);
     expect(s.recordFailedChecks(SYNCER, first, [])).toBe(0);
     expect(s.newestEventId()).toBe(newest);
+  });
+
+  test("a failed job copied into a later attempt of its run is no new row, in the same call or a later one, and writes nothing", () => {
+    const s = (store = openTestStore());
+    const id = pullRequest(s, 1);
+    const [job, copy, later] = [check("CR1", { url: jobUrl(7, 1) }), check("CR2", { url: jobUrl(7, 2) }), check("CR3", { url: jobUrl(7, 3) })];
+    expect(s.recordFailedChecks(SYNCER, id, [job, copy])).toBe(1);
+    const newest = s.newestEventId();
+    expect(s.recordFailedChecks(SYNCER, id, [job, copy, later])).toBe(0);
+    expect(s.recordFailedChecks(SYNCER, id, [later])).toBe(0);
+    expect(s.newestEventId()).toBe(newest);
+    expect(s.listFailedChecks(id).map((each) => each.remoteId)).toEqual(["CR1"]);
+    expect(s.failedChecks.unreadFailures("github.com/o/r").map((each) => each.remoteId)).toEqual(["CR1"]);
+  });
+
+  test("a failure that differs from a held one in its run, name, commit, end or pull request, or that names no end or no run, is a row of its own", () => {
+    const s = (store = openTestStore());
+    const id = pullRequest(s, 1);
+    const url = (job: number) => jobUrl(7, job);
+    const checks = [
+      check("CR1", { url: url(1) }),
+      check("CR2", { url: url(2), endedAt: "2026-12-21T10:05:00Z" }),
+      check("CR3", { url: jobUrl(70, 3) }),
+      check("CR4", { url: url(4), name: "lint" }),
+      check("CR5", { url: url(5), headCommit: "bbb2222" }),
+      check("CR6", { url: url(6), endedAt: null }),
+      check("CR7", { url: url(7), endedAt: null }),
+      check("CR8", { url: "https://ci.example/7" }),
+      check("CR9", { url: "https://ci.example/7" }),
+      check("CR10", { url: null }),
+      check("CR11", { url: null }),
+    ];
+    expect(s.recordFailedChecks(SYNCER, id, checks)).toBe(checks.length);
+    expect(s.listFailedChecks(id).map((each) => each.remoteId)).toEqual(checks.map((each) => each.remoteId));
+    expect(s.recordFailedChecks(SYNCER, pullRequest(s, 2), [check("CR12", { url: url(12) })])).toBe(1);
   });
 
   test("an attempt on a commit two pull requests hold is one row, on the one tied closest to local work, whichever is read first", () => {
@@ -109,7 +146,7 @@ describe("failed checks", () => {
   test("the names of what failed inside are null until read, kept once by one event, empty when none, and a rebuild gives them back", () => {
     const s = (store = openTestStore());
     const [id, other] = [pullRequest(s, 1), pullRequest(s, 2)];
-    s.recordFailedChecks(SYNCER, id, [check("CR1"), check("CR2", { endedAt: "2026-12-22T10:00:00Z" }), check("SC1", { failures: [] })]);
+    s.recordFailedChecks(SYNCER, id, [check("CR1"), check("CR2", { endedAt: "2026-12-22T10:00:00Z" }), check("SC1", { url: "https://ci.example/1", failures: [] })]);
     s.recordFailedChecks(SYNCER, other, [check("CR3", { endedAt: "2026-12-20T10:00:00Z" })]);
     const [first, second, status] = s.listFailedChecks(id);
     expect([first!.failures, status!.failures]).toEqual([null, []]);

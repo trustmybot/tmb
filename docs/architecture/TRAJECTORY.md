@@ -868,7 +868,7 @@ One row per failed attempt of a check on a pull request (trustmybot/tmb#864), wr
 |---|---|---|---|
 | `id` | TEXT | PK |  |
 | `pull_request_id` | TEXT | NOT NULL | FK → `pull_requests.id` |
-| `remote_id` | TEXT | NOT NULL | UNIQUE. The remote's own id for the attempt, so a second read of it writes nothing |
+| `remote_id` | TEXT | NOT NULL | UNIQUE. The remote's own id for the attempt, so a second read of it writes nothing. A [copied job](#failed_checks) has another id and no row |
 | `name` | TEXT | NOT NULL | The check's name, in the remote's words |
 | `head_commit` | TEXT | NOT NULL | The commit it ran on |
 | `conclusion` | TEXT | NOT NULL | The remote's word in lowercase ([ENUMS.md](../contributing/ENUMS.md#canonical-enum-tables)) |
@@ -881,6 +881,7 @@ One row per failed attempt of a check on a pull request (trustmybot/tmb#864), wr
 | `created_by`, `created_at` | TEXT | NOT NULL |  |
 
 - **Example.** `test` fails twice on one commit and passes the third time. There are two rows, with the same name and commit.
+- **Edge case: a copied job.** When one job of a GitHub Actions run is run again, GitHub copies the run's other finished jobs into the new attempt, with new ids. A failure whose Actions run (the number in its `url`), `name`, `head_commit` and `ended_at` are those of one already held on the same pull request is that copy, and adds no row. One with no end, or with no Actions run in its `url`, is told apart by its `remote_id` alone.
 - **Edge case.** Two pull requests hold the same commit. A failed attempt on it is one row, on the one whose feature branch or task has the commit, else on the one that has a feature branch or a task, else on the one read first. When the closer one is read second, an `updated` event moves the row to it.
 
 #### `features`

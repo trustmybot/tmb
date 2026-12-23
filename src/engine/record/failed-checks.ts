@@ -94,13 +94,17 @@ const toFailedCheck = (row: FailedCheckRow): FailedCheck => ({
   createdAt: row.created_at,
 });
 
+/** The GitHub Actions run a check's page belongs to; null when it names none. */
+const actionsRunOf = (url: string | null): string | null => /\/actions\/runs\/(\d+)(?![^/?#])/.exec(url ?? "")?.[1] ?? null;
+
 export class FailedCheckRepository {
   constructor(private readonly log: EventLog) {}
 
   /**
    * Adds the failed attempts the record does not hold yet, found by their remote id, and returns how many;
    * one it holds writes nothing. Two pull requests can hold one commit, and its attempt is one row: it moves
-   * to this pull request only when this one is tied closer to the commit's local work.
+   * to this pull request only when this one is tied closer to the commit's local work. A copy of a failure
+   * held on this pull request (isCopy) is not added either.
    */
   recordFailedChecks(actor: Actor, pullRequestId: string, checks: readonly NewFailedCheck[]): number {
     return this.log.transaction(() => {
@@ -113,6 +117,7 @@ export class FailedCheckRepository {
           }
           continue;
         }
+        if (this.isCopy(pullRequestId, check)) continue;
         const id = this.log.create(actor, "failed_check", {
           pull_request_id: pullRequestId,
           remote_id: check.remoteId,
@@ -128,6 +133,20 @@ export class FailedCheckRepository {
       }
       return added;
     });
+  }
+
+  /**
+   * Whether a check is a failure this pull request already holds, under a new remote id: when one job of an
+   * Actions run is run again, GitHub copies the run's other finished jobs into the new attempt. A copy keeps its
+   * run, name, commit and end; a job that ran again has a later end.
+   */
+  private isCopy(pullRequestId: string, check: NewFailedCheck): boolean {
+    const run = actionsRunOf(check.url);
+    if (run === null || check.endedAt === null) return false;
+    const alike = this.log.db
+      .query("SELECT url FROM failed_checks WHERE pull_request_id = ? AND name = ? AND head_commit = ? AND ended_at = ?")
+      .all(pullRequestId, check.name, check.headCommit, check.endedAt) as Pick<FailedCheckRow, "url">[];
+    return alike.some((held) => actionsRunOf(held.url) === run);
   }
 
   /** The failed checks of a pull request whose passes are still to be read: no later pass is known, and it is open or was not read since it ended. */
