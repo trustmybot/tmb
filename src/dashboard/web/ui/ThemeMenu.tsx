@@ -86,7 +86,7 @@ export function ThemeMenu() {
           label="Day/Night"
           choices={COLOR_MODE_CHOICES}
           value={mode}
-          onPick={(v, e) => (v === mode ? undefined : revealColorMode(v, centre(e.currentTarget)))}
+          onPick={(v, e) => revealColorMode(v, centre(e.currentTarget))}
         />
       ),
     },
