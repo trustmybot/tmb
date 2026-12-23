@@ -30,16 +30,31 @@ export function RemoteIssue({ row }: { row: Row }) {
   );
 }
 
+function OnRemote({ url }: { url: string }) {
+  return (
+    <a href={url} target="_blank" rel="noreferrer noopener" className="tmb-link">
+      {remoteName(url)}
+    </a>
+  );
+}
+
+/** Says where a field that is not changed here is changed instead, with the issue's link there. */
+export function ChangedOnGitHub({ row }: { row: Row }) {
+  const url = remoteUrl(row);
+  return (
+    <p data-changed-on-remote className="mt-2 text-fg-muted">
+      Changed on GitHub{url !== null && <>, at <OnRemote url={url} /></>}
+    </p>
+  );
+}
+
 /** Says plainly that the issue is mirrored from the remote, and links to it there. Nothing for a local one. */
 export function MirroredFrom({ row }: { row: Row }) {
   const url = remoteUrl(row);
   if (url === null) return null;
   return (
     <span data-mirrored>
-      mirrored from{' '}
-      <a href={url} target="_blank" rel="noreferrer noopener" className="tmb-link">
-        {remoteName(url)}
-      </a>
+      mirrored from <OnRemote url={url} />
     </span>
   );
 }

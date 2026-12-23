@@ -8,7 +8,9 @@ import { fail, failure, HttpError, type Json, json, param, pick, readJson, type 
 import { BASELINE_PARAMS, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, parseBaselinePeriod, parseFilters, parseGranularity, parsePeriod, parseRunFilters, type Period, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
 import { issueOptions } from "./issue-options.ts";
 import { labelsInForce, saveLabels } from "./labels.ts";
+import { fieldsChangedOnRemote } from "./remote-fields.ts";
 import { saveTheme, themeInForce } from "./theme.ts";
+import { saveTypes, typesInForce } from "./types.ts";
 // web/assets/trustmybot-mark-dark.svg at 16, 32 and 48 pixels, for a browser that asks for /favicon.ico unprompted.
 import faviconPath from "./favicon.ico" with { type: "file" };
 
@@ -82,13 +84,21 @@ export class DashboardRoutes {
         GET: this.read((req) => issueOptions(this.store, this.actor, this.context, q, this.repoOf(req))),
         POST: this.write((_, body) => OPERATIONS.issue_create.run(this.store, this.actor, pick(body, NEW_ISSUE_FIELDS), this.context), { create: true }),
       },
-      "/api/issues/:id": this.read((req) => refreshed(() => q.issueDetail(req.params.id!))),
+      "/api/issues/:id": this.read(async (req) => {
+        const detail = refreshed(() => q.issueDetail(req.params.id!));
+        return detail && { ...detail, changed_on_remote: await fieldsChangedOnRemote(q, this.actor, this.context, detail.issue as Record<string, unknown>) };
+      }),
       "/api/milestones": this.read((req) => q.milestones(this.repoOf(req))),
       "/api/milestones/:id": this.read((req) => q.milestoneDetail(req.params.id!)),
       // The project's one label list and the Human's edit of it; the repo filter counts only where each repo follows its own remote.
       "/api/labels": {
         GET: this.read((req) => labelsInForce(this.store, this.context.projectDir, q, this.repoOf(req))),
         POST: this.write((_, body) => saveLabels(this.store, this.actor, body), { setting: true }),
+      },
+      // The project's issue types and the Human's edit of them, as the labels are.
+      "/api/types": {
+        GET: this.read((req) => typesInForce(this.store, q, this.repoOf(req))),
+        POST: this.write((_, body) => saveTypes(this.store, this.actor, body), { setting: true }),
       },
       // The page's Theme settings, the project's own, and the Human's change of one.
       "/api/theme": {
@@ -242,7 +252,7 @@ export class DashboardRoutes {
       try {
         this.guard.checkHost(req);
         if (pull !== "none") await this.recordRead(pull === "wait");
-        const body = handler(req);
+        const body = await handler(req);
         return body === null ? fail(404, "not_found", "no such record") : json(body);
       } catch (error) {
         return failure(error);

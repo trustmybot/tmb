@@ -1,4 +1,4 @@
-export type HelpKey = 'overview' | 'issues' | 'milestones' | 'labels' | 'tasks' | 'runs' | 'insights' | 'code' | 'issue' | 'task';
+export type HelpKey = 'overview' | 'issues' | 'milestones' | 'labels' | 'types' | 'tasks' | 'runs' | 'insights' | 'code' | 'issue' | 'task';
 
 /** How to do one thing on a page: its steps in order. A name in square brackets is a control's, in the words the page shows on it. */
 export interface HelpGuide {
@@ -106,8 +106,8 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
         ],
       },
       {
-        name: 'Manage labels and milestones',
-        steps: ['Press [Labels] above the list to see or change the labels issues can have.', 'Press [Milestones] above the list to see how far each milestone is.'],
+        name: 'Manage labels, types and milestones',
+        steps: ['Press [Labels] above the list to see or change the labels issues can have.', 'Press [Types] above the list to see or change the types issues can have.', 'Press [Milestones] above the list to see how far each milestone is.'],
       },
     ],
   },
@@ -138,13 +138,14 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
           'Change the [Title], the [Body] or the [Milestone].',
           'Press [Save], or [Cancel] to leave it as it was.',
           'For [Assignees], [Labels], [Type] or [Priority], press [Edit] beside that name in the side column, then [Save].',
+          'If a name has no [Edit], the issue comes from GitHub. Press the link under that name to change it there.',
         ],
       },
       {
         name: 'Link it to another issue',
         steps: [
           'Press [Add] beside [Relationships] in the side column.',
-          'Pick how the two are linked: [Parent], [Blocked by] or [Duplicate of].',
+          'Pick how the two are linked: [Parent], [Sub-issue], [Blocked by], [Blocks] or [Duplicate of].',
           'Type part of the other issue in [Search issues by title].',
           'Press the issue you want in the list that appears.',
         ],
@@ -216,6 +217,33 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
           'Read the line at the top of the page. It says when the list comes from somewhere else and is read only here.',
           'Look for [From the code graph] beside a label. Such a label is named after a part of the code, so it has no [Edit].',
         ],
+      },
+    ],
+  },
+  types: {
+    intro: 'This page shows the types that issues in this project can have, such as a bug or a feature, with how many open issues have each.',
+    guides: [
+      {
+        name: 'Add a type',
+        steps: ['Press [Add a type].', 'Type a [Name], and what the type means as its [Description].', 'Press [Done].', 'Press [Save] at the bottom of the page. Nothing changes until you do.'],
+      },
+      {
+        name: 'Change or remove a type',
+        steps: [
+          'Read how many open issues have the type, under its description.',
+          'Press [Edit] beside it, change the [Name] or the [Description], then press [Done].',
+          'Or press [Remove] beside it.',
+          'Press [Undo] beside a type to take its change back.',
+          'Press [Save] at the bottom of the page. Issues that already have the type keep it.',
+        ],
+      },
+      {
+        name: 'Drop all your changes',
+        steps: ['Press [Discard] at the bottom of the page. It shows only while you have unsaved changes.'],
+      },
+      {
+        name: 'When there are no buttons',
+        steps: ['Read the line at the top of the page. It says when the list comes from somewhere else and is read only here.'],
       },
     ],
   },
@@ -485,6 +513,7 @@ export const PAGE_NAME: Record<HelpKey, string> = {
   issues: 'Issues',
   milestones: 'Milestones',
   labels: 'Labels',
+  types: 'Types',
   tasks: 'Tasks',
   runs: 'Runs & Gates',
   insights: 'Insights',

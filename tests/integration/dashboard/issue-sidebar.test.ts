@@ -166,6 +166,28 @@ describe("what the sidebar shows", () => {
   });
 });
 
+describe("a mirrored issue", () => {
+  const FIELDS = { assignees: ["mona"], labels: ["area/tests"], type: "feature", priority: "high" };
+
+  test("names each field the engine refuses to change, and asking changes nothing", async () => {
+    const recorded = () => withStore((store) => ({ issue: store.getIssue(ids.mirroredIssueId), events: store.history(ids.mirroredIssueId).length }));
+    const before = recorded();
+    const { changed_on_remote } = await detail(ids.mirroredIssueId);
+    const refused: string[] = [];
+    for (const [field, value] of Object.entries(FIELDS)) if ((await edit(ids.mirroredIssueId, { [field]: value })).status !== 200) refused.push(field);
+    expect(changed_on_remote.sort()).toEqual(refused.sort());
+    expect(refused).toHaveLength(4);
+    expect(recorded()).toEqual(before);
+    expect((await detail(made["Plain"]!)).changed_on_remote).toEqual([]);
+  });
+
+  test("shows no Edit on such a field and says it is changed on GitHub, with the link", async () => {
+    const [view] = await page(ids.mirroredIssueId, [{ wait: "Participants" }]);
+    for (const field of ["Assignees", "Labels", "Type", "Priority"]) expect(view!.sections[field]).toBe(`${field}NoneChanged on GitHub, at o/r#7`);
+    expect(view!.links["o/r#7"]).toBe(SEED.mirroredUrl);
+  });
+});
+
 describe("what the Human changes there", () => {
   test("assignees, labels, type and priority, each recorded as the Human's", async () => {
     const id = made["Plain"]!;
@@ -252,6 +274,44 @@ describe("what the Human changes there", () => {
     expect((await detail(id)).relationships.links.filter((l) => l.id === target).map((l) => l.kind).sort()).toEqual(["duplicate_of", "parent"]);
     expect((await edit(id, { unlink: [{ kind: "duplicate_of", target }, { kind: "parent", target }] })).status).toBe(200);
     expect((await detail(id)).relationships.links.map((l) => l.title)).toEqual(["Centre"]);
+  });
+
+  test("a sub-issue is added and removed on its parent's page, and holds the link itself", async () => {
+    const parent = made["Its original"]!;
+    const child = made["Target of a link"]!;
+    const views = await page(parent, [
+      { click: "Add a relationship" },
+      { menu: "Relationship", pick: "Sub-issue" },
+      { type: "Search issues by title", text: "target of" },
+      { click: "Target of a linkopen" },
+      { wait: "0 of 1 closed" },
+    ]);
+    expect(views.at(-1)!.sections["Relationships"]).toContain("Sub-issues0 of 1 closedTarget of a linkopen");
+    expect((await detail(child)).relationships.links).toMatchObject([{ kind: "parent", id: parent }]);
+    const link = withStore((store) => store.getIssue(child)!.links.find((l) => l.targetId === parent)!);
+    expect(lastActor(link.id)).toEqual(HUMAN);
+
+    const removed = await page(parent, [{ click: "Remove sub-issue Target of a link" }, { wait: "RelationshipsAddDuplicates" }]);
+    expect(removed.at(-1)!.alerts).toEqual([]);
+    expect((await detail(child)).relationships.links).toEqual([]);
+  });
+
+  test("a blocked issue is added with its stage and removed on the blocker's page, and holds the link itself", async () => {
+    const blocker = made["Its parent"]!;
+    const blocked = made["Target of a link"]!;
+    await page(blocker, [
+      { click: "Add a relationship" },
+      { menu: "Relationship", pick: "Blocks" },
+      { menu: "Blocked stage", pick: "Validation" },
+      { type: "Search issues by title", text: "target of" },
+      { click: "Target of a linkopen" },
+      { wait: "BlocksTarget of a linkblocks validationopen" },
+    ]);
+    expect((await detail(blocked)).relationships.links).toMatchObject([{ kind: "blocked_by", id: blocker, stage: "validation" }]);
+
+    const removed = await page(blocker, [{ click: "Remove blocked issue Target of a link" }, { wait: "CentreopenDevelopment" }]);
+    expect(removed.at(-1)!.sections["Relationships"]).not.toContain("Target of a link");
+    expect((await detail(blocked)).relationships.links).toEqual([]);
   });
 
   test("a link the engine refuses says why and keeps the search", async () => {

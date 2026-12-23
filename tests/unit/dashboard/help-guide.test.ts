@@ -35,6 +35,7 @@ const PAGES: Record<string, { source: string[]; composed?: string[] }> = {
   issue: { source: ["IssuePage", "IssueEditor", "Timeline", "Composer", "Sidebar", "EditableField", "Relationships", "Development"].map((name) => `views/issues/${name}.tsx`) },
   milestones: { source: ["views/milestones", BACK_LINK] },
   labels: { source: ["views/labels", BACK_LINK] },
+  types: { source: ["views/types", "views/labels/LabelGroup.tsx", "views/labels/SaveBar.tsx", BACK_LINK] },
   tasks: { source: ["views/tasks/TasksView.tsx", "shared/amounts.tsx", ...LIST] },
   task: { source: ["views/tasks/TaskPage.tsx", "views/tasks/TaskSidebar.tsx", "views/tasks/TimelineSection.tsx", "views/tasks/sections.tsx"] },
   runs: { source: ["views/runs", ...LIST], composed: [MODEL_BUTTON, ...valueNames(RUN_FILTERS.find((f: { key: string }) => f.key === "kind"))] },

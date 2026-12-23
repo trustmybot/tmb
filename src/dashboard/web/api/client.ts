@@ -45,6 +45,7 @@ export interface LinkedIssue {
   id: string;
   title: string;
   state: string;
+  updated_at: string;
 }
 
 /** A pull request of an issue; `checks` is the remote's own word for its checks, null when not recorded. */
@@ -67,6 +68,8 @@ export interface IssueDetail {
   decision_in_force: string | null;
   tasks: Row[];
   milestones: string[];
+  /** The sidebar's fields the engine refuses to change here, as the issue is mirrored; none for a local issue. */
+  changed_on_remote: string[];
 }
 
 /** GET /api/milestones: a milestone with its issues counted; `repo` is null for one of the project folder. */
@@ -1108,6 +1111,23 @@ export function useIssueWrite(id: string, action: IssueAction) {
   });
 }
 
+/** What a link names besides the issue that holds it. */
+export interface IssueLinkChange {
+  kind: IssueLinkKind;
+  target: string;
+  stage?: string;
+}
+
+/** Adds or removes a link on `holder`, the issue at the link's own end, as the page read it. */
+export function useIssueLinkWrite() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ holder, ...change }: { holder: Row | LinkedIssue; link: IssueLinkChange[] } | { holder: Row | LinkedIssue; unlink: IssueLinkChange[] }) =>
+      postJson(`issues/${String(holder.id)}/edit`, { updated_at: holder.updated_at, ...change }),
+    onSettled: () => refetchRecordReads(client),
+  });
+}
+
 /** A dashboard list the Human can pin rows on. */
 export type PinList = 'issues' | 'tasks' | 'runs';
 
@@ -1140,19 +1160,32 @@ export interface LabelList {
   mapping?: Record<string, string>;
 }
 
-/** GET /api/labels: the label list in force, and what the page says beside it. */
-export interface ProjectLabels {
-  list: LabelList;
-  /** Whether the list is tmb's default, as the project sets none, or sets one that breaks the rules. */
-  default: boolean;
-  /** The rule the project's own list breaks, or null. */
-  problem: string | null;
+/** Whose list a page shows, for the labels and the types alike. */
+export interface ListSource {
   /** Set where the list follows the issue remote, which the page shows read only; `unread` while nothing was read, `each` where each repo follows its own. */
   remote?: 'read' | 'unread' | 'each';
   /** The chosen repo, where the list is that repo's own and read only. */
   of_repo?: string;
   /** With the project's list, the repos of a workspace that name their own. */
   own_repos?: string[];
+}
+
+/** GET /api/types: the issue types in force, each with what it means, and what the page says beside them. */
+export interface ProjectTypes extends ListSource {
+  list: Record<string, string>;
+  /** Whether there is no list, so an issue takes any type. */
+  unset: boolean;
+  /** How many open issues have each type; one none has is left out. */
+  open_issues: Record<string, number>;
+}
+
+/** GET /api/labels: the label list in force, and what the page says beside it. */
+export interface ProjectLabels extends ListSource {
+  list: LabelList;
+  /** Whether the list is tmb's default, as the project sets none, or sets one that breaks the rules. */
+  default: boolean;
+  /** The rule the project's own list breaks, or null. */
+  problem: string | null;
   /** The code graph's areas as labels, in force while the list names no area label; `repos` is empty in a project of one repo. */
   graph_areas: { name: string; description: string; repos: string[] }[];
   /** How many open issues carry each label; one none carries is left out. */
@@ -1164,6 +1197,15 @@ export function useLabelsSave() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (body: { list: LabelList; read: LabelList }) => postJson('labels', body),
+    onSuccess: () => refetchRecordReads(client),
+  });
+}
+
+/** Saves the whole list of types; `read` is the list the page read, as for the labels. */
+export function useTypesSave() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { list: ProjectTypes['list']; read: ProjectTypes['list'] }) => postJson('types', body),
     onSuccess: () => refetchRecordReads(client),
   });
 }

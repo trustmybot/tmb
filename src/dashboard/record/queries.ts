@@ -1019,6 +1019,17 @@ export class RecordQueries {
     return Object.fromEntries(rows.map((r) => [String(r.label), Number(r.n)]));
   }
 
+  /** How many open issues have each type, over every repo; a type none has is left out. */
+  openIssuesByType(): Record<string, number> {
+    const rows = this.all("SELECT i.type, count(*) AS n FROM issues i WHERE i.state = 'open' AND i.type <> '' GROUP BY i.type");
+    return Object.fromEntries(rows.map((r) => [String(r.type), Number(r.n)]));
+  }
+
+  /** Asks the engine what it would answer to a change, over the connection that can write nothing. */
+  onReadOnlyStore<T>(ask: (store: Store) => T): T {
+    return ask(this.store);
+  }
+
   milestones(repo?: string): MilestoneRow[] {
     return this.allIn(repo, MILESTONE_SQL, MILESTONE_IN_REPO, [MILESTONE_PRESENT], "ORDER BY m.title COLLATE NOCASE, m.id") as MilestoneRow[];
   }
@@ -1051,7 +1062,7 @@ export class RecordQueries {
   private relationships(id: string): { links: Row[]; linked: Row[] } {
     const read = (own: string, other: string) =>
       this.all(
-        `SELECT l.kind, l.stage, i.id, i.title, i.state FROM issue_links l JOIN issues i ON i.id = l.${other}
+        `SELECT l.kind, l.stage, i.id, i.title, i.state, i.updated_at FROM issue_links l JOIN issues i ON i.id = l.${other}
           WHERE l.${own} = ? AND l.removed_at IS NULL ORDER BY l.id`,
         id,
       );

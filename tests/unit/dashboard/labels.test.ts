@@ -1,6 +1,6 @@
 // The Labels page's draft: the whole list a save sends, which labels open issues carry it would take
 // out of the list, and which label a refusal names.
-import { expect, setDefaultTimeout, test } from "bun:test";
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { DEFAULT_LABEL_LIST, SettingError, validateSetting } from "../../../src/engine/index.ts";
 
@@ -10,6 +10,7 @@ setDefaultTimeout(30_000);
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 const { helpKey, PAGE_NAME } = await import(path.join(WEB, "shared", "index.ts"));
 const { carriedChanges, changeText, duplicateOf, isChanged, listOf, refusedEntry, restored, startDraft, withEntry, withNewEntry, withoutEntry } = await import(path.join(WEB, "views", "labels", "draft.ts"));
+const { ownListsText, readOnlyReason } = await import(path.join(WEB, "views", "labels", "listSource.ts"));
 
 const LIST = {
   groups: {
@@ -114,4 +115,48 @@ test("the engine's own refusals name their entry: a bad name, a missing descript
   ];
   for (const [draft, id] of cases) expect(refusedEntry(draft, refusal(listOf(draft)))?.id).toBe(id);
   expect(refusedEntry(start, "the label list changed since this page read it")).toBeNull();
+});
+
+describe("the issue types, held as a list with no group in front of its names", () => {
+  const TYPES = { groups: { "": { labels: { Bug: "It is broken.", "New feature": "It is not there yet." } } } };
+  const typesOf = (draft: unknown) => listOf(draft).groups[""].labels;
+  const typesRefusal = (types: unknown): string => {
+    try {
+      validateSetting("types", types);
+    } catch (error) {
+      if (error instanceof SettingError) return error.message;
+      throw error;
+    }
+    throw new Error("the types were not refused");
+  };
+
+  test("a name keeps its capitals and spaces, and an added, renamed and removed one are in the list sent", () => {
+    const start = startDraft(TYPES);
+    expect(listOf(start)).toEqual(TYPES);
+    const added = withEntry(withNewEntry(start, "n", ""), "n", { value: " Chore ", description: "Upkeep." });
+    expect(typesOf(withoutEntry(withEntry(added, "Bug", { value: "Defect" }), "New feature"))).toEqual({ Defect: "It is broken.", Chore: "Upkeep." });
+    expect(isChanged(restored(withEntry(start, "Bug", { value: "Defect" }), start.entries[0]))).toBe(false);
+  });
+
+  test("the last one can go, and is told with its open issues", () => {
+    const draft = withoutEntry(withoutEntry(startDraft(TYPES), "Bug"), "New feature");
+    expect(typesOf(draft)).toEqual({});
+    expect(carriedChanges(draft, { graph_areas: [], open_issues: { Bug: 2 } }).map(changeText)).toEqual(["2 open issues carry Bug, which this change takes out of the list."]);
+  });
+
+  test("the engine's refusals name their entry: no name, and no meaning", () => {
+    const start = startDraft(TYPES);
+    for (const draft of [withEntry(start, "New feature", { value: " " }), withEntry(start, "New feature", { description: "" })]) {
+      expect(refusedEntry(draft, typesRefusal(typesOf(draft)))?.id).toBe("New feature");
+    }
+  });
+});
+
+test("the page says whose list it does not edit, and which repos have their own", () => {
+  expect(readOnlyReason({ own_repos: ["api"] })).toBeNull();
+  expect(readOnlyReason({ remote: "read" })).toBe("This list follows the remote, so it is read only here.");
+  expect(readOnlyReason({ remote: "read", of_repo: "api" })).toBe("api's list follows the remote, so it is read only here.");
+  expect(readOnlyReason({ of_repo: "api" })).toStartWith("This is api's own list, written in config.toml");
+  expect(ownListsText({ own_repos: [] })).toBe("");
+  expect(ownListsText({ own_repos: ["api"] })).toBe("api has its own list: choose a repo to see one.");
 });
