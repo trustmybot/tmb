@@ -45,6 +45,8 @@ describe("a new commit has no mark until it is reviewed", () => {
       expect((await callJson(client, "feature_brief", { feature: "feat/greet" })).tip).toBe(b);
       expect(github.statuses(b)).toEqual([]);
 
+      // The close held its push, so GitHub has b only once someone pushes it.
+      git(project, "push", "-q", "origin", "feat/greet");
       await pass(b);
       expect(github.statuses(b)).toEqual([PASSED]);
       expect(github.statuses(a)).toEqual([PASSED]);
@@ -86,6 +88,30 @@ describe("a new commit has no mark until it is reviewed", () => {
       await reviewAt(task.id, b, "pass");
       expect(github.statuses(b)).toEqual([PASSED]);
       expect(github.statuses(a)).toEqual([FAILED]);
+    } finally {
+      await client.close();
+    }
+  }, 60_000);
+
+  test("with issue sync off, a waiting mark is sent when features are listed after the push", async () => {
+    const project = setUpProject("true", undefined, { origin: true });
+    writeSettings(project, { branching_strategy: "github-flow", issue_sync: "off" });
+    github.point(project);
+    const issue = tool(project, "issue_create", { title: "Wave" }).id as string;
+    const client = await connect(project, "claude-code");
+    try {
+      const task = await callJson(client, "task_start", { issue_id: issue, kind: "code", intent: "Add a", files: ["a.txt"], criteria: ["SC1: it works"] });
+      const a = commitFile(task.worktree, "a.txt", "a\n", "add a");
+      await callJson(client, "task_close", { id: task.id, role: "worker" });
+      expect(startSubagent(project, "reviewer", `review_task=${task.id}`)).toBeNull();
+      await callJson(client, "task_review", { id: task.id, commit: a, verdict: "pass", role: "reviewer" });
+      stopSubagent(project, "reviewer");
+      await callJson(client, "feature_list", {});
+      expect(github.statuses(a)).toEqual([]);
+
+      git(project, "push", "-q", "origin", task.branch);
+      await callJson(client, "feature_list", {});
+      expect(github.statuses(a)).toEqual([PASSED]);
     } finally {
       await client.close();
     }

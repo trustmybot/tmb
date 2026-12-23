@@ -229,7 +229,7 @@ flowchart TD
     RD --> M
 ```
 
-- **Waivers.** A waiver is the Human's call ([PERMISSIONS.md](../architecture/PERMISSIONS.md)). A waiver names one feature branch at its tip, so it covers one repo and nothing merged in later. It is refused on a tip the review would not take. The record keeps it as a waiver, and the commit's mark on GitHub says the review was waived.
+- **Waivers.** A waiver is the Human's call ([PERMISSIONS.md](../architecture/PERMISSIONS.md)). A waiver names one feature branch at its tip, so it covers one repo and nothing merged in later. It is refused on a tip the review would not take, except that one lacking the base is refused only with `pr_tests` set. The record keeps it as a waiver, and the commit's mark on GitHub says the review was waived.
 - **Waiting for CI.** Between the pull request and the merge, tmb's syncer follows the checks on the head of each open pull request of tmb's own work. It is read-only: it never merges, retries or comments. Each finished result, pass or fail, is told to the planner once, in the list of what changed outside its chat, at its next prompt or session start. tmb wakes no idle session: a result that comes while the planner is idle waits in the record until it next runs. The planner merges on a pass when it is the merger; a fail is its to sort into fix tasks on the branch.
   - **Example.** The planner opens the pull request and the checks start. At its next prompt it reads that the pull request's checks passed, and merges it.
   - **Edge case.** A pull request linked to no work of tmb's is not followed.

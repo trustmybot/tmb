@@ -22,6 +22,7 @@ import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { moveIssues } from "./issue-status.ts";
 import { checkoutLeftAlone, removeTaskCheckout } from "./fold-checkout-cleanup.ts";
 import { branchRef, isAncestor } from "./fold.ts";
+import { trySendPendingMarks } from "./marks.ts";
 import { PR_OPEN } from "./review-inputs.ts";
 import { allWaivers, coverageAt } from "./review-coverage.ts";
 import { coveringRecordOf } from "./truest-coverage.ts";
@@ -268,6 +269,28 @@ export function refreshPullRequestStates(store: Store, actor: Actor, projectDir:
     // A worktree that stays is removed at the next refresh, or by doctor.
   }
   return moved;
+}
+
+/**
+ * With issue sync off no syncer sends a waiting mark (marks.ts), so a tool call that refreshes the
+ * branches does, for each commit a remote-tracking branch holds: asking git costs less than asking
+ * GitHub about a commit nobody pushed. Never throws.
+ */
+export function sendArrivedMarks(store: Store, actor: Actor, projectDir: string): void {
+  try {
+    if (issueSyncOn(readSettings(store))) return;
+    const newest = new Map(store.listReviewMarks().map((mark) => [mark.commitSha, mark]));
+    const dirs = new Set(
+      [...newest.values()]
+        .filter((mark) => mark.sentAt === null)
+        .map((mark) => repoOfRow(store, projectDir, mark.featureId !== null ? store.getFeature(mark.featureId)! : store.getTask(mark.taskId!)!).dir),
+    );
+    for (const dir of dirs) {
+      trySendPendingMarks(store, actor, dir, (commit) => runGit(dir, ["for-each-ref", "--count=1", "--contains", commit, "refs/remotes"]).stdout !== "");
+    }
+  } catch {
+    // The marks stay recorded as not sent, for the next listing.
+  }
 }
 
 /**

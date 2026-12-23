@@ -164,12 +164,12 @@ Product acceptance is the planner's (trustmybot/tmb#306, [PRINCIPLES.md](../arch
 | Gate | Rule | Every case |
 |---|---|---|
 | The review | The reviewer records a verdict on one exact commit: the feature branch's tip on a feature branch, the task's commit with one branch per task | [3_WORKFLOW.md](3_WORKFLOW.md) |
-| The merge gate | A pass or a Human waiver is recorded only on a tip the review takes, and the planner or the Human opens the pull request once one covers it | [3_WORKFLOW.md](3_WORKFLOW.md#merge-gate) |
+| The merge gate | The planner or the Human opens the pull request once a pass or a Human waiver covers that commit | [3_WORKFLOW.md](3_WORKFLOW.md#merge-gate) |
 | The push gate | git's pre-push hook refuses a push to the base branch that brings a commit no pass or waiver covers. Every other push is a backup | [3_GIT.md](3_GIT.md#the-push-gate-at-gits-own-hook) |
 
 - **Example 1.** On a feature branch the reviewer passes the feature branch's tip. The planner opens the pull request for that commit, with any tool.
 - **Example 2.** With one branch per task the reviewer's verdict is on the task's own commit.
-- **Example 3.** The engine pushes a feature branch after a fast-forward merge. That is a backup, and no gate judges it.
+- **Example 3.** Before the first pass or waiver, the engine pushes a feature branch after a fast-forward merge. That is a backup, and no gate judges it.
 - **Edge case.** Someone pushes a commit that no pass or waiver covers straight to the base branch. git's pre-push hook refuses the push.
 
 ## Retry and escalation
@@ -200,7 +200,7 @@ Every failure and its path, in the order a task meets them:
 | Review fail, one branch per task | The review is recorded with its blocking findings and the task reopens in the same worktree. A worker reworks it and closes again for a new review |
 | Review fail, feature branch | The planner starts one fix task per root cause on the branch, naming each blocking finding it covers; the new tip is reviewed again |
 | Two review fails since the last pass, one branch per task | The worker gate denies the start, naming the count; the gate decision is recorded (trustmybot/tmb#400). No worker starts on the task until the planner records the root cause as a decision on its issue, newer than the latest fail |
-| Base branch moved under a feature branch | The planner merges it into the branch before the review. A pass or a waiver on a tip that lacks the base is refused. A conflict is settled in a task |
+| Base branch moved under a feature branch | The planner merges it into the branch before the review. A pass on a tip that lacks the base is refused, and with `pr_tests` set a waiver too. A conflict is settled in a task |
 | Checks fail after a task branch's rebase | The rebase is undone and the task is in progress again; the worker fixes and closes again |
 | Rebased task commit whose change differs | The task stays in review: one new review of the rebased commit |
 | A push to the base branch carries a commit no pass or waiver covers | git refuses the push; the gate decision is recorded |

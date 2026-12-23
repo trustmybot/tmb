@@ -55,6 +55,13 @@ describe("no review while a task on the branch is open", () => {
     expect(store.listFeatureReviews(goal.featureId)).toEqual([]);
   });
 
+  test("after a cover, the refusal holds the push until the new tip is covered", async () => {
+    const goal = await featureWithWork();
+    await passFeature(goal.tip);
+    commitFile(project, "base.txt");
+    expect((await asyncRefusal(() => passFeature(goal.tip))).message).toContain("push it only once a pass or a waiver covers the new tip");
+  });
+
   test("with the pull request open, the refusal holds the push until the new tip is covered", async () => {
     const goal = await featureWithWork();
     store.updateFeature(PLANNER, goal.featureId, { state: "pr_open" });
@@ -68,6 +75,33 @@ describe("no review while a task on the branch is open", () => {
     commitFile(open.worktree, "b.txt");
     await taskClose(store, WORKER, { id: open.id }, context());
     expect((await passFeature(tip())).covered).toBe(true);
+  });
+});
+
+describe("a close holds its push once a commit of the round was covered", () => {
+  test("the backup push goes before the first cover and after a reopen, and is held between them", async () => {
+    const origin = path.join(scratch, "origin.git");
+    git(scratch, "init", "-q", "--bare", origin);
+    git(project, "remote", "add", "origin", origin);
+    git(project, "push", "-q", "origin", "refs/heads/main:refs/heads/main");
+    const onOrigin = () => git(origin, "rev-parse", FEATURE);
+    const land = async (file: string) => {
+      const started = startTask([file], { feature: FEATURE });
+      commitFile(started.worktree, file);
+      return await taskClose(store, WORKER, { id: started.id }, context());
+    };
+    const goal = await featureWithWork();
+    expect(onOrigin()).toBe(goal.tip);
+    await passFeature(goal.tip);
+
+    const held = await land("fix.txt");
+    expect(held.push).toMatchObject({ result: "skipped", detail: expect.stringContaining("once it is reviewed or waived") });
+    expect(onOrigin()).toBe(goal.tip);
+
+    store.updateFeature(PLANNER, goal.featureId, { state: "merged" });
+    featureStart(store, HUMAN, { name: FEATURE }, context());
+    expect((await land("next.txt")).push).toMatchObject({ result: "pushed" });
+    expect(onOrigin()).toBe(tip());
   });
 });
 

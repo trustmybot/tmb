@@ -3,7 +3,7 @@
 import { existsSync } from "node:fs";
 import { type Git, gitFailure, SYSTEM_GIT } from "../../platform/index.ts";
 import { graphDbPath, listAreas, openGraphDb } from "../../graph/index.ts";
-import { refreshLocalMerges, refreshPullRequestStates } from "./pull-request-state.ts";
+import { refreshLocalMerges, refreshPullRequestStates, sendArrivedMarks } from "./pull-request-state.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { moveIssues } from "./issue-status.ts";
 import { resolveRepo } from "../../workspace/index.ts";
@@ -211,7 +211,10 @@ export class FeatureService {
     const { repo } = validateInput<{ repo?: string }>("feature_list", featureListSchema, input);
     const repoName = repo === undefined ? undefined : namedRepoOf(this.store, this.context?.projectDir, "feature_list", repo);
     // A feature whose pull request merged or closed moves on first (trustmybot/tmb#131); a read that fails changes nothing.
-    if (this.context !== undefined) refreshPullRequestStates(this.store, this.actor, this.context.projectDir);
+    if (this.context !== undefined) {
+      refreshPullRequestStates(this.store, this.actor, this.context.projectDir);
+      sendArrivedMarks(this.store, this.actor, this.context.projectDir);
+    }
     const features = this.store.listFeatures();
     return (repoName === undefined ? features : features.filter((feature) => feature.repo === repoName)).map((feature) => summaryOf(this.store, feature));
   }
@@ -230,6 +233,7 @@ export class FeatureService {
     const given = validateInput<{ feature: string; reason: string }>("feature_abandon", featureDropSchema, input);
     // A pull request that merged or closed, or a local merge, is recorded first: a merged branch is not dropped.
     refreshPullRequestStates(store, actor, this.projectDir());
+    sendArrivedMarks(store, actor, this.projectDir());
     store.transaction(() => {
       const feature = store.findFeature(given.feature);
       if (!feature) throw new HandlerError("not_found", `no feature branch ${given.feature} in the record; feature_list lists them`);

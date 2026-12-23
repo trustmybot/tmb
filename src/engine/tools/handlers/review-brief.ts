@@ -7,6 +7,7 @@ import { PROJECT_DIR_NAME, runGit } from "../../platform/index.ts";
 import { type Feature, type Review, type Store, featureDependencies } from "../../record/index.ts";
 import { keepOnChangedLines, reviewChange } from "../../rules/index.ts";
 import { issueRemoteOf, readSettings, sharedFoldersOf } from "../../workspace/index.ts";
+import { holdsPush } from "./fold.ts";
 import { APPROVED, docOf, FEATURE_OPEN, type OperationContext, PR_OPEN } from "./common.ts";
 import { SharedFolders } from "../../workspace/index.ts";
 import { addDetachedWorktree, cleanDetachedWorktreeAt, type DetachedWorktree, removeDetachedWorktree } from "./detached-worktree.ts";
@@ -107,7 +108,7 @@ export function requireTipHoldsBase(store: Store, dir: string, feature: Feature,
   if (isAncestor(dir, base, tip)) return base;
   throw new HandlerError(
     "refused",
-    `the feature branch ${feature.name} at ${tip} does not hold the tip of its base branch ${feature.baseBranch} (${base}), so ${doing}. Merge ${feature.baseBranch} into ${feature.name}${feature.state === PR_OPEN ? ", and push it only once a pass or a waiver covers the new tip" : " and push it"}, then the branch is reviewed at its new tip`,
+    `the feature branch ${feature.name} at ${tip} does not hold the tip of its base branch ${feature.baseBranch} (${base}), so ${doing}. Merge ${feature.baseBranch} into ${feature.name}${holdsPush(store, feature) ? ", and push it only once a pass or a waiver covers the new tip" : " and push it"}, then the branch is reviewed at its new tip`,
   );
 }
 

@@ -3,9 +3,10 @@
 // origin as a backup. Cleaning up the task's branch and worktree is in fold-checkout-cleanup.ts.
 import { gitFailure, runGit } from "../../platform/index.ts";
 import { pushActorEnv } from "../../gates/index.ts";
-import type { Actor, Store } from "../../record/index.ts";
+import type { Actor, Feature, Store } from "../../record/index.ts";
 import { PR_OPEN } from "./common.ts";
 import { HandlerError } from "../errors.ts";
+import { coveredThisRound } from "./review-coverage.ts";
 import { replacedTip } from "./feature-branch-push.ts";
 
 export const PUSH_RESULTS = ["pushed", "failed", "skipped"] as const;
@@ -108,13 +109,22 @@ export function moveFeature(projectDir: string, featureName: string, from: strin
 }
 
 /**
- * Pushes a feature branch to origin as a backup, after a fold or a base merge. A branch whose pull
- * request is open is not pushed: on GitHub that push would put an unreviewed tip in the pull request,
- * so it is pushed once the reviewer passed it or the Human waived it (trustmybot/tmb#168).
+ * Whether a push of `feature`'s tip waits for a pass or a waiver: its pull request is open, or a
+ * commit of this round was covered, so one tmb has not read, or cannot, may be open.
+ */
+export function holdsPush(store: Store, feature: Feature): boolean {
+  return feature.state === PR_OPEN || coveredThisRound(store, feature.id);
+}
+
+/**
+ * Pushes a feature branch to origin as a backup, after a fold. A held one (holdsPush) is not pushed:
+ * on GitHub that push would put an unreviewed tip in its pull request (trustmybot/tmb#168).
  */
 export function backupPush(store: Store, projectDir: string, featureName: string, actor: Actor): PushOutcome {
-  if (store.findFeature(featureName)?.state === PR_OPEN) {
-    return { result: "skipped", detail: `the pull request of ${featureName} is open, so push its new tip once it is reviewed or waived` };
+  const feature = store.findFeature(featureName);
+  if (feature !== null && holdsPush(store, feature)) {
+    const why = feature.state === PR_OPEN ? `the pull request of ${featureName} is open` : `a pass or a waiver covered ${featureName}, so a pull request may hold it`;
+    return { result: "skipped", detail: `${why}: push its new tip once it is reviewed or waived` };
   }
   return pushFeature(projectDir, featureName, actor, replacedTip(store, featureName));
 }
