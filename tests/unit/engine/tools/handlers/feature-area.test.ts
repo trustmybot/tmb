@@ -115,9 +115,11 @@ describe("feature_start where there are no areas to name", () => {
     expect(refused.message).toContain("newer tmb");
   });
 
-  test("an area named where the code graph holds none is refused", () => {
+  test("an area named before the code graph is built is refused, saying to run a lookup first", () => {
     const refused = refusal(() => featureStart(store, HUMAN, { name: FEATURE, area: "login" }, context()));
     expect(refused.code).toBe("refused");
-    expect(refused.message).toContain("holds no areas");
+    expect(refused.message).toContain("run a code graph lookup first");
+    expect(refused.message).not.toContain("code_graph_area_set");
   });
+
 });

@@ -265,6 +265,7 @@ For more information, try 'tmb --help'.
 | Runs past their role's usual time, each with a judgment and its figures ([TRAJECTORY.md](../architecture/TRAJECTORY.md#10-stuck-work-is-listed-never-ended)), check runs with a start and no end, sessions with no end that their host does not show active, and open code tasks no agent run is on | Shown only: the planner decides |
 | Worktrees and branches of done and abandoned tasks still on disk | Removes each on your yes, by the same rules as closing a task: a worktree with work nobody committed stays |
 | The code graph behind its base branch, built by an older indexer, or with files not parsed | `tmb index`; when a newer tmb wrote the graph, update or restart instead |
+| A [graph file an earlier tmb kept](../architecture/ENGINE.md#where-a-repos-code-graph-lives) under `.tmb/`, with its size: which of its areas, concepts, databases and misses the repo's graph lacks or holds with another text, or why it cannot be read | tmb never deletes it. When nothing is lacking or different, which is information and no warning, the line gives the command that deletes it and its side files |
 | A language built without its tool, or whose tool is gone since ([which languages count](../architecture/ENGINE.md#a-graph-that-is-incomplete-says-so)): the language, its code files, the cost. A language with little of the code is listed as information | `tmb tools install`, the language's own toolchain, or what the reason says, then `tmb index` |
 | A code graph whose layer's note names something on this machine or in the repo that you can change, such as a copy of a language tool that was passed over, or packages not installed: the finding names the repo and quotes those parts of the note. A part that only informs, such as a language with no language tool, is no finding | Act on the note, such as installing the project's dependencies, then `tmb index` |
 | GitHub's CLI, `gh`, installed and signed in. It is optional: without it tmb syncs no issues and files no feedback itself, and the workflow runs without it, so a missing or signed-out `gh` is a note, never a warning | Shown only: the line says how to install it or sign in |
@@ -457,7 +458,7 @@ It removes only what `tmb init` added:
 
 It keeps the record in `.tmb/`, because that is your data. It takes out the `.git/info/exclude` lines init added and keeps yours; the `.tmb/` line stays while the record does, and `tmb purge` takes it out. It leaves `.gitignore` as it is, lines an earlier tmb added there included. It runs only on a terminal, once you type yes to a question that names the project's full home folder.
 
-**`tmb purge <project-name>` also deletes the record, for good.** It does what `tmb remove` does for every host, then deletes `.tmb/`. Its question says the record cannot be recovered: the history of every issue, task and review goes with it. If the removal fails, the record is kept.
+**`tmb purge <project-name>` also deletes the record, for good.** Each repo's [`.code-graph/`](../architecture/ENGINE.md#where-a-repos-code-graph-lives), with the areas and concepts in it, stays. `tmb purge` does what `tmb remove` does for every host, then deletes `.tmb/`. Its question says the record cannot be recovered: the history of every issue, task and review goes with it. If the removal fails, the record is kept.
 
 ### Remove tmb from the machine
 
@@ -491,7 +492,7 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 **tmb serves code-graph's read-only tools, and `code_graph_diff`.** code-graph's tools reach the agents as code-graph lists them, its annotations unchanged, each under `code_graph.read`. `code_graph_diff` is the one exception to the read-only rule: its `readOnlyHint` is false because it writes each side of a diff as a layer to code-graph's graph database, a cache, never the project's files. So the reviewer can call it. Edge cases:
 - tmb fills its `base` and `candidate`, so an agent types no commit id: with `feature`, where the feature branch leaves its base branch, the merge-base `feature_brief` reviews from, and its tip; with `task_id`, the task's base commit and its commit. A `base` or `candidate` the caller gives wins.
 - Both sides are always commits, so the diff never reads the main folder's working tree or index: `cached`, or a call that names neither a view nor both sides, is refused.
-- Known limit: code-graph keeps the diff layers in the repo's own `.code-graph/graph.db`, not in tmb's graph database, until [trustmybot/code-graph#65](https://github.com/trustmybot/code-graph/issues/65) is fixed. That folder ignores itself in git, so it never shows as a change.
+- The diff layers go into the repo's graph file, [`.code-graph/graph.db`](../architecture/ENGINE.md#where-a-repos-code-graph-lives). Its folder ignores itself in git, so it never shows as a change.
 
 **A tool's name starts with the thing it acts on, in full words.** `issue_note` adds a note to an issue, and `code_graph_scope` reads the code graph. Edge cases:
 - A tool that only reads still takes its object's prefix: `run_list` lists runs and changes nothing.

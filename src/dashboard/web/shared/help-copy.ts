@@ -46,7 +46,7 @@ export const HELP: Record<HelpKey, HelpEntry> = {
     uses: ['See where tokens and time go, by model and by role.', 'Compare two periods, such as this month and last, to see what got better or worse.', 'Check how often work passes its first review and its first check run, and where it fails.', 'See what waits on you now, and for how long.', 'Find the slowest check commands and the tools agents call most.'],
   },
   code: {
-    intro: "The Code Graph: the project's code as a graph, read from .tmb/graph.db at the base branch: folders, then a folder's files, then a file's classes and functions, one level at a time. Every function is there, the unnamed ones too, named by where they are used. Edges are calls and imports the graph could prove; calls it could not prove are counted on each function.",
+    intro: "The Code Graph: the project's code as a graph, read from the repo's .code-graph/graph.db at the base branch: folders, then a folder's files, then a file's classes and functions, one level at a time. Every function is there, the unnamed ones too, named by where they are used. Edges are calls and imports the graph could prove; calls it could not prove are counted on each function.",
     uses: [
       'See how the parts of the project call each other.',
       'Find a function by name and see who calls it and what it calls.',
