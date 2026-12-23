@@ -22,3 +22,18 @@ export function claimMarkers(sentence: string, holdsNumber: boolean): string[] {
   }
   return [...found];
 }
+
+/** The words that negate a sentence's claim (PAPER_REVIEW.md section 8); a word ending in n't negates too. */
+export const NEGATIONS = ["not", "no", "never", "neither", "nor", "without", "cannot"] as const;
+const CONTRACTED_NEGATION = /^[\p{L}]+n['’]t$/u;
+const WORD_OR_CONTRACTION = /[\p{L}\p{N}]+(?:['’][\p{L}]+)?(?:-[\p{L}\p{N}]+)*/gu;
+
+/** The negation words of a sentence, lower-cased, in the order they first occur. */
+export function negationWords(sentence: string): string[] {
+  const found = new Set<string>();
+  for (const match of sentence.matchAll(WORD_OR_CONTRACTION)) {
+    const word = match[0].toLowerCase();
+    if ((NEGATIONS as readonly string[]).includes(word) || CONTRACTED_NEGATION.test(word)) found.add(word);
+  }
+  return [...found];
+}

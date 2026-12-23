@@ -59,14 +59,32 @@ describe("the permission table", () => {
     expect(roleChangeRefusal("planner", "project.freeze", "grant")).toContain("is the Human's alone");
   });
 
-  test("the Human and the planner share what they decide together: issues, feature branches, settings, roles and feedback, not the waivers", () => {
+  test("the Human and the planner share what they decide together: issues, feature branches, settings, roles, feedback and the paper review, not the waivers", () => {
     expect(mayTake(HUMAN, "feature.waive")).toBe(true);
     expect(mayTake(agent("planner"), "feature.waive")).toBe(false);
-    const shared = ["issue.create", "issue.update", "issue.note", "feature.start", "feature.abandon", "settings.set", "team.role_create", "team.role_delete", "permissions.manage", "feedback.send"] as const;
+    const shared = ["issue.create", "issue.update", "issue.note", "feature.start", "feature.abandon", "settings.set", "team.role_create", "team.role_delete", "permissions.manage", "feedback.send", "paper.review"] as const;
     for (const action of shared) {
       expect(mayTake(HUMAN, action)).toBe(true);
       expect(mayTake(agent("planner"), action)).toBe(true);
     }
+  });
+
+  test("the paper review is its own permission, which the Human and the planner hold and a project may grant another role", () => {
+    expect(PERMISSIONS["paper.review"]).toBe("run the paper review's scan, evaluation and comparison: paper_scan, paper_evaluate and paper_compare");
+    expect(PERMISSIONS["checks.dry-run"]).not.toContain("paper");
+    for (const tool of ["paper_scan", "paper_evaluate", "paper_compare"] as const) expect(OPERATIONS[tool].permission).toBe("paper.review");
+    expect(mayTake(HUMAN, "paper.review")).toBe(true);
+    expect(mayTake(agent("planner"), "paper.review")).toBe(true);
+    for (const role of ["worker", "reviewer"]) expect(mayTake(agent(role), "paper.review")).toBe(false);
+    expect(roleChangeRefusal("worker", "paper.review", "grant")).toBeNull();
+    expect(mayTake(agent("worker"), "paper.review", [{ role: "worker", permission: "paper.review", change: "grant" }])).toBe(true);
+  });
+
+  test("checks.dry-run stays the planner's, over check_dry_run, rules_scan and rules_merge", () => {
+    for (const tool of ["check_dry_run", "rules_scan", "rules_merge"] as const) expect(OPERATIONS[tool].permission).toBe("checks.dry-run");
+    expect(mayTake(HUMAN, "checks.dry-run")).toBe(false);
+    expect(mayTake(agent("planner"), "checks.dry-run")).toBe(true);
+    for (const role of ["worker", "reviewer"]) expect(mayTake(agent(role), "checks.dry-run")).toBe(false);
   });
 
   test("the Human holds nothing between the planner and its agents, and is granted none of it", () => {

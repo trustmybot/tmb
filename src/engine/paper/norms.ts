@@ -3,7 +3,12 @@
 // or a permission. Every norm but those over verdicts runs on the structural result alone; those over
 // verdicts run on the same run's propagated verdicts. When two norms conflict on one text, the written
 // precedence decides and the losing finding is kept as overridden.
+import { analysisViolations, readPlan } from "./analyses.ts";
+import { availabilityViolations, type ReleaseFacts, releaseViolations } from "./artifacts.ts";
+import { type ComparisonCheck, describeDifferences, uncontrolledFactorId } from "./comparisons.ts";
+import { type BibliographyCheck, checkBibliography } from "./bibliography.ts";
 import type { DocumentGraph, Sentence } from "./document.ts";
+import { absenceNotEquivalence } from "./equivalence.ts";
 import { compareText } from "./findings.ts";
 import type { ArgumentGraph } from "./graph.ts";
 import { blank, proseOnly } from "./inline.ts";
@@ -30,15 +35,23 @@ export type NormCheck = { findings: NormFinding[]; skipped: SkippedNorm[]; overr
 
 /** What checkNorms reads of the structural layer's result and of the semantic layer's. */
 export type NormStructure = { document: DocumentGraph; registry: ClaimRegistry; graph: ArgumentGraph };
-export type NormEvaluation = { propagation: PropagatedVerdict[] };
+/** `comparisons` holds the comparison claims checked against norms.factors; left out, none were. */
+export type NormEvaluation = { propagation: PropagatedVerdict[]; comparisons?: readonly ComparisonCheck[] };
+
+/**
+ * What the handler reads at the commit for the norms that need more than the paper and the registry: the
+ * text of norms.analyses' plan file (null when it is not there), whether each artifact path exists, and the
+ * paper's files at its release tags. A fact left out was not read, and the norm needing it is skipped.
+ */
+export type NormFacts = { plan?: string | null; paths?: ReadonlyMap<string, boolean>; releases?: readonly ReleaseFacts[] };
 
 /** A stretch of a sentence's text: the sentence's index and the offsets in its text. */
 type Span = { sentence: number; start: number; end: number };
 type Violation = { subject: string; detail: string; sites: number[]; nodes: string[]; span?: Span };
 /** A norm's outcome: its violations, and the text it relied on to pass, which a conflicting prohibition may not strike. */
 type Outcome = { violations: Violation[]; required: Span[] } | { skipped: string };
-type StructureContext = NormStructure & { settings: NormSettings };
-type VerdictContext = StructureContext & { verdicts: ReadonlyMap<string, PropagatedVerdict> };
+type StructureContext = NormStructure & { settings: NormSettings; facts: NormFacts };
+type VerdictContext = StructureContext & { verdicts: ReadonlyMap<string, PropagatedVerdict>; comparisons: readonly ComparisonCheck[] };
 
 type NormBase = { id: string; source: NormSource; kind: NormKind; settings: readonly NormSetting[] };
 export type Norm = NormBase & ({ over: "structure"; check: (context: StructureContext) => Outcome } | { over: "verdicts"; check: (context: VerdictContext) => Outcome });
@@ -282,6 +295,47 @@ function recommendationsSupported({ graph, registry, verdicts }: VerdictContext)
   return ok(violations);
 }
 
+/** Each comparison claim whose conditions differ in a factor outside its varies that its controlledBy does not answer, from the same run's acceptance. */
+function comparisonsControlled({ graph, verdicts, comparisons }: VerdictContext): Outcome {
+  const violations: Violation[] = [];
+  for (const check of comparisons) {
+    const unanswered = new Set((verdicts.get(check.claim)?.unansweredDefeaters ?? []).filter((defeater) => defeater.claim === check.claim).map((defeater) => defeater.id));
+    const open = check.uncontrolled.filter((difference) => unanswered.has(uncontrolledFactorId(difference.factor)));
+    if (open.length === 0) continue;
+    const detail = `the claim ${check.claim} compares conditions that also differ in ${describeDifferences(open)}, which its varies does not name and its controlledBy does not answer`;
+    violations.push({ subject: check.claim, detail, sites: linesOf(graph, check.claim), nodes: [check.claim] });
+  }
+  return ok(violations);
+}
+
+function bibliographyNorm(check: BibliographyCheck): (context: StructureContext) => Outcome {
+  return ({ document, settings }) => {
+    const outcome = checkBibliography(check, document, settings.bibliography!);
+    return "skipped" in outcome ? outcome : ok(outcome.violations);
+  };
+}
+
+function analysisLabels({ document, registry, settings, facts }: StructureContext): Outcome {
+  const file = settings.analyses!.file;
+  if (facts.plan === undefined) return { skipped: `the plan file ${file} was not read` };
+  if (facts.plan === null) return ok([{ subject: file, detail: `the plan file ${file} that norms.analyses names is not at the commit`, sites: [], nodes: [] }]);
+  const plan = readPlan(facts.plan, file);
+  if (!plan.ok) return ok([{ subject: file, detail: `the plan file ${file} cannot be read: ${plan.reason}`, sites: [], nodes: [] }]);
+  return ok(analysisViolations(registry, document, plan.analyses, file));
+}
+
+function availability({ document, settings, facts }: StructureContext): Outcome {
+  return ok(availabilityViolations(document, settings.artifacts!, facts.paths));
+}
+
+function sourceMatchesRelease({ facts }: StructureContext): Outcome {
+  if (facts.releases === undefined) return { skipped: "the paper's release was not read" };
+  if (facts.releases.length === 0) return { skipped: "no artifact of norms.artifacts whose path is the paper names a release tag" };
+  const read = facts.releases.filter((release) => release.atTag !== null);
+  if (read.length === 0) return { skipped: `the release tag ${[...new Set(facts.releases.map((release) => release.tag))].join(", ")} is no tag of the repo` };
+  return ok(releaseViolations(read));
+}
+
 /** Every norm, in source order. */
 export const NORMS: readonly Norm[] = [
   { id: "venue.abstract_word_limit", source: "venue", kind: "obligation", settings: ["venue.abstract_word_limit"], over: "structure", check: abstractWordLimit },
@@ -289,12 +343,21 @@ export const NORMS: readonly Norm[] = [
   { id: "reporting_standard.test_complete", source: "reporting_standard", kind: "obligation", settings: [], over: "structure", check: testsComplete },
   { id: "reporting_standard.p_leading_zero", source: "reporting_standard", kind: "prohibition", settings: [], over: "structure", check: pFormat("leading_zero", (written) => `the p value ${written} is written with a leading zero; p cannot exceed 1, so APA drops it`) },
   { id: "reporting_standard.p_below_001", source: "reporting_standard", kind: "obligation", settings: [], over: "structure", check: pFormat("below_smallest", (written) => `the p value ${written} is below ${String(SMALLEST_EXACT_P).replace(/^0/, "")}; write it p < .001`) },
+  { id: "reporting_standard.bibliography_self_entry", source: "reporting_standard", kind: "prohibition", settings: ["bibliography"], over: "structure", check: bibliographyNorm("self_entry") },
+  { id: "reporting_standard.bibliography_duplicate_entry", source: "reporting_standard", kind: "prohibition", settings: ["bibliography"], over: "structure", check: bibliographyNorm("duplicate_entry") },
+  { id: "reporting_standard.bibliography_uncited_entry", source: "reporting_standard", kind: "prohibition", settings: ["bibliography"], over: "structure", check: bibliographyNorm("uncited_entry") },
+  { id: "reporting_standard.bibliography_missing_field", source: "reporting_standard", kind: "obligation", settings: ["bibliography"], over: "structure", check: bibliographyNorm("missing_field") },
+  { id: "reporting_standard.absence_not_equivalence", source: "reporting_standard", kind: "prohibition", settings: [], over: "structure", check: ({ document, registry }) => ok(absenceNotEquivalence(document, registry)) },
   { id: "preregistration.hypotheses_reported", source: "preregistration", kind: "obligation", settings: ["hypotheses"], over: "structure", check: hypothesesReported },
   { id: "preregistration.deviations_stated", source: "preregistration", kind: "obligation", settings: ["deviations"], over: "structure", check: deviationsStated },
+  { id: "preregistration.analysis_label_mismatch", source: "preregistration", kind: "obligation", settings: ["analyses"], over: "structure", check: analysisLabels },
   { id: "project.internal_codes", source: "project", kind: "prohibition", settings: ["internal_codes"], over: "structure", check: internalCodes },
   { id: "project.release_links", source: "project", kind: "obligation", settings: ["artifact_hosts", "release_tag_pattern"], over: "structure", check: releaseLinks },
+  { id: "project.availability_mismatch", source: "project", kind: "obligation", settings: ["artifacts"], over: "structure", check: availability },
+  { id: "project.source_differs_from_release", source: "project", kind: "obligation", settings: ["artifacts"], over: "structure", check: sourceMatchesRelease },
   { id: "argument_graph.claim_evidence", source: "argument_graph", kind: "obligation", settings: [], over: "structure", check: claimsHaveEvidence },
   { id: "argument_graph.recommendation_support", source: "argument_graph", kind: "prohibition", settings: [], over: "verdicts", check: recommendationsSupported },
+  { id: "argument_graph.uncontrolled_comparison", source: "argument_graph", kind: "obligation", settings: ["factors"], over: "verdicts", check: comparisonsControlled },
 ];
 
 const SETTING_VALUE: Record<NormSetting, (settings: NormSettings) => unknown> = {
@@ -306,6 +369,10 @@ const SETTING_VALUE: Record<NormSetting, (settings: NormSettings) => unknown> = 
   internal_codes: (settings) => settings.internalCodes,
   artifact_hosts: (settings) => settings.artifactHosts,
   release_tag_pattern: (settings) => settings.releaseTagPattern,
+  factors: (settings) => settings.factors,
+  bibliography: (settings) => settings.bibliography,
+  analyses: (settings) => settings.analyses,
+  artifacts: (settings) => settings.artifacts,
 };
 
 function unsetReason(norm: Norm, settings: NormSettings): string | null {
@@ -370,13 +437,14 @@ function sorted<Held extends NormFinding>(findings: Held[]): Held[] {
 
 /**
  * Checks every norm: those over the document and argument graphs on the structural result alone, then
- * the norm over verdicts on `evaluation`'s propagated verdicts. Returns the findings, the norms skipped
+ * the norm over verdicts on `evaluation`'s propagated verdicts, with the `facts` the handler read at the commit. Returns the findings, the norms skipped
  * for a missing or malformed setting and the findings overridden by a norm of higher precedence, sorted.
  */
-export function checkNorms(structure: NormStructure, evaluation: NormEvaluation): NormCheck {
+export function checkNorms(structure: NormStructure, evaluation: NormEvaluation, facts: NormFacts = {}): NormCheck {
   const settings = structure.registry.norms;
-  const context: StructureContext = { ...structure, settings };
+  const context: StructureContext = { ...structure, settings, facts };
   const verdicts = new Map(evaluation.propagation.map((verdict) => [verdict.id, verdict]));
+  const comparisons = evaluation.comparisons ?? [];
   const ran: Ran[] = [];
   for (const phase of ["structure", "verdicts"] as const) {
     for (const norm of NORMS) {
@@ -384,7 +452,7 @@ export function checkNorms(structure: NormStructure, evaluation: NormEvaluation)
       const unset = unsetReason(norm, settings);
       if (unset !== null) ran.push({ norm, outcome: { skipped: unset } });
       else if (norm.over === "structure") ran.push({ norm, outcome: norm.check(context) });
-      else ran.push({ norm, outcome: norm.check({ ...context, verdicts }) });
+      else ran.push({ norm, outcome: norm.check({ ...context, verdicts, comparisons }) });
     }
   }
   const { findings, overridden } = settle(ran, structure.document);
