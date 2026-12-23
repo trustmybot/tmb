@@ -3,6 +3,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { type Answer, type Ask, syncProject } from "../../../src/syncer/index.ts";
 import { batchedAsks, dir, eventCount, everyList, listRows, nothingChanged, onePage, recorded, recordedAsk, REMOTE, setUpEachTest, withStore, set } from "./sync-fixtures.ts";
+import { SYNC_OFF } from "../../lib/values.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -47,8 +48,8 @@ describe("polling the remote", () => {
     expect(asked.asked).toEqual([]);
   });
 
-  test("issue sync off: the syncer does nothing", async () => {
-    set("issue_sync", "off");
+  test("sync off: the syncer does nothing", async () => {
+    set("sync", SYNC_OFF);
     const asked = recordedAsk(everyList());
     const [outcome] = await syncProject(dir, { askFor: () => asked.ask, force: true });
     expect(outcome).toMatchObject({ ok: false, cannot: "off" });

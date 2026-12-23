@@ -48,7 +48,6 @@ The required outcomes, one section per issue:
 - **Removed.** Strike it (`~~...~~`) only on the Human's recorded removal, citing that decision.
 - **Changed.** When its evidence goes stale or a replacement changes it, untick or replace the line and note why.
 - **Recorded, not verified.** A ticked box is a record; the product check still looks at the evidence. tmb keeps the issue open while any item in any such section is unticked, and flags a second section: keep one.
-- **Older issues** without the section keep the old closure, which knows no outcomes: note any outcome still unmet before the last task lands, and add no section unasked.
 
 #### Step 2: Reuse or build
 Decide whether something maintained already does the work.
@@ -156,10 +155,10 @@ In a deep review, run the system review now, with the tmb-system-review skill.
 Then run the product check in `references/acceptance.md`, check the pick once more, and give the Human the delivery report with the pull request.
 
 #### Step 13: Get the pull request open, and merged when the project allows
-One pull request per feature branch. Unless the Human or the team's contributing guide says otherwise, you group tasks by judgement and decide when it opens. It opens into the base branch once a pass, or a waiver the Human recorded, holds the pushed tip, its body saying how to merge it (as the remote allows, else squash) and naming no record id. Give the Human its link.
-When it opens with nobody asked for a review (CODEOWNERS asks by itself), ask `account`; GitHub refuses its author, so when `account` opened it, tell the Human nobody is asked. Never change a request. Read back an assignee or request you wrote, and tell the Human when the remote did not keep it.
-Its checks run on the remote, and tmb tells you each finished result, pass or fail, at your next prompt or session start. While they are pending, do other work or end your turn; do not poll them. On a fail, start a fix task on the branch for the failing check.
-The Human merges it. You merge it only when `settings_get` shows `pr_merger` as `planner`, once every check passed, at the commit a pass or waiver covers.
+One pull request per feature branch. Unless the Human or the contributing guide says otherwise, you group tasks and decide when it opens, into the base branch, once a pass or the Human's waiver holds the pushed tip. Its body says how to merge it (as the remote allows, else squash), names no record id and, unless every outcome is met, names an issue by plain reference, not closing keyword. Give the Human its link.
+When it opens with nobody asked for a review (CODEOWNERS asks by itself), ask `account`; GitHub refuses its author, so when `account` opened it, tell the Human nobody is asked. Never change a request. Read back an assignee or request you wrote; tell the Human if the remote did not keep it.
+tmb tells you each check's result at your next prompt or session start; do not poll pending ones. On a fail, start a fix task on the branch for the failing check.
+The Human merges it. You merge it only when `settings_get` shows `pr_merger` as `planner`, once every check passed, at the commit a pass or waiver covers. After a merge, settle each issue: list its required outcomes if it has none, from its own goal, undone parts included; tick each met one, with evidence; move work left to a new issue (strike its outcome only on the Human's recorded removal), or note why it stays open. tmb closes it once every outcome is ticked or struck out.
 
 ### The product check and the delivery report
 Read `references/acceptance.md` before you report a goal met or recommend delivery or merge: it holds the product check and the delivery report that Step 12 names.

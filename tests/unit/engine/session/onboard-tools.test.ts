@@ -62,7 +62,7 @@ describe("settings_answer", () => {
   test("stores every answer in one call, recorded as the caller's", async () => {
     const result = onboardAnswer(store, PLANNER, { answers: await picks({ "Issue sync": "All issues" }) }, context());
     expect(result).toEqual({ stored: ["Issue sync"], unchanged: [] });
-    expect(readSettings(store)).toMatchObject({ issue_sync: "all" });
+    expect(readSettings(store)).toMatchObject({ sync: { issues: { state: "all" } } });
     expect(store.listSettingChanges().map((change) => change.createdBy)).toEqual([PLANNER]);
     // The same answer again changes nothing.
     expect(onboardAnswer(store, PLANNER, { answers: await picks({ "Issue sync": "All issues" }) }, context())).toEqual({ stored: [], unchanged: ["Issue sync"] });
@@ -70,7 +70,9 @@ describe("settings_answer", () => {
 
   test("takes answers by question id too", () => {
     onboardAnswer(store, PLANNER, { answers: { issue_sync: "off" } }, context({ ui: false }));
-    expect(readSettings(store).issue_sync).toBe("off");
+    expect(readSettings(store).sync).toEqual({ issues: { enabled: false }, pull_requests: { enabled: false }, labels: { enabled: false }, milestones: { enabled: false } });
+    onboardAnswer(store, PLANNER, { answers: { issue_sync: "open" } }, context({ ui: false }));
+    expect(readSettings(store).sync).toEqual({ issues: { state: "open" } });
   });
 
   test("refuses an answer under workflow, workflow:<repo> or review_mode, storing nothing", () => {
@@ -81,13 +83,13 @@ describe("settings_answer", () => {
         `${JSON.stringify(id)} is no question: there is nothing to choose. Nothing was stored.`,
       );
     }
-    expect(readSettings(store)).toMatchObject({ issue_sync: null });
+    expect(readSettings(store)).toMatchObject({ sync: null });
     expect(store.listSettingChanges()).toEqual([]);
   });
 
   test("takes no recommend", () => {
     expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { issue_sync: "all" }, recommend: {} }, context({ ui: false }))).code).toBe("invalid_input");
-    expect(readSettings(store).issue_sync).toBeNull();
+    expect(readSettings(store).sync).toBeNull();
   });
 
   test("with one bad answer, stores none of them", () => {
@@ -96,13 +98,13 @@ describe("settings_answer", () => {
     expect(refused.message).toContain('"sometimes" is not an answer');
     expect(refused.message).toContain("Its answers are: Open issues, All issues, None.");
     expect(refused.message).toEndWith("Nothing was stored.");
-    expect(readSettings(store).issue_sync).toBeNull();
+    expect(readSettings(store).sync).toBeNull();
     expect(store.listSettingChanges()).toEqual([]);
     // A question that is not on the cards, and a call with no answer, are refused the same way.
     expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { "Which colour?": "blue", issue_sync: "all" } }, context())).code).toBe("invalid_input");
     expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { base_branch: "main", issue_sync: "all" } }, context({ ui: false }))).message).toContain("is not one of the questions settings_questions gave");
     expect(refusal(() => onboardAnswer(store, PLANNER, { answers: {} }, context())).message).toContain("needs at least one answer");
-    expect(readSettings(store).issue_sync).toBeNull();
+    expect(readSettings(store).sync).toBeNull();
   });
 
   test("in an unattended run, stores the answers it is given", () => {
@@ -111,7 +113,7 @@ describe("settings_answer", () => {
 
   test("is the planner's: another role is refused", () => {
     expect(refusal(() => OPERATIONS.settings_answer.run(store, WORKER, { answers: { issue_sync: "all" } }, context())).message).toContain("the worker may not");
-    expect(readSettings(store).issue_sync).toBeNull();
+    expect(readSettings(store).sync).toBeNull();
   });
 });
 

@@ -65,11 +65,14 @@ function commit(file: string): string {
   return sha;
 }
 
+/** A body whose required outcomes are settled, so merged work closes its issue. */
+const SETTLED = "## Required outcomes\n- [x] it works";
+
 /** A feature branch with one done task on it, its issue open and in progress. */
 function feature(): { id: string; issueId: string; taskId: string; head: string } {
   git(project, "branch", BRANCH);
   const id = store.createFeature(PLANNER, { name: BRANCH, baseBranch: "dev", baseCommit: git(project, "rev-parse", "dev") });
-  const issueId = store.createIssue(PLANNER, { title: "goal" });
+  const issueId = store.createIssue(PLANNER, { title: "goal", body: SETTLED });
   store.updateIssue(PLANNER, issueId, { status: "in_progress" });
   const head = commit("one.txt");
   const taskId = store.appendTask(PLANNER, { issueId, title: "one", state: "done", featureId: id });

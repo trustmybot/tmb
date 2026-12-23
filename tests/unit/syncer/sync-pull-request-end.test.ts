@@ -21,6 +21,9 @@ function featureAt(store: Store, state: string): string {
   return id;
 }
 
+/** A body whose required outcomes are settled, so merged work closes its issue. */
+const SETTLED = "## Required outcomes\n- [x] it works";
+
 function prIs(state: "open" | "merged" | "closed") {
   const answer = changes();
   answer.pullRequests[0] = { ...answer.pullRequests[0]!, state };
@@ -144,7 +147,7 @@ describe("a pull request's end moves its feature branch", () => {
   });
 
   function truestTask(store: Store, prUrl: string): string {
-    const issueId = store.createIssue(PLANNER, { title: "truest" });
+    const issueId = store.createIssue(PLANNER, { title: "truest", body: SETTLED });
     set("base_branch", "dev");
     const taskId = store.appendTask(PLANNER, { issueId, title: "own pull request", state: "in_review", branch: "feat/mirror" });
     store.updateTask(PLANNER, taskId, { reviewMode: "truest", prUrl });
@@ -238,7 +241,7 @@ describe("a pull request's end moves its feature branch", () => {
 test("only a newly settled matching pull request retries its mirrored issue close", async () => {
   const store = openedStore();
   set("base_branch", "dev");
-  const issueId = store.mirror.createMirrored(SYNCER, "issue", { title: "mirrored", body: "", state: "open", remote: "github.com/trustmybot/tmb", remote_id: "I854", remote_url: "https://github.com/trustmybot/tmb/issues/854", remote_updated_at: "2026-01-01T00:00:00Z" });
+  const issueId = store.mirror.createMirrored(SYNCER, "issue", { title: "mirrored", body: SETTLED, state: "open", remote: "github.com/trustmybot/tmb", remote_id: "I854", remote_url: "https://github.com/trustmybot/tmb/issues/854", remote_updated_at: "2026-01-01T00:00:00Z" });
   const taskId = store.appendTask(PLANNER, { issueId, title: "task", state: "in_review", branch: "feat/mirror" });
   store.updateTask(PLANNER, taskId, { reviewMode: "truest", prUrl: URL });
   const folder = new Folder(store, ".");
@@ -273,7 +276,7 @@ for (const scenario of ["eligible", "unmet outcome", "reopened issue", "changed 
   test(`a stale close after refresh: ${scenario}`, async () => {
     const store = openedStore();
     set("base_branch", "dev");
-    const issue = { ...changes().issues[0]!, remoteId: "I854", remoteUpdatedAt: "2026-01-01T00:00:00Z" };
+    const issue = { ...changes().issues[0]!, body: SETTLED, remoteId: "I854", remoteUpdatedAt: "2026-01-01T00:00:00Z" };
     const first = new Folder(store, ".");
     first.fold({ ...changes(), issues: [issue], pullRequests: [] });
     const issueId = store.mirror.findMirrored("issue", issue.remoteId)!.id;

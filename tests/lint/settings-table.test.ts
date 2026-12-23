@@ -2,8 +2,8 @@
 // checked against the code, in both directions, so neither can drift unseen. It checks that each
 // name in SETTING_NAMES has exactly one `### `name`` heading, in the order the config file writes the
 // keys, the repos policy table's fields against REPO_POLICY_FIELDS, the choices each key's Type
-// bullet lists for graph_resolution, issue_sync, pr_merger, host_roles and dashboard against
-// their constants, and the defaults of graph_resolution, issue_sync and pr_merger. It reads only a
+// bullet lists for graph_resolution, pr_merger, host_roles and dashboard against their constants,
+// the sync key table's keys, values and defaults, and the defaults of graph_resolution and pr_merger. It reads only a
 // key's own section, so prose elsewhere in the file cannot match. A check, not a generator: the Set by
 // and Effect bullets are prose, and only the values named here are compared.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { DEFAULT_RESOLUTION_STRATEGY, RESOLUTION_STRATEGIES } from "../../src/engine/graph/index.ts";
 import { CONFIG_FILE_SETTING_ORDER } from "../../src/engine/workspace/config-layout.ts";
-import { DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, HOST_ROLES, ISSUE_SYNC_MODES, PR_MERGERS, REPO_POLICY_FIELDS, SETTING_NAMES } from "../../src/engine/workspace/setting-types.ts";
+import { DEFAULT_PR_MERGER, HOST_ROLES, PR_MERGERS, REPO_POLICY_FIELDS, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_VALUES } from "../../src/engine/workspace/setting-types.ts";
 import { THEME_SETTINGS } from "../../src/theme-settings.ts";
 import { backticked, section, tablesIn } from "./schema-doc.ts";
 
@@ -59,6 +59,20 @@ function repoRows(markdown: string): Rows {
   return rows;
 }
 
+/** The sync key table's rows as `key: values; default`, each word backticked. */
+function syncRows(markdown: string): string[] {
+  const table = tablesIn(section(markdown, keyHeading("sync"), DOC)).find((t) => t.header[0] === "Key");
+  if (table === undefined) throw new Error(`${DOC}'s ${keyHeading("sync")} has no table whose first column is Key`);
+  return table.rows.map((row) => `${backticked(row[0]!)[0]}: ${backticked(row[1]!).join(", ")}; ${backticked(row[2]!)[0]}`);
+}
+
+/** The same rows as the code has them. */
+const SYNC_ROWS = SYNC_KINDS.flatMap((kind) => {
+  const values: Readonly<Record<string, readonly string[]>> = { enabled: ["true", "false"], ...SYNC_VALUES[kind] };
+  const defaults: Readonly<Record<string, unknown>> = SYNC_DEFAULTS[kind];
+  return Object.entries(values).map(([key, allowed]) => `sync.${kind}.${key}: ${allowed.join(", ")}; ${key === "direction" || key === "state" ? defaults[key] : JSON.stringify(defaults[key])}`);
+});
+
 /** Each name in only one of the two lists, said as what is missing where; none when they hold the same names. */
 function drifts(what: string, inDoc: readonly string[], inCode: readonly string[], codeName: string): string[] {
   const doc = new Set(inDoc);
@@ -79,7 +93,6 @@ function settingsDrifts(markdown: string) {
   const reposTable = "repos policy table";
   const type = (key: string): string => bulletOf(markdown, key, "Type");
   const graphDefault = backticked(bulletOf(markdown, "graph_resolution", "Default"))[0];
-  const issueSyncDefault = /read as `([^`]+)`/.exec(bulletOf(markdown, "issue_sync", "Default"))?.[1];
   const prMergerDefault = /read as `([^`]+)`/.exec(bulletOf(markdown, "pr_merger", "Default"))?.[1];
   const found = headingKeys(markdown);
   const counts = new Map<string, number>();
@@ -91,7 +104,7 @@ function settingsDrifts(markdown: string) {
     repoFields: drifts("repos policy field", [...repos.keys()], REPO_POLICY_FIELDS, "REPO_POLICY_FIELDS"),
     choices: [
       ...drifts("graph_resolution choice", backticked(type("graph_resolution")), RESOLUTION_STRATEGIES, "RESOLUTION_STRATEGIES"),
-      ...drifts("issue_sync choice", backticked(type("issue_sync")), ISSUE_SYNC_MODES, "ISSUE_SYNC_MODES"),
+      ...drifts("sync key, values and default", syncRows(markdown), SYNC_ROWS, "SYNC_VALUES and SYNC_DEFAULTS"),
       ...drifts("pr_merger choice", backticked(type("pr_merger")), PR_MERGERS, "PR_MERGERS"),
       ...drifts("host_roles role", quotedValues(type("host_roles")), HOST_ROLES, "HOST_ROLES"),
       ...drifts("dashboard key or value", quotedValues(type("dashboard")), Object.entries(THEME_SETTINGS).flatMap(([name, { values }]) => [name, ...values]), "THEME_SETTINGS"),
@@ -99,7 +112,6 @@ function settingsDrifts(markdown: string) {
     ],
     defaults: [
       ...(graphDefault === DEFAULT_RESOLUTION_STRATEGY ? [] : [`graph_resolution default: ${DOC} names ${graphDefault === undefined ? "none" : `\`${graphDefault}\``}, DEFAULT_RESOLUTION_STRATEGY is \`${DEFAULT_RESOLUTION_STRATEGY}\``]),
-      ...(issueSyncDefault === DEFAULT_ISSUE_SYNC ? [] : [`issue_sync default: ${DOC} says it reads as ${issueSyncDefault === undefined ? "nothing" : `\`${issueSyncDefault}\``}, DEFAULT_ISSUE_SYNC is \`${DEFAULT_ISSUE_SYNC}\``]),
       ...(prMergerDefault === DEFAULT_PR_MERGER ? [] : [`pr_merger default: ${DOC} says it reads as ${prMergerDefault === undefined ? "nothing" : `\`${prMergerDefault}\``}, DEFAULT_PR_MERGER is \`${DEFAULT_PR_MERGER}\``]),
     ],
   };
@@ -114,7 +126,7 @@ describe(`${DOC}'s key headings and repos policy table match the code`, () => {
   test("the headings come in the order the config file writes the keys", () => expect(found.order).toEqual([]));
   test("the repos policy table lists exactly REPO_POLICY_FIELDS", () => expect(found.repoFields).toEqual([]));
   test("each listed choice set equals its constant", () => expect(found.choices).toEqual([]));
-  test("the graph_resolution, issue_sync and pr_merger defaults are the code's", () => expect(found.defaults).toEqual([]));
+  test("the graph_resolution and pr_merger defaults are the code's", () => expect(found.defaults).toEqual([]));
 });
 
 describe("the check names each drift", () => {
@@ -146,12 +158,13 @@ describe("the check names each drift", () => {
     ]);
   });
 
-  test("a choice and a default that drift are named", () => {
-    const issueSync = markdown.split("\n").find((line) => line.startsWith("- **Type:** string: `open` | `all` | `off`")) as string;
-    const doc = markdown.replace(issueSync, issueSync.replace(" | `off`", "")).replace("read as `open`. A record", "read as `all`. A record");
-    const found = settingsDrifts(doc);
-    expect(found.choices).toEqual([`issue_sync choice: \`off\` is in ISSUE_SYNC_MODES but missing in ${DOC}`]);
-    expect(found.defaults).toEqual([`issue_sync default: ${DOC} says it reads as \`all\`, DEFAULT_ISSUE_SYNC is \`open\``]);
+  test("a sync value and default that drift are named", () => {
+    const row = "| `sync.issues.state` | `open`, `closed`, `all` | `open` |";
+    const doc = markdown.replace(row, "| `sync.issues.state` | `open`, `all` | `all` |");
+    expect(settingsDrifts(doc).choices).toEqual([
+      `sync key, values and default: \`sync.issues.state: open, closed, all; open\` is in SYNC_VALUES and SYNC_DEFAULTS but missing in ${DOC}`,
+      `sync key, values and default: \`sync.issues.state: open, all; all\` is in ${DOC} but missing in SYNC_VALUES and SYNC_DEFAULTS`,
+    ]);
   });
 
   test("a heading outside the key headings does not count", () => {

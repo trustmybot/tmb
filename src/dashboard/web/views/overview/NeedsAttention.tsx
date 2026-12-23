@@ -45,7 +45,7 @@ export function NeedsAttention({ q }: { q: { data?: AttentionEntry[]; error: Err
           <Loading q={q}>{() => null}</Loading>
         </div>
       ) : q.data.length === 0 ? (
-        <Blankslate icon={CheckCircleIcon} heading={inRepo(NOTHING_NEEDS_ATTENTION, repo)} description="No failed task, failed or stale review, or unmet outcome in the record." />
+        <Blankslate icon={CheckCircleIcon} heading={inRepo(NOTHING_NEEDS_ATTENTION, repo)} description="No failed task or review, stale review, unmet or missing outcome, or missed close." />
       ) : (
         <div>
           {q.data.map((entry) => (

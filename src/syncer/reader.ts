@@ -1,12 +1,12 @@
 // The read: what changed on the remote since the last one. Cheapest first — one conditional
 // request per list, and a list that answers "not modified" costs nothing. Requests go one after
 // another, a wait the remote asks for is handed back to be obeyed, and nothing here throws.
-import { DETAILS_BATCH, DETAILS_QUERY, DETAILS_QUERY_WITHOUT_LINKS, firstPage, GRAPHQL_PATH, isGithubHost, isPullRequestInIssues, itemPath, lacksIssueLinkFields, laterPage, newestFirst, remoteName, sincePage, toComment, toDetails, toIssue, toMilestone, toPullRequest } from "./github.ts";
+import { DETAILS_BATCH, DETAILS_QUERY, DETAILS_QUERY_WITH_LINK_STATE, DETAILS_QUERY_WITHOUT_LINKS, firstPage, GRAPHQL_PATH, isGithubHost, isPullRequestInIssues, itemCommentsPath, itemPath, lacksIssueLinkFields, laterPage, newestFirst, remoteName, sincePage, toComment, toDetails, toIssue, toMilestone, toPullRequest } from "./github.ts";
 import type { ItemKind, Repo } from "./github.ts";
 import { nextPage, waitAsked } from "./transport.ts";
 import type { Answer, Ask } from "./transport.ts";
 import { LISTS } from "./types.ts";
-import type { Cannot, Changes, DetailsAnswer, ItemAnswer, Kept, ListKept, ListName, ReadAnswer, RemoteDetails } from "./types.ts";
+import type { Cannot, Changes, DetailsAnswer, ItemAnswer, Kept, ListKept, ListName, ReadAnswer, RemoteComment, RemoteDetails } from "./types.ts";
 
 /** No triggered read sooner than this after the last one. */
 export const FLOOR_MS = 2 * 60_000;
@@ -30,6 +30,8 @@ export type ReadOptions = {
 
 /** The resume mark of an issues list whose import of the open issues alone is not finished. */
 const OPEN_IMPORT = "open";
+/** The resume mark of a list read by its since-time that was cut short: what is past that time is not read yet. */
+const CUT_SHORT = "more";
 
 /** Why the remote gave no answer, with the wait it asked for. */
 export type Refusal = { cannot: Cannot; why: string; waitUntil: string | null };
@@ -138,7 +140,7 @@ async function readList(repo: Repo, list: ListName, before: ListKept, ask: Ask, 
   const complete = next === null;
   const kept = fresh(items);
   if (resumable !== null) {
-    return { requests, modified: true, complete, items: kept, keep: { tag: complete ? first.tag : null, since: latest(kept), resume: openOnly && !complete ? OPEN_IMPORT : null } };
+    return { requests, modified: true, complete, items: kept, keep: { tag: complete ? first.tag : null, since: latest(kept), resume: complete ? null : openOnly ? OPEN_IMPORT : CUT_SHORT } };
   }
   // A list in no order of change spans pages its first page's tag does not cover: no tag is
   // kept, every read lists it all, and a read cut short does not move its since-time.
@@ -291,6 +293,41 @@ export async function readItem(options: { repo: Repo; ask: Ask; kind: ItemKind; 
 }
 
 /**
+ * Asks for one issue's or pull request's own comments, a pull request's review comments too. One
+ * the remote no longer has has none.
+ */
+export async function readItemComments(options: { repo: Repo; ask: Ask; kind: "issue" | "pull_request"; number: number; now?: Date }): Promise<{ ok: true; comments: RemoteComment[] } | ({ ok: false } & Refusal)> {
+  const { repo, ask, kind, number } = options;
+  const remote = remoteName(repo);
+  const comments: RemoteComment[] = [];
+  for (const review of kind === "issue" ? [false] : [false, true]) {
+    let path: string | null = itemCommentsPath(repo, number, review);
+    for (let pages = 0; path !== null && pages < PAGE_LIMIT; pages += 1) {
+      let answer: Answer;
+      try {
+        answer = await ask({ host: repo.host, path });
+      } catch (error) {
+        return { ok: false, cannot: "failed", why: error instanceof Error ? error.message : String(error), waitUntil: null };
+      }
+      if (answer.sent && (answer.status === 404 || answer.status === 410)) break;
+      const refusal = refusalOf(answer, repo, options.now ?? new Date());
+      if (refusal !== null) return { ok: false, ...refusal };
+      const sent = answer as Extract<Answer, { sent: true }>;
+      let raw: unknown;
+      try {
+        raw = JSON.parse(sent.body);
+      } catch {
+        raw = null;
+      }
+      if (!Array.isArray(raw)) return { ok: false, cannot: "failed", why: "the remote's answer was not a list", waitUntil: null };
+      comments.push(...(raw as Raw[]).map((one) => toComment(one, remote, review)));
+      path = nextPage(sent.headers);
+    }
+  }
+  return { ok: true, comments };
+}
+
+/**
  * Asks for what a list leaves out of these items, by their remote ids, in batches of at most
  * DETAILS_BATCH, one after another. An id asked twice is asked once. A batch the remote rejects
  * whole, an answer that holds no nodes, is split in halves and each half asked again, one after
@@ -306,7 +343,7 @@ export async function readItem(options: { repo: Repo; ask: Ask; kind: ItemKind; 
  * GitHub Enterprise Server without them does, is asked the batch again once without those two
  * fields, and so is every later batch of this call; its issues' links are then left out. Never throws.
  */
-export async function readDetails(options: { repo: Repo; ask: Ask; ids: readonly string[]; now?: Date }): Promise<DetailsAnswer> {
+export async function readDetails(options: { repo: Repo; ask: Ask; ids: readonly string[]; now?: Date; linkState?: boolean }): Promise<DetailsAnswer> {
   const { repo, ask } = options;
   const now = options.now ?? new Date();
   const ids = [...new Set(options.ids)];
@@ -314,7 +351,7 @@ export async function readDetails(options: { repo: Repo; ask: Ask; ids: readonly
   const answered = new Set<string>();
   const rejected: { id: string; why: string }[] = [];
   let requests = 0;
-  let query = DETAILS_QUERY;
+  let query = options.linkState === true ? DETAILS_QUERY_WITH_LINK_STATE : DETAILS_QUERY;
 
   const askOnce = async (batch: readonly string[]): Promise<{ nodes: unknown[] } | { refusal: Refusal; whole: boolean; namesNode: boolean }> => {
     try {

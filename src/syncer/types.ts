@@ -69,6 +69,8 @@ export type RemotePullRequest = RemoteItem & {
   headBranch: string | null;
   labels: string[];
   assignees: string[];
+  /** The accounts asked to review it; left out reads as none. */
+  requestedReviewers?: string[];
   milestoneRemoteId: string | null;
 };
 
@@ -76,6 +78,8 @@ export type RemoteMilestone = RemoteItem & {
   number: number;
   title: string;
   description: string;
+  /** The day it is due, as YYYY-MM-DD; null for none. */
+  dueOn: string | null;
   state: "open" | "closed";
 };
 
@@ -151,6 +155,8 @@ export type RemoteDetails = {
   parent?: string | null;
   /** An issue's: the remote ids of the issues it is blocked by. */
   blockedBy?: string[];
+  /** An issue's: its parent and blocked-by issues that are open, with what asking for one by itself needs. */
+  openLinks?: { remoteId: string; number: number; repository: string }[];
 };
 
 /**

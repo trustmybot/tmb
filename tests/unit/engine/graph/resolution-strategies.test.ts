@@ -115,9 +115,9 @@ describe("the setting", () => {
 
   // The default itself, with nothing set, is in "the default strategy" below (trustmybot/tmb#337).
   test("a repo's own graph_resolution wins over the workspace's, which wins over the default", () => {
-    const none = { account: null, pr_merger: null, pr_tests: null, dashboard: null, tmb_files: null, issue_remote: null, host: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null, types: null, fields: null, required: null } as const;
+    const none = { account: null, pr_merger: null, pr_tests: null, dashboard: null, tmb_files: null, issue_remote: null, host: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null } as const;
     expect(resolutionStrategyOf({ ...none, graph_resolution: "type-based" }, "web")).toBe("type-based");
-    expect(resolutionStrategyOf({ ...none, graph_resolution: "type-based", repos: { web: { base_branch: "main", graph_resolution: "name-based" } }, issue_sync: null }, "web")).toBe("name-based");
+    expect(resolutionStrategyOf({ ...none, graph_resolution: "type-based", repos: { web: { base_branch: "main", graph_resolution: "name-based" } }, sync: null }, "web")).toBe("name-based");
     expect(resolutionStrategyOf({ ...none, repos: { web: { base_branch: "main", graph_resolution: "type-based" } } }, "web")).toBe("type-based");
   });
 });
@@ -128,7 +128,7 @@ describe("the setting", () => {
 // repo that sets name-based keeps it, and the repo's own setting wins. A layer built by name-based
 // resolution before this default is rebuilt type-based, as any change of strategy is.
 describe("the default strategy", () => {
-  const NONE = { account: null, pr_merger: null, pr_tests: null, dashboard: null, tmb_files: null, issue_remote: null, host: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null, types: null, fields: null, required: null } as const;
+  const NONE = { account: null, pr_merger: null, pr_tests: null, dashboard: null, tmb_files: null, issue_remote: null, host: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, sync: null, role_models: null, labels: null, types: null, fields: null, required: null } as const;
 
   function opened(dir: string): Store {
     const result = openCopiedProjectStore(dir);
@@ -146,9 +146,9 @@ describe("the default strategy", () => {
   test("name-based set for the workspace or for one repo is kept, and the repo's own wins", () => {
     expect(resolutionStrategyOf({ ...NONE, graph_resolution: "name-based" }, null)).toBe("name-based");
     expect(resolutionStrategyOf({ ...NONE, graph_resolution: "name-based" }, "web")).toBe("name-based");
-    expect(resolutionStrategyOf({ ...NONE, repos: { web: { base_branch: "main", graph_resolution: "name-based" } }, issue_sync: null }, "web")).toBe("name-based");
+    expect(resolutionStrategyOf({ ...NONE, repos: { web: { base_branch: "main", graph_resolution: "name-based" } }, sync: null }, "web")).toBe("name-based");
     expect(resolutionStrategyOf({ ...NONE, graph_resolution: "name-based", repos: { web: { base_branch: "main", graph_resolution: "type-based" } } }, "web")).toBe("type-based");
-    expect(resolutionStrategyOf({ ...NONE, graph_resolution: "type-based", repos: { web: { base_branch: "main", graph_resolution: "name-based" } }, issue_sync: null }, "web")).toBe("name-based");
+    expect(resolutionStrategyOf({ ...NONE, graph_resolution: "type-based", repos: { web: { base_branch: "main", graph_resolution: "name-based" } }, sync: null }, "web")).toBe("name-based");
   });
 
   test("a repo indexed with nothing set has its calls resolved type-based", async () => {

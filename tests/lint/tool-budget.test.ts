@@ -19,7 +19,7 @@ setDefaultTimeout(30_000);
 const DESCRIPTION_BUDGET = 600;
 /**
  * The most characters a description of a code-graph tool tmb serves may hold: code-graph writes them,
- * and the longest, code_graph_symbol's with tmb's note added, is 1035 (code-graph 0.1.0-dev.30.gh101).
+ * and the longest, code_graph_symbol's with tmb's note added, is 1035 (code-graph 0.1.0-dev.32.gh104).
  */
 const CODE_GRAPH_DESCRIPTION_BUDGET = 1035;
 /** The most characters a role may load at session start, counting only the tools the role can reach. */

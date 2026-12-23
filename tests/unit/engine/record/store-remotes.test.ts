@@ -78,7 +78,7 @@ describe("remotes: every mirrored row names its remote by foreign key (trustmybo
     const s = (store = result.store);
 
     const urlOf = peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 49 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 50 });
       for (const table of [...MIRRORED_TABLES, "sync_state"]) {
         expect(db.query(`PRAGMA foreign_key_list(${table})`).all()).toContainEqual(expect.objectContaining({ table: "remotes", from: "remote", to: "id" }));
       }
@@ -128,7 +128,8 @@ describe("remotes: every mirrored row names its remote by foreign key (trustmybo
       [TMB, "issues", "t1"],
       [TMB, "milestones", null],
     ]);
-    expect(syncRows.map((row) => [row.since, row.syncedAt, row.claimUntil])).toEqual(ids.syncState.map(() => [at(9), at(10), at(11)]));
+    // Version 50 has the milestones read from the start again, so their list keeps no since-time.
+    expect(syncRows.map((row) => [row.since, row.syncedAt, row.claimUntil])).toEqual([at(9), at(9), null].map((since) => [since, at(10), at(11)]));
     expect(s.mirror.syncRows(TMB).map((row) => row.list)).toEqual(["issues", "milestones"]);
 
     // The upgrade's events are tmb's: the project folder's repo, then each remote, then each mirrored row.

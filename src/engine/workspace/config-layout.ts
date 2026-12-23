@@ -4,7 +4,7 @@
 import { RESOLUTION_STRATEGIES } from "../graph/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
 import type { IgnoredLines } from "./retired-keys.ts";
-import { HOST_ROLES, ISSUE_SYNC_MODES, PR_MERGERS, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type SettingName, type Settings, TMB_FILES_VALUES } from "./setting-types.ts";
+import { HOST_ROLES, PR_MERGERS, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type SettingName, type Settings, SYNC_KINDS, SYNC_VALUES, type SyncSettings, TMB_FILES_VALUES } from "./setting-types.ts";
 import { type TomlTable, type TomlValue, tomlInlineTableBlock, tomlLines, tomlTableBlock } from "./toml.ts";
 
 /** The file's first line: the only fence around it (CONFIG.md, Example 6). */
@@ -20,7 +20,6 @@ const CONFIG_FILE_POINTERS = [
 const OPTIONS: Partial<Record<SettingName, readonly string[]>> = {
   pr_merger: PR_MERGERS,
   tmb_files: TMB_FILES_VALUES,
-  issue_sync: ISSUE_SYNC_MODES,
   graph_resolution: RESOLUTION_STRATEGIES,
 };
 
@@ -34,7 +33,7 @@ function optionsComment(name: SettingName): string[] {
 /** The scalar settings by group, in the file's order; a group with no key set is left out. */
 const GROUPS: readonly { heading: string; names: readonly SettingName[] }[] = [
   { heading: "Workflow", names: ["pr_merger", "base_branch", "checks", "shared_folders"] },
-  { heading: "Issues", names: ["issue_sync", "account"] },
+  { heading: "Issues", names: ["account"] },
   { heading: "Hosts", names: ["tmb_files", "host_roles", "role_models"] },
 ];
 
@@ -71,9 +70,22 @@ function dashboardBlock(dashboard: NonNullable<Settings["dashboard"]>): string[]
   return ["[dashboard]", ...set.flatMap((name) => [`# ${THEME_SETTINGS[name].values.join(" | ")}`, ...tomlLines({ [name]: asToml(dashboard[name]) })])];
 }
 
+/** One `[sync.<kind>]` table per kind set, each key under its values; an empty setting is its header alone. */
+function syncBlocks(sync: SyncSettings): string[][] {
+  const blocks = SYNC_KINDS.flatMap((kind) => {
+    const table = sync[kind] as Record<string, unknown> | undefined;
+    if (table === undefined) return [];
+    const values: Readonly<Record<string, readonly string[]>> = SYNC_VALUES[kind];
+    const comment = (key: string): string => (key === "enabled" ? "# true | false" : `# ${key === "filter" ? "a list of " : ""}${values[key]!.join(" | ")}`);
+    const lines = ["enabled", ...Object.keys(values)].filter((key) => isSet(table[key])).flatMap((key) => [comment(key), ...tomlLines({ [key]: asToml(table[key]) })]);
+    return [[`[sync.${kind}]`, ...lines]];
+  });
+  return blocks.length === 0 ? [["[sync]"]] : blocks;
+}
+
 /**
  * The config file's text for `settings`: the header, then each set key in its group, scalar keys
- * first, a group's tables (one `[role_models.<host>]` per host) after its keys, then the `[dashboard]` table, the `[repo_defaults]` table and one `[repos.<name>]` table per repo in name order.
+ * first, a group's tables (one `[role_models.<host>]` per host) after its keys, then the `[sync.<kind>]` tables, the `[dashboard]` table, the `[repo_defaults]` table and one `[repos.<name>]` table per repo in name order.
  * Unset keys are left out. `ignored` is the old file's ignored keys, each written back in its table.
  */
 export function configFileContents(settings: Partial<Settings>, ignored: IgnoredLines = { top: [], defaults: [], repos: {} }): string {
@@ -88,6 +100,7 @@ export function configFileContents(settings: Partial<Settings>, ignored: Ignored
     const lines = [...block, ...empty, ...tables.flatMap((table, at) => [...(at === 0 && block.length + empty.length === 0 ? [] : [""]), ...table])];
     if (lines.length > 0) sections.push([`# ${group.heading}`, ...lines]);
   }
+  if (isSet(settings.sync)) sections.push(["# Sync: what comes in from the remote, one table per kind", ...syncBlocks(settings.sync!).flatMap((block, at) => [...(at === 0 ? [] : [""]), ...block])]);
   if (isSet(settings.dashboard)) sections.push(["# Dashboard: its Theme settings", ...dashboardBlock(settings.dashboard!)]);
   const defaults = [...settingBlock(settings, REPO_DEFAULT_NAMES), ...ignored.defaults];
   if (defaults.length > 0) sections.push(["# Repo defaults: what a repo follows when it sets none", `[${REPO_DEFAULTS_KEY}]`, ...defaults]);
@@ -100,4 +113,4 @@ export function configFileContents(settings: Partial<Settings>, ignored: Ignored
 }
 
 /** Every setting in the order the file writes them; CONFIG.md's key headings follow it. */
-export const CONFIG_FILE_SETTING_ORDER: readonly SettingName[] = [...GROUPS.flatMap((group) => group.names), "dashboard", ...REPO_DEFAULT_NAMES, "repos"];
+export const CONFIG_FILE_SETTING_ORDER: readonly SettingName[] = [...GROUPS.flatMap((group) => group.names), "sync", "dashboard", ...REPO_DEFAULT_NAMES, "repos"];

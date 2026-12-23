@@ -6,11 +6,11 @@ import path from "node:path";
 import { oldRoleModelsHost } from "./host-models.ts";
 import { PROJECT_DIR_NAME } from "../platform/index.ts";
 import { CONFIG_FILE_NAME } from "./project.ts";
-import { LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, repoPolicyRenamed, resolutionRenamed } from "./setting-renames.ts";
+import { ISSUE_SYNC_BEFORE_TABLE, issueSyncBeforeTable, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, repoPolicyRenamed, resolutionRenamed } from "./setting-renames.ts";
 import { IGNORED_KEYS, ignoredLines, withoutIgnoredKeys } from "./retired-keys.ts";
 import { CONFIG_FILE_HEADER, configFileContents } from "./config-layout.ts";
-import { DEFAULT_HOST_ROLE, type HostRoles, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
-import { SettingError, validateLegacyHost, validateRepoPolicies, validateSetting } from "./setting-validation.ts";
+import { DEFAULT_HOST_ROLE, type HostRoles, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, SETTING_NAMES, type SettingName, type Settings, withIssueSync } from "./setting-types.ts";
+import { SettingError, validateLegacyHost, validateRepoPolicies, validateSetting, validateSyncAccount } from "./setting-validation.ts";
 import { tomlKeyLines } from "./toml.ts";
 
 export { CONFIG_FILE_HEADER, configFileContents };
@@ -68,9 +68,9 @@ function hostRoleModelsRead(stored: unknown): unknown {
 }
 
 /**
- * Today's names for values stored under older ones: issue sync on reads as all, and the old keys and
- * values of the resolution strategy read as the new ones, for the workspace and each repo. A repo's
- * ignored keys are left out.
+ * Today's names for values stored under older ones: issue_sync reads as the matching sync tables, and
+ * the old keys and values of the resolution strategy read as the new ones, for the workspace and each
+ * repo. A repo's ignored keys are left out.
  */
 export function normalisedSettings(storedFile: Record<string, unknown>): Settings {
   const stored = withRepoDefaults(storedFile).flat;
@@ -83,7 +83,8 @@ export function normalisedSettings(storedFile: Record<string, unknown>): Setting
     const roles = (settings.host_roles ?? {}) as HostRoles;
     settings.host_roles = { [host]: roles[host] ?? DEFAULT_HOST_ROLE, ...roles };
   }
-  if (settings.issue_sync === "on") settings.issue_sync = "all";
+  const oldSync = issueSyncBeforeTable(stored[ISSUE_SYNC_BEFORE_TABLE]);
+  if (settings.sync === null && oldSync !== null) settings.sync = withIssueSync(null, oldSync);
   settings.graph_resolution = resolutionRenamed(settings.graph_resolution);
   if (settings.repos !== null) {
     const repos = settings.repos as Record<string, Record<string, unknown>>;
@@ -162,6 +163,10 @@ function checkStoredSettings(file: string, text: string, storedFile: Record<stri
       continue;
     }
     if (name === RESOLUTION_KEY_BEFORE_RENAME || name === "labels") continue;
+    if (name === ISSUE_SYNC_BEFORE_TABLE) {
+      if (!Object.hasOwn(stored, "sync") && issueSyncBeforeTable(stored[key]) === null) refuse(`${key}, now the sync setting, must be open, all or off, got ${JSON.stringify(stored[key])}`, [key]);
+      continue;
+    }
     try {
       if (name === "repos") validateRepoPolicies(settings.repos, () => true);
       else validateSetting(name as SettingName, SETTING_NAMES.includes(name as SettingName) ? settings[name as SettingName] : stored[key]);
@@ -169,6 +174,12 @@ function checkStoredSettings(file: string, text: string, storedFile: Record<stri
       if (!(error instanceof SettingError)) throw error;
       refuse(error.message, [...where, ...(error.keyPath ?? [key])]);
     }
+  }
+  try {
+    if (settings.sync !== null) validateSyncAccount(settings.sync, settings.account);
+  } catch (error) {
+    if (!(error instanceof SettingError)) throw error;
+    refuse(error.message, error.keyPath!);
   }
 }
 

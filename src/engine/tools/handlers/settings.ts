@@ -7,7 +7,6 @@ import { inGitWorkTree, repoDirOf, scanRepos } from "../../workspace/index.ts";
 import {
   ACCOUNT_PATTERN,
   ISSUE_REMOTE_PATTERN,
-  ISSUE_SYNC_MODES,
   type LabelList,
   FROM_REMOTE,
   followsRemote,
@@ -22,6 +21,7 @@ import {
   readSettings,
   renamedHint,
   type DashboardSettings,
+  type SyncSettings,
   type HostRoleModels,
   type RepoPolicies,
   type Settings,
@@ -109,10 +109,11 @@ export const settingsSetSchema: InputSchema = {
       description: "type-based (default): by the language's compiler where there is one; name-based: by tmb's rules.",
       enum: RESOLUTION_STRATEGIES,
     },
-    issue_sync: {
-      type: "string",
-      description: "Only the Human's answer: which remote issues to take: open ones and their closes, all, or off.",
-      enum: ISSUE_SYNC_MODES,
+    sync: {
+      type: "object",
+      description:
+        "Only the Human's answer: what comes in from the remote, per kind: issues, pull_requests, labels, milestones. Keys: enabled, direction (pull); issues and pull_requests also state (open, closed, all; defaults open and all) and filter (a list of assigned; pull_requests also review-requested), which needs account. A kind given replaces its own table; the others stay.",
+      additionalProperties: { type: "object", additionalProperties: {} },
     },
     role_models: {
       type: "object",
@@ -210,8 +211,8 @@ export const settingsSetSchema: InputSchema = {
   additionalProperties: false,
 };
 
-type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "issue_sync" | "role_models" | "labels" | "account" | "issue_remote" | "pr_merger" | "pr_tests" | "tmb_files" | "types" | "fields" | "required" | "session_areas" | "dashboard";
-const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "session_areas", "dashboard"];
+type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "account" | "sync" | "role_models" | "labels" | "issue_remote" | "pr_merger" | "pr_tests" | "tmb_files" | "types" | "fields" | "required" | "session_areas" | "dashboard";
+const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "account", "sync", "role_models", "labels", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "session_areas", "dashboard"];
 
 /** A change's answer: no list in force, and of the settings' written lists only those it changed; `lists_left_out` says so. */
 export type SettingsSetResult = Omit<SettingsView, "labels" | "types" | "fields" | "repo_lists"> & { lists_left_out?: string; changed: SetName[] };
@@ -227,7 +228,7 @@ function withoutUnchangedLists(after: Settings, before: Settings): Settings {
 }
 
 /** The table with the named keys' values replaced; a key not named keeps its own. A value that is no table is left for the setting's check to refuse. */
-function mergedTable(current: HostRoleModels | DashboardSettings | null, value: unknown): unknown {
+function mergedTable(current: HostRoleModels | DashboardSettings | SyncSettings | null, value: unknown): unknown {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
   return { ...(current ?? {}), ...value };
 }
@@ -377,7 +378,7 @@ export class SettingsService {
               ? this.store.setSessionAreas(this.actor, areaChange!.session, areaChange!.areas)
               : name === "repos"
                 ? writeSetting(this.store, this.actor, name, nextRepos)
-                : name === "role_models" || name === "dashboard"
+                : name === "sync" || name === "role_models" || name === "dashboard"
                   ? writeSetting(this.store, this.actor, name, mergedTable(readSettings(this.store)[name], values[name]))
                   : writeSetting(this.store, this.actor, name, values[name]);
           if (wrote) changed.push(name);

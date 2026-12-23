@@ -23,10 +23,10 @@ export interface AttentionEntry {
   work_id: string;
   work_name: string;
   work_kind: AttentionWorkKind;
-  cause: 'task_failed' | 'review_failed' | 'review_stale' | 'outcomes_unmet';
+  cause: 'task_failed' | 'review_failed' | 'review_stale' | 'outcomes_unmet' | 'outcomes_missing' | 'close_missed';
   /** The commit sha or event id the condition rests on. */
   revision: string;
-  /** The tool that resolves it. */
+  /** What resolves it: a tool, or an edit of the work. */
   resolved_by: string;
   /** When the condition arose, or null when the record cannot say. */
   at: string | null;

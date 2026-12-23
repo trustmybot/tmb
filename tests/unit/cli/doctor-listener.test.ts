@@ -36,7 +36,7 @@ const put = (list: string, fields: Partial<SyncRow>): void => withStore((store) 
 // remoteSyncCheck reads only the clock of doctor's environment.
 const DOCTOR_ENV = { now: () => new Date("2026-11-20T10:00:00Z") } as DoctorEnv;
 // Issue sync is on unless a setting turns it off.
-const SETTINGS = { repos: null, issue_sync: null } as Settings;
+const SETTINGS = { repos: null, sync: null } as Settings;
 const check = () => withStore((store) => remoteSyncCheck(DOCTOR_ENV, project, store, SETTINGS));
 
 test("a failed listener gives a session listener finding with its reason, and the poll reads as fine", () => {
@@ -93,4 +93,18 @@ test("a listener row with no error, or no listener row, adds no finding", () => 
   const findings = check();
   expect(of(findings, "session listener")).toEqual([]);
   expect(findings).toHaveLength(1);
+});
+
+test("the last error of a list turned off is no warning", () => {
+  put("pull_requests", { lastError: "failed: old" });
+  const status = (sync: Settings["sync"]) => withStore((store) => remoteSyncCheck(DOCTOR_ENV, project, store, { ...SETTINGS, sync }))[0]!.status;
+  expect(status(null)).toBe("warn");
+  expect(status({ pull_requests: { enabled: false } })).toBe("ok");
+});
+
+test("with no list polled, the remote is not reported as never synced", () => {
+  const sync = { issues: { enabled: false }, pull_requests: { enabled: false }, milestones: { enabled: false } };
+  const [poll] = withStore((store) => remoteSyncCheck(DOCTOR_ENV, project, store, { ...SETTINGS, sync }));
+  expect(poll!.status).toBe("ok");
+  expect(poll!.summary).toBe(`the project: ${REMOTE}: the sync setting polls no list`);
 });
