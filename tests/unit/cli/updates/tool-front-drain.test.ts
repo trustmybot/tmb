@@ -1,9 +1,9 @@
 // After an update the session's new calls run on the installed build at once, while the engine it
 // left answers the calls it already runs; a call that engine refuses for a newer record runs once
 // more on the installed build (docs/flows/1_INSTALL.md, "Hot update"). Each test runs in both
-// protocols: a host that opens with `initialize`, and one that opens with `server/discover`.
+// protocols: a host that opens with `initialize`, and one that opens with `server/discover`. The
+// engines are stand-ins; tests/integration/cli/hot-update-front.test.ts runs tmb's own.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { Database } from "bun:sqlite";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -11,13 +11,11 @@ import { PassThrough } from "node:stream";
 import { createInterface } from "node:readline";
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY } from "@modelcontextprotocol/server";
 import { runFront } from "../../../../src/cli/updates/tool-front.ts";
-import { openRecord } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const STAND_IN = path.join(import.meta.dir, "stall-engine.ts");
-const TMB_ENGINE = path.join(import.meta.dir, "meta-engine.ts");
 const OWN = "1.0.0";
 const INSTALLED = "2.0.0";
 const NEWEST = "3.0.0";
@@ -62,7 +60,7 @@ for (const protocol of ["initialize", "server/discover"] as const) {
   const standIn = (version: string) => [process.execPath, STAND_IN, version, ...(modern ? [MODERN] : [])];
 
   /** An open session on build OWN; `install(version)` puts that build in place of the installed one. */
-  async function session(ownEngine = standIn(OWN)) {
+  async function session() {
     const input = new PassThrough();
     const output = new PassThrough();
     const seen: Message[] = [];
@@ -79,7 +77,7 @@ for (const protocol of ["initialize", "server/discover"] as const) {
     };
     let exit: number | null = null;
     const front = runFront({
-      ownEngine,
+      ownEngine: standIn(OWN),
       installedEngine,
       installedVersion: () => {
         reads++;
@@ -299,28 +297,6 @@ for (const protocol of ["initialize", "server/discover"] as const) {
       await host.call(5, "echo");
       expect(host.answersTo(2)).toEqual([]);
       await host.close();
-    });
-
-    test("by tmb's own tool server is marked, so it runs again", async () => {
-      const record = openRecord();
-      try {
-        const host = await session([process.execPath, TMB_ENGINE, record.dir, OWN]);
-        expect((await host.call(2, "issue_create", { title: "before the update" })).result?.isError).toBeFalsy();
-        const db = new Database(record.path);
-        const { user_version: version } = db.query("PRAGMA user_version").get() as { user_version: number };
-        db.run(`PRAGMA user_version = ${version + 1}`);
-        db.close();
-        const refused = await host.call(3, "issue_create", { title: "no newer build yet" });
-        expect(refused.result?.isError).toBe(true);
-        expect(texts(refused)[0]).toContain("This write was refused; anything written before it stays. Call issue_create again once this session runs a tmb that reads the record");
-        // The version the installed file reports is read once before the call, and once more when it is refused.
-        let asked = 0;
-        host.installAfter(() => asked++ > 0);
-        expect(texts(await host.call(4, "issue_create", { title: "after it" }))).toEqual([INSTALLED, ranTwice(INSTALLED)]);
-        await host.close();
-      } finally {
-        record.close();
-      }
     });
   });
 }

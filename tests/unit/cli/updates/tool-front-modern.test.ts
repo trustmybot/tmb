@@ -1,20 +1,19 @@
 // A session whose host speaks MCP 2026-07-28 moves to the installed build at its next tool call
-// (docs/flows/1_INSTALL.md, "Hot update"). The engines are tmb's own tool server where a test needs
-// what it does, and quick stand-ins where only the front is judged.
+// (docs/flows/1_INSTALL.md, "Hot update"). The engines are quick stand-ins (stall-engine.ts), as only
+// the front is judged; tests/integration/cli/hot-update-front.test.ts moves a session between two of
+// tmb's own.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { createInterface } from "node:readline";
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY, SERVER_INFO_META_KEY, SUBSCRIPTION_ID_META_KEY } from "@modelcontextprotocol/server";
 import { runFront } from "../../../../src/cli/updates/tool-front.ts";
-import { openProjectStore } from "../../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-const ENGINE = path.join(import.meta.dir, "meta-engine.ts");
 const STALL_ENGINE = path.join(import.meta.dir, "stall-engine.ts");
 const OWN = "1.0.0";
 const INSTALLED = "2.0.0";
@@ -25,20 +24,18 @@ const META = {
 };
 
 let scratch: string;
-let project: string;
 let env: NodeJS.ProcessEnv;
 
 beforeEach(() => {
   scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-front-modern-")));
-  project = path.join(scratch, "project");
-  mkdirSync(project);
   env = { ...process.env, HOME: scratch, XDG_CONFIG_HOME: scratch, XDG_DATA_HOME: scratch, XDG_STATE_HOME: scratch, XDG_CACHE_HOME: scratch, TMB_NO_UPDATE: "1" };
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw opened.error;
-  opened.store.close();
 });
 
-afterEach(() => {
+/** The fronts a test opened, ended after it so none leaves an engine running, also when it failed. */
+const fronts: (() => Promise<number>)[] = [];
+
+afterEach(async () => {
+  for (const end of fronts.splice(0)) await end();
   rmSync(scratch, { recursive: true, force: true });
 });
 
@@ -50,8 +47,12 @@ type Message = {
   error?: unknown;
 };
 
+const standIn = (version: string, ...more: string[]) => [process.execPath, STALL_ENGINE, version, "2026-07-28", ...more];
+/** A stand-in that keeps a subscription open, as tmb's engine does. */
+const listening = (version: string) => standIn(version, "listens");
+
 /** A front on build OWN; `install()` puts INSTALLED in place of OWN. Every message to the host lands in `seen`. */
-function session(installedEngine = [process.execPath, ENGINE, "", INSTALLED], ownEngine = [process.execPath, ENGINE, "", OWN]) {
+function session(installedEngine = listening(INSTALLED), ownEngine = listening(OWN)) {
   const input = new PassThrough();
   const output = new PassThrough();
   const seen: Message[] = [];
@@ -71,9 +72,8 @@ function session(installedEngine = [process.execPath, ENGINE, "", INSTALLED], ow
   const versions: string[] = [];
   let installed = OWN;
   const front = runFront({
-    ownEngine: ownEngine.map((part) => (part === "" ? project : part)),
-    // The real engine takes the project before its version.
-    installedEngine: installedEngine.map((part) => (part === "" ? project : part)),
+    ownEngine,
+    installedEngine,
     installedVersion: () => installed,
     env,
     onVersion: (version) => {
@@ -103,6 +103,7 @@ function session(installedEngine = [process.execPath, ENGINE, "", INSTALLED], ow
     input.end();
     return front;
   };
+  fronts.push(end);
   /** A tool call of the older protocols: it names no protocol version. */
   const plainCall = (id: number, title: string) => {
     const answer = next((message) => message.id === id && message.method === undefined);
@@ -123,14 +124,13 @@ function session(installedEngine = [process.execPath, ENGINE, "", INSTALLED], ow
   return { seen, send, ask, listen, call, plainCall, initialize, refusedDiscover, end, failures, versions, entry, install: (version = INSTALLED) => (installed = version) };
 }
 
-const standIn = (version: string) => [process.execPath, STALL_ENGINE, version, "2026-07-28"];
-/** A session whose builds are both stand-ins, or whose installed one is `installedEngine`. */
+/** A session whose builds end each subscription as they acknowledge it, or whose installed one is `installedEngine`. */
 const standInSession = (installedEngine = standIn(INSTALLED)) => session(installedEngine, standIn(OWN));
 
 const methods = (seen: Message[], method: string) => seen.filter((message) => message.method === method);
 const text = (answer: Message) => answer.result!.content!.map((part) => part.text).join("\n");
 
-describe("a session opened with server/discover (tmb's own engine)", () => {
+describe("a session opened with server/discover", () => {
   test("its next tool call is answered by the installed build, which it is told about", async () => {
     const { ask, call, end, install, versions, failures } = session();
     const discovered = await ask(0, "server/discover");
@@ -164,7 +164,7 @@ describe("a session opened with server/discover (tmb's own engine)", () => {
   });
 
   test("the new engine gets the subscription under the host's request id", async () => {
-    const { seen, ask, listen, call, end, install } = session([process.execPath, STALL_ENGINE, INSTALLED, "2026-07-28"]);
+    const { seen, ask, listen, call, end, install } = session(standIn(INSTALLED));
     await ask(0, "server/discover");
     await listen(1, { toolsListChanged: true });
     install();

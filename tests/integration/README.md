@@ -46,3 +46,4 @@ The real engine process through a real entry point: the tool server, the command
 | Test | What it proves |
 |---|---|
 | [cli/help.test.ts](cli/help.test.ts) | `--help` and `help` print the grouped help on stdout and exit 0; `tmb` alone prints it on stderr and exits 2; the commands only a host or git calls appear only with `--all`; every command and sub-command answers `--help` with its own detail; an unknown command, also one level down, prints the tip and one usage line on stderr and exits 2; an unknown flag exits 2; piped output has no colour codes. |
+| [cli/hot-update-front.test.ts](cli/hot-update-front.test.ts) | The front of a running session with tmb's own tool server as its engines: a call's `_meta` records it under the host's session, the session moves to another build with its subscription at its next tool call, and a call refused for a newer record runs once more. |

@@ -706,15 +706,7 @@
       "severity": "error",
       "from": {
         "path": "^tests/unit/cli/",
-        "pathNot": [
-          "tests/unit/cli/update-compressed.test.ts",
-          "tests/unit/cli/update-pin.test.ts",
-          "tests/unit/cli/update-stages.test.ts",
-          "tests/unit/cli/updates/meta-engine.ts",
-          "tests/unit/cli/updates/tool-front-meta.test.ts",
-          "tests/unit/cli/updates/tool-front-modern.test.ts",
-          "tests/unit/cli/updates/tool-front-wait.test.ts"
-        ]
+        "pathNot": []
       },
       "to": {
         "path": "^src/",

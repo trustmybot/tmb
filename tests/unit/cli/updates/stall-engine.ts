@@ -5,16 +5,19 @@
 // - `refuse` is refused after `ms` as one a newer record stopped, unless this build is `reads`;
 //   with `mark: false` the refusal carries no rerun mark;
 // - `ask` asks the host for input under the id 1, and is answered with what the host said;
+// - `meta` is answered with the call's `_meta` as it came, in JSON;
 // - `issue_create` with a blank `title` is refused, as tmb's own is;
 // - `big` is answered with its version and `size` more characters;
 // - `die` ends the engine after `ms`, unanswered.
 // `slow`, `refuse` and `die` with a `gate` wait until that file exists instead of `ms`.
 // It says which cancels it hears in a `notifications/message`, and appends its version to the file
 // STALL_ENGINE_LOG names once its input closes. It answers `server/discover` only when argv[3]
-// names the protocol version it offers, and refuses any other request as an unknown method.
+// names the protocol version it offers, unless the request names a newer one, and refuses any other
+// request as an unknown method. A tool call that names its protocol version is answered with the
+// engine's name and version in the result's `_meta`, as tmb's engine answers one.
 // Offering a protocol version, it also ends a `subscriptions/listen` right after acknowledging it,
-// which shows the host under which id it was opened; with STALL_ENGINE_LISTENS=1 it keeps it open
-// until its input closes, as tmb's engine does. With STALL_ENGINE_LINGERS it ends that many
+// which shows the host under which id it was opened; with STALL_ENGINE_LISTENS=1, or `listens` as
+// argv[4], it keeps it open until its input closes, as tmb's engine does. With STALL_ENGINE_LINGERS it ends that many
 // milliseconds after its input closes, and the file STALL_ENGINE_CLOSING names gets its version at once.
 import { appendFileSync, existsSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -24,15 +27,20 @@ import { createInterface } from "node:readline";
 const RERUN_KEY = "trustmybot/rerun";
 
 const version = process.argv[2];
-if (version === undefined) throw new Error("usage: stall-engine.ts <version> [protocol version]");
+if (version === undefined) throw new Error("usage: stall-engine.ts <version> [protocol version [listens]]");
 
 const protocol = process.argv[3];
+const listens = process.argv[4] === "listens" || process.env.STALL_ENGINE_LISTENS === "1";
 
 type Arguments = { title?: string; ms?: number; gate?: string; size?: number; reads?: string; mark?: boolean };
-type Incoming = { id?: string | number; method?: string; result?: unknown; params?: { name?: string; arguments?: Arguments; protocolVersion?: string; requestId?: unknown } };
+type Incoming = { id?: string | number; method?: string; result?: unknown; params?: { name?: string; arguments?: Arguments; protocolVersion?: string; requestId?: unknown; _meta?: Record<string, unknown> } };
 
 const send = (message: Record<string, unknown>) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
-const say = (id: string | number, text: string, rest: Record<string, unknown> = {}) => send({ id, result: { content: [{ type: "text", text }], ...rest } });
+const serverInfo = { "io.modelcontextprotocol/serverInfo": { name: "tmb", version } };
+/** The calls that named their protocol version. */
+const described = new Set<string | number>();
+const say = (id: string | number, text: string, rest: { isError?: boolean; _meta?: Record<string, unknown> } = {}) =>
+  send({ id, result: { content: [{ type: "text", text }], ...rest, ...(described.has(id) ? { _meta: { ...rest._meta, ...serverInfo } } : {}) } });
 const endListen = (id: string | number) => send({ id, result: { resultType: "complete", _meta: { "stand-in": version } } });
 const listening: (string | number)[] = [];
 /** The call waiting for the host's answer to this engine's own request. */
@@ -64,15 +72,18 @@ lines.on("line", (line) => {
     if (asking !== null && message.id === 1) say(asking, `${version} was told ${JSON.stringify(message.result)}`);
   } else if (message.method === "initialize") {
     send({ id: message.id, result: { protocolVersion: message.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "tmb", version } } });
-  } else if (message.method === "server/discover" && protocol !== undefined) {
-    send({ id: message.id, result: { supportedVersions: [protocol], capabilities: { tools: {} }, _meta: { "io.modelcontextprotocol/serverInfo": { name: "tmb", version } } } });
+  } else if (message.method === "server/discover" && protocol !== undefined && !(String(message.params?._meta?.["io.modelcontextprotocol/protocolVersion"]) > protocol)) {
+    send({ id: message.id, result: { supportedVersions: [protocol], capabilities: { tools: {} }, _meta: serverInfo } });
   } else if (message.method === "subscriptions/listen" && protocol !== undefined) {
     send({ method: "notifications/subscriptions/acknowledged", params: { notifications: {}, _meta: { "io.modelcontextprotocol/subscriptionId": message.id } } });
-    if (process.env.STALL_ENGINE_LISTENS === "1") listening.push(message.id);
+    if (listens) listening.push(message.id);
     else endListen(message.id);
   } else if (message.method !== "tools/call") {
     send({ id: message.id, error: { code: -32601, message: "Method not found" } });
+  } else if (message.params?.name === "meta") {
+    say(message.id, JSON.stringify(message.params._meta));
   } else {
+    if (message.params?._meta?.["io.modelcontextprotocol/protocolVersion"] !== undefined) described.add(message.id);
     void call(message.id, message.params?.name, message.params?.arguments ?? {});
   }
 });
