@@ -183,7 +183,7 @@ describe("a mirrored issue", () => {
 
   test("shows no Edit on such a field and says it is changed on GitHub, with the link", async () => {
     const [view] = await page(ids.mirroredIssueId, [{ wait: "Participants" }]);
-    for (const field of ["Assignees", "Labels", "Type", "Priority"]) expect(view!.sections[field]).toBe(`${field}NoneChanged on GitHub, at o/r#7`);
+    for (const field of ["Assignees", "Labels", "Type", "Priority"]) expect(view!.sections[field]).toBe(`${field}NoneChange this on GitHub, at o/r#7`);
     expect(view!.links["o/r#7"]).toBe(SEED.mirroredUrl);
   });
 });

@@ -43,7 +43,7 @@ export function ChangedOnGitHub({ row }: { row: Row }) {
   const url = remoteUrl(row);
   return (
     <p data-changed-on-remote className="mt-2 text-fg-muted">
-      Changed on GitHub{url !== null && <>, at <OnRemote url={url} /></>}
+      Change this on GitHub{url !== null && <>, at <OnRemote url={url} /></>}
     </p>
   );
 }
