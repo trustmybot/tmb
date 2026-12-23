@@ -5,7 +5,7 @@ import type { Database } from "bun:sqlite";
 import { cpSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { EXTRACTOR_VERSION, graphDbPath, openGraphDb, openProjectStore, projectDbPath, type Store, writeSetting } from "../../src/engine/index.ts";
+import { EXTRACTOR_VERSION, graphDbPath, openGraphDb, openProjectStore, projectDbPath, readSettings, type Settings, type Store, writeSetting } from "../../src/engine/index.ts";
 
 type SettingName = Parameters<typeof writeSetting>[2];
 
@@ -17,6 +17,8 @@ export type TestRecord = {
   store: Store;
   /** Stores a setting as the Human does. */
   set(name: SettingName, value: unknown): void;
+  /** Every setting as the engine reads it. */
+  settings(): Settings;
   /** Where the code graph of `repo`, or of the project's one repo, is kept. */
   graphFile(repo?: string): string;
   /** That graph open for hand-made rows, made empty when it is not there; the caller closes it. */
@@ -60,6 +62,7 @@ export function openRecord(settings: Partial<Record<SettingName, unknown>> = {},
     path: projectDbPath(dir),
     store,
     set,
+    settings: () => readSettings(store),
     graphFile: (repo) => graphDbPath(dir, repo),
     openGraph: (repo) => openGraphDb(dir, repo),
     builtAt: (commit, repo) => {

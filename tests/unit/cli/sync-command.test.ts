@@ -5,10 +5,9 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { SyncCommand, type SyncCommandOptions } from "../../../src/cli/commands/sync.ts";
 import { UnknownActionError, UsageError } from "../../../src/cli/program/command.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
-import { writeSetting } from "../../../src/engine/index.ts";
-import { type Ask, type GhListen, LISTENER_ROW } from "../../../src/syncer/index.ts";
+import type { Ask, GhListen } from "../../../src/syncer/index.ts";
 import { openSplitSession, price, priceFetch } from "../../lib/prices.ts";
-import { dir, everyList, nothingChanged, recordedAsk, REMOTE, setUpEachTest, withStore } from "../syncer/sync-fixtures.ts";
+import { dir, everyList, nothingChanged, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "../syncer/sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -63,7 +62,7 @@ describe("tmb sync", () => {
   });
 
   test("issue sync off says why and exits 0", async () => {
-    withStore((store) => writeSetting(store, { kind: "human" }, "issue_sync", "off"));
+    set("issue_sync", "off");
     const asked = recordedAsk(everyList());
     const { code, lines } = await sync({ askFor: () => asked.ask });
     expect(code).toBe(0);
@@ -136,11 +135,11 @@ describe("tmb sync listen", () => {
     expect(code).toBe(0);
     // No row names it, as when startListener did not spawn it: it ends at its first check.
     expect(lines).toEqual(["listener 1@test started", "listener ended (claim): its claim was cleared"]);
-    withStore((store) => expect(store.mirror.syncRows(REMOTE).find((row) => row.list === LISTENER_ROW)).toBeUndefined());
+    withStore((store) => expect(store.mirror.syncRows(REMOTE)).toEqual([]));
   });
 
   test("does nothing while issue sync is off", async () => {
-    withStore((store) => writeSetting(store, { kind: "human" }, "issue_sync", "off"));
+    set("issue_sync", "off");
     const { code, lines } = await sync({ listener: { gh: noGh, every: tickAtOnce } }, ["listen"]);
     expect(code).toBe(0);
     expect(lines).toEqual(["listener ended (off): issue sync is off"]);

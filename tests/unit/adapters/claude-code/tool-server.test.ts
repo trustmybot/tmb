@@ -241,3 +241,13 @@ describe("a workspace folder in no git work tree", () => {
     expect(existsSync(mcpFile())).toBe(false);
   });
 });
+
+describe("the wired command read from .mcp.json", () => {
+  test("no entry, a file that cannot be read, or an entry with no program wires nothing", () => {
+    expect(adapter.wiredCommand(project)).toBeNull();
+    writeFileSync(mcpFile(), "{ not json");
+    expect(adapter.wiredCommand(project)).toBeNull();
+    writeFileSync(mcpFile(), JSON.stringify({ mcpServers: { tmb: { args: ["mcp"] } } }));
+    expect(adapter.wiredCommand(project)).toBeNull();
+  });
+});

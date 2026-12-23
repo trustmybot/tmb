@@ -5,12 +5,12 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { openProjectStore, writeSetting } from "../../../src/engine/index.ts";
-import { openView } from "../../../src/engine/workspace/fresh.ts";
+import { IndexCommand } from "../../../src/cli/commands/index-code.ts";
 import { restoreEnv, setEnv } from "../../lib/env.ts";
 import { git } from "../../lib/git.ts";
 import { machineWithoutTools } from "../../lib/no-tools.ts";
 import { commitFiles, RECORD_IGNORE } from "../../lib/project.ts";
+import { openRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -26,11 +26,8 @@ beforeEach(async () => {
   mkdirSync(project);
   git(project, "init", "-q", "-b", "main");
   commitFiles(project, { ".gitignore": RECORD_IGNORE, "main.ts": "export function hello() {}\n" });
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw opened.error;
-  writeSetting(opened.store, { kind: "human" }, "base_branch", "main");
-  (await openView(project, opened.store)).db.close();
-  opened.store.close();
+  openRecord({ base_branch: "main" }, project).close();
+  expect(await new IndexCommand({ output: { out: () => {}, err: () => {} }, cwd: () => project }).run([])).toBe(0);
   // Installs on, as on a user's machine; the engine's build is a stand-in, so nothing is downloaded.
   writeFileSync(path.join(state, "tools.json"), "{}");
   setEnv("TMB_NO_UPDATE", "0");

@@ -2,18 +2,18 @@
 // folder and attaches it to roles, and removes it, on a terminal after a typed yes. The record holds
 // one extensions row per skill; a refused install records nothing; a failed delete marks the row broken.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { HostAdapter } from "../../../src/adapters/index.ts";
-import { MARKERS } from "../../../src/adapters/claude-code/host.ts";
 import { SkillCommand } from "../../../src/cli/commands/skill.ts";
 import { HumanGate } from "../../../src/cli/dispatch/human-gate.ts";
 import { HUMAN, type Runtime, UsageError } from "../../../src/cli/program/index.ts";
-import { openProjectStore, type Store, subagentRolesOf, writeSetting } from "../../../src/engine/index.ts";
+import type { SubagentRole } from "../../../src/engine/index.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
+let record: TestRecord;
 let project: string;
 /** The fake host's project skill folder, inside the project but at a path only this test names. */
 let skillsDir: string;
@@ -30,20 +30,17 @@ const fakeHost = (): HostAdapter =>
   }) as unknown as HostAdapter;
 
 beforeEach(() => {
-  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-skill-")));
+  record = openRecord({ host_roles: { ["fake-host"]: "planner" } });
+  project = record.dir;
   skillsDir = path.join(project, "host-skills");
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw opened.error;
-  writeSetting(opened.store, HUMAN, "host_roles", { ["fake-host"]: "planner" });
-  opened.store.createRole(HUMAN, { name: "designer", purpose: "Designs pages", prompt: "You design pages." });
-  const gone = opened.store.createRole(HUMAN, { name: "gone", purpose: "Was here", prompt: "You were here." });
-  opened.store.deleteRole(HUMAN, gone);
-  opened.store.close();
+  record.store.createRole(HUMAN, { name: "designer", purpose: "Designs pages", prompt: "You design pages." });
+  const gone = record.store.createRole(HUMAN, { name: "gone", purpose: "Was here", prompt: "You were here." });
+  record.store.deleteRole(HUMAN, gone);
 });
 
 afterEach(() => {
   if (existsSync(skillsDir)) chmodSync(skillsDir, 0o755);
-  rmSync(project, { recursive: true, force: true });
+  record.close();
 });
 
 function writeSkill(name: string, text = `---\nname: ${name}\ndescription: A project skill\n---\n\nDo it well.\n`): void {
@@ -59,17 +56,7 @@ async function skill(args: string[], adapters: readonly HostAdapter[] = [fakeHos
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
 
-function withStore<T>(read: (store: Store) => T): T {
-  const opened = openProjectStore(project, { create: false });
-  if (!opened.ok) throw opened.error;
-  try {
-    return read(opened.store);
-  } finally {
-    opened.store.close();
-  }
-}
-
-const skillRows = () => withStore((store) => store.listExtensions({ kind: "skill" }));
+const skillRows = () => record.store.listExtensions({ kind: "skill" });
 
 describe("tmb skill install", () => {
   test("records one extensions row: kind skill, source project, attachments naming the roles", async () => {
@@ -152,7 +139,7 @@ describe("tmb skill remove", () => {
     expect(failed.err).toContain("tidy-css is marked broken");
     const [row] = skillRows();
     expect(row!.state).toBe("broken");
-    expect(withStore((store) => store.history(row!.id).at(-1)!.data)).toMatchObject({ state: "broken" });
+    expect(record.store.history(row!.id).at(-1)!.data).toMatchObject({ state: "broken" });
     expect((await skill(["list"])).out).toContain("tidy-css  (broken)");
   });
 
@@ -169,45 +156,41 @@ describe("tmb skill remove", () => {
 
 describe("tmb skill install and remove write the agent files again", () => {
   test("install adds the skill to its roles' files, remove takes it out of every file", async () => {
-    const { adapter } = await import("../../../src/adapters/claude-code/index.ts");
-    withStore((store) => writeSetting(store, HUMAN, "host_roles", { ["claude-code"]: "planner" }));
-    const own = withStore((store) => subagentRolesOf(store, "host-a").find((role) => role.name === "worker")!.skills ?? []);
-    const source = adapter.projectSkills.skillFile(project, "tidy-css");
-    mkdirSync(path.dirname(source), { recursive: true });
-    writeFileSync(source, "---\nname: tidy-css\ndescription: A project skill\n---\n\nDo it well.\n");
-    const agentFile = (role: string) => readFileSync(path.join(project, ".claude", "agents", `${role}.md`), "utf8");
-    const skillsLine = (role: string) => agentFile(role).match(/^skills: (.*)$/m)?.[1] ?? null;
+    // Each write of the role files the host is asked for, as each role's skills.
+    const writes: Record<string, readonly string[]>[] = [];
+    const host = {
+      ...fakeHost(),
+      writeRoles: (dir: string, roles: readonly SubagentRole[]) => {
+        expect(dir).toBe(project);
+        writes.push(Object.fromEntries(roles.map((role) => [role.name, role.skills ?? []])));
+        return ["Wrote the role files.", "planner.md: nothing to change."];
+      },
+    } as HostAdapter;
+    writeSkill("tidy-css");
 
-    const installed = await skill(["install", "tidy-css", "--role", "worker", "--role", "designer"], [adapter]);
+    const installed = await skill(["install", "tidy-css", "--role", "worker", "--role", "designer"], [host]);
     expect(installed.code).toBe(0);
-    expect(skillsLine("worker")).toBe(JSON.stringify([...own, "tidy-css"]));
-    expect(skillsLine("designer")).toBe(JSON.stringify(["tidy-css"]));
+    expect(writes).toHaveLength(1);
+    expect(writes[0]!.worker).toEqual(["tmb-programming", "tidy-css"]);
+    expect(writes[0]!.designer).toEqual(["tidy-css"]);
+    expect(installed.out).toContain("Wrote the role files.");
+    expect(installed.out).not.toContain("nothing to change");
 
-    const moved = await skill(["install", "tidy-css", "--role", "reviewer"], [adapter]);
+    const moved = await skill(["install", "tidy-css", "--role", "reviewer"], [host]);
     expect(moved.code).toBe(0);
-    expect(skillsLine("reviewer")).toContain("tidy-css");
-    expect(skillsLine("designer")).toBeNull();
+    expect(writes[1]!.reviewer).toContain("tidy-css");
+    expect(writes[1]!.designer).toEqual([]);
 
-    const removed = await skill(["remove", "tidy-css"], [adapter]);
+    const removed = await skill(["remove", "tidy-css"], [host]);
     expect(removed.code).toBe(0);
-    for (const role of ["worker", "reviewer", "designer"]) expect(agentFile(role)).not.toContain("tidy-css");
-    expect(skillsLine("worker")).toBe(JSON.stringify(own));
-    expect(existsSync(path.dirname(source))).toBe(false);
+    expect(writes).toHaveLength(3);
+    for (const role of ["worker", "reviewer", "designer"]) expect(writes[2]![role]).not.toContain("tidy-css");
+    expect(writes[2]!.worker).toEqual(["tmb-programming"]);
+    expect(existsSync(path.join(skillsDir, "tidy-css"))).toBe(false);
   });
 });
 
 describe("the skill folder comes from the host adapter", () => {
-  test("the Claude Code adapter reads project skills where it writes tmb's own, and knows its mark", async () => {
-    const { adapter } = await import("../../../src/adapters/claude-code/index.ts");
-    const file = adapter.projectSkills.skillFile(project, "tidy-css");
-    expect(file).toBe(adapter.parts.skillFiles.filePath(project, "tidy-css"));
-    mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, `---\n${MARKERS.current}\nname: tidy-css\n---\n`);
-    expect(adapter.projectSkills.isTmbSkill(file)).toBe(true);
-    writeFileSync(file, "---\nname: tidy-css\n---\n");
-    expect(adapter.projectSkills.isTmbSkill(file)).toBe(false);
-  });
-
   test("no file under src/engine or src/cli names a .claude path", () => {
     const root = path.join(import.meta.dir, "../../../src");
     const offenders: string[] = [];

@@ -7,20 +7,17 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { TOOLS, type ToolName } from "@trustmybot/code-graph/mcp";
 import { GraphCommand } from "../../../src/cli/commands/index.ts";
-import { graphDbPath, indexProject, openProjectStore, writeSetting } from "../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../src/engine/record/index.ts";
-import { featureStart, graphAreaUpsert, issueCreate, taskStart } from "../../../src/engine/tools/handlers/index.ts";
+import { IndexCommand } from "../../../src/cli/commands/index-code.ts";
 import { actionUsage, UsageError } from "../../../src/cli/program/index.ts";
 import { git } from "../../lib/git.ts";
+import { declareArea, startFeatureTask } from "../../lib/planned-work.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-const HUMAN: Actor = { kind: "human" };
-const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };
-
 let project: string;
-let store: Store;
+let record: TestRecord;
 
 function commit(dir: string, files: Record<string, string>, message = "change"): string {
   for (const [file, text] of Object.entries(files)) {
@@ -31,8 +28,6 @@ function commit(dir: string, files: Record<string, string>, message = "change"):
   git(dir, "commit", "-q", "-m", message);
   return git(dir, "rev-parse", "HEAD");
 }
-
-const context = () => ({ projectDir: project });
 
 async function graph(...args: string[]): Promise<{ code: number; out: string; err: string }> {
   const out: string[] = [];
@@ -61,18 +56,13 @@ beforeEach(async () => {
     "src/legacy.ts": "export function cartTotalOld(items: number[]): number {\n  return items.length;\n}\n",
     "tests/cart.test.ts": 'import { cartTotal } from "../src/cart";\n\nexport function testCart(): void {\n  cartTotal([1]);\n}\n',
   });
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw opened.error;
-  store = opened.store;
-  writeSetting(store, HUMAN, "base_branch", "main");
-  writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
-  writeSetting(store, HUMAN, "checks", ["true"]);
-  await graphAreaUpsert(store, PLANNER, { name: "pricing", purpose: "Prices and discounts.", include: ["src/pricing/**"] }, context());
-  await graphAreaUpsert(store, PLANNER, { name: "cart", purpose: "The cart.", include: ["src/cart.ts", "src/checkout.ts"] }, context());
+  record = openRecord({ base_branch: "main", branching_strategy: "feature-branch", checks: ["true"] }, project);
+  await declareArea(record, { name: "pricing", purpose: "Prices and discounts.", include: ["src/pricing/**"] });
+  await declareArea(record, { name: "cart", purpose: "The cart.", include: ["src/cart.ts", "src/checkout.ts"] });
 });
 
 afterEach(() => {
-  store.close();
+  record.close();
   rmSync(project, { recursive: true, force: true });
 });
 
@@ -143,15 +133,8 @@ describe("each new action calls the code-graph tool of the same name", () => {
 
 describe("--task, --feature and --repo read that view", () => {
   test("a task's commit and a feature branch's tip are read, and --repo reaches the tool", async () => {
-    const issueId = issueCreate(store, HUMAN, { title: "Taxes" }).id;
-    featureStart(store, HUMAN, { name: "feat/tax", area: "cart" }, context());
-    const task = taskStart(
-      store,
-      PLANNER,
-      { issue_id: issueId, kind: "code", intent: "Add tax\n\nAdd a tax step.", files: ["src"], criteria: ["SC1: tax is added"], feature: "feat/tax" },
-      context(),
-    );
-    commit(task.worktree!, { "src/tax.ts": 'import { checkout } from "./checkout";\n\nexport function taxedCheckout(items: number[]): string {\n  return checkout(items);\n}\n' }, "tax");
+    const task = startFeatureTask(record, "feat/tax", "cart");
+    commit(task.worktree, { "src/tax.ts": 'import { checkout } from "./checkout";\n\nexport function taxedCheckout(items: number[]): string {\n  return checkout(items);\n}\n' }, "tax");
 
     const onBase = await json("path", "taxedCheckout", "applyDiscount");
     expect(onBase.misses).toBeDefined();
@@ -271,8 +254,8 @@ describe("usage", () => {
 
 // A graph that cannot be used: the command prints the line a lookup is refused with.
 test("the graph commands print the lookups' line for a graph that cannot be built", async () => {
-  await indexProject(project, store, { rebuild: false });
-  const file = graphDbPath(project);
+  expect(await new IndexCommand({ output: { out: () => {}, err: () => {} }, cwd: () => project }).run([])).toBe(0);
+  const file = record.graphFile();
   rmSync(`${file}-wal`, { force: true });
   rmSync(`${file}-shm`, { force: true });
   writeFileSync(file, "not a database at all ".repeat(200));
