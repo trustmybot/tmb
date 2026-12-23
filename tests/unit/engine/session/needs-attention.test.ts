@@ -118,6 +118,13 @@ describe("each cause", () => {
     expect(openWork(store, OPEN_WORK_MAX)).toContain(`- ${issueId} With outcomes: outcomes_unmet (the work is merged but required outcomes are unmet) at ${revision.slice(0, 12)}; issue_update`);
   });
 
+  test("an issue with merged work and no required outcome listed is one outcomes_missing entry", () => {
+    const none = mergedIssue("Just a body.");
+    const empty = mergedIssue("## Required outcomes\n");
+    expect(causes()).toEqual([none, empty].sort().map((id) => [id, "outcomes_missing", store.history(id).at(-1)!.id]));
+    expect(openWork(store, OPEN_WORK_MAX)).toContain(`- ${none} With outcomes: outcomes_missing (the work is merged but no required outcomes are listed) at ${store.history(none).at(-1)!.id.slice(0, 12)}; issue_update to list the required outcomes and tick each with its evidence, or close the issue by hand`);
+  });
+
   test("an issue whose work is not merged yet, or whose outcomes are all met, is no entry", () => {
     const pending = store.createIssue(PLANNER, { title: "Pending", body: "## Required outcomes\n\n- [ ] owed\n" });
     store.appendTask(PLANNER, { issueId: pending, title: "work", state: "in_progress" });

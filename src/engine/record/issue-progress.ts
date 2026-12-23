@@ -2,7 +2,7 @@
 // work is merged, kept apart from its product outcomes, the items of its Required outcomes section.
 // A finished task count is never acceptance: with no section, acceptance is the Human's. Reads only.
 import { issueWorkDone } from "./issue-work.ts";
-import { requiredOutcomes } from "./required-outcomes.ts";
+import { outcomeState, requiredOutcomes } from "./required-outcomes.ts";
 import type { Store } from "./store.ts";
 import { ABANDONED, APPROVED, DONE, IN_PROGRESS } from "./values.ts";
 
@@ -58,7 +58,7 @@ function deliveryOf(store: Store, issueId: string): IssueDelivery {
 }
 
 function acceptanceOf(outcomes: IssueOutcome[] | null, merged: boolean): string {
-  if (outcomes === null) return NO_OUTCOMES;
+  if (outcomes === null || outcomes.length === 0) return NO_OUTCOMES;
   const open = outcomes.filter((each) => each.status === "unmet" || each.status === "blocked").length;
   const blocked = outcomes.filter((each) => each.status === "blocked").length;
   if (open === 0) return outcomes.some((each) => each.status === "met") ? "every required outcome is marked met in the issue body" : "every required outcome is marked removed in the issue body";
@@ -66,7 +66,7 @@ function acceptanceOf(outcomes: IssueOutcome[] | null, merged: boolean): string 
   return merged ? `the work is merged, but ${unmet}, so the issue is not accepted` : `${unmet}, so the issue is not accepted`;
 }
 
-function nextActionOf(state: string, delivery: IssueDelivery, outcomes: IssueOutcome[] | null): string {
+function nextActionOf(state: string, delivery: IssueDelivery, outcomes: IssueOutcome[] | null, noneListed: boolean): string {
   if (state !== "open") return "nothing: the issue is closed";
   const { tasks, merged } = delivery;
   if (tasks.inProgress > 0) return `finish ${plural(tasks.inProgress, "task")} in progress`;
@@ -75,7 +75,7 @@ function nextActionOf(state: string, delivery: IssueDelivery, outcomes: IssueOut
   if (tasks.approved > 0) return `merge ${plural(tasks.approved, "approved task")}`;
   if (tasks.done === 0) return "plan and start a task for it";
   if (!merged) return "merge the finished work into the base branch";
-  if (outcomes === null) return "the Human accepts the work or not, then the issue is closed";
+  if (outcomes === null || noneListed) return "list its required outcomes and tick each with its evidence, or close the issue by hand";
   const blocked = outcomes.filter((each) => each.status === "blocked").length;
   const unmet = outcomes.filter((each) => each.status === "unmet").length;
   if (unmet > 0) return `check the evidence for ${unmet === 1 ? "the" : "each of the"} ${plural(unmet, "unmet outcome")}, then ${SETTLE}, then close the issue`;
@@ -104,6 +104,6 @@ export function issueProgress(store: Store, issueId: string): IssueProgress | nu
     outcomesRecorded: outcomes === null ? null : OUTCOMES_RECORDED,
     ambiguity,
     acceptance: acceptanceOf(outcomes, delivery.merged),
-    nextAction: nextActionOf(issue.state, delivery, outcomes),
+    nextAction: nextActionOf(issue.state, delivery, outcomes, outcomeState(issue.body).state === "none_listed"),
   };
 }

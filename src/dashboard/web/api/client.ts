@@ -23,7 +23,7 @@ export interface AttentionEntry {
   work_id: string;
   work_name: string;
   work_kind: AttentionWorkKind;
-  cause: 'task_failed' | 'review_failed' | 'review_stale' | 'outcomes_unmet';
+  cause: 'task_failed' | 'review_failed' | 'review_stale' | 'outcomes_unmet' | 'outcomes_missing';
   /** The commit sha or event id the condition rests on. */
   revision: string;
   /** The tool that resolves it. */

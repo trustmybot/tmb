@@ -5,7 +5,7 @@
 // stands in place of the old, and an entry is gone once its condition stops holding: that is its
 // resolution. A run that never ended is no cause here: whether it stalled is a judgment that rests on no
 // commit or event, so the session start tells it apart (stalled-runs.ts).
-import { APPROVED, type Feature, OPEN, type Store, issueWorkDone, requiredOutcomes } from "../record/index.ts";
+import { APPROVED, type Feature, OPEN, type Store, issueWorkDone, outcomeState } from "../record/index.ts";
 
 /** The commit a feature branch is at now, or null when it cannot be read, as open work reads it. */
 export type FeatureTipOf = (feature: Feature) => string | null;
@@ -42,7 +42,7 @@ export function memoisedTipOf(store: Store, tipOf?: FeatureTipOf, baseHeldBy?: F
   };
 }
 
-export const EXCEPTION_CAUSES = ["task_failed", "review_failed", "review_stale", "outcomes_unmet"] as const;
+export const EXCEPTION_CAUSES = ["task_failed", "review_failed", "review_stale", "outcomes_unmet", "outcomes_missing"] as const;
 export type ExceptionCause = (typeof EXCEPTION_CAUSES)[number];
 
 export type PendingException = {
@@ -64,6 +64,7 @@ const RESOLVED_BY: Record<ExceptionCause, string> = {
   review_failed: "task_start for the fix, then feature_review",
   review_stale: "feature_review at the new tip",
   outcomes_unmet: "issue_update to tick or strike out each outcome, or task_start for the work left",
+  outcomes_missing: "issue_update to list the required outcomes and tick each with its evidence, or close the issue by hand",
 };
 
 const DESCRIBED: Record<ExceptionCause, string> = {
@@ -71,11 +72,12 @@ const DESCRIBED: Record<ExceptionCause, string> = {
   review_failed: "the newest review at the tip failed",
   review_stale: "a passing review no longer covers the moved tip",
   outcomes_unmet: "the work is merged but required outcomes are unmet",
+  outcomes_missing: "the work is merged but no required outcomes are listed",
 };
 
 /** Every exception the record holds now, one per work, cause and revision, ordered by work id then cause; reads only. */
 export function pendingExceptions(store: Store, tips: FeatureTips = memoisedTipOf(store)): PendingException[] {
-  const found = [...failedTasks(store), ...featureReviews(store, tips), ...unmetOutcomes(store)];
+  const found = [...failedTasks(store), ...featureReviews(store, tips), ...openOutcomes(store)];
   const unique = new Map(found.map((entry) => [`${entry.workId}\u0000${entry.cause}\u0000${entry.revision}`, entry]));
   return [...unique.values()].sort((a, b) => (a.workId === b.workId ? EXCEPTION_CAUSES.indexOf(a.cause) - EXCEPTION_CAUSES.indexOf(b.cause) : a.workId < b.workId ? -1 : 1));
 }
@@ -117,11 +119,15 @@ function featureReviews(store: Store, tips: FeatureTips): PendingException[] {
   });
 }
 
-/** Each open issue whose work is merged but whose required outcomes are not all met, at the issue's newest event. */
-function unmetOutcomes(store: Store): PendingException[] {
+/** Each open issue whose work is merged but whose required outcomes are unmet or not listed, at the issue's newest event. */
+function openOutcomes(store: Store): PendingException[] {
+  // Most issues have no task yet, and issueWorkDone reads every task: ask it only about those with one.
+  const worked = new Set(store.listTasks().map((task) => task.issueId));
   return store.listIssues({ state: "open" }).flatMap((summary) => {
-    const issue = store.getIssue(summary.id);
-    if (issue === null || (requiredOutcomes(issue.body)?.unmet.length ?? 0) === 0 || !issueWorkDone(store, issue.id)) return [];
-    return [entry(issue.id, issue.title, "outcomes_unmet", store.history(issue.id).at(-1)?.id ?? issue.id)];
+    const issue = worked.has(summary.id) ? store.getIssue(summary.id) : null;
+    if (issue === null) return [];
+    const { state } = outcomeState(issue.body);
+    if (state === "settled" || !issueWorkDone(store, issue.id)) return [];
+    return [entry(issue.id, issue.title, state === "unmet" ? "outcomes_unmet" : "outcomes_missing", store.history(issue.id).at(-1)?.id ?? issue.id)];
   });
 }

@@ -64,7 +64,7 @@ describe("tmb issue show", () => {
     mergeTaskOn(id);
     const text = await show(id);
     expect(text).toContain("Outcomes, as recorded in the issue body (not verified acceptance):\n  No required outcomes listed; acceptance is the Human's.\n");
-    expect(text).toContain("Next action: the Human accepts the work or not, then the issue is closed.");
+    expect(text).toContain("Next action: list its required outcomes and tick each with its evidence, or close the issue by hand.");
   });
 
   test("flags two Required outcomes sections as an ambiguity to fix in the body", async () => {

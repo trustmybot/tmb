@@ -5,7 +5,7 @@
 // with no remote id, is never found here and never changed; notes and decisions stay local, and
 // one an older tmb published is found by its comment's id and left as the record holds it.
 import { dirname } from "node:path";
-import { closeIssuesIfDone, moveIssues, pendingIssueClose, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, githubRepoOf, issueRemoteOf, issueRepoOf, type MirroredRow, readSettings, repoOfRow, type Settings, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
+import { closeIssuesIfDone, moveIssues, pendingIssueClose, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, githubRepoOf, issueRemoteOf, issueRepoOf, type MirroredRow, outcomeState, readSettings, repoOfRow, type Settings, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
 /**
@@ -455,7 +455,8 @@ export class Folder {
   }
 
   private issue(issue: RemoteIssue): void {
-    const fresh = this.store.mirror.findMirrored("issue", issue.remoteId) === null;
+    const before = this.store.mirror.findMirrored("issue", issue.remoteId);
+    const fresh = before === null;
     if (fresh && !this.takes("issue", issue)) {
       this.count.skipped += 1;
       return;
@@ -481,7 +482,10 @@ export class Folder {
     }, { repo_id: this.repo() }, this.details.get(issue.remoteId)?.closedBy ?? null);
     if (fresh) this.taken.push({ kind: "issue", remoteId: issue.remoteId, number: issue.number, createdAt: issue.createdAt });
     const held = this.store.mirror.findMirrored("issue", issue.remoteId);
-    if (held !== null && pendingIssueClose(this.store, held.id)) this.issuesToClose.add(held.id);
+    if (held === null) return;
+    // The edit that settles the last outcome closes the issue; one that settles nothing leaves a reopened issue open.
+    const settled = before !== null && outcomeState(String(before.body)).state !== "settled" && outcomeState(String(held.body)).state === "settled";
+    if (settled || pendingIssueClose(this.store, held.id)) this.issuesToClose.add(held.id);
   }
 
   /**
