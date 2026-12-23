@@ -2,6 +2,7 @@
 // its day and week buckets, every percentile and histogram, and Compare Periods' measures and their change,
 // computed here and nowhere else.
 import { MAX_PERIODS, periodParamNames } from "../../compare-periods.ts";
+import { isDay } from "../../engine/index.ts";
 import { type AmountTotal, type HeldAmount, taskAmountOf } from "./amounts.ts";
 
 /** The presets the Insights page offers, in days back from today, today included. */
@@ -25,14 +26,6 @@ export class PeriodError extends Error {}
 
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
-const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-
-/** Whether `text` is a real calendar day written YYYY-MM-DD. */
-export function isDay(text: string): boolean {
-  if (!DAY_PATTERN.test(text)) return false;
-  const ms = Date.parse(`${text}T00:00:00.000Z`);
-  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === text;
-}
 
 /** `day` moved `by` calendar days. */
 export function addDays(day: string, by: number): string {

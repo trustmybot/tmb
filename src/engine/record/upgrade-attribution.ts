@@ -1,4 +1,4 @@
-// Schema version 50: a mirrored issue, comment and pull request keep whose decision their remote
+// Schema version 51: a mirrored issue, comment and pull request keep whose decision their remote
 // post's last line says it is, in `decided_by`, and the planner's family in `agent_family`. Both are
 // nullable and stay NULL on older rows until the post next changes on the remote, so no row changes
 // and no event is written. Nothing here reads today's projection code or lists, so a later change to

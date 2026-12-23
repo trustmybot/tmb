@@ -1,5 +1,6 @@
 // The syncer's folding half: the remote's changes folded into the record, on made-up answers.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import type { RemoteIssueWriter } from "../../../src/engine/index.ts";
 import { Folder, UNTITLED } from "../../../src/syncer/index.ts";
 import { changes, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
@@ -136,6 +137,37 @@ describe("folding the remote into the record", () => {
       const decision = store.listComments(local)[0]!;
       expect(() => store.mirror.updateMirrored({ kind: "tmb", source: "syncer" }, "comment", decision.id, { body: "x" })).toThrow(/local/);
     });
+  });
+
+  test("a mirrored edit that settles the last outcome closes a merged issue on the remote; one that settles nothing does not", async () => {
+    const settled = "## Required outcomes\n- [x] it works";
+    const sync = async (body: string, day: number) => {
+      const next = changes();
+      next.issues[0] = { ...next.issues[0]!, body, remoteUpdatedAt: `2026-12-0${day}T00:00:00Z` };
+      const writes: unknown[] = [];
+      const writer: RemoteIssueWriter = async (_target, edit) => {
+        writes.push(edit);
+        return { ok: true, issue: { title: next.issues[0]!.title, body, state: "closed", stateReason: "completed", status: null, statusCategory: null, milestoneRemoteId: null, remoteUpdatedAt: `2026-12-0${day}T01:00:00Z` } };
+      };
+      await withStore(async (store) => {
+        const folder = new Folder(store, ".");
+        folder.fold(next);
+        await folder.closeSettledIssues(writer);
+      });
+      return writes;
+    };
+    const held = () => withStore((store) => store.mirror.findMirrored("issue", "I1")!);
+    await sync("## Required outcomes\n- [ ] it works", 1);
+    withStore((store) => {
+      const taskId = store.appendTask({ kind: "agent", role: "planner", host: "host-a" }, { issueId: held().id, title: "work", state: "in_progress" });
+      store.updateTask({ kind: "human" }, taskId, { state: "done", move: { cause: "merged", causeRef: null } });
+    });
+    expect(await sync("## Required outcomes\n- [ ] it works\n\nA note.", 2)).toEqual([]);
+    expect(await sync(settled, 3)).toEqual([{ state: "closed" }]);
+    expect(held().state).toBe("closed");
+    // Reopened on the remote, then edited without settling anything: it stays open.
+    expect(await sync(`${settled}\n\nReopened.`, 4)).toEqual([]);
+    expect(held().state).toBe("open");
   });
 
   test("a blank title still makes an issue, and a blank comment is skipped", () => {

@@ -4,9 +4,10 @@
 // feature branch is merged. Abandoned (dropped) tasks are ignored, so an issue whose tasks are all
 // abandoned stays open, and an issue with no task never closes itself. Every move that can finish
 // an issue's work calls closeIssuesIfDone: a task closing by a merge, a feature branch moving to
-// merged, and a task abandoned. An issue whose body lists a required outcome still unmet stays open
-// even when its work is merged (IP-10, record/required-outcomes.ts).
-import { type Actor, issueWorkDone, type MirroredRow, requiredOutcomes, type Store } from "../../record/index.ts";
+// merged, and a task abandoned; so does an edit of its body that settles its outcomes. Merged work
+// alone does not close it (IP-10, record/required-outcomes.ts): its body must list at least one
+// required outcome and none unmet.
+import { type Actor, issueWorkDone, type MirroredRow, outcomeState, type Store } from "../../record/index.ts";
 import { recordableStatus, type RemoteIssueWriter } from "./common.ts";
 
 export { issueWorkDone };
@@ -64,7 +65,7 @@ export function pendingIssueClose(store: Store, issueId: string): boolean {
   const evidence = closeEvidence(store, issueId);
   if (typeof recorded?.remoteUpdatedAt !== "string" || recorded.remoteUpdatedAt.trim() === "" ||
       issue === null || issue.state !== "open" || evidence === null ||
-      JSON.stringify(evidence) !== JSON.stringify(recorded?.evidence) || (requiredOutcomes(issue.body)?.unmet.length ?? 0) > 0) {
+      JSON.stringify(evidence) !== JSON.stringify(recorded?.evidence) || outcomeState(issue.body).state !== "settled") {
     clearCloseIntent(store, { kind: "tmb", source: "syncer" }, issueId);
     return false;
   }
@@ -74,8 +75,8 @@ export function pendingIssueClose(store: Store, issueId: string): boolean {
 
 /**
  * Closes each issue of `issueIds` whose work is done (issueWorkDone) and whose required outcomes
- * are none unmet, as `actor`; an issue with an unmet outcome stays open, local or mirrored, with a
- * line naming how many are unmet. A local issue
+ * are settled (outcomeState), as `actor`; an issue that lists none, or has one unmet, stays open,
+ * local or mirrored, with a line saying which. A local issue
  * closes in the record at once, before this returns. A mirrored issue closes on the remote first,
  * through `remoteIssues`, and the record then takes what the remote holds; that write is the
  * returned promise. Where no writer is reachable, as in the syncer's fold or a read of the record,
@@ -91,9 +92,10 @@ export function closeIssuesIfDone(store: Store, actor: TmbActor, issueIds: Itera
     try {
       const issue = store.getIssue(issueId);
       if (issue === null || issue.state !== "open" || !issueWorkDone(store, issueId)) continue;
-      const unmet = requiredOutcomes(issue.body)?.unmet.length ?? 0;
-      if (unmet > 0) {
-        const line = `issue ${issueId}: its work is merged but ${unmet} required ${unmet === 1 ? "outcome is" : "outcomes are"} unmet, so it stays open`;
+      const { state, unmet } = outcomeState(issue.body);
+      if (state !== "settled") {
+        const why = state === "none_listed" ? "it lists no required outcomes" : `${unmet} required ${unmet === 1 ? "outcome is" : "outcomes are"} unmet`;
+        const line = `issue ${issueId}: its work is merged but ${why}, so it stays open`;
         recordBlockedClose(store, actor, issueId, line);
         lines.push(line);
         continue;

@@ -27,6 +27,7 @@ export { type GraphAnswer } from "./graph-view.ts";
 export * from "./marks.ts";
 export * from "./onboard.ts";
 export { type PushOutcome, type PushResult } from "./fold.ts";
+export { createMilestone, editMilestone, type MilestoneChange, setMilestoneState } from "./milestones.ts";
 export * from "./operations.ts";
 export { type PinChange, type PinnedRowRepo, pinListRow, unpinListRow } from "./pins.ts";
 export * from "./reviews.ts";

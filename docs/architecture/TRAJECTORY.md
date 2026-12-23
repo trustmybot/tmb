@@ -612,7 +612,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 50` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 51` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -776,20 +776,27 @@ One row per link between two issues (trustmybot/tmb#402). Record kind `issue_lin
 
 #### `milestones`
 
-One row per milestone, made by the syncer, or by issue_create or issue_update naming a title a local issue's repo has no milestone for, with no remote. Record kind `milestone`.
+One row per milestone. The syncer makes and changes the mirrored ones. A local one, with no remote, is made by the Human on the dashboard, or by issue_create or issue_update naming a title a local issue's repo has no milestone for; the Human changes its title, description and due date, closes it and reopens it on the dashboard. Each change is one event that names who made it. Record kind `milestone`.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
 | `id` | TEXT | PK |  |
 | `title` | TEXT | NOT NULL | UNIQUE with `repo_id` |
 | `description` | TEXT | NOT NULL | Default `''` |
+| `due_on` | TEXT | nullable | CHECK the shape `YYYY-MM-DD` when set. The day it is due, under GitHub's own name for it; NULL when it has none. The upgrade to version 50 left it NULL on every row, and the next poll reads every mirrored milestone again |
 | `state` | TEXT | NOT NULL | `open` or `closed` |
 | `repo_id` | TEXT | NOT NULL | FK → `repos.id`. A milestone belongs to exactly one repo |
 | `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns) |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
 - **One repo.** A goal that spans two repos is one milestone in each.
-- **No due date.** The record holds no schedule.
+- **The due date is optional, and nothing acts on it.** It is a day, past or coming, with no time. The syncer brings in GitHub's, and a date set, moved or cleared there follows at the next poll. The Human sets, changes and clears a local milestone's.
+- **Example, due date.** A person picks January 18, 2027 on GitHub, which answers `2027-01-18T08:00:00Z`. The record holds `2027-01-18`.
+- **Edge case, the day kept.** GitHub stores the picked day as an instant, at 00:00 to 08:00 UTC in nearly every case. The syncer keeps the day that instant names in UTC and drops the time. A date some other tool set late in the day, such as `2027-01-18T23:00:00Z`, is kept as `2027-01-18` too, whatever day it is where the reader sits.
+- **Edge case, no such day.** A local due date of `2027-02-30`, a timestamp or a word is refused, naming the form, and nothing is written.
+- **Example.** The Human makes the local milestone "v1", retitles it "First release", then closes it. Its issues show the new title, since they hold its id, and stay open.
+- **Edge case.** The Human changes a milestone mirrored from a remote. The change is refused and nothing is written: it is made on the remote, and comes in with the next sync.
+- **Edge case.** A new title is one another milestone of the repo has, local, mirrored or gone from its remote. The change is refused, naming the title.
 - **Edge case.** An upgrade finds issues that name a milestone by text. It makes one row per name and repo and points each issue at it.
 - **Edge case.** The remote has a milestone with the exact title of a row with no remote in the same repo. The syncer adopts that row, filling its remote columns, so its id and its issues stay.
 
@@ -1266,13 +1273,13 @@ One row per day of the published file's exchange rates, copied with the prices. 
 | No built-in priority; only a Projects field, which tmb leaves out | `issues.priority`, the same four values, local only | The planner orders work by it. It stays in the record and is never synced |
 | Type | `issues.type` | One fact per issue, so a column. On the remote it is GitHub's issue type, not a `type/` label |
 | Labels | `issues.labels` | Free words a project chooses. The project's list of them is a setting, not in the record ([ISSUES.md](ISSUES.md#the-list-is-a-setting)) |
-| Milestone | A `milestones` row, named by `issues.milestone_id` | The syncer mirrors its state, and a misspelt name cannot make a second one |
+| Milestone | A `milestones` row, named by `issues.milestone_id` | The syncer mirrors its state and its due date, and a misspelt name cannot make a second one |
 | Relationships: parent, blocked by, duplicate | `issue_links` | The order of work depends on them |
 | Assignees | `issues.assignees` | On a shared repo the planner does not take work assigned to someone else |
 | Issue fields | `issues.fields` | A repo may require one, so tmb names the ones an issue lacks. A GitHub Enterprise Server too old to answer them leaves the column NULL |
 | Projects | Left out | A board is a view, and the dashboard is tmb's |
 | Status and its category | `issues.status`, `issues.status_category` | GitHub's words for where the issue stands, and the group it puts them in ([ISSUES.md](ISSUES.md#an-issues-status)) |
-| Effort, start and target dates as tmb's own | Left out | Effort belongs to a run, and the record holds no schedule. As issue fields they are kept in `issues.fields` like any other |
+| Effort, start and target dates as tmb's own | Left out | Effort belongs to a run, and the record schedules no issue: the one date it holds is a [milestone's due date](#milestones). As issue fields they are kept in `issues.fields` like any other |
 | "Relates to" | Left out | It changes no order of work |
 
 ### Proposed and left out
