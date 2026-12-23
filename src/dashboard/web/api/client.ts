@@ -106,7 +106,7 @@ export interface ReviewFinding {
   blocking: boolean;
 }
 
-/** A review with the reviewer's run that wrote it; `shared_with` is how many tasks a branch review covered, null for a review of the task itself. */
+/** A review with the reviewer's run that wrote it; `shared_with` is how many tasks the feature branch of a branch review has, null for a review of the task itself. */
 export type TaskReview = Row & { findings: ReviewFinding[]; run: Row | null; shared_with: number | null };
 
 /** A run's measured tokens: each kind its record holds, and their sum. */
@@ -668,12 +668,14 @@ export interface ModelGroup {
   perTask: ModelMeasures;
 }
 
-/** A vendor's or a family's part of one role's runs, with the hosts they ran on. */
+/** A vendor's or a family's part of one role's runs, and of their output tokens, null when none was measured, with the hosts they ran on. */
 export interface RunShare {
   name: string;
   slot: number;
   runs: number;
   share: number;
+  outputTokens: number | null;
+  tokenShare: number | null;
   hosts: Array<string | null>;
 }
 
@@ -741,7 +743,7 @@ export interface InsightModels extends Sampled, WithSessions {
   runs: number;
   notMeasured: number;
   notEnded: number;
-  shares: Array<{ role: string; runs: number; vendors: RunShare[]; families: RunShare[] }>;
+  shares: Array<{ role: string; runs: number; measured: number; outputTokens: number | null; vendors: RunShare[]; families: RunShare[] }>;
   models: Array<ModelGroup & { vendor: string; family: string }>;
   families: ModelGroup[];
   vendors: ModelGroup[];

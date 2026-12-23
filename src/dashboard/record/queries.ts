@@ -305,12 +305,6 @@ const CHECK_RUN_SQL = `
 SELECT c.id, c.task_id, t.title AS task_title, t.feature_id, f.name AS feature_name, c.commit_sha, c.started_at, c.ended_at, c.result, c.commands, c.created_by, c.created_at
 FROM check_runs c JOIN tasks t ON t.id = c.task_id LEFT JOIN features f ON f.id = t.feature_id`;
 
-/** The branch reviews that covered each task: those of its feature branch made after the task's first run started. */
-const COVERING_REVIEWS = `
-SELECT t.id AS task_id, t.feature_id, v.id AS review_id, v.run_id FROM tasks t
-JOIN (SELECT task_id, min(started_at) AS at FROM runs WHERE task_id IS NOT NULL GROUP BY task_id) first_run ON first_run.task_id = t.id
-JOIN reviews v ON v.feature_id = t.feature_id AND v.created_at > first_run.at`;
-
 /** The runs each task's totals add up, once each: the agent runs on it, and the runs that reviewed it or its feature branch. */
 const TASK_RUNS_SQL = `
 SELECT u.task_id, r.id, r.cost, r.usage_source, r.amount FROM (
@@ -320,11 +314,10 @@ SELECT u.task_id, r.id, r.cost, r.usage_source, r.amount FROM (
 ) u JOIN runs r ON r.id = u.run_id
 WHERE u.task_id IN (SELECT value FROM json_each(?))`;
 
-/** The reviews that name a task, and the branch reviews that covered it, each of these with how many tasks it covered. */
+/** The reviews of a task and every review of its feature branch, as TASK_RUNS_SQL counts them, each of the latter with how many tasks the branch has. */
 const TASK_REVIEW_SQL = `
-WITH covering AS (${COVERING_REVIEWS})
-SELECT v.*, (SELECT nullif(count(*), 0) FROM covering c WHERE c.review_id = v.id) AS shared_with FROM reviews v
-WHERE v.task_id = ? OR v.id IN (SELECT review_id FROM covering WHERE task_id = ?)
+SELECT v.*, (SELECT nullif(count(*), 0) FROM tasks n WHERE n.feature_id = v.feature_id) AS shared_with FROM reviews v
+WHERE v.task_id = ?1 OR v.feature_id = (SELECT feature_id FROM tasks WHERE id = ?1)
 ORDER BY v.id`;
 
 /** A run's or a day's token counts, summed over its models; never money (trustmybot/tmb#133). */
@@ -452,11 +445,13 @@ const sessionSeries = (role: string, model: string) => `main:${role}:${model}`;
 /** Every stop cause's slot: the causes are a closed list, so it holds for any record. */
 const STOP_CAUSE_SLOTS = slotsOf(STOP_CAUSES);
 
-/** Every session with each of its usage readings, a row per reading, or one with none. */
+/** The sessions that started or were read between two times, each with all its usage readings, a row per reading, or one with none. */
 const SESSION_USAGE_SQL = `
 SELECT s.id, s.host, s.role, s.started_at, s.cost, s.amount, e.at, json_extract(e.data, '$.usage_delta') AS delta
 FROM sessions s LEFT JOIN events e ON e.record_kind = 'session' AND e.record_id = s.id
   AND json_type(e.data, '$.usage_delta') = 'array'
+WHERE (s.started_at >= ?1 AND s.started_at < ?2)
+  OR s.id IN (SELECT record_id FROM events WHERE record_kind = 'session' AND at >= ?1 AND at < ?2 AND json_type(data, '$.usage_delta') = 'array')
 ORDER BY s.id, e.id`;
 
 /** A main session as the token figures count it: what it used on each of a period's days, nothing when it was not measured, and its amount on those days. */
@@ -1174,7 +1169,7 @@ export class RecordQueries {
       task: this.withTotals([taskRow(task)])[0],
       check_runs: this.all(`${CHECK_RUN_SQL} WHERE c.task_id = ? ORDER BY c.id DESC`, id).map(checkRow),
       runs: this.withAmounts(this.all(`${RUN_SQL} WHERE r.task_id = ? ORDER BY r.id DESC`, id).map(runRow)),
-      reviews: this.all(TASK_REVIEW_SQL, id, id).map((r) => ({ ...shape(r, { findings: [] }), run: this.runById(r.run_id) })),
+      reviews: this.all(TASK_REVIEW_SQL, id).map((r) => ({ ...shape(r, { findings: [] }), run: this.runById(r.run_id) })),
       failed_checks: checks.filter((check) => names(check.may_come_from)),
       fixes: checks.filter((check) => names(check.fixed_by)),
     };
@@ -1361,7 +1356,7 @@ export class RecordQueries {
   private sessionsInWindow(window: InsightWindow, repo: string | undefined): SessionUsage[] {
     const { filters } = window;
     if (repo !== undefined || filters.effort.length > 0) return [];
-    const rows = this.db.query(SESSION_USAGE_SQL).all() as Row[];
+    const rows = this.all(SESSION_USAGE_SQL, window.since, window.until);
     const recorded = new Map<string, { host: string; role: string; startedAt: string; cost: ModelUsage[] | null; amount: Amount | null; readings: Array<{ at: string; cost: ModelUsage[] }> }>();
     for (const row of rows) {
       const id = String(row.id);

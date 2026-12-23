@@ -49,7 +49,7 @@ function sources(file: string): string[] {
 }
 
 const LABEL_CONSTANT = /(?:^|_)LABEL$/;
-const LABEL_KEYS = new Set(["label", "name", "header", "heading", "title", "term"]);
+const LABEL_KEYS = new Set(["label", "noneLabel", "name", "header", "heading", "title", "term"]);
 /** The keys byMeasure takes a card's title under, for tokens and for amounts. */
 const MEASURE_KEYS = new Set(["tokens", "amount"]);
 /** The pages' own helpers that take a label as their second argument. */

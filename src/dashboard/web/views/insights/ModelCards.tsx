@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react';
 import type { InsightModels } from '../../api/index.ts';
 import { goQuery, useListParams } from '../../shared/index.ts';
-import { BarList, BoxPlot, Donut } from '../../ui/index.ts';
+import { BarList, type BarListProps, BoxPlot, Donut } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
-import { exactCount, plural } from './format.ts';
+import { exactCount, plural, shortCount } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
 import { byMeasure, LEAST_AMOUNT } from './measure.ts';
-import { type AverageCell, type AverageRow, modelAverages, modelBoxes, modelChanges, modelShares, type ModelSection, type RoleShareModel, type RunMeasure, SHARE_BY_CHOICES, shareByChange, shareByOf, usageOfRun } from './models.ts';
+import { type AverageCell, type AverageRow, modelAverages, modelBoxes, modelChanges, modelShares, type ModelSection, type RoleShareModel, type RunMeasure, SHARE_BY_CHOICES, SHARE_OF_CHOICES, SHARE_OF_WORDS, shareByChange, shareByOf, type ShareOf, shareOfChange, shareOfOf, usageOfRun } from './models.ts';
 import { type InsightScope, useInsight } from './reads.ts';
 import { Remarks } from './Section.tsx';
 
@@ -34,6 +34,11 @@ export function Sections<T>({ sections, children }: { sections: readonly ModelSe
   );
 }
 
+const SHARE_FORMATS: Record<ShareOf, Pick<BarListProps, 'format' | 'tipFormat'>> = {
+  runs: { format: (value) => plural(value, 'run') },
+  tokens: { format: shortCount, tipFormat: (value) => plural(value, 'output token') },
+};
+
 /** One ring with its bars per role. */
 export const RoleShares = ({ roles }: { roles: readonly RoleShareModel[] }) => (
   <div className="space-y-4">
@@ -41,8 +46,8 @@ export const RoleShares = ({ roles }: { roles: readonly RoleShareModel[] }) => (
       <section key={role.role} data-share-role={role.role} className="min-w-0 space-y-2">
         <h4 className="text-xs font-semibold text-fg">{role.title}</h4>
         <div className="grid min-w-0 items-center gap-4 md:grid-cols-2">
-          <Donut label={role.label} slices={role.slices} unit="runs" format={exactCount} />
-          <BarList label={role.label} items={role.items} series={{ key: 'runs', label: 'runs' }} format={(value) => plural(value, 'run')} />
+          <Donut label={role.label} slices={role.slices} unit={SHARE_OF_WORDS[role.of]} format={role.of === 'runs' ? exactCount : shortCount} />
+          <BarList label={role.label} items={role.items} series={{ key: role.of, label: SHARE_OF_WORDS[role.of] }} {...SHARE_FORMATS[role.of]} />
         </div>
       </section>
     ))}
@@ -50,11 +55,16 @@ export const RoleShares = ({ roles }: { roles: readonly RoleShareModel[] }) => (
 );
 
 export function ModelShareCard({ scope }: { scope: InsightScope }) {
-  const by = shareByOf(useListParams());
+  const params = useListParams();
+  const [by, of] = [shareByOf(params), shareOfOf(params)];
+  const title = `Share of ${SHARE_OF_WORDS[of]} by ${by}`;
   return (
     <Wide>
-      <SegmentedControl label="Share of runs by" segments={SHARE_BY_CHOICES} value={by} onChange={(next) => goQuery(shareByChange(next))} />
-      <InsightCard title={`Share of runs by ${by}`} subtitle="Which models the agent runs used, each role apart" q={useModels(scope)} scope={scope} model={(read) => modelShares(read, by)} footer={(m) => <Remarks remarks={m.remarks} />}>
+      <div className="flex flex-wrap gap-2">
+        <SegmentedControl label="Share by" segments={SHARE_BY_CHOICES} value={by} onChange={(next) => goQuery(shareByChange(next))} />
+        <SegmentedControl label="Share of" segments={SHARE_OF_CHOICES} value={of} onChange={(next) => goQuery(shareOfChange(next))} />
+      </div>
+      <InsightCard title={title} subtitle="Which models the agent runs used, each role apart" q={useModels(scope)} scope={scope} model={(read) => modelShares(read, by, of)} footer={(m) => <Remarks remarks={m.remarks} />}>
         {(m) => <RoleShares roles={m.roles} />}
       </InsightCard>
     </Wide>

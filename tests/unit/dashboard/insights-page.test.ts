@@ -311,8 +311,11 @@ describe("the filters", () => {
     const options = filters.optionsOf(field, { role: [], model: [{ value: "opus", runs: 3, sessions: 2 }, { value: null, runs: 1, sessions: 0 }], effort: [] });
     expect(options).toEqual([
       { value: "opus", name: "opus", count: 5 },
-      { value: "~none", name: "No model recorded", count: 1 },
+      { value: "~none", name: "No model recorded", count: 1, title: "1 run whose record names no model" },
     ]);
+    const title = (runs: number, sessions: number) => filters.optionsOf(field, { model: [{ value: null, runs, sessions }] })[0].title;
+    expect(title(2, 30)).toBe("2 runs and 30 main sessions whose record names no model");
+    expect(title(0, 1)).toBe("1 main session whose record names no model");
   });
 
   test("every Model setting's value reads its plain name, and only a role says it is a main session's", () => {

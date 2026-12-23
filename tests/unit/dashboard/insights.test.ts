@@ -545,6 +545,15 @@ describe("models", () => {
     expect(mix.shares.map(({ role, vendors }) => [role, vendors.map(({ name, share }) => [name, share])])).toEqual([["reviewer", [["Anthropic", 1]]], ["worker", [["Anthropic", 0.75], ["OpenAI", 0.25]]]]);
   });
 
+  test("shares are of the output tokens too, over the measured runs alone, and null where none was measured", () => {
+    const mix = modelsMixOf([...runs(3, "opus", 10), run("opus", null), run("gpt-6", 90), run("mystery-1", null), run("opus", null, { role: "reviewer" })], [], ["opus", "gpt-6", "mystery-1"]);
+    const [reviewer, worker] = mix.shares;
+    expect(worker).toMatchObject({ runs: 6, measured: 4, outputTokens: 120 });
+    expect(worker!.vendors.map(({ name, runs: held, outputTokens, tokenShare }) => [name, held, outputTokens, tokenShare])).toEqual([["Anthropic", 4, 30, 0.25], ["OpenAI", 1, 90, 0.75], ["unknown", 1, null, null]]);
+    expect(worker!.families.map(({ name, tokenShare }) => [name, tokenShare])).toEqual([["Claude Opus", 0.25], ["GPT", 0.75], ["unknown", null]]);
+    expect(reviewer).toMatchObject({ measured: 0, outputTokens: null, vendors: [{ tokenShare: null }] });
+  });
+
   test("a run not measured is counted so, never as zero, and leaves its task out of the tokens per task", () => {
     const mix = modelsMixOf([run("opus", 10, { taskId: "a" }), run("opus", null, { taskId: "a" }), run("opus", 30, { taskId: "b" }), run("opus", 50, { taskId: "b" }), run("opus", 5)], [], ["opus"]);
     expect(mix).toMatchObject({ runs: 5, notMeasured: 1 });

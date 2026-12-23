@@ -116,14 +116,20 @@ function render(steps: RenderStep[]): RenderedStep[] {
 }
 
 test("the tab: shares with a bar list, spreads with points for few runs, and averages; the address picks the vendor; the change only in Compare Periods", () => {
-  const CHOSEN = '[aria-label="Share of runs by"] [aria-checked="true"]';
+  const CHOSEN = '[aria-label="Share by"] [aria-checked="true"]';
+  const SHARE_OF = '[aria-label="Share of"] [aria-checked="true"]';
   const SECTIONS = '[data-insights-card="model-tokens"] [data-model-section]';
   const CHANGE = '[data-insights-card="model-changes"]';
-  const [family, compared] = render([
-    { hash: "#/insights/models", texts: ["Average and median by model", "worker: 23 runs", "Main sessions, apart from every run"], selectors: [CHOSEN, SECTIONS, CHANGE] },
+  const [family, compared, tokens] = render([
+    { hash: "#/insights/models", texts: ["Average and median by model", "worker: 23 runs", "Main sessions, apart from every run"], selectors: [CHOSEN, SHARE_OF, SECTIONS, CHANGE] },
     { hash: `#/insights/models?compare=1&${BASELINE}&share_by=vendor`, texts: ["Change in tokens per run by model", "400% more", "no clear difference", "worker: 23 runs"], selectors: [CHOSEN, CHANGE] },
+    { hash: "#/insights/models?share_by=vendor&share_of=tokens", texts: ["Share of output tokens by vendor", "measured runs"], selectors: [CHOSEN, SHARE_OF] },
   ]);
   expect(family!.found[CHOSEN]).toEqual(["Family"]);
+  expect(family!.found[SHARE_OF]).toEqual(["Runs"]);
+  expect(tokens!.found[CHOSEN]).toEqual(["Vendor"]);
+  expect(tokens!.found[SHARE_OF]).toEqual(["Output tokens"]);
+  expect(tokens!.labels.join("\n")).toMatch(/Anthropic used \d+% of the output tokens of the worker role, on \d+ measured runs/);
   expect(family!.found[SECTIONS]).toHaveLength(2);
   expect(family!.found[CHANGE] ?? []).toEqual([]);
   const labels = family!.labels.join("\n");

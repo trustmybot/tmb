@@ -1,5 +1,5 @@
-// The models read's answer as the props its cards draw: the share of runs by vendor or family, tokens
-// and time per run by model, their averages per run and per task, and each model's change from the
+// The models read's answer as the props its cards draw: the share of runs or output tokens by vendor
+// or family, tokens and time per run by model, their averages per run and per task, and each model's change from the
 // baseline. The read computes every median, quartile, share and change; these only pick and name.
 import type { BasisWords, InsightModels, MeasureSummary, ModelChange, ModelGroup, RunShare, UsageAmount, WithTally } from '../../api/index.ts';
 import { type BarListItem, type BoxPlotRow, changeWords, type DonutSlice, foldValues, MAX_SLICES } from '../../ui/index.ts';
@@ -26,6 +26,18 @@ const DEFAULT_SHARE_BY: ShareBy = 'family';
 export const shareByOf = (params: URLSearchParams): ShareBy => SHARE_BY_CHOICES.find((choice) => choice.value === params.get(SHARE_BY_PARAM))?.value ?? DEFAULT_SHARE_BY;
 /** The address's change for a choice; the default one is left out of it. */
 export const shareByChange = (by: ShareBy): Record<string, string | null> => ({ [SHARE_BY_PARAM]: by === DEFAULT_SHARE_BY ? null : by });
+
+export type ShareOf = 'runs' | 'tokens';
+/** The address's name for what the shares are of. */
+export const SHARE_OF_PARAM = 'share_of';
+export const SHARE_OF_CHOICES: readonly { value: ShareOf; label: string }[] = [
+  { value: 'runs', label: 'Runs' },
+  { value: 'tokens', label: 'Output tokens' },
+];
+const DEFAULT_SHARE_OF: ShareOf = 'runs';
+export const shareOfOf = (params: URLSearchParams): ShareOf => SHARE_OF_CHOICES.find((choice) => choice.value === params.get(SHARE_OF_PARAM))?.value ?? DEFAULT_SHARE_OF;
+export const shareOfChange = (of: ShareOf): Record<string, string | null> => ({ [SHARE_OF_PARAM]: of === DEFAULT_SHARE_OF ? null : of });
+export const SHARE_OF_WORDS: Record<ShareOf, string> = { runs: 'runs', tokens: 'output tokens' };
 
 export const hostName = (host: string | null) => host ?? 'a host not recorded';
 export const modelName = (name: string | null) => name ?? 'model not recorded';
@@ -55,6 +67,7 @@ export interface RoleShareModel {
   role: string;
   title: string;
   label: string;
+  of: ShareOf;
   slices: DonutSlice[];
   items: BarListItem[];
 }
@@ -64,51 +77,74 @@ export interface ShareModel extends CardModel {
   remarks: string[];
 }
 
-/** A group's part of one role's runs, most first among its like. */
+/** A group's part of one role's runs or output tokens, most first among its like. */
 export interface SharePart {
   name: string;
   slot: number;
-  runs: number;
+  value: number;
   share: number;
   /** What its bar says after its percent. */
   detail?: string;
 }
 
-/** One role's runs as the ring and the bars beside it draw them; `folded` names the parts drawn as one. */
-export function roleShare(role: string, runs: number, parts: readonly SharePart[], minSample: number, folded: (count: number) => string): RoleShareModel {
-  const slices = parts.map((part) => ({ series: { key: part.name, label: part.name, slot: part.slot }, value: part.runs }));
+/** One role's whole, of `total` runs or output tokens, as the ring and the bars beside it draw its parts; `basis` says what it rests on and `folded` names the parts drawn as one. */
+export function roleShare(role: string, of: ShareOf, total: number, parts: readonly SharePart[], basis: string, folded: (count: number) => string): RoleShareModel {
+  const slices = parts.map((part) => ({ series: { key: part.name, label: part.name, slot: part.slot }, value: part.value }));
   const drawn = foldValues(slices, MAX_SLICES);
   const top = parts[0]!;
-  const basis = sampleWords(runs, RUNS, minSample);
+  const share = percentWords(top.share);
   return {
     role,
-    title: `${role}: ${basis}`,
-    label: `${top.name} ran ${percentWords(top.share)} of ${basis} of the ${role} role.`,
+    of,
+    title: of === 'runs' ? `${role}: ${basis}` : `${role}: ${shortCount(total)} output tokens, ${basis}`,
+    label: of === 'runs' ? `${top.name} ran ${share} of ${basis} of the ${role} role.` : `${top.name} used ${share} of the output tokens of the ${role} role, on ${basis}.`,
     slices,
     items: drawn.map(({ series, value }) => {
       const part = parts.find(({ name }) => name === series.key);
       const detail = part === undefined ? folded(parts.length - drawn.length + 1) : part.detail;
-      return { key: series.key, label: part?.name ?? 'other', value, basis: [percentWords(value / runs), detail].filter(Boolean).join(' · ') };
+      return { key: series.key, label: part?.name ?? 'other', value, basis: [percentWords(value / total), detail].filter(Boolean).join(' · ') };
     }),
   };
 }
 
 const hostsWords = (hosts: RunShare['hosts']) => `on ${hosts.map(hostName).join(' and ')}`;
 
-export function modelShares(read: InsightModels, by: ShareBy): ShareModel {
-  const roles = read.shares.map(({ role, runs, vendors, families }) => ({ role, runs, parts: by === 'vendor' ? vendors : families }));
+type RoleOfShares = InsightModels['shares'][number];
+
+function sharedBy({ role, runs, measured, outputTokens, vendors, families }: RoleOfShares, by: ShareBy, of: ShareOf, minSample: number): RoleShareModel[] {
+  const groups = by === 'vendor' ? vendors : families;
+  const folded = (count: number) => plural(count, by, by === 'vendor' ? 'vendors' : 'families');
+  if (of === 'runs') return [roleShare(role, of, runs, groups.map((part) => ({ ...part, value: part.runs, detail: hostsWords(part.hosts) })), sampleWords(runs, RUNS, minSample), folded)];
+  if (!outputTokens) return [];
+  const parts = groups.flatMap((part) => (part.outputTokens ? [{ ...part, value: part.outputTokens, share: part.tokenShare!, detail: hostsWords(part.hosts) }] : []));
+  return [roleShare(role, of, outputTokens, parts.sort((a, b) => b.value - a.value || a.slot - b.slot), sampleWords(measured, MEASURED_RUNS, minSample), folded)];
+}
+
+export function modelShares(read: InsightModels, by: ShareBy, of: ShareOf): ShareModel {
+  const roles = read.shares.flatMap((role) => sharedBy(role, by, of, read.minSample));
   const sessions = read.sessionsMeasured + read.sessionsNotMeasured;
+  const tokens = of === 'tokens';
   return {
-    roles: roles.map(({ role, runs, parts }) =>
-      roleShare(role, runs, parts.map((part) => ({ ...part, detail: hostsWords(part.hosts) })), read.minSample, (count) => plural(count, by, by === 'vendor' ? 'vendors' : 'families')),
-    ),
-    empty: read.runs === 0,
-    label: `Share of runs by ${by}, each role apart`,
+    roles,
+    empty: roles.length === 0,
+    emptyText: tokens ? nothingMeasured(read, 'output tokens') : undefined,
+    label: `Share of ${SHARE_OF_WORDS[of]} by ${by}, each role apart`,
     table: {
-      columns: ['Role', by === 'vendor' ? 'Vendor' : 'Family', 'Runs', 'Share', 'Hosts'],
-      rows: roles.flatMap(({ role, parts }) => parts.map((part) => [role, part.name, part.runs, percentWords(part.share), part.hosts.map(hostName).join(', ')])),
+      columns: ['Role', by === 'vendor' ? 'Vendor' : 'Family', 'Runs', 'Share of runs', 'Output tokens', 'Share of output tokens', 'Hosts'],
+      rows: read.shares.flatMap(({ role, vendors, families }) =>
+        (by === 'vendor' ? vendors : families).map((part) => [
+          role,
+          part.name,
+          part.runs,
+          percentWords(part.share),
+          part.outputTokens ?? NOT_MEASURED,
+          part.tokenShare === null ? NOT_MEASURED : percentWords(part.tokenShare),
+          part.hosts.map(hostName).join(', '),
+        ]),
+      ),
     },
-    basis: sampleWords(read.runs, RUNS, read.minSample),
+    basis: tokens ? sampleWords(read.runs - read.notMeasured, MEASURED_RUNS, read.minSample) : sampleWords(read.runs, RUNS, read.minSample),
+    note: tokens ? notMeasuredNote(read.notMeasured) : undefined,
     remarks: [
       'Vendor and family are read from how a model’s name begins; a name that tells neither is unknown.',
       ...(sessions > 0 ? [`${plural(sessions, 'main session')} in the period ${sessions === 1 ? 'is' : 'are'} counted apart, in none of these shares.`] : []),

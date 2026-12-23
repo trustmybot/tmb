@@ -410,6 +410,7 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
         steps: [
           'Press [Role] and tick the kinds of agent you want.',
           'To choose a model, press the button that says [All models], then point at one of its icons and pick from the list.',
+          'In the list of models, [No model recorded] counts the runs and main sessions whose record names no model. The number beside it is how many. Point at it to see how many of each.',
           'Press [Clear filters] to go back to everything.',
         ],
       },
@@ -433,6 +434,7 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
         name: 'Models: which model does what?',
         steps: [
           'Open [Models] and press [Family] or [Vendor] to choose how the first chart groups models.',
+          'Press [Runs] or [Output tokens] beside it to choose what the shares are of.',
           'Look at [Output tokens per run by model] and [Run time by model]. The line in each box is the middle run.',
           'Look at [Average and median by model] for the same as numbers.',
         ],

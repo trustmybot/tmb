@@ -18,7 +18,7 @@ export interface HostShareModel extends CardModel {
 
 export function hostShares(read: InsightHosts): HostShareModel {
   return {
-    roles: read.roles.map(({ role, runs, hosts }) => roleShare(role, runs, hosts.map(({ host, ...part }) => ({ ...part, name: nameOf(host) })), read.minSample, (count) => plural(count, 'host'))),
+    roles: read.roles.map(({ role, runs, hosts }) => roleShare(role, 'runs', runs, hosts.map(({ host, ...part }) => ({ ...part, value: part.runs, name: nameOf(host) })), sampleWords(runs, RUNS, read.minSample), (count) => plural(count, 'host'))),
     empty: read.runs === 0,
     label: 'Share of runs by host, each role apart',
     table: { columns: ['Role', 'Host', 'Runs', 'Share'], rows: read.roles.flatMap(({ role, hosts }) => hosts.map(({ host, runs, share }) => [role, nameOf(host), runs, percentWords(share)])) },

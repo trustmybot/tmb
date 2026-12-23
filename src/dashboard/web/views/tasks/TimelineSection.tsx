@@ -93,7 +93,7 @@ function findingsText(findings: ReviewFinding[]): string {
   return `${counted(findings.length, 'finding')}${blocking > 0 ? `, ${blocking} blocking` : ''}`;
 }
 
-function drawnReview(number: number, review: TaskReview): Drawn {
+function drawnReview(number: number, review: TaskReview, usageIn: string | null): Drawn {
   const verdict = String(review['verdict']);
   return {
     marker: <Avatar author="reviewer" size={MARKER.avatar} />,
@@ -104,8 +104,8 @@ function drawnReview(number: number, review: TaskReview): Drawn {
         {review.shared_with === null ? null : <span>branch review, shared with {review.shared_with} {review.shared_with === 1 ? 'task' : 'tasks'}</span>}
       </>
     ),
-    facts: [findingsText(review.findings), review['carried_from'] ? 'carried over from an earlier review by a rebase' : null, ...(review.run ? hostAndModel(review.run) : [])],
-    run: review.run,
+    facts: [findingsText(review.findings), review['carried_from'] ? 'carried over from an earlier review by a rebase' : null, ...(review.run ? hostAndModel(review.run) : []), usageIn && `same run as ${usageIn}, its tokens counted there`],
+    run: usageIn === null ? review.run : null,
     details: <ReviewDetails review={review} />,
   };
 }
@@ -194,7 +194,7 @@ function drawn(entry: TimelineEntry, taskId: string): Drawn {
     case 'work':
       return drawnRun(`Work ${entry.number}`, <Avatar author="worker" size={MARKER.avatar} />, entry.run);
     case 'review':
-      return drawnReview(entry.number, entry.review);
+      return drawnReview(entry.number, entry.review, entry.usageIn);
     case 'check':
       return drawnCheck(entry.check);
     case 'remote_check':

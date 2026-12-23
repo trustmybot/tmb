@@ -95,13 +95,37 @@ describe("a task's total", () => {
     expect(listed(id)).toEqual({ total: 3211, runs: 4, notMeasured: 0 });
   });
 
-  test("counts a branch review made before the task's first run, which its timeline does not list", () => {
+  test("counts a branch review made before the task's first run, which its timeline lists too", () => {
     const branch = feature("feat/one");
     const id = task(branch);
     work(id, [used(5)]);
     store.backdated("2026-01-01T09:00:00.000Z", () => reviewed({ featureId: branch }, reviewRun([used(1000)])));
     expect(listed(id)).toEqual({ total: 1005, runs: 2, notMeasured: 0 });
-    expect(detailOf(id).reviews).toEqual([]);
+    expect(detailOf(id).reviews).toHaveLength(1);
+  });
+
+  test("is what the entries of its timeline add up to, for every task, each run's tokens shown once", () => {
+    const branch = feature("feat/one");
+    const [first, second, unstarted] = [task(branch), task(branch), task(branch)];
+    store.backdated("2026-01-01T09:00:00.000Z", () => reviewed({ featureId: branch }, reviewRun([used(1000)])));
+    const builder = work(first, [used(1)]);
+    work(second, [used(20)]);
+    const twice = reviewRun([used(300)]);
+    reviewed({ featureId: branch }, twice);
+    reviewed({ featureId: branch }, twice);
+    reviewed({ featureId: branch }, builder);
+    reviewed({ taskId: first }, reviewRun([used(40_000)]));
+    reviewed({ featureId: feature("feat/other") }, reviewRun([used(500_000)]));
+    const shownTokens = (id: string) => {
+      const page = renderToStaticMarkup(createElement(TaskPage, { detail: detailOf(id) }));
+      const summaries = page.match(/<li[^>]*data-timeline=.*?<\/summary>/gs)!;
+      return summaries.flatMap((summary) => [...summary.matchAll(/title="([\d,]+) tokens"/g)]).reduce((sum, [, tokens]) => sum + Number(tokens!.replaceAll(",", "")), 0);
+    };
+    expect([first, second, unstarted].map(shownTokens)).toEqual([41_301, 1321, 1301]);
+    for (const id of [first, second, unstarted]) {
+      expect(listed(id)).toMatchObject({ total: shownTokens(id) });
+      expect(detailOf(id).reviews.filter((review) => review.feature_id === branch).map((review) => review.shared_with)).toEqual([3, 3, 3, 3]);
+    }
   });
 
   test("counts an unmeasured branch review among the runs left out", () => {

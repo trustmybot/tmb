@@ -938,9 +938,10 @@ export type ModelRun = { host: string | null; role: string; model: string | null
 export type ModelMeasures = { outputTokens: Summary; totalTokens: Summary; durationMs: Summary; amount: WithTally<Summary> };
 /** The runs of one role on one host by one model, family or vendor; `name` is null for runs that name no model. Tasks are those of its runs, a task with a run not measured being not measured itself, and `withoutTask` runs have none. */
 export type ModelGroup = { host: string | null; role: string; name: string | null; slot: number; runs: number; few: boolean; perRun: ModelMeasures; tasks: number; withoutTask: number; perTask: ModelMeasures };
-/** A vendor's or a family's part of one role's runs, on every host, each host named. */
-export type RunShare = { name: string; slot: number; runs: number; share: number; hosts: Array<string | null> };
-export type RoleShares = { role: string; runs: number; vendors: RunShare[]; families: RunShare[] };
+/** A vendor's or a family's part of one role's runs, and of their output tokens, on every host, each host named; the tokens are null when no run of it was measured. */
+export type RunShare = { name: string; slot: number; runs: number; share: number; outputTokens: number | null; tokenShare: number | null; hosts: Array<string | null> };
+/** `outputTokens` sums the `measured` of the runs. */
+export type RoleShares = { role: string; runs: number; measured: number; outputTokens: number | null; vendors: RunShare[]; families: RunShare[] };
 /** A main session's use of one model, as one of the units of a SessionGroup. */
 export type ModelSession = { host: string; role: string; model: string; outputTokens: number; totalTokens: number; amount: HeldAmount | null };
 /** The main sessions of one role on one host that used a model, apart from every run. */
@@ -1021,10 +1022,16 @@ export function modelsMixOf(runs: readonly ModelRun[], sessions: readonly ModelS
       })
       .sort((a, b) => a.role.localeCompare(b.role) || byNameNoneLast(a.host, b.host) || b.runs - a.runs || a.slot - b.slot);
 
-  const sharesBy = (held: readonly ModelRun[], nameOf: (run: ModelRun) => string, slots: ReadonlyMap<string, number>): RunShare[] =>
-    [...Map.groupBy(held, nameOf)]
-      .map(([name, of]) => ({ name, slot: slots.get(name)!, runs: of.length, share: of.length / held.length, hosts: [...new Set(of.map((run) => run.host))].sort(byNameNoneLast) }))
+  const outputOf = (held: readonly ModelRun[]) => sumOf(held.map((run) => run.outputTokens));
+  const sharesBy = (held: readonly ModelRun[], nameOf: (run: ModelRun) => string, slots: ReadonlyMap<string, number>): RunShare[] => {
+    const whole = outputOf(held);
+    return [...Map.groupBy(held, nameOf)]
+      .map(([name, of]) => {
+        const outputTokens = outputOf(of);
+        return { name, slot: slots.get(name)!, runs: of.length, share: of.length / held.length, outputTokens, tokenShare: outputTokens === null || !whole ? null : outputTokens / whole, hosts: [...new Set(of.map((run) => run.host))].sort(byNameNoneLast) };
+      })
       .sort((a, b) => b.runs - a.runs || a.slot - b.slot);
+  };
 
   return {
     runs: runs.length,
@@ -1032,7 +1039,7 @@ export function modelsMixOf(runs: readonly ModelRun[], sessions: readonly ModelS
     notMeasured: runs.filter((run) => run.outputTokens === null).length,
     notEnded: runs.filter((run) => run.durationMs === null).length,
     shares: [...Map.groupBy(runs, (run) => run.role)]
-      .map(([role, held]) => ({ role, runs: held.length, vendors: sharesBy(held, vendorOf, vendorSlots), families: sharesBy(held, familyOf, familySlots) }))
+      .map(([role, held]) => ({ role, runs: held.length, measured: held.filter((run) => run.outputTokens !== null).length, outputTokens: outputOf(held), vendors: sharesBy(held, vendorOf, vendorSlots), families: sharesBy(held, familyOf, familySlots) }))
       .sort((a, b) => a.role.localeCompare(b.role)),
     models: groupsBy((run) => run.model, modelSlot).map((group) => ({ ...group, ...vendorAndFamilyOf(group.name) })),
     families: groupsBy(familyOf, (name) => familySlots.get(name)!),
