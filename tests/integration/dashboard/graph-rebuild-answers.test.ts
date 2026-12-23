@@ -78,6 +78,8 @@ describe("the dashboard during a real rebuild", () => {
     expect([building.status, ((await building.json()) as { error: string }).error]).toEqual([409, "building"]);
     const built = await onceBuilt(tree);
     expect([built.status, ((await built.json()) as { commit: string }).commit]).toEqual([200, first]);
+    // The graph answers a moment before its build's process exits, and a read made in between joins that build.
+    await ended();
 
     for (let i = 1; i <= FILES; i++) writeFileSync(path.join(project, `src/m${i}.ts`), source(i));
     git(project, "add", "-A");
