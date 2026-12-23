@@ -1,7 +1,7 @@
 // tmb moves an issue's status as its tasks move: starting a task, reopening it and
 // the pull request or the local-merge approval, and abandoning the last live task. Real git repository.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { featureWaive, featureDrop, featureStart, issueCreate, issueGet, taskClose, taskDrop, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
@@ -33,13 +33,6 @@ const categoryOfIssue = () => {
   return { statusCategory, active };
 };
 const spec = () => ({ issue_id: issueId, kind: "code", intent: "Do it", files: ["a.txt"], criteria: ["SC1: it works"] });
-
-function commit(cwd: string, file: string, text: string): string {
-  writeFileSync(path.join(cwd, file), text);
-  git(cwd, "add", file);
-  git(cwd, "commit", "-q", "-m", `write ${file}`);
-  return git(cwd, "rev-parse", "HEAD");
-}
 
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-issue-moves-")));

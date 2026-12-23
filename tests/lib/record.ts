@@ -5,6 +5,7 @@ import type { Database } from "bun:sqlite";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { Actor } from "../../src/engine/record/index.ts";
 import {
   emptySyncRow,
   EXTRACTOR_VERSION,
@@ -56,6 +57,46 @@ function open(dir: string, create: boolean): Store {
   return opened.store;
 }
 
+/** The store of an open that worked; throws the open's error otherwise. */
+export function openedStore(opened: ReturnType<typeof openProjectStore>): Store {
+  if (!opened.ok) throw opened.error;
+  return opened.store;
+}
+
+/** Runs `use` on the opened store and closes it, throwing the open's error when it failed. */
+export function usingStore<T>(opened: ReturnType<typeof openProjectStore>, use: (store: Store) => T): T {
+  const store = openedStore(opened);
+  try {
+    return use(store);
+  } finally {
+    store.close();
+  }
+}
+
+/** The row of `list` in the remote's sync rows. */
+export function syncRowOf(store: Store, remote: string, list: string): SyncRow | undefined {
+  return store.mirror.syncRows(remote).find((row) => row.list === list);
+}
+
+/** What each setting change by a program's refresh recorded. */
+export function refreshesOf(store: Store): Record<string, any>[] {
+  return store.listSettingChanges("program").flatMap((change) => (store.history(change.id)[0]!.data.refresh ? [store.history(change.id)[0]!.data.refresh as Record<string, any>] : []));
+}
+
+/** A pull request of the project's repo, `.`, as the syncer mirrors it from `remote`; returns its id. */
+export function mirrorPull(store: Store, syncer: Actor, remote: string, number: number, fields: { state: string; head: string | null; base: string }): string {
+  const repoId = store.mirror.repoId(syncer, ".");
+  return store.mirror.createMirrored(syncer, "pull_request", {
+    url: `https://${remote}/pull/${number}`,
+    repo_id: repoId,
+    state: fields.state,
+    head_commit: fields.head,
+    base_branch: fields.base,
+    remote,
+    remote_id: `PR${number}`,
+  });
+}
+
 /** The project folder that holds the empty record, closed, so its database file is the whole record. */
 function emptyRecord(): string {
   return madeOnce("empty record", (folder) => open(folder, true).close()).folder;
@@ -72,6 +113,16 @@ export function copyEmptyRecord(dbPath: string): void {
 export function openCopiedProjectStore(projectDir: string): ReturnType<typeof openProjectStore> {
   copyEmptyRecord(projectDbPath(projectDir));
   return openProjectStore(projectDir, { create: true });
+}
+
+/** `use` on the record of the project at `dir`, as openRecord opens it, closed after. */
+export function withRecordAt<T>(dir: string, use: (store: Store) => T): T {
+  const { store } = openRecord({}, dir);
+  try {
+    return use(store);
+  } finally {
+    store.close();
+  }
 }
 
 /**

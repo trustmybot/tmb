@@ -3,12 +3,13 @@
 // against a local release server, never the real release repo.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { assetName, type UpdateProgress } from "../../../src/cli/updates/release-channel.ts";
 import { Updater } from "../../../src/cli/updates/updater.ts";
+import { partFiles } from "./update-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -76,10 +77,6 @@ function updater(): Updater {
   writeFileSync(file, `build ${OWN}`);
   const base = `http://127.0.0.1:${server!.port}`;
   return new Updater({ version: OWN, target: file, stateDir: path.join(scratch, "state"), releasesUrl: base, releasesApi: `${base}/api`, enabled: true });
-}
-
-function partFiles(dir: string): string[] {
-  return readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((name) => name.endsWith(".part") || name.endsWith(".tmp"));
 }
 
 const asset = () => assetName();

@@ -4,10 +4,11 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { discussionAppend, HandlerError, history, issueCreate, issueGet, issueList, issueUpdate, search } from "../../../../../src/engine/tools/handlers/index.ts";
+import { discussionAppend, history, issueCreate, issueGet, issueList, issueUpdate, search } from "../../../../../src/engine/tools/handlers/index.ts";
 import { resolveIssueRef } from "../../../../../src/engine/tools/handlers/operations.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
+import { refusal, asyncRefusal } from "../../../../lib/refusal.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -47,26 +48,6 @@ function mirrored(title: string, owner: string, repo: string, number: number, bo
     remote_url: `https://github.com/${owner}/${repo}/issues/${number}`,
     remote_updated_at: "2026-12-01T00:00:00Z",
   });
-}
-
-function refusal(call: () => unknown): HandlerError {
-  try {
-    call();
-  } catch (error) {
-    if (error instanceof HandlerError) return error;
-    throw error;
-  }
-  throw new Error("expected a HandlerError, but the call succeeded");
-}
-
-async function asyncRefusal(call: () => Promise<unknown>): Promise<HandlerError> {
-  try {
-    await call();
-  } catch (error) {
-    if (error instanceof HandlerError) return error;
-    throw error;
-  }
-  throw new Error("expected a HandlerError, but the call succeeded");
 }
 
 describe("an input names an issue by its reference", () => {

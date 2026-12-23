@@ -4,12 +4,14 @@ import { afterEach, beforeEach } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { HandlerError, issueCreate, taskStart, toolCatalog } from "../../../../../src/engine/tools/handlers/index.ts";
+import { featureStart, issueCreate, reviewRecord, taskClose, taskStart, toolCatalog } from "../../../../../src/engine/tools/handlers/index.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
+
+export { refusal, asyncRefusal } from "../../../../lib/refusal.ts";
 
 export const HUMAN: Actor = { kind: "human" };
 export const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };
@@ -45,26 +47,6 @@ export function useFeatureProject(): void {
 /** The context the operation table gives a handler: the project, with tmb's tool catalog for the close's doc review. */
 export const context = () => ({ projectDir: project, toolCatalog: toolCatalog() });
 
-export function refusal(call: () => unknown): HandlerError {
-  try {
-    call();
-  } catch (error) {
-    if (error instanceof HandlerError) return error;
-    throw error;
-  }
-  throw new Error("expected a HandlerError, but the call succeeded");
-}
-
-export async function asyncRefusal(call: () => Promise<unknown>): Promise<HandlerError> {
-  try {
-    await call();
-  } catch (error) {
-    if (error instanceof HandlerError) return error;
-    throw error;
-  }
-  throw new Error("expected a HandlerError, but the call succeeded");
-}
-
 export function branches(): string[] {
   return git(project, "branch", "--format=%(refname:short)").split("\n").sort();
 }
@@ -93,4 +75,19 @@ export function mergeInto(dir: string, holder: string, branch: string, base = "m
   const tipNow = git(holder, "rev-parse", "HEAD");
   git(dir, "worktree", "remove", "--force", holder);
   return tipNow;
+}
+
+/** A feature branch with one task folded into it; returns its id and tip. */
+export async function featureWithWork(): Promise<{ featureId: string; tip: string }> {
+  featureStart(store, HUMAN, { name: FEATURE }, context());
+  const started = startTask(["a.txt"], { feature: FEATURE });
+  commitFile(started.worktree, "a.txt");
+  await taskClose(store, WORKER, { id: started.id }, context());
+  return { featureId: store.findFeature(FEATURE)!.id, tip: tip() };
+}
+
+/** The reviewer's pass of FEATURE at `commit`, from a reviewer run this host started. */
+export async function passFeature(commit: string) {
+  store.appendRun(REVIEWER, { role: "reviewer" });
+  return await reviewRecord(store, REVIEWER, { feature: FEATURE, commit, verdict: "pass" }, context());
 }

@@ -1,20 +1,11 @@
 // The structural layer end to end: the argument graph built by code from the claim tags and the
 // registry, each structural check with its lines, and a defect leaving only its claim untested.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type Finding, reviewStructure, serializeArgumentGraph, type StructuralReview } from "../../../../src/engine/paper/index.ts";
+import { type Finding, reviewStructure, serializeArgumentGraph } from "../../../../src/engine/paper/index.ts";
+import { claim, reviewed } from "./paper-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
-
-type Built = Extract<StructuralReview, { ok: true }>;
-
-function reviewed(markdown: string, registry: unknown): Built {
-  const review = reviewStructure(markdown, registry);
-  if (!review.ok) throw new Error(`parse failed: ${review.error.reason}`);
-  return review;
-}
-
-const claim = (id: string, fields: Record<string, unknown> = {}) => ({ id, kind: "finding", scope: "at high effort", parents: [], evidence: [], ...fields });
 
 const PAPER = [
   "# Effort",

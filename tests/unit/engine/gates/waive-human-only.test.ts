@@ -8,9 +8,10 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { HandlerError, humanOnlyStep, isHumanStep, mayTake, OPERATIONS, requirePermission, roleChangeRefusal } from "../../../../src/engine/index.ts";
+import { humanOnlyStep, isHumanStep, mayTake, OPERATIONS, requirePermission, roleChangeRefusal } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { asyncRefusal as refusalOf } from "../../../lib/refusal.ts";
 
 const HUMAN: Actor = { kind: "human" };
 const agent = (role: string): Actor => ({ kind: "agent", role, host: "host-a" }) as Actor;
@@ -18,16 +19,6 @@ const AGENT_ROLES = ["planner", "worker", "reviewer"] as const;
 const WAIVERS = [
   { permission: "feature.waive", operation: "feature_waive", input: { feature: "feat/a", reason: "the Human said so" }, command: "feature waive <name> --reason <text>" },
 ] as const;
-
-async function refusalOf(call: () => unknown): Promise<HandlerError> {
-  try {
-    await call();
-  } catch (error) {
-    if (error instanceof HandlerError) return error;
-    throw error;
-  }
-  throw new Error("expected a refusal");
-}
 
 describe("only the Human waives a review", () => {
   let scratch: string;

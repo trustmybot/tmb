@@ -7,7 +7,7 @@ import { SCHEMA_VERSION, type Store, ValueError, openStore } from "../../../../s
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { OPERATIONS } from "../../../../src/engine/tools/handlers/operation-table.ts";
 import { search, searchSchema } from "../../../../src/engine/tools/handlers/operations.ts";
-import { HUMAN, PLANNER, atV31, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, atV31, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL, expectRebuildEqual } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -19,13 +19,6 @@ useStoreFixture(() => {
 });
 
 const at = (n: number) => `2026-11-01T00:00:${String(n).padStart(2, "0")}.000Z`;
-
-/** Rebuilds the projections from the events and expects every table, and the search index, as it was. */
-function expectRebuildEqual(s: Store): void {
-  const before = peek(snapshot);
-  s.rebuildProjections();
-  expect(peek(snapshot)).toEqual(before);
-}
 
 /** A store with one repo, and the id of that repo's row. */
 function withRepo(): { s: Store; repoId: string } {

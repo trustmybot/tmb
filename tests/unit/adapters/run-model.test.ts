@@ -1,13 +1,14 @@
 // A run's model from its host's own hooks, start to stop: empty while only a model was asked for, then the
 // transcript's id exactly as written, whatever it is. A message Claude Code marks <synthetic> names no model.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
 import { adapter as codex } from "../../../src/adapters/codex/index.ts";
 import type { Run, Session, Store } from "../../../src/engine/record/index.ts";
 import { ATTENDED, project, useTempProject } from "./claude-code/hook-fixture.ts";
 import { openRecord } from "../../lib/record.ts";
+import { appendOpenTask } from "./task-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -30,9 +31,7 @@ function withStore<T>(use: (store: Store) => T): T {
 }
 
 function openTask(): string {
-  const worktree = path.join(project, ".tmb", "worktrees", "a");
-  mkdirSync(worktree, { recursive: true });
-  return withStore((store) => store.appendTask(PLANNER, { issueId: store.createIssue(PLANNER, { title: "goal" }), title: "task", spec: "{}", state: "in_progress", worktree }));
+  return withStore((store) => appendOpenTask(store, project, PLANNER));
 }
 
 function transcript(...lines: unknown[]): string {

@@ -25,6 +25,7 @@ import {
 } from "../../../src/syncer/index.ts";
 import { changes, dir, graphqlStandIn, pullRequestNode, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore, dbPath, emptySyncRow, set } from "./sync-fixtures.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
+import { syncRowOf } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -35,7 +36,7 @@ const T0 = new Date("2026-12-06T10:00:00.000Z");
 const LEASE_MS = 10 * 60_000;
 const PR = (number: number): string => `https://github.com/trustmybot/tmb/pull/${number}`;
 
-const listenerRow = (): SyncRow | undefined => withStore((store) => store.mirror.syncRows(REMOTE).find((row) => row.list === LISTENER_ROW));
+const listenerRow = (): SyncRow | undefined => withStore((store) => syncRowOf(store, REMOTE, LISTENER_ROW));
 /** The version the record's schema is at. */
 function schemaVersion(): number {
   const db = new Database(dbPath(), { readonly: true });

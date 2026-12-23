@@ -1,8 +1,6 @@
 // The Overview's Needs attention and Live activity cards, run as `tmb dashboard` over the prepared
 // record: their routes read what the engine derives and the runs in order, and the page renders them.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { spawnSync } from "node:child_process";
-import path from "node:path";
 import { SEED } from "./record.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { api, base, ids, projectDir, startServer, stopServer } from "./server.ts";
@@ -10,7 +8,7 @@ import { featureTipReader, memoisedTipOf, pendingExceptions, type Store } from "
 import { openProjectStore } from "../../../src/engine/workspace/project.ts";
 import { LIVE_ACTIVITY_ROWS } from "../../../src/dashboard/record/index.ts";
 import type { ActivityRun, AttentionEntry } from "../../../src/dashboard/web/api/index.ts";
-import { REPO_ROOT } from "../../lib/paths.ts";
+import { renderSteps } from "./api-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -39,10 +37,7 @@ const engineEntries = () =>
 
 /** The page rendered against the server, in a process of its own (render-page.ts says why). */
 function render(steps: RenderStep[]): RenderedStep[] {
-  const script = path.join(import.meta.dir, "render-page.ts");
-  const result = spawnSync(process.execPath, [`--config=${path.join(REPO_ROOT, "bunfig.toml")}`, script, base, JSON.stringify(steps)], { cwd: REPO_ROOT, encoding: "utf8", timeout: 60_000 });
-  if (result.status !== 0) throw new Error(`the page did not render: ${result.stderr}`);
-  return JSON.parse(result.stdout) as RenderedStep[];
+  return renderSteps(base, steps);
 }
 
 describe("Needs attention", () => {

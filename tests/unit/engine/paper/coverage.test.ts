@@ -1,20 +1,11 @@
 // The registry's coverage: each count with the sorted ids it counts, the bounds a person typed in, and
 // the claims with no written number compared only when the data's numbers are given.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type NumberMatch, registryCoverage, reviewStructure, type StructuralReview } from "../../../../src/engine/paper/index.ts";
+import { type NumberMatch, registryCoverage } from "../../../../src/engine/paper/index.ts";
+import { claim, reviewed } from "./paper-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
-
-type Built = Extract<StructuralReview, { ok: true }>;
-
-function reviewed(markdown: string, registry: unknown): Built {
-  const review = reviewStructure(markdown, registry);
-  if (!review.ok) throw new Error(`parse failed: ${review.error.reason}`);
-  return review;
-}
-
-const claim = (id: string, fields: Record<string, unknown> = {}) => ({ id, kind: "finding", scope: "at high effort", parents: [], evidence: [], ...fields });
 
 const PAPER = [
   "# Effort",

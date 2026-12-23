@@ -13,6 +13,7 @@ import { runInit } from "../../../src/cli/commands/setup.ts";
 import { refreshProject } from "../../../src/cli/updates/refresh.ts";
 import { installPushGate, openProjectStore, SUBAGENT_ROLES, tiedProgram, tieProgram, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
+import { refreshesOf } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -100,8 +101,7 @@ function wiredFiles(dir: string): Record<string, string> {
 
 const refresh = (dir: string, version = B, program = "tmb") => refreshProject({ projectDir: dir, program: { name: program, version }, tmbCommand: COMMAND, adapters: HOST_ADAPTERS });
 /** The refreshes the record holds: each a change of the program tie whose event names the refresh. */
-const refreshes = (dir: string) =>
-  withStore(dir, (store) => store.listSettingChanges("program").flatMap((change) => (store.history(change.id)[0]!.data.refresh ? [store.history(change.id)[0]!.data.refresh as Record<string, any>] : [])));
+const refreshes = (dir: string) => withStore(dir, refreshesOf);
 
 describe("refreshing a project's host files after an update", () => {
   test("a project wired by A, opened by B, ends with the files a fresh init by B writes, and one refresh in the record", () => {

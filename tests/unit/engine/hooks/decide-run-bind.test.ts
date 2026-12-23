@@ -5,9 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import path from "node:path";
 import { decide } from "../../../../src/engine/index.ts";
-import type { Store } from "../../../../src/engine/record/index.ts";
-import { createRecord, event, gateDecisions, project, useDecideProject } from "./decide-fixtures.ts";
-import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { createRecord, event, gateDecisions, project, useDecideProject, withStore } from "./decide-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -16,16 +14,6 @@ useDecideProject();
 
 const PLANNER = { kind: "agent", role: "planner", host: "host-a" } as const;
 const SESSION = "host-session-1";
-
-function withStore<T>(use: (store: Store) => T): T {
-  const opened = openCopiedProjectStore(project);
-  if (!opened.ok) throw opened.error;
-  try {
-    return use(opened.store);
-  } finally {
-    opened.store.close();
-  }
-}
 
 function seedTasks(count: number): string[] {
   createRecord();

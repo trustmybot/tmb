@@ -4,12 +4,15 @@ import { afterEach, beforeEach, expect } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { featureStart, HandlerError, issueCreate, taskList, toolCatalog } from "../../../../../src/engine/tools/handlers/index.ts";
+import { featureStart, issueCreate, OPERATIONS, taskList, toolCatalog } from "../../../../../src/engine/tools/handlers/index.ts";
+import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
+
+export { refusal, asyncRefusal } from "../../../../lib/refusal.ts";
 
 export const HUMAN: Actor = { kind: "human" };
 export const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };
@@ -48,26 +51,6 @@ export function spec(fields: Record<string, unknown> = {}) {
   return { issue_id: issueId, kind: "code", intent: "Add the feature\n\nIn detail.", files: ["src/a"], criteria: ["SC1: it works"], ...fields };
 }
 
-export function refusal(call: () => unknown): HandlerError {
-  try {
-    call();
-  } catch (error) {
-    if (error instanceof HandlerError) return error;
-    throw error;
-  }
-  throw new Error("expected a HandlerError, but the call succeeded");
-}
-
-export async function asyncRefusal(call: () => Promise<unknown>): Promise<HandlerError> {
-  try {
-    await call();
-  } catch (error) {
-    if (error instanceof HandlerError) return error;
-    throw error;
-  }
-  throw new Error("expected a HandlerError, but the call succeeded");
-}
-
 export function branches(): string[] {
   return git(project, "branch", "--format=%(refname:short)").split("\n").sort();
 }
@@ -93,4 +76,14 @@ export function commitWork(worktree: string, file = "src/a/work.ts"): string {
   git(worktree, "add", ".");
   git(worktree, "commit", "-q", "-m", "work");
   return git(worktree, "rev-parse", "HEAD");
+}
+
+/** The reviewer's brief of FEATURE, as the planner asks the operation table for it. */
+export async function featureBriefNow(): Promise<FeatureBrief> {
+  return (await OPERATIONS.feature_brief.run(store, PLANNER, { feature: FEATURE }, context())) as FeatureBrief;
+}
+
+/** The spec of a one-file code task on `issue`, with `fields` over it. */
+export function codeSpec(issue: string, fields: Record<string, unknown> = {}) {
+  return { issue_id: issue, kind: "code", intent: "Add the feature", files: ["src/a"], criteria: ["SC1: it works"], ...fields };
 }

@@ -8,11 +8,12 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { hostname, tmpdir } from "node:os";
 import path from "node:path";
 import type { HookRun, HostAdapter } from "../../../src/adapters/host-adapter.ts";
-import { followSession, HookCommand, type ListenerSeams, type SessionStartSync } from "../../../src/cli/commands/hook.ts";
+import { followSession, HookCommand, type ListenerSeams } from "../../../src/cli/commands/hook.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import type { Store, SyncRow } from "../../../src/engine/index.ts";
 import { wireCodexInProject } from "../../lib/real-host.ts";
-import { existingRecord, openRecord } from "../../lib/record.ts";
+import { existingRecord, openRecord, syncRowOf } from "../../lib/record.ts";
+import { noPoll } from "./session-sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -50,7 +51,7 @@ function withStore<T>(work: (store: Store) => T): T {
   }
 }
 
-const listenerRow = (): SyncRow | undefined => withStore((store) => store.mirror.syncRows(REMOTE).find((row) => row.list === LISTENER_ROW));
+const listenerRow = (): SyncRow | undefined => withStore((store) => syncRowOf(store, REMOTE, LISTENER_ROW));
 function putListenerRow(fields: Partial<SyncRow>): void {
   const opened = existingRecord(project);
   opened.putSyncRow(REMOTE, LISTENER_ROW, fields);
@@ -78,9 +79,6 @@ function standIns(fields: { alive?: boolean; spawnThrows?: boolean } = {}) {
   };
   return { seams, spawned, killed };
 }
-
-/** A session start's poll that has already ended with nothing to say. */
-const noPoll: SessionStartSync = async () => ({ ended: () => true, outcomes: () => [], giveUp: () => false });
 
 /** Runs `tmb hook <event>` in this process, for Claude Code unless `hostArgs` name another host; returns its exit code, stdout and stderr. */
 async function hook(event: string, input: Record<string, unknown>, seams: ListenerSeams, env: Record<string, string | undefined> = { TMB_HANDED_OVER: undefined }, hostArgs: readonly string[] = []) {

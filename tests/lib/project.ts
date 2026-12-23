@@ -1,5 +1,5 @@
 // Projects the tests build: files written into a folder and committed as the test author.
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { git } from "./git.ts";
 import { copyMade } from "./made-once.ts";
@@ -22,6 +22,35 @@ export function commitFiles(dir: string, files: Record<string, string>, message 
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", message);
   return git(dir, "rev-parse", "HEAD");
+}
+
+/** Writes `text` to `file`, making its folder. */
+export function writeText(file: string, text: string): void {
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, text);
+}
+
+/** Writes `text` to `file` under `dir`, commits that file alone and returns the new commit. */
+export function commitOne(dir: string, file: string, text: string): string {
+  writeFileSync(path.join(dir, file), text);
+  git(dir, "add", file);
+  git(dir, "commit", "-q", "-m", `write ${file}`);
+  return git(dir, "rev-parse", "HEAD");
+}
+
+/** A new repo with no commit in a new folder `name` under `root`; returns its path. */
+export function newRepoIn(root: string, name: string): string {
+  const dir = path.join(root, name);
+  mkdirSync(dir);
+  git(dir, "init", "-q");
+  return dir;
+}
+
+/** Overwrites the record of `project` with text that is no database, its WAL files removed. */
+export function breakRecord(project: string): void {
+  const dbFile = path.join(project, ".tmb", "trajectory.db");
+  for (const suffix of ["-wal", "-shm"]) rmSync(dbFile + suffix, { force: true });
+  writeFileSync(dbFile, "this is not a database, only text long enough to look like a header");
 }
 
 /** The config of a repo whose commits tmb makes itself, which a CI runner gives no global identity. */

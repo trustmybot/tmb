@@ -13,6 +13,7 @@ import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { featureStart, issueCreate, taskDrop, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
 import { git } from "../../../lib/git.ts";
 import { BACKFILLED_EFFORT, HUMAN, PLANNER, WORKER, dbPath, expectOnlyRepoRequiredEvents, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
+import { usingStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -40,13 +41,7 @@ afterEach(() => {
 });
 
 function withProject<T>(use: (s: Store) => T, create = false): T {
-  const opened = openProjectStore(project, { create });
-  if (!opened.ok) throw opened.error;
-  try {
-    return use(opened.store);
-  } finally {
-    opened.store.close();
-  }
+  return usingStore(openProjectStore(project, { create }), use);
 }
 
 describe("an upgrade from v24 (trustmybot/tmb#256)", () => {

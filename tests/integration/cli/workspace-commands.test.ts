@@ -10,6 +10,7 @@ import { pathWithFakeClaude } from "../../lib/fake-host.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { withParentClimb } from "../../lib/test-flag.ts";
 import { openProjectStore } from "../../../src/engine/index.ts";
+import { stdoutOf } from "../../lib/tmb-command.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -46,9 +47,7 @@ function createIssue(title: string): void {
 }
 
 function tmb(args: string[], cwd: string): string {
-  const result = run(args, cwd);
-  if (result.status !== 0) throw new Error(`tmb ${args.join(" ")} exited ${result.status}: ${result.stderr}`);
-  return result.stdout;
+  return stdoutOf(args, run(args, cwd));
 }
 
 /** The repo a lookup read, as its answer names the file that defines `handle`. */

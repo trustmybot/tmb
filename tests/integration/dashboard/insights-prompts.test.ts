@@ -4,16 +4,15 @@
 // feature branches apart; and both tabs draw them with their intervals in words.
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { InsightPrompts, InsightQuality } from "../../../src/dashboard/record/index.ts";
 import { type Actor, openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
-import { REPO_ROOT } from "../../lib/paths.ts";
 import { gitRepo } from "../../lib/project.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
+import { readApi, renderSteps } from "./api-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -106,9 +105,7 @@ afterAll(() => {
 });
 
 async function read<T>(route: string): Promise<T> {
-  const res = await fetch(new URL(`api/insights/${route}`, dashboard.url));
-  expect(res.status).toBe(200);
-  return (await res.json()) as T;
+  return readApi<T>(new URL(`api/insights/${route}`, dashboard.url));
 }
 
 const versionsOf = (answer: InsightPrompts, role = "worker") => answer.roles.find((held) => held.role === role)?.versions ?? [];
@@ -178,9 +175,7 @@ describe("the rework of the quality read", () => {
 });
 
 function render(steps: RenderStep[]): RenderedStep[] {
-  const result = spawnSync(process.execPath, [`--config=${path.join(REPO_ROOT, "bunfig.toml")}`, path.join(import.meta.dir, "render-page.ts"), dashboard.url, JSON.stringify(steps), "[]"], { cwd: REPO_ROOT, encoding: "utf8", timeout: 60_000 });
-  if (result.status !== 0) throw new Error(`the page did not render: ${result.stderr}`);
-  return JSON.parse(result.stdout) as RenderedStep[];
+  return renderSteps(dashboard.url, steps, ["[]"]);
 }
 
 test("both tabs draw them: a panel per measure and role with the change in words, the rate strips, the causes and the tasks as shapes", () => {

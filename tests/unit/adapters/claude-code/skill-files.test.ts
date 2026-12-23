@@ -10,6 +10,7 @@ import { withTmbChecksum } from "../../../../src/adapters/claude-code/role-files
 import { skillFileText } from "../../../lib/claude-skill-text.ts";
 import type { Skill } from "../../../../src/engine/index.ts";
 import { project, useTempProject, writeHumanSkill } from "./skill-fixture.ts";
+import { withoutChecksum } from "./checksum-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -18,11 +19,6 @@ useTempProject();
 
 const FIXTURE: Skill = { name: "tmb-fixture", description: "For a test: when a test runs, with a colon", prompt: "# Fixture\n\nDo the step.\n" };
 const OTHER: Skill = { name: "tmb-other", description: "Another", prompt: "Other." };
-
-/** The text with its checksum line taken out, as a build before checksums wrote it or a Human who deleted it. */
-function withoutChecksum(text: string): string {
-  return text.split("\n").filter((line) => !line.startsWith(CHECKSUM_LINE_PREFIX)).join("\n");
-}
 
 describe("skill files", () => {
   test("write each skill as SKILL.md in its own folder, with its name, description and procedure, marked as tmb's", () => {

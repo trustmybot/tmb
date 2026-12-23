@@ -4,20 +4,15 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { featureWaive, OPERATIONS, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
-import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
+import { featureWaive, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { docReviewOf, featureBriefOf } from "../../../../../src/engine/tools/handlers/review-brief.ts";
 import { git } from "../../../../lib/git.ts";
-import { FEATURE, HUMAN, PLANNER, REVIEWER, WORKER, commitWork, context, project, spec, store, useTaskProject } from "./tasks-fixtures.ts";
+import { FEATURE, HUMAN, PLANNER, REVIEWER, WORKER, commitWork, context, featureBriefNow as featureBrief, project, spec, store, useTaskProject } from "./tasks-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useTaskProject();
-
-async function featureBrief(): Promise<FeatureBrief> {
-  return (await OPERATIONS.feature_brief.run(store, PLANNER, { feature: FEATURE }, context())) as FeatureBrief;
-}
 
 /** Starts a task, commits `file` in its worktree and closes it, folding it into the feature branch; returns the new tip. */
 async function landTask(file: string): Promise<string> {

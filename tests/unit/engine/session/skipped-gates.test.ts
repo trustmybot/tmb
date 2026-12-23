@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { skippedGates } from "../../../../src/engine/session/skipped-gates.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { openRecord, type TestRecord } from "../../../lib/record.ts";
+import { openRecord, type TestRecord, mirrorPull } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -15,16 +15,7 @@ const REMOTE = "github.com/acme/app";
 
 /** A pull request the syncer brought in, with the base branch it named and its head commit. */
 function mirroredPull(store: Store, number: number, fields: { state: string; head: string | null; base: string }): string {
-  const repoId = store.mirror.repoId(SYNCER, ".");
-  return store.mirror.createMirrored(SYNCER, "pull_request", {
-    url: `https://${REMOTE}/pull/${number}`,
-    repo_id: repoId,
-    state: fields.state,
-    head_commit: fields.head,
-    base_branch: fields.base,
-    remote: REMOTE,
-    remote_id: `PR${number}`,
-  });
+  return mirrorPull(store, SYNCER, REMOTE, number, fields);
 }
 
 function aTask(store: Store): string {

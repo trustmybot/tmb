@@ -11,7 +11,7 @@ import type { HostAdapter } from "../../../src/adapters/index.ts";
 import { runInit } from "../../../src/cli/commands/setup.ts";
 import { refreshProject } from "../../../src/cli/updates/refresh.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
-import { openRecord } from "../../lib/record.ts";
+import { openRecord, refreshesOf } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -91,8 +91,7 @@ const tieRow = (dir: string, program: string, version: string) =>
   withStore(dir, (store) => void store.recordSettingChange(HUMAN, { key: "program", oldValue: null, newValue: JSON.stringify({ program, version, command: commandOf(program) }) }));
 const refresh = (dir: string, version = B, program = "tmb") => refreshProject({ projectDir: dir, program: { name: program, version }, tmbCommand: commandOf("tmb"), adapters: [host] });
 /** The refreshes the record holds: each a change of the program tie whose event names the refresh. */
-const refreshes = (dir: string) =>
-  withStore(dir, (store) => store.listSettingChanges("program").flatMap((change) => (store.history(change.id)[0]!.data.refresh ? [store.history(change.id)[0]!.data.refresh as Record<string, any>] : [])));
+const refreshes = (dir: string) => withStore(dir, refreshesOf);
 
 describe("refreshing a project's host files after an update", () => {
   test("a project wired by A, opened by B, is rewired, tied to B, and keeps one refresh with what it changed", async () => {

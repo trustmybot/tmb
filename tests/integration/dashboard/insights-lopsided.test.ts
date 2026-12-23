@@ -12,6 +12,7 @@ import { REPO_ROOT } from "../../lib/paths.ts";
 import { gitRepo } from "../../lib/project.ts";
 import type { RenderedStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
+import { readApi } from "./api-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -70,9 +71,7 @@ afterAll(() => {
 });
 
 async function read<T>(route: string): Promise<T> {
-  const res = await fetch(new URL(`api/insights/${route}`, dashboard.url));
-  expect(res.status).toBe(200);
-  return (await res.json()) as T;
+  return readApi<T>(new URL(`api/insights/${route}`, dashboard.url));
 }
 
 const PERIOD_2 = `from=${dayBack(10)}&to=${dayBack(9)}`;

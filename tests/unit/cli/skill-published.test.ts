@@ -5,7 +5,6 @@ setDefaultTimeout(30_000);
 // nothing; an install from git is always pinned to a commit, so --from without --commit is refused.
 // The source is a local git repository in a temporary folder, reached by a file:// url.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -15,6 +14,7 @@ import { HumanGate } from "../../../src/cli/dispatch/human-gate.ts";
 import { HUMAN, type Runtime, UsageError } from "../../../src/cli/program/index.ts";
 import type { Store } from "../../../src/engine/index.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
+import { git } from "../../lib/git.ts";
 
 let root: string;
 let record: TestRecord;
@@ -31,12 +31,6 @@ const fakeHost = (): HostAdapter =>
       isTmbSkill: (file: string) => readFileSync(file, "utf8").includes("# fake mark"),
     },
   }) as unknown as HostAdapter;
-
-function git(cwd: string, ...args: string[]): string {
-  const result = spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" });
-  if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
-  return result.stdout.trim();
-}
 
 beforeEach(() => {
   root = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-skill-published-")));

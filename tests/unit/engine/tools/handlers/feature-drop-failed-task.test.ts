@@ -6,11 +6,12 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { closedUnmergedTasks, featureDrop, featureStart, HandlerError, issueCreate, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { closedUnmergedTasks, featureDrop, featureStart, issueCreate, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
+import { refusal } from "../../../../lib/refusal.ts";
 
 setDefaultTimeout(30_000);
 
@@ -40,16 +41,6 @@ afterEach(() => {
 });
 
 const context = () => ({ projectDir: project });
-
-function refusal(call: () => unknown): HandlerError {
-  try {
-    call();
-  } catch (error) {
-    if (error instanceof HandlerError) return error;
-    throw error;
-  }
-  throw new Error("expected a HandlerError, but the call succeeded");
-}
 
 function startTask(): string {
   return taskStart(store, PLANNER, { issue_id: issueId, kind: "code", feature: FEATURE, intent: "Add it", files: ["src/a"], criteria: ["SC1: x"] }, context()).id;

@@ -5,6 +5,8 @@ import type { SyncSettings } from "../../../src/engine/workspace/index.ts";
 import { type Answer, type Request, startListener, syncProject } from "../../../src/syncer/index.ts";
 import { keepRemoteLists, keptRemoteLists } from "../../../src/syncer/index.ts";
 import { dir, emptySyncRow, failedChecksAnswer, graphqlStandIn, type Recording, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { syncRowOf } from "../../lib/record.ts";
+import { jsonAnswer as ok } from "../../lib/sync-answer.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -66,8 +68,6 @@ const milestone = (id: string, number: number) => ({ node_id: id, number, title:
 type World = { issues: ReturnType<typeof issue>[]; pulls: ReturnType<typeof pull>[]; comments: ReturnType<typeof comment>[]; milestones: ReturnType<typeof milestone>[] };
 const world = (over: Partial<World> = {}): World => ({ issues: [], pulls: [], comments: [], milestones: [], ...over });
 
-const ok = (body: unknown): Answer => ({ sent: true, status: 200, headers: {}, body: JSON.stringify(body) });
-
 /** A remote holding `held`, and the requests made of it. */
 function remote(held: World) {
   const graphql: Recording = (request: Request) => {
@@ -110,7 +110,7 @@ const issueNumbers = (): number[] => withStore((store) => store.listIssues().map
 const pullNumbers = (): number[] => Array.from({ length: 30 }, (_, n) => n).filter((n) => withStore((store) => store.mirror.findMirrored("pull_request", `P_${n}`)) !== null);
 const heldComment = (number: number) => withStore((store) => store.mirror.findMirrored("comment", `C_${number}`));
 const heldIssue = (number: number) => withStore((store) => store.mirror.findMirrored("issue", `I_${number}`));
-const rowOf = (list: string) => withStore((store) => store.mirror.syncRows(REMOTE).find((row) => row.list === list));
+const rowOf = (list: string) => withStore((store) => syncRowOf(store, REMOTE, list));
 const listName = (path: string): string => path.split("?")[0]!.split("/").slice(3).join("/");
 const FULL = 8 * 24 * 60 * 60_000;
 

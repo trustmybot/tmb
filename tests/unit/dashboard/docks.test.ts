@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { DocksReport } from "./docks-render.ts";
 import { escapeRegExp } from "./html-text.ts";
+import { stepNamed } from "./steps-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -19,11 +20,7 @@ beforeAll(async () => {
   report = JSON.parse(out) as DocksReport;
 });
 
-const step = (name: string) => {
-  const found = report.steps.find((s) => s.step === name);
-  if (!found) throw new Error(`no step "${name}"`);
-  return found;
-};
+const step = (name: string) => stepNamed(report.steps, name);
 
 describe("a dock not in use", () => {
   test("is away by default, behind a named handle, with its links still in the page", () => {

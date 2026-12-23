@@ -3,16 +3,15 @@
 // period and the filters; and the section shows each host by name, a run with none as No host.
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type InsightHosts } from "../../../src/dashboard/record/index.ts";
 import { type Actor, openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
-import { REPO_ROOT } from "../../lib/paths.ts";
 import { gitRepo } from "../../lib/project.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
+import { renderSteps } from "./api-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -123,9 +122,7 @@ describe("the read", () => {
 });
 
 function render(steps: RenderStep[]): RenderedStep[] {
-  const result = spawnSync(process.execPath, [`--config=${path.join(REPO_ROOT, "bunfig.toml")}`, path.join(import.meta.dir, "render-page.ts"), dashboard.url, JSON.stringify(steps), "[]"], { cwd: REPO_ROOT, encoding: "utf8", timeout: 60_000 });
-  if (result.status !== 0) throw new Error(`the page did not render: ${result.stderr}`);
-  return JSON.parse(result.stdout) as RenderedStep[];
+  return renderSteps(dashboard.url, steps, ["[]"]);
 }
 
 test("the section: each host by name in shares, spreads and pass rates, with the filter a card cannot apply named", () => {

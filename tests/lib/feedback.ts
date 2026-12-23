@@ -5,7 +5,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { builtInBugForm, type FeedbackEnv, type FeedbackGithub } from "../../src/engine/feedback/index.ts";
-import { HandlerError } from "../../src/engine/tools/handlers/index.ts";
 import type { Program } from "../../src/engine/platform/program.ts";
 import type { Actor, Store } from "../../src/engine/record/index.ts";
 import { REPO_ROOT } from "./paths.ts";
@@ -92,15 +91,7 @@ export async function withStore<T>(use: (store: Store) => T | Promise<T>): Promi
   }
 }
 
-export async function refusal(run: () => unknown): Promise<HandlerError> {
-  try {
-    await run();
-  } catch (error) {
-    if (error instanceof HandlerError) return error;
-    throw error;
-  }
-  throw new Error("expected a refusal");
-}
+export { asyncRefusal as refusal } from "./refusal.ts";
 
 export const DRAFT_INPUT = { summary: "task_close failed on a clean worktree.", what_happened: "I closed a task after its worker committed." };
 

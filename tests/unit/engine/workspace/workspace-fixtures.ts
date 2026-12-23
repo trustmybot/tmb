@@ -3,12 +3,13 @@ import { afterEach, beforeEach } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { HandlerError } from "../../../../src/engine/tools/handlers/index.ts";
 import { installPushGates, openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
 import { makeWorkspaceRepo } from "../../../lib/workspace.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
+
+export { refusal } from "../../../lib/refusal.ts";
 
 export const HUMAN: Actor = { kind: "human" };
 export const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };
@@ -35,16 +36,6 @@ export function withStore<T>(use: (store: Store) => T): T {
 
 export function hookOf(repo: string): string {
   return path.join(workspace, repo, ".git", "hooks", "pre-push");
-}
-
-export function refusal(call: () => unknown): HandlerError {
-  try {
-    call();
-  } catch (error) {
-    if (error instanceof HandlerError) return error;
-    throw error;
-  }
-  throw new Error("expected a HandlerError, but the call succeeded");
 }
 
 export let a: string;
