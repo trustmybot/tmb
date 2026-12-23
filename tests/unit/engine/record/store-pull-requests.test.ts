@@ -126,7 +126,7 @@ describe("a pull request is a pull_requests row linked to its feature branch or 
     expect(peek(snapshot)).toEqual(before);
   });
 
-  test("feature_pr's write makes the row once, linked to the feature, and a second write updates it", () => {
+  test("a feature's pull request write makes the row once, linked to the feature, and a second write updates it", () => {
     const s = (store = openTestStore());
     const feature = s.createFeature(PLANNER, { name: "feat/pr", baseBranch: "dev", baseCommit: "abc1234" });
     s.updateFeature(PLANNER, feature, { state: "pr_open", prUrl: pr(7), prHeadCommit: "abc1234" });
@@ -147,7 +147,7 @@ describe("a pull request is a pull_requests row linked to its feature branch or 
     expect(peek(snapshot)).toEqual(before);
   });
 
-  test("task_pr's write makes the row linked to the task, naming the remote the record holds", () => {
+  test("a task's pull request write makes the row linked to the task, naming the remote the record holds", () => {
     const s = (store = openTestStore());
     const remote = s.mirror.remoteOf({ kind: "tmb", source: "syncer" }, TMB);
     const issue = s.createIssue(PLANNER, { title: "Work", body: "" });

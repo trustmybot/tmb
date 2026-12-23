@@ -65,7 +65,7 @@ function recordedCommits(store: Store, repoDir: string, repo: string | null): Se
  * Commits on each repo's base branch since the record was made that are not the record's own, as a
  * count, a share and the newest one's date; and pull requests merged in that time with no task,
  * where gh is signed in. A commit is the record's own when it, or a parent it merged, is a task's
- * commit or a feature branch's, or its subject names a pull request the record opened. Counting over
+ * commit or a feature branch's, or its subject names a pull request of a task or feature branch in the record. Counting over
  * the record's whole life keeps one new task from hiding the work that went around it.
  */
 export function workAroundCheck(env: DoctorEnv, projectDir: string, store: Store, settings: Settings): Finding {

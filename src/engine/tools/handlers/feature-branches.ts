@@ -1,8 +1,8 @@
 // Reading feature branches and the base branch in git: the base a branch is cut from, a branch's
 // folder and tip, and the feature branch a task starts on.
 import { runningName } from "../../platform/index.ts";
-import { gitFailure, runGit } from "../../platform/index.ts";
-import { repoOfRow } from "../../workspace/index.ts";
+import { fetchedRefs, gitFailure, runGit, upstreamRemotesOf } from "../../platform/index.ts";
+import { issueRemoteOf, readSettings, repoOfRow } from "../../workspace/index.ts";
 import type { BaseHeldBy, Feature, Store, TipOf } from "../../record/index.ts";
 import { CLOSED_UNMERGED, FEATURE_OPEN, PR_OPEN, APPROVED } from "./common.ts";
 import { HandlerError } from "../errors.ts";
@@ -27,42 +27,67 @@ export function baseBranchTip(projectDir: string, baseBranch: string, cutting: s
 const ORIGIN = "origin";
 
 /**
- * The commit a feature branch is cut from and takes in: the base branch as origin holds it,
- * fetched first. The local base branch only when there is no origin, or origin does not have it:
- * commits only the local one holds sit below the branch's baseCommit, so no review of the branch
- * covers them, yet they would ride in its pull request. A fetch that fails, offline say, leaves
- * origin's copy as it was.
+ * The remotes that hold the base of a branch in `projectDir` (upstreamRemotesOf): origin, or on a
+ * fork the upstream's. Refuses an upstream the clone has no remote for.
  */
-export function fetchedBase(projectDir: string, baseBranch: string, cutting: string): string {
-  if (!baseBranch.startsWith("-") && runGit(projectDir, ["remote", "get-url", ORIGIN]).ok) {
-    runGit(projectDir, ["fetch", "--quiet", ORIGIN, `+refs/heads/${baseBranch}:refs/remotes/${ORIGIN}/${baseBranch}`], { GIT_TERMINAL_PROMPT: "0" });
+export function baseRemotes(projectDir: string, issueRemote: string | null, baseBranch: string, cutting: string): { fork: boolean; remotes: string[] } {
+  const upstream = upstreamRemotesOf(projectDir, issueRemote);
+  if (upstream === null) return { fork: false, remotes: [ORIGIN] };
+  if ("missing" in upstream) throw new HandlerError("refused", upstreamBaseRefusal(issueRemote!, baseBranch, cutting, upstream.missing));
+  return { fork: true, remotes: upstream.remotes };
+}
+
+function upstreamBaseRefusal(issueRemote: string, baseBranch: string, cutting: string, missing: string): string {
+  return `cannot cut ${cutting} from the base branch ${baseBranch} of ${issueRemote}, which issue_remote names as the repository the pull request opens on: ${missing}`;
+}
+
+/**
+ * The commit a branch is cut from and takes in: the base branch of the repository its pull request
+ * opens on, fetched first. That is origin's, or on a fork (issueRemote, as issueRemoteOf reads it)
+ * the upstream's. The local base branch only when the repository is no fork and has no origin, or
+ * origin does not have it: commits only the local or the fork's base holds sit below the branch's
+ * baseCommit, so no review of the branch covers them, yet they would ride in its pull request. A
+ * fetch that fails, offline say, leaves the fetched copy as it was.
+ */
+export function fetchedBase(projectDir: string, issueRemote: string | null, baseBranch: string, cutting: string): string {
+  if (!baseBranch.startsWith("-")) {
+    for (const remote of baseRemotes(projectDir, issueRemote, baseBranch, cutting).remotes) {
+      runGit(projectDir, ["fetch", "--quiet", remote, `+refs/heads/${baseBranch}:refs/remotes/${remote}/${baseBranch}`], { GIT_TERMINAL_PROMPT: "0" });
+    }
   }
-  return knownBase(projectDir, baseBranch, cutting);
+  return knownBase(projectDir, issueRemote, baseBranch, cutting);
 }
 
 /** The commit fetchedBase would give from what git holds now, without fetching. */
-export function knownBase(projectDir: string, baseBranch: string, cutting: string): string {
+export function knownBase(projectDir: string, issueRemote: string | null, baseBranch: string, cutting: string): string {
   if (baseBranch.startsWith("-")) return baseBranchTip(projectDir, baseBranch, cutting);
-  const remote = runGit(projectDir, ["rev-parse", "--verify", "--quiet", `refs/remotes/${ORIGIN}/${baseBranch}^{commit}`]);
-  return remote.ok ? remote.stdout : baseBranchTip(projectDir, baseBranch, cutting);
+  const { fork, remotes } = baseRemotes(projectDir, issueRemote, baseBranch, cutting);
+  const [fetched] = fetchedRefs(projectDir, remotes, baseBranch);
+  if (fetched !== undefined) return fetched;
+  if (!fork) return baseBranchTip(projectDir, baseBranch, cutting);
+  const refs = remotes.map((remote) => `${remote}/${baseBranch}`).join(" or ");
+  throw new HandlerError("refused", upstreamBaseRefusal(issueRemote!, baseBranch, cutting, `the clone has no fetched ${refs}: that remote has no such branch, or it was never fetched`));
 }
 
 const NAMED_LOCAL_ONLY = 3;
 
 /**
- * A warning naming the commits the local base branch holds that origin's lacks, which a branch cut
- * from origin's base leaves out; undefined when there are none, or no origin copy to compare with.
+ * A warning naming the commits the local base branch holds that the fetched base (fetchedBase's
+ * remote) lacks, which a branch cut from it leaves out; undefined when there are none, or no
+ * fetched copy to compare with.
  */
-export function localOnlyBaseWarning(projectDir: string, baseBranch: string): string | undefined {
+export function localOnlyBaseWarning(projectDir: string, issueRemote: string | null, baseBranch: string): string | undefined {
   if (baseBranch.startsWith("-")) return undefined;
-  const remoteRef = `refs/remotes/${ORIGIN}/${baseBranch}`;
-  if (!runGit(projectDir, ["rev-parse", "--verify", "--quiet", `${remoteRef}^{commit}`]).ok) return undefined;
-  const listed = runGit(projectDir, ["log", "--format=%h %s", `${remoteRef}..${branchRef(baseBranch)}`]);
+  const { remotes } = baseRemotes(projectDir, issueRemote, baseBranch, "the warning");
+  const remote = remotes.find((each) => fetchedRefs(projectDir, [each], baseBranch).length > 0);
+  if (remote === undefined) return undefined;
+  const base = `${remote}/${baseBranch}`;
+  const listed = runGit(projectDir, ["log", "--format=%h %s", `refs/remotes/${base}..${branchRef(baseBranch)}`]);
   if (!listed.ok || listed.stdout === "") return undefined;
   const lines = listed.stdout.split("\n");
   const named = lines.slice(0, NAMED_LOCAL_ONLY).join("; ");
   const more = lines.length > NAMED_LOCAL_ONLY ? `; and ${lines.length - NAMED_LOCAL_ONLY} more` : "";
-  return `${lines.length} commit${lines.length === 1 ? "" : "s"} on the local ${baseBranch} that ${ORIGIN}/${baseBranch} lacks (${named}${more}) were left out, because the branch is cut from ${ORIGIN}/${baseBranch}; if they are meant to land, the Human pushes them through a reviewed branch`;
+  return `${lines.length} commit${lines.length === 1 ? "" : "s"} on the local ${baseBranch} that ${base} lacks (${named}${more}) were left out, because the branch is cut from ${base}; if they are meant to land, the Human pushes them through a reviewed branch`;
 }
 
 /** The folder of the repo a feature branch was cut in. */
@@ -97,7 +122,7 @@ export function baseHeldReader(store: Store, projectDir: string): BaseHeldBy {
     const dir = featureDir(store, projectDir, feature);
     let base: string;
     try {
-      base = knownBase(dir, feature.baseBranch, `the feature branch ${feature.name}`);
+      base = knownBase(dir, issueRemoteOf(readSettings(store), feature.repo), feature.baseBranch, `the feature branch ${feature.name}`);
     } catch {
       return null;
     }

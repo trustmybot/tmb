@@ -16,19 +16,16 @@ The docs task that renames a thing adds the old name to the retired column in th
 | tool:issue_history |  |  |
 | tool:doc | design doc, design docs, doc.manage action |  |
 | tool:feature_start | starts a feature branch, start the feature branch, starts a feature |  |
-| tool:feature_update | bring the base branch in, merges the base branch in |  |
 | tool:feature_abandon |  |  |
 | tool:feature_list | list the feature branches, feature list |  |
 | tool:feature_brief | feature brief |  |
 | tool:feature_review | review the branch, reviews a feature branch, feature branch review | review_record |
 | tool:feature_waive |  |  |
-| tool:feature_pr | open the pull request, opens the pull request, opens its pull request, open its pull request |  |
 | tool:task_start | start the task, starts the task, start a task, starts a task, reopens the task, reopen the task, reopens a task |  |
 | tool:task_brief | task brief, task's brief |  |
 | tool:task_close | close the task, closes the task, closes its task, closes a task, close a task, closing a task |  |
 | tool:task_review | task review, review each task, reviews the task |  |
 | tool:task_waive | waive a review, waive the review, waives this task |  |
-| tool:task_pr | task's pull request, pull request per task |  |
 | tool:task_abandon | abandon a task, abandon the task, abandons the task, abandons a task, abandoning a task |  |
 | tool:task_list | list the tasks, task list |  |
 | tool:run_list |  |  |
@@ -185,14 +182,11 @@ The docs task that renames a thing adds the old name to the retired column in th
 | act:issue.note | `issue.note` |  |
 | act:doc.manage |  |  |
 | act:feature.start | `feature.start` |  |
-| act:feature.update | `feature.update` |  |
 | act:feature.abandon | `feature.abandon` | feature.drop |
-| act:feature.pr | `feature.pr` |  |
 | act:feature.waive | tmb feature waive |  |
 | act:task.start | `task.start` |  |
 | act:task.close | `task.close` |  |
 | act:task.abandon | `task.abandon` | task.drop |
-| act:task.pr | `task.pr` |  |
 | act:task.waive | tmb task waive |  |
 | act:review.record | `review.record` |  |
 | act:checks.dry-run | `checks.dry-run` |  |
@@ -294,7 +288,7 @@ The docs task that renames a thing adds the old name to the retired column in th
 | sit:pr-check-failed | review comment fails an open pull request |  |
 | sit:run-stalled | run never ended, may have stalled, stalled run, stalled task, stuck task, stuck work |  |
 | sit:onboarding-unset | settings are not set, project's settings are not set, unset means not set |  |
-| sit:feature-update-refused | feature_update refused, feature_update conflicts |  |
+| sit:base-merge-conflict | the base branch conflicts |  |
 | sit:task-failed |  |  |
 | sit:pr-merged-during-rework | pull request merged while the task was being reworked |  |
 | sit:same-failure-twice | failed its close or its review twice |  |

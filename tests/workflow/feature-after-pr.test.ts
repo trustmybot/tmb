@@ -2,14 +2,12 @@
 // trustmybot/tmb#152, trustmybot/tmb#168). While the pull request is open the branch takes fix
 // tasks, and only the reviewed new tip is pushed to it. A pull request closed without a merge
 // leaves the branch closed: it takes a new pull request, or a rework task that reopens it. A
-// merged branch is final. A fake `gh` on PATH stands in for GitHub when tmb opens a pull request,
-// answering from files the test writes. Nothing in tmb asks GitHub for a pull request's state: it
-// comes from the record, which tmb's syncer keeps (docs/flows/3_WORKFLOW.md, "Merged is final"), so
-// the test brings each end into the record as the syncer does.
+// merged branch is final. Pull requests are opened and ended by any tool, and tmb's syncer brings
+// them into the record, so the test writes them there as the syncer does. A fake `gh` on PATH keeps
+// the review marks off the network.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { openProjectStore, type PullRequestEnd, settleFeatureByPullRequest } from "../../src/engine/index.ts";
+import { openProjectStore, type PullRequestEnd, type Store, settleFeatureByPullRequest } from "../../src/engine/index.ts";
 import { syncerActor } from "../../src/syncer/index.ts";
 import { callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
 import { pointGithubOrigin } from "../lib/github-stand-in.ts";
@@ -21,38 +19,29 @@ setDefaultTimeout(30_000);
 const { scratch, env, git, tmb, human, tmbJson, setUpProject, commitFile, connect, cleanup, tool } = tmbProcesses("tmb-workflow-after-pr-");
 afterAll(cleanup);
 
-const ghDir = path.join(scratch, "gh-state");
-mkdirSync(ghDir, { recursive: true });
-// `gh pr create` prints gh-state/create, or fails when that file is missing; `gh pr list` prints
-// gh-state/existing when there is one.
-const { bin: fakeBin, log: ghLog } = fakeGh(scratch, {
-  answer: `case "$1 $2" in
-  "pr create") [ -f '${ghDir}/create' ] || { echo "a pull request for this branch already exists" >&2; exit 1; }; cat '${ghDir}/create' ;;
-  "pr list") [ -f '${ghDir}/existing' ] && cat '${ghDir}/existing' ;;
-  *) exit 0 ;;
-esac`,
-});
+const { bin: fakeBin } = fakeGh(scratch);
 env.PATH = `${fakeBin}${path.delimiter}${env.PATH}`;
 
-function github(answers: { create?: string | null; existing?: string | null }): void {
-  for (const [name, value] of Object.entries(answers)) {
-    const file = path.join(ghDir, name);
-    if (value === null) rmSync(file, { force: true });
-    else if (value !== undefined) writeFileSync(file, `${value}\n`);
-  }
-}
-
-/** Records that the pull request at `url` of the feature `name` ended, as tmb's syncer does once it reads the end from GitHub. */
-function pullRequestEnded(project: string, name: string, url: string, end: PullRequestEnd): void {
+function record<T>(project: string, name: string, use: (store: Store, id: string) => T): T {
   const opened = openProjectStore(project, { create: false });
   if (!opened.ok) throw opened.error;
   try {
     const feature = opened.store.listFeatures().find((one) => one.name === name);
     if (feature === undefined) throw new Error(`no feature ${name} in the record`);
-    settleFeatureByPullRequest(opened.store, syncerActor(null), feature.id, url, end);
+    return use(opened.store, feature.id);
   } finally {
     opened.store.close();
   }
+}
+
+/** Records that a pull request of the feature `name` opened at `url`, as tmb's syncer does once it reads it from GitHub. */
+function pullRequestOpened(project: string, name: string, url: string, head: string): void {
+  record(project, name, (store, id) => store.updateFeature(syncerActor(null), id, { state: "pr_open", prUrl: url, prHeadCommit: head }));
+}
+
+/** Records that the pull request at `url` of the feature `name` ended, as tmb's syncer does once it reads the end from GitHub. */
+function pullRequestEnded(project: string, name: string, url: string, end: PullRequestEnd): void {
+  record(project, name, (store, id) => settleFeatureByPullRequest(store, syncerActor(null), id, url, end));
 }
 
 const PR_1 = "https://github.com/example/project/pull/1";
@@ -60,7 +49,7 @@ const PR_2 = "https://github.com/example/project/pull/2";
 const PR_3 = "https://github.com/example/project/pull/3";
 
 describe("a feature branch after its pull request", () => {
-  test("closed takes a new pull request or a rework task; a pull request already open is reused; merged is final", async () => {
+  test("closed takes a new pull request or a rework task; merged is final", async () => {
     const project = setUpProject("true", undefined, { origin: true });
     pointGithubOrigin(project, git);
     const issue = tool(project, "issue_create", { title: "Greet the user" });
@@ -75,14 +64,13 @@ describe("a feature branch after its pull request", () => {
       human(["feature", "waive", "feat/greet", "--reason", "The Human read it"], project);
 
       // 1. The first pull request opens, then closes without a merge.
-      github({ create: PR_1 });
-      await callJson(client, "feature_pr", { feature: "feat/greet", title: "Greet" });
+      pullRequestOpened(project, "feat/greet", PR_1, tip);
       pullRequestEnded(project, "feat/greet", PR_1, "closed");
       expect(await list()).toMatchObject({ state: "closed" });
 
       // 2. A new pull request opens on the closed branch; its tip is still covered by the waiver.
-      github({ create: PR_2 });
-      expect(await callJson(client, "feature_pr", { feature: "feat/greet", title: "Greet, again" })).toMatchObject({ url: PR_2, tip });
+      pullRequestOpened(project, "feat/greet", PR_2, tip);
+      expect(await brief()).toMatchObject({ tip, covered: true });
       expect(await brief()).toMatchObject({ state: "pr_open", prUrl: PR_2 });
 
       // 3. Closed again: a rework task reopens the branch, as the planner.
@@ -92,23 +80,20 @@ describe("a feature branch after its pull request", () => {
       expect(await brief()).toMatchObject({ state: "open" });
       const reworked = commitFile(rework.worktree, "src/greet.ts", "export const greet = (name) => 'hi ' + name;\n", "greet by name");
       await callJson(client, "task_close", { id: rework.id, role: "worker" });
-      expect(await callRefused(client, "feature_pr", { feature: "feat/greet", title: "Greet" })).toContain(`at its tip ${reworked}`);
+      expect(await brief()).toMatchObject({ tip: reworked, covered: false });
       human(["feature", "waive", "feat/greet", "--reason", "The Human read the rework"], project);
 
-      // 4. The Human reopened a pull request on GitHub: gh refuses a second, and tmb records the open one.
-      github({ create: null, existing: PR_3 });
-      expect(await callJson(client, "feature_pr", { feature: "feat/greet", title: "Greet" })).toMatchObject({ url: PR_3, tip: reworked });
+      // 4. Its new pull request is linked.
+      pullRequestOpened(project, "feat/greet", PR_3, reworked);
       expect(await brief()).toMatchObject({ state: "pr_open", prUrl: PR_3 });
-      expect(readFileSync(ghLog, "utf8")).toContain("pr list --repo example/project --base main --head feat/greet --state open");
 
-      // 5. Merged is final: no task and no pull request. The merge closed the issue, so the refused task names another.
+      // 5. Merged is final: no task. The merge closed the issue, so the refused task names another.
       pullRequestEnded(project, "feat/greet", PR_3, "merged");
       expect(await list()).toMatchObject({ state: "merged" });
       const other = await callJson(client, "issue_create", { title: "Greet in French" });
       expect(await callRefused(client, "task_start", { issue_id: other.id, kind: "code", feature: "feat/greet", intent: "More", files: ["src"], criteria: ["SC1: x"] })).toContain(
         "is merged",
       );
-      expect(await callRefused(client, "feature_pr", { feature: "feat/greet", title: "Greet" })).toContain("is merged");
     } finally {
       await client.close();
     }
@@ -124,14 +109,11 @@ describe("a feature branch after its pull request", () => {
     try {
       await callJson(client, "feature_start", { name: "feat/wave" });
       const first = await callJson(client, "task_start", { issue_id: issue.id, kind: "code", intent: "Add wave", files: ["src"], criteria: ["SC1: it waves"] });
-      commitFile(first.worktree, "src/wave.ts", "export const wave = () => 'o/';\n", "add wave");
+      const opened = commitFile(first.worktree, "src/wave.ts", "export const wave = () => 'o/';\n", "add wave");
       await callJson(client, "task_close", { id: first.id, role: "worker" });
       human(["feature", "waive", "feat/wave", "--reason", "The Human read it"], project);
-      github({ create: PR_1, existing: null });
-      await callJson(client, "feature_pr", { feature: "feat/wave", title: "Wave" });
-      const opened = onOrigin();
-      const creates = () => readFileSync(ghLog, "utf8").split("\n").filter((line) => line.startsWith("pr create")).length;
-      const createdBefore = creates();
+      pullRequestOpened(project, "feat/wave", PR_1, opened);
+      expect(onOrigin()).toBe(opened);
 
       // 1. A fix task starts on the branch, which stays pr_open; the unnamed default still picks only open branches.
       expect(await callRefused(client, "task_start", { issue_id: issue.id, kind: "code", intent: "Fix", files: ["src"], criteria: ["SC1: x"] })).toContain("no feature branch is open");
@@ -146,13 +128,11 @@ describe("a feature branch after its pull request", () => {
       expect(await brief()).toMatchObject({ state: "pr_open", tip: fixed, covered: false });
       expect(onOrigin()).toBe(opened);
 
-      // 3. The new tip needs a review or a waiver; then feature_pr pushes it to the same pull request and opens none.
-      expect(await callRefused(client, "feature_pr", { feature: "feat/wave", title: "Wave" })).toContain(`at its tip ${fixed}`);
+      // 3. The new tip needs a review or a waiver; then plain git pushes it to the same pull request.
       human(["feature", "waive", "feat/wave", "--reason", "The Human read the fix"], project);
-      expect(await callJson(client, "feature_pr", { feature: "feat/wave", title: "Wave" })).toMatchObject({ url: PR_1, tip: fixed, coveredBy: "waiver" });
+      git(project, "push", "-q", "origin", "feat/wave");
       expect(onOrigin()).toBe(fixed);
-      expect(creates()).toBe(createdBefore);
-      expect(await brief()).toMatchObject({ state: "pr_open", prUrl: PR_1 });
+      expect(await brief()).toMatchObject({ state: "pr_open", prUrl: PR_1, covered: true });
     } finally {
       await client.close();
     }
@@ -167,21 +147,19 @@ describe("a feature branch after its pull request", () => {
     try {
       await callJson(client, "feature_start", { name: "feat/nod" });
       const first = await callJson(client, "task_start", { issue_id: issue.id, kind: "code", intent: "Add nod", files: ["src/nod.ts"], criteria: ["SC1: it nods"] });
-      commitFile(first.worktree, "src/nod.ts", "export const nod = () => 'yes';\n", "add nod");
+      const opened = commitFile(first.worktree, "src/nod.ts", "export const nod = () => 'yes';\n", "add nod");
       await callJson(client, "task_close", { id: first.id, role: "worker" });
       const late = await callJson(client, "task_start", { issue_id: issue.id, kind: "code", intent: "Add shake", files: ["src/shake.ts"], criteria: ["SC1: it shakes"] });
       human(["feature", "waive", "feat/nod", "--reason", "The Human read it"], project);
-      github({ create: PR_1, existing: null });
-      // The late task is still open, so the pull request opens early only for a branch that needs the code now.
-      await callJson(client, "feature_pr", { feature: "feat/nod", title: "Nod", needed_by: "feat/next" });
-      const opened = onOrigin();
+      // A pull request opened early, with a task still open.
+      pullRequestOpened(project, "feat/nod", PR_1, opened);
+      expect(onOrigin()).toBe(opened);
 
       commitFile(late.worktree, "src/shake.ts", "export const shake = () => 'no';\n", "add shake");
       const closed = await callJson(client, "task_close", { id: late.id, role: "worker" });
       expect(closed.push).toMatchObject({ result: "skipped" });
       expect(onOrigin()).toBe(opened);
       expect(await callJson(client, "feature_brief", { feature: "feat/nod" })).toMatchObject({ state: "pr_open", covered: false });
-      expect(await callRefused(client, "feature_pr", { feature: "feat/nod", title: "Nod" })).toContain("opens only after the reviewer passes");
     } finally {
       await client.close();
     }

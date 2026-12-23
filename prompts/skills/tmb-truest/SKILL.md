@@ -31,10 +31,7 @@ On a pass, judge the design fit against the task's `doc` in `task_brief` before 
 The task reopens in the same worktree. For docs, fix the blocking findings yourself. For code, restart the worker with those findings in its prompt. Repeat Steps 2 and 3. After a second fail with no pass since, the gate refuses the worker until you record the root cause: Call MCP tool: `issue_note`, Parameters: issue_id, kind `decision`, body (the cause). Or replace the task (the tmb-recovery skill).
 
 ### Step 5: On a pass, open the pull request
-On a pass, or a waiver the Human recorded with `tmb task waive`, open it yourself without waiting to be asked. Run the product check and the risk check of the tmb-planning skill first, after a waiver too, and give the Human its delivery report with the link; when the pull request delivers only a slice, say which outcomes it leaves open. tmb's way, which also records it:
-Call MCP tool: `task_pr`
-Parameters: id (from Step 1), title, body
-Wait for: the pull request's link, which you give the Human. The Human merges it. With no remote: the local merge command instead, which you give the Human to run.
+On a pass, or a waiver the Human recorded with `tmb task waive`, open it yourself without waiting to be asked. Run the product check and the risk check of the tmb-planning skill first, after a waiver too, and give the Human its delivery report with the link; when the pull request delivers only a slice, say which outcomes it leaves open. Push the task's branch at the reviewed commit and open its pull request into the base branch, its body saying how to merge it (a merge commit on GitHub Flow, squash on trunk-based development) and naming no record id. Give the Human the link; the Human merges it, or you when `pr_merger` is `planner`, once every check passed, at the reviewed commit. A base that moved needs no rebase unless it conflicts: then reopen the task. With no remote: the answer to the pass or waiver holds the local merge command, which you give the Human to run.
 
 ## Examples
 
@@ -57,7 +54,3 @@ Solution: back to Step 3: review the new patch.
 Error: `… Task <id> is open again for its worker; its close sends it back to review.`
 Cause: the base branch touched the same lines.
 Solution: back to Step 4. Resolve the conflicts yourself for docs or name the conflicting files in the worker's prompt for code.
-
-Error: `the pull request of task <id> opens only after the reviewer passes it at <commit>, or the Human waives the review: …`
-Cause: the review did not pass.
-Solution: Step 4, or ask the Human for a waiver only if they want one.

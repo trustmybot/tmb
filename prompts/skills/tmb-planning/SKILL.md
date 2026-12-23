@@ -25,7 +25,7 @@ Parameters: title (in the Human's words); form and fields (the form that fits, a
 Wait for: the new issue's id. A required field you cannot answer stays empty: the issue is marked for triage.
 An issue created on GitHub itself is given its type there too, one of the types its organization defines.
 Before you file an issue or open a pull request, read what `required` asks of the repo with `settings_get` and fill it, with any tool, from the project's existing labels, types, fields and milestones; ask the Human before you make a new label or milestone. When an answer has `lacks`, fill those.
-An issue's status is GitHub's (draft, backlog, todo, in_progress, in_review; closed: done, not_planned, duplicate), not a task's state. tmb moves it: in_progress when a task starts, in_review when the pull request opens, done at the close, backlog when every task is abandoned. Set one yourself with `issue_update` only for what tmb cannot see, such as todo for work chosen next or not_planned for work given up.
+An issue's status is GitHub's (draft, backlog, todo, in_progress, in_review; closed: done, not_planned, duplicate), not a task's state. tmb moves it: in_progress when a task starts, in_review when the pull request opens, done at the close, backlog when every task is abandoned. Set one yourself only for what tmb cannot see, such as todo for work chosen next or not_planned for work given up: a local issue's with `issue_update`, a remote's issue on the remote, with whatever you have.
 
 Call MCP tool: `issue_get`
 Parameters: id (the issue the task serves)
@@ -116,7 +116,7 @@ The project's checks pass on the tip, and each new test check runs and fails onl
 Call MCP tool: `task_start`
 Parameters: issue_id, kind (`code` or `docs`), feature, intent, files, criteria, checks, doc (from Step 5), replaces (an abandoned task this one takes over), and for rework cause and cause_ref (`references/rework-cause.md`)
 Wait for: the task id, its worktree, and the open tasks that share a file with this one, as information: git settles an overlap at the fast-forward merge.
-Leave `repo` out: the task works in its feature branch's repo; with several branches open, name it. An open pull request on the branch changes nothing: the reviewed tip, pushed, updates it (`feature_pr` also records that), so say the pull request grows and don't ask whether to stack.
+Leave `repo` out: the task works in its feature branch's repo; with several branches open, name it. An open pull request on the branch changes nothing: the reviewed tip, pushed, updates it, so say the pull request grows and don't ask whether to stack.
 A code task: its worktree links the main folder's dependency folders, so keep those installed and current, after onboarding and after a merge that changed them. Start the worker with the brief's `task_id=<id>` line at the head of its prompt. A docs task: write it yourself with the tmb-docs skill. Steps 11 to 13 are for the Feature branch strategy; on GitHub Flow or trunk-based development, follow the tmb-truest skill from here.
 
 ### Phase 2: While the task runs
@@ -140,11 +140,8 @@ Read its answer: a file changed outside the spec → decide whether the task sho
 When the task taught you a flow or a rule across files, or added a folder in no area, follow the tmb-code-graph-knowledge skill.
 
 #### Step 11: Bring the base branch in
-When the topic is done, and earlier whenever the base moved, so the review judges a tip that holds it:
-Call MCP tool: `feature_update`
-Parameters: feature
-Wait for: the base branch brought in; a conflict changes nothing and names the files (tmb-recovery)
-The review takes only a tip that a task's close or `feature_update` made: a commit put on the branch another way fails it.
+When the topic is done, and earlier whenever the base moved, so the review judges a tip that holds it: merge the base branch into the feature branch and push it; once a pass or a waiver covered a commit of it (since it was made or reopened), push only once one covers the new tip. A conflict: the tmb-recovery skill.
+The review takes only a tip that a task's close or a merge of the base made: any other commit put on the branch fails it.
 
 #### Step 12: Review the branch
 Call MCP tool: `feature_brief`
@@ -155,14 +152,9 @@ On a pass, judge the design fit: each group in the brief names its task's design
 Then run the product check and the risk check in `references/acceptance.md` (its acceptance checkpoint), and give the Human the delivery report with the pull request.
 
 #### Step 13: Get the pull request open, and merged when the project allows
-One pull request per topic: when the topic is done and a pass, or a waiver the Human recorded, holds the tip; earlier only when another branch needs this one's code, named in `needed_by`. tmb's way, which also records it:
-Call MCP tool: `feature_pr`
-Parameters: feature, title, body, needed_by (when opened early)
-Wait for: the pull request's link, which you give the Human
-Its checks run on the remote, and tmb tells you each finished result, pass or fail, at your next prompt or session start. While they are pending, do other work or end your turn; do not poll them. On a fail, start a fix task on the branch for the failing check. Merge it only when `settings_get` shows `pr_merger` as `planner`, a pass or waiver covers its head and every check passed; otherwise the Human merges it. tmb's way checks all three and records the merge:
-Call MCP tool: `feature_merge`
-Parameters: feature
-Wait for: the feature merged; a refusal names what to settle first (an uncovered head, a failing or pending check, a pull request GitHub does not report clean)
+One pull request per topic: when the topic is done, and a pass, or a waiver the Human recorded, holds the pushed tip; earlier only when another branch needs this one's code. It opens into the base branch, its body saying to squash merge it and naming no record id. Give the Human its link.
+Its checks run on the remote, and tmb tells you each finished result, pass or fail, at your next prompt or session start. While they are pending, do other work or end your turn; do not poll them. On a fail, start a fix task on the branch for the failing check.
+The Human merges it. You merge it only when `settings_get` shows `pr_merger` as `planner`, once every check passed, at the commit a pass or waiver covers.
 
 ### The product check, the risk check and the delivery report
 Read `references/acceptance.md` before you report a goal met, recommend delivery or merge, or judge a risk at its three checkpoints: it holds the product check, the risk check and the delivery report that Steps 1, 9 and 12 name.
@@ -174,7 +166,7 @@ User says: "add a CSV download to the orders report"
 Actions:
 1. Phase 1: `issue_get` → `code_graph_find` shows the project already depends on a CSV library → `issue_note` decision "build on the CSV library" → `code_graph_scope` drafts `src/reports/orders/` and its tests → `code_graph_impact` on the report's query shows two callers, both in scope → dry-run the checks → `task_start` → worker.
 2. Phase 2: `task_brief` shows the task in progress with no commit yet: wait.
-3. Phase 3: the close passes → `feature_update` → reviewer → pull request.
+3. Phase 3: the close passes → the base merged in → reviewer → pull request.
 Result: one pull request with the button and its tests, from this spec:
 
 ```text
@@ -218,10 +210,6 @@ Solution: `feature_start` with a name for the work, then start the task.
 Error: `<n> feature branches are open (<names>); name the one this task belongs to with feature`
 Cause: more than one branch is open and `task_start` named none.
 Solution: pass `feature`; a request that adds to an open branch's work goes on that branch.
-
-Error: `feature_pr` is refused: `<n> task(s) on <feature> are not done yet`
-Cause: the topic is not done; a pull request opens when it is.
-Solution: wait for the tasks, or, when another branch needs this one's code now, pass `needed_by` with that branch's name. The tip still needs a pass or the Human's waiver; with a task open, only the waiver can hold it.
 
 Error: `feature_start` is refused: `this session already has the open feature branch <name> in <repo>`
 Cause: one planner session carries one topic at a time in each repo.

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { FeatureReviewService, featureDrop, featureStart, issueCreate, issueGet, taskClose, taskDrop, taskPr, taskReview, taskStart, type PullRequests } from "../../../../../src/engine/tools/handlers/index.ts";
+import { featureWaive, featureDrop, featureStart, issueCreate, issueGet, taskClose, taskDrop, taskReview, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { RemoteIssueWriter } from "../../../../../src/engine/tools/handlers/common.ts";
 import { closeIssuesIfDone } from "../../../../../src/engine/tools/handlers/issue-close.ts";
 import { moveIssues } from "../../../../../src/engine/tools/handlers/issue-status.ts";
@@ -72,9 +72,8 @@ describe("the issue's status follows its tasks", () => {
     await taskClose(store, WORKER, { id: started.id }, context());
     expect(statusOfIssue()).toBe("in_progress");
     const run = store.appendRun(REVIEWER, { role: "reviewer" });
-    taskReview(store, REVIEWER, { id: started.id, commit: sha, verdict: "pass" }, context());
+    await taskReview(store, REVIEWER, { id: started.id, commit: sha, verdict: "pass" }, context());
     store.endRun(REVIEWER, run);
-    await taskPr(store, PLANNER, { id: started.id, title: "x" }, context());
     expect(store.getTask(started.id)!.state).toBe("approved");
     expect(statusOfIssue()).toBe("in_review");
     expect(categoryOfIssue()).toEqual({ statusCategory: "started", active: true });
@@ -254,18 +253,16 @@ describe("a feature branch moves its issue", () => {
   }
 
   // An unmet required outcome keeps the issue open, so the status the merge left it at shows; without one it closes as done.
-  for (const how of ["by tmb's pull request", "by hand, without tmb's pull request tools"] as const) {
+  for (const how of ["by a pull request", "by hand, with no pull request"] as const) {
     for (const [body, after] of [["## Required outcomes\n- [ ] the export works", { state: "open", status: "in_review" }], ["", { state: "closed", status: "done" }]] as const) {
       test(`reviewed work merged ${how} leaves its issue ${after.state} and ${after.status}`, async () => {
         fx.store.updateIssue(fx.PLANNER, fx.issueId, { body });
         const id = await reviewedFeature();
-        if (how === "by tmb's pull request") {
-          const origin = path.join(fx.scratch, "origin.git");
-          git(fx.scratch, "init", "-q", "--bare", origin);
-          git(fx.project, "remote", "add", "origin", origin);
-          git(fx.project, "push", "-q", "origin", "main");
+        if (how === "by a pull request") {
           const url = "https://github.com/o/r/pull/1";
-          await new FeatureReviewService(fx.store, fx.PLANNER, fx.context(), { open: () => ({ ok: true, url }), existing: () => null }).pr({ feature: fx.FEATURE, title: "The goal" });
+          // As the syncer records it: linking moves the issue to in_review, then the merge settles the branch.
+          fx.store.updateIssue(fx.PLANNER, fx.issueId, { status: "in_review" });
+          fx.store.updateFeature(fx.PLANNER, id, { state: "pr_open", prUrl: url, prHeadCommit: fx.tip() });
           settleFeatureByPullRequest(fx.store, { kind: "tmb", source: "syncer" }, id, url, "merged");
         } else {
           git(fx.project, "merge", "-q", "--no-ff", "-m", "merge", fx.FEATURE);
@@ -287,38 +284,13 @@ describe("a feature branch moves its issue", () => {
     expect(statusIn()).toBe("backlog");
   });
 
-  test("feature_pr moves the issue to in_review when the pull request opens, and when it was open already", async () => {
-    const origin = path.join(fx.scratch, "origin.git");
-    git(fx.scratch, "init", "-q", "--bare", origin);
-    git(fx.project, "remote", "add", "origin", origin);
-    git(fx.project, "push", "-q", "origin", "main");
-    await reviewedFeature();
-    const pullRequests: PullRequests = { open: () => ({ ok: true, url: "https://github.com/o/r/pull/1" }), existing: () => null };
-    const service = new FeatureReviewService(fx.store, fx.PLANNER, fx.context(), pullRequests);
-    await service.pr({ feature: fx.FEATURE, title: "The goal" });
-    expect(statusIn()).toBe("in_review");
-
-    fx.store.updateIssue(fx.PLANNER, fx.issueId, { status: "in_progress" });
-    await service.pr({ feature: fx.FEATURE, title: "The goal" });
-    expect(statusIn()).toBe("in_review");
-  });
-
-  test("feature_pr leaves the status of an issue whose tasks on the branch are all abandoned", async () => {
+  test("a waiver with no remote moves the issue to in_review, leaving one whose tasks on the branch are all abandoned", async () => {
     const id = await reviewedFeature();
     const other = fx.store.createIssue(fx.PLANNER, { title: "Dropped" });
     fx.store.appendTask(fx.PLANNER, { issueId: other, title: "t", state: "abandoned", featureId: id });
-    const service = new FeatureReviewService(fx.store, fx.PLANNER, fx.context(), { open: () => ({ ok: false, why: "no remote" }), existing: () => null });
-    await service.pr({ feature: fx.FEATURE, title: "The goal" });
-    expect(statusIn()).toBe("in_review");
-    expect(issueGet(fx.store, HUMAN, { id: other }).issue.status).toBe("backlog");
-  });
-
-  test("feature_pr moves the issue to in_review for a local merge in a repository with no remote", async () => {
-    const id = await reviewedFeature();
-    const service = new FeatureReviewService(fx.store, fx.PLANNER, fx.context(), { open: () => ({ ok: false, why: "no remote" }), existing: () => null });
-    const answer = await service.pr({ feature: fx.FEATURE, title: "The goal" });
-    expect(answer.url).toBeNull();
+    await featureWaive(fx.store, HUMAN, { feature: fx.FEATURE, reason: "r" }, fx.context());
     expect(fx.store.getFeature(id)!.state).toBe("approved");
     expect(statusIn()).toBe("in_review");
+    expect(issueGet(fx.store, HUMAN, { id: other }).issue.status).toBe("backlog");
   });
 });

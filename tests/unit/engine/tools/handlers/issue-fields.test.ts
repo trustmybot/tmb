@@ -239,6 +239,38 @@ describe("a mirrored issue", () => {
     expect(history(store, HUMAN, { id })).toHaveLength(1);
   });
 
+  test("an agent's change to what the remote holds is refused whole, naming the fields, and nothing is written here or there", async () => {
+    const id = mirroredIssue(["bug"]);
+    const other = issueCreate(store, HUMAN, { title: "other" });
+    let asked = 0;
+    const remoteIssues: RemoteIssueWriter = async () => {
+      asked++;
+      return { ok: false, why: "not asked" };
+    };
+    const changes = [{ title: "new" }, { body: "new" }, { state: "closed" }, { status: "todo" }, { milestone: "v1" }, { priority: "high" }, { labels: [] }, { status: "duplicate", link: [{ kind: "duplicate_of", target: other.id }] }];
+    for (const change of changes) {
+      const error = await refused(issueUpdate(store, PLANNER, { id, link: [{ kind: "parent", target: other.id }], ...change }, { projectDir: project, remoteIssues }));
+      expect(error.code).toBe("refused");
+      expect(error.message).toContain(`issue ${id} lives on github.com/o/r`);
+      expect(error.message).toContain("next sync");
+      expect(error.message).toContain(Object.keys(change)[0]!);
+      expect(error.message).not.toMatch(/\bgh\b|GitHub tool|issue_update/);
+    }
+    expect(asked).toBe(0);
+    expect(issueGet(store, HUMAN, { id }).issue).toMatchObject({ title: "From the remote", state: "open", labels: ["bug"], links: [] });
+    expect(history(store, HUMAN, { id })).toHaveLength(1);
+  });
+
+  test("an agent adds and removes its links, which only the record holds, and a value it already holds changes nothing", async () => {
+    const id = mirroredIssue();
+    const other = issueCreate(store, HUMAN, { title: "other" });
+    const link = [{ kind: "parent", target: other.id }];
+    const linked = await issueUpdate(store, PLANNER, { id, title: "From the remote", link }, { projectDir: project });
+    expect(linked.changed).toEqual(["links"]);
+    const unlinked = await issueUpdate(store, PLANNER, { id, unlink: link }, { projectDir: project });
+    expect(unlinked.issue.links).toEqual([]);
+  });
+
   test("its labels from the remote pass the check, and links stay local and are allowed", async () => {
     const id = mirroredIssue(["bug"]);
     const other = issueCreate(store, HUMAN, { title: "other" });

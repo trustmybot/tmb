@@ -6,7 +6,7 @@ import { PROJECT_DIR_NAME } from "../../../engine/index.ts";
 import { finding, holdsRecord } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 
-const WITHOUT_GH = "without it tmb opens no pull request itself, syncs no issues and files no feedback itself; the workflow runs without it";
+const WITHOUT_GH = "without it tmb syncs no issues and files no feedback itself; the workflow runs without it";
 
 /** A missing or signed-out gh is a note: gh is optional. */
 export function ghCheck(env: DoctorEnv): Finding {

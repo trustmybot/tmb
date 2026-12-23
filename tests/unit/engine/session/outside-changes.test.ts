@@ -292,7 +292,7 @@ describe("finished checks on tmb's pull requests", () => {
     const told = takeOutsideChanges(store);
     expect(told).toStartWith(`${OUTSIDE_CHANGES_HEADING}\n\n`);
     expect(listed(told)).toEqual([expect.stringMatching(new RegExp(`^- pull request #21 https://github\\.com/o/r/pull/21 \\(feature branch feat/ci\\): checks passed, read by tmb's syncer at \\d{4}-`))]);
-    expect(told).toContain("Checks that passed leave the pull request ready for whoever merges it: you, when pr_merger is planner (feature_merge checks and records it).");
+    expect(told).toContain("Checks that passed leave the pull request ready for whoever merges it: the Human, or you when pr_merger is planner, once every check passed, at the reviewed commit.");
     expect(takeOutsideChanges(store)).toBe("");
   });
 

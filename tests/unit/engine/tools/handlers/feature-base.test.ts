@@ -1,7 +1,7 @@
-// A feature branch starts from a fetched base, and takes the base in before its review
+// A feature branch starts from a fetched base, and holds it at its review
 // (trustmybot/tmb#169): feature_start cuts from origin's copy of the base branch and names local-only base
-// commits it leaves out, and feature_update merges the base into the branch, never rewriting it; a conflict
-// changes nothing and names the files. Runs against real git repositories in a temporary folder.
+// commits it leaves out; a base merge made with plain git is reviewed. Runs against real git repositories
+// in a temporary folder.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -10,7 +10,6 @@ import path from "node:path";
 import {
   featureBrief,
   featureStart,
-  featureUpdate,
   HandlerError,
   issueCreate,
   taskClose,
@@ -20,6 +19,7 @@ import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
+import { mergeInto } from "./feature-branch-fixtures.ts";
 
 const HUMAN: Actor = { kind: "human" };
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };
@@ -161,87 +161,6 @@ describe("feature_start cuts from a fetched base", () => {
   });
 });
 
-describe("feature_update brings the base branch in", () => {
-  test("merges the moved base into the branch with a merge commit, pushes it as a backup and records it", async () => {
-    featureStart(store, PLANNER, { name: FEATURE }, context());
-    const own = await landTask("src/mine/one.ts");
-    const landed = moveOriginMain("src/theirs.ts");
-
-    const updated = featureUpdate(store, PLANNER, { feature: FEATURE }, context());
-    expect(updated).toMatchObject({ feature: FEATURE, baseBranch: "main", base: landed, from: own.commit, how: "merged" });
-    expect(updated.push).toEqual({ result: "pushed", detail: `pushed ${FEATURE} to origin` });
-    expect(tip()).toBe(updated.to);
-    // Never rewritten: the branch's own commit is the merge's first parent, the base its second.
-    expect(git(project, "rev-list", "--parents", "-n", "1", updated.to).split(" ").slice(1)).toEqual([own.commit, landed]);
-    expect(git(origin, "rev-parse", `refs/heads/${FEATURE}`)).toBe(updated.to);
-    expect(git(project, "show", `${updated.to}:src/theirs.ts`)).toBe("src/theirs.ts");
-    const feature = store.listFeatures().find((f) => f.name === FEATURE)!;
-    expect(feature.baseMergedCommit).toBe(landed);
-    expect(store.history(feature.id).at(-1)!.data).toMatchObject({ base_merged_commit: landed, from: own.commit, to: updated.to, how: "merged" });
-
-    // Again with nothing new: nothing changes.
-    expect(featureUpdate(store, PLANNER, { feature: FEATURE }, context())).toMatchObject({ how: "none", from: updated.to, to: updated.to, push: null });
-  });
-
-  test("fast-forwards a branch that has no commit of its own", () => {
-    featureStart(store, PLANNER, { name: FEATURE }, context());
-    const landed = moveOriginMain("src/theirs.ts");
-    expect(featureUpdate(store, PLANNER, { feature: FEATURE }, context())).toMatchObject({ how: "fast_forward", to: landed });
-    expect(tip()).toBe(landed);
-  });
-
-  test("a conflict changes nothing, names the files and says how to settle it", async () => {
-    featureStart(store, PLANNER, { name: FEATURE }, context());
-    const own = await landTask("src/shared.ts", "ours\n");
-    const landed = moveOriginMain("src/shared.ts", "theirs\n");
-    const pushedBefore = git(origin, "rev-parse", `refs/heads/${FEATURE}`);
-
-    const refused = refusal(() => featureUpdate(store, PLANNER, { feature: FEATURE }, context()));
-    expect(refused.code).toBe("refused");
-    expect(refused.message).toContain(`bringing main at ${landed} into the feature branch ${FEATURE} conflicts in:\nsrc/shared.ts\n`);
-    expect(refused.message).toContain(`stays at ${own.commit}`);
-    expect(refused.message).toContain(`git merge ${landed}`);
-    expect(refused.message).toContain("raise it to the Human");
-    expect(tip()).toBe(own.commit);
-    expect(git(origin, "rev-parse", `refs/heads/${FEATURE}`)).toBe(pushedBefore);
-    expect(git(project, "status", "--porcelain")).toBe("");
-    expect(store.listFeatures().find((f) => f.name === FEATURE)!.baseMergedCommit).toBeNull();
-
-    // Settled in a task whose worker merges the base and resolves it; then the step has nothing left to bring.
-    const started = taskStart(store, PLANNER, { issue_id: issueId, kind: "code", intent: "Settle the merge", files: ["src"], criteria: ["SC1"] }, context());
-    spawnSync("git", ["merge", "-q", landed], { cwd: started.worktree });
-    writeFileSync(path.join(started.worktree, "src", "shared.ts"), "both\n");
-    git(started.worktree, "add", ".");
-    git(started.worktree, "commit", "-q", "--no-edit");
-    await taskClose(store, WORKER, { id: started.id }, context());
-    expect(featureUpdate(store, PLANNER, { feature: FEATURE }, context()).how).toBe("none");
-  });
-
-  test("a branch checked out in a clean worktree moves there too; a dirty one refuses, changing nothing", async () => {
-    featureStart(store, PLANNER, { name: FEATURE }, context());
-    const own = await landTask("src/mine/one.ts");
-    moveOriginMain("src/theirs.ts");
-    const holder = path.join(scratch, "holder");
-    git(project, "worktree", "add", "-q", holder, FEATURE);
-    writeFileSync(path.join(holder, "README.md"), "dirty\n");
-    expect(refusal(() => featureUpdate(store, PLANNER, { feature: FEATURE }, context())).message).toContain("not committed");
-    expect(tip()).toBe(own.commit);
-
-    git(holder, "checkout", "-q", "--", "README.md");
-    const updated = featureUpdate(store, PLANNER, { feature: FEATURE }, context());
-    expect(git(holder, "rev-parse", "HEAD")).toBe(updated.to);
-    expect(git(holder, "status", "--porcelain")).toBe("");
-  });
-
-  test("is the planner's: the worker and the reviewer are refused, and an unknown or closed branch too", () => {
-    featureStart(store, PLANNER, { name: FEATURE }, context());
-    for (const actor of [WORKER, REVIEWER]) expect(refusal(() => OPERATIONS.feature_update.run(store, actor, { feature: FEATURE }, context())).message).toContain("may not bring the base branch in");
-    expect(refusal(() => featureUpdate(store, PLANNER, { feature: "feat/none" }, context())).code).toBe("not_found");
-    store.updateFeature(HUMAN, store.findFeature(FEATURE)!.id, { state: "merged" });
-    expect(refusal(() => featureUpdate(store, PLANNER, { feature: FEATURE }, context())).message).toContain("is merged; only an open one, one whose pull request is open, or one approved for a local merge");
-  });
-});
-
 describe("the review judges the tip that holds the base", () => {
   test("the brief says whether the tip holds the base, and groups no base change under a task", async () => {
     featureStart(store, PLANNER, { name: FEATURE }, context());
@@ -252,7 +171,7 @@ describe("the review judges the tip that holds the base", () => {
     const before = featureBrief(store, PLANNER, { feature: FEATURE }, context());
     expect(before).toMatchObject({ base: landed, holdsBase: false });
 
-    const merged = featureUpdate(store, PLANNER, { feature: FEATURE }, context()).to;
+    const merged = mergeInto(project, path.join(scratch, "holder"), FEATURE, "origin/main");
     const second = await landTask("src/b/two.ts");
     const after = featureBrief(store, PLANNER, { feature: FEATURE }, context());
     expect(after).toMatchObject({ base: landed, holdsBase: true, mergeBase: landed, tip: second.commit });

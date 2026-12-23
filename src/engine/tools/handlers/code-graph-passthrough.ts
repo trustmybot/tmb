@@ -180,7 +180,7 @@ function viewSides(store: Store, view: GraphView, target: { task_id?: string; fe
     const feature = store.findFeature(target.feature);
     if (feature === null || view.freshness.feature === null) throw new HandlerError("not_found", `no feature branch ${target.feature} in the record; feature_list shows them`);
     const tip = view.freshness.feature.commit;
-    return { base: mergeBaseOf(view.repo.dir, feature, tip), candidate: tip };
+    return { base: mergeBaseOf(store, view.repo.dir, feature, tip), candidate: tip };
   }
   if (target.task_id === undefined) return null;
   const task = store.getTask(target.task_id);

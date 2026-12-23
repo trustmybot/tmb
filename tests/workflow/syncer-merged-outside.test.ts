@@ -1,7 +1,7 @@
-// Workflow simulation: a pull request merged outside tmb (trustmybot/tmb#71). The planner opens a
-// feature branch's pull request through tmb for an issue that came in from GitHub; then, on GitHub
-// and not through tmb, the pull request merges and the issue closes. The next session start's
-// sync brings both in: the feature branch is merged, the issue is closed, and history credits the
+// Workflow simulation: a pull request merged outside tmb (trustmybot/tmb#71). A feature branch
+// for an issue that came in from GitHub is pushed with plain git and its pull request opened on
+// GitHub; then, there too, the pull request merges and the issue closes. The next session start's
+// sync brings it all in: the pull request is linked, the feature branch is merged, the issue is closed, and history credits the
 // syncer with each. A stand-in for GitHub on PATH answers every `gh` call, so no network is reached.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { openProjectStore } from "../../src/engine/index.ts";
@@ -38,7 +38,6 @@ describe("a pull request merged outside tmb", () => {
   test("the next session start's sync moves its feature branch to merged and closes its issue, credited to the syncer", async () => {
     const project = setUpProject("true", undefined, { origin: true });
     github.point(project);
-    github.holdPullRequests(true);
     const number = github.openIssue("Greet the user", "Say hello.");
 
     // 1. A session start brings the issue in from GitHub.
@@ -46,20 +45,21 @@ describe("a pull request merged outside tmb", () => {
     const issue = tmbJson<{ issues: { id: string; title: string }[] }>(["issue", "list"], project).issues.find((one) => one.title === "Greet the user")!;
     expect(issue).toBeDefined();
 
-    // 2. The planner works the issue through tmb and opens the feature branch's pull request.
+    // 2. The planner works the issue through tmb; the passed tip is on origin, and a pull request opens there.
     const client = await connect(project, "claude-code");
-    let url: string;
     try {
       await callJson(client, "feature_start", { name: "feat/greet" });
       const task = await callJson(client, "task_start", { issue_id: issue.id, kind: "code", intent: "Add greet", files: ["src"], criteria: ["SC1: it greets"] });
       commitFile(task.worktree, "src/greet.ts", "export const greet = () => 'hi';\n", "add greet");
       await callJson(client, "task_close", { id: task.id, role: "worker" });
       human(["feature", "waive", "feat/greet", "--reason", "The Human read it"], project);
-      url = (await callJson(client, "feature_pr", { feature: "feat/greet", title: "Greet the user" })).url;
+      git(project, "push", "-q", "origin", "feat/greet");
     } finally {
       await client.close();
     }
-    expect(url).toBe(`https://github.com/example/project/pull/${number + 1}`);
+    expect(github.openPullRequest("Greet the user", "feat/greet")).toBe(number + 1);
+    floorPassed(project);
+    sessionStart(project);
     const feature = () => tmbJson<{ id: string; name: string; state: string }[]>(["feature", "list"], project).find((one) => one.name === "feat/greet")!;
     expect(feature().state).toBe("pr_open");
 

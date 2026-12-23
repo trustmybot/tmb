@@ -92,3 +92,12 @@ export function commitFile(worktree: string, file: string, text = `${file}\n`): 
 export function tip(): string {
   return git(project, "rev-parse", FEATURE);
 }
+
+/** Merges `base` into `branch` with plain git, through a checkout of its own, as any agent would; returns the new tip. */
+export function mergeInto(dir: string, holder: string, branch: string, base = "main"): string {
+  git(dir, "worktree", "add", "-q", holder, branch);
+  git(holder, "merge", "-q", "--no-edit", base);
+  const tipNow = git(holder, "rev-parse", "HEAD");
+  git(dir, "worktree", "remove", "--force", holder);
+  return tipNow;
+}

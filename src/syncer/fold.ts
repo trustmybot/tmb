@@ -5,7 +5,7 @@
 // with no remote id, is never found here and never changed; notes and decisions stay local, and
 // one an older tmb published is found by its comment's id and left as the record holds it.
 import { dirname } from "node:path";
-import { closeIssuesIfDone, pendingIssueClose, type RemoteIssueWriter, type Actor, type GithubRepo, githubRepoOf, issueRemoteOf, issueRepoOf, type MirroredRow, readSettings, repoOfRow, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
+import { closeIssuesIfDone, moveIssues, pendingIssueClose, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, githubRepoOf, issueRemoteOf, issueRepoOf, type MirroredRow, readSettings, repoOfRow, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
 /**
@@ -87,10 +87,57 @@ function matchesDelivery(
   return matchesRepository(pullRequest.baseRemote, destination) && matchesRepository(pullRequest.headRemote, githubRepoOf(repo.dir));
 }
 
+/** The feature branch or truest task a pull request no row links belongs to. */
+type Work = { featureId: string | null; taskId: string | null };
+
+/** Whether the remote says the pull request was opened at or after `start`; the remote keeps whole seconds. */
+function openedSince(pullRequest: RemotePullRequest, start: string): boolean {
+  return Date.parse(pullRequest.createdAt) >= Math.floor(Date.parse(start) / 1000) * 1000;
+}
+
+/**
+ * Whether a pull request from `feature`'s branch belongs to the branch's current round, which starts
+ * when it was made or last reopened. One merged was opened in that round, and so was one of a closed
+ * branch; a merged branch takes no open one.
+ */
+function ofLastRound(store: Store, feature: Feature, pullRequest: RemotePullRequest): boolean {
+  if (pullRequest.state === "open" && feature.state !== "closed") return feature.state !== "merged";
+  const started = store.history(feature.id).findLast((event) => event.type === "created" || (event.type === "updated" && event.data.reopened === true));
+  return started !== undefined && openedSince(pullRequest, started.at);
+}
+
+/**
+ * The work of tmb's that a pull request opened without tmb delivers: the feature branch, else the
+ * truest task, whose branch is its head and base branch its base, in the same repositories
+ * (matchesDelivery). One closed without a merge is linked to nothing, so it moves nothing.
+ */
+function workOf(store: Store, pullRequest: RemotePullRequest): Work | null {
+  const branch = pullRequest.headBranch;
+  if (branch === null || pullRequest.state === "closed") return null;
+  const feature = store.findFeature(branch);
+  if (feature !== null && feature.state !== "abandoned" && matchesDelivery(store, feature, feature.name, pullRequest, feature.baseBranch) && ofLastRound(store, feature, pullRequest)) {
+    // An older pull request than the one the branch already has must not take its place.
+    const current = store.mirror.currentPullRequestOf(feature.id);
+    const older = typeof current?.remote_created_at === "string" && Date.parse(pullRequest.createdAt) < Date.parse(current.remote_created_at);
+    return older ? null : { featureId: feature.id, taskId: null };
+  }
+  const task = store
+    .listTasks()
+    .find((each) => each.reviewMode === "truest" && each.branch === branch && each.state !== "done" && each.state !== "abandoned");
+  if (task === undefined || !matchesDelivery(store, task, task.branch, pullRequest) || !openedSince(pullRequest, task.createdAt)) return null;
+  return { featureId: null, taskId: task.id };
+}
+
 export class Folder {
   private readonly issuesToClose = new Set<string>();
+  /** The issues of work a newly linked pull request puts in review. */
+  private readonly issuesToReview = new Set<string>();
 
   async closeSettledIssues(writer: RemoteIssueWriter | undefined): Promise<string[]> {
+    const reviewing = [...this.issuesToReview];
+    this.issuesToReview.clear();
+    // Moved first and waited for, so a close that follows sees what the move wrote.
+    await moveIssues(this.store, { kind: "tmb", source: "syncer" }, reviewing, "in_review", writer);
     const issues = [...this.issuesToClose];
     this.issuesToClose.clear();
     return closeIssuesIfDone(this.store, { kind: "tmb", source: "syncer" }, issues, writer);
@@ -168,6 +215,7 @@ export class Folder {
       for (const pullRequest of changes.pullRequests) this.pullRequest(pullRequest);
       for (const comment of changes.comments) this.comment(comment);
     });
+    this.sendMarks(changes.pullRequests);
     return this.count;
   }
 
@@ -273,6 +321,18 @@ export class Folder {
         if (!(error instanceof ValueError)) throw error;
       }
     });
+  }
+
+  /**
+   * Sends the review marks still unsent once a pull request shows the remote holds one of their
+   * commits: its head, pushed after the verdict. A mark that fails again waits, and fails no poll.
+   */
+  private sendMarks(pullRequests: readonly RemotePullRequest[]): void {
+    const heads = new Set(pullRequests.map((pullRequest) => pullRequest.headCommit));
+    const newest = new Map(this.store.listReviewMarks().map((mark) => [mark.commitSha, mark]));
+    if (![...newest.values()].some((mark) => mark.sentAt === null && heads.has(mark.commitSha))) return;
+    const { dir } = repoOfRow(this.store, dirname(this.store.folder), { repo: this.repoPath === "." ? null : this.repoPath });
+    trySendPendingMarks(this.store, syncerActor(null), dir);
   }
 
   private repo(): string {
@@ -412,12 +472,14 @@ export class Folder {
   private pullRequest(pullRequest: RemotePullRequest): void {
     const opener = this.store.mirror.openerOf(pullRequest.url);
     const ours = opener.featureId !== null || opener.taskId !== null;
-    // The row tmb made when it opened the pull request has no remote id yet: it is found by its address (trustmybot/tmb#405).
+    // A row an older tmb made when it opened the pull request has no remote id yet: it is found by its address (trustmybot/tmb#405).
     const held = this.store.mirror.findMirrored("pull_request", pullRequest.remoteId) ?? this.store.mirror.pullRequestAt(pullRequest.url);
-    // A pull request is linked once to the feature branch or task that opened it, and stays linked.
-    const link = held === null || (held.feature_id === null && held.task_id === null) ? { feature_id: opener.featureId, task_id: opener.taskId } : {};
-    const featureId = held !== null && held.feature_id !== null ? String(held.feature_id) : opener.featureId;
-    const taskId = held !== null && held.task_id !== null ? String(held.task_id) : opener.taskId;
+    // A pull request is linked once to the feature branch or task it belongs to, and stays linked.
+    const unlinked = held === null || (held.feature_id === null && held.task_id === null);
+    const found = unlinked && !ours ? workOf(this.store, pullRequest) : null;
+    const link = unlinked ? { feature_id: found?.featureId ?? opener.featureId, task_id: found?.taskId ?? opener.taskId } : {};
+    const featureId = held !== null && held.feature_id !== null ? String(held.feature_id) : (found?.featureId ?? opener.featureId);
+    const taskId = held !== null && held.task_id !== null ? String(held.task_id) : (found?.taskId ?? opener.taskId);
     const details = this.details.get(pullRequest.remoteId);
     // A closing list read before this change no longer stands unless it was read again.
     const stale = held?.closes_read === 1 && held.remote_updated_at !== pullRequest.remoteUpdatedAt && details?.closes === undefined;
@@ -439,7 +501,7 @@ export class Folder {
       },
       {
         repo_id: this.repo(),
-        // tmb's own pull request names no author: the feature branch or task says who opened it.
+        // A pull request of tmb's own work names no author: the feature branch or task says whose it is.
         author: ours ? null : pullRequest.author,
         // Kept in the event only: what the remote said the pull request was when it came in.
         number: pullRequest.number,
@@ -454,7 +516,8 @@ export class Folder {
     // `tmb feature list` applies, only while it is the feature's current pull request; one already
     // folded is not applied again. A merge makes the truest task it belongs to done, naming who merged
     // it; a close without a merge leaves the task in review (trustmybot/tmb#458).
-    const ended = held === null || held.state !== pullRequest.state;
+    if (found !== null) this.opened(found, pullRequest.state);
+    const ended = found !== null || held === null || held.state !== pullRequest.state;
     if (!ended || pullRequest.state === "open") return;
     const feature = featureId === null ? null : this.store.getFeature(featureId);
     if (feature !== null && (pullRequest.state === "closed" || matchesDelivery(this.store, feature, feature.name, pullRequest, feature.baseBranch))) {
@@ -463,6 +526,7 @@ export class Folder {
       if (pullRequest.state === "merged" && next !== null) {
         for (const task of this.store.listFeatureTasks(feature.id)) {
           if (next === "merged" || (task.state === "done" && !previouslyDone.has(task.id))) this.issuesToClose.add(task.issueId);
+          if (found !== null && next === "merged" && task.state !== "abandoned") this.issuesToReview.add(task.issueId);
         }
       }
     }
@@ -472,5 +536,20 @@ export class Folder {
         this.issuesToClose.add(task.issueId);
       }
     }
+  }
+
+  /**
+   * What a pull request just linked moves: its feature
+   * branch to pr_open, and, while it is open, the issues of the work to in review. A merged one is
+   * settled after.
+   */
+  private opened(work: Work, state: RemotePullRequest["state"]): void {
+    const feature = work.featureId === null ? null : this.store.getFeature(work.featureId);
+    // Merged is final: a branch already settled keeps its state.
+    if (feature !== null && feature.state !== "pr_open" && feature.state !== "merged") this.store.updateFeature(syncerActor(null), feature.id, { state: "pr_open" });
+    if (state !== "open") return;
+    const task = work.taskId === null ? null : this.store.getTask(work.taskId);
+    const tasks = feature !== null ? this.store.listFeatureTasks(feature.id) : task?.state === "in_review" ? [task] : [];
+    for (const each of tasks) if (each.state !== "abandoned") this.issuesToReview.add(each.issueId);
   }
 }

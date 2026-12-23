@@ -21,7 +21,8 @@ async function featureBrief(): Promise<FeatureBrief> {
 
 /** Starts a task, commits `file` in its worktree and closes it, folding it into the feature branch; returns the new tip. */
 async function landTask(file: string): Promise<string> {
-  const started = taskStart(store, PLANNER, spec(), context());
+  // Named: with no remote a waiver approves the branch, and only a named task opens it again.
+  const started = taskStart(store, PLANNER, spec({ feature: FEATURE }), context());
   commitWork(started.worktree, file);
   await taskClose(store, WORKER, { id: started.id }, context());
   return git(project, "rev-parse", FEATURE);
@@ -43,7 +44,7 @@ function commitOnBase(files: Record<string, string>): string {
   return git(project, "rev-parse", "HEAD");
 }
 
-/** Merges the base branch into the feature branch with a merge commit, as feature_update does; returns the merge. */
+/** Merges the base branch into the feature branch with a merge commit, as any tool does; returns the merge. */
 function mergeBaseIn(): string {
   const holder = `${project}-holder`;
   git(project, "worktree", "add", "-q", holder, FEATURE);
@@ -69,6 +70,23 @@ function commitOnFeature(files: Record<string, string>): string {
 }
 
 describe("feature_brief's reviewRange", () => {
+  for (const side of ["ours", "theirs"] as const) {
+    test(`a conflict resolution taking ${side} in a later round is in the files to read`, async () => {
+      const first = await landTask("src/a/one.ts");
+      recordReview(first, "pass");
+      git(project, "checkout", "-q", "main");
+      mkdirSync(path.join(project, "src/a"), { recursive: true });
+      writeFileSync(path.join(project, "src/a/one.ts"), "the base's own\n");
+      git(project, "add", "-A");
+      git(project, "commit", "-q", "-m", "base writes the same file");
+      const holder = `${project}-holder`;
+      git(project, "worktree", "add", "-q", holder, FEATURE);
+      git(holder, "merge", "-q", "--no-ff", "-X", side, "-m", "merge main", "main");
+      git(project, "worktree", "remove", "--force", holder);
+      expect((await featureBrief()).reviewRange.files).toContain("src/a/one.ts");
+    });
+  }
+
   test("a first review reads from the merge base to the tip", async () => {
     const tip = await landTask("src/a/one.ts");
     const brief = await featureBrief();
@@ -82,7 +100,7 @@ describe("feature_brief's reviewRange", () => {
     recordReview(first, "pass");
     const second = await landTask("src/a/two.ts");
     recordReview(second, "fail");
-    featureWaive(store, HUMAN, { feature: FEATURE, reason: "the Human waived it" }, context());
+    await featureWaive(store, HUMAN, { feature: FEATURE, reason: "the Human waived it" }, context());
     const third = await landTask("src/a/three.ts");
     const brief = await featureBrief();
     expect(brief.reviewRange).toMatchObject({ from: second, to: third, round: "later" });

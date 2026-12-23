@@ -1,7 +1,7 @@
 // What the feature and task operations share: where they run, who may call them, and the
 // states and branch names they use.
 import type { FeedbackEnv } from "../../feedback/index.ts";
-import { hasNoCommit } from "../../platform/index.ts";
+import { type GithubRepo, hasNoCommit } from "../../platform/index.ts";
 import type { ActivityProbe, QuestionUi } from "../../session/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
 import type { ModelAdvice } from "../../team/index.ts";
@@ -13,6 +13,7 @@ import { HandlerError } from "../errors.ts";
 /** `unattended` is true when no one can answer in the run the call comes from. */
 /** `feedback` is the feedback program's environment, given by the entry point that runs the planner's tools. */
 /** `remoteIssues` writes a change to a mirrored issue on its remote; given by the entry point, which wires the syncer. */
+/** `readRemoteIssue` brings one issue the record lacks in from its remote; given by the entry point, which wires the syncer. */
 /** `questionUi` is the host's own way to ask the Human, given by the entry point from the host's adapter; without it a questionnaire goes out as tmb words it. */
 /** `modelAdvice` is the host's advice on the models its subagents run on, given by the entry point from the host's adapter; without it no role's model is asked. */
 /** `host` is the id of the host the call comes from: onboarding records the models it offered under it. */
@@ -22,7 +23,7 @@ import { HandlerError } from "../errors.ts";
 /** `activity` says when a host's agent last did something, given by the entry point from the adapters; without it no host can tell. */
 /** `toolCatalog` is tmb's tools as the rules scan reads them; the operation table gives it to every operation it runs. */
 /** `hostCheckVariables` names the host's environment variables a check must not inherit, given by the entry point from the host's adapter; without it a check loses only tmb's own. */
-/** `checkTimeoutMs` shortens a close check's and a check_dry_run command's limit, `prTestsTimeoutMs` each run of feature_pr's pr_tests command; tests set them, and unset each keeps its own default. */
+/** `checkTimeoutMs` shortens a close check's and a check_dry_run command's limit, `prTestsTimeoutMs` each run of the pr_tests command; tests set them, and unset each keeps its own default. */
 export type OperationContext = {
   projectDir: string;
   checkTimeoutMs?: number;
@@ -30,6 +31,7 @@ export type OperationContext = {
   unattended?: boolean;
   feedback?: FeedbackEnv;
   remoteIssues?: RemoteIssueWriter;
+  readRemoteIssue?: RemoteIssueReader;
   /** Reads a repo's lists from its remote, for onboard's question on them; without it only the kept lists are used. */
   remoteLists?: RemoteListsReader;
   /** The most one settings_questions waits for those reads; LISTS_READ_TIMEOUT_MS unless a test shortens it. */
@@ -127,6 +129,15 @@ export type RemoteIssueAnswer = { ok: true; issue: RemoteIssueState; remoteUpdat
  * names no remote: the command line hands it the syncer's writer.
  */
 export type RemoteIssueWriter = (target: RemoteIssueTarget, edit: RemoteIssueEdit) => Promise<RemoteIssueAnswer>;
+
+/** One issue to bring in: the registered repo it is asked for in, its remote repository and number, and whether only open issues are copied. */
+export type RemoteIssueLookup = { repo: { path: string; dir: string }; remote: GithubRepo; number: number; openOnly: boolean };
+
+/**
+ * Brings that one issue from its remote into the record, within a few seconds. Null once done,
+ * else why it was not. Never throws. The command line hands the engine the syncer's reader.
+ */
+export type RemoteIssueReader = (store: Store, lookup: RemoteIssueLookup) => Promise<string | null>;
 
 // The task states and the feature branch states are the record's (values.ts); a task is in_progress
 // where a feature branch is open, and a task is done where a feature branch is merged or closed.
