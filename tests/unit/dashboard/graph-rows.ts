@@ -29,6 +29,7 @@ export type HandEdge = {
   /** The same for a proven edge; a bare name for one that was not resolved. */
   to: string;
   kind?: string;
+  /** Never set on an import or a reference, which have no call state. */
   state?: "resolved" | "external" | "unresolved";
 };
 
@@ -100,7 +101,7 @@ export function insertGraph(db: Database, graph: HandGraph, firstId = 1): (at: s
       edge.to.slice(edge.to.lastIndexOf(":") + 1),
       kind,
       target === undefined ? "unresolved" : "exact",
-      kind === "imports" ? null : (edge.state ?? (target === undefined ? "unresolved" : "resolved")),
+      kind === "imports" || kind === "references" ? null : (edge.state ?? (target === undefined ? "unresolved" : "resolved")),
     );
   }
   return idAt;
