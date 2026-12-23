@@ -1,4 +1,4 @@
-// What the command line says where a language's tool is missing: graph commands, doctor, `tools`,
+// What the command line says where a language's tool is missing: doctor, `tools`,
 // `tools install` and init, each by the rule that a language with under 5% of the code warns nowhere.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { graphChecks } from "../../../src/cli/commands/doctor/state-checks.ts";
 import type { DoctorEnv } from "../../../src/cli/commands/doctor/types.ts";
-import { GraphCommand } from "../../../src/cli/commands/index.ts";
 import { warnedLanguages } from "../../../src/cli/commands/code-languages.ts";
 import { buildGraphs } from "../../../src/cli/commands/graph-build.ts";
 import { runToolsCommand } from "../../../src/cli/commands/tools.ts";
@@ -71,16 +70,6 @@ function writtenByNewerReader(): void {
   }
   commitFiles(project, { "src/more.rs": "pub fn more() {}\n" });
 }
-
-describe("a graph command", () => {
-  test("says the warning as its first line", async () => {
-    for (const args of [["find", "part1"], ["concepts"], ["areas"]]) {
-      const { lines, output } = sink();
-      expect(await new GraphCommand({ output, cwd: () => project }).run(args)).toBe(0);
-      expect(lines.out.join("\n").split("\n")[0]).toStartWith("WARNING, the code graph is incomplete. orchard: rust (30 files)");
-    }
-  });
-});
 
 describe("tmb doctor", () => {
   test("warns with the language, file count and fix, and lists a small language as information", () => {

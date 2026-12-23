@@ -193,7 +193,7 @@ flowchart TD
 | Where | What it says |
 |---|---|
 | The planner's session start | A section near the top, one line per missing tool, to tell the Human in the first answer |
-| Every graph answer | `freshness.warning`, ahead of the results; on the command line, the first line |
+| Every graph answer | `freshness.warning`, ahead of the results |
 | `tmb doctor` | A warning per repo. A language under 5% is listed as information. A tool installed since the graph was built leaves nothing to run: the next lookup rebuilds the graph |
 | `tmb init` | Names the languages that count; `tmb tools` lists every language |
 
