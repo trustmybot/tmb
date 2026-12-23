@@ -9,7 +9,7 @@ import path from "node:path";
 import { adapter as antigravity } from "../../../src/adapters/antigravity/index.ts";
 import { SANDBOX_NOTE } from "../../../src/adapters/antigravity/host.ts";
 import { adapter } from "../../../src/adapters/claude-code/index.ts";
-import { openProjectStore, type Store, subagentRolesOf } from "../../../src/engine/index.ts";
+import { defaultPermissions, openProjectStore, type Permission, PERMISSIONS, type Store, subagentRolesOf, toolsOutOfReach } from "../../../src/engine/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -105,5 +105,22 @@ describe("Antigravity's agent files of the roles tmb ships", () => {
     for (const name of ["worker", "reviewer"]) {
       expect(readFileSync(path.join(project, ".agents", "agents", `${name}.md`), "utf8")).toEndWith(`\n${SANDBOX_NOTE}\n`);
     }
+  });
+});
+
+describe("Claude Code's agent files of the roles tmb ships", () => {
+  const denied = (text: string) => (JSON.parse(/^disallowedTools: (.*)$/m.exec(text)?.[1] ?? '""') as string).split(", ").filter((name) => name !== "");
+
+  test("the worker's and the reviewer's deny exactly the tmb tools their actions do not allow", () => {
+    for (const role of ["worker", "reviewer"]) {
+      const file = readFileSync(path.join(project, ".claude", "agents", `${role}.md`), "utf8");
+      expect(denied(file).filter((name) => name.startsWith("mcp__tmb__")).sort()).toEqual(toolsOutOfReach(defaultPermissions(role)).map((tool) => `mcp__tmb__${tool}`).sort());
+    }
+  });
+
+  test("a role that holds every permission gets no deny list", () => {
+    const [worker] = subagentRolesOf(store, "claude-code");
+    adapter.writeRoles(project, [{ ...worker!, capabilities: ["read-files", "edit-files", "run-commands"], permissions: Object.keys(PERMISSIONS) as Permission[] }]);
+    expect(readFileSync(workerFile(), "utf8")).not.toContain("disallowedTools");
   });
 });

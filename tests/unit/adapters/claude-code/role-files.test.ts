@@ -7,7 +7,8 @@ import { createHash } from "node:crypto";
 import { adapter, roleFiles, settingsFile, skillFiles } from "../../../../src/adapters/claude-code/index.ts";
 import { CHECKSUM_LINE_PREFIX, MARKERS } from "../../../../src/adapters/claude-code/host.ts";
 import { isTmbFile, roleFileLimits, roleFileText, tmbToolNames, type ToolServerInstall } from "../../../../src/adapters/claude-code/role-files.ts";
-import { type Permission, PERMISSIONS, defaultPermissions, SKILLS, type SubagentRole, SUBAGENT_ROLES, toolsOutOfReach, withRoleModels } from "../../../../src/engine/index.ts";
+import type { SubagentRole } from "../../../../src/engine/index.ts";
+import { REPO_ROOT } from "../../../lib/paths.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -83,17 +84,15 @@ describe("role files", () => {
     const hostTools = (text: string) => deniedIn(text).filter((name) => !name.startsWith("mcp__"));
     expect(hostTools(roleFileText(FIXTURE))).toEqual([]);
     expect(hostTools(roleFileText(PLAIN))).toEqual(["Edit", "Write", "NotebookEdit", "Bash"]);
-    const holdsAll: SubagentRole = { ...FIXTURE, permissions: Object.keys(PERMISSIONS) as Permission[] };
-    expect(roleFileText(holdsAll)).not.toContain("disallowedTools");
   });
 
   test("the worker's and the reviewer's agent files deny every tmb tool whose action the role lacks, by the project server's names", () => {
     adapter.setup(project, BINARY);
     expect(roleFiles.install(project)).toEqual({ kind: "project" });
     for (const role of ["worker", "reviewer"]) {
-      const denied = deniedIn(readFileSync(roleFiles.filePath(project, role), "utf8"));
-      const tmbDenied = denied.filter((name) => name.startsWith("mcp__")).sort();
-      expect(tmbDenied).toEqual(toolsOutOfReach(defaultPermissions(role)).map((tool) => `mcp__tmb__${tool}`).sort());
+      const tmbDenied = deniedIn(readFileSync(roleFiles.filePath(project, role), "utf8")).filter((name) => name.startsWith("mcp__"));
+      expect(tmbDenied.length).toBeGreaterThan(0);
+      for (const name of tmbDenied) expect(name).toStartWith("mcp__tmb__");
     }
     const worker = deniedIn(readFileSync(roleFiles.filePath(project, "worker"), "utf8"));
     for (const kept of ["task_brief", "task_close", "code_graph_map", "code_graph_find", "code_graph_symbol", "code_graph_scope", "code_graph_concept_list", "code_graph_area_list"]) {
@@ -108,28 +107,32 @@ describe("role files", () => {
   });
 
   test("a role's own permissions decide its tmb tools: a granted permission keeps its tool, and an input-dependent tool stays for any permission it can need", () => {
-    const worker = SUBAGENT_ROLES[0]!;
+    const worker: SubagentRole = { ...PLAIN, name: "helper", permissions: ["task.close"] };
     const plain = deniedIn(roleFileText(worker, { hostWorktree: true, toolServer: { kind: "project" } }));
     expect(plain).toContain("mcp__tmb__settings_set");
     expect(plain).toContain("mcp__tmb__settings_answer");
     expect(plain).toContain("mcp__tmb__task_start");
-    const granted: SubagentRole = { ...worker, permissions: [...defaultPermissions("worker"), "settings.branching-strategy", "task.start"] };
+    const granted: SubagentRole = { ...worker, permissions: ["task.close", "settings.branching-strategy", "task.start"] };
     const text = deniedIn(roleFileText(granted, { hostWorktree: true, toolServer: { kind: "project" } }));
     expect(text).not.toContain("mcp__tmb__settings_set");
     // settings_answer sets no review mode, so settings.review-mode does not reach it.
     expect(text).toContain("mcp__tmb__settings_answer");
-    const settable: SubagentRole = { ...worker, permissions: [...defaultPermissions("worker"), "settings.set"] };
+    const settable: SubagentRole = { ...worker, permissions: ["task.close", "settings.set"] };
     expect(deniedIn(roleFileText(settable, { hostWorktree: true, toolServer: { kind: "project" } }))).not.toContain("mcp__tmb__settings_answer");
     expect(text).not.toContain("mcp__tmb__task_start");
-    const revoked: SubagentRole = { ...worker, permissions: [...defaultPermissions("worker")].filter((action) => action !== "task.close") };
+    expect(plain).not.toContain("mcp__tmb__task_close");
+    const revoked: SubagentRole = { ...worker, permissions: [] };
     expect(deniedIn(roleFileText(revoked, { hostWorktree: true, toolServer: { kind: "project" } }))).toContain("mcp__tmb__task_close");
   });
 
   test("denied tmb tools are named as the server is installed: the project server, a plugin, or both forms when not known", () => {
-    const reviewer = SUBAGENT_ROLES[1]!;
+    const reviewer: SubagentRole = { ...PLAIN, permissions: ["review.record"] };
     const tmbDenied = (toolServer: ToolServerInstall) => deniedIn(roleFileText(reviewer, { hostWorktree: true, toolServer })).filter((name) => name.startsWith("mcp__"));
-    const out = toolsOutOfReach(defaultPermissions("reviewer"));
-    expect(tmbDenied({ kind: "project" })).toEqual(out.map((tool) => `mcp__tmb__${tool}`));
+    const projectNames = tmbDenied({ kind: "project" });
+    expect(projectNames).toContain("mcp__tmb__task_close");
+    expect(projectNames).not.toContain("mcp__tmb__task_review");
+    for (const name of projectNames) expect(name).toStartWith("mcp__tmb__");
+    const out = projectNames.map((name) => name.slice("mcp__tmb__".length));
     expect(tmbDenied({ kind: "plugin", plugin: "tmbeval" })).toEqual(out.map((tool) => `mcp__plugin_tmbeval_tmb__${tool}`));
     expect(tmbDenied({ kind: "unknown" })).toEqual(out.flatMap((tool) => [`mcp__tmb__${tool}`, `mcp__plugin_tmbeval_tmb__${tool}`]));
     expect(tmbToolNames("task_close", { kind: "plugin", plugin: "other" })).toEqual(["mcp__plugin_other_tmb__task_close"]);
@@ -383,41 +386,28 @@ describe("role files", () => {
     expect(adapter.setup(project, BINARY, [odd])).toContain(roleFileLimits(odd)[0]!);
   });
 
-  test("the shipped roles' files carry the header's model and effort, unless the project set its own", () => {
-    const [worker, reviewer] = SUBAGENT_ROLES;
-    const headerOnly = roleFileText(worker!);
-    expect(headerOnly).toContain(`model: ${JSON.stringify(worker!.model)}`);
-    expect(headerOnly).toContain(`effort: ${JSON.stringify(worker!.effort)}`);
-    expect(headerOnly).toMatch(new RegExp(`^maxTurns: ${worker!.maxTurns}$`, "m"));
-    const [, overridden] = withRoleModels(SUBAGENT_ROLES, { "claude-code": { reviewer: { model: "sonnet", effort: "high" } } }, "claude-code");
-    const text = roleFileText(overridden!);
-    expect(text).toContain('model: "sonnet"');
-    expect(text).toContain('effort: "high"');
-    expect(text).not.toContain(`model: ${JSON.stringify(reviewer!.model)}`);
-  });
 
-  test("a role on the session's pair gets inherit and no effort; a model with no effort gets no effort; a role with nothing stored keeps its header's", () => {
-    const [worker, reviewer] = withRoleModels(SUBAGENT_ROLES, { "claude-code": { worker: { model: "session" }, reviewer: { model: "sonnet" } } }, "claude-code");
-    const onSession = roleFileText(worker!).split(/^---$/m)[1]!;
+  test("a role on the session's pair gets inherit and no effort; a model with no effort gets no effort; a role that names no model gets neither", () => {
+    const onSession = roleFileText({ ...PLAIN, model: "session" }).split(/^---$/m)[1]!;
     expect(onSession).toMatch(/^model: "inherit"$/m);
     expect(onSession).not.toMatch(/^effort:/m);
-    const modelOnly = roleFileText(reviewer!).split(/^---$/m)[1]!;
+    const modelOnly = roleFileText({ ...PLAIN, model: "sonnet" }).split(/^---$/m)[1]!;
     expect(modelOnly).toMatch(/^model: "sonnet"$/m);
     expect(modelOnly).not.toMatch(/^effort:/m);
-    const [unset] = withRoleModels(SUBAGENT_ROLES, { "claude-code": { reviewer: { model: "session" } } }, "claude-code");
-    const header = SUBAGENT_ROLES[0]!;
-    expect(unset).toMatchObject({ model: header.model, effort: header.effort });
-    // A role the project created has no header: with nothing stored it names no model, so it runs on the session's.
-    const [created, createdOnSession] = withRoleModels([PLAIN, { ...PLAIN, name: "other" }], { "claude-code": { other: { model: "session" } } }, "claude-code");
-    expect(roleFileText(created!)).not.toMatch(/^(model|effort):/m);
-    expect(roleFileText(createdOnSession!)).toMatch(/^model: "inherit"$/m);
+    expect(roleFileText(PLAIN)).not.toMatch(/^(model|effort):/m);
   });
 
-  test("the shipped worker's agent file preloads the tmb-programming skill, and the reviewer's preloads the tmb-code-review skill", () => {
+  test("the shipped roles' files carry their header's model, effort and turns; the worker's preloads the tmb-programming skill and the reviewer's the tmb-code-review skill", () => {
     adapter.setup(project, BINARY);
     const frontmatterOf = (name: string) => readFileSync(roleFiles.filePath(project, name), "utf8").split(/^---$/m)[1]!;
     expect(frontmatterOf("worker")).toMatch(/^skills: \["tmb-programming"\]$/m);
     expect(frontmatterOf("reviewer")).toMatch(/^skills: \["tmb-code-review"\]$/m);
+    for (const role of ["worker", "reviewer"]) {
+      const header = Bun.YAML.parse(readFileSync(path.join(REPO_ROOT, "prompts", "roles", role, "ROLE.md"), "utf8").split(/^---$/m)[1]!) as { model: string; effort: string; "max-turns"?: number };
+      expect(frontmatterOf(role)).toContain(`model: ${JSON.stringify(header.model)}`);
+      expect(frontmatterOf(role)).toContain(`effort: ${JSON.stringify(header.effort)}`);
+      if (header["max-turns"] !== undefined) expect(frontmatterOf(role)).toMatch(new RegExp(`^maxTurns: ${header["max-turns"]}$`, "m"));
+    }
   });
 
   test("refuse a role name that is not a plain file name", () => {
@@ -429,8 +419,8 @@ describe("adapter setup and remove with roles", () => {
   test("the adapter hands over the edited role and skill files it kept as data, none once settled (trustmybot/tmb#461)", () => {
     adapter.setup(project, BINARY);
     expect(adapter.conflicts(project)).toEqual([]);
-    const worker = SUBAGENT_ROLES[0]!.name;
-    const skill = SKILLS[0]!.name;
+    const worker = "worker";
+    const skill = "tmb-planning";
     editByHand(roleFiles.filePath(project, worker));
     editByHand(skillFiles.filePath(project, skill));
 

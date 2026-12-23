@@ -5,11 +5,8 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
-import { type Actor, type Store, tieProgram, writeSetting } from "../../../../src/engine/index.ts";
-import { refreshProject } from "../../../../src/cli/updates/refresh.ts";
 import { isolateCodexHome } from "../../../lib/codex-home.ts";
 import { excludeLines, git, statusLines } from "../../../lib/git.ts";
-import { openRecord } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -17,7 +14,6 @@ isolateCodexHome();
 
 const COMMAND = ["/opt/tmb/bin/tmb"];
 const NEWER = ["/opt/new/bin/tmb"];
-const HUMAN: Actor = { kind: "human" };
 const HUMAN_CONFIG = `# mine\nmodel = "o3"\n\n[projects."/work"]\ntrust_level = "trusted"\n`;
 // Four spaces, so a rewrite of the file by tmb would show in git.
 const HUMAN_HOOKS = `${JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: "command", command: "echo mine" }] }] } }, null, 4)}\n`;
@@ -59,25 +55,6 @@ function wireAsEarlierBuild(dir: string, command: readonly string[] = COMMAND): 
   adapter.parts.toolServer.register(dir, command);
   adapter.parts.hooksFile.install(dir, command);
 }
-
-function withStore<T>(dir: string, use: (store: Store) => T): T {
-  const opened = openRecord({}, dir);
-  try {
-    return use(opened.store);
-  } finally {
-    opened.store.close();
-  }
-}
-
-/** Records that `version` of tmb last wired the project, with Codex as its host. */
-function tie(dir: string, version: string): void {
-  withStore(dir, (store) => {
-    tieProgram(store, HUMAN, { program: "tmb", version, command: [...COMMAND] });
-    writeSetting(store, HUMAN, "host_roles", { codex: "planner" });
-  });
-}
-
-const refresh = (dir: string, tmbCommand = COMMAND) => refreshProject({ projectDir: dir, program: { name: "tmb", version: "2.0.0" }, tmbCommand, adapters: [adapter] });
 
 describe("init", () => {
   test("in a repo that commits its own config and hooks leaves git status clean and wires the user's folder", () => {
@@ -198,8 +175,7 @@ describe("a project wired in its own files", () => {
   test("stays wired there through the automatic refresh, which writes nothing in the user's folder", () => {
     const dir = newProject("app");
     wireAsEarlierBuild(dir, NEWER);
-    tie(dir, "1.0.0");
-    expect(refresh(dir)).toContain("tmb refreshed this project's host files");
+    adapter.refresh(dir, COMMAND);
     expect(adapter.parts.toolServer.wiredCommand(dir)).toEqual(COMMAND);
     expect(tmbHookCount(path.join(dir, ".codex", "hooks.json"))).toBe(6);
     expect(readdirSync(process.env.CODEX_HOME!)).toEqual([]);
@@ -223,29 +199,14 @@ describe("the automatic refresh", () => {
   test("brings the entry of a project already on it up to date", () => {
     const dir = newProject("app");
     adapter.setup(dir, COMMAND);
-    tie(dir, "1.0.0");
     const hooks = JSON.parse(read(user("hooks.json")));
     delete hooks.hooks.SubagentStop;
     writeFileSync(user("hooks.json"), JSON.stringify(hooks));
     expect(adapter.wiringGaps(dir)).toEqual([`${user("hooks.json")} does not wire the SubagentStop hook of tmb's`]);
-    expect(refresh(dir, NEWER)).toContain("tmb refreshed this project's host files");
+    adapter.refresh(dir, NEWER);
     expect(adapter.wiredCommand(dir)).toEqual(NEWER);
     expect(tmbHookCount(user("hooks.json"))).toBe(6);
     expect(existsSync(path.join(dir, ".codex", "config.toml"))).toBe(false);
-  });
-
-  test("after another program's init took over the entry, names the program that wired the project before, at the same version too", () => {
-    const [mine, other] = [newProject("mine"), newProject("other")];
-    adapter.setup(mine, ["/opt/tmb/bin/tmb-dev"]);
-    withStore(mine, (store) => {
-      tieProgram(store, HUMAN, { program: "tmb-dev", version: "2.0.0", command: ["/opt/tmb/bin/tmb-dev"] });
-      writeSetting(store, HUMAN, "host_roles", { codex: "planner" });
-    });
-    expect(refresh(mine)).toBeNull();
-    adapter.setup(other, COMMAND);
-    expect(refresh(mine)).toStartWith("tmb refreshed this project's host files from tmb-dev 2.0.0 to tmb 2.0.0:");
-    expect(read(path.join(mine, ".git", "hooks", "pre-push"))).toContain(COMMAND[0]!);
-    expect(refresh(mine)).toBeNull();
   });
 
   test("wires no project that is wired nowhere", () => {

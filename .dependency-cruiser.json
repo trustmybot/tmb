@@ -690,14 +690,7 @@
       "severity": "error",
       "from": {
         "path": "^tests/unit/adapters/",
-        "pathNot": [
-          "tests/unit/adapters/claude-code/models.test.ts",
-          "tests/unit/adapters/claude-code/role-files.test.ts",
-          "tests/unit/adapters/claude-code/skill-files.test.ts",
-          "tests/unit/adapters/claude-code/skill-setup.test.ts",
-          "tests/unit/adapters/codex/user-wide.test.ts",
-          "tests/unit/adapters/host-refresh.test.ts"
-        ]
+        "pathNot": []
       },
       "to": {
         "path": "^src/",
