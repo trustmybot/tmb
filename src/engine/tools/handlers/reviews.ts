@@ -18,7 +18,7 @@ import { addDetachedWorktree, removeDetachedWorktree } from "./detached-worktree
 import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
 import { hasOrigin, isAncestor } from "./fold.ts";
 import { markReviewed } from "./marks.ts";
-import { docReviewOf, featureBriefOf, openReviewWorktree, reviewRangeOf, takesReview, removeReviewWorktree, requireTipHoldsBase, reviewLine, reviewWorktreePath } from "./review-brief.ts";
+import { checksOf, docReviewOf, featureBriefOf, openReviewWorktree, reviewRangeOf, takesReview, removeReviewWorktree, requireTipHoldsBase, reviewLine, reviewWorktreePath } from "./review-brief.ts";
 import { refreshLocalMerges } from "./pull-request-state.ts";
 import { featureReviewFolder, requireTipTmbMade, requireUntouchedReview, type TipRefusal, VERDICT_NOT_RECORDED } from "./review-tree.ts";
 import {
@@ -56,7 +56,7 @@ export class FeatureReviewService {
     if (blockedBy !== undefined) {
       const dir = featureDir(store, this.context.projectDir, found);
       const reviewRange = reviewRangeOf(dir, store.listFeatureReviews(found.id), brief.mergeBase, brief.tip, brief.base);
-      return { ...brief, blockedBy, reviewRange, worktree: null, projectFolder: null };
+      return { ...brief, ...checksOf(store, found, brief.tip), blockedBy, reviewRange, worktree: null, projectFolder: null };
     }
     // The reviewer reviews in a clean worktree at the tip, never in a folder another session edits; a later brief replaces it.
     const review = takesReview(found) ? openReviewWorktree(store, this.context.projectDir, found, brief.tip) : null;
@@ -67,7 +67,7 @@ export class FeatureReviewService {
     const reviewRange = reviewRangeOf(dir, store.listFeatureReviews(found.id), brief.mergeBase, brief.tip, brief.base);
     const docs = docReviewOf(store, dir, reviewRange, brief.mergeBase, this.context);
     const spawnName = this.context.spawnName;
-    return { ...brief, ...(spawnName === undefined ? {} : { spawnName: spawnName("feature", found.id) }), reviewRange, ...docs, worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...(review?.notLinkedStale === undefined ? {} : { notLinkedStale: review.notLinkedStale }) };
+    return { ...brief, ...checksOf(store, found, brief.tip), ...(spawnName === undefined ? {} : { spawnName: spawnName("feature", found.id) }), reviewRange, ...docs, worktree: review?.worktree ?? null, projectFolder: review?.projectFolder ?? null, ...(review?.notLinkedStale === undefined ? {} : { notLinkedStale: review.notLinkedStale }) };
   }
 
   async record(input: unknown): Promise<ReviewRecordResult> {

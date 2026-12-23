@@ -1,6 +1,7 @@
 // The planner's review pick (standard or deep): task_start keeps it in the task's spec, task_brief and
-// feature_brief show it, and feature_brief lists the recorded check runs without their output.
+// feature_brief show it, and feature_brief lists each check command's newest result without its output.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { capAnswer } from "../../../../../src/engine/tools/answer-cap.ts";
 import { OPERATIONS, taskBrief, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
 import { FEATURE, HUMAN, PLANNER, context, issueId, refusal, spec, store, useTaskProject } from "./tasks-fixtures.ts";
@@ -15,13 +16,15 @@ const start = (fields: Record<string, unknown> = {}) => taskStart(store, PLANNER
 const pick = (review: string, review_reason = `why ${review}`) => ({ review, review_reason });
 
 /** A closed task of the branch at `commit`, recorded directly. */
-function closedTask(commit: string): string {
-  return store.appendTask(HUMAN, { issueId, title: "closed", state: "done", featureId: store.findFeature(FEATURE)!.id, commitSha: commit });
+function closedTask(commit: string, spec: Record<string, unknown> = {}): string {
+  return store.appendTask(HUMAN, { issueId, title: "closed", spec: JSON.stringify(spec), state: "done", featureId: store.findFeature(FEATURE)!.id, commitSha: commit });
 }
 
-function checkRun(taskId: string, commitSha: string, result: string | null): void {
-  const commands = [{ command: "bun test", status: result, exitCode: 0, outputTail: "secret output" }];
-  store.appendCheckRun(HUMAN, { taskId, commitSha, ...(result === null ? {} : { endedAt: "2026-01-01T00:00:00.000Z", result, commands }) });
+/** An ended run of the commands, `day` of January; a null result is a run that has not ended. */
+function checkRun(taskId: string, commitSha: string, result: string | null, { commands = ["bun test"], day = 1 } = {}): void {
+  const results = commands.map((command) => ({ command, status: result, exitCode: 0, outputTail: "secret output" }));
+  const endedAt = `2026-01-${String(day).padStart(2, "0")}T00:00:00.000Z`;
+  store.appendCheckRun(HUMAN, { taskId, commitSha, ...(result === null ? {} : { endedAt, result, commands: results }) });
 }
 
 describe("the review pick", () => {
@@ -66,25 +69,63 @@ describe("the review pick", () => {
   });
 });
 
-describe("feature_brief's check runs", () => {
-  test("lists each closed task's newest ended run, without output, and marks the one at the tip", async () => {
+describe("feature_brief's checks", () => {
+  test("lists one row per command, its newest run's, without output, rows at the tip first", async () => {
     const tip = (await featureBrief()).tip;
-    const task = closedTask(tip);
-    checkRun(task, "a".repeat(40), "failed");
-    checkRun(task, tip, "passed");
-    checkRun(task, "b".repeat(40), null);
+    const first = closedTask("a".repeat(40));
+    checkRun(first, "a".repeat(40), "failed", { commands: ["bun test", "bun lint"], day: 1 });
+    checkRun(closedTask(tip), tip, "passed", { commands: ["bun typecheck"], day: 2 });
+    checkRun(closedTask("b".repeat(40)), "b".repeat(40), "passed", { day: 3 });
+    checkRun(first, "d".repeat(40), null);
     const brief = await featureBrief();
-    expect(brief.checkRuns).toEqual([{ task, commit: tip, result: "passed", endedAt: "2026-01-01T00:00:00.000Z", commands: [{ command: "bun test", result: "passed" }], atTip: true }]);
+    expect(brief.checks).toEqual([
+      { command: "bun typecheck", result: "passed", commit: tip, atTip: true },
+      { command: "bun test", result: "passed", commit: "b".repeat(40), atTip: false },
+      { command: "bun lint", result: "failed", commit: "a".repeat(40), atTip: false },
+    ]);
+    expect("checksLeftOut" in brief).toBe(false);
     expect(brief.uncheckedTip).toBeUndefined();
     expect(JSON.stringify(brief)).not.toContain("secret output");
   });
 
-  test("says the tip is not a checked commit when no run is at it, and skips open tasks", async () => {
-    const task = closedTask("c".repeat(40));
-    checkRun(task, "c".repeat(40), "passed");
-    checkRun(start().id, (await featureBrief()).tip, "failed");
+  test("says the tip is not a checked commit when no run is at it, and skips open and abandoned tasks", async () => {
+    checkRun(closedTask("c".repeat(40)), "c".repeat(40), "passed");
+    const tip = (await featureBrief()).tip;
+    checkRun(start().id, tip, "failed", { commands: ["open"] });
+    const dropped = closedTask(tip);
+    checkRun(dropped, tip, "failed", { commands: ["dropped"] });
+    store.updateTask(HUMAN, dropped, { state: "abandoned", move: { cause: "abandoned", causeRef: dropped, note: "dropped" } });
     const brief = await featureBrief();
-    expect(brief.checkRuns.map((run) => [run.task, run.atTip])).toEqual([[task, false]]);
-    expect(brief.uncheckedTip).toContain(`${brief.tip}, is not a checked one`);
+    expect(brief.checks.map((row) => [row.command, row.atTip])).toEqual([["bun test", false]]);
+    expect(brief.uncheckedTip).toContain(`${tip}, is not a checked one`);
+  });
+
+  test("lists 30 commands at most, counts the older ones left out, and reads the tip from every run", async () => {
+    const task = closedTask("c".repeat(40));
+    const names = (count: number, prefix: string) => Array.from({ length: count }, (_, i) => `${prefix} ${i}`);
+    checkRun(task, "c".repeat(40), "passed", { commands: names(30, "new"), day: 2 });
+    expect("checksLeftOut" in (await featureBrief())).toBe(false);
+    checkRun(task, "a".repeat(40), "passed", { commands: names(2, "old"), day: 1 });
+    const brief = await featureBrief();
+    expect(brief.checks).toHaveLength(30);
+    expect(brief.checks.every((row) => row.command.startsWith("new"))).toBe(true);
+    expect(brief.checksLeftOut).toBe(2);
+    // A tip run that newer runs of the same command replaced leaves no row at the tip, yet the tip is checked.
+    checkRun(task, brief.tip, "passed", { commands: ["new 0"], day: 1 });
+    expect((await featureBrief()).uncheckedTip).toBeUndefined();
+  });
+
+  test("keeps the row at the tip in an answer cut to the tool's cap, on a branch of 25 closed tasks", async () => {
+    const tip = (await featureBrief()).tip;
+    for (let i = 0; i < 25; i++) {
+      const commit = i === 24 ? tip : i.toString(16).padStart(40, "0");
+      const task = closedTask(commit, { review: { value: "deep", reason: "a long reason ".repeat(80) } });
+      checkRun(task, commit, "passed", { commands: ["bun run typecheck", "bun test tests/lint", `bun test tests/unit/${i}`], day: i + 1 });
+    }
+    const answer = capAnswer(JSON.stringify(await featureBrief()), ["feature"]);
+    const cut = JSON.parse(answer) as FeatureBrief & { answer_cut?: string };
+    expect(cut.answer_cut).toBeString();
+    expect(cut.checks[0]).toEqual({ command: "bun test tests/unit/24", result: "passed", commit: tip, atTip: true });
+    expect(cut.checks.filter((row) => row.atTip).map((row) => row.command).sort()).toEqual(["bun run typecheck", "bun test tests/lint", "bun test tests/unit/24"]);
   });
 });

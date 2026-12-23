@@ -17,7 +17,7 @@ import type { CheckCommandResult } from "../../gates/index.ts";
 import { HandlerError } from "../errors.ts";
 import { featureDir, featureTip, knownBase } from "./feature-branches.ts";
 import { isAncestor } from "./fold.ts";
-import { type BaseMerge, type BriefCheckRun, type FeatureBrief, type FeatureReviewRange, type ReviewGroup, summaryOf } from "./review-inputs.ts";
+import { type BaseMerge, type BriefCheck, type FeatureBrief, type FeatureReviewRange, type ReviewGroup, summaryOf } from "./review-inputs.ts";
 import { rulesRecordOf, toolCatalogOf } from "./rules-record.ts";
 import { allWaivers, coverageAt } from "./review-coverage.ts";
 
@@ -79,19 +79,37 @@ function reviewPicksOf(store: Store, feature: Feature): FeatureBrief["review"] {
   return { value: REVIEW_STRATEGIES[strictest]!, tasks };
 }
 
-/** Each closed task's newest ended check run, and the line for a tip none of them ran on. */
-function checkRunsOf(store: Store, feature: Feature, tip: string): Pick<FeatureBrief, "checkRuns" | "uncheckedTip"> {
-  const checkRuns = store
+/** The most check rows feature_brief lists, so they stay within the tool's answer cap. */
+export const BRIEF_CHECKS_CAP = 30;
+
+/**
+ * Each distinct command's newest ended run over the branch's closed tasks, not the abandoned ones:
+ * rows at the tip first, then newest first, at most BRIEF_CHECKS_CAP. uncheckedTip reads every run,
+ * not only the rows listed.
+ */
+export function checksOf(store: Store, feature: Feature, tip: string): Pick<FeatureBrief, "checks" | "checksLeftOut" | "uncheckedTip"> {
+  // Oldest end first, a tie by id, so a command's later run replaces its earlier one.
+  const runs = store
     .listFeatureTasks(feature.id)
     .filter((task) => task.commitSha !== null && task.state !== ABANDONED)
-    .flatMap((task): BriefCheckRun[] => {
-      const run = store.listCheckRuns(task.id).findLast((one) => one.endedAt !== null);
-      if (run === undefined) return [];
-      const commands = (run.commands as CheckCommandResult[]).map(({ command, status }) => ({ command, result: status }));
-      return [{ task: task.id, commit: run.commitSha, result: run.result, endedAt: run.endedAt!, commands, atTip: run.commitSha === tip }];
-    });
-  if (checkRuns.some((run) => run.atTip)) return { checkRuns };
-  return { checkRuns, uncheckedTip: `The commit under review, ${tip}, is not a checked one: no check run listed here ran on it.` };
+    .flatMap((task) => store.listCheckRuns(task.id))
+    .filter((run) => run.endedAt !== null)
+    .sort((a, b) => a.endedAt!.localeCompare(b.endedAt!) || a.id.localeCompare(b.id));
+  const newest = new Map<string, BriefCheck>();
+  for (const run of runs) {
+    for (const { command, status } of run.commands as CheckCommandResult[]) {
+      // Deleted first, so the map's order stays oldest to newest.
+      newest.delete(command);
+      newest.set(command, { command, result: status, commit: run.commitSha, atTip: run.commitSha === tip });
+    }
+  }
+  const rows = [...newest.values()].reverse().sort((a, b) => Number(b.atTip) - Number(a.atTip));
+  const leftOut = rows.length - BRIEF_CHECKS_CAP;
+  return {
+    checks: rows.slice(0, BRIEF_CHECKS_CAP),
+    ...(leftOut > 0 ? { checksLeftOut: leftOut } : {}),
+    ...(runs.some((run) => run.commitSha === tip) ? {} : { uncheckedTip: `The commit under review, ${tip}, is not a checked one: no recorded check run of the branch's closed tasks ran on it.` }),
+  };
 }
 
 /** The tip of the feature's base branch (knownBase), without fetching. */
@@ -209,10 +227,10 @@ export function docReviewOf(store: Store, dir: string, range: FeatureReviewRange
 }
 
 /**
- * The brief of a feature branch less its review range, which only feature_brief reads, so a session
- * start never pays for its git lookups; `projectDir` is the project's folder, and git runs in the feature's repo.
+ * The brief of a feature branch less its review range and check results, which only feature_brief
+ * reads, so a session start never pays for their git and record lookups; `projectDir` is the project's folder, and git runs in the feature's repo.
  */
-export function featureBriefOf(store: Store, projectDir: string, feature: Feature): Omit<FeatureBrief, "reviewRange"> {
+export function featureBriefOf(store: Store, projectDir: string, feature: Feature): Omit<FeatureBrief, "reviewRange" | "checks" | "checksLeftOut" | "uncheckedTip"> {
   const dir = featureDir(store, projectDir, feature);
   const tip = featureTip(dir, feature);
   const reviews = store.listFeatureReviews(feature.id);
@@ -236,7 +254,6 @@ export function featureBriefOf(store: Store, projectDir: string, feature: Featur
     base,
     holdsBase: base !== null && isAncestor(dir, base, tip),
     review: reviewPicksOf(store, feature),
-    ...checkRunsOf(store, feature, tip),
     groups: groupsOf(store, dir, feature, mergeBase, tip),
     reviews: reviews.map(summaryOf),
     waivers: waivers.map(({ featureId: _, ...waiver }) => waiver),

@@ -66,9 +66,14 @@ export type FeatureBrief = {
    * names one, and each pick with its reason.
    */
   review: { value: string; tasks: ({ task: string } & ReviewPick)[] };
-  /** The newest ended check run of each closed task on the branch. */
-  checkRuns: BriefCheckRun[];
-  /** Says that the commit under review is not a checked one; absent when a run of checkRuns is at the tip. */
+  /**
+   * One row per distinct check command of the branch's closed tasks, the abandoned ones left out: its
+   * newest ended run. Rows at the tip come first, then newest first.
+   */
+  checks: BriefCheck[];
+  /** How many older rows checks leaves out past its cap; absent when none. */
+  checksLeftOut?: number;
+  /** Says that the commit under review is not a checked one; absent when a recorded run was at the tip. */
   uncheckedTip?: string;
   /** Each closed task's commits on the branch, in the order they landed. */
   groups: ReviewGroup[];
@@ -111,14 +116,12 @@ export type FeatureBrief = {
   notLinkedStale?: string;
 };
 
-/** A check run as the brief shows it: its commands' results, never their output. */
-export type BriefCheckRun = {
-  task: string;
+/** A check command's newest run as the brief shows it: its result, never its output. */
+export type BriefCheck = {
+  command: string;
+  result: CheckCommandResult["status"];
   commit: string;
-  result: string | null;
-  endedAt: string;
-  commands: { command: string; result: CheckCommandResult["status"] }[];
-  /** Whether the run's commit is the branch's tip. */
+  /** Whether that run's commit is the branch's tip. */
   atTip: boolean;
 };
 
