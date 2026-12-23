@@ -236,6 +236,8 @@ Comments on issues and on pull requests are one list on GitHub: it is read while
 - `state` is `open`, `closed` or `all`. A merged pull request is closed.
 - `filter` takes an item when any of its values matches the [`account`](CONFIG.md#account) setting, ignoring case: `assigned` when it is among the assignees, `review-requested` when it is among the reviewers asked. An empty filter takes every item. An item that comes to match comes in with the change that made it match.
 - A pull request of tmb's own feature branch or task comes in whatever `state` and `filter` say.
+- An issue or pull request the record takes after some of its comments were made gets them by asking for its own, at most 20 items a poll; the rest, and a failed ask, wait for the next.
+- Under a filter or `state = "closed"`, an open parent or blocker in the same repository comes in whatever the setting says, so a blocked issue does not read as ready: at most 20 a poll, the rest at the next. A closed blocker stays out.
 - A tool that names an issue the record lacks takes it whatever the filter. It is refused under `open` when the issue is closed, and under `closed` when it is open.
 
 - **Example, state.** A repo has 200 open and 9,000 closed issues. Under `open` the first import asks for the open ones only and brings in 200; under `all` it brings in 9,200 over several polls, the record answering with what it has meanwhile. An issue held under `open` that closes on the remote is closed in the record by the next poll.
@@ -243,7 +245,7 @@ Comments on issues and on pull requests are one list on GitHub: it is read while
 
 #### Widening the setting
 
-**A change that takes more brings in what was skipped:** a kind turned on, a `state` that takes more, a filter loosened or emptied, or `account` changed while a filter is set. The next poll reads the issues, pull requests, milestones and comments whole, once.
+**A change that takes more brings in what was skipped.** For issues or pull requests that is the kind turned on, a `state` that takes more, a filter loosened or emptied, or `account` changed while a filter is set: the next poll reads the issues, pull requests, milestones and comments whole, once. Milestones or labels turned on read only their own list. Each poll compares the setting with what the last one kept, so an edit of `config.toml` by hand counts too.
 
 - **Example.** The Human changes `sync.issues.state` from `open` to `all`. The next poll brings the closed issues in, with their comments.
 - **Edge case.** The Human changes it back. No list is read again, and the closed issues already held stay.

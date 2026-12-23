@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { issueRemoteOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, registerHostModels, SettingError, settingLines, themeOf, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
+import { issueRemoteOf, issueSyncAnswerOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, registerHostModels, SettingError, settingLines, themeOf, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { configFilePath, SETTING_NAMES } from "../../../../src/engine/workspace/index.ts";
@@ -548,6 +548,11 @@ describe("sync", () => {
     expect(syncTakesMore(of({ labels: { enabled: false }, milestones: { enabled: false } }), of({}))).toBe(false);
     expect(syncTakesMore(of({ issues: { state: "all" } }), of({ issues: { state: "open" } }))).toBe(false);
     expect(syncTakesMore(of({}), of({ issues: { enabled: false, state: "all" } }))).toBe(false);
+  });
+
+  test("a table without sync.issues leaves the issue sync card unanswered", () => {
+    writeSetting(store, HUMAN, "sync", { labels: { enabled: false } });
+    expect(issueSyncAnswerOf(readSettings(store))).toBeNull();
   });
 
   test("the settings lines say each kind", () => {

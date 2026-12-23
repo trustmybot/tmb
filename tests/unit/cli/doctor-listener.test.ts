@@ -94,3 +94,10 @@ test("a listener row with no error, or no listener row, adds no finding", () => 
   expect(of(findings, "session listener")).toEqual([]);
   expect(findings).toHaveLength(1);
 });
+
+test("the last error of a list turned off is no warning", () => {
+  put("pull_requests", { lastError: "failed: old" });
+  const status = (sync: Settings["sync"]) => withStore((store) => remoteSyncCheck(DOCTOR_ENV, project, store, { ...SETTINGS, sync }))[0]!.status;
+  expect(status(null)).toBe("warn");
+  expect(status({ pull_requests: { enabled: false } })).toBe("ok");
+});

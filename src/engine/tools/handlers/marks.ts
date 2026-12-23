@@ -1,7 +1,7 @@
 // The mark on GitHub: when tmb records a review's verdict or a Human waiver, it sets a commit
 // status on that exact commit, so the repo's own branch protection can require it before a merge.
 // A mark that could not be sent is recorded as not sent and sent at the next occasion (a review,
-// a waiver, once the syncer reads its pull request, or, with sync off, once features are listed
+// a waiver, once the syncer reads its pull request, or, with pull requests off, once features are listed
 // after its push); it never fails the review. Only the newest mark of a commit is
 // ever sent, so an old one never overwrites a newer verdict. tmb only reads branch protection.
 import { githubRepoOf, setCommitStatus } from "../../platform/index.ts";
@@ -107,6 +107,6 @@ export function trySendPendingMarks(store: Store, actor: Actor, projectDir: stri
 export function markLine(mark: MarkResult): string | null {
   if ("skipped" in mark) return mark.skipped === NOT_GITHUB ? null : `No mark was set on GitHub: ${mark.skipped}.`;
   if (mark.sent) return `Marked ${MARK_CONTEXT} ${mark.state} on ${mark.commit.slice(0, 12)} on GitHub.`;
-  if (commitNotOnGithub(mark.why ?? "")) return `GitHub does not have ${mark.commit.slice(0, 12)} yet; tmb sends its mark ${MARK_CONTEXT} ${mark.state} once it reads a pull request at that commit, or, with sync off, when feature_list runs after the push.`;
-  return `The mark on GitHub was not sent (${mark.why ?? "no reason given"}); tmb sends it on the next review or waiver, once it reads a pull request at that commit, or, with sync off, when feature_list runs after the push.`;
+  if (commitNotOnGithub(mark.why ?? "")) return `GitHub does not have ${mark.commit.slice(0, 12)} yet; tmb sends its mark ${MARK_CONTEXT} ${mark.state} once it reads a pull request at that commit, or, with pull requests off, when feature_list runs after the push.`;
+  return `The mark on GitHub was not sent (${mark.why ?? "no reason given"}); tmb sends it on the next review or waiver, once it reads a pull request at that commit, or, with pull requests off, when feature_list runs after the push.`;
 }

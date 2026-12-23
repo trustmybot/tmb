@@ -3,13 +3,11 @@
 // remote that answers as GitHub does; no network, no `gh`.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
-import { remoteSyncCheck } from "../../../src/cli/commands/doctor/state-checks.ts";
-import type { DoctorEnv } from "../../../src/cli/commands/doctor/types.ts";
-import { configFilePath, issueSyncAnswerOf, readSettings, type Settings } from "../../../src/engine/index.ts";
+import { join } from "node:path";
 import type { SyncSettings } from "../../../src/engine/workspace/index.ts";
 import { COMMENT_ASKS_MAX, LINKED_TAKES_MAX } from "../../../src/syncer/late.ts";
 import { type Answer, type Request, syncProject } from "../../../src/syncer/index.ts";
-import { dir, emptySyncRow, type Recording, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { dir, type Recording, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -229,7 +227,7 @@ describe("a widening is found against what the last poll kept", () => {
   const items = world({ issues: [issue(1), issue(2, { state: "closed" })], comments: [comment(2, "issues/2", 5), later] });
   /** As the Human edits config.toml: no settings history. */
   const edit = (from: string, to: string): void => {
-    const path = configFilePath(withStore((store) => store.folder));
+    const path = join(withStore((store) => store.folder), "config.toml");
     const text = readFileSync(path, "utf8");
     expect(text).toContain(from);
     writeFileSync(path, text.replace(from, to));
@@ -289,19 +287,4 @@ test("an issues list cut short keeps a comment the listener's tick cannot place 
   const before = rowOf("comments")!.since;
   await poll(world({ comments: [comment(8, "issues/8", 8)] }), { lists: ["comments", "review_comments"] });
   expect(rowOf("comments")!.since).toBe(before);
-});
-
-test("doctor does not warn about the last error of a list turned off", () => {
-  withStore((store) => {
-    store.mirror.remoteOf({ kind: "tmb", source: "syncer" }, REMOTE, ".");
-    store.mirror.putSyncRow({ ...emptySyncRow(REMOTE, "pull_requests"), lastError: "failed: old" });
-  });
-  const check = (settings: Partial<Settings>) => withStore((store) => remoteSyncCheck({ now: () => new Date(clock) } as DoctorEnv, dir, store, { repos: null, ...settings } as Settings))[0]!.status;
-  expect(check({ sync: null })).toBe("warn");
-  expect(check({ sync: { pull_requests: { enabled: false } } })).toBe("ok");
-});
-
-test("a table without sync.issues leaves the issue sync card unanswered", () => {
-  set("sync", { labels: { enabled: false } });
-  expect(issueSyncAnswerOf(withStore(readSettings))).toBeNull();
 });

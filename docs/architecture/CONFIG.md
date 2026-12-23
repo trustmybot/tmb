@@ -194,7 +194,7 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 - **Type:** object: one table per kind, `issues`, `pull_requests`, `labels` and `milestones`, in the file `[sync.<kind>]`
 - **Default:** unset: every key reads as its default in the table below, and a key left out of a set table does too
 - **Set by:** the Human, by the planner's issue sync card; the planner via `settings_set` on the Human's word, which replaces the tables of the kinds it gives and keeps the others
-- **Effect:** What comes in from the remote ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). Both `sync.issues.enabled` and `sync.pull_requests.enabled` false is called sync off below. The Human's change to a mirrored issue is written to the remote first whatever these say.
+- **Effect:** What comes in from the remote ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). Every kind disabled is called sync off below; with any one enabled, the syncer runs. The Human's change to a mirrored issue is written to the remote first whatever these say.
 
 | Key | Values | Default |
 |---|---|---|
@@ -212,6 +212,9 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 | `sync.milestones.direction` | `pull` | `pull` |
 
 - **Refused:** an unknown kind or key, or a value outside its list, both in `settings_set` and when the file is read, naming the valid ones. `sync.issues.direction = "bidirectional"` is not built yet (trustmybot/tmb#948), nor is the filter `mentioned` (trustmybot/tmb#952). A filter that is not empty says whose items come in, so it needs `account`.
+- **`review-requested`** matches a review asked of the account itself, not of a team it is in.
+- **Set a filter before the first sync.** A filter set later removes nothing the record already holds.
+- **Older builds:** a tmb from before `[sync]` refuses a config file that has it, so update every tmb on the project before setting it.
 - **A file from before:** `issue_sync` is read when `[sync]` is not set: `open` as `sync.issues.state = "open"`, `all` and the older `on` as `sync.issues.state = "all"`, and `off` as `enabled = false` on all four kinds. The next write of the file stores `[sync]` and drops `issue_sync`.
 
 ## Dashboard
