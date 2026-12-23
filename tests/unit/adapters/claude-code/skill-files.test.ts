@@ -3,7 +3,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { isKeptGap } from "../../../../src/adapters/index.ts";
+import { isKeptGap, keptFile } from "../../../../src/adapters/index.ts";
 import { adapter, skillFiles } from "../../../../src/adapters/claude-code/index.ts";
 import { CHECKSUM_LINE_PREFIX, MARKERS } from "../../../../src/adapters/claude-code/host.ts";
 import { withTmbChecksum } from "../../../../src/adapters/claude-code/role-files.ts";
@@ -53,6 +53,19 @@ describe("skill files", () => {
     expect(skillFiles.write(project, [FIXTURE])).toEqual({ written: [], current: [], notOurs: ["tmb-fixture"], edited: [], removed: [], editedGone: [] });
     expect(skillFiles.remove(project)).toEqual([]);
     expect(readFileSync(file, "utf8")).toBe(human);
+  });
+
+  test("the setup line of a file kept as it is gives that file, and whether this version ships its skill; any other line gives none", () => {
+    skillFiles.write(project, [FIXTURE]);
+    const file = skillFiles.filePath(project, "tmb-fixture");
+    const shownFile = path.relative(project, file);
+    const kept = (skills: Skill[]) => skillFiles.setUp(project, skills).map(keptFile);
+    expect(kept([FIXTURE, OTHER])).toEqual([null, null]);
+    writeFileSync(file, `${readFileSync(file, "utf8")}Mine.\n`);
+    expect(kept([FIXTURE])[0]).toEqual({ file: shownFile, shipped: true });
+    expect(kept([])).toEqual([{ file: shownFile, shipped: false }]);
+    writeFileSync(file, "an unmarked copy\n");
+    expect(kept([FIXTURE])).toEqual([{ file: shownFile, shipped: true }]);
   });
 
   test("a skill this version no longer has loses its file of tmb's, and a skill of the Human's stays", () => {

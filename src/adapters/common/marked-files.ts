@@ -16,6 +16,20 @@ export function isKeptGap(gap: string): boolean {
   return gap.endsWith(KEPT_GAP_END);
 }
 
+/** What a setup line says of a file that is there and is not tmb's, after its path. */
+const NOT_TMBS = " is not tmb's, so it was kept as it is and ";
+/** What a setup line says of a file of tmb's edited since tmb wrote it, after its path. */
+const KEPT_AS_YOURS = " differs from what tmb wrote, so it was kept as yours; ";
+/** What follows KEPT_AS_YOURS when tmb no longer has the file's item. */
+const NO_LONGER_HAS = "this version no longer has that ";
+const KEPT_LINE = new RegExp(`^(.+?)(?:${NOT_TMBS}|${KEPT_AS_YOURS}(${NO_LONGER_HAS})?)`);
+
+/** The file a line of `setUp` says was kept as it is, and whether this version ships its item, so that it has a text to take; null for any other line. */
+export function keptFile(line: string): { file: string; shipped: boolean } | null {
+  const match = KEPT_LINE.exec(line);
+  return match === null ? null : { file: match[1]!, shipped: match[2] === undefined };
+}
+
 /** The names tmb gives its own files: lowercase letters, digits and hyphens. */
 const ITEM_NAME = /^[a-z][a-z0-9-]*$/;
 
@@ -127,13 +141,13 @@ export abstract class MarkedFiles<Item extends { readonly name: string }> {
     return [
       ...result.written.map((name) => `Wrote the ${name} ${this.kind} to ${file(name)}.`),
       ...result.current.map((name) => `${file(name)} already holds the ${name} ${this.kind}; nothing to change.`),
-      ...result.notOurs.map((name) => `${file(name)} is not tmb's, so it was kept as it is and the ${name} ${this.kind} was not written.`),
+      ...result.notOurs.map((name) => `${file(name)}${NOT_TMBS}the ${name} ${this.kind} was not written.`),
       ...result.edited.map(
-        (name) => `${file(name)} differs from what tmb wrote, so it was kept as yours; delete it and run tmb init --host <host> to take tmb's ${name} ${this.kind} back.`,
+        (name) => `${file(name)}${KEPT_AS_YOURS}delete it and run tmb init --host <host> to take tmb's ${name} ${this.kind} back.`,
       ),
       ...result.removed.map((removed) => `Removed tmb's ${this.kind} file ${shown(projectDir, removed)}, for a ${this.kind} this version no longer has.`),
       ...result.editedGone.map(
-        (kept) => `${shown(projectDir, kept)} differs from what tmb wrote, so it was kept as yours; this version no longer has that ${this.kind}, so delete the file once you no longer want it.`,
+        (kept) => `${shown(projectDir, kept)}${KEPT_AS_YOURS}${NO_LONGER_HAS}${this.kind}, so delete the file once you no longer want it.`,
       ),
     ];
   }

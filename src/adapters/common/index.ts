@@ -9,7 +9,7 @@ export { gitVersionOf, keepHostOutOfGit, releaseHostFromGit } from "./git.ts";
 export { commandGroup, commandOf, hookCommandLine, hooksOf, tmbHookNameReader, wiredOnce, withoutHooks } from "./hook-groups.ts";
 export { deleteFile, isObject, type JsonObject, readHumanJson, readJsonObject, writeJsonObject } from "./json-file.ts";
 export { entriesIn, type HostEnv, hostFolder, isFileNameId, lastWrite } from "./last-write.ts";
-export { isKeptGap, MarkedFiles, type MarkedFilesResult } from "./marked-files.ts";
+export { isKeptGap, keptFile, MarkedFiles, type MarkedFilesResult } from "./marked-files.ts";
 export { oncePerRead } from "./once-per-read.ts";
 export { keptRecordLine, listed, setUpRecord, shown } from "./record.ts";
 export { markedSkillFileText, SkillFiles, type SkillFilesSpec } from "./skill-files.ts";

@@ -104,6 +104,15 @@ describe("feature_abandon", () => {
     expect(refusal(() => featureDrop(store, PLANNER, { feature: "feat/merged", reason: "x" }, context())).message).toContain("is merged");
   });
 
+  test("a kept branch checked out in a folder says to switch that folder first, and the command then deletes it", () => {
+    git(project, "switch", "-q", FEATURE);
+    const { keptBranch } = featureDrop(store, PLANNER, { feature: FEATURE, reason: "wrong" }, context());
+    const command = `git -C ${project} branch -D ${FEATURE}`;
+    expect(keptBranch).toEndWith(`needed: switch the folder ${project} to another branch first, then run: ${command}`);
+    git(project, "switch", "-q", "main");
+    expect(Bun.spawnSync(["sh", "-c", command]).exitCode).toBe(0);
+  });
+
   test("a branch with an open task is refused; a dropped branch takes no task", async () => {
     const task = taskStart(store, PLANNER, { issue_id: issueId, kind: "code", feature: FEATURE, intent: "Add it", files: ["src/a"], criteria: ["SC1: x"] }, context());
     expect(refusal(() => featureDrop(store, PLANNER, { feature: FEATURE, reason: "x" }, context())).message).toContain(`tasks still in progress or in review (${task.id} in_progress)`);

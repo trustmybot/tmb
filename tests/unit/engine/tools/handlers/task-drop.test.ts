@@ -159,6 +159,18 @@ describe("task_abandon", () => {
     expect(git(project, "rev-parse", FEATURE)).not.toBe(commit);
   });
 
+  test("a kept branch checked out in a folder says to switch that folder first, and the command then deletes it", () => {
+    const started = taskStart(store, PLANNER, spec(), context());
+    commitWork(started.worktree);
+    git(project, "worktree", "remove", started.worktree);
+    git(project, "switch", "-q", started.branch);
+    const { keptBranch } = taskDrop(store, PLANNER, { id: started.id, reason: "wrong" }, context());
+    const command = `git -C ${project} branch -D ${started.branch}`;
+    expect(keptBranch).toEndWith(`needed: switch the folder ${project} to another branch first, then run: ${command}`);
+    git(project, "switch", "-q", "main");
+    expect(Bun.spawnSync(["sh", "-c", command]).exitCode).toBe(0);
+  });
+
   test("a worktree holding work nobody committed is kept, by the rule for a closed task's", () => {
     const started = taskStart(store, PLANNER, spec(), context());
     writeFileSync(path.join(started.worktree, "notes.txt"), "half done\n");

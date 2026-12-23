@@ -85,7 +85,7 @@ function gitCommand(projectDir: string, ...args: string[]): string {
 }
 
 /** The command that deletes `branch` of the repository at `projectDir`, with the commits only it holds. */
-export function deleteBranchCommand(projectDir: string, branch: string): string {
+function deleteBranchCommand(projectDir: string, branch: string): string {
   return gitCommand(projectDir, "branch", "-D", branch);
 }
 
@@ -104,6 +104,12 @@ function switchFirst(projectDir: string, branch: string | null, removed: string 
     if (ref === branchRef(branch) && (removed === null || folder !== realPath(removed))) return `switch the folder ${folder} to another branch first, then `;
   }
   return "";
+}
+
+/** How to delete `branch` once nothing there is needed, for the note on a branch an abandon kept. */
+export function deleteBranchStep(projectDir: string, branch: string): string {
+  const before = switchFirst(projectDir, branch, null);
+  return `${before === "" ? "" : `${before}run: `}${deleteBranchCommand(projectDir, branch)}`;
 }
 
 /** Why the worktree stays, or how to remove it: with `force` when files git ignores are left in it. */
