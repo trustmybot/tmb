@@ -226,8 +226,27 @@ describe("the period", () => {
   const today = "2026-12-21";
   const at = (query: string) => period.periodOf(new URLSearchParams(query), today);
 
-  test("the presets are data, in the order the page offers them", () => {
-    expect(period.PERIOD_CHOICES.map((c: { label: string }) => c.label)).toEqual(["Last 7 Days", "Last 30 Days", "Last 90 Days", "All Time", "Custom Dates"]);
+  test("the calendar's fixed ranges, in their order: weeks from Monday, this week and month ending today", () => {
+    expect(period.fixedRanges("2026-12-23", "2026-12-08").map(({ label, span }: { label: string; span: { from: string; to: string } }) => [label, span.from, span.to])).toEqual([
+      ["This week", "2026-12-21", "2026-12-23"],
+      ["Last week", "2026-12-14", "2026-12-20"],
+      ["This month", "2026-12-01", "2026-12-23"],
+      ["Last month", "2026-11-01", "2026-11-30"],
+      ["Last 7 days", "2026-12-17", "2026-12-23"],
+      ["Last 30 days", "2026-11-24", "2026-12-23"],
+      ["Last 90 days", "2026-09-25", "2026-12-23"],
+      ["All time", "2026-12-08", "2026-12-23"],
+    ]);
+    const onNewYear = period.fixedRanges("2027-01-01", null);
+    expect(onNewYear.map((r: { span: object }) => r.span).slice(0, 4)).toEqual([{ from: "2026-12-28", to: "2027-01-01" }, { from: "2026-12-21", to: "2026-12-27" }, { from: "2027-01-01", to: "2027-01-01" }, { from: "2026-12-01", to: "2026-12-31" }]);
+    expect(onNewYear.at(-1).span.from).toBeNull();
+  });
+
+  test("a preset picked stays a preset, and a week, a month or two days become dates", () => {
+    for (const preset of ["7", "30", "90", "all"]) expect(period.periodOfPick(period.pickedOf({ preset }), today)).toEqual({ preset });
+    expect(period.periodOfPick({ fixed: "last-month" }, today)).toEqual({ preset: "custom", from: "2026-11-01", to: "2026-11-30" });
+    const custom = { preset: "custom", from: "2026-12-01", to: "2026-12-14" };
+    expect(period.periodOfPick(period.pickedOf(custom), today)).toEqual(custom);
   });
 
   test("an address with days=7, 30 or 90 keeps that range, all is All Time, and anything else is the last 30 days", () => {
@@ -1224,15 +1243,11 @@ describe("compare periods", () => {
     expect(period.periodChanges({ preset: "7" }, period.BASELINE_NAMES)).toEqual({ p1_days: "7", p1_from: null, p1_to: null });
   });
 
-  test("Swap puts each period in the other's place", () => {
-    expect(compare.swapChanges({ preset: "custom", from: "2026-11-01", to: "2026-11-30" }, { preset: "7" })).toEqual({
-      p1_days: "7",
-      p1_from: null,
-      p1_to: null,
-      days: null,
-      from: "2026-11-01",
-      to: "2026-11-30",
-    });
+  test("one period saved is the single period and drops Compare Periods; two are Compare Periods with the first as the baseline", () => {
+    const custom = { preset: "custom", from: "2026-11-01", to: "2026-11-30" };
+    expect(compare.savedChanges([{ preset: "7" }])).toEqual({ compare: null, p1_days: null, p1_from: null, p1_to: null, days: "7", from: null, to: null });
+    expect(compare.savedChanges([custom, { preset: "7" }])).toEqual({ compare: "1", p1_days: null, p1_from: "2026-11-01", p1_to: "2026-11-30", days: "7", from: null, to: null });
+    expect(compare.savedChanges([{ preset: "90" }, custom])).toEqual({ compare: "1", p1_days: "90", p1_from: null, p1_to: null, days: null, from: "2026-11-01", to: "2026-11-30" });
   });
 
   test("the compare read takes both periods, the time zone offset, the filters and the repo", () => {

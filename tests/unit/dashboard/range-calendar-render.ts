@@ -1,0 +1,246 @@
+// Drives the range calendar inside its settings menu, by pointer and by keyboard, in a DOM of its own process,
+// as theme-menu-render.ts does, and prints as JSON what a user would see after each step.
+//
+// Usage: bun range-calendar-render.ts
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import path from "node:path";
+
+export type CalendarStep = {
+  step: string;
+  open: boolean;
+  months: string[];
+  /** Each day in a period or a preview, as "2026-12-03: start 1", with "faded" and "preview start" where they hold. */
+  days: string[];
+  /** The period numbers written on the calendar, each with its day. */
+  numbers: string[];
+  rows: string[];
+  fadedRows: string[];
+  pressed: string[];
+  note: string;
+  addDisabled: boolean | null;
+  saveDisabled: boolean;
+  roll: string[] | null;
+  /** The months the roll strikes through. */
+  afterToday: string[];
+  focus: string;
+  sameDays: boolean;
+  saved: unknown[];
+};
+
+type El = {
+  textContent: string | null;
+  dataset: Record<string, string | undefined>;
+  disabled?: boolean;
+  getAttribute(name: string): string | null;
+  querySelector(selector: string): El | null;
+  querySelectorAll(selector: string): ArrayLike<El>;
+  matches(selector: string): boolean;
+  appendChild(child: El): void;
+  dispatchEvent(event: unknown): boolean;
+  focus(): void;
+  click(): void;
+};
+type Dom = {
+  document: El & { body: El; activeElement: El | null; createElement(tag: string): El };
+  HTMLElement: { prototype: El };
+  KeyboardEvent: new (type: string, init: object) => { defaultPrevented: boolean };
+  PointerEvent: new (type: string, init: object) => unknown;
+  IS_REACT_ACT_ENVIRONMENT?: boolean;
+};
+
+const TODAY = "2026-12-22";
+const FIXED = [
+  { key: "last-month", label: "Last month", span: { from: "2026-11-01", to: "2026-11-30" } },
+  { key: "7", label: "Last 7 days", span: { from: "2026-12-16", to: TODAY } },
+  { key: "all", label: "All time", span: { from: null, to: TODAY } },
+];
+
+async function main(): Promise<void> {
+  GlobalRegistrator.register({ url: "http://127.0.0.1/" });
+  const { MotionGlobalConfig } = await import("motion/react");
+  MotionGlobalConfig.skipAnimations = true;
+  const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
+  const [{ RangeCalendar, SettingsMenu }, { CalendarIcon }, { createRoot }, { act, createElement }] = await Promise.all([import(path.join(web, "ui", "index.ts")), import("@primer/octicons-react"), import("react-dom/client"), import("react")]);
+  const dom = globalThis as unknown as Dom;
+  const { document, KeyboardEvent, PointerEvent } = dom;
+  dom.IS_REACT_ACT_ENVIRONMENT = true;
+  let byKeyboard = false;
+  const matches = dom.HTMLElement.prototype.matches;
+  dom.HTMLElement.prototype.matches = function (this: El, selector: string) {
+    return selector === ":focus-visible" ? byKeyboard && document.activeElement === this : matches.call(this, selector);
+  };
+
+  const saved: unknown[] = [];
+  const Page = ({ max, today = TODAY, periods = [{ fixed: "7" }] }: { max: number; today?: string; periods?: object[] }) =>
+    createElement(SettingsMenu, {
+      name: "Period",
+      icon: CalendarIcon,
+      summary: "Last 7 days",
+      opensAt: "range",
+      rows: [
+        {
+          key: "range",
+          label: "Range",
+          icon: CalendarIcon,
+          current: "last 7 days",
+          holdsDraft: true,
+          choices: (close: () => void) =>
+            createElement(RangeCalendar, {
+              today,
+              firstDay: "2025-03-04",
+              fixed: FIXED,
+              periods,
+              max,
+              fullReason: "Two at most.",
+              onSave: (periods: unknown[]) => {
+                saved.push(periods);
+                close();
+              },
+            }),
+        },
+        { key: "by", label: "Group by", icon: CalendarIcon, current: "Day", choices: "Day or week" },
+      ],
+    });
+  const holder = document.createElement("div");
+  document.body.appendChild(holder);
+  const root = createRoot(holder as never);
+  await act(async () => root.render(createElement(Page, { max: 2 })));
+
+  const all = (selector: string) => Array.from(document.querySelectorAll(selector));
+  const get = (selector: string) => {
+    const found = document.querySelector(selector);
+    if (!found) throw new Error(`no ${selector}`);
+    return found;
+  };
+  const steps: CalendarStep[] = [];
+  let before: El[] = [];
+  const run = async (step: string, action: () => void, wait = 20) => {
+    await act(async () => {
+      action();
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    });
+    const days = all("[data-day]");
+    const active = document.activeElement;
+    steps.push({
+      step,
+      open: document.querySelector("[data-calendar]") !== null,
+      months: all("[data-month-button]").map((e) => e.textContent ?? ""),
+      days: days.flatMap(({ dataset: d }) => {
+        const shown = [d["part"] && `${d["part"]} ${d["top"]}${d["bottom"] === d["top"] ? "" : `+${d["bottom"]}`}`, d["faded"] && "faded", d["preview"] && `preview ${d["preview"]}`].filter(Boolean);
+        return shown.length > 0 ? [`${d["day"]}: ${shown.join(", ")}`] : [];
+      }),
+      numbers: days.flatMap((e) => (e.querySelector(".tmb-day-period")!.textContent ? [`${e.dataset["day"]}: ${e.querySelector(".tmb-day-period")!.textContent}`] : [])),
+      rows: all("[data-period-row]").map((row) => Array.from(row.querySelectorAll("span"), (e) => e.textContent).filter(Boolean).join(" | ")),
+      fadedRows: all("[data-period-row][data-faded]").map((row) => row.dataset["periodRow"]!),
+      pressed: all('[data-fixed-range][aria-pressed="true"]').map((e) => e.textContent ?? ""),
+      note: document.querySelector("[data-calendar-note]")?.textContent ?? "",
+      addDisabled: document.querySelector("[data-add-period]") && document.querySelector("[data-add-period]")!.getAttribute("aria-disabled") === "true",
+      saveDisabled: document.querySelector("[data-calendar-save]")?.getAttribute("aria-disabled") === "true",
+      roll: document.querySelector(".tmb-roll-window") && all('.tmb-roll [aria-selected="true"]').map((e) => e.textContent ?? ""),
+      afterToday: all('.tmb-roll [aria-disabled="true"]').map((e) => e.textContent ?? ""),
+      focus: active?.getAttribute("aria-label") ?? active?.textContent ?? "",
+      sameDays: days.length === before.length && days.every((e, i) => e === before[i]),
+      saved: structuredClone(saved),
+    });
+    before = days;
+  };
+  const day = (date: string) => `[data-day="${date}"]`;
+  const over = (selector: string) => () => {
+    const target = get(selector);
+    target.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+  };
+  const click = (selector: string) => () => {
+    byKeyboard = false;
+    const target = get(selector);
+    target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    target.focus();
+    target.click();
+  };
+  const press = (key: string) => () => {
+    byKeyboard = true;
+    const active = document.activeElement!;
+    const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key });
+    active.dispatchEvent(event);
+    if (!event.defaultPrevented && key === "Enter") active.click();
+  };
+  const out = (selector: string) => () => void get(selector).dispatchEvent(new PointerEvent("pointerout", { bubbles: true, relatedTarget: document.body }));
+  const menu = ".tmb-theme-button";
+
+  await run("opens", click(menu));
+  await run("click 10 Dec", click(day("2026-12-10")));
+  await run("point at 7 Dec", over(day("2026-12-07")));
+  await run("point at 12 Dec", over(day("2026-12-12")));
+  await run("click 10 Dec again", click(day("2026-12-10")));
+  await run("click 10 Dec anew", click(day("2026-12-10")));
+  await run("click 7 Dec", click(day("2026-12-07")));
+  await run("click the start again", click(day("2026-12-07")));
+  await run("pick 7 Dec", click(day("2026-12-07")));
+  await run("pick 10 Dec", click(day("2026-12-10")));
+  await run("click the end again", click(day("2026-12-10")));
+  await run("pick 10 Dec first", click(day("2026-12-10")));
+  await run("pick 7 Dec second", click(day("2026-12-07")));
+  await run("click elsewhere", click(day("2026-12-14")));
+  await run("complete elsewhere", click(day("2026-12-15")));
+  await run("add a period", click("[data-add-period]"));
+  await run("fill it with last month", click('[data-fixed-range="last-month"]'));
+  await run("pointer leaves", out(".tmb-calendar-months"));
+  await run("add a third", click("[data-add-period]"));
+  await run("point at Period 1 on the calendar", over(day("2026-12-14")));
+  await run("pointer leaves the days", out(day("2026-12-14")));
+  await run("point at Period 2's row", over('[data-period-row="2"]'));
+  await run("pointer leaves the row", out('[data-period-row="2"]'));
+  await run("focus Period 1 by keyboard", () => {
+    byKeyboard = true;
+    get(day("2026-12-15")).focus();
+  });
+  await run("pass over Group by", over('[data-setting="by"] .tmb-theme-tile'));
+  await run("remove Period 1", click('[aria-label="Remove Period 1"]'));
+  await run("Escape closes unsaved", press("Escape"), 60);
+  await run("opens again", click(menu));
+  await run("open the roll", click('[data-month-button="0"]'));
+  await run("ArrowUp", press("ArrowUp"));
+  await run("Escape closes the roll", press("Escape"));
+  await run("open the right roll", click('[data-month-button="1"]'));
+  await run("click 2025", () => all(".tmb-roll-item").find((e) => e.textContent === "2025")!.click());
+  await run("click December", () => all(".tmb-roll-item").find((e) => e.textContent === "December")!.click());
+  await run("click March", () => all(".tmb-roll-item").find((e) => e.textContent === "March")!.click());
+  await run("click 2026", () => all(".tmb-roll-item").find((e) => e.textContent === "2026")!.click());
+  await run("Enter closes the roll", press("Enter"));
+  await run("open the roll once more", click('[data-month-button="1"]'));
+  await run("press outside the roll", click('[aria-label="Next month"]'));
+  await run("previous month", click('[aria-label="Previous month"]'));
+  await run("start a range across two months", click(day("2026-03-30")));
+  await run("save half picked", click("[data-calendar-save]"));
+  await run("finish it", click(day("2026-02-05")));
+  await run("save", click("[data-calendar-save]"), 60);
+  await run("opens for the keyboard", click(menu));
+  await run("focus today", () => {
+    byKeyboard = true;
+    get(day(TODAY)).focus();
+  });
+  await run("ArrowRight stops at today", press("ArrowRight"));
+  await run("ArrowLeft", press("ArrowLeft"));
+  await run("ArrowUp a week", press("ArrowUp"));
+  await run("Enter picks", press("Enter"));
+  await run("PageUp", press("PageUp"));
+  await run("PageUp again", press("PageUp"));
+  await run("Enter completes", press("Enter"));
+  await run("Escape", press("Escape"), 60);
+  await act(async () => root.render(createElement(Page, { max: 1 })));
+  await run("one period only", click(menu));
+  await run("closes", click(menu), 60);
+  await act(async () => root.render(createElement(Page, { max: 1, today: "2026-10-07", periods: [{ from: "2026-09-01", to: "2026-10-07" }] })));
+  await run("opens in October", click(menu));
+  await run("open October's roll", click('[data-month-button="1"]'));
+  await run("End turns to December", press("End"));
+  await run("the roll settles", () => {}, 400);
+  process.stdout.write(JSON.stringify(steps));
+}
+
+main().then(
+  () => process.exit(0),
+  (error: unknown) => {
+    process.stderr.write(String(error instanceof Error ? error.stack : error));
+    process.exit(1);
+  },
+);

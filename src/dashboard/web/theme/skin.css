@@ -1397,40 +1397,40 @@ html[data-tmb-reveal]::view-transition-new(root) {
     }
   }
 
-  [data-top="1"] {
+  .tmb-calendar [data-top="1"] {
     --period: var(--tmb-period-1);
   }
-  [data-top="2"] {
+  .tmb-calendar [data-top="2"] {
     --period: var(--tmb-period-2);
   }
-  [data-top="3"] {
+  .tmb-calendar [data-top="3"] {
     --period: var(--tmb-period-3);
   }
-  [data-top="4"] {
+  .tmb-calendar [data-top="4"] {
     --period: var(--tmb-period-4);
   }
-  [data-top="5"] {
+  .tmb-calendar [data-top="5"] {
     --period: var(--tmb-period-5);
   }
-  [data-top="6"] {
+  .tmb-calendar [data-top="6"] {
     --period: var(--tmb-period-6);
   }
-  [data-bottom="1"] {
+  .tmb-calendar [data-bottom="1"] {
     --period-below: var(--tmb-period-1);
   }
-  [data-bottom="2"] {
+  .tmb-calendar [data-bottom="2"] {
     --period-below: var(--tmb-period-2);
   }
-  [data-bottom="3"] {
+  .tmb-calendar [data-bottom="3"] {
     --period-below: var(--tmb-period-3);
   }
-  [data-bottom="4"] {
+  .tmb-calendar [data-bottom="4"] {
     --period-below: var(--tmb-period-4);
   }
-  [data-bottom="5"] {
+  .tmb-calendar [data-bottom="5"] {
     --period-below: var(--tmb-period-5);
   }
-  [data-bottom="6"] {
+  .tmb-calendar [data-bottom="6"] {
     --period-below: var(--tmb-period-6);
   }
   .tmb-calendar {

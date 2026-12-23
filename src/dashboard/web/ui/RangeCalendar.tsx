@@ -97,7 +97,8 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
   };
   const chooseFixed = (range: FixedRange) => {
     setPicking(pickFixed(picking, range.key));
-    showLeft(addMonths(monthOf(range.span.to), -1));
+    const last = monthOf(range.span.to);
+    if (!shown.includes(last)) showLeft(addMonths(last, -1));
   };
   const remove = (slot: number) => {
     cursorTakesFocus.current = true;
