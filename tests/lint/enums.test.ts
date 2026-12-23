@@ -59,6 +59,13 @@ type GraphCheck = { graphCheck: string };
 /** What a section, or one Column of a section's table, is compared with: a list in code, a CHECK in the graph, or nothing, with why. */
 type Source = readonly string[] | GraphCheck | { skip: string };
 
+/** Every kind of edge the installed code graph package defines, read from its `EdgeType` union: the package exports no list of them. */
+function edgeKinds(): string[] {
+  const contract = readFileSync(path.join(ROOT, "node_modules/@trustmybot/code-graph/src/languages/contract.ts"), "utf8");
+  const union = /export type EdgeType =([^;]*);/.exec(contract.replace(/\/\/.*$/gm, ""))?.[1] ?? "";
+  return [...union.matchAll(/'(\w+)'/g)].map((match) => match[1]!);
+}
+
 /**
  * Each section of ENUMS.md, by the text after "### ", and the source of its values. A section whose
  * table has a Column column, or the "Owned by the code" and "Outside the databases" tables, maps each
@@ -105,6 +112,7 @@ const SOURCES: ReadonlyArray<{ section: string; column?: string; source: Source 
   { section: "`extensions.kind` — what a project adds to its team", source: EXTENSION_KINDS },
   { section: "`extensions.state` — an extension's life", source: EXTENSION_STATES },
   { section: "`edges.resolution`", source: { graphCheck: "edges.resolution" } },
+  { section: "`edges.kind`", source: edgeKinds() },
   { section: "`concepts.kind` and `concepts.status`", column: "kind", source: { graphCheck: "concepts.kind" } },
   { section: "`concepts.kind` and `concepts.status`", column: "kind", source: CONCEPT_KINDS },
   { section: "`concepts.kind` and `concepts.status`", column: "status", source: { graphCheck: "concepts.status" } },
@@ -115,7 +123,6 @@ const SOURCES: ReadonlyArray<{ section: string; column?: string; source: Source 
   { section: "Owned by the code", column: "files.summary_source", source: { skip: "written as literals by the graph's summaries; no list is exported" } },
   { section: "Owned by the code", column: "files.language_type", source: { skip: "Linguist's types, written by the @trustmybot/code-graph package; tmb carries no Linguist and no list is exported" } },
   { section: "Owned by the code", column: "symbols.kind", source: Object.values(NODE_LABELS) },
-  { section: "Owned by the code", column: "edges.kind", source: { skip: "EdgeType in languages/contract.ts is a type; no list is exported" } },
   { section: "Owned by the code", column: "misses.lookup", source: GRAPH_LOOKUPS },
   { section: "Outside the databases", column: "Channel", source: CHANNELS },
   { section: "Outside the databases", column: "Operation refusal code", source: { skip: "HandlerErrorCode in platform is a type; no list is exported" } },
