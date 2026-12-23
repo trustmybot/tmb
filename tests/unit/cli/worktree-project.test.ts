@@ -59,6 +59,12 @@ function worktreeOf(repo: string): string {
   return wt;
 }
 
+/** The files that define `name`, as a code_graph_symbol call run in `dir` answers them. */
+async function symbolPaths(dir: string, name: string, args: Record<string, unknown> = {}): Promise<string[]> {
+  const { result } = JSON.parse(await toolCall(dir, "code_graph_symbol", { name, role: "planner", ...args })) as { result: { content: { text: string }[] } };
+  return (JSON.parse(result.content[0]!.text) as { cards: { symbol: { path: string } }[] }).cards.map((card) => card.symbol.path);
+}
+
 /** The tool server's answer to one tool call, run in `dir`. */
 async function toolCall(dir: string, name: string, args: Record<string, unknown>): Promise<string> {
   const server = spawn(process.execPath, [CLI, "mcp", "--host", "claude-code"], { cwd: dir, env, stdio: ["pipe", "pipe", "ignore"] });
@@ -80,24 +86,12 @@ async function toolCall(dir: string, name: string, args: Record<string, unknown>
 }
 
 describe("a linked worktree beside a set-up repo", () => {
-  test("the command line and the tool server answer from the main folder's graph, and no second one is made", async () => {
+  test("the tool server answers from the main folder's graph, and no second one is made", async () => {
     const repo = repoAt(path.join(scratch, "repo"));
     expect(tmb(repo, "init", "--host", "claude-code").status).toBe(0);
     const wt = worktreeOf(repo);
-    const found = tmb(wt, "graph", "symbol", "pick");
-    expect(found.stderr).toBe("");
-    expect(found.stdout).toContain("a.ts");
-    expect(await toolCall(wt, "code_graph_symbol", { name: "pick", role: "planner" })).toContain("a.ts");
+    expect(await symbolPaths(wt, "pick")).toEqual(["a.ts"]);
     expect(existsSync(path.join(wt, ".tmb"))).toBe(false);
-  });
-
-  test("a graph built by the lookup says it was built new", () => {
-    const repo = repoAt(path.join(scratch, "repo"));
-    tmb(repo, "init", "--host", "claude-code");
-    rmSync(path.join(repo, ".code-graph"), { recursive: true, force: true });
-    const head = tmb(repo, "graph", "symbol", "pick").stdout.split("\n").find((line) => line.startsWith("Code graph of "));
-    expect(head).toContain("(built new)");
-    expect(head).not.toContain("none");
   });
 
   test("init says whose project it uses and changes nothing", () => {
@@ -113,7 +107,7 @@ describe("a linked worktree beside a set-up repo", () => {
 });
 
 describe("the commands that open the record from a linked worktree", () => {
-  test("a build, `config` and `tools` act on the main folder's project, and index the base branch, not the worktree", () => {
+  test("a build, `config` and `tools` act on the main folder's project, and index the base branch, not the worktree", async () => {
     const repo = repoAt(path.join(scratch, "repo"));
     expect(tmb(repo, "init", "--host", "claude-code").status).toBe(0);
     const wt = worktreeOf(repo);
@@ -125,7 +119,7 @@ describe("the commands that open the record from a linked worktree", () => {
     const indexed = tmb(wt, "dashboard", "--build-graph");
     expect(indexed.stderr).toBe("");
     expect(JSON.parse(indexed.stdout)).toMatchObject({ baseBranch: "main", commit: base, files: 1 });
-    expect(tmb(wt, "graph", "symbol", "onlyInWorktree").stdout).not.toContain("b.ts");
+    expect(await symbolPaths(wt, "onlyInWorktree")).toEqual([]);
 
     const config = tmb(wt, "config");
     expect(config.status).toBe(0);
@@ -150,7 +144,7 @@ describe("the commands that open the record from a linked worktree", () => {
 });
 
 describe("a linked worktree of a repo whose project is in a subfolder", () => {
-  test("the commands find that project from the same subfolder of the worktree", () => {
+  test("the commands find that project from the same subfolder of the worktree", async () => {
     const repo = repoAt(path.join(scratch, "repo"));
     const app = path.join(repo, "packages", "app");
     mkdirSync(app, { recursive: true });
@@ -160,9 +154,7 @@ describe("a linked worktree of a repo whose project is in a subfolder", () => {
     expect(tmb(app, "init", "--host", "claude-code").status).toBe(0);
     const inWt = path.join(worktreeOf(repo), "packages", "app");
 
-    const found = tmb(inWt, "graph", "symbol", "packaged");
-    expect(found.stderr).toBe("");
-    expect(found.stdout).toContain("c.ts");
+    expect(await symbolPaths(inWt, "packaged")).toEqual(["c.ts"]);
     for (const args of [["dashboard", "--build-graph"], ["config"], ["tools"]]) expect(tmb(inWt, ...args).status).toBe(0);
     expect(tmb(inWt, "init").stdout).toBe(`This folder is a linked worktree of ${repo}, so it already uses the tmb project in ${app}; there is nothing to set up.\n`);
     expect(existsSync(path.join(inWt, ".tmb"))).toBe(false);
@@ -170,15 +162,13 @@ describe("a linked worktree of a repo whose project is in a subfolder", () => {
 });
 
 describe("a linked worktree of a repo inside a workspace", () => {
-  test("a lookup reads that repo without naming it, and init names the workspace", () => {
+  test("a lookup finds the workspace's project, and init names the workspace", async () => {
     const workspace = path.join(scratch, "ws");
     const api = repoAt(path.join(workspace, "api"));
     repoAt(path.join(workspace, "web"));
     expect(tmb(workspace, "init", "--host", "claude-code").status).toBe(0);
     const wt = worktreeOf(api);
-    const found = tmb(wt, "graph", "symbol", "pick");
-    expect(found.stderr).toBe("");
-    expect(found.stdout).toContain("a.ts");
+    expect(await symbolPaths(wt, "pick", { repo: "api" })).toEqual(["a.ts"]);
     expect(tmb(wt, "init").stdout).toBe(`This folder is a linked worktree of ${api}, so it already uses the tmb project in ${workspace}; there is nothing to set up.\n`);
   });
 });
@@ -196,7 +186,7 @@ test("a linked worktree of a project in a subfolder is told the folder to work f
   const wt = worktreeOf(repo);
   const elsewhere = `The tmb project of this repo is in ${path.join(repo, "app")}; work from ${path.join(wt, "app")}, its folder in this worktree.`;
   for (const dir of [wt, path.join(wt, "lib")]) {
-    for (const args of [["graph", "symbol", "pick"], ["config"], ["tools"], ["dashboard", "--build-graph"]]) {
+    for (const args of [["config"], ["tools"], ["dashboard", "--build-graph"]]) {
       const result = tmb(dir, ...args);
       expect(result.status).toBe(1);
       expect(result.stderr).toContain(elsewhere);
@@ -212,5 +202,5 @@ test("a linked worktree of a project in a subfolder is told the folder to work f
   const served = await toolCall(wt, "code_graph_symbol", { name: "pick", role: "planner" });
   expect(served).toContain(elsewhere);
   expect(served).not.toContain("tmb init");
-  expect(tmb(path.join(wt, "app"), "graph", "symbol", "pick").stdout).toContain("a.ts");
+  expect(await symbolPaths(path.join(wt, "app"), "pick")).toEqual(["a.ts"]);
 });

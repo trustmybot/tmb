@@ -193,12 +193,6 @@ export const index: Step = {
     graph.close();
     const shown = bundle?.ok === true && /lib\/todo-bundle\.js/.test(bundle.text);
     checks.ok("the minified file is kept as a file, found by path and marked \"minified; not parsed\" (trustmybot/tmb#232)", shown && marked.length === 1 && marked[0]!.path === "lib/todo-bundle.js" && /minified/.test(marked[0]!.parse_error), `${JSON.stringify(marked)}\n${bundle?.text.slice(0, 600)}`);
-
-    // The Human's own lookups, typed in the project folder and in a repo's folder.
-    const atRoot = world.tmb(["graph", "symbol", "handle", "--repo", "api"]);
-    const inRepo = world.tmb(["graph", "symbol", "handle"], { cwd: world.repo("api") });
-    const works = atRoot.status === 0 && inRepo.status === 0 && /src\/server\.ts/.test(atRoot.stdout + inRepo.stdout);
-    checks.ok("tmb graph names a repo in a workspace, typed at its root or in the repo (trustmybot/tmb#262)", works, `${atRoot.output}${inRepo.output}`);
   },
 };
 
