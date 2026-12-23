@@ -150,6 +150,13 @@ test("the session listener's start is not the last sync in the unread-remote lin
   expect(context).not.toContain("2026-11-30T09:00:00.000Z");
 });
 
+test("a poll that ended as failed adds its line too", async () => {
+  const failed: SyncOutcome = { repo: ".", remote: REMOTE, ok: false, cannot: "failed", why: "the remote answered nonsense" };
+  const { code, context } = await hook("session-start", poll(true, () => undefined, [failed]));
+  expect(code).toBe(0);
+  expect(context).toContain(`${UNREAD}, so this brief is from the record as it is: ${REMOTE} (failed: the remote answered nonsense; never synced).`);
+});
+
 test("a remote never synced is said to be never synced", async () => {
   const noSignIn: SyncOutcome = { repo: ".", remote: REMOTE, ok: false, cannot: "no_sign_in", why: "gh is not signed in" };
   const { context } = await hook("session-start", poll(true, () => undefined, [noSignIn]));

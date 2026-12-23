@@ -3,7 +3,7 @@
 // that runs another. Codex's real entry through init, the refresh and doctor is
 // tests/integration/adapters/shared-entry-programs.test.ts.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { HostAdapter } from "../../../src/adapters/index.ts";
@@ -66,6 +66,8 @@ function setUp(hosts: HostAdapter[], named = true): HostAdapter[] {
 const refresh = (hosts: HostAdapter[], program: string, version: string) =>
   refreshProject({ projectDir: project(), program: { name: program, version }, tmbCommand: commandOf(program), adapters: hosts });
 
+const prePushHook = () => readFileSync(path.join(project(), ".git", "hooks", "pre-push"), "utf8");
+
 /** What `<program> doctor` says of the project's host files and program tie, where it is not fine. */
 function doctor(hosts: HostAdapter[], program: string) {
   const env = { program: { name: program, channel: "stable" }, version: OLD, stateDir: path.join(root, "state"), tmbCommand: commandOf(program), adapters: hosts, isRunning: () => false } as unknown as DoctorEnv;
@@ -93,6 +95,13 @@ test("a project whose only host shares its entry follows it at its next session 
   expect(refresh(hosts, "tmb", NEW)).toBeNull();
   expect(refresh(hosts, "tmb-dev", OLD)).toContain(`from tmb ${OLD} to tmb-dev ${OLD}`);
   expect(record.tied()?.program).toBe("tmb-dev");
+  expect(prePushHook()).toContain(commandOf("tmb-dev")[0]!);
+});
+
+test("doctor says nothing while the shared entry runs the project's own program", () => {
+  const hosts = setUp([own, shared]);
+  shared.setup(project(), commandOf("tmb"));
+  expect(doctor(hosts, "tmb")).toEqual([]);
 });
 
 test("doctor names the host that runs another program than the project is tied to, and what settles it, under either program", () => {

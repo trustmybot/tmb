@@ -4,7 +4,7 @@
 // an adapter without the part never runs one. Every process is a stand-in: no real gh, no detached process.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import path from "node:path";
 import type { HookRun, HostAdapter } from "../../../src/adapters/host-adapter.ts";
@@ -323,6 +323,28 @@ describe("the hook all projects share (--shared)", () => {
     expect(fake.spawned).toHaveLength(0);
     expect(withStore((store) => store.sessionOf("codex", "c1"))).toBeNull();
     expect((await hook("session-start", input, fake.seams, undefined, ["--host", "codex"])).out).not.toBe("");
+  });
+
+  test("answers and records the session where the project's own files wire none", async () => {
+    const input = { session_id: "c1", transcript_path: null, hook_event_name: "SessionStart", source: "startup", model: "gpt-6-luna", permission_mode: "default" };
+    const { code, out, err } = await hook("session-start", input, standIns().seams, undefined, ["--host", "codex", "--shared"]);
+    expect({ code, err }).toEqual({ code: 0, err: "" });
+    expect(out).toContain("bro");
+    expect(withStore((store) => store.sessionOf("codex", "c1"))).not.toBeNull();
+  });
+
+  test("a worker's spawn in a project not moved yet is judged once and opens one run, though both hooks run", async () => {
+    wireCodexInProject(project, ["/opt/tmb/bin/tmb"]);
+    const worktree = path.join(project, ".tmb", "worktrees", "a");
+    mkdirSync(worktree, { recursive: true });
+    const planner = { kind: "agent", role: "planner", host: "codex" } as const;
+    const task = withStore((store) => store.appendTask(planner, { issueId: store.createIssue(planner, { title: "goal" }), title: "task", spec: "{}", state: "in_progress", worktree }));
+    const input = { session_id: "c1", turn_id: "t1", transcript_path: null, hook_event_name: "PreToolUse", model: "gpt-6-luna", permission_mode: "default", tool_name: "collaborationspawn_agent", tool_use_id: "u1", tool_input: { agent_type: "worker", task_name: `task_${task.toLowerCase()}`, message: "gAAAAA" } };
+    for (const hostArgs of [["--host", "codex", "--shared"], ["--host", "codex"]]) {
+      expect(await hook("pre-tool-use", input, standIns().seams, undefined, hostArgs)).toEqual({ code: 0, out: "", err: "" });
+    }
+    expect(withStore((store) => store.openRuns("worker").map((run) => run.taskId))).toEqual([task]);
+    expect(withStore((store) => store.listGateDecisions().filter((decision) => decision.event.includes("before-agent-start")))).toHaveLength(1);
   });
 });
 

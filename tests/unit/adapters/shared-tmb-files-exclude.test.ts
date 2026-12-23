@@ -1,5 +1,6 @@
-// The Human's own `.git/info/exclude` lines that read the same as tmb's stay through a switch of tmb_files
-// to shared, for each host, and tmb's lines for its agent and skill files go.
+// The Human's own `.git/info/exclude` lines that read the same as tmb's: for each host, setup leaves git
+// status clean and adds its lines once, and a switch of tmb_files to shared keeps the Human's and takes
+// tmb's lines for its agent and skill files out.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +10,7 @@ import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.t
 import { adapter as codex } from "../../../src/adapters/codex/index.ts";
 import type { HostAdapter } from "../../../src/adapters/host-adapter.ts";
 import { isolateCodexHome } from "../../lib/codex-home.ts";
-import { excludeLines, git } from "../../lib/git.ts";
+import { excludeLines, git, statusLines } from "../../lib/git.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -37,6 +38,15 @@ const HOSTS: [string, HostAdapter, string[]][] = [
 
 describe.skipIf(process.platform === "win32").each(HOSTS)("%s with lines of the Human's that read like tmb's", (_, host, mine) => {
   const user = `# mine\n${mine.join("\n")}\n`;
+
+  test("setup leaves git status clean, and a second setup adds nothing", () => {
+    writeFileSync(excludeFile(), user);
+    host.setup(project, BINARY);
+    expect(statusLines(project)).toEqual([]);
+    const set = readFileSync(excludeFile(), "utf8");
+    host.setup(project, BINARY);
+    expect(readFileSync(excludeFile(), "utf8")).toBe(set);
+  });
 
   test("a switch to shared keeps the Human's lines and takes tmb's lines for agent and skill files out", () => {
     writeFileSync(excludeFile(), user);

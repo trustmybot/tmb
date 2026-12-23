@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { PurgeCommand, RemoveCommand } from "../../../src/cli/commands/index.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
-import { excludeLines, git, statusLines } from "../../lib/git.ts";
+import { excludeLines, git } from "../../lib/git.ts";
 import { type RealHostId, setUpRealHost } from "../../lib/real-host.ts";
 
 setDefaultTimeout(30_000);
@@ -40,13 +40,9 @@ const HOSTS: [RealHostId, string[]][] = [
 describe.skipIf(process.platform === "win32").each(HOSTS)("%s with lines of the Human's that read like tmb's", (host, mine) => {
   const user = `# mine\n${mine.join("\n")}\n`;
 
-  test("init leaves git status clean, a second init adds nothing, and remove keeps the Human's lines", async () => {
+  test("remove keeps the Human's lines and takes tmb's out", async () => {
     writeFileSync(excludeFile(), user);
     setUpRealHost(host, project, BINARY);
-    expect(statusLines(project)).toEqual([]);
-    const set = excludeText();
-    setUpRealHost(host, project, BINARY);
-    expect(excludeText()).toBe(set);
 
     expect(await new RemoveCommand(runtime()).run([path.basename(project)])).toBe(0);
     expect(excludeLines(project)).toEqual([...mine, "/.tmb/"]);
