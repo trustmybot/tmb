@@ -200,7 +200,8 @@ flowchart LR
 
 **A session start copies what is new in the [published price file](../contributing/PRICE_LIST.md) into the record, at most once a day, in a process of its own that no session waits for.** Only the models that the record's runs and sessions used with their usage split into parts are copied, with every day's exchange rates. Rows are only added, so an old run keeps the price of its day. A new row also computes [the amounts](#an-amount-is-an-estimate-at-list-prices) that used its model again.
 
-- **When it starts.** After the session start has given its answer, when the last good read is over 24 hours old and the last try over 1 hour old. The try is noted first, so sessions that start together start one copy.
+- **What it does first.** It [looks for the split](#an-amount-is-an-estimate-at-list-prices) of older usage stored as totals only, so that the prices of those models are copied too.
+- **When it starts.** After the session start has given its answer, when a model was used with its usage split or some older usage still waits for that search, the last good read is over 24 hours old and the last try over 1 hour old. The try is noted first, so sessions that start together start one copy.
 - **What stops it.** `TMB_NO_UPDATE=1` ([CONFIG.md](CONFIG.md#environment-variables)), or a tmb run from source. Turning issue sync off does not: the copy reads no issue and sends nothing about the user.
 - **By hand.** `tmb sync prices` copies at once, whatever the time of the last copy and whatever the switch says.
 - **Where it is kept.** The tables [`prices`](#prices) and [`exchange_rates`](#exchange_rates), and in [`meta`](#meta) when the file was last read and last tried, and why the last try failed.
@@ -405,7 +406,7 @@ stateDiagram-v2
   { "firstUsedAt": "2026-12-21T10:00:00.000Z", "tier": "standard", "region": null, "promptOver": null, "promptUpTo": 100000, "inputTokens": 20, "outputTokens": 2, "cacheReadTokens": 0, "cacheWriteTokens": 80, "cacheWrites": { "5m": 35, "1h": 45 } }
   ```
 
-- **Edge case 1.** A cost is not split: it has its totals and no `parts`. So is every cost from before parts were kept, and a model with one message without a time.
+- **Edge case 1.** A cost is not split: it has its totals and no `parts`. So is a cost from before parts were kept, unless [its transcript still gives them](#an-amount-is-an-estimate-at-list-prices), and a model with one message without a time.
 - **Edge case 2.** A run whose usage cannot be read has no cost, and that is not an error.
 - **What it comes to** is stored beside it: [an amount is an estimate at list prices](#an-amount-is-an-estimate-at-list-prices).
 
@@ -421,6 +422,7 @@ stateDiagram-v2
 
 - **Low and high.** They differ when the host does not say a condition the price depends on, such as a cache write's lifetime. They are then the cheapest and the dearest price that may apply.
 - **Written with the cost, computed again later.** The event that writes a run's or session's cost writes its amount. When a [price copy](#prices-are-copied-once-a-day) adds a row for a model, late or corrected, tmb computes the amounts that used it again, still at the prices of the time of use, and writes an event where one changed.
+- **Older usage gets its split from the host's transcript.** An ended run or session with totals only is searched for once, by the [price copy](#prices-are-copied-once-a-day), in the transcripts its host still keeps: today Claude Code's. A transcript fits when its totals are exactly the same for every model that used a token, and all its usage lies between the start and the end, give or take two minutes. A run that names its session looks only in that session's transcripts. The parts and the amount are then written in one event, and the totals never change. With no fit the cost stays as it is and the amount says `not_split`. The amount, written either way, is also what marks the search as made.
 - **One query reads them.** `costAmounts` on the store gives the lines of runs and sessions for a period of UTC days, and every gap with its reason. A sum of lines is whole only when the period has no gap. Lines keep the vendor's currency; `exchangeRatesOn` gives the rates of a day, or of the last day before it.
 
 | A gap's reason | Means |
@@ -431,10 +433,12 @@ stateDiagram-v2
 | `no_price` | No known price fits the model's usage that day |
 
 - **Example.** A model's list price is $3 per million input tokens, and per million cache write tokens $3.75 for five minutes or $6 for an hour. A run used 1,000,000 input tokens and wrote 100,000 cache tokens of an unknown lifetime. Its line says low $3.375 and high $3.60.
+- **Example of an older run.** A run ended on December 10 with 30 input tokens and no `parts`. One transcript of its session holds two requests of 10 and 20 input tokens in that hour. The next copy gives the run one part of 30 tokens on December 10, and its amount.
 - **Edge case 1.** A price changes at noon. A part of that day's usage first used in the morning keeps the morning's price, its afternoon tokens included. A part first used after noon, such as another service tier, region or prompt range, takes the new price that same day.
 - **Edge case 2.** One count of a model's day has no price. The whole model and day is a gap, not a smaller line.
 - **Edge case 3.** The prices cannot be read when a run stops. The cost is written with no amount, and `costAmounts` computes it when it is read.
 - **Edge case 4.** A gap with no day of its own, `not_measured` or `not_split`, falls in the period that holds the day its run or session started.
+- **Edge case 5.** Two transcripts fit one older run and split its tokens differently, or one transcript fits two runs. Nothing says which is right, so none of those runs gets a split, and each says `not_split`.
 
 ## 6. A check run is one execution of a task's checks on one commit
 
@@ -977,7 +981,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `cost` | TEXT | nullable | Tokens per model. CHECK `cost IS NULL OR json_valid(cost)` |  |
 | `usage_source` | TEXT | nullable | Where the token count came from: `transcript`, `host_report` or `not_measured`, checked by the engine. Set by the stop; NULL on a run that ended with no stop, or before version 25 |  |
 | `tool_calls` | INTEGER | nullable | Its number of tool calls, counted from the run's transcript |  |
-| `amount` | TEXT | nullable | JSON `{lines, missing}`: [what `cost` comes to](#an-amount-is-an-estimate-at-list-prices) at the copied [`prices`](#prices). NULL while `cost` is NULL, when the prices could not be read, and on a run from before version 44, whose usage is not split. CHECK `amount IS NULL OR json_valid(amount)` |  |
+| `amount` | TEXT | nullable | JSON `{lines, missing}`: [what `cost` comes to](#an-amount-is-an-estimate-at-list-prices) at the copied [`prices`](#prices). NULL while `cost` is NULL, when the prices could not be read, and on a run from before version 44 until the [price copy](#prices-are-copied-once-a-day) has looked for its split. CHECK `amount IS NULL OR json_valid(amount)` |  |
 | `tools` | TEXT | nullable | JSON `{name: {calls, resultChars}}`: per tool, the calls and the characters of their results. CHECK `tools IS NULL OR json_valid(tools)` |  |
 | `tmb_version` | TEXT | nullable | The tmb program that served it, written when the run opens. NULL on a run from before version 24 |  |
 | `created_by` | TEXT | NOT NULL |  |  |
