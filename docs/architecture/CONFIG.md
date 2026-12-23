@@ -49,7 +49,7 @@ The planner reads them with `settings_get`. Hooks only read them. Every key is s
 - **Example 6.** The file's first line is a comment that says who may edit it: the Human, or an agent with the Human's approval. That line is the whole fence. No guard watches the file.
 - **Example 7.** A project made before the file holds its settings in the record. The first read writes the file once from the newest setting changes, and records nothing, since no value changes. After that no read takes a value from the record.
 - **Example 8.** The file does not parse. tmb refuses to read it, naming the file and the line. It does not fall back to the record.
-- **Example 9.** Every read checks each key by the rules a write is checked by: a known key, the right shape, no blank text, an allowed value. A key that breaks one is refused with the file's full path, the key's line and the rule, in the words a write's refusal uses, such as `/home/ana/shop/.tmb/config.toml:4: branching strategy must be feature-branch, github-flow, trunk-based, got "feature"`. A key with no line of its own, inside an inline table, is named by its dotted key instead. Nothing reads past it, and nothing falls back to the record.
+- **Example 9.** Every read checks each key by the rules a write is checked by: a known key, the right shape, no blank text, an allowed value. A key that breaks one is refused with the file's full path, the key's line and the rule, in the words a write's refusal uses, such as `/home/ana/shop/.tmb/config.toml:4: checks must be a list of commands, got "bun test"`. A key with no line of its own, inside an inline table, is named by its dotted key instead. Nothing reads past it, and nothing falls back to the record.
 - **Edge case 1.** The Human edits the file by hand. tmb reads the new value. That edit has no history, and no check compares the file with the record.
 - **Edge case 2.** `labels` keeps its own rule: a hand-edited list that breaks the list's rules reads as the default list, and `tmb doctor` names it ([The labels list](#the-labels-list)).
 
@@ -83,8 +83,6 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 
 # Repo defaults: what a repo follows when it sets none
 [repo_defaults]
-# feature-branch | github-flow | trunk-based
-branching_strategy = "feature-branch"
 labels.groups.theme.labels."theme/regression" = "Something that worked before is broken."
 types.Bug = "Something is broken."
 fields.Priority = ["High", "Low"]
@@ -108,7 +106,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **Type:** string: `human` | `planner`
 - **Default:** unset, read as `human`
 - **Set by:** the planner via `settings_set` on the Human's word
-- **Effect:** Who merges a pull request, a feature branch's or a task's (trustmybot/tmb#570). `human`: the Human merges it on GitHub. `planner`: the planner merges it, once every check passed, at the commit a pass or a waiver covers. A rule in the planner's prompt; tmb runs no merge.
+- **Effect:** Who merges a pull request (trustmybot/tmb#570). `human`: the Human merges it on GitHub. `planner`: the planner merges it, once every check passed, at the commit a pass or a waiver covers. A rule in the planner's prompt; tmb runs no merge.
 
 ### `base_branch`
 
@@ -290,24 +288,17 @@ A repo is named by its path inside the workspace, relative and with forward slas
 
 **A retired key is one tmb no longer writes. `RETIRED_KEYS`, in `src/engine/workspace/retired-keys.ts`, lists each with the key that replaced it and why it went.** The loader still reads a retired key, so an old file keeps working. `tmb doctor` warns once for each one in the file, naming its replacement. `tmb doctor --fix` removes a retired key with a replacement (such as `host`) without asking after folding its value into the replacement, keeping every other line and comment; a retired key with no replacement still asks for the Human's yes. A key tmb does not know at all is reported apart, as unknown, and is never removed: it may be a typo the Human wants to fix.
 
+An old `branching_strategy` line is ignored; a write keeps a string value. <!-- doc-review-ignore: retired_name -->
+
 | Key | Replaced by | Why |
 |---|---|---|
 | `host` | `host_roles` | `host_roles` names every host set up, where `host` named one. A file that still holds `host = "claude-code"` reads it as a set-up host in the `planner` role when `host_roles` lacks it. |
 
 ## Unset means not set
 
-**Every key is null until it is first set. A null key reads as its Default column says; a key with no default, `branching_strategy`, `base_branch` or `checks`, blocks the work that needs it, and tmb never picks a value for it.**
+**Every key is null until it is first set. A null key reads as its Default column says; a key with no default, `base_branch` or `checks`, blocks the work that needs it, and tmb never picks a value for it.**
 
-- **Example 1.** `branching_strategy` is null. No task starts, and tmb's engine does not fall back to a preset.
-- **Example 2.** A session starts as the planner and `base_branch`, `branching_strategy` or `checks` is empty. The session start says so, and the planner applies the base branch, the checks and the branching strategy it recommends ([`2_ONBOARD.md`](../flows/2_ONBOARD.md)).
-
-## The way a branching strategy was chosen is recorded
-
-**The setting change that sets a branching strategy also holds the way it was chosen.** This holds for the workspace's and for one repo's own.
-
-- **Example 1.** The planner applies the preset it recommends at the first session, or changes it on the Human's ask. The change says `planner`.
-- **Example 2.** The Human writes it in the config file by hand. No change is recorded, as for any hand edit.
-- **Edge case.** An old record holds `init` or `onboard`, from before onboarding was the planner's alone. It is kept as it is.
+- **Example.** A session starts as the planner and `base_branch` or `checks` is empty. The session start says so, and the planner applies the base branch and the checks ([`2_ONBOARD.md`](../flows/2_ONBOARD.md)).
 
 ## Branch policy is per repo in a multi-repo workspace
 

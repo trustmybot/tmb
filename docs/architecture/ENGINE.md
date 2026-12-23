@@ -36,12 +36,12 @@ tmb has no slash commands: each action is a terminal command or a tool the plann
 
 **Every way in asks one permission check, and the command line checks for a terminal on the Human's rows.** A tool call and a command-line command name the permission they need, and the [permission table](PERMISSIONS.md) says which roles hold it. The command line records every caller as the Human, so it runs a step of the Human's own rows only on a terminal, after the Human types yes.
 
-The reference lists those steps in one place: [Steps only you may take](../reference/README.md#steps-only-you-may-take). An update is not one. Changing the branching strategy is also the Human's, but no command sets it: the Human asks the planner, or edits the config file ([CONFIG.md](CONFIG.md)). Where none is set, the planner applies the preset it recommends.
+The reference lists those steps in one place: [Steps only you may take](../reference/README.md#steps-only-you-may-take). An update is not one.
 
 - **Example 1.** The Human waives a review on a terminal and types yes. The command line runs the step.
 - **Example 2.** An agent runs the same command in its shell, which has no terminal. The command line refuses and changes nothing.
 - **Example 3.** The planner calls tmb's waive tool for the same review, even with the Human's ask. No agent role holds that action, so the tool refuses and names the command the Human runs on a terminal.
-- **Edge case: a run with no one to ask.** In unattended mode, such as CI, nothing of the Human's passes. A run with no branching strategy set gets the planner's recommended one; a set one is not changed.
+- **Edge case: a run with no one to ask.** In unattended mode, such as CI, nothing of the Human's passes.
 - **Edge case: the terminal check is not proof.** An agent that writes a script which opens its own terminal can pass it. tmb reads no shell command and builds no stronger check; the host's own permission prompt shows the Human a command before an agent runs it.
 
 ## Unattended mode

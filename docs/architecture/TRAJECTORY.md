@@ -285,7 +285,6 @@ flowchart TD
     F[Feature branch] --> T
     T --> R1["Run: a worker"]
     T --> C[Check run]
-    T --> V1["Review of a task branch's commit"]
     F --> R2["Run: the reviewer on the branch"]
     R2 --> V2["Review of the branch's tip"]
     G[Gate decision] -.-> R1
@@ -390,7 +389,7 @@ stateDiagram-v2
 
 - **Example.** A reviewer gives no verdict. Its run is stopped.
 - **A run also ends with its task** (trustmybot/tmb#459). Its task's close ends it finished and abandoning it ends it stopped; a new run on the task stops the earlier one. Likewise a reviewer's new run on a feature branch, or on a task, stops its host's earlier open reviewer runs there, never another host's; a start that names nothing stops none. A stop that names no task and may be the stop of such a run ends no other run.
-- **A reviewer run names its target from the start prompt.** A `feature=` line names the feature branch, a `task_id=` line names the task, a `review_task=` line names the task a task's review judges (with several, a group review, the first: [3_WORKFLOW.md](../flows/3_WORKFLOW.md#the-review-queue)), and a prompt naming neither, or a name not in the record, names nothing. A verdict attaches to the reviewer's open run that names the branch or task it judges; only when none does, to the oldest run naming nothing; and for a task with its own branch in a group review, failing both, to this host's newest open reviewer run whose task shares the task's review group.
+- **A reviewer run names its target from the start prompt.** A `feature=` line names the feature branch, a `task_id=` line names the task, and a prompt naming neither, or a name not in the record, names nothing. A verdict attaches to the reviewer's open run that names the branch it judges; only when none does, to the oldest run naming nothing.
 - **Edge case 1.** The gate allows a start and the host then fails to make the agent. No agent ran, so no stop would come to end the run. The run is stopped.
 - **A denied start opens no run.** It is recorded as a gate decision with its reason, so "why did the worker never start?" has a record.
 - **The planner's own turns are not a run.** They belong to the session record ([§8](#8-a-session-holds-the-runs)).
@@ -1065,7 +1064,6 @@ Named `guard_decisions` before version 32, its indexes too; an older event names
 | A review mark sent to the remote, and a mark sent late | A `review_marks` row |
 | A review carried over a rebase | A `reviews` row with `carried_from`, or a `waivers` row with `carried_from` when a waiver covered the old commit |
 | A setting change | A `setting_changes` row for its key |
-| How a branching strategy was chosen | The `how` of its `setting_changes` row |
 | Which tmb program the project is tied to, tmb moved, and tmb's wiring redone after an update | A `setting_changes` row with the key `program`. History only: the tie in force is the project's wiring |
 | A feature branch reopened by `feature_start` | An `updated` event on the feature branch, which sets `base_merged_commit` |
 | A freeze of every session's work, and its lifting | A `freezes` row, written by `tmb freeze` and closed by `tmb unfreeze`. A freeze does not pause the syncer ([3_TASKS.md](../flows/3_TASKS.md)) |
@@ -1091,7 +1089,7 @@ Each of the seven tables also has `id` (PK), `created_by` and `created_at`. Each
 | `setting_changes` | `key` | TEXT | NOT NULL |  |
 | | `repo_id` | TEXT | nullable | FK → `repos.id`. The repo of one repo's own setting; NULL for the project's |
 | | `old_value`, `new_value` | TEXT | nullable | JSON |
-| | `how` | TEXT | nullable | The way a branching strategy (in older rows, a review mode) was set: `init`, `onboard` or `planner`. NULL for every other key |
+| | `how` | TEXT | nullable | In older rows, how a review setting was chosen: `init`, `onboard` or `planner`. NULL otherwise |
 | `freezes` | `reason` | TEXT | NOT NULL | Only the Human's request writes a freeze |
 | | `session_id` | TEXT | nullable | FK → `sessions.id`. The session it was asked in. NULL on every freeze `tmb freeze` writes, since the Human at a terminal names no session. The upgrade to version 23 cleared a value no session matched |
 | | `lifted_by` | TEXT | nullable | The JSON actor that lifted it |

@@ -23,7 +23,7 @@ flowchart LR
 | 1. Install | [1_INSTALL.md](1_INSTALL.md) | Install, channels, updates, session start, removal, the health check, bug reports |
 | 2. Cold start | [2_ONBOARD.md](2_ONBOARD.md) | First contact: what it asks, what it records, and a repo's checks |
 | 3. Agent task handling | [3_TASKS.md](3_TASKS.md) | A task from ask to merge, who owns each check, the gates, retries, a stuck task |
-| 3. Agent task handling | [3_WORKFLOW.md](3_WORKFLOW.md) | Branching strategies: a feature branch per topic, or a branch per task |
+| 3. Agent task handling | [3_WORKFLOW.md](3_WORKFLOW.md) | The feature branch: its review and its pull request |
 | 3. Agent task handling | [3_GIT.md](3_GIT.md) | Where the work sits in git at each step, and in which repo |
 | 4. Extending the team | [4_EXTENDING.md](4_EXTENDING.md) | Agents, skills and published extensions a project adds |
 
@@ -46,7 +46,7 @@ The decisions about the steps. The first column names the page that holds the de
 |---|---|---|
 | [1_INSTALL](1_INSTALL.md) | Platforms | macOS, Windows and Linux. |
 | [1_INSTALL](1_INSTALL.md) | Install and updates | One-step install. Three channels: dev, rc and stable. Updates are pushed to each channel. |
-| [3_WORKFLOW](3_WORKFLOW.md) | Branching strategies | Presets on six axes, one per repo. The planner applies the one it recommends from the repo; the Human may change it. |
+| [3_WORKFLOW](3_WORKFLOW.md) | Feature branch | Every task goes on one. The planner decides which tasks share a pull request. |
 | [3_TASKS](3_TASKS.md) | Sync with the remote | The remote's issues, comments, milestones and pull requests are read into the record, and the Human's change to a mirrored issue goes to the remote first. Pull request comments are named at session start and sorted into tasks. |
 | [4_EXTENDING](4_EXTENDING.md) | Created agents | An agent a project creates is recorded and harnessed like the worker and the reviewer. |
 
@@ -62,12 +62,9 @@ The words for the steps. The first column names the page a word comes from. The 
 | [3_TASKS](3_TASKS.md) | Task | One change that one agent can finish in one run, with its spec. |
 | [3_TASKS](3_TASKS.md) | Docs task | A task that changes only docs or prompts. The planner writes it. |
 | [3_TASKS](3_TASKS.md) | Start a task | The engine cuts the task's branch and worktree, so a worker can be started on it. |
-| [3_WORKFLOW](3_WORKFLOW.md) | Feature branch strategy | The preset `feature-branch`: one review per feature branch. |
-| [3_WORKFLOW](3_WORKFLOW.md) | One branch per task | GitHub Flow and trunk-based: a review of every task before its pull request. |
-| [3_WORKFLOW](3_WORKFLOW.md) | In review | A task on its own branch whose checks passed and whose review has not passed yet. |
 | [3_GIT](3_GIT.md) | Workspace | The folder where the Human ran `tmb init`: the root of a project, holding its record. It may be a git repo itself, or hold several repos that share the record (a multi-repo workspace). |
 | [3_GIT](3_GIT.md) | Base branch | The branch a pull request merges into. |
-| [3_GIT](3_GIT.md) | Feature branch | A long-lived branch that collects one topic's tasks. |
+| [3_GIT](3_GIT.md) | Feature branch | A branch that collects the tasks of one pull request. |
 | [3_GIT](3_GIT.md) | Fast-forward merge | Putting a closed task's commit on its feature branch: the branch moves to the commit, rebased onto the tip first if another task landed. |
 | [3_TASKS](3_TASKS.md) | Abandon | Ending a task or a feature branch without its work, with a reason. Its worktree and branch stay if they hold work. |
 | [3_WORKFLOW](3_WORKFLOW.md#feature-branch-review) | Review group | One task's commits on a feature branch, listed in the branch's brief in the order they landed. The reviewer reads each group against its task's spec. |
