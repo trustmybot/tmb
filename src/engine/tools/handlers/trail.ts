@@ -170,7 +170,7 @@ export type FailedCheckView = {
   url: string | null;
   /** What failed inside it: its failed tests, or a code scan's alert titles. Null: not read yet; empty: it names none, or can no longer be read. */
   failures: string[] | null;
-  /** Whether tmb or the project's `account` opened the pull request; null when that is not known. Apart from `linked`. */
+  /** Whether the pull request is linked to a feature branch or a task, or the project's `account` opened it; null when that is not known. Apart from `linked`. */
   ours: boolean | null;
   linked: boolean;
   mayComeFrom: TaskRef[];

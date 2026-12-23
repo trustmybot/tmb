@@ -176,9 +176,9 @@ flowchart LR
 
 **`failed_check_list` gives each failed check the tasks it may come from, their worker runs, the review that had passed its commit, and the tasks started to fix it. All of it is worked out from the record on each read, and none of it is stored.** The remote says which commit failed, not which task broke it, so the tasks are candidates and not blame.
 
-- **Which tasks.** On a feature branch's pull request: the tasks folded after the last tip on which this check passed, up to the failing commit. On a task's own pull request: that task.
+- **Which tasks.** On a feature branch's pull request: the tasks folded after the last known tip on which this check passed, up to the failing commit. On a task's own pull request: that task.
 - **How commits are ordered.** By each task's fold, and each move of the tip that `feature_start`, or the former `feature_update`, recorded. tmb puts each fold on the tip before it, so a commit holds every task folded up to it, and no commit of the pull request needs to be kept. The fold records that tip as `from`, so a commit made by hand, as a base merge is, comes right before the fold put on it. A failing commit that is none of these is a later tip than the folds recorded by the time it is first seen.
-- **What counts as passed.** The last pass of the same check before the failure ([how it is read](#how-a-failed-check-ended)), when it was on a tip named above; a pass on any other commit is not placed. Else the checks of the branch's pull requests as a whole, on the commit that was the head when the syncer read `success`. With no such commit, every task folded by then is a candidate.
+- **What counts as passed.** The last pass of the same check before the failure ([how it is read](#how-a-failed-check-ended)), when it was on a tip named above; a pass on any other commit, such as a base merge made by hand with no fold on it yet, is not placed, so the list may name more tasks, never fewer. Else the checks of the branch's pull requests as a whole, on the commit that was the head when the syncer read `success`. With no such commit, every task folded by then is a candidate.
 - **Which runs.** Every worker run of those tasks. Each task comes with its `kind`: a docs task has no worker run, as the planner writes it.
 - **Which review.** The latest verdict on the failing commit, of the same feature branch or task, given before the check ended. It counts only when it is a pass. A review that a rebase carried counts through the one it came from. A waiver is no review.
 - **Which tasks fixed it.** `fixedBy` holds the tasks started or reopened with this failure as [their cause](../flows/3_TASKS.md#why-a-task-is-rework), with their worker runs. Unlike the candidates, this is certain.
@@ -190,11 +190,11 @@ flowchart LR
 - **Example.** Tasks A and B are folded and the checks pass. Task C is folded and `test` fails. The failure may come from C, not from A or B.
 - **Example 2.** You open a pull request by hand and `test` fails. It is `ours`, and it is not `linked`.
 - **Edge case 1.** `test` fails, task D is folded, and `test` fails again. The second failure may come from C or D, as nothing passed between.
-- **Edge case 2.** The checks passed, then only the base branch was merged in, and `test` fails. No task is a candidate: `mayComeFrom` is empty and `passedAt` names the commit that passed.
+- **Edge case 2.** The checks passed on a fold, then only the base branch was merged in, and `test` fails. No task is a candidate: `mayComeFrom` is empty and `passedAt` names the commit that passed.
 - **Edge case 3.** `lint` passed on a commit where `test` failed. A later `lint` failure lists only the tasks folded since that commit, though the checks as a whole never passed. When `lint` last passed on a commit the record cannot place, the list goes back to the last whole pass.
 - **Edge case 4.** A merged feature branch is started again. The tasks of the merged round are no candidates in the next one.
 - **Edge case 5.** A review passes a commit, a second one fails it, and then `test` fails on it. The failure did not escape the review: the latest verdict was a fail.
-- **Edge case 6.** `test` passed and then failed on the same commit. No task came between, so there is no candidate.
+- **Edge case 6.** `test` passed and then failed on the same known tip. No task came between, so there is no candidate.
 
 ### Prices are copied once a day
 
