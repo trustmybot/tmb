@@ -123,10 +123,18 @@ function lastFullPass(rows: readonly SyncRow[]): string | null {
   return rows.flatMap((row) => ((FULL_PASS_LISTS as readonly string[]).includes(row.list) && row.fullPassAt !== null ? [row.fullPassAt] : [])).sort().at(-1) ?? null;
 }
 
-/** Whether the remote is due a full pass: never had one, the last one started a week ago, or the issues or pull requests take more since it. */
-function fullPassDue(rows: readonly SyncRow[], now: Date, takeMore: boolean): boolean {
+/**
+ * Whether one of these lists was read before and has no full pass: an upgrade of the record that
+ * added a field forgot it, so that every item is read again (trustmybot/tmb#974).
+ */
+function fullPassForgotten(rows: readonly SyncRow[], lists: readonly ListName[]): boolean {
+  return rows.some((row) => FULL_PASS_LISTS.includes(row.list as ListName) && lists.includes(row.list as ListName) && row.syncedAt !== null && row.fullPassAt === null);
+}
+
+/** Whether the remote is due a full pass: never had one, the last one started a week ago, the issues or pull requests take more since it, or one of `lists` forgot its own. */
+function fullPassDue(rows: readonly SyncRow[], now: Date, takeMore: boolean, lists: readonly ListName[]): boolean {
   const started = lastFullPass(rows);
-  return started === null || now.getTime() - Date.parse(started) >= FULL_PASS_MS || takeMore;
+  return started === null || now.getTime() - Date.parse(started) >= FULL_PASS_MS || takeMore || fullPassForgotten(rows, lists);
 }
 
 /** The `sync` values and account the last poll kept; null when none were. */
@@ -311,7 +319,9 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
 
   const rows = store.mirror.syncRows(remote);
   const wider = widening(store, rows, settings);
-  const fullPass = !subset && lists.some((list) => FULL_PASS_LISTS.includes(list)) && fullPassDue(rows, started, wider.items);
+  // Milestones turned on are read whole by themselves, so they make no full pass due.
+  const heldToFullPass = lists.filter((list) => list !== "milestones" || !wider.milestones);
+  const fullPass = !subset && lists.some((list) => FULL_PASS_LISTS.includes(list)) && fullPassDue(rows, started, wider.items, heldToFullPass);
   // What takes more is kept only once a poll read it all; anything else is kept at once.
   const keepSettingsLater = !subset && (wider.items || wider.milestones);
   // A remote with nothing kept gets its row only from a poll that read it.
@@ -652,7 +662,9 @@ type Refusal = { cannot: Cannot; why: string; waitUntil: string | null };
  * the start. `commentSkipped`: a read of the comment lists alone skipped a comment, as one whose
  * issue is not held yet, so they keep their old place and the next whole read finds it. A lookup `refused` after the fold keeps the lists' places and its error. With a wait,
  * that wait holds the next read back and the poll counts neither as synced nor as a full pass; with
- * none, the poll counts as both, so the next one reads from the kept places, not the start.
+ * none, the poll counts as both, so the next one reads from the kept places, not the start. A list
+ * of the full pass read from the start by itself, for the first time or in `resetLists`, takes the
+ * other lists' last full pass, so it neither reads as forgotten nor moves the next weekly one.
  */
 function keepLists(
   store: Store,
@@ -669,8 +681,10 @@ function keepLists(
   finished: string,
   claimedBy: string | null,
 ): void {
+  const lastPass = lastFullPass([...byList.values()]);
   for (const list of lists) {
     const row = byList.get(list) ?? emptySyncRow(remote, list);
+    const readAlone = FULL_PASS_LISTS.includes(list) && (row.syncedAt === null || resetLists.includes(list));
     const keepOld = lastError !== null || (COMMENT_LISTS.includes(list) && (commentSkipped || PARENT_LISTS.some((parent) => answer.incomplete.includes(parent))));
     const old = resetLists.includes(list) ? { tag: null, since: null, resume: null } : { tag: row.tag, since: row.since, resume: row.resume };
     const next = keepOld ? old : (answer.keep.lists[list] ?? { tag: null, since: null });
@@ -681,7 +695,7 @@ function keepLists(
       since: next.since,
       resume: next.resume ?? null,
       syncedAt: ok ? finished : row.syncedAt,
-      fullPassAt: fullPassAt !== null && ok ? fullPassAt : row.fullPassAt,
+      fullPassAt: ok ? (fullPassAt ?? row.fullPassAt ?? (readAlone ? lastPass : null)) : row.fullPassAt,
       waitUntil: laterWait(answer.keep.waitUntil, refused?.waitUntil ?? null),
       claimedBy,
       claimUntil: floor,

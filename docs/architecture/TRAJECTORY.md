@@ -1190,7 +1190,8 @@ One row per remote repository and list. It is not folded from events: a poll tha
 | `last_error` | TEXT | nullable | Why the last poll failed, which `tmb doctor` shows. NULL after a good one. On the `details` row it also names each item the remote rejected even when asked for alone |
 
 - **Example.** A first read of a large repo is cut short. The row keeps where the read stopped, and the next read goes on from there. It never starts over.
-- **Edge case 1.** Milestones are few and come in no order of change. Every read lists them all, and no tag is kept.
+- **When a full pass is due.** A full pass reads the issues, pull requests and milestones from the start. A poll makes one when the remote never had one, when the newest one started a week ago, when the `sync` setting [takes more issues or pull requests](#widening-the-setting), or when one of these lists has a `synced_at` and no `full_pass_at`. An upgrade of the record clears a list's `full_pass_at` so that the next poll fills a new field on every item the pass lists, whatever the other lists' times say. A list whose kind is turned off makes none due. A pass that fails keeps the old `full_pass_at`, so the next poll past the two minutes, or past the remote's wait, tries again. A list read from the start by itself, as milestones just turned on, takes the other lists' newest `full_pass_at`.
+- **Edge case 1.** Milestones are few and come in no order of change, so every read that finds a change lists them all. Their tag is kept only when the whole list fits one page: the first page's tag says nothing of the later pages, so a longer list keeps none and is read whole each time.
 - **Edge case 2.** The remote cannot be read at all. `last_error` says why, and the project works as local. The reasons are told apart, because the fix differs: the host is not GitHub, the `gh` program is missing, no one is signed in, there is no network, or the remote asked for a wait.
 
 #### `meta`
