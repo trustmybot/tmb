@@ -4,7 +4,7 @@
 import type { Actor } from "./actor.ts";
 import { type Amount, amountOf, type PriceRow } from "./amounts.ts";
 import type { EventLog } from "./event-log.ts";
-import { type ModelUsage, runCostOf } from "./usage.ts";
+import { lacksSplit, type ModelUsage, runCostOf, withParts } from "./usage.ts";
 
 /** A row of the file; its place in the list is its place in the file. */
 export type PublishedPrice = Omit<PriceRow, "id"> & { validFromBasis: string; fetchedAt: string; source: string };
@@ -17,7 +17,21 @@ export type PricesAdded = { rows: number; days: number };
 /** When the price file was last read whole and last tried, and why the last try failed; null after one that worked. */
 export type PriceCopyState = { readAt: string | null; triedAt: string | null; failure: string | null };
 
-/** An amount computed again is written by tmb on its own, after the copy that added the price. */
+/** An ended run or session whose cost has tokens not split into parts, and that no search for its split was made for yet. `host` and `hostSessionId` are null on a run that names none. */
+export type UnsplitUsage = { of: "run" | "session"; id: string; host: string | null; hostSessionId: string | null; startedAt: string; endedAt: string; cost: ModelUsage[] };
+/** Finds the split usage of these runs and sessions in what their hosts keep, by id; one it finds none for is left out. */
+export type SplitReader = (waiting: readonly UnsplitUsage[]) => ReadonlyMap<string, ModelUsage[]>;
+
+/** The ended rows with a cost and no amount yet: the search writes one whether or not it finds a split, so no row is searched for twice. */
+const UNSPLIT_SQL = {
+  run: `SELECT runs.id, coalesce(runs.host, sessions.host) AS host, sessions.host_session_id, runs.started_at, runs.ended_at, runs.cost
+    FROM runs LEFT JOIN sessions ON sessions.id = runs.session_id
+    WHERE runs.ended_at IS NOT NULL AND runs.cost IS NOT NULL AND runs.amount IS NULL ORDER BY runs.id`,
+  session: `SELECT id, host, host_session_id, started_at, ended_at, cost FROM sessions
+    WHERE ended_at IS NOT NULL AND cost IS NOT NULL AND amount IS NULL ORDER BY id`,
+} as const;
+
+/** An amount computed again, or a split found later, is written by tmb on its own, after the copy that added the price. */
 const REPRICER: Actor = { kind: "tmb", source: "lifecycle" };
 /** The record kinds that hold a cost and its amount, with their tables. */
 const COSTED = { run: "runs", session: "sessions" } as const;
@@ -121,6 +135,37 @@ export class PriceRepository {
         if (JSON.stringify(amount) !== before) this.log.update(REPRICER, kind, id, { amount });
       }
     }
+  }
+
+  /** The ended runs and sessions that wait for a search for their split. */
+  unsplitUsages(): UnsplitUsage[] {
+    type Row = { id: string; host: string | null; host_session_id: string | null; started_at: string; ended_at: string; cost: string };
+    return (["run", "session"] as const).flatMap((of) =>
+      (this.log.db.query(UNSPLIT_SQL[of]).all() as Row[]).flatMap((row) => {
+        const cost = runCostOf(row.cost);
+        if (cost === null || !lacksSplit(cost)) return [];
+        return [{ of, id: row.id, host: row.host, hostSessionId: row.host_session_id, startedAt: row.started_at, endedAt: row.ended_at, cost }];
+      }),
+    );
+  }
+
+  /**
+   * Writes what a search found for these runs and sessions, and returns how many got their split. One
+   * gets its parts and its amount in one event. One with no split found, or whose parts do not add up to
+   * its totals, keeps its cost and gets the amount that says `not_split`. One written since it was read is left alone.
+   */
+  settleSplits(waiting: readonly UnsplitUsage[], found: ReadonlyMap<string, ModelUsage[]>): number {
+    return this.log.write(() => {
+      let split = 0;
+      for (const { of, id, cost: searched } of waiting) {
+        const held = this.log.db.query(`SELECT cost FROM ${COSTED[of]} WHERE id = ? AND ended_at IS NOT NULL AND amount IS NULL`).get(id) as { cost: string | null } | null;
+        if (held === null || held.cost === null || JSON.stringify(runCostOf(held.cost)) !== JSON.stringify(searched)) continue;
+        const cost = withParts(held.cost, found.get(id) ?? []);
+        this.log.update(REPRICER, of, id, cost === null ? { amount: this.priced(searched) } : { cost, amount: this.priced(runCostOf(cost)) });
+        if (cost !== null) split += 1;
+      }
+      return split;
+    });
   }
 
   /** The exact model ids the runs and sessions used with their usage split into parts: only those can be priced. */

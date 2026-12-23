@@ -25,7 +25,7 @@ describe("copyPrices", () => {
   test("stores what is new and notes the time, clearing an earlier failure", async () => {
     useModel();
     setState({ triedAt: before(HOUR), failure: "down" });
-    expect(await copyPrices(dir, { now, fetch: priceFetch({ prices: [price(), price({ model: "unused" })] }) })).toEqual({ ok: true, added: { rows: 1, days: 1 } });
+    expect(await copyPrices(dir, { now, fetch: priceFetch({ prices: [price(), price({ model: "unused" })] }) })).toEqual({ ok: true, added: { rows: 1, days: 1 }, split: 0 });
     expect(amounts()).toEqual([3]);
     expect(state()).toEqual({ readAt: T0.toISOString(), triedAt: T0.toISOString(), failure: null });
   });

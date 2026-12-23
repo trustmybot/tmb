@@ -101,8 +101,8 @@ describe("tmb sync prices", () => {
     try {
       withStore((store) => openSplitSession(store, "a"));
       const fetch = priceFetch({ prices: [price({ model: "a" }), price({ model: "b" })] });
-      expect(await sync({ prices: { fetch } }, ["prices"])).toEqual({ code: 0, lines: ["prices: rows added: 1, exchange days added: 1"] });
-      expect(await sync({ prices: { fetch } }, ["prices"])).toEqual({ code: 0, lines: ["prices: rows added: 0, exchange days added: 0"] });
+      expect(await sync({ prices: { fetch } }, ["prices"])).toEqual({ code: 0, lines: ["prices: rows added: 1, exchange days added: 1, runs and sessions split: 0"] });
+      expect(await sync({ prices: { fetch } }, ["prices"])).toEqual({ code: 0, lines: ["prices: rows added: 0, exchange days added: 0, runs and sessions split: 0"] });
       expect(priceRows().map((row) => row.model)).toEqual(["a"]);
     } finally {
       if (before === undefined) delete process.env.TMB_NO_UPDATE;
