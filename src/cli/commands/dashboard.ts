@@ -4,12 +4,16 @@ import { parseArgs } from "node:util";
 import { DEFAULT_PORT, startDashboard } from "../../dashboard/index.ts";
 import { projectRootOf } from "../../engine/index.ts";
 import { remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
-import { listed, noArguments, ParsedCommand, type Runtime } from "../program/index.ts";
+import { listed, noArguments, ParsedCommand, type Runtime, UsageError } from "../program/index.ts";
+import { buildGraphs, type GraphBuildOptions } from "./graph-build.ts";
 
 /** The highest port a dashboard may serve on. */
 const MAX_PORT = 65535;
 
-type DashboardOptions = { readonly port: number; readonly project: string | undefined };
+/** The flag the dashboard starts a code graph build of its own with, in no help, as a front starts its engine. */
+const BUILD_FLAG = "--build-graph";
+
+type DashboardOptions = { readonly build: GraphBuildOptions } | { readonly build?: undefined; readonly port: number; readonly project: string | undefined };
 
 export class DashboardCommand extends ParsedCommand<DashboardOptions> {
   readonly name = "dashboard";
@@ -27,6 +31,7 @@ export class DashboardCommand extends ParsedCommand<DashboardOptions> {
   }
 
   protected parse(args: readonly string[]): DashboardOptions {
+    if (args[0] === BUILD_FLAG) return { build: parseBuild(args.slice(1)) };
     const { values, positionals } = parseArgs({
       args: [...args],
       options: { port: { type: "string" }, project: { type: "string" } },
@@ -39,7 +44,9 @@ export class DashboardCommand extends ParsedCommand<DashboardOptions> {
     return { port, project: values.project };
   }
 
-  protected async execute({ port, project }: DashboardOptions): Promise<number> {
+  protected async execute(options: DashboardOptions): Promise<number> {
+    if (options.build !== undefined) return buildGraphs(this.runtime, options.build);
+    const { port, project } = options;
     const projectDir = projectRootOf(project ?? this.runtime.cwd());
     // The Human's change to a mirrored issue is written to its remote first, through the syncer.
     // A page's reads bring the remote's changes in first, at most once a floor, as the planner's reads do.
@@ -50,4 +57,10 @@ export class DashboardCommand extends ParsedCommand<DashboardOptions> {
     await dashboard.stop();
     return 0;
   }
+}
+
+function parseBuild(args: readonly string[]): GraphBuildOptions {
+  const { values, positionals } = parseArgs({ args: [...args], options: { repo: { type: "string" }, rebuild: { type: "boolean" } }, allowPositionals: true, strict: true });
+  if (positionals.length > 0) throw new UsageError(`dashboard ${BUILD_FLAG} takes no arguments, got ${positionals.join(" ")}`);
+  return { rebuild: values.rebuild === true, repo: values.repo };
 }

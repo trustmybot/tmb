@@ -94,13 +94,13 @@ describe("the Code Graph home page", () => {
   test("done and failed each show an icon and a word; a failure shows its reason and a retry", async () => {
     const html = await home([
       { repo: "docs", state: "succeeded", endedAt: "2026-12-21T09:00:00.000Z" },
-      { repo: "broken", state: "failed", endedAt: "2026-12-21T09:00:00.000Z", reason: "tmb index: broken: file is not a database" },
+      { repo: "broken", state: "failed", endedAt: "2026-12-21T09:00:00.000Z", reason: "broken: file is not a database" },
     ]);
     const docs = cardOf(html, "docs");
     expect(docs).toMatch(/data-build-state="done"[^]*?data-status-tone="ok"[^]*?<svg[^]*?done/);
     const broken = cardOf(html, "broken");
     expect(broken).toMatch(/data-build-state="failed"[^]*?data-status-tone="bad"[^]*?<svg[^]*?failed/);
-    expect(text(broken)).toContain("tmb index: broken: file is not a database");
+    expect(text(broken)).toContain("broken: file is not a database");
     expect(text(buttonOf(broken, "broken"))).toContain("Retry");
   });
 });

@@ -10,7 +10,7 @@ export { GraphCommand } from "./graph.ts";
 export { type CommandList, HelpCommand } from "./help.ts";
 export { HistoryCommand } from "./history.ts";
 export { HookCommand } from "./hook.ts";
-export { IndexCommand } from "./index-code.ts";
+export { RemovedIndexCommand } from "./index-removed.ts";
 export { InitCommand } from "./init.ts";
 export { IssueCommand } from "./issue.ts";
 export { McpCommand } from "./mcp.ts";

@@ -169,18 +169,22 @@ export function installsTool(language: string): boolean {
   return copy !== undefined && !("program" in copy && !copy.programInstalls);
 }
 
+/** The step for a gap a lookup cannot tell is closed: the dashboard's button, which always builds. */
+export const reindexStep = (): string => `press Re-index on the Code Graph page (\`${runningName()} dashboard\`)`;
+
 /** The one way to close a gap. `newer`: a newer reader wrote the graph, so this build cannot rebuild it. */
 export function gapFix(gap: JoinedGap, newer: boolean): string {
   const program = runningName();
   if (newer) return `this ${program} is older than the graph's writer, so run \`${program} update\` or restart the session`;
-  const index = `\`${program} index\``;
+  // A read rebuilds a graph once a tool it was built without is found, so most gaps need no build asked for.
+  const rebuilt = "the next lookup of the code graph rebuilds it";
   const language = gap.languages[0];
-  if (language === undefined) return `run \`${program} doctor\`, act on what it says, then ${index}`;
-  if (gap.installedSince) return `run ${index}`;
-  if (NO_RUNTIME.test(gap.note)) return `install Node.js or Bun, then run ${index}`;
-  if (gap.why === "could not run") return `act on the reason \`${program} doctor\` shows, then run ${index}`;
-  if (!installsTool(language)) return `install ${language}'s own toolchain, then run ${index}`;
-  return `run \`${program} tools install\`, then ${index}`;
+  if (language === undefined) return `run \`${program} doctor\`, act on what it says, then ${reindexStep()}`;
+  if (gap.installedSince) return `nothing to run: ${rebuilt}`;
+  if (NO_RUNTIME.test(gap.note)) return `install Node.js or Bun; ${rebuilt}`;
+  if (gap.why === "could not run") return `act on the reason \`${program} doctor\` shows, then ${reindexStep()}`;
+  if (!installsTool(language)) return `install ${language}'s own toolchain; ${rebuilt}`;
+  return `run \`${program} tools install\`; ${rebuilt}`;
 }
 
 /** What is wrong and what it costs, in a few words, for a sentence that already names the repo. */

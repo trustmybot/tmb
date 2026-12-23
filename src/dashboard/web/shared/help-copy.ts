@@ -52,7 +52,7 @@ export const HELP: Record<HelpKey, HelpEntry> = {
       'Find a function by name and see who calls it and what it calls.',
       'Find the files the graph could not parse.',
       "See each SQL database's tables, columns and foreign keys in its own diagram, and copy it as Mermaid text.",
-      "Index a repo's code graph with the Index button on its card or its page, or Re-index one that has a graph, which reuses the files already parsed; Rebuild from scratch, in the small menu beside Re-index, parses every file again. Index all repos indexes every repo in one run. It is tmb index, run in the project folder while the page keeps answering, and like tmb index it installs a missing language tool, which opening a page never does. The card shows the index queued, running, done or failed, each with an icon and a word, and a failure says why with a button to try again. A repo with no commit on its base branch has nothing to index, so it gets no button.",
+      "Index a repo's code graph with the Index button on its card or its page, or Re-index one that has a graph, which reuses the files already parsed; Rebuild from scratch, in the small menu beside Re-index, parses every file again. Index all repos indexes every repo in one run. It runs in the project folder while the page keeps answering, and installs a missing language tool, which opening a page never does. The card shows the index queued, running, done or failed, each with an icon and a word, and a failure says why with a button to try again. A repo with no commit on its base branch has nothing to index, so it gets no button.",
     ],
   },
 };
