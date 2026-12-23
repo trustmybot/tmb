@@ -11,6 +11,7 @@ import { gitRepo } from "../../lib/project.ts";
 import type { LabelsAction, LabelsView } from "./labels-render.ts";
 import type { NewIssueAction, NewIssueView } from "./new-issue-render.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
+import { SYNC_OFF } from "../../lib/values.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -39,7 +40,7 @@ beforeEach(async () => {
   folders.push(dir);
   gitRepo(dir, { "README.md": "one\n" });
   inStore((store) => {
-    writeSetting(store, HUMAN, "issue_sync", "off");
+    writeSetting(store, HUMAN, "sync", SYNC_OFF);
     writeSetting(store, HUMAN, "base_branch", "main");
     const repoId = store.registerRepo(HUMAN, null);
     issueId = store.createIssue(HUMAN, { title: "one", type: "Bug", repoId });

@@ -442,7 +442,7 @@ It removes only what `tmb init` added:
 - `.mcp.json` itself, only if init created that file and nothing else is left in it.
 - git's pre-push hook, if tmb wrote it.
 
-It keeps the record in `.tmb/`, because that is your data. It takes out the `.git/info/exclude` lines init added and keeps yours; the `.tmb/` line stays while the record does, and `tmb purge` takes it out. It leaves `.gitignore` as it is, lines an earlier tmb added there included. It runs only on a terminal, once you type yes to a question that names the project's full home folder.
+It keeps the record in `.tmb/`, because that is your data. It also keeps each repo's [`.code-graph/`](../architecture/ENGINE.md#where-a-repos-code-graph-lives), which the `code-graph` command shares, with its areas and concepts. It takes out the `.git/info/exclude` lines init added and keeps yours; the `.tmb/` line stays while the record does, and `tmb purge` takes it out. It leaves `.gitignore` as it is, lines an earlier tmb added there included. It runs only on a terminal, once you type yes to a question that names the project's full home folder.
 
 **`tmb purge <project-name>` also deletes the record, for good.** Each repo's [`.code-graph/`](../architecture/ENGINE.md#where-a-repos-code-graph-lives), with the areas and concepts in it, stays. `tmb purge` does what `tmb remove` does for every host, then deletes `.tmb/`. Its question says the record cannot be recovered: the history of every issue, task and review goes with it. If the removal fails, the record is kept.
 

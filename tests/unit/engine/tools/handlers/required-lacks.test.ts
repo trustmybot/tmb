@@ -11,6 +11,7 @@ import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { MISSING_REQUIRED_HEADING, missingRequiredSection, openWork } from "../../../../../src/engine/session/index.ts";
 import { issueCreate, issueGet, issueUpdate } from "../../../../../src/engine/tools/handlers/index.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
+import { SYNC_OFF } from "../../../../lib/values.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -210,6 +211,6 @@ test("with issue sync off, no poll refreshes the kept lists, so the setting hold
   require({ milestone: true });
   keepRemoteLists(store, "github.com/o/r", { labels: [], types: null, fields: null, openMilestone: false });
   expect(issueCreate(store, PLANNER, { title: "Read" }).lacks ?? []).toEqual([]);
-  writeSetting(store, HUMAN, "issue_sync", "off");
+  writeSetting(store, HUMAN, "sync", SYNC_OFF);
   expect(issueCreate(store, PLANNER, { title: "Kept" }).lacks).toEqual(["milestone"]);
 });

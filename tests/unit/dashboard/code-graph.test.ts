@@ -40,6 +40,8 @@ const SHOP: HandGraph = {
     { from: "test/cart.test.ts:callback of `test` 'a cart'", to: "src/shop/cart.ts:makeCart" },
     { from: "src/shop/cart.ts:makeCart", to: "src/shop/cart.ts:seed" },
     { from: "src/shop/cart.ts:Cart.total", to: "map" },
+    // A member read as a value on no proof, such as `shop.onOpen`: kept by the graph, and no call.
+    { from: "src/shop/cart.ts:Cart.total", to: "onOpen", kind: "references" },
     { from: "src/shop/cart.ts:Cart.total", to: "reduce" },
     { from: "src/shop/cart.ts:callback of `map`", to: "src/shop/pricing.ts:applyDiscount" },
     { from: "src/shop/pricing.ts:rounded", to: "round", state: "external" },
@@ -211,6 +213,14 @@ describe("a small project", () => {
     // Unresolved calls still count.
     const total = new CodeGraphView(db, layer).file("src/shop/cart.ts")!.symbols.find((s) => s.qualifiedName === "Cart.total")!;
     expect(total.unresolved).toBe(2);
+  });
+
+  test("a member read as a value on no proof is not counted as an unresolved call", () => {
+    const total = new CodeGraphView(db, layer).file("src/shop/cart.ts")!.symbols.find((s) => s.qualifiedName === "Cart.total")!;
+    expect(total.unresolved).toBe(2);
+    const view = new CodeGraphView(db, layer).functionView(total.id)!;
+    expect(view.card.callees.map((c) => c.name)).toContain("onOpen");
+    expect(view.unresolved).toBe(2);
   });
 
   test("search finds a function by part of its name, named ones first", () => {

@@ -198,16 +198,14 @@ The docs task that renames a thing adds the old name to the retired column in th
 | setting:shared_folders | shared folders, shared folder, shared_folders |  |
 | setting:graph_resolution |  |  |
 | setting:repos | repos policy |  |
-| setting:issue_sync | issue sync |  |
+| setting:sync | sync setting, sync table |  |
 | setting:role_models | role_models |  |
 | setting:labels | labels list, label list |  |
 | setting:account |  |  |
 | setting:issue_remote | issue_remote |  |
 | setting:exempt |  |  |
 | setting:git |  |  |
-| term:issue_sync_open |  |  |
-| term:issue_sync_all |  |  |
-| term:issue_sync_off | issue sync off, issue sync is off |  |
+| term:sync_off | sync off, sync is off |  |
 | hook:session_start | session start, session-start, SessionStart |  |
 | hook:pre_tool_use | pre-tool-use, PreToolUse, pretooluse hook |  |
 | hook:user_prompt_submit | user-prompt-submit, UserPromptSubmit |  |

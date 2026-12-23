@@ -54,7 +54,7 @@ The planner reads them with `settings_get`. Hooks only read them. Every key is s
 - **Edge case 1.** The Human edits the file by hand. tmb reads the new value. That edit has no history, and no check compares the file with the record.
 - **Edge case 2.** `labels` keeps its own rule: a hand-edited list that breaks the list's rules reads as the default list, and `tmb doctor` names it ([The labels list](#the-labels-list)).
 
-tmb writes the file whole, through a temp file it renames over the old one, for a person to read and search. The first line says who may edit it, two comment lines say where to ask for help and which page explains every key (a page name, not a path: [the docs never ship](../README.md)), then each set key stands under a comment heading for its group, in this order: Workflow, Issues, Hosts, Dashboard, Repo defaults, Repos. An unset key is left out, and so is a group with no key set. Scalar keys come first, a nested value as dotted keys, one line each, such as `labels.groups.area.labels = {}`. The Hosts group ends with one `[role_models.<host>]` table per host, in host id order, each role one inline table, so no key that follows lands inside a table. Then the `[dashboard]` table, then the `[repo_defaults]` table, then one `[repos.<name>]` table per repo, in name order. Above each key that takes one of a fixed set, a comment line lists the options, such as `# human | planner`; the lists come from the code's own constants, so they cannot drift.
+tmb writes the file whole, through a temp file it renames over the old one, for a person to read and search. The first line says who may edit it, two comment lines say where to ask for help and which page explains every key (a page name, not a path: [the docs never ship](../README.md)), then each set key stands under a comment heading for its group, in this order: Workflow, Issues, Hosts, Sync, Dashboard, Repo defaults, Repos. An unset key is left out, and so is a group with no key set. Scalar keys come first, a nested value as dotted keys, one line each, such as `labels.groups.area.labels = {}`. The Hosts group ends with one `[role_models.<host>]` table per host, in host id order, each role one inline table, so no key that follows lands inside a table. Then one `[sync.<kind>]` table per kind set, each key under a comment listing its values, then the `[dashboard]` table, then the `[repo_defaults]` table, then one `[repos.<name>]` table per repo, in name order. Above each key that takes one of a fixed set, a comment line lists the options, such as `# human | planner`; the lists come from the code's own constants, so they cannot drift.
 
 ```toml
 # Only the Human edits this file, or an agent with the Human's approval.
@@ -67,8 +67,7 @@ pr_merger = "human"
 base_branch = "main"
 
 # Issues
-# open | all | off
-issue_sync = "open"
+account = "octo"
 
 # Hosts
 # private | shared
@@ -81,6 +80,17 @@ worker = { model = "claude-sonnet-5-5", effort = "medium" }
 
 [role_models.codex]
 worker = { model = "gpt-6.2-sol", effort = "medium" }
+
+# Sync: what comes in from the remote, one table per kind
+[sync.issues]
+# open | closed | all
+state = "all"
+# a list of assigned
+filter = ["assigned"]
+
+[sync.labels]
+# true | false
+enabled = false
 
 # Dashboard: its Theme settings
 [dashboard]
@@ -103,7 +113,7 @@ base_branch = "main"
 
 **Every key in `SETTING_NAMES`, in `src/engine/workspace/setting-types.ts`, has one heading below, named by the key, in the order `config.toml` writes them: search the file for a key's name to find its heading.** [settings-table.test.ts](../../tests/lint/settings-table.test.ts) checks the headings against the code. Each heading lists the key's type, default, who sets it and what it does.
 
-The groups are the comment headings `config.toml` writes: [Workflow](#workflow), [Issues](#issues), [Hosts](#hosts), [Dashboard](#dashboard), [Repo defaults](#repo-defaults) and [Repos](#repos).
+The groups are the comment headings `config.toml` writes: [Workflow](#workflow), [Issues](#issues), [Hosts](#hosts), [Sync](#sync), [Dashboard](#dashboard), [Repo defaults](#repo-defaults) and [Repos](#repos).
 
 ## Workflow
 
@@ -136,13 +146,6 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **Effect:** The folders every task worktree links from the main folder ([Shared folders are linked](#shared-folders-are-linked-not-installed)). The list given replaces the old one. Not used in a multi-repo workspace.
 
 ## Issues
-
-### `issue_sync`
-
-- **Type:** string: `open` | `all` | `off`
-- **Default:** unset, read as `open`. A record that says `on` reads as `all`
-- **Set by:** the Human, by the planner's card; the planner via `settings_set` on the Human's word
-- **Effect:** How much of the remote's issues comes in ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). `open`: the issues open on the remote, and their later closes. `all`: open and closed. `off`: the syncer reads nothing from the remote, and the Human's change to a mirrored issue is still written to the remote first.
 
 ### `account`
 
@@ -183,6 +186,36 @@ reviewer = { model = "claude-opus-5-5", effort = "high" }
 [role_models.codex]
 worker = { model = "gpt-6.2-sol", effort = "medium" }
 ```
+
+## Sync
+
+### `sync`
+
+- **Type:** object: one table per kind, `issues`, `pull_requests`, `labels` and `milestones`, in the file `[sync.<kind>]`
+- **Default:** unset: every key reads as its default in the table below, and a key left out of a set table does too
+- **Set by:** the Human, by the planner's issue sync card; the planner via `settings_set` on the Human's word, which replaces the tables of the kinds it gives and keeps the others
+- **Effect:** What comes in from the remote ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). Every kind disabled is called sync off below; with any one enabled, the syncer runs. The Human's change to a mirrored issue is written to the remote first whatever these say.
+
+| Key | Values | Default |
+|---|---|---|
+| `sync.issues.enabled` | `true`, `false` | `true` |
+| `sync.issues.direction` | `pull` | `pull` |
+| `sync.issues.state` | `open`, `closed`, `all` | `open` |
+| `sync.issues.filter` | a list of `assigned` | `[]` |
+| `sync.pull_requests.enabled` | `true`, `false` | `true` |
+| `sync.pull_requests.direction` | `pull` | `pull` |
+| `sync.pull_requests.state` | `open`, `closed`, `all` | `all` |
+| `sync.pull_requests.filter` | a list of `assigned`, `review-requested` | `[]` |
+| `sync.labels.enabled` | `true`, `false` | `true` |
+| `sync.labels.direction` | `pull` | `pull` |
+| `sync.milestones.enabled` | `true`, `false` | `true` |
+| `sync.milestones.direction` | `pull` | `pull` |
+
+- **Refused:** an unknown kind or key, or a value outside its list, both in `settings_set` and when the file is read, naming the valid ones. `sync.issues.direction = "bidirectional"` is not built yet (trustmybot/tmb#948), nor is the filter `mentioned` (trustmybot/tmb#952). A filter that is not empty says whose items come in, so it needs `account`.
+- **`review-requested`** matches a review asked of the account itself, not of a team it is in.
+- **Set a filter before the first sync.** A filter set later removes nothing the record already holds.
+- **Older builds:** a tmb from before `[sync]` refuses a config file that has it, so update every tmb on the project before setting it.
+- **A file from before:** `issue_sync` is read when `[sync]` is not set: `open` as `sync.issues.state = "open"`, `all` and the older `on` as `sync.issues.state = "all"`, and `off` as `enabled = false` on all four kinds. The next write of the file stores `[sync]` and drops `issue_sync`.
 
 ## Dashboard
 

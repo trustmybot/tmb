@@ -5,9 +5,9 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { activityProbeOf } from "../../../adapters/index.ts";
-import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, reindexStep, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, issueSyncOn, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, shellWord, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists } from "../../../engine/index.ts";
+import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, reindexStep, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, syncerRuns, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, shellWord, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists } from "../../../engine/index.ts";
 import type { LayerGaps } from "../../../engine/index.ts";
-import { LISTENER_ROW } from "../../../syncer/index.ts";
+import { LISTENER_ROW, LISTS, listsSynced } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { unnamedFix, unnamedSummary } from "./wiring-checks.ts";
@@ -37,7 +37,7 @@ export function settingsCheck(env: DoctorEnv, projectDir: string, store: Store, 
     findings.push(finding("settings", {
       status: "warn",
       summary: `the ${unread.join(", ")} ${repo === null ? "" : `of the repo ${repo} `}follow the remote, which was not read yet, so tmb uses its default labels and no types or fields`,
-      fix: { say: "check gh is signed in and the repo has a GitHub remote; the next poll with issue sync on reads it" },
+      fix: { say: "check gh is signed in and the repo has a GitHub remote; the next poll with sync on reads it" },
     }));
   }
   if (findings.length === 0) findings.push(finding("settings", { status: "ok", summary: "every setting is set" }));
@@ -354,7 +354,7 @@ export function lastSynced(rows: readonly SyncRow[]): string | null {
  * run is never an error: the record is used as it is, and this says why.
  */
 export function remoteSyncCheck(env: DoctorEnv, projectDir: string, store: Store, settings: Settings): Finding[] {
-  if (!issueSyncOn(settings)) return [finding("remote sync", { status: "ok", summary: "issue sync is off: the remote's changes are not brought in" })];
+  if (!syncerRuns(settings)) return [finding("remote sync", { status: "ok", summary: "sync is off: the remote's changes are not brought in" })];
   const repos = settings.repos === null ? [{ label: "the project", dir: projectDir }] : workingRepos(settings.repos).map((name) => ({ label: name, dir: repoDirOf(projectDir, name) }));
   const now = env.now().toISOString();
   return repos.flatMap(({ label, dir }) => {
@@ -369,13 +369,18 @@ export function remoteSyncCheck(env: DoctorEnv, projectDir: string, store: Store
       listenerError === null
         ? []
         : [finding("session listener", { status: "ok", summary: `${label}: the session listener of ${remote} stopped (${listenerError}); the issues and pull requests still come in by polling`, fix: listenerFix(listenerError) })];
-    const error = rows.find((row) => row.lastError !== null)?.lastError ?? null;
+    // A list turned off is not read again, so its last error says nothing now.
+    const off: string[] = LISTS.filter((list) => !listsSynced(settings, LISTS).includes(list));
+    const error = rows.find((row) => row.lastError !== null && !off.includes(row.list))?.lastError ?? null;
     const synced = lastSynced(rows);
     const wait = rows.map((row) => row.waitUntil).filter((at): at is string => at !== null && at > now).sort().at(-1) ?? null;
-    const last = synced === null ? "never synced" : `last synced ${synced}`;
+    // With no list polled, no row ever says synced.
+    const polled = listsSynced(settings, LISTS).length > 0;
+    const last = synced !== null ? `last synced ${synced}` : polled ? "never synced" : "no list is polled";
     const poll = (() => {
       if (error !== null) return finding("remote sync", { status: "warn", summary: `${label}: the last read of ${remote} did not run (${error}); the record is used as it is, ${last}`, fix: syncFix(error) });
       if (wait !== null) return finding("remote sync", { status: "ok", summary: `${label}: ${remote} asked tmb to wait until ${wait}; ${last}` });
+      if (synced === null && !polled) return finding("remote sync", { status: "ok", summary: `${label}: ${remote}: the sync setting polls no list` });
       if (synced === null) return finding("remote sync", { status: "ok", summary: `${label}: ${remote} is not synced yet; the next session start brings it in` });
       return finding("remote sync", { status: "ok", summary: `${label}: ${remote} ${last}` });
     })();

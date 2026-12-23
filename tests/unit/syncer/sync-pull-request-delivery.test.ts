@@ -74,7 +74,7 @@ describe("a merged pull request settles the work it delivered to the base branch
     git(record.dir, "branch", "tmb/t2");
     tip = git(record.dir, "rev-parse", "HEAD");
     record.set("base_branch", "main");
-    record.set("issue_sync", "open");
+    record.set("sync", { issues: { state: "open" } });
   });
 
   /** An open feature branch holding one done task, passed at its tip. */

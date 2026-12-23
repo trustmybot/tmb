@@ -33,7 +33,7 @@ import {
   reposWithNoLabels,
   SettingError,
   type Settings,
-  writeSetting,
+  withIssueSync, writeSetting,
 } from "../../workspace/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { type OperationContext } from "./common.ts";
@@ -259,7 +259,7 @@ export function onboardAnswer(store: Store, actor: Actor, input: unknown, contex
       for (const id of Object.keys(checked)) {
         const question = onboardQuestionOf(id)!;
         const wrote =
-          id === "issue_sync" ? writeSetting(store, actor, "issue_sync", answers.issue_sync) : id === "lists" ? listsChanged : question.kind === "role_model" ? roleChanged(question.about!) : false;
+          id === "issue_sync" ? writeSetting(store, actor, "sync", withIssueSync(readSettings(store).sync, answers.issue_sync!)) : id === "lists" ? listsChanged : question.kind === "role_model" ? roleChanged(question.about!) : false;
         (wrote ? stored : unchanged).push(byId.get(id)!.topic);
       }
     });
