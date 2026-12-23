@@ -12,7 +12,9 @@ import { SANDBOX_NOTE } from "../../../../src/adapters/antigravity/host.ts";
 import { agentFileText, agentModel, agentTools } from "../../../../src/adapters/antigravity/role-files.ts";
 import { withChecksum } from "../../../../src/adapters/common/index.ts";
 import { adapterById, HOST_ADAPTERS, SUPPORTED_HOST_IDS } from "../../../../src/adapters/index.ts";
-import { openProjectStore, SESSION_MODEL, SKILLS, SUBAGENT_ROLES, type SubagentRole, writeSetting } from "../../../../src/engine/index.ts";
+import type { SubagentRole } from "../../../../src/engine/index.ts";
+import { REPO_ROOT } from "../../../lib/paths.ts";
+import { openRecord } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -51,6 +53,21 @@ function agentParts(text: string): { frontmatter: Record<string, unknown>; body:
   if (match === null) throw new Error(`no frontmatter in ${text.slice(0, 80)}`);
   return { frontmatter: Bun.YAML.parse(match[1]!) as Record<string, unknown>, body: match[2]! };
 }
+
+/** tmb's skills, by their folders in the repository. */
+const SKILL_NAMES = readdirSync(path.join(REPO_ROOT, "prompts", "skills")).sort();
+
+/** The reference files in the repository's folder of the skill `name`: every file but its SKILL.md and evals/. */
+function referenceFiles(name: string): string[] {
+  const folder = path.join(REPO_ROOT, "prompts", "skills", name);
+  return readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.relative(folder, path.join(entry.parentPath, entry.name)))
+    .filter((file) => file !== "SKILL.md" && !file.startsWith(`evals${path.sep}`));
+}
+
+/** The worker and the reviewer, made up as far as their role files need: each runs commands, as the shipped ones do. */
+const ROLES: SubagentRole[] = ["worker", "reviewer"].map((name) => ({ name, description: `The ${name}.`, prompt: `You are the ${name}.\n`, capabilities: ["read-files", "run-commands"], model: "opus", effort: "medium" }));
 
 const role = (extra: Partial<SubagentRole> = {}): SubagentRole => ({ name: "helper", description: "Helps: with \"quotes\".", prompt: "Help.\n", capabilities: ["read-files"], ...extra });
 
@@ -210,29 +227,28 @@ describe("the hooks", () => {
 });
 
 describe("role files", () => {
-  test("setup writes .agents/agents/worker.md and reviewer.md with name, description, model, subagent, mainAgent, tools and the prompt body", () => {
+  test("setup writes .agents/agents/worker.md and reviewer.md", () => {
     const lines = adapter.setup(dir, COMMAND);
-    for (const shipped of SUBAGENT_ROLES) {
-      expect(lines).toContain(`Wrote the ${shipped.name} role to .agents/agents/${shipped.name}.md.`);
-      const text = readFileSync(agentFile(shipped.name), "utf8");
-      expect(text.startsWith(`---\n${MARKER}\n# checksum: sha256:`)).toBe(true);
-      const { frontmatter, body } = agentParts(text);
-      expect(frontmatter).toEqual({ name: shipped.name, description: shipped.description, model: agentModel(shipped), subagent: true, mainAgent: false, tools: agentTools(shipped) });
-      const note = shipped.capabilities.includes("run-commands") ? `\n${SANDBOX_NOTE}` : "";
-      expect(body).toBe(`${shipped.prompt.trimEnd()}\n${note}${note ? "\n" : ""}`);
+    for (const { name } of ROLES) {
+      expect(lines).toContain(`Wrote the ${name} role to .agents/agents/${name}.md.`);
+      expect(readFileSync(agentFile(name), "utf8").startsWith(`---\n${MARKER}\n# checksum: sha256:`)).toBe(true);
+      expect(agentParts(readFileSync(agentFile(name), "utf8")).frontmatter).toMatchObject({ name, subagent: true, mainAgent: false });
     }
-    expect(SUBAGENT_ROLES.map((shipped) => shipped.name)).toEqual(expect.arrayContaining(["worker", "reviewer"]));
+  });
+
+  test("a role file holds its role's name, description, model, subagent, mainAgent, tools and prompt body", () => {
+    adapter.writeRoles(dir, ROLES);
+    for (const shipped of ROLES) {
+      const { frontmatter, body } = agentParts(readFileSync(agentFile(shipped.name), "utf8"));
+      expect(frontmatter).toEqual({ name: shipped.name, description: shipped.description, model: agentModel(shipped), subagent: true, mainAgent: false, tools: agentTools(shipped) });
+      expect(body).toBe(`${shipped.prompt}\n${SANDBOX_NOTE}\n`);
+    }
   });
 
   test("a role with run-commands ends with the agy sandbox note naming BypassSandbox, .git and bun; one without gets none", () => {
     expect(SANDBOX_NOTE).toMatch(/BypassSandbox: true/);
     expect(SANDBOX_NOTE).toMatch(/\.git/);
     expect(SANDBOX_NOTE).toMatch(/bun/);
-    for (const name of ["worker", "reviewer"]) {
-      const shipped = SUBAGENT_ROLES.find((candidate) => candidate.name === name)!;
-      expect(shipped.capabilities).toContain("run-commands");
-      expect(agentFileText(shipped).endsWith(`${SANDBOX_NOTE}\n`)).toBe(true);
-    }
     expect(agentParts(agentFileText(role({ capabilities: ["read-files", "edit-files"] }))).body).toBe("Help.\n");
     expect(agentParts(agentFileText(role({ capabilities: ["run-commands"] }))).body).toBe(`Help.\n\n${SANDBOX_NOTE}\n`);
   });
@@ -240,18 +256,17 @@ describe("role files", () => {
   test("model is the role's when flash or pro, pro for opus, else inherit", () => {
     for (const model of ["flash", "pro"]) expect(agentParts(agentFileText(role({ model }))).frontmatter.model).toBe(model);
     expect(agentParts(agentFileText(role({ model: "opus" }))).frontmatter.model).toBe("pro");
-    for (const model of [SESSION_MODEL, "gemini-3-pro", "constructor", "inherit", undefined]) expect(agentParts(agentFileText(role({ model }))).frontmatter.model).toBe("inherit");
+    for (const model of ["session", "gemini-3-pro", "constructor", "inherit", undefined]) expect(agentParts(agentFileText(role({ model }))).frontmatter.model).toBe("inherit");
   });
 
   test("with no role_models the worker and the reviewer run on pro; a pair the Human set wins, the session's included, and a model agy does not know is refused", () => {
     adapter.setup(dir, COMMAND);
     for (const name of ["worker", "reviewer"]) expect(agentParts(readFileSync(agentFile(name), "utf8")).frontmatter.model).toBe("pro");
-    const opened = openProjectStore(dir, { create: false });
-    if (!opened.ok) throw opened.error;
+    const opened = openRecord({}, dir);
     try {
-      writeSetting(opened.store, { kind: "human" }, "role_models", { antigravity: { worker: { model: "flash" }, reviewer: { model: SESSION_MODEL } } });
+      opened.set("role_models", { antigravity: { worker: { model: "flash" }, reviewer: { model: "session" } } });
       for (const model of ["gemini-3-pro", "opus"]) {
-        expect(() => writeSetting(opened.store, { kind: "human" }, "role_models", { antigravity: { reviewer: { model } } })).toThrow(`antigravity does not know the model "${model}"`);
+        expect(() => opened.set("role_models", { antigravity: { reviewer: { model } } })).toThrow(`antigravity does not know the model "${model}"`);
       }
     } finally {
       opened.store.close();
@@ -293,7 +308,7 @@ describe("role files", () => {
         "# checksum: ",
         2,
       );
-    const [worker, reviewer] = ["worker", "reviewer"].map((name) => SUBAGENT_ROLES.find((shipped) => shipped.name === name)!);
+    const [worker, reviewer] = ROLES;
     mkdirSync(path.dirname(agentFile("worker")), { recursive: true });
     writeFileSync(agentFile("worker"), previousText(worker!));
     const edited = `${previousText(reviewer!)}mine\n`;
@@ -301,7 +316,8 @@ describe("role files", () => {
 
     const lines = adapter.setup(dir, COMMAND);
     expect(lines).toContain("Wrote the worker role to .agents/agents/worker.md.");
-    expect(readFileSync(agentFile("worker"), "utf8")).toBe(agentFileText(worker!));
+    // This build's text, not the made-up one the previous file held.
+    expect(agentParts(readFileSync(agentFile("worker"), "utf8")).body).toStartWith("# You are a worker");
     expect(lines).toContain(
       ".agents/agents/reviewer.md differs from what tmb wrote, so it was kept as yours; delete it and run tmb init --host <host> to take tmb's reviewer role back.",
     );
@@ -310,8 +326,8 @@ describe("role files", () => {
 
   test("writeRoles writes the roles given and takes out tmb's file of a role no longer listed", () => {
     adapter.setup(dir, COMMAND);
-    expect(adapter.writeRoles(dir, [...SUBAGENT_ROLES, role()])).toContain("Wrote the helper role to .agents/agents/helper.md.");
-    expect(adapter.writeRoles(dir, SUBAGENT_ROLES)).toContain("Removed tmb's role file .agents/agents/helper.md, for a role this version no longer has.");
+    expect(adapter.writeRoles(dir, [...ROLES, role()])).toContain("Wrote the helper role to .agents/agents/helper.md.");
+    expect(adapter.writeRoles(dir, ROLES)).toContain("Removed tmb's role file .agents/agents/helper.md, for a role this version no longer has.");
     expect(existsSync(agentFile("helper"))).toBe(false);
   });
 
@@ -344,15 +360,19 @@ describe("role files", () => {
 });
 
 describe("skill files", () => {
-  test("setup writes each of tmb's skills to .agents/skills/<name>/SKILL.md, marked", () => {
+  test("setup writes each of tmb's skills to .agents/skills/<name>/SKILL.md, marked, with its reference files", () => {
     const lines = adapter.setup(dir, COMMAND);
-    for (const skill of SKILLS) {
-      expect(lines).toContain(`Wrote the ${skill.name} skill to .agents/skills/${skill.name}/SKILL.md.`);
-      const text = readFileSync(skillFile(skill.name), "utf8");
+    for (const name of SKILL_NAMES) {
+      expect(lines).toContain(`Wrote the ${name} skill to .agents/skills/${name}/SKILL.md.`);
+      const text = readFileSync(skillFile(name), "utf8");
       expect(text.startsWith(`---\n${MARKER}\n# checksum: sha256:`)).toBe(true);
-      expect(text).toContain(`name: ${JSON.stringify(skill.name)}`);
+      expect(text).toContain(`name: ${JSON.stringify(name)}`);
+      for (const reference of referenceFiles(name)) {
+        expect(readFileSync(path.join(path.dirname(skillFile(name)), reference), "utf8")).toBe(readFileSync(path.join(REPO_ROOT, "prompts", "skills", name, reference), "utf8"));
+      }
     }
-    expect(adapter.teamFiles.skillFolders(dir)).toEqual(SKILLS.map((skill) => skill.name).sort());
+    expect(SKILL_NAMES.flatMap(referenceFiles).length).toBeGreaterThan(0);
+    expect(adapter.teamFiles.skillFolders(dir)).toEqual(SKILL_NAMES);
     expect(adapter.projectSkills.skillFile(dir, "tmb-planning")).toBe(skillFile("tmb-planning"));
     expect(adapter.projectSkills.isTmbSkill(skillFile("tmb-planning"))).toBe(true);
     expect(adapter.wiringGaps(dir)).toEqual([]);

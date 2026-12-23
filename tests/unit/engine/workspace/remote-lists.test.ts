@@ -29,6 +29,14 @@ describe("the kind of repo", () => {
   });
 });
 
+describe("tmb's own kind", () => {
+  test("is told by tmb's labels, and its lists are valid settings", () => {
+    const settings = settingsFromRemoteLists(read(["status/triage", "decision/reviewed"]));
+    expect(settings.kind).toBe("tmb");
+    validateSetting("labels", settings.labels);
+  });
+});
+
 describe("the lists", () => {
   test("put a <group>/<value> label under its group and every other in other, a missing description being the name", () => {
     const { labels } = settingsFromRemoteLists({

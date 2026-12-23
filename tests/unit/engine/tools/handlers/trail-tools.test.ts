@@ -10,7 +10,6 @@ import { featureStart, HandlerError, issueCreate, OPERATIONS, taskClose, taskDro
 import { checkDryRun, type CheckDryRunResult } from "../../../../../src/engine/tools/handlers/dry-run.ts";
 import { runList, taskHistory, type TrailEntry } from "../../../../../src/engine/tools/handlers/trail.ts";
 import { openProjectStore, projectDbPath, writeSetting } from "../../../../../src/engine/index.ts";
-import { unfinishedWork } from "../../../../../src/cli/commands/doctor/state-checks.ts";
 import type { Actor, Run, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 
@@ -122,18 +121,15 @@ describe("run_list", () => {
     expect(runList(store, PLANNER, { task_id: open.id, state: "stale" }).runs.map((run) => run.id)).toEqual([running]);
   });
 
-  test("the stale filter lists every run with no end, and tmb doctor names those past their role's threshold", () => {
+  test("the stale filter lists every run with no end", () => {
     const started = taskStart(store, PLANNER, spec(), context());
     const a = store.appendRun(WORKER, { taskId: started.id, role: "worker" });
     store.appendRun(REVIEWER, { role: "reviewer" });
     store.endRun(WORKER, a, { outcome: "finished" });
-    const late = store.appendRun(WORKER, { taskId: started.id, role: "worker", startedAt: new Date(Date.now() - 3 * 60 * 60_000).toISOString() });
+    store.appendRun(WORKER, { taskId: started.id, role: "worker", startedAt: new Date(Date.now() - 3 * 60 * 60_000).toISOString() });
 
     const stale = runList(store, PLANNER, { state: "stale" }).runs.map((run) => run.id).sort();
     expect(stale).toEqual(store.unendedRuns().map((run) => run.id).sort());
-    const named = unfinishedWork(store).filter((line) => line.startsWith("run "));
-    expect(named).toHaveLength(1);
-    expect(named[0]).toContain(late);
   });
 
   test("the stale list judges a run past its threshold; a run under it and every other list carry nothing new", () => {

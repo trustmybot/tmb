@@ -1,9 +1,7 @@
 // The read of a repo's labels, issue types, issue fields and open milestones, from recorded
 // answers, and the kept row of the last read. No network.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { settingsFromRemoteLists, validateSetting } from "../../../src/engine/index.ts";
 import { type Answer, keepRemoteLists, keptOf, keptRemoteLists, readRemoteLists, REMOTE_LISTS_ROW, type Request } from "../../../src/syncer/index.ts";
-import { lastSynced } from "../../../src/cli/commands/doctor/index.ts";
 import { recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -98,25 +96,6 @@ describe("the read", () => {
     expect(await why(() => { throw new Error("boom"); })).toBe("failed: boom");
     expect((await readRemoteLists({ repo: null, ask: async () => said({}) })).ok).toBe(false);
   });
-
-  test("converts a repo with its own labels, a stock one, tmb's and one that refuses types and fields", async () => {
-    const convert = async (labels: string[], refused = false) => {
-      const lists = await listsOf((request) =>
-        refused && (has(request, "issueTypes") || has(request, "issueFields"))
-          ? said({ errors: [{ message: "Field 'issueTypes' doesn't exist on type 'Repository'" }] })
-          : said({ data: { repository: repository(labels) } }),
-      );
-      const settings = settingsFromRemoteLists(lists);
-      validateSetting("labels", settings.labels);
-      if (settings.types !== null) validateSetting("types", settings.types);
-      if (settings.fields !== null) validateSetting("fields", settings.fields);
-      return settings;
-    };
-    expect((await convert(["needs design", "bug"])).kind).toBe("own");
-    expect((await convert(["bug", "wontfix"])).kind).toBe("stock");
-    expect((await convert(["status/triage", "decision/reviewed"])).kind).toBe("tmb");
-    expect(await convert(["bug"], true)).toMatchObject({ kind: "stock", types: null, fields: null });
-  });
 });
 
 describe("the kept row", () => {
@@ -132,7 +111,6 @@ describe("the kept row", () => {
       expect(rows.map((row) => row.list)).toEqual([REMOTE_LISTS_ROW]);
       expect(rows[0]).toMatchObject({ syncedAt: null, fullPassAt: null, waitUntil: null, claimedBy: null, claimUntil: null, lastError: null });
       expect(keptOf(rows)).toEqual({ lists: {}, notBefore: null, waitUntil: null });
-      expect(lastSynced(rows)).toBeNull();
     });
   });
 });

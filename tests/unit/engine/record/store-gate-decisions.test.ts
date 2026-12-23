@@ -5,7 +5,6 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { unfinishedWork } from "../../../../src/cli/commands/doctor/state-checks.ts";
 import { decide, openProjectStore, type TmbEvent } from "../../../../src/engine/index.ts";
 import type { OpenRecord } from "../../../../src/engine/hooks/decide.ts";
 import { newId } from "../../../../src/engine/platform/ids.ts";
@@ -180,7 +179,7 @@ describe("the gate asks before its rules run (trustmybot/tmb#445)", () => {
       expect(guards[0]!.reason).toContain("the disk is on fire");
     }));
 
-  test("a row whose answer never comes stays pending, and doctor names it after 10 minutes, not before", () =>
+  test("a row whose answer never comes stays pending, and counts as unanswered from the time it was asked", () =>
     withProject(() => {
       const answer = decide(
         workerStart(),
@@ -200,10 +199,9 @@ describe("the gate asks before its rules run (trustmybot/tmb#445)", () => {
       if (!opened.ok) throw opened.error;
       try {
         const asked = Date.parse(guard!.createdAt);
-        const named = (minutes: number) => unfinishedWork(opened.store, { now: new Date(asked + minutes * 60_000) }).filter((line) => line.startsWith("gate decision"));
-        expect(named(9)).toEqual([]);
-        expect(named(10)).toEqual([]);
-        expect(named(11)).toEqual([`gate decision ${guard!.id} for before-agent-start has been pending since ${guard!.createdAt} and was never answered`]);
+        const unanswered = (minutes: number) => opened.store.unansweredGateDecisions(new Date(asked + minutes * 60_000).toISOString()).map((each) => each.id);
+        expect(unanswered(-1)).toEqual([]);
+        expect(unanswered(1)).toEqual([guard!.id]);
       } finally {
         opened.store.close();
       }

@@ -11,7 +11,6 @@ import { moveIssues } from "../../../../../src/engine/tools/handlers/issue-statu
 import { CATEGORY_OF_STATUS, type IssueStatus, openProjectStore, settleFeatureByPullRequest, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { refreshPullRequestStates } from "../../../../../src/engine/tools/handlers/pull-request-state.ts";
-import { writeIssue } from "../../../../../src/syncer/index.ts";
 import { git } from "../../../../lib/git.ts";
 import * as fx from "./feature-branch-fixtures.ts";
 
@@ -120,19 +119,30 @@ describe("a move on the remote", () => {
 
   const published = () => store.mirror.createMirrored(SYNCER, "issue", { title: "From the remote", body: "", state: "open", status: "in_progress", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1", remote_updated_at: BEFORE });
 
-  /** A remote that holds one issue and, as GitHub's writer does, refuses a write made against another update time. */
-  function fakeRemote(meanwhile: () => void = () => {}): RemoteIssueWriter {
-    let held = { title: "From the remote", body: "", state: "open" as "open" | "closed", stateReason: null as string | null, status: "in_progress" as string, statusCategory: "started" as string, milestoneRemoteId: null, remoteUpdatedAt: BEFORE };
+  /**
+   * A remote that holds one issue and, as GitHub's writer does, refuses a write made against another update
+   * time, and answers without writing when the issue is closed or shows a status the write is not from.
+   * `change` is a change a person makes there.
+   */
+  function fakeRemote(meanwhile: () => void = () => {}) {
+    let held = { title: "From the remote", body: "", state: "open" as "open" | "closed", stateReason: null as string | null, status: "in_progress" as string | null, statusCategory: "started" as string | null, milestoneRemoteId: null, remoteUpdatedAt: BEFORE };
     let writes = 0;
-    return async (target, edit) => {
+    const change = (fields: Partial<typeof held>) => {
+      const status = fields.status === undefined ? held.status : fields.status;
+      const statusCategory = status === null ? null : CATEGORY_OF_STATUS[status as IssueStatus];
+      held = { ...held, ...fields, statusCategory, remoteUpdatedAt: `2026-02-0${++writes}T00:00:00Z` };
+    };
+    const writer: RemoteIssueWriter = async (target, edit) => {
+      if (edit.onlyFrom !== undefined && (held.state === "closed" || !edit.onlyFrom.includes(held.status))) return { ok: true, issue: held, remoteUpdatedAtBeforeWrite: held.remoteUpdatedAt };
       if (target.remoteUpdatedAt !== null && target.remoteUpdatedAt !== held.remoteUpdatedAt) return { ok: false, why: "the issue changed on the remote" };
       const remoteUpdatedAtBeforeWrite = held.remoteUpdatedAt;
       const state = edit.state ?? held.state;
       const status = state === "closed" ? "done" : (edit.status ?? held.status);
-      held = { ...held, state, stateReason: state === "closed" ? "completed" : null, status, statusCategory: CATEGORY_OF_STATUS[status as IssueStatus], remoteUpdatedAt: `2026-02-0${++writes}T00:00:00Z` };
+      change({ state, stateReason: state === "closed" ? "completed" : null, status });
       meanwhile();
       return { ok: true, issue: held, remoteUpdatedAtBeforeWrite };
     };
+    return { writer, change, held: () => held };
   }
 
   const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
@@ -140,7 +150,7 @@ describe("a move on the remote", () => {
   test("records the status and the remote's update time, never a state", async () => {
     const id = published();
     const earlier = store.history(id).length;
-    moveIssues(store, LIFECYCLE, [id], "in_review", fakeRemote());
+    moveIssues(store, LIFECYCLE, [id], "in_review", fakeRemote().writer);
     await settle();
     const events = store.history(id).slice(earlier);
     expect(events).toHaveLength(1);
@@ -150,14 +160,14 @@ describe("a move on the remote", () => {
   test("does not undo a close a poll recorded while the write was out", async () => {
     const id = published();
     const poll = () => store.mirror.updateMirrored(SYNCER, "issue", id, { state: "closed", state_reason: "completed", status: "done", remote_updated_at: "2026-03-01T00:00:00Z" });
-    moveIssues(store, LIFECYCLE, [id], "in_review", fakeRemote(poll));
+    moveIssues(store, LIFECYCLE, [id], "in_review", fakeRemote(poll).writer);
     await settle();
     expect(store.mirror.rowOf("issue", id)).toMatchObject({ state: "closed", state_reason: "completed", status: "done", remote_updated_at: "2026-03-01T00:00:00Z" });
   });
 
   test("leaves the issue for the automatic close, which closes it and records done", async () => {
     const id = published();
-    const remote = fakeRemote();
+    const remote = fakeRemote().writer;
     moveIssues(store, LIFECYCLE, [id], "in_review", remote);
     await settle();
     expect(statusOf(id)).toBe("in_review");
@@ -170,28 +180,6 @@ describe("a move on the remote", () => {
 
   const statusOf = (id: string) => store.getIssue(id)!.status;
 
-  /** The real writeIssue over a GitHub that holds one issue; `edit` is a change a person makes there. */
-  function fakeGitHub() {
-    let held: Record<string, unknown> = { node_id: "I1", number: 1, html_url: "https://github.com/o/r/issues/1", title: "From the remote", body: "", state: "open", status: { name: "In progress" }, updated_at: BEFORE };
-    let changes = 0;
-    const edit = (fields: Record<string, unknown>) => {
-      held = { ...held, ...fields, updated_at: `2026-02-0${++changes}T00:00:00Z` };
-    };
-    const answered = () => ({ sent: true as const, status: 200, headers: {}, body: JSON.stringify(held) });
-    const writer: RemoteIssueWriter = (target, change) =>
-      writeIssue({
-        target,
-        edit: change,
-        ask: async () => answered(),
-        send: async ({ fields }) => {
-          const { status, ...rest } = fields as Record<string, unknown>;
-          edit({ ...rest, ...(status === undefined ? {} : { status: { name: status } }) });
-          return answered();
-        },
-      });
-    return { writer, edit, held: () => held };
-  }
-
   async function moveThenMerge(id: string, remote: RemoteIssueWriter): Promise<void> {
     moveIssues(store, LIFECYCLE, [id], "in_review", remote);
     await settle();
@@ -203,27 +191,27 @@ describe("a move on the remote", () => {
 
   test("a move over an unread change records the status alone, so the automatic close leaves the issue open", async () => {
     const id = published();
-    const github = fakeGitHub();
-    github.edit({ body: "## Required outcomes\n- [ ] the export works" });
-    await moveThenMerge(id, github.writer);
+    const remote = fakeRemote();
+    remote.change({ body: "## Required outcomes\n- [ ] the export works" });
+    await moveThenMerge(id, remote.writer);
     expect(store.mirror.rowOf("issue", id)).toMatchObject({ state: "open", status: "in_review", remote_updated_at: BEFORE });
-    expect(github.held().state).toBe("open");
+    expect(remote.held().state).toBe("open");
   });
 
   test("a move with nothing unread records the new time, so the automatic close closes the issue at once", async () => {
     const id = published();
-    const github = fakeGitHub();
-    await moveThenMerge(id, github.writer);
+    const remote = fakeRemote();
+    await moveThenMerge(id, remote.writer);
     expect(store.getIssue(id)!.state).toBe("closed");
-    expect(github.held().state).toBe("closed");
+    expect(remote.held().state).toBe("closed");
   });
 
   test("a move not written for the remote's status, over an unread change, keeps the record's old update time", async () => {
     const id = published();
-    const github = fakeGitHub();
-    github.edit({ status: { name: "Todo" } });
+    const remote = fakeRemote();
+    remote.change({ status: "todo" });
     store.appendTask(PLANNER, { issueId: id, title: "t", state: "abandoned" });
-    moveIssues(store, LIFECYCLE, [id], "backlog", github.writer);
+    moveIssues(store, LIFECYCLE, [id], "backlog", remote.writer);
     await settle();
     expect(store.mirror.rowOf("issue", id)!.remote_updated_at).toBe(BEFORE);
   });

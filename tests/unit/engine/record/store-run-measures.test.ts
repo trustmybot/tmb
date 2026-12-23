@@ -6,10 +6,7 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { adapter } from "../../../../src/adapters/claude-code/index.ts";
-import { HOST_ID } from "../../../../src/adapters/claude-code/host.ts";
-import { subagentTranscriptFile, toolsOfTranscript } from "../../../../src/adapters/claude-code/usage.ts";
-import { decide, openProjectStore, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
+import { decide, handleEvent, openProjectStore, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
@@ -209,43 +206,17 @@ describe("why a run stopped (trustmybot/tmb#256)", () => {
   });
 });
 
-/** A transcript in Claude Code's JSON lines: an assistant message per tool call, and the user message carrying its result. */
-const call = (message: string, id: string, name: string) => JSON.stringify({ type: "assistant", message: { id: message, model: "claude-opus-5-5", content: [{ type: "tool_use", id, name, input: {} }], usage: { input_tokens: 10, output_tokens: 5 } } });
-const answer = (id: string, content: unknown) => JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content }] } });
-const TRANSCRIPT = [
-  call("m1", "t1", "Read"),
-  answer("t1", "12345"),
-  call("m2", "t2", "Read"),
-  answer("t2", [{ type: "text", text: "abc" }, { type: "image", source: {} }, { type: "text", text: "de" }]),
-  call("m3", "t3", "Bash"),
-  // The same call repeated on another line of its message counts once.
-  call("m3", "t3", "Bash"),
-  answer("t3", ""),
-  answer("t-unknown", "lost"),
-  "not json",
-  "",
-].join("\n");
+/** The host the events come from: made up, as the engine knows none. */
+const HOST_ID = "host-a";
+const USED = [{ model: "model-a", inputTokens: 30, outputTokens: 15, cacheReadTokens: 0, cacheWriteTokens: 0 }];
+const TOOLS = { Read: { calls: 2, resultChars: 10 }, Bash: { calls: 1, resultChars: 0 } };
 
-describe("the transcript's tool calls (trustmybot/tmb#256)", () => {
-  test("counts each tool call once per tool name, with its results' characters", () => {
-    expect(toolsOfTranscript(TRANSCRIPT)).toEqual({ toolCalls: 3, tools: { Read: { calls: 2, resultChars: 10 }, Bash: { calls: 1, resultChars: 0 } } });
-  });
-
-  test("gives no count for a transcript with no message, or a file that cannot be read", () => {
-    expect(toolsOfTranscript("")).toBeNull();
-    expect(toolsOfTranscript("not json")).toBeNull();
-    expect(subagentTranscriptFile(undefined).tools).toBeNull();
-    expect(subagentTranscriptFile(path.join(project, "missing.jsonl")).tools).toBeNull();
-    expect(toolsOfTranscript(JSON.stringify({ type: "user", message: { content: "hi" } }))).toEqual({ toolCalls: 0, tools: {} });
-  });
-
-  test("a worker's stop writes the transcript's usage source, tool calls and tools onto its run", () => {
+describe("what a stop measured (trustmybot/tmb#256)", () => {
+  test("a worker's stop writes its usage source, tool calls and tools onto its run", () => {
     const worktree = mkdtempSync(path.join(project, "wt-"));
     const taskId = withProject((s) => s.appendTask(PLANNER, { issueId: s.createIssue(PLANNER, { title: "Goal" }), title: "Work", spec: "{}", state: "in_progress", worktree }), true);
     expect(decide({ type: "before-agent-start", projectDir: project, host: HOST_ID, role: "worker", action: `task_id=${taskId}` }).decision).toBe("allow");
-    const transcript = path.join(project, "agent.jsonl");
-    writeFileSync(transcript, TRANSCRIPT);
-    expect(adapter.answerHook("subagent-stop", JSON.stringify({ cwd: project, agent_type: "worker", agent_transcript_path: transcript }), { unattended: false })).toBe("");
+    decide({ type: "after-agent-stop", projectDir: project, host: HOST_ID, role: "worker", action: "worker", cost: USED, usageSource: "transcript", toolCalls: 3, tools: TOOLS });
     withProject((s) => {
       const [run] = s.listTaskRuns(taskId);
       expect(run).toMatchObject({
@@ -253,45 +224,34 @@ describe("the transcript's tool calls (trustmybot/tmb#256)", () => {
         host: HOST_ID,
         usageSource: "transcript",
         toolCalls: 3,
-        tools: { Read: { calls: 2, resultChars: 10 }, Bash: { calls: 1, resultChars: 0 } },
-        cost: [{ model: "claude-opus-5-5", inputTokens: 30, outputTokens: 15, cacheReadTokens: 0, cacheWriteTokens: 0 }],
+        tools: TOOLS,
+        cost: USED,
       });
     });
   });
 
-  test("a stop with no transcript writes not_measured and no tool counts", () => {
+  test("a stop with no measures writes not_measured and no tool counts", () => {
     const worktree = mkdtempSync(path.join(project, "wt-"));
     const taskId = withProject((s) => s.appendTask(PLANNER, { issueId: s.createIssue(PLANNER, { title: "Goal" }), title: "Work", spec: "{}", state: "in_progress", worktree }), true);
     decide({ type: "before-agent-start", projectDir: project, host: HOST_ID, role: "worker", action: `task_id=${taskId}` });
-    adapter.answerHook("subagent-stop", JSON.stringify({ cwd: project, agent_type: "worker" }), { unattended: false });
+    decide({ type: "after-agent-stop", projectDir: project, host: HOST_ID, role: "worker", action: "worker" });
     withProject((s) => expect(s.listTaskRuns(taskId)[0]).toMatchObject({ usageSource: "not_measured", toolCalls: null, tools: null, cost: null }));
-  });
-
-  test("a stop whose transcript file is missing writes not_measured and no tool counts", () => {
-    const worktree = mkdtempSync(path.join(project, "wt-"));
-    const taskId = withProject((s) => s.appendTask(PLANNER, { issueId: s.createIssue(PLANNER, { title: "Goal" }), title: "Work", spec: "{}", state: "in_progress", worktree }), true);
-    decide({ type: "before-agent-start", projectDir: project, host: HOST_ID, role: "worker", action: `task_id=${taskId}` });
-    const missing = path.join(project, "missing.jsonl");
-    adapter.answerHook("subagent-stop", JSON.stringify({ cwd: project, agent_type: "worker", agent_transcript_path: missing }), { unattended: false });
-    withProject((s) => expect(s.listTaskRuns(taskId)[0]).toMatchObject({ outcome: "stopped", usageSource: "not_measured", toolCalls: null, tools: null, cost: null }));
   });
 });
 
 describe("a session's own tokens (trustmybot/tmb#254)", () => {
-  test("its end writes the main transcript's tokens to sessions.cost, once; a session with no end keeps none", () => {
+  test("its end writes the main agent's tokens to sessions.cost, once; a session with no end keeps none", () => {
     withProject((s) => {
       s.openSession({ host: HOST_ID, hostSessionId: "cc-1", role: "planner" });
       s.openSession({ host: HOST_ID, hostSessionId: "cc-2", role: "planner" });
     }, true);
-    const transcript = path.join(project, "main.jsonl");
-    writeFileSync(transcript, TRANSCRIPT);
-    const end = JSON.stringify({ hook_event_name: "SessionEnd", cwd: project, session_id: "cc-1", transcript_path: transcript, reason: "exit" });
-    expect(adapter.answerHook("session-end", end, { unattended: false })).toBe("");
-    expect(adapter.answerHook("session-end", end, { unattended: false })).toBe("");
+    const end = () => handleEvent({ type: "session-end", projectDir: project, host: HOST_ID, hostSessionId: "cc-1", cost: USED });
+    end();
+    end();
     withProject((s) => {
       const ended = s.sessionOf(HOST_ID, "cc-1")!;
       expect(ended.endedAt).not.toBeNull();
-      expect(ended.cost).toEqual([{ model: "claude-opus-5-5", inputTokens: 30, outputTokens: 15, cacheReadTokens: 0, cacheWriteTokens: 0 }]);
+      expect(ended.cost).toEqual(USED);
       expect(s.sessionOf(HOST_ID, "cc-2")!.cost).toBeNull();
       const db = new Database(projectDbPath(project), { readonly: true });
       try {

@@ -2,11 +2,12 @@
 // `repos` row, and so every record that names it by id, the row's path follows the new name and its stored
 // policy moves with it. Each repo row takes its folder's root commit once the folder has one.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { graphDbPath } from "../../../src/engine/graph/index.ts";
-import { openProjectStore, readSettings, removePushGates, rootCommit, type Store, writeSetting } from "../../../src/engine/index.ts";
+import { openProjectStore, projectDbPath, readSettings, removePushGates, rootCommit, type Store, writeSetting } from "../../../src/engine/index.ts";
 import { runInit, type SetupFlags } from "../../../src/cli/commands/setup.ts";
 import { resolveRepo, scanWorkspace } from "../../../src/engine/workspace/repos.ts";
 import { HUMAN } from "../../../src/cli/program/index.ts";
@@ -321,5 +322,34 @@ describe("init, on the disk", () => {
       expect(existsSync(path.join(workspace, ".git"))).toBe(false);
       expect(output.some((line) => line.includes("ran git init"))).toBe(false);
     });
+  });
+});
+
+describe("tmb init makes a repos row for every repo (trustmybot/tmb#466)", () => {
+  function repoPaths(): string[] {
+    const db = new Database(projectDbPath(project), { readonly: true });
+    try {
+      return (db.query("SELECT path FROM repos ORDER BY path").all() as { path: string }[]).map((row) => row.path);
+    } finally {
+      db.close();
+    }
+  }
+
+  test("a workspace gets one row per repo and the project folder's, a folder that is no repo none, and a second init adds none", async () => {
+    makeRepo("api");
+    makeRepo("web");
+    mkdirSync(path.join(project, "notes"));
+    writeFileSync(path.join(project, "notes", "todo.md"), "x\n");
+    await init();
+    expect(repoPaths()).toEqual([".", "api", "web"]);
+    await init();
+    expect(repoPaths()).toEqual([".", "api", "web"]);
+  });
+
+  test("a project of one repo gets the project folder's row", async () => {
+    await init();
+    expect(repoPaths()).toEqual(["."]);
+    await init();
+    expect(repoPaths()).toEqual(["."]);
   });
 });

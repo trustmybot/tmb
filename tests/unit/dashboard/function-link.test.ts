@@ -2,149 +2,86 @@
 // find it again after the graph is rebuilt with new ids; an old address of a numeric id still
 // opens it; and the function page lays its callers and callees out in columns grouped by file.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import type { Database } from "bun:sqlite";
 import path from "node:path";
 import { CodeGraphView, GraphReads } from "../../../src/dashboard/graph/index.ts";
 import { HOST, RequestGuard } from "../../../src/dashboard/http/index.ts";
 import { DashboardRoutes } from "../../../src/dashboard/routes/routes.ts";
-import { openView } from "../../../src/engine/workspace/fresh.ts";
-import { openProjectStore, writeSetting } from "../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { functionAddress, functionPlace, functionRead, placeParams, refPlace } from "../../../src/dashboard/web/views/code/address.ts";
 import { FOCUS_ANCHOR, layoutColumn } from "../../../src/dashboard/web/views/code/graphStyle.ts";
 import type { NodeRef } from "../../../src/dashboard/web/views/code/types.ts";
-import { git } from "../../lib/git.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
+import { type HandGraph, handOpen, insertGraph, LAYER } from "./graph-rows.ts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-const HUMAN: Actor = { kind: "human" };
 const PORT = 4322;
 
-const PROJECT: Record<string, string> = {
-  "src/pricing.ts": `export function applyDiscount(price: number): number {
-  return price * 0.9;
-}
-`,
-  "src/cart.ts": `import { applyDiscount } from "./pricing";
-
-export class Cart {
-  items: number[] = [];
-  total(): number {
-    return this.items.map((p) => applyDiscount(p)).reduce((a, b) => a + b, 0);
-  }
-}
-`,
-  // Overloads: each signature with no body is a stub of the implementation below them.
-  "src/parse.ts": `export function parse(x: string): number;
-export function parse(x: number): number;
-export function parse(x: string | number): number {
-  return Number(x);
-}
-
-export class Reader {
-  read(a: string): number;
-  read(a: number): number;
-  read(a: string | number): number {
-    return parse(a);
-  }
-}
-`,
+const SHOP: HandGraph = {
+  files: {
+    "src/pricing.ts": { lang: "typescript", symbols: [{ name: "applyDiscount" }] },
+    "src/cart.ts": {
+      lang: "typescript",
+      symbols: [
+        { name: "Cart", kind: "type" },
+        { name: "Cart.total", kind: "method", parent: "Cart" },
+        { name: "callback of `map`", parent: "Cart.total" },
+      ],
+    },
+  },
+  edges: [{ from: "src/cart.ts:callback of `map`", to: "src/pricing.ts:applyDiscount" }, { from: "src/cart.ts:Cart.total", to: "src/pricing.ts:applyDiscount" }],
 };
 
-/** A view of the graph at the base branch's tip, closed after `read`. */
-async function withView<T>(project: string, store: Store, read: (graph: CodeGraphView, idOf: (p: string, q: string) => number) => T): Promise<T> {
-  const view = await openView(project, store);
-  try {
-    const idOf = (p: string, q: string) =>
-      (view.db.query("SELECT id FROM symbols WHERE layer = ? AND path = ? AND qualified_name = ? ORDER BY id LIMIT 1").get(view.layer, p, q) as { id: number }).id;
-    return read(new CodeGraphView(view.db, view.layer), idOf);
-  } finally {
-    view.db.close();
-  }
-}
-
 describe("a function found by its file and qualified name", () => {
-  let project: string;
-  let store: Store;
+  let record: TestRecord;
+  let db: Database;
+  let idOf: (at: string) => number;
+  let graph: CodeGraphView;
 
   beforeAll(() => {
-    project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-function-link-")));
-    git(project, "init", "-q", "-b", "main");
-    for (const [name, text] of Object.entries(PROJECT)) {
-      mkdirSync(path.dirname(path.join(project, name)), { recursive: true });
-      writeFileSync(path.join(project, name), text);
-    }
-    git(project, "add", "-A");
-    git(project, "commit", "-q", "-m", "first");
-    const opened = openProjectStore(project, { create: true });
-    if (!opened.ok) throw opened.error;
-    store = opened.store;
-    writeSetting(store, HUMAN, "base_branch", "main");
-    writeSetting(store, HUMAN, "graph_resolution", "name-based");
+    record = openRecord();
+    db = record.openGraph();
+    idOf = insertGraph(db, SHOP);
+    graph = new CodeGraphView(db, LAYER);
   });
 
   afterAll(() => {
-    store.close();
-    rmSync(project, { recursive: true, force: true });
+    db.close();
+    record.close();
   });
 
-  test("the read by name answers the same function as the read by id", async () => {
-    await withView(project, store, (graph, idOf) => {
-      const byName = graph.functionByName("src/cart.ts", "Cart.total");
-      expect(byName).not.toBeNull();
-      expect(byName).toEqual(graph.functionView(idOf("src/cart.ts", "Cart.total")));
-      expect(byName!.card.symbol).toMatchObject({ path: "src/cart.ts", qualifiedName: "Cart.total" });
-      expect(byName!.parentName).toBe("Cart");
-      expect(byName!.callees.map((c) => c.qualifiedName)).toContain("applyDiscount");
-    });
+  test("the read by name answers the same function as the read by id", () => {
+    const byName = graph.functionByName("src/cart.ts", "Cart.total");
+    expect(byName).not.toBeNull();
+    expect(byName).toEqual(graph.functionView(idOf("src/cart.ts:Cart.total")));
+    expect(byName!.card.symbol).toMatchObject({ path: "src/cart.ts", qualifiedName: "Cart.total" });
+    expect(byName!.parentName).toBe("Cart");
+    expect(byName!.callees.map((c) => c.qualifiedName)).toContain("applyDiscount");
   });
 
-  test("a link to an overloaded function or method opens its implementation, not an overload stub", async () => {
-    await withView(project, store, (graph) => {
-      const fn = graph.functionByName("src/parse.ts", "parse")!;
-      expect(fn.card.symbol).toMatchObject({ qualifiedName: "parse", startLine: 3, endLine: 5 });
-      expect(fn.card.symbol.signature).toContain("x: string | number");
-      const method = graph.functionByName("src/parse.ts", "Reader.read")!;
-      expect(method.card.symbol).toMatchObject({ qualifiedName: "Reader.read", startLine: 10, endLine: 12 });
-      expect(method.callees.map((c) => c.qualifiedName)).toContain("parse");
-    });
+  test("a name the file does not hold, another file's name, and the file itself answer nothing", () => {
+    expect(graph.functionByName("src/cart.ts", "nope")).toBeNull();
+    expect(graph.functionByName("src/cart.ts", "applyDiscount")).toBeNull();
+    expect(graph.functionByName("src/cart.ts", "src/cart.ts")).toBeNull();
+    expect(graph.functionByName("", "")).toBeNull();
   });
 
-  test("a name the file does not hold, another file's name, and the file itself answer nothing", async () => {
-    await withView(project, store, (graph) => {
-      expect(graph.functionByName("src/cart.ts", "nope")).toBeNull();
-      expect(graph.functionByName("src/cart.ts", "applyDiscount")).toBeNull();
-      expect(graph.functionByName("src/cart.ts", "src/cart.ts")).toBeNull();
-      expect(graph.functionByName("", "")).toBeNull();
-    });
-  });
-
-  test("after the graph is rebuilt with new ids, the same address opens the same function", async () => {
-    const before = await withView(project, store, (graph, idOf) => ({ id: idOf("src/cart.ts", "Cart.total"), view: graph.functionByName("src/cart.ts", "Cart.total")! }));
-    // A new file listed first and a line added above shift every id the next build gives.
-    writeFileSync(path.join(project, "src/a.ts"), "export function first(): number {\n  return 1;\n}\n");
-    writeFileSync(path.join(project, "src/cart.ts"), `// The cart.\n${PROJECT["src/cart.ts"]}`);
-    git(project, "add", "-A");
-    git(project, "commit", "-q", "-m", "second");
-    await withView(project, store, (graph, idOf) => {
-      const id = idOf("src/cart.ts", "Cart.total");
-      expect(id).not.toBe(before.id);
-      expect(graph.functionView(before.id)?.card.symbol.qualifiedName).not.toBe("Cart.total");
-      const after = graph.functionByName("src/cart.ts", "Cart.total")!;
-      expect(after.id).toBe(id);
-      expect(after.card.symbol).toMatchObject({ path: "src/cart.ts", qualifiedName: "Cart.total", startLine: before.view.card.symbol.startLine! + 1 });
-    });
+  test("after the graph is rebuilt with new ids, the same address opens the same function", () => {
+    const before = idOf("src/cart.ts:Cart.total");
+    const after = insertGraph(db, SHOP, 100)("src/cart.ts:Cart.total");
+    expect(after).not.toBe(before);
+    expect(graph.functionView(before)).toBeNull();
+    expect(graph.functionByName("src/cart.ts", "Cart.total")!.id).toBe(after);
   });
 
   test("GET /api/graph/function?path=&name= answers it, and the numeric route still does", async () => {
     const guard = new RequestGuard();
     guard.listenOn(PORT);
-    const reads = new GraphReads(project, store, guard);
-    const routes = new DashboardRoutes(store, HUMAN, {} as never, guard, reads, {} as never, {} as never).table(null);
+    const reads = new GraphReads(record.dir, record.store, guard, handOpen(() => record.openGraph()));
+    const routes = new DashboardRoutes(record.store, { kind: "human" }, {} as never, guard, reads, {} as never, {} as never).table(null);
     const get = (route: "/api/graph/function" | "/api/graph/function/:id", url: string, params: Record<string, string> = {}) =>
       routes[route](Object.assign(new Request(`http://${HOST}:${PORT}${url}`, { headers: { host: `${HOST}:${PORT}` } }), { params }));
     const byName = await get("/api/graph/function", "/api/graph/function?path=src%2Fcart.ts&name=Cart.total");

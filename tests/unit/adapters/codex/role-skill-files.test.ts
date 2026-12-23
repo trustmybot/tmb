@@ -3,15 +3,17 @@
 // doctor when missing or stale, kept out of git, and taken out by remove.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
 import { excludeLines, statusLines } from "../../../lib/git.ts";
 import { CODEX_MODELS } from "../../../../src/adapters/codex/host.ts";
 import { agentFileText, CodexRoleFiles } from "../../../../src/adapters/codex/role-files.ts";
-import { openProjectStore, SESSION_MODEL, SKILLS, SUBAGENT_ROLES, type SubagentRole, writeSetting } from "../../../../src/engine/index.ts";
+import type { SubagentRole } from "../../../../src/engine/index.ts";
+import { REPO_ROOT } from "../../../lib/paths.ts";
 import { isolateCodexHome } from "../../../lib/codex-home.ts";
+import { openRecord } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -34,29 +36,48 @@ const agentFile = (name: string) => path.join(dir, ".codex", "agents", `${name}.
 const skillFile = (name: string) => path.join(dir, ".agents", "skills", name, "SKILL.md");
 const parsedAgent = (name: string) => Bun.TOML.parse(readFileSync(agentFile(name), "utf8")) as Record<string, unknown>;
 
+/** tmb's skills, by their folders in the repository. */
+const SKILL_NAMES = readdirSync(path.join(REPO_ROOT, "prompts", "skills")).sort();
+
+/** The reference files in the repository's folder of the skill `name`: every file but its SKILL.md and evals/. */
+function referenceFiles(name: string): string[] {
+  const folder = path.join(REPO_ROOT, "prompts", "skills", name);
+  return readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.relative(folder, path.join(entry.parentPath, entry.name)))
+    .filter((file) => file !== "SKILL.md" && !file.startsWith(`evals${path.sep}`));
+}
+
+/** The worker and the reviewer, made up as far as their role files need: each runs commands, as the shipped ones do. */
+const ROLES: SubagentRole[] = ["worker", "reviewer"].map((name) => ({ name, description: `The ${name}.`, prompt: `You are the ${name}.\n`, capabilities: ["read-files", "run-commands"], model: "opus", effort: "medium" }));
+
 const role = (extra: Partial<SubagentRole> = {}): SubagentRole => ({ name: "helper", description: "Helps.", prompt: "Help.\n", capabilities: ["read-files"], ...extra });
 
 describe("role files", () => {
-  test("setup writes one agent file per subagent role, with its name, description and prompt, on gpt-6.2-sol at the header's medium effort", () => {
+  test("setup writes an agent file for the worker and the reviewer, on gpt-6.2-sol at medium effort", () => {
     const lines = adapter.setup(dir, COMMAND);
-    for (const shipped of SUBAGENT_ROLES) {
-      expect(lines).toContain(`Wrote the ${shipped.name} role to .codex/agents/${shipped.name}.toml.`);
-      const text = readFileSync(agentFile(shipped.name), "utf8");
-      expect(text.startsWith(`${MARKER}\n# checksum: sha256:`)).toBe(true);
-      expect(parsedAgent(shipped.name)).toEqual({ name: shipped.name, description: shipped.description, model: "gpt-6.2-sol", model_reasoning_effort: "medium", developer_instructions: `${shipped.prompt.trimEnd()}\n` });
+    for (const { name } of ROLES) {
+      expect(lines).toContain(`Wrote the ${name} role to .codex/agents/${name}.toml.`);
+      expect(readFileSync(agentFile(name), "utf8").startsWith(`${MARKER}\n# checksum: sha256:`)).toBe(true);
+      expect(parsedAgent(name)).toMatchObject({ name, model: "gpt-6.2-sol", model_reasoning_effort: "medium" });
     }
-    expect(SUBAGENT_ROLES.map((shipped) => shipped.name)).toEqual(expect.arrayContaining(["worker", "reviewer"]));
+  });
+
+  test("an agent file holds its role's name, description and prompt, with the counterpart of its model", () => {
+    adapter.writeRoles(dir, ROLES);
+    for (const shipped of ROLES) {
+      expect(parsedAgent(shipped.name)).toEqual({ name: shipped.name, description: shipped.description, model: "gpt-6.2-sol", model_reasoning_effort: "medium", developer_instructions: shipped.prompt });
+    }
   });
 
   test("a pair the Human set wins over the counterpart, the session's included, and a model Codex does not know is refused", () => {
     adapter.setup(dir, COMMAND);
-    const opened = openProjectStore(dir, { create: true });
-    if (!opened.ok) throw opened.error;
-    const setCodexModels = (models: Record<string, { model: string; effort?: string }>) => writeSetting(opened.store, { kind: "human" }, "role_models", { codex: models });
+    const opened = openRecord({}, dir);
+    const setCodexModels = (models: Record<string, { model: string; effort?: string }>) => opened.set("role_models", { codex: models });
     try {
       for (const model of CODEX_MODELS) expect(() => setCodexModels({ worker: { model } })).not.toThrow();
       for (const model of ["opus", "another-model"]) expect(() => setCodexModels({ worker: { model } })).toThrow(`codex does not know the model "${model}"`);
-      setCodexModels({ worker: { model: "gpt-6-luna", effort: "high" }, reviewer: { model: SESSION_MODEL } });
+      setCodexModels({ worker: { model: "gpt-6-luna", effort: "high" }, reviewer: { model: "session" } });
     } finally {
       opened.store.close();
     }
@@ -74,7 +95,7 @@ describe("role files", () => {
     expect(noEffort.model).toBe("codex-test-model");
     expect(noEffort).not.toHaveProperty("model_reasoning_effort");
     expect(parse(role({ model: "opus", effort: "high" }))).toMatchObject({ model: "gpt-6.2-sol", model_reasoning_effort: "high" });
-    for (const model of [SESSION_MODEL, "another-model", "constructor", undefined]) {
+    for (const model of ["session", "another-model", "constructor", undefined]) {
       const parsed = parse(role({ model, effort: "high" }));
       expect(parsed).not.toHaveProperty("model");
       expect(parsed).not.toHaveProperty("model_reasoning_effort");
@@ -100,9 +121,9 @@ describe("role files", () => {
 
   test("writeRoles writes the roles given and takes out tmb's file of a role no longer listed", () => {
     adapter.setup(dir, COMMAND);
-    const lines = adapter.writeRoles(dir, [...SUBAGENT_ROLES, role()]);
+    const lines = adapter.writeRoles(dir, [...ROLES, role()]);
     expect(lines).toContain("Wrote the helper role to .codex/agents/helper.toml.");
-    expect(adapter.writeRoles(dir, SUBAGENT_ROLES)).toContain("Removed tmb's role file .codex/agents/helper.toml, for a role this version no longer has.");
+    expect(adapter.writeRoles(dir, ROLES)).toContain("Removed tmb's role file .codex/agents/helper.toml, for a role this version no longer has.");
     expect(existsSync(agentFile("helper"))).toBe(false);
   });
 
@@ -122,14 +143,17 @@ describe("role files", () => {
 describe("skill files", () => {
   test("setup writes each of tmb's skills to .agents/skills/<name>/SKILL.md, marked, with its reference files", () => {
     const lines = adapter.setup(dir, COMMAND);
-    for (const skill of SKILLS) {
-      expect(lines).toContain(`Wrote the ${skill.name} skill to .agents/skills/${skill.name}/SKILL.md.`);
-      const text = readFileSync(skillFile(skill.name), "utf8");
+    for (const name of SKILL_NAMES) {
+      expect(lines).toContain(`Wrote the ${name} skill to .agents/skills/${name}/SKILL.md.`);
+      const text = readFileSync(skillFile(name), "utf8");
       expect(text.startsWith(`---\n${MARKER}\n# checksum: sha256:`)).toBe(true);
-      expect(text).toContain(`name: ${JSON.stringify(skill.name)}`);
-      for (const reference of skill.references ?? []) expect(readFileSync(path.join(path.dirname(skillFile(skill.name)), reference.path), "utf8")).toBe(reference.text);
+      expect(text).toContain(`name: ${JSON.stringify(name)}`);
+      for (const reference of referenceFiles(name)) {
+        expect(readFileSync(path.join(path.dirname(skillFile(name)), reference), "utf8")).toBe(readFileSync(path.join(REPO_ROOT, "prompts", "skills", name, reference), "utf8"));
+      }
     }
-    expect(adapter.teamFiles.skillFolders(dir)).toEqual(SKILLS.map((skill) => skill.name).sort());
+    expect(SKILL_NAMES.flatMap(referenceFiles).length).toBeGreaterThan(0);
+    expect(adapter.teamFiles.skillFolders(dir)).toEqual(SKILL_NAMES);
     expect(adapter.projectSkills.skillFile(dir, "tmb-planning")).toBe(skillFile("tmb-planning"));
     expect(adapter.projectSkills.isTmbSkill(skillFile("tmb-planning"))).toBe(true);
   });
@@ -182,7 +206,7 @@ describe("edits, conflicts and gaps", () => {
   test("doctor's gaps name a missing or stale role or skill file, and none once setup wrote them", () => {
     adapter.setup(dir, COMMAND);
     expect(adapter.wiringGaps(dir)).toEqual([]);
-    adapter.writeRoles(dir, SUBAGENT_ROLES.map((shipped) => (shipped.name === "worker" ? { ...shipped, prompt: "An older prompt.\n" } : shipped)));
+    adapter.writeRoles(dir, [role({ name: "worker", prompt: "An older prompt.\n" }), ROLES[1]!]);
     rmSync(agentFile("reviewer"));
     rmSync(skillFile("tmb-docs"));
     expect(adapter.wiringGaps(dir).sort()).toEqual(

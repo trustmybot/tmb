@@ -3,10 +3,10 @@
 import { existsSync, rmSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type PriceCopyState, projectDbPath } from "../../../src/engine/index.ts";
+import { type PriceCopyState } from "../../../src/engine/index.ts";
 import { copyPrices, startPriceCopy } from "../../../src/syncer/index.ts";
 import { openSplitSession, price, priceFetch } from "../../lib/prices.ts";
-import { dir, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { dir, setUpEachTest, withStore, dbPath } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -52,12 +52,12 @@ describe("copyPrices", () => {
   });
 
   test("a project with no record reads nothing and gets none", async () => {
-    rmSync(path.dirname(projectDbPath(dir)), { recursive: true, force: true });
+    rmSync(path.dirname(dbPath()), { recursive: true, force: true });
     const never = (() => {
       throw new Error("the file was read");
     }) as unknown as typeof fetch;
     expect(await copyPrices(dir, { fetch: never })).toEqual({ ok: false, why: expect.stringContaining("no tmb database") });
-    expect(existsSync(projectDbPath(dir))).toBe(false);
+    expect(existsSync(dbPath())).toBe(false);
   });
 });
 
@@ -107,7 +107,7 @@ describe("startPriceCopy", () => {
   test("starts nothing when no model was used with split usage, or the project has no record", () => {
     expect(start()).toEqual({ started: false, spawned: [] });
     expect(state().triedAt).toBeNull();
-    rmSync(path.dirname(projectDbPath(dir)), { recursive: true, force: true });
+    rmSync(path.dirname(dbPath()), { recursive: true, force: true });
     expect(start()).toEqual({ started: false, spawned: [] });
   });
 

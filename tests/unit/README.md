@@ -11,7 +11,7 @@ One engine rule at a time, called directly. A pull request runs those of the mod
 | [engine/gates/review-mode-gate.test.ts](engine/gates/review-mode-gate.test.ts) | No task starts until the branching strategy is set: with it set the task starts in that mode; without it task_start is refused, naming branching_strategy_scan, settings_set and branching_strategy in .tmb/config.toml, and the planner's settings_set of the workflow it recommends lets it start; in an unattended run settings_set sets a mode where none is set and cannot change one that is set. The record keeps which way the mode was set. |
 | [engine/tools/handlers/settings-tools.test.ts](engine/tools/handlers/settings-tools.test.ts) | settings_get shows the settings, the empty ones and what tmb found; settings_set is the planner's, changes only what it is given and refuses an empty request or a bad value. |
 | [engine/hooks/session-start-settings.test.ts](engine/hooks/session-start-settings.test.ts) | With the settings empty the planner's session start states the facts, with what tmb found, and says the planner changes the settings when the Human asks or the Human edits .tmb/config.toml; what the planner does with them is the tmb-onboarding skill's, which can set an initial branching strategy unattended and needs the Human's request to change an existing one; only the empty ones are named, and once all are set the section is gone. |
-| [adapters/host-refresh.test.ts](adapters/host-refresh.test.ts) | A project wired by one version and opened by another ends with the files a fresh init writes, and one refresh in the record; a second session start changes nothing; the Human's own entries stay; an open task and live run allow refresh; a project of another program, or with no record, is left alone; an older program refreshes too; a failed refresh names `tmb init` and records nothing; the session start's one line, attended and unattended; init takes out a tmb hook under an event it no longer uses. |
+| [cli/refresh.test.ts](cli/refresh.test.ts) | A project wired by one version and opened by another is rewired for its hosts, tied to the new version, with one refresh in the record; a second session start changes nothing; an open task and live run allow refresh; a project of another program, or with no wiring or record, is left alone; an older program refreshes too; a kept edited file counts as no change and is logged; a failed refresh names `tmb init` and records nothing. |
 
 ## Tasks, feature branches and review
 
@@ -40,6 +40,7 @@ One engine rule at a time, called directly. A pull request runs those of the mod
 | Test | What it proves |
 |---|---|
 | [engine/graph/graph.test.ts](engine/graph/graph.test.ts) | tmb's use of the code graph: it lives in tmb's folder; a read brings it forward to tmb's base branch; a task's and a feature branch's layer follow tmb's record; tmb's tools and the session start word its refusals and map; a graph an older tmb wrote is upgraded. |
+| [engine/graph/overloads.test.ts](engine/graph/overloads.test.ts) | An overloaded function or method is one symbol in the graph, at its implementation. |
 
 The code graph's own tests, the ones that read public repos at a fixed commit among them, are in the [@trustmybot/code-graph](https://github.com/trustmybot/code-graph) package; the tests here cover tmb's use of it.
 

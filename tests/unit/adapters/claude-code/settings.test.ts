@@ -71,6 +71,15 @@ describe("settings: setup", () => {
     });
   });
 
+  test("a tmb hook under an event no version wires any more goes; the Human's hook there stays", () => {
+    const file = settingsFile.path(project);
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: hookCommand(BINARY, "session-end") }, { type: "command", command: "echo stop" }] }] } }));
+    expect(settingsFile.install(project, BINARY).hooksRemoved).toEqual(["Stop"]);
+    expect(JSON.parse(readFileSync(file, "utf8")).hooks.Stop).toEqual([{ hooks: [{ type: "command", command: "echo stop" }] }]);
+    expect(settingsFile.install(project, BINARY).hooksRemoved).toEqual([]);
+  });
+
   test("is idempotent", () => {
     settingsFile.install(project, BINARY);
     const first = readFileSync(settingsFile.path(project), "utf8");

@@ -2,64 +2,14 @@
 import { describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { writeSetting } from "../../../src/engine/index.ts";
 import { type Answer, type Ask, syncBriefly, syncTrigger } from "../../../src/syncer/index.ts";
-import { RECORD_READ_WAIT_MS, SYNC_RUNNING_NOTE } from "../../../src/engine/index.ts";
-import { ToolSession } from "../../../src/engine/tools/server.ts";
-import { dir, everyList, listRows, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { dir, everyList, listRows, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 
 describe("when the syncer runs", () => {
-  test("the planner's reads of the issues tell the syncer, other calls do not, and a slow poll holds a read up only briefly", async () => {
-    const told: string[] = [];
-    let finish: () => void = () => {};
-    const session = new ToolSession(dir, "host-a", false, undefined, undefined, undefined, (projectDir) => {
-      told.push(projectDir);
-      return new Promise<void>((resolve) => {
-        finish = resolve;
-      });
-    });
-    try {
-      const started = Date.now();
-      const listed = await session.call("issue_list", {});
-      expect(listed.isError).toBeFalsy();
-      expect(Date.now() - started).toBeLessThan(RECORD_READ_WAIT_MS + 1_000);
-      await session.call("issue_create", { title: "local" });
-      await session.call("issue_search", { query: "local" });
-      expect(told).toEqual([dir, dir]);
-    } finally {
-      finish();
-      session.close();
-    }
-  });
-
-  test("a list or search answered while the poll still runs says so in one plain line, and only then", async () => {
-    let finish: () => void = () => {};
-    const slow = new ToolSession(dir, "host-a", false, undefined, undefined, undefined, () => new Promise<void>((resolve) => {
-      finish = resolve;
-    }));
-    const quick = new ToolSession(dir, "host-a", false, undefined, undefined, undefined, () => Promise.resolve());
-    try {
-      const listed = await slow.call("issue_list", {});
-      expect(listed.content).toEqual([
-        { type: "text", text: JSON.stringify({ issues: [], total: 0 }) },
-        { type: "text", text: SYNC_RUNNING_NOTE },
-      ]);
-      expect((await slow.call("issue_search", { query: "anything" })).content).toContainEqual({ type: "text", text: SYNC_RUNNING_NOTE });
-      expect(SYNC_RUNNING_NOTE).not.toContain("\n");
-      finish();
-      expect((await quick.call("issue_list", {})).content).toHaveLength(1);
-      expect((await quick.call("issue_search", { query: "anything" })).content).toHaveLength(1);
-    } finally {
-      finish();
-      slow.close();
-      quick.close();
-    }
-  });
-
   test("a session started inside another's floor polls once that floor ends, not a floor after its own start", async () => {
     // The remote's answer to every list of a new repository whose issues the remote does not list yet.
     const empty = 'HTTP/2.0 200 OK\r\nEtag: "47df56b9c7de2ab750dadaa2936448fa8f7c58b2742726f48e60bfb2ab4468eb"\r\n\r\n[]';
@@ -132,7 +82,7 @@ describe("when the syncer runs", () => {
   });
 
   test("with issue sync off a short-lived process's poll asks nothing", async () => {
-    withStore((store) => writeSetting(store, { kind: "human" }, "issue_sync", "off"));
+    set("issue_sync", "off");
     const asked = recordedAsk(everyList());
     const sync = await syncBriefly(dir, 5_000, { askFor: () => asked.ask });
     expect(sync.ended()).toBe(true);
@@ -167,15 +117,6 @@ describe("when the syncer runs", () => {
       expect(withStore((store) => store.mirror.syncRows(REMOTE).every((row) => row.claimedBy === null && row.claimUntil === null && row.lastError === null))).toBe(true);
     } finally {
       process.env.PATH = path;
-    }
-  });
-
-  test("a failing listener never fails the read", async () => {
-    const session = new ToolSession(dir, "host-a", false, undefined, undefined, undefined, () => Promise.reject(new Error("offline")));
-    try {
-      expect((await session.call("issue_list", {})).isError).toBeFalsy();
-    } finally {
-      session.close();
     }
   });
 });

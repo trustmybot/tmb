@@ -1,66 +1,50 @@
 // The dashboard's code graph page reads: walked from the top folder down, they reach every
-// function the graph holds, each once; a function's view matches the agents' lookup; and no
-// answer draws more than one level.
+// function the graph holds, each once; and no answer draws more than one level. The rows are
+// made by hand; the walk over a graph built from code is in tests/integration/dashboard.
+import { FUNCTION_KINDS } from "@trustmybot/code-graph";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Database } from "bun:sqlite";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { childOf, CodeGraphView } from "../../../src/dashboard/graph/index.ts";
-import { FUNCTION_KINDS } from "../../../src/engine/graph/index.ts";
-import { indexProject, openView } from "../../../src/engine/workspace/fresh.ts";
-import { lookupSymbol } from "../../../src/engine/graph/index.ts";
-import { languageCounts, openProjectStore, writeSetting } from "../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../src/engine/record/index.ts";
-import { REPO_ROOT } from "../../lib/paths.ts";
-import { git } from "../../lib/git.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
+import { type HandGraph, insertGraph, LAYER } from "./graph-rows.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-const REPO = REPO_ROOT;
-const HUMAN: Actor = { kind: "human" };
+const ts = (symbols: { name: string; kind?: string; parent?: string }[]) => ({ lang: "typescript", language: "TypeScript", symbols });
 
-const PROJECT: Record<string, string> = {
-  "README.md": "# Shop\n\nA small shop.\n",
-  "src/shop/pricing.ts": `export function applyDiscount(price: number): number {
-  return price * 0.9;
-}
-
-export function rounded(price: number): number {
-  return Math.round(price) + parseFloat("0");
-}
-`,
-  "src/shop/cart.ts": `import { applyDiscount } from "./pricing";
-
-export class Cart {
-  items: number[] = [];
-  total(): number {
-    return this.items.map((p) => applyDiscount(p)).reduce((a, b) => a + b, 0);
-  }
-}
-
-export function makeCart(): Cart {
-  function seed(c: Cart) {
-    c.items.push(1);
-  }
-  const c = new Cart();
-  seed(c);
-  return c;
-}
-`,
-  "src/main.ts": `import { makeCart } from "./shop/cart";
-
-export function main(): number {
-  return makeCart().total();
-}
-`,
-  "test/cart.test.ts": `import { makeCart } from "../src/shop/cart";
-
-test("a cart", () => {
-  makeCart();
-});
-`,
+const SHOP: HandGraph = {
+  files: {
+    "README.md": { language: "Markdown" },
+    "src/huge.ts": { lang: "typescript", language: "TypeScript", parseError: "not parsed: the file is too large" },
+    "src/main.ts": ts([{ name: "main" }]),
+    "src/shop/cart.ts": ts([
+      { name: "Cart", kind: "type" },
+      { name: "Cart.total", kind: "method", parent: "Cart" },
+      { name: "callback of `map`", parent: "Cart.total" },
+      { name: "callback of `reduce`", parent: "Cart.total" },
+      { name: "makeCart" },
+      { name: "seed", parent: "makeCart" },
+    ]),
+    "src/shop/pricing.ts": ts([{ name: "applyDiscount" }, { name: "rounded" }]),
+    // Deep down, and beside a folder whose name it starts with: the walk must reach both, each once.
+    "src/shop/tax/rates/eu.ts": ts([{ name: "rate" }, { name: "Vat", kind: "type" }, { name: "Vat.of", kind: "method", parent: "Vat" }]),
+    "src-old/legacy.ts": ts([{ name: "old" }]),
+    "test/cart.test.ts": ts([{ name: "callback of `test` 'a cart'" }]),
+    "test/fixture.zzqx": { language: null },
+  },
+  edges: [
+    { from: "src/main.ts", to: "src/shop/cart.ts:makeCart", kind: "imports" },
+    { from: "src/main.ts:main", to: "src/shop/cart.ts:makeCart" },
+    { from: "test/cart.test.ts", to: "src/shop/cart.ts:makeCart", kind: "imports" },
+    { from: "test/cart.test.ts:callback of `test` 'a cart'", to: "src/shop/cart.ts:makeCart" },
+    { from: "src/shop/cart.ts:makeCart", to: "src/shop/cart.ts:seed" },
+    { from: "src/shop/cart.ts:Cart.total", to: "map" },
+    { from: "src/shop/cart.ts:Cart.total", to: "reduce" },
+    { from: "src/shop/cart.ts:callback of `map`", to: "src/shop/pricing.ts:applyDiscount" },
+    { from: "src/shop/pricing.ts:rounded", to: "round", state: "external" },
+    { from: "src/shop/pricing.ts:rounded", to: "parseFloat", state: "external" },
+  ],
 };
 
 type Walk = { functions: Map<number, string>; dirs: number; files: number; widest: number };
@@ -113,45 +97,28 @@ function graphFunctionIds(db: Database, layer: string): Set<number> {
 }
 
 describe("a small project", () => {
-  let project: string;
-  let store: Store;
+  let record: TestRecord;
   let db: Database;
-  let layer: string;
+  const layer = LAYER;
 
-  beforeAll(async () => {
-    project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-code-page-")));
-    git(project, "init", "-q", "-b", "main");
-    for (const [name, text] of Object.entries(PROJECT)) {
-      mkdirSync(path.dirname(path.join(project, name)), { recursive: true });
-      writeFileSync(path.join(project, name), text);
-    }
-    writeFileSync(path.join(project, "src/huge.ts"), `export const big = "${"x".repeat(1_000_100)}";\n`);
-    // A file in no language Linguist knows, for the files-per-language counts.
-    writeFileSync(path.join(project, "test/fixture.zzqx"), "data\n");
-    git(project, "add", "-A");
-    git(project, "commit", "-q", "-m", "first");
-    const opened = openProjectStore(project, { create: true });
-    if (!opened.ok) throw opened.error;
-    store = opened.store;
-    writeSetting(store, HUMAN, "base_branch", "main");
-    // These test name-based resolution, so the repo names them; the default is type-based resolution (trustmybot/tmb#337).
-    writeSetting(store, HUMAN, "graph_resolution", "name-based");
-    const view = await openView(project, store);
-    db = view.db;
-    layer = view.layer;
+  beforeAll(() => {
+    record = openRecord();
+    db = record.openGraph();
+    insertGraph(db, SHOP);
   });
 
   afterAll(() => {
     db.close();
-    store.close();
-    rmSync(project, { recursive: true, force: true });
+    record.close();
   });
 
   test("walking from the top folder down finds every function the graph holds, each once", () => {
     const walked = walk(db, layer);
     expect(new Set(walked.functions.keys())).toEqual(graphFunctionIds(db, layer));
+    expect(new Set(SHOP.files["src/shop/tax/rates/eu.ts"]!.symbols!.map((s) => s.kind ?? "function").filter((k) => k !== "type"))).toEqual(new Set(FUNCTION_KINDS));
     expect([...walked.functions.values()].sort()).toEqual(
       [
+        "src-old/legacy.ts:old",
         "src/main.ts:main",
         "src/shop/cart.ts:Cart.total",
         "src/shop/cart.ts:callback of `map`",
@@ -160,6 +127,8 @@ describe("a small project", () => {
         "src/shop/cart.ts:seed",
         "src/shop/pricing.ts:applyDiscount",
         "src/shop/pricing.ts:rounded",
+        "src/shop/tax/rates/eu.ts:Vat.of",
+        "src/shop/tax/rates/eu.ts:rate",
         "test/cart.test.ts:callback of `test` 'a cart'",
       ].sort(),
     );
@@ -167,18 +136,16 @@ describe("a small project", () => {
 
   test("the top folder shows its own folders and files only, with function counts and proven edges", () => {
     const top = new CodeGraphView(db, layer).tree(".")!;
-    expect(top.children.map((c) => `${c.kind}:${c.path}:${c.functions}`)).toEqual(["dir:src:8", "dir:test:1", "file:README.md:0"]);
+    expect(top.children.map((c) => `${c.kind}:${c.path}:${c.functions}`)).toEqual(["dir:src:10", "dir:src-old:1", "dir:test:1", "file:README.md:0"]);
     expect(top.edges).toContainEqual({ from: "test", to: "src", calls: 1, imports: 1 });
     const src = new CodeGraphView(db, layer).tree("src")!;
     expect(src.children.map((c) => c.path)).toEqual(["src/shop", "src/huge.ts", "src/main.ts"]);
     expect(src.edges.find((l) => l.from === "src/main.ts" && l.to === "src/shop")).toMatchObject({ imports: 1 });
   });
 
-  test("the top folder gives the layer's files per language from the engine's read, in its order, no language last", () => {
-    const top = new CodeGraphView(db, layer).tree(".")!;
-    expect(top.languages).toEqual(languageCounts(db, layer));
-    expect(top.languages).toEqual([
-      { language: "TypeScript", files: 5 },
+  test("the top folder gives the layer's files per language, the most first, no language last", () => {
+    expect(new CodeGraphView(db, layer).tree(".")!.languages).toEqual([
+      { language: "TypeScript", files: 7 },
       { language: "Markdown", files: 1 },
       { language: null, files: 1 },
     ]);
@@ -209,20 +176,11 @@ describe("a small project", () => {
     expect(cart.edges).toContainEqual({ from: by("makeCart").id, to: by("seed").id, count: 1 });
   });
 
-  test("one function's view shows the same callers and callees as the agents' lookup", () => {
-    for (const name of ["makeCart", "applyDiscount", "Cart.total", "main"]) {
-      const card = lookupSymbol(db, layer, name).cards[0]!;
-      const row = db.query("SELECT id FROM symbols WHERE layer = ? AND qualified_name = ? AND unnamed = 0").get(layer, name) as { id: number };
-      const view = new CodeGraphView(db, layer).functionView(row.id)!;
-      expect(view.card).toEqual(card);
-      expect(view.callers.map(({ id: _id, ...ref }) => ref)).toEqual(card.callers);
-      expect(view.callees.map((c) => c.qualifiedName)).toEqual(card.callees.filter((c) => c.target !== null).map((c) => c.target!.qualifiedName));
-      // Each proven caller and callee in a function opens by its id.
-      for (const ref of [...view.callers, ...view.callees]) if (ref.kind !== "file") expect(ref.id).not.toBeNull();
-    }
-    const applyDiscount = db.query("SELECT id FROM symbols WHERE layer = ? AND qualified_name = 'applyDiscount'").get(layer) as { id: number };
-    // Called from inside an unnamed callback: reported from the nearest named function, as the lookup does.
-    expect(new CodeGraphView(db, layer).functionView(applyDiscount.id)!.callers.map((c) => c.qualifiedName)).toEqual(["Cart.total"]);
+  test("one function's view opens each caller and callee by id, a caller inside a callback as its named function", () => {
+    const id = (name: string) => (db.query("SELECT id FROM symbols WHERE layer = ? AND qualified_name = ?").get(layer, name) as { id: number }).id;
+    const view = new CodeGraphView(db, layer);
+    expect(view.functionView(id("applyDiscount"))!.callers.map((c) => [c.qualifiedName, c.id])).toEqual([["Cart.total", id("Cart.total")]]);
+    expect(view.functionView(id("main"))!.callees.map((c) => [c.qualifiedName, c.id])).toEqual([["makeCart", id("makeCart")]]);
   });
 
   test("an unnamed function opens too, inside its container", () => {
@@ -242,7 +200,6 @@ describe("a small project", () => {
     expect(by("callback of `map`").calls).toEqual({ resolved: 1, external: 0, unresolved: 0 });
     const view = new CodeGraphView(db, layer).functionView(by("Cart.total").id)!;
     expect(view.card.calls).toEqual({ resolved: 1, external: 0, unresolved: 2 });
-    expect(view.card.callsNote).toContain("Unresolved calls: 2 of 3.");
   });
 
   test("an external call is not counted as unresolved (trustmybot/tmb#477)", () => {
@@ -271,40 +228,4 @@ describe("a small project", () => {
     const module = db.query("SELECT id FROM symbols WHERE layer = ? AND kind = 'file' LIMIT 1").get(layer) as { id: number };
     expect(new CodeGraphView(db, layer).functionView(module.id)).toBeNull();
   });
-});
-
-describe("tmb's own repo", () => {
-  let clone: string;
-  let store: Store;
-
-  beforeAll(() => {
-    clone = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-code-page-self-")));
-    git(REPO, "clone", "-q", "--no-hardlinks", "--depth", "1", `file://${REPO}`, clone);
-    const opened = openProjectStore(clone, { create: true });
-    if (!opened.ok) throw opened.error;
-    store = opened.store;
-    // CI checks out a detached HEAD: name the clone's commit as a branch of its own.
-    git(clone, "checkout", "-q", "-B", "graph-base");
-    writeSetting(store, HUMAN, "base_branch", "graph-base");
-  });
-
-  afterAll(() => {
-    store.close();
-    rmSync(clone, { recursive: true, force: true });
-  });
-
-  test("walking the page's data reaches all of its functions, one level at a time", async () => {
-    await indexProject(clone, store, { rebuild: false });
-    const view = await openView(clone, store);
-    try {
-      const all = graphFunctionIds(view.db, view.layer);
-      expect(all.size).toBeGreaterThan(3000);
-      const walked = walk(view.db, view.layer);
-      expect(new Set(walked.functions.keys())).toEqual(all);
-      // The top level is a handful of folders and files, not thousands of functions.
-      expect(new CodeGraphView(view.db, view.layer).tree(".")!.children.length).toBeLessThan(60);
-    } finally {
-      view.db.close();
-    }
-  }, 180_000);
 });

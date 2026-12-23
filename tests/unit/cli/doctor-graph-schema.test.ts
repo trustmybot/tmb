@@ -5,16 +5,28 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { runChecks } from "../../../src/cli/commands/doctor/index.ts";
-import { GRAPH_SCHEMA_VERSION, graphDbPath } from "../../../src/engine/graph/index.ts";
-import { env, of, project, setUpEachTest } from "./doctor-fixtures.ts";
+import { env, of, record, setUpEachTest } from "./doctor-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
 setUpEachTest();
 
+/** The schema version of the graph file at `file`. */
+function schemaOf(file: string): number {
+  const db = new Database(file, { readonly: true });
+  try {
+    return (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
+  } finally {
+    db.close();
+  }
+}
+
+/** The schema version this tmb writes: the healthy project's graph was just made at it. */
+const currentSchema = () => schemaOf(record.graphFile());
+
 /** Rewrites the project's graph file in place: runs `statements`, then sets its schema version. */
 function rewriteGraph(version: number, statements: string[] = []): void {
-  const db = new Database(graphDbPath(project));
+  const db = new Database(record.graphFile());
   try {
     for (const statement of statements) db.run(statement);
     db.run(`PRAGMA user_version = ${version}`);
@@ -26,7 +38,7 @@ function rewriteGraph(version: number, statements: string[] = []): void {
 describe("the code graph check and the graph file's schema version", () => {
   test("a graph one schema version behind, without the newest columns: built by an older indexer, fixed by `tmb index`", () => {
     // Schema 28 added the symbols' columns makes_objects and constructs; a schema-27 graph lacks both.
-    rewriteGraph(GRAPH_SCHEMA_VERSION - 1, ["ALTER TABLE symbols DROP COLUMN makes_objects", "ALTER TABLE symbols DROP COLUMN constructs"]);
+    rewriteGraph(currentSchema() - 1, ["ALTER TABLE symbols DROP COLUMN makes_objects", "ALTER TABLE symbols DROP COLUMN constructs"]);
     const [finding] = of(runChecks(env()), "code graph");
     expect(finding!.status).toBe("warn");
     expect(finding!.summary).toBe("the code graph: built by an older indexer");
@@ -34,21 +46,18 @@ describe("the code graph check and the graph file's schema version", () => {
   });
 
   test("a graph doctor reads leaves its schema version as it was: doctor never migrates it", () => {
-    rewriteGraph(GRAPH_SCHEMA_VERSION - 1);
+    const older = currentSchema() - 1;
+    rewriteGraph(older);
     runChecks(env());
-    const db = new Database(graphDbPath(project), { readonly: true });
-    try {
-      expect((db.query("PRAGMA user_version").get() as { user_version: number }).user_version).toBe(GRAPH_SCHEMA_VERSION - 1);
-    } finally {
-      db.close();
-    }
+    expect(schemaOf(record.graphFile())).toBe(older);
   });
 
   test("a graph a newer tmb made: a warning that says so, not a crash", () => {
-    rewriteGraph(GRAPH_SCHEMA_VERSION + 1);
+    const newer = currentSchema() + 1;
+    rewriteGraph(newer);
     const [finding] = of(runChecks(env()), "code graph");
     expect(finding!.status).toBe("warn");
     // The same line and fix as the lookups refuse with.
-    expect(finding!.summary).toStartWith(`The code graph of this project cannot be built: the code graph at ${graphDbPath(project)} was made by a newer tmb (schema ${GRAPH_SCHEMA_VERSION + 1}). To fix it, run \`tmb update\`.`);
+    expect(finding!.summary).toStartWith(`The code graph of this project cannot be built: the code graph at ${record.graphFile()} was made by a newer tmb (schema ${newer}). To fix it, run \`tmb update\`.`);
   });
 });

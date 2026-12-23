@@ -647,3 +647,16 @@ describe("which way the branching strategy was chosen", () => {
     expect(noBranchingStrategy()).toBe("no branching strategy is set; the planner applies the preset branching_strategy_scan recommends with settings_set, or set branching_strategy in .tmb/config.toml");
   });
 });
+
+describe("the tmb_files setting", () => {
+  test("a wrong value is refused as pr_merger's is, and the right ones are kept", () => {
+    expect(() => validateSetting("tmb_files", "public")).toThrow(new SettingError('tmb_files must be private or shared, got "public"'));
+    expect(validateSetting("tmb_files", "shared")).toBe("shared");
+    expect(validateSetting("tmb_files", "private")).toBe("private");
+  });
+
+  test("config.toml shows the key with its two values above it", () => {
+    writeSetting(store, HUMAN, "tmb_files", "shared");
+    expect(readFileSync(path.join(dir, "config.toml"), "utf8")).toContain('# private | shared\ntmb_files = "shared"');
+  });
+});

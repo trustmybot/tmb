@@ -1,13 +1,11 @@
 // trustmybot/tmb#257: doctor says whether tmb is being used and its record is whole: work that went around it and runs and sessions with a measure missing. Each is broken once here and found.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
-import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
-import { sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
-import { workAroundCheck } from "../../../src/cli/commands/doctor/use.ts";
+import { runChecks, sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
 import { costCheck } from "../../../src/cli/commands/doctor/whole-record-checks.ts";
 import type { RunEnd } from "../../../src/engine/record/index.ts";
-import { PLUGIN_IMPORT, readSettings, writeSetting } from "../../../src/engine/index.ts";
-import { COMMAND, commit, env, git, HUMAN, LATER, PLANNER, repo, root, setUpEachTest, withStore } from "./doctor-use-fixtures.ts";
+import { COMMAND, commit, env, git, HUMAN, LATER, newRecord, PLANNER, repo, setUpEachTest, withStore } from "./doctor-use-fixtures.ts";
+import { testHost } from "./doctor-host.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -16,18 +14,19 @@ setUpEachTest();
 describe("work that went around tmb", () => {
   let project: string;
   beforeEach(() => {
-    project = path.join(root, "app");
+    project = newRecord({ base_branch: "main" }).dir;
     repo(project, "main", "https://github.com/acme/app.git");
     withStore(project, (store) => {
-      writeSetting(store, HUMAN, "base_branch", "main");
       const issue = store.createIssue(HUMAN, { title: "An issue" });
       const task = store.appendTask(PLANNER, { issueId: issue, title: "A task" });
       store.updateTask(PLANNER, task, { prUrl: "https://github.com/acme/app/pull/5" });
     });
   });
 
+  const workAround = (overrides: Parameters<typeof env>[1] = {}) => runChecks(env(project, overrides)).find((finding) => finding.check === "work around tmb")!;
+
   test("nothing on the base branch since the record was made: fine", () => {
-    const finding = withStore(project, (store) => workAroundCheck(env(project), project, store, readSettings(store)));
+    const finding = workAround();
     expect(finding.status).toBe("ok");
     expect(finding.summary).toContain("git alone: gh is not signed in");
   });
@@ -54,20 +53,18 @@ describe("work that went around tmb", () => {
     });
     const asked: string[] = [];
     const merged = (dir: string, since: string) => (asked.push(`${dir} ${since}`), { numbers: [5, 9, 11] });
-    const finding = withStore(project, (store) => workAroundCheck(env(project, { mergedPulls: merged }), project, store, readSettings(store)));
+    const finding = workAround({ mergedPulls: merged });
     const today = new Date().toISOString().slice(0, 10);
     expect(finding.status).toBe("warn");
     expect(finding.summary).toBe(`2 of 5 commits on base branches (40%) and 2 pull requests merged since the record was made (${today}) went around the record, with no task; the newest commit is from ${LATER.slice(0, 10)}`);
-    expect(finding.details).toEqual(["app: 2 of 5 commits on main, 2 pull requests merged"]);
+    expect(finding.details).toEqual([`${path.basename(project)}: 2 of 5 commits on main, 2 pull requests merged`]);
     expect(finding.fix!.say).toContain("a push typed by hand is still allowed");
     expect(asked).toHaveLength(1);
   });
 
   test("with no GitHub to ask, git alone counts, and says so", () => {
     commit(project, "by hand", LATER);
-    const finding = withStore(project, (store) =>
-      workAroundCheck(env(project, { mergedPulls: () => ({ why: "GitHub could not be asked: no network" }) }), project, store, readSettings(store)),
-    );
+    const finding = workAround({ mergedPulls: () => ({ why: "GitHub could not be asked: no network" }) });
     expect(finding.status).toBe("warn");
     expect(finding.summary).toStartWith("1 of 1 commit on base branches (100%) since the record was made");
     expect(finding.summary).toEndWith("(git alone: GitHub could not be asked: no network)");
@@ -75,7 +72,7 @@ describe("work that went around tmb", () => {
 
   test("the planner's session start carries one line, and does not ask GitHub", () => {
     commit(project, "by hand", LATER);
-    claudeCode.setup(project, COMMAND);
+    testHost().setup(project, COMMAND);
     let asked = 0;
     const line = sessionStartLine(env(project, { mergedPulls: () => (asked++, { numbers: [] }) }));
     expect(line).toMatch(/^\d+ things? needs? a look: `tmb doctor`$/);
@@ -90,7 +87,7 @@ describe("runs and sessions with a measure missing", () => {
   const USAGE = { usageSource: "transcript" } as const;
   let project: string;
   beforeEach(() => {
-    project = path.join(root, "app");
+    project = newRecord().dir;
     repo(project);
   });
 
@@ -136,7 +133,7 @@ describe("runs and sessions with a measure missing", () => {
     endedRun(31);
     endedRun(90);
     expect(check()).toMatchObject({ status: "ok", details: ["before the last 30 days: 2 runs and 0 sessions with a measure missing"] });
-    withStore(project, (store) => store.recordImport(HUMAN, { source: PLUGIN_IMPORT, detail: {} }));
+    withStore(project, (store) => store.recordImport(HUMAN, { source: "plugin", detail: {} }));
     endedRun(29);
     const finding = check();
     expect(finding.status).toBe("warn");
