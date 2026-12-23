@@ -202,6 +202,12 @@ describe("the Issues page in a browser", () => {
     expect(step("loaded").headers.map((h) => h.text)).toEqual(["Priority", "State", "Title", "Remote", "Milestone", "Type", "Labels", "Assignees", "Tasks", "Opened", "Updated"]);
   });
 
+  // At a 1512 px window the card is 88rem wide, which the columns fit only without these three.
+  test("a card of a 14-inch laptop leaves out Milestone, Type and Updated, so the table fits it", () => {
+    const hidden = step("loaded").headers.filter((h) => h.hiddenBelow !== null && parseInt(h.hiddenBelow) > 88);
+    expect(hidden.map((h) => [h.text, h.hiddenBelow])).toEqual([["Milestone", "96rem"], ["Type", "96rem"], ["Updated", "120rem"]]);
+  });
+
   const REMOTE_ROWS: Row[] = [
     { id: "a", title: "Nine", state: "open", remote_url: "https://github.com/o/shop/issues/9", opened_at: "2026-01-01T00:00:00Z" },
     { id: "b", title: "Local", state: "open", remote_url: null, opened_at: "2026-01-02T00:00:00Z" },

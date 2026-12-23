@@ -295,6 +295,7 @@ describe("the Runs & Gates page", () => {
   test("filters by kind, role, outcome and host, alone and combined", () => {
     expect(fields.map((f) => f.key)).toEqual(["kind", "role", "outcome", "ended_as", "vendor", "family", "model", "effort", "host"]);
     expect(filtered({ kind: ["check"] })).toEqual(["check:1"]);
+    expect(filtered({ kind: ["run", "check"] })).toEqual(["run:1", "run:2", "run:3", "check:1"]);
     expect(filtered({ role: ["reviewer"] })).toEqual(["run:2"]);
     expect(filtered({ outcome: ["running"] })).toEqual(["run:2"]);
     expect(filtered({ host: ["claude-code"] })).toEqual(["run:1", "run:3", "check:1"]);
@@ -317,13 +318,26 @@ describe("the Runs & Gates page", () => {
     const headers = (view: ListView) => view.headers.map((h) => h.text);
 
     test("checks and remote checks hide what they can never fill, and a kind that fills it brings it back", async () => {
-      const [loaded, checks, remote, runs] = await show("#/runs", [{ menu: "kind", item: "Check" }, { menu: "kind", item: "Remote check" }, { menu: "kind", item: "Agent run" }]);
+      const [loaded, checks, both, remote, runs] = await show("#/runs", [{ menu: "kind", item: "Check" }, { menu: "kind", item: "Remote check" }, { menu: "kind", item: "Check" }, { menu: "kind", item: "Agent run" }]);
       expect(headers(loaded!)).toEqual(EVERY_COLUMN);
       expect(headers(checks!)).toEqual(CHECK_COLUMNS);
+      expect(headers(both!)).toEqual(CHECK_COLUMNS);
       expect(headers(remote!)).toEqual(["Kind", "Outcome", "Task", "Started"]);
       expect(headers(runs!)).toEqual(EVERY_COLUMN);
       expect(headers((await show("#/runs?kind=check&kind=remote_check"))[0]!)).toEqual(CHECK_COLUMNS);
       expect(headers((await show("#/runs?kind=check&kind=run"))[0]!)).toEqual(EVERY_COLUMN);
+    });
+
+    test("several kinds are chosen from the menu, each with a check mark and a chip that removes it alone, and none chosen shows every kind", async () => {
+      const [loaded, , both, one, none] = await show("#/runs", [{ menu: "kind", item: "Check" }, { menu: "kind", item: "Remote check" }, { removeChip: 0 }, { removeChip: 0 }]);
+      const marks = (view: ListView) => view.menus["kind"]!.items.map((i) => [i.name, i.role, i.checked, i.checkShown]);
+      expect(both!.hash).toBe("#/runs?kind=check&kind=remote_check");
+      expect(marks(both!)).toEqual([["Agent run", "menuitemcheckbox", "false", false], ["Check", "menuitemcheckbox", "true", true], ["Remote check", "menuitemcheckbox", "true", true]]);
+      expect(both!.chips).toEqual(["Kind: Check|Remove filter Kind: Check", "Kind: Remote check|Remove filter Kind: Remote check"]);
+      expect(new Set(cell(both!, "Kind"))).toEqual(new Set(["Check", "Remote check"]));
+      expect(one!.hash).toBe("#/runs?kind=remote_check");
+      expect(none!.hash).toBe("#/runs");
+      expect(none!.rows).toEqual(loaded!.rows);
     });
 
     test("the rows never decide them: an empty search or an empty list keeps the columns of its kinds", async () => {
@@ -340,7 +354,7 @@ describe("the Runs & Gates page", () => {
     });
 
     test("the Model menu is off, with the reason as its tooltip, only while no kind shown has a model", async () => {
-      const [loaded, checks, pressed, remote] = await show("#/runs", [{ menu: "kind", item: "Check" }, { modelMenu: true }, { menu: "kind", item: "Remote check" }]);
+      const [loaded, checks, pressed, , remote] = await show("#/runs", [{ menu: "kind", item: "Check" }, { modelMenu: true }, { menu: "kind", item: "Remote check" }, { menu: "kind", item: "Check" }]);
       expect(loaded!.modelMenu).toEqual({ text: "Model: All models", disabled: null, tooltip: null, open: "false" });
       expect(checks!.modelMenu).toMatchObject({ disabled: "true", tooltip: "Check runs have no model" });
       expect(pressed!.modelMenu!.open).toBe("false");

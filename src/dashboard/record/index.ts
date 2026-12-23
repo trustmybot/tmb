@@ -51,6 +51,7 @@ export {
   type InsightFilters,
   type InsightRange,
   type InsightScope,
+  parseChosen,
   parseFilters,
   parseGranularity,
   parsePeriod,

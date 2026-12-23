@@ -279,6 +279,8 @@ SELECT r.id, r.task_id, t.title AS task_title, COALESCE(r.feature_id, t.feature_
   r.created_by, r.created_at${RUN_FROM}`;
 /** A run is in its task's repo, else in the repo of the task its review judged, else in its feature branch's. */
 const RUN_IN_REPO = `COALESCE(t.repo_id, vt.repo_id, f.repo_id) = ${CHOSEN_ID}`;
+/** A run on one of a JSON list's hosts, null for no host: its own, else its creator's, as Runs & Gates lists it. */
+const RUN_ON_HOSTS = "EXISTS (SELECT 1 FROM json_each(?) WHERE value IS NULLIF(COALESCE(r.host, json_extract(r.created_by, '$.host')), ''))";
 /** The runs of the chosen repo, for a row that names its run. */
 const RUNS_IN_REPO = `(SELECT r.id${RUN_FROM} WHERE ${RUN_IN_REPO})`;
 
@@ -1127,11 +1129,15 @@ export class RecordQueries {
   /**
    * One row per day a run started on, newest first, the day read at `tzOffset` minutes east of UTC:
    * its runs, those with no cost, its tokens per model, and the summed duration of those that ended.
+   * Filtered: only the runs the filters keep, on one of `hosts` when it names any, null for no host.
    */
-  dayMeasures(tzOffset: number, limit: number, repo?: string): Row[] {
+  dayMeasures(tzOffset: number, limit: number, repo?: string, filters: InsightFilters = NO_FILTERS, hosts: ReadonlyArray<string | null> = []): Row[] {
     type Day = { day: string; runs: number; unmeasured: number; tokens: TokensPerModel; duration_ms: number };
     const days = new Map<string, Day>();
-    for (const run of this.allIn(repo, `SELECT r.started_at, r.ended_at, r.cost${RUN_FROM}`, RUN_IN_REPO, [], "")) {
+    const kept = this.keptRuns(filters);
+    const conditions = [...kept.conditions, ...(hosts.length === 0 ? [] : [RUN_ON_HOSTS])];
+    const params = [...kept.params, ...(hosts.length === 0 ? [] : [JSON.stringify(hosts)])];
+    for (const run of this.allIn(repo, `SELECT r.started_at, r.ended_at, r.cost${RUN_FROM}`, RUN_IN_REPO, conditions, "", ...params)) {
       const day = dayAt(String(run.started_at), tzOffset);
       if (day === null) continue;
       let held = days.get(day);

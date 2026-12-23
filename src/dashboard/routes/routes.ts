@@ -5,7 +5,7 @@ import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, t
 import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { BASELINE_PARAMS, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, parseBaselinePeriod, parseFilters, parseGranularity, parsePeriod, type Period, PeriodError, type RecordQueries, TZ_OFFSET_MAX } from "../record/index.ts";
+import { BASELINE_PARAMS, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, parseBaselinePeriod, parseChosen, parseFilters, parseGranularity, parsePeriod, type Period, PeriodError, type RecordQueries, TZ_OFFSET_MAX } from "../record/index.ts";
 import { issueOptions } from "./issue-options.ts";
 import { labelsInForce, saveLabels } from "./labels.ts";
 import { saveTheme, themeInForce } from "./theme.ts";
@@ -22,6 +22,9 @@ function tzOffsetOf(req: Request): number {
   }
   return offset;
 }
+
+/** The hosts the request keeps runs of, each named by its own `host` parameter; none keeps every host. */
+const hostsOf = (req: Request): Array<string | null> => parseChosen(new URL(req.url).searchParams.getAll("host"));
 
 /** What the New issue form sends to issue_create. */
 const NEW_ISSUE_FIELDS = ["title", "body", "form", "fields", "repo", "milestone", "priority", "type", "labels"];
@@ -99,7 +102,7 @@ export class DashboardRoutes {
       "/api/needs-attention": this.read((req) => q.needsAttention(this.context.projectDir, this.repoOf(req))),
       "/api/live-activity": this.read((req) => q.liveActivity(this.repoOf(req))),
       "/api/run-measures/sessions": this.read((req) => q.sessionMeasures(limit(req), this.repoOf(req), this.filtersOf(req))),
-      "/api/run-measures/days": this.read((req) => q.dayMeasures(tzOffsetOf(req), limit(req), this.repoOf(req))),
+      "/api/run-measures/days": this.read((req) => q.dayMeasures(tzOffsetOf(req), limit(req), this.repoOf(req), this.filtersOf(req), hostsOf(req))),
       "/api/insights/tokens": this.read((req) => q.insightTokens(this.insightScopeOf(req))),
       "/api/insights/time": this.read((req) => q.insightTime(this.insightScopeOf(req))),
       "/api/insights/quality": this.read((req) => q.insightQuality(this.insightScopeOf(req))),

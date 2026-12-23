@@ -453,9 +453,12 @@ export const NO_FILTERS: InsightFilters = { role: [], vendor: [], family: [], mo
 /** Whether any dimension has a value chosen. */
 export const hasFilters = (filters: InsightFilters): boolean => INSIGHT_DIMENSIONS.some((d) => filters[d].length > 0);
 
+/** The values one repeated parameter names, null for FILTER_NONE. */
+export const parseChosen = (values: readonly string[]): Array<string | null> => [...new Set(values.filter((v) => v !== ""))].map((v) => (v === FILTER_NONE ? null : v));
+
 /** The filters the parameters name: each dimension's values, repeated, FILTER_NONE for none. */
 export function parseFilters(valuesOf: (name: InsightDimension) => readonly string[]): InsightFilters {
-  const chosen = (name: InsightDimension) => [...new Set(valuesOf(name).filter((v) => v !== ""))].map((v) => (v === FILTER_NONE ? null : v));
+  const chosen = (name: InsightDimension) => parseChosen(valuesOf(name));
   return { role: chosen("role"), vendor: chosen("vendor"), family: chosen("family"), model: chosen("model"), effort: chosen("effort") };
 }
 

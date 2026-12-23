@@ -13,8 +13,8 @@ export interface FilterField {
   label: string;
   icon: Icon;
   values: (row: Row) => string[];
-  /** A row holds several values, such as labels: the menu takes several, and a row must hold every one chosen. */
-  multi?: boolean;
+  /** The menu takes several values. `true`: a row holds several, such as labels, and must hold every one chosen. `'any'`: a row holds one, such as its kind, and any one chosen keeps it. */
+  multi?: boolean | 'any';
   name?: (value: string) => string;
   /** Offers the rows that hold no value under this name, such as "No milestone". */
   noneLabel?: string;
@@ -127,7 +127,7 @@ function holds(row: Row, field: ListField, chosen: readonly string[]): boolean {
   if (field.filteredByRead) return true;
   const values = field.values(row);
   const has = (v: string) => (v === NO_VALUE ? values.length === 0 : values.includes(v));
-  return field.multi ? chosen.every(has) : chosen.some(has);
+  return field.multi === true ? chosen.every(has) : chosen.some(has);
 }
 
 /** The rows that hold what is chosen in every field, but `except`. */

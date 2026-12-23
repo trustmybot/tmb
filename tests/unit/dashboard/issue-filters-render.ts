@@ -18,7 +18,7 @@ export type IssueListView = {
   clearFilters: boolean;
   selects: number;
   sortWords: boolean;
-  headers: Array<{ text: string; tooltip: string | null; ariaSort: string | null; button: boolean }>;
+  headers: Array<{ text: string; hiddenBelow: string | null; tooltip: string | null; ariaSort: string | null; button: boolean }>;
   menus: Record<string, { trigger: string; items: Array<{ name: string; role: string | null; checked: string | null; checkShown: boolean }> }>;
   empty: string | null;
   emptyDescription: string | null;
@@ -85,7 +85,7 @@ async function main(): Promise<void> {
     clearFilters: all(bar(), "a").some((a) => a.textContent === "Clear filters"),
     selects: all(bar(), "select").length,
     sortWords: /\bSort\b/.test(bar().textContent ?? ""),
-    headers: all(root, "th").map((th) => ({ text: th.textContent ?? "", tooltip: th.querySelector("button")?.getAttribute("title") ?? null, ariaSort: th.getAttribute("aria-sort"), button: th.querySelector("button") !== null })),
+    headers: all(root, "th").map((th) => ({ text: th.textContent ?? "", hiddenBelow: /@max-\[(\w+)\]:hidden/.exec(th.getAttribute("class") ?? "")?.[1] ?? null, tooltip: th.querySelector("button")?.getAttribute("title") ?? null, ariaSort: th.getAttribute("aria-sort"), button: th.querySelector("button") !== null })),
     menus: Object.fromEntries(
       all(root, "[data-filter-menu]").map((m) => [
         m.getAttribute("data-filter-menu")!,
