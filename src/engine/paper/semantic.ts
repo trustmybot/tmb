@@ -101,9 +101,11 @@ export function evaluateClaims(structure: StructuralResult, dataFiles: DataFiles
     const checked = checkNumbers(sentence.text, sentence.line, claims, operands, binding);
     numbers.push(...checked.matches);
     for (const match of checked.matches) {
+      const decimals = valueDecimals(match);
       for (const claim of claims) {
-        if (!match.operands.some((operand) => claim.predicate.operands.includes(operand))) continue;
-        const decimals = valueDecimals(match);
+        const stated = match.operands.filter((operand) => claim.predicate.operands.includes(operand));
+        // "1 round" rounds 0.62 and 0.93 alike, but a whole number is not how the sentence writes a fraction.
+        if (stated.length === 0 || (decimals === 0 && stated.some((id) => isFraction(operands.get(id)!.value)))) continue;
         equalsPrecision.set(claim.id, Math.min(equalsPrecision.get(claim.id) ?? decimals, decimals));
       }
     }
@@ -111,7 +113,7 @@ export function evaluateClaims(structure: StructuralResult, dataFiles: DataFiles
       const detail = `the sentence writes ${mismatch.text} next to "${mismatch.label}", but ${mismatch.operand} is ${mismatch.value}, written ${asWritten(mismatch.value, mismatch)} at that precision`;
       wrong(mismatch, detail, sentence.line);
     }
-    for (const mismatch of checkDates(sentence.text, claims, operands)) {
+    for (const mismatch of checkDates(sentence.text, claims, operands, binding)) {
       const detail = `the sentence writes ${mismatch.text} next to "${mismatch.label}", but ${mismatch.operand} is ${mismatch.value}, written ${mismatch.asWritten} at that precision`;
       wrong(mismatch, detail, sentence.line);
     }
@@ -213,6 +215,9 @@ export function evaluateClaims(structure: StructuralResult, dataFiles: DataFiles
     findings: defects.all().map(findingOf),
   };
 }
+
+/** A number strictly between -1 and 1 that is not zero: a proportion or a rate, written with decimals or as a percentage. */
+const isFraction = (value: Operand["value"]): boolean => typeof value === "number" && value !== 0 && Math.abs(value) < 1;
 
 const alternatives = (ops: readonly string[]): string => (ops.length === 1 ? ops[0]! : `${ops.slice(0, -1).join(", ")} or ${ops[ops.length - 1]}`);
 

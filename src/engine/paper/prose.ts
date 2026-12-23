@@ -253,10 +253,18 @@ function clauseLabel(number: InlineNumber, text: string, numbers: readonly Inlin
  */
 export type BindingClause = { start: number; end: number; claims: readonly SentenceClaim[] | null; unchecked: ReadonlySet<string> };
 
+const clauseAt = (clauses: readonly BindingClause[], at: number) => clauses.find((held) => held.start <= at && at < held.end);
+
+/** Whether the number or date written at `at` is in its clause's unchecked lists, so it states no operand. */
+export function isUnchecked(clauses: readonly BindingClause[], at: number, text: string): boolean {
+  return clauseAt(clauses, at)?.unchecked.has(text) === true;
+}
+
 /**
  * Each number of the sentence with the operands it states, each labelled number that misstates its
  * operand, and each number bound to none of its clause's claims: neither a labelled operand of theirs at
  * the precision written nor in their unchecked lists. A misstated number is not reported unbound too.
+ * A number in its clause's unchecked lists is left out of all three, though it still takes part in placing labels.
  */
 export function checkNumbers(
   text: string,
@@ -278,6 +286,7 @@ export function checkNumbers(
   const unbound: UnboundNumber[] = [];
   const labels = numberLabels(text, numbers, spans);
   for (const number of numbers) {
+    if (isUnchecked(clauses, number.offset, number.text)) continue;
     const stated = [...own.entries()].filter(([, operand]) => typeof operand.value === "number" && agreesAtWrittenPrecision(number, operand.value)).map(([id]) => id);
     matches.push({ line, text: number.text, format: number.format, operands: stated.sort() });
     const labelled = labels.get(number);
@@ -287,8 +296,8 @@ export function checkNumbers(
       mismatches.push({ text: number.text, format: number.format, operand: labelled.operand, label: labelled.label, value, claims: concerned });
       continue;
     }
-    const clause = clauses.find((held) => held.start <= number.offset && number.offset < held.end);
-    if (!clause?.claims || clause.unchecked.has(number.text)) continue;
+    const clause = clauseAt(clauses, number.offset);
+    if (!clause?.claims) continue;
     const bound = clause.claims.some((claim) => claim.predicate.operands.some((id) => stated.includes(id) && isLabelled(own.get(id)!)));
     if (!bound) unbound.push({ text: number.text, claims: clause.claims.map((claim) => claim.id) });
   }

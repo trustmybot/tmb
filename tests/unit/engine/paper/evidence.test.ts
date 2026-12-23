@@ -181,3 +181,7 @@ describe("dates and count_distinct", () => {
     expect(resolveEvidence([{ id: "e", query: { file: "data/log.csv", where: {}, column: "on", aggregate: "value" } }], notADay)[0]).toMatchObject({ resolved: false, reason: expect.stringContaining("is not a number or an ISO date") });
   });
 });
+
+test("a byte order mark at the start of a CSV file is not part of its first column's name", () => {
+  expect(readCsv("\uFEFFmodel,rate\nopus,0.5\n")).toEqual({ ok: true, table: { header: ["model", "rate"], rows: [["opus", "0.5"]] } });
+});

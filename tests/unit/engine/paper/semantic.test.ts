@@ -363,7 +363,6 @@ describe("numbers against the data", () => {
     expect(evaluation.findings).toEqual([]);
     expect(evaluation.numbers).toEqual([
       { line: 3, text: ".71", format: "apa_decimal", operands: ["opus"] },
-      { line: 3, text: "120", format: "integer", operands: [] },
       { line: 3, text: "71.3%", format: "percentage", operands: ["opus"] },
       { line: 3, text: "74%", format: "percentage", operands: ["haiku"] },
     ]);
@@ -971,4 +970,77 @@ describe("a written number that is not its operand's value", () => {
     expect(evaluation.findings.map((finding) => finding.type).sort()).toEqual(["unbound_number", "word_operator_mismatch"]);
     expect(evaluation.propagation[0]).toMatchObject({ accepted: true, wrongNumbers: [] });
   });
+});
+
+describe("a number listed in unchecked states no operand", () => {
+  const seeds = [{ text: "3", reason: "the number of seeds, a design choice" }];
+  const lower = predicate("less_than", ["opus", "haiku"]);
+  const text = "Opus ran 3 seeds and is lower than Haiku.";
+
+  test("its true, confirmed sentence is accepted, and without the entry it is number_mismatch", () => {
+    const listed = evaluate([{ id: "low", text, fields: { ...lower, unchecked: seeds } }]);
+    expect(listed.findings).toEqual([]);
+    expect(listed.numbers).toEqual([]);
+    expect(listed.propagation[0]).toMatchObject({ verdict: "supported", accepted: true, wrongNumbers: [] });
+
+    const unlisted = evaluate([{ id: "low", text, fields: lower }]);
+    expect(findingsOf(unlisted)).toEqual([{ type: "number_mismatch", subject: "3 for opus", sites: [3] }]);
+    expect(unlisted.propagation[0]).toMatchObject({ accepted: false });
+  });
+
+  test("a wrong number for a labelled operand that is not listed still denies acceptance, and the listed one keeps its label", () => {
+    const evaluation = evaluate([{ id: "low", text: "Opus ran 3 seeds and Haiku reached .68.", fields: { ...lower, unchecked: seeds } }]);
+    expect(findingsOf(evaluation)).toEqual([{ type: "number_mismatch", subject: ".68 for haiku", sites: [3] }]);
+    expect(evaluation.propagation[0]).toMatchObject({ accepted: false });
+  });
+
+  test("it is honoured when another claim of its clause cannot be read", () => {
+    const evaluation = evaluate([
+      { id: "low", text: "Opus ran 3 seeds and is lower than Haiku. <!-- claim: broken -->", fields: { ...lower, unchecked: seeds } },
+      { id: "broken", text: "It holds.", fields: predicate("about", ["opus"]) },
+    ]);
+    expect(findingsOf(evaluation)).toEqual([{ type: "invalid_predicate", subject: "broken", sites: [] }]);
+  });
+
+  test("it sets no equality precision", () => {
+    const fields = { ...predicate("equals", ["opus", "haiku"]), unchecked: [{ text: "0.7", reason: "the target set before the runs" }] };
+    const evaluation = evaluate([{ id: "same", text: "Against the 0.7 target, Opus and Haiku were equal.", fields }]);
+    expect(evaluation.numbers).toEqual([]);
+    expect(verdictOf(evaluation, "same")).toMatchObject({ verdict: "refuted", reasons: ["opus = 0.7134 and haiku = 0.74 are not equal exactly"] });
+  });
+
+  test("a written date listed there is not checked, and one not listed still is", () => {
+    const data = new Map([["data/log.csv", "event,on\nrule,2026-03-04\nscore,2026-03-05\n"]]);
+    const dated = (id: string, label: string) => ({ id, label, query: { file: "data/log.csv", where: { event: id }, column: "on", aggregate: "value" } });
+    const fields = { ...predicate("before", ["rule", "score"]), unchecked: [{ text: "2026-03-02", reason: "the day of the draft" }] };
+    const run = (date: string) => evaluate([{ id: "fixed", text: `The rule of ${date} came before the score.`, fields }], { evidence: [dated("rule", "The rule"), dated("score", "the score")] }, data);
+    expect(run("2026-03-02").findings).toEqual([]);
+    expect(findingsOf(run("2026-03-01"))).toEqual([{ type: "number_mismatch", subject: "2026-03-01 for rule", sites: [3] }]);
+  });
+});
+
+describe("the precision a sentence writes an equals to", () => {
+  const data = new Map([["data/runs.csv", "model,recall,score\nAlpha,0.62,86.9\nBeta,0.93,87.2\n"]]);
+  const held = (column: string) => ["Alpha", "Beta"].map((model) => ({ id: model.toLowerCase(), label: model, query: { file: "data/runs.csv", where: { model }, column, aggregate: "value" } }));
+  const run = (text: string, column: string) => evaluate([{ id: "same", text, fields: predicate("equals", ["alpha", "beta"]) }], { evidence: held(column) }, data);
+
+  test("a whole number written for fractions sets none, so they are compared exactly", () => {
+    expect(verdictOf(run("Alpha and Beta reach the same recall in 1 round.", "recall"), "same")).toMatchObject({ verdict: "refuted", reasons: ["alpha = 0.62 and beta = 0.93 are not equal exactly"] });
+  });
+
+  test("a whole number written for values beyond 1 still sets it", () => {
+    expect(verdictOf(run("Alpha and Beta both reach 87.", "score"), "same")).toMatchObject({ verdict: "supported", reasons: ["alpha = 86.9 and beta = 87.2 are equal at 0 decimal places"] });
+  });
+
+  test("a whole percentage written for fractions still sets it", () => {
+    const close = new Map([["data/runs.csv", "model,recall\nAlpha,0.868\nBeta,0.872\n"]]);
+    const evaluation = evaluate([{ id: "same", text: "Alpha and Beta both reach 87%.", fields: predicate("equals", ["alpha", "beta"]) }], { evidence: held("recall") }, close);
+    expect(verdictOf(evaluation, "same")).toMatchObject({ verdict: "supported", reasons: ["alpha = 0.868 and beta = 0.872 are equal at 2 decimal places"] });
+  });
+});
+
+test("a predicate op that only the object prototype holds is an invalid_predicate", () => {
+  const evaluation = evaluate([{ id: "a", fields: predicate("constructor", ["opus", "haiku"]) }]);
+  expect(findingsOf(evaluation)).toEqual([{ type: "invalid_predicate", subject: "a", sites: [] }]);
+  expect(verdictOf(evaluation, "a")).toMatchObject({ verdict: "untested" });
 });

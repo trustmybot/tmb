@@ -21,7 +21,7 @@ A predicate is an operator over evidence ids:
 
 | `op` | Operands | Holds when |
 |---|---|---|
-| `equals` | Two | They are equal, at the precision the sentence writes them to; optional `tolerance`. Two dates: the same instant, or within `tolerance` whole days |
+| `equals` | Two | They are equal, at the precision the sentence writes them to (a whole number written for a fraction between -1 and 1 sets no precision); optional `tolerance`. Two dates: the same instant, or within `tolerance` whole days |
 | `less_than`, `greater_than` | Two | The first is below, or above, the second |
 | `lowest_of`, `highest_of` | Two or more, the subject first; optional `ties` and `over` | The subject is strictly below, or above, every other; with `ties` `allow`, equal counts too (`fail`, the default, refuses it) |
 | `within` | One, with `lower` and `upper` | The value lies between the bounds |

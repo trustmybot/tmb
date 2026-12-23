@@ -101,7 +101,7 @@ export function readPredicate(value: unknown, evidenceIds: ReadonlySet<string>):
   const invalid = (reason: string): PredicateRead => ({ ok: false, type: "invalid_predicate", reason });
   if (!isObject(value)) return invalid(`the predicate must be an object with op and operands, got ${JSON.stringify(value)}`);
   const { op, operands, tolerance, lower, upper, threshold, margin, reason, ties } = value;
-  if (typeof op !== "string" || !(op in OPERATORS)) return invalid(`the predicate's op must be one of ${OPERATOR_NAMES.join(", ")}, got ${JSON.stringify(op)}`);
+  if (typeof op !== "string" || !Object.hasOwn(OPERATORS, op)) return invalid(`the predicate's op must be one of ${OPERATOR_NAMES.join(", ")}, got ${JSON.stringify(op)}`);
   const operator = op as Operator;
   if (operator === "for_all") return readForAll(value, evidenceIds);
   if (!Array.isArray(operands) || !operands.every((operand) => typeof operand === "string")) return invalid(`the predicate's operands must be a list of evidence ids, got ${JSON.stringify(operands)}`);
