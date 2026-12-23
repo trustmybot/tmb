@@ -86,7 +86,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | The repo's `.git/info/exclude` keeps tmb's project folder and files out of git, and `.gitignore` is not edited | 1 (init) |
 | tmb cuts every task branch and worktree; a worker starts only on a task whose worktree is ready | 1 + 2 |
 | Feature branch cut from the fetched base branch; a task on its own branch rebased onto a moved base before its pull request | 1 |
-| Base branch brought into a feature branch before its review | 1: the verdict and the pull request are refused on a tip that lacks the base |
+| Base branch brought into a feature branch before its review | 1: the verdict and the waiver are refused on a tip that lacks the base |
 | Worktree cleanup on task close | 1 (close) |
 | No task starts until the branching strategy is set | 1 |
 | The code graph read before a task starts | 6 only |

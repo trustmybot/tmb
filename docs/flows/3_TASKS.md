@@ -42,7 +42,7 @@ flowchart LR
     H["Human: intent"] --> P["Planner: spec and design fit"]
     P --> W["Author: functionality<br/>gate: checks at close"]
     W --> R["Reviewer: the diff<br/>gate: the review"]
-    R --> G["Engine: the pull request<br/>gate: the merge"]
+    R --> G["Planner or Human: the pull request<br/>gate: the merge"]
     G --> CI["CI confirms, it does not discover"]
 ```
 
@@ -70,7 +70,7 @@ Product acceptance is the planner's (trustmybot/tmb#306, [PRINCIPLES.md](../arch
 
 ## 3.1 Task
 
-**Any change that touches code is a code task. The planner plans and judges, a worker implements, the reviewer reviews and the Human merges.** The engine does every branch, worktree, merge and push step; the author only commits ([ENGINE.md](../architecture/ENGINE.md#containment)).
+**Any change that touches code is a code task. The planner plans and judges, a worker implements, the reviewer reviews and the Human merges.** The engine cuts the branches and worktrees, fast-forward merges and pushes the backup; the author only commits ([ENGINE.md](../architecture/ENGINE.md#containment)).
 
 | Step | Owner | Method | What it guarantees and hands over |
 |---|---|---|---|
@@ -164,10 +164,10 @@ Product acceptance is the planner's (trustmybot/tmb#306, [PRINCIPLES.md](../arch
 | Gate | Rule | Every case |
 |---|---|---|
 | The review | The reviewer records a verdict on one exact commit: the feature branch's tip on a feature branch, the task's commit with one branch per task | [3_WORKFLOW.md](3_WORKFLOW.md) |
-| The merge gate | The engine opens the pull request only when a pass or a Human waiver covers that commit | [3_WORKFLOW.md](3_WORKFLOW.md#merge-gate) |
+| The merge gate | A pass or a Human waiver is recorded only on a tip the review takes, and the planner or the Human opens the pull request once one covers it | [3_WORKFLOW.md](3_WORKFLOW.md#merge-gate) |
 | The push gate | git's pre-push hook refuses a push to the base branch that brings a commit no pass or waiver covers. Every other push is a backup | [3_GIT.md](3_GIT.md#the-push-gate-at-gits-own-hook) |
 
-- **Example 1.** On a feature branch the reviewer passes the feature branch's tip. The engine opens the pull request for that commit.
+- **Example 1.** On a feature branch the reviewer passes the feature branch's tip. The planner opens the pull request for that commit, with any tool.
 - **Example 2.** With one branch per task the reviewer's verdict is on the task's own commit.
 - **Example 3.** The engine pushes a feature branch after a fast-forward merge. That is a backup, and no gate judges it.
 - **Edge case.** Someone pushes a commit that no pass or waiver covers straight to the base branch. git's pre-push hook refuses the push.
@@ -200,7 +200,7 @@ Every failure and its path, in the order a task meets them:
 | Review fail, one branch per task | The review is recorded with its blocking findings and the task reopens in the same worktree. A worker reworks it and closes again for a new review |
 | Review fail, feature branch | The planner starts one fix task per root cause on the branch, naming each blocking finding it covers; the new tip is reviewed again |
 | Two review fails since the last pass, one branch per task | The worker gate denies the start, naming the count; the gate decision is recorded (trustmybot/tmb#400). No worker starts on the task until the planner records the root cause as a decision on its issue, newer than the latest fail |
-| Base branch moved under a feature branch | The planner merges it into the branch before the review. A review or a pull request on a tip that lacks the base is refused. A conflict is settled in a task |
+| Base branch moved under a feature branch | The planner merges it into the branch before the review. A pass or a waiver on a tip that lacks the base is refused. A conflict is settled in a task |
 | Checks fail after a task branch's rebase | The rebase is undone and the task is in progress again; the worker fixes and closes again |
 | Rebased task commit whose change differs | The task stays in review: one new review of the rebased commit |
 | A push to the base branch carries a commit no pass or waiver covers | git refuses the push; the gate decision is recorded |
@@ -334,7 +334,6 @@ The other symptoms:
 | No task will start | The branching strategy is not set: the planner applies the preset it recommends, or the Human sets `branching_strategy` in `.tmb/config.toml`. Or the issue is closed |
 | The worker will not start | Its start prompt must carry the task's id line from the brief, and the task must be in progress with its worktree present. In a multi-repo workspace tmb reads the repo from the task, wherever the start comes from |
 | The reviewer's verdict is refused | No reviewer run is open, the commit is not the branch's current tip, or the task is not in review at that commit |
-| The pull request will not open | No pass or waiver covers the tip or the commit. The Human waives with `tmb feature waive` or `tmb task waive` |
 | The push is denied | It goes to the base branch and carries a commit no pass or waiver covers, or the record cannot be read. The hook's message names the cause |
 | The push gate is off | Another tool owns the pre-push hook: `tmb doctor --fix` or `tmb init --add-push-gate` |
 | A branch stays approved after a local merge | The base branch changed the same lines again; abandon it with a reason that says where the work went |

@@ -19,6 +19,7 @@ import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
 import { hasOrigin, isAncestor } from "./fold.ts";
 import { markReviewed } from "./marks.ts";
 import { docReviewOf, featureBriefOf, openReviewWorktree, reviewRangeOf, takesReview, removeReviewWorktree, requireTipHoldsBase, reviewLine, reviewWorktreePath } from "./review-brief.ts";
+import { refreshLocalMerges } from "./pull-request-state.ts";
 import { featureReviewFolder, requireTipTmbMade, requireUntouchedReview, type TipRefusal, VERDICT_NOT_RECORDED } from "./review-tree.ts";
 import {
   type FeatureBrief,
@@ -122,7 +123,13 @@ export class FeatureReviewService {
       return { feature, dir, tip, base, run };
     };
     let state = checked();
-    if (given.verdict === "pass" && (await this.runPrTests(state.feature, state.dir, state.tip, state.base, PASS_NOT_RECORDED))) state = checked();
+    if (given.verdict === "pass" && (await this.runPrTests(state.feature, state.dir, state.tip, state.base, PASS_NOT_RECORDED))) {
+      const compared = state.base;
+      state = checked();
+      if (state.base !== compared) {
+        throw new HandlerError("refused", `${baseMoved(state.feature, compared, state.base)} while its tests ran, so ${PASS_NOT_RECORDED.notDone}. ${PASS_NOT_RECORDED.remedy}`);
+      }
+    }
     const { feature, dir, tip, run } = state;
 
     const findings: Finding[] = [...blocking.map((text) => ({ text, blocking: true })), ...notes.map((text) => ({ text, blocking: false }))];
@@ -131,6 +138,8 @@ export class FeatureReviewService {
       if (run.featureId === null && run.taskId === null) store.setRunFeature(actor, run.id, feature.id);
       return written;
     });
+    // A fail can leave an approved branch's tip uncovered.
+    if (given.verdict === "fail") refreshLocalMerges(store, actor, this.context.projectDir);
     const review = summaryOf(store.listFeatureReviews(feature.id).find((each) => each.id === id)!);
     if (isReviewerHost(store, actor.host)) endHostReviewerRun(store, actor.host, FINISHED, run.id, actor.session);
     const mark = markReviewed(store, actor, dir, { featureId: feature.id }, tip, given.verdict, blocking.length);
@@ -191,8 +200,13 @@ export class FeatureReviewService {
     if (before.base !== null && (await this.runPrTests(feature, dir, commit, before.base, WAIVER_NOT_RECORDED))) {
       const after = checked();
       const started = after.open.filter((id) => !before.open.includes(id));
-      if (after.commit !== commit || started.length > 0) {
-        const what = after.commit !== commit ? `the feature branch ${feature.name} moved from ${commit} to ${after.commit}` : `task ${started.join(", ")} opened on ${feature.name}`;
+      if (after.commit !== commit || after.base !== before.base || started.length > 0) {
+        const what =
+          after.commit !== commit
+            ? `the feature branch ${feature.name} moved from ${commit} to ${after.commit}`
+            : after.base !== before.base
+              ? baseMoved(feature, before.base, after.base!)
+              : `task ${started.join(", ")} opened on ${feature.name}`;
         throw new HandlerError("refused", `${what} while its tests ran, so ${WAIVER_NOT_RECORDED.notDone}. ${WAIVER_NOT_RECORDED.remedy}`);
       }
     }
@@ -317,6 +331,11 @@ function refuseReviewerWhoWrote(store: Store, actor: Actor, feature: Feature): v
     "refused",
     `the reviewer acts in the session that wrote ${wrote.map((task) => task.id).join(", ")} on ${feature.name}, and a branch is reviewed by an agent that wrote none of its tasks, so the verdict was not recorded. The planner starts the reviewer in another session with the ${reviewLine(feature.name)} line in its prompt`,
   );
+}
+
+/** How a refusal says the base of `feature` moved, when the suite compared the tip with `from`. */
+function baseMoved(feature: Feature, from: string, to: string): string {
+  return `the base branch ${feature.baseBranch} moved from ${from} to ${to}`;
 }
 
 // The role of a session whose subagents share it; see refuseReviewerWhoWrote.

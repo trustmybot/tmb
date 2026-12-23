@@ -1,5 +1,5 @@
 // The freeze's refusals (trustmybot/tmb#64): while the Human has frozen the project, no worker or
-// reviewer starts, and no task starts, closes or opens a pull request, nor does a feature branch's.
+// reviewer starts, no task starts or closes, and nothing is approved for a local merge.
 // Every refusal says the same thing, built here, so the gate and the tools never drift apart.
 import { HandlerError, runningName } from "../platform/index.ts";
 import type { Actor, Store } from "../record/index.ts";

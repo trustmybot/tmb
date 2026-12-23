@@ -754,7 +754,7 @@ Named `discussions` before version 32, its indexes too; an older event names its
 
 #### `pull_requests`
 
-One row per pull request, made when tmb opens the pull request, linked to the feature branch or task it opened it for, or made by the syncer for one tmb did not open (trustmybot/tmb#405), which the syncer links to the work it delivers when it can ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#merge-gate)). A feature branch or task keeps no address of its own: its pull request is the newest row linked to it. The syncer finds tmb's row by `url`, which is unique, and fills in its remote columns; it never makes a second row for it. Once the row has a remote id, the pull request whose end settles a feature branch is matched to the feature's current row by that id, so a url changed by a rename or a transfer still settles it; the url is the fallback for a row with no remote id yet. An upgrade to version 21 made a row, or linked the syncer's, for each address a feature or task kept in its former `pr_url` column. Record kind `pull_request`. `closes`, `review_decision` and `checks` come from the syncer's batched ask, for a pull request a list showed as new or changed, or showed open for one held from before `closes_read`; a value that did not change writes nothing. Its comment is the `comments` rows that name it, oldest first, which search finds with no issue (trustmybot/tmb#411). The syncer mirrors the remote's comments on it, review comments on a line of the change included, onto it by `pull_request_id`; one whose pull request the record does not hold yet waits for a later poll and is never put under an issue (trustmybot/tmb#70).
+One row per pull request, made by the syncer (trustmybot/tmb#405), which links it to the work it delivers when it can ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#merge-gate)). A feature branch or task keeps no address of its own: its pull request is the newest row linked to it. The syncer finds a row by `url`, which is unique, and fills in its remote columns; it never makes a second row for it. Once the row has a remote id, the pull request whose end settles a feature branch is matched to the feature's current row by that id, so a url changed by a rename or a transfer still settles it; the url is the fallback for a row with no remote id yet. An upgrade to version 21 made a row, or linked the syncer's, for each address a feature or task kept in its former `pr_url` column. Record kind `pull_request`. `closes`, `review_decision` and `checks` come from the syncer's batched ask, for a pull request a list showed as new or changed, or showed open for one held from before `closes_read`; a value that did not change writes nothing. Its comment is the `comments` rows that name it, oldest first, which search finds with no issue (trustmybot/tmb#411). The syncer mirrors the remote's comments on it, review comments on a line of the change included, onto it by `pull_request_id`; one whose pull request the record does not hold yet waits for a later poll and is never put under an issue (trustmybot/tmb#70).
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -763,7 +763,7 @@ One row per pull request, made when tmb opens the pull request, linked to the fe
 | `repo_id` | TEXT | NOT NULL | FK → `repos.id` |
 | `feature_id` | TEXT | nullable | FK → `features.id` |
 | `task_id` | TEXT | nullable | FK → `tasks.id`. At most one of `feature_id` and `task_id` is set; a pull request of no work of tmb's has neither |
-| `author` | TEXT | nullable | The remote account that opened it. NULL when tmb opened it |
+| `author` | TEXT | nullable | The remote account that opened it. NULL on a row tmb made when it opened the pull request itself |
 | `closes` | TEXT | NOT NULL | A JSON list of the numbers of the issues it closes, such as `[12, 15]`. Default `'[]'` |
 | `closes_read` | INTEGER | nullable | 1 once a read gave its closing issues, so an empty `closes` means it closes none. NULL means not read yet, or GitHub did not give the list. 0 once the pull request changed and the list could not be read again |
 | `remote_created_at` | TEXT | nullable | When it was opened on the remote. NULL until the syncer reads it |
@@ -777,7 +777,6 @@ One row per pull request, made when tmb opens the pull request, linked to the fe
 | `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns) |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
-- **Example.** tmb opens a pull request and makes its row, linked to the feature branch, with no author and no remote id. The next poll finds the row by `url` and fills in its remote id. The Human merges it in the browser: an update made by tmb, from the syncer.
 - **Edge case.** A contributor opens a pull request from their fork. The row has their account as `author`, their fork as `head_remote`, and no task.
 
 #### `features`

@@ -36,6 +36,9 @@ const OPEN_WORLD: Record<string, string> = {
   issue_list: "the server waits for a poll of the remote's issues first",
   issue_get: "the server waits for a poll of the remote's issues first",
   issue_search: "the server waits for a poll of the remote's issues first",
+  issue_update: "looks up an owner/repo#N the record lacks on its remote",
+  issue_note: "looks up an owner/repo#N the record lacks on its remote",
+  issue_history: "looks up an owner/repo#N the record lacks on its remote",
   feature_start: "fetches the base branch from origin",
   feature_abandon: "reads the pull request's state with gh",
   feature_list: "reads pull request states with gh",
@@ -90,10 +93,8 @@ describe("tools/list annotations", () => {
     expect(tools.filter((tool) => tool.annotations?.openWorldHint === true).map((tool) => tool.name).sort()).toEqual(Object.keys(OPEN_WORLD).sort());
   });
 
-  test("recording an issue or a note stays in the record, so neither is open-world", () => {
-    const byName = new Map(tools.map((tool) => [tool.name, tool]));
-    expect(byName.get("issue_create")?.annotations).toEqual({ readOnlyHint: false, openWorldHint: false });
-    expect(byName.get("issue_note")?.annotations).toEqual({ readOnlyHint: false, openWorldHint: false });
+  test("creating an issue stays in the record, so it is not open-world", () => {
+    expect(tools.find((tool) => tool.name === "issue_create")?.annotations).toEqual({ readOnlyHint: false, openWorldHint: false });
   });
 });
 

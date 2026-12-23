@@ -402,7 +402,7 @@ function refHolds(dir: string, base: string, commit: string | null, from: string
 /**
  * In a repo with no remote (trustmybot/tmb#183) the Human merges a ready feature branch, or a ready
  * truest task, locally. Once the local base branch holds its work, a feature moves to merged and a
- * task to closed. With issue sync off, an in-review truest task with a pull request is done once
+ * task to closed. A ready feature branch whose tip no pass or waiver covers is open again. With issue sync off, an in-review truest task with a pull request is done once
  * the fetched base branch holds its commit (trustmybot/tmb#458). Never throws; returns one line per
  * one it moved, and a note when git is too old to see a squash or a rebase merge while something is
  * still ready.
@@ -417,6 +417,12 @@ export function refreshLocalMerges(store: Store, actor: Actor, projectDir: strin
       const dir = featureDir(store, projectDir, feature);
       const tip = runGit(dir, ["rev-parse", "--verify", "--quiet", `${branchRef(feature.name)}^{commit}`]);
       if (!tip.ok || !baseHolds(dir, feature.baseBranch, tip.stdout, feature.baseCommit)) {
+        // Approval holds only at a tip a pass or a waiver covers: a hand merge of the base moves past it, a fail takes it back.
+        if (tip.ok && !featureCoveredCommits(store, feature).includes(tip.stdout)) {
+          store.updateFeature(actor, feature.id, { state: FEATURE_OPEN });
+          moved.push(`${feature.name}: no pass or waiver covers its tip ${tip.stdout}, so the feature branch is ${FEATURE_OPEN} again`);
+          continue;
+        }
         stillReady = true;
         continue;
       }

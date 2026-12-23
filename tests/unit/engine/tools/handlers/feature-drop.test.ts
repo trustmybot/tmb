@@ -99,6 +99,7 @@ describe("feature_abandon", () => {
 
     // A ready branch with no commit of its own is never taken as merged, even though the base holds its tip.
     const ready = featureStart(store, HUMAN, { name: "feat/ready" }, context()).id;
+    store.recordWaiver(HUMAN, { featureId: ready, commitSha: git(project, "rev-parse", "feat/ready"), reason: "r" });
     store.updateFeature(HUMAN, ready, { state: "approved" });
     expect(featureList(store, HUMAN, {}, context()).find((f) => f.name === "feat/ready")).toMatchObject({ state: "approved" });
     expect(featureDrop(store, PLANNER, { feature: "feat/ready", reason: "nothing in it" }, context()).feature.state).toBe("abandoned");

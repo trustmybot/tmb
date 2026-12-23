@@ -285,6 +285,7 @@ describe("after a reopen, the previous round's end", () => {
   test("the base holding the previous round's tip does not count as a local merge of the new round", () => {
     const id = endedRound("merged");
     featureStart(store, PLANNER, { name: FEATURE }, context());
+    store.recordWaiver(HUMAN, { featureId: id, commitSha: tip(), reason: "r" });
     store.updateFeature(PLANNER, id, { state: "approved" });
     refreshLocalMerges(store, PLANNER, project);
     expect(store.getFeature(id)!.state).toBe("approved");

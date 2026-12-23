@@ -54,7 +54,3 @@ Solution: back to Step 3: review the new patch.
 Error: `… Task <id> is open again for its worker; its close sends it back to review.`
 Cause: the base branch touched the same lines.
 Solution: back to Step 4. Resolve the conflicts yourself for docs or name the conflicting files in the worker's prompt for code.
-
-Error: `the pull request of task <id> opens only after the reviewer passes it at <commit>, or the Human waives the review: …`
-Cause: the review did not pass.
-Solution: Step 4, or ask the Human for a waiver only if they want one.

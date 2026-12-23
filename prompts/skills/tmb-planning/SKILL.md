@@ -140,7 +140,7 @@ Read its answer: a file changed outside the spec → decide whether the task sho
 When the task taught you a flow or a rule across files, or added a folder in no area, follow the tmb-code-graph-knowledge skill.
 
 #### Step 11: Bring the base branch in
-When the topic is done, and earlier whenever the base moved, so the review judges a tip that holds it: merge the base branch into the feature branch and push it. A conflict: the tmb-recovery skill.
+When the topic is done, and earlier whenever the base moved, so the review judges a tip that holds it: merge the base branch into the feature branch and push it; with its pull request open, push only once a pass or a waiver covers the new tip. A conflict: the tmb-recovery skill.
 The review takes only a tip that a task's close or a merge of the base made: any other commit put on the branch fails it.
 
 #### Step 12: Review the branch
@@ -166,7 +166,7 @@ User says: "add a CSV download to the orders report"
 Actions:
 1. Phase 1: `issue_get` → `code_graph_find` shows the project already depends on a CSV library → `issue_note` decision "build on the CSV library" → `code_graph_scope` drafts `src/reports/orders/` and its tests → `code_graph_impact` on the report's query shows two callers, both in scope → dry-run the checks → `task_start` → worker.
 2. Phase 2: `task_brief` shows the task in progress with no commit yet: wait.
-3. Phase 3: the close passes → the base merged in and pushed → reviewer → pull request.
+3. Phase 3: the close passes → the base merged in → reviewer → pull request.
 Result: one pull request with the button and its tests, from this spec:
 
 ```text

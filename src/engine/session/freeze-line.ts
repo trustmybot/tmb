@@ -15,6 +15,6 @@ export function frozenLine(store: Store): string {
   if (freeze === null) return "";
   return (
     `The project is frozen: ${who(freeze.createdBy)} froze it at ${freeze.createdAt}, because: ${oneLineText(freeze.reason)}. ` +
-    `Starting a task, closing one and opening a pull request are refused until the Human lifts the freeze with \`${runningName()} unfreeze\`.`
+    `Starting a task and closing one are refused until the Human lifts the freeze with \`${runningName()} unfreeze\`.`
   );
 }

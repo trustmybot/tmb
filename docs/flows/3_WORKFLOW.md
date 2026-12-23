@@ -195,13 +195,13 @@ flowchart LR
     O["Open: tasks merge in"] -- "a pass or a waiver at the tip" --> C["Tip covered"]
     C -- "a new task merge or a merge of the base moves the tip" --> O
     O -- "a fail at the tip" --> O
-    C -- "pull request step" --> PR["Pull request open"]
+    C -- "a pull request is opened" --> PR["Pull request open"]
     C -- "no remote: at once" --> RD["Approved: waiting for a local merge"]
     PR -- merged --> M["Merged: final"]
     RD -- "the local base branch holds the work" --> M
     PR -- "closed without a merge" --> CL["Closed"]
     CL -- "a new task" --> O
-    CL -- "pull request step, the tip still covered" --> PR
+    CL -- "a new pull request, the tip still covered" --> PR
     O -- "abandoned with a reason" --> D["Abandoned: final"]
     CL -- "abandoned with a reason" --> D
     RD -- "a fix task" --> O
@@ -240,18 +240,17 @@ flowchart TD
 - **Merged is final.** No task or pull request goes on a merged branch; only `feature_start` reopens it for a new round ([Feature branch](#feature-branch)). The sync with the remote (trustmybot/tmb#70) reads the pull request's state and records its end. The session start, `feature_list`, `feature_abandon` and the dashboard report it from the record without calling GitHub. With issue sync off nothing reads GitHub: a merge counts once the fetched base branch of the pull request's target holds the commit, and a fetch that fails changes nothing. The session start names each pull request that ended since the previous planner session, and the local merges it records itself.
 - **Abandoned is final.** The planner or the Human abandons a branch nobody will merge, with a reason, through `feature_abandon`. It is refused while a task on the branch is in progress, since its worker may still be running, or in review, and while the branch's pull request is open. A failed task on the branch is abandoned with it, with the same reason, so the session start stops naming it. The branch is kept in git.
 
-- **Example 1.** A pass covers the tip and no pull request is open. The engine pushes the branch and opens one pull request, and the Human merges it.
-- **Example 2.** Nothing covers the tip. The engine refuses the pull request: the branch is reviewed first.
+- **Example 1.** A pass covers the tip and no pull request is open. The planner or the Human pushes the branch and opens one pull request, with any tool.
 - **Edge case.** The branch's pull request is open, so abandoning it is refused. The Human closes the pull request first.
 
 ### New work on a branch whose pull request is open
 
-**The branch takes more tasks. The engine holds its backup push until the new tip is covered, so it moves the pull request only to a reviewed tip.**
+**The branch takes more tasks. A close holds its backup push until the new tip is covered, so it moves the pull request only to a reviewed tip.** tmb knows of the pull request once the syncer read it, so with issue sync off it does not, and the close pushes.
 
 - **Example 1.** A check fails on the pull request, or a review comment asks for a fix. The fix is a task on the same branch.
 - **Example 2.** New work builds on what the branch holds. The base branch does not hold that work yet, so a new branch could not build on it. The planner does not stop to ask. It says in its reply that the pull request grows.
 - **Example 3.** The task is fast-forward merged, or the base is merged in. The new commits are not pushed, and the answer says so. They stay in the local branch until the new tip is passed or waived.
-- **Edge case.** The new tip is covered. The pull request step pushes it to the same pull request and opens no second one.
+- **Edge case.** The new tip is covered. The planner or the Human pushes it, which updates the same pull request.
 
 **Comments on an open pull request are brought into the record and sorted into tasks** ([3.5](3_TASKS.md#35-pull-request-comment-triage)). The session start names each new one with its feature branch; the planner sorts it.
 
@@ -272,9 +271,9 @@ A task on its own branch is recorded approved the same way ([3_GIT.md](3_GIT.md#
 
 | The Human or the planner | What tmb does |
 |---|---|
-| Asks for a new pull request | Opens it under the same rule: a pass or a waiver at its tip. A tip the earlier review covers needs no new review |
+| Opens a new pull request | Links it once the syncer reads it. A tip the earlier review covers needs no new review ([Merge gate](#merge-gate)) |
 | Starts a task that names the branch | Opens the branch again for rework |
-| Reopens the pull request on GitHub (the Human) | Records it and opens none. The record keeps the earlier pull request's link |
+| Reopens the pull request on GitHub (the Human) | Records it. The record keeps the earlier pull request's link |
 
 ## One branch per task
 
@@ -289,22 +288,22 @@ flowchart TD
     D --> E{"Reviewer's verdict on that commit"}
     E -- fail --> F["Task in progress again in the same worktree"]
     F --> B
-    E -- "pass, or the Human waives this task" --> G{"Base branch moved?"}
-    G -- no --> P["Engine pushes the task branch and opens its pull request"]
-    G -- "no, and the repo has no remote" --> L["Task recorded approved; the Human gets the command to merge it locally"]
+    E -- "pass, or the Human waives this task" --> G{"The repo has a remote?"}
+    G -- yes --> P["The planner or the Human pushes the task branch and opens its pull request"]
+    G -- no --> M{"Base branch moved?"}
+    M -- no --> L["Task recorded approved; the Human gets the command to merge it locally"]
     L --> H
-    G -- yes --> R["Engine rebases the reviewed commit, runs the checks again"]
+    M -- yes --> R["Engine rebases the reviewed commit, runs the checks again"]
     R -- "conflict, or checks fail" --> F
-    R -- "same change" --> P
+    R -- "same change" --> L
     R -- "change differs" --> D
     P --> H["Human merges; the task is done"]
     P -- "a check or a comment asks for a fix" --> F
 ```
 
 - **Example 1.** A task's checks pass at close. Nothing is pushed: the task waits at its commit, in its own worktree, for the reviewer.
-- **Example 2.** The reviewer passes the task's commit. The verdict is recorded for that exact commit, and the engine pushes the branch and opens the task's pull request.
+- **Example 2.** The reviewer passes the task's commit. The verdict is recorded for that exact commit; then the planner or the Human pushes the branch and opens the task's pull request, with any tool.
 - **Example 3.** The Human waives the review of one task. The Human decides it, and a waiver covers one task ([3_TASKS.md](3_TASKS.md#task-lifecycle)).
-- **Edge case.** The base branch moved before the first push. The engine rebases the reviewed commit once and runs the checks again ([3_GIT.md](3_GIT.md#rebasing-a-reviewed-task)).
 
 The gates are the same as on a feature branch ([Merge gate](#merge-gate)). Every failure path is in [3_TASKS.md](3_TASKS.md#retry-and-escalation).
 

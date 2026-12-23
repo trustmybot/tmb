@@ -7,7 +7,7 @@ flowchart LR
     B["Engine cuts a branch from a fresh base"] --> W["Worker commits in the task's worktree"]
     W --> C["Close: the checks pass on the commit"]
     C --> R["Review: a pass, or the Human's waiver"]
-    R --> P["Engine opens the pull request on the covered commit"]
+    R --> P["Planner or Human opens the pull request on the covered commit"]
     P --> M["Human merges the pull request"]
 ```
 
@@ -16,7 +16,7 @@ flowchart LR
 **The local branch is the source of truth at every step. tmb sends work to origin only through a push the engine makes.**
 
 - **Example 1.** A worker commits in its task's worktree. Nothing leaves the machine, so the Human can inspect, rebase or drop anything before it reaches origin.
-- **Example 2.** No worker or reviewer pushes. The engine does every branch, worktree, merge and push step, so each one is recorded; the author only commits ([ENGINE.md](../architecture/ENGINE.md#containment)).
+- **Example 2.** No worker or reviewer pushes. The engine cuts the branches and worktrees, fast-forward merges and pushes the backup, so each is recorded; the author only commits ([ENGINE.md](../architecture/ENGINE.md#containment)).
 - **Edge case.** A project has no remote. Nothing is pushed, and the local branch is all there is ([3_WORKFLOW.md](3_WORKFLOW.md#a-project-with-no-remote)).
 
 ## tmb has no git guards
@@ -49,7 +49,7 @@ Feature branch, the recommended strategy:
 | **Origin** | base branch | same | same | feature branch pushed as a backup | reviewed tip pushed; one pull request | base branch advanced |
 
 - **Example 1.** A feature-branch task closes. The feature branch moves to the task's commit, the engine pushes the feature branch as a backup, and the main folder has not moved.
-- **Example 2.** With one branch per task there is no feature branch. The task branch is cut from the base branch and waits in review at its commit, with its worktree kept. The engine pushes it only for its own pull request, after a pass or a waiver.
+- **Example 2.** With one branch per task there is no feature branch. The task branch is cut from the base branch and waits in review at its commit, with its worktree kept. The planner or the Human pushes it for its pull request, after a pass or a waiver.
 - **Edge case.** git lets a branch be checked out in only one worktree at a time. The task's worktree owns the task branch and the main folder stays where it is, so there is never a second checkout to reconcile.
 
 Every case of both modes is in [3_WORKFLOW.md](3_WORKFLOW.md).
@@ -74,9 +74,9 @@ That repository is origin's. On a fork, where [`issue_remote`](../architecture/C
 
 **When the base branch moves later, an feature branch merges it in and a task on its own branch is rebased onto it.**
 
-- **Example 1.** Feature branch: on the planner's request the engine merges the base branch into the feature branch before the review. It is a merge commit, or a fast-forward when the branch has no commit of its own, and never a rebase, since the branch is already pushed.
-- **Example 2.** One branch per task: the engine rebases the reviewed task before its first push ([below](#rebasing-a-reviewed-task)).
-- **Edge case 2.** The merge conflicts. Nothing changes and the engine names the files. The planner settles it in a task on the branch, or raises it to the Human.
+- **Example 1.** Feature branch: the planner merges the base branch into the feature branch before the review, with any git tool, and never rebases, since the branch is already pushed.
+- **Example 2.** One branch per task, with no remote: the engine rebases the reviewed task before it approves it ([below](#rebasing-a-reviewed-task)).
+- **Edge case 2.** The merge conflicts. The planner aborts it and settles it in a task on the branch, or raises it to the Human.
 
 The code graph follows the branches; it comes from the [@trustmybot/code-graph](https://github.com/trustmybot/code-graph) package ([its design](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md)).
 
@@ -224,16 +224,15 @@ The health check counts the commits on each base branch that went around tmb. It
 flowchart TD
     A["The base moves while a pull request is open"] --> B{"Mode?"}
     B -- one per task --> C["The task branch is left alone"]
-    B -- feature branch --> D["Planner has the engine merge the base into the local feature branch"]
-    D -- conflict --> E["Nothing changes; settled in a task, or raised to the Human"]
+    B -- feature branch --> D["Planner merges the base into the local feature branch"]
+    D -- conflict --> E["Merge aborted; settled in a task, or raised to the Human"]
     D --> F["Not pushed while the pull request is open"]
     F --> G["The new tip is reviewed or waived"]
-    G --> H["The pull request step pushes it to the same pull request"]
+    G --> H["The planner or the Human pushes it to the same pull request"]
 ```
 
 - **Example 1.** One branch per task: the task branch is left alone.
-- **Example 2.** Feature branch: the engine merges the base into the local feature branch and does not push it while the pull request is open. Once the new tip is reviewed or waived, the pull request step pushes it to the same pull request.
-- **Edge case.** tmb opens no second pull request, so the review thread and the history stay in one place.
+- **Example 2.** Feature branch: the planner merges the base into the local feature branch and does not push it while the pull request is open. Once the new tip is reviewed or waived, pushing it updates the same pull request.
 
 ## Multi-repo workspaces
 

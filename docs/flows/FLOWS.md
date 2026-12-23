@@ -194,7 +194,7 @@ flowchart LR
     A["Engine cuts the task branch from the base branch"] --> B["Worker implements, or the planner writes docs"]
     B --> C["Checks pass; the task waits in review"]
     C --> D["Reviewer reviews the task's commit"]
-    D -- "pass, or Human waiver" --> E["Engine rebases if the base moved, pushes and opens the pull request"]
+    D -- "pass, or Human waiver" --> E["Planner or Human pushes and opens the pull request"]
     E --> F["Human merges; the task is done"]
     D -. fail .-> G["Task reopens; the worker reworks it"]
     G -.-> C

@@ -107,7 +107,7 @@ export function requireTipHoldsBase(store: Store, dir: string, feature: Feature,
   if (isAncestor(dir, base, tip)) return base;
   throw new HandlerError(
     "refused",
-    `the feature branch ${feature.name} at ${tip} does not hold the tip of its base branch ${feature.baseBranch} (${base}), so ${doing}. Merge ${feature.baseBranch} into ${feature.name} and push it, then the branch is reviewed at its new tip`,
+    `the feature branch ${feature.name} at ${tip} does not hold the tip of its base branch ${feature.baseBranch} (${base}), so ${doing}. Merge ${feature.baseBranch} into ${feature.name}${feature.state === PR_OPEN ? ", and push it only once a pass or a waiver covers the new tip" : " and push it"}, then the branch is reviewed at its new tip`,
   );
 }
 

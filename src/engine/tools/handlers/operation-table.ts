@@ -120,7 +120,7 @@ const DEFINITIONS = {
       "Change an issue's state, fields, labels or links; only the fields passed change. A remote's issue takes only link and unlink here: change the rest on that remote, and the next sync brings it in. Use it when an issue's state, labels or links no longer match the work.",
     inputSchema: op.issueUpdateSchema,
     run: op.issueUpdate,
-    annotations: { readOnlyHint: false, openWorldHint: false },
+    annotations: { readOnlyHint: false, openWorldHint: true },
   },
   issue_note: {
     title: "Add a note to an issue",
@@ -129,7 +129,7 @@ const DEFINITIONS = {
       "Add a note or decision to an issue in tmb's record; it is not sent to GitHub (the syncer brings in a comment made there). Use it when you and the Human settle how to do something: record a decision. A decision that changes an earlier one names the decision it replaces and its scope.",
     inputSchema: op.discussionAppendSchema,
     run: op.discussionAppend,
-    annotations: { readOnlyHint: false, openWorldHint: false },
+    annotations: { readOnlyHint: false, openWorldHint: true },
     alwaysLoad: true,
   },
   issue_search: {
@@ -148,7 +148,7 @@ const DEFINITIONS = {
       "Show every recorded change to an issue or a comment, oldest first, and who made it. Use it when you need to know who changed an issue and when.",
     inputSchema: op.historySchema,
     run: op.history,
-    annotations: { readOnlyHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: true, openWorldHint: true },
   },
   doc: {
     title: "Manage design docs",

@@ -68,7 +68,7 @@ flowchart LR
 - **Example 2.** The reviewer failed a branch, and the planner thinks the finding is wrong. It reports to the Human and waives nothing; its `feature_waive` would be refused.
 - **Edge case.** In an unattended run no one can ask, so the planner never changes a branching strategy already set there ([ENGINE.md](ENGINE.md#unattended-mode)), and no review is waived.
 
-**The cost: none for review.** A pull request opens only after the reviewer passed it or the Human waived it on a terminal; the planner cannot open one no reviewer passed.
+**The cost: none for review.** Only the reviewer's pass or the Human's waiver on a terminal covers a commit; the planner can record neither.
 
 ## 4. Roles are data
 

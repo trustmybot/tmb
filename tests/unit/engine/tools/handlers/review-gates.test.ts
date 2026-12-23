@@ -6,7 +6,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { featureStart, featureWaive, reviewRecord, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { featureList, featureStart, featureWaive, reviewRecord, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { openProjectStore, type PrTests, readSettings, writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
@@ -53,6 +53,13 @@ describe("no review while a task on the branch is open", () => {
     expect(error.message).toContain(open.id);
     expect(error.message).toContain("not done or abandoned");
     expect(store.listFeatureReviews(goal.featureId)).toEqual([]);
+  });
+
+  test("with the pull request open, the refusal holds the push until the new tip is covered", async () => {
+    const goal = await featureWithWork();
+    store.updateFeature(PLANNER, goal.featureId, { state: "pr_open" });
+    commitFile(project, "base.txt");
+    expect((await asyncRefusal(() => passFeature(goal.tip))).message).toContain("push it only once a pass or a waiver covers the new tip");
   });
 
   test("once the open task is closed, the verdict is recorded", async () => {
@@ -365,6 +372,46 @@ describe("a pass and a waiver run pr_tests on the tip and the base", () => {
       });
     }
   }
+
+  // The tip holds the new base too, but the suite compared the tip with the old one.
+  for (const { what, call, refused } of calls) {
+    test(`the base moved to a commit the tip holds while the suite ran: the ${what} is refused, naming both bases`, async () => {
+      await featureWithResults({ greets: "passed" }, { greets: "passed" });
+      const before = git(project, "rev-parse", "main");
+      const origin = path.join(scratch, "origin.git");
+      git(scratch, "init", "-q", "--bare", origin);
+      git(project, "remote", "add", "origin", origin);
+      git(project, "push", "-q", "origin", "main");
+      const held = tip();
+      const pending = asyncRefusal(call);
+      // Someone else's push moves origin's base to a commit the branch already holds.
+      git(project, "push", "-q", "origin", `${held}:refs/heads/main`);
+      const error = await pending;
+      expect(error.message).toContain(`moved from ${before} to ${held}`);
+      expect(error.message).toContain(refused.slice("the ".length));
+      expect(recorded()).toBe(0);
+      expect(store.listWaivers()).toEqual([]);
+    });
+  }
+
+  test("an approved branch whose base is merged in by hand is open again when features are read", async () => {
+    await featureWithResults({ greets: "passed" }, { greets: "passed" }, false);
+    await waive();
+    expect(state()).toBe("approved");
+    commitFile(project, "moved.txt");
+    mergeInto(project, path.join(scratch, "holder"), FEATURE);
+    featureList(store, PLANNER, {}, context());
+    expect(state()).toBe("open");
+  });
+
+  test("a fail recorded on an approved branch opens it", async () => {
+    await featureWithResults({ greets: "passed" }, { greets: "passed" }, false);
+    await passFeature(tip());
+    expect(state()).toBe("approved");
+    store.appendRun(REVIEWER, { role: "reviewer" });
+    await reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip(), verdict: "fail", blocking: ["a.txt:1 wrong"] }, context());
+    expect(state()).toBe("open");
+  });
 
   test("a second call after a clean run that did not record passes without running the suite again", async () => {
     const { runs } = await featureWithResults({ greets: "passed" }, { greets: "passed" });
