@@ -33,10 +33,12 @@ describe("a healthy machine and project", () => {
   });
 
   test("doctor writes nothing to the record or the graph", () => {
-    const before = [readFileSync(record.path), readFileSync(record.graphFile())];
+    // The fixture keeps the record open, so a write stays in the write-ahead log beside the file.
+    const held = () =>
+      [record.path, record.graphFile()].flatMap((file) => [file, `${file}-wal`]).map((file) => (existsSync(file) ? Bun.hash(readFileSync(file)) : null));
+    const before = held();
     runChecks(env());
-    expect(readFileSync(record.path).equals(before[0]!)).toBe(true);
-    expect(readFileSync(record.graphFile()).equals(before[1]!)).toBe(true);
+    expect(held()).toEqual(before);
   });
 });
 

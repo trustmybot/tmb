@@ -68,6 +68,19 @@ const NOW = new Date("2026-11-28T00:00:00Z");
 const TARGET = { remote: REMOTE, url: URL1, remoteUpdatedAt: null };
 
 describe("a change written to the remote", () => {
+  test("a close and a reopen send exactly the state, to the issue's own address", async () => {
+    const remote = takingRemote();
+    const to = { host: "github.com", path: "repos/trustmybot/tmb/issues/1", method: "PATCH" as const };
+    const closed = await writeIssue({ ask: remote.ask, send: remote.send, target: TARGET, edit: { state: "closed" }, now: NOW });
+    expect(closed).toMatchObject({ ok: true, issue: { state: "closed", stateReason: "completed" } });
+    const reopened = await writeIssue({ ask: remote.ask, send: remote.send, target: TARGET, edit: { state: "open" }, now: NOW });
+    expect(reopened).toMatchObject({ ok: true, issue: { state: "open", stateReason: "reopened" } });
+    expect(remote.sent).toEqual([
+      { ...to, fields: { state: "closed" } },
+      { ...to, fields: { state: "open" } },
+    ]);
+  });
+
   test("a milestone is sent by its number on the remote, found by its id, and null takes it off", async () => {
     const remote = takingRemote();
     const set = await writeIssue({ ask: remote.ask, send: remote.send, target: TARGET, edit: { milestone: { remoteId: "M2" } }, now: NOW });
