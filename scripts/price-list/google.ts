@@ -1,10 +1,13 @@
 // Google's Gemini API pricing page: one "## " section per model family, its ids in the italic lines under the
-// heading, and one table per service tier with the price in the paid column: HTML now, a pipe table in older copies.
+// heading, and one table per service tier with the price in the paid column. A table is HTML now; in archived copies it
+// is also a pipe table, or the page's own template ("{% table %}" in a "{% tab %}" per tier).
 import { isoDate } from "./amounts.ts";
 import { readTable } from "./markdown.ts";
 import { Collector, type Key, type ParsedVendor, type Step } from "./types.ts";
 
-export const PRICING_URL = "https://ai.google.dev/gemini-api/docs/pricing.md.txt";
+export const PRICING_URL = "https://aistudio.google.com/docs/pricing.md";
+/** Where the page was before; it redirects now, so only its archived copies are read. */
+export const FORMER_PRICING_URL = "https://ai.google.dev/gemini-api/docs/pricing.md.txt";
 
 const TIERS = ["standard", "batch", "flex", "priority", "contributor"] as const;
 type Variant = { over: number | null; upTo: number | null; steps: Step[] };
@@ -100,6 +103,66 @@ function htmlTables(section: string): Table[] {
   return found;
 }
 
+/** Text without template tags; a footnote mark goes with its tags, or "$4.00{% sup %}1{% /sup %}" would read as $4.001. */
+function withoutTags(text: string): string {
+  return text.replace(/\{%\s*sup\s*%\}[\s\S]*?\{%\s*\/sup\s*%\}|\{%[\s\S]*?%\}/g, "").trim();
+}
+
+/** The rows of a template table: a line "---" parts two rows, and each cell starts with "* ". Null when it has another form. */
+function templateRows(body: string): string[][] | null {
+  const rows: string[][] = [[]];
+  for (const line of body.split("\n")) {
+    const row = rows.at(-1)!;
+    const cell = /^\s*\*(?:\s(.*))?$/.exec(line);
+    if (/^\s*---\s*$/.test(line)) rows.push([]);
+    else if (cell) row.push(cell[1] ?? "");
+    else if (row.length > 0) row[row.length - 1] += `\n${line}`;
+    else if (line.trim() !== "") return null;
+  }
+  return rows.every((row) => row.length === rows[0]!.length) ? rows.map((row) => row.map(withoutTags)) : null;
+}
+
+/** One template table, or null when it has no price per token. */
+function templateTable(body: string, tab: string | undefined, before: string): Table | null {
+  const rows = templateRows(body);
+  const headers = rows?.[0]?.map((h) => h.replace(/\s+/g, " ")) ?? [];
+  const paid = headers.findIndex(isPaidHeader);
+  if (!rows || headers[0] !== "Feature" || paid < 0) {
+    const pricedOtherwise = rows && headers.some((h) => /^Paid Tier, per (?!.*token)/i.test(h));
+    if (pricedOtherwise || !/paid\s+tier/i.test(body)) return null;
+    throw new Error(`a template table with a paid column has a form we do not know: "${body.trim().replace(/\s+/g, " ").slice(0, 80)}"`);
+  }
+  const tier = tab === undefined ? tierIn(before.split("\n")) : TIERS.find((t) => t === tab.trim().toLowerCase());
+  if (!tier) throw new Error(`a pricing table is under the tab "${tab}", which is no tier we know`);
+  return { tier, rows: new Map(rows.slice(1).map((r) => [r[0]!.replace(/\s+/g, " "), r[paid]!])) };
+}
+
+function templateTables(section: string): Table[] {
+  const found: Table[] = [];
+  const tabs: string[] = [];
+  let open: number | null = null;
+  let previousEnd = 0;
+  for (const m of section.matchAll(/\{%\s*(\/?)(tab|table)(?=[\s%])([\s\S]*?)%\}/g)) {
+    const closes = m[1] === "/";
+    const end = m.index + m[0].length;
+    if (m[2] === "tab") {
+      if (closes) tabs.pop();
+      else tabs.push(/title="([^"]*)"/.exec(m[3]!)?.[1] ?? "");
+    } else if (closes !== (open !== null)) {
+      throw new Error("a template table is not closed, or closed twice");
+    } else if (open === null) {
+      open = end;
+    } else {
+      const table = templateTable(section.slice(open, m.index), tabs.at(-1), section.slice(previousEnd, open));
+      if (table) found.push(table);
+      open = null;
+      previousEnd = end;
+    }
+  }
+  if (open !== null) throw new Error("a template table is not closed, or closed twice");
+  return found;
+}
+
 const ROW_KINDS: [RegExp, Key["kind"]][] = [
   [/^(?:Input price|Text input price)(?: \(text[^)]*\))?$/, "input"],
   [/^Output price(?: \(including thinking tokens\))?$/, "output"],
@@ -114,21 +177,22 @@ export function parseGoogle(text: string): ParsedVendor {
   const sections = text.split(/^## /m).slice(1);
   for (const section of sections) {
     const heading = section.slice(0, section.indexOf("\n")).trim();
+    const name = heading.replace(/ *\{[#%].*$/, "");
     const ids: string[] = [];
     for (const paragraph of section.slice(heading.length).split(/\n\s*\n/)) {
-      const p = paragraph.trim();
+      const p = withoutTags(paragraph);
       if (!p) continue;
       if (!(p.startsWith("*") && p.endsWith("*"))) break;
       ids.push(...[...p.matchAll(/`([^`]+)`/g)].map((m) => m[1]!));
     }
     for (const id of ids) present.add(id);
-    const found = [...htmlTables(section), ...pipeTables(section)];
+    const found = [...htmlTables(section), ...pipeTables(section), ...templateTables(section)];
     if (found.length === 0) continue;
     if (ids.length === 0) {
       const inputCells = found.flatMap((t) => [...t.rows].filter(([label]) => /^Input price/.test(label)).map(([, cell]) => cell));
       if (inputCells.length === 0) continue;
-      if (inputCells.some((cell) => parseCell(cell))) throw new Error(`the section "${heading.replace(/ \{#.*$/, "")}" has a paid text price but no model id under its heading`);
-      out.skip(heading.replace(/ \{#.*$/, ""), "no model id under its heading");
+      if (inputCells.some((cell) => parseCell(cell))) throw new Error(`the section "${name}" has a paid text price but no model id under its heading`);
+      out.skip(name, "no model id under its heading");
       continue;
     }
     for (const table of found) {

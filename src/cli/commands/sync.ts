@@ -62,8 +62,13 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
   /** Copies the price file, whatever the time of the last copy: TMB_NO_UPDATE stops only the copies tmb starts by itself. */
   private async copyPrices(): Promise<number> {
     const copy = await copyPrices(projectRootOf(this.runtime.cwd()), { splitsOf: splitReaderOf(HOST_ADAPTERS), ...this.options.prices });
-    this.runtime.out(copy.ok ? `prices: rows added: ${copy.added.rows}, exchange days added: ${copy.added.days}, runs and sessions split: ${copy.split}` : `prices: not copied: ${copy.why}`);
-    return copy.ok ? 0 : 1;
+    if (!copy.ok) {
+      this.runtime.out(`prices: not copied: ${copy.why}`);
+      return 1;
+    }
+    const failed = copy.splitFailure === undefined ? "" : `; ${copy.splitFailure}`;
+    this.runtime.out(`prices: rows added: ${copy.added.rows}, exchange days added: ${copy.added.days}, runs and sessions split: ${copy.split}${failed}`);
+    return 0;
   }
 
   /** Runs the listener until it ends, or until the process is asked to stop; its lines go to its log. */

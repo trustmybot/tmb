@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { openProjectStore } from "../../../src/engine/index.ts";
+import { signedOutGh } from "../../lib/fake-gh.ts";
 import { callAnswer, connect, env, newGitProject, openScratch, removeScratch, run, scratch, tmb } from "./entry-points-harness.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -29,6 +30,8 @@ function written(at: Date, ...parts: string[]): void {
 
 beforeAll(() => {
   openScratch();
+  // doctor asks gh.
+  env.PATH = `${signedOutGh(scratch).bin}${path.delimiter}${env.PATH}`;
   env.CLAUDE_CONFIG_DIR = path.join(scratch, "claude-home");
   env.CODEX_HOME = path.join(scratch, "codex-home");
   written(lastActive["claude-code"], "claude-home", "projects", "-work-app", "s-claude-code", "subagents", "agent-a1.jsonl");

@@ -11,7 +11,7 @@ import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_PRICING, ECB_FEED, GOOGLE_PRICING, OP
 setDefaultTimeout(30_000);
 
 const OPENAI = "https://developers.openai.com/api/docs/pricing.md";
-const GOOGLE = "https://ai.google.dev/gemini-api/docs/pricing.md.txt";
+const GOOGLE = "https://aistudio.google.com/docs/pricing.md";
 const PAGES: Record<string, string> = {
   "https://platform.claude.com/docs/en/about-claude/pricing.md": ANTHROPIC_PRICING,
   "https://platform.claude.com/docs/en/about-claude/model-deprecations.md": ANTHROPIC_DEPRECATIONS,

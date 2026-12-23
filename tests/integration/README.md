@@ -19,6 +19,7 @@ The real engine process through a real entry point: the tool server, the command
 | [adapters/codex-shared-hooks.test.ts](adapters/codex-shared-hooks.test.ts) | Codex's shared hook lines and a project's own, each a process of its own, give one answer and one run per event. |
 | [syncer/session-start-poll.test.ts](syncer/session-start-poll.test.ts) | The session start hook with the real brief poll on recorded answers: a merged pull request is folded in, and a failed or slow poll still briefs. |
 | [adapters/contract.test.ts](adapters/contract.test.ts) | One shared set of tests every host adapter must pass: init with the settings in .tmb/config.toml, removal, session start, guarded tool calls, agent start and stop, and a host set up as the reviewer. Claude Code raises a worker's folder when the worker names its task with task_brief or task_close. |
+| [gh-guard.test.ts](gh-guard.test.ts) | A `bun test` run in which a test calls `gh` with no stand-in fails and names the call; the same test with its own stand-in passes. |
 
 ## Tasks, review and the push gate
 

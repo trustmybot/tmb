@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { writeSettings } from "../../lib/config.ts";
+import { signedOutGh } from "../../lib/fake-gh.ts";
 import { BASE_BRANCH, CLI } from "../../lib/tmb-processes.ts";
 import { pushGateProcesses } from "./push-gate-harness.ts";
 
@@ -20,6 +21,8 @@ describe("a repo whose pre-push hook is another tool's (trustmybot/tmb#184)", ()
   const bin = path.join(scratch, "tmb-on-path");
   mkdirSync(bin, { recursive: true });
   writeFileSync(path.join(bin, "tmb"), `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(CLI)} "$@"\n`, { mode: 0o755 });
+  // doctor asks gh.
+  env.PATH = `${signedOutGh(scratch).bin}${path.delimiter}${env.PATH}`;
   const withTmb = { ...env, PATH: `${bin}${path.delimiter}${env.PATH}` };
   const pushWith = (project: string, pathEnv: Record<string, string>, ...args: string[]) => {
     const result = spawnSync("git", ["push", ...args], { cwd: project, env: pathEnv, encoding: "utf8", timeout: 60_000 });

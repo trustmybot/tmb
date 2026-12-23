@@ -14,7 +14,7 @@ export type PublishedPrices = { prices: PublishedPrice[]; days: ExchangeDay[] };
 
 /** How many price rows and exchange days a copy added. */
 export type PricesAdded = { rows: number; days: number };
-/** When the price file was last read whole and last tried, and why the last try failed; null after one that worked. */
+/** When the price file was last read whole and last tried, and what failed in the last try, null when nothing did. With `readAt` equal to `triedAt` the prices were copied, and only the search for older usage's split failed. */
 export type PriceCopyState = { readAt: string | null; triedAt: string | null; failure: string | null };
 
 /** An ended run or session and its cost. `host` and `hostSessionId` are null on a run that names none. */

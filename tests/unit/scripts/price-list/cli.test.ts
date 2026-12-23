@@ -12,7 +12,7 @@ const PAGES: Record<string, string> = {
   "https://platform.claude.com/docs/en/about-claude/pricing.md": ANTHROPIC_PRICING,
   "https://platform.claude.com/docs/en/about-claude/model-deprecations.md": ANTHROPIC_DEPRECATIONS,
   "https://developers.openai.com/api/docs/pricing.md": OPENAI_PRICING,
-  "https://ai.google.dev/gemini-api/docs/pricing.md.txt": GOOGLE_PRICING,
+  "https://aistudio.google.com/docs/pricing.md": GOOGLE_PRICING,
   "https://openrouter.ai/api/v1/models": OPENROUTER_MODELS,
   "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml": ECB_FEED("2026-12-19"),
 };
@@ -169,7 +169,7 @@ describe("a source that fails", () => {
     t.done();
   });
 
-  const GOOGLE_URL = "https://ai.google.dev/gemini-api/docs/pricing.md.txt";
+  const GOOGLE_URL = "https://aistudio.google.com/docs/pricing.md";
   const carbonStandardBroken: [string, string][] = [
     ["a reworded caching cell", GOOGLE_PRICING.replace("$0.20   \nImplicit caching only (explicit caching is not supported).", "$0.20 per 1M tokens")],
     ["a renamed caching label", GOOGLE_PRICING.replace("Context caching price", "Cached input price")],
@@ -218,7 +218,7 @@ describe("a source that fails", () => {
 
   test("--accept does not let an unreadable page through", async () => {
     const t = setup();
-    const moved = { "https://ai.google.dev/gemini-api/docs/pricing.md.txt": "<html>moved</html>" };
+    const moved = { "https://aistudio.google.com/docs/pricing.md": "<html>moved</html>" };
     expect(await main([t.file, "--accept", "google"], t.io(moved))).toBe(1);
     expect(t.err.join("\n")).toMatch(/^google: no model with a text input/m);
     expect(rowsOf(t.file).prices.some((r) => r.vendor === "google")).toBe(false);
