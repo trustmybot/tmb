@@ -11,7 +11,8 @@ import {
   gitFailure,
   issueRemoteOf,
   issueRepoOf,
-  syncWidenedAt,
+  syncTakesMore,
+  type SyncInForce,
   syncerRuns,
   syncOf,
   openProjectStore,
@@ -32,6 +33,7 @@ import { askFailedChecks, keepFailedChecksToAsk, openToReadAgain } from "./faile
 import { askFailures } from "./failures.ts";
 import { type DetailsWanted, Folder, type FoldCount, numberInUrl, syncerActor } from "./fold.ts";
 import { DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
+import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweComments, takeLinked } from "./late.ts";
 import { followLists } from "./lists.ts";
 import { FLOOR_MS, readDetails, readItem, readRemote } from "./reader.ts";
 import { remoteIssueWriter } from "./writer.ts";
@@ -42,11 +44,6 @@ import { type Cannot, type DetailsAnswer, type Kept, LISTS, type ListName, type 
 export const FULL_PASS_MS = 7 * 24 * 60 * 60_000;
 /** How many held items one poll asks for one by one, to learn whether each is gone. */
 export const GONE_CHECKS_MAX = 50;
-/**
- * The sync_state row of the batched ask: not a list, but where its last error and wait are kept,
- * with the items it missed in `resume`, asked for again at the next read.
- */
-export const DETAILS_ROW = "details";
 /** The lists a full pass reads from the start. Comments are found gone only with their issue. */
 const FULL_PASS_LISTS: readonly ListName[] = ["issues", "pull_requests", "milestones"];
 /**
@@ -56,6 +53,13 @@ const FULL_PASS_LISTS: readonly ListName[] = ["issues", "pull_requests", "milest
 export const FETCH_ROW = "fetch";
 /** How long the fetch after a merge may run before git is stopped: short, so a session start or a trigger never waits long on it. */
 export const FETCH_TIMEOUT_MS = 15_000;
+/**
+ * The sync_state row of what was in force at the last poll: not a list, but the `sync` values and
+ * the account in `resume`, compared with the ones in force now to find a widening however it was made.
+ */
+export const SETTINGS_ROW = "settings";
+
+export { DETAILS_ROW, missedOf };
 
 type GitResult = ReturnType<typeof runGit>;
 
@@ -102,20 +106,6 @@ export type SyncOutcome =
 
 const iso = (date: Date): string => date.toISOString();
 
-/** The items the batched ask missed last time, from its row; none when the row is missing or unreadable. */
-export function missedOf(row: SyncRow | undefined): DetailsWanted[] {
-  try {
-    const kept = JSON.parse(row?.resume ?? "[]") as unknown;
-    if (!Array.isArray(kept)) return [];
-    return kept.filter(
-      (entry): entry is DetailsWanted =>
-        entry !== null && typeof entry === "object" && (entry.kind === "issue" || entry.kind === "pull_request") && typeof entry.remoteId === "string" && typeof entry.close === "boolean",
-    );
-  } catch {
-    return [];
-  }
-}
-
 /** The kept read state of one remote's lists, from their sync_state rows. */
 export function keptOf(rows: readonly SyncRow[]): Kept {
   const kept: Kept = { lists: {}, notBefore: null, waitUntil: null };
@@ -133,27 +123,56 @@ function lastFullPass(rows: readonly SyncRow[]): string | null {
   return rows.flatMap((row) => ((FULL_PASS_LISTS as readonly string[]).includes(row.list) && row.fullPassAt !== null ? [row.fullPassAt] : [])).sort().at(-1) ?? null;
 }
 
-/**
- * Whether the remote is due a full pass: never had one, the last one started a week ago, or what
- * comes in widened since it, so the items skipped before come in.
- */
-function fullPassDue(rows: readonly SyncRow[], now: Date, widenedAt: string | null): boolean {
+/** Whether the remote is due a full pass: never had one, the last one started a week ago, or the issues or pull requests take more since it. */
+function fullPassDue(rows: readonly SyncRow[], now: Date, takeMore: boolean): boolean {
   const started = lastFullPass(rows);
-  return started === null || now.getTime() - Date.parse(started) >= FULL_PASS_MS || widened(rows, widenedAt);
+  return started === null || now.getTime() - Date.parse(started) >= FULL_PASS_MS || takeMore;
+}
+
+/** The `sync` values and account the last poll kept; null when none were. */
+function keptSettingsOf(row: SyncRow | undefined, settings: Settings): { sync: SyncInForce; account: string | null } | null {
+  try {
+    const kept = JSON.parse(row?.resume ?? "null") as { sync?: Settings["sync"]; account?: string | null } | null;
+    return kept?.sync == null ? null : { sync: syncOf({ ...settings, sync: kept.sync }), account: kept.account ?? null };
+  } catch {
+    return null;
+  }
+}
+
+/** Whether all issues were chosen since the last full pass, the one widening told by the settings history, for a remote with no values kept. */
+function allChosenSinceFullPass(store: Store, rows: readonly SyncRow[], settings: Settings): boolean {
+  const started = lastFullPass(rows);
+  if (started === null || syncOf(settings).issues.state !== "all") return false;
+  return ["issue_sync", "sync"].some((key) => (store.newestSettingChange(key, null, true)?.createdAt ?? "") > started);
 }
 
 /**
- * Whether what comes in widened since the last full pass. The items that pass brings in for the
- * first time have comments older than the comment lists' kept times, so those are read again from
- * the start too (trustmybot/tmb#548).
+ * What the `sync` setting and the account take now that they did not at the last poll. `items`:
+ * issues or pull requests, so the items skipped before come in by a full pass, whose comments are
+ * older than the comment lists' kept times, so those are read from the start too
+ * (trustmybot/tmb#548). `milestones` and `labels`: a kind turned on, which reads only its own list.
  */
-function widened(rows: readonly SyncRow[], widenedAt: string | null): boolean {
-  const started = lastFullPass(rows);
-  return started !== null && widenedAt !== null && widenedAt > started;
+function widening(store: Store, rows: readonly SyncRow[], settings: Settings): { items: boolean; milestones: boolean; labels: boolean } {
+  const kept = keptSettingsOf(rows.find((row) => row.list === SETTINGS_ROW), settings);
+  if (kept === null) return { items: allChosenSinceFullPass(store, rows, settings), milestones: false, labels: false };
+  const sync = syncOf(settings);
+  const filtered = sync.issues.filter.length > 0 || sync.pull_requests.filter.length > 0;
+  return {
+    items: syncTakesMore(kept.sync, sync) || (filtered && kept.account?.toLowerCase() !== settings.account?.toLowerCase()),
+    milestones: sync.milestones.enabled && !kept.sync.milestones.enabled,
+    labels: sync.labels.enabled && !kept.sync.labels.enabled,
+  };
+}
+
+/** Keeps the `sync` values and account in force, for the next poll to compare with. */
+function keepSettings(store: Store, remote: string, settings: Settings): void {
+  const row = store.mirror.syncRows(remote).find((each) => each.list === SETTINGS_ROW);
+  const resume = JSON.stringify({ sync: syncOf(settings), account: settings.account });
+  if (row?.resume !== resume) store.mirror.putSyncRow({ ...(row ?? emptySyncRow(remote, SETTINGS_ROW)), resume });
 }
 
 /** The lists the `sync` setting has read: the comment lists go with the kinds their comments are on. */
-function listsSynced(settings: Settings, lists: readonly ListName[]): ListName[] {
+export function listsSynced(settings: Settings, lists: readonly ListName[]): ListName[] {
   const { issues, pull_requests, milestones } = syncOf(settings);
   const read: Record<ListName, boolean> = {
     issues: issues.enabled,
@@ -291,13 +310,17 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   if (refused !== null) return { repo: path, remote, ok: false, cannot: "held", why: `${refused.held} until ${refused.until}`, until: refused.until };
 
   const rows = store.mirror.syncRows(remote);
-  const widenedAt = syncWidenedAt(store);
-  const fullPass = !subset && fullPassDue(rows, started, widenedAt);
+  const wider = widening(store, rows, settings);
+  const fullPass = !subset && fullPassDue(rows, started, wider.items);
+  // What takes more is kept only once a poll read it all; anything else is kept at once.
+  const keepSettingsLater = !subset && (wider.items || wider.milestones);
+  // A remote with nothing kept gets its row only from a poll that read it.
+  if (!subset && !keepSettingsLater && rows.some((row) => row.list === SETTINGS_ROW)) keepSettings(store, remote, settings);
   const kept = keptOf(rows);
   if (fullPass) for (const list of FULL_PASS_LISTS) delete kept.lists[list];
   // One read of a whole comments list costs a request per hundred comments, fewer than one
   // request per closed issue the widened pass brings in, and it carries on across polls by its since-time.
-  const resetLists = !subset && widened(rows, widenedAt) ? lists.filter((list) => COMMENT_LISTS.includes(list)) : [];
+  const resetLists = subset ? [] : lists.filter((list) => (COMMENT_LISTS.includes(list) && wider.items && lastFullPass(rows) !== null) || (list === "milestones" && wider.milestones));
   for (const list of resetLists) delete kept.lists[list];
   const ask = (options.askFor ?? askThroughGh)(dir);
   let answer: ReadAnswer;
@@ -319,8 +342,10 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
 
   const folder = new Folder(store, path, openOnly, settings);
   const detailsRow = byList.get(DETAILS_ROW);
-  const askFor = detailsAsker(repo, ask, detailsRow, clock);
-  const missedBefore = missedOf(detailsRow).filter((entry) => sync[entry.kind === "issue" ? "issues" : "pull_requests"].enabled);
+  // Only a filter, or state closed, leaves an open issue out for good.
+  const leavesOpenOut = sync.issues.enabled && (sync.issues.filter.length > 0 || sync.issues.state === "closed");
+  const askFor = detailsAsker(repo, ask, detailsRow, clock, leavesOpenOut);
+  const missedBefore = missedOf(detailsRow).filter((entry) => entry.details !== false && sync[entry.kind === "issue" ? "issues" : "pull_requests"].enabled);
   let wanted: ReturnType<Folder["wanted"]> = { beforeFold: [], afterFold: [] };
   let first: DetailsAnswer = notAsked([], null);
   let lastError: string | null = null;
@@ -335,9 +360,11 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
     store.transaction(() => {
       folder.fold(answer, first.found);
       keepFailedChecksToAsk({ store, remote, wanted: pullRequestIds([...wanted.beforeFold, ...wanted.afterFold]), poll: true, now: clock() });
+      oweComments(store, remote, folder, kept);
     });
     await folder.closeSettledIssues(options.issueWriterFor?.(dir) ?? (options.askFor === undefined ? remoteIssueWriter(dir) : undefined));
     if (fullPass && !FULL_PASS_LISTS.some((list) => answer.incomplete.includes(list))) lookupRefused = await checkGone(store, folder, repo, remote, ask, lists, answer, iso(clock()), openOnly);
+    oweComments(store, remote, folder, kept);
   } catch (error) {
     lastError = `failed: ${error instanceof Error ? error.message : String(error)}`;
   }
@@ -347,6 +374,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   const lookupHeld = lookupRefused !== null && lookupRefused.waitUntil !== null;
   keepLists(store, remote, byList, lists, subset && folder.count.skipped > 0, answer, lastError, lookupRefused, resetLists, fullPass ? iso(started) : null, floor, iso(clock()), lastError === null ? by : null);
   if (lastError !== null) return { repo: path, remote, ok: false, cannot: "failed", why: lastError };
+  if (!subset && !lookupHeld) keepSettings(store, remote, settings);
   if (subset) {
     for (const row of store.mirror.syncRows(remote)) if (row.claimedBy === by) store.mirror.putSyncRow({ ...row, claimedBy: null });
     return { repo: path, remote, ok: true, changed: answer.changed, count: folder.count, incomplete: answer.incomplete, fullPass };
@@ -376,10 +404,19 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
     const asked = { ...wanted, afterFold: [...wanted.afterFold, ...result.map((remoteId): DetailsWanted => ({ kind: "pull_request", remoteId, close: false }))] };
     const details = await askAfterFold(store, remote, folder, asked, first, missedBefore, detailsRow, askLater, clock);
     if (pulls) await askFailedChecks({ store, repo, ask, wanted: changed, again, details, poll: true, clock });
+    if (!lookupHeld) {
+      const late = { store, remote, repo, ask, folder, clock };
+      if (leavesOpenOut) {
+        await takeLinked(late, details, askLater);
+        oweComments(store, remote, folder, kept);
+      }
+      await askOwedComments(late, { issue: sync.issues.enabled, pull_request: pulls });
+      await folder.closeSettledIssues(options.issueWriterFor?.(dir) ?? (options.askFor === undefined ? remoteIssueWriter(dir) : undefined));
+    }
     // Still under the claim, so no other poll reads the lists beside this one.
     // Nor while the remote asked for a wait, on any of its rows.
     const waiting = store.mirror.syncRows(remote).some((row) => row.waitUntil !== null && Date.parse(row.waitUntil) > clock().getTime());
-    if (!lookupHeld && !waiting) await followLists(store, remote, repo, ask, clock(), sync.labels.enabled);
+    if (!lookupHeld && !waiting) await followLists(store, remote, repo, ask, clock(), sync.labels.enabled, wider.labels);
     // Last, since many unread logs can outlast a session start: a poll given up here has done all the rest.
     if (pulls) await askFailures({ store, repo, ask, clock });
   } catch (error) {
@@ -433,6 +470,7 @@ export async function foldPullRequest(store: Store, path: string, repo: Repo, as
     store.transaction(() => {
       folder.fold(changes, first.found);
       keepFailedChecksToAsk({ store, remote, wanted: [pullRequest.remoteId], poll: false, now: clock() });
+      oweComments(store, remote, folder, keptOf(rows));
     });
     await folder.closeSettledIssues(options.issueWriter);
     // Passed as missed before, as a poll passes the row's entry, so settle sees it; it is asked
@@ -509,7 +547,10 @@ async function lookUp(store: Store, { repo, remote: target, number, openOnly }: 
   store.mirror.remoteOf(syncerActor(null), remote, repo.path);
   const folder = new Folder(store, repo.path, openOnly, settings);
   folder.takeAnyway(issue.remoteId);
-  folder.fold({ issues: [issue], comments: [], milestones: [], pullRequests: [] });
+  store.transaction(() => {
+    folder.fold({ issues: [issue], comments: [], milestones: [], pullRequests: [] });
+    oweComments(store, remote, folder, keptOf(rows));
+  });
   const entry: DetailsWanted = { kind: "issue", remoteId: issue.remoteId, close: false };
   const detailsRow = rows.find((row) => row.list === DETAILS_ROW);
   const askDetails = detailsAsker(target, ask, detailsRow, clock);
@@ -534,12 +575,12 @@ async function lookUp(store: Store, { repo, remote: target, number, openOnly }: 
  * while the details row keeps a wait from the remote. A wait on that row holds back only the
  * batched ask, never the lists.
  */
-function detailsAsker(repo: Repo, ask: Ask, detailsRow: SyncRow | undefined, clock: () => Date): (ids: readonly string[]) => Promise<DetailsAnswer> {
+function detailsAsker(repo: Repo, ask: Ask, detailsRow: SyncRow | undefined, clock: () => Date, linkState = false): (ids: readonly string[]) => Promise<DetailsAnswer> {
   const detailsWait = detailsRow?.waitUntil != null && Date.parse(detailsRow.waitUntil) > clock().getTime() ? detailsRow.waitUntil : null;
   return async (ids) =>
     ids.length === 0 ? notAsked([], null)
     : detailsWait !== null ? notAsked(ids, { cannot: "too_soon", why: `the remote asked for a wait until ${detailsWait}`, waitUntil: detailsWait })
-    : readDetails({ repo, ask, ids, now: clock() });
+    : readDetails({ repo, ask, ids, now: clock(), linkState });
 }
 
 /**
@@ -571,7 +612,7 @@ async function askAfterFold(
   // rather than passed as missedBefore, so a listener never asks the remote for them; a poll passes
   // every item the row holds as missedBefore, so for it this adds nothing.
   const askingIds = new Set(asking.map((entry) => entry.remoteId));
-  const heldBefore = missedOf(detailsRow).filter((entry) => !askingIds.has(entry.remoteId));
+  const heldBefore = afterAsking(missedOf(store.mirror.syncRows(remote).find((each) => each.list === DETAILS_ROW)), askingIds);
   const pending = mergeWanted([...heldBefore, ...asking.filter((entry) => missedFirst.has(entry.remoteId) || !askedFirst.has(entry.remoteId))]);
   if (later.length > 0) store.mirror.putSyncRow({ ...(detailsRow ?? emptySyncRow(remote, DETAILS_ROW)), resume: JSON.stringify(pending), claimedBy: null, claimUntil: null });
   const laterIds = later.map((entry) => entry.remoteId);
@@ -592,16 +633,6 @@ async function askAfterFold(
 
 /** The remote ids of the pull requests among the items the batched ask is for. */
 const pullRequestIds = (entries: readonly DetailsWanted[]): string[] => entries.filter((entry) => entry.kind === "pull_request").map((entry) => entry.remoteId);
-
-/** The items wanted, each once, in their first order; an item any entry closes keeps that close. */
-function mergeWanted(entries: readonly DetailsWanted[]): DetailsWanted[] {
-  const merged = new Map<string, DetailsWanted>();
-  for (const entry of entries) {
-    const before = merged.get(entry.remoteId);
-    merged.set(entry.remoteId, { ...(before ?? entry), close: entry.close || (before?.close ?? false) });
-  }
-  return [...merged.values()];
-}
 
 /** A batched ask not made: every id missed, with why, or none when there was nothing to ask. */
 function notAsked(ids: readonly string[], failure: DetailsAnswer["failure"]): DetailsAnswer {
@@ -671,7 +702,7 @@ function keepLists(
 function keepDetails(store: Store, remote: string, row: SyncRow | undefined, asking: readonly DetailsWanted[], details: DetailsAnswer, at: string): void {
   const unanswered = new Set(details.missed);
   const asked = new Set(asking.map((entry) => entry.remoteId));
-  const missed = mergeWanted([...missedOf(row).filter((entry) => !asked.has(entry.remoteId)), ...asking.filter((entry) => unanswered.has(entry.remoteId))]);
+  const missed = mergeWanted([...afterAsking(missedOf(row), asked), ...asking.filter((entry) => unanswered.has(entry.remoteId))]);
   if (row === undefined && missed.length === 0 && details.rejected.length === 0) return;
   const failure = details.failure;
   const errors = [
@@ -682,7 +713,8 @@ function keepDetails(store: Store, remote: string, row: SyncRow | undefined, ask
     ...(row ?? emptySyncRow(remote, DETAILS_ROW)),
     resume: missed.length === 0 ? null : JSON.stringify(missed),
     syncedAt: failure === null ? at : (row?.syncedAt ?? null),
-    waitUntil: failure?.waitUntil ?? null,
+    // With nothing asked, a wait kept for another ask of this row stands.
+    waitUntil: failure?.waitUntil ?? (asking.length === 0 ? (row?.waitUntil ?? null) : null),
     // The floor is kept on the lists' rows only, so a poll given up during this ask leaves none.
     claimedBy: null,
     claimUntil: null,

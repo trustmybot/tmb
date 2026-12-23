@@ -7,7 +7,7 @@ import path from "node:path";
 import { activityProbeOf } from "../../../adapters/index.ts";
 import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, reindexStep, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, syncerRuns, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, shellWord, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists } from "../../../engine/index.ts";
 import type { LayerGaps } from "../../../engine/index.ts";
-import { LISTENER_ROW } from "../../../syncer/index.ts";
+import { LISTENER_ROW, LISTS, listsSynced } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { unnamedFix, unnamedSummary } from "./wiring-checks.ts";
@@ -369,7 +369,9 @@ export function remoteSyncCheck(env: DoctorEnv, projectDir: string, store: Store
       listenerError === null
         ? []
         : [finding("session listener", { status: "ok", summary: `${label}: the session listener of ${remote} stopped (${listenerError}); the issues and pull requests still come in by polling`, fix: listenerFix(listenerError) })];
-    const error = rows.find((row) => row.lastError !== null)?.lastError ?? null;
+    // A list turned off is not read again, so its last error says nothing now.
+    const off: string[] = LISTS.filter((list) => !listsSynced(settings, LISTS).includes(list));
+    const error = rows.find((row) => row.lastError !== null && !off.includes(row.list))?.lastError ?? null;
     const synced = lastSynced(rows);
     const wait = rows.map((row) => row.waitUntil).filter((at): at is string => at !== null && at > now).sort().at(-1) ?? null;
     const last = synced === null ? "never synced" : `last synced ${synced}`;

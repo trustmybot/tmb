@@ -48,7 +48,7 @@ describe("polling the remote", () => {
   });
 
   test("sync off: the syncer does nothing", async () => {
-    set("sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
+    set("sync", { issues: { enabled: false }, pull_requests: { enabled: false }, labels: { enabled: false }, milestones: { enabled: false } });
     const asked = recordedAsk(everyList());
     const [outcome] = await syncProject(dir, { askFor: () => asked.ask, force: true });
     expect(outcome).toMatchObject({ ok: false, cannot: "off" });

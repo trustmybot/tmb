@@ -10,9 +10,14 @@ import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, Re
 
 /**
  * An item the batched ask is for: its kind, its remote id, and whether the fold writes, or wrote,
- * its close or merge, whose event then names the account that did it.
+ * its close or merge, whose event then names the account that did it. On the details row, an item
+ * may also owe its own comments, asked for by `comments`, its number; `details` false says the
+ * batched ask answered already, so only the comments are owed.
  */
-export type DetailsWanted = { kind: "issue" | "pull_request"; remoteId: string; close: boolean };
+export type DetailsWanted = { kind: "issue" | "pull_request"; remoteId: string; close: boolean; comments?: number; details?: false };
+
+/** An issue or pull request one fold made a row for. */
+export type Taken = { kind: "issue" | "pull_request"; remoteId: string; number: number; createdAt: string };
 
 /** What one fold did. A comment whose issue or pull request the record does not hold is skipped, as is a blank one, a note or a decision an older tmb published, and a closed issue never held when only the open ones are copied. */
 export type FoldCount = { created: number; updated: number; skipped: number };
@@ -148,6 +153,8 @@ export class Folder {
 
   readonly count: FoldCount = { created: 0, updated: 0, skipped: 0 };
   private repoId: string | null = null;
+  /** The issues and pull requests this folder made rows for. */
+  readonly taken: Taken[] = [];
 
   /**
    * `repoPath` is the repo's path in the project, `.` for the project folder itself. `settings` say
@@ -448,7 +455,8 @@ export class Folder {
   }
 
   private issue(issue: RemoteIssue): void {
-    if (this.store.mirror.findMirrored("issue", issue.remoteId) === null && !this.takes("issue", issue)) {
+    const fresh = this.store.mirror.findMirrored("issue", issue.remoteId) === null;
+    if (fresh && !this.takes("issue", issue)) {
       this.count.skipped += 1;
       return;
     }
@@ -471,6 +479,7 @@ export class Folder {
       ...openedOnRemote(issue),
       ...remoteColumns(issue),
     }, { repo_id: this.repo() }, this.details.get(issue.remoteId)?.closedBy ?? null);
+    if (fresh) this.taken.push({ kind: "issue", remoteId: issue.remoteId, number: issue.number, createdAt: issue.createdAt });
     const held = this.store.mirror.findMirrored("issue", issue.remoteId);
     if (held !== null && pendingIssueClose(this.store, held.id)) this.issuesToClose.add(held.id);
   }
@@ -566,6 +575,7 @@ export class Folder {
       details?.closedBy ?? null,
       held,
     );
+    if (held === null) this.taken.push({ kind: "pull_request", remoteId: pullRequest.remoteId, number: pullRequest.number, createdAt: pullRequest.createdAt });
     // A merge or a close the syncer learns of moves the feature branch it belongs to, by the rule
     // `tmb feature list` applies, only while it is the feature's current pull request; one already
     // folded is not applied again. A merge makes the truest task it belongs to done, naming who merged

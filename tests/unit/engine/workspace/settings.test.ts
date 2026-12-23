@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { issueRemoteOf, syncOf, prTestsOf, syncerRuns, syncWidenedAt, readSettings, registerHostModels, SettingError, settingLines, themeOf, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
+import { issueRemoteOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, registerHostModels, SettingError, settingLines, themeOf, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { configFilePath, SETTING_NAMES } from "../../../../src/engine/workspace/index.ts";
@@ -456,6 +456,8 @@ describe("sync", () => {
     writeSetting(store, HUMAN, "sync", { issues: { enabled: false } });
     expect(syncerRuns(readSettings(store))).toBe(true);
     writeSetting(store, HUMAN, "sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
+    expect(syncerRuns(readSettings(store))).toBe(true);
+    writeSetting(store, HUMAN, "sync", { issues: { enabled: false }, pull_requests: { enabled: false }, labels: { enabled: false }, milestones: { enabled: false } });
     expect(syncerRuns(readSettings(store))).toBe(false);
   });
 
@@ -538,18 +540,14 @@ describe("sync", () => {
     expect(readSettings(store).sync).toEqual({});
   });
 
-  test("the last widening is when the history last changed to take more, under either name", () => {
-    expect(syncWidenedAt(store)).toBeNull();
-    store.recordSettingChange(HUMAN, { key: "issue_sync", oldValue: null, newValue: JSON.stringify("all"), how: null });
-    const first = store.listSettingChanges("issue_sync")[0]!.createdAt;
-    expect(syncWidenedAt(store)).toBe(first);
-    // A later change that takes nothing more is no widening, nor is a narrowing.
-    writeSetting(store, HUMAN, "sync", { issues: { state: "all" }, labels: { enabled: false } });
-    expect(syncWidenedAt(store)).toBe(first);
-    writeSetting(store, HUMAN, "sync", { issues: { state: "open" } });
-    expect(syncWidenedAt(store)).toBe(first);
-    writeSetting(store, HUMAN, "sync", { issues: { state: "all" } });
-    expect(syncWidenedAt(store)).toBe(store.listSettingChanges("sync").at(-1)!.createdAt);
+  test("only issues or pull requests that take more are a widening; labels and milestones turned on, and narrowing, are not", () => {
+    const of = (sync: object) => syncOf({ ...readSettings(store), sync });
+    expect(syncTakesMore(of({ issues: { state: "open" } }), of({ issues: { state: "all" } }))).toBe(true);
+    expect(syncTakesMore(of({ issues: { enabled: false } }), of({}))).toBe(true);
+    expect(syncTakesMore(of({ issues: { filter: ["assigned"] } }), of({}))).toBe(true);
+    expect(syncTakesMore(of({ labels: { enabled: false }, milestones: { enabled: false } }), of({}))).toBe(false);
+    expect(syncTakesMore(of({ issues: { state: "all" } }), of({ issues: { state: "open" } }))).toBe(false);
+    expect(syncTakesMore(of({}), of({ issues: { enabled: false, state: "all" } }))).toBe(false);
   });
 
   test("the settings lines say each kind", () => {

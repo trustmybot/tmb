@@ -62,6 +62,9 @@ export function itemPath(repo: Repo, kind: ItemKind, number: number): string {
   return `${root}/${under}/${number}`;
 }
 
+/** The comments of one issue or pull request by its number; `review` asks for a pull request's comments on its change. */
+export const itemCommentsPath = (repo: Repo, number: number, review: boolean): string => `repos/${repo.owner}/${repo.name}/${review ? "pulls" : "issues"}/${number}/comments?per_page=${PAGE}`;
+
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 const textOrNull = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
 const login = (user: unknown): string | null => textOrNull((user as Json | null)?.login);
@@ -207,6 +210,9 @@ const ISSUE_LINK_FIELDS = `
       parent { id }
       blockedBy(first: 50) { nodes { id } pageInfo { hasNextPage } }`;
 
+/** The same fields with what taking a linked issue by itself needs: its number, state and repository. */
+const ISSUE_LINK_FIELDS_WITH_STATE = ISSUE_LINK_FIELDS.replaceAll("{ id }", "{ id number state repository { nameWithOwner } }");
+
 const detailsQuery = (issueLinks: string): string => `query($ids: [ID!]!) {
   nodes(ids: $ids) {
     ... on Issue {
@@ -232,6 +238,9 @@ const detailsQuery = (issueLinks: string): string => `query($ids: [ID!]!) {
  * the state of the checks on its head commit.
  */
 export const DETAILS_QUERY = detailsQuery(ISSUE_LINK_FIELDS);
+
+/** DETAILS_QUERY that also reads each linked issue's number, state and repository, asked only where the `sync` setting leaves open issues out. */
+export const DETAILS_QUERY_WITH_LINK_STATE = detailsQuery(ISSUE_LINK_FIELDS_WITH_STATE);
 
 /** DETAILS_QUERY without an issue's parent and blocked-by, for a GitHub Enterprise Server that has neither field; the issues' links are then left as they are. */
 export const DETAILS_QUERY_WITHOUT_LINKS = detailsQuery("");
@@ -267,8 +276,12 @@ const lastCloser = (node: Json): string | null => {
  * out, so its links are left as they are. A blocked-by list the remote cut off, with more past its
  * nodes, is left out too: the fold would otherwise remove the links past the cut as gone.
  */
-function issueLinks(raw: Json): Pick<RemoteDetails, "parent" | "blockedBy"> {
-  const links: Pick<RemoteDetails, "parent" | "blockedBy"> = {};
+function issueLinks(raw: Json): Pick<RemoteDetails, "parent" | "blockedBy" | "openLinks"> {
+  const links: Pick<RemoteDetails, "parent" | "blockedBy" | "openLinks"> = {};
+  const open = [raw.parent, ...(Array.isArray(raw.blockedBy?.nodes) ? raw.blockedBy.nodes : [])]
+    .filter((one) => one?.state === "OPEN" && Number.isInteger(one.number) && text(one.id) !== "")
+    .map((one) => ({ remoteId: text(one.id), number: one.number as number, repository: text(one.repository?.nameWithOwner) }));
+  if (open.length > 0) links.openLinks = open;
   if (raw.parent !== undefined) links.parent = raw.parent === null ? null : textOrNull(raw.parent.id);
   const blockers = raw.blockedBy?.nodes;
   if (Array.isArray(blockers) && raw.blockedBy?.pageInfo?.hasNextPage !== true) links.blockedBy = blockers.map((one) => text(one?.id)).filter((id) => id !== "");

@@ -153,6 +153,8 @@ export type RemoteDetails = {
   parent?: string | null;
   /** An issue's: the remote ids of the issues it is blocked by. */
   blockedBy?: string[];
+  /** An issue's: its parent and blocked-by issues that are open, with what asking for one by itself needs. */
+  openLinks?: { remoteId: string; number: number; repository: string }[];
 };
 
 /**

@@ -146,54 +146,29 @@ export function syncOf(settings: Settings): SyncInForce {
   };
 }
 
-/** Whether the syncer runs: unless both issues and pull requests are disabled. */
+/** Whether the syncer runs: unless every kind is disabled. */
 export function syncerRuns(settings: Settings): boolean {
-  const sync = syncOf(settings);
-  return sync.issues.enabled || sync.pull_requests.enabled;
+  return Object.values(syncOf(settings)).some((kind) => kind.enabled);
 }
 
-/** The card's answer the `sync` setting matches: null when it is unset or matches none. */
+/** The card's answer the `sync` setting matches: null when it says nothing of issues or matches none. */
 export function issueSyncAnswerOf(settings: Settings): IssueSync | null {
-  if (settings.sync === null) return null;
-  if (!syncerRuns(settings)) return "off";
-  const { enabled, state } = syncOf(settings).issues;
-  return enabled && state !== "closed" ? state : null;
+  if (settings.sync?.issues === undefined) return null;
+  const { issues, pull_requests } = syncOf(settings);
+  if (!issues.enabled && !pull_requests.enabled) return "off";
+  return issues.enabled && issues.state !== "closed" ? issues.state : null;
 }
 
-/** Whether `after` takes something `before` did not: a kind enabled, a state that takes more, a filter loosened or emptied. */
-function takesMore(before: SyncInForce, after: SyncInForce): boolean {
-  // Labels are not here: the label list is read on its own, and nothing is skipped while it is off.
-  if ((["issues", "pull_requests", "milestones"] as const).some((kind) => after[kind].enabled && !before[kind].enabled)) return true;
+/** Whether `after` takes an issue or a pull request `before` did not: a kind enabled, a state that takes more, a filter loosened or emptied. */
+export function syncTakesMore(before: SyncInForce, after: SyncInForce): boolean {
   return (["issues", "pull_requests"] as const).some((kind) => {
     const was = before[kind];
     const is = after[kind];
+    if (!is.enabled) return false;
+    if (!was.enabled) return true;
     if (is.state !== was.state && was.state !== "all") return true;
     return was.filter.length > 0 && (is.filter.length === 0 || is.filter.some((value) => !was.filter.includes(value)));
   });
-}
-
-/**
- * When what comes in from the remote last widened: the `sync` setting took more (takesMore), or the
- * account changed while a filter is set. Null when the history holds no widening.
- */
-export function syncWidenedAt(store: Store): string | null {
-  const settings = readSettings(store);
-  const widened: string[] = [];
-  const changes = [ISSUE_SYNC_BEFORE_TABLE, "sync"].flatMap((key) => store.listSettingChanges(key).map((change) => ({ key, change })));
-  let inForce = syncOf({ ...settings, sync: null });
-  for (const { key, change } of changes.sort((a, b) => a.change.createdAt.localeCompare(b.change.createdAt))) {
-    const parsed = (stored: string): SyncInForce => syncOf(normalisedSettings({ [key]: JSON.parse(stored) }));
-    const before = change.oldValue === null ? inForce : parsed(change.oldValue);
-    inForce = change.newValue === null ? syncOf({ ...settings, sync: null }) : parsed(change.newValue);
-    if (takesMore(before, inForce)) widened.push(change.createdAt);
-  }
-  const sync = syncOf(settings);
-  if (sync.issues.filter.length > 0 || sync.pull_requests.filter.length > 0) {
-    for (const change of store.listSettingChanges("account")) {
-      if (change.oldValue?.toLowerCase() !== change.newValue?.toLowerCase()) widened.push(change.createdAt);
-    }
-  }
-  return widened.sort().at(-1) ?? null;
 }
 
 /** Who merges a feature branch's pull request: the setting, else the Human (trustmybot/tmb#570). */

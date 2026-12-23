@@ -140,9 +140,10 @@ export function readListsThroughGh(repoDir: string, issueRemote: string | null, 
  * read, at most once in LISTS_EVERY_MS. No setting is written. A failed read changes no list and never
  * fails the poll; the wait the remote asked for is kept. With `labels` false the labels last kept stay.
  */
-export async function followLists(store: Store, remote: string, repo: Repo, ask: Ask, now: Date, labels = true): Promise<void> {
+export async function followLists(store: Store, remote: string, repo: Repo, ask: Ask, now: Date, labels = true, labelsTurnedOn = false): Promise<void> {
   try {
-    if (!listsReadDue(store, path.dirname(store.folder), remote, now)) return;
+    // Labels turned on are read at once where lists are kept already.
+    if (!listsReadDue(store, path.dirname(store.folder), remote, now) && !(labelsTurnedOn && keptRemoteLists(store, remote) !== null)) return;
     const answer = await readRemoteLists({ repo, ask, now, labels });
     if (answer.ok) keepRemoteLists(store, remote, labels ? answer.lists : { ...answer.lists, labels: keptRemoteLists(store, remote)?.lists.labels ?? [] }, now);
     else listsReadFailed(store, remote, now, answer.waitUntil);
