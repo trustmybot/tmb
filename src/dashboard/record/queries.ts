@@ -309,21 +309,14 @@ SELECT t.id AS task_id, t.feature_id, v.id AS review_id, v.run_id FROM tasks t
 JOIN (SELECT task_id, min(started_at) AS at FROM runs WHERE task_id IS NOT NULL GROUP BY task_id) first_run ON first_run.task_id = t.id
 JOIN reviews v ON v.feature_id = t.feature_id AND v.created_at > first_run.at`;
 
-/**
- * Each task's runs, once each. `shared_with` is null for a run that is the task's own: an agent run on it or a
- * review of it. For a run that wrote a branch review covering the task, it is how many tasks of the feature
- * branch such reviews cover, this one included.
- */
+/** The runs each task's totals add up, once each: the agent runs on it, and the runs that reviewed it or its feature branch. */
 const TASK_RUNS_SQL = `
-WITH covering AS (${COVERING_REVIEWS} WHERE v.run_id IS NOT NULL)
-SELECT u.task_id, max(u.shared_with) AS shared_with, r.id, r.cost, r.usage_source, r.amount FROM (
-  SELECT task_id, id AS run_id, NULL AS shared_with FROM runs
-  UNION ALL SELECT task_id, run_id, NULL FROM reviews
-  UNION ALL SELECT c.task_id, c.run_id, n.tasks FROM covering c
-    JOIN (SELECT feature_id, count(DISTINCT task_id) AS tasks FROM covering GROUP BY feature_id) n ON n.feature_id = c.feature_id
+SELECT u.task_id, r.id, r.cost, r.usage_source, r.amount FROM (
+  SELECT task_id, id AS run_id FROM runs
+  UNION SELECT task_id, run_id FROM reviews
+  UNION SELECT t.id, v.run_id FROM tasks t JOIN reviews v ON v.feature_id = t.feature_id
 ) u JOIN runs r ON r.id = u.run_id
-WHERE u.task_id IN (SELECT value FROM json_each(?))
-GROUP BY u.task_id, r.id`;
+WHERE u.task_id IN (SELECT value FROM json_each(?))`;
 
 /** The reviews that name a task, and the branch reviews that covered it, each of these with how many tasks it covered. */
 const TASK_REVIEW_SQL = `
@@ -371,10 +364,6 @@ function measuredCost(run: Row): ModelUsage[] | null {
 export type TokenUsage = { total: number; kinds: Array<{ kind: string; tokens: number }> };
 /** A task's tokens: null when none was measured, `notMeasured` of the `runs` left out. */
 export type TaskTokenTotal = { total: number | null; runs: number; notMeasured: number };
-type TaskUsage = { tokens: TaskTokenTotal; amount: TaskAmountTotal };
-/** What the branch reviews that covered a task used, whole and not divided; `tasks` is how many tasks share them, this one included. */
-export type BranchReviewUsage = TaskUsage & { tasks: number };
-type TaskRunSplit = { own: Row[]; shared: Row[]; sharedWith: number };
 
 /** The kinds in the order the pages list them, each under the key a per-model cost and the plugin's flat cost give it. */
 const TOKEN_KINDS = [
@@ -1095,30 +1084,15 @@ export class RecordQueries {
     });
   }
 
-  /** The tasks given, each with the tokens and the amount of its own runs, and apart from them those of the branch reviews that covered it. */
+  /** The tasks given, each with the tokens and the amount of its runs, the reviews of its whole feature branch included. */
   private withTotals(tasks: Row[]): Row[] {
-    const runsOf = this.taskRunsOf(tasks);
+    const runsOf = new Map<unknown, Row[]>(tasks.map((task) => [task.id, []]));
+    for (const run of this.all(TASK_RUNS_SQL, JSON.stringify([...runsOf.keys()]))) runsOf.get(run.task_id)!.push(run);
     const shown = this.amountReader();
-    const usage = (runs: Row[]): TaskUsage => ({ tokens: tokenTotalOf(runs), amount: taskAmountOf(runs.map((run) => shown(run.amount as string | null))) });
     return tasks.map((task) => {
-      const { own, shared, sharedWith } = runsOf.get(task.id)!;
-      const branchReviews: BranchReviewUsage | null = shared.length === 0 ? null : { ...usage(shared), tasks: sharedWith };
-      return { ...task, ...usage(own), branch_reviews: branchReviews };
+      const runs = runsOf.get(task.id)!;
+      return { ...task, tokens: tokenTotalOf(runs), amount: taskAmountOf(runs.map((run) => shown(run.amount as string | null))) };
     });
-  }
-
-  /** Which runs are each task's own and which are branch reviews it shares with other tasks; no run is both. */
-  private taskRunsOf(tasks: Row[]): Map<unknown, TaskRunSplit> {
-    const split = new Map<unknown, TaskRunSplit>(tasks.map((task) => [task.id, { own: [], shared: [], sharedWith: 0 }]));
-    for (const run of this.all(TASK_RUNS_SQL, JSON.stringify(tasks.map((task) => task.id)))) {
-      const held = split.get(run.task_id)!;
-      if (run.shared_with === null) held.own.push(run);
-      else {
-        held.shared.push(run);
-        held.sharedWith = run.shared_with as number;
-      }
-    }
-    return split;
   }
 
   /** The runs given, each with its stored amount as the pages show it in place of the column's text. */

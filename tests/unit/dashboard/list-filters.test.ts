@@ -164,18 +164,17 @@ describe("the Tasks page", () => {
     test("Tokens shows each task's total short, says what was not measured, and sorts by number with the unmeasured last", async () => {
       const [desc] = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks?sort=tokens&order=desc");
       const inOrder = cell(desc!, "Title").map((title, i) => [title, cell(desc!, "Tokens")[i]]);
-      expect(inOrder.slice(0, 2)).toEqual([["Charlie task", "1.2M"], ["Alpha task", "9.5knot all measured"]]);
-      expect(Object.fromEntries(inOrder.slice(2))).toEqual({ "Delta task": "not measured", "Bravo task": "not measured" });
+      expect(inOrder.slice(0, 2)).toEqual([["Charlie task", "1.2M"], ["Alpha task", "9.5k1 of 4 runs not measured"]]);
+      expect(Object.fromEntries(inOrder.slice(2))).toEqual({ "Delta task": "3 of 3 runs not measured", "Bravo task": "not measured" });
       const [asc] = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks?sort=tokens&order=asc");
       expect(cell(asc!, "Title").slice(2)).toEqual(["Alpha task", "Charlie task"]);
     });
 
-    test("the Tokens and Amount help say what is counted, and that branch reviews are shown apart and never added in", () => {
+    test("the Tokens and Amount help say what is counted, and that a branch review is counted in each task of its branch", () => {
       for (const key of ["tokens", "amount"]) {
         const column = columns.find((c) => c.key === key)!;
-        expect(column.title).toContain("the task's own agent runs and the reviews of the task itself");
-        expect(column.title).toContain("branch reviews that covered the task are shown apart");
-        expect(column.title).toContain("never added in");
+        expect(column.title).toContain("the task's own agent runs, its reviews and the reviews of its whole feature branch");
+        expect(column.title).toContain("A branch review is counted in each task of its branch, so the totals of a branch's tasks add up to more than the branch used");
         expect(column.hideBelow).toBeDefined();
       }
     });

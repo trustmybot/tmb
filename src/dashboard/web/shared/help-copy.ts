@@ -275,7 +275,8 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
         name: 'See what a task used',
         steps: [
           'Look under [Tokens] for how much the agents read and wrote, and under [Amount] for what that cost.',
-          'Point at a second line that starts with a plus sign. It is for reviews this task shares with others, so it is not added in.',
+          'Both add up the work on the task, its reviews and the reviews of its whole feature branch.',
+          'A branch review is counted in each task of its branch, so adding up the tasks of a branch gives more than the branch used.',
         ],
       },
       pinGuide('a task'),
@@ -303,7 +304,8 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
       {
         name: 'See what it used',
         steps: [
-          'Read the tokens and the amount under the title. They add up the runs and reviews of this task alone.',
+          'Read the tokens and the amount under the title. They add up the work on this task, its reviews and the reviews of its whole feature branch.',
+          'A branch review is counted in each task of its branch, so adding up the tasks of a branch gives more than the branch used.',
           'Press a line under [Timeline] to see the tokens and the cost of that run.',
         ],
       },

@@ -115,7 +115,7 @@ export interface TokenUsage {
   kinds: Array<{ kind: string; tokens: number }>;
 }
 
-/** The tokens of a task's own runs, or of the branch reviews that covered it: null when none was measured, `notMeasured` of the `runs` left out. */
+/** The tokens of a task's runs, the reviews of its feature branch included: null when none was measured, `notMeasured` of the `runs` left out. */
 export interface TaskTokenTotal {
   total: number | null;
   runs: number;
@@ -147,7 +147,7 @@ export interface RunTotals {
   gateDecisions: number;
 }
 
-/** The amount of a task's own runs, or of the branch reviews that covered it: `priced` of the `runs` have one. */
+/** The amount of a task's runs, the reviews of its feature branch included: `priced` of the `runs` have one. */
 export interface TaskAmountTotal {
   totals: AmountTotal[];
   partial: boolean;
@@ -163,13 +163,6 @@ export interface UsageAmount extends TaskAmountTotal {
 
 /** A statistic of an amount, over the priced rows in one currency, null when they are in several, and what it covers. */
 export type WithTally<S> = S & { tally: UsageAmount };
-
-/** What the branch reviews that covered a task used, whole and never part of the task's own figures; `tasks` is how many tasks share them, this one included. */
-export interface BranchReviewUsage {
-  tasks: number;
-  tokens: TaskTokenTotal;
-  amount: TaskAmountTotal;
-}
 
 export interface LinkedTask {
   id: string;

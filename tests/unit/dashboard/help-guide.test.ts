@@ -211,3 +211,10 @@ describe("folded guides", () => {
     expect(report.termOpenAfterPressElsewhere).toBe(false);
   });
 });
+
+test.each(["tasks", "task"])("the %s guide on what a task used says a branch review is counted in each task of its branch", (page) => {
+  const steps = HELP[page]!.guides.find(({ name }) => /used$/.test(name))!.steps.join(" ");
+  expect(steps).toContain("the reviews of its whole feature branch");
+  expect(steps).toContain("A branch review is counted in each task of its branch");
+  expect(steps).not.toMatch(/not added in|alone/);
+});
