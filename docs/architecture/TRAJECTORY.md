@@ -245,7 +245,7 @@ Comments on issues and on pull requests are one list on GitHub: it is read while
 
 #### Widening the setting
 
-**A change that takes more brings in what was skipped.** For issues or pull requests that is the kind turned on, a `state` that takes more, a filter loosened or emptied, or `account` changed while a filter is set: the next poll reads the issues, pull requests, milestones and comments whole, once. Milestones or labels turned on read only their own list; a held issue or pull request gets its milestone with the weekly full pass. Each poll compares the setting with what the last one kept, so an edit of `config.toml` by hand counts too.
+**A change that takes more brings in what was skipped.** For issues or pull requests that is the kind turned on, a `state` that takes more, a filter loosened or emptied, or `account` changed while a filter is set: the next poll reads the issues, pull requests, milestones and comments whole, once. Milestones or labels turned on read only their own list; a held issue or pull request gets its milestone with the weekly full pass, except a closed issue under `state = "open"`, which gets it when it next changes. Each poll compares the setting with what the last one kept, so an edit of `config.toml` by hand counts too.
 
 - **Example.** The Human changes `sync.issues.state` from `open` to `all`. The next poll brings the closed issues in, with their comments.
 - **Edge case.** The Human changes it back. No list is read again, and the closed issues already held stay.
