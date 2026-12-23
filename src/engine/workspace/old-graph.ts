@@ -3,9 +3,9 @@
 // copied into the shared file once its base layer is built. A mark beside the old file keeps what each
 // declaration said when it was copied or settled, so one removed later never comes back, and one written
 // or changed in the old file since is told apart. The mark holds for one shared graph only: into one
-// deleted and built again, all is copied again. tmb never deletes an old graph by itself.
+// deleted and built again, all is copied again. tmb never deletes an old graph.
 import type { Database } from "bun:sqlite";
-import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { PROJECT_DIR_NAME, runningName } from "../platform/index.ts";
 import { type Actor, BASE_LAYER, graphDbPath, layerRow, listAreas, listConcepts, listDatabases, oldGraphDbPath, openGraphDbReadOnly, openOldGraphDb, openOldGraphDbReadOnly, recordMiss, TESTS_AREA, upsertArea, upsertConcept, upsertDatabase } from "../graph/index.ts";
@@ -21,7 +21,7 @@ type Mark = { graph: string; said: Record<string, string>; left: Left[]; at: str
 /**
  * An old graph file and the bytes it and its side files take. `left` is what it declares that is not
  * carried over, or all it declares when it belongs to no repo of the project (`orphan`); null when
- * that is not known, as before its first copy. Only an empty `left` lets it be removed.
+ * that is not known, as before its first copy.
  */
 export type OldGraph = { repo: string | null; file: string; bytes: number; orphan: boolean; left: Left[] | null };
 
@@ -243,14 +243,4 @@ export function oldGraphs(projectDir: string, repos: readonly string[] | null): 
     const orphan = repos === null ? repo !== null : repo === null || !repos.includes(repo);
     return [{ repo, file, bytes, orphan, left: leftIn(projectDir, repo, orphan) }];
   });
-}
-
-/**
- * Removes an old graph that holds nothing left to carry over, with its side files, comparing again right
- * before. The mark stays: a file an older tmb makes again is compared with it, so a declaration removed
- * from the shared graph does not come back.
- */
-export function removeOldGraph(projectDir: string, graph: OldGraph): void {
-  if (leftIn(projectDir, graph.repo, graph.orphan)?.length !== 0) throw new Error(`${graph.file} holds what is not carried over, so it stays`);
-  for (const part of filesOf(graph.file)) rmSync(part, { force: true });
 }

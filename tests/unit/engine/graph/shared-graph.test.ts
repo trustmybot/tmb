@@ -23,7 +23,7 @@ import {
   upsertDatabase,
 } from "../../../../src/engine/graph/index.ts";
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
-import { oldGraphs, removeOldGraph } from "../../../../src/engine/workspace/old-graph.ts";
+import { oldGraphs } from "../../../../src/engine/workspace/old-graph.ts";
 import { writeSetting } from "../../../../src/engine/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
@@ -187,11 +187,10 @@ describe("an earlier tmb's graph", () => {
     expect(withGraph(declared).misses).toEqual(was.misses);
   });
 
-  test("is copied again into a shared graph deleted and built again, and is not removable before that", async () => {
+  test("is copied again into a shared graph deleted and built again, and nothing of it is known before that", async () => {
     newProject();
     const was = await makeOldGraph();
     await read();
-    const [copied] = oldGraphs(project, null);
     rmSync(path.join(project, ".code-graph"), { recursive: true });
 
     // Built again by the code-graph command or an index, with no lookup by tmb yet.
@@ -202,7 +201,6 @@ describe("an earlier tmb's graph", () => {
       db.close();
     }
     expect(leftOver()).toBeNull();
-    expect(() => removeOldGraph(project, copied!)).toThrow("stays");
 
     expect(await copyWarning()).toBe("");
     expect(withGraph(declared)).toEqual(was);
@@ -262,7 +260,6 @@ describe("an earlier tmb's graph", () => {
       recordMiss(db, HUMAN, "code_graph_find", "coupon", "nothing");
     });
     expect(leftOver()!.map((entry) => entry.what)).toEqual(["area late", "concept Refunds", "database audit", "miss code_graph_find coupon"]);
-    expect(() => removeOldGraph(project, oldGraphs(project, null)[0]!)).toThrow("stays");
 
     expect(await copyWarning()).toBe("");
     const now = withGraph(declared);
@@ -289,7 +286,6 @@ describe("an earlier tmb's graph", () => {
     expect(warning).toContain(`delete ${oldGraphDbPath(project, null)} by hand`);
     expect(withGraph(declared).areas.find(([name]) => name === "pricing")![1]).toBe("Prices.");
     expect(withGraph(names)).not.toContain("discounts");
-    expect(() => removeOldGraph(project, oldGraphs(project, null)[0]!)).toThrow("stays");
     expect(existsSync(oldGraphDbPath(project, null))).toBe(true);
 
     // Written in the shared graph as the old one says it, it is carried over.
@@ -298,13 +294,12 @@ describe("an earlier tmb's graph", () => {
     expect(leftOver()!.map((entry) => entry.what)).toEqual(["area discounts"]);
   });
 
-  test("made again after a removal is compared afresh, and what was removed from the shared graph stays removed", async () => {
+  test("made again after it was deleted is compared afresh, and what was removed from the shared graph stays removed", async () => {
     newProject();
     await makeOldGraph();
     await read();
     withGraph((db) => refusedNot(removeArea(db, "discounts")));
-    removeOldGraph(project, oldGraphs(project, null)[0]!);
-    expect(existsSync(oldGraphDbPath(project, null))).toBe(false);
+    for (const suffix of ["", "-wal", "-shm"]) rmSync(`${oldGraphDbPath(project, null)}${suffix}`, { force: true });
 
     await olderTmb(async (db) => {
       await buildLayer(db, project, git(project, "rev-parse", "main"), BASE_LAYER);

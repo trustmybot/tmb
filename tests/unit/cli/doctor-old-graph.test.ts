@@ -1,5 +1,5 @@
-// `tmb doctor` and a graph an earlier tmb kept under .tmb/: it names each with its size, and `--fix`
-// removes, on the Human's yes, only those that hold nothing left to carry over into the repo's graph.
+// `tmb doctor` and a graph an earlier tmb kept under .tmb/: it names each with its size and deletes none;
+// only for one all carried over into the repo's graph does it give the command that does.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -14,8 +14,8 @@ setUpEachTest();
 type Db = ReturnType<typeof openGraphDb>;
 
 /** Writes into the project's shared graph, or with `dataDir` ".tmb" into an old one, as an older tmb does. */
-function inGraph(dataDir: string | undefined, repo: string | null, use: (db: Db) => void): void {
-  const db = openGraphDb(project, repo, { program: "tmb", dataDir });
+function inGraph(dataDir: string | undefined, repo: string | null, use: (db: Db) => void, dir: string = project): void {
+  const db = openGraphDb(dir, repo, { program: "tmb", dataDir });
   try {
     use(db);
   } finally {
@@ -34,46 +34,47 @@ function oldGraph(repo: string | null, declares: string | null): string {
 }
 
 /** The mark of an old graph tmb has compared with the project's shared graph before. */
-function compared(file: string, said: Record<string, string> = {}): void {
+function compared(file: string, said: Record<string, string> = {}, repo: string | null = null): void {
   let graph = "";
+  // A repo's shared graph is in its own folder.
   inGraph(undefined, null, (db) => {
     graph = listAreas(db).find((area) => area.name === "tests")!.id;
-  });
+  }, repo === null ? project : path.join(project, repo));
   writeFileSync(`${file}.copied.json`, JSON.stringify({ graph, said, left: [], at: "" }));
 }
 
 const found = () => of(runChecks(env()), "code graph").filter((finding) => finding.summary.includes("old code graph"));
 
 describe("an old code graph", () => {
-  test("is named with its size, and --fix removes it only while all it declares is carried over, after a yes", async () => {
+  test("is named with its size, and only one all carried over gets the delete command, which --fix never runs", async () => {
     const old = oldGraph(null, "shop");
     // Never compared: the next lookup copies it.
     expect(found()).toMatchObject([{ status: "warn", fix: { say: expect.stringContaining("the next lookup") } }]);
-    expect(found()[0]!.fix?.apply).toBeUndefined();
+    expect(JSON.stringify(found())).not.toContain("rm -f");
 
     compared(old);
     expect(found()[0]!.details).toEqual(["database shop: not copied yet"]);
-    expect(found()[0]!.fix?.apply).toBeUndefined();
+    expect(JSON.stringify(found())).not.toContain("rm -f");
 
     inGraph(undefined, null, database("shop"));
-    expect(found()[0]!.summary).toMatch(/\(\d+ kB\), is copied into/);
-    // Nothing of it is a line at a session start: an older session may still read these files.
+    expect(found()).toMatchObject([{ status: "ok", summary: expect.stringMatching(/\(\d+ kB\), is all carried over into/) }]);
+    expect(found()[0]!.details).toEqual([`once no session on an older tmb is open, delete it with: rm -f -- ${old} ${old}-wal ${old}-shm`]);
+    // Information, not a fault: no line at a session start.
     expect(sessionStartLine(env())).toBeNull();
 
-    const no = answering("n");
-    await runDoctorCommand(["--fix"], env(), io(no.ask).io);
-    expect(no.asked.join("")).toContain("graph.db");
-    expect(existsSync(old)).toBe(true);
-
-    // Written between the check and the yes: the removal compares again and keeps the file.
-    const offered = found()[0]!.fix!.apply!;
-    inGraph(".tmb", null, database("late"));
-    expect(offered()).toStartWith("Kept: ");
-    expect(existsSync(old)).toBe(true);
-
-    inGraph(undefined, null, database("late"));
     await runDoctorCommand(["--fix"], env(), io(answering("y").ask).io);
-    expect(existsSync(old)).toBe(false);
+    expect(existsSync(old)).toBe(true);
+  });
+
+  test("in a folder with a space in its name gets a command that deletes it and its side files", () => {
+    record.set("repos", { "my app": { base_branch: "main", checks: ["true"] } });
+    const old = oldGraph("my app", null);
+    compared(old, {}, "my app");
+    for (const suffix of ["-wal", "-shm"]) writeFileSync(`${old}${suffix}`, "");
+
+    const command = found()[0]!.details![0]!.split("delete it with: ")[1]!;
+    expect(Bun.spawnSync(["sh", "-c", command], { cwd: project }).exitCode).toBe(0);
+    for (const suffix of ["", "-wal", "-shm"]) expect(existsSync(`${old}${suffix}`)).toBe(false);
   });
 
   test("shows what a declaration changed after its copy says there, and both ways out", () => {
@@ -86,14 +87,16 @@ describe("an old code graph", () => {
     expect(finding!.fix?.say).toContain("delete .tmb/graph.db by hand");
   });
 
-  test("of an exempt repo is treated as one of no repo", () => {
+  test("of an exempt repo is said to be read by no lookup of tmb, and gets no command", () => {
     oldGraph("api", "shop");
     record.set("repos", { api: { base_branch: "main", checks: ["true"], exempt: true } });
 
-    expect(found()).toMatchObject([{ summary: expect.stringContaining("so no lookup copies it; it stays"), details: ["database shop"] }]);
+    expect(found()).toMatchObject([{ status: "warn", summary: expect.stringContaining("is of the exempt repo api: tmb reads no graph for it"), details: ["database shop"] }]);
+    expect(JSON.stringify(found())).not.toContain("rm -f");
+    expect(found()[0]!.summary).not.toContain("belongs to no repo");
   });
 
-  test("of no repo of the project is said to be copied by no lookup, and is never offered for removal", async () => {
+  test("of no repo of the project is said to be copied by no lookup, and gets no command", async () => {
     const declaring = oldGraph("apps/web", "shop");
     const empty = oldGraph("api", null);
     const [api, web] = found();
@@ -102,6 +105,8 @@ describe("an old code graph", () => {
     expect(web!.fix).toBeUndefined();
     expect(api!.summary).toMatch(/graphs\/api\.db \(\d+ kB\), belongs to no repo.*it declares nothing/);
     expect(api!.fix).toBeUndefined();
+
+    expect(JSON.stringify(found())).not.toContain("rm -f");
 
     await runDoctorCommand(["--fix"], env(), io(answering("y").ask).io);
     expect(existsSync(declaring)).toBe(true);

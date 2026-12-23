@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { activityProbeOf } from "../../../adapters/index.ts";
-import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, issueSyncOn, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, presetLabel, presetOf, PROJECT_DIR_NAME, removeOldGraph, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists } from "../../../engine/index.ts";
+import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, issueSyncOn, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, shellWord, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists } from "../../../engine/index.ts";
 import type { LayerGaps } from "../../../engine/index.ts";
 import { LISTENER_ROW } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
@@ -212,14 +212,16 @@ function graphFix(program: string, projectDir: string, repo: string | null, gaps
 
 const sizeOf = (bytes: number): string => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.ceil(bytes / 1e3)} kB`);
 
-/** A graph an earlier tmb kept under .tmb/: removed only on the Human's yes, and only while it holds nothing left to carry over. */
-function oldGraphFinding(env: DoctorEnv, projectDir: string, graph: OldGraph): Finding {
+/** A graph an earlier tmb kept under .tmb/: tmb never deletes one. One all carried over is information, with the command that does. */
+function oldGraphFinding(env: DoctorEnv, projectDir: string, settings: Settings, graph: OldGraph): Finding {
   const name = `${path.relative(projectDir, graph.file)} (${sizeOf(graph.bytes)})`;
-  const orphaned = `an old code graph, ${name}, belongs to no repo of this project any more, so no lookup copies it`;
   const target = graphDbPath(projectDir, graph.repo);
-  // One of no repo is never offered for removal: no copy of what it holds is known.
   if (graph.orphan) {
-    const summary = `${orphaned}; ${graph.left?.length === 0 ? "it declares nothing, and " : ""}it stays`;
+    const why =
+      graph.repo !== null && settings.repos?.[graph.repo]?.exempt === true
+        ? `is of the exempt repo ${graph.repo}: tmb reads no graph for it, so no lookup copies it`
+        : "belongs to no repo of this project any more, so no lookup copies it";
+    const summary = `an old code graph, ${name}, ${why}; ${graph.left?.length === 0 ? "it declares nothing, and " : ""}it stays`;
     return finding("code graph", { status: "warn", summary, ...(graph.left === null ? {} : { details: graph.left.map(({ what }) => what) }) });
   }
   if (graph.left?.length !== 0) {
@@ -230,27 +232,17 @@ function oldGraphFinding(env: DoctorEnv, projectDir: string, graph: OldGraph): F
         : `write each again under the same name with the code_graph_*_set tools, a changed one as the old graph says it, or, to keep the shared graph's version of it, delete ${path.relative(projectDir, graph.file)} by hand`;
     return finding("code graph", { status: "warn", summary: `an old code graph, ${name}, stays: what it declares is not all copied into ${target}`, details: details ?? [], fix: { say } });
   }
+  const files = ["", "-wal", "-shm"].map((suffix) => shellWord(`${graph.file}${suffix}`)).join(" ");
   return finding("code graph", {
-    status: "warn",
-    summary: `an old code graph, ${name}, is copied into ${target}; only a session on an older ${env.program.name} still reads it`,
-    fix: {
-      say: `\`${env.program.name} doctor --fix\` removes it`,
-      ask: `Remove the old code graph ${name}? End sessions on an older ${env.program.name} first.`,
-      apply: () => {
-        try {
-          removeOldGraph(projectDir, graph);
-        } catch (error) {
-          return `Kept: ${(error as Error).message}.`;
-        }
-        return `removed ${name}`;
-      },
-    },
+    status: "ok",
+    summary: `an old code graph, ${name}, is all carried over into ${target}; only a session on an older ${env.program.name} still reads it`,
+    details: [`once no session on an older ${env.program.name} is open, delete it with: rm -f -- ${files}`],
   });
 }
 
 export function graphChecks(env: DoctorEnv, projectDir: string, settings: Settings): Finding[] {
   // No lookup reads an exempt repo, or a folder that is no repo, so neither gets a copy.
-  return [...currentGraphChecks(env, projectDir, settings), ...oldGraphs(projectDir, settings.repos === null ? null : workingRepos(settings.repos)).map((graph) => oldGraphFinding(env, projectDir, graph))];
+  return [...currentGraphChecks(env, projectDir, settings), ...oldGraphs(projectDir, settings.repos === null ? null : workingRepos(settings.repos)).map((graph) => oldGraphFinding(env, projectDir, settings, graph))];
 }
 
 function currentGraphChecks(env: DoctorEnv, projectDir: string, settings: Settings): Finding[] {
