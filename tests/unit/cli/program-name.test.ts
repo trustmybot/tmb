@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { withoutCompileLeftovers } from "../../../scripts/compile-leftovers.ts";
 import { writeSettings } from "../../lib/config.ts";
+import { signedOutGh } from "../../lib/fake-gh.ts";
 import { codexNotInstalledFolder, fakeClaudeFolder } from "../../lib/fake-host.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
@@ -29,10 +30,12 @@ const home = path.join(root, "home");
 const program = path.join(bin, WINDOWS ? `${NAME}.exe` : NAME);
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 // The machine's PATH behind a Codex that is not installed: init and doctor detect hosts, and must never run a real Codex.
-const machinePath = `${codexNotInstalledFolder(root)}${path.delimiter}${process.env.PATH ?? ""}`;
+// doctor asks gh, which answers as a signed-out one.
+const machinePath = `${signedOutGh(root).bin}${path.delimiter}${codexNotInstalledFolder(root)}${path.delimiter}${process.env.PATH ?? ""}`;
 
 const env = {
   ...process.env,
+  PATH: machinePath,
   // A tmb that runs these tests as a handed-over call passes these on; with them, init would wire the
   // installed tmb into the project instead of this build.
   TMB_HANDED_OVER: undefined,

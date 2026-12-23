@@ -6,6 +6,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { signedOutGh } from "../../lib/fake-gh.ts";
 import { fakeClaudeFolder } from "../../lib/fake-host.ts";
 
 setDefaultTimeout(30_000);
@@ -23,7 +24,7 @@ beforeEach(() => {
   mkdirSync(state);
   writeFileSync(path.join(state, "tools.json"), JSON.stringify({ install: false }));
   env = {
-    PATH: `${fakeClaudeFolder(scratch)}${path.delimiter}${bin}${path.delimiter}/usr/bin${path.delimiter}/bin`,
+    PATH: `${signedOutGh(scratch).bin}${path.delimiter}${fakeClaudeFolder(scratch)}${path.delimiter}${bin}${path.delimiter}/usr/bin${path.delimiter}/bin`,
     HOME: path.join(scratch, "home"),
     XDG_STATE_HOME: path.join(scratch, "xdg-state"),
     XDG_CACHE_HOME: path.join(scratch, "xdg-cache"),
