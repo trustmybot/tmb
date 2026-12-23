@@ -72,7 +72,7 @@ That repository is origin's. On a fork, where [`issue_remote`](../architecture/C
 - **Edge case 1.** A new branch never reuses a name. The engine refuses a feature branch whose name already exists.
 - **Edge case 3.** The local base branch holds commits the base lacks, ahead of it or diverged from it. They are left out, since they would sit below the branch's base commit, outside every review, yet ride in its pull request. `feature_start` names how many there are, the first few short SHAs and subjects, and that the Human pushes them through a reviewed branch if they are meant to land.
 
-**When the base branch moves later, an feature branch merges it in and a task on its own branch, with no remote, is rebased onto it.**
+**When the base branch moves later, a feature branch merges it in and a task on its own branch, with no remote, is rebased onto it.**
 
 - **Example 1.** Feature branch: the planner merges the base branch into the feature branch before the review, with any git tool, and never rebases, since the branch is already pushed.
 - **Example 2.** One branch per task, with no remote: the engine rebases the reviewed task before it approves it ([below](#rebasing-a-reviewed-task)).
