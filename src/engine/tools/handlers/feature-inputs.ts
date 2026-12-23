@@ -18,7 +18,7 @@ export type FeatureSummary = {
   area: string | null;
 };
 
-/** feature_start's answer: the branch, and a warning when a Feature branch repo had no areas to give it. */
+/** feature_start's answer: the branch, and a warning when its base branch is only local. */
 export type FeatureStartResult = FeatureSummary & { warning?: string };
 
 // --- schemas --------------------------------------------------------------------------------
@@ -37,7 +37,7 @@ export const featureStartSchema: InputSchema = {
       pattern: NOT_BLANK,
     },
     // No pattern: the handler checks it against the code graph's areas, which a blank never matches.
-    area: { type: "string", description: "Its code graph area." },
+    area: { type: "string", description: "Optional: its code graph area, recorded as information." },
   },
   required: ["name"],
   additionalProperties: false,

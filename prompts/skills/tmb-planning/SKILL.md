@@ -73,8 +73,8 @@ A defect you cannot reproduce gets no fix task: ask the reporter for the missing
 #### Step 4: Scope from the code graph
 Load tmb's graph tools first if they are not loaded yet.
 Call MCP tool: `code_graph_scope`
-Parameters: objective, anchors (the symbols or files it is about), area or skip_areas such as `["tests"]`
-Wait for: a draft of the files in scope, why each is there, and the tests that cover them. It reads the open feature branch.
+Parameters: objective, feature (always: the branch the task goes on), anchors (the symbols or files it is about), area or skip_areas such as `["tests"]`
+Wait for: a draft of the files in scope, why each is there, and the tests that cover them.
 
 Fill each gap the draft leaves with one lookup, passing `feature` to read the open feature branch and `task_id` to read an open task's commit:
 
@@ -116,7 +116,7 @@ The project's checks pass on the tip, and each new test check runs and fails onl
 Call MCP tool: `task_start`
 Parameters: issue_id, kind (`code` or `docs`), feature, intent, files, criteria, checks, doc (from Step 5), replaces (an abandoned task this one takes over), and for rework cause and cause_ref (`references/rework-cause.md`)
 Wait for: the task id, its worktree, and the open tasks that share a file with this one, as information: git settles an overlap at the fast-forward merge.
-Leave `repo` out: the task works in its feature branch's repo; with several branches open, name it. An open pull request on the branch changes nothing: the reviewed tip, pushed, updates it, so say the pull request grows and don't ask whether to stack.
+Leave `repo` out: the task works in its feature branch's repo; always name that branch in `feature`, since one left out may land on another. An open pull request on the branch changes nothing: the reviewed tip, pushed, updates it, so say the pull request grows and don't ask whether to stack.
 A code task: its worktree links the main folder's dependency folders, so keep those installed and current, after onboarding and after a merge that changed them. Start the worker with the brief's `task_id=<id>` line at the head of its prompt. A docs task: write it yourself with the tmb-docs skill. Steps 11 to 13 are for the Feature branch strategy; on GitHub Flow or trunk-based development, follow the tmb-truest skill from here.
 
 ### Phase 2: While the task runs
@@ -210,10 +210,6 @@ Solution: `feature_start` with a name for the work, then start the task.
 Error: `<n> feature branches are open (<names>); name the one this task belongs to with feature`
 Cause: more than one branch is open and `task_start` named none.
 Solution: pass `feature`; a request that adds to an open branch's work goes on that branch.
-
-Error: `feature_start` is refused: `this session already has the open feature branch <name> in <repo>`
-Cause: one planner session carries one topic at a time in each repo.
-Solution: add the work to that branch as its next task, or finish it first; separate work in parallel goes to another session.
 
 Error: `no branching strategy is set; …`
 Cause: onboarding is not done.
