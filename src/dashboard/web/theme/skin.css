@@ -154,7 +154,7 @@
   --tmb-calendar-glass: rgb(from var(--tmb-popover) r g b / 90%);
   --tmb-calendar-blur: 18px;
   /* Ends above the calendar's first muted text, the months' own row, which would not read at 4.5:1 on it. */
-  --tmb-calendar-aurora: radial-gradient(20rem 8.25rem at 0% 0%, var(--tmb-wash-corner), transparent 70%);
+  --tmb-calendar-aurora: radial-gradient(20rem 4.6rem at 0% 0%, var(--tmb-wash-corner), transparent 70%);
   --tmb-wheel-picker-band: rgb(from var(--tmb-teal) r g b / 16%);
   --tmb-wheel-picker-band-line: rgb(from var(--tmb-teal) r g b / 55%);
 
@@ -1091,12 +1091,6 @@ html[data-tmb-reveal]::view-transition-new(root) {
     background-attachment: local;
     -webkit-backdrop-filter: blur(var(--tmb-calendar-blur)) saturate(160%);
     backdrop-filter: blur(var(--tmb-calendar-blur)) saturate(160%);
-  }
-  .tmb-theme-stretch[data-wide] .tmb-theme-label {
-    padding-inline: 0;
-  }
-  .tmb-theme-stretch[data-wide] .tmb-theme-label small {
-    color: var(--fgColor-default);
   }
   .tmb-theme-problem {
     position: absolute;

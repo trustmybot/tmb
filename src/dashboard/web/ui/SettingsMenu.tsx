@@ -41,7 +41,7 @@ type Icon = Octicon | LucideIcon;
 
 export type SettingChoice<T extends string> = { value: T; label: string; icon?: Icon; fontFamily?: string };
 
-/** `choices` may take `close`, which shuts the menu and returns the focus to its control. `holdsDraft` marks a wide panel with unsaved work in it, which only a press, a key or closing the menu leaves, never the pointer passing by. */
+/** `choices` may take `close`, which shuts the menu and returns the focus to its control. `holdsDraft` marks a wide panel with unsaved work in it, which only a press, a key or closing the menu leaves, never the pointer passing by; such a panel has no heading, since it shows its choice itself. */
 export type MenuSetting = { key: string; label: string; icon: Icon; current: string; choices: ReactNode | ((close: () => void) => ReactNode); holdsDraft?: boolean };
 
 const STAGGER_S = 0.07;
@@ -204,10 +204,12 @@ function SettingRow({
               animate={still ? { opacity: 1 } : { opacity: 1, clipPath: 'inset(0% 0% 0% 0%)', transitionEnd: { clipPath: 'none' } }}
               transition={still ? FADE : { duration: 0.24, ease: [0.22, 1, 0.36, 1], opacity: { duration: 0.08 } }}
             >
-              <span className="tmb-theme-label">
-                {row.label}
-                <small>{row.current}</small>
-              </span>
+              {!row.holdsDraft && (
+                <span className="tmb-theme-label">
+                  {row.label}
+                  <small>{row.current}</small>
+                </span>
+              )}
               {typeof row.choices === 'function' ? row.choices(onClose) : row.choices}
             </motion.div>
           </div>

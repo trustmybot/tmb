@@ -1,14 +1,14 @@
 // The dashboard's one date-range picker: four levels of ready-made ranges, two months side by side, and a numbered
 // list of the periods picked. Nothing is applied before Save. A period is told by its number, on its first day and
 // in the list, and by its pattern, on its days and in the list, its colour only repeating them. Pointing changes the days' attributes, never the elements themselves.
-import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon, XIcon } from '@primer/octicons-react';
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, XIcon } from '@primer/octicons-react';
 import { type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Button } from './Button.tsx';
 import { barStyle, SeriesPatterns, Swatch } from './charts/parts.tsx';
 import { type SeriesLook, svgId } from './charts/series.ts';
 import { addDays, addMonths, type DaySpan, daysIn, dayWords, firstOfMonth, monthAt, monthOf, monthWeeks, monthWords, quarterSpan, sameDayMonthsOn, spanWords, WEEKDAY_NAMES, weekStart, yearOf } from './days.ts';
 import { ListWheelPicker, MonthYearWheelPicker, QuarterWheelPicker } from './MonthYearWheelPicker.tsx';
-import { addPeriod, type DayPaint, type DayPart, type FixedRange, levelPick, paintDay, partOn, periodColour, periodLook, type PickedPeriod, pickDay, pickPeriod, type Picking, QUARTER_LEVEL, RANGE_LEVELS, type RangeLevel, removePeriod, spanOf, startPicking, wholePeriods } from './rangePicking.ts';
+import { type DayPaint, type DayPart, type FixedRange, levelPick, paintDay, partOn, periodColour, periodLook, type PickedPeriod, pickDay, pickPeriod, type Picking, QUARTER_LEVEL, RANGE_LEVELS, type RangeLevel, removePeriod, spanOf, startPicking, wholePeriods } from './rangePicking.ts';
 
 export interface RangeCalendarProps {
   /** The last day that can be picked, as YYYY-MM-DD. */
@@ -18,7 +18,7 @@ export interface RangeCalendarProps {
   fixed: readonly FixedRange[];
   /** The periods in force, in their order. */
   periods: readonly PickedPeriod[];
-  /** The most periods that can be picked; with one, no "Add a period" is shown. */
+  /** The most periods that can be picked; at that many, a click outside them changes nothing. */
   max: number;
   /** Said once `max` periods are picked: why no other can be added. */
   fullReason: string;
@@ -52,11 +52,10 @@ const dayMoves = (day: string): Record<string, string> => ({
 
 const dayUnder = (target: EventTarget) => (target as Element).closest<HTMLButtonElement>('[data-day]:not(:disabled)')?.dataset['day'] ?? null;
 
-function noteOn({ slots, active, pivot }: Picking, max: number, fullReason: string): string | null {
+function noteOn({ slots, active, pivot }: Picking, max: number, fullReason: string): string {
   if (pivot !== null) return `Pick the other end of ${periodName(active)} to save it, or ${dayWords(pivot)} again to cancel.`;
-  if (slots.every((slot) => slot === null)) return 'Pick a first day, or press Days, Week, Month or Quarter.';
-  if (slots[active] === null) return `${periodName(active)} has no days yet: pick them, or save without it.`;
-  return max > 1 && slots.length >= max ? fullReason : null;
+  if (slots[active] === null) return 'Pick a first day, or press Days, Week, Month or Quarter.';
+  return slots.length >= max ? fullReason : 'Press a day outside a range to start another period.';
 }
 
 /** How far down a day a pattern's shape starts: half its stroke, so an outline runs along the band's head. */
@@ -128,7 +127,7 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
 
   const pick = (day: string) => {
     setCursor(day);
-    setPicking(pickDay(picking, day, fixed));
+    setPicking(pickDay(picking, day, fixed, max));
   };
   const choose = (period: PickedPeriod) => {
     setPicking(pickPeriod(picking, period));
@@ -171,7 +170,6 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
   const note = noteOn(picking, max, fullReason);
   const whole = wholePeriods(picking);
   const cannotSave = pivot !== null || whole.length === 0;
-  const cannotAdd = pivot !== null || slots[active] === null || slots.length >= max;
 
   const dayButton = (day: string) => {
     const paint = paintDay(day, painted, highlighted);
@@ -310,11 +308,6 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
         })}
       </ul>
       <div className="tmb-calendar-foot">
-        {max > 1 && (
-          <Button size="small" leadingVisual={PlusIcon} aria-disabled={cannotAdd || undefined} aria-describedby={noteId} data-add-period="" onClick={() => !cannotAdd && setPicking(addPeriod(picking))}>
-            Add a period
-          </Button>
-        )}
         {fixed
           .filter(({ level }) => level === null)
           .map(({ key, label }) => (

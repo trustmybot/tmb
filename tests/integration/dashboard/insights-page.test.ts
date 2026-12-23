@@ -38,7 +38,8 @@ const daysRange = (label: string) => [level("Days"), wheelPickerItem(DAYS_ITEMS.
 const ALL_TIME = ['[data-fixed-range="all"]'];
 const LAST_MONTH = [level("Month"), wheelPickerItem(2)];
 const SAVE = "[data-calendar-save]";
-const ADD = "[data-add-period]";
+/** Turns the calendar to months before every range in use and presses their first day, which starts the next period. */
+const START_NEXT = [...Array(4).fill('[aria-label="Previous month"]'), "[data-day]:not(:disabled)"];
 const PERIOD_ROWS = "[data-period-row]";
 const PRESSED_RANGE = '[data-range-level][aria-pressed="true"]';
 const choice = (setting: string, nth: number) => `[data-setting="${setting}"] .tmb-theme-choice:nth-of-type(${nth})`;
@@ -203,7 +204,7 @@ describe("the Insights page", () => {
   test("a second period saved is Compare Periods with Period 1 as the baseline, and removing back to one clears it", () => {
     const comparison = "#/insights/models?by=week&compare=1&p1_days=90&days=7";
     const [added, removed] = render([
-      { hash: "#/insights/models?by=week&days=90", texts: ["Calls per tool"], press: [PERIOD_BUTTON, ADD, ...daysRange("Last 7 days"), SAVE], selectors: [PERIOD_BUTTON] },
+      { hash: "#/insights/models?by=week&days=90", texts: ["Calls per tool"], press: [PERIOD_BUTTON, ...START_NEXT, ...daysRange("Last 7 days"), SAVE], selectors: [PERIOD_BUTTON] },
       { hash: comparison, texts: ["Calls per tool"], press: [PERIOD_BUTTON, '[aria-label="Remove Period 1"]', SAVE], selectors: [PERIOD_BUTTON] },
     ]);
     expect(chosen(added!)).toEqual({ by: "week", compare: "1", p1_days: "90", days: "7" });
@@ -213,17 +214,16 @@ describe("the Insights page", () => {
 
   test("six periods added on the calendar all reach the address on Save, a seventh cannot be added, and the address opens the six again", () => {
     const ranges = [LAST_MONTH, ...["Last 7 days", "Last 30 days", "Last 90 days"].map(daysRange), ALL_TIME];
-    const added = ranges.flatMap((range) => [ADD, ...range]);
+    const press = (list: string[][]) => list.flatMap((range) => [...START_NEXT, ...range]);
     const start = "#/insights/summary?by=week&from=2026-01-05&to=2026-01-11";
     const [saved, seventh] = render([
-      { hash: start, texts: ["Output tokens, all 6 periods"], press: [PERIOD_BUTTON, ...added, SAVE], selectors: [PERIOD_BUTTON] },
-      { hash: start, texts: ["Summary shows up to 6 periods"], press: [PERIOD_BUTTON, ...added, ADD], selectors: ["[data-period-row]", "[data-calendar-note]", `${ADD}[aria-disabled="true"]`] },
+      { hash: start, texts: ["Output tokens, all 6 periods"], press: [PERIOD_BUTTON, ...press(ranges), SAVE], selectors: [PERIOD_BUTTON] },
+      { hash: start, texts: ["Summary shows up to 6 periods"], press: [PERIOD_BUTTON, ...press([...ranges.slice(0, 4), daysRange("Last 14 days")]), ...START_NEXT], selectors: ["[data-period-row]", "[data-calendar-note]"] },
     ]);
     const address = chosen(saved!);
     expect(address).toMatchObject({ compare: "1", p1_from: "2026-01-05", p1_to: "2026-01-11", p3_days: "7", p4_days: "30", p5_days: "90", p6_days: "all" });
     expect(saved!.found[PERIOD_BUTTON]).toEqual(["Period: Compare: 5 periods with 5 Jan to 11 Jan 2026 · by week"]);
     expect(seventh!.found["[data-period-row]"]).toHaveLength(6);
-    expect(seventh!.found[`${ADD}[aria-disabled="true"]`]).toHaveLength(1);
     expect(seventh!.found["[data-calendar-note]"]).toEqual(["Insights compares 6 periods at most. Remove one to add another."]);
 
     const [reopened] = render([{ hash: `#/insights/summary?${new URLSearchParams(address)}`, texts: ["Output tokens, all 6 periods"], press: [PERIOD_BUTTON], selectors: ["[data-period-row]", "[data-later-period]", `[data-compare] th`, `[data-chart-card] [data-series]`] }]);

@@ -388,7 +388,7 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
         steps: [
           'Press the period button, the first one above the charts. It shows the days in use and opens a calendar.',
           'Press [Days], [Week], [Month] or [Quarter] and pick a range, such as [Last week] or [Last month].',
-          'Or pick your own days: press the first day, then the last day. Press a day inside a marked range to shorten it to that day, or press its first or last day to clear it.',
+          'Or pick your own days: press the first day, then the last day. Press a day inside a marked range to shorten it to that day, or press its first or last day to clear it. Press a day outside it to start another period.',
           'Press [Save]. The charts keep the old days until you do.',
         ],
       },
@@ -397,8 +397,8 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
         steps: [
           'Open [Summary] and press [Compare Periods] under the figures.',
           'To choose the periods yourself, press the period button. The calendar lists each period with its number and its days.',
-          `Press [Add a period] for each one more you want. ${MAX_PERIODS} is the most.`,
-          'Press [Days], [Week], [Month] or [Quarter] and pick a range, or press a first and a last day. This sets the last period in the list.',
+          `Press a day outside a marked range to start another period, then press its last day. ${MAX_PERIODS} is the most.`,
+          'To use a ready-made range instead, press the first day, then [Days], [Week], [Month] or [Quarter] and pick one. It sets the last period in the list.',
           'To drop a period, press the cross at the end of its row. The numbers close up.',
           'Press [Save]. Every other period is measured against Period 1, the first in the list.',
           'Read each change in the table. An arrow and a word say what went up or down. No clear difference means it is too close or too little to tell.',

@@ -27,7 +27,8 @@ export type CalendarStep = {
   levels: string[];
   pressed: string[];
   note: string;
-  addDisabled: boolean | null;
+  /** The heading of the open panel, with the line under it. */
+  heading: string[];
   saveDisabled: boolean;
   wheelPicker: string[] | null;
   /** Every item of each open wheel picker, left to right. */
@@ -153,7 +154,7 @@ async function main(): Promise<void> {
       levels: all("[data-range-level]").map((e) => e.textContent ?? ""),
       pressed: all('[data-calendar] [aria-pressed="true"]').map((e) => e.textContent ?? ""),
       note: document.querySelector("[data-calendar-note]")?.textContent ?? "",
-      addDisabled: document.querySelector("[data-add-period]") && document.querySelector("[data-add-period]")!.getAttribute("aria-disabled") === "true",
+      heading: all(".tmb-theme-face .tmb-theme-label").map((e) => e.textContent ?? ""),
       saveDisabled: document.querySelector("[data-calendar-save]")?.getAttribute("aria-disabled") === "true",
       wheelPicker: document.querySelector(".tmb-wheel-picker-window") && all('.tmb-wheel-picker [aria-selected="true"]').map((e) => e.textContent ?? ""),
       wheelPickerItems: all(".tmb-wheel-picker").map((wheelPicker) => Array.from(wheelPicker.querySelectorAll('[role="option"]'), (e) => e.textContent ?? "")),
@@ -193,6 +194,7 @@ async function main(): Promise<void> {
   const menu = ".tmb-theme-button";
 
   await run("opens", click(menu));
+  await run("click the last day of the range in force", click(day(TODAY)));
   await run("click 10 Dec", click(day("2026-12-10")));
   await run("point at 7 Dec", over(day("2026-12-07")));
   await run("point at 12 Dec", over(day("2026-12-12")));
@@ -207,11 +209,13 @@ async function main(): Promise<void> {
   await run("pick 7 Dec second", click(day("2026-12-07")));
   await run("click elsewhere", click(day("2026-12-14")));
   await run("complete elsewhere", click(day("2026-12-15")));
-  await run("add a period", click("[data-add-period]"));
+  await run("click a third at the most", click(day("2026-12-18")));
+  await run("remove the first range", click('[aria-label="Remove Period 1"]'));
+  await run("start the next period", click(day("2026-12-17")));
   await run("open Month", click(level("Month")));
   await run("fill it with last month", item("Last month"));
   await run("pointer leaves", out(".tmb-calendar-months"));
-  await run("add a third", click("[data-add-period]"));
+  await run("click outside both", click(day("2026-12-17")));
   await run("point at Period 1 on the calendar", over(day("2026-12-14")));
   await run("pointer leaves the days", out(day("2026-12-14")));
   await run("point at Period 2's row", over('[data-period-row="2"]'));
@@ -255,6 +259,7 @@ async function main(): Promise<void> {
   await run("Escape", press("Escape"), 60);
   await act(async () => root.render(createElement(Page, { max: 1 })));
   await run("one period only", click(menu));
+  await run("point at Group by's tile", click('[data-setting="by"] .tmb-theme-tile'));
   await run("closes", click(menu), 60);
   await act(async () => root.render(createElement(Page, { max: 1, today: "2026-10-07", periods: [{ from: "2026-09-01", to: "2026-10-07" }] })));
   await run("opens in October", click(menu));
@@ -266,10 +271,9 @@ async function main(): Promise<void> {
   const five = [1, 3, 5, 7, 9].map((from) => ({ from: `2026-12-0${from}`, to: `2026-12-${String(from + 1).padStart(2, "0")}` }));
   await act(async () => root.render(createElement(Page, { key: "six", max: 6, periods: five })));
   await run("opens on five", click(menu));
-  await run("add a sixth", click("[data-add-period]"));
   await run("pick its first day", click(day("2026-12-11")));
   await run("pick its last day", click(day("2026-12-12")));
-  await run("add a seventh", click("[data-add-period]"));
+  await run("click for a seventh", click(day("2026-12-14")));
   await run("save the six", click("[data-calendar-save]"), 60);
   const outlined = (to: string) => [...five.slice(0, 3), { from: "2026-12-10", to }];
   await act(async () => root.render(createElement(Page, { key: "outline", max: 4, periods: outlined("2026-12-12") })));
@@ -296,7 +300,7 @@ async function main(): Promise<void> {
   await run("open Days", click(level("Days")));
   await run("open Week instead", click(level("Week")));
   await run("press outside Week", click('[aria-label="Previous month"]'));
-  await run("add a period for All time", click("[data-add-period]"));
+  await run("start a period for All time", click(day("2026-06-10")));
   await run("All time", click('[data-fixed-range="all"]'));
   process.stdout.write(JSON.stringify(steps));
 }

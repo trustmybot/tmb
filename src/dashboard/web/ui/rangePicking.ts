@@ -13,10 +13,10 @@ export const QUARTER_LEVEL = 'Quarter';
 export const RANGE_LEVELS = [...LISTED_LEVELS, QUARTER_LEVEL] as const;
 export type RangeLevel = (typeof RANGE_LEVELS)[number];
 
-/** A range of no level is in no wheel picker: the calendar gives it a button of its own beside "Add a period". */
+/** A range of no level is in no wheel picker: the calendar gives it a button of its own beside Save. */
 export type FixedRange = { level: ListedLevel | null; key: string; label: string; span: DaySpan };
 
-/** `slots[i]` is Period i + 1, null while it has no days; `active` is the one a click or a fixed range fills, and `pivot` the first day clicked of it. */
+/** `slots[i]` is Period i + 1, null while its days are not picked; `active` is the one a click or a fixed range fills, and `pivot` the first day clicked of it. */
 export type Picking = { slots: readonly (PickedPeriod | null)[]; active: number; pivot: string | null };
 
 /** Six colours in the skin, so a seventh period would repeat the first one's; its number still tells it apart. */
@@ -40,32 +40,31 @@ export const wholePeriods = (picking: Picking): PickedPeriod[] => picking.slots.
 
 const setSlot = (slots: Picking['slots'], at: number, period: PickedPeriod | null) => slots.map((slot, i) => (i === at ? period : slot));
 
-/** Empties one period, which the next click fills again under the same number; a second one left without days goes. */
-function cancel({ slots }: Picking, at: number): Picking {
-  const kept = slots.map((slot, i) => ({ slot: i === at ? null : slot, cancelled: i === at })).filter(({ slot, cancelled }) => cancelled || slot !== null);
-  return { slots: kept.map(({ slot }) => slot), active: kept.findIndex(({ cancelled }) => cancelled), pivot: null };
-}
+/** Drops one period and closes the gap in the numbers; with none left, Period 1 stands empty. */
+export const removePeriod = ({ slots }: Picking, at: number): Picking => startPicking(slots.filter((slot, i): slot is PickedPeriod => i !== at && slot !== null));
 
 /**
  * A click on `day`: the first of two starts a range and the second completes it, whichever is earlier; the same
- * day again, or either end of a whole range, cancels it; a day inside the active period becomes its last; any
- * other day starts the active period anew.
+ * day again, or either end of a whole range, clears it; a day inside the active period becomes its last; any
+ * other day keeps every range and starts the next period, unless there are `max` already.
  */
-export function pickDay(picking: Picking, day: string, fixed: readonly FixedRange[]): Picking {
+export function pickDay(picking: Picking, day: string, fixed: readonly FixedRange[], max: number): Picking {
   const { slots, active, pivot } = picking;
-  if (pivot === day) return { ...picking, pivot: null };
+  if (pivot === day) return removePeriod(picking, active);
   if (pivot !== null) return { slots: setSlot(slots, active, { from: pivot < day ? pivot : day, to: pivot < day ? day : pivot }), active, pivot: null };
-  const endsOn = (slot: PickedPeriod | null | undefined) => {
+  const edited = slots[active];
+  if (!edited) return { ...picking, pivot: day };
+  const endsOn = (slot: PickedPeriod | null) => {
     if (!slot) return false;
     const { from, to } = spanOf(slot, fixed);
     return day === from || day === to;
   };
-  if (endsOn(slots[active])) return cancel(picking, active);
-  const { from, to } = slots[active] ? spanOf(slots[active], fixed) : { from: null, to: day };
+  if (endsOn(edited)) return removePeriod(picking, active);
+  const { from, to } = spanOf(edited, fixed);
   if (from !== null && from < day && day < to) return { ...picking, slots: setSlot(slots, active, { from, to: day }) };
   const ended = slots.findIndex(endsOn);
-  if (ended >= 0) return cancel(picking, ended);
-  return { slots: setSlot(slots, active, null), active, pivot: day };
+  if (ended >= 0) return removePeriod(picking, ended);
+  return slots.length >= max ? picking : { slots: [...slots, null], active: slots.length, pivot: day };
 }
 
 export const pickPeriod = ({ slots, active }: Picking, period: PickedPeriod): Picking => ({ slots: setSlot(slots, active, period), active, pivot: null });
@@ -81,10 +80,6 @@ export function levelPick(period: PickedPeriod | null | undefined, fixed: readon
   const { from, to } = quarterSpan(year, quarter, today);
   return period.from === from && period.to === to ? { level: QUARTER_LEVEL, label: `${QUARTER_NAMES[quarter - 1]} ${year}` } : null;
 }
-
-export const addPeriod = ({ slots }: Picking): Picking => ({ slots: [...slots, null], active: slots.length, pivot: null });
-
-export const removePeriod = ({ slots }: Picking, at: number): Picking => startPicking(slots.filter((slot, i): slot is PickedPeriod => i !== at && slot !== null));
 
 /** Where a period stands on one day: its first or last day, both, or between them. */
 export type DayPart = 'start' | 'end' | 'single' | 'between';
