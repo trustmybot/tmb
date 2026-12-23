@@ -79,6 +79,7 @@ function remoteNow(issue: Partial<Changes["issues"][number]> = {}): Changes {
         state: "open",
         stateReason: null,
         status: null,
+        statusCategory: null,
         type: null,
         labels: [],
         assignees: [],
@@ -240,9 +241,9 @@ describe("a status written to a mirrored issue", () => {
 
   test("goes in the same PATCH as GitHub's name for it, and the answer carries the status the remote shows", async () => {
     const sent: Change[] = [];
-    const answer = await writeIssue({ ask: asking(rawIssue()), send: sending(sent, rawIssue({ status: { name: "In progress" } })), target, edit: { status: "in_progress", title: "T" }, now });
+    const answer = await writeIssue({ ask: asking(rawIssue()), send: sending(sent, rawIssue({ status: { name: "In progress", category: "started" } })), target, edit: { status: "in_progress", title: "T" }, now });
     expect(sent.map((change) => change.fields)).toEqual([{ title: "T", status: "In progress" }]);
-    expect(answer).toMatchObject({ ok: true, issue: { status: "in_progress" } });
+    expect(answer).toMatchObject({ ok: true, issue: { status: "in_progress", statusCategory: "started" } });
   });
 
   test("with onlyFrom, reads the issue once and writes when the remote shows a status of the list, or none when the list holds null", async () => {

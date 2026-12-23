@@ -71,6 +71,25 @@ export const OPEN_ISSUE_STATUSES = ["draft", "backlog", "todo", "in_progress", "
 export const CLOSED_ISSUE_STATUSES = ["done", "not_planned", "duplicate"] as const;
 export const ISSUE_STATUSES = [...OPEN_ISSUE_STATUSES, ...CLOSED_ISSUE_STATUSES] as const;
 export type IssueStatus = (typeof ISSUE_STATUSES)[number];
+/** The category of an issue whose work is under way: an open issue in it is active. */
+export const STARTED = "started";
+/** The category GitHub puts each issue status in, by its key: the open ones, then the closed ones. */
+export const ISSUE_STATUS_CATEGORIES = ["backlog", "planned", STARTED, "completed", "not_planned", "duplicate"] as const;
+export type IssueStatusCategory = (typeof ISSUE_STATUS_CATEGORIES)[number];
+/**
+ * The category of each status on tmb's list, as GitHub answered it on 2026-12-22 (organization.planningStatuses).
+ * It is for the statuses tmb sets itself, and for a remote that names no category; else the remote's own is kept.
+ */
+export const CATEGORY_OF_STATUS: Readonly<Record<IssueStatus, IssueStatusCategory>> = {
+  draft: "backlog",
+  backlog: "backlog",
+  todo: "planned",
+  in_progress: STARTED,
+  in_review: STARTED,
+  done: "completed",
+  not_planned: "not_planned",
+  duplicate: "duplicate",
+};
 /** How an issue links to another (trustmybot/tmb#402): the other is its parent, blocks it, or is the issue it duplicates. */
 export const ISSUE_LINK_KINDS = ["parent", "blocked_by", "duplicate_of"] as const;
 export type IssueLinkKind = (typeof ISSUE_LINK_KINDS)[number];

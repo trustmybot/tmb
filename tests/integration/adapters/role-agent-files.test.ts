@@ -5,9 +5,9 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { adapter } from "../../../../src/adapters/claude-code/index.ts";
-import { openProjectStore, type Store, subagentRolesOf } from "../../../../src/engine/index.ts";
-import { ToolSession } from "../../../../src/engine/tools/server.ts";
+import { adapter } from "../../../src/adapters/claude-code/index.ts";
+import { openProjectStore, type Store, subagentRolesOf } from "../../../src/engine/index.ts";
+import { ToolSession } from "../../../src/engine/tools/server.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);

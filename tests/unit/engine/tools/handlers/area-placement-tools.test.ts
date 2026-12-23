@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { indexProject } from "../../../../../src/engine/workspace/fresh.ts";
-import { graphAreas, graphAreaUpsert } from "../../../../../src/engine/tools/handlers/graph-areas.ts";
+import { graphAreaRemove, graphAreas, graphAreaUpsert } from "../../../../../src/engine/tools/handlers/graph-areas.ts";
 import { graphFind, graphScope, graphSymbol } from "../code-graph-calls.ts";
 import { HandlerError } from "../../../../../src/engine/tools/errors.ts";
 import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
@@ -20,6 +20,7 @@ setDefaultTimeout(30_000);
 
 const HUMAN: Actor = { kind: "human" };
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" } as Actor;
+const WORKER: Actor = { kind: "agent", role: "worker", host: "claude-code" } as Actor;
 
 let project: string;
 let store: Store;
@@ -208,5 +209,26 @@ describe("lookups name a symbol's own areas and filter by them", () => {
     const unknown = await refusal(graphScope(store, PLANNER, { objective: "formatInvoice", area: "payments" }, context()));
     expect(unknown.code).toBe("invalid_input");
     expect(unknown.message).toContain("payments");
+  });
+});
+
+describe("tmb's area tools", () => {
+  test("they refuse with tmb's codes, writing and removing are the planner's, and the list holds the unplaced files asked for", async () => {
+    const missing = await refusal(graphAreaUpsert(store, PLANNER, { name: "payments", purpose: "x", include: ["src/payments/**"] }, context()));
+    expect(missing.code).toBe("refused");
+    expect(missing.message).toContain("src/payments/**");
+    await graphAreaUpsert(store, PLANNER, { name: "shared", purpose: "Helpers.", include: ["src/shared"] }, context());
+    for (const [name, input] of [["code_graph_area_set", { name: "login", purpose: "x", include: ["src"] }], ["code_graph_area_remove", { name: "shared" }]] as const) {
+      expect((await refusal((async () => OPERATIONS[name].run(store, WORKER, input, context()))())).code).toBe("refused");
+    }
+
+    const all = (await graphAreas(store, PLANNER, {}, context())).unplaced;
+    expect(all.files).toContain("src/utils.ts");
+    expect(all.files).not.toContain("src/shared/strings.ts");
+    expect((await graphAreas(store, PLANNER, { unplaced: 1 }, context())).unplaced).toEqual({ count: all.count, files: all.files.slice(0, 1) });
+
+    expect((await refusal(graphAreaRemove(store, PLANNER, { name: "tests" }, context()))).code).toBe("refused");
+    expect((await refusal(graphAreaRemove(store, PLANNER, { name: "billing" }, context()))).code).toBe("not_found");
+    expect(await graphAreaRemove(store, PLANNER, { name: "shared" }, context())).toMatchObject({ removed: "shared" });
   });
 });

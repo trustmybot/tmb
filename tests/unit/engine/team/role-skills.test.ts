@@ -1,19 +1,16 @@
-// An installed project skill reaches the roles it is attached to, in their SubagentRole.skills and
-// their agent files' `skills:` line; `tmb skill install` and `remove` write the files again; a
+// An installed project skill reaches the roles it is attached to, in their SubagentRole.skills, and a
 // deleted created role leaves every skill's roles (trustmybot/tmb#437).
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { adapter } from "../../../../src/adapters/claude-code/index.ts";
-import { SkillCommand } from "../../../../src/cli/commands/skill.ts";
-import { HUMAN } from "../../../../src/cli/program/index.ts";
 import { openProjectStore, type Store, subagentRolesOf, writeSetting } from "../../../../src/engine/index.ts";
 import { detachRoleFromProjectSkills, projectSkillsOf, SUBAGENT_ROLES } from "../../../../src/engine/team/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 
 setDefaultTimeout(30_000);
 
+const HUMAN = { kind: "human" } as const;
 const PLANNER = { kind: "agent", role: "planner", host: "claude-code" } as const;
 const WORKER_OWN = SUBAGENT_ROLES.find((role) => role.name === "worker")!.skills ?? [];
 
@@ -41,26 +38,11 @@ function withStore<T>(use: (store: Store) => T, create = false): T {
   }
 }
 
-function writeSkill(name: string): void {
-  const file = adapter.projectSkills.skillFile(project, name);
-  mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, `---\nname: ${name}\ndescription: A project skill\n---\n\nDo it well.\n`);
-}
-
 /** Records a project skill row the way `tmb skill install` writes it. */
 function recordSkill(store: Store, name: string, roles: string[]): string {
   return store.recordExtensionInstall({ kind: "skill", name, source: "project", attachments: [{ roles }] }, HUMAN).id;
 }
 
-async function skill(args: string[]) {
-  const out: string[] = [];
-  const err: string[] = [];
-  const code = await new SkillCommand({ output: { out: (text) => out.push(text), err: (text) => err.push(text) }, cwd: () => project }, [adapter]).run(args);
-  return { code, out: out.join("\n"), err: err.join("\n") };
-}
-
-const agentFile = (role: string) => readFileSync(path.join(project, ".claude", "agents", `${role}.md`), "utf8");
-const skillsLine = (role: string) => agentFile(role).match(/^skills: (.*)$/m)?.[1] ?? null;
 const skillsOf = (role: string) => withStore((store) => subagentRolesOf(store, "host-a").find((each) => each.name === role)!.skills ?? []);
 
 describe("subagentRolesOf lists a role's project skills", () => {
@@ -83,37 +65,6 @@ describe("subagentRolesOf lists a role's project skills", () => {
     });
     expect(skillsOf("designer")).toEqual(["b-skill", "a-skill"]);
     expect(skillsOf("worker")).toEqual([...WORKER_OWN]);
-  });
-
-  test("the written agent files carry the skills line", () => {
-    withStore((store) => {
-      recordSkill(store, "tidy-css", ["worker", "designer"]);
-      adapter.writeRoles(project, subagentRolesOf(store, "host-a"));
-    });
-    expect(skillsLine("worker")).toBe(JSON.stringify([...WORKER_OWN, "tidy-css"]));
-    expect(skillsLine("designer")).toBe(JSON.stringify(["tidy-css"]));
-    expect(skillsLine("reviewer") ?? "").not.toContain("tidy-css");
-  });
-});
-
-describe("tmb skill install and remove write the agent files again", () => {
-  test("install adds the skill to its roles' files, remove takes it out of every file", async () => {
-    writeSkill("tidy-css");
-    const installed = await skill(["install", "tidy-css", "--role", "worker", "--role", "designer"]);
-    expect(installed.code).toBe(0);
-    expect(skillsLine("worker")).toBe(JSON.stringify([...WORKER_OWN, "tidy-css"]));
-    expect(skillsLine("designer")).toBe(JSON.stringify(["tidy-css"]));
-
-    const moved = await skill(["install", "tidy-css", "--role", "reviewer"]);
-    expect(moved.code).toBe(0);
-    expect(skillsLine("reviewer")).toContain("tidy-css");
-    expect(skillsLine("designer")).toBeNull();
-
-    const removed = await skill(["remove", "tidy-css"]);
-    expect(removed.code).toBe(0);
-    for (const role of ["worker", "reviewer", "designer"]) expect(agentFile(role)).not.toContain("tidy-css");
-    expect(skillsLine("worker")).toBe(JSON.stringify([...WORKER_OWN]));
-    expect(existsSync(path.dirname(adapter.projectSkills.skillFile(project, "tidy-css")))).toBe(false);
   });
 });
 

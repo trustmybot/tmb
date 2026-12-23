@@ -104,16 +104,18 @@ export type RemoteIssueState = {
   stateReason: string | null;
   /** The status the remote shows after the write, in the record's word for it, or null when it shows none. */
   status: string | null;
+  /** The category the remote puts that status in, by its key. */
+  statusCategory: string | null;
   milestoneRemoteId: string | null;
   remoteUpdatedAt: string;
 };
 
 /**
- * The `status` column a writer's answer sets, or nothing: tmb's own actor is bound to the record's list, so a status
- * off it, or none, is left as it is and never makes the write throw.
+ * The `status` and `status_category` columns a writer's answer sets, or nothing: tmb's own actor is bound to the
+ * record's list, so a status off it, or none, is left as it is and never makes the write throw.
  */
-export function recordableStatus(status: string | null): { status?: string } {
-  return status !== null && (ISSUE_STATUSES as readonly string[]).includes(status) ? { status } : {};
+export function recordableStatus({ status, statusCategory }: Pick<RemoteIssueState, "status" | "statusCategory">): { status?: string; status_category?: string | null } {
+  return status !== null && (ISSUE_STATUSES as readonly string[]).includes(status) ? { status, status_category: statusCategory } : {};
 }
 
 /**

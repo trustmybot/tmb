@@ -2,7 +2,7 @@
 import type { Actor } from "./actor.ts";
 import { type EventLog, actorOf } from "./event-log.ts";
 import { PROJECT_FOLDER_PATH, repoIdOfPath } from "./repos.ts";
-import { CLOSED_ISSUE_STATUSES, type DocState, ISSUE_LINK_KINDS, ISSUE_LINK_STAGES, ISSUE_STATES, ISSUE_STATUSES, type IssueStatus, type PullRequestState, ISSUE_PRIORITIES, type IssueLinkKind, type IssueLinkStage, UNCERTAIN_STAGE, ValueError, assertOneOf } from "./values.ts";
+import { CATEGORY_OF_STATUS, CLOSED_ISSUE_STATUSES, type DocState, ISSUE_LINK_KINDS, ISSUE_LINK_STAGES, ISSUE_STATES, ISSUE_STATUSES, type IssueStatus, type PullRequestState, ISSUE_PRIORITIES, OPEN, STARTED, type IssueLinkKind, type IssueLinkStage, UNCERTAIN_STAGE, ValueError, assertOneOf } from "./values.ts";
 
 export const SNIPPET_MAX = 200;
 export const SEARCH_LIMIT_MAX = 50;
@@ -30,6 +30,10 @@ type IssueFacts = {
   type: string | null;
   /** Its status in GitHub's words; a name the syncer mirrored that is off the list is kept as it is. Null on a mirrored issue not read since version 43. */
   status: string | null;
+  /** The category GitHub puts its status in, such as started; one off tmb's list is kept as it is. Null with no status, and on a mirrored issue not read since version 49. */
+  statusCategory: string | null;
+  /** True while it is open and its status is in the category started, whatever the status's name. */
+  active: boolean;
   labels: string[];
   /** Remote accounts it is assigned to. */
   assignees: string[];
@@ -144,6 +148,7 @@ type IssueRow = {
   priority: string | null;
   type: string | null;
   status: string | null;
+  status_category: string | null;
   labels: string;
   assignees: string;
   repo_id: string;
@@ -153,15 +158,15 @@ type IssueRow = {
   created_at: string;
   updated_at: string;
 };
-type SummaryRow = Pick<IssueRow, "id" | "title" | "state" | "milestone" | "body" | "priority" | "type" | "status" | "labels" | "assignees" | "remote_url">;
+type SummaryRow = Pick<IssueRow, "id" | "title" | "state" | "milestone" | "body" | "priority" | "type" | "status" | "status_category" | "labels" | "assignees" | "remote_url">;
 type LinkRow = { id: string; issue_id: string; kind: IssueLinkKind; target_id: string; stage: IssueLinkStage | null; created_by: string; created_at: string };
 type CommentRow = { id: string; issue_id: string | null; pull_request_id: string | null; kind: CommentKind; body: string; remote_author: string | null; author_association: string | null; created_by: string; created_at: string };
 
 /** An issue's milestone by name: the title of the `milestones` row its `milestone_id` points at. */
 const ISSUE_COLUMNS =
-  "issues.id, issues.title, issues.body, issues.state, milestones.title AS milestone, issues.priority, issues.type, issues.status, issues.labels, issues.assignees, issues.repo_id, issues.remote_url, issues.remote_gone_at, issues.created_by, issues.created_at, issues.updated_at";
+  "issues.id, issues.title, issues.body, issues.state, milestones.title AS milestone, issues.priority, issues.type, issues.status, issues.status_category, issues.labels, issues.assignees, issues.repo_id, issues.remote_url, issues.remote_gone_at, issues.created_by, issues.created_at, issues.updated_at";
 const SUMMARY_COLUMNS =
-  "issues.id, issues.title, issues.state, milestones.title AS milestone, issues.body, issues.priority, issues.type, issues.status, issues.labels, issues.assignees, issues.remote_url";
+  "issues.id, issues.title, issues.state, milestones.title AS milestone, issues.body, issues.priority, issues.type, issues.status, issues.status_category, issues.labels, issues.assignees, issues.remote_url";
 const ISSUES_FROM = "issues LEFT JOIN milestones ON milestones.id = issues.milestone_id";
 /** Priority order: the list's values in order, then a value off it, then none. */
 const PRIORITY_RANK = `CASE ${ISSUE_PRIORITIES.map((priority, rank) => `WHEN issues.priority = '${priority}' THEN ${rank}`).join(" ")} WHEN issues.priority IS NOT NULL THEN ${ISSUE_PRIORITIES.length} ELSE ${ISSUE_PRIORITIES.length + 1} END`;
@@ -248,6 +253,8 @@ function toLink(row: LinkRow): IssueLink {
 /** An issue's links and whether it is blocked, by its id. */
 type Linked = { links: Map<string, IssueLink[]>; blocked: Set<string> };
 
+const isActive = (row: Pick<IssueRow, "state" | "status_category">): boolean => row.state === OPEN && row.status_category === STARTED;
+
 function toIssue(row: IssueRow, linked: Linked): Issue {
   return {
     id: row.id,
@@ -259,6 +266,8 @@ function toIssue(row: IssueRow, linked: Linked): Issue {
     priority: row.priority,
     type: row.type,
     status: row.status,
+    statusCategory: row.status_category,
+    active: isActive(row),
     labels: JSON.parse(row.labels) as string[],
     assignees: JSON.parse(row.assignees) as string[],
     links: linked.links.get(row.id) ?? [],
@@ -272,9 +281,11 @@ function toIssue(row: IssueRow, linked: Linked): Issue {
   };
 }
 
-function toSummary({ body, labels, assignees, remote_url, ...row }: SummaryRow, linked: Linked): IssueSummary {
+function toSummary({ body, labels, assignees, remote_url, status_category, ...row }: SummaryRow, linked: Linked): IssueSummary {
   return {
     ...row,
+    statusCategory: status_category,
+    active: isActive({ state: row.state, status_category }),
     ref: issueRefOf(remote_url),
     snippet: clip(body),
     labels: JSON.parse(labels) as string[],
@@ -328,7 +339,7 @@ export class IssueRepository {
       const repoId = issue.repoId ?? this.defaultRepo(actor);
       const facts = factsData({ ...issue, repoId });
       const milestone = issue.milestone == null ? {} : { milestone_id: this.milestoneIdOf(actor, repoId, issue.milestone) };
-      return this.log.create(actor, "issue", { title: issue.title, body: issue.body ?? "", status: "backlog", ...milestone, ...facts }, issue.id);
+      return this.log.create(actor, "issue", { title: issue.title, body: issue.body ?? "", status: "backlog", status_category: CATEGORY_OF_STATUS.backlog, ...milestone, ...facts }, issue.id);
     });
   }
 
@@ -356,13 +367,13 @@ export class IssueRepository {
 
   /**
    * The state, state_reason and status an update sets, so the three agree after it, leaving out what the issue holds
-   * already. An issue the record does not hold yields nothing, and the write refuses it.
+   * already; a status it sets always brings its status_category. An issue the record does not hold yields nothing, and the write refuses it.
    */
   private stateAndStatus(id: string, state: IssueState | undefined, status: IssueStatus | undefined): Record<string, unknown> {
     if (state === undefined && status === undefined) return {};
     if (state !== undefined) assertOneOf("an issue's state", ISSUE_STATES, state);
     if (status !== undefined) assertOneOf("an issue's status", ISSUE_STATUSES, status);
-    const held = this.log.db.query("SELECT state, state_reason, status FROM issues WHERE id = ?").get(id) as { state: IssueState; state_reason: string | null; status: string | null } | null;
+    const held = this.log.db.query("SELECT state, state_reason, status, status_category FROM issues WHERE id = ?").get(id) as { state: IssueState; state_reason: string | null; status: string | null; status_category: string | null } | null;
     if (held === null) return state === undefined ? {} : { state };
     const closes = (word: IssueStatus): boolean => (CLOSED_ISSUE_STATUSES as readonly string[]).includes(word);
     let after: { state: IssueState; state_reason: string | null; status: IssueStatus };
@@ -377,6 +388,7 @@ export class IssueRepository {
     }
     const changes: Record<string, unknown> = {};
     for (const column of ["state", "state_reason", "status"] as const) if (after[column] !== held[column]) changes[column] = after[column];
+    if (changes.status !== undefined || held.status_category !== CATEGORY_OF_STATUS[after.status]) changes.status_category = CATEGORY_OF_STATUS[after.status];
     return changes;
   }
 
