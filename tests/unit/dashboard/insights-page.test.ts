@@ -726,6 +726,13 @@ describe("rework", () => {
     expect(m).toMatchObject({ note: "1 task not measured", basis: "2 tasks, few tasks" });
   });
 
+  test("a task's title loses its full stop on its point, where a colon follows it, and keeps it in the table", () => {
+    const [task] = quality.taskRuns.tasks;
+    const m = rework.taskRuns({ ...quality, taskRuns: { ...quality.taskRuns, tasks: [{ ...task, title: "Runs end on time." }] } });
+    expect(m.points[0].label).toBe("Runs end on time");
+    expect(m.table.rows[0][0]).toBe("Runs end on time.");
+  });
+
   test("the tasks with the most worker runs in the read's order, each opening its task, with how many tasks it rests on", () => {
     const m = rework.rerunTasks(quality);
     expect(m.items).toEqual([{ key: "t1", label: "Dear", value: 6, href: "#/tasks/t1" }, { key: "t3", label: "Again", value: 2, href: "#/tasks/t3" }]);

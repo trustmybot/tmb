@@ -4,7 +4,7 @@
 import type { InsightQuality, ReworkRates, TaskOutcome } from '../../api/index.ts';
 import { hrefFor } from '../../shared/index.ts';
 import type { BarListItem, ScatterGroup, ScatterPoint } from '../../ui/index.ts';
-import { exactCount, intervalWords, measuredWords, percentWords, plural, sampleWords } from './format.ts';
+import { exactCount, intervalWords, measuredWords, percentWords, plural, sampleWords, withoutFullStop } from './format.ts';
 import { AMOUNT_COLUMNS, amountCells, DEFAULT_MEASURE, type UsageMeasure, usageView, type Viewed } from './measure.ts';
 import { joined, type BarListModel, type CardModel, intervalCell, type ListedModel, moreWords, notMeasuredNote, TOO_FEW } from './mappings.ts';
 
@@ -120,7 +120,7 @@ export function taskRuns(read: InsightQuality, measure: UsageMeasure = DEFAULT_M
       ? []
       : tasks.map((task) => ({
           key: task.id,
-          label: task.title,
+          label: withoutFullStop(task.title),
           x: task.runs,
           y: view.valueOf(task)!,
           group: task.outcome,

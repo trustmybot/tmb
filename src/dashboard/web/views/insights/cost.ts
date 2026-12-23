@@ -5,7 +5,7 @@ import type { InsightCost, InsightTokens, TaskCostGroup, TaskCostGrouping, Usage
 import { hrefFor, moneyFormat } from '../../shared/index.ts';
 import type { BarListItem, BoxPlotRow, ColumnPanel, ScatterPoint } from '../../ui/index.ts';
 import { sessionsLeftOutWords } from './filters.ts';
-import { bucketCell, bucketPhrase, exactCount, GRANULARITY_NAME, measuredWords, percentWords, plural, shortCount } from './format.ts';
+import { bucketCell, bucketPhrase, exactCount, GRANULARITY_NAME, measuredWords, percentWords, plural, shortCount, withoutFullStop } from './format.ts';
 import { type BarListModel, bucketColumn, type CardModel, perWords } from './mappings.ts';
 import { AMOUNT_COLUMNS, amountCells, amountState, amountTip, coverageWords, medianTokensTip, NO_AMOUNT } from './measure.ts';
 import { FIGURE_NAMES, FIGURES, figureCell, modelName, NOT_PRICED } from './models.ts';
@@ -62,9 +62,6 @@ const NO_WHOLE_TASK = 'No task in this period has a price for each of its runs';
 export interface TaskPointsModel extends CostCard {
   points: ScatterPoint[];
 }
-
-/** A title as the start of a tooltip, which puts a colon after it. */
-const withoutFullStop = (title: string) => title.replace(/[.:]+$/, '');
 
 export const PRICED_TASK = { key: 'task', label: 'a task with every run priced' };
 

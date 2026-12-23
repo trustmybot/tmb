@@ -94,3 +94,6 @@ export const bucketPhrase = (bucket: TimeBucket, granularity: Granularity) => `$
 
 /** What a column covers, as a header names it. */
 export const GRANULARITY_NAME: Record<Granularity, string> = { week: 'Week', day: 'Day' };
+
+/** A title as the start of a tooltip, which puts a colon after it. */
+export const withoutFullStop = (title: string) => title.replace(/[.:]+$/, '');
