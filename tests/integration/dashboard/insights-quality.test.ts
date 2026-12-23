@@ -181,18 +181,23 @@ describe("the quality read", () => {
     expect((await quality("days=7&repo=shop")).stoppedRuns.runs.rows.map((r) => r.runId)).toEqual([ids.shopStopped]);
   });
 
-  test("gate refusals group by gate and the reason's first line, with the latest first", async () => {
+  test("gate refusals come newest first, each with its gate, the reason's first line and the task of its run", async () => {
     const { gateRefusals } = await quality();
     expect(gateRefusals).toMatchObject({ refused: 4, decisions: 5, notMeasured: 0, withoutRepo: 0 });
-    expect(gateRefusals.reasons.rows[0]).toEqual({ gate: "before-push", reason: "the push brings a commit no review passed:", count: 2 });
-    expect(gateRefusals.reasons.rows.map((r) => r.gate).sort()).toEqual(["PreToolUse", "before-agent-start", "before-push"]);
-    expect(gateRefusals.latest.map((r) => r.at)).toEqual([at(1), at(1), at(2), at(3)]);
+    expect(gateRefusals.refusals.more).toBe(0);
+    expect(gateRefusals.refusals.rows.map((r) => r.at)).toEqual([at(1), at(1), at(2), at(3)]);
+    expect(gateRefusals.refusals.rows.map((r) => [r.gate, r.reason, r.task])).toEqual([
+      ["PreToolUse", "outside the worktree", { id: ids.dear, title: "Dear task" }],
+      ["before-agent-start", "the start prompt names no task", null],
+      ["before-push", "the push brings a commit no review passed:", null],
+      ["before-push", "the push brings a commit no review passed:", null],
+    ]);
   });
 
   test("a repo keeps the refusals its runs met or its pushes name, and counts those that name no repo", async () => {
     const shop = (await quality("days=7&repo=shop")).gateRefusals;
     expect(shop).toMatchObject({ refused: 3, decisions: 3, withoutRepo: 1 });
-    expect(shop.reasons.rows.map((r) => r.gate)).toEqual(["before-push", "PreToolUse"]);
+    expect(shop.refusals.rows.map((r) => r.gate)).toEqual(["PreToolUse", "before-push", "before-push"]);
     expect((await quality("days=7&repo=lint")).gateRefusals).toMatchObject({ refused: 0, decisions: 1, withoutRepo: 1 });
   });
 });
@@ -209,7 +214,7 @@ describe("the page", () => {
 
   test("Quality says every count in words, with links and too few to compare, and Work mix the most expensive tasks", () => {
     const [page, workMix] = render([
-      { hash: "#/insights/quality?days=7", texts: ["First-time pass rate", "Gate refusals", "Latest refusals"], selectors: [SECTION, "[data-segment]", "[data-stopped-runs]"] },
+      { hash: "#/insights/quality?days=7", texts: ["First-time pass rate", "Gate refusals"], selectors: [SECTION, "[data-segment]", "[data-stopped-runs]"] },
       { hash: "#/insights/work-mix?days=7", texts: ["Most expensive tasks"], selectors: [WORK_MIX] },
     ]);
     expect(page!.found["[data-segment]"]).toEqual(expect.arrayContaining(["passed first time8 tasks (62%)", "failed on the work3 tasks (23%)", "failed on setup2 tasks (15%)"]));

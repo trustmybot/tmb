@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { SEED } from "./record.ts";
-import { api, type ApiFailure, base, type GraphRead, ids, realFetch, startServer, stopServer, WEB } from "./server.ts";
+import { api, type ApiFailure, base, type GraphRead, ids, onceBuilt, realFetch, startServer, stopServer, WEB } from "./server.ts";
 import type { DiagramResult, FileResult, FunctionResult, SearchHit, TreeResult } from "../../../src/dashboard/graph/code-graph-types.ts";
 import type { DatabaseOverview } from "../../../src/engine/index.ts";
 import type { IssueDetail, Row, Summary, TaskDetail } from "../../../src/dashboard/web/api/index.ts";
@@ -214,6 +214,10 @@ describe("the API reads the run measures (trustmybot/tmb#256)", () => {
 });
 
 describe("the API reads the code graph", () => {
+  beforeAll(async () => {
+    await onceBuilt(() => realFetch(new URL("api/graph/tree?path=.", base)));
+  });
+
   test("a folder, one level at a time, with function counts", async () => {
     const top = await api<GraphRead<TreeResult>>("graph/tree?path=.");
     expect(top.baseBranch).toBe("main");

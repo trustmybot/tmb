@@ -24,7 +24,7 @@ export { RangeCalendar, type RangeCalendarProps } from './RangeCalendar.tsx';
 export { type FixedRange, type PickedPeriod } from './rangePicking.ts';
 export { RelativeTime } from './RelativeTime.tsx';
 export { ALL_REPOS, RepoMenu } from './RepoMenu.tsx';
-export { currentSection, scrollProgress, scrolls, SECTION_RAIL_SHOWN, SectionRail, useSectionAnchors } from './SectionRail.tsx';
+export { currentSection, railStops, scrollProgress, scrolls, SECTION_RAIL_SHOWN, SectionRail, stopRows, useSectionAnchors } from './SectionRail.tsx';
 export { ChoiceGroup, ChoicesGroup, type MenuSetting, SettingsMenu, useThemeMenuOpen } from './SettingsMenu.tsx';
 export { SideDock, SideNav, SideTabRow } from './SideNav.tsx';
 export { SlidingNumber } from './SlidingNumber.tsx';

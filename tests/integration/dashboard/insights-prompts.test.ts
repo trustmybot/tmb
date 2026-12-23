@@ -195,7 +195,7 @@ test("both tabs draw them: a panel per measure and role with the change in words
   expect(prompts!.found[VERDICTS]).toEqual([`${NEW} against ${OLD}: up 100 pp, better.`]);
   expect(prompts!.found[JOINS] ?? []).toEqual([]);
   expect(prompts!.text).toContain("Host and model changed over the same time");
-  expect(prompts!.labels.join("\n")).toContain("reviews until first pass 2, 95% interval 1 to 3, on 2 reviewed branches and tasks, few reviewed, of 14 runs; against the version before: no clear difference");
+  expect(prompts!.labels.join("\n")).toContain("reviews until first pass 2, 95% interval 1 to 3, on 2 reviewed branches and tasks, too few to compare, of 14 runs; against the version before: too few to compare");
   expect(quality!.found[STRIPS]).toEqual(["Tasks", "Feature branches"]);
   expect(quality!.text).toContain("13 of 25 tasks · 95% interval 33% to 70%");
   expect(quality!.text).toContain("a task or a feature branch has no one role, model or effort");

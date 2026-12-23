@@ -109,7 +109,7 @@ const cards = (read: InsightCost) => [cost.costPerMillion(read), cost.taskTokens
 describe("the cards", () => {
   test("each says how many runs it covers", () => {
     const coverage = cards(readOf(TASK_RUNS)).map((card) => card.coverage);
-    expect(coverage).toEqual(["4 of 5 runs priced", "4 of 5 runs priced", ...Array(3).fill("4 of 5 runs priced"), "2 of 2 runs priced", "4 of 5 runs priced", "2 of 2 runs and 1 of 2 main sessions priced"]);
+    expect(coverage).toEqual(["4 of 5 runs priced, too few to compare", "4 of 5 runs priced, too few to compare", ...Array(3).fill("4 of 5 runs priced, too few to compare"), "2 of 2 runs priced, too few to compare", "4 of 5 runs priced, too few to compare", "2 of 2 runs and 1 of 2 main sessions priced, too few to compare"]);
   });
 
   test("with nothing priced each says so in words, with what it covers, and has nothing to draw", () => {
@@ -134,7 +134,7 @@ describe("the cards", () => {
 
   test("a part with no priced run is a row of words, not an amount of zero", () => {
     const runs = [run({ amount: usd(1) }), run({ taskId: "t3" })];
-    expect(cost.reworkAmount(readOf(runs)).items).toMatchObject([{ label: "First attempt", basis: "100% of the priced amount, 1 of 1 run priced" }, { label: "Rework", verdict: "no amount", basis: "0 of 1 run priced" }]);
+    expect(cost.reworkAmount(readOf(runs)).items).toMatchObject([{ label: "First attempt", basis: "100% of the priced amount, 1 of 1 run priced, too few to compare" }, { label: "Rework", verdict: "no amount", basis: "0 of 1 run priced" }]);
   });
 
   test("the grouping is kept in the address, the default left out", () => {

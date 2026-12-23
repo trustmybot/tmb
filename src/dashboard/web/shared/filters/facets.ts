@@ -74,6 +74,8 @@ export interface FacetOption {
   value: string;
   name: string;
   count: number;
+  /** What the count is of, in words, where the name alone does not say it. */
+  title?: string;
 }
 
 export function valueName(field: ListField, value: string): string {

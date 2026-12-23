@@ -4,9 +4,10 @@
 // the planner's tool call.
 import { DatabaseIcon, TableIcon } from '@primer/octicons-react';
 import { useApi } from '../../api/index.ts';
-import { hrefWith, Loading, useHashParam } from '../../shared/index.ts';
+import { hrefWith, useHashParam } from '../../shared/index.ts';
 import { Blankslate, CodeBlock, Label } from '../../ui/index.ts';
 import { DiagramCanvas } from './DiagramCanvas.tsx';
+import { GraphLoading } from './GraphBuild.tsx';
 import { graphQuery, LINK, plural } from './navigation.tsx';
 import type { DatabasesData, DatabaseSummary, DiagramData } from './types.ts';
 
@@ -19,7 +20,7 @@ export function DatabasesView({ repo }: { repo: string | null }) {
   const inNone = useHashParam('nodb') !== null;
   const q = useApi<DatabasesData>(`graph/databases?${graphQuery({}, repo)}`);
   return (
-    <Loading q={q}>
+    <GraphLoading q={q}>
       {(data) => (
         <>
           {data.databases.length === 0 ? (
@@ -52,7 +53,7 @@ export function DatabasesView({ repo }: { repo: string | null }) {
           </p>
         </>
       )}
-    </Loading>
+    </GraphLoading>
   );
 }
 
@@ -97,7 +98,7 @@ function DiagramPage({ name, repo }: { name: string | null; repo: string | null 
   const q = useApi<DiagramData>(`graph/database?${graphQuery(name === null ? {} : { name }, repo)}`);
   const title = name === null ? 'the tables in no named database' : `the database ${name}`;
   return (
-    <Loading q={q}>
+    <GraphLoading q={q}>
       {({ diagram, mermaid }) =>
         diagram.tables.length === 0 ? (
           <Blankslate
@@ -134,6 +135,6 @@ function DiagramPage({ name, repo }: { name: string | null; repo: string | null 
           </section>
         )
       }
-    </Loading>
+    </GraphLoading>
   );
 }

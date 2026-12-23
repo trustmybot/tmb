@@ -545,6 +545,15 @@ describe("models", () => {
     expect(mix.shares.map(({ role, vendors }) => [role, vendors.map(({ name, share }) => [name, share])])).toEqual([["reviewer", [["Anthropic", 1]]], ["worker", [["Anthropic", 0.75], ["OpenAI", 0.25]]]]);
   });
 
+  test("shares are of the output tokens too, over the measured runs alone, and null where none was measured", () => {
+    const mix = modelsMixOf([...runs(3, "opus", 10), run("opus", null), run("gpt-6", 90), run("mystery-1", null), run("opus", null, { role: "reviewer" })], [], ["opus", "gpt-6", "mystery-1"]);
+    const [reviewer, worker] = mix.shares;
+    expect(worker).toMatchObject({ runs: 6, measured: 4, outputTokens: 120 });
+    expect(worker!.vendors.map(({ name, runs: held, outputTokens, tokenShare }) => [name, held, outputTokens, tokenShare])).toEqual([["Anthropic", 4, 30, 0.25], ["OpenAI", 1, 90, 0.75], ["unknown", 1, null, null]]);
+    expect(worker!.families.map(({ name, tokenShare }) => [name, tokenShare])).toEqual([["Claude Opus", 0.25], ["GPT", 0.75], ["unknown", null]]);
+    expect(reviewer).toMatchObject({ measured: 0, outputTokens: null, vendors: [{ tokenShare: null }] });
+  });
+
   test("a run not measured is counted so, never as zero, and leaves its task out of the tokens per task", () => {
     const mix = modelsMixOf([run("opus", 10, { taskId: "a" }), run("opus", null, { taskId: "a" }), run("opus", 30, { taskId: "b" }), run("opus", 50, { taskId: "b" }), run("opus", 5)], [], ["opus"]);
     expect(mix).toMatchObject({ runs: 5, notMeasured: 1 });
@@ -565,7 +574,7 @@ describe("models", () => {
     for (const level of ["models", "families", "vendors"] as const) expect(one[level][0]!.slot).toBe(all[level].find(({ name }) => name === one[level][0]!.name)!.slot);
   });
 
-  const changeOf = (before: ModelRun[], after: ModelRun[]) => modelChangesOf(before, after, ["opus"])[0]!;
+  const changeOf = (before: ModelRun[], after: ModelRun[]) => modelChangesOf(before, [after], ["opus"])[0]![0]!;
 
   test("a change needs ten measured runs in both periods", () => {
     const at = (count: number, output: number) => [...runs(count, "opus", output), run("opus", null)];
@@ -720,15 +729,15 @@ describe("the Flow tab's counts", () => {
 });
 
 describe("the headline measures", () => {
-  test("each names what it counts when it rests on few, and only one that counts runs says few runs", () => {
+  test("each says too few to compare when it rests on few, whatever it counts", () => {
     expect(Object.fromEntries(SUMMARY_MEASURES.map((m) => [m.key, m.basis.few]))).toEqual({
-      firstCheckRate: "few tasks",
-      reopenRate: "few tasks",
-      closedTasks: "few tasks",
-      medianLeadMs: "few feature branches",
-      tokensPerClosedIssue: "few issues",
-      outputTokensPerRun: "few runs",
-      waitingOnHuman: "few items",
+      firstCheckRate: "too few to compare",
+      reopenRate: "too few to compare",
+      closedTasks: "too few to compare",
+      medianLeadMs: "too few to compare",
+      tokensPerClosedIssue: "too few to compare",
+      outputTokensPerRun: "too few to compare",
+      waitingOnHuman: "too few to compare",
     });
   });
 });

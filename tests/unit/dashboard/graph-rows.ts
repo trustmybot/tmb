@@ -1,7 +1,6 @@
 // Hand-made rows of a code graph, for the tests of the dashboard's graph reads: no code is indexed.
 // The database itself comes from tests/lib/record.ts (openGraph).
 import type { Database } from "bun:sqlite";
-import type { GraphReads } from "../../../src/dashboard/graph/index.ts";
 
 export const LAYER = "base";
 
@@ -110,14 +109,4 @@ export function insertGraph(db: Database, graph: HandGraph, firstId = 1): (at: s
 /** The base layer's own row, as a build at `commit` would leave it for a reader no tmb runs. */
 export function insertLayer(db: Database, commit: string): void {
   db.query("INSERT OR REPLACE INTO layers (layer, commit_sha, extractor, built_at, files, symbols, edges, unresolved) VALUES (?, ?, 0, '2026-01-01T00:00:00.000Z', 0, 0, 0, 0)").run(LAYER, commit);
-}
-
-type Open = NonNullable<ConstructorParameters<typeof GraphReads>[3]>;
-
-/** An open for `GraphReads` that answers from the database `open` opens, at `commit`, after `before` has run; no graph is built. */
-export function handOpen(open: () => Database, commit = "c0ffee", before: () => void | Promise<void> = () => {}): Open {
-  return (async () => {
-    await before();
-    return { db: open(), layer: LAYER, freshness: { commit, baseBranch: "main" } };
-  }) as unknown as Open;
 }

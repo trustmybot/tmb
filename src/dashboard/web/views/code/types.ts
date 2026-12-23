@@ -16,10 +16,11 @@ export type TreeData = Base & {
 };
 export type LanguageCount = { language: string | null; files: number };
 
-/** GET /api/graph/repo-cards: each working repo of the workspace with its graph as last indexed. */
+/** GET /api/graph/repo-cards: each working repo of the workspace with its graph as last indexed; `old_place` when its only graph is an earlier tmb's, at `file`. */
 export type RepoCard =
   | { repo: string; state: 'indexed'; commit: string; indexedAt: string; files: number; symbols: number; languages: LanguageCount[] }
   | { repo: string; state: 'not_indexed' }
+  | { repo: string; state: 'old_place'; file: string }
   | { repo: string; state: 'no_commit' }
   | { repo: string; state: 'unreadable'; reason: string };
 

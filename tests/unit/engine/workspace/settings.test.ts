@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { issueRemoteOf, issueSyncOf, prTestsOf, issueSyncOn, readSettings, registerHostModels, SettingError, settingLines, themeOf, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
+import { issueRemoteOf, issueSyncOf, prTestsOf, issueSyncOn, readSettings, registerHostModels, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { configFilePath, SETTING_NAMES } from "../../../../src/engine/workspace/index.ts";
@@ -54,6 +54,30 @@ describe("settings in the record", () => {
     expect(writeSetting(store, HUMAN, "host_roles", { ["  host-a  "]: "planner" })).toBe(false);
     expect(writeSetting(store, HUMAN, "checks", ["pytest"])).toBe(false);
     expect(store.listSettingChanges()).toHaveLength(2);
+  });
+
+  test("removing one takes it out of the file and records a change with no new value; one not set records nothing", () => {
+    writeSetting(store, HUMAN, "base_branch", "main");
+    writeSetting(store, HUMAN, "types", { Bug: "It is broken." });
+    expect(unsetSetting(store, HUMAN, "types")).toBe(true);
+    expect(readSettings(store)).toMatchObject({ base_branch: "main", types: null });
+    expect(readFileSync(configFilePath(dir), "utf8")).not.toContain("Bug");
+    expect(store.listSettingChanges().at(-1)).toMatchObject({ key: "types", createdBy: HUMAN, oldValue: '{"Bug":"It is broken."}', newValue: null });
+    expect(unsetSetting(store, HUMAN, "types")).toBe(false);
+    expect(store.listSettingChanges()).toHaveLength(3);
+  });
+
+  test("a removal rolled back leaves the file as it was", () => {
+    writeSetting(store, HUMAN, "base_branch", "main");
+    const before = readFileSync(configFilePath(dir), "utf8");
+    expect(() =>
+      store.transaction(() => {
+        unsetSetting(store, HUMAN, "base_branch");
+        throw new Error("undone");
+      }),
+    ).toThrow("undone");
+    expect(readFileSync(configFilePath(dir), "utf8")).toBe(before);
+    expect(readSettings(store).base_branch).toBe("main");
   });
 
   test("an empty list of checks is a value, set back to after a non-empty one", () => {

@@ -3,7 +3,7 @@
 import { scaleLinear } from '@visx/scale';
 import { useId } from 'react';
 import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, fitText, LABEL_CLASS, Mark, SeriesPatterns, textWidth, useGrowOnce, useTip } from './parts.tsx';
-import { defaultFormat, type LoneSeries, loneLook, svgId } from './series.ts';
+import { defaultFormat, type LoneSeries, loneLook, type OrdinarySeries, seriesLook, svgId } from './series.ts';
 
 const ROW = 34;
 const BASIS_LINE = 14;
@@ -30,6 +30,8 @@ export interface BarListItem {
   tip?: string;
   /** Words in place of the value, such as "no amount", or in the diverging form in place of the change, such as "no clear difference". */
   verdict?: string;
+  /** In the diverging form, the series the item's bar takes its pattern from; the list's one series when left out. */
+  series?: OrdinarySeries;
 }
 
 export interface BarListProps {
@@ -166,7 +168,8 @@ function DivergingPlot({ label, items, series = DEFAULT_SERIES, mono = false, re
   const prefix = svgId(useId());
   const grow = useGrowOnce();
   const { tip, show, hide } = useTip();
-  const look = loneLook(series);
+  const lookOf = (item: BarListItem) => (item.series ? seriesLook(item.series) : loneLook(series));
+  const looks = [...new Map(items.map(lookOf).map((look) => [look.key, look])).values()];
   const most = REACH_STEP * Math.ceil(Math.max(1, reach, ...items.map((item) => Math.abs(item.value))) / REACH_STEP);
   const x = scaleLinear<number>({ domain: [-most, most], range: [1, width - 1] });
   const zero = x(0);
@@ -179,9 +182,10 @@ function DivergingPlot({ label, items, series = DEFAULT_SERIES, mono = false, re
   return (
     <>
       <ChartSvg label={label} width={width} height={rowsHeight + AXIS_HEIGHT} focusable={items.length > 0}>
-        <SeriesPatterns prefix={prefix} looks={[look]} />
+        <SeriesPatterns prefix={prefix} looks={looks} />
         {items.map((item, i) => {
           const top = i * row;
+          const look = lookOf(item);
           const words = item.verdict ?? changeWords(item.value);
           const tipText = `${item.label}: ${words}${tipEnd(item)}`;
           const shown = fitText(item.label, width - textWidth(words) - LABEL_GAP);
@@ -212,7 +216,7 @@ function DivergingPlot({ label, items, series = DEFAULT_SERIES, mono = false, re
                 grows={up ? 'right' : 'left'}
                 grow={grow}
                 order={i}
-                style={barStyle(prefix, 0, look)}
+                style={barStyle(prefix, looks.findIndex(({ key }) => key === look.key), look)}
                 label={tipText}
                 tip={{ x: Math.min(Math.max(left + barWidth / 2, width / 4), (3 * width) / 4), y: top + BAR_TOP, text: tipText }}
                 onShow={show}

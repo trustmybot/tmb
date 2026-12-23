@@ -1,9 +1,9 @@
-// Code graph builds started from the page: the buttons that start them, each build's state as an
-// icon and a word, and what a repo's page says in place of a graph it cannot show.
+// Code graph builds on the page: the buttons that start them, each build's state as an icon and a
+// word, and what a repo's page says in place of a graph it cannot show.
 import { KebabHorizontalIcon, PlayIcon, SyncIcon } from '@primer/octicons-react';
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
-import { ApiError, buildActive, type GraphBuild, useGraphBuild } from '../../api/index.ts';
-import { Badge } from '../../shared/index.ts';
+import { createContext, type KeyboardEvent, type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
+import { type ActiveBuild, ApiError, buildActive, type GraphBuild, useGraphBuild } from '../../api/index.ts';
+import { Badge, Loading } from '../../shared/index.ts';
 import { Button, buttonClass, RelativeTime } from '../../ui/index.ts';
 import { RebuildBadge } from './RebuildBadge.tsx';
 
@@ -19,8 +19,8 @@ export const INDEX_ALL_LABEL = 'Index all repos';
 export const RETRY_LABEL = 'Retry';
 const MENU_LABEL = 'More index options';
 
-/** The build of `repo` in the builds' answer; null names the project's one repo. */
-export const buildOf = (builds: readonly GraphBuild[] | undefined, repo: string | null) => builds?.find((b) => b.repo === repo);
+/** The build of `repo` in the builds' answer; null names the only repo, which a workspace of one repo gives by its name. */
+export const buildOf = (builds: readonly GraphBuild[] | undefined, repo: string | null) => (repo === null && builds?.length === 1 ? builds[0] : builds?.find((b) => b.repo === repo));
 
 /**
  * A button that starts a build: of `repo`, of every repo with `all`. Disabled while that build is
@@ -167,6 +167,9 @@ export function problemOf(error: Error | null): GraphProblem | null {
   return PROBLEMS.find((p) => p === code) ?? null;
 }
 
+/** The build a read with no graph to answer from waits for, as its failed answer holds it. */
+const awaitedBuild = (error: Error | null) => (error instanceof ApiError ? (error.body['build'] as ActiveBuild | undefined) : undefined);
+
 /** What each problem means, in words. */
 export const PROBLEM_TEXT: Record<GraphProblem, string> = {
   not_indexed: 'This repo has no code graph yet.',
@@ -189,4 +192,21 @@ export function GraphProblemPanel({ problem, detail, repo, build }: { problem: G
       {busy && <BuildState build={build} />}
     </div>
   );
+}
+
+/** The repo a graph part shows, its last build, and whether the part already says above its reads that one is under way. */
+export const PartBuild = createContext<{ repo: string | null; build: GraphBuild | undefined; underWay: boolean }>({ repo: null, build: undefined, underWay: false });
+
+/**
+ * A graph read's answer. A read with no graph to answer from says why in words, with a button that
+ * builds it, or shows the build it waits for; while the part above says that itself, nothing more.
+ */
+export function GraphLoading<T>({ q, children }: { q: { data?: T; error: Error | null }; children: (data: T) => ReactNode }) {
+  const { repo, build, underWay } = useContext(PartBuild);
+  const problem = problemOf(q.error);
+  if (underWay && q.data === undefined && (!q.error || problem !== null)) return null;
+  if (problem !== null && q.data === undefined) {
+    return <GraphProblemPanel problem={problem} detail={q.error?.message ?? ''} repo={repo} build={buildActive(build) ? build : (awaitedBuild(q.error) ?? build)} />;
+  }
+  return <Loading q={q}>{children}</Loading>;
 }

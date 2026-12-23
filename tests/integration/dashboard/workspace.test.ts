@@ -10,6 +10,7 @@ import { graphDbPath, openProjectStore, writeSetting } from "../../../src/engine
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { git } from "../../lib/git.ts";
 import { gitRepo } from "../../lib/project.ts";
+import { onceBuilt } from "./server.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -78,9 +79,9 @@ test("lists the workspace's repos for the page to show first", async () => {
 });
 
 test("each read names its repo and reads that repo's own graph", async () => {
-  const shop = (await (await get("graph/tree?path=.&repo=shop")).json()) as any;
+  const shop = (await (await onceBuilt(() => get("graph/tree?path=.&repo=shop"))).json()) as any;
   expect(shop.functions).toBe(2);
-  const lint = (await (await get("graph/tree?path=src&repo=tools%2Flint")).json()) as any;
+  const lint = (await (await onceBuilt(() => get("graph/tree?path=src&repo=tools%2Flint"))).json()) as any;
   expect(lint.children.map((c: any) => [c.path, c.functions])).toEqual([["src/main.ts", 1]]);
   const hits = (await (await get("graph/search?q=lint&repo=tools%2Flint")).json()) as any;
   const id = hits.hits.find((h: any) => h.qualifiedName === "lint").id;
@@ -107,10 +108,10 @@ test("the repos' cards say a graph is not built yet, and reading them builds non
   expect(await cardOf("api")).toEqual({ repo: "api", state: "not_indexed" });
   expect(((await (await get("graph/status?repo=api")).json()) as any).commit).toBeNull();
   expect(existsSync(graphFileOf("api"))).toBe(false);
-  expect((await get("graph/tree?path=.&repo=api")).status).toBe(200);
+  expect((await onceBuilt(() => get("graph/tree?path=.&repo=api"))).status).toBe(200);
   const built = git(api, "rev-parse", "HEAD");
 
-  // The base branch moves on: the cards still show the graph as last indexed, and no read rebuilds it.
+  // The base branch moves on: the cards still show the graph as last indexed, and reading them builds none.
   writeFileSync(path.join(api, "src", "more.ts"), "export function more(): void {}\n");
   git(api, "add", "-A");
   git(api, "commit", "-q", "-m", "more");

@@ -1,8 +1,9 @@
 // The Human builds code graphs from the dashboard (the Code Graph page's buttons): the dashboard,
 // started from another folder than the project's, runs the build as a child process in the project
-// folder, keeps answering while it runs, and the graph reads answer once it ends.
+// folder, keeps answering while it runs, and the graph reads answer once it ends. A page opened on a
+// repo with no graph starts its build and shows the graph when the build ends.
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -10,6 +11,7 @@ import { createInterface } from "node:readline";
 import { openProjectStore, writeSetting } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { gitRepo } from "../../lib/project.ts";
+import type { RenderedStep, RenderStep } from "./render-page.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -29,9 +31,10 @@ beforeAll(async () => {
   mkdirSync(elsewhere, { recursive: true });
   gitRepo(path.join(project, "shop"), { "src/main.ts": "export function checkout(): number {\n  return 1;\n}\n" });
   gitRepo(path.join(project, "api"), { "src/app.ts": "export function serve(): number {\n  return 1;\n}\n" });
+  gitRepo(path.join(project, "docs"), { "src/page.ts": "export function first(): void {}\nexport function second(): void {}\n" });
   const opened = openProjectStore(project, { create: true });
   if (!opened.ok) throw opened.error;
-  writeSetting(opened.store, { kind: "human" }, "repos", { shop: { base_branch: "main" }, api: { base_branch: "main" } });
+  writeSetting(opened.store, { kind: "human" }, "repos", { shop: { base_branch: "main" }, api: { base_branch: "main" }, docs: { base_branch: "main" } });
   writeSetting(opened.store, { kind: "human" }, "graph_resolution", "name-based");
   opened.store.close();
   // Started from a folder that is not the project's: the build must still run in the project folder.
@@ -90,13 +93,24 @@ test("a build of one repo runs in the project folder while the dashboard answers
   // --repo built shop alone.
   expect(((await (await get("graph/repo-cards")).json()) as { repos: { repo: string; state: string }[] }).repos.map((c) => [c.repo, c.state])).toEqual([
     ["api", "not_indexed"],
+    ["docs", "not_indexed"],
     ["shop", "indexed"],
   ]);
 });
 
-test("all builds every repo in one run", async () => {
+test("a page opened on a repo with no graph starts its build, and shows the graph once it ends, without a reload", async () => {
+  const steps: RenderStep[] = [{ hash: "#/code?repo=docs", texts: ["2 functions", "From the graph of main"] }];
+  const page = spawnSync(process.execPath, [`--config=${path.join(REPO_ROOT, "bunfig.toml")}`, path.join(import.meta.dir, "render-page.ts"), base, JSON.stringify(steps)], { cwd: REPO_ROOT, encoding: "utf8" });
+  if (page.status !== 0) throw new Error(`the page did not render: ${page.stderr}`);
+  const [shown] = JSON.parse(page.stdout) as RenderedStep[];
+  expect(shown!.reads.filter((read) => read.includes("graph/tree?path=.&repo=docs")).length).toBeGreaterThan(1);
+  expect(await buildOf("docs")).toMatchObject({ state: "succeeded" });
+});
+
+test("all builds every repo", async () => {
   expect((await post({ all: true })).status).toBe(200);
   expect(await ended("api")).toMatchObject({ state: "succeeded" });
   expect(await ended("shop")).toMatchObject({ state: "succeeded" });
-  expect(((await (await get("graph/repo-cards")).json()) as { repos: { state: string }[] }).repos.map((c) => c.state)).toEqual(["indexed", "indexed"]);
+  expect(await ended("docs")).toMatchObject({ state: "succeeded" });
+  expect(((await (await get("graph/repo-cards")).json()) as { repos: { state: string }[] }).repos.map((c) => c.state)).toEqual(["indexed", "indexed", "indexed"]);
 });

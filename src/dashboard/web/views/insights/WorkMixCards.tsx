@@ -4,6 +4,7 @@ import type { InsightTokens, InsightWorkMix } from '../../api/index.ts';
 import { goQuery } from '../../shared/index.ts';
 import { BarList, Button, ColumnChart, Heatmap, Treemap } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
+import { TOO_FEW } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
 import { byMeasure } from './measure.ts';
 import { type InsightScope, LABEL_GROUP_PARAM, useInsight } from './reads.ts';
@@ -84,7 +85,7 @@ export function RoleTokensCard({ scope }: { scope: InsightScope }) {
 export function AreaByTypeCard({ scope }: { scope: InsightScope }) {
   return (
     <InsightCard title={byMeasure(scope.measure, { tokens: 'Output tokens by area and type', amount: 'Amount by area and type' })} subtitle={byMeasure(scope.measure, { tokens: 'Each cell prints its tokens and runs; a stronger shade is more tokens', amount: 'Each cell prints its amount and priced runs; a stronger shade is a larger amount' })} q={useWorkMix(scope)} scope={scope} model={(read) => areaByType(read, scope.measure)} footer={(m) => <Remarks remarks={m.remarks} />}>
-      {(m) => <Heatmap label={m.label} rows={m.rows} columns={m.columns} cells={m.cells} stepLabels={m.stepLabels} fewLabel={byMeasure(scope.measure, { tokens: 'hatched edge: few runs', amount: 'hatched edge: few priced runs' })} />}
+      {(m) => <Heatmap label={m.label} rows={m.rows} columns={m.columns} cells={m.cells} stepLabels={m.stepLabels} fewLabel={`hatched edge: ${TOO_FEW}`} />}
     </InsightCard>
   );
 }

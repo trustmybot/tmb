@@ -1,34 +1,26 @@
 // Code graph builds started from the Code Graph page: POST /api/graph/build runs a build of this tmb in the
-// project folder as a child process, one repo with --repo or every repo in one run, never two at
-// once; GET /api/graph/builds answers each repo's build; a read of a repo being built is refused, and
-// a read of a repo with no graph says why in words instead of a bare error.
+// project folder as a child process, one repo after another, never two at once; GET /api/graph/builds
+// answers each repo's build; and a read of a repo no build can help says why in words. The builds a
+// read starts are in graph-read-builds.test.ts.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { type BuildRunner, childIndexer, GraphBuilds, GraphReads, indexCommand, lastLines, ownCommand, REASON_LINES } from "../../../src/dashboard/graph/index.ts";
-import { HOST, RequestGuard } from "../../../src/dashboard/http/index.ts";
-import { DashboardRoutes } from "../../../src/dashboard/routes/routes.ts";
-import type { Actor, Store } from "../../../src/engine/record/index.ts";
+import { type BuildRunner, childIndexer, GraphBuilds, indexCommand, lastLines, ownCommand, REASON_LINES } from "../../../src/dashboard/graph/index.ts";
 import { git } from "../../lib/git.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
-import { handOpen, insertGraph } from "./graph-rows.ts";
+import { built, graphDashboard, heldRunner, SELF } from "./graph-dashboard.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-const HUMAN: Actor = { kind: "human" };
-const PORT = 4323;
-const SELF = ["/bin/tmb"];
-
 let record: TestRecord;
 let scratch: string;
-let store: Store;
 
 beforeAll(() => {
   record = openRecord();
-  ({ dir: scratch, store } = record);
+  scratch = record.dir;
   gitRepo(path.join(scratch, "shop"), { "src/main.ts": "export function checkout(): number {\n  return 1;\n}\n" });
   gitRepo(path.join(scratch, "api"), { "src/app.ts": "export function serve(): number {\n  return 1;\n}\n" });
   mkdirSync(path.join(scratch, "empty"), { recursive: true });
@@ -41,51 +33,7 @@ beforeAll(() => {
 
 afterAll(() => record.close());
 
-/** The graph of shop, holding no file, so a read of its top folder answers. */
-function shopGraph() {
-  const db = record.openGraph("shop");
-  insertGraph(db, { files: {} });
-  return db;
-}
-
-/** A read with no graph to open, as a repo with none gives. */
-const nothingToOpen = handOpen(() => {
-  throw new Error("no graph to open");
-});
-
-/** A build runner the test ends by hand: each call is recorded with its command and folder, and waits for `end`. */
-function heldRunner() {
-  const calls: { command: readonly string[]; cwd: string; end: (result: { exitCode: number; stdout?: string; stderr?: string }) => void }[] = [];
-  let started = () => {};
-  const runner: BuildRunner = (command, cwd) =>
-    new Promise((resolve) => {
-      calls.push({ command, cwd, end: ({ exitCode, stdout = "", stderr = "" }) => resolve({ exitCode, stdout, stderr }) });
-      started();
-    });
-  const nextStart = () => new Promise<void>((resolve) => (started = resolve));
-  return { runner, calls, nextStart };
-}
-
-/** The exit and answer of a run that built each of `repos`. */
-const built = (...repos: string[]) => ({ exitCode: 0, stdout: JSON.stringify(repos.map((repo) => ({ repo, files: 1 }))) });
-
-function dashboard(runner: BuildRunner, open: ConstructorParameters<typeof GraphReads>[3] = nothingToOpen) {
-  const guard = new RequestGuard();
-  guard.listenOn(PORT);
-  const builds = new GraphBuilds(scratch, store, childIndexer(scratch, runner, () => SELF));
-  const reads = new GraphReads(scratch, store, guard, open, undefined, builds);
-  const routes = new DashboardRoutes(store, HUMAN, {} as never, guard, reads, {} as never, {} as never).table(null);
-  const request = (route: string, init: RequestInit = {}) =>
-    Object.assign(new Request(`http://${HOST}:${PORT}${route}`, { ...init, headers: { host: `${HOST}:${PORT}`, ...(init.headers as Record<string, string>) } }), { params: {} });
-  const get = async (route: string) => {
-    const [pathname] = route.split("?") as [keyof typeof routes];
-    return (routes[pathname] as (req: Request) => Response | Promise<Response>)(request(route));
-  };
-  const post = (body: unknown, token: string = guard.token) =>
-    routes["/api/graph/build"].POST(request("/api/graph/build", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", "x-tmb-token": token } }));
-  const buildsNow = async () => ((await (await get("/api/graph/builds")).json()) as { builds: { repo: string; state: string; reason?: string }[] }).builds;
-  return { get, post, buildsNow };
-}
+const dashboard = (runner: BuildRunner) => graphDashboard(record, runner);
 
 describe("the build's command", () => {
   test("is this tmb's own executable, plus its entry file when run from source", () => {
@@ -94,7 +42,7 @@ describe("the build's command", () => {
     expect(ownCommand("/src/tmb/src/cli/index.ts", "/usr/bin/bun")).toEqual(["/usr/bin/bun", "/src/tmb/src/cli/index.ts"]);
   });
 
-  test("indexes one repo with --repo, or every repo in one run, and reparses all with --rebuild", () => {
+  test("indexes one repo with --repo, or the project's one repo, and reparses all with --rebuild", () => {
     expect(indexCommand("shop", false, SELF)).toEqual(["/bin/tmb", "dashboard", "--build-graph", "--repo", "shop"]);
     expect(indexCommand("shop", true, SELF)).toEqual(["/bin/tmb", "dashboard", "--build-graph", "--repo", "shop", "--rebuild"]);
     expect(indexCommand(null, false, SELF)).toEqual(["/bin/tmb", "dashboard", "--build-graph"]);
@@ -116,7 +64,7 @@ describe("POST /api/graph/build", () => {
     const started = nextStart();
     const first = await post({ repo: "shop" });
     expect(first.status).toBe(200);
-    expect(((await first.json()) as any).builds).toEqual([{ repo: "shop", started: true, state: "queued", message: "building the code graph of shop" }]);
+    expect(((await first.json()) as any).builds).toEqual([{ repo: "shop", started: true, state: "running", message: "building the code graph of shop" }]);
     await started;
     expect(calls.map((c) => [c.command, c.cwd])).toEqual([[["/bin/tmb", "dashboard", "--build-graph", "--repo", "shop"], scratch]]);
 
@@ -125,7 +73,7 @@ describe("POST /api/graph/build", () => {
     expect(calls).toHaveLength(1);
 
     const running = (await buildsNow()).find((b) => b.repo === "shop")!;
-    expect(running).toMatchObject({ state: "running", since: expect.any(String), rebuild: false });
+    expect(running).toMatchObject({ state: "running", since: expect.any(String), rebuild: false, target: git(path.join(scratch, "shop"), "rev-parse", "main") });
     // The page's status shows the build as a rebuild running, with when it began.
     expect(await (await get("/api/graph/status?repo=shop")).json()).toMatchObject({ rebuilding: true, since: (running as any).since });
     // Other reads answer while it runs.
@@ -134,55 +82,6 @@ describe("POST /api/graph/build", () => {
     calls[0]!.end(built("shop"));
     await Bun.sleep(0);
     expect((await buildsNow()).find((b) => b.repo === "shop")).toMatchObject({ state: "succeeded", endedAt: expect.any(String) });
-    expect(await (await get("/api/graph/status?repo=shop")).json()).toMatchObject({ rebuilding: false, since: null });
-  });
-
-  test("a read of a repo being built is refused as building, never a second build", async () => {
-    const { runner, calls, nextStart } = heldRunner();
-    const { post, get } = dashboard(runner);
-    const started = nextStart();
-    await post({ repo: "api", rebuild: true });
-    await started;
-    expect(calls[0]!.command).toEqual(["/bin/tmb", "dashboard", "--build-graph", "--repo", "api", "--rebuild"]);
-    const read = await get("/api/graph/tree?repo=api");
-    expect(read.status).toBe(409);
-    expect(((await read.json()) as any).error).toBe("building");
-    calls[0]!.end(built("api"));
-  });
-
-  test("never two writers to one graph: a build waits for a read that may update it, and reads after its start are refused", async () => {
-    let release = () => {};
-    const held = new Promise<void>((resolve) => (release = resolve));
-    let entered = () => {};
-    const inRead = new Promise<void>((resolve) => (entered = resolve));
-    const { runner, calls, nextStart } = heldRunner();
-    const { post, get, buildsNow } = dashboard(
-      runner,
-      handOpen(shopGraph, "c0ffee", () => {
-        entered();
-        return held;
-      }),
-    );
-    // A read of shop is under way and may update its graph.
-    const read = get("/api/graph/tree?path=.&repo=shop");
-    await inRead;
-    const started = nextStart();
-    expect((await post({ repo: "shop" })).status).toBe(200);
-    await Bun.sleep(20);
-    // The build waits for the read's turn to end: no child runs while the read may write.
-    expect(calls).toHaveLength(0);
-    expect((await buildsNow()).find((b) => b.repo === "shop")!.state).toBe("queued");
-    release();
-    expect((await read).status).toBe(200);
-    await started;
-    expect(calls).toHaveLength(1);
-    // While the build runs, a read of shop updates nothing: it is refused, and status shows the build.
-    const refused = await get("/api/graph/tree?path=.&repo=shop");
-    expect(refused.status).toBe(409);
-    expect(((await refused.json()) as { error: string }).error).toBe("building");
-    expect(await (await get("/api/graph/status?repo=shop")).json()).toMatchObject({ rebuilding: true, target: git(path.join(scratch, "shop"), "rev-parse", "main") });
-    calls[0]!.end(built("shop"));
-    await Bun.sleep(0);
     expect(await (await get("/api/graph/status?repo=shop")).json()).toMatchObject({ rebuilding: false, since: null });
   });
 
@@ -241,7 +140,7 @@ describe("POST /api/graph/build", () => {
   });
 
   test("the project's one repo, named null on both sides, is built or has no result", async () => {
-    const outcomeOf = async (stdout: string) => (await childIndexer(scratch, async () => ({ exitCode: 0, stdout, stderr: "" }), () => SELF)(null, false))(null);
+    const outcomeOf = async (stdout: string) => (await childIndexer(scratch, async () => ({ exitCode: 0, stdout, stderr: "" }), () => SELF)(null, false));
     expect(await outcomeOf(JSON.stringify({ repo: null, files: 1 }))).toEqual({ ok: true });
     expect(await outcomeOf("")).toEqual({ ok: false, reason: "the build gave no result for the project's repo" });
   });
@@ -270,10 +169,10 @@ describe("POST /api/graph/build", () => {
     expect(calls).toHaveLength(0);
   });
 
-  test("all runs one index for every repo with a commit, and tells each repo's outcome from its answer", async () => {
-    const { runner, calls, nextStart } = heldRunner();
+  test("all builds every repo with a commit, one after another, and tells each repo's own state and outcome", async () => {
+    const { runner, calls, nextStart, repos } = heldRunner();
     const { post, buildsNow } = dashboard(runner);
-    const started = nextStart();
+    let started = nextStart();
     const answer = ((await (await post({ all: true })).json()) as any).builds;
     expect(answer.map((b: any) => [b.repo, b.started])).toEqual([
       ["api", true],
@@ -283,26 +182,66 @@ describe("POST /api/graph/build", () => {
     ]);
     expect(answer.find((b: any) => b.repo === "empty").message).toContain("has no commit");
     await started;
-    expect(calls.map((c) => [c.command, c.cwd])).toEqual([[["/bin/tmb", "dashboard", "--build-graph"], scratch]]);
+    expect(calls.map((c) => [c.command, c.cwd])).toEqual([[["/bin/tmb", "dashboard", "--build-graph", "--repo", "api"], scratch]]);
     expect((await buildsNow()).map((b) => [b.repo, b.state])).toEqual([
       ["api", "running"],
-      ["broken", "running"],
+      ["broken", "queued"],
       ["empty", "idle"],
-      ["shop", "running"],
+      ["shop", "queued"],
     ]);
     // A second request for all while it runs starts nothing.
     expect(((await (await post({ all: true })).json()) as any).builds.filter((b: any) => b.started)).toEqual([]);
-    calls[0]!.end({
-      exitCode: 1,
-      stdout: JSON.stringify([{ repo: "api", files: 1 }, { repo: "broken", error: "file is not a database" }, { repo: "empty", skipped: "no commit yet" }, { repo: "shop", files: 1 }]),
-    });
-    await Bun.sleep(0);
+    started = nextStart();
+    calls[0]!.end(built("api"));
+    await started;
+    started = nextStart();
+    calls[1]!.end({ exitCode: 1, stdout: JSON.stringify([{ repo: "broken", error: "file is not a database" }]) });
+    await started;
     expect((await buildsNow()).map((b) => [b.repo, b.state, b.reason])).toEqual([
       ["api", "succeeded", undefined],
       ["broken", "failed", "file is not a database"],
       ["empty", "idle", undefined],
-      ["shop", "succeeded", undefined],
+      ["shop", "running", undefined],
     ]);
+    calls[2]!.end(built("shop"));
+    await Bun.sleep(0);
+    expect((await buildsNow()).find((b) => b.repo === "shop")!.state).toBe("succeeded");
+    expect(repos()).toEqual(["api", "broken", "shop"]);
+  });
+
+  test("a repo's button and all pressed in the same instant, in either order, build that repo once, shown running until its outcome", async () => {
+    for (const asked of [[{ repo: "shop" }, { all: true }], [{ all: true }, { repo: "shop" }]]) {
+      const { runner, calls, nextStart, repos } = heldRunner();
+      const { post, buildOf } = dashboard(runner);
+      let started = nextStart();
+      await Promise.all(asked.map((body) => post(body)));
+      for (let ended = 0; ended < 3; ended++) {
+        await started;
+        const repo = repos()[ended]!;
+        expect((await buildOf(repo)).state).toBe("running");
+        started = nextStart();
+        calls[ended]!.end(repo === "shop" ? { exitCode: 1, stderr: "disk full" } : built(repo));
+        await Bun.sleep(0);
+      }
+      expect(await buildOf("shop")).toMatchObject({ state: "failed", reason: "disk full" });
+      await Bun.sleep(20);
+      expect(repos().toSorted()).toEqual(["api", "broken", "shop"]);
+    }
+  });
+
+  test("a rebuild from scratch asked for while the repo's build is still queued makes that one build reparse every file", async () => {
+    const { runner, calls, nextStart } = heldRunner();
+    const { post } = dashboard(runner);
+    let started = nextStart();
+    await post({ repo: "api" });
+    await post({ repo: "shop" });
+    expect(((await (await post({ repo: "shop", rebuild: true })).json()) as any).builds[0]).toMatchObject({ started: false, state: "queued" });
+    await started;
+    started = nextStart();
+    calls[0]!.end(built("api"));
+    await started;
+    expect(calls[1]!.command).toEqual(["/bin/tmb", "dashboard", "--build-graph", "--repo", "shop", "--rebuild"]);
+    calls[1]!.end(built("shop"));
   });
 });
 
@@ -336,7 +275,7 @@ test("the button's child process builds the repo it names and leaves the others 
     const self = [process.execPath, `--config=${path.join(REPO_ROOT, "bunfig.toml")}`, path.join(REPO_ROOT, "src", "cli", "index.ts")];
     const builds = new GraphBuilds(fixture.dir, fixture.store, childIndexer(fixture.dir, undefined, () => self));
     builds.start({ repo: "shop" });
-    while (builds.busy("shop")) await Bun.sleep(50);
+    while (["queued", "running"].includes(builds.of("shop")!.state)) await Bun.sleep(50);
     expect(builds.list().map((b) => [b.repo, b.state])).toEqual([
       ["api", "idle"],
       ["shop", "succeeded"],

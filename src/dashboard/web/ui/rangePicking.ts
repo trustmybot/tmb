@@ -1,5 +1,6 @@
 // What a range calendar holds between its opening and its Save: numbered periods, at most one of them
 // not whole yet, and how each click, fixed range and removal changes them; and how a day is painted.
+import { type SeriesLook, seriesLook } from './charts/series.ts';
 import { type DaySpan } from './days.ts';
 
 /** A whole period: two dates, or a fixed range's key, whose days the calendar's `fixed` list gives. */
@@ -13,6 +14,9 @@ export type Picking = { slots: readonly (PickedPeriod | null)[]; active: number;
 /** Six colours in the skin, so a seventh period would repeat the first one's; its number still tells it apart. */
 const PERIOD_COLOURS = 6;
 export const periodColour = (slot: number) => (slot % PERIOD_COLOURS) + 1;
+
+/** A period's look: the calendar's own colour, in the pattern the charts give a series of the same slot. */
+export const periodLook = (slot: number): SeriesLook => ({ ...seriesLook({ key: `period-${slot + 1}`, label: `Period ${slot + 1}`, slot }), colour: `var(--tmb-period-${periodColour(slot)})` });
 
 export const startPicking = (periods: readonly PickedPeriod[]): Picking =>
   periods.length === 0 ? { slots: [null], active: 0, pivot: null } : { slots: periods, active: periods.length - 1, pivot: null };

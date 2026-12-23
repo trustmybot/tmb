@@ -3,7 +3,7 @@
 import type { InsightPrompts, PromptMeasure, PromptValue, PromptVersion, UsageAmount } from '../../api/index.ts';
 import { type LinePoint, shortNames } from '../../ui/index.ts';
 import { changeLook, NO_CLEAR_DIFFERENCE } from './compare.ts';
-import { durationWords, exactCount, intervalWords, NO_INTERVAL, percentWords, plural, sampleWords, shortCount } from './format.ts';
+import { durationWords, exactCount, intervalWords, NO_INTERVAL, percentWords, plural, sampleWords, shortCount, TOO_FEW } from './format.ts';
 import { amountFigure, coverageWords, medianAmountTip, medianTokensTip, usageView } from './measure.ts';
 import type { CardModel } from './mappings.ts';
 import { hostName, modelName } from './models.ts';
@@ -27,17 +27,17 @@ interface MeasureWords {
 const twoDecimals = (value: number) => exactCount(Math.round(value * 100) / 100);
 
 const PROMPT_WORDS: Record<Exclude<PromptMeasure, 'amount'>, MeasureWords> = {
-  firstPassRate: { name: 'First-time pass rate', basis: { one: 'task', many: 'tasks', few: 'few tasks' }, counts: ['runs', 'tasks'], format: percentWords, exact: percentWords, missing: 'No run in this period began a task that was checked' },
-  outputTokens: { name: 'Median output tokens per run', basis: { one: 'measured run', many: 'measured runs', few: 'few runs' }, counts: ['runs'], format: shortCount, exact: (value) => exactCount(Math.round(value)), missing: 'No run in this period has its tokens measured' },
-  durationMs: { name: 'Median run time', basis: { one: 'ended run', many: 'ended runs', few: 'few runs' }, counts: ['runs'], format: durationWords, exact: durationWords, missing: 'No run in this period has ended' },
-  reviews: { name: 'Average reviews until first pass', basis: { one: 'reviewed branch or task', many: 'reviewed branches and tasks', few: 'few reviewed' }, counts: ['runs', 'reviewed'], format: twoDecimals, exact: twoDecimals, missing: 'No run in this period began work that was reviewed' },
+  firstPassRate: { name: 'First-time pass rate', basis: { one: 'task', many: 'tasks', few: TOO_FEW }, counts: ['runs', 'tasks'], format: percentWords, exact: percentWords, missing: 'No run in this period began a task that was checked' },
+  outputTokens: { name: 'Median output tokens per run', basis: { one: 'measured run', many: 'measured runs', few: TOO_FEW }, counts: ['runs'], format: shortCount, exact: (value) => exactCount(Math.round(value)), missing: 'No run in this period has its tokens measured' },
+  durationMs: { name: 'Median run time', basis: { one: 'ended run', many: 'ended runs', few: TOO_FEW }, counts: ['runs'], format: durationWords, exact: durationWords, missing: 'No run in this period has ended' },
+  reviews: { name: 'Average reviews until first pass', basis: { one: 'reviewed branch or task', many: 'reviewed branches and tasks', few: TOO_FEW }, counts: ['runs', 'reviewed'], format: twoDecimals, exact: twoDecimals, missing: 'No run in this period began work that was reviewed' },
 };
 
 /** How a measure is named and written, an amount in the currency of `whole`. */
 function promptWords(measure: PromptMeasure, whole: UsageAmount): MeasureWords {
   if (measure !== 'amount') return PROMPT_WORDS[measure];
   const { format, exact } = usageView('amount', whole);
-  return { name: 'Median amount per run', basis: { one: 'priced run', many: 'priced runs', few: 'few runs' }, counts: ['runs', 'priced'], format, exact, missing: 'No run in this period has a price' };
+  return { name: 'Median amount per run', basis: { one: 'priced run', many: 'priced runs', few: TOO_FEW }, counts: ['runs', 'priced'], format, exact, missing: 'No run in this period has a price' };
 }
 
 /** What a usage point's tooltip adds: what its amount covers, and the measure not drawn. */
@@ -65,7 +65,8 @@ export interface PromptModel extends CardModel {
 export function versionChange(value: PromptValue): string | null {
   const { change } = value;
   if (change === null) return null;
-  if (change.kind === 'too_few' || change.kind === 'no_clear_difference') return NO_CLEAR_DIFFERENCE;
+  if (change.kind === 'too_few') return TOO_FEW;
+  if (change.kind === 'no_clear_difference') return NO_CLEAR_DIFFERENCE;
   const { amount, word } = changeLook(change);
   if (change.kind !== 'change' || word === 'about the same') return word;
   return `${change.direction} ${amount.replace(/^[^\d]+/, '')}${word === 'better' || word === 'worse' ? `, ${word}` : ''}`;
@@ -129,7 +130,7 @@ export function promptPanels(read: InsightPrompts, measure: PromptMeasure): Prom
     },
     basis: measured.map(basisOf).join('; ') || undefined,
     remarks: unmeasured.map(({ role }) => `${role}: ${missingCell}, as ${words.missing.replace('No run in this period', 'no run of this role')}.`),
-    ...(measure === 'amount' ? usageView('amount', read.amount).state : {}),
+    ...(measure === 'amount' ? usageView('amount', read.amount, read.minSample).state : {}),
   };
 }
 

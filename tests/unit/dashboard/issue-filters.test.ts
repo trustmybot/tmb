@@ -1,5 +1,5 @@
-// The Issues page's filter bar and the shared pieces it is built from: the Open and Closed tabs with
-// their counts, an issue's sub-issues beside its title, each categorical field filters alone and combined, a menu counts rows under the other filters, a chosen value is marked by a check,
+// The Issues page's filter bar and the shared pieces it is built from: the Open, Active and Closed tabs
+// with their counts, an issue's sub-issues beside its title, each categorical field filters alone and combined, a menu counts rows under the other filters, a chosen value is marked by a check,
 // aria-checked and a named chip, the sort is set from the column headers only, and the filters and
 // sort live in the address so a reload or a copied link restores them.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -31,9 +31,9 @@ type Hash = {
 };
 
 const ROWS: Row[] = [
-  { id: "a", author: "human", title: "Alpha", state: "open", status: "in_progress", type: "bug", priority: "high", labels: ["ui", "dashboard"], assignees: ["zax"], milestone: "M1", opened_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-05T00:00:00Z", sub_issue_count: 7, sub_issues_closed: 3 },
+  { id: "a", author: "human", title: "Alpha", state: "open", status: "in_progress", status_category: "started", type: "bug", priority: "high", labels: ["ui", "dashboard"], assignees: ["zax"], milestone: "M1", opened_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-05T00:00:00Z", sub_issue_count: 7, sub_issues_closed: 3 },
   { id: "b", author: "octocat", title: "Bravo", state: "open", type: "feature", priority: "low", labels: ["ui"], assignees: [], milestone: null, opened_at: "2026-01-03T00:00:00Z", updated_at: "2026-01-03T00:00:00Z", sub_issue_count: 0, sub_issues_closed: 0 },
-  { id: "c", author: "octocat", title: "Charlie", state: "closed", status: "not_planned", type: "bug", priority: null, labels: [], assignees: ["kim"], milestone: "M1", opened_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-04T00:00:00Z" },
+  { id: "c", author: "octocat", title: "Charlie", state: "closed", status: "not_planned", status_category: "not_planned", type: "bug", priority: null, labels: [], assignees: ["kim"], milestone: "M1", opened_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-04T00:00:00Z" },
   { id: "d", author: "planner", title: "Delta", state: "open", type: null, priority: "high", labels: ["dashboard"], assignees: ["zax", "kim"], milestone: "M2", opened_at: "2026-01-04T00:00:00Z", updated_at: "2026-01-06T00:00:00Z" },
 ];
 
@@ -117,6 +117,7 @@ describe("the Issues page's filters", () => {
     ]);
     expect(facets.tabCounts(ROWS, narrowing, choice, tabs)).toEqual([
       { value: "open", name: "Open", count: 1 },
+      { value: "active", name: "Active", count: 1 },
       { value: "closed", name: "Closed", count: 1 },
     ]);
     expect(facets.facetOptions(ROWS, narrowing, { state: ["open"] }, field("assignee")).map((o) => [o.name, o.count])).toEqual([
@@ -141,17 +142,33 @@ describe("the Issues page's filters", () => {
   });
 });
 
-describe("the Open and Closed tabs", () => {
+describe("the Open, Active and Closed tabs", () => {
   test("each tab counts its rows under the other filters, 0 included, whichever tab is open", () => {
     const counts = (choice: Record<string, string[]>) => facets.tabCounts(ROWS, narrowing, choice, tabs).map((t) => [t.name, t.count]);
-    expect(counts({ state: ["open"] })).toEqual([["Open", 3], ["Closed", 1]]);
-    expect(counts({ state: ["closed"], author: ["octocat"] })).toEqual([["Open", 1], ["Closed", 1]]);
-    expect(counts({ state: ["open"], priority: ["high"] })).toEqual([["Open", 2], ["Closed", 0]]);
+    expect(counts({ state: ["open"] })).toEqual([["Open", 3], ["Active", 1], ["Closed", 1]]);
+    expect(counts({ state: ["closed"], author: ["octocat"] })).toEqual([["Open", 1], ["Active", 0], ["Closed", 1]]);
+    expect(counts({ state: ["open"], priority: ["high"] })).toEqual([["Open", 2], ["Active", 1], ["Closed", 0]]);
+  });
+
+  test("Active holds exactly the open issues whose status category is started, whatever the status is named", async () => {
+    const { ISSUE_STATUS_CATEGORIES, STARTED } = await import(path.join(WEB, "..", "..", "engine", "record", "values.ts"));
+    const { STARTED_CATEGORY } = await import(path.join(WEB, "views", "issues", "IssueList.tsx"));
+    expect(STARTED_CATEGORY).toBe(STARTED);
+    const rows: Row[] = [
+      ...ISSUE_STATUS_CATEGORIES.map((category: string) => ({ id: `open ${category}`, state: "open", status: "Any name", status_category: category })),
+      { id: "open with none", state: "open", status: "in_progress", status_category: null },
+      { id: "closed started", state: "closed", status: "in_progress", status_category: STARTED },
+    ];
+    const under = (tab: string) => facets.applyFilters(rows, narrowing, { state: [tab] }).map((r) => r.id);
+    expect(under("active")).toEqual(["open started"]);
+    expect(under("open")).toEqual([...ISSUE_STATUS_CATEGORIES.map((category: string) => `open ${category}`), "open with none"]);
+    expect(under("closed")).toEqual(["closed started"]);
   });
 
   test("the address's state key opens its tab; none, any or an unknown one opens Open", () => {
     const opened = (query: string) => facets.chosenTab(new URLSearchParams(query), tabs);
     expect(opened("state=closed&label=ui")).toBe("closed");
+    expect(opened("state=active")).toBe("active");
     expect(opened("state=open")).toBe("open");
     for (const query of ["", `state=${facets.ANY_VALUE}`, "state=gone"]) expect(opened(query)).toBe("open");
   });
@@ -193,13 +210,24 @@ describe("the Issues page in a browser", () => {
     steps = await run("#/issues?repo=shop");
   });
 
-  test("the State column shows each issue's status, or its state when it has none, and sorts by that word", () => {
+  test("the Status column shows each issue's status, or its state when it has none, and sorts by that word", () => {
     expect(step("loaded").statuses).toEqual(["Open", "Open", "In progress"]);
     expect(step("sorted by status").statuses).toEqual(["In progress", "Open", "Open"]);
   });
 
-  test("the table's columns read Priority, State, Title, Remote, Milestone, Type, Labels, Assignees, Tasks, Opened, then Updated", () => {
-    expect(step("loaded").headers.map((h) => h.text)).toEqual(["Priority", "State", "Title", "Remote", "Milestone", "Type", "Labels", "Assignees", "Tasks", "Opened", "Updated"]);
+  test("each row's spotlight takes the tone of its status category, whatever the status is named, or of its state when it has none", async () => {
+    expect(step("loaded").titles).toEqual(["Delta", "Bravo", "Alpha"]);
+    expect(step("loaded").spotTones).toEqual(["ok", "ok", "run"]);
+    const { ISSUE_STATUS_CATEGORIES } = await import(path.join(WEB, "..", "..", "engine", "record", "values.ts"));
+    const { issueTone } = await import(path.join(WEB, "views", "issues", "IssueList.tsx"));
+    // The state is one no issue has, so a category without a tone of its own would show.
+    const tones = ISSUE_STATUS_CATEGORIES.map((category: string) => [category, issueTone({ status: "Any name", status_category: category, state: "failed" })]);
+    expect(Object.fromEntries(tones)).toEqual({ backlog: "neutral", planned: "neutral", started: "run", completed: "ok", not_planned: "neutral", duplicate: "neutral" });
+    expect(issueTone({ status: "in_progress", status_category: null, state: "closed" })).toBe("neutral");
+  });
+
+  test("the table's columns read Priority, Status, Title, Remote, Milestone, Type, Labels, Assignees, Tasks, Opened, then Updated", () => {
+    expect(step("loaded").headers.map((h) => h.text)).toEqual(["Priority", "Status", "Title", "Remote", "Milestone", "Type", "Labels", "Assignees", "Tasks", "Opened", "Updated"]);
   });
 
   // The card's width in rem at each window's width, as a browser lays it out; the columns fit it only without the ones named.
@@ -259,6 +287,7 @@ describe("the Issues page in a browser", () => {
     expect(Object.keys(loaded.menus)).toEqual(["status", "author", "milestone", "type", "label", "assignee", "priority"]);
     expect(loaded.tabs).toEqual([
       { text: "Open 3", checked: "true", bold: true, outlined: true },
+      { text: "Active 1", checked: "false", bold: false, outlined: false },
       { text: "Closed 1", checked: "false", bold: false, outlined: false },
     ]);
     expect(loaded.chips).toEqual([]);
@@ -277,7 +306,7 @@ describe("the Issues page in a browser", () => {
     expect(s.menus["label"]!.trigger).toContain("ui");
     expect(s.chips).toEqual(["Label: ui|Remove filter Label: ui"]);
     expect(s.clearFilters).toBe(true);
-    expect(s.tabs.map((t) => t.text)).toEqual(["Open 2", "Closed 0"]);
+    expect(s.tabs.map((t) => t.text)).toEqual(["Open 2", "Active 1", "Closed 0"]);
   });
 
   test("filters combine, and a column header sorts, both kept in the address", () => {
@@ -301,18 +330,20 @@ describe("the Issues page in a browser", () => {
     const author = step("author octocat");
     expect(author.hash).toBe("#/issues?repo=shop&sort=title&order=asc&author=octocat");
     expect(author.titles).toEqual(["Bravo"]);
-    expect(author.tabs.map((t) => t.text)).toEqual(["Open 1", "Closed 1"]);
+    expect(author.tabs.map((t) => t.text)).toEqual(["Open 1", "Active 0", "Closed 1"]);
     const both = step("assignee No one");
     expect(both.hash).toBe("#/issues?repo=shop&sort=title&order=asc&author=octocat&assignee=%7Enone");
     expect(both.chips).toEqual(["Author: octocat|Remove filter Author: octocat", "Assignee: No one|Remove filter Assignee: No one"]);
-    expect(both.tabs.map((t) => t.text)).toEqual(["Open 1", "Closed 0"]);
+    expect(both.tabs.map((t) => t.text)).toEqual(["Open 1", "Active 0", "Closed 0"]);
   });
 
   test("a tab keeps the filters and is in the address; Open, the default, is the address without one", () => {
     const closed = step("Closed tab");
     expect(closed.hash).toBe("#/issues?repo=shop&sort=title&order=asc&author=octocat&assignee=%7Enone&state=closed");
-    expect(closed.tabs.map((t) => [t.checked, t.bold, t.outlined])).toEqual([["false", false, false], ["true", true, true]]);
+    expect(closed.tabs.map((t) => [t.checked, t.bold, t.outlined])).toEqual([["false", false, false], ["false", false, false], ["true", true, true]]);
     expect(closed.titles).toEqual([]);
+    expect(step("Active tab").hash).toBe("#/issues?repo=shop&sort=title&order=asc&author=octocat&assignee=%7Enone&state=active");
+    expect(step("Active tab").empty).toBe("No active issues match these filters");
     expect(step("Open tab").hash).toBe(step("assignee No one").hash);
     expect(step("Open tab").titles).toEqual(["Bravo"]);
   });

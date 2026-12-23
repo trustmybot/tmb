@@ -36,7 +36,7 @@ const prUrl = (n: number) => `https://github.com/o/shop/pull/${n}`;
 
 let scratch: string;
 let dashboard: RunningDashboard;
-const ids = {} as Record<"byTmb" | "onGithub" | "reopened" | "passedTip" | "untouched" | "triage" | "mirroredTriage", string>;
+const ids = {} as Record<"byTmb" | "onGithub" | "reopened" | "passedTip" | "untouched" | "notReviewed" | "inReview" | "triage" | "mirroredTriage", string>;
 
 const git = (repo: string, ...args: string[]): string => {
   const result = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: path.join(scratch, repo), encoding: "utf8" });
@@ -91,6 +91,13 @@ beforeAll(async () => {
     store.backdated(at(3, "06:00"), () => store.updateFeature(PLANNER, ids.reopened, { state: "open" }, { reopened: true }));
     task(main, at(3, "07:00"), ids.reopened);
     openPr(ids.reopened, 4, at(3, "12:00"), sha(4));
+
+    ids.notReviewed = feature("feat/not-reviewed");
+    openPr(ids.notReviewed, 5, at(2, "09:00"), sha(5));
+
+    ids.inReview = task(main, at(6));
+    store.backdated(at(2, "10:00"), () => store.updateTask(WORKER, ids.inReview, { state: "in_review", move: { cause: "checks_passed", causeRef: null } }));
+    store.backdated(at(1, "10:00"), () => store.updateTask(WORKER, ids.inReview, { title: "Work under review" }));
 
     ids.passedTip = feature("feat/passed");
     ids.untouched = feature("feat/untouched");
@@ -153,10 +160,10 @@ describe("the flow read", () => {
         ],
         more: 0,
       },
-      count: 3,
+      count: 4,
       lead: { medianMs: 3 * HOUR_MS, measured: 3, interval: { low: HOUR_MS, high: 5 * HOUR_MS } },
       merge: { medianMs: HOUR_MS, measured: 1, interval: null },
-      notMeasured: 0,
+      notMeasured: 1,
       mergeNotRecorded: 1,
     });
   });
@@ -169,7 +176,15 @@ describe("the flow read", () => {
   test("what waits is the present whatever the period, each since its oldest pass after a fail or its mark", async () => {
     for (const params of ["days=7", `from=${dayBack(20)}&to=${dayBack(20)}`]) {
       const { waiting } = await flow(params);
-      expect(waiting.pullRequests).toMatchObject({ count: 1, rows: [{ kind: "feature", id: ids.reopened, since: at(1), atLeast: false }] });
+      expect(waiting.pullRequests).toMatchObject({
+        count: 2,
+        more: 0,
+        rows: [
+          { kind: "feature", id: ids.notReviewed, url: prUrl(5), since: at(2, "09:00"), reviewed: false },
+          { kind: "feature", id: ids.reopened, url: prUrl(4), since: at(1), atLeast: false, reviewed: true },
+        ],
+      });
+      expect(waiting.tasks).toMatchObject({ count: 1, more: 0, rows: [{ kind: "task", id: ids.inReview, name: "Work under review", since: at(2, "10:00") }] });
       expect(waiting.branches).toMatchObject({ count: 1, rows: [{ id: ids.passedTip, since: at(2) }] });
       expect(waiting.issues.rows.map((i) => [i.name, i.since])).toEqual([["Needs triage", at(8)], ["Lint triage", at(1)]]);
       expect(waiting.issues.rows[0]!.waitedMs).toBeGreaterThan(7 * DAY_MS);
@@ -186,6 +201,18 @@ describe("the flow read", () => {
     expect(granularity).toBe("day");
     expect(backlog.buckets.map((b) => [b.opened, b.closed, b.open])).toEqual([[null, null, null], [2, 0, 2], [1, 1, 2], [0, 0, 2], [0, 0, 2], [0, 0, 2], [0, 0, 2], [5, 0, 7], [1, 5, 3], [0, 0, 3], [0, 0, 3]]);
     expect((await flow("days=7&repo=lint")).backlog.buckets.at(-1)).toMatchObject({ open: 1 });
+  });
+
+  test("the backlog splits by the milestone each issue holds today, in one order whatever the period, and its counts add up to the whole", async () => {
+    const params = `from=${dayBack(10)}&to=${dayBack(0)}&by=day`;
+    const { backlog } = await flow(params);
+    expect(backlog.milestones.map((m) => [m.title, m.repo, m.open.at(-1)])).toEqual([["Beta", "shop", 1], ["Lint first", "lint", 1], ["Alpha", "shop", 0], [null, null, 1]]);
+    for (const [i, bucket] of backlog.buckets.entries()) {
+      const parts = backlog.milestones.map((m) => m.open[i]!);
+      expect(bucket.open === null ? parts.every((open) => open === null) : parts.reduce((sum, open) => sum + open, 0) === bucket.open).toBe(true);
+    }
+    const lint = (await flow(`${params}&repo=lint`)).backlog.milestones;
+    expect(lint.map((m) => [m.title, m.slot])).toEqual([["Lint first", backlog.milestones.find((m) => m.title === "Lint first")!.slot]]);
   });
 
   test("tokens per closed issue sum its tasks' runs; an issue with none measured is counted apart, never zero", async () => {
@@ -269,13 +296,20 @@ describe("the page", () => {
       "1 merge time not measured",
       "This card shows the present",
       "Issues marked for triage: 2",
-      "On 4 items waiting now, too few to compare",
+      "On 6 items waiting now, too few to compare",
       "On 11 openings and closings",
       "Open at the end of each day",
     ]) {
       expect(text).toContain(words);
     }
     for (const words of ["On 3 closed issues with measured runs, too few to compare", "1 closed issue left out: none of its runs is measured"]) expect(workMix!.found[WORK_MIX]![0]).toContain(words);
+  });
+
+  test("the backlog's By milestone button draws a titled chart, a legend entry and a table column for each milestone", () => {
+    const CARD = '[data-insights-card="backlog"]';
+    const [page] = render([{ hash: "#/insights/flow?days=7", press: [`${CARD} [role="radio"]:nth-of-type(2)`], texts: ["Beta: 1 open"], selectors: [CARD, `${CARD} [data-column-panel]`] }]);
+    expect(page!.found[`${CARD} [data-column-panel]`]).toHaveLength(4);
+    for (const words of ["Beta: 1 open", "Alpha: 0 open", "Lint first: 1 open", "No milestone: 1 open"]) expect(page!.found[CARD]![0]).toContain(words);
   });
 
   test("the new charts say their finding, and a milestone in the address is the one drawn and picked", async () => {
@@ -292,7 +326,7 @@ describe("the page", () => {
     expect(burnUp).toContain("Beta: the issues it holds today");
     expect(burnUp).toContain("On 5 issues, too few to compare");
     expect(closes).toContain("On 5 closings, too few to compare");
-    expect(hours).toContain("On 6 runs, few runs");
+    expect(hours).toContain("On 6 runs, too few to compare");
     expect(page!.labels.some((label) => label.startsWith("5 issues closed in the last 7 days, most on"))).toBe(true);
     expect(page!.labels).toContain("Beta: 4 of 5 issues closed at the end of the period.");
     expect(picked!.found[PICKER]![0]).toContain("Milestone: Alpha");

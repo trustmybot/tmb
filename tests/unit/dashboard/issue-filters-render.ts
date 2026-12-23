@@ -13,6 +13,7 @@ export type IssueListView = {
   tabs: Array<{ text: string; checked: string | null; bold: boolean; outlined: boolean }>;
   subIssues: Array<{ digits: string; words: string | null; now: string | null; max: string | null }>;
   statuses: string[];
+  spotTones: Array<string | null>;
   remotes: Array<{ cell: string; besideTitle: string; href: string | null; tooltip: string | null; target: string | null; leaves: string | null }>;
   chips: string[];
   clearFilters: boolean;
@@ -65,7 +66,8 @@ async function main(): Promise<void> {
       const bar = s.querySelector("[role=progressbar]")!;
       return { digits: s.querySelector("[aria-hidden=true]")?.textContent ?? "", words: bar.getAttribute("aria-label"), now: bar.getAttribute("aria-valuenow"), max: bar.getAttribute("aria-valuemax") };
     }),
-    statuses: all(root, "tbody tr").map((tr) => all(tr, "td")[all(root, "th").findIndex((th) => th.textContent === "State")]?.textContent ?? "").filter((t) => t !== ""),
+    statuses: all(root, "tbody tr").map((tr) => all(tr, "td")[all(root, "th").findIndex((th) => th.textContent === "Status")]?.textContent ?? "").filter((t) => t !== ""),
+    spotTones: all(root, "tbody tr[data-spot-row]").map((tr) => tr.getAttribute("data-spot-tone")),
     remotes: all(root, "tbody tr").flatMap((tr) => {
       const cell = all(tr, "td")[all(root, "th").findIndex((th) => th.textContent === "Remote")];
       if (!cell) return [];
@@ -116,7 +118,7 @@ async function main(): Promise<void> {
   await settle();
   const out: IssueListView[] = [view("loaded")];
   if (only === "loaded") return void process.stdout.write(JSON.stringify(out));
-  await click(header("State"), "State header");
+  await click(header("Status"), "Status header");
   out.push(view("sorted by status"));
   await click(header("Opened"), "Opened header");
   await click(header("Opened"), "Opened header again");
@@ -140,6 +142,8 @@ async function main(): Promise<void> {
   const tab = (text: string) => all(root, "[role=radiogroup] button").find((b) => b.textContent?.startsWith(text));
   await click(tab("Closed"), "Closed tab");
   out.push(view("Closed tab"));
+  await click(tab("Active"), "Active tab");
+  out.push(view("Active tab"));
   await click(tab("Open"), "Open tab");
   out.push(view("Open tab"));
   process.stdout.write(JSON.stringify(out));

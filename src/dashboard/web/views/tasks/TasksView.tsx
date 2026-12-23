@@ -1,6 +1,7 @@
 import { CloudIcon, GitBranchIcon, IssueOpenedIcon, PackageIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
 import { useMemo } from 'react';
 import type { Row, TaskAmountTotal } from '../../api/index.ts';
+import { railStops } from '../../ui/index.ts';
 import {
   amountColumn,
   applyFilters,
@@ -18,8 +19,6 @@ import {
   matchesSearch,
   statusLook,
   statusText,
-  SharedAmountLine,
-  SharedTokensLine,
   type TableSort,
   TaskAmountOrNone,
   TaskTokens,
@@ -94,7 +93,8 @@ function StateCell({ task }: { task: Row }) {
   );
 }
 
-const SHOWN_APART = 'The branch reviews that covered the task are shown apart, on a second line whose tooltip says how many tasks share them, and are never added in.';
+const RUNS_COUNTED =
+  "the task's own agent runs, its reviews and the reviews of its whole feature branch. A branch review is counted in each task of its branch, so the totals of a branch's tasks add up to more than the branch used.";
 
 export const TASK_COLUMNS: Column[] = [
   { key: 'state', header: 'State', sortValue: stateRank, cell: (r) => <StateCell task={r} /> },
@@ -138,23 +138,21 @@ export const TASK_COLUMNS: Column[] = [
   {
     key: 'tokens',
     header: 'Tokens',
-    title: `Tokens of every kind, summed over the task's own agent runs and the reviews of the task itself. ${SHOWN_APART}`,
+    title: `Tokens of every kind, summed over ${RUNS_COUNTED}`,
     hideBelow: 'md',
     sortValue: (r) => (hasRuns(r['tokens']) ? r['tokens'].total : null),
     cell: (r) => (
       <span className="flex flex-col">
         {hasRuns(r['tokens']) ? <TaskTokens tokens={r['tokens']} /> : <TokenFigure total={null} />}
-        <SharedTokensLine task={r} />
       </span>
     ),
   },
   amountColumn({
-    title: `What the tokens of the same runs as under Tokens cost at the vendors' list prices, per currency: the task's own agent runs and the reviews of the task itself. ${SHOWN_APART}`,
+    title: `What the tokens of the same runs as under Tokens cost at the vendors' list prices, per currency: ${RUNS_COUNTED}`,
     hideBelow: 'md',
     cell: (r) => (
-      <span className="flex flex-col items-end">
+      <span className="flex min-w-32 flex-col items-end">
         <TaskAmountOrNone amount={r['amount'] as TaskAmountTotal | null | undefined} />
-        <SharedAmountLine task={r} />
       </span>
     ),
   }),
@@ -173,7 +171,7 @@ export function TaskList({ rows, pins }: { rows: Row[]; pins?: TablePins }) {
   const shown = applyFilters(searched, fields, query.choice);
   const counted = unpinned(shown, pins).length;
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" {...railStops('Task')}>
       <FilterBar list={query} rows={searched} searchLabel="Search tasks" searchPlaceholder="Search by title, branch, feature branch, issue or id" />
       <p className="sr-only" aria-live="polite">
         {counted} {counted === 1 ? 'task' : 'tasks'}
