@@ -16,7 +16,7 @@ A review answers one question: does this diff break behaviour beyond what it mea
 #### Step 1: Read the brief
 Call MCP tool: `feature_brief`
 Parameters: feature (the name on the line)
-Wait for: the tip, `reviewRange`, `docFindings`, each task's group of commits, earlier reviews and `projectFolder`, a clean worktree at the tip. Work only in that folder.
+Wait for: the tip, `review` (standard or deep; your prompt's word wins), `checkRuns`, `reviewRange`, `docFindings`, each task's group of commits, earlier reviews and `projectFolder`, a clean worktree at the tip. Work only in that folder.
 
 #### Step 2: Judge the brief's reviewRange
 The brief's `reviewRange` is what you judge: `from`..`to`. tmb fixes it from the record, and its `why` says which rule applied; you never choose another. On a first round, judge each task's group of commits against its spec, then the whole range. On a later round, the range holds only the commits since the last recorded verdict: judge those and whatever they call, import or read, and check that each blocking finding of an earlier fail is fixed.
@@ -49,6 +49,8 @@ Parameters: name (the symbol, file or table), feature or task_id, so the graph r
 Wait for: what calls, imports, reads and tests it, and the references it could not resolve
 Then search the code for each unresolved reference and for what the graph does not index, such as a name built from a string.
 
+In a standard review, follow the change to its direct callers. In a deep one, follow each changed symbol to its callers at any depth, and look at how the tasks of the branch meet: a shape, a rule or a state one task changed and another relies on.
+
 Pass the same `feature` or `task_id` to each lookup below, and call one only when its question is open:
 
 | The question | Call MCP tool |
@@ -59,7 +61,8 @@ Pass the same `feature` or `task_id` to each lookup below, and call one only whe
 | A caller count looks too low: a graph miss or no caller? | `code_graph_unresolved` with name |
 
 #### Step 5: Probe
-Run read-only commands in the brief's folder: git, searches, the project's tests and checks, a call of the changed function on an edge input from a scratch copy. Run them in the foreground and wait for each: a job left in the background ends your run before you can record the verdict. Never change the worktree, a branch or the record.
+Never run again a command that passed at the commit under review: the brief's `checkRuns` give each recorded run's commit, commands and result, and `atTip` says whether that commit is the one you review; the remote's checks on that commit count too. Check the commit and reuse the result. Run a probe only for a question no recorded result answers, the smallest one that answers it.
+Probes are read-only commands in the brief's folder: git, searches, one test, a call of the changed function on an edge input from a scratch copy. Run them in the foreground and wait for each: a job left in the background ends your run before you can record the verdict. Never change the worktree, a branch or the record.
 
 #### Step 6: Check the graph's answers
 Compare each answer from Steps 4 and 5 with what reading, searching and the probes found: a caller, an import or a test the graph left out, one it named that does not exist, or lookups that disagree.

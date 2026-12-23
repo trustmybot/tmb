@@ -9,7 +9,7 @@ metadata:
 
 A design can be accurate, consistent and well built, and still not solve the problem the Human has. Doc review asks whether the written contract is true; code review asks whether a change breaks what works. This skill asks the question neither owns: given the Human's goal, does this design, as built, reach it, under which assumptions, and at what cost. It is requirements validation and empirical validation, never text consistency.
 
-The planner decides when it runs: at the risk check of tmb-planning (planning, a close or checkpoint, feature acceptance), or when the Human asks. This skill decides how. It never runs on every task, commit or pull request; routine fixes and well-understood extensions skip it.
+It is part of every deep review, which the planner picks (tmb-planning's review strategy), and runs when the Human asks. This skill decides how. It never runs on every task, commit or pull request; routine fixes and well-understood extensions skip it.
 
 ## Instructions
 
@@ -33,10 +33,10 @@ A routine fix or an extension of a well-understood pattern: stop; say the review
 | Mode | When | Who | Bound |
 |---|---|---|---|
 | Focused | One question about one design | You, the current planner | The evidence that one question needs |
-| Independent | High-impact uncertainty, a failed benchmark, an expensive or hard-to-undo choice | A fresh agent with no part in the design | The surfaces you name in its prompt |
+| Independent | A change to the workflow or the core design, high-impact uncertainty, a failed benchmark, an expensive or hard-to-undo choice | A fresh agent with no part in the design | The surfaces you name in its prompt |
 | Full | Only when the Human explicitly asks for it | Independent agents across the system | Surfaces and cost agreed with the Human first |
 
-Start an Independent review only when the Human asked for one or a project setting allows it. For a Full review, write down the surfaces it covers and its cost budget, and get the Human's yes before it starts.
+Start a Focused or an Independent review without asking. For a Full review, write down the surfaces it covers and its cost budget, and get the Human's yes before it starts.
 
 CRITICAL: a review is independent only when it ran in a fresh, separate context that took no part in the design. A Focused review is labelled a self-assessment in its report. When no separate context is available, say so and never call the result independent.
 
