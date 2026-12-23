@@ -130,6 +130,11 @@ export function readPredicate(value: unknown, evidenceIds: ReadonlySet<string>):
   }
   if (operator === "within") {
     if (!isNumber(lower) || !isNumber(upper) || lower > upper) return invalid(`within takes a lower and an upper bound, lower no more than upper, got ${JSON.stringify(lower)} and ${JSON.stringify(upper)}`);
+    if (lower === upper) {
+      return invalid(
+        `within with lower and upper both ${lower} restates a number as bounds, so it holds whatever the sentence says: bound the value by what is known from outside the paper, such as a rate within 0 and 1 or a pre-registered limit, and give its evidence a label so the written number is checked`,
+      );
+    }
     predicate.lower = lower;
     predicate.upper = upper;
   }

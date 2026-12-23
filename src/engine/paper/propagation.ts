@@ -71,19 +71,16 @@ export function finalVerdicts(verdicts: readonly ClaimVerdict[], subClaims: Read
     }
     resolving.add(id);
     let result: FinalVerdict;
-    if (base.verdict === "untested") result = { verdict: "untested", chain: [{ claim: id, verdict: "untested", reasons: base.reasons }] };
+    const failing = [...(subClaims.get(id) ?? [])]
+      .sort(compareText)
+      .map((sub) => ({ sub, ...finalOf(sub) }))
+      .filter((sub) => sub.verdict !== "supported");
+    if (failing.length === 0) result = { verdict: base.verdict, chain: [{ claim: id, verdict: base.verdict, reasons: base.reasons }] };
     else {
-      const failing = [...(subClaims.get(id) ?? [])]
-        .sort(compareText)
-        .map((sub) => ({ sub, ...finalOf(sub) }))
-        .filter((sub) => sub.verdict !== "supported");
-      if (failing.length === 0) result = { verdict: base.verdict, chain: [{ claim: id, verdict: base.verdict, reasons: base.reasons }] };
-      else {
-        const ownFailure = base.verdict === "refuted" ? base.reasons : [];
-        const chain: ChainLink[] = [{ claim: id, verdict: "untested", reasons: [...ownFailure, ...failing.map((sub) => `the sub-claim ${sub.sub} is ${sub.verdict}`)] }];
-        for (const sub of failing) for (const link of sub.chain) if (!chain.some((held) => held.claim === link.claim)) chain.push(link);
-        result = { verdict: "untested", chain };
-      }
+      const ownFailure = base.verdict === "supported" ? [] : base.reasons;
+      const chain: ChainLink[] = [{ claim: id, verdict: "untested", reasons: [...ownFailure, ...failing.map((sub) => `the sub-claim ${sub.sub} is ${sub.verdict}`)] }];
+      for (const sub of failing) for (const link of sub.chain) if (!chain.some((held) => held.claim === link.claim)) chain.push(link);
+      result = { verdict: "untested", chain };
     }
     resolving.delete(id);
     final.set(id, result);

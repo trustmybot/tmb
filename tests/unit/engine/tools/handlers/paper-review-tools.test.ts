@@ -104,7 +104,7 @@ afterEach(() => {
 });
 
 const context = () => ({ projectDir: project });
-const outIn = (commit: string, tool: "scan" | "evaluate", paper = PAPER) => path.posix.join(".tmb", "paper-review", commit, paper.replace(/\.md$/, ""), tool);
+const outIn = (commit: string, tool: "scan" | "evaluate", paper = PAPER) => path.posix.join(".tmb", "paper-review", commit, paper, tool);
 const scanOut = (commit: string) => path.join(project, outIn(commit, "scan"));
 const outOf = (commit: string) => path.join(project, outIn(commit, "evaluate"));
 const read = (folder: string, file: string) => readFileSync(path.join(folder, file), "utf8");
@@ -389,6 +389,16 @@ describe("paper_evaluate", () => {
     expect(report).toContain("- Defeaters: 1 raised by the author, 0 raised by the agent");
   });
 
+  test("paper.md and paper.tex at one commit keep their own default folders, so both reports stay on disk", () => {
+    const tex = "papers/study/paper.tex";
+    const head = commitFiles({ [tex]: "\\documentclass{article}\n\\begin{document}\n\\section{Results}\nIt holds.\n\\end{document}\n" });
+    const markdown = paperEvaluate(store, PLANNER, { paper: PAPER, commit: head }, context());
+    const latex = paperEvaluate(store, PLANNER, { paper: tex, commit: head }, context());
+    expect(latex.out).not.toBe(markdown.out);
+    expect(read(outOf(head), "report.md")).toContain(PAPER);
+    expect(read(path.join(project, outIn(head, "evaluate", tex)), "report.md")).toContain(tex);
+  });
+
   test("writes a fingerprint per claim in the argument graph and the verdicts", () => {
     const summary = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
     const out = outOf(summary.commit);
@@ -402,8 +412,8 @@ describe("paper_evaluate", () => {
     const evaluated = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
     const before = filesIn(outOf(evaluated.commit));
     const scanned = paperScan(store, PLANNER, { paper: PAPER }, context());
-    expect(evaluated.out).toBe(`.tmb/paper-review/${evaluated.commit}/papers/study/paper/evaluate`);
-    expect(scanned.out).toBe(`.tmb/paper-review/${evaluated.commit}/papers/study/paper/scan`);
+    expect(evaluated.out).toBe(`.tmb/paper-review/${evaluated.commit}/papers/study/paper.md/evaluate`);
+    expect(scanned.out).toBe(`.tmb/paper-review/${evaluated.commit}/papers/study/paper.md/scan`);
     expect(readdirSync(scanOut(scanned.commit)).sort()).toEqual(["argument-graph.json", "findings.jsonl", "summary.json"]);
     expect(filesIn(outOf(evaluated.commit))).toEqual(before);
   });
@@ -801,7 +811,7 @@ describe("paper_compare", () => {
     const { base, head } = commitEdit();
     const summary = paperCompare(store, PLANNER, { paper: PAPER, base }, context());
     const out = compareOut(head, base);
-    expect(summary.out).toBe(`.tmb/paper-review/${head}/papers/study/paper/compare/${base}`);
+    expect(summary.out).toBe(`.tmb/paper-review/${head}/papers/study/paper.md/compare/${base}`);
     expect(readdirSync(out).sort()).toEqual(["comparison.json", "comparison.md"]);
     expect(readdirSync(path.join(project, ".tmb", "paper-review"))).toEqual([head]);
     const comparison = comparisonIn(out);
@@ -1081,7 +1091,7 @@ describe("a LaTeX paper", () => {
     "\\end{itemize}",
   ].join("\n");
   const notMechanical = (folder: string) => rows(folder).filter((row) => !["retired_name", "missing_path", "count_mismatch"].includes(row.type));
-  const texOut = (commit: string, tool: "scan" | "evaluate") => path.join(project, ".tmb", "paper-review", commit, "papers/study/paper", tool);
+  const texOut = (commit: string, tool: "scan" | "evaluate") => path.join(project, ".tmb", "paper-review", commit, TEX, tool);
 
   test("paper_scan and paper_evaluate give the same verdicts and findings as on the Markdown paper with the same sentences, tags and registry", () => {
     commitFiles({ [TEX]: TEX_TEXT });
@@ -1145,7 +1155,7 @@ describe("a LaTeX paper", () => {
     const markdown = paperCompare(store, PLANNER, { paper: PAPER, base: head, commit: markdownHead }, context());
     expect(latex.claims).toEqual(markdown.claims);
     expect(latex.claims).toEqual({ added: 0, removed: 0, changed: 1, unchanged: 3 });
-    const out = path.join(project, ".tmb", "paper-review", head, "papers/study/paper", "compare", base);
+    const out = path.join(project, ".tmb", "paper-review", head, TEX, "compare", base);
     const comparison = JSON.parse(read(out, "comparison.json")) as { claims: { changed: { id: string; sentences: unknown }[] } };
     expect(comparison.claims.changed.map((change) => change.id)).toEqual(["c_acc"]);
     expect(comparison.claims.changed[0]!.sentences).toEqual({

@@ -112,6 +112,19 @@ describe("the claim language", () => {
     expect(evaluation.findings.find((finding) => finding.subject === "e")!.detail).toBe("the claim e: lowest_of takes at least 2 operands, got 1");
     expect(evaluation.verdicts.every((verdict) => verdict.verdict === "untested")).toBe(true);
   });
+
+  test("a within whose bounds are equal is an invalid_predicate, inside for_all too, so its claim is untested with the fix in the reason", () => {
+    const equal = { op: "within", operands: ["opus"], lower: 0.7134, upper: 0.7134 };
+    const evaluation = evaluate([
+      { id: "copied", fields: { predicate: equal } },
+      { id: "grouped", fields: { predicate: { op: "for_all", over: { column: "model" }, predicate: equal } } },
+    ]);
+    const fix =
+      "within with lower and upper both 0.7134 restates a number as bounds, so it holds whatever the sentence says: bound the value by what is known from outside the paper, such as a rate within 0 and 1 or a pre-registered limit, and give its evidence a label so the written number is checked";
+    expect(findingsOf(evaluation)).toEqual(["copied", "grouped"].map((subject) => ({ type: "invalid_predicate", subject, sites: [] })));
+    expect(verdictOf(evaluation, "copied")).toMatchObject({ verdict: "untested", reasons: [fix] });
+    expect(verdictOf(evaluation, "grouped")).toMatchObject({ verdict: "untested", reasons: [`the inner predicate of for_all: ${fix}`] });
+  });
 });
 
 describe("verdicts that are untested", () => {
@@ -782,6 +795,19 @@ describe("dependency propagation", () => {
     expect(top.verdict).toBe("untested");
     expect(top.chain).toEqual([
       { claim: "top", verdict: "untested", reasons: ["sonnet = 0.8 is not less than opus = 0.7134", "the sub-claim sub is refuted"] },
+      { claim: "sub", verdict: "refuted", reasons: ["haiku = 0.74 is not less than opus = 0.7134"] },
+    ]);
+  });
+
+  test("a claim whose own predicate is unreadable and whose sub-claim is refuted reports both in its chain", () => {
+    const evaluation = evaluate([
+      { id: "top", fields: predicate("about", ["opus", "haiku"]) },
+      { id: "sub", fields: { parents: ["top"], ...predicate("less_than", ["haiku", "opus"]) } },
+    ]);
+    const top = evaluation.propagation.find((verdict) => verdict.id === "top")!;
+    expect(top.verdict).toBe("untested");
+    expect(top.chain).toEqual([
+      { claim: "top", verdict: "untested", reasons: [expect.stringContaining("the predicate's op must be one of"), "the sub-claim sub is refuted"] },
       { claim: "sub", verdict: "refuted", reasons: ["haiku = 0.74 is not less than opus = 0.7134"] },
     ]);
   });

@@ -86,14 +86,13 @@ const SUMMARY_FILE = "summary.json";
 const VERDICTS_FILE = "verdicts.json";
 const REPORT_FILE = "report.md";
 const SNAPSHOT_FILE = "snapshot.json";
-const DEFAULT_OUT = ".tmb/paper-review/<commit>/<paper without extension>/<scan or evaluate>/";
+const DEFAULT_OUT = ".tmb/paper-review/<commit>/<paper's repo path>/<scan or evaluate>/";
 
 type PaperReviewTool = "scan" | "evaluate" | "compare";
 
 /** DEFAULT_OUT for one run: unique to its full commit, its paper and its tool. */
 function defaultOutOf(commit: string, paper: string, tool: PaperReviewTool): string {
-  const extension = path.posix.extname(paper);
-  return path.posix.join(".tmb", "paper-review", commit, extension === "" ? paper : paper.slice(0, -extension.length), tool);
+  return path.posix.join(".tmb", "paper-review", commit, paper, tool);
 }
 
 type PaperReviewInput = {
@@ -656,7 +655,7 @@ function claimChanges(before: Readonly<Record<string, string>>, after: Readonly<
 
 const COMPARISON_FILE = "comparison.json";
 const COMPARISON_REPORT_FILE = "comparison.md";
-const COMPARE_DEFAULT_OUT = ".tmb/paper-review/<commit>/<paper without extension>/compare/<base commit>/";
+const COMPARE_DEFAULT_OUT = ".tmb/paper-review/<commit>/<paper's repo path>/compare/<base commit>/";
 
 type PaperCompareInput = PaperReviewInput & { base: string; basePaper: string };
 
