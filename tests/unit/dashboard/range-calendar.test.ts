@@ -89,6 +89,12 @@ describe("several periods", () => {
     expect(step("point at Period 1 on the calendar").sameDays).toBe(true);
   });
 
+  test("a faded period keeps its number on the calendar and its number and words in the list", () => {
+    const { numbers, rows } = step("add a third");
+    expect([numbers.length, rows.length]).toEqual([2, 2]);
+    for (const name of ["point at Period 1 on the calendar", "point at Period 2's row"]) expect(step(name)).toMatchObject({ numbers, rows });
+  });
+
   test("the pointer passing over the menu's other setting keeps the calendar and its unsaved periods", () => {
     expect(step("pass over Group by").rows).toHaveLength(2);
   });
@@ -180,5 +186,120 @@ describe("the period colours", () => {
     expect(new Set(colours).size).toBe(12);
     for (const colour of colours) expect({ colour, reads: 1.05 / (luminance(colour) + 0.05) >= 4.5 }).toEqual({ colour, reads: true });
     for (const red of pair("--tone-bad")) expect(colours).not.toContain(red);
+  });
+});
+
+describe("the calendar's text over the page behind its glass", () => {
+  type Rgb = number[];
+  type Mode = "day" | "night";
+  const PRIMER = readFileSync(path.join(WEB, "theme", "primer-tokens.css"), "utf8");
+  const BUTTON = readFileSync(path.join(WEB, "ui", "Button.tsx"), "utf8");
+  /** No colour behind the glass takes more contrast from dark text than black does, or from light text than white. */
+  const STRONGEST_BEHIND: Record<Mode, Rgb> = { day: [0, 0, 0], night: [255, 255, 255] };
+  const PERIODS = [1, 2, 3, 4, 5, 6];
+
+  const read = (pattern: RegExp, text = SKIN) => {
+    const found = pattern.exec(text);
+    if (!found) throw new Error(`nothing matches ${pattern}`);
+    return found.slice(1);
+  };
+  const hex = (value: string): Rgb => [1, 3, 5].map((i) => parseInt(value.slice(i, i + 2), 16));
+  const over = (top: Rgb, alpha: number, under: Rgb): Rgb => top.map((c, i) => c * alpha + under[i]! * (1 - alpha));
+  const luminance = (colour: Rgb) => colour.map((c) => c / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0);
+  const contrast = (a: Rgb, b: Rgb) => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi! + 0.05) / (lo! + 0.05);
+  };
+  const colour = (name: string, mode: Mode) => hex(read(new RegExp(`${name}: light-dark\\((#\\w{6}), (#\\w{6})\\);`))[mode === "day" ? 0 : 1]!);
+  const white = (name: string, mode: Mode) => (under: Rgb) => over([255, 255, 255], Number(read(new RegExp(`${name}: light-dark\\(rgb\\(255 255 255 / ([\\d.]+)\\), rgb\\(255 255 255 / ([\\d.]+)\\)\\);`))[mode === "day" ? 0 : 1]), under);
+  const primer = (name: string, mode: Mode) => hex(read(new RegExp(`\\[data-color-mode="${mode === "day" ? "light" : "dark"}"\\][^]*?${name}: (#[0-9a-f]{6});`), PRIMER)[0]!);
+  const percent = (pattern: RegExp) => Number(read(pattern)[0]) / 100;
+  const opacity = (name: string) => Number(read(new RegExp(`${name}: ([\\d.]+);`))[0]);
+  const rule = (selector: string) => {
+    const at = SKIN.lastIndexOf(`\n  ${selector} {`);
+    if (at < 0) throw new Error(`no rule ${selector}`);
+    return SKIN.slice(at, SKIN.indexOf("}", at));
+  };
+
+  function surfaces(mode: Mode) {
+    const popover = colour("--tmb-popover", mode);
+    const teal = colour("--tmb-teal", mode);
+    const plain = primer("--fgColor-default", mode);
+    const muted = primer("--fgColor-muted", mode);
+    const glass = over(popover, percent(/--tmb-calendar-glass: rgb\(from var\(--tmb-popover\) r g b \/ (\d+)%\);/), STRONGEST_BEHIND[mode]);
+    const pointed = over(plain, percent(/--control-transparent-bgColor-active: rgb\(from var\(--fgColor-default\) r g b \/ (\d+)%\);/), glass);
+    const band = percent(/--tmb-roll-band: rgb\(from var\(--tmb-teal\) r g b \/ (\d+)%\);/);
+    const primary = percent(/\.tmb-button-primary:not\(:disabled\):hover \{\s*--tmb-primary-from: rgb\(from var\(--tmb-teal\) r g b \/ (\d+)%\);/);
+    const faded = over(plain, percent(/--tmb-period-faded-text: color-mix\(in srgb, var\(--fgColor-default\) (\d+)%, var\(--fgColor-muted\)\);/), muted);
+    const field = white("--tmb-field", mode);
+    return { popover, teal, plain, muted, glass, pointed, band, primary, faded, field };
+  }
+
+  function texts(mode: Mode): [string, Rgb, Rgb][] {
+    const { popover, teal, plain, muted, glass, pointed, band, primary, faded, field } = surfaces(mode);
+    const fixed: [string, Rgb, Rgb][] = [
+      ["a day, a month, a period's words", plain, glass],
+      ["a pointed day", plain, pointed],
+      ["a weekday, a day after today, a count, the note, a faded row, a disabled button", muted, glass],
+      ["a period's number on its first day", plain, popover],
+      ["a faded period's number on its first day", muted, popover],
+      ["a button", plain, field(glass)],
+      ["a pointed button", plain, white("--tmb-surface-hover", mode)(glass)],
+      ["the pressed fixed range", plain, over(teal, band, glass)],
+      ["a pointed Save", plain, over(teal, primary, field(glass))],
+      ["the roll's months", muted, popover],
+      ["the roll's months passing its band", muted, over(teal, band, popover)],
+      ["the roll's chosen month", plain, over(teal, band, popover)],
+    ];
+    const between = opacity("--tmb-period-between");
+    const fade = opacity("--tmb-period-faded");
+    const numeral = hex(read(/--tmb-period-numeral: (#\w{6});/)[0]!);
+    return PERIODS.reduce((all, n) => {
+      const period = colour(`--tmb-period-${n}`, mode);
+      return all.concat([
+        [`an end of Period ${n}`, numeral, period],
+        [`a day in Period ${n}`, plain, over(period, between, glass)],
+        [`a pointed day in Period ${n}`, plain, over(period, between, pointed)],
+        [`a day in faded Period ${n}`, faded, over(period, fade, glass)],
+        [`a day in faded Period ${n} under a resting pointer`, faded, over(period, fade, pointed)],
+      ]);
+    }, fixed);
+  }
+
+  test("every text reads at 4.5:1 or more whatever lies behind, by day and by night", () => {
+    for (const mode of ["day", "night"] as const) {
+      expect(texts(mode).map(([name, text, under]) => ({ mode, name, ratio: contrast(text, under) })).filter(({ ratio }) => ratio < 4.5)).toEqual([]);
+    }
+  });
+
+  test("the skin and the buttons paint those texts and surfaces", () => {
+    expect(rule(".tmb-theme-stretch[data-wide] .tmb-theme-face")).toContain("background: var(--tmb-calendar-glass);");
+    expect(rule(".tmb-calendar")).toContain("color: var(--fgColor-default);");
+    expect(rule(".tmb-day")).toContain("color: var(--fgColor-default);");
+    expect(rule(".tmb-day:hover")).toContain("background: var(--control-transparent-bgColor-active);");
+    expect(rule(".tmb-day[data-faded]")).toContain("color: var(--tmb-period-faded-text);");
+    expect(rule(".tmb-day[data-faded]::before")).toContain("opacity: var(--tmb-period-faded);");
+    expect(rule('.tmb-day[data-part="between"]::before')).toContain("opacity: var(--tmb-period-between);");
+    expect(rule(".tmb-day:disabled")).toContain("background: none;");
+    expect(rule(".tmb-day-period")).toContain("background: var(--tmb-popover);");
+    expect(rule(".tmb-roll-window")).toContain("background: var(--tmb-popover);");
+    expect(rule(".tmb-calendar-period[data-faded] .tmb-period-swatch")).toContain("background: transparent;");
+    for (const selector of [".tmb-calendar-weekday", ".tmb-day:disabled", ".tmb-day[data-faded] .tmb-day-period", ".tmb-period-count", ".tmb-calendar-note", ".tmb-roll-item"]) expect(rule(selector)).toContain("color: var(--fgColor-muted);");
+    expect(SKIN).toMatch(/\n\.tmb-calendar \[aria-disabled="true"\][^{]*\{[^}]*background: transparent;[^}]*color: var\(--fgColor-muted\);/);
+    expect(BUTTON).toMatch(/default: '[^']*bg-\(--tmb-field\)[^']*hover:bg-\(--tmb-surface-hover\)/);
+  });
+
+  test("a faded period is dimmer than the highlighted one: a lighter fill, weaker text, and ends neither solid nor bold", () => {
+    expect(opacity("--tmb-period-faded")).toBeLessThanOrEqual(opacity("--tmb-period-between") / 2);
+    for (const mode of ["day", "night"] as const) {
+      const { faded, plain, glass } = surfaces(mode);
+      for (const n of PERIODS) {
+        const fill = (alpha: string) => over(colour(`--tmb-period-${n}`, mode), opacity(alpha), glass);
+        const strength = contrast(fill("--tmb-period-between"), glass);
+        expect(contrast(fill("--tmb-period-faded"), glass)).toBeLessThan(strength);
+        expect(contrast(faded, fill("--tmb-period-faded"))).toBeLessThan(contrast(plain, fill("--tmb-period-between")));
+      }
+    }
+    expect(rule('.tmb-day:is([data-part="start"], [data-part="end"], [data-part="single"]):not([data-faded])')).toContain("font-weight: 700;");
   });
 });

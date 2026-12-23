@@ -146,8 +146,9 @@
   --tmb-period-numeral: #ffffff;
   --tmb-period-between: 0.24;
   --tmb-period-faded: 0.1;
+  --tmb-period-faded-text: color-mix(in srgb, var(--fgColor-default) 40%, var(--fgColor-muted));
   --tmb-period-fade: 160ms;
-  --tmb-calendar-glass: rgb(from var(--tmb-popover) r g b / 86%);
+  --tmb-calendar-glass: rgb(from var(--tmb-popover) r g b / 90%);
   --tmb-calendar-blur: 18px;
   --tmb-roll-band: rgb(from var(--tmb-teal) r g b / 16%);
   --tmb-roll-band-line: rgb(from var(--tmb-teal) r g b / 55%);
@@ -1570,7 +1571,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     font-weight: 700;
   }
   .tmb-day[data-faded] {
-    color: var(--fgColor-muted);
+    color: var(--tmb-period-faded-text);
   }
   .tmb-day[aria-current="date"] .tmb-day-number {
     text-decoration: underline;
