@@ -1,4 +1,4 @@
-// Workflow simulation: agile mode's feature branch, scripted as the tool calls a planner and a
+// Workflow simulation: a feature branch, scripted as the tool calls a planner and a
 // worker make through the tool server, with no model. The planner starts a feature branch, then
 // a code task a worker closes and a docs task the planner writes and closes itself; each close
 // folds the task into the feature branch, which ends up holding both commits in order.

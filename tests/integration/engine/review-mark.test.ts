@@ -17,11 +17,11 @@ const github = githubStandIn(scratch, env, git);
 
 const PASSED = { state: "success", context: "tmb/review", description: "Passed tmb's review" };
 
-describe("the mark on GitHub, in agile mode", () => {
+describe("the mark on GitHub", () => {
   test("a pass of the feature branch marks its tip; a mark unsent while GitHub was down goes at the next verdict", async () => {
     const project = setUpProject("true", undefined, { origin: true });
     github.point(project);
-    const issue = tool(project, "issue_create", { title: "Agile" }).id as string;
+    const issue = tool(project, "issue_create", { title: "Feature branch" }).id as string;
     const client = await connect(project, "claude-code");
     try {
       await callJson(client, "feature_start", { name: "feat/mark" });

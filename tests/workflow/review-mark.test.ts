@@ -19,7 +19,7 @@ const PASSED = { state: "success", context: "tmb/review", description: "Passed t
 const FAILED = { state: "failure", context: "tmb/review", description: "Failed tmb's review: 1 blocking finding" };
 
 describe("a new commit has no mark until it is reviewed", () => {
-  test("agile: a task folded onto a passed feature branch moves its tip to an unmarked commit", async () => {
+  test("a task folded onto a passed feature branch moves its tip to an unmarked commit", async () => {
     const project = setUpProject("true", undefined, { origin: true });
     github.point(project);
     const issue = tool(project, "issue_create", { title: "Greet" }).id as string;
