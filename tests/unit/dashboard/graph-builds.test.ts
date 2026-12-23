@@ -5,7 +5,6 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { openProjectStore, writeSetting } from "../../../src/engine/index.ts";
 import { type BuildRunner, childIndexer, GraphBuilds, GraphReads, indexCommand, lastLines, ownCommand, REASON_LINES } from "../../../src/dashboard/graph/index.ts";
 import { HOST, RequestGuard } from "../../../src/dashboard/http/index.ts";
 import { DashboardRoutes } from "../../../src/dashboard/routes/routes.ts";
@@ -308,10 +307,7 @@ test("the button's child process builds the repo it names and leaves the others 
   try {
     for (const repo of ["shop", "api"]) gitRepo(path.join(fixture.dir, repo), { "a.ts": "export function pick(): void {}\n" });
     fixture.set("repos", { shop: { base_branch: "main" }, api: { base_branch: "main" } });
-    const opened = openProjectStore(fixture.dir, { create: false });
-    if (!opened.ok) throw opened.error;
-    writeSetting(opened.store, HUMAN, "graph_resolution", "name-based");
-    opened.store.close();
+    fixture.set("graph_resolution", "name-based");
     const self = [process.execPath, `--config=${path.join(REPO_ROOT, "bunfig.toml")}`, path.join(REPO_ROOT, "src", "cli", "index.ts")];
     const builds = new GraphBuilds(fixture.dir, fixture.store, childIndexer(fixture.dir, undefined, () => self));
     builds.start({ repo: "shop" });
