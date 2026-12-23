@@ -16,10 +16,10 @@ A review answers one question: does this diff break behaviour beyond what it mea
 #### Step 1: Read the brief
 Call MCP tool: `feature_brief`
 Parameters: feature (the name on the line)
-Wait for: the tip, `review` (standard or deep; your prompt's word wins), `checkRuns`, `reviewRange`, `docFindings`, each task's group of commits, earlier reviews and `projectFolder`, a clean worktree at the tip. Work only in that folder.
+Wait for: the tip, `review` (standard or deep; your prompt's word wins), `checks`, `reviewRange`, `docFindings`, each task's group of commits, earlier reviews and `projectFolder`, a clean worktree at the tip. Work only in that folder.
 
 #### Step 2: Judge the brief's reviewRange
-The brief's `reviewRange` is what you judge: `from`..`to`. tmb fixes it from the record, and its `why` says which rule applied; you never choose another. On a first round, judge each task's group of commits against its spec, then the whole range. On a later round, the range holds only the commits since the last recorded verdict: judge those and whatever they call, import or read, and check that each blocking finding of an earlier fail is fixed.
+The brief's `reviewRange` is what you judge: `from`..`to`. tmb fixes it from the record, and its `why` says which rule applied; you never choose another. Only when your prompt asks for the whole branch again, read from the brief's `mergeBase`. On a first round, judge each task's group of commits against its spec, then the whole range. On a later round, the range holds only the commits since the last recorded verdict: judge those and whatever they call, import or read, and check that each blocking finding of an earlier fail is fixed.
 
 Run `git -C <projectFolder> log --oneline <from>..<to>` to see the range, then read its change with `git -C <projectFolder> diff <from>..<to> -- <the range's files>`. A feature branch's range lists in `baseMerges` each merge of the base branch inside it: for each one, read only what the merge changed itself, its conflict resolutions and any edit made in it, with `git -C <projectFolder> show --remerge-diff <commit>`. The base's own commits a merge brought in are not the branch's work and never a finding, a file outside the spec included. A prompt may highlight a risk. Review the entire assigned range before passing it. If you cannot finish, report the remaining work to the planner without recording a pass.
 
@@ -61,7 +61,7 @@ Pass the same `feature` or `task_id` to each lookup below, and call one only whe
 | A caller count looks too low: a graph miss or no caller? | `code_graph_unresolved` with name |
 
 #### Step 5: Probe
-Never run again a command that passed at the commit under review: the brief's `checkRuns` give each recorded run's commit, commands and result, and `atTip` says whether that commit is the one you review; the remote's checks on that commit count too. Check the commit and reuse the result. Run a probe only for a question no recorded result answers, the smallest one that answers it.
+Never run again a command that passed at the commit under review: the brief's `checks` give each command's newest recorded result and its commit, and `atTip` says whether that commit is the one you review; the remote's checks on that commit count too. For a command that ran only at an earlier commit, as after a merge of the base (`uncheckedTip`), look at what changed since: run it once when those commits can change its result, and reuse the result when they cannot. Beyond that, run a probe only for a question no recorded result answers, the smallest one that answers it.
 Probes are read-only commands in the brief's folder: git, searches, one test, a call of the changed function on an edge input from a scratch copy. Run them in the foreground and wait for each: a job left in the background ends your run before you can record the verdict. Never change the worktree, a branch or the record.
 
 #### Step 6: Check the graph's answers
@@ -100,7 +100,7 @@ Each finding names the file and line, the scenario (the input or state, and what
 | Not blocking | Worth fixing, but the change is correct without it |
 | Already there | The defect is on the base, not from this diff |
 
-Style, naming, placement and design fit are the planner's call, not findings. A doubt you could not turn into a scenario is a note, never a blocker. When several findings share one cause, say so on each, so they can be fixed together.
+Style, naming, placement and design fit are the planner's call, not findings. A doubt you could not turn into a scenario is a note, never a blocker. In a standard review, note when the change calls for a deep one: it changes a workflow or a core design, or its tasks rest on an assumption nobody tested. When several findings share one cause, say so on each, so they can be fixed together.
 
 ### Phase 4: Record, then report
 
