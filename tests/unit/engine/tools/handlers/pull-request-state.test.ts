@@ -6,13 +6,14 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { featureList } from "../../../../../src/engine/tools/handlers/index.ts";
-import { handleEvent, openProjectStore, PLUGIN_IMPORT, PULL_REQUESTS_ENDED_HEADING } from "../../../../../src/engine/index.ts";
+import { handleEvent, PLUGIN_IMPORT, PULL_REQUESTS_ENDED_HEADING } from "../../../../../src/engine/index.ts";
 import { CLOSED_UNMERGED, MERGED, refreshLocalMerges, refreshPullRequestStates } from "../../../../../src/engine/tools/handlers/pull-request-state.ts";
 import { featureStateAfterPullRequest, settleFeatureByPullRequest, settleTaskByPullRequest } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { writeSetting } from "../../../../../src/engine/workspace/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { commitFiles, gitRepo, RECORD_IGNORE } from "../../../../lib/project.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -25,7 +26,7 @@ let store: Store;
 
 beforeEach(() => {
   project = mkdtempSync(path.join(tmpdir(), "tmb-pr-state-"));
-  const opened = openProjectStore(project, { create: true });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
 });

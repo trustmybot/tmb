@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { handleEvent, openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
+import { handleEvent, writeSetting } from "../../../../src/engine/index.ts";
 import * as graph from "../../../../src/engine/graph/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { layerGaps, projectGapLines } from "../../../../src/engine/workspace/index.ts";
@@ -13,7 +13,8 @@ import { openView } from "../../../../src/engine/workspace/fresh.ts";
 import { restoreEnv } from "../../../lib/env.ts";
 import { git } from "../../../lib/git.ts";
 import { machineWithoutTools, MOSTLY_RUST } from "../../../lib/no-tools.ts";
-import { commitFiles, RECORD_IGNORE } from "../../../lib/project.ts";
+import { commitFiles, RECORD_IGNORE, gitRepo } from "../../../lib/project.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -29,9 +30,8 @@ beforeEach(() => {
   bin = machineWithoutTools(scratch).bin;
   project = path.join(scratch, "orchard");
   mkdirSync(project);
-  git(project, "init", "-q", "-b", "main");
-  commitFiles(project, { ".gitignore": RECORD_IGNORE, ...MOSTLY_RUST });
-  const opened = openProjectStore(project, { create: true });
+  gitRepo(project, { ".gitignore": RECORD_IGNORE, ...MOSTLY_RUST });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");

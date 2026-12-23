@@ -4,13 +4,14 @@ setDefaultTimeout(30_000);
 // issue_create in a workspace of several repos (trustmybot/tmb#742): repo names the repo whose
 // issue form fills the body and whose row the issue keeps, resolved as issue_form_list resolves it.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { HandlerError, issueCreate, issueList, issueUpdate } from "../../../../../src/engine/tools/handlers/index.ts";
-import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
-import { git } from "../../../../lib/git.ts";
+import { gitRepo } from "../../../../lib/project.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "test" };
 const HUMAN: Actor = { kind: "human" };
@@ -23,11 +24,7 @@ let store: Store;
 /** A repo in the workspace on `base`, with its own issue form. */
 function makeRepo(name: string, base: string): void {
   const dir = path.join(workspace, name);
-  mkdirSync(path.join(dir, ".github", "ISSUE_TEMPLATE"), { recursive: true });
-  git(dir, "init", "-q", "-b", base);
-  writeFileSync(path.join(dir, ".github", "ISSUE_TEMPLATE", "task.yml"), formOf(name));
-  git(dir, "add", "-A");
-  git(dir, "commit", "-q", "-m", "form");
+  gitRepo(dir, { ".github/ISSUE_TEMPLATE/task.yml": formOf(name) }, base);
 }
 
 beforeEach(() => {
@@ -36,7 +33,7 @@ beforeEach(() => {
   makeRepo("api", "dev");
   mkdirSync(path.join(workspace, "notes"));
   makeRepo("old", "main");
-  const opened = openProjectStore(workspace, { create: true });
+  const opened = openCopiedProjectStore(workspace);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "repos", { web: { base_branch: "main" }, api: { base_branch: "dev" }, notes: { git: false }, old: { base_branch: "main", exempt: true } });

@@ -1,8 +1,8 @@
-// A record for a test of a module above the engine, so the test imports no engine source
+// A record for a test: openRecord for a module above the engine, so the test imports no engine source
 // (.dependency-cruiser.json, unit-tests-of-<module>). The empty record is made once per test process
 // and copied for each test: a copy takes a few milliseconds, a new record about 40 times as long.
 import type { Database } from "bun:sqlite";
-import { cpSync, existsSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -19,6 +19,7 @@ import {
   writeSetting,
   type SyncRow,
 } from "../../src/engine/index.ts";
+import { madeOnce } from "./made-once.ts";
 
 type SettingName = Parameters<typeof writeSetting>[2];
 
@@ -46,21 +47,28 @@ export type TestRecord = {
   close(): void;
 };
 
-/** The empty record's folder, under the run's state folder (isolate-state.ts), which the run removes. */
-let template: string | undefined;
-
 function open(dir: string, create: boolean): Store {
   const opened = openProjectStore(dir, { create });
   if (!opened.ok) throw opened.error;
   return opened.store;
 }
 
+/** The project folder that holds the empty record, closed, so its database file is the whole record. */
 function emptyRecord(): string {
-  if (template === undefined || !Bun.file(projectDbPath(template)).size) {
-    template = mkdtempSync(path.join(process.env.TMB_STATE_DIR ?? tmpdir(), "record-template-"));
-    open(template, true).close();
-  }
-  return template;
+  return madeOnce("empty record", (folder) => open(folder, true).close()).folder;
+}
+
+/** Puts a copy of the empty record at `dbPath`, unless a file is there. */
+export function copyEmptyRecord(dbPath: string): void {
+  if (existsSync(dbPath)) return;
+  mkdirSync(path.dirname(dbPath), { recursive: true });
+  cpSync(projectDbPath(emptyRecord()), dbPath);
+}
+
+/** openProjectStore with `create`, for a test whose subject is not the new record: a folder with none starts from a copy of the empty one. */
+export function openCopiedProjectStore(projectDir: string): ReturnType<typeof openProjectStore> {
+  copyEmptyRecord(projectDbPath(projectDir));
+  return openProjectStore(projectDir, { create: true });
 }
 
 /**

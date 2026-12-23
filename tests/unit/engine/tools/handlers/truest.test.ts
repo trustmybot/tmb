@@ -19,9 +19,11 @@ import {
 } from "../../../../../src/engine/tools/handlers/index.ts";
 import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import { TruestService } from "../../../../../src/engine/tools/handlers/truest.ts";
-import { NewerRecordError, openProjectStore, PLUGIN_IMPORT, projectDbPath, SCHEMA_VERSION, writeSetting } from "../../../../../src/engine/index.ts";
+import { NewerRecordError, PLUGIN_IMPORT, projectDbPath, SCHEMA_VERSION, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
+import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -55,12 +57,8 @@ async function refusal(call: () => unknown): Promise<HandlerError> {
 
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-truest-")));
-  git(project, "init", "-q", "-b", "main");
-  git(project, "config", "user.name", "t");
-  git(project, "config", "user.email", "t@example.com");
-  writeFileSync(path.join(project, ".gitignore"), ".tmb/\n");
-  commit(project, "README.md", "hello\n");
-  const opened = openProjectStore(project, { create: true });
+  gitRepo(project, { ".gitignore": ".tmb/\n", "README.md": "hello\n" }, "main", OWN_IDENTITY);
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");

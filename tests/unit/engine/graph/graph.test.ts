@@ -20,12 +20,14 @@ import {
   taskStart,
 } from "../../../../src/engine/tools/handlers/index.ts";
 import { GRAPH_LOOKUPS } from "../../../../src/engine/tools/handlers/graph.ts";
-import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
+import { writeSetting } from "../../../../src/engine/index.ts";
 import { PROJECT_MAP_HEADING, PROJECT_MAP_MAX_DIRS } from "../../../../src/engine/session/project-map.ts";
 import { sessionStartContext } from "../../../../src/engine/hooks/session-start.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
 import { graphFind, graphMap, graphScope, graphSymbol } from "../tools/code-graph-calls.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -106,11 +108,8 @@ const lookups = (db: Database): string[] => (db.query("SELECT lookup FROM misses
 
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-graph-")));
-  git(project, "init", "-q", "-b", "main");
-  git(project, "config", "user.name", "t");
-  git(project, "config", "user.email", "t@example.com");
-  commit(project, FILES, "first");
-  const opened = openProjectStore(project, { create: true });
+  gitRepo(project, FILES, "main", OWN_IDENTITY);
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
@@ -232,7 +231,7 @@ describe("freshness", () => {
   test("a project with no git is refused", async () => {
     const plain = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-graph-plain-")));
     try {
-      const opened = openProjectStore(plain, { create: true });
+      const opened = openCopiedProjectStore(plain);
       if (!opened.ok) throw opened.error;
       try {
         const error = await refusal(() => graphMap(opened.store, PLANNER, {}, { projectDir: plain }));

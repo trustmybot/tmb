@@ -4,9 +4,10 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import path from "node:path";
 import { newId } from "../../../../src/engine/platform/ids.ts";
-import { type Decision, decide, openProjectStore } from "../../../../src/engine/index.ts";
+import { type Decision, decide } from "../../../../src/engine/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { project, useDecideProject, event, createRecord, gateDecisions } from "./decide-fixtures.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -17,7 +18,7 @@ describe("the worker gate", () => {
   const PLANNER = { kind: "agent", role: "planner", host: "host-a" } as const;
 
   function withStore<T>(use: (store: Store) => T): T {
-    const opened = openProjectStore(project, { create: true });
+    const opened = openCopiedProjectStore(project);
     if (!opened.ok) throw opened.error;
     try {
       return use(opened.store);

@@ -5,8 +5,9 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { openProjectStore, projectRootOf, worktreeProjectOf } from "../../../../src/engine/index.ts";
+import { projectRootOf, worktreeProjectOf } from "../../../../src/engine/index.ts";
 import { restoreEnv, setEnv } from "../../../lib/env.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -27,7 +28,7 @@ function repoAt(dir: string): string {
 }
 
 function record(dir: string): void {
-  const opened = openProjectStore(dir, { create: true });
+  const opened = openCopiedProjectStore(dir);
   if (!opened.ok) throw opened.error;
   opened.store.close();
 }

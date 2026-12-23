@@ -1,9 +1,10 @@
 // The Human's explanation style (IP-16): kept beside the feedback program's setting in the
 // program's state folder, told only in the planner's session start, never to a worker or the reviewer.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { AWAITING_REVIEW_HEADING, EXPLANATION_HEADING, handleEvent, openProjectStore, readExplanationStyle, setExplanationStyle, writeSetting } from "../../../../src/engine/index.ts";
+import { AWAITING_REVIEW_HEADING, EXPLANATION_HEADING, handleEvent, readExplanationStyle, setExplanationStyle, writeSetting } from "../../../../src/engine/index.ts";
 import { fakeEnv, project, setUpEachTest, stateDir } from "../feedback/feedback-fixtures.ts";
 import { HUMAN, onboarded } from "./session-start-fixtures.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -18,7 +19,7 @@ function plannerStart(budget?: number): string {
 }
 
 function onboard(): void {
-  const opened = openProjectStore(project, { create: true });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   try {
     onboarded(opened.store);

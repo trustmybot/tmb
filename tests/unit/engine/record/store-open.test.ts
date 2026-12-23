@@ -18,8 +18,11 @@ useStoreFixture(() => {
   store = undefined;
 });
 
+/** This file's subject is making the record, so each new one here is made for real. */
 function open(): Store {
-  store = openTestStore();
+  const result = openStore(dbPath, { create: true });
+  if (!result.ok) throw result.error;
+  store = result.store;
   return store;
 }
 

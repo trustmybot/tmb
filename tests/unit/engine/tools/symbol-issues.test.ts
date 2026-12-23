@@ -7,9 +7,11 @@ import path from "node:path";
 import { openGraphDb } from "../../../../src/engine/graph/index.ts";
 import { graphFind, graphScope, graphSymbol } from "./code-graph-calls.ts";
 import { FILE_ISSUES_MAX } from "../../../../src/engine/tools/handlers/file-issues.ts";
-import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
+import { writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store, TaskMove } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
+import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -64,13 +66,10 @@ async function issuesOfCharge(name = "chargeCard"): Promise<{ id: string; title:
 beforeEach(() => {
   edits = 0;
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-symbol-issues-")));
-  git(project, "init", "-q", "-b", "main");
-  git(project, "config", "user.name", "t");
-  git(project, "config", "user.email", "t@example.com");
-  commit({ ".gitignore": ".tmb/\n", "README.md": "# Pay\n" });
+  gitRepo(project, { ".gitignore": ".tmb/\n", "README.md": "# Pay\n" }, "main", OWN_IDENTITY);
   changeFile(CHARGE);
   changeFile(OTHER);
-  const opened = openProjectStore(project, { create: true });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
@@ -199,7 +198,7 @@ describe("a project folder below its repo's top", () => {
     commit({ ".gitignore": ".tmb/\n", "README.md": "# Pay\n" });
     changeFile(CHARGE);
     changeFile(OTHER);
-    const opened = openProjectStore(project, { create: true });
+    const opened = openCopiedProjectStore(project);
     if (!opened.ok) throw opened.error;
     store = opened.store;
     writeSetting(store, HUMAN, "base_branch", "main");

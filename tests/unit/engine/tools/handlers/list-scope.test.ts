@@ -9,8 +9,9 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { HandlerError, issueList, issueUpdate, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
-import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "test" };
 const HUMAN: Actor = { kind: "human" };
@@ -24,7 +25,7 @@ let api: string;
 beforeEach(() => {
   workspace = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-list-scope-")));
   for (const name of ["web", "api"]) mkdirSync(path.join(workspace, name));
-  const opened = openProjectStore(workspace, { create: true });
+  const opened = openCopiedProjectStore(workspace);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "repos", { web: { base_branch: "main" }, api: { base_branch: "dev" } });

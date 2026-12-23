@@ -11,12 +11,13 @@ import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/index.ts";
 import { BASE_LAYER, layerRow, openGraphDb } from "../../../../src/engine/graph/index.ts";
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
-import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
+import { writeSetting } from "../../../../src/engine/index.ts";
 import { resolutionStrategyOf } from "../../../../src/engine/workspace/settings.ts";
 import { validateSetting } from "../../../../src/engine/workspace/setting-validation.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { installPinnedTools } from "../../../lib/pinned-tools.ts";
 import { git } from "../../../lib/git.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -130,7 +131,7 @@ describe("the default strategy", () => {
   const NONE = { account: null, pr_merger: null, pr_tests: null, tmb_files: null, issue_remote: null, host: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null, types: null, fields: null, required: null } as const;
 
   function opened(dir: string): Store {
-    const result = openProjectStore(dir, { create: true });
+    const result = openCopiedProjectStore(dir);
     if (!result.ok) throw result.error;
     store = result.store;
     return result.store;
