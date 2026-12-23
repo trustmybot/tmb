@@ -123,35 +123,32 @@ flowchart LR
 ```mermaid
 flowchart LR
     A["Human asks"] --> B["Planner records the issue, then grounds it"]
-    B --> R1{"Risk check: planning"}
+    B --> R1{"Standard or deep review?"}
     R1 --> C["Planner writes the spec; engine cuts the task's branch and worktree"]
     C --> D["A worker implements and closes; a docs task the planner writes itself"]
     D --> E["Checks pass on the task's commit"]
-    E --> R2{"Risk check: the close"}
+    E --> R2{"The pick, after the close"}
     R2 --> F["Review of the feature branch: 3.9"]
     F --> P["Planner's product check: current evidence per outcome, or an unmet outcome to the Human"]
-    P --> R3{"Risk check: acceptance"}
+    P --> R3{"The pick, at acceptance"}
     R3 --> G["Merge gate: the pull request opens on the covered commit"]
-    G --> Q["Delivery report: outcomes, system-review status, recommendation"]
+    G --> Q["Delivery report: outcomes, the review, recommendation"]
     Q --> H["Human merges"]
-    R1 & R2 & R3 -. "risk calls for it" .-> S["System review, below"]
+    R1 & R2 & R3 -. "deep" .-> S["System review, below"]
     S -. "findings noted; scope changes to the Human; back to the interrupted step" .-> R1 & R2 & R3
 ```
 
-**System review by risk.** Each risk check above ends in one of these. It lives in the planner's instructions (tmb-planning), so it adds no gate the engine enforces and no flow of its own.
+**Standard or deep review.** The planner picks one while planning and may change it at the later checks. It lives in the planner's instructions (tmb-planning), so it adds no gate the engine enforces and no flow of its own.
 
 ```mermaid
 flowchart LR
-    A["Planner's risk check, on evidence: no scores"] --> B{"Material risk?"}
-    B -- "no, or an earlier review still applies" --> K["Skip or reuse; one line in the delivery report"]
-    B -- "bounded question" --> F["Focused review in the planner's own context: a self-assessment"]
-    B -- "high impact or confirmation-bias risk" --> I{"Independent review authorized by the Human or a setting?"}
-    I -- "yes" --> J["Independent review in a fresh context"]
-    I -- "no" --> N["Recommend it: why, the uncertainty, scope and cost, and whether delivery depends on it"]
-    B -- "the Human asks for an audit" --> L["Full review: surfaces and cost agreed first"]
-    F & J & L --> M["Findings noted on the issue; a scope change goes to the Human"]
-    M --> R["Back to the interrupted step"]
-    K & N --> R
+    A["Planner's pick, on evidence: no scores"] --> B{"A long-lived branch, a workflow or core design change, or a material risk?"}
+    B -- "no" --> K["Standard review: the diff and its direct callers"]
+    B -- "yes" --> D["Deep review: the whole branch, and a system review"]
+    D -- "bounded question" --> F["Focused system review in the planner's own context: a self-assessment"]
+    D -- "workflow or core design, high impact, or the planner's own design" --> J["Independent system review in a fresh context"]
+    D -- "an earlier one still applies" --> U["Reuse it"]
+    F & J --> M["Findings noted on the issue; a scope change goes to the Human"]
 ```
 
 A later change reopens only the conclusions it touches: a governing requirement, a material dependency, a benchmark input, a failed assumption, a contradicting result, or a material change to what was reviewed. A new commit alone does not.

@@ -10,6 +10,12 @@ function otherDetail(value: unknown): ReactNode {
   return typeof value === 'string' ? value : <InlineCode>{JSON.stringify(value)}</InlineCode>;
 }
 
+/** The review pick as one line, or null when it does not have that shape. */
+function reviewText(review: unknown): string | null {
+  const { value, reason } = (review ?? {}) as { value?: unknown; reason?: unknown };
+  return typeof value === 'string' && typeof reason === 'string' ? `${value}: ${reason}` : null;
+}
+
 function specFields(spec: Record<string, unknown>): { term: string; detail: ReactNode }[] {
   const fields: { term: string; detail: ReactNode }[] = [];
   const intent = typeof spec['intent'] === 'string' ? spec['intent'].trim() : '';
@@ -44,6 +50,8 @@ function specFields(spec: Record<string, unknown>): { term: string; detail: Reac
     });
   }
   codeList('checks', 'Checks');
+  const review = reviewText(spec['review']);
+  if (review !== null) fields.push({ term: 'Review', detail: review });
   return fields;
 }
 
@@ -54,7 +62,7 @@ export function SpecSection({ body }: { body: unknown }) {
   }
   const spec = body && typeof body === 'object' && !Array.isArray(body) ? (body as Record<string, unknown>) : {};
   const fields = specFields(spec);
-  const other = Object.entries(spec).filter(([key, value]) => !SPEC_FIELDS.includes(key) && value !== null && value !== undefined && value !== '');
+  const other = Object.entries(spec).filter(([key, value]) => !SPEC_FIELDS.includes(key) && !(key === 'review' && reviewText(value) !== null) && value !== null && value !== undefined && value !== '');
   if (!fields.length && !other.length) return <Section title="Spec"><Muted>No spec written.</Muted></Section>;
   return (
     <Section title="Spec">

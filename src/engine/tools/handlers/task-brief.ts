@@ -5,7 +5,7 @@ import path from "node:path";
 import { PROJECT_DIR_NAME } from "../../platform/index.ts";
 import { repoChecks, repoDirOf, repoOfRow } from "../../workspace/index.ts";
 import type { Store, Task } from "../../record/index.ts";
-import { docOf, IN_PROGRESS, type SpawnNamer, type TaskDoc } from "./common.ts";
+import { docOf, IN_PROGRESS, type ReviewPick, type SpawnNamer, type TaskDoc } from "./common.ts";
 
 export type { TaskDoc };
 import { HandlerError } from "../errors.ts";
@@ -16,7 +16,7 @@ export const WORKTREES_DIR = "worktrees";
 const SHORT_ID_LENGTH = 8;
 
 /** What a task is to do. Paths are relative to the project, with `.` for the whole project. */
-export type TaskSpec = { intent: string; files: string[]; checks: string[]; criteria: string[] };
+export type TaskSpec = { intent: string; files: string[]; checks: string[]; criteria: string[]; review?: ReviewPick };
 
 export type TaskBrief = {
   id: string;
@@ -123,7 +123,14 @@ export function specOf(task: Task): TaskSpec {
     files: textList(fields.files),
     checks: textList(fields.checks),
     criteria: textList(fields.criteria),
+    ...reviewOf(fields.review),
   };
+}
+
+/** The stored review pick; absent when the task names none. */
+function reviewOf(stored: unknown): { review?: ReviewPick } {
+  const { value, reason } = (typeof stored === "object" && stored !== null ? stored : {}) as Record<string, unknown>;
+  return typeof value === "string" && typeof reason === "string" ? { review: { value, reason } } : {};
 }
 
 /**

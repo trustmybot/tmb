@@ -220,6 +220,34 @@ describe("capAnswer", () => {
     expect(answer[ANSWER_CUT_FIELD]).not.toContain("cut \"nodes[0]");
   });
 
+  test("when emptying the largest array is not enough, the next largest is cut too and the note names both", () => {
+    const groups = Array.from({ length: 900 }, (_, index) => item(index));
+    const tasks = Array.from({ length: 600 }, (_, index) => item(index));
+    const capped = capAnswer(JSON.stringify({ tip: "abc", groups, review: { tasks } }), ["feature"]);
+    expect(capped.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
+    const answer = JSON.parse(capped) as { tip: string; groups: unknown[]; review: { tasks: unknown[] }; [ANSWER_CUT_FIELD]: string };
+    expect(answer.tip).toBe("abc");
+    expect(answer.groups).toEqual([]);
+    expect(answer.review.tasks).toEqual(tasks.slice(0, answer.review.tasks.length));
+    expect(answer.review.tasks.length).toBeGreaterThan(0);
+    expect(answer[ANSWER_CUT_FIELD]).toContain(`left out the last 900 of 900 items of "groups", and the last ${600 - answer.review.tasks.length} of 600 items of "review.tasks". Narrow the query`);
+  });
+
+  test("a long string with long arrays beside it is cut after the arrays, and the note names each", () => {
+    const list = Array.from({ length: 600 }, (_, index) => item(index));
+    const capped = capAnswer(JSON.stringify({ body: "b".repeat(30_000), list }));
+    expect(capped.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
+    const answer = JSON.parse(capped) as { body: string; list: unknown[]; [ANSWER_CUT_FIELD]: string };
+    expect(answer.list).toEqual([]);
+    expect(answer[ANSWER_CUT_FIELD]).toContain(`left out the last 600 of 600 items of "list", and cut "body" after ${answer.body.length} of 30000 characters`);
+  });
+
+  test("a long string that cannot fit by cutting arrays keeps the small ones", () => {
+    const capped = capAnswer(JSON.stringify({ body: "b".repeat(30_000), labels: ["a", "b"] }));
+    const answer = JSON.parse(capped) as { labels: string[] };
+    expect(answer.labels).toEqual(["a", "b"]);
+  });
+
   test("an answer at or under the cap is unchanged", () => {
     const small = JSON.stringify({ issues: [item(1)] });
     expect(capAnswer(small)).toBe(small);

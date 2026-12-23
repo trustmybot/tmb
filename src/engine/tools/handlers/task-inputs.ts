@@ -9,6 +9,10 @@ import type { SharedFile, TaskBrief } from "./task-brief.ts";
 export const TASK_KINDS = ["code", "docs"] as const;
 export type TaskKind = (typeof TASK_KINDS)[number];
 
+/** How a change is reviewed, as the planner picks it, in order of strictness: a later one wins over an earlier. */
+export const REVIEW_STRATEGIES = ["standard", "deep"] as const;
+export type ReviewStrategy = (typeof REVIEW_STRATEGIES)[number];
+
 export type TaskSummary = {
   id: string;
   issueId: string;
@@ -70,6 +74,8 @@ export const taskStartSchema: InputSchema = {
       description: "Added to the project's checks.",
       items: TEXT_ITEM,
     },
+    review: { type: "string", description: "The review you picked.", enum: REVIEW_STRATEGIES },
+    review_reason: { type: "string", description: "Why that review.", pattern: NOT_BLANK },
     replaces: {
       type: "string",
       description: "An abandoned task it redoes.",
