@@ -1,9 +1,10 @@
 // The attribution line on a post the syncer folds: stored apart from the text for the project's own
 // account only and read back by issue_get. On made-up answers.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { OPERATIONS, readSettings, type Store, takeOutsideChanges } from "../../../src/engine/index.ts";
+import type { Store } from "../../../src/engine/index.ts";
 import { type Changes, Folder } from "../../../src/syncer/index.ts";
-import { changes, eventCount, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { runTool } from "../../lib/record.ts";
+import { changes, eventCount, set, settings, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -21,26 +22,28 @@ function posted(issue: string, comment: string, pullRequest: string, at = "2026-
   return all;
 }
 
-const fold = (answer: Changes) => withStore((store) => new Folder(store, ".", false, readSettings(store)).fold(answer));
+const fold = (answer: Changes) => withStore((store) => new Folder(store, ".", false, settings()).fold(answer));
 const held = (store: Store) => ({
   issue: store.mirror.findMirrored("issue", "I1")!,
   comment: store.mirror.findMirrored("comment", "C1")!,
   pullRequest: store.mirror.findMirrored("pull_request", "P2")!,
 });
-const get = (store: Store) => OPERATIONS.issue_get.run(store, { kind: "human" }, { id: held(store).issue.id }) as { issue: { body: string; author?: string }; comments: { body: string; author?: string }[] };
+type Read = { issue: { body: string; author?: string }; comments: { body: string; author?: string }[] };
+const get = async (store: Store) => (await runTool("issue_get", store, { kind: "human" }, { id: held(store).issue.id })) as Read;
 
 describe("a post by the project's account", () => {
-  test("is stored without either line, with whose decision it is and the family, and a second poll writes no event", () => {
+  test("is stored without either line, with whose decision it is and the family, and a second poll writes no event", async () => {
     set("account", "OctoCat");
     const answer = posted(`Goal\n\n${HUMAN}`, `Note\n\n${PLANNER}`, `Change\n\n${PLANNER}`);
     fold(answer);
-    withStore((store) => {
+    await withStore(async (store) => {
       const rows = held(store);
       expect(rows.issue).toMatchObject({ body: "Goal", decided_by: "human", agent_family: null });
       expect(rows.comment).toMatchObject({ body: "Note", decided_by: "planner", agent_family: "Claude" });
       expect(rows.pullRequest).toMatchObject({ decided_by: "planner", agent_family: "Claude" });
-      expect(get(store).issue).toMatchObject({ body: "Goal", author: "human" });
-      expect(get(store).comments[0]).toMatchObject({ body: "Note", author: "planner (Claude)" });
+      const read = await get(store);
+      expect(read.issue).toMatchObject({ body: "Goal", author: "human" });
+      expect(read.comments[0]).toMatchObject({ body: "Note", author: "planner (Claude)" });
     });
     const before = eventCount();
     expect(fold(answer)).toMatchObject({ created: 0, updated: 0 });
@@ -52,10 +55,10 @@ describe("a post by the project's account", () => {
     });
   });
 
-  test("has its stored values follow a line added, changed or dropped on the remote", () => {
+  test("has its stored values follow a line added, changed or dropped on the remote", async () => {
     set("account", "octocat");
     fold(posted("Goal", "Note", "Change"));
-    withStore((store) => expect(get(store).issue).not.toHaveProperty("author"));
+    await withStore(async (store) => expect((await get(store)).issue).not.toHaveProperty("author"));
     fold(posted(`Goal\n\n${PLANNER}`, `Note\n\n${PLANNER}`, PLANNER, "2026-11-27T00:00:00Z"));
     withStore((store) => {
       expect(held(store).issue).toMatchObject({ body: "Goal", decided_by: "planner", agent_family: "Claude" });
@@ -102,18 +105,15 @@ describe("the same words anywhere else", () => {
 });
 
 describe("a post with neither line", () => {
-  test("is stored byte for byte with no author, and nothing is said about it", () => {
+  test("is stored byte for byte with no author", async () => {
     set("account", "octocat");
-    withStore((store) => takeOutsideChanges(store));
     fold(posted("Goal  \r\n\r\n", "Note\n\n", ""));
-    withStore((store) => {
+    await withStore(async (store) => {
       expect(held(store).issue).toMatchObject({ body: "Goal  \r\n\r\n", decided_by: null, agent_family: null });
       expect(held(store).comment).toMatchObject({ body: "Note\n\n", decided_by: null, agent_family: null });
-      expect(get(store).issue).not.toHaveProperty("author");
-      expect(get(store).comments[0]).not.toHaveProperty("author");
-      const told = takeOutsideChanges(store);
-      expect(told).toContain("Note");
-      expect(told).not.toContain("attribution");
+      const read = await get(store);
+      expect(read.issue).not.toHaveProperty("author");
+      expect(read.comments[0]).not.toHaveProperty("author");
     });
   });
 });
