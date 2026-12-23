@@ -5,19 +5,23 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import path from "node:path";
 import type { HookRun, HostAdapter } from "../../../src/adapters/host-adapter.ts";
 import { followSession, HookCommand, type ListenerSeams, type SessionStartSync } from "../../../src/cli/commands/hook.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
-import { emptySyncRow, openProjectStore, projectDbPath, type Store, type SyncRow } from "../../../src/engine/index.ts";
-import { LISTENER_ROW, listenerId } from "../../../src/syncer/index.ts";
+import type { Store, SyncRow } from "../../../src/engine/index.ts";
+import { wireCodexInProject } from "../../lib/real-host.ts";
+import { existingRecord, openRecord } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const REMOTE = "github.com/trustmybot/tmb";
 const HOST = "claude-code";
+/** The syncer's row of the session listener, and the claim it names a listener process by. */
+const LISTENER_ROW = "listener";
+const listenerId = (pid: number) => `${pid}@${hostname()}`;
 const T0 = new Date("2026-12-06T10:00:00.000Z");
 const savedProjectDir = process.env.CLAUDE_PROJECT_DIR;
 let project: string;
@@ -28,9 +32,7 @@ beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-hook-listener-")));
   spawnSync("git", ["init", "-q", project]);
   spawnSync("git", ["-C", project, "remote", "add", "origin", "https://github.com/trustmybot/tmb.git"]);
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw opened.error;
-  opened.store.close();
+  openRecord({}, project).close();
 });
 
 afterEach(() => {
@@ -40,17 +42,20 @@ afterEach(() => {
 });
 
 function withStore<T>(work: (store: Store) => T): T {
-  const opened = openProjectStore(project, { create: false });
-  if (!opened.ok) throw opened.error;
+  const opened = existingRecord(project);
   try {
     return work(opened.store);
   } finally {
-    opened.store.close();
+    opened.close();
   }
 }
 
 const listenerRow = (): SyncRow | undefined => withStore((store) => store.mirror.syncRows(REMOTE).find((row) => row.list === LISTENER_ROW));
-const putListenerRow = (fields: Partial<SyncRow>): void => withStore((store) => store.mirror.putSyncRow({ ...emptySyncRow(REMOTE, LISTENER_ROW), ...fields }));
+function putListenerRow(fields: Partial<SyncRow>): void {
+  const opened = existingRecord(project);
+  opened.putSyncRow(REMOTE, LISTENER_ROW, fields);
+  opened.close();
+}
 const openSession = (hostSessionId: string, host = HOST): string => withStore((store) => store.openSession({ host, hostSessionId, role: "planner" }));
 const endSession = (hostSessionId: string): boolean => withStore((store) => store.endSession(HOST, hostSessionId));
 
@@ -309,6 +314,18 @@ describe("the adapter alone names the listener's hooks", () => {
   });
 });
 
+describe("the hook all projects share (--shared)", () => {
+  test("says nothing and records nothing where the project's own files wire tmb's hooks; the project's own hook answers", async () => {
+    wireCodexInProject(project, ["/opt/tmb/bin/tmb"]);
+    const input = { session_id: "c1", transcript_path: null, hook_event_name: "SessionStart", source: "startup", model: "gpt-6-luna", permission_mode: "default" };
+    const fake = standIns();
+    expect(await hook("session-start", input, fake.seams, undefined, ["--host", "codex", "--shared"])).toEqual({ code: 0, out: "", err: "" });
+    expect(fake.spawned).toHaveLength(0);
+    expect(withStore((store) => store.sessionOf("codex", "c1"))).toBeNull();
+    expect((await hook("session-start", input, fake.seams, undefined, ["--host", "codex"])).out).not.toBe("");
+  });
+});
+
 describe("Codex's hooks drive the listener and answer in Codex's terms", () => {
   const CODEX = ["--host", "codex"];
   const codexInput = (event: string, fields: Record<string, unknown>) => ({ session_id: "c1", transcript_path: null, hook_event_name: event, model: "gpt-6-luna", permission_mode: "default", ...fields });
@@ -339,7 +356,9 @@ describe("Codex's hooks drive the listener and answer in Codex's terms", () => {
   });
 
   test("a tmb tool call the engine denies ends with exit code 2 and the reason on stderr", async () => {
-    const dbFile = projectDbPath(project);
+    const record = existingRecord(project);
+    const dbFile = record.path;
+    record.close();
     for (const suffix of ["-wal", "-shm"]) rmSync(dbFile + suffix, { force: true });
     writeFileSync(dbFile, "this is not a database, only text long enough to look like a header");
     const input = codexInput("PreToolUse", { turn_id: "t1", tool_name: "mcp__tmb__task_close", tool_input: { id: "01ARZ3NDEKTSV4RRFFQ69G5FAV" }, tool_use_id: "u1" });

@@ -4,13 +4,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { adapter as codex } from "../../../src/adapters/codex/index.ts";
-import { type HostAdapter, SUPPORTED_HOST_IDS } from "../../../src/adapters/index.ts";
-import { SettingError } from "../../../src/engine/index.ts";
 import { SetupError, type SetupFlags } from "../../../src/cli/commands/setup.ts";
 import { InitCommand } from "../../../src/cli/commands/init.ts";
 import type { Runtime } from "../../../src/cli/program/index.ts";
-import { isolateCodexHome } from "../../lib/codex-home.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { git } from "../../lib/git.ts";
 import { TEST_AUTHOR } from "../../lib/values.ts";
@@ -19,7 +15,6 @@ import { A, auditCount, B, fakeHost, init, MISSING, output, project, settings, s
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
-isolateCodexHome();
 
 describe("choosing the host", () => {
   test("with none installed, fails naming every supported host and writes nothing", async () => {
@@ -55,24 +50,6 @@ describe("choosing the host", () => {
     expect(settings().host_roles).toEqual({ a: "reviewer", b: "planner" });
     output.length = 0;
     await init({ adapters: [{ ...A, needsSetup: () => false }, B] });
-    expect(output[0]).toContain("already set up here; nothing to add");
-  });
-
-  test("a plain init puts back a Codex hook the user's hooks file lost, and then has nothing to add", async () => {
-    const installed = Object.assign(Object.create(codex), { detect: () => ({ installed: true }) }) as HostAdapter;
-    await init({ adapters: [installed] });
-    const file = path.join(process.env.CODEX_HOME!, "hooks.json");
-    const wired = readFileSync(file, "utf8");
-    for (const lost of ["{}", JSON.stringify({ hooks: { ...JSON.parse(wired).hooks, PreToolUse: [] } })]) {
-      writeFileSync(file, lost);
-      output.length = 0;
-      await init({ adapters: [installed] });
-      expect(output[0]).toBe("Codex is set up here, but not wired where this tmb wires it; setting it up again.");
-      expect(Object.keys(JSON.parse(readFileSync(file, "utf8")).hooks).sort()).toEqual(Object.keys(JSON.parse(wired).hooks).sort());
-      expect(codex.wiringGaps(project)).toEqual([]);
-    }
-    output.length = 0;
-    await init({ adapters: [installed] });
     expect(output[0]).toContain("already set up here; nothing to add");
   });
 
@@ -163,17 +140,14 @@ describe("a host this release does not support yet", () => {
     expect(output[0]).toBe("Found Host A, the one supported host installed; setting tmb up for it.");
     expect(setUpWith).toEqual(["b", "a"]);
   });
-
-  test("in this release, Claude Code, Codex and Antigravity are supported", () => {
-    expect(SUPPORTED_HOST_IDS).toEqual(["claude-code", "codex", "antigravity"]);
-  });
 });
 
 describe("this release's supported hosts", () => {
   const CLAUDE_CODE = fakeHost("claude-code", true);
   const CODEX = fakeHost("codex", true);
   const CODEX_MISSING = fakeHost("codex", false);
-  const release = () => [...SUPPORTED_HOST_IDS];
+  /** SUPPORTED_HOST_IDS, which the Codex adapter's test holds to this list. */
+  const release = () => ["claude-code", "codex", "antigravity"];
 
   test("--host codex sets Codex up with no not-supported warning", async () => {
     await init({ adapters: [CLAUDE_CODE, CODEX], flags: { host: "codex" }, supportedHostIds: release() });
@@ -283,7 +257,7 @@ describe("tmb init", () => {
   });
 
   test("refuses an unknown role before anything is written", async () => {
-    await expect(init({ flags: { role: "boss" } })).rejects.toThrow(new SettingError('a host\'s role must be planner or reviewer, got "boss"'));
+    await expect(init({ flags: { role: "boss" } })).rejects.toThrow(new Error('a host\'s role must be planner or reviewer, got "boss"'));
     expect(setUpWith).toEqual([]);
     expect(existsSync(path.join(project, ".tmb"))).toBe(false);
   });

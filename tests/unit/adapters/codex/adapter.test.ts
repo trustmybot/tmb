@@ -207,7 +207,8 @@ describe("the registry", () => {
   test("adapterById finds Codex, which is supported, and the default host stays Claude Code", () => {
     expect(adapterById("codex")).toBe(adapter);
     expect(HOST_ADAPTERS.map((host) => host.id)).toEqual(["claude-code", "codex", "antigravity"]);
-    expect(SUPPORTED_HOST_IDS).toContain("codex");
+    // In this release, Claude Code, Codex and Antigravity are supported.
+    expect(SUPPORTED_HOST_IDS).toEqual(["claude-code", "codex", "antigravity"]);
     expect(DEFAULT_HOST_ID).toBe("claude-code");
   });
 });

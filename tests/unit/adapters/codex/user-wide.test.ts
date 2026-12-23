@@ -132,6 +132,40 @@ describe("init", () => {
   });
 });
 
+describe("a user's hooks file that lost tmb's hooks", () => {
+  test("needs setup again, which puts every hook back", () => {
+    const dir = newProject("app");
+    adapter.setup(dir, COMMAND);
+    const wired = read(user("hooks.json"));
+    for (const lost of ["{}", JSON.stringify({ hooks: { ...JSON.parse(wired).hooks, PreToolUse: [] } })]) {
+      writeFileSync(user("hooks.json"), lost);
+      expect(adapter.needsSetup(dir)).toBe(true);
+      adapter.setup(dir, COMMAND);
+      expect(Object.keys(JSON.parse(read(user("hooks.json"))).hooks).sort()).toEqual(Object.keys(JSON.parse(wired).hooks).sort());
+      expect(adapter.wiringGaps(dir)).toEqual([]);
+      expect(adapter.needsSetup(dir)).toBe(false);
+    }
+  });
+});
+
+describe("an entry whose server and hooks run two programs", () => {
+  test("is left by the refresh, named as a gap, and set to one program by a plain init", () => {
+    const dir = newProject("app");
+    adapter.setup(dir, COMMAND);
+    for (const file of [user("hooks.json"), user("config.toml")]) {
+      writeFileSync(file, read(file).replaceAll(COMMAND[0]!, "/opt/tmb/bin/tmb-dev"));
+      const before = [read(user("config.toml")), read(user("hooks.json"))];
+      adapter.refresh(dir, COMMAND);
+      expect([read(user("config.toml")), read(user("hooks.json"))]).toEqual(before);
+      expect(adapter.wiringGaps(dir).join("\n")).toContain("sets both, for every project that uses them");
+      expect(adapter.needsSetup(dir)).toBe(true);
+      adapter.setup(dir, COMMAND);
+      expect(adapter.wiringGaps(dir)).toEqual([]);
+      expect(adapter.needsSetup(dir)).toBe(false);
+    }
+  });
+});
+
 describe("a project wired in its own files", () => {
   test("is moved by init: the files tmb made go, their git lines too, and nothing is wired twice", () => {
     const dir = newProject("app");

@@ -1,18 +1,18 @@
 // trustmybot/tmb#461: while .tmb/init-conflicts.log names files of tmb's the Human edited, the session
 // start says so in one line, for the planner to ask the Human; with no log it says nothing of it.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { writeConflictLog } from "../../../src/adapters/index.ts";
 import { HookCommand, type SessionStartSync } from "../../../src/cli/commands/hook.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
-import { openProjectStore } from "../../../src/engine/index.ts";
+import { logConflicts } from "../../lib/real-host.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const savedProjectDir = process.env.CLAUDE_PROJECT_DIR;
+let record: TestRecord;
 let project: string;
 
 /** Settings that wire the role's hook as `tmb init` does, so the role goes out in its own hook and not in the state's text (trustmybot/tmb#558). */
@@ -25,17 +25,15 @@ function wireRoleHook(project: string): void {
 beforeEach(() => {
   // The host's own variable would name the project this test runs in, not the one under test.
   delete process.env.CLAUDE_PROJECT_DIR;
-  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-hook-conflicts-")));
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw opened.error;
-  opened.store.close();
+  record = openRecord();
+  project = record.dir;
   wireRoleHook(project);
 });
 
 afterEach(() => {
   if (savedProjectDir === undefined) delete process.env.CLAUDE_PROJECT_DIR;
   else process.env.CLAUDE_PROJECT_DIR = savedProjectDir;
-  rmSync(project, { recursive: true, force: true });
+  record.close();
 });
 
 const noPoll: SessionStartSync = async () => ({ ended: () => true, outcomes: () => [], giveUp: () => false });
@@ -63,7 +61,7 @@ async function sessionStart(): Promise<string> {
 }
 
 test("names the conflicted files and the log while the log holds any", async () => {
-  writeConflictLog(project, [
+  logConflicts(project, [
     { file: ".claude/agents/worker.md", shipped: true },
     { file: ".claude/skills/old/SKILL.md", shipped: false },
   ]);

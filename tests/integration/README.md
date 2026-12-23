@@ -15,6 +15,9 @@ The real engine process through a real entry point: the tool server, the command
 | [adapters/shipped-files.test.ts](adapters/shipped-files.test.ts) | A fresh Claude Code setup writes each of tmb's roles and skills from its folder in prompts/, the reference files included and never its evals/. |
 | [adapters/recommended-models.test.ts](adapters/recommended-models.test.ts) | Onboarding on Claude Code: the engine's questions over the adapter's model offers fit AskUserQuestion, and the Human's picks reach each shipped role's agent file. |
 | [adapters/host-refresh.test.ts](adapters/host-refresh.test.ts) | A project wired by one version and opened by another ends with the Claude Code files a fresh init of that version writes. |
+| [adapters/shared-entry-programs.test.ts](adapters/shared-entry-programs.test.ts) | Two tmb programs and Codex's one entry for all projects, through init, the session start's refresh and doctor with the real adapters. |
+| [adapters/codex-shared-hooks.test.ts](adapters/codex-shared-hooks.test.ts) | Codex's shared hook lines and a project's own, each a process of its own, give one answer and one run per event. |
+| [syncer/session-start-poll.test.ts](syncer/session-start-poll.test.ts) | The session start hook with the real brief poll on recorded answers: a merged pull request is folded in, and a failed or slow poll still briefs. |
 | [adapters/contract.test.ts](adapters/contract.test.ts) | One shared set of tests every host adapter must pass: init with the settings in .tmb/config.toml, removal, session start, guarded tool calls, agent start and stop, and a host set up as the reviewer. Claude Code raises a worker's folder when the worker names its task with task_brief or task_close. |
 
 ## Tasks, review and the push gate

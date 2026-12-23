@@ -4,10 +4,10 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, realpathSync, rmSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { adapter } from "../../../src/adapters/claude-code/index.ts";
 import { PurgeCommand, RemoveCommand } from "../../../src/cli/commands/index.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import { excludeLines, git } from "../../lib/git.ts";
+import { setUpRealHost } from "../../lib/real-host.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -31,7 +31,7 @@ function runtime(): Runtime {
 describe("tmb remove and tmb purge", () => {
   test("remove takes tmb's exclude lines out and keeps the Human's and the record's, while the record stays", async () => {
     writeFileSync(path.join(project, ".git", "info", "exclude"), "/mine\n");
-    adapter.setup(project, [process.execPath, "tmb"]);
+    setUpRealHost("claude-code", project, [process.execPath, "tmb"]);
     expect(excludeLines(project)).toContain("/.claude/agents/worker.md");
 
     expect(await new RemoveCommand(runtime()).run([path.basename(project)])).toBe(0);
@@ -41,7 +41,7 @@ describe("tmb remove and tmb purge", () => {
 
   test("purge also takes the record's line out, and still keeps the Human's", async () => {
     writeFileSync(path.join(project, ".git", "info", "exclude"), "/mine\n");
-    adapter.setup(project, [process.execPath, "tmb"]);
+    setUpRealHost("claude-code", project, [process.execPath, "tmb"]);
 
     expect(await new PurgeCommand(runtime()).run([path.basename(project)])).toBe(0);
     expect(existsSync(path.join(project, ".tmb"))).toBe(false);
