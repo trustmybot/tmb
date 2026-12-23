@@ -83,8 +83,8 @@ jobs:
       # Checks code-graph's release tarballs against the release's SHA256SUMS and bun.lock, and fails
       # when the code-graph pin is not a release URL.
       - run: bun scripts/code-graph-release.ts verify
-      # The same suite as ci.yml's test job, on each build runner: the macOS runner is the only
-      # place the suite runs on macOS.
+      # The whole suite, on each build runner: this is where every bun test runs, and the macOS
+      # runner is the only place it runs on macOS.
       - run: bun test
       - run: bun scripts/build.ts ${{ matrix.targets }}
         env:

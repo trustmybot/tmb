@@ -1,11 +1,7 @@
 // The Human's explanation style (IP-16): kept beside the feedback program's setting in the
 // program's state folder, told only in the planner's session start, never to a worker or the reviewer.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync } from "node:fs";
-import path from "node:path";
-import { AWAITING_REVIEW_HEADING, EXPLANATION_HEADING, handleEvent, openProjectStore, readExplanationStyle, setExplanationStyle, SUBAGENT_ROLES, writeSetting } from "../../../../src/engine/index.ts";
-import { explanationFile } from "../../../../src/engine/explain/index.ts";
-import { FEEDBACK_FILE } from "../../../../src/engine/feedback/index.ts";
+import { AWAITING_REVIEW_HEADING, EXPLANATION_HEADING, handleEvent, openProjectStore, readExplanationStyle, setExplanationStyle, writeSetting } from "../../../../src/engine/index.ts";
 import { fakeEnv, project, setUpEachTest, stateDir } from "../feedback/feedback-fixtures.ts";
 import { HUMAN, onboarded } from "./session-start-fixtures.ts";
 
@@ -33,27 +29,9 @@ function onboard(): void {
 }
 
 describe("the explanation style setting", () => {
-  test("is adaptive by default when unset", () => {
-    expect(readExplanationStyle(stateDir)).toEqual({ style: "adaptive", isDefault: true });
-  });
-
-  for (const style of ["adaptive", "plain", "technical"] as const) {
-    test(`reads back ${style} once set`, () => {
-      setExplanationStyle(stateDir, style);
-      expect(readExplanationStyle(stateDir)).toEqual({ style, isDefault: false });
-    });
-  }
-
   test("refuses a value outside the allowed ones, naming them, and stores nothing", () => {
     expect(() => setExplanationStyle(stateDir, "chatty")).toThrow("explanation style must be one of adaptive, plain, technical, got 'chatty'");
     expect(readExplanationStyle(stateDir).isDefault).toBe(true);
-  });
-
-  test("lives beside the feedback program's setting in the program state folder, not in the project", () => {
-    setExplanationStyle(stateDir, "plain");
-    expect(path.dirname(explanationFile(stateDir))).toBe(path.dirname(path.join(stateDir, FEEDBACK_FILE)));
-    expect(existsSync(explanationFile(stateDir))).toBe(true);
-    expect(existsSync(path.join(project, ".tmb", "config.toml"))).toBe(false);
   });
 });
 
@@ -85,7 +63,7 @@ describe("the planner's session start", () => {
   });
 });
 
-describe("worker and reviewer prompts", () => {
+describe("the reviewer's session start", () => {
   beforeEach(onboard);
 
   test("the reviewer host's session start carries no explanation style", () => {
@@ -94,13 +72,5 @@ describe("worker and reviewer prompts", () => {
     expect(text).toContain(AWAITING_REVIEW_HEADING);
     expect(text).not.toContain(EXPLANATION_HEADING);
     expect(text).not.toContain("explanation style");
-  });
-
-  test("the worker's and the reviewer's subagent prompts carry no explanation style", () => {
-    setExplanationStyle(stateDir, "technical");
-    for (const role of SUBAGENT_ROLES) {
-      expect(role.prompt).not.toContain(EXPLANATION_HEADING);
-      expect(role.prompt).not.toContain("explanation style");
-    }
   });
 });

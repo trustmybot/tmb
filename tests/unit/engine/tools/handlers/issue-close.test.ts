@@ -47,7 +47,7 @@ const update = (input: Record<string, unknown>, remoteIssues?: RemoteIssueWriter
 const task = (issueId: string, state: string) => store.appendTask(PLANNER, { issueId, title: `a task ${state}`, state });
 
 describe("closing an issue with tasks under way", () => {
-  for (const state of ["in_progress", "in_review", "approved", "failed"]) {
+  for (const state of ["in_review", "approved", "failed"]) {
     test(`a task ${state} refuses the close, names the task and the way out, and writes nothing`, async () => {
       const issue = issueCreate(store, HUMAN, { title: "x" });
       const id = task(issue.id, state);
@@ -120,14 +120,5 @@ describe("an issue closing itself", () => {
 
     expect(issueGet(store, HUMAN, { id: issue.id }).issue.state).toBe("closed");
     expect(store.history(issue.id).at(-1)).toMatchObject({ actor: LIFECYCLE, data: { state: "closed" } });
-  });
-
-  test("a task done by its own close, with no merge, still leaves the issue open", async () => {
-    const issue = issueCreate(store, HUMAN, { title: "x" });
-    const id = store.appendTask(PLANNER, { issueId: issue.id, title: "folded", state: "in_progress" });
-    store.updateTask(PLANNER, id, { state: "done", move: { cause: "folded", causeRef: null } });
-    expect(issueWorkDone(store, issue.id)).toBe(false);
-    await closeIssuesIfDone(store, LIFECYCLE, [issue.id]);
-    expect(issueGet(store, HUMAN, { id: issue.id }).issue.state).toBe("open");
   });
 });

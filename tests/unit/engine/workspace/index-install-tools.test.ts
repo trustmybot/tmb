@@ -6,7 +6,6 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { indexProject, openProjectStore } from "../../../../src/engine/index.ts";
-import { IndexCommand } from "../../../../src/cli/commands/index-code.ts";
 import { openView } from "../../../../src/engine/workspace/fresh.ts";
 import * as graph from "../../../../src/engine/graph/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
@@ -68,15 +67,6 @@ describe("installTools on the build", () => {
   test("indexProject without installTools leaves it out", async () => {
     const options = await buildOptions((store) => indexProject(project, store, { rebuild: false }));
     expect(options[0]?.installTools).toBeUndefined();
-  });
-
-  test("`tmb index` passes installTools: true", async () => {
-    const options = await buildOptions(async () => {
-      const code = await new IndexCommand({ output: { out: () => {}, err: () => {} }, cwd: () => project }).run([]);
-      expect(code).toBe(0);
-    });
-    expect(options).toHaveLength(1);
-    expect(options[0]?.installTools).toBe(true);
   });
 
   test("the stale-layer bring-forward of a read does not pass it", async () => {

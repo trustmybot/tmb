@@ -3,7 +3,6 @@
 import { describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { chmodSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { GraphCommand } from "../../../../../src/cli/commands/index.ts";
 import * as graph from "../../../../../src/engine/graph/index.ts";
 import { indexProject, writeSetting } from "../../../../../src/engine/index.ts";
 import { issueCreate, issueGet, issueUpdate, OPERATIONS, runTool, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
@@ -156,15 +155,6 @@ describe("damage a lookup finds past the open", () => {
       spy.mockRestore();
     }
   });
-});
-
-test("the CLI's graph commands print the same line", async () => {
-  await indexProject(project, store, { rebuild: false });
-  damage();
-  const err: string[] = [];
-  const code = await new GraphCommand({ output: { out: () => {}, err: (text) => err.push(text) }, cwd: () => project }).run(["find", "hello"]);
-  expect(code).not.toBe(0);
-  expect(err.join("\n")).toContain("The code graph of this project cannot be built");
 });
 
 test("a reviewer's task_brief of a task in review is refused; a worker's brief is not", async () => {

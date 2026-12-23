@@ -1,5 +1,5 @@
 // Steps 9, 15 and 16: what the Human does by hand between sessions. None uses the model, so they
-// run on every pull request with steps 0 to 4.
+// run on every rc or stable tag with steps 0 to 4.
 import { Database } from "bun:sqlite";
 import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";

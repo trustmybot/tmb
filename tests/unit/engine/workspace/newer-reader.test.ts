@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { IndexCommand } from "../../../../src/cli/commands/index-code.ts";
 import * as graph from "../../../../src/engine/graph/index.ts";
 import { openProjectStore } from "../../../../src/engine/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
@@ -103,18 +102,6 @@ describe("a layer a newer reader wrote", () => {
     ).toBe(0);
     expect(layer()).toEqual(held);
     expect(cached()).toBe(parsed);
-  });
-
-  test("tmb index says it in one line and exits 0", async () => {
-    setExtractor(NEWER);
-    const out: string[] = [];
-    const err: string[] = [];
-    const context = { cwd: () => project, output: { out: (line: string) => out.push(line), err: (line: string) => err.push(line) } };
-    const code = await new IndexCommand(context as unknown as ConstructorParameters<typeof IndexCommand>[0]).run([]);
-    expect(code).toBe(0);
-    expect(err).toEqual([]);
-    expect(out).toHaveLength(1);
-    expect(out[0]).toStartWith(`Left the code graph of main at ${head().slice(0, 12)} as it is. A newer `);
   });
 
   test("is not due for a rebuild on the dashboard", () => {

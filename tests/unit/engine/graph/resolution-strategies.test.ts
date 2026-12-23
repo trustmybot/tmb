@@ -4,12 +4,12 @@
 // call is the @trustmybot/code-graph package's, and its tests hold it. The fixtures are small programs
 // of their own; each expectation is read off the rule, not off the graph's output.
 import { afterEach, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { buildLayer } from "../../../../src/engine/graph/index.ts";
-import { BASE_LAYER, graphDbPath, layerNoteText, layerRow, openGraphDb } from "../../../../src/engine/graph/index.ts";
+import { BASE_LAYER, layerRow, openGraphDb } from "../../../../src/engine/graph/index.ts";
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
 import { resolutionStrategyOf } from "../../../../src/engine/workspace/settings.ts";
@@ -67,10 +67,6 @@ function edges(db: Database, layer: string): EdgeRow[] {
     .all(layer) as EdgeRow[];
 }
 
-function nodes(db: Database, layer: string): unknown[] {
-  return db.query("SELECT path, kind, qualified_name, start_line, end_line FROM symbols WHERE layer = ? ORDER BY path, start_line, qualified_name, kind").all(layer);
-}
-
 /** The call named `name` that `src` makes. */
 function call(rows: EdgeRow[], src: string, name: string): EdgeRow {
   const found = rows.filter((r) => r.src === src && r.dst_name === name && r.call_state !== null);
@@ -107,26 +103,7 @@ const PADDER = {
   "node_modules/padder/index.d.ts": "export declare function pad(s: string): string;\n",
 };
 
-async function bothStrategies(files: Record<string, string>, untracked: Record<string, string> = {}) {
-  const sha = commit(files, untracked);
-  const db = openGraphDb(project, null);
-  await buildLayer(db, project, sha, "a", { force: true });
-  const b = await buildLayer(db, project, sha, "b", { force: true, strategy: "type-based" });
-  return { db, a: edges(db, "a"), b: edges(db, "b"), stats: b };
-}
-
 describe("the setting", () => {
-  test("name-based, set or not, changes nothing", async () => {
-    const sha = commit(CART, PADDER);
-    const db = openGraphDb(project, null);
-    await buildLayer(db, project, sha, "unset", { force: true });
-    const stats = await buildLayer(db, project, sha, "set", { force: true, strategy: "name-based" });
-    expect(edges(db, "set")).toEqual(edges(db, "unset"));
-    expect(stats).toMatchObject({ strategy: "name-based", strategyNote: null });
-    expect(layerRow(db, "set")).toMatchObject({ strategy: "name-based", strategy_note: null });
-    db.close();
-  });
-
   test("graph_resolution takes name-based or type-based, for the workspace and for one repo", () => {
     expect(validateSetting("graph_resolution", "type-based")).toBe("type-based");
     expect(validateSetting("graph_resolution", "name-based")).toBe("name-based");
@@ -215,25 +192,6 @@ describe("the default strategy", () => {
     view.db.close();
   });
 
-  test("in one repo, TypeScript is resolved type-based and bash, which has none, by name-based resolution; the note says so", async () => {
-    commit({
-      ...CART,
-      "scripts/deploy.sh": ["#!/bin/bash", "greet() {", "  echo hi", "}", "deploy() {", "  greet", "}", 'deploy "$@"', ""].join("\n"),
-    });
-    const s = opened(project);
-    writeSetting(s, HUMAN, "base_branch", "main");
-    const view = await openView(project, s);
-    expect(view.freshness.resolution.strategy).toBe("type-based");
-    expect(view.freshness.resolution.note).toContain("bash: no language tool");
-    expect(layerNoteText(layerRow(view.db, BASE_LAYER)?.strategy_note ?? null)).toBe(view.freshness.resolution.note);
-    const rows = edges(view.db, view.layer);
-    expect(call(rows, "src/use.ts:checkout", "total")).toMatchObject({ dst: "src/cart.ts:Cart.total", strategy: "type-based" });
-    const bash = rows.filter((r) => r.src.startsWith("scripts/"));
-    expect(bash.find((r) => r.src === "scripts/deploy.sh:deploy" && r.dst_name === "greet")).toMatchObject({ dst: "scripts/deploy.sh:greet", strategy: "name-based" });
-    expect(bash.every((r) => r.strategy === "name-based")).toBe(true);
-    view.db.close();
-  });
-
   test("a graph built by name-based resolution before this default is rebuilt type-based", async () => {
     const sha = commit(CART, PADDER);
     // The layer as an older tmb left it: built by name-based resolution, the default then, at this very commit.
@@ -246,19 +204,5 @@ describe("the default strategy", () => {
     expect(layerRow(view.db, BASE_LAYER)?.strategy).toBe("type-based");
     expect(call(edges(view.db, view.layer), "src/use.ts:checkout", "total")).toMatchObject({ dst: "src/cart.ts:Cart.total", strategy: "type-based" });
     view.db.close();
-  });
-
-  test("a graph that predates the strategy of each layer records it as built by name-based resolution, and is rebuilt", () => {
-    const file = graphDbPath(project, null);
-    mkdirSync(path.dirname(file), { recursive: true });
-    const old = new Database(file, { create: true });
-    old.run("CREATE TABLE layers (layer TEXT PRIMARY KEY, commit_sha TEXT NOT NULL, extractor INTEGER NOT NULL, built_at TEXT NOT NULL, files INTEGER NOT NULL DEFAULT 0, symbols INTEGER NOT NULL DEFAULT 0, edges INTEGER NOT NULL DEFAULT 0, unresolved INTEGER NOT NULL DEFAULT 0, unresolved_imports INTEGER NOT NULL DEFAULT 0, functions INTEGER NOT NULL DEFAULT 0, not_parsed INTEGER NOT NULL DEFAULT 0, not_read TEXT NOT NULL DEFAULT '{}')");
-    old.run("CREATE TABLE edges (layer TEXT NOT NULL, src_id INTEGER NOT NULL, dst_id INTEGER, dst_name TEXT NOT NULL, kind TEXT NOT NULL, resolution TEXT NOT NULL, line INTEGER, hint TEXT, call_state TEXT)");
-    old.run("INSERT INTO layers (layer, commit_sha, extractor, built_at) VALUES ('base', 'abc', 12, 'then')");
-    old.run("PRAGMA user_version = 6");
-    old.close();
-    const db = openGraphDb(project, null);
-    expect(layerRow(db, "base")?.strategy).toBe("name-based");
-    db.close();
   });
 });

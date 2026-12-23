@@ -2,14 +2,15 @@
 // task whose branch it delivers, moves it as opening and merging it would, and sends the review
 // mark that waited for its head. Real git repositories in a temporary folder; `gh` is a stand-in.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { type Actor, openProjectStore, type Store, writeSetting } from "../../../src/engine/index.ts";
+import type { Actor, Store } from "../../../src/engine/index.ts";
 import { Folder } from "../../../src/syncer/index.ts";
 import type { RemotePullRequest } from "../../../src/syncer/types.ts";
 import { git } from "../../lib/git.ts";
 import { githubStandIn } from "../../lib/github-stand-in.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { changes } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -21,6 +22,7 @@ const LATER = "2099-01-01T00:00:00Z";
 const BRANCH = "feat/mirror";
 
 let scratch: string;
+let record: TestRecord;
 let project: string;
 let store: Store;
 let path0: string | undefined;
@@ -28,8 +30,8 @@ let github: ReturnType<typeof githubStandIn>;
 
 beforeEach(() => {
   scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-link-")));
-  project = path.join(scratch, "project");
-  mkdirSync(project);
+  record = openRecord({ base_branch: "dev" });
+  ({ dir: project, store } = record);
   git(project, "init", "-q", "-b", "dev");
   git(project, "config", "user.name", "t");
   git(project, "config", "user.email", "t@example.com");
@@ -44,15 +46,11 @@ beforeEach(() => {
   github = githubStandIn(scratch, env, git);
   github.point(project);
   process.env.PATH = env.PATH;
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw opened.error;
-  store = opened.store;
-  writeSetting(store, { kind: "human" }, "base_branch", "dev");
 });
 
 afterEach(() => {
   process.env.PATH = path0;
-  store.close();
+  record.close();
   rmSync(scratch, { recursive: true, force: true });
 });
 

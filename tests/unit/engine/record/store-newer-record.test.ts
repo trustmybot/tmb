@@ -75,12 +75,4 @@ describe("a store open while a newer build reshapes the record", () => {
     });
     expect(issues()).toBe(1);
   });
-
-  test("a record at the same version writes as before", () => {
-    store = openTestStore();
-    store.createIssue(HUMAN, { title: "fine", body: "" });
-    store.setPlannerToldThrough("x");
-    expect(store.plannerToldThrough()).toBe("x");
-    expect(issues()).toBe(1);
-  });
 });

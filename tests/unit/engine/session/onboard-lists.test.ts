@@ -4,8 +4,6 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import type { AskUserQuestionLayout } from "../../../../src/adapters/claude-code/ask-user-question.ts";
-import { ASK_TOOL } from "../../../../src/adapters/claude-code/host.ts";
 import { DEFAULT_LABEL_LIST, type LabelList, labelsInForce, handleEvent, keptRemoteLists, readSettings, type RemoteLists, type RemoteListsReader, writeSetting } from "../../../../src/engine/index.ts";
 import { onboardAnswer, onboardQuestions, settingsGet, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { context, HUMAN, PLANNER, project, setUpEachTest, store } from "./onboard-fixtures.ts";
@@ -13,6 +11,10 @@ import { context, HUMAN, PLANNER, project, setUpEachTest, store } from "./onboar
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
+
+/** What the test reads of the cards a host's question tool is given, and a host's limit on a card's header. */
+type Cards = { cards: { questions: { header: string; question: string; options: { label: string; description: string }[] }[] }[] };
+const HEADER_LENGTH = 12;
 
 const lists = (names: string[], rest: Partial<RemoteLists> = {}): RemoteLists => ({
   labels: names.map((name) => ({ name, description: `${name}.` })),
@@ -48,7 +50,7 @@ const remote =
   };
 
 const ask = (answers: Record<string, RemoteLists>, more: { unattended?: boolean } = {}) => onboardQuestions(store, PLANNER, {}, { ...context(more), remoteLists: remote(answers) });
-const cardOf = (result: Awaited<ReturnType<typeof ask>>) => (result.ask as AskUserQuestionLayout).cards.flatMap((card) => card.questions).filter((question) => question.header === "Lists");
+const cardOf = (result: Awaited<ReturnType<typeof ask>>) => (result.ask as Cards).cards.flatMap((card) => card.questions).filter((question) => question.header === "Lists");
 const answer = (value: "remote" | "tmb") => onboardAnswer(store, PLANNER, { answers: { lists: value } }, context());
 
 describe("one repo", () => {
@@ -63,7 +65,7 @@ describe("one repo", () => {
       { label: "The lists on GitHub (Recommended)", description: "Your own lists, as they are" },
       { label: "tmb's own lists", description: "tmb's default labels, on this machine alone" },
     ]);
-    expect(card!.header.length).toBeLessThanOrEqual(ASK_TOOL.headerLength);
+    expect(card!.header.length).toBeLessThanOrEqual(HEADER_LENGTH);
     expect(keptRemoteLists(store, "github.com/me/app")!.lists).toEqual(OWN);
   });
 
