@@ -10,6 +10,7 @@ export {
   type ComparedPeriod,
   type InsightChecks,
   type InsightCompare,
+  type InsightCost,
   type InsightFlow,
   type InsightHosts,
   type InsightModels,

@@ -5,6 +5,7 @@ import { SlowestChecksCard } from './ChecksCard.tsx';
 import { baselineOf, type InsightMode, modeChanges, modeOf } from './compare.ts';
 import { CompareResults } from './ComparePeriods.tsx';
 import { BacklogCard, BurnUpCard, ClosesPerDayCard, IssueTokensCard, LeadTimeCard, RunHoursCard, StatusTodayCard, WaitingCard } from './FlowCards.tsx';
+import { CostPerMillionCard, PullRequestAmountCard, ReworkAmountCard, RoleAmountCard, TaskAmountCard, TaskTokensAmountCard, UsageOverTimeCard } from './CostCards.tsx';
 import { HostBoxCard, HostPassRateCard, HostShareCard, HostUsageCard } from './HostCards.tsx';
 import { InsightFilters } from './InsightFilters.tsx';
 import { InsightSectionNav } from './InsightSectionNav.tsx';
@@ -52,6 +53,13 @@ const CARDS: Readonly<Record<Exclude<InsightCardKey, 'headline-measures' | 'comp
   'output-tokens-per-run': RoleUsageCard,
   'cache-hit-share': ({ scope }) => <RoleMeasureCard scope={scope} measure="cacheHitShare" />,
   'calls-per-tool': ToolsCard,
+  'cost-per-million': CostPerMillionCard,
+  'task-tokens-amount': TaskTokensAmountCard,
+  'usage-over-time': UsageOverTimeCard,
+  'amount-per-task': TaskAmountCard,
+  'amount-per-pull-request': PullRequestAmountCard,
+  'rework-amount': ReworkAmountCard,
+  'role-amount': RoleAmountCard,
   'host-share': HostShareCard,
   'host-tokens': HostUsageCard,
   'host-durations': ({ scope }) => <HostBoxCard scope={scope} measure="durationMs" />,

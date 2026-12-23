@@ -110,8 +110,8 @@ describe("the sections", () => {
   const all = sections.INSIGHT_SECTIONS as readonly Section[];
   const at = (path?: string, param: string | null = null) => sections.openSection(path, sections.linkedCard(param)).key;
 
-  test("seven, in order, each at its own address", () => {
-    expect(all.map((s) => [s.key, s.title])).toEqual([["summary", "Summary"], ["work-mix", "Work mix"], ["models", "Models"], ["hosts", "Hosts"], ["prompts", "Prompts"], ["quality", "Quality"], ["flow", "Flow"]]);
+  test("eight, in order, each at its own address", () => {
+    expect(all.map((s) => [s.key, s.title])).toEqual([["summary", "Summary"], ["work-mix", "Work mix"], ["models", "Models"], ["cost", "Cost"], ["hosts", "Hosts"], ["prompts", "Prompts"], ["quality", "Quality"], ["flow", "Flow"]]);
     for (const { key } of all) expect(at(key)).toBe(key);
     expect(at()).toBe("summary");
     expect(at("nonsense")).toBe("summary");
@@ -124,6 +124,7 @@ describe("the sections", () => {
       summary: ["headline-measures", "compare-periods"],
       "work-mix": ["label-tokens", "type-tokens", "role-tokens", "issue-tokens", "area-by-type", "top-issues", "expensive-tasks"],
       models: ["model-share", "model-changes", "model-tokens", "model-durations", "model-averages", "output-tokens", "input-tokens", "cache-read-tokens", "cache-write-tokens", "run-duration", "tool-calls-per-run", "output-tokens-per-run", "cache-hit-share", "calls-per-tool"],
+      cost: ["cost-per-million", "task-tokens-amount", "usage-over-time", "amount-per-task", "amount-per-pull-request", "rework-amount", "role-amount"],
       hosts: ["host-share", "host-tokens", "host-durations", "host-pass-rate"],
       prompts: ["prompt-pass-rate", "prompt-tokens", "prompt-durations", "prompt-reviews"],
       quality: ["first-checks", "rework-rates", "remote-failures", "reopen-causes", "task-runs", "rerun-tasks", "review-failures", "reviews-passed", "pass-rates", "review-attempts", "failing-checks", "run-outcomes", "stop-causes", "stopped-runs", "gate-refusals"],

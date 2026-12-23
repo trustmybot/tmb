@@ -16,7 +16,7 @@ export interface InsightQuery<T> {
   refetch: () => unknown;
 }
 
-function StateCard({ title, subtitle, state, action, children }: { title: string; subtitle: string; state: string; action?: ReactNode; children: ReactNode }) {
+function StateCard({ title, subtitle, state, controls, action, children }: { title: string; subtitle: string; state: string; controls?: ReactNode; action?: ReactNode; children: ReactNode }) {
   return (
     <Box spotlight={false} className="min-w-0" data-chart-card="" data-card-state={state}>
       <BoxHeader>
@@ -24,6 +24,7 @@ function StateCard({ title, subtitle, state, action, children }: { title: string
         <p className="truncate text-xs text-fg-muted">{subtitle}</p>
       </BoxHeader>
       <div className="space-y-3 px-4 py-3">
+        {controls}
         {children}
         {action && <p className="text-xs text-fg-muted">{action}</p>}
       </div>
@@ -51,6 +52,7 @@ export function InsightCard<T, M extends CardModel>({
   q,
   scope,
   model,
+  controls,
   action,
   ignoredFilters,
   footer,
@@ -61,6 +63,8 @@ export function InsightCard<T, M extends CardModel>({
   q: InsightQuery<T>;
   scope: InsightScope;
   model: (data: T) => M;
+  /** What picks what the card draws, such as a switch between groupings. */
+  controls?: ReactNode;
   /** A link shown in the note line, such as to the chart's section on the Insights page. */
   action?: ReactNode;
   /** What the card says while filters are in force that its read cannot apply. */
@@ -81,7 +85,7 @@ export function InsightCard<T, M extends CardModel>({
   }
   if (q.data === undefined) {
     return (
-      <StateCard title={title} subtitle={subtitle} state="loading" action={action}>
+      <StateCard title={title} subtitle={subtitle} state="loading" controls={controls} action={action}>
         <p className="text-fg-muted">Loading…</p>
       </StateCard>
     );
@@ -94,7 +98,7 @@ export function InsightCard<T, M extends CardModel>({
   if (m.empty) {
     const inForce = narrowed ? `Filters in force: ${filterWords(scope.filters).join(', ')}.` : undefined;
     return (
-      <StateCard title={title} subtitle={shownSubtitle} state="empty" action={action}>
+      <StateCard title={title} subtitle={shownSubtitle} state="empty" controls={controls} action={action}>
         <Blankslate
           icon={GraphIcon}
           heading={m.emptyText ?? noDataText(scope.period)}
@@ -117,6 +121,7 @@ export function InsightCard<T, M extends CardModel>({
       subtitle={shownSubtitle}
       table={m.table}
       legend={m.legend}
+      controls={controls}
       footer={footer?.(m)}
       note={m.basis || m.coverage || m.note || m.leftOut || ignored || action ? <Note basis={m.basis} coverage={m.coverage} note={m.note} leftOut={m.leftOut} ignored={ignored} action={action} /> : undefined}
     >

@@ -28,7 +28,7 @@ export interface BarListItem {
   basis?: string;
   /** What else the bar's tooltip and label say, after `basis`. */
   tip?: string;
-  /** In the diverging form, words in place of the change, such as "no clear difference". */
+  /** Words in place of the value, such as "no amount", or in the diverging form in place of the change, such as "no clear difference". */
   verdict?: string;
 }
 
@@ -69,7 +69,7 @@ export function changeWords(percent: number): string {
 const DEFAULT_SERIES: LoneSeries = { key: 'value', label: 'Value' };
 
 export const rowText = (item: BarListItem, format: (value: number) => string, valueLabel?: string) =>
-  [valueLabel ? `${valueLabel} ${format(item.value)}` : format(item.value), item.marker ? `${item.marker.label} ${format(item.marker.value)}` : null].filter(Boolean).join(' · ');
+  item.verdict ?? [valueLabel ? `${valueLabel} ${format(item.value)}` : format(item.value), item.marker ? `${item.marker.label} ${format(item.marker.value)}` : null].filter(Boolean).join(' · ');
 
 const tipEnd = ({ basis, tip }: BarListItem) => [basis, tip].map((words) => (words ? `, ${words}` : '')).join('');
 

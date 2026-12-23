@@ -24,8 +24,8 @@ const UNNAMED = '';
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 /** A label group as the page names it: "Area". */
 export const labelGroupName = capitalized;
-const typeName = (type: string | null) => (type === null ? NO_TYPE : capitalized(type));
-const labelName = (label: string | null, group: string) => (label === null ? `no ${group}` : label);
+export const typeName = (type: string | null) => (type === null ? NO_TYPE : capitalized(type));
+export const labelName = (label: string | null, group: string) => (label === null ? `no ${group}` : label);
 /** A label where its group is already named: "dashboard" for area/dashboard. */
 const markName = (label: string | null, group: string) => (label === null ? `no ${group}` : label.slice(group.length + 1));
 const keyOf = (name: string | null) => name ?? UNNAMED;

@@ -759,6 +759,63 @@ export interface InsightHosts extends Sampled {
   withoutWorker: number;
 }
 
+/** What a million tokens of one model cost over its wholly priced runs, null with none or in several currencies; `partly` priced runs are left out. */
+export interface ModelCost {
+  model: string | null;
+  perMillion: number | null;
+  pricedTokens: number;
+  amount: UsageAmount;
+  partly: number;
+}
+
+export type TaskCostGrouping = 'type' | 'area' | 'model';
+
+/** The amounts of a group's tasks, `notMeasured` of them with a run not wholly priced; `name` is null for tasks with no such type, label or model. */
+export interface TaskCostGroup {
+  name: string | null;
+  tokens: MeasureSummary;
+  amount: WithTally<MeasureSummary>;
+}
+
+/** The runs of tasks before or after their first rework, and their part of the amount of both. */
+export interface CostShare {
+  amount: UsageAmount;
+  share: number | null;
+  totalTokens: number | null;
+}
+
+/** One role's amount, main sessions counting as the planner's; `mainSessions` is their part of it, null with none. */
+export interface RoleCost {
+  role: string;
+  outputTokens: number;
+  amount: UsageAmount;
+  share: number | null;
+  mainSessions: UsageAmount | null;
+}
+
+/** GET /api/insights/cost: what the period's work cost over its priced runs. `tasks` are drawn only when every own run, whenever it ran, has a price for all its tokens, and so are `pullRequests`, by the tasks each carried. */
+export interface InsightCost extends Sampled, WithSessions {
+  /** How many tokens a model's cost is given for. */
+  perTokens: number;
+  /** Every run of the period. */
+  amount: UsageAmount;
+  models: ModelCost[];
+  tasks: {
+    amount: UsageAmount;
+    tasks: Array<{ id: string; title: string; runs: number; totalTokens: number; amount: UsageAmount }>;
+    notPriced: number;
+    groups: Record<TaskCostGrouping, TaskCostGroup[]>;
+    several: Record<TaskCostGrouping, number>;
+  };
+  pullRequests: {
+    amount: WithTally<MeasureSummary>;
+    pullRequests: Array<{ id: string; url: string; name: string; mergedOn: string; tasks: number; amount: UsageAmount }>;
+    withoutRuns: number;
+  };
+  rework: { amount: UsageAmount; firstAttempt: CostShare; rework: CostShare; withoutTask: number };
+  roles: { amount: UsageAmount; roles: RoleCost[] };
+}
+
 /** GET /api/insights/checks: per check command, slowest median first; its p90 is null on too few runs for one. */
 export interface InsightChecks extends Sampled {
   commands: Array<{ command: string; runs: number; p50Ms: number; p90Ms: number | null }>;

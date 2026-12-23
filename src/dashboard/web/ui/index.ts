@@ -32,6 +32,7 @@ export { BoxPlot, type BoxPlotProps, type BoxPlotRow, logTicks } from './charts/
 export { CalendarStrip, type CalendarStripProps, type StripDay } from './charts/CalendarStrip.tsx';
 export { ChartCard, type ChartCardProps, ChartTableView, type ChartView } from './charts/ChartCard.tsx';
 export { ColumnChart, type ColumnCategory, type ColumnChartProps } from './charts/ColumnChart.tsx';
+export { type ColumnPanel, ColumnPanels } from './charts/ColumnPanels.tsx';
 export { type Cell, type ChartTable, csvCell, csvFileName, downloadCsv, toCsv } from './charts/csv.ts';
 export { Donut, type DonutProps, type DonutSlice, MAX_SLICES } from './charts/Donut.tsx';
 export { Heatmap, type HeatmapAxisItem, type HeatmapCell, type HeatmapProps } from './charts/Heatmap.tsx';

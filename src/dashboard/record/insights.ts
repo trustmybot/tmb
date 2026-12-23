@@ -465,7 +465,7 @@ export function usageAmountOf(uses: readonly AmountUse[]): UsageAmount {
   return { totals, partial: partial || partlyPriced, runs: runsIn(uses), priced: runsIn(priced), sessions: sessionsIn(uses).size, pricedSessions: pricedSessions.size };
 }
 
-const inOneCurrency = (amount: Pick<UsageAmount, "totals">) => amount.totals.length === 1;
+export const inOneCurrency = (amount: Pick<UsageAmount, "totals">) => amount.totals.length === 1;
 
 /** Each amount as the one number a statistic takes, its low end, null for one not priced; all null when they are in several currencies, which are never compared. */
 export function amountValues(amounts: ReadonlyArray<HeldAmount | null>): Array<number | null> {
@@ -680,7 +680,7 @@ export type RoleUse = AmountUse & { role: string; outputTokens: number };
 export type RoleTokens = { role: string; slot: number; runs: number; sessions: number; outputTokens: number; share: number | null; amount: UsageAmount; amountShare: number | null };
 
 /** An amount's part of `whole`; null when it has none, or when `whole` is in several currencies. */
-const amountShareOf = (amount: UsageAmount, whole: UsageAmount): number | null => {
+export const amountShareOf = (amount: UsageAmount, whole: UsageAmount): number | null => {
   const [part, total] = [amount.totals[0]?.low, whole.totals[0]?.low];
   return part === undefined || !total || !inOneCurrency(whole) ? null : part / total;
 };
@@ -760,7 +760,7 @@ export type WorkMix = {
   topIssuesByAmount: { count: number; share: number | null };
 };
 
-const sumOf = (values: ReadonlyArray<number | null>): number | null => {
+export const sumOf = (values: ReadonlyArray<number | null>): number | null => {
   const measured = values.filter((value) => value !== null);
   return measured.length === 0 ? null : measured.reduce((sum, value) => sum + value, 0);
 };
@@ -963,7 +963,7 @@ export type ModelsMix = {
 
 const MODEL_MEASURES = ["outputTokens", "totalTokens", "durationMs"] as const;
 
-const byNameNoneLast = (a: string | null, b: string | null) => Number(a === null) - Number(b === null) || (a ?? "").localeCompare(b ?? "");
+export const byNameNoneLast = (a: string | null, b: string | null) => Number(a === null) - Number(b === null) || (a ?? "").localeCompare(b ?? "");
 
 const summaryOfHeld = (held: ReadonlyArray<number | null>): Summary => {
   const values = held.filter((value) => value !== null);
@@ -971,7 +971,7 @@ const summaryOfHeld = (held: ReadonlyArray<number | null>): Summary => {
 };
 
 /** The spread of the rows' amounts, over `uses`, the runs or main sessions they are made of. */
-const amountSummary = (amounts: ReadonlyArray<HeldAmount | null>, uses: readonly AmountUse[] = amounts.map(useOfRun)): WithTally<Summary> => ({ ...summaryOfHeld(amountValues(amounts)), tally: usageAmountOf(uses) });
+export const amountSummary = (amounts: ReadonlyArray<HeldAmount | null>, uses: readonly AmountUse[] = amounts.map(useOfRun)): WithTally<Summary> => ({ ...summaryOfHeld(amountValues(amounts)), tally: usageAmountOf(uses) });
 
 const measuresOf = (rows: ReadonlyArray<Pick<ModelRun, (typeof MODEL_MEASURES)[number] | "amount">>, runs: ReadonlyArray<Pick<ModelRun, "amount">> = rows): ModelMeasures => ({
   outputTokens: summaryOfHeld(rows.map((row) => row.outputTokens)),
