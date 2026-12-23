@@ -3,7 +3,7 @@
 // only pick, order, sum for a total and name.
 import type { BasisWords, DurationSpread, Granularity, InsightChecks, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, Interval, ModelTokens, Spread, StopCause, TimeBucket, TokenCounts, TokenSpread, UsageAmount, WaitingGroup, WaitingItem } from '../../api/index.ts';
 import { hrefFor, runModelText, statusLook } from '../../shared/index.ts';
-import { type BarListItem, type ChartTable, type ColumnCategory, type ColumnPanel, groupSeriesIntoOther, type HistogramBucket, type LegendEntry, type Series, type StackedSegment, type StatusSeries } from '../../ui/index.ts';
+import { type BarListItem, type ChartTable, type Choice, type ColumnCategory, type ColumnPanel, groupSeriesIntoOther, type HistogramBucket, type LegendEntry, type Series, type StackedSegment, type StatusSeries } from '../../ui/index.ts';
 import { bucketCell, bucketName, bucketPhrase, dayLabel, durationWords, exactCount, GRANULARITY_NAME, intervalWords, measuredUnitWords, measuredWords, percentileBasis, percentWords, plural, sampleWords, shortCount, TOO_FEW, type UnitCounts, unitWords } from './format.ts';
 import { sessionsLeftOutWords } from './filters.ts';
 import { AMOUNT_COLUMNS, amountCells, amountFigure, amountTip, coverageWords, DEFAULT_MEASURE, grouped, medianAmountTip, medianTokensTip, stackedTip, type UsageMeasure, usageView, type UsageView, type Viewed } from './measure.ts';
@@ -84,7 +84,7 @@ const MEASURED_TASKS: BasisWords = { one: 'task with measured runs', many: 'task
 const REFUSALS: BasisWords = { one: 'refusal', many: 'refusals', few: TOO_FEW };
 const FEATURE_BRANCHES: BasisWords = { one: 'feature branch', many: 'feature branches', few: TOO_FEW };
 const WAITING_ITEMS: BasisWords = { one: 'item waiting now', many: 'items waiting now', few: TOO_FEW };
-const ISSUE_CHANGES: BasisWords = { one: 'opening or closing', many: 'openings and closings', few: TOO_FEW };
+const ISSUES_CHANGED: BasisWords = { one: 'issue opened or closed', many: 'issues opened or closed', few: TOO_FEW };
 const MEASURED_ISSUES: BasisWords = { one: 'closed issue with measured runs', many: 'closed issues with measured runs', few: TOO_FEW };
 const PRICED_ISSUES: BasisWords = { one: 'closed issue with priced runs', many: 'closed issues with priced runs', few: TOO_FEW };
 const REVIEWED_THINGS: BasisWords = { one: 'reviewed branch or task', many: 'reviewed branches and tasks', few: TOO_FEW };
@@ -617,9 +617,25 @@ export interface BacklogModel extends ColumnModel {
   open: { label: string; title: string; series: Series[]; categories: ColumnCategory[] };
 }
 
-/** Issues opened stacked against issues closed in each bucket, and the open ones at its end. */
-export function backlogTrend(read: InsightFlow, period: InsightPeriod): BacklogModel {
-  const { buckets, notMeasured } = read.backlog;
+type MilestoneCounts = InsightFlow['backlog']['milestones'][number];
+const NO_MILESTONE_KEY = 'none';
+const milestoneKey = ({ id }: MilestoneCounts) => id ?? NO_MILESTONE_KEY;
+
+/** Each milestone with its name, which says its repo where two share a title. */
+function namedMilestones(milestones: readonly MilestoneCounts[]): Array<MilestoneCounts & { name: string }> {
+  const several = new Set(milestones.map((m) => m.title).filter((title, i, all) => all.indexOf(title) !== i));
+  return milestones.map((m) => ({ ...m, name: m.title === null ? 'No milestone' : several.has(m.title) ? `${m.title} (${m.repo ?? 'project folder'})` : m.title }));
+}
+
+/** The milestones the backlog's issues can be narrowed to, those of no milestone last. */
+export const backlogMilestones = (read: InsightFlow): Choice[] => namedMilestones(read.backlog.milestones).map((m) => ({ value: milestoneKey(m), name: m.name }));
+
+/** Issues opened beside issues closed in each bucket, and the open ones at its end: of the milestone `chosen` names, else of all. */
+export function backlogTrend(read: InsightFlow, period: InsightPeriod, chosen: string | null = null): BacklogModel {
+  const milestone = namedMilestones(read.backlog.milestones).find((m) => milestoneKey(m) === chosen);
+  const { issues, notMeasured } = milestone ?? read.backlog;
+  const buckets = milestone === undefined ? read.backlog.buckets : read.backlog.buckets.map((b, i) => ({ ...b, opened: milestone.opened[i]!, closed: milestone.closed[i]!, open: milestone.open[i]! }));
+  const named = milestone === undefined ? '' : `${milestone.name}: `;
   const held = buckets.filter((b) => b.open !== null);
   const opened = sum(held.map((b) => b.opened!));
   const closed = sum(held.map((b) => b.closed!));
@@ -634,22 +650,22 @@ export function backlogTrend(read: InsightFlow, period: InsightPeriod): BacklogM
     legend: [{ series: series[0]!, value: exactCount(opened) }, { series: series[1]!, value: exactCount(closed) }],
     open: {
       title: `Open at the end of each ${unit}`,
-      label: `${plural(openNow, 'issue')} open at the end of the period.`,
+      label: `${named}${plural(openNow, 'issue')} open at the end of the period.`,
       series: [{ key: 'open', label: 'open', slot: 0 }],
       categories: columns((b) => ({ open: b.open! })),
     },
     empty: opened + closed + openNow === 0,
-    subtitle: `Issues opened and closed ${perWords(unit)}, by when the record marked them closed`,
-    label: `${plural(opened, 'issue')} opened and ${exactCount(closed)} closed ${periodPhrase(period)}.`,
+    subtitle: `Issues opened and closed ${perWords(unit)}, ${milestone === undefined ? 'by when the record marked them closed' : 'by the milestone they hold today'}`,
+    label: `${named}${plural(opened, 'issue')} opened and ${exactCount(closed)} closed ${periodPhrase(period)}.`,
     table: { columns: [GRANULARITY_NAME[unit], 'Opened', 'Closed', 'Open at the end'], rows: buckets.map((b) => [bucketCell(b), b.opened ?? NOT_MEASURED, b.closed ?? NOT_MEASURED, b.open ?? NOT_MEASURED]) },
-    basis: measuredWords(opened + closed, ISSUE_CHANGES, read.minSample),
+    basis: measuredWords(issues, ISSUES_CHANGED, read.minSample),
     note: joined(before > 0 ? `${plural(before, unit)} before the record held issues not measured` : undefined, notMeasured > 0 ? `${plural(notMeasured, 'issue')} recorded as closed already not measured` : undefined),
   };
 }
 
-export type BacklogSplit = 'all' | 'milestone';
+export type BacklogSplit = 'changes' | 'milestone';
 export const BACKLOG_SPLITS: readonly { value: BacklogSplit; label: string }[] = [
-  { value: 'all', label: 'All issues' },
+  { value: 'changes', label: 'Opened and closed' },
   { value: 'milestone', label: 'By milestone' },
 ];
 
@@ -661,19 +677,17 @@ export interface MilestoneBacklogModel extends CardModel {
 export function backlogByMilestone(read: InsightFlow, period: InsightPeriod): MilestoneBacklogModel {
   const { buckets, milestones } = read.backlog;
   const whole = backlogTrend(read, period);
-  const several = new Set(milestones.map((m) => m.title).filter((title, i, all) => all.indexOf(title) !== i));
-  const nameOf = ({ title, repo }: (typeof milestones)[number]) => (title === null ? 'No milestone' : several.has(title) ? `${title} (${repo ?? 'project folder'})` : title);
-  const drawn = milestones.map((milestone) => ({ ...milestone, name: nameOf(milestone), openNow: milestone.open.filter((count) => count !== null).at(-1) ?? 0 }));
-  const seriesOf = ({ id, name, slot }: (typeof drawn)[number]): Series => ({ key: id ?? 'none', label: name, slot });
+  const drawn = namedMilestones(milestones).filter((m) => m.open.some((count) => count !== null && count > 0)).map((milestone) => ({ ...milestone, openNow: milestone.open.filter((count) => count !== null).at(-1) ?? 0 }));
+  const seriesOf = (milestone: (typeof drawn)[number]): Series => ({ key: milestoneKey(milestone), label: milestone.name, slot: milestone.slot });
   return {
     panels: drawn.map((milestone) => ({
-      key: milestone.id ?? 'none',
+      key: milestoneKey(milestone),
       title: `${milestone.name}: ${exactCount(milestone.openNow)} open`,
       label: `${milestone.name}: ${plural(milestone.openNow, 'issue')} open at the end of the period.`,
       series: [seriesOf(milestone)],
       categories: buckets.map((bucket, i) => {
         const open = milestone.open[i]!;
-        return { ...bucketColumn(bucket), ...(open === null ? { values: {}, notMeasured: true } : { values: { [milestone.id ?? 'none']: open } }) };
+        return { ...bucketColumn(bucket), ...(open === null ? { values: {}, notMeasured: true } : { values: { [milestoneKey(milestone)]: open } }) };
       }),
     })),
     legend: drawn.map((milestone) => ({ series: seriesOf(milestone), value: exactCount(milestone.openNow) })),

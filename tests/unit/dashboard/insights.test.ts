@@ -1,7 +1,7 @@
 // The Insights page's numbers (dashboard-charts-design, "Server"): nearest-rank percentiles, the
 // histogram buckets, the period's days and its parser, the filters, and the top tools, computed in one place on the server.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { canStandUnder, dimensionValuesOf, type InsightFilters, NO_FILTERS, bootstrapInterval, byVersion, clearChange, type PromptRun, promptVersionsOf, wilsonInterval, backlogOf, CHANGE_THRESHOLDS, heatStepOf, heatSteps, labelGroupOf, TOP_ISSUES, type WorkIssue, workMixOf, type WorkRun, COMPARE_MEASURES, SUMMARY_MEASURES, burnUpOf, closesPerDayOf, meanValue, roleTokensOf, runHoursOf, totalValue, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, highPercentile, MIN_SAMPLE, modelChangesOf, type ModelRun, modelsMixOf, PERCENTILE_FLOOR, slotsOf, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, summaryOf, timeBuckets, topWithOther, upperFarFence, vendorAndFamilyOf, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
+import { canStandUnder, dimensionValuesOf, type InsightFilters, NO_FILTERS, bootstrapInterval, byVersion, clearChange, type PromptRun, promptVersionsOf, wilsonInterval, backlogOf, issuesChangedIn, CHANGE_THRESHOLDS, heatStepOf, heatSteps, labelGroupOf, TOP_ISSUES, type WorkIssue, workMixOf, type WorkRun, COMPARE_MEASURES, SUMMARY_MEASURES, burnUpOf, closesPerDayOf, meanValue, roleTokensOf, runHoursOf, totalValue, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, highPercentile, MIN_SAMPLE, modelChangesOf, type ModelRun, modelsMixOf, PERCENTILE_FLOOR, slotsOf, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, summaryOf, timeBuckets, topWithOther, upperFarFence, vendorAndFamilyOf, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
 import type { HeldAmount } from "../../../src/dashboard/record/amounts.ts";
 import { unpriced } from "./usage-amounts.ts";
 
@@ -428,6 +428,15 @@ describe("the backlog", () => {
   test("a bucket that ended before the record held an issue is not measured; the one it began in is", () => {
     expect(backlogOf([[{ day: "2026-12-01", state: "open" }]], days, "2026-12-20").map((b) => b.open)).toEqual([null, 1, 1]);
     expect(backlogOf([], days, null).map((b) => b.open)).toEqual([null, null, null]);
+  });
+
+  test("an issue changed several times counts once, and one changed outside the measured buckets not at all", () => {
+    const twice = [{ day: "2026-12-19", state: "open" }, { day: "2026-12-21", state: "closed" }] as const;
+    const before = [{ day: "2026-12-18", state: "open" }] as const;
+    const after = [{ day: "2026-12-22", state: "open" }] as const;
+    expect(issuesChangedIn([twice, before, after], days, "2026-12-01")).toBe(1);
+    expect(issuesChangedIn([[twice[0]]], days, "2026-12-20")).toBe(0);
+    expect(issuesChangedIn([twice], days, null)).toBe(0);
   });
 });
 

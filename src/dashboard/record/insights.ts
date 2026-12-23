@@ -211,6 +211,14 @@ export function backlogOf(timelines: readonly IssueTimeline[], buckets: readonly
   });
 }
 
+/** How many issues were opened or closed at least once over the buckets `backlogOf` measures. */
+export function issuesChangedIn(timelines: readonly IssueTimeline[], buckets: readonly TimeBucket[], heldFrom: string | null): number {
+  const measured = buckets.filter((bucket) => heldFrom !== null && bucket.to >= heldFrom);
+  const from = measured[0]?.from;
+  const to = measured.at(-1)?.to;
+  return from === undefined || to === undefined ? 0 : timelines.filter((timeline) => timeline.some(({ day }) => day >= from && day <= to)).length;
+}
+
 /** One bucket of a burn-up: the issues of the milestone opened by its end, and those of them closed then; null for a bucket that ended before the record held issues. */
 export type BurnUpBucket = TimeBucket & ({ total: number; closed: number } | { total: null; closed: null });
 

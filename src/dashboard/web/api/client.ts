@@ -508,8 +508,8 @@ export interface InsightFlow extends Timed {
   };
   /** What waits now, whatever the period and the filters. */
   waiting: { pullRequests: WaitingGroup<WaitingPullRequest>; tasks: WaitingGroup; branches: WaitingGroup; issues: WaitingGroup; notMeasured: number };
-  /** Issues opened and closed, and open at each bucket's end; null in a bucket before the record held issues. `milestones` are those open at each bucket's end by the milestone they hold today, in a fixed order, the issues of none last with no title. */
-  backlog: { buckets: Array<TimeBucket & { opened: number | null; closed: number | null; open: number | null }>; milestones: Array<{ id: string | null; title: string | null; repo: string | null; slot: number; open: Array<number | null> }>; notMeasured: number };
+  /** Issues opened and closed, and open at each bucket's end; null in a bucket before the record held issues. `issues` were opened or closed at least once in the period. `milestones` hold the same counts by the milestone each issue holds today, in a fixed order, the issues of none last with no title. */
+  backlog: { buckets: Array<TimeBucket & { opened: number | null; closed: number | null; open: number | null }>; milestones: Array<{ id: string | null; title: string | null; repo: string | null; slot: number; opened: Array<number | null>; closed: Array<number | null>; open: Array<number | null>; issues: number; notMeasured: number }>; issues: number; notMeasured: number };
   /** Output tokens per issue closed in the period, and the amount per issue: `notMeasured` issues have runs and none measured, or none priced, `withoutRuns` have none. Each bucket holds both measures of its issues' runs. */
   issueTokens: Omit<Spread, 'buckets'> & {
     buckets: Array<HistogramBucket & { amount: UsageAmount }>;

@@ -22,6 +22,7 @@ import {
   MODEL_FIELDS,
   ModelMenu,
   modelTokensCell,
+  NO_MODEL_CELL,
   pullRequestName,
   RemoteLink,
   repoRead,
@@ -164,7 +165,7 @@ const NOT_APPLICABLE = <span className="sr-only">not applicable to a check run</
 
 const modelCell = (r: Row) => {
   const model = runModelText(r['model'], r['requested_model']);
-  if (model === null) return muted(null);
+  if (model === null) return NO_MODEL_CELL;
   return (
     <span className="block max-w-48 truncate text-fg-muted" title={model}>
       {model}

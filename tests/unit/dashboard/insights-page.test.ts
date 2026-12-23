@@ -25,6 +25,7 @@ const picking = await import(path.join(WEB, "ui", "rangePicking.ts"));
 const filters = { ...(await import(path.join(INSIGHTS, "..", "..", "shared", "filters", "modelFilters.ts"))), ...(await import(path.join(INSIGHTS, "filters.ts"))) };
 const { InsightCard } = await import(path.join(INSIGHTS, "InsightCard.tsx"));
 const compare = await import(path.join(INSIGHTS, "compare.ts"));
+const { seriesLooks } = await import(path.join(INSIGHTS, "..", "..", "ui", "charts", "series.ts"));
 const flowMap = await import(path.join(INSIGHTS, "flow.ts"));
 const summary = await import(path.join(INSIGHTS, "summary.ts"));
 const { SummaryTiles } = await import(path.join(INSIGHTS, "SummaryCards.tsx"));
@@ -1121,7 +1122,7 @@ describe("flow", () => {
     ...byDay,
     leadTime: { branches: { rows: [], more: 0 }, count: 0, lead: { medianMs: null, measured: 0, interval: null }, merge: { medianMs: null, measured: 0, interval: null }, notMeasured: 0, mergeNotRecorded: 0 },
     waiting: { pullRequests: nothing, tasks: nothing, branches: nothing, issues: nothing, notMeasured: 0 },
-    backlog: { buckets: [], milestones: [], notMeasured: 0 },
+    backlog: { buckets: [], milestones: [], issues: 0, notMeasured: 0 },
     issueTokens: issueTokensOf({}),
     statusToday: { held: true, statuses: [] },
     burnUp: { milestones: [], chosen: null, buckets: [], notMeasured: 0 },
@@ -1183,28 +1184,57 @@ describe("flow", () => {
 
   test("a bucket before the record held issues is not measured, never drawn as zero", () => {
     const buckets = [{ ...day("2026-12-19"), opened: null, closed: null, open: null }, { ...day("2026-12-20"), opened: 3, closed: 1, open: 2 }, { ...day("2026-12-21"), opened: 0, closed: 0, open: 2 }];
-    const m: Column & Card & { open: Column } = map.backlogTrend(read({ backlog: { buckets, milestones: [], notMeasured: 1 } }), { preset: "7" });
+    const m: Column & Card & { open: Column } = map.backlogTrend(read({ backlog: { buckets, milestones: [], issues: 3, notMeasured: 1 } }), { preset: "7" });
     expect(m.categories.map((c) => [c.notMeasured ?? false, c.values])).toEqual([[true, {}], [false, { opened: 3, closed: 1 }], [false, { opened: 0, closed: 0 }]]);
     expect(m.open.categories.map((c) => c.values)).toEqual([{}, { open: 2 }, { open: 2 }]);
     expect(m.table.rows[0]).toEqual(["2026-12-19", "not measured", "not measured", "not measured"]);
-    expect(m.basis).toBe("4 openings and closings, too few to compare");
+    expect(m.basis).toBe("3 issues opened or closed, too few to compare");
     expect(m.note).toBe("1 day before the record held issues not measured; 1 issue recorded as closed already not measured");
   });
 
-  test("the backlog splits by milestone: a titled panel and a legend entry each, in the read's order, each with a pattern of its own", () => {
-    const buckets = [{ ...day("2026-12-19"), opened: null, closed: null, open: null }, { ...day("2026-12-20"), opened: 3, closed: 0, open: 6 }];
+  test("the backlog narrows to one milestone or to the issues of none, each with its own counts and issues", () => {
+    const buckets = [{ ...day("2026-12-19"), opened: null, closed: null, open: null }, { ...day("2026-12-20"), opened: 3, closed: 1, open: 2 }];
     const milestones = [
-      { id: "m1", title: "v1", repo: "shop", slot: 0, open: [null, 1] },
-      { id: "m3", title: "v2", repo: "shop", slot: 2, open: [null, 3] },
-      { id: "m4", title: "v2", repo: null, slot: 3, open: [null, 0] },
-      { id: null, title: null, repo: null, slot: 4, open: [null, 2] },
+      { id: "m1", title: "v1", repo: "shop", slot: 0, opened: [null, 1], closed: [null, 1], open: [null, 0], issues: 1, notMeasured: 0 },
+      { id: "m2", title: "v1", repo: null, slot: 1, opened: [null, 1], closed: [null, 0], open: [null, 1], issues: 1, notMeasured: 0 },
+      { id: null, title: null, repo: null, slot: 2, opened: [null, 1], closed: [null, 0], open: [null, 1], issues: 1, notMeasured: 2 },
     ];
-    const m = map.backlogByMilestone(read({ backlog: { buckets, milestones, notMeasured: 0 } }), { preset: "7" });
+    const held = read({ backlog: { buckets, milestones, issues: 3, notMeasured: 2 } });
+    expect(map.backlogMilestones(held)).toEqual([{ value: "m1", name: "v1 (shop)" }, { value: "m2", name: "v1 (project folder)" }, { value: "none", name: "No milestone" }]);
+    const one: Column & Card = map.backlogTrend(held, { preset: "7" }, "m1");
+    expect(one.categories.map((c) => c.values)).toEqual([{}, { opened: 1, closed: 1 }]);
+    expect(one.table.rows).toEqual([["2026-12-19", "not measured", "not measured", "not measured"], ["2026-12-20", 1, 1, 0]]);
+    expect(one).toMatchObject({ label: "v1 (shop): 1 issue opened and 1 closed in the last 7 days.", basis: "1 issue opened or closed, too few to compare" });
+    expect(one.note).not.toContain("recorded as closed already");
+    const none: Column & Card = map.backlogTrend(held, { preset: "7" }, "none");
+    expect(none.label).toBe("No milestone: 1 issue opened and 0 closed in the last 7 days.");
+    expect(none.note).toContain("2 issues recorded as closed already not measured");
+    expect(map.backlogTrend(held, { preset: "7" }, null).basis).toBe("3 issues opened or closed, too few to compare");
+  });
+
+  test("the backlog draws opened beside closed, told apart by a word and a pattern as well as colour", () => {
+    const m: Column & Card = map.backlogTrend(read({ backlog: { buckets: [{ ...day("2026-12-20"), opened: 3, closed: 1, open: 2 }], milestones: [], issues: 3, notMeasured: 0 } }), { preset: "7" });
+    const looks = seriesLooks(m.series);
+    expect(seriesLooks(m.legend!.map((entry) => entry.series)).map((look: { label: string }) => look.label)).toEqual(["opened", "closed"]);
+    expect(looks.map((look: { label: string; pattern: string }) => [look.label, look.pattern])).toEqual([["opened", "solid"], ["closed", "hatch"]]);
+  });
+
+  test("the backlog splits by milestone: a titled panel and a legend entry each, in the read's order, each with a pattern of its own", () => {
+    const buckets = [{ ...day("2026-12-19"), opened: null, closed: null, open: null }, { ...day("2026-12-20"), opened: 3, closed: 0, open: 7 }];
+    const changes = { opened: [null, 1], closed: [null, 1], issues: 1, notMeasured: 0 };
+    const milestones = [
+      { id: "m1", title: "v1", repo: "shop", slot: 0, open: [null, 1], ...changes },
+      { id: "m3", title: "v2", repo: "shop", slot: 2, open: [null, 3], ...changes },
+      { id: "m4", title: "v2", repo: null, slot: 3, open: [null, 1], ...changes },
+      { id: null, title: null, repo: null, slot: 5, open: [null, 2], ...changes },
+      { id: "m5", title: "never open at a day's end", repo: "shop", slot: 4, open: [null, 0], ...changes },
+    ];
+    const m = map.backlogByMilestone(read({ backlog: { buckets, milestones, issues: 4, notMeasured: 0 } }), { preset: "7" });
     const names = ["v1", "v2 (shop)", "v2 (project folder)", "No milestone"];
-    expect(m.legend!.map((entry: { series: { label: string; slot: number }; value: string }) => [entry.series.label, entry.series.slot, entry.value])).toEqual([[names[0], 0, "1"], [names[1], 2, "3"], [names[2], 3, "0"], [names[3], 4, "2"]]);
-    expect(m.panels.map((panel: { title: string }) => panel.title)).toEqual(["v1: 1 open", "v2 (shop): 3 open", "v2 (project folder): 0 open", "No milestone: 2 open"]);
+    expect(m.legend!.map((entry: { series: { label: string; slot: number }; value: string }) => [entry.series.label, entry.series.slot, entry.value])).toEqual([[names[0], 0, "1"], [names[1], 2, "3"], [names[2], 3, "1"], [names[3], 5, "2"]]);
+    expect(m.panels.map((panel: { title: string }) => panel.title)).toEqual(["v1: 1 open", "v2 (shop): 3 open", "v2 (project folder): 1 open", "No milestone: 2 open"]);
     expect(m.panels[0]!.categories.map((c: { notMeasured?: boolean; values: object }) => [c.notMeasured ?? false, c.values])).toEqual([[true, {}], [false, { m1: 1 }]]);
-    expect(m.table).toMatchObject({ columns: ["Day", ...names], rows: [["2026-12-19", ...names.map(() => "not measured")], ["2026-12-20", 1, 3, 0, 2]] });
+    expect(m.table).toMatchObject({ columns: ["Day", ...names], rows: [["2026-12-19", ...names.map(() => "not measured")], ["2026-12-20", 1, 3, 1, 2]] });
     expect(map.backlogByMilestone(read({}), { preset: "7" }).empty).toBe(true);
   });
 

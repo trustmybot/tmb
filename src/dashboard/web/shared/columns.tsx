@@ -110,7 +110,17 @@ export function runModelText(model: unknown, requested: unknown): string | null 
   return ran !== null && asked !== null ? `${ran} (${asked})` : (ran ?? asked);
 }
 
-export const runModelCell = (r: Row) => runModelText(r['model'], r['requested_model']) ?? MUTED_DASH;
+const MODEL_NOT_RECORDED = 'The model was not recorded for this run';
+
+/** The empty Model cell of an agent run, which had a model the record does not hold. */
+export const NO_MODEL_CELL = (
+  <span className="text-fg-muted" title={MODEL_NOT_RECORDED}>
+    <span aria-hidden="true">—</span>
+    <span className="sr-only">{MODEL_NOT_RECORDED}</span>
+  </span>
+);
+
+export const runModelCell = (r: Row) => runModelText(r['model'], r['requested_model']) ?? NO_MODEL_CELL;
 
 export const runDurationCell = (r: Row) => {
   const started = Date.parse(String(r['started_at'] ?? ''));

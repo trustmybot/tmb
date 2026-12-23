@@ -28,4 +28,18 @@ describe("a run row's Model column", () => {
     for (const model of [null, undefined, ""]) expect(cell({ model, requested_model: "sonnet" })).toBe("asked: sonnet");
     for (const asked of [null, undefined, ""]) expect(renderToStaticMarkup(cell({ model: null, requested_model: asked }) as ReactElement)).toContain("—");
   });
+
+  test("an empty cell says in a tooltip, and to a screen reader, that the model was not recorded, in the run list too; a check's does not", async () => {
+    const words = "The model was not recorded for this run";
+    const { RUN_LIST_COLUMNS } = (await import(path.join(path.dirname(COLUMNS), "..", "views", "runs", "RunsView.tsx"))) as { RUN_LIST_COLUMNS: Array<{ key: string; cell: Cell }> };
+    const listCell = RUN_LIST_COLUMNS.find((column) => column.key === "model")!.cell;
+    const markup = (cell: Cell, row: Record<string, unknown>) => renderToStaticMarkup(cell(row) as ReactElement);
+    for (const drawn of [markup(await runModelCell(), { model: null }), markup(listCell, { kind: "run", model: null })]) {
+      expect(drawn).toContain(`title="${words}"`);
+      expect(drawn).toContain(`<span class="sr-only">${words}</span>`);
+    }
+    expect(markup(listCell, { kind: "check", model: null })).not.toContain(words);
+    expect(listCell({ kind: "remote_check" })).toBeNull();
+    expect(markup(listCell, { kind: "run", model: "claude-sonnet-5-5" })).not.toContain(words);
+  });
 });

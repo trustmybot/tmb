@@ -71,6 +71,7 @@ import {
   type InsightScope,
   isPriced,
   isSetupFailure,
+  issuesChangedIn,
   type IssueTimeline,
   labelGroupOf,
   listed,
@@ -667,9 +668,9 @@ export type WaitingOnHuman = { pullRequests: WaitingGroup<WaitingPullRequest>; t
 type ClosedIssue = { id: string; day: string; runs: number; notMeasured: number; outputTokens: number; amounts: HeldAmount[] };
 const tokensMeasured = (issue: ClosedIssue) => issue.runs > issue.notMeasured;
 
-export type Backlog = { buckets: BacklogBucket[]; milestones: MilestoneBacklog[]; notMeasured: number };
-/** The issues a milestone holds today that were open at the end of each bucket, null in one before the record held issues; `id` and `title` are null for the issues of no milestone. `slot` is the milestone's place among all, in the order the record first held them. */
-export type MilestoneBacklog = { id: string | null; title: string | null; repo: string | null; slot: number; open: Array<number | null> };
+export type Backlog = { buckets: BacklogBucket[]; milestones: MilestoneBacklog[]; issues: number; notMeasured: number };
+/** The issues a milestone holds today: how many were opened and closed in each bucket and open at its end, null in one before the record held issues; `id` and `title` are null for the issues of no milestone. `slot` is the milestone's place among all, in the order the record first held them. */
+export type MilestoneBacklog = { id: string | null; title: string | null; repo: string | null; slot: number; opened: Array<number | null>; closed: Array<number | null>; open: Array<number | null>; issues: number; notMeasured: number };
 /** Output tokens of the runs of each issue closed in the period; `notMeasured` issues have runs and none measured, `withoutRuns` have none, and `runsNotMeasured` runs are missing from the issues counted. */
 export type IssueTokens = Omit<Spread, "buckets"> & { buckets: Array<HistogramBucket & { amount: UsageAmount }>; withoutRuns: number; runsNotMeasured: number; amount: IssueAmounts };
 /** The amount of the priced runs of each closed issue; `notMeasured` issues have runs and none priced, and `runsNotPriced` runs are missing from the issues counted. A bucket's `outputTokens` are those its issues' runs wrote. */
@@ -1990,7 +1991,7 @@ export class RecordQueries {
       minSample: MIN_SAMPLE,
       leadTime: this.leadTimes(window, scope.repo),
       waiting: this.waitingOnHuman(projectDir, scope.repo),
-      backlog: { buckets: backlogOf([...timelines.byIssue.values()], window.buckets, timelines.heldFrom), milestones: this.milestoneBacklogs(window, scope.repo, timelines), notMeasured: timelines.notMeasured },
+      backlog: { buckets: backlogOf([...timelines.byIssue.values()], window.buckets, timelines.heldFrom), milestones: this.milestoneBacklogs(window, scope.repo, timelines), issues: issuesChangedIn([...timelines.byIssue.values()], window.buckets, timelines.heldFrom), notMeasured: timelines.notMeasured },
       issueTokens: this.issueTokens(window, timelines.byIssue),
       statusToday: this.statusToday(scope.repo),
       burnUp: this.burnUp(window, scope.repo, timelines, milestone),
@@ -2003,11 +2004,22 @@ export class RecordQueries {
     const milestones = this.milestones().sort((a, b) => a.id.localeCompare(b.id));
     const shown = new Set(this.milestones(repo).map((m) => m.id));
     const members = Map.groupBy(this.allIn(repo, "SELECT i.id, i.milestone_id FROM issues i", ISSUE_IN_REPO, [], ""), (issue) => (shown.has(String(issue.milestone_id)) ? String(issue.milestone_id) : null));
-    const openOf = (id: string | null) => backlogOf((members.get(id) ?? []).flatMap((issue) => [timelines.byIssue.get(String(issue.id)) ?? []]), window.buckets, timelines.heldFrom).map((bucket) => bucket.open);
+    const countsOf = (id: string | null) => {
+      const held = members.get(id) ?? [];
+      const measured = held.map((issue) => timelines.byIssue.get(String(issue.id))).filter((timeline) => timeline !== undefined);
+      const buckets = backlogOf(measured, window.buckets, timelines.heldFrom);
+      return {
+        opened: buckets.map((bucket) => bucket.opened),
+        closed: buckets.map((bucket) => bucket.closed),
+        open: buckets.map((bucket) => bucket.open),
+        issues: issuesChangedIn(measured, window.buckets, timelines.heldFrom),
+        notMeasured: held.length - measured.length,
+      };
+    };
     return [...milestones.map(({ id, title, repo: held }, slot) => ({ id, title, repo: held, slot })), { id: null, title: null, repo: null, slot: milestones.length }]
       .filter(({ id }) => members.has(id))
-      .map((milestone) => ({ ...milestone, open: openOf(milestone.id) }))
-      .filter(({ open }) => open.some((count) => count !== null && count > 0));
+      .map((milestone) => ({ ...milestone, ...countsOf(milestone.id) }))
+      .filter(({ issues, open }) => issues > 0 || open.some((count) => count !== null && count > 0));
   }
 
   /** The issues as they stand now, whatever the period and the filters. A record from before issues had a status says only which are open. */

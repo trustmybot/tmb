@@ -215,6 +215,41 @@ describe("the flow read", () => {
     expect(lint.map((m) => [m.title, m.slot])).toEqual([["Lint first", backlog.milestones.find((m) => m.title === "Lint first")!.slot]]);
   });
 
+  test("opened and closed are counted by week, milestone, repo, period and time zone", () => {
+    const folder = path.join(scratch, "weeks");
+    gitRepo(folder, { "README.md": "weeks\n" });
+    const opened = openProjectStore(folder, { create: true });
+    if (!opened.ok) throw opened.error;
+    const { store } = opened;
+    writeSetting(store, HUMAN, "repos", { shop: { base_branch: "main" }, lint: { base_branch: "main" } });
+    const repos = { shop: store.registerRepo(HUMAN, "shop"), lint: store.registerRepo(HUMAN, "lint") };
+    const seed = (openedAt: string, closedAt: string | null, repo: keyof typeof repos, milestone?: string, stateReason?: string) => {
+      const id = store.backdated(openedAt, () => store.createIssue(PLANNER, { title: "Work", repoId: repos[repo], ...(milestone === undefined ? {} : { milestone }) }));
+      if (closedAt !== null) store.backdated(closedAt, () => store.updateIssue(HUMAN, id, { state: "closed", ...(stateReason === undefined ? {} : { stateReason }) }));
+    };
+    // The weeks run from Monday, Nov 2, 9 and 16.
+    seed("2026-11-02T12:00:00.000Z", "2026-11-10T12:00:00.000Z", "shop", "Beta");
+    seed("2026-11-03T12:00:00.000Z", "2026-11-04T12:00:00.000Z", "shop", "Alpha", "not_planned");
+    seed("2026-11-08T12:00:00.000Z", null, "shop");
+    seed("2026-11-10T12:00:00.000Z", "2026-11-15T23:30:00.000Z", "lint", "Lint first");
+    seed("2026-11-17T12:00:00.000Z", null, "shop", "Beta");
+    store.close();
+    const db = new Database(path.join(folder, ".tmb", "trajectory.db"), { readonly: true });
+    const backlog = (repo?: string, tzOffset = 0, from = "2026-11-02") => {
+      const read = new RecordQueries(db).insightFlow(folder, { period: { from, to: "2026-11-22" }, granularity: "week", filters: { role: [], vendor: [], family: [], model: [], effort: [] }, tzOffset, ...(repo === undefined ? {} : { repo }) }).backlog;
+      return { weeks: read.buckets.map((b) => [b.from, b.opened, b.closed]), openAtEnd: read.buckets.at(-1)!.open, issues: read.issues, milestones: Object.fromEntries(read.milestones.map((m) => [m.title ?? "none", { opened: m.opened, closed: m.closed, open: m.open.at(-1), issues: m.issues }])) };
+    };
+    const beta = { opened: [1, 0, 1], closed: [0, 1, 0], open: 1, issues: 2 };
+    const alpha = { opened: [1, 0, 0], closed: [1, 0, 0], open: 0, issues: 1 };
+    const none = { opened: [1, 0, 0], closed: [0, 0, 0], open: 1, issues: 1 };
+    const lint = { opened: [0, 1, 0], closed: [0, 1, 0], open: 0, issues: 1 };
+    expect(backlog()).toEqual({ weeks: [["2026-11-02", 3, 1], ["2026-11-09", 1, 2], ["2026-11-16", 1, 0]], openAtEnd: 2, issues: 5, milestones: { Beta: beta, Alpha: alpha, "Lint first": lint, none } });
+    expect(backlog("shop")).toEqual({ weeks: [["2026-11-02", 3, 1], ["2026-11-09", 0, 1], ["2026-11-16", 1, 0]], openAtEnd: 2, issues: 4, milestones: { Beta: beta, Alpha: alpha, none } });
+    expect(backlog(undefined, 60).weeks).toEqual([["2026-11-02", 3, 1], ["2026-11-09", 1, 1], ["2026-11-16", 1, 1]]);
+    expect(backlog(undefined, 0, "2026-11-16")).toMatchObject({ weeks: [["2026-11-16", 1, 0]], openAtEnd: 2, issues: 1 });
+    db.close();
+  });
+
   test("tokens per closed issue sum its tasks' runs; an issue with none measured is counted apart, never zero", async () => {
     expect((await flow()).issueTokens).toMatchObject({ count: 3, p50: 250, max: 5000, notMeasured: 1, withoutRuns: 1, runsNotMeasured: 1 });
     expect((await flow("days=7&role=reviewer")).issueTokens).toMatchObject({ count: 1, p50: 50, notMeasured: 0, withoutRuns: 4 });
@@ -297,7 +332,7 @@ describe("the page", () => {
       "This card shows the present",
       "Issues marked for triage: 2",
       "On 6 items waiting now, too few to compare",
-      "On 11 openings and closings",
+      "On 6 issues opened or closed, too few to compare",
       "Open at the end of each day",
     ]) {
       expect(text).toContain(words);
@@ -310,6 +345,20 @@ describe("the page", () => {
     const [page] = render([{ hash: "#/insights/flow?days=7", press: [`${CARD} [role="radio"]:nth-of-type(2)`], texts: ["Beta: 1 open"], selectors: [CARD, `${CARD} [data-column-panel]`] }]);
     expect(page!.found[`${CARD} [data-column-panel]`]).toHaveLength(4);
     for (const words of ["Beta: 1 open", "Alpha: 0 open", "Lint first: 1 open", "No milestone: 1 open"]) expect(page!.found[CARD]![0]).toContain(words);
+  });
+
+  test("the backlog's Milestone menu narrows its charts to one milestone or to the issues of none", () => {
+    const CARD = '[data-insights-card="backlog"]';
+    const pick = (nth: number) => [`${CARD} [data-choice-menu="Milestone"] > button`, `${CARD} [role="menuitemradio"]:nth-of-type(${nth})`];
+    const [all, beta, none] = render([
+      { hash: "#/insights/flow?days=7", texts: ["Backlog trend", "On 6 issues opened or closed"], selectors: [`${CARD} [role="menuitemradio"]`, `${CARD} [aria-label="Legend"] li`, `${CARD} [data-swatch]`] },
+      { hash: "#/insights/flow?days=7", press: pick(2), texts: ["On 4 issues opened or closed"] },
+      { hash: "#/insights/flow?days=7", press: pick(5), texts: ["On 0 issues opened or closed"] },
+    ]);
+    expect(all!.found[`${CARD} [role="menuitemradio"]`]).toEqual(["All milestones", "Beta", "Lint first", "Alpha", "No milestone"]);
+    expect(all!.found[`${CARD} [aria-label="Legend"] li`]).toEqual(["opened6", "closed5"]);
+    expect(beta!.labels).toContain("Beta: 4 issues opened and 4 closed in the last 7 days.");
+    expect(none!.labels).toContain("No milestone: 1 issue open at the end of the period.");
   });
 
   test("the new charts say their finding, and a milestone in the address is the one drawn and picked", async () => {
