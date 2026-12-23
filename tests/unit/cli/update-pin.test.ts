@@ -6,26 +6,25 @@ import { spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
 import { CommandLine } from "../../../src/cli/dispatch/command-line.ts";
 import type { CommandTable } from "../../../src/cli/dispatch/registry.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import { Updater } from "../../../src/cli/updates/updater.ts";
-import { type Actor, openProjectStore, versionLine } from "../../../src/engine/index.ts";
+import type { Actor } from "../../../src/engine/index.ts";
+import { openRecord } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 let scratch: string;
-let alive: ReturnType<typeof spawn> | undefined;
+const alive: ReturnType<typeof spawn>[] = [];
 
 beforeEach(() => {
   scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-pin-")));
 });
 
 afterEach(() => {
-  alive?.kill();
-  alive = undefined;
+  for (const child of alive.splice(0)) child.kill();
   rmSync(scratch, { recursive: true, force: true });
 });
 
@@ -38,10 +37,14 @@ function updater(version: string, schema?: number): Updater {
   return new Updater({ version, target, stateDir: path.join(scratch, "state"), releasesUrl: "http://127.0.0.1:9", releasesApi: "http://127.0.0.1:9", enabled: true });
 }
 
-/** A process that stays alive, standing in for a session's tool server. */
+/**
+ * A process that stays alive, standing in for a session's tool server. It ends when its input
+ * closes, so it outlives no test process, also one killed before afterEach ran.
+ */
 function liveProcess(): number {
-  alive = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore" });
-  return alive.pid!;
+  const child = spawn(process.execPath, ["-e", "process.stdin.on('end', () => process.exit()).resume()"], { stdio: ["pipe", "ignore", "ignore"] });
+  alive.push(child);
+  return child.pid!;
 }
 
 const HUMAN: Actor = { kind: "human" };
@@ -49,13 +52,12 @@ const HUMAN: Actor = { kind: "human" };
 /** Opens a task in the project's record, making the record, with a live run of the host session "busy" on it. */
 function openTask(project: string): void {
   mkdirSync(project, { recursive: true });
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw opened.error;
-  const issueId = opened.store.createIssue(HUMAN, { title: "Work in progress" });
-  const taskId = opened.store.appendTask(HUMAN, { issueId, title: "A task in the middle", state: "in_progress" });
-  const session = opened.store.openSession({ host: "claude-code", hostSessionId: "busy", role: "worker" });
-  opened.store.appendRun({ kind: "agent", role: "worker", host: "claude-code", session }, { role: "worker", taskId });
-  opened.store.close();
+  const record = openRecord({}, project);
+  const issueId = record.store.createIssue(HUMAN, { title: "Work in progress" });
+  const taskId = record.store.appendTask(HUMAN, { issueId, title: "A task in the middle", state: "in_progress" });
+  const session = record.store.openSession({ host: "claude-code", hostSessionId: "busy", role: "worker" });
+  record.store.appendRun({ kind: "agent", role: "worker", host: "claude-code", session }, { role: "worker", taskId });
+  record.close();
 }
 
 describe("a running session on an old build (trustmybot/tmb#159)", () => {
@@ -151,14 +153,7 @@ describe("tmb --version in a project with a session on an old build", () => {
     chmodSync(kept, 0o755);
     const table = { get: () => undefined, help: {} } as unknown as CommandTable;
     expect(await new CommandLine(runtime, table).run(["--version"])).toBe(0);
-    expect(printed).toBe(`${versionLine({ name: "tmb-dev", channel: "dev" })}\n`);
-  });
-});
-
-describe("the session's title (trustmybot/tmb#159)", () => {
-  test("Claude Code passes the title the Human gave the session at its start", () => {
-    expect(claudeCode.sessionTitle!(JSON.stringify({ session_id: "x", session_title: "  release prep " }))).toBe("release prep");
-    expect(claudeCode.sessionTitle!(JSON.stringify({ session_id: "x" }))).toBeNull();
-    expect(claudeCode.sessionTitle!("not json")).toBeNull();
+    expect(runtime.program()).toEqual({ name: "tmb-dev", channel: "dev" });
+    expect(printed).toBe(`${runtime.versionLine()}\n`);
   });
 });

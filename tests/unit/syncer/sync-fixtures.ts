@@ -28,6 +28,9 @@ export const emptySyncRow = (remote: string, list: string): SyncRow => ({ remote
 /** Stores a setting of this test's record as the Human does. */
 export const set: TestRecord["set"] = (name, value) => record.set(name, value);
 
+/** The record's database file. */
+export const recordFile = (): string => record.path;
+
 export const eventCount = (): number => withStore((store) => store.recentEventKinds(10_000).length);
 
 /** A recording: what gh printed, an answer as the transport gives it, or one made from the request. */

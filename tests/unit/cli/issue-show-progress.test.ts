@@ -1,33 +1,26 @@
 // `tmb issue show` prints the issue's delivery and its outcomes as two blocks, then its next action
 // (IP-4, IP-14): a finished task count never reads as acceptance.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { OPERATIONS, openProjectStore, type Store } from "../../../src/engine/index.ts";
+import type { Store } from "../../../src/engine/index.ts";
 import { IssueCommand } from "../../../src/cli/commands/issue.ts";
+import { git } from "../../lib/git.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const HUMAN = { kind: "human" } as const;
+let record: TestRecord;
 let dir: string;
 let store: Store;
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "tmb-issue-show-"));
-  const ran = spawnSync("git", ["init", "-q"], { cwd: dir, encoding: "utf8" });
-  if (ran.status !== 0) throw new Error(ran.stderr);
-  const opened = openProjectStore(dir, { create: true });
-  if (!opened.ok) throw opened.error;
-  store = opened.store;
+  record = openRecord();
+  ({ dir, store } = record);
+  git(dir, "init", "-q");
 });
 
-afterEach(() => {
-  store.close();
-  rmSync(dir, { recursive: true, force: true });
-});
+afterEach(() => record.close());
 
 async function show(id: string): Promise<string> {
   const out: string[] = [];
@@ -37,7 +30,7 @@ async function show(id: string): Promise<string> {
   return out.join("\n");
 }
 
-const create = (body: string): string => OPERATIONS.issue_create.run(store, HUMAN, { title: "Show me", body }).id;
+const create = (body: string): string => store.createIssue(HUMAN, { title: "Show me", body });
 
 function mergeTaskOn(issueId: string): void {
   const id = store.appendTask(HUMAN, { issueId, title: "t", state: "in_progress", featureId: null });
@@ -83,13 +76,13 @@ describe("tmb issue show", () => {
   });
 
   test("prints each parent's title and the first line of each of its decisions, oldest first", async () => {
-    const parent = OPERATIONS.issue_create.run(store, HUMAN, { title: "Reports", body: "Constraint: reports never leave the tenant." }).id;
-    const goal = OPERATIONS.issue_create.run(store, HUMAN, { title: "Grow", body: "" }).id;
+    const parent = store.createIssue(HUMAN, { title: "Reports", body: "Constraint: reports never leave the tenant." });
+    const goal = store.createIssue(HUMAN, { title: "Grow", body: "" });
     const child = create("Child body.");
     store.linkIssues(child, "parent", parent, HUMAN);
     store.linkIssues(parent, "parent", goal, HUMAN);
-    OPERATIONS.issue_note.run(store, HUMAN, { issue_id: parent, kind: "decision", body: "No uploads\nbecause of the tenant rule" });
-    OPERATIONS.issue_note.run(store, HUMAN, { issue_id: parent, kind: "decision", body: "CSV export" });
+    store.appendComment(HUMAN, { issueId: parent, kind: "decision", body: "No uploads\nbecause of the tenant rule" });
+    store.appendComment(HUMAN, { issueId: parent, kind: "decision", body: "CSV export" });
     const text = await show(child);
     expect(text).toContain(
       [

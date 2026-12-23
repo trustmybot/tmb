@@ -24,6 +24,10 @@ describe("humanOnlyStep", () => {
     }
   });
 
+  test("tmb uninstall is the Human's own step, tmb.uninstall", () => {
+    expect(humanOnlyStep(["uninstall"])).toMatchObject({ permission: "tmb.uninstall", command: "tmb uninstall" });
+  });
+
   test("no `tmb issue` command is the Human's step", () => {
     for (const args of [["issue", "list"], ["issue", "show", "X"], ["issue", "publish", "X"], ["issue"]]) expect(humanOnlyStep(args)).toBeNull();
   });

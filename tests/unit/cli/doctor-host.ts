@@ -13,9 +13,10 @@ export type TestHost = HostAdapter & {
 
 const HOME = ".test-host";
 
-export function testHost(id = "claude-code", name = "Claude Code"): TestHost {
+/** With `sharedEntry`, a folder outside every project, the host keeps one wiring there for all of them, as Codex does. */
+export function testHost(id = "claude-code", name = "Claude Code", sharedEntry?: string): TestHost {
   const home = (dir: string) => path.join(dir, HOME, id);
-  const wiring = (dir: string) => path.join(home(dir), "wiring.json");
+  const wiring = (dir: string) => path.join(sharedEntry ?? home(dir), "wiring.json");
   const roleFile = (dir: string) => path.join(home(dir), "agents", "worker.md");
   const skillsDir = (dir: string) => path.join(home(dir), "skills");
   const wiredCommand = (dir: string): string[] | null => (existsSync(wiring(dir)) ? (JSON.parse(readFileSync(wiring(dir), "utf8")) as string[]) : null);
@@ -31,6 +32,7 @@ export function testHost(id = "claude-code", name = "Claude Code"): TestHost {
     detect: () => ({ installed: true }),
     setup(projectDir, command) {
       mkdirSync(path.dirname(roleFile(projectDir)), { recursive: true });
+      mkdirSync(path.dirname(wiring(projectDir)), { recursive: true });
       writeFileSync(wiring(projectDir), JSON.stringify(command));
       writeFileSync(roleFile(projectDir), "worker\n");
       return [`wired ${name}`];
@@ -40,6 +42,7 @@ export function testHost(id = "claude-code", name = "Claude Code"): TestHost {
       return [];
     },
     wiredCommand,
+    ...(sharedEntry === undefined ? {} : { sharesWiring: () => true }),
     wiringGaps(projectDir, command) {
       const gaps = JSON.stringify(wiredCommand(projectDir)) === JSON.stringify(command) ? [] : [`${name} does not run this tmb`];
       return existsSync(roleFile(projectDir)) ? gaps : [...gaps, "the worker role file is missing"];

@@ -71,6 +71,17 @@ describe("when the syncer runs", () => {
     expect(withStore((store) => store.listIssues().length)).toBe(2);
   });
 
+  test("a short-lived process's poll whose ask throws keeps the failure on each list's row, never synced and unclaimed, and throws nothing", async () => {
+    const failing: Ask = async () => {
+      throw new Error("the remote answered nonsense");
+    };
+    const sync = await syncBriefly(dir, 5_000, { askFor: () => failing });
+    expect(sync.ended()).toBe(true);
+    const rows = withStore((store) => store.mirror.syncRows(REMOTE));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) expect(row).toMatchObject({ lastError: "failed: the remote answered nonsense", syncedAt: null, claimedBy: null });
+  });
+
   test("giving up a poll leaves another poll's claim alone", async () => {
     withStore((store) => store.mirror.claim(REMOTE, ["issues"], "other@host", new Date(Date.now() + 60_000).toISOString(), new Date().toISOString(), false));
     const asked = recordedAsk(everyList());

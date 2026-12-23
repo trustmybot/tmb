@@ -4,16 +4,13 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { adapter as codex } from "../../../src/adapters/codex/index.ts";
 import { type Detach, UninstallCommand, removeProgram, uninstallPlan, uninstallPlanLines, windowsDeferredDelete } from "../../../src/cli/commands/uninstall.ts";
 import { HumanGate } from "../../../src/cli/dispatch/human-gate.ts";
 import { isStateFolderEntry, STATE_FOLDER_ENTRIES, Updater } from "../../../src/cli/updates/index.ts";
-import { setExplanationStyle } from "../../../src/engine/explain/style.ts";
-import { keepLastError } from "../../../src/engine/feedback/last-error.ts";
-import { setFeedback } from "../../../src/engine/feedback/setting.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
-import { humanOnlyStep } from "../../../src/engine/gates/human-only.ts";
 import { isolateCodexHome } from "../../lib/codex-home.ts";
+import { setUpRealHost } from "../../lib/real-host.ts";
+import { writeEngineState } from "../../lib/state-writers.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -82,10 +79,6 @@ function refusal(runtime: Runtime): string {
 }
 
 describe("tmb uninstall", () => {
-  test("is the Human's own step, tmb.uninstall", () => {
-    expect(humanOnlyStep(["uninstall"])).toMatchObject({ permission: "tmb.uninstall", command: "tmb uninstall" });
-  });
-
   test("after a typed yes on a terminal it deletes the program, the state folder and its kept builds, and nothing else", async () => {
     const { runtime, asked } = runtimeFor();
     expect(await uninstall(runtime)).toBe(0);
@@ -123,7 +116,7 @@ describe("tmb uninstall", () => {
     writeFileSync(path.join(home, "config.toml"), 'model = "o3"\n');
     const project = path.join(root, "shared-project");
     mkdirSync(project);
-    codex.setup(project, [command]);
+    setUpRealHost("codex", project, [command]);
     return ["config.toml", "hooks.json", "tmb-projects.json"].map((name) => path.join(home, name));
   }
 
@@ -247,9 +240,7 @@ describe("only tmb's own state folder is deleted", () => {
   test("tmb's writers put into a state folder only entries in STATE_FOLDER_ENTRIES", () => {
     const state = path.join(root, "written");
     new Updater({ version: "1.2.3", target: null, stateDir: state, releasesUrl: "http://127.0.0.1:9", releasesApi: "http://127.0.0.1:9", enabled: true }).startSession(root, 4242);
-    keepLastError(state, { at: new Date().toISOString(), command: "doctor", message: "boom", stack: null });
-    setFeedback(state, "stable", "off");
-    setExplanationStyle(state, "adaptive");
+    writeEngineState(state);
     const written = readdirSync(state).sort();
     expect(written).toEqual(["explanation.json", "feedback", "feedback.json", "projects", "sessions"]);
     expect(written.filter((name) => !isStateFolderEntry(name))).toEqual([]);

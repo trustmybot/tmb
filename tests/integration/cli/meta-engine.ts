@@ -1,8 +1,7 @@
-// A stand-in engine for tool-front-meta.test.ts: tmb's tool server for the project in argv[2],
-// with a reader that takes the host session id from a call's `_meta.sessionId`, as a host that
-// names its session there would, serving the build version in argv[3] (tool-front-modern.test.ts
-// runs two builds). Names no host.
-import { serveTools } from "../../../../src/engine/index.ts";
+// An engine for hot-update-front.test.ts: tmb's tool server for the project in argv[2], with a reader
+// that takes the host session id from a call's `_meta.sessionId`, as a host that names its session
+// there would, serving the build version in argv[3], so one test runs two builds. Names no host.
+import { serveTools } from "../../../src/engine/index.ts";
 
 const projectDir = process.argv[2];
 if (projectDir === undefined) throw new Error("usage: meta-engine.ts <project folder> [version]");
