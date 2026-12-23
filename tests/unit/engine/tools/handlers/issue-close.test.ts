@@ -110,7 +110,7 @@ describe("closing an issue with tasks under way", () => {
 
 describe("an issue closing itself", () => {
   test("an issue whose only task went done with cause base_holds_change closes itself, as tmb", async () => {
-    const issue = issueCreate(store, HUMAN, { title: "x" });
+    const issue = issueCreate(store, HUMAN, { title: "x", body: "## Required outcomes\n- [x] it works" });
     const id = store.appendTask(PLANNER, { issueId: issue.id, title: "a twin of a change on the base", state: "in_review" });
     store.updateTask(PLANNER, id, { reviewMode: "truest" });
     store.updateTask(PLANNER, id, { state: "done", move: { cause: "base_holds_change", causeRef: "0".repeat(40) } });

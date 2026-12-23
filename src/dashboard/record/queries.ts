@@ -957,8 +957,8 @@ export type AttentionEntry = {
 
 const WORK_TABLES: Record<AttentionWorkKind, string> = { task: "tasks", feature: "features", issue: "issues" };
 
-/** The work each cause is on, as the engine derives it: a failed task, a feature branch's review, an issue's outcomes. */
-const WORK_OF_CAUSE: Record<ExceptionCause, AttentionWorkKind> = { task_failed: "task", review_failed: "feature", review_stale: "feature", outcomes_unmet: "issue" };
+/** The work each cause is on, as the engine derives it: a failed task, a feature branch's review, an open issue. */
+const WORK_OF_CAUSE: Record<ExceptionCause, AttentionWorkKind> = { task_failed: "task", review_failed: "feature", review_stale: "feature", outcomes_unmet: "issue", outcomes_missing: "issue", close_missed: "issue" };
 
 /** Whether a piece of work, by its id, is in the chosen repo. */
 const WORK_IN_REPO: Record<AttentionWorkKind, string> = {

@@ -5,7 +5,7 @@
 // stands in place of the old, and an entry is gone once its condition stops holding: that is its
 // resolution. A run that never ended is no cause here: whether it stalled is a judgment that rests on no
 // commit or event, so the session start tells it apart (stalled-runs.ts).
-import { APPROVED, type Feature, OPEN, type Store, issueWorkDone, requiredOutcomes } from "../record/index.ts";
+import { APPROVED, type Feature, OPEN, type Store, type StoredEvent, type Task, outcomeState, tasksMergedAt } from "../record/index.ts";
 
 /** The commit a feature branch is at now, or null when it cannot be read, as open work reads it. */
 export type FeatureTipOf = (feature: Feature) => string | null;
@@ -42,7 +42,8 @@ export function memoisedTipOf(store: Store, tipOf?: FeatureTipOf, baseHeldBy?: F
   };
 }
 
-export const EXCEPTION_CAUSES = ["task_failed", "review_failed", "review_stale", "outcomes_unmet"] as const;
+/** Every cause, most urgent first: entries are listed in this order, so a cut list drops the least urgent. */
+export const EXCEPTION_CAUSES = ["task_failed", "review_failed", "review_stale", "close_missed", "outcomes_unmet", "outcomes_missing"] as const;
 export type ExceptionCause = (typeof EXCEPTION_CAUSES)[number];
 
 export type PendingException = {
@@ -53,7 +54,7 @@ export type PendingException = {
   cause: ExceptionCause;
   /** The commit sha or event id the condition rests on. */
   revision: string;
-  /** The tool that resolves it. */
+  /** What resolves it: a tool, or an edit of the work. */
   resolvedBy: string;
 };
 
@@ -63,7 +64,9 @@ const RESOLVED_BY: Record<ExceptionCause, string> = {
   task_failed: "task_start with reopen, or task_abandon",
   review_failed: "task_start for the fix, then feature_review",
   review_stale: "feature_review at the new tip",
-  outcomes_unmet: "issue_update to tick or strike out each outcome, or task_start for the work left",
+  outcomes_unmet: "an edit of the issue's body that ticks each met outcome or strikes out each one the Human removed, or task_start for the work left",
+  outcomes_missing: "an edit of the issue's body that lists the required outcomes and ticks each with its evidence, or a manual close of the issue",
+  close_missed: "a manual close of the issue, on its remote when it has one",
 };
 
 const DESCRIBED: Record<ExceptionCause, string> = {
@@ -71,31 +74,62 @@ const DESCRIBED: Record<ExceptionCause, string> = {
   review_failed: "the newest review at the tip failed",
   review_stale: "a passing review no longer covers the moved tip",
   outcomes_unmet: "the work is merged but required outcomes are unmet",
+  outcomes_missing: "the work is merged but no required outcomes are listed",
+  close_missed: "the work is merged and its outcomes are settled but the issue is still open",
 };
 
-/** Every exception the record holds now, one per work, cause and revision, ordered by work id then cause; reads only. */
+/** How many issues the planner's one outcomes_missing line names, the newest first. */
+export const OUTCOMES_MISSING_NAMED = 3;
+
+/** Every exception the record holds now, one per work, cause and revision, ordered by cause, then newest work first; reads only. */
 export function pendingExceptions(store: Store, tips: FeatureTips = memoisedTipOf(store)): PendingException[] {
-  const found = [...failedTasks(store), ...featureReviews(store, tips), ...unmetOutcomes(store)];
+  // One read of the task list serves every cause: a read per issue costs seconds on a large record.
+  const tasks = store.listTasks();
+  const found = [...failedTasks(store, tasks), ...featureReviews(store, tips), ...openIssues(store, tasks)];
   const unique = new Map(found.map((entry) => [`${entry.workId}\u0000${entry.cause}\u0000${entry.revision}`, entry]));
-  return [...unique.values()].sort((a, b) => (a.workId === b.workId ? EXCEPTION_CAUSES.indexOf(a.cause) - EXCEPTION_CAUSES.indexOf(b.cause) : a.workId < b.workId ? -1 : 1));
+  // Each source lists its work newest first, and the sort is stable, so that order holds within a cause.
+  return [...unique.values()].sort((a, b) => EXCEPTION_CAUSES.indexOf(a.cause) - EXCEPTION_CAUSES.indexOf(b.cause));
 }
 
-/** The planner's "Needs attention" section, one line per exception and at most `max`; empty when there is none. */
+/**
+ * The planner's "Needs attention" section, at most `max` lines: one per exception, but one in all for outcomes_missing,
+ * so old issues that list no outcomes cost one line; empty when there is none.
+ */
 export function needsAttention(store: Store, max: number, tips: FeatureTips = memoisedTipOf(store)): string {
   const pending = pendingExceptions(store, tips);
   if (pending.length === 0) return "";
-  const lines = pending.slice(0, max).map((entry) => `- ${entry.workId} ${entry.workName}: ${entry.cause} (${DESCRIBED[entry.cause]}) at ${entry.revision.slice(0, 12)}; ${entry.resolvedBy}`);
-  if (pending.length > max) lines.push(`- …and ${pending.length - max} more; each stays until its cause is resolved.`);
+  const single = pending.filter((each) => each.cause !== "outcomes_missing");
+  // outcomes_missing is the last cause, so its line closes the list.
+  const shared = pending.filter((each) => each.cause === "outcomes_missing");
+  const lines = single.slice(0, max).map((entry) => `- ${named(entry)}: ${described(entry.cause)} at ${entry.revision.slice(0, 12)}; ${entry.resolvedBy}`);
+  let listed = lines.length;
+  if (shared.length > 0 && lines.length < max) {
+    lines.push(sharedLine(shared));
+    listed += shared.length;
+  }
+  if (pending.length > listed) lines.push(`- …and ${pending.length - listed} more; each stays until its cause is resolved.`);
   return `\n\nNeeds attention (each stays until its cause is resolved):\n\n${lines.join("\n")}`;
+}
+
+const named = (entry: PendingException): string => `${entry.workId} ${entry.workName}`;
+
+const described = (cause: ExceptionCause): string => `${cause} (${DESCRIBED[cause]})`;
+
+/** The one line for every issue of `entries`, all of one cause and newest first: their count, the newest few and the resolution. */
+function sharedLine(entries: PendingException[]): string {
+  const { cause, resolvedBy } = entries[0]!;
+  const newest = entries.slice(0, OUTCOMES_MISSING_NAMED).map(named).join(", ");
+  const others = entries.length > OUTCOMES_MISSING_NAMED ? ` and ${entries.length - OUTCOMES_MISSING_NAMED} more` : "";
+  return `- ${entries.length} ${entries.length === 1 ? "issue" : "issues"}: ${described(cause)}, newest first ${newest}${others}; ${resolvedBy}`;
 }
 
 function entry(workId: string, workName: string, cause: ExceptionCause, revision: string): PendingException {
   return { workId, workName, cause, revision, resolvedBy: RESOLVED_BY[cause] };
 }
 
-/** Each failed task, at the event that failed it. */
-function failedTasks(store: Store): PendingException[] {
-  return store.listTasks("failed").map((task) => {
+/** Each failed task, at the event that failed it, newest first. */
+function failedTasks(store: Store, tasks: Task[]): PendingException[] {
+  return tasks.filter((task) => task.state === "failed").reverse().map((task) => {
     const failedAt = store.history(task.id).findLast((event) => event.data.state === "failed")?.id;
     return entry(task.id, task.title, "task_failed", failedAt ?? task.commitSha ?? task.id);
   });
@@ -103,11 +137,13 @@ function failedTasks(store: Store): PendingException[] {
 
 /**
  * Each open feature branch whose tip a failed review holds, or that a pass covered before the tip moved; a Human waiver
- * at the tip clears both. A historical tip, the last recorded task commit standing in for one unread, shows no move.
+ * at the tip clears both; newest made first. A historical tip, the last recorded task commit standing in for one unread, shows no move.
  */
 function featureReviews(store: Store, tips: FeatureTips): PendingException[] {
   const waived = new Set(store.listWaivers().flatMap((waiver) => (waiver.featureId === null ? [] : [`${waiver.featureId}\u0000${waiver.commitSha}`])));
-  return OPEN_FEATURE_STATES.flatMap((state) => store.listFeatures(state)).flatMap((feature) => {
+  // A feature's id is a ULID made when the record made it, so descending ids are newest first across the states.
+  const open = OPEN_FEATURE_STATES.flatMap((state) => store.listFeatures(state)).sort((a, b) => (a.id > b.id ? -1 : 1));
+  return open.flatMap((feature) => {
     const { commit: tip, historical } = tips(feature);
     if (tip === null || waived.has(`${feature.id}\u0000${tip}`)) return [];
     const reviews = store.listFeatureReviews(feature.id);
@@ -117,11 +153,36 @@ function featureReviews(store: Store, tips: FeatureTips): PendingException[] {
   });
 }
 
-/** Each open issue whose work is merged but whose required outcomes are not all met, at the issue's newest event. */
-function unmetOutcomes(store: Store): PendingException[] {
-  return store.listIssues({ state: "open" }).flatMap((summary) => {
-    const issue = store.getIssue(summary.id);
-    if (issue === null || (requiredOutcomes(issue.body)?.unmet.length ?? 0) === 0 || !issueWorkDone(store, issue.id)) return [];
-    return [entry(issue.id, issue.title, "outcomes_unmet", store.history(issue.id).at(-1)?.id ?? issue.id)];
+/**
+ * Each open issue whose work is merged, at the issue's newest event: its required outcomes are unmet or not listed, or
+ * they are settled and nothing closed it; newest opened first, by the record's own order of issues. One gone from its remote is left out, since nobody can act on it.
+ */
+function openIssues(store: Store, tasks: Task[]): PendingException[] {
+  const byIssue = Map.groupBy(tasks, (task) => task.issueId);
+  return store.listIssues({ state: "open" }).reverse().flatMap((summary) => {
+    const worked = byIssue.get(summary.id);
+    const issue = worked === undefined ? null : store.getIssue(summary.id);
+    if (worked === undefined || issue === null || issue.remoteGoneAt !== null) return [];
+    const mergedAt = tasksMergedAt(store, worked);
+    if (mergedAt === null) return [];
+    const history = store.history(issue.id);
+    const { state } = outcomeState(issue.body);
+    // Someone who reopens a merged issue means it to stay open.
+    if (state === "settled" && reopenedAfter(history, mergedAt)) return [];
+    const cause = state === "settled" ? "close_missed" : state === "unmet" ? "outcomes_unmet" : "outcomes_missing";
+    return [entry(issue.id, issue.title, cause, history.at(-1)?.id ?? issue.id)];
   });
+}
+
+/** Whether the newest change of state in `history` took the record from closed to open, after the event `since`. */
+function reopenedAfter(history: StoredEvent[], since: string): boolean {
+  let state: string | undefined;
+  let reopenedAt: string | undefined;
+  for (const event of history) {
+    const next = event.data.state;
+    if (typeof next !== "string" || next === state) continue;
+    reopenedAt = state === "closed" && next === "open" ? event.id : undefined;
+    state = next;
+  }
+  return reopenedAt !== undefined && reopenedAt > since;
 }
