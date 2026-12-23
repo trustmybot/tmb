@@ -49,7 +49,7 @@ Commit, then call `task_close` again.
 
 ### Phase 3: A feature branch's review
 
-The reviewer runs this phase when the review range changes a doc, prompt or skill page. The brief already carries the scan's findings for the range, so run no scan, model checker or agent.
+The reviewer runs this phase when the review range changes a doc, prompt or skill page; in a deep review the planner runs it first, on the rules the branch changed. The brief already carries the scan's findings for the range, so run no scan, model checker or agent.
 
 #### Step 3: Judge each changed claim
 For each claim a changed line makes:

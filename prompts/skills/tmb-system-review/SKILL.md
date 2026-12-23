@@ -26,14 +26,14 @@ Take the first row that fits:
 | Whether a design can meet the Human's goal, and at what cost | This skill |
 
 When doc review has found a contradiction, judge its consequences here only when the Human or the planner asks.
-Outside a deep review, a routine fix or an extension of a well-understood pattern: stop; say the review is not worth its cost. In one, the review always runs: a Focused one is enough when the change is small.
+Outside a deep review, a routine fix or an extension of a well-understood pattern: stop; say the review is not worth its cost. In one, the review always runs, in the mode Step 2 gives.
 
 #### Step 2: Choose the smallest mode that answers it
 
 | Mode | When | Who | Bound |
 |---|---|---|---|
 | Focused | One question about one design | You, the current planner | The evidence that one question needs |
-| Independent | A change to the workflow or the core design, high-impact uncertainty, a failed benchmark, an expensive or hard-to-undo choice | A fresh agent with no part in the design | The surfaces you name in its prompt |
+| Independent | A change to the workflow or the core design, high-impact uncertainty, a failed benchmark, an expensive or hard-to-undo choice, or a design you shaped yourself | A fresh agent with no part in the design | The surfaces you name in its prompt |
 | Full | Only when the Human explicitly asks for it | Independent agents across the system | Surfaces and cost agreed with the Human first |
 
 Start a Focused or an Independent review without asking. For a Full review, write down the surfaces it covers and its cost budget, and get the Human's yes before it starts.
