@@ -5,8 +5,10 @@
 // - `refuse` is refused after `ms` as one a newer record stopped, unless this build is `reads`;
 //   with `mark: false` the refusal carries no rerun mark;
 // - `ask` asks the host for input under the id 1, and is answered with what the host said;
+// - `issue_create` with a blank `title` is refused, as tmb's own is;
 // - `big` is answered with its version and `size` more characters;
 // - `die` ends the engine after `ms`, unanswered.
+// `slow`, `refuse` and `die` with a `gate` wait until that file exists instead of `ms`.
 // It says which cancels it hears in a `notifications/message`, and appends its version to the file
 // STALL_ENGINE_LOG names once its input closes. It answers `server/discover` only when argv[3]
 // names the protocol version it offers, and refuses any other request as an unknown method.
@@ -14,7 +16,7 @@
 // which shows the host under which id it was opened; with STALL_ENGINE_LISTENS=1 it keeps it open
 // until its input closes, as tmb's engine does. With STALL_ENGINE_LINGERS it ends that many
 // milliseconds after its input closes, and the file STALL_ENGINE_CLOSING names gets its version at once.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 // Written out, not imported: two builds share this name, so it may never change, and importing the
@@ -26,7 +28,7 @@ if (version === undefined) throw new Error("usage: stall-engine.ts <version> [pr
 
 const protocol = process.argv[3];
 
-type Arguments = { ms?: number; size?: number; reads?: string; mark?: boolean };
+type Arguments = { title?: string; ms?: number; gate?: string; size?: number; reads?: string; mark?: boolean };
 type Incoming = { id?: string | number; method?: string; result?: unknown; params?: { name?: string; arguments?: Arguments; protocolVersion?: string; requestId?: unknown } };
 
 const send = (message: Record<string, unknown>) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
@@ -36,16 +38,20 @@ const listening: (string | number)[] = [];
 /** The call waiting for the host's answer to this engine's own request. */
 let asking: string | number | null = null;
 
-async function call(id: string | number, name: string | undefined, { ms = 0, size = 0, reads, mark = true }: Arguments): Promise<void> {
+async function call(id: string | number, name: string | undefined, { title, ms = 0, gate, size = 0, reads, mark = true }: Arguments): Promise<void> {
   if (name === "stall") return;
   if (name === "ask") {
     asking = id;
     send({ id: 1, method: "elicitation/create", params: { message: version } });
     return;
   }
-  if (name === "slow" || name === "refuse" || name === "die") await Bun.sleep(ms);
+  if (name === "slow" || name === "refuse" || name === "die") {
+    if (gate === undefined) await Bun.sleep(ms);
+    else while (!existsSync(gate)) await Bun.sleep(5);
+  }
   if (name === "die") process.exit(3);
   if (name === "refuse" && version !== reads) say(id, `${version} refuses`, { isError: true, ...(mark ? { _meta: { [RERUN_KEY]: true } } : {}) });
+  else if (name === "issue_create" && title === "") say(id, "title must not be blank", { isError: true });
   else say(id, name === "big" ? version + "x".repeat(size) : version!);
 }
 

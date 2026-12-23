@@ -1,8 +1,10 @@
 // A session's front replaces its own process with the installed build (docs/flows/1_INSTALL.md, "Hot
 // update"): real processes, a real `process.execve` and tmb's own `mcp` command, with stand-in engines.
 // The client talks as a slow host does, in partial lines and in bursts, while the change happens.
+// What a real process adds is proven here, in both protocols where the hand-over differs; when the
+// front replaces itself, and how it goes on when it cannot, is in hand-over.test.ts, in one process.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -45,11 +47,22 @@ afterEach(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
+/** What tmb's own `mcp --takes-over 1` answers, by build: asked once each, since every start of tmb's source is slow. */
+const takesOverAnswers = new Map<string, string>();
+function takesOver(version: string): string {
+  let answer = takesOverAnswers.get(version);
+  if (answer === undefined) {
+    answer = spawnSync(process.execPath, [PROGRAM, version, "mcp", "--takes-over", "1"], { encoding: "utf8" }).stdout.trim();
+    takesOverAnswers.set(version, answer);
+  }
+  return answer;
+}
+
 /** Puts a build at the installed file, by a rename as an update does; `refuses` makes one that takes no front over. */
 function install(version: string, refuses = false): void {
   const next = `${installed}.next`;
-  const older = refuses ? 'case "$*" in *--takes-over*) echo "Unknown option" >&2; exit 2;; esac\n' : "";
-  writeFileSync(next, `#!/bin/sh\n${older}exec '${process.execPath}' '${PROGRAM}' ${version} "$@"\n`);
+  const asked = refuses ? 'echo "Unknown option" >&2; exit 2' : `echo '${takesOver(version)}'; exit 0`;
+  writeFileSync(next, `#!/bin/sh\ncase "$*" in *'--takes-over 1'*) ${asked};; esac\nexec '${process.execPath}' '${PROGRAM}' ${version} "$@"\n`);
   chmodSync(next, 0o755);
   renameSync(next, installed);
 }
@@ -107,31 +120,6 @@ for (const protocol of ["initialize", "server/discover"] as const) {
   }
 
   describe.skipIf(typeof process.execve !== "function" || process.platform === "win32")(`a session's front after a move (${protocol})`, () => {
-    test("runs the installed build in the same process, with the session's entry and the host's connection kept", async () => {
-      const host = await session();
-      const before = host.entry();
-      expect(before).toMatchObject({ build: OWN, front: OWN });
-      await until("the look for an update is over", () => existsSync(path.join(scratch, "state", "last-check.json")));
-      const lookedAt = readFileSync(path.join(scratch, "state", "last-check.json"), "utf8");
-      await host.move(2);
-      await host.replaced();
-      const told = host.seen.length;
-      expect(host.entry()).toEqual({ ...before, build: INSTALLED, front: INSTALLED });
-      host.write(host.call(3));
-      expect(await host.answer(3)).toMatchObject({ result: { content: [{ type: "text", text: INSTALLED }] } });
-      // The change itself told the host nothing: after it came the answer alone, without a second line.
-      expect(host.seen.slice(told)).toEqual(host.answers(3));
-      expect(host.answers(3)[0]!.result!.content).toHaveLength(1);
-      expect(readFileSync(path.join(scratch, "state", "last-check.json"), "utf8")).toBe(lookedAt);
-      expect(readdirSync(sessions)).toEqual([`${host.front.pid}.json`]);
-      // The engine the first front started, and the one it moved to, both ended before the change.
-      expect(readFileSync(path.join(scratch, "ended"), "utf8").trim().split("\n").sort()).toEqual([OWN, INSTALLED]);
-      host.front.stdin.end();
-      await host.ended();
-      expect(host.exit()).toEqual({ code: 0, signal: null });
-      expect(readdirSync(sessions)).toEqual([]);
-    });
-
     test("loses no message and answers none twice, sent in partial lines and in bursts throughout", async () => {
       const host = await session();
       await host.move(2);
@@ -145,7 +133,7 @@ for (const protocol of ["initialize", "server/discover"] as const) {
       let round = 0;
       // One slow line at a time, with pauses long enough for the change to begin between and inside them.
       const talk = async () => {
-        const pause = [0, 5, 20, 60, 150, 400][round % 6]!;
+        const pause = [0, 2, 5, 15, 40, 100][round % 6]!;
         if (round % 3 === 0) for (let burst = 0; burst < 40; burst++) host.write(next());
         else {
           const bytes = next();
@@ -162,14 +150,16 @@ for (const protocol of ["initialize", "server/discover"] as const) {
       expect(host.entry().front).toBe(INSTALLED);
       for (let after = 0; after < 6; after++) await talk();
       await until("every call is answered", () => sent.every((call) => host.answers(call).length > 0));
-      await Bun.sleep(200);
+      // Answers keep their order, so a second answer to any call comes before this one's.
+      host.write(host.call(99));
+      await host.answer(99);
       expect(sent.filter((call) => host.answers(call).length !== 1)).toEqual([]);
       expect(host.answers(sent.at(-1)!).map(text)).toEqual([INSTALLED]);
       expect(host.exit()).toBeNull();
     });
 
     test("hands on what arrives while the old engine ends, a line cut in two included", async () => {
-      const host = await session({ STALL_ENGINE_LINGERS: "400" });
+      const host = await session({ STALL_ENGINE_LINGERS: "200" });
       await host.move(2);
       await until("the change has begun", () => closing().includes(INSTALLED));
       const bytes = Buffer.from(host.call(11, "echo", { note: "漢字" }));
@@ -182,62 +172,77 @@ for (const protocol of ["initialize", "server/discover"] as const) {
       expect([host.answers(10).length, host.answers(11).length]).toEqual([1, 1]);
     });
 
-    test("goes on by itself when a call comes and the old engine takes long to end, then changes later", async () => {
-      const host = await session({ STALL_ENGINE_LINGERS: "3000" });
-      await host.move(2);
-      await until("the change has begun", () => closing().includes(INSTALLED));
-      host.write(host.call(3));
-      expect(text(await host.answer(3))).toBe(INSTALLED);
-      expect(host.entry().front).toBe(OWN);
-      await host.replaced();
-      host.write(host.call(4));
-      expect(text(await host.answer(4))).toBe(INSTALLED);
-      expect(host.answers(3)).toHaveLength(1);
-    });
+    if (!modern) {
+      test("runs the installed build in the same process, with the session's entry and the host's connection kept", async () => {
+        const host = await session();
+        const before = host.entry();
+        expect(before).toMatchObject({ build: OWN, front: OWN });
+        await until("the look for an update is over", () => existsSync(path.join(scratch, "state", "last-check.json")));
+        const lookedAt = readFileSync(path.join(scratch, "state", "last-check.json"), "utf8");
+        await host.move(2);
+        await host.replaced();
+        const told = host.seen.length;
+        expect(host.entry()).toEqual({ ...before, build: INSTALLED, front: INSTALLED });
+        host.write(host.call(3));
+        expect(await host.answer(3)).toMatchObject({ result: { content: [{ type: "text", text: INSTALLED }] } });
+        // The change itself told the host nothing: after it came the answer alone, without a second line.
+        expect(host.seen.slice(told)).toEqual(host.answers(3));
+        expect(host.answers(3)[0]!.result!.content).toHaveLength(1);
+        expect(readFileSync(path.join(scratch, "state", "last-check.json"), "utf8")).toBe(lookedAt);
+        expect(readdirSync(sessions)).toEqual([`${host.front.pid}.json`]);
+        // The engine the first front started, and the one it moved to, both ended before the change.
+        expect(readFileSync(path.join(scratch, "ended"), "utf8").trim().split("\n").sort()).toEqual([OWN, INSTALLED]);
+        host.front.stdin.end();
+        await host.ended();
+        expect(host.exit()).toEqual({ code: 0, signal: null });
+        expect(readdirSync(sessions)).toEqual([]);
+      });
 
-    test("waits for a running call, and for a host that does not read its answer", async () => {
-      const host = await session();
-      install(INSTALLED);
-      host.write(host.call(2));
-      host.write(host.call(3, "slow", { ms: 1_200 }));
-      await host.answer(2);
-      await Bun.sleep(800);
-      expect(host.entry().front).toBe(OWN);
-      host.front.stdout.pause();
-      const size = 3_000_000;
-      host.write(host.call(4, "big", { size }));
-      await Bun.sleep(2_500);
-      expect(host.entry().front).toBe(OWN);
-      host.front.stdout.resume();
-      expect(text(await host.answer(4))).toHaveLength(INSTALLED.length + size);
-      expect(text(await host.answer(3))).toBe(INSTALLED);
-      await host.replaced();
-    });
+      test("loses nothing of an answer the host has not read yet", async () => {
+        const host = await session();
+        install(INSTALLED);
+        host.front.stdout.pause();
+        const size = 3_000_000;
+        host.write(host.call(2, "big", { size }));
+        await until("the answer begins to arrive", () => host.front.stdout.readableLength > 0);
+        // Each has the front look for a quiet moment again. One that did not wait for the host to
+        // read would ask the installed build and end its engine within this time.
+        for (let look = 0; look < 20; look++) {
+          host.write(host.line({ method: "notifications/roots/list_changed" }));
+          await Bun.sleep(20);
+        }
+        expect(closing()).not.toContain(INSTALLED);
+        expect(host.entry()).toMatchObject({ build: INSTALLED, front: OWN });
+        host.front.stdout.resume();
+        expect(text(await host.answer(2))).toHaveLength(INSTALLED.length + size);
+        await host.replaced();
+      });
 
-    test("ends on a signal as before: its entry goes and it exits 0", async () => {
-      const host = await session();
-      await host.move(2);
-      await host.replaced();
-      // Answered, so the new front listens for signals.
-      host.write(host.call(3));
-      await host.answer(3);
-      host.front.kill("SIGTERM");
-      await host.ended();
-      expect(host.exit()).toEqual({ code: 0, signal: null });
-      expect(readdirSync(sessions)).toEqual([]);
-    });
+      test("ends on a signal as before: its entry goes and it exits 0", async () => {
+        const host = await session();
+        await host.move(2);
+        await host.replaced();
+        // Answered, so the new front listens for signals.
+        host.write(host.call(3));
+        await host.answer(3);
+        host.front.kill("SIGTERM");
+        await host.ended();
+        expect(host.exit()).toEqual({ code: 0, signal: null });
+        expect(readdirSync(sessions)).toEqual([]);
+      });
 
-    test("stays when the installed build does not say yes, and says why in the session's entry alone", async () => {
-      const host = await session();
-      install(INSTALLED, true);
-      host.write(host.call(2));
-      expect(text(await host.answer(2))).toBe(INSTALLED);
-      await until("the front knows it stays", () => host.entry().frontError !== null);
-      expect(host.entry()).toMatchObject({ build: INSTALLED, front: OWN, frontError: "the installed build did not say that it can take a running front over; to move it, restart this session" });
-      host.write(host.call(3));
-      expect((await host.answer(3)).result!.content).toEqual([{ type: "text", text: INSTALLED } as never]);
-      expect(host.exit()).toBeNull();
-    });
+      test("stays when the installed build does not say yes, and says why in the session's entry alone", async () => {
+        const host = await session();
+        install(INSTALLED, true);
+        host.write(host.call(2));
+        expect(text(await host.answer(2))).toBe(INSTALLED);
+        await until("the front knows it stays", () => host.entry().frontError !== null);
+        expect(host.entry()).toMatchObject({ build: INSTALLED, front: OWN, frontError: "the installed build did not say that it can take a running front over; to move it, restart this session" });
+        host.write(host.call(3));
+        expect((await host.answer(3)).result!.content).toEqual([{ type: "text", text: INSTALLED } as never]);
+        expect(host.exit()).toBeNull();
+      });
+    }
 
     if (modern) {
       test("keeps an open subscription, without a second acknowledgement or an end", async () => {
@@ -259,6 +264,27 @@ for (const protocol of ["initialize", "server/discover"] as const) {
       });
     }
   });
+
+  if (!modern) {
+    describe.skipIf(process.platform === "win32")("an engine that crashes while it serves", () => {
+      test("ends the process with its exit code, though the host keeps its end open and the engine before it still runs a call", async () => {
+        const host = await session({ STALL_ENGINE_LINGERS: "3000" });
+        host.write(host.call(2, "slow", { ms: 60_000 }));
+        // Answered on OWN, so the call before it is there too.
+        host.write(host.call(3));
+        await host.answer(3);
+        await host.move(4);
+        host.write(host.call(5));
+        host.write(host.call(6, "die"));
+        await host.ended();
+        expect(host.exit()).toEqual({ code: 3, signal: null });
+        expect(text(await host.answer(5))).toBe(INSTALLED);
+        // The process did not wait for the engine that ran the slow call.
+        expect(existsSync(path.join(scratch, "ended"))).toBe(false);
+        expect(readdirSync(sessions)).toEqual([]);
+      });
+    });
+  }
 }
 
 describe("a front started on a hand-over it cannot go on with", () => {

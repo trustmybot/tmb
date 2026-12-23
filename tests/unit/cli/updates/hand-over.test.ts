@@ -42,7 +42,7 @@ async function until(holds: () => boolean): Promise<void> {
 const standIn = (version: string) => [process.execPath, STAND_IN, version, MODERN];
 
 /** A front on build OWN whose host speaks the older protocol unless a request says otherwise. */
-function session(options: { replacement?: FrontReplacement; takeOver?: HandOver; own?: string[] } = {}) {
+function session(options: { replacement?: FrontReplacement; takeOver?: HandOver; own?: string[]; holdMs?: number; env?: Record<string, string> } = {}) {
   const input = new PassThrough();
   const output = new PassThrough();
   const seen: Message[] = [];
@@ -52,7 +52,7 @@ function session(options: { replacement?: FrontReplacement; takeOver?: HandOver;
     ownEngine: options.own ?? standIn(OWN),
     installedEngine: standIn(INSTALLED),
     installedVersion: () => installed,
-    env: { ...process.env, STALL_ENGINE_LISTENS: "1" },
+    env: { ...process.env, STALL_ENGINE_LISTENS: "1", ...options.env },
     onVersion: () => {},
     onWait: () => {},
     onMoveFailed: () => {},
@@ -60,6 +60,7 @@ function session(options: { replacement?: FrontReplacement; takeOver?: HandOver;
     program: "tmb",
     replacement: options.replacement,
     takeOver: options.takeOver,
+    holdMs: options.holdMs,
     input,
     output,
   });
@@ -155,6 +156,25 @@ describe("the quiet moment", () => {
     await until(() => host.answers(3).length === 1 && asked() === 2);
     answer({ version: INSTALLED, current: () => true });
     await until(() => handed.length === 1);
+    await host.close();
+  });
+});
+
+describe("an engine that takes long to end for the replacement", () => {
+  test("does not hold a call: the front goes on by itself on a new engine, and is replaced later", async () => {
+    const { replacement, handed } = failing();
+    const closing = path.join(scratch, "closing");
+    const host = session({ replacement, holdMs: 20, env: { STALL_ENGINE_LINGERS: "300", STALL_ENGINE_CLOSING: closing } });
+    await host.open();
+    host.install();
+    await host.call(2);
+    // The engine the session moved to is asked to end only for the replacement.
+    await until(() => existsSync(closing) && readFileSync(closing, "utf8").includes(INSTALLED));
+    expect(text(await host.call(3))).toBe(INSTALLED);
+    expect(handed).toHaveLength(0);
+    await until(() => handed.length === 1);
+    expect(text(await host.call(4))).toBe(INSTALLED);
+    expect(host.answers(3)).toHaveLength(1);
     await host.close();
   });
 });

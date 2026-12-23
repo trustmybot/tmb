@@ -1,28 +1,29 @@
 // A stand-in tmb of the version in argv[2], for front-replacement.test.ts: tmb's own `mcp` command
 // from this source, whose engine is stall-engine.ts. It lets two builds of one source run as two
 // programs. STALL_ENGINE_PROTOCOL is the protocol version its engine offers besides `initialize`.
+// Only what runs tmb's `mcp` loads tmb's source, which takes most of a start's time.
 import path from "node:path";
-import { McpCommand } from "../../../../src/cli/commands/mcp.ts";
-import { type ProcessPorts, Runtime } from "../../../../src/cli/program/runtime.ts";
+import type { ProcessPorts } from "../../../../src/cli/program/runtime.ts";
 
 const [, , version, ...args] = process.argv;
 if (version === undefined) throw new Error("usage: session-program.ts <version> [arguments of tmb]");
-
-class StandIn extends Runtime {
-  override readonly version = version!;
-  override updaterOptions() {
-    return { ...super.updaterOptions(), version: version! };
-  }
-  override ownCommand() {
-    return [process.execPath, import.meta.path, version!];
-  }
-}
 
 if (args.includes("--version")) console.log(`tmb ${version}`);
 else if (args.includes("--engine")) {
   process.argv = [process.execPath, "stall-engine.ts", version, ...(process.env.STALL_ENGINE_PROTOCOL ? [process.env.STALL_ENGINE_PROTOCOL] : [])];
   await import(path.join(import.meta.dir, "stall-engine.ts"));
 } else {
+  const { McpCommand } = await import("../../../../src/cli/commands/mcp.ts");
+  const { Runtime } = await import("../../../../src/cli/program/runtime.ts");
+  class StandIn extends Runtime {
+    override readonly version = version!;
+    override updaterOptions() {
+      return { ...super.updaterOptions(), version: version! };
+    }
+    override ownCommand() {
+      return [process.execPath, import.meta.path, version!];
+    }
+  }
   const ports = {
     env: process.env,
     stdin: process.stdin,

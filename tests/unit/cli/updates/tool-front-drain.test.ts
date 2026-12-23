@@ -4,7 +4,7 @@
 // protocols: a host that opens with `initialize`, and one that opens with `server/discover`.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
@@ -48,6 +48,10 @@ const movedLine = (from: string, to: string) => `tmb moved this session from ${f
 const texts = (answer: Message) => (answer.result?.content ?? []).map((part) => part.text);
 /** The versions of the stand-in engines whose input closed. */
 const ended = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
+
+/** The file the call `id` waits for before it is answered; `finish(id)` makes it. */
+const gate = (id: number) => path.join(scratch, `gate-${id}`);
+const finish = (id: number) => writeFileSync(gate(id), "");
 
 async function until(holds: () => boolean): Promise<void> {
   while (!holds()) await Bun.sleep(10);
@@ -125,12 +129,13 @@ for (const protocol of ["initialize", "server/discover"] as const) {
   describe(`a call still running when the update lands (${protocol})`, () => {
     test("is answered by the engine it started on, while the next call runs on the installed build", async () => {
       const host = await session();
-      const { answer: running } = await host.start(2, "slow", { ms: 600 });
+      const { answer: running } = await host.start(2, "slow", { gate: gate(2) });
       host.install();
       expect(texts(await host.call(3, "echo"))).toEqual([INSTALLED, movedLine(OWN, INSTALLED)]);
       expect(host.answersTo(2)).toEqual([]);
       expect(ended()).toEqual([]);
       expect(host.waits).toEqual([]);
+      finish(2);
       expect(texts(await running)).toEqual([OWN]);
       // Its last call answered, the old engine ends, and the session goes on.
       await until(() => ended().includes(OWN));
@@ -141,13 +146,15 @@ for (const protocol of ["initialize", "server/discover"] as const) {
 
     test("outlives a second update: two engines drain at once", async () => {
       const host = await session();
-      const { answer: first } = await host.start(2, "slow", { ms: 900 });
+      const { answer: first } = await host.start(2, "slow", { gate: gate(2) });
       host.install();
-      const { answer: second } = await host.start(3, "slow", { ms: 700 });
+      const { answer: second } = await host.start(3, "slow", { gate: gate(3) });
       // Answered on INSTALLED, so that move is over.
       await host.call(5, "echo");
       host.install(NEWEST);
       expect(texts(await host.call(4, "echo"))).toEqual([NEWEST, movedLine(INSTALLED, NEWEST)]);
+      finish(2);
+      finish(3);
       expect(texts(await first)).toEqual([OWN]);
       expect(texts(await second)).toEqual([INSTALLED, movedLine(OWN, INSTALLED)]);
       await until(() => ended().length === 2);
@@ -158,12 +165,13 @@ for (const protocol of ["initialize", "server/discover"] as const) {
     test("is cancelled on the engine that holds it", async () => {
       const host = await session();
       await host.start(2, "stall");
-      const { answer: kept } = await host.start(3, "slow", { ms: 800 });
+      const { answer: kept } = await host.start(3, "slow", { gate: gate(3) });
       host.install();
       await host.call(4, "echo");
       host.send({ method: "notifications/cancelled", params: { requestId: 2 } });
       await until(() => host.seen.some((message) => message.method === "notifications/message"));
       expect(host.seen.filter((message) => message.method === "notifications/message").map((message) => message.params?.data)).toEqual([`${OWN} heard the cancel of 2`]);
+      finish(3);
       expect(texts(await kept)).toEqual([OWN]);
       expect(host.answersTo(2)).toEqual([]);
       await host.close();
@@ -182,10 +190,11 @@ for (const protocol of ["initialize", "server/discover"] as const) {
 
     test("is answered with an error when its engine dies, and the session goes on", async () => {
       const host = await session();
-      const { answer: dying } = await host.start(2, "die", { ms: 500 });
+      const { answer: dying } = await host.start(2, "die", { gate: gate(2) });
       const { answer: beside } = await host.start(3, "stall");
       host.install();
       await host.call(4, "echo");
+      finish(2);
       for (const answer of [await dying, await beside]) {
         expect(answer.error?.code).toBe(-32603);
         expect(answer.error?.message).toContain(`tmb ${OWN}, which ran this request, ended before it answered`);
@@ -218,9 +227,10 @@ for (const protocol of ["initialize", "server/discover"] as const) {
 
     test("by an engine the session left runs once more on the installed build, and the host gets that one answer", async () => {
       const host = await session();
-      const { answer: running } = await host.start(2, "refuse", { ms: 500, reads: INSTALLED });
+      const { answer: running } = await host.start(2, "refuse", { gate: gate(2), reads: INSTALLED });
       host.install();
       await host.call(3, "echo");
+      finish(2);
       const answer = await running;
       expect(answer.result?.isError).toBeUndefined();
       expect(texts(answer)).toEqual([INSTALLED, ranTwice(INSTALLED)]);
@@ -232,8 +242,9 @@ for (const protocol of ["initialize", "server/discover"] as const) {
 
     test("by the session's own engine moves the session, then runs once more", async () => {
       const host = await session();
-      const { answer: running } = await host.start(2, "refuse", { ms: 300, reads: INSTALLED });
+      const { answer: running } = await host.start(2, "refuse", { gate: gate(2), reads: INSTALLED });
       host.install();
+      finish(2);
       expect(texts(await running)).toEqual([INSTALLED, ranTwice(INSTALLED)]);
       expect(texts(await host.call(3, "echo"))).toEqual([INSTALLED]);
       expect(host.answersTo(2)).toHaveLength(1);
@@ -242,8 +253,9 @@ for (const protocol of ["initialize", "server/discover"] as const) {
 
     test("twice is not run a third time", async () => {
       const host = await session();
-      const { answer: running } = await host.start(2, "refuse", { ms: 300, reads: NEWEST });
+      const { answer: running } = await host.start(2, "refuse", { gate: gate(2), reads: NEWEST });
       host.install();
+      finish(2);
       const answer = await running;
       expect(answer.result?.isError).toBe(true);
       expect(texts(answer)).toEqual([`${INSTALLED} refuses`, ranTwice(INSTALLED)]);
@@ -264,20 +276,25 @@ for (const protocol of ["initialize", "server/discover"] as const) {
 
     test("without the rerun mark is not run again", async () => {
       const host = await session();
-      const { answer: running } = await host.start(2, "refuse", { ms: 300, reads: INSTALLED, mark: false });
+      const { answer: running } = await host.start(2, "refuse", { gate: gate(2), reads: INSTALLED, mark: false });
       host.install();
       await host.call(3, "echo");
+      finish(2);
       expect(texts(await running)).toEqual([`${OWN} refuses`]);
       await host.close();
     });
 
     test("that the host cancelled is not run again", async () => {
       const host = await session();
-      await host.start(2, "refuse", { ms: 300, reads: INSTALLED });
-      const { answer: beside } = await host.start(3, "slow", { ms: 600 });
+      await host.start(2, "refuse", { gate: gate(2), reads: INSTALLED });
+      const { answer: beside } = await host.start(3, "slow", { gate: gate(3) });
       host.install();
       await host.call(4, "echo");
       host.send({ method: "notifications/cancelled", params: { requestId: 2 } });
+      finish(2);
+      // The refusal comes before the other call's answer.
+      await Bun.sleep(50);
+      finish(3);
       await beside;
       await host.call(5, "echo");
       expect(host.answersTo(2)).toEqual([]);
