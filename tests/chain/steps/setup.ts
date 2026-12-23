@@ -2,6 +2,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { notReadSummary } from "../../../src/engine/index.ts";
 import type { RepoPolicies } from "../../../src/engine/workspace/setting-types.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { type Checks, doctor, graphCurrent, graphLacksLanguageTool, graphTypeBased, showFindings, type Step } from "../chain.ts";
@@ -150,21 +151,23 @@ type Expected = Record<string, { files: number; functions: number; notParsed: nu
 
 export const index: Step = {
   n: 4,
-  name: "tmb index: every function, unread languages counted, the minified file not parsed, alias and re-export links",
+  name: "the dashboard's build: every function, unread languages counted, the minified file not parsed, alias and re-export links",
   model: false,
   covers: [140, 147, 232, 233, 234],
   async run(world, checks) {
-    const result = world.tmb(["index"]);
+    const result = world.tmb(["dashboard", "--build-graph"]);
     world.log("04-index.log", result.output);
-    checks.must("tmb index exits 0", result.status === 0, result.output);
+    checks.must("the build exits 0", result.status === 0, result.output);
     const expected = JSON.parse(readFileSync(path.join(import.meta.dir, "..", "demo-app", "expected.json"), "utf8")) as { index: Expected };
+    const built = JSON.parse(result.stdout) as { repo: string; files: number; functions: number; notParsed: number; notRead: Parameters<typeof notReadSummary>[0] }[];
     for (const repo of REPOS) {
       const want = expected.index[repo]!;
-      const line = result.stdout.split("\n").find((each) => each.startsWith(`Indexed ${repo} from `)) ?? "";
-      const files = Number(/: (\d+) files,/.exec(line)?.[1] ?? -1);
-      const functions = Number(/, (\d+) functions[,;]/.exec(line)?.[1] ?? -1);
-      const notParsed = Number(/; (\d+) files? not parsed/.exec(line)?.[1] ?? -1);
-      const notRead = /not read: ([^;.]+)/.exec(line)?.[1]?.trim() ?? "";
+      const stats = built.find((each) => each.repo === repo);
+      const line = JSON.stringify(stats) ?? "";
+      const files = stats?.files ?? -1;
+      const functions = stats?.functions ?? -1;
+      const notParsed = stats?.notParsed ?? -1;
+      const notRead = stats === undefined ? "" : (/not read: ([^;.]+)/.exec(notReadSummary(stats.notRead))?.[1]?.trim() ?? "");
       checks.ok(`${repo}: ${want.files} files and ${want.functions} functions, unnamed ones included (trustmybot/tmb#140)`, files === want.files && functions === want.functions, line || result.output);
       checks.ok(`${repo}: ${want.notParsed} file(s) not parsed (trustmybot/tmb#232)`, notParsed === want.notParsed, line);
       checks.ok(`${repo}: languages tmb does not read are counted: ${want.notRead || "none"} (trustmybot/tmb#234)`, notRead === want.notRead, line);

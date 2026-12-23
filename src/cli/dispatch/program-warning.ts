@@ -4,9 +4,10 @@
 /**
  * The commands that say no such line: init and remove move or unwire the project, mcp and hook
  * are the wiring's own calls, help and version are about the program, not the project, update
- * updates the running program itself, and purge removes tmb's own data. pre-push still says it.
+ * and place-code-graph change the running program itself, purge removes tmb's own data, and index,
+ * removed, says its one line alone. pre-push still says it.
  */
-const SILENT_COMMANDS: ReadonlySet<string> = new Set(["init", "remove", "mcp", "hook", "help", "version", "update", "purge"]);
+const SILENT_COMMANDS: ReadonlySet<string> = new Set(["init", "remove", "mcp", "hook", "help", "version", "update", "purge", "index", "place-code-graph"]);
 
 /** Whether `command` may say the line; the silent ones never read the wiring. */
 export function mayWarnOtherProgram(command: string): boolean {

@@ -8,7 +8,7 @@ import { graphChecks } from "../../../src/cli/commands/doctor/state-checks.ts";
 import type { DoctorEnv } from "../../../src/cli/commands/doctor/types.ts";
 import { GraphCommand } from "../../../src/cli/commands/index.ts";
 import { warnedLanguages } from "../../../src/cli/commands/code-languages.ts";
-import { IndexCommand } from "../../../src/cli/commands/index-code.ts";
+import { buildGraphs } from "../../../src/cli/commands/graph-build.ts";
 import { runToolsCommand } from "../../../src/cli/commands/tools.ts";
 import { restoreEnv } from "../../lib/env.ts";
 import { git } from "../../lib/git.ts";
@@ -41,9 +41,9 @@ afterEach(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-/** Builds the code graph of the project's main, as `tmb index` does. */
+/** Builds the code graph of the project's main, as the dashboard's button does. */
 async function build(): Promise<void> {
-  expect(await new IndexCommand({ output: sink().output, cwd: () => project }).run([])).toBe(0);
+  expect(await buildGraphs({ output: sink().output, cwd: () => project }, { rebuild: false, repo: undefined })).toBe(0);
 }
 
 function sink() {
@@ -88,7 +88,7 @@ describe("tmb doctor", () => {
     expect(warning!.status).toBe("warn");
     expect(warning!.summary).toContain("rust (30 files): its tool is missing");
     expect(warning!.summary).not.toContain("go (");
-    expect(warning!.fix?.say).toBe("run `tmb tools install`, then `tmb index`");
+    expect(warning!.fix?.say).toBe("run `tmb tools install`; the next lookup of the code graph rebuilds it");
     expect(information!.status).toBe("ok");
     expect(information!.summary).toContain("under 5% of the code each: go (1 file): its tool is missing");
   });
@@ -97,10 +97,10 @@ describe("tmb doctor", () => {
     writeFileSync(path.join(bin, "rust-analyzer"), "#!/bin/sh\necho 'rust-analyzer 1.93.0 (abcdef0123 2026-01-05)'\n", { mode: 0o755 });
     const [warning] = doctor();
     expect(warning!.summary).toContain("rust (30 files): its tool was missing when the graph was built");
-    expect(warning!.fix?.say).toBe("run `tmb index`");
+    expect(warning!.fix?.say).toBe("nothing to run: the next lookup of the code graph rebuilds it");
   });
 
-  test("never offers index for a layer a newer reader wrote", () => {
+  test("never offers a lookup or a build for a layer a newer reader wrote", () => {
     writtenByNewerReader();
     const [warning] = doctor();
     expect(warning!.summary).toContain("behind main");

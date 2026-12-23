@@ -372,7 +372,7 @@ function settingReaderLines(rows: SymbolCard["settingReaders"], more: number): s
 }
 
 /** "calls written: 5 (3 resolved, 1 external, 1 unresolved)" (trustmybot/tmb#252); `detail` follows the unresolved count inside the brackets. */
-export function callCountsText(calls: CallCounts, detail = ""): string {
+function callCountsText(calls: CallCounts, detail = ""): string {
   const total = calls.resolved + calls.external + calls.unresolved;
   return `calls written: ${total} (${calls.resolved} resolved, ${calls.external} external, ${calls.unresolved} unresolved${detail})`;
 }

@@ -1,5 +1,5 @@
 // Flow 2.2, Index and code-graph refresh (docs/flows/FLOWS.md): this file is its scenario test.
-// The code graph driven as separate processes: the Human's `tmb index` and `tmb graph`
+// The code graph driven as separate processes: the dashboard's build and the Human's `tmb graph`
 // commands, and an agent's graph tools over stdio. The graph is current after a change lands
 // on the base branch, with no one running an index.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -22,13 +22,12 @@ const FILES = {
 };
 
 describe("the code graph from the command line", () => {
-  test("setup indexes; the Human reindexes and looks up the code; a later commit is seen with no index", () => {
+  test("setup indexes; a build from the dashboard reuses the parses; the Human looks up the code; a later commit is seen with no index", () => {
     const project = setUpProject("true", FILES);
-    // Setup indexed the graph already, so an index reparses nothing, and a rebuild reparses every file.
-    const indexed = tmb(["index"], project);
-    expect(indexed).toContain(`Indexed main at ${git(project, "rev-parse", "main").slice(0, 12)}`);
-    expect(indexed).toContain("parsed 0");
-    expect(tmbJson(["index", "--rebuild"], project)).toMatchObject({ parsed: 2, baseBranch: "main" });
+    // Setup indexed the graph already, so a build reparses nothing, and a rebuild reparses every file.
+    const built = JSON.parse(tmb(["dashboard", "--build-graph"], project));
+    expect(built).toMatchObject({ parsed: 0, baseBranch: "main", commit: git(project, "rev-parse", "main") });
+    expect(JSON.parse(tmb(["dashboard", "--build-graph", "--rebuild"], project))).toMatchObject({ parsed: 2, baseBranch: "main" });
 
     expect(tmb(["graph", "find", "applyDiscount"], project)).toContain("applyDiscount  discount.ts:2");
     const card = tmb(["graph", "symbol", "applyDiscount"], project);
@@ -46,7 +45,7 @@ describe("the code graph from the command line", () => {
 
     expect(run(["graph"], project).status).toBe(2);
     expect(run(["graph", "fly"], project).stderr).toContain("unrecognized command 'fly'");
-    expect(run(["index", "extra"], project).status).toBe(2);
+    expect(run(["index"], project).status).toBe(1);
   });
 });
 

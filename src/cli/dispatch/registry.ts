@@ -1,7 +1,7 @@
 // The command table: every command once, in the order the help lists them. The entry runs a call
 // by the table, and the help reads it.
 import type { Command, Runtime } from "../program/index.ts";
-import { type CommandList, ConfigCommand, DashboardCommand, DoctorCommand, ExplainCommand, FeatureCommand, FeedbackCommand, FreezeCommand, GraphCommand, HelpCommand, HistoryCommand, HookCommand, IndexCommand, InitCommand, IssueCommand, McpCommand, PrePushCommand, PurgeCommand, RemoveCommand, RoleCommand, SearchCommand, SkillCommand, SyncCommand, TaskCommand, ToolsCommand, UnfreezeCommand, UninstallCommand, UpdateCommand } from "../commands/index.ts";
+import { type CommandList, ConfigCommand, DashboardCommand, DoctorCommand, ExplainCommand, FeatureCommand, FeedbackCommand, FreezeCommand, GraphCommand, HelpCommand, HistoryCommand, HookCommand, InitCommand, IssueCommand, McpCommand, PlaceCodeGraphCommand, PrePushCommand, PurgeCommand, RemoveCommand, RemovedIndexCommand, RoleCommand, SearchCommand, SkillCommand, SyncCommand, TaskCommand, ToolsCommand, UnfreezeCommand, UninstallCommand, UpdateCommand } from "../commands/index.ts";
 
 export class CommandTable implements CommandList {
   readonly commands: readonly Command[];
@@ -30,7 +30,7 @@ export class CommandTable implements CommandList {
       new SyncCommand(runtime),
       // Code
       new GraphCommand(runtime),
-      new IndexCommand(runtime),
+      new RemovedIndexCommand(runtime),
       new ToolsCommand(runtime),
       // Program
       new DashboardCommand(runtime),
@@ -40,10 +40,11 @@ export class CommandTable implements CommandList {
       new FeedbackCommand(runtime),
       new ExplainCommand(runtime),
       this.help,
-      // Called by a host or git
+      // Called by a host, git or tmb itself
       new McpCommand(runtime),
       new HookCommand(runtime),
       new PrePushCommand(runtime),
+      new PlaceCodeGraphCommand(runtime),
     ];
     this.byName = new Map(this.commands.map((command) => [command.name, command]));
   }

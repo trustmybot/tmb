@@ -10,7 +10,7 @@ setDefaultTimeout(30_000);
 const PROGRAM = "tmb-dev";
 const noteOf = (tool: string, languages: string) =>
   `${languages}: ${tool} cannot run (${tool} is missing: tmb's tools folder holds no ${tool}; \`${PROGRAM} tools install\` installs it), so name-based resolution`;
-const warned = (repo: string, note: string, fix = `act on the note, then \`${PROGRAM} index\``): Finding => ({
+const warned = (repo: string, note: string, fix = `act on the note, then press Re-index on the Code Graph page (\`${PROGRAM} dashboard\`)`): Finding => ({
   check: "code graph",
   scope: "project",
   status: "warn",
@@ -45,7 +45,7 @@ test("another repo's warning does not fail this repo, and no finding at all is n
   expect(graphTypeBased([], "api")).toBe(false);
 });
 
-test("a warning that does not name `tools install` or the index command is not a language-tool warning", () => {
+test("a warning that does not name `tools install` or the Re-index button is not a language-tool warning", () => {
   expect(graphLacksLanguageTool([warned("api", "packages are not installed: run bun install")], "api", PROGRAM)).toBe(false);
   expect(graphLacksLanguageTool([warned("api", noteOf("pyright", "python"), "`tmb-dev init`")], "api", PROGRAM)).toBe(false);
 });

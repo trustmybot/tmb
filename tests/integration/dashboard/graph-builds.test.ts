@@ -1,5 +1,5 @@
 // The Human builds code graphs from the dashboard (the Code Graph page's buttons): the dashboard,
-// started from another folder than the project's, runs `tmb index` as a child process in the project
+// started from another folder than the project's, runs the build as a child process in the project
 // folder, keeps answering while it runs, and the graph reads answer once it ends.
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { type ChildProcess, spawn } from "node:child_process";

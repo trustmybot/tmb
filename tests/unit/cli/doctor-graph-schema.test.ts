@@ -1,6 +1,6 @@
 // `tmb doctor`'s code graph check and the graph file's schema version: doctor opens the file read-only and
 // never migrates it, so a file of another schema version than this tmb's is reported before any layer is
-// read. An older one was built by an older indexer, fixed by `tmb index`; a newer one was made by a newer
+// read. An older one was built by an older indexer, fixed by the next lookup; a newer one was made by a newer
 // tmb, a warning, never a crash.
 import { Database } from "bun:sqlite";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -36,13 +36,13 @@ function rewriteGraph(version: number, statements: string[] = []): void {
 }
 
 describe("the code graph check and the graph file's schema version", () => {
-  test("a graph one schema version behind, without the newest columns: built by an older indexer, fixed by `tmb index`", () => {
+  test("a graph one schema version behind, without the newest columns: built by an older indexer, fixed by the next lookup", () => {
     // Schema 28 added the symbols' columns makes_objects and constructs; a schema-27 graph lacks both.
     rewriteGraph(currentSchema() - 1, ["ALTER TABLE symbols DROP COLUMN makes_objects", "ALTER TABLE symbols DROP COLUMN constructs"]);
     const [finding] = of(runChecks(env()), "code graph");
     expect(finding!.status).toBe("warn");
     expect(finding!.summary).toBe("the code graph: built by an older indexer");
-    expect(finding!.fix?.say).toBe("`tmb index`");
+    expect(finding!.fix?.say).toBe("the next lookup of the code graph brings it up to date");
   });
 
   test("a graph doctor reads leaves its schema version as it was: doctor never migrates it", () => {

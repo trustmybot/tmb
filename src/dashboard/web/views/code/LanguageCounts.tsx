@@ -4,7 +4,7 @@ import { Box, BoxHeader, BoxRow, ProgressBar } from '../../ui/index.ts';
 import { languageSwatch } from './graphStyle.ts';
 import type { LanguageCount } from './types.ts';
 
-/** What `tmb index` calls the files Linguist names no language for. */
+/** What the files Linguist names no language for are called. */
 const NO_LANGUAGE = 'no language';
 
 /** One row per language, in the read's order, each with a bar for its share of all the files; nothing when there are no files. */

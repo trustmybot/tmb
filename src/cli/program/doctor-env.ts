@@ -1,6 +1,7 @@
 // What `tmb doctor` works with: the program that runs it, the project it looks at, and the
 // outside calls a test replaces (trustmybot/tmb#160). The runtime builds it; doctor's checks read it.
 import type { HostAdapter } from "../../adapters/index.ts";
+import type { CodeGraphPorts } from "../code-graph-command/index.ts";
 import type { GhResult, GithubRepo, Program } from "../../engine/index.ts";
 
 export type DoctorEnv = {
@@ -10,6 +11,8 @@ export type DoctorEnv = {
   installed: string | null;
   /** The program's machine-wide state folder. */
   stateDir: string;
+  /** What the check of the code-graph command reads of the process; left out, the process itself. */
+  codeGraph?: CodeGraphPorts;
   /** The command that runs this tmb, as init wires it. */
   tmbCommand: readonly string[];
   adapters: readonly HostAdapter[];

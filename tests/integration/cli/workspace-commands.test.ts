@@ -136,14 +136,14 @@ describe("graph commands in a workspace", () => {
   });
 });
 
-describe("tmb index --repo", () => {
+describe("the dashboard's build with --repo", () => {
   test("indexes only the repo it names", () => {
-    const answer = JSON.parse(tmb(["index", "--repo", "tools", "--json"], workspace)) as { repo: string }[];
+    const answer = JSON.parse(tmb(["dashboard", "--build-graph", "--repo", "tools"], workspace)) as { repo: string }[];
     expect(answer.map((stats) => stats.repo)).toEqual(["tools"]);
   });
 
   test("a name that is no working repo of the workspace is refused with its repos", () => {
-    const result = run(["index", "--repo", "web"], workspace);
+    const result = run(["dashboard", "--build-graph", "--repo", "web"], workspace);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('no repo "web" in this workspace; its repos are api, notes, tools');
   });
@@ -155,7 +155,7 @@ describe("tmb index --repo", () => {
     const opened = openProjectStore(single, { create: true });
     if (!opened.ok) throw opened.error;
     opened.store.close();
-    const result = run(["index", "--repo", "single"], single);
+    const result = run(["dashboard", "--build-graph", "--repo", "single"], single);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("this project is one repo, so --repo names none");
   });

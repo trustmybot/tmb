@@ -76,7 +76,7 @@ export class ToolsCommand extends ParsedCommand<ToolsOptions> {
     for (const { repo, tools, problem } of all) {
       const head = repo === null ? "" : `${repo}: `;
       if (problem !== null) output.err(`tmb tools: ${problem.message}`);
-      else if (tools === null) output.out(`${head}not indexed yet; \`${runningName()} index\` indexes it`);
+      else if (tools === null) output.out(`${head}not indexed yet; the next lookup of the code graph builds it`);
       else if (tools.length === 0) output.out(`${head}no language tmb reads`);
       else for (const line of toolLines(tools)) output.out(`${head}${line}`);
     }
@@ -120,7 +120,7 @@ export class ToolsCommand extends ParsedCommand<ToolsOptions> {
       });
       if (indexed === null) {
         if (unusable) return 1;
-        output.err(`tmb: no indexed code here to read the languages of; run \`${program} index\`, or name a language: \`${program} tools install <language>\``);
+        output.err(`tmb: no indexed code here to read the languages of; a lookup of the code graph indexes it, or name a language: \`${program} tools install <language>\``);
         return 1;
       }
       languages = indexed;
@@ -150,7 +150,7 @@ export class ToolsCommand extends ParsedCommand<ToolsOptions> {
 }
 
 /** What is wrong with a tool nothing can run, with the fix. */
-const noRuntimeNote = (): string => `the TypeScript compiler cannot run: no \`node\` or \`bun\` on PATH; install Node.js or Bun, then run \`${runningName()} index\``;
+const noRuntimeNote = (): string => `the TypeScript compiler cannot run: no \`node\` or \`bun\` on PATH; install Node.js or Bun; the next lookup of the code graph rebuilds it`;
 
 /** The rows, a tool that is there but has no runtime to run on saying so. */
 function withRuntimeNotes(rows: ToolRow[]): ToolRow[] {

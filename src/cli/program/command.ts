@@ -8,13 +8,14 @@ export const GROUP_HEADINGS = ["Project", "Work", "Code", "Program"] as const;
 export type GroupHeading = (typeof GROUP_HEADINGS)[number];
 
 /** The heading `tmb help --all` lists the hidden commands under. */
-export const HIDDEN_HEADING = "Called by a host or git";
+export const HIDDEN_HEADING = "Called by a host, git or tmb itself";
 
-/** Where the help lists a command: under a group, or only with `--all` when only a host or git calls it. */
-export type Listing = { readonly kind: "listed"; readonly group: GroupHeading } | { readonly kind: "hidden" };
+/** Where the help lists a command: under a group, only with `--all` when only a host, git or tmb itself calls it, or nowhere once removed. */
+export type Listing = { readonly kind: "listed"; readonly group: GroupHeading } | { readonly kind: "hidden" } | { readonly kind: "removed" };
 
 export const listed = (group: GroupHeading): Listing => ({ kind: "listed", group });
 export const HIDDEN: Listing = { kind: "hidden" };
+export const REMOVED: Listing = { kind: "removed" };
 
 /** The actor every command acts as: the Human at the command line. */
 export const HUMAN: Actor = { kind: "human" };

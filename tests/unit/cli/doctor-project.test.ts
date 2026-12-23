@@ -419,14 +419,14 @@ describe("the project", () => {
     }
   });
 
-  test("a code graph behind its base branch names `tmb index`", () => {
+  test("a code graph behind its base branch names the next lookup", () => {
     writeFileSync(path.join(project, "b.ts"), "export const b = 2;\n");
     git(project, "add", "b.ts");
     git(project, "commit", "-q", "-m", "second");
     const [graph] = of(runChecks(env()), "code graph");
     expect(graph!.status).toBe("warn");
     expect(graph!.summary).toContain("behind main");
-    expect(graph!.fix!.say).toBe("`tmb index`");
+    expect(graph!.fix!.say).toBe("the next lookup of the code graph brings it up to date");
   });
 
   for (const [state, gh, step] of [
