@@ -111,6 +111,17 @@ A value tmb has not read or cannot read is never named: a column still NULL, fie
 - **Edge case 1.** The Human's account opened the pull request. GitHub refuses a request to its author, so nobody is asked, and the planner says so.
 - **Edge case 2.** `account` is unset and nobody can answer. Nobody is assigned or asked: the login the planner's tool is signed in with may be an agent's own.
 
+## Whose decision a post carries
+
+**A post by the project's account may end in one attribution line, and the syncer stores whose decision it says it is.** The Human and the planner share that account, and agents post with any tool, so the post's own text is what tells them apart.
+
+| The last line | `decided_by` | `agent_family` |
+|---|---|---|
+| `Powered by [Trust My Bot](https://trustmy.bot)` | `human` | NULL |
+| `Posted by <family> via [Trust My Bot](https://trustmy.bot)`, the family one word such as Claude | `planner` | The family |
+
+On an issue, a comment or a pull request written by the [`account`](CONFIG.md#account), the record holds the text without the line; a pull request's row holds no body, so only the two values. The line counts only as the last line, or followed only by blank lines and a host's own attribution line, and never inside a code fence or a quote. On anyone else's post, or with no `account` set, it is plain text and nothing is stored: anyone may write those words on a public repository. An edit on the remote that adds, changes or drops the line changes the stored values, and an edit tmb writes to a mirrored issue's body carries the line again. Rows held before the record kept these values get them when they next change on the remote. issue_get gives a stored value as `author`, and the planner is told of a new issue or comment by the account with no line.
+
 ## Fields before labels
 
 **tmb adds nothing a remote already has.** Where the remote has a field for a fact, the fact is that field, in the record and on the remote.

@@ -7,6 +7,8 @@ import { type FormAnswers, FormAnswerError, formIssueBody } from "../../feedback
 import { graphDbPath, listAreas, mainAreasOfPaths, openGraphDb, TESTS_AREA } from "../../graph/index.ts";
 import {
   type Actor,
+  attributionColumns,
+  attributionOf,
   type Comment,
   type Issue,
   type IssueChanges,
@@ -34,7 +36,9 @@ import {
   type SearchHit,
   type Store,
   type StoredEvent,
+  readAttribution,
   ValueError,
+  writeAttribution,
 } from "../../record/index.ts";
 import {
   AREA_GROUP,
@@ -760,7 +764,10 @@ export class IssueService {
     };
     if (row.remote_gone_at !== null) refuse("it is gone from the remote, deleted or out of reach");
     if (this.remoteIssues === undefined) refuse("this way into tmb cannot reach the remote; change it on the remote");
-    const edit: RemoteIssueEdit = { title: changes.title, body: changes.body, state: changes.state, status: wantedStatus };
+    // The stored text lost its attribution line, so a new body carries it again.
+    const line = attributionOf(row);
+    const body = changes.body === undefined || line === null ? changes.body : writeAttribution(changes.body, line);
+    const edit: RemoteIssueEdit = { title: changes.title, body, state: changes.state, status: wantedStatus };
     if (changes.milestone === null) edit.milestone = null;
     else if (changes.milestone !== undefined) {
       const milestone = this.store.mirror.milestoneTitled(remote, changes.milestone);
@@ -772,7 +779,11 @@ export class IssueService {
     const held = answer.issue;
     const after: Record<string, unknown> = {};
     if (changes.title !== undefined) after.title = held.title;
-    if (changes.body !== undefined) after.body = held.body;
+    if (changes.body !== undefined) {
+      const read = line === null ? null : readAttribution(held.body);
+      after.body = read?.text ?? held.body;
+      if (line !== null) Object.assign(after, attributionColumns(read));
+    }
     if (changes.state !== undefined || changes.status !== undefined) Object.assign(after, { state: held.state, state_reason: held.stateReason, ...recordableStatus(held) });
     if (changes.milestone !== undefined) {
       after.milestone_id = held.milestoneRemoteId === null ? null : (this.store.mirror.findMirrored("milestone", held.milestoneRemoteId)?.id ?? null);

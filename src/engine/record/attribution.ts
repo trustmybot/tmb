@@ -1,0 +1,91 @@
+// The attribution line a post on the remote ends with: whose decision it carries, the Human's or the
+// planner's own. The Human and the planner share one GitHub account and agents post with any tool,
+// so the record learns this from the post's own text, read by the syncer. This module owns the two
+// lines, their address, and reading and writing them. The text comes from the remote and is
+// untrusted: every pattern is anchored with bounded repeats, so matching stays linear.
+import { ValueError } from "./values.ts";
+
+export const DECIDED_BY = ["human", "planner"] as const;
+export type DecidedBy = (typeof DECIDED_BY)[number];
+
+/** Whose decision a post carries; `family` names the planner's agent, and is null for the Human's. */
+export type Attribution = { decidedBy: DecidedBy; family: string | null };
+
+const LINK = "[Trust My Bot](https://trustmy.bot)";
+const HUMAN_LINE = `Powered by ${LINK}`;
+const FAMILY = /^[A-Za-z][A-Za-z0-9-]{0,23}$/;
+const PLANNER_LINE = /^Posted by ([A-Za-z][A-Za-z0-9-]{0,23}) via \[Trust My Bot\]\(https:\/\/trustmy\.bot\)$/;
+/** The lines a host adds under a post by itself. */
+const HOST_LINES: readonly RegExp[] = [
+  /^_?(?:🤖 )?Generated (?:with|by) \[[^\]]{1,80}\]\([^)\s]{1,200}\)_?$/u,
+  /^Co-Authored-By: [^<>]{1,80}<[^<>\s]{1,200}>$/i,
+];
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const QUOTE = /^ {0,3}>/;
+
+function lineOf(line: string): Attribution | null {
+  if (line === HUMAN_LINE) return { decidedBy: "human", family: null };
+  const family = PLANNER_LINE.exec(line)?.[1];
+  return family === undefined ? null : { decidedBy: "planner", family };
+}
+
+/** Whether the line at `index` is part of a code fence left open, or of a quote that runs on into it. */
+function isQuoted(lines: readonly string[], index: number): boolean {
+  let open: string | null = null;
+  for (let at = 0; at < index; at += 1) {
+    const [, marks, rest = ""] = FENCE.exec(lines[at]!) ?? [];
+    if (marks === undefined) continue;
+    if (open === null) {
+      if (marks[0] === "~" || !rest.includes("`")) open = marks;
+    } else if (marks[0] === open[0] && marks.length >= open.length && rest === "") open = null;
+  }
+  if (open !== null) return true;
+  for (let at = index - 1; at >= 0 && lines[at] !== ""; at -= 1) if (QUOTE.test(lines[at]!)) return true;
+  return false;
+}
+
+/**
+ * The text without its attribution line, and whose decision the line says it is; null for a text
+ * with no line, which the caller keeps as it is. The line counts only as the last line, or followed
+ * only by blank lines and a host's own attribution lines, which stay in the text.
+ */
+export function readAttribution(text: string): (Attribution & { text: string }) | null {
+  const written = text.split("\n");
+  const lines = written.map((line) => line.trimEnd());
+  const host: string[] = [];
+  let at = lines.length - 1;
+  for (; at >= 0; at -= 1) {
+    const line = lines[at]!;
+    if (HOST_LINES.some((pattern) => pattern.test(line))) host.unshift(line);
+    else if (line !== "") break;
+  }
+  const found = at < 0 ? null : lineOf(lines[at]!);
+  if (found === null || isQuoted(lines, at)) return null;
+  // A second line stacked on the first goes with it, so the text never holds one at its end.
+  while (at > 0 && (lines[at - 1] === "" || lineOf(lines[at - 1]!) !== null)) at -= 1;
+  const before = written.slice(0, at).join("\n").trimEnd();
+  return { ...found, text: [before, host.join("\n")].filter((part) => part !== "").join("\n\n") };
+}
+
+/** The text ending with one attribution line, replacing any it ended with. Throws ValueError for a planner with no one-word family. */
+export function writeAttribution(text: string, { decidedBy, family }: Attribution): string {
+  if (decidedBy === "planner" && (family === null || !FAMILY.test(family))) {
+    throw new ValueError(`the planner's attribution names its family as one short word, such as Claude, got ${JSON.stringify(family)}`);
+  }
+  const line = decidedBy === "human" ? HUMAN_LINE : `Posted by ${family} via ${LINK}`;
+  const body = (readAttribution(text)?.text ?? text).trimEnd();
+  return body === "" ? line : `${body}\n\n${line}`;
+}
+
+/** The two columns a row keeps of a post's line; NULL means no line was read. */
+export type AttributionColumns = { decided_by: DecidedBy | null; agent_family: string | null };
+
+export const attributionColumns = (read: Attribution | null): AttributionColumns => ({ decided_by: read?.decidedBy ?? null, agent_family: read?.family ?? null });
+
+/** What a row's two columns say of its line; null when none was read. */
+export function attributionOf({ decided_by, agent_family }: Record<string, unknown>): Attribution | null {
+  return decided_by === "human" || decided_by === "planner" ? { decidedBy: decided_by, family: typeof agent_family === "string" ? agent_family : null } : null;
+}
+
+/** The author as a reader is told it: `human`, or `planner (Claude)`. */
+export const authorName = ({ decidedBy, family }: Attribution): string => (family === null ? decidedBy : `${decidedBy} (${family})`);

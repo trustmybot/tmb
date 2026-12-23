@@ -72,6 +72,8 @@ export const NOT_STATUS_UPGRADE =
 const NOT_EFFORT_UPGRADE = "NOT (record_kind = 'run' AND type = 'updated' AND actor_source = 'upgrade' AND json_type(data, '$.effort_source') IS NOT NULL)";
 /** Every event but those NOT_STATUS_UPGRADE and NOT_EFFORT_UPGRADE leave out. */
 export const EVENTS_SQL = `SELECT * FROM events WHERE ${NOT_STATUS_UPGRADE} AND ${NOT_EFFORT_UPGRADE} ORDER BY id`;
+/** The columns version 50 adds to issues, comments and pull requests, as it leaves a row it did not read. */
+export const UNREAD_ATTRIBUTION = { decided_by: null, agent_family: null };
 /** What the upgrade to version 46 gives an ended run that had no effort, in a record that never set a role's. */
 export const BACKFILLED_EFFORT = { effort: "medium", effort_source: "backfilled" };
 
@@ -111,11 +113,19 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
   for (const trigger of triggers) db.run(trigger.sql);
 }
 
+/** Turns a current database back into what version 49 stored: no `decided_by` or `agent_family` column. The caller sets the user_version. */
+export function downgradeAttributionToV49(db: Database): void {
+  for (const table of ["issues", "comments", "pull_requests"]) {
+    for (const column of ["decided_by", "agent_family"]) db.run(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+  }
+}
+
 /**
  * Turns a current database back into what version 48 stored: an issue has no `status_category`, in its row or in the
  * events that wrote it. The caller sets the user_version.
  */
 export function downgradeIssueStatusCategoryToV48(db: Database): void {
+  downgradeAttributionToV49(db);
   db.run("ALTER TABLE issues DROP COLUMN status_category");
   rewritingEvents(db, () => {
     db.run("DELETE FROM events WHERE record_kind = 'issue' AND type = 'updated' AND json_type(data, '$.status_category') IS NOT NULL AND (SELECT count(*) FROM json_each(data)) = 1");

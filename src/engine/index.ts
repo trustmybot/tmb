@@ -114,6 +114,7 @@ export {
 export { OPEN_WORK_HEADING, OPEN_WORK_MAX } from "./session/index.ts";
 export { plannerTurnContext } from "./session/index.ts";
 export { type ActivityProbe, type ActivitySource, type ActivityTarget, sessionActive, stalledRunLine, stalledRuns } from "./session/index.ts";
+export { attributionColumns, attributionOf, readAttribution, writeAttribution } from "./record/index.ts";
 export { DURATION_WINDOW_DAYS, windowStart } from "./record/index.ts";
 export { type ExceptionCause, EXCEPTION_CAUSES, type FeatureTipOf, memoisedTipOf, type PendingException, pendingExceptions } from "./session/index.ts";
 export { featureTipReader } from "./tools/handlers/index.ts";

@@ -3,11 +3,11 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { newId } from "../../../../src/engine/platform/ids.ts";
-import { type Actor, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
+import { SCHEMA_VERSION, type Actor, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { OPERATIONS } from "../../../../src/engine/tools/handlers/operation-table.ts";
 import { issueGet, issueGetSchema, issueList, issueListSchema } from "../../../../src/engine/tools/handlers/operations.ts";
-import { HUMAN, PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL, UNREAD_ATTRIBUTION } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -59,13 +59,13 @@ describe("an upgrade from v25 (trustmybot/tmb#472)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 49 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       // Version 37 moves the closed issue's milestone into a milestones row and drops the `milestone` column.
       const levelOne = db.query("SELECT id FROM milestones WHERE title = 'Level 1'").get() as { id: string };
       // Version 39 gives each issue the project folder's repo row, the one version 37 made.
       const folder = (db.query("SELECT id FROM repos WHERE path = '.'").get() as { id: string }).id;
       // Version 43 gives a local issue its status by its state: open reads backlog, closed reads done; version 49 gives that status's category.
-      const upgraded = oldIssues.map(({ milestone, ...row }) => ({ ...row, priority: null, repo_id: folder, milestone_id: milestone === null ? null : levelOne.id, fields: null, status: row.state === "closed" ? "done" : "backlog", status_category: row.state === "closed" ? "completed" : "backlog" }));
+      const upgraded = oldIssues.map(({ milestone, ...row }) => ({ ...row, priority: null, ...UNREAD_ATTRIBUTION, repo_id: folder, milestone_id: milestone === null ? null : levelOne.id, fields: null, status: row.state === "closed" ? "done" : "backlog", status_category: row.state === "closed" ? "completed" : "backlog" }));
       expect(db.query("SELECT * FROM issues ORDER BY id").all()).toEqual(upgraded);
       expect(db.query("SELECT * FROM issue_links").all()).toEqual([]);
       // No row changed at version 26, so it wrote no event; version 37's follow the old ones.

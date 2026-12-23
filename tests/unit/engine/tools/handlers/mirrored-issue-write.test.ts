@@ -115,6 +115,39 @@ describe("a change to a mirrored issue", () => {
   });
 });
 
+describe("a change to the body of a mirrored issue whose text lost its attribution line", () => {
+  const LINE = "Posted by Claude via [Trust My Bot](https://trustmy.bot)";
+  const signed = () => {
+    const id = mirrored();
+    store.mirror.updateMirrored(SYNCER, "issue", id, { body: "Goal", decided_by: "planner", agent_family: "Claude" });
+    return id;
+  };
+
+  test("sends the line again, and records the body without it", async () => {
+    const id = signed();
+    const { writer, edits } = taking();
+    await run("issue_update", HUMAN, { id, body: "A new goal" }, writer);
+    expect(edits[0]!.body).toBe(`A new goal\n\n${LINE}`);
+    expect(store.mirror.rowOf("issue", id)).toMatchObject({ body: "A new goal", decided_by: "planner", agent_family: "Claude" });
+  });
+
+  test("sends one line when the new body already ends with one", async () => {
+    const id = signed();
+    const { writer, edits } = taking();
+    await run("issue_update", HUMAN, { id, body: `A new goal\n\n${LINE}` }, writer);
+    expect(edits[0]!.body).toBe(`A new goal\n\n${LINE}`);
+    expect(store.getIssue(id)!.body).toBe("A new goal");
+  });
+
+  test("that changes only the title sends no body", async () => {
+    const id = signed();
+    const { writer, edits } = taking({ body: `Goal\n\n${LINE}` });
+    await run("issue_update", HUMAN, { id, title: "Renamed" }, writer);
+    expect(edits[0]!.body).toBeUndefined();
+    expect(store.getIssue(id)!.body).toBe("Goal");
+  });
+});
+
 test("a change to a local issue is recorded only: nothing is sent", async () => {
   const id = store.createIssue(HUMAN, { title: "Mine" });
   const { writer, edits } = taking();

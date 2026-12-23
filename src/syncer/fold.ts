@@ -5,7 +5,7 @@
 // with no remote id, is never found here and never changed; notes and decisions stay local, and
 // one an older tmb published is found by its comment's id and left as the record holds it.
 import { dirname } from "node:path";
-import { closeIssuesIfDone, moveIssues, pendingIssueClose, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, githubRepoOf, issueRemoteOf, issueRepoOf, type MirroredRow, readSettings, repoOfRow, type Settings, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
+import { attributionColumns, closeIssuesIfDone, moveIssues, pendingIssueClose, readAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, githubRepoOf, issueRemoteOf, issueRepoOf, type MirroredRow, readSettings, repoOfRow, type Settings, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
 /**
@@ -431,6 +431,17 @@ export class Folder {
     return { labels: pullRequest.labels, assignees: pullRequest.assignees, milestone_id: milestoneId };
   }
 
+  /**
+   * A post's text and attribution columns. The line is read only from a post by the project's own
+   * account: anyone may write those words on a public repository, so on any other post, or with no
+   * account set, they stay plain text.
+   */
+  private attributed(item: RemoteItem & { body: string }): { body: string } & ReturnType<typeof attributionColumns> {
+    const own = this.account !== null && item.author?.toLowerCase() === this.account;
+    const read = own ? readAttribution(item.body) : null;
+    return { body: read?.text ?? item.body, ...attributionColumns(read) };
+  }
+
   private milestone(milestone: RemoteMilestone): void {
     const title = milestone.title.trim() === "" ? UNTITLED : milestone.title;
     // A milestone a local issue named before the remote had it is adopted, keeping its id and its issues.
@@ -465,7 +476,7 @@ export class Folder {
     const unknown = this.sync?.milestones.enabled === false && issue.milestoneRemoteId !== null && milestoneId === null;
     this.put("issue", issue, {
       title: issue.title.trim() === "" ? UNTITLED : issue.title,
-      body: issue.body,
+      ...this.attributed(issue),
       state: issue.state,
       state_reason: issue.stateReason,
       status: issue.status,
@@ -510,12 +521,14 @@ export class Folder {
       this.count.skipped += 1;
       return;
     }
-    if (parent === null || comment.body.trim() === "") {
+    const post = this.attributed(comment);
+    // One that is only its attribution line says nothing either.
+    if (parent === null || post.body.trim() === "") {
       this.count.skipped += 1;
       return;
     }
     // The role is kept as the remote last reported it; a read that names none leaves the stored one.
-    this.put("comment", comment, { body: comment.body, ...(comment.authorAssociation == null ? {} : { author_association: comment.authorAssociation }), ...openedOnRemote(comment), ...remoteColumns(comment) }, { ...parent, kind: "comment", remote_author: comment.author }, null, held);
+    this.put("comment", comment, { ...post, ...(comment.authorAssociation == null ? {} : { author_association: comment.authorAssociation }), ...openedOnRemote(comment), ...remoteColumns(comment) }, { ...parent, kind: "comment", remote_author: comment.author }, null, held);
   }
 
   /** The row a comment not held yet sits under: its issue, or its pull request, a comment on a line of its change included. */
@@ -546,6 +559,8 @@ export class Folder {
     const details = this.details.get(pullRequest.remoteId);
     // A closing list read before this change no longer stands unless it was read again.
     const stale = held?.closes_read === 1 && held.remote_updated_at !== pullRequest.remoteUpdatedAt && details?.closes === undefined;
+    // A pull request's row holds no body.
+    const { body: _body, ...attribution } = this.attributed(pullRequest);
     this.put(
       "pull_request",
       pullRequest,
@@ -559,6 +574,7 @@ export class Folder {
         ...(stale ? { closes_read: false } : {}),
         ...(details === undefined ? {} : detailColumns(details)),
         ...this.sidebarColumns(pullRequest),
+        ...attribution,
         ...openedOnRemote(pullRequest),
         ...remoteColumns(pullRequest),
       },
