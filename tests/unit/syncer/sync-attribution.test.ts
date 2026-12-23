@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Store } from "../../../src/engine/index.ts";
 import { type Changes, Folder } from "../../../src/syncer/index.ts";
 import { runTool } from "../../lib/record.ts";
-import { changes, eventCount, set, settings, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { changes, dir, eventCount, set, settings, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -29,7 +29,7 @@ const held = (store: Store) => ({
   pullRequest: store.mirror.findMirrored("pull_request", "P2")!,
 });
 type Read = { issue: { body: string; author?: string }; comments: { body: string; author?: string }[] };
-const get = async (store: Store) => (await runTool("issue_get", store, { kind: "human" }, { id: held(store).issue.id })) as Read;
+const get = async (store: Store) => (await runTool("issue_get", store, { kind: "human" }, { id: held(store).issue.id }, { projectDir: dir })) as Read;
 
 describe("a post by the project's account", () => {
   test("is stored without either line, with whose decision it is and the family, and a second poll writes no event", async () => {
