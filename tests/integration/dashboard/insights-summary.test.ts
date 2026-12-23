@@ -188,7 +188,7 @@ describe("the Summary tab", () => {
     expect(compared!.found[TILE]).toHaveLength(7);
     const changes = compared!.found[`${TILE} [data-change]`]!;
     expect(changes[0]).toContain("+100 ppbetter");
-    expect(changes[3]).toContain("no clear difference");
+    expect(changes[3]).toBe("too few to compare");
     expect(changes[5]).toContain("more");
     expect(compared!.found["[data-compare]"]!.length).toBeGreaterThan(0);
     expect(compared!.found["[data-filters-ignored]"]![0]).toContain("only the two token measures");

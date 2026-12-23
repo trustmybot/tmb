@@ -157,6 +157,7 @@ describe("the page", () => {
     setTypes(OWN);
     const views = await page([{ wait: "It is broken." }, { click: reset }, { click: "Remove the project's own list" }, { wait: "The project's own list of types was removed." }]);
     expect(views[1]!.text).toContain("This removes the project's own list of 2 types from its settings: Bug, New feature.");
+    expect(views[1]!.text).not.toContain("next session start");
     expect(views.at(-1)!.text).toContain("The project already uses tmb's defaults for its types.");
     expect(views.at(-1)!.disabled).toContain(reset);
     expect(await read()).toMatchObject({ list: {}, unset: true });

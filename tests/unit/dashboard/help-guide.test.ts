@@ -134,6 +134,11 @@ describe("the help panel's copy", () => {
     }
   });
 
+  test("the Labels help says that going back to the defaults brings the issue lists question back", () => {
+    const step = HELP["labels"]!.steps.find((text) => text.startsWith("[Back to tmb's defaults]"));
+    expect(step).toContain("the next session start asks again which to use, the remote's or tmb's");
+  });
+
   test("no step tells a control by its colour", () => {
     const text = Object.values(HELP).flatMap(({ intro, steps }) => [intro, ...steps]).join(" ");
     expect(text).not.toMatch(/\b(?:colou?r(?:ed)?|green|red|teal|blue|yellow|orange|purple|gr[ea]y|shade)\b/i);

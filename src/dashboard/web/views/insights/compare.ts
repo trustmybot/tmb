@@ -5,7 +5,7 @@ import type { ComparedMeasure, ComparedPeriod, ComparedValue, Granularity, Insig
 import { type FilterChoice, repoRead } from '../../shared/index.ts';
 import { type ColumnCategory, daysIn, type LegendEntry, type OrdinarySeries, type Series } from '../../ui/index.ts';
 import { filterParams, sessionsLeftOutWords } from './filters.ts';
-import { bucketCell, durationWords, exactCount, GRANULARITY_NAME, measuredUnitWords, measuredWords, plural, sampleWords, shortCount } from './format.ts';
+import { bucketCell, durationWords, exactCount, GRANULARITY_NAME, measuredUnitWords, measuredWords, plural, sampleWords, shortCount, TOO_FEW } from './format.ts';
 import { AMOUNT_COLUMNS, amountCells, amountFigure, amountTip, coverageWords, DEFAULT_MEASURE, periodsState, type UsageMeasure, usageView, type Viewed } from './measure.ts';
 import type { CardModel } from './mappings.ts';
 import { baselineName, comparedParams, type InsightPeriod, periodName, periodParams, spanWords } from './period.ts';
@@ -71,22 +71,12 @@ export function valueBasis(value: ComparedValue, basis: ComparedMeasure['basis']
   return (value.value === null ? measuredWords : sampleWords)(value.basis, basis, minSample);
 }
 
-const RUNS_AND_SESSIONS = 'runs and main sessions';
-
-/** Period 1's and the period at `place`'s counts behind a change too few to compare: "too few: 4 and 1 measured runs", naming main sessions when either count holds some; null for any other change. */
-export function tooFewWords({ basis, periods }: Pick<ComparedMeasure, 'basis' | 'periods'>, place: number): string | null {
-  const [first, compared] = [periods[0]!, periods[place]!];
-  const { change } = compared;
-  if (change?.kind !== 'too_few') return null;
-  const withSessions = (first.sessions ?? 0) + (compared.sessions ?? 0) > 0;
-  return `too few: ${exactCount(change.before)} and ${withSessions ? `${exactCount(change.after)} ${first.tally ? 'priced' : 'measured'} ${RUNS_AND_SESSIONS}` : plural(change.after, basis.one, basis.many)}`;
-}
-
 /** `place` is that of the period the change leads to. */
 export function changeLook(change: MeasureChange, place = 1): ChangeLook {
   if (change.kind === 'no_baseline') return { amount: '', word: 'no baseline', arrow: 'none' };
   if (change.kind === 'no_data') return { amount: '', word: `no data in ${periodLabel(place)}`, arrow: 'none' };
-  if (change.kind === 'too_few' || change.kind === 'no_clear_difference') return { amount: '', word: NO_CLEAR_DIFFERENCE, arrow: 'none' };
+  if (change.kind === 'too_few') return { amount: '', word: TOO_FEW, arrow: 'none' };
+  if (change.kind === 'no_clear_difference') return { amount: '', word: NO_CLEAR_DIFFERENCE, arrow: 'none' };
   if (change.kind === 'currencies_differ') return { amount: '', word: 'not in one currency', arrow: 'none' };
   return { amount: signedAmount(change.amount, change.scale), word: change.word, arrow: change.direction };
 }

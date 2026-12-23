@@ -75,7 +75,7 @@ function LabelsPage({ data, editing, setEditing }: { data: ProjectLabels; editin
         noun="label"
         names={data.problem === null ? labelNames(data.list) : null}
         isDefault={data.default && data.problem === null}
-        after="tmb's default labels are in force again."
+        after="tmb's default labels are in force again. If the remote has issue lists of its own, the next session start asks again which to use, the remote's or tmb's."
         unsaved={saveBar.changed}
         busy={save.isPending}
         reset={(answer) => save.mutate({ list: null, read: data.list }, answer)}

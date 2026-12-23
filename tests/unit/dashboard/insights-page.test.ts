@@ -1475,7 +1475,8 @@ describe("compare periods", () => {
     expect(compare.changeLook({ kind: "no_baseline" })).toEqual({ amount: "", word: "no baseline", arrow: "none" });
     expect(compare.changeLook({ kind: "no_data" })).toEqual({ amount: "", word: "no data in Period 2", arrow: "none" });
     expect(compare.changeLook({ kind: "no_data" }, 3).word).toBe("no data in Period 4");
-    expect(compare.changeLook({ kind: "too_few", before: 4, after: 1 })).toEqual({ amount: "", word: "no clear difference", arrow: "none" });
+    expect(compare.changeLook({ kind: "too_few", before: 4, after: 1 })).toEqual({ amount: "", word: "too few to compare", arrow: "none" });
+    expect(compare.changeLook({ kind: "no_clear_difference" })).toEqual({ amount: "", word: "no clear difference", arrow: "none" });
   });
 
   const measure = (change: ComparedMeasure["periods"][number]["change"]): ComparedMeasure => ({
@@ -1511,10 +1512,9 @@ describe("compare periods", () => {
     expect(noBaseline).toContain("<svg");
   });
 
-  test("a change on too few runs says so with both counts, with no arrow, amount, or better or worse mark", () => {
+  test("a change on too few runs says only that they are too few to compare, with no arrow, amount, or better or worse mark", () => {
     const markup = renderToStaticMarkup(createElement(ChangeCell, { measure: measure({ kind: "too_few", before: 4, after: 1 }), place: 1 }));
-    expect(textOf(markup, " ")).toContain("no clear difference");
-    expect(textOf(markup, " ")).toContain("too few: 4 and 1 measured run");
+    expect(textOf(markup, " ").trim()).toBe("too few to compare");
     expect(markup).not.toMatch(/octicon-arrow|octicon-dash|tmb-tone|better|worse/);
   });
 
@@ -1558,7 +1558,7 @@ describe("compare periods", () => {
   test("the chart aligns both periods' output tokens by day number, Period 1 solid and Period 2 hatched, each named with its days and runs in the legend", () => {
     expect(compare.periodLegend(both).map((e: { series: { label: string }; value: string }) => [e.series.label, e.value])).toEqual([
       ["Period 1 (baseline), 1 Nov to 3 Nov 2026", "30 on 12 measured runs"],
-      ["Period 2, 1 Dec to 2 Dec 2026", "No data on 0 measured runs; from Period 1: no clear difference"],
+      ["Period 2, 1 Dec to 2 Dec 2026", "No data on 0 measured runs; from Period 1: too few to compare"],
     ]);
     expect(compare.alignedBuckets(both)).toEqual([
       { key: "day-1", label: "Day 1", axis: { text: "Day 1" }, values: { period1: 10, period2: 0 }, tips: { period1: "no amount, 0 of 6 runs priced", period2: "no amount, no runs" } },
@@ -1567,7 +1567,7 @@ describe("compare periods", () => {
     ]);
     expect(compare.alignedTable(both).columns.slice(0, 4)).toEqual(["Day", "Period 1 day", "Period 1 output tokens", "Period 1 measured runs"]);
     expect(compare.alignedTable(both).rows[2]).toEqual([3, "2026-11-03", "not measured", 0, 0, ...COVERS, ...Array(8).fill("")]);
-    expect(compare.alignedTable(both).rows.at(-1)).toEqual(["Whole period", "1 Nov to 3 Nov 2026", 30, 12, 0, "no amount", "0 of 13 runs priced", "1 Dec to 2 Dec 2026", "not measured", 0, 0, "no amount", "no runs", "no clear difference", ""]);
+    expect(compare.alignedTable(both).rows.at(-1)).toEqual(["Whole period", "1 Nov to 3 Nov 2026", 30, 12, 0, "no amount", "0 of 13 runs priced", "1 Dec to 2 Dec 2026", "not measured", 0, 0, "no amount", "no runs", "too few to compare", ""]);
     expect(compare.notMeasuredWords(both)).toBe("Runs not measured, left out of every token figure: 1 in Period 1, 0 in Period 2.");
     expect(compare.notMeasuredWords({ periods: [{ ...period1, notMeasured: 0 }, period2] })).toBeNull();
     const legend = renderToStaticMarkup(createElement(ui.Legend, { entries: compare.periodLegend(both) }));
@@ -1588,11 +1588,10 @@ describe("compare periods", () => {
     expect(compare.notMeasuredWords(three)).toBe("Runs not measured, left out of every token figure: 1 in Period 1, 0 in Period 2, 0 in Period 3.");
   });
 
-  test("a compared value, its too-few counts and the not-measured line name main sessions apart from runs", () => {
+  test("a compared value and the not-measured line name main sessions apart from runs", () => {
     const m = { ...measure({ kind: "too_few", before: 4, after: 3 }), periods: [{ value: 1000, basis: 4, sessions: 0, change: null }, { value: 800, basis: 3, sessions: 2, change: { kind: "too_few", before: 4, after: 3 } }] } as const;
     expect(compare.valueBasis(m.periods[0], m.basis, 10)).toBe("4 measured runs, too few to compare");
     expect(compare.valueBasis(m.periods[1], m.basis, 10)).toBe("1 measured run and 2 measured main sessions, too few to compare");
-    expect(compare.tooFewWords(m, 1)).toBe("too few: 4 and 3 measured runs and main sessions");
     expect(compare.notMeasuredWords({ periods: [period1, { ...period2, sessionsNotMeasured: 2 }] })).toBe(
       "Runs not measured, left out of every token figure: 1 in Period 1, 0 in Period 2. Main sessions not measured, left out of every token figure: 0 in Period 1, 2 in Period 2.",
     );
@@ -1812,7 +1811,7 @@ describe("summary", () => {
     expect(tiles([waiting], before)).not.toContain("data-sparkline");
   });
 
-  test("a change says an arrow and a word; a token change has no good or bad tone; too few and overlapping both read no clear difference", () => {
+  test("a change says an arrow and a word; a token change has no good or bad tone; too few reads only too few to compare, and overlapping no clear difference", () => {
     const at = (change: SummaryValue["change"], of: Partial<SummaryValue> = {}) => tiles([value({ baseline: { value: 0.4, basis: 12, interval: null }, change, ...of })], before);
     const better = at({ kind: "change", amount: 35, scale: "points", direction: "up", word: "better" });
     expect(better).toContain("octicon-arrow-up");
@@ -1822,8 +1821,10 @@ describe("summary", () => {
     expect(textOf(tokens, " ")).toContain("more");
     expect(tokens).toContain("octicon-arrow-up");
     expect(tokens).not.toMatch(/tmb-tone|tone-text/);
-    for (const change of [{ kind: "no_clear_difference" }, { kind: "too_few", before: 3, after: 20 }] as const) {
-      expect(textOf(at(change), " ")).toContain("no clear difference");
+    const uncalled = [[{ kind: "no_clear_difference" }, "no clear difference", "too few to compare"], [{ kind: "too_few", before: 3, after: 20 }, "too few to compare", "no clear difference"]] as const;
+    for (const [change, words, otherWords] of uncalled) {
+      expect(textOf(at(change), " ").split(words)).toHaveLength(2);
+      expect(textOf(at(change), " ")).not.toContain(otherWords);
       expect(at(change)).not.toMatch(/octicon-arrow|tmb-tone/);
     }
   });
@@ -1848,7 +1849,7 @@ describe("summary of three periods or more", () => {
   test("a tile and the table hold every period by its number, each with its change from Period 1", () => {
     const m = summary.summaryTiles(read);
     const text = textOf(renderToStaticMarkup(createElement(SummaryTiles, { tiles: m.tiles })), " ").replace(/\s+/g, " ");
-    for (const words of ["Period 1: 40% on 12 tasks", "Period 3: 80% on 30 tasks +40 pp better", "Period 4: No data on 0 tasks, too few to compare no clear difference"]) expect(text).toContain(words);
+    for (const words of ["Period 1: 40% on 12 tasks", "Period 3: 80% on 30 tasks +40 pp better", "Period 4: No data on 0 tasks, too few to compare too few to compare"]) expect(text).toContain(words);
     expect(m.subtitle).toStartWith("Period 2, then Period 3, Period 4, each with its change from Period 1");
     expect(m.table.columns.slice(5)).toEqual(["Period 1", "Period 1 rests on", "Period 2 change", "Period 3", "Period 3 rests on", "Period 3 change", "Period 4", "Period 4 rests on", "Period 4 change"]);
     expect(m.table.rows[0].slice(5)).toEqual(["40%", "12 tasks", "no clear difference", "80%", "30 tasks", "+40 pp better", "No data", "0 tasks", "too few to compare"]);
@@ -1878,6 +1879,13 @@ describe("changes by model", () => {
     expect(three.table.columns).toContain("Change, Period 3");
     expect(three.table.rows[0]).toContain("\u221260% fewer");
     expect(new Set(three.table.columns).size).toBe(three.table.columns.length);
+  });
+
+  test("a model on too few runs says once that they are too few to compare, beside both counts", () => {
+    const few = { ...change("opus", 150, 50), after: held(150, 3), change: { kind: "too_few", before: 20, after: 3 } };
+    const { sections, table } = models.modelChanges(read([over("09", [few])]));
+    expect(sections[0].rows[0]).toMatchObject({ verdict: "too few to compare", basis: "20 and 3 measured runs" });
+    expect(table.rows[0]).toContain("too few to compare");
   });
 });
 

@@ -14,7 +14,7 @@ export function IssuePage({ id, detail }: { id: string; detail: IssueDetail }) {
   const open = issue['state'] === 'open';
   const count = comments.length;
   return (
-    <div className="tmb-pane space-y-6">
+    <div className="space-y-6">
       {editing ? (
         <IssueEditor id={id} detail={detail} onDone={() => setEditing(false)} />
       ) : (

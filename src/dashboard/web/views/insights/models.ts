@@ -343,9 +343,6 @@ export interface ModelChangesModel extends CardModel {
 
 const PRICED_RUNS: BasisWords = { one: 'priced run', many: 'priced runs', few: TOO_FEW };
 
-/** A table's cell for a change: its words, or that either period has too few rows for one. */
-export const changeCell = (change: MeasureChange, place?: number) => (change.kind === 'too_few' ? TOO_FEW : changeText(change, place));
-
 /** A model's change in the measure drawn: its two values as their words, their basis, and what else the bar's tooltip says. */
 function changeOf(held: ModelChange, usage: UsageMeasure, place = 1) {
   const { amount } = held;
@@ -360,10 +357,10 @@ function changeOf(held: ModelChange, usage: UsageMeasure, place = 1) {
 /** The bar of a model's change to the period at `place`, whose number and pattern it takes when `several` periods are set against Period 1. */
 function changeItem(held: ModelChange, usage: UsageMeasure, minSample: number, { place, span, several }: { place: number; span: { from: string; to: string }; several: boolean }): BarListItem {
   const { before, after, change, words, shown, tip } = changeOf(held, usage, place);
-  const counts = `${exactCount(before.basis)} and ${plural(after.basis, words.one, words.many)}${Math.min(before.basis, after.basis) < minSample ? `, ${TOO_FEW}` : ''}`;
+  const counts = `${exactCount(before.basis)} and ${plural(after.basis, words.one, words.many)}${change.kind !== 'too_few' && Math.min(before.basis, after.basis) < minSample ? `, ${TOO_FEW}` : ''}`;
   const name = modelName(held.name);
   const item = { ...(several ? { key: `${name}, ${periodLabel(place)}`, label: `${periodLabel(place)}, ${name}`, series: seriesOfPeriod(span, place) } : { key: name, label: name }), value: change.kind === 'change' ? change.amount : 0, tip };
-  if (change.kind === 'too_few') return { ...item, verdict: NO_CLEAR_DIFFERENCE, basis: counts };
+  if (change.kind === 'too_few') return { ...item, verdict: TOO_FEW, basis: counts };
   const basis = `median ${shown[0]} to ${shown[1]} · ${counts}`;
   if (change.kind === 'no_clear_difference') return { ...item, verdict: NO_CLEAR_DIFFERENCE, basis };
   const { amount, word } = changeLook(change, place);
@@ -404,10 +401,10 @@ export function modelChanges(read: InsightModels, usage: UsageMeasure = DEFAULT_
         const cell = (value: number | null) => (value === null ? NOT_MEASURED : exactCount(value));
         const cells = ({ value, interval, basis }: ModelChange['before']) => [cell(value), interval === null ? NO_INTERVAL : `${exactCount(interval.low)} to ${exactCount(interval.high)}`, basis];
         const amountCells = ({ value, interval, tally }: ModelChange['amount']['before']) => [amountFigure(value, tally), interval === null ? NO_INTERVAL : `${amountFigure(interval.low, tally)} to ${amountFigure(interval.high, tally)}`, coverageWords(tally)];
-        return [held.role, hostName(held.host), modelName(held.name), ...cells(held.before), ...ofPeriods.flatMap(({ after }) => cells(after)), ...ofPeriods.map(({ change }, i) => changeCell(change, i + 1)), ...amountCells(held.amount.before), ...ofPeriods.flatMap(({ amount }) => amountCells(amount.after)), ...ofPeriods.map(({ amount }, i) => changeCell(amount.change, i + 1))];
+        return [held.role, hostName(held.host), modelName(held.name), ...cells(held.before), ...ofPeriods.flatMap(({ after }) => cells(after)), ...ofPeriods.map(({ change }, i) => changeText(change, i + 1)), ...amountCells(held.amount.before), ...ofPeriods.flatMap(({ amount }) => amountCells(amount.after)), ...ofPeriods.map(({ amount }, i) => changeText(amount.change, i + 1))];
       }),
     },
-    remarks: [`A model with fewer than ${read.minSample} ${inTokens ? 'measured' : 'priced'} runs in ${several ? 'Period 1 or the period compared' : 'either period'}, or whose 95% intervals of the median overlap, shows ${NO_CLEAR_DIFFERENCE}. An interval needs runs of two issues or more. ${inTokens ? 'More or fewer tokens' : 'A larger or smaller amount'} is neither better nor worse.`],
+    remarks: [`A model with fewer than ${read.minSample} ${inTokens ? 'measured' : 'priced'} runs in ${several ? 'Period 1 or the period compared' : 'either period'} shows ${TOO_FEW}; one whose 95% intervals of the median overlap shows ${NO_CLEAR_DIFFERENCE}. An interval needs runs of two issues or more. ${inTokens ? 'More or fewer tokens' : 'A larger or smaller amount'} is neither better nor worse.`],
     note: notMeasuredNote(read.notMeasured, 'run of Period 2', 'runs of Period 2'),
     ...(inTokens || read.baseline === null ? {} : periodsState([read.baseline.amount, ...after.map(({ amount }) => amount)])),
   };

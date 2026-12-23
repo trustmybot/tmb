@@ -429,8 +429,7 @@ describe("the Insights page", () => {
     for (const name of ["tokens", "throughput", "outcomes"]) expect(insightReads(ended!, name).some((url) => url.endsWith("&by=day"))).toBe(true);
     expect(insightReads(compared!, "compare").every((url) => url.endsWith("&by=week"))).toBe(true);
     expect(compared!.found[COMPARED]!.length).toBeGreaterThan(0);
-    expect(compared!.found[COMPARED]!.every((text) => text.startsWith("no clear difference"))).toBe(true);
-    expect(compared!.found[COMPARED]![0]).toBe("no clear differencetoo few: 0 and 3 measured runs and main sessions");
+    expect(compared!.found[COMPARED]!.every((text) => text === "too few to compare")).toBe(true);
   });
 });
 

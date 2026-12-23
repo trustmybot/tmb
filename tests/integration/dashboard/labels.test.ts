@@ -241,6 +241,7 @@ describe("back to tmb's defaults", () => {
     inStore((store) => writeSetting(store, HUMAN, "labels", { ...OWN, other: { "needs design": "Waits for a design." } }));
     const views = await page([{ wait: "kind/chore" }, { click: RESET }, { click: "Keep the list" }, { click: RESET }, { click: REMOVE }, { wait: "The project's own list of labels was removed." }]);
     expect(views[1]!.text).toContain("This removes the project's own list of 3 labels from its settings: kind/chore, kind/spike, needs design.");
+    expect(views[1]!.text).toContain("Then tmb's default labels are in force again. If the remote has issue lists of its own, the next session start asks again which to use, the remote's or tmb's.");
     expect(views[2]!.buttons).not.toContain(REMOVE);
     expect(views.at(-1)!.text).toContain("This is tmb's default list.");
     expect(await read()).toMatchObject({ list: DEFAULT_LABEL_LIST, default: true, problem: null });

@@ -58,7 +58,7 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
     steps: [
       'Your changes wait in a bar at the bottom of the page until you press [Save]. Issues that already have a label keep it.',
       'A label marked [From the code graph] is named after a part of the code, so it has no [Edit].',
-      "[Back to tmb's defaults] removes the project's own labels and brings back the ones tmb comes with.",
+      "[Back to tmb's defaults] removes the project's own labels and brings back the ones tmb comes with. If the remote has issue lists of its own, the next session start asks again which to use, the remote's or tmb's.",
     ],
   },
   types: {

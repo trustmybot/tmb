@@ -20,6 +20,7 @@ const HUMAN: Actor = { kind: "human" };
 const SYNCER: Actor = { kind: "tmb", source: "syncer" };
 const NOTE = "Milestones are made when an issue names a new one.";
 const CARD = "[data-milestone]";
+const TONED = (tone: string) => `main tbody tr[data-hover-highlight-tone="${tone}"]`;
 const CONTROLS = "main button, main input, main textarea, main select, main form";
 
 let scratch: string;
@@ -151,7 +152,7 @@ describe("the pages", () => {
 
   test("a milestone's page shows its state, progress and issues, a way back, and not found for an unknown id", async () => {
     const [beta, empty, missing] = await render([
-      { hash: `#/milestones/${milestoneIds.beta}`, texts: ["66% complete", "beta open 1"], selectors: ["main h2", "main tbody tr", "main th", 'main a[href="#/milestones"]', "main button:not([data-sort-target])"] },
+      { hash: `#/milestones/${milestoneIds.beta}`, texts: ["66% complete", "beta open 1"], selectors: ["main h2", "main tbody tr", "main th", 'main a[href="#/milestones"]', "main button:not([data-sort-target])", TONED("neutral"), TONED("ok")] },
       { hash: `#/milestones/${milestoneIds.Empty}`, texts: ["No Issues in This Milestone"], selectors: ["main h2"] },
       { hash: "#/milestones/missing", texts: ["no such record"], selectors: ['main a[href="#/milestones"]'] },
     ]);
@@ -161,6 +162,8 @@ describe("the pages", () => {
     expect(rows[0]).toContain("Backlogbeta open 1");
     expect(rows[1]).toContain("Donebeta closed 3");
     expect(rows[2]).toContain("Donebeta closed 2");
+    expect(beta!.found[TONED("neutral")]).toEqual([rows[0]!]);
+    expect(beta!.found[TONED("ok")]).toEqual(rows.slice(1));
     expect(beta!.found["main th"]).toEqual(["Priority", "Status", "Title", "Remote", "Type", "Labels", "Assignees", "Tasks", "Opened", "Updated"]);
     expect(beta!.found['main a[href="#/milestones"]']).toEqual(["All milestones"]);
     expect(beta!.found["main button:not([data-sort-target])"]).toEqual([]);

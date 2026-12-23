@@ -2,7 +2,7 @@ import { ArrowLeftIcon, IssueOpenedIcon } from '@primer/octicons-react';
 import { type MilestoneDetail, useApi } from '../../api/index.ts';
 import { Badge, DataTable, hrefFor, Loading, pageHref } from '../../shared/index.ts';
 import { Blankslate } from '../../ui/index.ts';
-import { ISSUE_COLUMNS } from '../issues/index.ts';
+import { ISSUE_COLUMNS, issueTone } from '../issues/index.ts';
 import { MilestoneProgress } from './MilestoneProgress.tsx';
 
 const MILESTONE_ISSUE_COLUMNS = ISSUE_COLUMNS.filter((column) => column.key !== 'milestone');
@@ -35,6 +35,7 @@ function MilestonePage({ detail: { milestone, issues } }: { detail: MilestoneDet
         columns={MILESTONE_ISSUE_COLUMNS}
         filter={false}
         compact
+        rowTone={issueTone}
         onRowClick={(r) => (window.location.hash = hrefFor('issue', r['id']))}
         empty={<Blankslate icon={IssueOpenedIcon} heading="No Issues in This Milestone" />}
       />

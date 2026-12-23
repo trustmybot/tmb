@@ -472,8 +472,10 @@ describe("text outside a card, set directly on the background", async () => {
     expect(SKIN).toContain("--tmb-card-muted: var(--fgColor-muted);");
   });
 
-  test("the issue page and the task page lie on the cards' glass over the night aurora, and only there", () => {
-    for (const file of ["views/issues/IssuePage.tsx", "views/tasks/TaskPage.tsx"]) expect(readFileSync(path.join(WEB, file), "utf8")).toMatch(/return \(\s*<div className="tmb-pane /);
+  test("every page lies once on the cards' glass over the dark aurora, and only there", () => {
+    const users = [...new Bun.Glob("**/*.tsx").scanSync(WEB)].filter((file) => readFileSync(path.join(WEB, file), "utf8").includes("tmb-pane"));
+    expect(users).toEqual(["App.tsx"]);
+    expect(readFileSync(path.join(WEB, "App.tsx"), "utf8")).toMatch(/<main ref=\{main\} className="tmb-pane /);
     expect(/\.tmb-pane::before \{[^}]*\}/.exec(SKIN)?.[0]).toContain("background: var(--tmb-pane-fill);");
     const fills = [...SKIN.matchAll(/([^{}]*)\{[^{}]*--tmb-pane-fill: linear-gradient\(var\(--tmb-surface\), var\(--tmb-surface\)\), var\(--tmb-aurora-veil\);/g)].map((m) => m[1]!.trim());
     expect(fills).toEqual(['[data-color-mode="dark"][data-background="aurora"]', '[data-color-mode="auto"][data-background="aurora"]']);

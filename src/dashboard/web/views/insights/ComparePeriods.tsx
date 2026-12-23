@@ -11,6 +11,7 @@ import {
   changeLook,
   compareRead,
   compareRows,
+  NO_CLEAR_DIFFERENCE,
   noDataWords,
   notMeasuredWords,
   overlapWords,
@@ -18,12 +19,11 @@ import {
   periodLabel,
   periodsChart,
   periodTitle,
-  tooFewWords,
   valueBasis,
   valueTip,
   valueWords,
 } from './compare.ts';
-import { durationWords, percentileBasis } from './format.ts';
+import { durationWords, percentileBasis, TOO_FEW } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
 import { byMeasure } from './measure.ts';
 import { sessionsLeftOutWords } from './filters.ts';
@@ -32,8 +32,8 @@ import { browserTzOffset, type InsightScope } from './reads.ts';
 const ARROWS = { up: ArrowUpIcon, down: ArrowDownIcon, flat: DashIcon } as const;
 const WORD_TONE: Record<string, string | undefined> = { better: 'tmb-tone-ok', worse: 'tmb-tone-bad' };
 
-/** A change in words: an arrow or, for one not called, an information icon, its signed amount, its word, and what else there is to say; `place` is that of the period it leads to. */
-export function ChangeWords({ change, place, detail }: { change: MeasureChange; place?: number; detail?: string | null }) {
+/** A change in words: an arrow or, for one not called, an information icon, its signed amount and its word; `place` is that of the period it leads to. */
+export function ChangeWords({ change, place }: { change: MeasureChange; place?: number }) {
   const look = changeLook(change, place);
   const Arrow = look.arrow === 'none' ? InfoIcon : ARROWS[look.arrow];
   const tone = WORD_TONE[look.word];
@@ -41,17 +41,14 @@ export function ChangeWords({ change, place, detail }: { change: MeasureChange; 
     <span className={`inline-flex items-center gap-1.5 tabular-nums ${tone ?? ''}`} data-change={look.word}>
       <Arrow size={14} aria-hidden="true" className={tone ? 'shrink-0 text-(--tone-text)' : 'shrink-0 text-fg-muted'} />
       {look.amount && <span className="text-fg">{look.amount}</span>}
-      <span className={tone ? 'text-(--tone-text)' : 'text-fg-muted'}>
-        {look.word}
-        {detail && <span className="block text-xs text-fg-muted">{detail}</span>}
-      </span>
+      <span className={tone ? 'text-(--tone-text)' : 'text-fg-muted'}>{look.word}</span>
     </span>
   );
 }
 
 export function ChangeCell({ measure, place }: { measure: ComparedMeasure; place: number }) {
   const { change } = measure.periods[place]!;
-  return change && <ChangeWords change={change} place={place} detail={tooFewWords(measure, place)} />;
+  return change && <ChangeWords change={change} place={place} />;
 }
 
 export function ValueCell({ measure, place, minSample, tip }: { measure: ComparedMeasure; place: number; minSample: number; tip?: string }) {
@@ -127,7 +124,7 @@ export function CompareResults({ scope }: { scope: InsightScope }) {
   const read = q.data;
   const allPeriods = read.periods.length === 2 ? 'both periods' : `all ${read.periods.length} periods`;
   const overlap = overlapWords(read);
-  const thresholds = `A change is called better or worse only past ${read.thresholds.percent}% of Period 1, or ${read.thresholds.points} percentage point for a rate; within that it is about the same. ${byMeasure(scope.measure, { tokens: 'More or fewer tokens', amount: 'A larger or smaller amount' })} is neither better nor worse. Only a clear change is called at all: with fewer than ${read.minSample} rows behind either value, or where the two values' 95% intervals overlap, there is no clear difference.`;
+  const thresholds = `A change is called better or worse only past ${read.thresholds.percent}% of Period 1, or ${read.thresholds.points} percentage point for a rate; within that it is about the same. ${byMeasure(scope.measure, { tokens: 'More or fewer tokens', amount: 'A larger or smaller amount' })} is neither better nor worse. Only a clear change is called at all: with fewer than ${read.minSample} rows behind either value there are ${TOO_FEW}, and where the two values' 95% intervals overlap there is ${NO_CLEAR_DIFFERENCE}.`;
   const notMeasured = notMeasuredWords(read);
   const leftOut = sessionsLeftOutWords(read.sessionsLeftOut);
   return (

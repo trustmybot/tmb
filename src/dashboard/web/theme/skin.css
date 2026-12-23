@@ -463,11 +463,11 @@ html[data-tmb-reveal]::view-transition-new(root) {
     --tmb-card-veil: transparent;
   }
 
-  /* A page that sets text outside its cards. No ink reads on the brightest night aurora, so there the page
-     lies on the cards' glass; on every other background the pane is empty. */
+  /* Every page's content, whose text may stand outside its cards. No ink reads on the brightest dark aurora, so
+     there the page lies on the cards' glass; on every other background the pane is empty. It is no stacking
+     context, so that a page's menu still opens over the header. */
   .tmb-pane {
     position: relative;
-    isolation: isolate;
   }
   .tmb-pane::before {
     content: "";
