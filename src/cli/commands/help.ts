@@ -22,7 +22,7 @@ export class HelpCommand implements Command {
   usage(): string {
     return `  tmb help [<command>] [--all]
                             Show the commands, or one command's detail; with --all, also
-                            the commands only a host or git calls
+                            the commands only a host, git or tmb itself calls
   tmb --version             Print the version`;
   }
 

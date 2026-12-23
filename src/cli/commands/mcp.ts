@@ -6,8 +6,9 @@ import { parseArgs } from "node:util";
 import { activityProbeOf, applyTmbFiles, HOST_ADAPTERS } from "../../adapters/index.ts";
 import { readListsThroughGh, remoteIssueReader, remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
 import { bringGraphTools, type GraphToolsOptions, hasProject, openProjectStore, projectRootOf, recordProgramMove, runningProgram, SCHEMA_VERSION, serveNoTools, serveTools, type SubagentRole } from "../../engine/index.ts";
+import { type CodeGraphPorts, codeGraphState } from "../code-graph-command/index.ts";
 import { HIDDEN, HUMAN, ParsedCommand, type Runtime } from "../program/index.ts";
-import { type HandOver, HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedVersionOf, readHandOver, replacementBy, runFront, TAKE_OVER_FLAG, TAKES_OVER_FLAG, takesOverAnswer, type Updater } from "../updates/index.ts";
+import { applyUpdate, type HandOver, HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedVersionOf, readHandOver, replacementBy, runFront, startPlacing, TAKE_OVER_FLAG, TAKES_OVER_FLAG, takesOverAnswer, type Updater } from "../updates/index.ts";
 
 /** Set by a front for the engine it starts in place of an older build's: the version it moved from. */
 const MOVED_FROM_VARIABLE = "TMB_MOVED_FROM";
@@ -33,10 +34,18 @@ export function checkAtSessionStart(updater: Updater, signal: AbortSignal): Prom
   return updater.active ? updater.check({ signal }) : Promise.resolve();
 }
 
-/** A session end's update: applied with no progress hook; its outcome is one line on the host's log, none when nothing is kept. */
-export function applyAtSessionEnd(updater: Updater, err: (line: string) => void): void {
-  const applied = updater.apply();
-  if (applied.outcome === "applied") err(`tmb: updated to ${applied.version}; the next session runs it`);
+/** The host's log line for a code-graph command that could not be put in place. */
+function codeGraphFailure(problem: string, program: string): string {
+  return `tmb: the code-graph command was not put in place: ${problem}. Run \`${program} doctor --fix\` to try again`;
+}
+
+/** A session end's update: applied with no progress hook; its outcome is one line on the host's log, none when nothing is kept, and one more when the code-graph command failed. */
+export function applyAtSessionEnd(updater: Updater, env: NodeJS.ProcessEnv, err: (line: string) => void): void {
+  const applied = applyUpdate(updater, {}, env);
+  if (applied.outcome === "applied") {
+    err(`tmb: updated to ${applied.version}; the next session runs it`);
+    if (applied.codeGraph.problem !== null) err(codeGraphFailure(applied.codeGraph.problem, updater.program.name));
+  }
   // A kept build that stays kept says why, so a host's log shows what holds the update back.
   else if (applied.outcome === "waiting") err(`tmb: the update to ${applied.version} waits: ${applied.reason}`);
   else if (applied.outcome === "failed") err(`tmb: the update to ${applied.version} failed: ${applied.reason}`);
@@ -69,6 +78,8 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
     private readonly runtime: Runtime,
     /** Where and how the server installs the code graph's missing tools; a test's own, to download nothing. */
     private readonly graphTools: Partial<GraphToolsOptions> = {},
+    /** What differs in a test of the code-graph command. */
+    private readonly codeGraph: CodeGraphPorts = {},
   ) {
     super();
   }
@@ -118,11 +129,28 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
       return 0;
     }
     const updater = this.runtime.updater();
+    this.bringCodeGraph(updater);
     if (!updater.tracksSessions) {
       await this.serve(options);
       return 0;
     }
     return this.front(options, updater);
+  }
+
+  /**
+   * At a session start, has the installed program put its code-graph command in place when it is not, as
+   * after an update from a build that knew nothing of it. Only file sizes are read here; the unpacking
+   * runs in a process of its own, so neither the server's start nor its answers wait for it.
+   */
+  private bringCodeGraph(updater: Updater): void {
+    const { runtime } = this;
+    const failed = (problem: string) => runtime.err(codeGraphFailure(problem, updater.program.name));
+    try {
+      const { state } = codeGraphState(updater.options, { ...runtime.codeGraphPorts(), ...this.codeGraph });
+      if (state === "missing" || state === "damaged") startPlacing(updater.options.target!, runtime.env, failed);
+    } catch (error) {
+      failed(error instanceof Error ? error.message : String(error));
+    }
   }
 
   private async serve({ host, projectDir }: McpOptions): Promise<void> {
@@ -190,7 +218,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
       abort.abort();
       await checking;
       updater.endSession();
-      applyAtSessionEnd(updater, runtime.err);
+      applyAtSessionEnd(updater, runtime.env, runtime.err);
     };
     const onSignal = () => void end().finally(() => runtime.ports.exit(0));
     for (const signal of END_SIGNALS) runtime.ports.once(signal, onSignal);

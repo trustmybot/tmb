@@ -108,6 +108,16 @@ if [ -n "$pinned" ] && [ "$(printf '%s' "$installed" | cut -d ' ' -f 2)" != "$pi
 fi
 echo "Installed ${name} at ${bin_dir}/${name}: ${installed}"
 
+# The program carries the code-graph command and puts it beside itself. A failure never fails the
+# install; 2 is the answer of a release from before tmb came with the command.
+code_graph_exit=0
+code_graph="$("${bin_dir}/${name}" place-code-graph 2>&1)" || code_graph_exit=$?
+case "$code_graph_exit" in
+  0) [ -z "$code_graph" ] || echo "$code_graph" ;;
+  2) echo "This release of ${name} does not come with the code-graph command, so none was installed." ;;
+  *) echo "The code-graph command was not installed: ${code_graph:-exit ${code_graph_exit}}. Run ${name} doctor --fix to try again." ;;
+esac
+
 # Before the channels had their own names, every channel installed as tmb. Such a tmb keeps
 # following the channel it was on, and projects set up with it keep calling it.
 if [ "$name" != tmb ] && [ -x "${bin_dir}/tmb" ]; then

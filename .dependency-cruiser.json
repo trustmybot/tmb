@@ -118,7 +118,7 @@
     },
     {
       "name": "cli-one-way-dispatch",
-      "comment": "One way: dispatch -> commands -> program -> updates. dispatch imports nothing above it: not the cli's entry, src/cli/index.ts.",
+      "comment": "One way: dispatch -> commands -> program -> code-graph-command -> updates. dispatch imports nothing above it: not the cli's entry, src/cli/index.ts.",
       "severity": "error",
       "from": {
         "path": "^src/cli/dispatch/"
@@ -129,7 +129,7 @@
     },
     {
       "name": "cli-one-way-commands",
-      "comment": "One way: dispatch -> commands -> program -> updates. commands imports no folder above it, nor the cli's entry.",
+      "comment": "One way: dispatch -> commands -> program -> code-graph-command -> updates. commands imports no folder above it, nor the cli's entry.",
       "severity": "error",
       "from": {
         "path": "^src/cli/commands/"
@@ -140,7 +140,7 @@
     },
     {
       "name": "cli-one-way-program",
-      "comment": "One way: dispatch -> commands -> program -> updates. program imports no folder above it, nor the cli's entry.",
+      "comment": "One way: dispatch -> commands -> program -> code-graph-command -> updates. program imports no folder above it, nor the cli's entry.",
       "severity": "error",
       "from": {
         "path": "^src/cli/program/"
@@ -150,14 +150,25 @@
       }
     },
     {
+      "name": "cli-one-way-code-graph-command",
+      "comment": "One way: dispatch -> commands -> program -> code-graph-command -> updates. code-graph-command imports no folder above it, nor the cli's entry.",
+      "severity": "error",
+      "from": {
+        "path": "^src/cli/code-graph-command/"
+      },
+      "to": {
+        "path": "^src/cli/(index\\.ts$|(dispatch|commands|program)/)"
+      }
+    },
+    {
       "name": "cli-one-way-updates",
-      "comment": "One way: dispatch -> commands -> program -> updates. updates imports no folder above it, nor the cli's entry.",
+      "comment": "One way: dispatch -> commands -> program -> code-graph-command -> updates. updates imports no folder above it, nor the cli's entry.",
       "severity": "error",
       "from": {
         "path": "^src/cli/updates/"
       },
       "to": {
-        "path": "^src/cli/(index\\.ts$|(dispatch|commands|program)/)"
+        "path": "^src/cli/(index\\.ts$|(dispatch|commands|program|code-graph-command)/)"
       }
     },
     {

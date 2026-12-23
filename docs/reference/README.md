@@ -22,6 +22,7 @@ The script:
 
 - Downloads the file for your platform, checks it against the published checksums and refuses to install on a mismatch.
 - Puts the program in `~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`), the folder Claude Code also installs to, under its channel's name ([Channels and updates](#channels-and-updates)).
+- Has the program put the `code-graph` command it carries beside itself; a `code-graph` you installed is left alone ([1_INSTALL.md](../flows/1_INSTALL.md#the-code-graph-command)).
 - Adds that folder to your shell profile (Windows: your user PATH) when it is not on your PATH, and says where; open a new terminal afterwards. With `TMB_NO_MODIFY_PATH=1` it prints the line to add instead.
 - Removes a copy it finds in `~/.tmb/bin` (Windows: `%LOCALAPPDATA%\tmb\bin`), and names the program to run `init` with again, such as `tmb-dev`, in any project set up with that copy.
 
@@ -48,7 +49,7 @@ The examples on this page say `tmb`; use the name of the program you installed.
 
 | Command | Does |
 |---|---|
-| `tmb update` | Look for a newer build now and install it at once. It names each session still on an old build by its folder, title and start time, and why |
+| `tmb update` | Look for a newer build now and install it at once. It names each session still on an old build by its folder, title and start time, and why. The `code-graph` command changes with it, and is put back when it is missing or damaged ([1_INSTALL.md](../flows/1_INSTALL.md#the-code-graph-command)) |
 | `tmb update --check` | Download and verify a newer build and keep it for the next run, without installing it |
 | `tmb --version` | Print the program's name, its version, the source commit it was built from and the channel it follows. A dev build's version is `X.Y.Z-dev.<n>.gh<PR>`: `<n>` counts the commits since the last stable release and `<PR>` is the pull request that brought in the build's commit |
 
@@ -82,7 +83,7 @@ tmb is set up for Claude Code. Next:
 | `tmb init` | Prepares the project: creates its record, wires the host, adds git's push hook and indexes the code graph. It leaves tmb's other settings empty. | None |
 | `tmb remove <project-name>` | Undoes what `tmb init` added ([Remove](#remove)). | Yes, a typed yes |
 | `tmb purge <project-name>` | Does what remove does, then deletes the record for good ([Remove](#remove)). | Yes, a typed yes |
-| `tmb uninstall` | Removes this program from the machine, with its state folder, its kept builds and, when it runs this program, the Codex entry all projects share; projects keep tmb's files in them and their record ([Remove tmb from the machine](#remove-tmb-from-the-machine)). | Yes, a typed yes |
+| `tmb uninstall` | Removes this program from the machine, with its state folder, its kept builds, the `code-graph` command it installed and, when it runs this program, the Codex entry all projects share; projects keep tmb's files in them and their record ([Remove tmb from the machine](#remove-tmb-from-the-machine)). | Yes, a typed yes |
 | `tmb role list` | Lists each role's permissions in this project. A role the project changed is marked, a granted permission with `+` and a revoked one with `-` ([Roles and their permissions](#roles-and-their-permissions)). | None |
 | `tmb role grant <role> <permission>`, `tmb role revoke <role> <permission>` | Gives a role a permission, or takes one away ([Roles and their permissions](#roles-and-their-permissions)). | Yes, a typed yes |
 | `tmb freeze --reason <text>` | Freezes all work in the project: every agent start whose role the host names (a worker's, a reviewer's, a created role's), `task_start` and `task_close` are refused, each naming who froze, when and why, until `tmb unfreeze` ([Steps only you may take](#steps-only-you-may-take)). | Yes, a typed yes |
@@ -199,7 +200,7 @@ When no one can answer during a run, such as in CI, a scheduled job or an agent 
 
 ## Help and mistyped commands
 
-`tmb --help` lists the commands in four groups, one line each. `tmb help <command>` and `tmb <command> --help` give that command's detail, and the same works one level down, as in `tmb feature waive --help`. The commands only a host or git calls are left out; `tmb help --all` lists them last.
+`tmb --help` lists the commands in four groups, one line each. `tmb help <command>` and `tmb <command> --help` give that command's detail, and the same works one level down, as in `tmb feature waive --help`. The commands only a host, git or tmb itself calls are left out; `tmb help --all` lists them last.
 
 Planned (trustmybot/tmb#594): a command that asks you questions, such as `tmb doctor --fix`, takes `--plan`. It runs nothing and prints, as JSON, what the command would do and the questions it needs answered, so the planner can ask you with cards. The format is in [COMMAND_PLAN.md](../architecture/COMMAND_PLAN.md#the-plan-document).
 
@@ -238,6 +239,7 @@ For more information, try 'tmb --help'.
 | Entries of sessions whose process ended | Removes them, on your yes |
 | Files an update left when it stopped half-way | Removes them, on your yes |
 | Other channels' programs installed side by side, each with its version | Shown only |
+| The [`code-graph` command](../flows/1_INSTALL.md#the-code-graph-command) that comes with tmb: in place, missing or damaged, or another tmb program's or your own; and a different one your PATH finds first, with its version when its path names one | Puts back a missing or damaged one. Another program's or your own is shown only |
 | The state folder can be read and written | The step that gives you access |
 
 | In this project | Fix |
@@ -449,9 +451,9 @@ It keeps the record in `.tmb/`, because that is your data. It takes out the `.gi
 tmb uninstall
 ```
 
-**`tmb uninstall` removes the program you run it with from the machine.** It deletes that program from `~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`) and its state folder, which holds the kept builds ([Channels and updates](#channels-and-updates)). When tmb's shared Codex entry runs this program, it also takes that entry, its hooks and the list of projects out of your Codex folder, and leaves the rest of those files. Nothing else is deleted. Each channel is its own program: `tmb-dev uninstall` removes tmb-dev.
+**`tmb uninstall` removes the program you run it with from the machine.** It deletes that program from `~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`) and its state folder, which holds the kept builds ([Channels and updates](#channels-and-updates)). The `code-graph` link it placed is deleted, or handed to another tmb program that is still installed ([1_INSTALL.md](../flows/1_INSTALL.md#uninstall)). When tmb's shared Codex entry runs this program, it also takes that entry, its hooks and the list of projects out of your Codex folder, and leaves the rest of those files. Nothing else is deleted. Each channel is its own program: `tmb-dev uninstall` removes tmb-dev.
 
-- **It lists first.** Before its question it prints each path it deletes and each file it takes its Codex entry out of. It does not undo tmb's files in each project, so it says how to: run `tmb remove <project-name>` or `tmb purge <project-name>` in each project before you uninstall, as both need the program.
+- **It lists first.** Before its question it prints each path it deletes, the program the `code-graph` link is handed to, if any, and each file it takes its Codex entry out of. It does not undo tmb's files in each project, so it says how to: run `tmb remove <project-name>` or `tmb purge <project-name>` in each project before you uninstall, as both need the program.
 - **It is yours alone.** It runs only on a terminal, once you type yes; anything else deletes nothing.
 - **It refuses a run from source,** where there is no installed program, and deletes nothing.
 - **A symlink is not what goes.** When you reach the program through a symlink, the file the symlink points to is deleted, and the symlink is left.

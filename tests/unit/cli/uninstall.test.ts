@@ -106,7 +106,7 @@ describe("tmb uninstall", () => {
   test("the plan lists only paths that exist", () => {
     rmSync(stateDir, { recursive: true });
     const found = uninstallPlan(runtimeFor().runtime);
-    expect(found).toEqual({ ok: true, plan: { program, stateDir: null, builds: [], wiring: [] } });
+    expect(found).toEqual({ ok: true, plan: { program, stateDir: null, builds: [], codeGraph: null, wiring: [] } });
     expect(uninstallPlanLines(found.ok ? found.plan : (undefined as never)).join("\n")).not.toContain("state folder");
   });
 
@@ -212,6 +212,60 @@ describe("tmb uninstall", () => {
   });
 });
 
+describe.skipIf(process.platform === "win32")("the code-graph command", () => {
+  const link = () => path.join(root, "bin", "code-graph");
+
+  /** Puts a copy of code-graph `version` in the state folder `state`; returns its binary. */
+  function copyIn(state: string, version: string): string {
+    const binary = path.join(state, "code-graph", version, "code-graph");
+    mkdirSync(path.dirname(binary), { recursive: true });
+    writeFileSync(binary, version);
+    return binary;
+  }
+
+  /** Another tmb program's state folder, where the runtime's environment has them. */
+  const devState = () => path.join(root, ".local", "state", "tmb-dev");
+
+  test("this program's own link is listed before the yes and deleted", async () => {
+    symlinkSync(copyIn(stateDir, "0.2.0"), link());
+    const { runtime, out } = runtimeFor();
+    expect(await uninstall(runtime)).toBe(0);
+    expect(out[0]).toContain("tmb uninstall deletes:");
+    expect(out.join("")).toContain(`  ${link()} (the code-graph command it installed)`);
+    expect(out.join("")).toContain(`Deleted ${link()}.`);
+    expect(readdirSync(path.join(root, "bin"))).toEqual(["other-tool"]);
+  });
+
+  test("it is handed to another tmb program's copy, and the plan says to which", async () => {
+    symlinkSync(copyIn(stateDir, "0.2.0"), link());
+    const devs = copyIn(devState(), "0.1.0");
+    const { runtime, out } = runtimeFor();
+    expect(await uninstall(runtime)).toBe(0);
+    expect(out.join("")).toContain(`It hands ${link()} to tmb-dev, whose code-graph 0.1.0 it then runs.`);
+    expect(out.join("")).not.toContain(`  ${link()} (the code-graph`);
+    expect(realpathSync(link())).toBe(devs);
+    expect(existsSync(stateDir)).toBe(false);
+  });
+
+  test.each([["another tmb program's", () => copyIn(devState(), "0.3.0")], ["the user's", () => other]])("%s is neither listed nor touched", async (_, make) => {
+    const target = make();
+    symlinkSync(target, link());
+    const { runtime, out } = runtimeFor();
+    expect(await uninstall(runtime)).toBe(0);
+    expect(out.join("")).not.toContain(link());
+    expect(realpathSync(link())).toBe(target);
+  });
+
+  test("a link that cannot be deleted is reported with the rest, and the state folder still goes", async () => {
+    symlinkSync(copyIn(stateDir, "0.2.0"), link());
+    chmodSync(path.join(root, "bin"), 0o555);
+    const { runtime, err } = runtimeFor();
+    expect(await uninstall(runtime)).toBe(1);
+    expect(err.join("")).toContain(`  ${link()} (the code-graph command): `);
+    expect(existsSync(stateDir)).toBe(false);
+  });
+});
+
 describe("only tmb's own state folder is deleted", () => {
   test("a state folder holding a folder tmb does not write, such as a project, is refused before the yes, naming it, and nothing is deleted", async () => {
     mkdirSync(path.join(stateDir, "my-project", "src"), { recursive: true });
@@ -234,7 +288,7 @@ describe("only tmb's own state folder is deleted", () => {
     expect(uninstallPlan(runtimeFor().runtime).ok).toBe(true);
     rmSync(stateDir, { recursive: true });
     mkdirSync(stateDir);
-    expect(uninstallPlan(runtimeFor().runtime)).toEqual({ ok: true, plan: { program, stateDir, builds: [], wiring: [] } });
+    expect(uninstallPlan(runtimeFor().runtime)).toEqual({ ok: true, plan: { program, stateDir, builds: [], codeGraph: null, wiring: [] } });
   });
 
   test("tmb's writers put into a state folder only entries in STATE_FOLDER_ENTRIES", () => {

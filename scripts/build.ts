@@ -9,6 +9,7 @@ import tailwind from "bun-plugin-tailwind";
 import { spawnSync } from "node:child_process";
 import path from "node:path";
 import pkg from "../package.json" with { type: "json" };
+import { codeGraphCommandPlugin } from "./code-graph-command-plugin.ts";
 import { withoutCompileLeftovers } from "./compile-leftovers.ts";
 import { settleDarwinSignature } from "./darwin-signature.ts";
 import { typescriptScriptPlugin } from "./typescript-script-plugin.ts";
@@ -78,11 +79,13 @@ const NO_RUNTIME_CONFIG = { autoloadBunfig: false, autoloadDotenv: false, autolo
 
 /**
  * The Bun.build options for every tmb executable: the CLI entry point, the dashboard's Tailwind styles,
- * and the TypeScript compiler's process script, which the compiled tmb has no node_modules to find.
+ * the TypeScript compiler's process script, which the compiled tmb has no node_modules to find, and the
+ * `code-graph` command it installs.
  * Release builds, the CI chain and the update scenario all compile through these, so none can lack one.
  */
 export function compileOptions(spec: CompileSpec): Bun.BuildConfig {
   const define: Record<string, string> = { TMB_GIT_SHA: JSON.stringify(spec.gitSha) };
+  const platform = spec.target ? CODE_GRAPH_TARGET[spec.target] : undefined;
   if (spec.version) define.TMB_VERSION = JSON.stringify(spec.version);
   return {
     entrypoints: [path.join(root, "src", "cli", "index.ts")],
@@ -90,7 +93,7 @@ export function compileOptions(spec: CompileSpec): Bun.BuildConfig {
     minify: true,
     define,
     ...(spec.target ? { external: codeGraphExternals(spec.target) } : {}),
-    plugins: [tailwind, typescriptScriptPlugin(spec.target ? CODE_GRAPH_TARGET[spec.target] : undefined)],
+    plugins: [tailwind, typescriptScriptPlugin(platform), codeGraphCommandPlugin(platform)],
     throw: false,
   };
 }

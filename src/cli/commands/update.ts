@@ -1,6 +1,7 @@
 // `tmb update`: look for a newer build on this program's channel now, and apply it when it may.
 import { parseArgs } from "node:util";
-import { formatBytes, type OnUpdateProgress, type UpdateProgress, unusedBuildsLine, type Updater } from "../updates/index.ts";
+import { type CodeGraphPorts, codeGraphState, placeCodeGraph } from "../code-graph-command/index.ts";
+import { applyUpdate, formatBytes, type OnUpdateProgress, type UpdateProgress, unusedBuildsLine, type Updater } from "../updates/index.ts";
 import { listed, ParsedCommand, type Runtime } from "../program/index.ts";
 
 /** Whether the call only reports, or also applies a newer build. */
@@ -11,7 +12,11 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
   readonly summary = "Look for a newer build";
   readonly listing = listed("Program");
 
-  constructor(private readonly runtime: Runtime) {
+  constructor(
+    private readonly runtime: Runtime,
+    /** What differs in a test of the code-graph command. */
+    private readonly codeGraph: CodeGraphPorts = {},
+  ) {
     super();
   }
 
@@ -47,15 +52,18 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
     const staged = checked.outcome === "current" ? null : updater.staged();
     if (!staged) {
       out(`${name} ${version} is the newest on the ${updater.channel} channel.`);
+      if (!checkOnly) this.repairCodeGraph(updater);
       return 0;
     }
     if (checkOnly) {
       out(`${name} ${staged.version} is ready on the ${updater.channel} channel; this is ${version}.`);
       return 0;
     }
-    const applied = updater.apply({ onProgress: stages.onProgress, trustVerified: true });
+    const applied = applyUpdate(updater, { onProgress: stages.onProgress, trustVerified: true }, this.runtime.env);
     if (applied.outcome === "applied") {
       out(`Updated ${name} from ${version} to ${applied.version}.`);
+      if (applied.codeGraph.done !== null) out(applied.codeGraph.done);
+      if (applied.codeGraph.problem !== null) this.sayCodeGraphFailed(name, applied.codeGraph.problem);
       const waiting = updater.waiting(applied.version!);
       for (const line of waitingLines(waiting)) out(line);
       const unused = unusedBuildsLine(updater);
@@ -68,6 +76,23 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
     }
     err(`${name} update: could not apply ${applied.version}: ${applied.reason}`);
     return 1;
+  }
+
+  /** Puts this program's own code-graph command back when it is missing or damaged. */
+  private repairCodeGraph(updater: Updater): void {
+    const ports = { ...this.runtime.codeGraphPorts(), ...this.codeGraph };
+    try {
+      const { state } = codeGraphState(updater.options, ports);
+      if (state !== "missing" && state !== "damaged") return;
+      const done = placeCodeGraph(updater.options, ports);
+      if (done !== null) this.runtime.out(done);
+    } catch (error) {
+      this.sayCodeGraphFailed(updater.program.name, error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  private sayCodeGraphFailed(name: string, problem: string): void {
+    this.runtime.err(`${name} update: the code-graph command was not put in place: ${problem}. Run \`${name} doctor --fix\` to try again.`);
   }
 
   /** Why this build never updates itself: it is pinned, runs from source, or updates are off. */
