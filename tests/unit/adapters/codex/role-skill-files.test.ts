@@ -198,8 +198,8 @@ describe("edits, conflicts and gaps", () => {
       { file: ".agents/skills/tmb-planning/SKILL.md", shipped: true },
     ]);
     expect(adapter.wiringGaps(dir)).toEqual([
-      ".codex/agents/worker.toml differs from what tmb wrote and is kept as yours; delete it and run tmb init --host <host> to take tmb's back",
-      ".agents/skills/tmb-planning/SKILL.md differs from what tmb wrote and is kept as yours; delete it and run tmb init --host <host> to take tmb's back",
+      ".codex/agents/worker.toml differs from what tmb wrote and is kept as yours; tmb leaves it alone",
+      ".agents/skills/tmb-planning/SKILL.md differs from what tmb wrote and is kept as yours; tmb leaves it alone",
     ].map((line) => line.split("/").join(path.sep)));
   });
 

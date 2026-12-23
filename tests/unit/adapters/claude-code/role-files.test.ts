@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { adapter, roleFiles, settingsFile, skillFiles } from "../../../../src/adapters/claude-code/index.ts";
 import { CHECKSUM_LINE_PREFIX, MARKERS } from "../../../../src/adapters/claude-code/host.ts";
 import { isTmbFile, roleFileLimits, roleFileText, tmbToolNames, type ToolServerInstall } from "../../../../src/adapters/claude-code/role-files.ts";
+import { isKeptGap } from "../../../../src/adapters/index.ts";
 import type { SubagentRole } from "../../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
 
@@ -348,13 +349,15 @@ describe("role files", () => {
     editByHand(roleFiles.filePath(project, "fixture-worker"));
     editByHand(roleFiles.filePath(project, "plain"));
     expect(roleFiles.gaps(project, [FIXTURE])).toEqual([
-      `${path.join(".claude", "agents", "fixture-worker.md")} differs from what tmb wrote and is kept as yours; delete it and run tmb init --host <host> to take tmb's back`,
-      `${path.join(".claude", "agents", "plain.md")} differs from what tmb wrote and is kept as yours, for a role this version no longer has`,
+      `${path.join(".claude", "agents", "fixture-worker.md")} differs from what tmb wrote and is kept as yours; tmb leaves it alone`,
+      `${path.join(".claude", "agents", "plain.md")} differs from what tmb wrote and is kept as yours, for a role this version no longer has; tmb leaves it alone`,
     ]);
+    expect(roleFiles.gaps(project, [FIXTURE]).every(isKeptGap)).toBe(true);
     // An unchanged file that is not this version's keeps today's line.
     rmSync(roleFiles.filePath(project, "fixture-worker"));
     roleFiles.write(project, [FIXTURE]);
     expect(roleFiles.gaps(project, [{ ...FIXTURE, model: "opus" }])[0]).toBe(`${path.join(".claude", "agents", "fixture-worker.md")} is not this version's fixture-worker role`);
+    expect(isKeptGap(roleFiles.gaps(project, [{ ...FIXTURE, model: "opus" }])[0]!)).toBe(false);
 
     expect(roleFiles.tearDown(project)).toEqual([
       `Removed tmb's role file ${path.join(".claude", "agents", "fixture-worker.md")}.`,

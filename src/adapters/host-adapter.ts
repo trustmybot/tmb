@@ -217,7 +217,8 @@ export interface HostAdapter {
   shareFolders?(projectDir: string, folders: readonly string[]): string[];
   /**
    * What `tmb doctor` finds different from what `setup` and `shareFolders` would write with
-   * `tmbCommand` and `sharedFolders`, one line each; none when they would change nothing. Reads only.
+   * `tmbCommand` and `sharedFolders`, one line each; none when nothing differs.
+   * `isKeptGap` tells the line of a file `setup` leaves alone. Reads only.
    */
   wiringGaps?(projectDir: string, tmbCommand: readonly string[], sharedFolders?: readonly string[]): string[];
   /**
