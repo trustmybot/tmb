@@ -40,8 +40,8 @@ function codeGraphFailure(problem: string, program: string): string {
 }
 
 /** A session end's update: applied with no progress hook; its outcome is one line on the host's log, none when nothing is kept, and one more when the code-graph command failed. */
-export function applyAtSessionEnd(updater: Updater, err: (line: string) => void): void {
-  const applied = applyUpdate(updater);
+export function applyAtSessionEnd(updater: Updater, env: NodeJS.ProcessEnv, err: (line: string) => void): void {
+  const applied = applyUpdate(updater, {}, env);
   if (applied.outcome === "applied") {
     err(`tmb: updated to ${applied.version}; the next session runs it`);
     if (applied.codeGraph.problem !== null) err(codeGraphFailure(applied.codeGraph.problem, updater.program.name));
@@ -218,7 +218,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
       abort.abort();
       await checking;
       updater.endSession();
-      applyAtSessionEnd(updater, runtime.err);
+      applyAtSessionEnd(updater, runtime.env, runtime.err);
     };
     const onSignal = () => void end().finally(() => runtime.ports.exit(0));
     for (const signal of END_SIGNALS) runtime.ports.once(signal, onSignal);

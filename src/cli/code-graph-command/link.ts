@@ -47,35 +47,54 @@ export function linkFile(site: Site): string {
 
 const CMD_MARK = "@rem Written by tmb, which replaces and removes this file.";
 
-/** The path is relative to the .cmd's own folder, so a user name cmd.exe cannot read in a file stays out of it. */
+/**
+ * The path is relative to the .cmd's own folder, so a user name cmd.exe cannot read in a file stays out of it.
+ * That folder is read in a called label, as npm's cmd-shim does: outside one, `%~dp0` is the current folder
+ * when the .cmd was found on the PATH by its name in quotes.
+ */
 function cmdText(site: Site, target: string): string {
   const relative = path.relative(site.programDir, target);
   const escaped = relative.replaceAll("%", "%%");
-  return `${CMD_MARK}\r\n@"${path.isAbsolute(relative) ? "" : "%~dp0"}${escaped}" %*\r\n@exit /b %ERRORLEVEL%\r\n`;
+  return [
+    CMD_MARK,
+    "@goto start",
+    ":find_folder",
+    '@set "tmb_folder=%~dp0"',
+    "@exit /b",
+    ":start",
+    "@setlocal",
+    "@call :find_folder",
+    `@"${path.isAbsolute(relative) ? "" : "%tmb_folder%"}${escaped}" %*`,
+    "@exit /b %ERRORLEVEL%",
+    "",
+  ].join("\r\n");
 }
 
 /** The binary that tmb's .cmd with this text runs; null when tmb did not write it. */
 function cmdTarget(site: Site, text: string): string | null {
-  const command = text.startsWith(CMD_MARK) ? /^@"(%~dp0)?(.+)" %\*\r?$/m.exec(text) : null;
-  return command ? path.resolve(site.programDir, command[2]!.replaceAll("%%", "%")) : null;
+  const command = text.startsWith(CMD_MARK) ? /^@"(?:%tmb_folder%)?(.+)" %\*\r?$/m.exec(text) : null;
+  return command ? path.resolve(site.programDir, command[1]!.replaceAll("%%", "%")) : null;
 }
 
-/** `file` with its folders' symlinks resolved, as far as they are on disk. */
-function realFolder(file: string): string {
-  const parent = path.dirname(file);
-  if (parent === file) return file;
-  let folder: string;
+/** `folder` with every symlink resolved, as far as it is on disk. */
+function realFolder(folder: string): string {
   try {
-    folder = realpathSync(parent);
+    return realpathSync(folder);
   } catch {
-    folder = realFolder(parent);
+    const parent = path.dirname(folder);
+    return parent === folder ? folder : path.join(realFolder(parent), path.basename(folder));
   }
-  return path.join(folder, path.basename(file));
 }
 
-/** The names on the way from `dir` to `file`, symlinks resolved; ".." first when `file` is elsewhere. */
+/** The names on the way from the folder `dir` to `file`, the symlinks of both folders resolved but not `file` itself; ".." first when `file` is elsewhere. */
 export function partsBelow(dir: string, file: string): string[] {
-  return path.relative(realFolder(dir), realFolder(file)).split(path.sep);
+  return path.relative(realFolder(dir), path.join(realFolder(path.dirname(file)), path.basename(file))).split(path.sep);
+}
+
+/** The version of the code-graph in the state folder `stateDir` that `target` is; null when it is none of those. */
+function versionOfCopy(stateDir: string, target: string, platform: NodeJS.Platform): string | null {
+  const [dir, version, binary, ...deeper] = partsBelow(stateDir, target);
+  return dir === CODE_GRAPH_DIR && version && binary === binaryName(platform) && deeper.length === 0 ? version : null;
 }
 
 function isProgramName(name: string): boolean {
@@ -119,11 +138,12 @@ export function readLink(site: Site): Link {
   if (target === null) return usersLink(file);
 
   const broken = !existsSync(target);
-  const [dir, version, binary, ...deeper] = partsBelow(site.stateDir, target);
-  if (dir === CODE_GRAPH_DIR && version && binary === binaryName(site.platform) && deeper.length === 0) return { kind: "tmb", program: null, own: true, version, broken };
-  const [program, otherDir, otherVersion, otherBinary, ...rest] = partsBelow(site.stateRoot, target);
-  if (program && isProgramName(program) && otherDir === CODE_GRAPH_DIR && otherVersion && otherBinary === binaryName(site.platform) && rest.length === 0) {
-    return { kind: "tmb", program, own: false, version: otherVersion, broken };
+  const ownVersion = versionOfCopy(site.stateDir, target, site.platform);
+  if (ownVersion !== null) return { kind: "tmb", program: null, own: true, version: ownVersion, broken };
+  // A program's state folder may be a symlink, so each one there is asked; one that is gone is known by its path alone.
+  for (const program of new Set([...namesIn(site.stateRoot), partsBelow(site.stateRoot, target)[0]!])) {
+    const version = isProgramName(program) ? versionOfCopy(path.join(site.stateRoot, program), target, site.platform) : null;
+    if (version !== null) return { kind: "tmb", program, own: false, version, broken };
   }
   if (site.platform === "win32") return { kind: "tmb", program: null, own: false, version: versionIn(target) ?? "", broken };
   return usersLink(file);

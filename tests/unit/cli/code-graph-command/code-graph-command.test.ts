@@ -112,6 +112,58 @@ describe.skipIf(process.platform === "win32")("on macOS and Linux", () => {
     });
   });
 
+  describe("a state folder that is a symlink", () => {
+    /** Makes `folder` a symlink to a folder elsewhere, as on another disk. */
+    function onAnotherDisk(folder: string): void {
+      const real = path.join(root, "disk", path.basename(folder));
+      mkdirSync(real, { recursive: true });
+      mkdirSync(path.dirname(folder), { recursive: true });
+      symlinkSync(real, folder);
+    }
+    const elsewhere = (): Install => ({ ...install("tmb"), stateDir: path.join(root, "elsewhere") });
+
+    test.each<[string, () => Install]>([["the program's own", () => install("tmb")], ["one TMB_STATE_DIR names", elsewhere]])("%s: the link stays tmb's, moves with an update and goes at uninstall", (_, make) => {
+      const tmb = make();
+      onAnotherDisk(tmb.stateDir);
+      placeCodeGraph(tmb, built("0.1.0"));
+      expect(codeGraphState(tmb, built("0.1.0"))).toEqual({ state: "whole", link: link(), version: "0.1.0" });
+      placeCodeGraph(tmb, built("0.2.0"));
+      expect(run()).toBe("0.2.0 x");
+      truncateSync(path.join(tmb.stateDir, "code-graph", "0.2.0", "code-graph"), 3);
+      expect(codeGraphState(tmb, built("0.2.0")).state).toBe("damaged");
+      expect(releaseCodeGraph(tmb, built("0.2.0"))).toBe(`Deleted ${link()}.`);
+      expect(readdirSync(bin)).toEqual([]);
+    });
+
+    test("another tmb program knows the link as a tmb program's, and each hands it to the other", () => {
+      onAnotherDisk(install("tmb-dev").stateDir);
+      placeCodeGraph(install("tmb-dev"), built("0.2.0"));
+      placeCodeGraph(install("tmb"), built("0.1.0"));
+      expect(codeGraphState(install("tmb"), built("0.1.0"))).toEqual({ state: "another-tmbs", link: link(), version: "0.2.0", program: "tmb-dev" });
+      expect(releaseCodeGraph(install("tmb-dev"), built("0.2.0"))).toBe(`${link()} now runs code-graph 0.1.0 of tmb.`);
+      expect(run()).toBe("0.1.0 x");
+      expect(releaseCodeGraph(install("tmb"), built("0.1.0"))).toBe(`${link()} now runs code-graph 0.2.0 of tmb-dev.`);
+      expect(run()).toBe("0.2.0 x");
+    });
+
+    test("with its disk away, the link is a broken one of tmb's, which another program takes", () => {
+      onAnotherDisk(install("tmb-dev").stateDir);
+      placeCodeGraph(install("tmb-dev"), built("0.2.0"));
+      rmSync(path.join(root, "disk"), { recursive: true });
+      expect(codeGraphState(install("tmb-dev"), built("0.2.0")).state).toBe("missing");
+      placeCodeGraph(install("tmb"), built("0.1.0"));
+      expect(run()).toBe("0.1.0 x");
+    });
+
+    test.each(["state", "disk"])("a kept build in it, started from its %s path, puts none in place", (from) => {
+      onAnotherDisk(install("tmb").stateDir);
+      const kept = { ...install("tmb"), target: path.join(root, from, "tmb", "builds", "0.9.0", "tmb") };
+      expect(placeCodeGraph(kept, built("0.1.0"))).toBeNull();
+      expect(codeGraphState(kept, built("0.1.0")).state).toBe("not-installed-by-this-tmb");
+      expect(readdirSync(path.join(root, "disk", "tmb"))).toEqual([]);
+    });
+  });
+
   describe("a code-graph that is not tmb's", () => {
     const users: [string, () => void][] = [
       ["a file", () => writeFileSync(link(), "theirs")],
@@ -200,7 +252,19 @@ describe("on Windows", () => {
     const ports = built("0.2.0", "win32");
     placeCodeGraph(install("tmb"), ports);
     const exe = path.join("..", "state", "tmb", "code-graph", "0.2.0", "code-graph.exe");
-    expect(readFileSync(cmd(), "utf8").split("\r\n").slice(1)).toEqual([`@"%~dp0${exe}" %*`, "@exit /b %ERRORLEVEL%", ""]);
+    // Its folder is read in a called label: outside one, %~dp0 is the current folder when the .cmd is called by its name in quotes.
+    expect(readFileSync(cmd(), "utf8").split("\r\n").slice(1)).toEqual([
+      "@goto start",
+      ":find_folder",
+      '@set "tmb_folder=%~dp0"',
+      "@exit /b",
+      ":start",
+      "@setlocal",
+      "@call :find_folder",
+      `@"%tmb_folder%${exe}" %*`,
+      "@exit /b %ERRORLEVEL%",
+      "",
+    ]);
     expect(existsSync(path.join(bin, exe))).toBe(true);
     expect(codeGraphState(install("tmb"), ports).state).toBe("whole");
     expect(placeCodeGraph(install("tmb"), ports)).toBeNull();

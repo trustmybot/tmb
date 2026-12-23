@@ -249,10 +249,18 @@ describe.skipIf(process.platform === "win32")("an update and the code-graph comm
     const tmb = updater();
     await tmb.check({ force: true });
     const lines: string[] = [];
-    applyAtSessionEnd(tmb, (line) => lines.push(line));
+    applyAtSessionEnd(tmb, process.env, (line) => lines.push(line));
     expect(lines).toHaveLength(2);
     expect(lines[0]).toBe(`tmb: updated to ${NEXT.dev}; the next session runs it`);
     expect(lines[1]).toMatch(/^tmb: the code-graph command was not put in place: .+\. Run `tmb-dev doctor --fix` to try again$/);
+  });
+
+  test("a session's end hands the program just installed the environment it was given", async () => {
+    serveRelease({ version: NEXT.dev, build: buildBytes(1024) });
+    const tmb = updater();
+    await tmb.check({ force: true });
+    applyAtSessionEnd(tmb, { PATH: process.env.PATH, PLACE_LOG: log() }, () => {});
+    expect(readFileSync(log(), "utf8")).toBe("place-code-graph own\n");
   });
 
   test("with nothing newer, tmb update puts back a missing one of its own and --check does not", async () => {
@@ -325,7 +333,7 @@ describe("the updater streams the build to disk", () => {
     const lines: string[] = [];
     await checkAtSessionStart(tmb, new AbortController().signal);
     expect(tmb.staged()?.version).toBe(NEXT.dev);
-    applyAtSessionEnd(tmb, (line) => lines.push(line));
+    applyAtSessionEnd(tmb, process.env, (line) => lines.push(line));
     expect(received.check).toHaveLength(1);
     expect(received.check[0]).not.toHaveProperty("onProgress");
     expect(received.apply).toHaveLength(1);

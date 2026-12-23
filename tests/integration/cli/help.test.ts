@@ -52,6 +52,7 @@ describe("tmb help", () => {
     expect(all).toContain("\nCalled by a host, git or tmb itself:\n  mcp ");
     expect(all.indexOf("Called by a host, git or tmb itself:")).toBeGreaterThan(all.indexOf("Program:"));
     expect(run(["--help", "--all"]).stdout).toBe(all);
+    expect(run(["help", "help"]).stdout.replace(/\s+/g, " ")).toContain("the commands only a host, git or tmb itself calls");
   });
 
   test("every command answers --help with its own detail", () => {
