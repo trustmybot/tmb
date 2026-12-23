@@ -1,5 +1,6 @@
 // A fake `gh` for the tests that open pull requests: a shell script on PATH that logs each call's
 // arguments, one line per call, then runs the test's own answer. GitHub is never reached.
+// On Windows a spawned `gh` skips a .cmd stand-in, so none is written and none of these stands in there.
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -39,4 +40,21 @@ fi
 answer "$@"
 `, { mode: 0o755 });
   return { bin, log };
+}
+
+/** A signed-out `gh`, for a test that runs a command which asks GitHub but is not about the answer. */
+export function signedOutGh(dir: string): FakeGh {
+  return fakeGh(dir, { answer: `echo 'You are not logged into any GitHub hosts. To log in, run: gh auth login' >&2\nexit 1` });
+}
+
+/**
+ * The `gh` the preload (isolate-state.ts) puts first on PATH: it refuses every call, and appends
+ * each one's arguments and folder to `log`.
+ */
+export function refusingGh(dir: string): FakeGh {
+  const log = path.join(dir, "refused.log");
+  const answer = `printf 'gh %s (in %s)\\n' "$*" "$PWD" >> '${log}'
+echo 'a test ran gh without a stand-in: see tests/README.md' >&2
+exit 1`;
+  return { bin: fakeGh(dir, { answer }).bin, log };
 }
