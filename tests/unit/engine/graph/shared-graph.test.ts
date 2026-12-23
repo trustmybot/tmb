@@ -1,7 +1,7 @@
 // The one graph file tmb and the `code-graph` command share, a repo's .code-graph/graph.db, and the copy
 // of an earlier tmb's graph into it. Runs against real git repositories and the pinned code-graph command.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openGraphDb as openCodeGraphDb } from "@trustmybot/code-graph";
@@ -292,6 +292,31 @@ describe("an earlier tmb's graph", () => {
     withGraph((db) => writeArea(db, "pricing", "Changed."));
     expect(await copyWarning()).not.toContain("area pricing");
     expect(leftOver()!.map((entry) => entry.what)).toEqual(["area discounts"]);
+  });
+
+  test("names what the shared graph, restored from before the copy, no longer holds, and no lookup brings it back", async () => {
+    newProject();
+    const was = await makeOldGraph();
+    const db = openGraphDb(project);
+    try {
+      await buildLayer(db, project, git(project, "rev-parse", "main"), BASE_LAYER);
+    } finally {
+      db.close();
+    }
+    const backup = path.join(project, "backup.db");
+    copyFileSync(graphDbPath(project), backup);
+    await read();
+    expect(withGraph(declared)).toEqual(was);
+    expect(oldGraphs(project, null)).toMatchObject([{ left: [], gone: [] }]);
+
+    for (const suffix of ["-wal", "-shm"]) rmSync(`${graphDbPath(project)}${suffix}`, { force: true });
+    copyFileSync(backup, graphDbPath(project));
+    // The base moving has the next lookup compare again.
+    git(project, "commit", "-qm", "second", "--allow-empty");
+    expect(await copyWarning()).toBe("");
+    expect(withGraph(names)).toEqual(["tests"]);
+    expect(withGraph(declared).concepts).toEqual([]);
+    expect(oldGraphs(project, null)).toMatchObject([{ left: [], gone: ["area tests", "area pricing", "area discounts", "concept Loyalty", "database shop", "2 recorded misses"] }]);
   });
 
   test("made again after it was deleted is compared afresh, and what was removed from the shared graph stays removed", async () => {

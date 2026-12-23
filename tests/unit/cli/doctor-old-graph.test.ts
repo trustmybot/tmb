@@ -1,12 +1,10 @@
 // `tmb doctor` and a graph an earlier tmb kept under .tmb/: it names each with its size and deletes none;
 // only for one all carried over into the repo's graph does it give the command that does.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { copyFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { listAreas, listConcepts, listDatabases, openGraphDb, recordMiss, upsertArea, upsertConcept, upsertDatabase } from "@trustmybot/code-graph";
+import { listAreas, openGraphDb, upsertDatabase } from "@trustmybot/code-graph";
 import { runChecks, runDoctorCommand, sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
-import { openView } from "../../../src/engine/workspace/fresh.ts";
-import { git } from "../../lib/git.ts";
 import { answering, env, io, of, project, record, setUpEachTest } from "./doctor-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -68,61 +66,13 @@ describe("an old code graph", () => {
     expect(existsSync(old)).toBe(true);
   });
 
-  test("is not all carried over while the shared graph, restored from before the copy, lacks what was copied", async () => {
-    const shared = path.join(project, ".code-graph", "graph.db");
-    const files = ["", "-wal", "-shm"];
-    const move = (from: string, to: string) => {
-      for (const suffix of files) {
-        rmSync(`${to}${suffix}`, { force: true });
-        if (existsSync(`${from}${suffix}`)) copyFileSync(`${from}${suffix}`, `${to}${suffix}`);
-      }
-    };
-    const lookup = async () => {
-      const view = await openView(project, record.store);
-      view.db.close();
-      return view.freshness.warning ?? "";
-    };
-    const held = () => {
-      let names: string[] = [];
-      inGraph(undefined, null, (db) => {
-        names = [...listAreas(db).filter((area) => area.include.length > 0), ...listConcepts(db), ...listDatabases(db)].map((entry) => entry.name);
-      });
-      return names;
-    };
-    await lookup();
-    const backup = path.join(project, ".code-graph", "backup.db");
-    move(shared, backup);
-    const commit = git(project, "rev-parse", "main");
-    const human = { kind: "human" } as const;
-    // Declared in the shared graph, then moved to where an older tmb kept it, and the copy made before put back.
-    inGraph(undefined, null, (db) => {
-      const written = [
-        ...["pricing", "tests"].map((name) => upsertArea(db, human, { name, purpose: "Prices.", include: ["a.ts"], exclude: [] }, commit)),
-        upsertConcept(db, human, { name: "Loyalty", kind: "rule", body: "A rule.", anchors: [{ path: "a.ts", qualifiedName: "a" }] }, { repoDir: project, commit }),
-      ];
-      expect(written.filter((result) => "reason" in result)).toEqual([]);
-      database("shop")(db);
-      for (const query of ["coupon", "refund"]) recordMiss(db, human, "code_graph_find", query, "nothing");
-    });
-    move(shared, path.join(project, ".tmb", "graph.db"));
-    move(backup, shared);
-    expect(held()).toEqual([]);
-    await lookup();
-    expect(held().sort()).toEqual(["Loyalty", "pricing", "shop", "tests"]);
-    expect(found()).toMatchObject([{ status: "ok", summary: expect.stringContaining("is all carried over") }]);
-    expect(JSON.stringify(found())).toContain("rm -f");
-
-    move(backup, shared);
-    // The base moving has the next lookup compare again.
-    writeFileSync(path.join(project, "b.ts"), "export const b = 1;\n");
-    git(project, "add", "b.ts");
-    git(project, "commit", "-qm", "second");
-    expect(await lookup()).not.toContain("old code graph");
-    expect(held()).toEqual([]);
+  // As after the shared graph is restored from a copy made before the carry-over: the mark says copied.
+  test("is not all carried over while the shared graph lacks what was copied, and gets no command", () => {
+    const old = oldGraph(null, "shop");
+    compared(old, { "database:shop": JSON.stringify(["The shop.", ["db/**"], []]) });
 
     const [finding] = found();
-    expect(finding).toMatchObject({ status: "warn", summary: expect.stringContaining("was copied into") });
-    expect(finding!.details).toEqual(["area tests", "area pricing", "concept Loyalty", "database shop", "2 recorded misses"].map((what) => `${what}: copied before, not there now`));
+    expect(finding).toMatchObject({ status: "warn", summary: expect.stringContaining("was copied into"), details: ["database shop: copied before, not there now"] });
     expect(finding!.fix?.say).toContain("removed there since, or lost with an earlier state of that graph");
     expect(finding!.fix?.say).toContain("delete .tmb/graph.db by hand");
     expect(finding!.fix?.say).toContain("code_graph_*_set tools");
