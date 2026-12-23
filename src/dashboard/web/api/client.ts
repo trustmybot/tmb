@@ -1098,15 +1098,30 @@ function writeToken(): Promise<string> {
   return token;
 }
 
-async function postJson(path: string, body: Row): Promise<Row> {
+async function postWith(used: string, path: string, body: Row): Promise<Row> {
   const res = await fetch(`/api/${path}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-tmb-token': await writeToken() },
+    headers: { 'content-type': 'application/json', 'x-tmb-token': used },
     body: JSON.stringify(body),
   });
   const data = (await res.json().catch(() => ({}))) as Row;
   if (!res.ok) throw new ApiError(res.status, data);
   return data;
+}
+
+const tokenRefused = (error: unknown) => error instanceof ApiError && error.status === 403 && error.body['error'] === 'forbidden';
+
+/** Sends a change. The server makes a new token at each start, so a refused token is read again and the change sent once more. */
+async function postJson(path: string, body: Row): Promise<Row> {
+  const held = writeToken();
+  try {
+    return await postWith(await held, path, body);
+  } catch (error) {
+    if (!tokenRefused(error)) throw error;
+    // Another change may have replaced the refused token already.
+    if (token === held) token = null;
+    return postWith(await writeToken(), path, body);
+  }
 }
 
 /** One field of an issue form, as the engine's issue_form_list gives it. */

@@ -1,7 +1,7 @@
 // The Theme settings are the project's: kept in .tmb/config.toml's `dashboard` table, read by every
 // browser on every port, and changed in the Theme menu through a route that writes that table alone.
 import { afterAll, afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Actor, openProjectStore, SETTING_NAMES, type Store, writeSetting } from "../../../src/engine/index.ts";
@@ -185,5 +185,36 @@ describe("the page", () => {
     const views = await browser(url, [{ wait: { font: "geist" } }, { unreachable: true }, { pick: "font", choice: "System" }, { waitText: "Font was not saved" }]);
     expect(views.at(-1)!).toMatchObject({ alert: "Font was not saved: the dashboard server did not answer. The page is back to the project's value.", attributes: { font: "geist" }, stored: { font: "geist" } });
     expect(await read(url)).toMatchObject({ font: "geist" });
+  });
+
+  test("a page that outlived a restart of the dashboard saves its next change without a reload", async () => {
+    const url = await launch();
+    const asked = path.join(dir, "restart-asked");
+    const page = browser(url, [
+      { pick: "font", choice: "Geist" },
+      { saved: { ...DEFAULTS, font: "geist" } },
+      { restart: asked },
+      { pick: "background", choice: "Aurora" },
+      { saved: { ...DEFAULTS, font: "geist", background: "aurora" } },
+    ]);
+    const restart = async () => {
+      while (!existsSync(asked)) await Bun.sleep(20);
+      const old = running[0]!.process;
+      const exited = new Promise((resolve) => old.once("exit", resolve));
+      old.kill("SIGTERM");
+      await exited;
+      const restarted = await spawnDashboard(dir, {}, Number(new URL(url).port));
+      running.push(restarted);
+      expect(restarted.url).toBe(url);
+    };
+    const [views] = await Promise.all([page, restart()]);
+    expect(views.at(-1)!).toMatchObject({ alert: null, attributes: { background: "aurora", font: "geist" } });
+  });
+
+  test("a change whose token the server refuses twice is not saved, and the page says to reload", async () => {
+    const url = await launch();
+    const views = await browser(url, [{ wrongToken: true }, { pick: "font", choice: "Geist" }, { waitText: "Font was not saved" }]);
+    expect(views.at(-1)!.alert).toBe("Font was not saved: a change needs the token this dashboard page was given; reload the page and try again. The page is back to the project's value.");
+    expect(await read(url)).toEqual(DEFAULTS);
   });
 });
