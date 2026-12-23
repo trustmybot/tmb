@@ -1,6 +1,6 @@
 ---
 name: tmb-planning
-description: Plans a change from the user's request to its pull request - scope, spec, worker, review. Use before every new task, even a small one, whenever the user says "add", "build", "fix", "make it", "this is broken" or asks "is the worker done?", and at acceptance: "is it ready", "ready to merge?", "give me the delivery report", "will this design work", or a benchmark failing while the tests pass. Covers scoping from the code graph, a spec with provable criteria, checking on a running worker, the risk check that routes a system review, the review, the delivery report and the pull request. Do NOT use for a refused close, a failed review or a stalled run (use tmb-recovery instead), for writing a docs task once it is started (use tmb-docs instead), or for the review and pull request on GitHub Flow or trunk-based development, where each task gets its own (use tmb-truest instead).
+description: Plans a change from the user's request to its pull request - scope, spec, worker, review. Use before every new task, even a small one, whenever the user says "add", "build", "fix", "make it", "this is broken" or asks "is the worker done?", and at acceptance: "is it ready", "ready to merge?", "give me the delivery report", "will this design work", or a benchmark failing while the tests pass. Covers scoping from the code graph, a spec with provable criteria, checking on a running worker, the risk check that routes a system review, the review, the delivery report and the pull request. Do NOT use for a refused close, a failed review or a stalled run (use tmb-recovery instead) or for writing a docs task once it is started (use tmb-docs instead).
 metadata:
   mcp-server: tmb
 ---
@@ -117,7 +117,7 @@ Call MCP tool: `task_start`
 Parameters: issue_id, kind (`code` or `docs`), feature, intent, files, criteria, checks, doc (from Step 5), replaces (an abandoned task this one takes over), and for rework cause and cause_ref (`references/rework-cause.md`)
 Wait for: the task id, its worktree, and the open tasks that share a file with this one, as information: git settles an overlap at the fast-forward merge.
 Leave `repo` out: the task works in its feature branch's repo; always name that branch in `feature`, since one left out may land on another. An open pull request on the branch changes nothing: the reviewed tip, pushed, updates it, so say the pull request grows and don't ask whether to stack.
-A code task: its worktree links the main folder's dependency folders, so keep those installed and current, after onboarding and after a merge that changed them. Start the worker with the brief's `task_id=<id>` line at the head of its prompt. A docs task: write it yourself with the tmb-docs skill. Steps 11 to 13 are for the Feature branch strategy; on GitHub Flow or trunk-based development, follow the tmb-truest skill from here.
+A code task: its worktree links the main folder's dependency folders, so keep those installed and current, after onboarding and after a merge that changed them. Start the worker with the brief's `task_id=<id>` line at the head of its prompt. A docs task: write it yourself with the tmb-docs skill.
 
 ### Phase 2: While the task runs
 
@@ -152,7 +152,7 @@ On a pass, judge the design fit: each group in the brief names its task's design
 Then run the product check and the risk check in `references/acceptance.md` (its acceptance checkpoint), and give the Human the delivery report with the pull request.
 
 #### Step 13: Get the pull request open, and merged when the project allows
-One pull request per topic: when the topic is done, and a pass, or a waiver the Human recorded, holds the pushed tip; earlier only when another branch needs this one's code. It opens into the base branch, its body saying to squash merge it and naming no record id. Give the Human its link.
+One pull request per feature branch. Unless the Human or the team's contributing guide says otherwise, you group tasks by judgement and decide when it opens. It opens into the base branch once a pass, or a waiver the Human recorded, holds the pushed tip, its body saying how to merge it (as the remote allows, else squash) and naming no record id. Give the Human its link.
 Its checks run on the remote, and tmb tells you each finished result, pass or fail, at your next prompt or session start. While they are pending, do other work or end your turn; do not poll them. On a fail, start a fix task on the branch for the failing check.
 The Human merges it. You merge it only when `settings_get` shows `pr_merger` as `planner`, once every check passed, at the commit a pass or waiver covers.
 
@@ -204,16 +204,12 @@ Cause: it does not test the new work. A type check or lint is meant to pass.
 Solution: point it at the test the worker will write, or add a criterion it proves.
 
 Error: `no feature branch is open, and every task is cut from one; …`
-Cause: `task_start` under a branching strategy with feature branches, and no open feature branch.
+Cause: `task_start` with no open feature branch.
 Solution: `feature_start` with a name for the work, then start the task.
 
 Error: `<n> feature branches are open (<names>); name the one this task belongs to with feature`
 Cause: more than one branch is open and `task_start` named none.
 Solution: pass `feature`; a request that adds to an open branch's work goes on that branch.
-
-Error: `no branching strategy is set; …`
-Cause: onboarding is not done.
-Solution: the tmb-onboarding skill.
 
 Error: `task_close` or the review fails
 Cause: a check, a conflict or a blocking finding.

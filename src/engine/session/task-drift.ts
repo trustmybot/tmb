@@ -1,11 +1,11 @@
 // What changed under each unfinished task since its newest run, or its start when it has none:
-// tmb's version, the review mode, the commit its close rebases onto, and whether its worktree and
+// tmb's version, the commit its close rebases onto, and whether its worktree and
 // branch are still there (trustmybot/tmb#69). The session start and tmb doctor tell the planner, who
 // decides. It reads the record and git only, never GitHub, and changes no task.
 import { existsSync } from "node:fs";
-import { baseCommit, fetchedRefs, resolveCommit, runGit, upstreamRemotesOf, version as runningVersion } from "../platform/index.ts";
+import { resolveCommit, runGit, version as runningVersion } from "../platform/index.ts";
 import { clip, sessionOfActor, type Store, type Task } from "../record/index.ts";
-import { issueRemoteOf, readSettings, repoOfRow, reviewModeOf } from "../workspace/index.ts";
+import { repoOfRow } from "../workspace/index.ts";
 
 export const TASK_DRIFT_HEADING = "## Unfinished tasks that changed since their last run";
 /** The most findings a session start lists one by one; tmb doctor lists them all. */
@@ -16,8 +16,6 @@ export const DRIFT_STATES = ["in_progress", "in_review", "approved", "failed"] a
 const REBASES = "the close rebases it";
 const REOPEN_OR_DROP = "reopen it (task_start reopen re-adds the worktree) or abandon it with task_abandon";
 const INFORMATION = "information only";
-/** A truest task in review with its pull request open is not closed again, so its moved base is only told. */
-const PULL_REQUEST_OPEN = "information only: the task's pull request is open, so no close follows";
 
 /** One change under a task, with what the planner may do about it; `act` is false for information only. */
 export type DriftChange = { what: string; suggestion: string; act: boolean };
@@ -41,25 +39,13 @@ function lastVersion(store: Store, task: Task): { version: string; since: string
   return started === null ? null : { version: started.tmbVersion, since: "its start" };
 }
 
-/** The commit the task's close rebases onto now, or why it cannot be read: truest, the base branch; agile, its feature branch. */
+/** The tip of the feature branch the task's close rebases onto, or why it cannot be read. */
 function currentBase(store: Store, projectDir: string, task: Task): { name: string; commit: string } | { problem: string } {
   const repo = repoOfRow(store, projectDir, task);
-  if (task.reviewMode === "truest") {
-    if (repo.baseBranch === null) return { problem: `no base branch is set${repo.name === null ? "" : ` for the repo ${repo.name}`}` };
-    const upstream = upstreamRemotesOf(repo.dir, issueRemoteOf(readSettings(store), task.repo));
-    const commit = upstream === null ? baseCommit(repo.dir, repo.baseBranch) : "missing" in upstream ? null : (fetchedRefs(repo.dir, upstream.remotes, repo.baseBranch)[0] ?? null);
-    return commit === null ? { problem: `git in ${repo.dir} has no base branch ${repo.baseBranch}` } : { name: `the base branch ${repo.baseBranch}`, commit };
-  }
   const feature = task.featureId === null ? null : store.getFeature(task.featureId);
   if (feature === null) return { problem: "it is on no feature branch the record knows" };
   const commit = resolveCommit(repo.dir, `refs/heads/${feature.name}`);
   return commit === null ? { problem: `git in ${repo.dir} has no feature branch ${feature.name}` } : { name: `the feature branch ${feature.name}`, commit };
-}
-
-/** Whether the task is a truest task in review whose pull request is open: no close follows for it. */
-function pullRequestOpen(store: Store, task: Task): boolean {
-  if (task.reviewMode !== "truest" || task.state !== "in_review" || task.prUrl === null) return false;
-  return store.mirror.pullRequestAt(task.prUrl)?.state === "open";
 }
 
 /** Each change under one task; empty when nothing changed. Never throws: a step that fails is a change naming why. */
@@ -67,20 +53,18 @@ function changesOf(store: Store, projectDir: string, task: Task, running: string
   const changes: DriftChange[] = [];
   const last = lastVersion(store, task);
   if (last !== null && last.version !== running) changes.push({ what: `tmb's version is ${running}, ${last.version} at ${last.since}`, suggestion: INFORMATION, act: false });
-  const mode = reviewModeOf(readSettings(store), task.repo);
-  if (task.reviewMode !== null && mode !== null && task.reviewMode !== mode) {
-    changes.push({ what: `the review mode is ${mode} now; the task keeps ${task.reviewMode}`, suggestion: INFORMATION, act: false });
-  }
-  let base: ReturnType<typeof currentBase>;
-  try {
-    base = currentBase(store, projectDir, task);
-  } catch (error) {
-    base = { problem: error instanceof Error ? error.message : String(error) };
-  }
-  if ("problem" in base) changes.push({ what: `its base cannot be read: ${base.problem}`, suggestion: "check the repo and its branches", act: true });
-  else if (task.baseCommit !== null && base.commit !== task.baseCommit) {
-    const moved = `the base moved: ${base.name} is at ${base.commit.slice(0, 12)}, the task was cut from ${task.baseCommit.slice(0, 12)}`;
-    changes.push(pullRequestOpen(store, task) ? { what: moved, suggestion: PULL_REQUEST_OPEN, act: false } : { what: moved, suggestion: REBASES, act: true });
+  // An old task with a branch of its own is closed from its base commit, so no moved base changes it.
+  if (task.reviewMode !== "truest" || task.featureId !== null) {
+    let base: ReturnType<typeof currentBase>;
+    try {
+      base = currentBase(store, projectDir, task);
+    } catch (error) {
+      base = { problem: error instanceof Error ? error.message : String(error) };
+    }
+    if ("problem" in base) changes.push({ what: `its base cannot be read: ${base.problem}`, suggestion: "check the repo and its branches", act: true });
+    else if (task.baseCommit !== null && base.commit !== task.baseCommit) {
+      changes.push({ what: `the base moved: ${base.name} is at ${base.commit.slice(0, 12)}, the task was cut from ${task.baseCommit.slice(0, 12)}`, suggestion: REBASES, act: true });
+    }
   }
   // An approved task's worktree is removed on purpose; a task goes approved only in a repo with no remote.
   const worktreeExpected = task.state !== "approved";

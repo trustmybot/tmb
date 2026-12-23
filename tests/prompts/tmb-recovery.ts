@@ -3,7 +3,7 @@ import type { SkillCases } from "./cases.ts";
 
 export default {
   skill: "tmb-recovery",
-  setup: "agile",
+  setup: "set",
   load: [
     { message: "@bro the worker couldn't close its task, it says the tests fail. what do we do?" },
     { message: "@bro the reviewer failed the branch" },

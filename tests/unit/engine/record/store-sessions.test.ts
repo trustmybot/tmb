@@ -315,7 +315,6 @@ describe("a tool call under a host's session id (trustmybot/tmb#63)", () => {
     const opened = openCopiedProjectStore(project);
     if (!opened.ok) throw opened.error;
     writeSetting(opened.store, HUMAN, "base_branch", "main");
-    writeSetting(opened.store, HUMAN, "branching_strategy", "feature-branch");
     writeSetting(opened.store, HUMAN, "checks", ["echo check"]);
     opened.store.close();
   });

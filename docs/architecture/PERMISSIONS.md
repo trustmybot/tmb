@@ -25,8 +25,7 @@ flowchart LR
 | `project.freeze` | Freeze all work in a project, and lift the freeze | ✓ | | | |
 | `permissions.manage` | Grant or revoke a role's permissions | ✓ | ✓ | | |
 | `extension.install`, `extension.remove` | Install a project skill or a published skill from git and attach it to roles, or uninstall it ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-humans-approval)). Planned for the registry, tool servers and host plugins (trustmybot/tmb#112) | ✓ | | | |
-| `settings.branching-strategy` | Choose or change the branching strategy (was `settings.review-mode`, which a stored grant still reads as) | ✓ | ✓ where none is set; a change on the Human's ask | | |
-| `feature.waive`, `task.waive` | Waive a review, with `tmb feature waive` or `tmb task waive` after a typed yes; an agent's `feature_waive` or `task_waive` is refused, and no role is granted either | ✓ | | | |
+| `feature.waive` | Waive a review, with `tmb feature waive` after a typed yes; an agent's `feature_waive` is refused, and no role is granted it | ✓ | | | |
 | `issue.create`, `issue.update`, `issue.note`, `feature.start`, `feature.abandon`, `settings.set`, `team.role_create`, `team.role_delete`, `feedback.send` | Issues and their notes and decisions, feature branches, other settings, the project's roles, feedback to tmb | ✓ | ✓ | | |
 | `doc.manage` | Add, update or retire a design doc with the `doc` tool; listing the docs is `record.read` | ✓ | ✓ | | |
 | `task.start`, `task.abandon`, `code_graph.write` | Start, reopen or abandon a task, the code graph's knowledge | | ✓ | | |
@@ -55,18 +54,16 @@ flowchart LR
 - **Example 2.** The Human wants a task abandoned. There is no way to abandon it from the dashboard; they tell the planner, which abandons it and knows why.
 - **Example 3.** The Human indexes a repo's code graph from the dashboard's Code Graph page. The index changes no knowledge of the graph, only brings it up to date as any lookup does, so it runs as the Human's own step and the code graph's knowledge stays the planner's.
 - **Example 4.** The Human pins a task on the dashboard's Tasks list. A pin marks the row for the Human's own view and changes nothing in the task, so it is the Human's alone: no agent pins or unpins a row.
-- **Example 5.** The Human types `tmb task waive T-3 --reason "typo fix"`. A waiver is the Human's call about a review, not a change to the task, and the command runs once the Human types yes on the terminal. Waivers are the Human's alone: no agent holds them (§3).
+- **Example 5.** The Human types `tmb feature waive feat/signup --reason "typo fix"`. A waiver is the Human's call about a review, not a change to the work, and the command runs once the Human types yes on the terminal. Waivers are the Human's alone: no agent holds them (§3).
 - **Edge case.** The Human runs `tmb role grant human task.close`. It is refused: the Human's own permissions are not granted or revoked.
 
-## 3. The planner takes the Human's steps only when asked
+## 3. The planner never takes the Human's steps
 
-**The planner changes a branching strategy already set only when the Human asked for it, in the Human's words.** Where none is set, it applies the preset it recommends ([2_ONBOARD.md](../flows/2_ONBOARD.md#the-planner-recommends-the-branching-strategy)). tmb cannot tell the Human's ask from the planner's own decision, so that rule lives in the planner's prompt.
+**Only the Human waives a review, and tmb enforces it.** No agent role holds `feature.waive`, and a project grants it to none: an agent's `feature_waive` is refused with the command the Human runs, `tmb feature waive <name> --reason <text>`, which asks for a typed yes on a terminal. Each waiver needs a reason, and the record names the Human. The tools stay listed, because the command line runs them as the Human.
 
-**Only the Human waives a review, and tmb enforces it.** No agent role holds `feature.waive` or `task.waive`, and a project grants neither to one: an agent's `feature_waive` or `task_waive` is refused with the command the Human runs, `tmb feature waive <name> --reason <text>` or `tmb task waive <id> --reason <text>`, which asks for a typed yes on a terminal. Each waiver needs a reason, and the record names the Human. The tools stay listed, because the command line runs them as the Human.
-
-- **Example 1.** Human: "That task only fixes a typo, waive its review." The planner tells the Human to run `tmb task waive <id> --reason "typo fix"`; it does not waive.
+- **Example 1.** Human: "That branch only fixes a typo, waive its review." The planner tells the Human to run `tmb feature waive <name> --reason "typo fix"`; it does not waive.
 - **Example 2.** The reviewer failed a branch, and the planner thinks the finding is wrong. It reports to the Human and waives nothing; its `feature_waive` would be refused.
-- **Edge case.** In an unattended run no one can ask, so the planner never changes a branching strategy already set there ([ENGINE.md](ENGINE.md#unattended-mode)), and no review is waived.
+- **Edge case.** In an unattended run no one can ask, so no review is waived ([ENGINE.md](ENGINE.md#unattended-mode)).
 
 **The cost: none for review.** Only the reviewer's pass or the Human's waiver on a terminal covers a commit; the planner can record neither.
 

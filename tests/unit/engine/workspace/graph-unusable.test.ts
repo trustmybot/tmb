@@ -18,7 +18,6 @@ test("the other repo's lookups, tasks and reviews work, and issue tools work for
   const store = opened.store;
   try {
     const context = () => ({ projectDir: workspace });
-    writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
     featureStart(store, PLANNER, { name: "feat/a", repo: "a" }, context());
     featureStart(store, PLANNER, { name: "feat/b", repo: "b" }, context());
     const issue = issueCreate(store, HUMAN, { title: "The goal", repo: "a" }, context()).id;

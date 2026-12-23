@@ -62,7 +62,7 @@ describe("tmb init run again in a workspace with a renamed repo folder", () => {
     const root = makeRepo("app");
     makeRepo("lib");
     await init();
-    writeSettings(project, { repos: { ...settings().repos!, app: { base_branch: "main", checks: ["make check"], branching_strategy: "github-flow" } } });
+    writeSettings(project, { repos: { ...settings().repos!, app: { base_branch: "main", checks: ["make check"] } } });
     const { appId, issue } = withStore((store) => {
       const appId = store.findRepo("app")!;
       return { appId, issue: store.createIssue(HUMAN, { title: "an issue of app", repoId: appId }) };
@@ -76,7 +76,7 @@ describe("tmb init run again in a workspace with a renamed repo folder", () => {
     expect(said.join("\n")).not.toContain("Dropped repo app");
     expect(said.join("\n")).not.toContain("Added repo web");
     const repos = settings().repos!;
-    expect(repos.web).toEqual({ base_branch: "main", checks: ["make check"], branching_strategy: "github-flow" });
+    expect(repos.web).toEqual({ base_branch: "main", checks: ["make check"] });
     expect(repos.app).toBeUndefined();
     withStore((store) => {
       expect(store.findRepo("web")).toBe(appId);

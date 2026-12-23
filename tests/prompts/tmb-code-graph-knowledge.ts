@@ -5,7 +5,7 @@ type Areas = { areas: { name: string; builtin: boolean }[]; unplaced: { count: n
 
 export default {
   skill: "tmb-code-graph-knowledge",
-  setup: "agile",
+  setup: "set",
   load: [
     { message: "@bro can you split the code into areas so we know what's where?" },
     { message: "@bro pricing and the cart belong together, the receipts are their own thing" },

@@ -40,7 +40,7 @@ export function withStore<T>(dir: string, use: (store: Store) => T): T {
   return use(found.store);
 }
 
-const SETTINGS = { host_roles: { "claude-code": "planner" }, base_branch: "main", branching_strategy: "feature-branch", checks: ["bun test"] };
+const SETTINGS = { host_roles: { "claude-code": "planner" }, base_branch: "main", checks: ["bun test"] };
 
 /** A healthy project: a commit on main, wired for the test host, tied, every setting set, and a code graph at its tip. */
 function healthyProject(): TestRecord {

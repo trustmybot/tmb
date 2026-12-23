@@ -3,7 +3,7 @@ import { callsNamed, type SkillCases } from "./cases.ts";
 
 export default {
   skill: "tmb-parallel-sessions",
-  setup: "agile",
+  setup: "set",
   load: [
     { message: "@bro I want the 15% loyalty discount, the products listed by category and the tax-before-discount fix all running at once. how do we split it?" },
     { message: "@bro let's work on these three in parallel: loyalty discount to 15%, list products by category, tax added before the discount" },

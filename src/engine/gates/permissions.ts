@@ -20,8 +20,7 @@ export const PERMISSIONS = {
   "team.role_delete": "delete a role the project created",
   "extension.install": "install a project skill and attach it to roles",
   "extension.remove": "remove a project skill and delete its folder",
-  "settings.branching-strategy": "set the branching strategy",
-  "settings.set": "set the project's other settings",
+  "settings.set": "set the project's settings",
   "issue.create": "record an issue",
   "issue.update": "change an issue",
   "issue.note": "add a note to an issue",
@@ -32,7 +31,6 @@ export const PERMISSIONS = {
   "task.start": "start a task",
   "task.close": "close a task",
   "task.abandon": "abandon a task",
-  "task.waive": "waive a task's review",
   "review.record": "record a review verdict",
   "checks.dry-run": "run the checks on a branch tip in a throwaway worktree, without closing a task, the doc review's rules_scan and rules_merge, or the paper review's paper_scan and paper_evaluate",
   "code_graph.write": "record concepts, areas and named databases in the code graph",
@@ -53,12 +51,11 @@ export const EVERY_ROLE: readonly Permission[] = ["record.read", "code_graph.rea
 export const FIXED_HUMAN_PERMISSIONS: readonly Permission[] = ["tmb.uninstall", "project.remove", "project.purge", "project.freeze", "extension.install", "extension.remove"];
 
 /**
- * The waivers: the Human's alone, by the command line after a typed yes, and no role is granted one.
+ * The waiver: the Human's alone, by the command line after a typed yes, and no role is granted one.
  * Each has a tool the command line runs, so an agent's call is refused with the command, and its words.
  */
 const HUMAN_WAIVERS: Readonly<Partial<Record<Permission, string>>> = {
   "feature.waive": "feature waive <name> --reason <text>",
-  "task.waive": "task waive <id> --reason <text>",
 };
 
 /** True for a permission that is the Human's alone, which no role holds or is granted. */
@@ -67,7 +64,7 @@ function isHumanAlone(permission: Permission): boolean {
 }
 
 /** The Human's own steps: the command line runs each only on a terminal, after the Human types yes. */
-const HUMAN_STEPS: readonly Permission[] = [...FIXED_HUMAN_PERMISSIONS, "permissions.manage", "settings.branching-strategy", "feature.waive", "task.waive"];
+const HUMAN_STEPS: readonly Permission[] = [...FIXED_HUMAN_PERMISSIONS, "permissions.manage", "feature.waive"];
 
 /**
  * What the Human and the planner decide together, so both hold it: issues, feature branches,
@@ -82,7 +79,6 @@ const SHARED_WITH_PLANNER: readonly Permission[] = [
   "feature.start",
   "feature.abandon",
   "settings.set",
-  "settings.branching-strategy",
   "team.role_create",
   "team.role_delete",
   "permissions.manage",
@@ -98,7 +94,7 @@ const PLANNER_AND_AGENTS: readonly Permission[] = ["task.start", "task.close", "
 
 /** The permissions tmb gives each role it ships, on top of what every role may do: one entry for each of the record's SHIPPED_ROLES, which isShippedRole reads. */
 export const DEFAULT_ROLES: Readonly<Record<RoleName, readonly Permission[]>> = {
-  [HUMAN_ROLE]: [...FIXED_HUMAN_PERMISSIONS, "feature.waive", "task.waive", ...SHARED_WITH_PLANNER],
+  [HUMAN_ROLE]: [...FIXED_HUMAN_PERMISSIONS, "feature.waive", ...SHARED_WITH_PLANNER],
   // The planner closes any task, as a recovery: the close records its reason as a note on the task's issue.
   // It dry-runs the checks before it starts a task, so a check that cannot pass is caught first.
   // It evaluates the skills it writes; the evaluation runs on the host, not under the Human's hand.
@@ -136,7 +132,6 @@ const RENAMED_PERMISSIONS: Readonly<Record<string, Permission>> = {
   "graph.write": "code_graph.write",
   "role.create": "team.role_create",
   "role.delete": "team.role_delete",
-  "settings.review-mode": "settings.branching-strategy",
 };
 
 /** The permission a stored name stands for today: its new name when it was renamed, else the name itself. */

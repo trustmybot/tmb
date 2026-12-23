@@ -66,7 +66,7 @@ describe("hook pre-tool-use", () => {
       const extra = agent_type === undefined ? {} : { agent_id: "a1", agent_type };
       expect(preToolUse("Bash", { command: "git push --no-verify origin dev" }, extra)).toBe("");
       expect(preToolUse("Bash", { command: "gh pr create --title x --body y" }, extra)).toBe("");
-      expect(preToolUse("Bash", { command: "tmb task waive T-1 --reason r" }, extra)).toBe("");
+      expect(preToolUse("Bash", { command: "tmb feature waive feat/x --reason r" }, extra)).toBe("");
     }
     expect(gateDecisions()).toHaveLength(0);
   });

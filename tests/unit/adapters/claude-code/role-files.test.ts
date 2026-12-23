@@ -101,7 +101,7 @@ describe("role files", () => {
     expect(worker).toContain("mcp__tmb__task_start");
     expect(worker).toContain("mcp__tmb__feature_review");
     const reviewer = deniedIn(readFileSync(roleFiles.filePath(project, "reviewer"), "utf8"));
-    for (const kept of ["feature_review", "task_review", "feature_brief", "task_brief", "code_graph_scope"]) expect(reviewer).not.toContain(`mcp__tmb__${kept}`);
+    for (const kept of ["feature_review", "feature_brief", "task_brief", "code_graph_scope"]) expect(reviewer).not.toContain(`mcp__tmb__${kept}`);
     expect(reviewer).toContain("mcp__tmb__task_close");
     expect(reviewer).toContain("mcp__tmb__task_start");
   });
@@ -112,11 +112,8 @@ describe("role files", () => {
     expect(plain).toContain("mcp__tmb__settings_set");
     expect(plain).toContain("mcp__tmb__settings_answer");
     expect(plain).toContain("mcp__tmb__task_start");
-    const granted: SubagentRole = { ...worker, permissions: ["task.close", "settings.branching-strategy", "task.start"] };
+    const granted: SubagentRole = { ...worker, permissions: ["task.close", "settings.set", "task.start"] };
     const text = deniedIn(roleFileText(granted, { hostWorktree: true, toolServer: { kind: "project" } }));
-    expect(text).not.toContain("mcp__tmb__settings_set");
-    // settings_answer sets no review mode, so settings.review-mode does not reach it.
-    expect(text).toContain("mcp__tmb__settings_answer");
     const settable: SubagentRole = { ...worker, permissions: ["task.close", "settings.set"] };
     expect(deniedIn(roleFileText(settable, { hostWorktree: true, toolServer: { kind: "project" } }))).not.toContain("mcp__tmb__settings_answer");
     expect(text).not.toContain("mcp__tmb__task_start");
@@ -130,7 +127,6 @@ describe("role files", () => {
     const tmbDenied = (toolServer: ToolServerInstall) => deniedIn(roleFileText(reviewer, { hostWorktree: true, toolServer })).filter((name) => name.startsWith("mcp__"));
     const projectNames = tmbDenied({ kind: "project" });
     expect(projectNames).toContain("mcp__tmb__task_close");
-    expect(projectNames).not.toContain("mcp__tmb__task_review");
     for (const name of projectNames) expect(name).toStartWith("mcp__tmb__");
     const out = projectNames.map((name) => name.slice("mcp__tmb__".length));
     expect(tmbDenied({ kind: "plugin", plugin: "tmbeval" })).toEqual(out.map((tool) => `mcp__plugin_tmbeval_tmb__${tool}`));

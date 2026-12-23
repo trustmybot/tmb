@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { activityProbeOf } from "../../../adapters/index.ts";
-import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, reindexStep, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, issueSyncOn, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, shellWord, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists } from "../../../engine/index.ts";
+import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, reindexStep, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, issueSyncOn, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, shellWord, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists } from "../../../engine/index.ts";
 import type { LayerGaps } from "../../../engine/index.ts";
 import { LISTENER_ROW } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
@@ -14,20 +14,7 @@ import { unnamedFix, unnamedSummary } from "./wiring-checks.ts";
 
 const NEWER_GRAPH = /was made by a newer/;
 
-const SETTING_LABELS: Record<string, string> = { base_branch: "base branch", checks: "checks", branching_strategy: "branching strategy" };
-
-/** In a workspace whose repos follow different branching strategies, each repo's preset (trustmybot/tmb#216); else nothing. */
-function repoStrategies(settings: Settings): string {
-  if (settings.repos === null) return "";
-  const working = workingRepos(settings.repos);
-  const ids = working.map((repo) => presetOf(settings, repo)?.id ?? null);
-  if (new Set(ids).size <= 1) return "";
-  const strategies = working.map((repo) => {
-    const preset = presetOf(settings, repo);
-    return `${repo} ${preset === null ? "none" : presetLabel(preset.id)}`;
-  });
-  return `; branching strategy per repo: ${strategies.join(", ")}`;
-}
+const SETTING_LABELS: Record<string, string> = { base_branch: "base branch", checks: "checks" };
 
 export function settingsCheck(env: DoctorEnv, projectDir: string, store: Store, settings: Settings): Finding[] {
   const empty = emptySettings(settings);
@@ -35,8 +22,7 @@ export function settingsCheck(env: DoctorEnv, projectDir: string, store: Store, 
   const findings: Finding[] = [];
   const unnamed = unnamedRepos(projectDir, settings.repos);
   if (unnamed.length > 0) findings.push(finding("settings", { status: "warn", summary: unnamedSummary("the repos are not set", unnamed), details: unnamed, fix: unnamedFix(env) }));
-  const others = empty.filter((name) => name !== "branching_strategy");
-  if (others.length > 0) findings.push(finding("settings", { status: "warn", summary: `not set yet: ${others.map((name) => SETTING_LABELS[name] ?? name).join(", ")}`, fix: setIt }));
+  if (empty.length > 0) findings.push(finding("settings", { status: "warn", summary: `not set yet: ${empty.map((name) => SETTING_LABELS[name] ?? name).join(", ")}`, fix: setIt }));
   const ownLists = Object.entries(settings.repos ?? {}).filter(([, policy]) => policy.labels !== undefined).map(([repo]) => repo);
   for (const repo of [null, ...ownLists]) {
     const { problem } = labelsInForce(store, settings, repo);
@@ -54,8 +40,7 @@ export function settingsCheck(env: DoctorEnv, projectDir: string, store: Store, 
       fix: { say: "check gh is signed in and the repo has a GitHub remote; the next poll with issue sync on reads it" },
     }));
   }
-  if (empty.includes("branching_strategy")) findings.push(finding("settings", { status: "warn", summary: "the branching strategy is not set, so no task starts", fix: setIt }));
-  if (findings.length === 0) findings.push(finding("settings", { status: "ok", summary: `every setting is set, the branching strategy included${repoStrategies(settings)}` }));
+  if (findings.length === 0) findings.push(finding("settings", { status: "ok", summary: "every setting is set" }));
   return findings;
 }
 

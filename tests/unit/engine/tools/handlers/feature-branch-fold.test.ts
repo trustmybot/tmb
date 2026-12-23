@@ -52,8 +52,8 @@ describe("folding a closed task into its feature branch", () => {
     expect(branches()).toEqual([FEATURE, "main"]);
     expect(existsSync(started.worktree)).toBe(false);
     expect(git(project, "worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
-    expect(store.getTask(started.id)).toMatchObject({ state: "done", commitSha: head, kind: "code", reviewMode: "agile" });
-    expect(closed.brief).toMatchObject({ state: "done", commitSha: head, feature: FEATURE, kind: "code", reviewMode: "agile" });
+    expect(store.getTask(started.id)).toMatchObject({ state: "done", commitSha: head, kind: "code", reviewMode: null });
+    expect(closed.brief).toMatchObject({ state: "done", commitSha: head, feature: FEATURE, kind: "code" });
     expect(store.listCheckRuns(started.id).map((run) => [run.commitSha, run.result])).toEqual([[head, "passed"]]);
   });
 
@@ -90,7 +90,7 @@ describe("folding a closed task into its feature branch", () => {
     expect(error.message).toContain("`test ! -f src/a/one.ts` exited 1 on the task rebased onto the feature branch");
     expect(error.message).toContain(`The worktree is back at ${secondHead}, as it was.`);
     expect(tip()).toBe(firstHead);
-    expect(store.getTask(second.id)).toMatchObject({ state: "in_progress", commitSha: null, reviewMode: "agile" });
+    expect(store.getTask(second.id)).toMatchObject({ state: "in_progress", commitSha: null, reviewMode: null });
     expect(git(second.worktree, "rev-parse", "HEAD")).toBe(secondHead);
     expect(git(second.worktree, "rev-parse", "--abbrev-ref", "HEAD")).toBe(second.branch);
     expect(git(second.worktree, "status", "--porcelain")).toBe("");
@@ -140,7 +140,7 @@ describe("folding a closed task into its feature branch", () => {
       expect(error.message).toContain(`task ${second.id} stays in progress`);
       if (rebased) expect(error.message).toContain(`The worktree is back at ${secondHead}, as it was.`);
       expect(tip()).toBe(firstHead);
-      expect(store.getTask(second.id)).toMatchObject({ state: "in_progress", commitSha: null, reviewMode: "agile" });
+      expect(store.getTask(second.id)).toMatchObject({ state: "in_progress", commitSha: null, reviewMode: null });
       expect(store.getTask(first.id)).toMatchObject({ state: "done", commitSha: firstHead });
       expect(git(second.worktree, "rev-parse", "HEAD")).toBe(secondHead);
       expect(git(second.worktree, "rev-parse", "--abbrev-ref", "HEAD")).toBe(second.branch);
@@ -162,7 +162,7 @@ describe("folding a closed task into its feature branch", () => {
     expect(result.fold).toEqual({ feature: FEATURE, from: head, to: head, rebased: false });
     expect(result.cleanupProblems).toEqual([]);
     expect(tip()).toBe(head);
-    expect(store.getTask(task.id)).toMatchObject({ state: "done", commitSha: head, reviewMode: "agile", pushResult: "skipped" });
+    expect(store.getTask(task.id)).toMatchObject({ state: "done", commitSha: head, reviewMode: null, pushResult: "skipped" });
     expect(existsSync(task.worktree)).toBe(false);
     expect(branches()).not.toContain(task.branch);
   });
@@ -369,7 +369,7 @@ describe("folding a closed task into its feature branch", () => {
     const closed = await taskClose(store, PLANNER, { id: started.id }, context());
     expect(tip()).toBe(head);
     expect(closed.checks.map((check) => check.command)).toEqual(["true", "test -f docs/guide.md"]);
-    expect(store.getTask(started.id)).toMatchObject({ state: "done", kind: "docs", reviewMode: "agile", commitSha: head });
+    expect(store.getTask(started.id)).toMatchObject({ state: "done", kind: "docs", reviewMode: null, commitSha: head });
   });
 
   test("a task started before feature branches closes where it is, folding nothing", async () => {
@@ -382,7 +382,7 @@ describe("folding a closed task into its feature branch", () => {
 
     const closed = await taskClose(store, WORKER, { id }, context());
     expect(closed).toMatchObject({ fold: null, push: null, cleanupProblems: [] });
-    expect(store.getTask(id)).toMatchObject({ state: "done", commitSha: head, reviewMode: "agile" });
+    expect(store.getTask(id)).toMatchObject({ state: "done", commitSha: head, reviewMode: null });
     expect(tip()).toBe(before);
     expect(existsSync(worktree)).toBe(true);
   });

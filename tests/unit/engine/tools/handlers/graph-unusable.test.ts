@@ -156,16 +156,3 @@ describe("damage a lookup finds past the open", () => {
     }
   });
 });
-
-test("a reviewer's task_brief of a task in review is refused; a worker's brief is not", async () => {
-  writeSetting(store, HUMAN, "branching_strategy", "github-flow");
-  const started = taskStart(store, PLANNER, spec(), context());
-  commitWork(started.worktree);
-  await taskClose(store, WORKER, { id: started.id }, context());
-  expect(store.getTask(started.id)!.state).toBe("in_review");
-  await indexProject(project, store, { rebuild: false });
-  damage();
-  const read = async (actor: typeof PLANNER) => OPERATIONS.task_brief.run(store, actor, { id: started.id }, context());
-  expect((await asyncRefusal(() => read(REVIEWER))).message).toContain("The code graph of this project cannot be built");
-  expect(await read(WORKER)).toHaveProperty("state", "in_review");
-});
