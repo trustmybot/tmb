@@ -13,7 +13,9 @@ import { join } from "node:path";
 
 export type Label = { name: string; description: string; color: string };
 export type LabelGroup = { name: string; title: string; atLeast: number | null; atMost: number | null; note: string | null; labels: Label[] };
-export type LabelsFile = { groups: LabelGroup[]; mapping: Record<string, string> };
+/** The Priority field's id on GitHub, and the priority each Impact answer of a form sets. */
+export type PriorityAnswers = { fieldId: number; answers: Record<string, string> };
+export type LabelsFile = { groups: LabelGroup[]; mapping: Record<string, string>; priority: PriorityAnswers | null };
 
 export const ROOT = join(import.meta.dir, "..");
 export const LABELS_FILE = join(ROOT, ".github", "labels.toml");
@@ -22,6 +24,8 @@ export const BOARD_REPO = "trustmybot/tmb";
 
 const NAME_PART = /^[a-z0-9][a-z0-9-]*$/;
 const COLOR = /^[0-9a-f]{6}$/;
+// Urgent is a priority too, but only a maintainer sets it.
+const ANSWER_PRIORITIES = ["High", "Medium", "Low"];
 
 function fail(where: string, rule: string): never {
   throw new Error(`.github/labels.toml: ${where} ${rule}`);
@@ -41,6 +45,22 @@ function optionalCount(value: unknown, where: string): number | null {
   if (value === undefined) return null;
   if (typeof value !== "number" || !Number.isInteger(value) || value < 0) fail(where, "must be a whole number, 0 or more, when set");
   return value;
+}
+
+function parsePriority(raw: unknown): PriorityAnswers | null {
+  if (raw === undefined) return null;
+  if (!isTable(raw)) fail("priority", "must be a table");
+  const fieldId = raw.field_id;
+  if (typeof fieldId !== "number" || !Number.isInteger(fieldId) || fieldId <= 0) fail("priority.field_id", "must be the field's id on GitHub, a whole number above 0");
+  if (!isTable(raw.answers)) fail("priority.answers", "must be a table");
+  const answers: Record<string, string> = {};
+  for (const [answer, value] of Object.entries(raw.answers)) {
+    const at = `priority.answers."${answer}"`;
+    if (value === "Urgent") fail(at, "must not be Urgent, which only a maintainer sets");
+    if (typeof value !== "string" || !ANSWER_PRIORITIES.includes(value)) fail(at, `must be one of ${ANSWER_PRIORITIES.join(", ")}, got ${JSON.stringify(value)}`);
+    answers[answer] = value;
+  }
+  return { fieldId, answers };
 }
 
 /** The labels file read and checked: every rule it breaks is named with the entry that breaks it. */
@@ -86,7 +106,7 @@ export function parseLabelsFile(text: string): LabelsFile {
       mapping[from] = to;
     }
   }
-  return { groups, mapping };
+  return { groups, mapping, priority: parsePriority(raw.priority) };
 }
 
 export function readLabelsFile(path = LABELS_FILE): LabelsFile {
@@ -147,7 +167,8 @@ export const realGh: Gh = (args) => {
   return { status: result.status ?? 1, stdout: result.stdout, stderr: result.stderr };
 };
 
-function runGh(gh: Gh, args: string[]): string {
+/** Runs gh and returns its output, or throws with its error. */
+export function runGh(gh: Gh, args: string[]): string {
   const result = gh(args);
   if (result.status !== 0) throw new Error(`gh ${args.join(" ")} failed (exit ${result.status}): ${result.stderr.trim()}`);
   return result.stdout;
