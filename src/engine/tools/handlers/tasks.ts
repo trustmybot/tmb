@@ -9,7 +9,7 @@ import { graphFault, type Repo, resolveRepo, repoOfRow, workingRepos } from "../
 import { issueRemoteOf, readSettings, sharedFoldersOf } from "../../workspace/index.ts";
 import { SharedFolders, type StaleFolders, staleFoldersLine } from "../../workspace/index.ts";
 import { type Actor, type Feature, OPEN as ISSUE_OPEN, type Role, type Store, type Task, clip } from "../../record/index.ts";
-import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, FAILED, type FailureCause, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, type OperationContext, PR_OPEN, requireFirstCommit, TASK_BRANCH_PREFIX } from "./common.ts";
+import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, FAILED, type FailureCause, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, type OperationContext, PR_OPEN, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
 import { endTaskRuns, FINISHED, STOPPED } from "../../team/index.ts";
 import { HandlerError } from "../errors.ts";
 import { graphDbPath, mainAreasOfPaths, openGraphDb, TESTS_AREA } from "../../graph/index.ts";
@@ -334,8 +334,7 @@ export class TaskService {
     const head = committedHead(task, store, context);
     const commands = closeChecks(store, task);
     // An old task with a branch of its own folds into a feature branch made for it now.
-    const moved = ownsBranch(task);
-    if (moved) task = moveOntoFeatureBranch(store, actor, context.projectDir, task);
+    if (ownsBranch(task)) task = moveOntoFeatureBranch(store, actor, context.projectDir, task);
     const feature = task.featureId === null ? null : store.getFeature(task.featureId);
     if (feature === null) {
       // A task started before feature branches has nothing to fold into: it closes where it is.
@@ -405,9 +404,7 @@ export class TaskService {
     const push = backupPush(store, dir, feature.name, actor);
     store.updateTask(actor, id, { pushResult: push.result, pushDetail: push.detail });
     const result = closeResult(store, context.projectDir, id, runs, { fold: { feature: feature.name, from, to: folded, rebased }, push, cleanupProblems: cleanup.problems, cleanedUp: cleanup.dropped, ...findings });
-    if (!moved) return result;
-    const earlier = task.prUrl === null ? "" : `; its earlier pull request ${task.prUrl} does not take this commit, so close it`;
-    return { ...result, next: `task ${id} is now on the feature branch ${feature.name}, which takes its own review (${reviewLine(feature.name)}) and pull request${earlier}` };
+    return withOldTaskNext(result, task, feature.name);
   }
 
   /**
@@ -604,8 +601,19 @@ export class TaskService {
     const cleanup = task.branch === null ? { problems: [], dropped: [] } : removeTaskCheckout(store, task, dir, worktree, task.branch);
     const push = backupPush(store, dir, featureName, actor);
     store.updateTask(actor, id, { pushResult: push.result, pushDetail: push.detail });
-    return closeResult(store, projectDir, id, runs, { fold: { feature: featureName, from: head, to: head, rebased: false }, push, cleanupProblems: cleanup.problems, cleanedUp: cleanup.dropped, ...findings });
+    const result = closeResult(store, projectDir, id, runs, { fold: { feature: featureName, from: head, to: head, rebased: false }, push, cleanupProblems: cleanup.problems, cleanedUp: cleanup.dropped, ...findings });
+    return withOldTaskNext(result, task, featureName);
   }
+}
+
+/**
+ * Names what is left after the fold of an old task, whose review and pull request were its own.
+ * The task keeps that review mode on its feature branch, so a close after a failed one says it too.
+ */
+function withOldTaskNext(result: TaskCloseResult, task: Task, featureName: string): TaskCloseResult {
+  if (task.reviewMode !== TRUEST) return result;
+  const earlier = task.prUrl === null ? "" : `; its earlier pull request ${task.prUrl} does not take this commit, so close it`;
+  return { ...result, next: `task ${task.id} is now on the feature branch ${featureName}, which takes its own review (${reviewLine(featureName)}) and pull request${earlier}` };
 }
 
 // The operations as the operation table and the command line call them.

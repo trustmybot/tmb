@@ -9,8 +9,6 @@ import type { DoctorEnv, Finding } from "./types.ts";
 
 export const GITHUB_GUARD_CHECK = "github guards";
 
-const FEATURE_BRANCH = "feature-branch";
-
 const SETTINGS_PAGE = (repo: GithubRepo, base: string) => `on GitHub, in ${repo.owner}/${repo.name}'s Settings > Branches (or Rules > Rulesets) for ${base}`;
 
 /** One warning per guard the base lacks, each naming the setting to turn on; none when it has them all. */

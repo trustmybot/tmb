@@ -109,6 +109,19 @@ describe("an old task on a branch of its own", () => {
     expect(coveredCommits(store)).toContain(sha);
   });
 
+  test("after a close that failed its check, the close that passes names the review and the earlier pull request", async () => {
+    const task = oldTask("hhhh");
+    const sha = commit(task.worktree, "a.txt", "work\n");
+    store.updateTask(PLANNER, task.id, { prUrl: PR, prHeadCommit: sha });
+    writeSetting(store, HUMAN, "checks", ["false"]);
+    await expect(taskClose(store, WORKER, { id: task.id }, context())).rejects.toThrow();
+    writeSetting(store, HUMAN, "checks", ["true"]);
+    const closed = await taskClose(store, WORKER, { id: task.id }, context());
+    const name = featureOf(task.id).name;
+    expect(closed.next).toContain(`feature=${name}`);
+    expect(closed.next).toContain(PR);
+  });
+
   test("in review, a reopen brings it back to progress and its close does the same", async () => {
     const task = oldInReview("bbbb");
     taskStart(store, PLANNER, { reopen: task.id, note: "finish it on a feature branch" }, context());
