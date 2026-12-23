@@ -7,7 +7,7 @@ export { ancestorsOf } from "./process-tree.ts";
 export { refreshProject } from "./refresh.ts";
 export { type HandOver, readHandOver, replacementBy, TAKE_OVER_FLAG, TAKES_OVER_FLAG, takesOverAnswer } from "./hand-over.ts";
 export { runFront } from "./tool-front.ts";
-export { isCompiledEntry, type OnUpdateProgress, type UpdateProgress } from "./release-channel.ts";
+export { compareVersions, isCompiledEntry, type OnUpdateProgress, type UpdateProgress } from "./release-channel.ts";
 export { unusedBuildsLine } from "./unused-builds.ts";
 export { Updater } from "./updater.ts";
 export { type WiredProgram, wiredProgram, wiredProgramAt } from "./wired-program.ts";

@@ -22,7 +22,7 @@ function isMusl(): boolean {
 }
 
 /** This machine's code-graph platform package suffix, named as its platform packages are: `<platform>-<arch>[-<abi>]`, the abi gnu or musl on Linux and msvc on Windows. */
-function thisMachine(platform: string = process.platform, arch: string = process.arch): string {
+export function thisMachine(platform: string = process.platform, arch: string = process.arch): string {
   const abi = platform === "linux" ? (isMusl() ? "-musl" : "-gnu") : platform === "win32" ? "-msvc" : "";
   return `${platform}-${arch}${abi}`;
 }
