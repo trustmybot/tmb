@@ -12,9 +12,11 @@ import {
   listValues,
   matchesSearch,
   paramValues,
+  statusLook,
   type TabField,
   tabCounts,
   type TableSort,
+  type Tone,
   textValues,
   unpinned,
   type PinShape,
@@ -45,6 +47,12 @@ export const ISSUE_FILTERS: readonly FilterField[] = [
   { key: 'assignee', label: 'Assignee', icon: PeopleIcon, values: listValues('assignees'), multi: true, noneLabel: 'No one' },
   { key: 'priority', label: 'Priority', icon: FlameIcon, values: textValues('priority'), name: capitalized, order: PRIORITIES, noneLabel: 'No priority' },
 ];
+
+/** The tone of each of the engine's status categories; none of them means failed. */
+const CATEGORY_TONE: Readonly<Record<string, Tone>> = { [STARTED_CATEGORY]: 'run', completed: 'ok', backlog: 'neutral', planned: 'neutral', not_planned: 'neutral', duplicate: 'neutral' };
+
+/** A row's spotlight tone, by its status category, or by its state when it has none. */
+export const issueTone = (r: Row): Tone => CATEGORY_TONE[String(r['status_category'] ?? '')] ?? statusLook(r['state']).tone;
 
 export const ISSUE_DEFAULT_SORT: TableSort = { key: 'opened_at', desc: true };
 
@@ -78,6 +86,7 @@ export function IssueList({ rows, pins, action }: { rows: Row[]; pins?: TablePin
         onSort={query.setSort}
         pins={pins}
         compact
+        rowTone={issueTone}
         onRowClick={(r) => (window.location.hash = hrefFor('issue', r['id']))}
         empty={<FilteredEmpty list={query} noun={`${tab} issues`} />}
       />

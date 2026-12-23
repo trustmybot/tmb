@@ -13,6 +13,7 @@ export type IssueListView = {
   tabs: Array<{ text: string; checked: string | null; bold: boolean; outlined: boolean }>;
   subIssues: Array<{ digits: string; words: string | null; now: string | null; max: string | null }>;
   statuses: string[];
+  spotTones: Array<string | null>;
   remotes: Array<{ cell: string; besideTitle: string; href: string | null; tooltip: string | null; target: string | null; leaves: string | null }>;
   chips: string[];
   clearFilters: boolean;
@@ -66,6 +67,7 @@ async function main(): Promise<void> {
       return { digits: s.querySelector("[aria-hidden=true]")?.textContent ?? "", words: bar.getAttribute("aria-label"), now: bar.getAttribute("aria-valuenow"), max: bar.getAttribute("aria-valuemax") };
     }),
     statuses: all(root, "tbody tr").map((tr) => all(tr, "td")[all(root, "th").findIndex((th) => th.textContent === "Status")]?.textContent ?? "").filter((t) => t !== ""),
+    spotTones: all(root, "tbody tr[data-spot-row]").map((tr) => tr.getAttribute("data-spot-tone")),
     remotes: all(root, "tbody tr").flatMap((tr) => {
       const cell = all(tr, "td")[all(root, "th").findIndex((th) => th.textContent === "Remote")];
       if (!cell) return [];

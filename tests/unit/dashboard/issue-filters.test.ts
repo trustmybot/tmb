@@ -215,6 +215,17 @@ describe("the Issues page in a browser", () => {
     expect(step("sorted by status").statuses).toEqual(["In progress", "Open", "Open"]);
   });
 
+  test("each row's spotlight takes the tone of its status category, whatever the status is named, or of its state when it has none", async () => {
+    expect(step("loaded").titles).toEqual(["Delta", "Bravo", "Alpha"]);
+    expect(step("loaded").spotTones).toEqual(["ok", "ok", "run"]);
+    const { ISSUE_STATUS_CATEGORIES } = await import(path.join(WEB, "..", "..", "engine", "record", "values.ts"));
+    const { issueTone } = await import(path.join(WEB, "views", "issues", "IssueList.tsx"));
+    // The state is one no issue has, so a category without a tone of its own would show.
+    const tones = ISSUE_STATUS_CATEGORIES.map((category: string) => [category, issueTone({ status: "Any name", status_category: category, state: "failed" })]);
+    expect(Object.fromEntries(tones)).toEqual({ backlog: "neutral", planned: "neutral", started: "run", completed: "ok", not_planned: "neutral", duplicate: "neutral" });
+    expect(issueTone({ status: "in_progress", status_category: null, state: "closed" })).toBe("neutral");
+  });
+
   test("the table's columns read Priority, Status, Title, Remote, Milestone, Type, Labels, Assignees, Tasks, Opened, then Updated", () => {
     expect(step("loaded").headers.map((h) => h.text)).toEqual(["Priority", "Status", "Title", "Remote", "Milestone", "Type", "Labels", "Assignees", "Tasks", "Opened", "Updated"]);
   });
