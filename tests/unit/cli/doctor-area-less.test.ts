@@ -5,9 +5,8 @@ setDefaultTimeout(30_000);
 // (decision 01M8ZM09EFGR7EFPDXQRCV1MXR, item 5). It only reports: a warning, never a failure.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { exitCode, runChecks } from "../../../src/cli/commands/doctor/index.ts";
-import { writeSetting } from "../../../src/engine/index.ts";
 import { git } from "../../lib/git.ts";
-import { env, HUMAN, of, project, setUpEachTest, withStore } from "./doctor-fixtures.ts";
+import { env, HUMAN, of, project, setUpEachTest, record, withStore } from "./doctor-fixtures.ts";
 
 setUpEachTest();
 
@@ -50,7 +49,7 @@ describe("the open feature branches with no area", () => {
 
   test("a repo on another branching strategy is not checked", () => {
     branch("feat/open", "open");
-    withStore(project, (store) => writeSetting(store, HUMAN, "branching_strategy", "github-flow"));
+    record.set("branching_strategy", "github-flow");
     const found = of(runChecks(env()), CHECK);
     expect(found.every((finding) => finding.status === "ok")).toBe(true);
     expect(found.map((finding) => finding.summary).join("\n")).not.toContain("feat/open");

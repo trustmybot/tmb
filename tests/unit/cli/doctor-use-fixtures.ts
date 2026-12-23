@@ -1,19 +1,20 @@
-// Shared setup for the doctor-use tests (trustmybot/tmb#257): a temporary root per test, git repos with dated commits, the record and the doctor's environment.
+// Shared setup for the doctor-use tests (trustmybot/tmb#257): a temporary root per test, git repos with dated commits, records and the doctor's environment.
 import { afterEach, beforeEach } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
 import type { DoctorEnv } from "../../../src/cli/commands/doctor/types.ts";
-import { openProjectStore } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
+import { testHost } from "./doctor-host.ts";
 
 export const HUMAN: Actor = { kind: "human" };
 export const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
 export const COMMAND = ["/opt/tmb/bin/tmb"];
 
 export let root: string;
+let records: TestRecord[] = [];
 export const savedEnv = { XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR };
 
 export function git(dir: string, args: string[], env: Record<string, string> = {}): string {
@@ -26,6 +27,7 @@ export function git(dir: string, args: string[], env: Record<string, string> = {
 export function repo(dir: string, branch = "main", origin?: string): void {
   mkdirSync(dir, { recursive: true });
   git(dir, ["init", "-q", "-b", branch]);
+  appendFileSync(path.join(dir, ".git", "info", "exclude"), ".tmb/\n");
   git(dir, ["config", "user.email", "t@example.com"]);
   git(dir, ["config", "user.name", "T"]);
   if (origin !== undefined) git(dir, ["remote", "add", "origin", origin]);
@@ -38,14 +40,18 @@ export function commit(dir: string, subject: string, date: string): void {
   git(dir, ["commit", "-q", "-m", subject], { GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date });
 }
 
+/** A record in a new project folder, with `settings` stored, closed after the test. */
+export function newRecord(settings: Parameters<typeof openRecord>[0] = {}): TestRecord {
+  const made = openRecord(settings);
+  records.push(made);
+  return made;
+}
+
+/** Uses the open record of the project at `dir`, one `newRecord` made. */
 export function withStore<T>(dir: string, use: (store: Store) => T): T {
-  const opened = openProjectStore(dir, { create: true });
-  if (!opened.ok) throw new Error(opened.error.message);
-  try {
-    return use(opened.store);
-  } finally {
-    opened.store.close();
-  }
+  const found = records.find((candidate) => candidate.dir === dir);
+  if (found === undefined) throw new Error(`no record was made for ${dir}`);
+  return use(found.store);
 }
 
 export function env(cwd: string, overrides: Partial<DoctorEnv> = {}): DoctorEnv {
@@ -55,7 +61,7 @@ export function env(cwd: string, overrides: Partial<DoctorEnv> = {}): DoctorEnv 
     installed: null,
     stateDir: path.join(root, "state"),
     tmbCommand: COMMAND,
-    adapters: HOST_ADAPTERS,
+    adapters: [testHost()],
     copiesPrices: false,
     cwd,
     path: "",
@@ -81,6 +87,8 @@ export function setUpEachTest(): void {
   });
 
   afterEach(() => {
+    for (const made of records) made.close();
+    records = [];
     rmSync(root, { recursive: true, force: true });
     for (const [key, value] of Object.entries(savedEnv)) {
       if (value === undefined) delete process.env[key];

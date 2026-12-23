@@ -4,7 +4,6 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
 import { runChecks } from "../../../src/cli/commands/doctor/index.ts";
 import { installStep, programCheck } from "../../../src/cli/commands/doctor/program-checks.ts";
 import { wiredCommand } from "../../../src/cli/commands/doctor/wiring-checks.ts";
@@ -12,7 +11,7 @@ import { Updater } from "../../../src/cli/updates/updater.ts";
 import { updaterOptions } from "../../../src/cli/updates/updater-options.ts";
 import { channelOf, programName, programOf, programStateDir, readProjectSettings, tieProgram } from "../../../src/engine/index.ts";
 import { describeProgram, runningProgramOf, upgradeAdvice } from "../../../src/engine/platform/program.ts";
-import { binDir, env, HUMAN, of, project, setUpEachTest, withStore } from "./doctor-fixtures.ts";
+import { binDir, env, host, HUMAN, of, project, setUpEachTest, withStore } from "./doctor-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -83,7 +82,7 @@ describe("the local program", () => {
 
 describe("tmb doctor and tmb-local", () => {
   test("a project tied to tmb-local is named as tied to it", () => {
-    claudeCode.setup(project, ["/home/me/.local/bin/tmb-local"]);
+    host.setup(project, ["/home/me/.local/bin/tmb-local"]);
     withStore(project, (store) => tieProgram(store, HUMAN, { program: "tmb-local", version: LOCAL_VERSION, command: ["/home/me/.local/bin/tmb-local"] }));
     const [tie] = of(runChecks(env()), "program tie");
     expect(tie!.summary).toContain(`tied to tmb-local ${LOCAL_VERSION}`);
@@ -94,7 +93,7 @@ describe("tmb doctor and tmb-local", () => {
     const local = env({ program: { name: "tmb-local", channel: null }, version: "0.5.0-local.abc1234", tmbCommand: ["/home/me/.local/bin/tmb-local"] });
     for (const name of ["tmb", "tmb-dev"]) {
       const file = path.join("/x", name);
-      claudeCode.setup(project, [file]);
+      host.setup(project, [file]);
       withStore(project, (store) => tieProgram(store, HUMAN, { program: name, version: "1.2.0", command: [file] }));
       const [tie] = of(runChecks(local), "program tie");
       expect(tie!.status).toBe("warn");

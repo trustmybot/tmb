@@ -5,7 +5,7 @@ import type { Database } from "bun:sqlite";
 import { cpSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { graphDbPath, openGraphDb, openProjectStore, projectDbPath, type Store, writeSetting } from "../../src/engine/index.ts";
+import { EXTRACTOR_VERSION, graphDbPath, openGraphDb, openProjectStore, projectDbPath, type Store, writeSetting } from "../../src/engine/index.ts";
 
 type SettingName = Parameters<typeof writeSetting>[2];
 
@@ -21,6 +21,8 @@ export type TestRecord = {
   graphFile(repo?: string): string;
   /** That graph open for hand-made rows, made empty when it is not there; the caller closes it. */
   openGraph(repo?: string): Database;
+  /** Writes that graph's own row of the base layer, as this tmb's build at `commit` leaves it, with no code read. */
+  builtAt(commit: string, repo?: string): void;
   /** Closes the record and removes the project's folder. */
   close(): void;
 };
@@ -60,6 +62,14 @@ export function openRecord(settings: Partial<Record<SettingName, unknown>> = {},
     set,
     graphFile: (repo) => graphDbPath(dir, repo),
     openGraph: (repo) => openGraphDb(dir, repo),
+    builtAt: (commit, repo) => {
+      const graph = openGraphDb(dir, repo);
+      try {
+        graph.run("INSERT OR REPLACE INTO layers (layer, commit_sha, extractor, built_at, files, symbols, edges, unresolved) VALUES ('base', ?, ?, '2026-01-01T00:00:00.000Z', 1, 0, 0, 0)", [commit, EXTRACTOR_VERSION]);
+      } finally {
+        graph.close();
+      }
+    },
     close: () => {
       store.close();
       if (at === undefined) rmSync(dir, { recursive: true, force: true });

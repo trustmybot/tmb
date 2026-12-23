@@ -1,14 +1,14 @@
 // trustmybot/tmb#160: `tmb doctor`'s checks of the project. Each check here is broken once and found.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { adapter as claudeCode, roleFiles } from "../../../src/adapters/claude-code/index.ts";
 import { exitCode, runChecks, runDoctorCommand, sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
 import { settingsCheck, unfinishedWork } from "../../../src/cli/commands/doctor/state-checks.ts";
-import { projectDbPath, SETTING_NAMES, type Settings, tieProgram, writeSetting } from "../../../src/engine/index.ts";
+import type { Settings } from "../../../src/engine/index.ts";
 import { git } from "../../lib/git.ts";
-import { answering, env, HUMAN, io, notOk, of, PLANNER, project, root, setUpEachTest, stateDir, withStore } from "./doctor-fixtures.ts";
+import { wireProject } from "../../lib/wired-project.ts";
+import { answering, env, host, HUMAN, io, newRecord, notOk, of, PLANNER, project, record as healthy, root, setUpEachTest, stateDir, withStore } from "./doctor-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -16,7 +16,8 @@ setUpEachTest();
 
 describe("the project", () => {
   test("an unreadable record fails, and the machine checks still run", async () => {
-    writeFileSync(projectDbPath(project), "this is not a database, it only looks like one ".repeat(200));
+    healthy.store.close();
+    writeFileSync(healthy.path, "this is not a database, it only looks like one ".repeat(200));
     const findings = runChecks(env());
     const [record] = of(findings, "record");
     expect(record!.status).toBe("fail");
@@ -59,7 +60,7 @@ describe("the project", () => {
   });
 
   test("a record a newer tmb reshaped names the program to use", () => {
-    const db = new Database(projectDbPath(project));
+    const db = new Database(healthy.path);
     db.run("PRAGMA user_version = 999");
     db.close();
     const [record] = of(runChecks(env()), "record");
@@ -68,7 +69,7 @@ describe("the project", () => {
   });
 
   test("a host file that differs is found, with `tmb init --host`", () => {
-    rmSync(roleFiles.filePath(project, "worker"));
+    rmSync(host.roleFile(project));
     const [files] = notOk(of(runChecks(env()), "host files"));
     expect(files!.summary).toContain("Claude Code's files differ");
     expect(files!.details!.join("\n")).toContain("worker");
@@ -82,8 +83,8 @@ describe("the project", () => {
   });
 
   test("a project wired by another program is shown with what to run, with the version from the record's history", () => {
-    claudeCode.setup(project, ["/opt/bin/tmb-rc"]);
-    withStore(project, (store) => tieProgram(store, HUMAN, { program: "tmb-rc", version: "1.3.0-rc.1", command: ["/opt/bin/tmb-rc"] }));
+    host.setup(project, ["/opt/bin/tmb-rc"]);
+    wireProject(healthy, { program: "tmb-rc", version: "1.3.0-rc.1", command: ["/opt/bin/tmb-rc"] });
     const [tie] = of(runChecks(env()), "program tie");
     expect(tie!.status).toBe("warn");
     expect(tie!.summary).toContain("tied to tmb-rc 1.3.0-rc.1");
@@ -91,7 +92,7 @@ describe("the project", () => {
   });
 
   test("the program tie is read from the wiring: a record row naming another program leaves it ok", () => {
-    withStore(project, (store) => tieProgram(store, HUMAN, { program: "tmb-rc", version: "1.3.0-rc.1", command: ["/opt/bin/tmb-rc"] }));
+    wireProject(healthy, { program: "tmb-rc", version: "1.3.0-rc.1", command: ["/opt/bin/tmb-rc"] });
     const [tie] = of(runChecks(env()), "program tie");
     expect(tie!.status).toBe("ok");
     expect(tie!.summary).toBe("tied to tmb");
@@ -104,7 +105,7 @@ describe("the project", () => {
   });
 
   test("a project with no wiring warns that no program is wired, with init", () => {
-    claudeCode.remove(project);
+    host.remove(project);
     const [tie] = of(runChecks(env()), "program tie");
     expect(tie!.status).toBe("warn");
     expect(tie!.summary).toBe("no tmb program is wired in this project");
@@ -112,7 +113,7 @@ describe("the project", () => {
   });
 
   test("the host files are checked against the wired program's command when another program is wired", () => {
-    claudeCode.setup(project, ["/opt/bin/tmb-rc"]);
+    host.setup(project, ["/opt/bin/tmb-rc"]);
     expect(of(runChecks(env()), "host files").find((finding) => finding.summary.includes("Claude Code"))!.status).toBe("ok");
   });
 
@@ -140,13 +141,8 @@ describe("the project", () => {
   });
 
   test("the branching strategy not set names the planner and the config file", () => {
-    const other = path.join(root, "unchosen");
-    mkdirSync(other);
+    const other = newRecord({ base_branch: "main", checks: ["bun test"] }).dir;
     git(other, "init", "-q");
-    withStore(other, (store) => {
-      writeSetting(store, HUMAN, "base_branch", "main");
-      writeSetting(store, HUMAN, "checks", ["bun test"]);
-    });
     const [settings] = notOk(of(runChecks(env({ cwd: other })), "settings"));
     expect(settings!.summary).toBe("the branching strategy is not set, so no task starts");
     expect(settings!.fix!.say).toBe(`ask the planner to set it, or edit ${path.join(other, ".tmb", "config.toml")}`);
@@ -154,8 +150,8 @@ describe("the project", () => {
   });
 
   test("a workspace whose repos follow different presets names each repo's, by label and id", () => {
-    const settings = { ...Object.fromEntries(SETTING_NAMES.map((name) => [name, null])), branching_strategy: "feature-branch" } as Settings;
-    const ok = (repos: Settings["repos"]) => withStore(root, (store) => settingsCheck(env(), root, store, { ...settings, repos })[0]!);
+    const settings = { base_branch: null, checks: null, labels: null, branching_strategy: "feature-branch" } as Settings;
+    const ok = (repos: Settings["repos"]) => withStore(project, (store) => settingsCheck(env(), root, store, { ...settings, repos })[0]!);
     const differ = ok({ a: { base_branch: "dev" }, b: { base_branch: "main", branching_strategy: "github-flow" } });
     expect(differ.status).toBe("ok");
     expect(differ.summary).toBe("every setting is set, the branching strategy included; branching strategy per repo: a Feature branch (`feature-branch`), b GitHub Flow (`github-flow`)");
@@ -164,14 +160,8 @@ describe("the project", () => {
   });
 
   test("a hand-edited label list that fails the rules is named with the rule, and tmb reads its default", () => {
-    const other = path.join(root, "bad-labels");
-    mkdirSync(other);
+    const other = newRecord({ base_branch: "main", branching_strategy: "feature-branch", checks: ["bun test"] }).dir;
     git(other, "init", "-q");
-    withStore(other, (store) => {
-      writeSetting(store, HUMAN, "base_branch", "main");
-      writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
-      writeSetting(store, HUMAN, "checks", ["bun test"]);
-    });
     const config = path.join(other, ".tmb", "config.toml");
     // Before the file's tables: a key at its end would sit under the last table.
     writeFileSync(config, `labels.groups.theme.labels."theme/regression" = ""\n${readFileSync(config, "utf8")}`);
@@ -221,11 +211,8 @@ describe("the project", () => {
 
   test("a session its host shows active in the last 30 minutes is left out; one written to before that is named", () => {
     withStore(project, (store) => store.openSession({ host: "claude-code", hostSessionId: "in-use", role: "planner" }));
-    const transcript = path.join(process.env.CLAUDE_CONFIG_DIR!, "projects", "any", "in-use.jsonl");
-    mkdirSync(path.dirname(transcript), { recursive: true });
-    writeFileSync(transcript, "");
     const at = (time: string) => {
-      utimesSync(transcript, new Date(time), new Date(time));
+      host.active.set("in-use", new Date(time));
       return of(runChecks(env()), "unfinished work")[0]!;
     };
     expect(at("2026-11-20T09:31:00Z").status).toBe("ok");
@@ -238,13 +225,12 @@ describe("the project", () => {
       const actor = { ...PLANNER, session };
       store.bindRunAgent(actor, store.appendRun(actor, { role: "worker", startedAt: "2026-11-20T08:00:00.000Z" }), "a1");
     });
-    const transcript = path.join(process.env.CLAUDE_CONFIG_DIR!, "projects", "any", "s1", "subagents", "agent-a1.jsonl");
-    mkdirSync(path.dirname(transcript), { recursive: true });
-    writeFileSync(transcript, "");
-    utimesSync(transcript, new Date("2026-11-20T09:50:00Z"), new Date("2026-11-20T09:50:00Z"));
+    // The session is in use, so the run alone is named.
+    host.active.set("s1", new Date("2026-11-20T09:59:00Z"));
+    host.active.set("a1", new Date("2026-11-20T09:50:00Z"));
     expect(of(runChecks(env()), "unfinished work")[0]!.details).toEqual([expect.stringContaining("slow, last active 2026-11-20T09:50:00.000Z")]);
     const line = sessionStartLine(env());
-    utimesSync(transcript, new Date("2026-11-20T09:00:00Z"), new Date("2026-11-20T09:00:00Z"));
+    host.active.set("a1", new Date("2026-11-20T09:00:00Z"));
     expect(sessionStartLine(env())).not.toBe(line);
   });
 

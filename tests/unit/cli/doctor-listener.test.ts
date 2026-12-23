@@ -1,14 +1,11 @@
 // trustmybot/tmb#70: tmb doctor reads the session listener's sync_state row as the listener's, not as a
 // poll: its error is its own `session listener` finding, and its synced_at (when it started) is no sync.
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import { lastSynced, remoteSyncCheck } from "../../../src/cli/commands/doctor/state-checks.ts";
 import type { DoctorEnv } from "../../../src/cli/commands/doctor/types.ts";
-import { emptySyncRow, openProjectStore, readSettings, type Store, type SyncRow } from "../../../src/engine/index.ts";
-import { LISTENER_ROW } from "../../../src/syncer/index.ts";
+import type { Settings, Store, SyncRow } from "../../../src/engine/index.ts";
 import { git } from "../../lib/git.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { of } from "./doctor-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -17,31 +14,30 @@ setDefaultTimeout(30_000);
 const REMOTE = "github.com/trustmybot/tmb";
 const POLLED = "2026-11-19T08:00:00.000Z";
 const STARTED = "2026-11-20T09:00:00.000Z";
+/** The row the session listener keeps in sync_state, beside the poll's. */
+const LISTENER_ROW = "listener";
+let record: TestRecord;
 let project: string;
 
 beforeEach(() => {
-  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-doctor-listener-")));
+  record = openRecord();
+  project = record.dir;
   git(project, "init", "-q", "-b", "main");
   git(project, "remote", "add", "origin", "https://github.com/trustmybot/tmb.git");
 });
 
-afterEach(() => rmSync(project, { recursive: true, force: true }));
+afterEach(() => record.close());
 
-function withStore<T>(use: (store: Store) => T): T {
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw opened.error;
-  try {
-    return use(opened.store);
-  } finally {
-    opened.store.close();
-  }
-}
+const withStore = <T>(use: (store: Store) => T): T => use(record.store);
 
-const put = (list: string, fields: Partial<SyncRow>): void => withStore((store) => store.mirror.putSyncRow({ ...emptySyncRow(REMOTE, list), ...fields }));
+const row = (list: string, fields: Partial<SyncRow>): SyncRow => ({ remote: REMOTE, list, tag: null, since: null, resume: null, syncedAt: null, fullPassAt: null, waitUntil: null, claimedBy: null, claimUntil: null, lastError: null, ...fields });
+const put = (list: string, fields: Partial<SyncRow>): void => withStore((store) => store.mirror.putSyncRow(row(list, fields)));
 
 // remoteSyncCheck reads only the clock of doctor's environment.
 const DOCTOR_ENV = { now: () => new Date("2026-11-20T10:00:00Z") } as DoctorEnv;
-const check = () => withStore((store) => remoteSyncCheck(DOCTOR_ENV, project, store, readSettings(store)));
+// Issue sync is on unless a setting turns it off.
+const SETTINGS = { repos: null, issue_sync: null } as Settings;
+const check = () => withStore((store) => remoteSyncCheck(DOCTOR_ENV, project, store, SETTINGS));
 
 test("a failed listener gives a session listener finding with its reason, and the poll reads as fine", () => {
   put("issues", { syncedAt: POLLED });
@@ -80,8 +76,8 @@ test("the listener's start is never the remote's last sync", () => {
   put(LISTENER_ROW, { syncedAt: STARTED, claimedBy: "1@host", claimUntil: STARTED });
   const findings = check();
   expect(of(findings, "remote sync")[0]!.summary).toContain("is not synced yet");
-  expect(lastSynced([{ ...emptySyncRow(REMOTE, "issues"), syncedAt: POLLED }, { ...emptySyncRow(REMOTE, LISTENER_ROW), syncedAt: STARTED }])).toBe(POLLED);
-  expect(lastSynced([{ ...emptySyncRow(REMOTE, LISTENER_ROW), syncedAt: STARTED }])).toBeNull();
+  expect(lastSynced([row("issues", { syncedAt: POLLED }), row(LISTENER_ROW, { syncedAt: STARTED })])).toBe(POLLED);
+  expect(lastSynced([row(LISTENER_ROW, { syncedAt: STARTED })])).toBeNull();
 });
 
 test("a listener's wait is not the poll's wait", () => {

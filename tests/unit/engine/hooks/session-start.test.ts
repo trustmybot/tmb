@@ -75,6 +75,19 @@ describe("session start", () => {
     expect(text).toContain(`${namingProgram(DOCTOR_HEADING)}\n\n1 thing needs a look`);
   });
 
+  // trustmybot/tmb#644: doctor leaves the session that is starting out of unfinished work, so it is asked with that session's id.
+  test("asks for the doctor line with the id of the session it opened, and shows no doctor section when there is no line", () => {
+    withStore(onboarded);
+    let asked: string | null = null;
+    const text = handleEvent({ type: "session-start", projectDir: project, unattended: false, host: "claude-code", hostSessionId: "starting", doctor: (_dir, session) => ((asked = session), null) }).context;
+    let opened = "";
+    withStore((store) => {
+      opened = store.sessionOf("claude-code", "starting")!.id;
+    });
+    expect(asked as string | null).toBe(opened);
+    expect(text).not.toContain(DOCTOR_HEADING);
+  });
+
   test("gives the role and one line naming the problem when the record cannot be read", () => {
     mkdirSync(path.dirname(projectDbPath(project)), { recursive: true });
     writeFileSync(projectDbPath(project), "this is not a database, only text long enough to look like a header");
