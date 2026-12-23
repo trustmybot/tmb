@@ -182,7 +182,7 @@ export { type Actor, type ClaimRefusal, type Comment, emptySyncRow, type CheckPa
 export { giveTasksTheirRepos, PLUGIN_IMPORT, tasksWithNoRepo } from "./workspace/index.ts";
 export { DONE, RENAMED_STATES, STOP_CAUSES, type StopCause } from "./record/index.ts";
 export { FINISHED, STOPPED } from "./team/index.ts";
-export { briefly, RECORD_READ_WAIT_MS, type RecordReadListener, SYNC_RUNNING_NOTE, type RolesListener, serveNoTools, serveTools, type SharedFoldersListener, type TmbFilesListener } from "./tools/index.ts";
+export { briefly, RECORD_READ_WAIT_MS, type RecordReadListener, RERUN_KEY, SYNC_RUNNING_NOTE, type RolesListener, serveNoTools, serveTools, type SharedFoldersListener, type TmbFilesListener } from "./tools/index.ts";
 export { version, versionLine } from "./platform/index.ts";
 
 export { githubGuardsOf, type GithubGuards } from "./platform/index.ts";

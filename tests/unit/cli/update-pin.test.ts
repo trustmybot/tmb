@@ -89,8 +89,8 @@ describe("a running session on an old build (trustmybot/tmb#159)", () => {
     const installed = updater("0.1.0-dev.2");
     const pid = liveProcess();
     installed.startSession(path.join(scratch, "a"), pid, { build: "0.1.0-dev.1" });
-    installed.updateSession(pid, { waitReason: "a call of its own is still running" });
-    expect(installed.waiting("0.1.0-dev.2").map((entry) => entry.reason)).toEqual(["a call of its own is still running"]);
+    installed.updateSession(pid, { waitReason: "the installed build did not say its version" });
+    expect(installed.waiting("0.1.0-dev.2").map((entry) => entry.reason)).toEqual(["the installed build did not say its version"]);
     installed.updateSession(pid, { moveError: "no answer to initialize within 30s" });
     expect(installed.waiting("0.1.0-dev.2").map((entry) => entry.reason)).toEqual(["it could not move: no answer to initialize within 30s"]);
   });

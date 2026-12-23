@@ -60,6 +60,13 @@ type OperationBody = {
    * so tmb's own graph tools read as one grouped list with the code-graph tools tmb passes through.
    */
   group?: ToolGroup;
+  /**
+   * What a run may already have done outside the record that a second run would do again, as the end
+   * of "this run may already have …". A call of such a tool that a newer record refuses midway is
+   * not run again by itself (docs/flows/1_INSTALL.md, "Hot update"). Left out when a second run
+   * finds what the first did, such as a pushed branch or an open pull request, and repeats nothing.
+   */
+  repeatsOutside?: string;
   /** Returns the result, or a promise of it for an operation that waits, such as running checks. */
   run(store: Store, actor: Actor, input: unknown, context: task.OperationContext): unknown;
 };
@@ -607,6 +614,7 @@ const DEFINITIONS = {
       "Send a feedback_draft report as a public issue on tmb's repo from the Human's GitHub account, or the filled bug form. Use it when the Human read the draft whole and said yes; refused without that yes.",
     inputSchema: feedback.feedbackSendSchema,
     run: feedback.feedbackSend,
+    repeatsOutside: "sent the report",
     annotations: { readOnlyHint: false, openWorldHint: true },
   },
 } as const satisfies Record<string, Operation>;
@@ -667,6 +675,12 @@ export async function runTool(name: string, store: Store, actor: Actor, input: R
 /** A tool the server answers: one of tmb's operations, or a code-graph tool tmb serves. */
 export function isToolName(name: unknown): name is string {
   return isOperationName(name) || (typeof name === "string" && isServedCodeGraphTool(name));
+}
+
+/** What a run of the tool `name` may have done outside the record that a second run would repeat; null when nothing. */
+export function repeatsOutsideOf(name: string): string | null {
+  const operation: Operation | null = isOperationName(name) ? OPERATIONS[name] : null;
+  return operation?.repeatsOutside ?? null;
 }
 
 /** A tool's input field names, without the role, so a cut answer can point at its paging field. */

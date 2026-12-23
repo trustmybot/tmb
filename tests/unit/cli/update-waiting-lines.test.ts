@@ -7,7 +7,7 @@ setDefaultTimeout(30_000);
 
 const lease = (pid: number, project: string, title: string | null = null) => ({ pid, project, startedAt: "2026-01-02T03:04:05.000Z", build: "1.0.0-dev.1", title });
 const NEXT_CALL = "it moves at its next tool call";
-const RUNNING_CALL = "a call of its own is still running";
+const NO_VERSION = "the installed build did not say its version";
 
 test("a session alone is named by its title and start time", () => {
   const lines = waitingLines([{ lease: lease(1, "/p", "Bro"), reason: NEXT_CALL }]);
@@ -23,12 +23,12 @@ test("several sessions that wait alike in one project are one counted line", () 
 
 test("another project or another reason is its own line", () => {
   const lines = waitingLines([
-    { lease: lease(1, "/p"), reason: RUNNING_CALL },
-    { lease: lease(2, "/p"), reason: RUNNING_CALL },
+    { lease: lease(1, "/p"), reason: NO_VERSION },
+    { lease: lease(2, "/p"), reason: NO_VERSION },
     { lease: lease(3, "/q"), reason: NEXT_CALL },
   ]);
   expect(lines).toHaveLength(2);
-  expect(lines[0]).toBe("2 sessions in /p stay on 1.0.0-dev.1: a call of its own is still running.");
+  expect(lines[0]).toBe("2 sessions in /p stay on 1.0.0-dev.1: the installed build did not say its version.");
   expect(lines[1]).toStartWith("The session in /q (started ");
 });
 

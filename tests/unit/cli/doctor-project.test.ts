@@ -125,7 +125,7 @@ describe("the project", () => {
 
   test("a running session that records why it waits shows that reason", () => {
     mkdirSync(path.join(stateDir, "sessions"));
-    const waitReason = "a call of its own is still running";
+    const waitReason = "the installed build did not say its version";
     writeFileSync(path.join(stateDir, "sessions", "77.json"), JSON.stringify({ pid: 77, project, startedAt: "x", build: "1.1.0", waitReason }));
     const findings = of(runChecks(env({ isRunning: (pid) => pid === 77 })), "program tie");
     expect(findings.some((finding) => finding.summary === `a running session (process 77) is still on tmb 1.1.0: ${waitReason}; it then moves to this build at its next tool call`)).toBe(true);
@@ -134,7 +134,7 @@ describe("the project", () => {
   test("a running session that could not move shows why, and promises no move", () => {
     mkdirSync(path.join(stateDir, "sessions"));
     const moveError = "the host opened the connection with neither initialize nor server/discover, which a move needs; to move it, restart it";
-    writeFileSync(path.join(stateDir, "sessions", "77.json"), JSON.stringify({ pid: 77, project, startedAt: "x", build: "1.1.0", moveError, waitReason: "a call of its own is still running" }));
+    writeFileSync(path.join(stateDir, "sessions", "77.json"), JSON.stringify({ pid: 77, project, startedAt: "x", build: "1.1.0", moveError, waitReason: "the installed build did not say its version" }));
     const findings = of(runChecks(env({ isRunning: (pid) => pid === 77 })), "program tie");
     expect(findings.map((finding) => finding.summary)).toContain(`a running session (process 77) is still on tmb 1.1.0: it could not move: ${moveError}`);
   });

@@ -270,7 +270,7 @@ export class Updater {
 
   /**
    * The sessions still on a build other than the installed `version`, each with why: a move
-   * failed, the reason its tool server recorded for waiting (a call of its own still running), or
+   * failed, the reason its tool server recorded for waiting (the installed build did not say its version), or
    * that it has not made its next tool call yet, when it moves. Nothing else holds a session:
    * open tasks and their runs never do.
    */
