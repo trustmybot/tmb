@@ -127,8 +127,8 @@ describe("the Tasks page", () => {
       expect(loaded.headers.find((h) => h.text === "Updated")!.ariaSort).toBe("descending");
     });
 
-    test("keeps each row's state tone for its spotlight", () => {
-      expect(step("loaded").spotTones).toEqual(["ok", "run", "warn", "ok"]);
+    test("keeps each row's state tone for its hover highlight", () => {
+      expect(step("loaded").highlightTones).toEqual(["ok", "run", "warn", "ok"]);
     });
 
     test("a chosen value shows a check, aria-checked and a named chip, and filters combine in the address", () => {
@@ -492,7 +492,7 @@ describe("the Runs & Gates page", () => {
     test("a row that two pages hold, as when a run starts between two reads, is listed once", () => {
       const [page] = answers({ checks: checks.slice(0, 2) }, new URLSearchParams());
       const html = renderToStaticMarkup(createElement(RunList, { pages: [page, page] }));
-      expect(html.match(/data-spot-row/g)).toHaveLength(2);
+      expect(html.match(/data-hover-highlight-row/g)).toHaveLength(2);
     });
 
     test("a list its filters leave empty says that none match", async () => {

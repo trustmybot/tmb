@@ -130,7 +130,7 @@ describe("the three reads", () => {
 });
 
 describe("the page", () => {
-  const [LIST, SESSIONS, DAYS] = [1, 2, 3].map((nth) => `section:nth-of-type(${nth}) tbody tr[data-spot-row]`) as [string, string, string];
+  const [LIST, SESSIONS, DAYS] = [1, 2, 3].map((nth) => `section:nth-of-type(${nth}) tbody tr[data-hover-highlight-row]`) as [string, string, string];
   const [SESSION_RUNS, DAY_RUNS] = [`${SESSIONS} td:nth-child(4)`, `${DAYS} td:nth-child(2)`];
   const selectors = [LIST, SESSION_RUNS, DAY_RUNS];
   const counts = (step: RenderedStep) => [step.found[LIST]!.length, ...[SESSION_RUNS, DAY_RUNS].map((column) => step.found[column]!.reduce((sum, text) => sum + Number(text), 0))];

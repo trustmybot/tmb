@@ -53,18 +53,18 @@
   --tmb-wheel-picker-height: 9.4rem;
   --tmb-wheel-picker-item: 1.875rem;
   --tmb-wheel-picker-year: 4.25rem;
-  --tmb-rail-edge: 0.375rem;
-  --tmb-rail-top: 5rem;
-  --tmb-rail-bottom: var(--tmb-dock-clearance);
-  --tmb-rail-row: 0.75rem;
-  --tmb-rail-tick: 0.5rem;
-  --tmb-rail-tick-current: 1rem;
-  --tmb-rail-tick-weight: 2px;
-  --tmb-rail-tick-weight-current: 3px;
-  --tmb-rail-track: 2px;
-  --tmb-rail-gap: 0.25rem;
-  --tmb-rail-label-gap: 0.5rem;
-  --tmb-rail-scroll-offset: 1rem;
+  --tmb-scrollspy-edge: 0.375rem;
+  --tmb-scrollspy-top: 5rem;
+  --tmb-scrollspy-bottom: var(--tmb-dock-clearance);
+  --tmb-scrollspy-row: 0.75rem;
+  --tmb-scrollspy-tick: 0.5rem;
+  --tmb-scrollspy-tick-current: 1rem;
+  --tmb-scrollspy-tick-weight: 2px;
+  --tmb-scrollspy-tick-weight-current: 3px;
+  --tmb-scrollspy-track: 2px;
+  --tmb-scrollspy-gap: 0.25rem;
+  --tmb-scrollspy-label-gap: 0.5rem;
+  --tmb-scrollspy-scroll-offset: 1rem;
   --tmb-page-dock-edge: max(14px, env(safe-area-inset-bottom, 0px));
   --tmb-side-dock-edge: max(14px, env(safe-area-inset-left, 0px));
   --tmb-side-dock-width: 5.5rem;
@@ -1191,29 +1191,29 @@ html[data-tmb-reveal]::view-transition-new(root) {
     background: var(--tmb-popover);
   }
 
-  [data-spot-host] {
+  [data-hover-highlight-host] {
     position: relative;
     isolation: isolate;
   }
-  .tmb-spot {
-    --tmb-spot-cell: 11px;
-    --tmb-spot-gap: 3px;
-    --tmb-spot-radius: 2px;
-    --tmb-spot-wave: 0.9s;
-    --tmb-spot-rise: 0.36s;
-    --tmb-spot-crest: 1;
-    --tmb-spot-highlight: 1;
-    --tmb-spot-lit: 0.3;
-    --tmb-spot-breath: 4s;
-    --tmb-spot-breath-depth: 0.3;
-    --tmb-spot-fade: 0.45s;
+  .tmb-hover-highlight {
+    --tmb-hover-highlight-cell: 11px;
+    --tmb-hover-highlight-gap: 3px;
+    --tmb-hover-highlight-radius: 2px;
+    --tmb-hover-highlight-wave: 0.9s;
+    --tmb-hover-highlight-rise: 0.36s;
+    --tmb-hover-highlight-crest: 1;
+    --tmb-hover-highlight-peak: 1;
+    --tmb-hover-highlight-lit: 0.3;
+    --tmb-hover-highlight-breath: 4s;
+    --tmb-hover-highlight-breath-depth: 0.3;
+    --tmb-hover-highlight-fade: 0.45s;
     /* The pointer's wave: seconds between waves, how far its front travels in a second, how much it adds to a square at rest, how much of its radius stays lit behind the front, and how late its last squares light. */
-    --tmb-spot-period: 1.6;
-    --tmb-spot-speed: 450px;
-    --tmb-spot-strength: 0.7;
-    --tmb-spot-ring: 65%;
-    --tmb-spot-ragged: 0.09s;
-    --tmb-spot-reach: calc(var(--tmb-spot-speed) * var(--tmb-spot-period));
+    --tmb-hover-highlight-period: 1.6;
+    --tmb-hover-highlight-speed: 450px;
+    --tmb-hover-highlight-strength: 0.7;
+    --tmb-hover-highlight-ring: 65%;
+    --tmb-hover-highlight-ragged: 0.09s;
+    --tmb-hover-highlight-reach: calc(var(--tmb-hover-highlight-speed) * var(--tmb-hover-highlight-period));
     position: absolute;
     top: 0;
     left: 0;
@@ -1223,73 +1223,73 @@ html[data-tmb-reveal]::view-transition-new(root) {
     border-radius: inherit;
     pointer-events: none;
   }
-  .tmb-spot[hidden] {
+  .tmb-hover-highlight[hidden] {
     display: none;
   }
-  .tmb-spot-clip {
-    --tmb-spot-grey: light-dark(rgb(from var(--tone-neutral) r g b / 6%), rgb(from var(--tone-neutral) r g b / 8%));
-    --tmb-spot-light: light-dark(rgb(from var(--tone) r g b / 9%), rgb(from var(--tone) r g b / 7%));
-    --tmb-spot-mid: light-dark(rgb(from var(--tone) r g b / 13%), rgb(from var(--tone) r g b / 11%));
-    --tmb-spot-dark: light-dark(rgb(from var(--tone) r g b / 18%), rgb(from var(--tone) r g b / 15%));
+  .tmb-hover-highlight-clip {
+    --tmb-hover-highlight-grey: light-dark(rgb(from var(--tone-neutral) r g b / 6%), rgb(from var(--tone-neutral) r g b / 8%));
+    --tmb-hover-highlight-light: light-dark(rgb(from var(--tone) r g b / 9%), rgb(from var(--tone) r g b / 7%));
+    --tmb-hover-highlight-mid: light-dark(rgb(from var(--tone) r g b / 13%), rgb(from var(--tone) r g b / 11%));
+    --tmb-hover-highlight-dark: light-dark(rgb(from var(--tone) r g b / 18%), rgb(from var(--tone) r g b / 15%));
     position: absolute;
     overflow: hidden;
-    border-radius: var(--tmb-spot-item-radius, 0);
+    border-radius: var(--tmb-hover-highlight-item-radius, 0);
   }
-  .tmb-spot-clip:not([data-lit]) {
+  .tmb-hover-highlight-clip:not([data-lit]) {
     opacity: 0;
-    animation: tmb-spot-out var(--tmb-spot-fade) ease-out;
+    animation: tmb-hover-highlight-out var(--tmb-hover-highlight-fade) ease-out;
   }
-  .tmb-spot-breath {
+  .tmb-hover-highlight-breath {
     position: absolute;
     inset: 0;
-    animation: tmb-spot-breathe var(--tmb-spot-breath) ease-in-out var(--tmb-spot-wave) infinite;
+    animation: tmb-hover-highlight-breathe var(--tmb-hover-highlight-breath) ease-in-out var(--tmb-hover-highlight-wave) infinite;
   }
-  .tmb-spot-band {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    opacity: calc(var(--tmb-spot-lit) + (var(--tmb-spot-highlight) - var(--tmb-spot-lit)) * var(--tmb-spot-near));
-    animation: tmb-spot-wave var(--tmb-spot-rise) ease-in-out calc((var(--tmb-spot-wave) - var(--tmb-spot-rise)) * var(--tmb-spot-turn)) backwards;
-  }
-  .tmb-spot-base {
+  .tmb-hover-highlight-band {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
-    opacity: var(--tmb-spot-lit);
-    animation: tmb-spot-in var(--tmb-spot-rise) ease-out;
+    opacity: calc(var(--tmb-hover-highlight-lit) + (var(--tmb-hover-highlight-peak) - var(--tmb-hover-highlight-lit)) * var(--tmb-hover-highlight-near));
+    animation: tmb-hover-highlight-wave var(--tmb-hover-highlight-rise) ease-in-out calc((var(--tmb-hover-highlight-wave) - var(--tmb-hover-highlight-rise)) * var(--tmb-hover-highlight-turn)) backwards;
   }
-  .tmb-spot-source {
+  .tmb-hover-highlight-base {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: var(--tmb-hover-highlight-lit);
+    animation: tmb-hover-highlight-in var(--tmb-hover-highlight-rise) ease-out;
+  }
+  .tmb-hover-highlight-source {
     position: absolute;
     top: 0;
     left: 0;
     will-change: transform;
   }
   /* The ring grows by scale and its squares shrink by the inverse, so both stay on the compositor and nothing repaints. */
-  .tmb-spot-ring {
+  .tmb-hover-highlight-ring {
     position: absolute;
-    top: calc(-1 * var(--tmb-spot-reach));
-    left: calc(-1 * var(--tmb-spot-reach));
-    width: calc(2 * var(--tmb-spot-reach));
-    height: calc(2 * var(--tmb-spot-reach));
+    top: calc(-1 * var(--tmb-hover-highlight-reach));
+    left: calc(-1 * var(--tmb-hover-highlight-reach));
+    width: calc(2 * var(--tmb-hover-highlight-reach));
+    height: calc(2 * var(--tmb-hover-highlight-reach));
     opacity: 0;
-    scale: var(--tmb-spot-grown);
-    mask-image: radial-gradient(closest-side, transparent calc(100% - var(--tmb-spot-ring)), #000 calc(100% - 0.3 * var(--tmb-spot-ring)), transparent);
-    animation: tmb-spot-spread calc(var(--tmb-spot-period) * 1s) linear calc(var(--tmb-spot-ragged) * var(--tmb-spot-late)) infinite;
+    scale: var(--tmb-hover-highlight-grown);
+    mask-image: radial-gradient(closest-side, transparent calc(100% - var(--tmb-hover-highlight-ring)), #000 calc(100% - 0.3 * var(--tmb-hover-highlight-ring)), transparent);
+    animation: tmb-hover-highlight-spread calc(var(--tmb-hover-highlight-period) * 1s) linear calc(var(--tmb-hover-highlight-ragged) * var(--tmb-hover-highlight-late)) infinite;
     will-change: scale, opacity;
   }
-  .tmb-spot-clip:not([data-lit]) .tmb-spot-ring {
+  .tmb-hover-highlight-clip:not([data-lit]) .tmb-hover-highlight-ring {
     animation-play-state: paused;
   }
-  .tmb-spot-squares {
+  .tmb-hover-highlight-squares {
     position: absolute;
-    top: var(--tmb-spot-reach);
-    left: var(--tmb-spot-reach);
-    width: var(--tmb-spot-item-width);
-    height: var(--tmb-spot-item-height);
+    top: var(--tmb-hover-highlight-reach);
+    left: var(--tmb-hover-highlight-reach);
+    width: var(--tmb-hover-highlight-item-width);
+    height: var(--tmb-hover-highlight-item-height);
     transform-origin: 0 0;
-    scale: calc(1 / var(--tmb-spot-grown));
+    scale: calc(1 / var(--tmb-hover-highlight-grown));
     will-change: scale, transform;
   }
 
@@ -1385,23 +1385,23 @@ html[data-tmb-reveal]::view-transition-new(root) {
     text-decoration-thickness: 2px;
   }
 
-  .tmb-rail {
+  .tmb-scrollspy {
     position: fixed;
-    top: var(--tmb-rail-top);
-    bottom: var(--tmb-rail-bottom);
-    right: var(--tmb-rail-edge);
+    top: var(--tmb-scrollspy-top);
+    bottom: var(--tmb-scrollspy-bottom);
+    right: var(--tmb-scrollspy-edge);
     z-index: 30;
     display: flex;
     align-items: center;
     pointer-events: none;
   }
-  .tmb-rail-body {
+  .tmb-scrollspy-body {
     display: flex;
-    gap: var(--tmb-rail-gap);
+    gap: var(--tmb-scrollspy-gap);
     max-height: 100%;
     pointer-events: auto;
   }
-  .tmb-rail-ticks {
+  .tmb-scrollspy-ticks {
     display: flex;
     flex-direction: column;
     align-items: flex-end;
@@ -1410,38 +1410,38 @@ html[data-tmb-reveal]::view-transition-new(root) {
     padding: 0;
     list-style: none;
   }
-  .tmb-rail-tick {
+  .tmb-scrollspy-tick {
     position: relative;
     display: flex;
     align-items: center;
     justify-content: flex-end;
-    width: var(--tmb-rail-tick-current);
-    height: var(--tmb-rail-row);
+    width: var(--tmb-scrollspy-tick-current);
+    height: var(--tmb-scrollspy-row);
     border-radius: var(--radius-chip);
   }
-  .tmb-rail-tick:focus-visible {
+  .tmb-scrollspy-tick:focus-visible {
     outline: 2px solid var(--tmb-teal);
     outline-offset: 2px;
   }
-  .tmb-rail-mark {
-    width: var(--tmb-rail-tick);
-    height: var(--tmb-rail-tick-weight);
-    border-radius: var(--tmb-rail-tick-weight);
+  .tmb-scrollspy-mark {
+    width: var(--tmb-scrollspy-tick);
+    height: var(--tmb-scrollspy-tick-weight);
+    border-radius: var(--tmb-scrollspy-tick-weight);
     background: rgb(from var(--fgColor-muted) r g b / 55%);
     transition: width 0.2s ease-out, background-color 0.2s;
   }
-  .tmb-rail-tick:hover .tmb-rail-mark,
-  .tmb-rail-tick:focus-visible .tmb-rail-mark {
+  .tmb-scrollspy-tick:hover .tmb-scrollspy-mark,
+  .tmb-scrollspy-tick:focus-visible .tmb-scrollspy-mark {
     background: var(--fgColor-muted);
   }
-  .tmb-rail-tick[aria-current] .tmb-rail-mark {
-    width: var(--tmb-rail-tick-current);
-    height: var(--tmb-rail-tick-weight-current);
+  .tmb-scrollspy-tick[aria-current] .tmb-scrollspy-mark {
+    width: var(--tmb-scrollspy-tick-current);
+    height: var(--tmb-scrollspy-tick-weight-current);
     background: var(--fgColor-default);
   }
-  .tmb-rail-label {
+  .tmb-scrollspy-label {
     position: absolute;
-    right: calc(100% + var(--tmb-rail-label-gap));
+    right: calc(100% + var(--tmb-scrollspy-label-gap));
     top: 50%;
     max-width: 18rem;
     padding: 0.25rem 0.6rem;
@@ -1458,38 +1458,38 @@ html[data-tmb-reveal]::view-transition-new(root) {
     transform: translate(0.25rem, -50%);
     transition: opacity 0.15s, visibility 0.15s, transform 0.15s ease-out;
   }
-  .tmb-rail-tick:hover .tmb-rail-label,
-  .tmb-rail-tick:focus-visible .tmb-rail-label {
+  .tmb-scrollspy-tick:hover .tmb-scrollspy-label,
+  .tmb-scrollspy-tick:focus-visible .tmb-scrollspy-label {
     opacity: 1;
     visibility: visible;
     transform: translate(0, -50%);
   }
-  .tmb-rail-track {
+  .tmb-scrollspy-track {
     position: relative;
     align-self: stretch;
-    width: var(--tmb-rail-track);
+    width: var(--tmb-scrollspy-track);
     overflow: hidden;
-    border-radius: var(--tmb-rail-track);
+    border-radius: var(--tmb-scrollspy-track);
     background: var(--tmb-line);
   }
-  .tmb-rail-track::after {
+  .tmb-scrollspy-track::after {
     content: "";
     position: absolute;
     inset: 0;
     background: var(--fgColor-muted);
     transform-origin: top;
-    transform: scaleY(var(--tmb-rail-progress, 0));
+    transform: scaleY(var(--tmb-scrollspy-progress, 0));
   }
   @media (max-width: 767.98px) {
-    .tmb-rail {
+    .tmb-scrollspy {
       display: none;
     }
   }
   @media (min-width: 768px) {
-    :root[data-section-rail] {
+    :root[data-scrollspy] {
       scrollbar-width: none;
     }
-    :root[data-section-rail]::-webkit-scrollbar {
+    :root[data-scrollspy]::-webkit-scrollbar {
       display: none;
     }
   }
@@ -1885,48 +1885,48 @@ html[data-tmb-reveal]::view-transition-new(root) {
   cursor: not-allowed;
 }
 
-@keyframes tmb-spot-wave {
+@keyframes tmb-hover-highlight-wave {
   from {
     opacity: 0;
   }
   55% {
-    opacity: var(--tmb-spot-crest);
+    opacity: var(--tmb-hover-highlight-crest);
   }
 }
 
-@property --tmb-spot-grown {
+@property --tmb-hover-highlight-grown {
   syntax: "<number>";
   inherits: true;
   initial-value: 1;
 }
 
-@keyframes tmb-spot-spread {
+@keyframes tmb-hover-highlight-spread {
   from {
-    --tmb-spot-grown: 0.02;
+    --tmb-hover-highlight-grown: 0.02;
     opacity: 0;
   }
   15% {
-    opacity: var(--tmb-spot-strength);
+    opacity: var(--tmb-hover-highlight-strength);
   }
   to {
-    --tmb-spot-grown: 1;
+    --tmb-hover-highlight-grown: 1;
     opacity: 0;
   }
 }
 
-@keyframes tmb-spot-in {
+@keyframes tmb-hover-highlight-in {
   from {
     opacity: 0;
   }
 }
 
-@keyframes tmb-spot-breathe {
+@keyframes tmb-hover-highlight-breathe {
   50% {
-    opacity: calc(1 - var(--tmb-spot-breath-depth));
+    opacity: calc(1 - var(--tmb-hover-highlight-breath-depth));
   }
 }
 
-@keyframes tmb-spot-out {
+@keyframes tmb-hover-highlight-out {
   from {
     opacity: 1;
   }

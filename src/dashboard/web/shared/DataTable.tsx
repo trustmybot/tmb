@@ -47,7 +47,7 @@ export interface Column {
   align?: 'end';
 }
 
-// Measured on the card, not the viewport: a section rail, a scrollbar or a narrow pane takes room the viewport still counts.
+// Measured on the card, not the viewport: a scrollspy navigation, a scrollbar or a narrow pane takes room the viewport still counts.
 const HIDE_BELOW = {
   sm: '@max-[40rem]:hidden',
   md: '@max-[48rem]:hidden',
@@ -142,7 +142,7 @@ export function DataTable({
   onSort?: (next: TableSort | null) => void;
   /** Shown in place of the table's own empty state when no row shows. */
   empty?: ReactNode;
-  /** A row's own tone for its spotlight, which wins over the tones of the status badges in it. */
+  /** A row's own tone for its hover highlight, which wins over the tones of the status badges in it. */
   rowTone?: (row: Row) => Tone | undefined;
   /** Pinned rows drawn above the list whatever its filters and sort, and a pin button on each row. */
   pins?: TablePins;
@@ -203,9 +203,9 @@ export function DataTable({
   const renderRow = (row: Row, key: string, pinned: boolean, afterPins: boolean) => (
     <tr
       key={key}
-      data-spot-row=""
+      data-hover-highlight-row=""
       data-pinned-row={pinned ? '' : undefined}
-      data-spot-tone={rowTone?.(row)}
+      data-hover-highlight-tone={rowTone?.(row)}
       className={cx('group/row', onRowClick && `cursor-pointer ${FOCUS_RING}`)}
       tabIndex={onRowClick ? 0 : undefined}
       onClick={onRowClick ? () => onRowClick(row) : undefined}

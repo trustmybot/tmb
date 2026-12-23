@@ -186,7 +186,7 @@ export function HelpToggletip({
       </button>
       <div
         id={panelId}
-        data-section-rail-skip=""
+        data-scrollspy-skip=""
         role="region"
         aria-labelledby={headingId}
         // A press inside keeps the panel open: a guide that folds away can leave the pointer outside it.

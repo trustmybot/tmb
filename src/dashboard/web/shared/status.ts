@@ -1,5 +1,5 @@
 // The one map from a status the dashboard shows to its tone, icon and word. Every status badge, row
-// icon and spotlight reads it, so no page picks a status's colour; colour is never the only signal,
+// icon and hover highlight reads it, so no page picks a status's colour; colour is never the only signal,
 // as each status has its own icon and its word.
 import {
   AlertIcon,

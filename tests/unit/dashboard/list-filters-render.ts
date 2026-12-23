@@ -31,7 +31,7 @@ export type ListView = {
   /** The folded Model menu's button, null on a page without one. */
   modelMenu: { text: string; disabled: string | null; tooltip: string | null; open: string | null } | null;
   numbers: Record<string, { label: string; text: string; invalid: string | null; refusal: string | null; described: boolean }>;
-  spotTones: Array<string | null>;
+  highlightTones: Array<string | null>;
   empty: string | null;
   emptyDescription: string | null;
   emptyActions: string[];
@@ -82,13 +82,13 @@ async function main(): Promise<void> {
   const view = (step: string): ListView => ({
     step,
     hash: dom.location.hash,
-    rows: all(root, "tbody tr[data-spot-row]").map((tr) => all(tr, "td").map((td) => td.textContent ?? "")),
-    visibleRows: all(root, "tbody tr[data-spot-row]").map((tr) => all(tr, "td").map(visibleText)),
+    rows: all(root, "tbody tr[data-hover-highlight-row]").map((tr) => all(tr, "td").map((td) => td.textContent ?? "")),
+    visibleRows: all(root, "tbody tr[data-hover-highlight-row]").map((tr) => all(tr, "td").map(visibleText)),
     chips: all(root, "[data-filter-chip]").map((c) => `${c.textContent}|${c.querySelector("button")?.getAttribute("aria-label")}`),
     selects: all(bar(), "select").length,
     sortWords: /\bSort\b/.test(bar().textContent ?? ""),
     headers: all(root, "th").map((th) => ({ text: th.textContent ?? "", hiddenBelow: /@max-\[(\w+)\]:hidden/.exec(th.getAttribute("class") ?? "")?.[1] ?? null, ariaSort: th.getAttribute("aria-sort"), button: th.querySelector("button") !== null })),
-    compact: all(root, "tbody tr[data-spot-row] td:not(.tmb-pin-cell)").every((td) => td.classList.contains("px-2.5")),
+    compact: all(root, "tbody tr[data-hover-highlight-row] td:not(.tmb-pin-cell)").every((td) => td.classList.contains("px-2.5")),
     listCount: root.querySelector("[data-list-count]")?.textContent ?? null,
     more: moreButton() !== undefined,
     cutLists: all(root, "[data-cut-list]").map((p) => p.textContent ?? ""),
@@ -124,7 +124,7 @@ async function main(): Promise<void> {
         ];
       }),
     ),
-    spotTones: all(root, "tbody tr[data-spot-row]").map((tr) => tr.getAttribute("data-spot-tone")),
+    highlightTones: all(root, "tbody tr[data-hover-highlight-row]").map((tr) => tr.getAttribute("data-hover-highlight-tone")),
     empty: root.querySelector("tbody h2")?.textContent ?? null,
     emptyDescription: root.querySelector("tbody p")?.textContent ?? null,
     emptyActions: all(root, "tbody a").map((a) => a.textContent ?? ""),

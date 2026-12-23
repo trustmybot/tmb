@@ -23,7 +23,7 @@ import {
   type TablePins,
   useListQuery,
 } from '../../shared/index.ts';
-import { railStops } from '../../ui/index.ts';
+import { scrollspyStops } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { capitalized, ISSUE_COLUMNS, PRIORITIES, words } from './issueColumns.tsx';
 
@@ -51,7 +51,7 @@ export const ISSUE_FILTERS: readonly FilterField[] = [
 /** The tone of each of the engine's status categories; none of them means failed. */
 const CATEGORY_TONE: Readonly<Record<string, Tone>> = { [STARTED_CATEGORY]: 'run', completed: 'ok', backlog: 'neutral', planned: 'neutral', not_planned: 'neutral', duplicate: 'neutral' };
 
-/** A row's spotlight tone, by its status category, or by its state when it has none. */
+/** A row's hover highlight tone, by its status category, or by its state when it has none. */
 export const issueTone = (r: Row): Tone => CATEGORY_TONE[String(r['status_category'] ?? '')] ?? statusLook(r['state']).tone;
 
 export const ISSUE_DEFAULT_SORT: TableSort = { key: 'opened_at', desc: true };
@@ -69,7 +69,7 @@ export function IssueList({ rows, pins, action }: { rows: Row[]; pins?: TablePin
   const tabs = tabCounts(searched, query.narrowing, query.choice, ISSUE_TABS).map(({ value, name, count }) => ({ value, label: `${name} ${count}` }));
   const counted = unpinned(shown, pins).length;
   return (
-    <div className="space-y-4" {...railStops('Issue')}>
+    <div className="space-y-4" {...scrollspyStops('Issue')}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <FilterBar list={query} rows={searched} searchLabel="Search issues" searchPlaceholder="Search by title, label, milestone or id" />
         {action}

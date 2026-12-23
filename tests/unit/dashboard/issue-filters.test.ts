@@ -215,9 +215,9 @@ describe("the Issues page in a browser", () => {
     expect(step("sorted by status").statuses).toEqual(["In progress", "Open", "Open"]);
   });
 
-  test("each row's spotlight takes the tone of its status category, whatever the status is named, or of its state when it has none", async () => {
+  test("each row's hover highlight takes the tone of its status category, whatever the status is named, or of its state when it has none", async () => {
     expect(step("loaded").titles).toEqual(["Delta", "Bravo", "Alpha"]);
-    expect(step("loaded").spotTones).toEqual(["ok", "ok", "run"]);
+    expect(step("loaded").highlightTones).toEqual(["ok", "ok", "run"]);
     const { ISSUE_STATUS_CATEGORIES } = await import(path.join(WEB, "..", "..", "engine", "record", "values.ts"));
     const { issueTone } = await import(path.join(WEB, "views", "issues", "IssueList.tsx"));
     // The state is one no issue has, so a category without a tone of its own would show.

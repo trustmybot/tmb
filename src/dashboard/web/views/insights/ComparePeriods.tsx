@@ -107,7 +107,7 @@ export function CompareResults({ scope }: { scope: InsightScope }) {
   const q = useApi<InsightCompare>(compareRead(scope.compared, scope.filters, browserTzOffset(), chosen, scope.by), { enabled: ready });
   if (q.error) {
     return (
-      <Box spotlight={false} data-compare="" data-card-state="error">
+      <Box hoverHighlight={false} data-compare="" data-card-state="error">
         <div className="space-y-3 px-4 py-3">
           <Flash variant="danger">{q.error.message}</Flash>
           <Button size="small" leadingVisual={SyncIcon} onClick={() => void q.refetch()}>
@@ -119,7 +119,7 @@ export function CompareResults({ scope }: { scope: InsightScope }) {
   }
   if (q.data === undefined) {
     return (
-      <Box spotlight={false} data-compare="" data-card-state="loading">
+      <Box hoverHighlight={false} data-compare="" data-card-state="loading">
         <p className="px-4 py-3 text-fg-muted">Loading…</p>
       </Box>
     );
@@ -132,7 +132,7 @@ export function CompareResults({ scope }: { scope: InsightScope }) {
   const leftOut = sessionsLeftOutWords(read.sessionsLeftOut);
   return (
     <div className="min-w-0 space-y-6" data-compare="">
-      <Box spotlight={false} className="min-w-0">
+      <Box hoverHighlight={false} className="min-w-0">
         <BoxHeader>
           <h3 className="text-sm font-semibold text-fg">Compare Periods</h3>
           <p className="text-xs text-fg-muted">Each measure in every period, and its change from {periodTitle(0)}</p>

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CodeIcon, GraphIcon, HomeIcon, IssueOpenedIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
 import { useLiveRefresh } from './api/index.ts';
 import { HELP, helpKey, PAGE_NAME, PageHelp, pageHref, REPO_PARAM, RepoFilter, useHashParam } from './shared/index.ts';
-import { AppHeader, Backdrop, PageNav, SectionRail, type NavTab } from './ui/index.ts';
+import { AppHeader, Backdrop, PageNav, ScrollspyNav, type NavTab } from './ui/index.ts';
 import { CodeView, InsightsView, IssuesView, IssueView, LabelsView, MilestonesView, MilestoneView, OverviewView, RunsView, TasksView, TaskView, TypesView } from './views/index.ts';
 
 export const TABS: readonly NavTab[] = [
@@ -68,7 +68,7 @@ export function App() {
           )}
         </main>
       </div>
-      <SectionRail root={main} page={id ? `${tab}/${id}` : tab} />
+      <ScrollspyNav root={main} page={id ? `${tab}/${id}` : tab} />
       <PageNav tabs={TABS} active={TABS.some(([key]) => key === tile) ? tile : 'overview'} hrefOf={(key) => pageHref(key)} />
     </>
   );

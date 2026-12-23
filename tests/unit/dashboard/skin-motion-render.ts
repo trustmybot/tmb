@@ -1,10 +1,10 @@
 // Drives the dashboard's expanding search box in a DOM of its own process, as theme-menu-render.ts
 // does, and prints what a user would see after each step as JSON.
 //
-// Usage: bun skin-motion-render.ts [calm | spotlight | lit]
+// Usage: bun skin-motion-render.ts [calm | hover-highlight | lit]
 // With calm, the DOM prefers reduced motion, and it prints what the counting numbers, the running
-// badge, the clock, the running times and how often each rendered, and the spotlight show then. With spotlight, it prints the tone and item the
-// spotlight takes for each point in a page of cards and rows. With lit, it prints the spotlight's state as a mouse enters a
+// badge, the clock, the running times and how often each rendered, and the hover highlight show then. With hover-highlight, it prints the tone and item the
+// hover highlight takes for each point in a page of cards and rows. With lit, it prints the hover highlight's state as a mouse enters a
 // card's row, moves inside it frame by frame, scrolls, goes to the next row and leaves, as the keyboard focuses a row, and all again under reduced motion.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
@@ -17,9 +17,9 @@ export type SearchStep = {
   value: string | null;
   focus: string;
 };
-export type CalmReport = { count: string | null; countLater: string | null; shimmer: boolean; badgeText: string; slidingClock: boolean; clock: string | null; spotLitOnEnter: boolean; slidingElapsed: boolean; elapsed: string | null; elapsedLater: string | null; steadyElapsed: string | null; renders: { turning: number; steady: number } };
+export type CalmReport = { count: string | null; countLater: string | null; shimmer: boolean; badgeText: string; slidingClock: boolean; clock: string | null; highlightLitOnEnter: boolean; slidingElapsed: boolean; elapsed: string | null; elapsedLater: string | null; steadyElapsed: string | null; renders: { turning: number; steady: number } };
 export type SkinMotionReport = { steps: SearchStep[] };
-export type SpotReport = Record<string, { tone: string; item: string } | null>;
+export type HoverHighlightReport = Record<string, { tone: string; item: string } | null>;
 export type LitGlow = { tone: string | null; lit: boolean; top: string; height: string; groups: string[]; rings: number; source: string; squares: string[] };
 export type LitStep = { hidden: boolean; glows: LitGlow[] };
 export type LitReport = {
@@ -106,7 +106,7 @@ async function calm(): Promise<void> {
     badgeText: document.querySelector("[data-status-tone]")?.textContent ?? "",
     slidingClock: document.querySelector("[data-clock]") !== null,
     clock: document.querySelector("time [aria-hidden]")?.textContent ?? null,
-    spotLitOnEnter: document.querySelector(".tmb-spot")?.hidden === false,
+    highlightLitOnEnter: document.querySelector(".tmb-hover-highlight")?.hidden === false,
     slidingElapsed: document.querySelector("[data-run-time] [data-sliding]") !== null,
     elapsed: elapsedFirst,
     elapsedLater: elapsed(),
@@ -117,25 +117,25 @@ async function calm(): Promise<void> {
   process.exit(0);
 }
 
-async function spotlight(): Promise<void> {
+async function hoverHighlight(): Promise<void> {
   GlobalRegistrator.register({ url: "http://127.0.0.1/" });
   type Node = { id: string };
   const document = (globalThis as unknown as { document: { body: { innerHTML: string }; getElementById(id: string): Node | null } }).document;
-  const { spotItem, spotTone } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "ui", "Spotlight.tsx"));
+  const { highlightItem, highlightTone } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "ui", "HoverHighlight.tsx"));
   document.body.innerHTML = `
-  <div id="card" data-spot-host>
-    <div id="plain" data-spot-row><span id="a">a</span></div>
-    <div id="running" data-spot-row><span data-status-tone="run">running</span><span id="b">b</span></div>
-    <div id="failed" data-spot-row data-spot-tone="bad"><span data-status-tone="ok">done</span><span id="c">c</span></div>
-    <div id="inner" data-spot-host><span id="d">d</span></div>
+  <div id="card" data-hover-highlight-host>
+    <div id="plain" data-hover-highlight-row><span id="a">a</span></div>
+    <div id="running" data-hover-highlight-row><span data-status-tone="run">running</span><span id="b">b</span></div>
+    <div id="failed" data-hover-highlight-row data-hover-highlight-tone="bad"><span data-status-tone="ok">done</span><span id="c">c</span></div>
+    <div id="inner" data-hover-highlight-host><span id="d">d</span></div>
   </div>
-  <div id="toned" data-spot-host data-spot-tone="warn"><span id="e">e</span></div>`;
+  <div id="toned" data-hover-highlight-host data-hover-highlight-tone="warn"><span id="e">e</span></div>`;
   const at = (host: string, target: string) => {
     const card = document.getElementById(host)!;
-    const item = spotItem(card, document.getElementById(target)!) as Node | null;
-    return item && { tone: spotTone(card, item) as string, item: item.id };
+    const item = highlightItem(card, document.getElementById(target)!) as Node | null;
+    return item && { tone: highlightTone(card, item) as string, item: item.id };
   };
-  const report: SpotReport = { "card a": at("card", "a"), "card b": at("card", "b"), "card c": at("card", "c"), "card d": at("card", "d"), "toned e": at("toned", "e") };
+  const report: HoverHighlightReport = { "card a": at("card", "a"), "card b": at("card", "b"), "card c": at("card", "c"), "card d": at("card", "d"), "toned e": at("toned", "e") };
   process.stdout.write(JSON.stringify(report));
   process.exit(0);
 }
@@ -171,11 +171,11 @@ async function lit(): Promise<void> {
     MutationObserver: new (f: (records: unknown[]) => void) => { observe(el: unknown, o: object): void; takeRecords(): unknown[] };
   };
   const { document } = dom;
-  document.head.innerHTML = "<style>.tmb-spot { --tmb-spot-cell: 11px; --tmb-spot-gap: 3px; --tmb-spot-radius: 2px; }</style>";
+  document.head.innerHTML = "<style>.tmb-hover-highlight { --tmb-hover-highlight-cell: 11px; --tmb-hover-highlight-gap: 3px; --tmb-hover-highlight-radius: 2px; }</style>";
   const ROW = 40;
   let scrolled = 0;
   dom.Element.prototype.getBoundingClientRect = function (this: Found) {
-    if (this.className === "tmb-spot-clip" || this.className?.startsWith?.("tmb-spot-clip ")) {
+    if (this.className === "tmb-hover-highlight-clip" || this.className?.startsWith?.("tmb-hover-highlight-clip ")) {
       const top = Number.parseFloat(this.style.top) - scrolled;
       return { left: 0, right: 600, width: 600, top, bottom: top + ROW, height: ROW, x: 0, y: top };
     }
@@ -198,18 +198,18 @@ async function lit(): Promise<void> {
   await act(async () => root.render(page(10)));
 
   const step = (): LitStep => {
-    const spot = document.querySelector(".tmb-spot")!;
+    const layer = document.querySelector(".tmb-hover-highlight")!;
     return {
-      hidden: spot.hidden,
-      glows: [...spot.querySelectorAll(".tmb-spot-clip")].map((g) => ({
+      hidden: layer.hidden,
+      glows: [...layer.querySelectorAll(".tmb-hover-highlight-clip")].map((g) => ({
         tone: g.className.match(/tmb-tone-(\w+)/)?.[1] ?? null,
         lit: g.hasAttribute("data-lit"),
         top: g.style.top,
         height: g.style.height,
-        groups: [...g.querySelectorAll(".tmb-spot-band, .tmb-spot-base > g")].map((group) => [...group.querySelectorAll("path")].map((p) => p.getAttribute("d")).join("")),
-        rings: [...g.querySelectorAll(".tmb-spot-ring")].length,
-        source: (g.querySelector(".tmb-spot-source") as Found | null)?.style.transform ?? "",
-        squares: [...g.querySelectorAll(".tmb-spot-squares")].map((s) => s.style.transform),
+        groups: [...g.querySelectorAll(".tmb-hover-highlight-band, .tmb-hover-highlight-base > g")].map((group) => [...group.querySelectorAll("path")].map((p) => p.getAttribute("d")).join("")),
+        rings: [...g.querySelectorAll(".tmb-hover-highlight-ring")].length,
+        source: (g.querySelector(".tmb-hover-highlight-source") as Found | null)?.style.transform ?? "",
+        squares: [...g.querySelectorAll(".tmb-hover-highlight-squares")].map((s) => s.style.transform),
       })),
     };
   };
@@ -219,8 +219,8 @@ async function lit(): Promise<void> {
     });
   const fadeAll = () =>
     act(async () => {
-      for (const g of document.querySelector(".tmb-spot")!.querySelectorAll(".tmb-spot-clip:not([data-lit])")) {
-        g.dispatchEvent(Object.assign(new dom.Event("animationend", { bubbles: true }) as object, { animationName: "tmb-spot-out" }));
+      for (const g of document.querySelector(".tmb-hover-highlight")!.querySelectorAll(".tmb-hover-highlight-clip:not([data-lit])")) {
+        g.dispatchEvent(Object.assign(new dom.Event("animationend", { bubbles: true }) as object, { animationName: "tmb-hover-highlight-out" }));
       }
     });
 
@@ -288,7 +288,7 @@ async function lit(): Promise<void> {
 async function main(): Promise<void> {
   if (process.argv[2] === "calm") return calm();
   if (process.argv[2] === "lit") return lit();
-  if (process.argv[2] === "spotlight") return spotlight();
+  if (process.argv[2] === "hover-highlight") return hoverHighlight();
   GlobalRegistrator.register({ url: "http://127.0.0.1/" });
   const { MotionGlobalConfig } = await import("motion/react");
   MotionGlobalConfig.skipAnimations = true;

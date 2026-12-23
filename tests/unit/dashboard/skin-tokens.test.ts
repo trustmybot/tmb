@@ -1,7 +1,7 @@
 // Every dashboard view takes its colours and radii from the skin: no hard-coded colour and no radius
 // outside the family in the views, shared pieces and ui; the graph's colours come from one named
 // palette with a day and a night value, each told apart in words or by shape too; and the skin's
-// running shimmer, spotlight glow and tab bar labels keep their reported defects fixed.
+// running shimmer, hover highlight glow and tab bar labels keep their reported defects fixed.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
@@ -513,10 +513,10 @@ describe("the skin's reported defects stay fixed", () => {
     }
   });
 
-  test("text over the spotlight's darkest square keeps 4.5:1 in every tone, by day and by night", () => {
+  test("text over the hover highlight's darkest square keeps 4.5:1 in every tone, by day and by night", () => {
     const t = tokens();
-    const clip = /\.tmb-spot-clip \{[^}]*\}/.exec(SKIN)?.[0] ?? "";
-    const dark = /--tmb-spot-dark: light-dark\(rgb\(from var\(--tone\) r g b \/ (\d+)%\), rgb\(from var\(--tone\) r g b \/ (\d+)%\)\);/.exec(clip);
+    const clip = /\.tmb-hover-highlight-clip \{[^}]*\}/.exec(SKIN)?.[0] ?? "";
+    const dark = /--tmb-hover-highlight-dark: light-dark\(rgb\(from var\(--tone\) r g b \/ (\d+)%\), rgb\(from var\(--tone\) r g b \/ (\d+)%\)\);/.exec(clip);
     expect(dark).not.toBeNull();
     const alpha = { day: Number(dark![1]) / 100, night: Number(dark![2]) / 100 };
     const primer = readFileSync(path.join(WEB, "theme", "primer-tokens.css"), "utf8");
@@ -539,8 +539,8 @@ describe("the skin's reported defects stay fixed", () => {
     }
   });
 
-  test("the spotlight's levels stay calm: no square stronger than a fifth of its tone", () => {
-    const clip = /\.tmb-spot-clip \{[^}]*\}/.exec(SKIN)?.[0] ?? "";
+  test("the hover highlight's levels stay calm: no square stronger than a fifth of its tone", () => {
+    const clip = /\.tmb-hover-highlight-clip \{[^}]*\}/.exec(SKIN)?.[0] ?? "";
     const alphas = [...clip.matchAll(/\/ (\d+)%\)/g)].map((m) => Number(m[1]));
     expect(alphas.length).toBe(8);
     for (const a of alphas) expect(a).toBeLessThanOrEqual(20);

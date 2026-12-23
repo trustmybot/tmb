@@ -1,23 +1,23 @@
-// Renders the section rail beside a page of headings in a DOM of its own process, as theme-menu-render.ts
+// Renders the scrollspy navigation beside a page of headings in a DOM of its own process, as theme-menu-render.ts
 // does, with the page's height, scroll and heading positions stubbed, and prints what a user would meet
-// as JSON: the rail's landmark, its ticks, the current one, and where a click on a tick scrolls to.
+// as JSON: the scrollspy's landmark, its ticks, the current one, and where a click on a tick scrolls to.
 //
-// Usage: bun section-rail-render.ts
+// Usage: bun scrollspy-nav-render.ts
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
 export type Tick = { name: string | null; current: string | null; label: string; href: string | null };
-export type RailView = { nav: string | null; ticks: Tick[]; rootMarked: boolean; progress: string | null };
-export type RailReport = {
-  scrolled: RailView;
-  top: RailView;
-  end: RailView;
+export type ScrollspyView = { nav: string | null; ticks: Tick[]; rootMarked: boolean; progress: string | null };
+export type ScrollspyReport = {
+  scrolled: ScrollspyView;
+  top: ScrollspyView;
+  end: ScrollspyView;
   jump: { top: number; behavior: string } | null;
   calmJump: { top: number; behavior: string } | null;
-  added: RailView;
-  oneHeading: RailView;
-  noScroll: RailView;
-  list: RailView;
+  added: ScrollspyView;
+  oneHeading: ScrollspyView;
+  noScroll: ScrollspyView;
+  list: ScrollspyView;
   listJump: { top: number; behavior: string } | null;
 };
 
@@ -50,7 +50,7 @@ const PAGE = 3000;
 async function main(): Promise<void> {
   GlobalRegistrator.register({ url: "http://127.0.0.1/#/overview", width: 1440, height: VIEWPORT });
   const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
-  const [{ railStops, SectionRail }, { createRoot }, react] = await Promise.all([import(path.join(web, "ui", "index.ts")), import("react-dom/client"), import("react")]);
+  const [{ scrollspyStops, ScrollspyNav }, { createRoot }, react] = await Promise.all([import(path.join(web, "ui", "index.ts")), import("react-dom/client"), import("react")]);
   const { act, createElement, useRef } = react;
   const dom = globalThis as unknown as Dom;
   const { window, document } = dom;
@@ -81,18 +81,18 @@ async function main(): Promise<void> {
     await settle();
   };
 
-  const view = (): RailView => {
-    const nav = document.querySelector("nav.tmb-rail");
+  const view = (): ScrollspyView => {
+    const nav = document.querySelector("nav.tmb-scrollspy");
     return {
       nav: nav?.getAttribute("aria-label") ?? null,
       ticks: Array.from(nav?.querySelectorAll("a") ?? [], (a) => ({
         name: a.getAttribute("aria-label"),
         current: a.getAttribute("aria-current"),
-        label: a.querySelector(".tmb-rail-label")?.textContent ?? "",
+        label: a.querySelector(".tmb-scrollspy-label")?.textContent ?? "",
         href: a.getAttribute("href"),
       })),
-      rootMarked: document.documentElement.hasAttribute("data-section-rail"),
-      progress: nav?.style.getPropertyValue("--tmb-rail-progress") || null,
+      rootMarked: document.documentElement.hasAttribute("data-scrollspy"),
+      progress: nav?.style.getPropertyValue("--tmb-scrollspy-progress") || null,
     };
   };
 
@@ -107,9 +107,9 @@ async function main(): Promise<void> {
         createElement(
           "main",
           { ref },
-          headings.map((h) => createElement("section", { key: h.name, ...(h.skip ? { "data-section-rail-skip": "" } : {}) }, createElement("h2", { "data-top": h.top }, h.name))),
+          headings.map((h) => createElement("section", { key: h.name, ...(h.skip ? { "data-scrollspy-skip": "" } : {}) }, createElement("h2", { "data-top": h.top }, h.name))),
         ),
-        createElement(SectionRail, { root: ref, page: "overview" }),
+        createElement(ScrollspyNav, { root: ref, page: "overview" }),
       );
     }
     const root = createRoot(host as unknown as Parameters<typeof createRoot>[0]);
@@ -136,11 +136,11 @@ async function main(): Promise<void> {
   const top = view();
   await scrollTo(1000);
   const scrolled = view();
-  await act(async () => document.querySelectorAll("nav.tmb-rail a")[2]!.click());
+  await act(async () => document.querySelectorAll("nav.tmb-scrollspy a")[2]!.click());
   const jump = scrolls.at(-1) ?? null;
   reduced = true;
   await scrollTo(1001);
-  await act(async () => document.querySelectorAll("nav.tmb-rail a")[1]!.click());
+  await act(async () => document.querySelectorAll("nav.tmb-scrollspy a")[1]!.click());
   const calmJump = scrolls.at(-1) ?? null;
   reduced = false;
   await scrollTo(PAGE - VIEWPORT);
@@ -161,18 +161,18 @@ async function main(): Promise<void> {
 
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const rows = (count: number) => Array.from({ length: count }, (_, i) => createElement("tr", { key: i, "data-spot-row": "" }, createElement("td", null, String(i))));
+  const rows = (count: number) => Array.from({ length: count }, (_, i) => createElement("tr", { key: i, "data-hover-highlight-row": "" }, createElement("td", null, String(i))));
   function ListPage() {
     const ref = useRef(null);
     const table = createElement("table", null, createElement("tbody", { "data-pinned-rows": "" }, rows(2)), createElement("tbody", null, rows(30)));
-    return createElement("div", null, createElement("main", { ref }, createElement("div", railStops("Issue"), table)), createElement(SectionRail, { root: ref, page: "issues" }));
+    return createElement("div", null, createElement("main", { ref }, createElement("div", scrollspyStops("Issue"), table)), createElement(ScrollspyNav, { root: ref, page: "issues" }));
   }
   const listRoot = createRoot(host as unknown as Parameters<typeof createRoot>[0]);
   await act(async () => listRoot.render(createElement(ListPage)));
   Array.from(host.querySelectorAll("tbody:not([data-pinned-rows]) tr")).forEach((row, i) => placeHeading(row, 100 + i * 80));
   await scrollTo(700);
   const list = view();
-  await act(async () => document.querySelectorAll("nav.tmb-rail a")[5]!.click());
+  await act(async () => document.querySelectorAll("nav.tmb-scrollspy a")[5]!.click());
   const listJump = scrolls.at(-1) ?? null;
   await act(async () => listRoot.unmount());
   host.remove();
@@ -182,7 +182,7 @@ async function main(): Promise<void> {
   const noScroll = view();
   await flat.unmount();
 
-  const report: RailReport = { scrolled, top, end, jump, calmJump, added, oneHeading, noScroll, list, listJump };
+  const report: ScrollspyReport = { scrolled, top, end, jump, calmJump, added, oneHeading, noScroll, list, listJump };
   process.stdout.write(JSON.stringify(report));
   process.exit(0);
 }
