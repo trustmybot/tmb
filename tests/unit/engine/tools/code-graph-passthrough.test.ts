@@ -16,7 +16,6 @@ import {
   EXCLUDED_CODE_GRAPH_TOOLS,
   featureBrief,
   featureStart,
-  featureUpdate,
   graphAreaUpsert,
   graphConceptUpsert,
   HandlerError,
@@ -362,13 +361,15 @@ describe("code_graph_diff", () => {
     expect(answer.freshness.feature).toEqual({ name: "feat/tax", commit: git(project, "rev-parse", "feat/tax") });
   });
 
-  test("after feature_update merged new base commits in, with feature it diffs from the merge-base feature_brief reviews from, so the base's own commits are not in it", async () => {
+  test("after new base commits were merged in, with feature it diffs from the merge-base feature_brief reviews from, so the base's own commits are not in it", async () => {
     featureStart(store, HUMAN, { name: "feat/tax" }, context());
     git(project, "checkout", "-q", "feat/tax");
     commit(project, { "src/pricing/fee.ts": "export function addFee(total: number) { return total + 1; }\n" }, "fee");
     git(project, "checkout", "-q", "main");
     const landed = commit(project, { "src/theirs.ts": "export function theirs() { return 1; }\n" }, "theirs");
-    expect(featureUpdate(store, PLANNER, { feature: "feat/tax" }, context())).toMatchObject({ how: "merged", base: landed });
+    git(project, "checkout", "-q", "feat/tax");
+    git(project, "merge", "-q", "--no-edit", "main");
+    git(project, "checkout", "-q", "main");
     const feature = store.findFeature("feat/tax")!;
     expect(feature.baseCommit).not.toBe(landed);
 

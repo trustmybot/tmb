@@ -77,7 +77,7 @@ describe("the session start and feature order agree on each tip", () => {
     writeFileSync(path.join(project, "later.txt"), "later\n");
     git(project, "add", "later.txt");
     git(project, "commit", "-q", "-m", "base moves");
-    expect(featureLine(context())).toContain(`tip ${tip.slice(0, 12)} passed review, base moved since the review: run feature_update;`);
-    expect(orderReasons()).toEqual(["base moved since the review: run feature_update"]);
+    expect(featureLine(context())).toContain(`tip ${tip.slice(0, 12)} passed review, base moved since the review: merge it into the branch;`);
+    expect(orderReasons()).toEqual(["base moved since the review: merge it into the branch"]);
   });
 });

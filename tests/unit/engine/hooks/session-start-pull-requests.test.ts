@@ -134,7 +134,7 @@ describe("a truest task whose pull request closed without a merge", () => {
       closed = truestTask(store, "closed one", "https://github.com/o/r/pull/8");
       open = truestTask(store, "open one", "https://github.com/o/r/pull/9");
       const row = store.mirror.pullRequestAt("https://github.com/o/r/pull/8")!;
-      // The syncer adopts the row tmb made when task_pr opened it, then folds the close.
+      // The syncer adopts the row tmb made when its pull request opened, then folds the close.
       const remote = store.mirror.remoteOf(SYNCER, "https://github.com/o/r");
       store.mirror.updateMirrored(SYNCER, "pull_request", row.id, { remote, remote_id: "8", state: "closed" });
     });
@@ -144,7 +144,7 @@ describe("a truest task whose pull request closed without a merge", () => {
       expect(lines).toHaveLength(1);
       expect(lines[0]).toContain(`task ${closed}`);
       expect(lines[0]).toContain("https://github.com/o/r/pull/8");
-      expect(lines[0]).toContain("task_pr");
+      expect(lines[0]).toContain("open a new pull request");
       expect(lines[0]).toContain("task_start and `reopen`");
       expect(lines[0]).toContain("abandon it with task_abandon");
       expect(lines.join("\n")).not.toContain(open);

@@ -49,10 +49,10 @@ function branch(number = 1): { feature: string; pullRequest: string } {
 const foreign = (number: number, author: string | null) =>
   store.mirror.createMirrored(SYNCER, "pull_request", { url: url(number), repo_id: store.mirror.repoId(SYNCER, "."), state: "open", author, remote: "github.com/o/r", remote_id: `P${number}` });
 /** A task folded into the branch at `commit`, with one worker run. */
-function fold(featureId: string, commit: string): { task: string; run: string } {
+function fold(featureId: string, commit: string, from?: string): { task: string; run: string } {
   const task = store.appendTask(PLANNER, { issueId, title: commit, featureId, state: "in_progress" });
   const run = store.appendRun(WORKER, { taskId: task, role: "worker" });
-  store.updateTask(WORKER, task, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: commit });
+  store.updateTask(WORKER, task, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: commit, foldedFrom: from });
   return { task, run };
 }
 /** The syncer reads a head commit and its checks; the row has its remote id, as after a first poll. */
@@ -106,7 +106,17 @@ describe("the tasks a failed check may come from", () => {
     expect(only("CR1")).toMatchObject({ passedAt: "bbb", mayComeFrom: [] });
   });
 
-  test("a merge of the base branch is its own tip: a failure on it after a pass has no candidate, and says what passed", () => {
+  test("a commit a fold was put on that tmb did not make comes right before that fold, so a pass on it counts", () => {
+    const { feature, pullRequest } = branch();
+    fold(feature, "aaa", "base000");
+    checksAt(pullRequest, "mmm", "success");
+    const c = fold(feature, "ccc", "mmm");
+    fail(pullRequest, "CR1", "ccc");
+    expect(only("CR1")).toMatchObject({ passedAt: "mmm", mayComeFrom: [{ task: c.task }] });
+    expect(only("CR1").mayComeFrom).toHaveLength(1);
+  });
+
+  test("a base merge the former feature_update recorded is its own tip: a failure on it after a pass has no candidate", () => {
     const { feature, pullRequest } = branch();
     const a = fold(feature, "aaa");
     store.updateFeature(PLANNER, feature, { baseMergedCommit: "base111" }, { from: "aaa", to: "mmm", how: "merge" });

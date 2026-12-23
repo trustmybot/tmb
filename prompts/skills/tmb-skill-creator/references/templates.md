@@ -71,7 +71,7 @@ description: Helps with tmb tasks.
 description: Writes thorough specs for tasks.
 
 # Too technical: only tool names, nothing a user says
-description: For tmb's planner: when task_close or feature_update is refused.
+description: For tmb's planner: when task_close or task_start is refused.
 ```
 
 **When it misfires:**

@@ -32,6 +32,16 @@ export function coverageAt(reviews: readonly Review[], waivers: readonly { commi
   return newest?.verdict === "pass" ? "review" : null;
 }
 
+/**
+ * Whether a pass or a waiver covered a commit of the feature branch's current round, since it was
+ * made or last reopened: a pull request may then hold the branch, known to tmb or not.
+ */
+export function coveredThisRound(store: Store, featureId: string): boolean {
+  const reopened = store.history(featureId).findLast((event) => event.type === "updated" && event.data.reopened === true)?.id ?? "";
+  const covers = [...store.listFeatureReviews(featureId).filter((review) => review.verdict === "pass"), ...allWaivers(store).filter((waiver) => waiver.featureId === featureId)];
+  return covers.some((cover) => store.history(cover.id)[0]!.id > reopened);
+}
+
 /** Every commit the record lets through the push gate: each feature branch commit a pass or a waiver covers, and each truest task commit one covers. */
 export function coveredCommits(store: Store): string[] {
   const waivers = allWaivers(store);

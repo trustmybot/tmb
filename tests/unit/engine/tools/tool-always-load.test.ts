@@ -9,7 +9,7 @@ import { ALWAYS_LOAD_KEY, listTools } from "../../../../src/engine/tools/server.
 setDefaultTimeout(30_000);
 
 /** The planner's five most-called tmb tools, counted across this project's main-session transcripts. */
-const PINNED = ["feature_pr", "feature_update", "issue_get", "issue_note", "task_start"];
+const PINNED = ["issue_get", "issue_note", "task_start"];
 
 describe("tools loaded at session start", () => {
   const tools = listTools();

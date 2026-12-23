@@ -9,7 +9,7 @@ import { type InputSchema, NOT_BLANK } from "../input.ts";
 export const VERDICTS = ["pass", "fail"] as const;
 export type Verdict = (typeof VERDICTS)[number];
 
-/** The state of a feature branch once the engine has opened its pull request. */
+/** The state of a feature branch once its pull request is linked. */
 export { PR_OPEN };
 
 export type Finding = { text: string; blocking: boolean };
@@ -57,7 +57,7 @@ export type FeatureBrief = {
   /** Where the feature branch leaves the base branch: the diff to review is from here to the tip. */
   mergeBase: string;
   tip: string;
-  /** The base branch's commit as tmb last fetched it (the local one when that is ahead), and whether the tip holds it; feature_update brings it in. */
+  /** The base branch's commit as tmb last fetched it (the local one when that is ahead), and whether the tip holds it; a merge of the base branch brings it in. */
   base: string | null;
   holdsBase: boolean;
   /** Each closed task's commits on the branch, in the order they landed. */
@@ -109,35 +109,11 @@ export type ReviewRecordResult = {
   mark: MarkResult;
   /** Why the review worktree could not be removed once the verdict was recorded; absent when it was. */
   cleanupProblem?: string;
+  /** The local merge the Human makes, once a pass approved the branch of a repo with no remote. */
+  localMerge: LocalMerge | null;
 };
 /** A waiver as feature_waive records it, with what became of its mark on GitHub. */
-export type WaiveResult = Waiver & { mark: MarkResult };
-export type FeaturePrResult = {
-  feature: string;
-  /** The pull request's address; null in a repo with no remote, where none opens. */
-  url: string | null;
-  /** Set in a repo with no remote: the branch is ready, and the Human merges it locally with these commands, in `dir`. */
-  localMerge: LocalMerge | null;
-  base: string;
-  tip: string;
-  coveredBy: "review" | "waiver";
-  push: string;
-  /** Whether the base branch's protection requires the mark; null when not known or origin is no GitHub repository. */
-  markRequired: boolean | null;
-  /** What the pull request lacks of what the repo requires; left out when nothing. */
-  lacks?: string[];
-};
-/** A feature branch's pull request as feature_merge squash-merged it (trustmybot/tmb#570). */
-export type FeatureMergeResult = {
-  feature: string;
-  url: string;
-  base: string;
-  /** The head commit merged, which a pass or a waiver covered. */
-  head: string;
-  coveredBy: "review" | "waiver";
-  /** The feature branch's state in the record after the merge: merged. */
-  state: string;
-};
+export type WaiveResult = Waiver & { mark: MarkResult; next: string; localMerge: LocalMerge | null };
 
 function findingsOf(review: Review): Finding[] {
   return review.findings.filter((item): item is Finding => typeof item === "object" && item !== null && typeof (item as Finding).text === "string");
@@ -198,28 +174,5 @@ export const featureWaiveSchema: InputSchema = {
     reason: { type: "string", description: "Why the review is waived.", pattern: NOT_BLANK },
   },
   required: ["feature", "reason"],
-  additionalProperties: false,
-};
-
-// --- feature_pr ---------------------------------------------------------------------------
-
-export const featurePrSchema: InputSchema = {
-  type: "object",
-  properties: {
-    feature: FEATURE_FIELD,
-    title: { type: "string", description: "Its title.", pattern: NOT_BLANK },
-    body: { type: "string", description: "The pull request's description; tmb adds how the review went." },
-    needed_by: { type: "string", description: "The branch that needs this code now, while a task on the feature branch is not done yet.", pattern: NOT_BLANK },
-  },
-  required: ["feature", "title"],
-  additionalProperties: false,
-};
-
-// --- feature_merge ------------------------------------------------------------------------
-
-export const featureMergeSchema: InputSchema = {
-  type: "object",
-  properties: { feature: FEATURE_FIELD },
-  required: ["feature"],
   additionalProperties: false,
 };

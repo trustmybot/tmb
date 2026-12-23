@@ -1,7 +1,7 @@
 // The record commands: the Human's way into the record. Each one parses its call into one
 // operation, the same an agent's tool call runs, and runs it as the Human.
 import { type Actor, type CodeGraphToolName, HandlerError, type OperationName, openProjectStore, projectElsewhereLine, projectRootOf, runningName, runTool, type Store } from "../../engine/index.ts";
-import { remoteIssueWriter } from "../../syncer/index.ts";
+import { remoteIssueReader, remoteIssueWriter } from "../../syncer/index.ts";
 import { HUMAN, type Output, ParsedCommand } from "../program/index.ts";
 
 /** A parsed record call: the operation, or the code-graph tool tmb serves, its input, and how its result is printed. */
@@ -38,7 +38,7 @@ export abstract class RecordCommand extends ParsedCommand<RecordRequest> {
     }
     try {
       const input = this.inputIn(opened.store, projectDir, cwd, request.input);
-      const result = await runTool(request.operation, opened.store, HUMAN, input, { projectDir, remoteIssues: remoteIssueWriter(projectDir) });
+      const result = await runTool(request.operation, opened.store, HUMAN, input, { projectDir, remoteIssues: remoteIssueWriter(projectDir), readRemoteIssue: remoteIssueReader() });
       output.out(request.json ? JSON.stringify(result, null, 2) : request.format(result as never));
       this.afterRun(opened.store, projectDir, request, result);
       return 0;

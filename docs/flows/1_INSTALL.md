@@ -183,7 +183,7 @@ Every tmb call there runs the installed build from the moment it is installed: H
 - **Example 1.** A worker has a task in progress and a live run, and `tmb update` installs a newer build. `tmb --version` in the project shows the update at once. At the worker's next tool call its tool server moves to the new build and says so.
 - **Example 2.** `tmb update` names each session still on an old build, with its folder, title and start time; several in one folder are counted in one line. The reason is that it moves at its next tool call, or the reason the session recorded: a call of its own is still running, or a move failed. `tmb doctor` shows the same reason; the reason clears once the session moves.
 - **Example 3.** The Human quits every session and starts one again. A task is still in progress and its worker run has no end. The new session's tool server starts on the installed build, as does every call. tmb leaves the task and its run as they are.
-- **Example 4.** A session's tool call runs git, as `task_close` and `feature_pr` do when they push. git's pre-push hook calls the installed build.
+- **Example 4.** A session's tool call runs git, as `task_close` does when it pushes. git's pre-push hook calls the installed build.
 - **Edge case 1.** The move fails. The session keeps its build and gives the host’s instructions for reconnecting the tool server.
 - **Edge case 2.** Several sessions run in one project. Each moves at its own next tool call.
 - **Edge case 3.** The installed build cannot be started or does not answer its opening exchange. The old engine keeps serving and the session is told how to restart the tool server.

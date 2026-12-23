@@ -172,7 +172,7 @@ export const settingsSetSchema: InputSchema = {
     },
     pr_merger: {
       type: "string",
-      description: "Only on the Human's word: who merges a feature branch's pull request. human (default): the Human, on GitHub; planner: the planner, with feature_merge.",
+      description: "Only on the Human's word: who merges a pull request, a feature branch's or a task's. human (default): the Human, on GitHub; planner: the planner, once every check passed, at the reviewed commit. A rule the planner reads.",
       enum: PR_MERGERS,
     },
     tmb_files: {
@@ -183,7 +183,7 @@ export const settingsSetSchema: InputSchema = {
     pr_tests: {
       type: "object",
       description:
-        "Only on the Human's word: {command, report}, the full test suite feature_pr runs on the feature tip and the base, refusing a test that fails only on the tip. command writes a JUnit XML report at report, a path relative to the checkout.",
+        "Only on the Human's word: {command, report}, the full test suite run on the feature tip and the base when a pass or a waiver is recorded, refusing a test that fails only on the tip. command writes a JUnit XML report at report, a path relative to the checkout.",
       additionalProperties: { type: "string", pattern: NOT_BLANK },
     },
     types: {

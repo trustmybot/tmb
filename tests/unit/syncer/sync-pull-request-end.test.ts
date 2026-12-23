@@ -124,7 +124,7 @@ describe("a pull request's end moves its feature branch", () => {
       const current = "https://github.com/trustmybot/tmb/pull/3";
       const id = featureAt(store, "pr_open");
       new Folder(store, ".").fold(prIs("open"));
-      // PR #2 closes and feature list moves the feature closed; a rework task reopens it; feature_pr opens PR #3.
+      // PR #2 closes and feature list moves the feature closed; a rework task reopens it; PR #3 opens.
       store.updateFeature(PLANNER, id, { state: "closed" });
       store.updateFeature(PLANNER, id, { state: "open" });
       store.updateFeature(PLANNER, id, { state: "pr_open", prUrl: current });

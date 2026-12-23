@@ -167,7 +167,7 @@ describe("a group review", () => {
     expect(run1).toMatchObject({ taskId: a1.id, featureId: null });
     expect(run2).toMatchObject({ taskId: a2.id, featureId: null });
 
-    for (const task of [b2, a1, b1, a2]) taskReview(store, REVIEWER, { id: task.id, commit: task.sha, verdict: "pass" }, context());
+    for (const task of [b2, a1, b1, a2]) await taskReview(store, REVIEWER, { id: task.id, commit: task.sha, verdict: "pass" }, context());
     for (const task of [a1, b1]) expect(store.listTaskReviews(task.id).map((review) => review.runId)).toEqual([run1!.id]);
     for (const task of [a2, b2]) expect(store.listTaskReviews(task.id).map((review) => review.runId)).toEqual([run2!.id]);
 
@@ -182,9 +182,9 @@ describe("a group review", () => {
     const [run] = store.openRuns("reviewer");
     expect(run).toMatchObject({ taskId: a.id });
 
-    taskReview(store, REVIEWER, { id: a.id, commit: a.sha, verdict: "fail", blocking: ["broken"] }, context());
+    await taskReview(store, REVIEWER, { id: a.id, commit: a.sha, verdict: "fail", blocking: ["broken"] }, context());
     expect(store.getTask(a.id)!.state).toBe("in_progress");
-    taskReview(store, REVIEWER, { id: b.id, commit: b.sha, verdict: "pass" }, context());
+    await taskReview(store, REVIEWER, { id: b.id, commit: b.sha, verdict: "pass" }, context());
     expect(store.listTaskReviews(b.id).map((review) => review.runId)).toEqual([run!.id]);
   });
 
@@ -203,13 +203,13 @@ describe("a group review", () => {
       reviewerStart(`review_task=${a.id}\nreview_task=${b.id}\nreview_task=${c.id}`);
     }
     const [run] = store.openRuns("reviewer");
-    taskReview(store, reviewer, { id: a.id, commit: a.sha, verdict: "pass" }, context());
-    taskReview(store, reviewer, { id: b.id, commit: b.sha, verdict: "fail", blocking: ["broken"] }, context());
+    await taskReview(store, reviewer, { id: a.id, commit: a.sha, verdict: "pass" }, context());
+    await taskReview(store, reviewer, { id: b.id, commit: b.sha, verdict: "fail", blocking: ["broken"] }, context());
     const late = await inReview(["x.txt"]);
 
-    taskReview(store, reviewer, { id: c.id, commit: c.sha, verdict: "pass" }, context());
+    await taskReview(store, reviewer, { id: c.id, commit: c.sha, verdict: "pass" }, context());
     expect(store.listTaskReviews(c.id).map((review) => review.runId)).toEqual([run!.id]);
-    expect(() => taskReview(store, reviewer, { id: late.id, commit: late.sha, verdict: "pass" }, context())).toThrow(/no open reviewer run/);
+    await expect(taskReview(store, reviewer, { id: late.id, commit: late.sha, verdict: "pass" }, context())).rejects.toThrow(/no open reviewer run/);
     expect(store.listTaskReviews(late.id)).toEqual([]);
   });
 
@@ -218,8 +218,8 @@ describe("a group review", () => {
     const b = await inReview(["shared.txt"]);
     reviewerStart(`review_task=${a.id}`);
 
-    expect(() => taskReview(store, REVIEWER, { id: b.id, commit: b.sha, verdict: "pass" }, context())).toThrow(/no open reviewer run/);
-    taskReview(store, REVIEWER, { id: a.id, commit: a.sha, verdict: "pass" }, context());
+    await expect(taskReview(store, REVIEWER, { id: b.id, commit: b.sha, verdict: "pass" }, context())).rejects.toThrow(/no open reviewer run/);
+    await taskReview(store, REVIEWER, { id: a.id, commit: a.sha, verdict: "pass" }, context());
     expect(store.listTaskReviews(a.id).map((review) => review.runId)).toEqual([store.openRuns("reviewer")[0]!.id]);
   });
 
@@ -231,8 +231,8 @@ describe("a group review", () => {
 
     for (const task of [a, b]) {
       const verdict = { id: task.id, commit: task.sha, verdict: "pass" };
-      expect(() => taskReview(store, otherHost, verdict, context())).toThrow(/no reviewer run is open|no open reviewer run/);
-      expect(() => taskReview(store, WORKER, verdict, context())).toThrow(/only the reviewer/);
+      await expect(taskReview(store, otherHost, verdict, context())).rejects.toThrow(/no reviewer run is open|no open reviewer run/);
+      await expect(taskReview(store, WORKER, verdict, context())).rejects.toThrow(/only the reviewer/);
       expect(store.listTaskReviews(task.id)).toEqual([]);
     }
   });
@@ -241,7 +241,7 @@ describe("a group review", () => {
     const a = await inReview(["a.txt"]);
     const other = await inReview(["other.txt"]);
     reviewerStart(`review_task=${a.id}`);
-    expect(() => taskReview(store, REVIEWER, { id: other.id, commit: other.sha, verdict: "pass" }, context())).toThrow(/no open reviewer run on this host is assigned to task/);
+    await expect(taskReview(store, REVIEWER, { id: other.id, commit: other.sha, verdict: "pass" }, context())).rejects.toThrow(/no open reviewer run on this host is assigned to task/);
   });
 
   test("one task_review line, even repeated, still names its task", async () => {

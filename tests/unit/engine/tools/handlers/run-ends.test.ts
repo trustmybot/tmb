@@ -197,8 +197,8 @@ describe("a verdict attaches to the run that reviewed it", () => {
     const runTwo = store.appendRun(REVIEWER, { role: "reviewer", featureId: two.featureId });
     const runOne = store.appendRun(REVIEWER, { role: "reviewer", featureId: one.featureId });
 
-    reviewRecord(store, REVIEWER, { feature: "feat/one", commit: one.tip, verdict: "pass" }, context());
-    reviewRecord(store, REVIEWER, { feature: "feat/two", commit: two.tip, verdict: "fail", blocking: ["x.txt:1 wrong"] }, context());
+    await reviewRecord(store, REVIEWER, { feature: "feat/one", commit: one.tip, verdict: "pass" }, context());
+    await reviewRecord(store, REVIEWER, { feature: "feat/two", commit: two.tip, verdict: "fail", blocking: ["x.txt:1 wrong"] }, context());
 
     expect(store.listRunReviews(runOne).map((review) => review.featureId)).toEqual([one.featureId]);
     expect(store.listRunReviews(runTwo).map((review) => review.featureId)).toEqual([two.featureId]);
@@ -209,7 +209,7 @@ describe("a verdict attaches to the run that reviewed it", () => {
     const stale = store.appendRun(REVIEWER, { role: "reviewer" });
     const named = store.appendRun(REVIEWER, { role: "reviewer", featureId: goal.featureId });
 
-    reviewRecord(store, REVIEWER, { feature: "feat/goal", commit: goal.tip, verdict: "pass" }, context());
+    await reviewRecord(store, REVIEWER, { feature: "feat/goal", commit: goal.tip, verdict: "pass" }, context());
 
     expect(store.listRunReviews(named)).toHaveLength(1);
     expect(store.listRunReviews(stale)).toEqual([]);
@@ -222,7 +222,7 @@ describe("a verdict attaches to the run that reviewed it", () => {
     const otherRun = store.appendRun(REVIEWER, { role: "reviewer", featureId: other.featureId });
     const unnamed = store.appendRun(REVIEWER, { role: "reviewer" });
 
-    reviewRecord(store, REVIEWER, { feature: "feat/goal", commit: goal.tip, verdict: "pass" }, context());
+    await reviewRecord(store, REVIEWER, { feature: "feat/goal", commit: goal.tip, verdict: "pass" }, context());
 
     expect(store.listRunReviews(unnamed)).toHaveLength(1);
     expect(store.getRun(unnamed)!.featureId).toBe(goal.featureId);
@@ -233,7 +233,7 @@ describe("a verdict attaches to the run that reviewed it", () => {
     const goal = await featureWithWork("feat/goal");
     const other = await featureWithWork("feat/other");
     store.appendRun(REVIEWER, { role: "reviewer", featureId: other.featureId });
-    const error = refusal(() => reviewRecord(store, REVIEWER, { feature: "feat/goal", commit: goal.tip, verdict: "pass" }, context()));
+    const error = await asyncRefusal(() => reviewRecord(store, REVIEWER, { feature: "feat/goal", commit: goal.tip, verdict: "pass" }, context()));
     expect(error.message).toContain("feature=feat/goal");
     expect(store.listFeatureReviews(goal.featureId)).toEqual([]);
   });
@@ -247,7 +247,7 @@ describe("a verdict attaches to the run that reviewed it", () => {
     const older = store.appendRun(asHost, { role: "reviewer", featureId: other.featureId });
     const named = store.appendRun(asHost, { role: "reviewer", featureId: goal.featureId });
 
-    reviewRecord(store, asHost, { feature: "feat/goal", commit: goal.tip, verdict: "pass" }, context());
+    await reviewRecord(store, asHost, { feature: "feat/goal", commit: goal.tip, verdict: "pass" }, context());
 
     expect(store.getRun(named)).toMatchObject({ outcome: "finished", endedAt: expect.any(String) });
     expect(openRunsOf(store, reviewerHost).map((run) => run.id)).toEqual([older]);
@@ -263,7 +263,7 @@ describe("a verdict attaches to the run that reviewed it", () => {
     expect(decide({ type: "before-agent-start", projectDir: project, host: HOST, role: "reviewer", action: `Review it.\n${line}` }).decision).toBe("allow");
     const [run] = store.openRuns("reviewer");
     expect(run).toMatchObject({ taskId: started.id });
-    taskReview(store, REVIEWER, { id: started.id, commit: sha, verdict: "pass" }, context());
+    await taskReview(store, REVIEWER, { id: started.id, commit: sha, verdict: "pass" }, context());
     expect(store.listRunReviews(run!.id)).toHaveLength(1);
   });
 
@@ -275,7 +275,7 @@ describe("a verdict attaches to the run that reviewed it", () => {
     const other = startTask(["b.txt"]);
     store.appendRun(REVIEWER, { role: "reviewer", taskId: other.id });
 
-    const error = refusal(() => taskReview(store, REVIEWER, { id: started.id, commit: sha, verdict: "pass" }, context()));
+    const error = await asyncRefusal(() => taskReview(store, REVIEWER, { id: started.id, commit: sha, verdict: "pass" }, context()));
     expect(error.message).toContain(`review_task=${started.id}`);
     expect(error.message).not.toContain("task_id=");
   });
@@ -288,7 +288,7 @@ describe("a verdict attaches to the run that reviewed it", () => {
     const stale = store.appendRun(REVIEWER, { role: "reviewer" });
     const named = store.appendRun(REVIEWER, { role: "reviewer", taskId: started.id });
 
-    taskReview(store, REVIEWER, { id: started.id, commit: sha, verdict: "pass" }, context());
+    await taskReview(store, REVIEWER, { id: started.id, commit: sha, verdict: "pass" }, context());
 
     expect(store.listRunReviews(named)).toHaveLength(1);
     expect(store.listRunReviews(stale)).toEqual([]);

@@ -1,11 +1,11 @@
 // feature_start on a feature branch whose pull request merged or closed reopens the same record row
-// for a new round on the same branch, taking the base branch in as feature_update does; a dropped
+// for a new round on the same branch, taking the base branch in ; a dropped
 // branch, one still open and a name only git holds are refused. The previous round's pull request
 // does not move the reopened branch again. Runs against real git repositories in a temporary folder.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { FeatureReviewService, featureDrop, featureStart, featureWaive, reviewRecord, taskClose, type PullRequests } from "../../../../../src/engine/tools/handlers/index.ts";
+import { featureDrop, featureStart, featureWaive, reviewRecord, taskClose } from "../../../../../src/engine/tools/handlers/index.ts";
 import { refreshLocalMerges, settleFeatureByPullRequest } from "../../../../../src/engine/tools/handlers/pull-request-state.ts";
 import { type Actor, featurePrerequisites, issueWorkDone } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
@@ -56,9 +56,9 @@ async function foldedRound(how: "merged" | "closed"): Promise<string> {
 }
 
 /** review_feature's pass at `commit`, from a reviewer run this host started. */
-function passFeature(commit: string) {
+async function passFeature(commit: string) {
   store.appendRun(REVIEWER, { role: "reviewer" });
-  return reviewRecord(store, REVIEWER, { feature: FEATURE, commit, verdict: "pass" }, context());
+  return await reviewRecord(store, REVIEWER, { feature: FEATURE, commit, verdict: "pass" }, context());
 }
 
 /** The detail of the feature's newest event. */
@@ -212,7 +212,7 @@ describe("review_feature at the reopened tip", () => {
     expect(reopenedTip).not.toBe(oldTip);
     expect(newestEvent(id)).toMatchObject({ data: { how: "merged", from: oldTip, to: reopenedTip } });
 
-    expect(passFeature(reopenedTip).covered).toBe(true);
+    expect((await passFeature(reopenedTip)).covered).toBe(true);
     expect(store.listFeatureReviews(id).at(-1)!.commitSha).toBe(reopenedTip);
   });
 
@@ -223,7 +223,7 @@ describe("review_feature at the reopened tip", () => {
     expect(tip()).toBe(base);
     expect(newestEvent(id)).toMatchObject({ data: { how: "fast_forward", to: base } });
 
-    expect(passFeature(base).covered).toBe(true);
+    expect((await passFeature(base)).covered).toBe(true);
     expect(store.listFeatureReviews(id).at(-1)!.commitSha).toBe(base);
   });
 });
@@ -273,7 +273,7 @@ describe("after a reopen, the previous round's end", () => {
   test("the old pull request's merge or close, folded late, does not move the feature back", () => {
     const id = endedRound("merged");
     featureStart(store, PLANNER, { name: FEATURE }, context());
-    // The record still links the old pull request until feature_pr opens the new one.
+    // The record still links the old pull request until the new one is linked.
     expect(store.getFeature(id)!.prUrl).toBe(OLD_PR);
     const events = store.history(id).length;
     expect(settleFeatureByPullRequest(store, SYNCER, id, OLD_PR, "merged")).toBeNull();
@@ -285,6 +285,7 @@ describe("after a reopen, the previous round's end", () => {
   test("the base holding the previous round's tip does not count as a local merge of the new round", () => {
     const id = endedRound("merged");
     featureStart(store, PLANNER, { name: FEATURE }, context());
+    store.recordWaiver(HUMAN, { featureId: id, commitSha: tip(), reason: "r" });
     store.updateFeature(PLANNER, id, { state: "approved" });
     refreshLocalMerges(store, PLANNER, project);
     expect(store.getFeature(id)!.state).toBe("approved");
@@ -295,39 +296,19 @@ describe("after a reopen, the previous round's end", () => {
     expect(store.getFeature(id)!.state).toBe("merged");
   });
 
-  test("feature_pr opens a new pull request, the old review at the old tip covers nothing new, and only the new pull request moves it", async () => {
-    const origin = path.join(scratch, "origin.git");
-    git(scratch, "init", "-q", "--bare", origin);
-    git(project, "remote", "add", "origin", origin);
-    git(project, "push", "-q", "origin", "main");
-    const urls = [OLD_PR, NEW_PR];
-    const calls: (readonly string[])[] = [];
-    const pullRequests: PullRequests = { open: (_dir, args) => (calls.push(args), { ok: true, url: urls[calls.length - 1]! }), existing: () => null };
-    const service = new FeatureReviewService(store, PLANNER, context(), pullRequests);
-
+  test("the old review at the old tip covers nothing new, and only the new pull request moves it", async () => {
     const id = featureStart(store, PLANNER, { name: FEATURE }, context()).id;
-    // The first round's work is a task folded in: feature_pr takes only a tip tmb made.
     const started = startTask(["src/round1.ts"], { feature: FEATURE });
     commitFile(started.worktree, "src/round1.ts");
     await taskClose(store, WORKER, { id: started.id }, context());
     const oldTip = tip();
-    store.appendReview(PLANNER, { featureId: id, commitSha: oldTip, verdict: "pass" });
-    expect((await service.pr({ feature: FEATURE, title: "Round one" })).url).toBe(OLD_PR);
+    store.updateFeature(PLANNER, id, { state: "pr_open", prUrl: OLD_PR, prHeadCommit: oldTip });
     git(project, "merge", "-q", "--no-ff", "-m", "merge the first round", FEATURE);
-    git(project, "push", "-q", "origin", "main");
     expect(settleFeatureByPullRequest(store, SYNCER, id, OLD_PR, "merged")).toBe("merged");
 
     featureStart(store, PLANNER, { name: FEATURE }, context());
     expect(tip()).not.toBe(oldTip);
-    const refused = await asyncRefusal(() => service.pr({ feature: FEATURE, title: "Round two" }));
-    expect(refused.message).toContain(`its newest review was at ${oldTip}, and the branch has moved since`);
-    expect(calls).toHaveLength(1);
-
-    featureWaive(store, HUMAN, { feature: FEATURE, reason: "the second round is a test" }, context());
-    const opened = await service.pr({ feature: FEATURE, title: "Round two" });
-    expect(opened.url).toBe(NEW_PR);
-    expect(calls).toHaveLength(2);
-    expect(store.getFeature(id)).toMatchObject({ state: "pr_open", prUrl: NEW_PR });
+    store.updateFeature(PLANNER, id, { state: "pr_open", prUrl: NEW_PR, prHeadCommit: tip() });
     expect(settleFeatureByPullRequest(store, SYNCER, id, OLD_PR, "merged")).toBeNull();
     expect(settleFeatureByPullRequest(store, SYNCER, id, NEW_PR, "merged")).toBe("merged");
   });
@@ -396,50 +377,11 @@ describe("feature_start reopens a squash-merged feature branch", () => {
     expect(error.message).toContain("conflicts in:\nsrc/round1.ts\n");
   });
 
-  test("review_feature records a verdict at the moved tip, and feature_pr pushes it over the old round on origin", async () => {
-    const origin = path.join(scratch, "origin.git");
-    git(scratch, "init", "-q", "--bare", origin);
-    git(project, "remote", "add", "origin", origin);
-    git(project, "push", "-q", "origin", "main");
-    const calls: (readonly string[])[] = [];
-    const pullRequests: PullRequests = { open: (_dir, args) => (calls.push(args), { ok: true, url: NEW_PR }), existing: () => null };
-    const service = new FeatureReviewService(store, PLANNER, context(), pullRequests);
-
-    const { id, head, base } = squashedRound();
-    git(project, "push", "-q", "origin", "main", FEATURE);
-    expect(git(origin, "rev-parse", FEATURE)).toBe(head);
-
+  test("a verdict is recorded at the moved tip", async () => {
+    const { id, base } = squashedRound();
     featureStart(store, PLANNER, { name: FEATURE }, context());
     expect(tip()).toBe(base);
-    expect(passFeature(base).covered).toBe(true);
+    expect((await passFeature(base)).covered).toBe(true);
     expect(store.listFeatureReviews(id).at(-1)!.commitSha).toBe(base);
-
-    const opened = await service.pr({ feature: FEATURE, title: "Round two" });
-    expect(opened).toMatchObject({ url: NEW_PR, tip: base });
-    expect(git(origin, "rev-parse", FEATURE)).toBe(base);
-  });
-
-  test("feature_pr after the move does not overwrite a branch someone else moved on origin", async () => {
-    const origin = path.join(scratch, "origin.git");
-    git(scratch, "init", "-q", "--bare", origin);
-    git(project, "remote", "add", "origin", origin);
-    git(project, "push", "-q", "origin", "main");
-    const pullRequests: PullRequests = { open: () => ({ ok: true, url: NEW_PR }), existing: () => null };
-    const service = new FeatureReviewService(store, PLANNER, context(), pullRequests);
-
-    const { base } = squashedRound();
-    // feature_start cuts from origin's base, so the squash and the base commit reach origin first.
-    git(project, "push", "-q", "origin", "main");
-    // Someone else's commit on origin's copy of the branch, after the merged head.
-    const other = commitOn(FEATURE, "src/theirs.ts");
-    git(project, "push", "-q", "origin", FEATURE);
-    git(project, "update-ref", `refs/heads/${FEATURE}`, git(project, "rev-parse", `${other}^`));
-
-    featureStart(store, PLANNER, { name: FEATURE }, context());
-    expect(tip()).toBe(base);
-    passFeature(base);
-    const error = await asyncRefusal(() => service.pr({ feature: FEATURE, title: "Round two" }));
-    expect(error.message).toContain("the push did not happen");
-    expect(git(origin, "rev-parse", FEATURE)).toBe(other);
   });
 });

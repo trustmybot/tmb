@@ -39,9 +39,8 @@ export class FreezeCommand extends ParsedCommand<string> {
 
   usage(): string {
     return `  tmb freeze --reason <text>
-                            Freeze all work in the project: starting a task, closing one and
-                            opening a pull request are refused until tmb unfreeze (the Human
-                            only, on a terminal)`;
+                            Freeze all work in the project: starting a task and closing one
+                            are refused until tmb unfreeze (the Human only, on a terminal)`;
   }
 
   protected parse(args: readonly string[]): string {
@@ -61,7 +60,7 @@ export class FreezeCommand extends ParsedCommand<string> {
       }
       const id = store.recordFreeze(HUMAN, { reason });
       this.runtime.out(
-        `Froze the project (${id}): starting a task, closing one and opening a pull request are refused until you lift the freeze with \`${runningName()} unfreeze\`.`,
+        `Froze the project (${id}): starting a task and closing one are refused until you lift the freeze with \`${runningName()} unfreeze\`.`,
       );
       return 0;
     });

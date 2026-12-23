@@ -1,11 +1,11 @@
-// The freeze at the tools (trustmybot/tmb#64): feature_pr is refused while the project is frozen,
-// and everything but starting, closing and opening a pull request still works. task_start and
-// task_close are in tasks-start and tasks-close, task_pr in truest.
+// The freeze at the tools (trustmybot/tmb#64): everything but starting and closing a task still
+// works, though a pass or a waiver approves nothing. task_start and task_close are in tasks-start and
+// tasks-close, the truest approval in truest.
 // Runs against a real git repository.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { OPERATIONS, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { git } from "../../../../lib/git.ts";
-import { HUMAN, PLANNER, REVIEWER, WORKER, FEATURE, project, store, issueId, useTaskProject, context, spec, refusal, asyncRefusal, commitWork } from "./tasks-fixtures.ts";
+import { HUMAN, PLANNER, REVIEWER, WORKER, FEATURE, project, store, issueId, useTaskProject, context, spec, refusal, commitWork } from "./tasks-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -25,27 +25,7 @@ function freeze(): string {
 }
 
 describe("the freeze at the tools", () => {
-  test("feature_pr refuses naming who froze the project, when, why and unfreeze, changing nothing; after unfreeze it goes through", async () => {
-    const tip = await featureWithWork();
-    OPERATIONS.feature_waive.run(store, HUMAN, { feature: FEATURE, reason: "small" }, context());
-    const freezeId = freeze();
-    const at = store.activeFreeze()!.createdAt;
-    const before = store.findFeature(FEATURE)!.state;
-
-    const error = await asyncRefusal(async () => OPERATIONS.feature_pr.run(store, PLANNER, { feature: FEATURE, title: "The goal" }, context()));
-    expect(error.code).toBe("refused");
-    expect(error.message).toContain("feature_pr is refused and nothing was done");
-    expect(error.message).toContain(`the Human froze it at ${at} (${freezeId}), because: the release is out`);
-    expect(error.message).toContain("`tmb unfreeze`");
-    expect(store.findFeature(FEATURE)!.state).toBe(before);
-    expect(git(project, "rev-parse", FEATURE)).toBe(tip);
-
-    store.liftFreeze(HUMAN, freezeId, new Date().toISOString());
-    await OPERATIONS.feature_pr.run(store, PLANNER, { feature: FEATURE, title: "The goal" }, context());
-    expect(store.findFeature(FEATURE)!.state).toBe("approved");
-  });
-
-  test("while frozen, issue tools, notes, review verdicts, waivers, drops, feature_start and feature_update still work", async () => {
+  test("while frozen, issue tools, notes, review verdicts, waivers, drops, and feature_start still work", async () => {
     const tip = await featureWithWork();
     const toDrop = taskStart(store, PLANNER, spec({ files: ["src/b"] }), context());
     freeze();
@@ -65,9 +45,10 @@ describe("the freeze at the tools", () => {
     await OPERATIONS.feature_review.run(store, REVIEWER, { feature: FEATURE, commit: tip, verdict: "pass" }, context());
     store.endRun(REVIEWER, run);
     await OPERATIONS.feature_waive.run(store, HUMAN, { feature: FEATURE, reason: "small" }, context());
+    // With no remote a pass or a waiver approves the branch, but not while frozen.
+    expect(store.findFeature(FEATURE)!.state).toBe("open");
 
     await OPERATIONS.feature_start.run(store, PLANNER, { name: "feat/other" }, context());
     expect(store.findFeature("feat/other")).toBeTruthy();
-    await OPERATIONS.feature_update.run(store, PLANNER, { feature: FEATURE }, context());
   });
 });

@@ -43,7 +43,7 @@ describe("session start", () => {
       at = store.activeFreeze()!.createdAt;
     });
     expect(lines[0]).toBe(
-      `The project is frozen: the Human froze it at ${at}, because: the release is out. Starting a task, closing one and opening a pull request are refused until the Human lifts the freeze with \`tmb unfreeze\`.`,
+      `The project is frozen: the Human froze it at ${at}, because: the release is out. Starting a task and closing one are refused until the Human lifts the freeze with \`tmb unfreeze\`.`,
     );
     // The line comes before the open work, and the rest of the state is as it was.
     expect(text.indexOf(lines[0]!)).toBeLessThan(text.indexOf(OPEN_WORK_HEADING));

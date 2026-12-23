@@ -109,7 +109,7 @@ describe("truest tasks in review at session start (trustmybot/tmb#71)", () => {
     const second = store.appendTask(HUMAN, { issueId, title: "second in review", state: "in_review" });
 
     const told = openWork(store, OPEN_WORK_MAX);
-    expect(told).toContain(`${HEADING} (task_brief shows whether a review covers each; task_pr opens a covered task's pull request, or updates the one already open):`);
+    expect(told).toContain(`${HEADING} (task_brief shows whether a review covers each; for a covered task, you push its branch and open its pull request into the base branch):`);
     expect(reviewLines(told)).toEqual([`- ${first} first in review (issue ${issueId}, at ${"a".repeat(12)})`, `- ${second} second in review (issue ${issueId}, at no commit)`]);
   });
 
@@ -234,7 +234,7 @@ describe("open feature branches at session start (IP-3, IP-7, IP-8)", () => {
       store.appendReview(HUMAN, { featureId, commitSha: sha(1), verdict: "pass" });
     }
     const told = openWork(store, OPEN_WORK_MAX, memoisedTipOf(store, () => sha(1), (feature) => (feature.name === "feat/moved" ? false : null)));
-    expect(featureLine("feat/moved", told)).toContain(`tip ${sha(1).slice(0, 12)} passed review, base moved since the review: run feature_update;`);
+    expect(featureLine("feat/moved", told)).toContain(`tip ${sha(1).slice(0, 12)} passed review, base moved since the review: merge it into the branch;`);
     expect(featureLine("feat/unread-base", told)).toContain(`tip ${sha(1).slice(0, 12)} passed review, its base could not be read;`);
   });
 

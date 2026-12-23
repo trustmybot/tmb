@@ -6,14 +6,14 @@ import { type Git, gitFailure, SYSTEM_GIT } from "../../platform/index.ts";
 import { requireNotFrozen } from "../../gates/index.ts";
 import { newId } from "../../platform/index.ts";
 import { graphFault, type Repo, resolveRepo, repoOfRow, workingRepos } from "../../workspace/index.ts";
-import { noBranchingStrategy, presetOf, readSettings, type ReviewMode, reviewModeOf, type Settings, sharedFoldersOf } from "../../workspace/index.ts";
+import { issueRemoteOf, noBranchingStrategy, presetOf, readSettings, type ReviewMode, reviewModeOf, type Settings, sharedFoldersOf } from "../../workspace/index.ts";
 import { SharedFolders, type StaleFolders, staleFoldersLine } from "../../workspace/index.ts";
 import { type Actor, type Feature, OPEN as ISSUE_OPEN, type Role, type Store, type Task, clip } from "../../record/index.ts";
 import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, FAILED, type FailureCause, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, type OperationContext, PR_OPEN, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
 import { endTaskRuns, FINISHED, STOPPED } from "../../team/index.ts";
 import { HandlerError } from "../errors.ts";
 import { graphDbPath, mainAreasOfPaths, openGraphDb, TESTS_AREA } from "../../graph/index.ts";
-import { featureForTask, featureTip, noBaseBranch } from "./feature-branches.ts";
+import { featureForTask, featureTip, fetchedBase, noBaseBranch } from "./feature-branches.ts";
 import { backupPush, isAncestor, moveFeature, rebaseOnto } from "./fold.ts";
 import { branchHoldsWork, checkoutLeftAlone, removeTaskCheckout } from "./fold-checkout-cleanup.ts";
 import { validateInput } from "../input.ts";
@@ -23,7 +23,6 @@ import { refreshLocalMerges } from "./pull-request-state.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { moveIssues } from "./issue-status.ts";
 import { truestClose } from "./truest.ts";
-import { truestBase } from "./truest-base.ts";
 import { changedFilesOf, reviewGroupsOf, reviewQueueTasks } from "./review-queue.ts";
 import { briefOf, featureName, normalizeSpecPath, pathsOverlap, requireTask, type SharedFile, shortTaskId, specOf, taskDir, type TaskBrief, type TaskSpec, taskWorktreePath, withSpawnNames, worktreeReady } from "./task-brief.ts";
 import { type CheckRunOutcome, checkCommit, closeChecks, closeFindings, type CloseFindings, closeResult, committedHead, recordFindings, requireHeadAt, type TaskCloseResult, undoRebaseAndRethrow } from "./task-close.ts";
@@ -94,6 +93,16 @@ type NewTaskRequest = TaskStartRequest & { issue_id: string; kind: TaskKind; int
 
 function isNewTaskRequest(request: TaskStartRequest): request is NewTaskRequest {
   return NEW_TASK_FIELDS.every((field) => request[field] !== undefined);
+}
+
+/**
+ * The issue a task_start call would start a task on, once its input passes the start's own checks;
+ * null for a reopen or a call that is refused for its input.
+ */
+export function startedIssueOf(store: Store, input: unknown): string | null {
+  const request = validateInput<TaskStartRequest>("task_start", taskStartSchema, input);
+  requireNotFrozen(store, "task_start");
+  return request.reopen === undefined && request.note === undefined && isNewTaskRequest(request) ? request.issue_id : null;
 }
 
 /** Refuses a reopen of a task that is not in review, failed or open, naming its state. */
@@ -174,7 +183,7 @@ export class TaskService {
     const id = newId();
     const branch = `${TASK_BRANCH_PREFIX}${shortTaskId(id)}`;
     const worktree = taskWorktreePath(projectDir, id);
-    const baseCommit = feature === null ? truestBase(dir, baseBranch, `task ${id}`) : featureTip(dir, feature);
+    const baseCommit = feature === null ? fetchedBase(dir, issueRemoteOf(settings, repo.name), baseBranch, `task ${id}`) : featureTip(dir, feature);
     this.addWorktree(dir, branch, worktree, baseCommit);
     // The worktree is handed over ready: the repo's dependency folders are linked from its main folder.
     const { missing: notLinked, stale } = new SharedFolders(this.git).link(dir, worktree, sharedFoldersOf(settings, repo.name));
@@ -425,7 +434,7 @@ export class TaskService {
       store.transaction(() => {
         if (requireTask(store, id).state !== IN_PROGRESS) throw new HandlerError("refused", `task ${id} was closed while its checks ran`);
         requireHeadAt(worktree, folded);
-        store.updateTask(actor, id, { state: DONE, move: { cause: "folded", causeRef: runs.at(-1)!.id }, commitSha: folded, reviewMode });
+        store.updateTask(actor, id, { state: DONE, move: { cause: "folded", causeRef: runs.at(-1)!.id }, commitSha: folded, foldedFrom: from, reviewMode });
         endTaskRuns(store, actor, id, FINISHED);
         // Last, so a refused move rolls the close back; undone below if the close cannot be written.
         moved.undo = moveFeature(dir, feature.name, from, folded, `tmb: fold task ${id} into ${feature.name}`);

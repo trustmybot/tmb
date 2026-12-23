@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { featureList, FeatureReviewService } from "../../../../../src/engine/tools/handlers/index.ts";
+import { featureList } from "../../../../../src/engine/tools/handlers/index.ts";
 import { handleEvent, openProjectStore, PLUGIN_IMPORT, PULL_REQUESTS_ENDED_HEADING } from "../../../../../src/engine/index.ts";
 import { CLOSED_UNMERGED, MERGED, refreshLocalMerges, refreshPullRequestStates } from "../../../../../src/engine/tools/handlers/pull-request-state.ts";
 import { featureStateAfterPullRequest, settleFeatureByPullRequest, settleTaskByPullRequest } from "../../../../../src/engine/index.ts";
@@ -161,7 +161,7 @@ describe("no reader asks GitHub for a pull request's state (trustmybot/tmb#458)"
     expect(context).toContain(PULL_REQUESTS_ENDED_HEADING);
     expect(context).toContain("feat/b");
     // A closed pull request says what the planner can do next (trustmybot/tmb#152).
-    expect(context).toContain("Start a task on it to rework it, or open a new pull request with feature_pr");
+    expect(context).toContain("Start a task on it to rework it, or open a new pull request once a pass or a waiver covers its tip");
     expect(store.getFeature(id)!.state).toBe(CLOSED_UNMERGED);
   });
 });
@@ -776,19 +776,15 @@ describe("on a fork, only the base branch of the pull request's target delivers 
     git(project, "branch", "-q", "-D", "merging");
   }
 
-  test("work merged only into the fork's own base stays open, and feature_pr still opens its pull request", async () => {
+  test("work merged only into the fork's own base stays open", async () => {
     const { id, issueId, task } = reviewedWork();
     mergeBothInto("origin");
     expect(refreshPullRequestStates(store, PLANNER, project)).toEqual([]);
     expect(store.getFeature(id)!.state).toBe("open");
     expect(store.getTask(task)!.state).toBe("in_review");
     expect(store.getIssue(issueId)!.state).toBe("open");
-    // A fast-forward of the fork's base, so the branch still holds it and feature_pr has no other reason to refuse.
     git(project, "push", "-q", "--force", "origin", "feat/x:main");
     expect(refreshPullRequestStates(store, PLANNER, project)).toEqual([]);
-    const url = "https://github.com/octo/shop/pull/1";
-    const service = new FeatureReviewService(store, PLANNER, { projectDir: project } as never, { open: () => ({ ok: true, url }), existing: () => null });
-    expect(await service.pr({ feature: "feat/x", title: "T" })).toMatchObject({ url });
   });
 
   test("work the fetched upstream base holds is merged", () => {

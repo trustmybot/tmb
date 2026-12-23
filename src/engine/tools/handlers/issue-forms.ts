@@ -75,7 +75,7 @@ export function issueFormAtBase(store: Store, projectDir: string, file: string, 
 function formsAtBase(store: Store, projectDir: string, repo: string | undefined): { repo: string; dir: string; baseBranch: string; commit: string; files: string[] } {
   const target = resolveRepo(store, projectDir, repo);
   if (target.baseBranch === null) throw new HandlerError("refused", noBaseBranch(target.name));
-  const commit = knownBase(target.dir, target.baseBranch, "the issue forms");
+  const commit = knownBase(target.dir, null, target.baseBranch, "the issue forms");
   const listed = runGit(target.dir, ["ls-tree", "-z", "--name-only", commit, "--", `${ISSUE_FORM_DIR}/`]);
   if (!listed.ok) throw new HandlerError("refused", `cannot list ${ISSUE_FORM_DIR} on the base branch ${target.baseBranch} at ${commit}: ${gitFailure(listed)}`);
   const files = listed.stdout

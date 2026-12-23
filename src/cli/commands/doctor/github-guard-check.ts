@@ -46,7 +46,7 @@ function guardFindings(label: string, repo: GithubRepo, base: string, guards: Gi
     );
   }
   if (missing.length > 0) return missing;
-  return [finding(GITHUB_GUARD_CHECK, { status: "ok", summary: `${label}: ${base} on ${repo.owner}/${repo.name} requires a pull request through tmb and ${MARK_CONTEXT}, and takes no direct push` })];
+  return [finding(GITHUB_GUARD_CHECK, { status: "ok", summary: `${label}: ${base} on ${repo.owner}/${repo.name} requires a pull request and ${MARK_CONTEXT}, and takes no direct push` })];
 }
 
 const couldNot = (label: string, why: string) => finding(GITHUB_GUARD_CHECK, { status: "ok", summary: `${label}: could not check GitHub's guards: ${why}; the check only reports and blocks nothing` });
