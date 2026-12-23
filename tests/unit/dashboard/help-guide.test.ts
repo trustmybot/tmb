@@ -39,7 +39,7 @@ const PAGES: Record<string, { source: string[]; composed?: string[] }> = {
   tasks: { source: ["views/tasks/TasksView.tsx", "shared/amounts.tsx", ...LIST] },
   task: { source: ["views/tasks/TaskPage.tsx", "views/tasks/TaskSidebar.tsx", "views/tasks/TimelineSection.tsx", "views/tasks/sections.tsx"] },
   runs: { source: ["views/runs", ...LIST], composed: [MODEL_BUTTON, ...valueNames(RUN_FILTERS.find((f: { key: string }) => f.key === "kind"))] },
-  insights: { source: ["views/insights", "ui/charts/ChartCard.tsx", "shared/filters"], composed: [MODEL_BUTTON] },
+  insights: { source: ["views/insights", "ui/RangeCalendar.tsx", "ui/charts/ChartCard.tsx", "shared/filters"], composed: [MODEL_BUTTON] },
   code: { source: ["views/code", "ui/ExpandingSearch.tsx"] },
 };
 

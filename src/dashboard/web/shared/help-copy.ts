@@ -370,13 +370,22 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
       },
       {
         name: 'Choose the days',
-        steps: ['Press the period button, the first one above the charts. It shows the days in use.', 'Pick the days you want. The charts change with them.'],
+        steps: [
+          'Press the period button, the first one above the charts. It shows the days in use and opens a calendar.',
+          'Press a fixed range, such as [Last week] or [Last month].',
+          'Or pick your own days: press the first day, then the last day. Press the first day again to cancel it.',
+          'Press [Save]. The charts keep the old days until you do.',
+        ],
       },
       {
         name: 'Compare two periods',
         steps: [
           'Open [Summary] and press [Compare Periods] under the figures.',
-          'Press the period button to change either period.',
+          'To choose the periods yourself, press the period button. The calendar lists each period with its number and its days.',
+          'If it lists only one, press [Add a period]. Two is the most.',
+          'Press a fixed range, such as [Last month], or a first and a last day. This sets the last period in the list.',
+          'To replace the other one, press the cross at the end of its row. Then press [Add a period] and pick its days.',
+          'Press [Save]. Period 2 is measured against Period 1, the first in the list.',
           'Read [Change] in the table. An arrow and a word say what went up or down. No clear difference means it is too close or too little to tell.',
         ],
       },
