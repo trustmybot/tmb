@@ -73,7 +73,7 @@ A defect you cannot reproduce gets no fix task: ask the reporter for the missing
 #### Step 4: Scope from the code graph
 Load tmb's graph tools first if they are not loaded yet.
 Call MCP tool: `code_graph_scope`
-Parameters: objective, feature (always: the branch the task goes on), anchors (the symbols or files it is about), area or skip_areas such as `["tests"]`
+Parameters: objective, feature (always: the branch the task goes on), anchors (the symbols, files or folders it is about), area or skip_areas such as `["tests"]`
 Wait for: a draft of the files in scope, why each is there, and the tests that cover them.
 
 Fill each gap the draft leaves with one lookup, passing `feature` to read the open feature branch and `task_id` to read an open task's commit:
