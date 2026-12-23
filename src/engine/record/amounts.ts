@@ -1,5 +1,5 @@
 // What a run's or session's tokens cost: its usage priced by the vendors' rows, per model and UTC day.
-import type { ModelUsage, UsagePart } from "./usage.ts";
+import { hasTokens, type ModelUsage, type UsagePart } from "./usage.ts";
 
 /**
  * One row of the published price file (docs/contributing/PRICE_LIST.md); `id` grows in the file's
@@ -120,8 +120,6 @@ function priceCount(count: Count, fitting: readonly PriceRow[]): PricedCount | n
 const total = (amounts: readonly number[]): number => Number([...amounts].sort((a, b) => a - b).reduce((sum, amount) => sum + amount, 0).toFixed(10));
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
-const hasTokens = (usage: ModelUsage): boolean => [usage.inputTokens, usage.outputTokens, usage.cacheReadTokens, usage.cacheWriteTokens].some((tokens) => tokens !== 0);
 
 /** Prices every token one model used on one day, or says why the earliest part without a price has none. */
 function priceDay(parts: readonly UsagePart[], modelRows: readonly PriceRow[]): PricedCount[] | "before_first_price" | "no_price" {

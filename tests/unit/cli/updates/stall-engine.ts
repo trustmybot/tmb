@@ -15,6 +15,8 @@
 // names the protocol version it offers, unless the request names a newer one, and refuses any other
 // request as an unknown method. A tool call that names its protocol version is answered with the
 // engine's name and version in the result's `_meta`, as tmb's engine answers one.
+// As tmb's engine, it refuses `server/discover` and `subscriptions/listen` when their `_meta` lacks the
+// protocol version, the client's info or its capabilities.
 // Offering a protocol version, it also ends a `subscriptions/listen` right after acknowledging it,
 // which shows the host under which id it was opened; with STALL_ENGINE_LISTENS=1, or `listens` as
 // argv[4], it keeps it open until its input closes, as tmb's engine does. With STALL_ENGINE_LINGERS it ends that many
@@ -41,6 +43,8 @@ const serverInfo = { "io.modelcontextprotocol/serverInfo": { name: "tmb", versio
 const described = new Set<string | number>();
 const say = (id: string | number, text: string, rest: { isError?: boolean; _meta?: Record<string, unknown> } = {}) =>
   send({ id, result: { content: [{ type: "text", text }], ...rest, ...(described.has(id) ? { _meta: { ...rest._meta, ...serverInfo } } : {}) } });
+/** What an MCP 2026-07-28 request must say of itself in its `_meta`. */
+const ENVELOPE = ["protocolVersion", "clientInfo", "clientCapabilities"].map((key) => `io.modelcontextprotocol/${key}`);
 const endListen = (id: string | number) => send({ id, result: { resultType: "complete", _meta: { "stand-in": version } } });
 const listening: (string | number)[] = [];
 /** The call waiting for the host's answer to this engine's own request. */
@@ -72,6 +76,8 @@ lines.on("line", (line) => {
     if (asking !== null && message.id === 1) say(asking, `${version} was told ${JSON.stringify(message.result)}`);
   } else if (message.method === "initialize") {
     send({ id: message.id, result: { protocolVersion: message.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "tmb", version } } });
+  } else if (protocol !== undefined && (message.method === "server/discover" || message.method === "subscriptions/listen") && ENVELOPE.some((key) => message.params?._meta?.[key] === undefined)) {
+    send({ id: message.id, error: { code: -32602, message: "Invalid _meta envelope" } });
   } else if (message.method === "server/discover" && protocol !== undefined && !(String(message.params?._meta?.["io.modelcontextprotocol/protocolVersion"]) > protocol)) {
     send({ id: message.id, result: { supportedVersions: [protocol], capabilities: { tools: {} }, _meta: serverInfo } });
   } else if (message.method === "subscriptions/listen" && protocol !== undefined) {

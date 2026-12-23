@@ -1,27 +1,37 @@
 // Reads four vendors' token prices and the ECB's exchange rates into one JSON file, by adding rows only (trustmybot/tmb#840).
 //   bun scripts/price-list/index.ts <file> [--accept <vendor|ecb>]...   update the file (a missing file starts empty)
+//   bun scripts/price-list/index.ts <file> --history-since <YYYY-MM-DD>  only give prices an earlier start, from archived pages
 //   bun scripts/price-list/index.ts --check <file>                      check that the file is whole and in the written form
 // Each source is read on its own: one that cannot be read, or changes implausibly, changes nothing, prints
 // "<source>: <reason>" on stderr and makes the exit code 1, while the others are still written. --accept lets a named
 // source through the plausibility rules only. Nothing from a page is run or put in a command.
 import { existsSync, readFileSync } from "node:fs";
+import { fetchArchived } from "./archive.ts";
 import { dayOf } from "./ecb.ts";
 import { emptyFile, parseFile, problems, readFile, serialize, writeAtomic } from "./file.ts";
+import { HISTORY_VENDORS, historyRows } from "./history.ts";
 import { rowsToAdd } from "./merge.ts";
 import { ecbImplausible, vendorImplausible } from "./plausibility.ts";
 import { SOURCE_NAMES, SOURCE_URL, fetchText, readEcb, readVendor, type Fetch, type SourceName } from "./sources.ts";
 import type { PriceFile } from "./types.ts";
 
-export type Io = { fetchText: Fetch; now: () => Date; out: (line: string) => void; err: (line: string) => void };
-export const realIo: Io = { fetchText, now: () => new Date(), out: (l) => console.log(l), err: (l) => console.error(l) };
+export type Io = { fetchText: Fetch; fetchArchived: Fetch; now: () => Date; out: (line: string) => void; err: (line: string) => void };
+export const realIo: Io = { fetchText, fetchArchived: (url) => fetchArchived(url), now: () => new Date(), out: (l) => console.log(l), err: (l) => console.error(l) };
 
-const USAGE = "usage: bun scripts/price-list/index.ts <file> [--accept <vendor|ecb>]...\n       bun scripts/price-list/index.ts --check <file>";
+const USAGE = "usage: bun scripts/price-list/index.ts <file> [--accept <vendor|ecb>]...\n       bun scripts/price-list/index.ts <file> --history-since <YYYY-MM-DD>\n       bun scripts/price-list/index.ts --check <file>";
 
-export type Args = { file: string; check: boolean; accept: Set<SourceName> };
+export type Args = { file: string; check: boolean; accept: Set<SourceName>; historySince?: string };
+
+/** The round trip refuses a day no calendar has, such as February 30, which Date.parse may roll over. */
+function isDate(text: string): boolean {
+  const at = /^\d{4}-\d{2}-\d{2}$/.test(text) ? Date.parse(`${text}T00:00:00Z`) : NaN;
+  return !Number.isNaN(at) && new Date(at).toISOString().startsWith(text);
+}
 
 export function parseArgs(argv: string[]): Args | string {
   let file: string | null = null;
   let check = false;
+  let historySince: string | undefined;
   const accept = new Set<SourceName>();
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
@@ -34,11 +44,14 @@ export function parseArgs(argv: string[]): Args | string {
       const name = argv[++i] as SourceName | undefined;
       if (!name || !SOURCE_NAMES.includes(name)) return `--accept takes one of ${SOURCE_NAMES.join(", ")}, got ${name ?? "nothing"}\n${USAGE}`;
       accept.add(name);
+    } else if (arg === "--history-since") {
+      historySince = argv[++i];
+      if (!historySince || !isDate(historySince)) return `--history-since takes a date as YYYY-MM-DD, got ${historySince ?? "nothing"}\n${USAGE}`;
     } else if (arg.startsWith("--") || file) return USAGE;
     else file = arg;
   }
-  if (!file || (check && accept.size > 0)) return USAGE;
-  return { file, check, accept };
+  if (!file || [check, accept.size > 0, historySince !== undefined].filter(Boolean).length > 1) return USAGE;
+  return { file, check, accept, ...(historySince !== undefined && { historySince }) };
 }
 
 type Outcome = { name: SourceName; value: Awaited<ReturnType<typeof readVendor>> | Awaited<ReturnType<typeof readEcb>> } | { name: SourceName; error: string };
@@ -87,6 +100,25 @@ function apply(file: PriceFile, outcome: Outcome, accepted: boolean, now: string
   return found.length > 0 ? `the result is not a whole price file, nothing written for it:\n${found.join("\n")}` : next;
 }
 
+/** Adds the earlier rows archived pages give, vendor by vendor so the archive gets one request at a time. */
+async function addHistory(file: PriceFile, since: string, now: string, io: Io): Promise<{ file: PriceFile; failed: boolean }> {
+  let failed = false;
+  for (const vendor of HISTORY_VENDORS) {
+    try {
+      const { rows, stopped } = await historyRows(file.prices, vendor, since, now, io);
+      const next = { ...file, prices: [...file.prices, ...rows] };
+      const found = problems(next);
+      if (found.length > 0) throw new Error(`the result is not a whole price file, nothing written for it:\n${found.join("\n")}`);
+      file = next;
+      if (stopped) throw new Error(stopped);
+    } catch (e) {
+      io.err(`${vendor}: ${e instanceof Error ? e.message : String(e)}`);
+      failed = true;
+    }
+  }
+  return { file, failed };
+}
+
 export async function main(argv: string[], io: Io = realIo): Promise<number> {
   const args = parseArgs(argv);
   if (typeof args === "string") {
@@ -113,6 +145,16 @@ export async function main(argv: string[], io: Io = realIo): Promise<number> {
     return 1;
   }
   const now = io.now().toISOString();
+  if (args.historySince !== undefined) {
+    if (before === null) {
+      io.err(`${args.file} does not exist: --history-since adds to the prices a file already has`);
+      return 1;
+    }
+    const history = await addHistory(file, args.historySince, now, io);
+    const text = serialize(history.file);
+    if (text !== before) writeAtomic(args.file, text);
+    return history.failed ? 1 : 0;
+  }
   let failed = false;
   let anyRead = false;
   for (const outcome of await readAll(io)) {

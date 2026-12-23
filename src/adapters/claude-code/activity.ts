@@ -6,7 +6,10 @@ import type { ActivityTarget } from "../../engine/index.ts";
 import { entriesIn, type HostEnv, hostFolder, isFileNameId, lastWrite, oncePerRead } from "../common/index.ts";
 
 /** A session's id as the listing keys it: in lower case, because some file systems ignore case. The file read decides. */
-const sessionKey = (hostSessionId: string): string => hostSessionId.toLowerCase();
+export const sessionKey = (hostSessionId: string): string => hostSessionId.toLowerCase();
+
+/** The folder of the projects' folders. */
+export const projectsFolder = (env: HostEnv): string => path.join(hostFolder(env, "CLAUDE_CONFIG_DIR", ".claude"), "projects");
 
 /** The project folders that hold a transcript or a folder of each session. */
 function projectsBySession(projects: string): Map<string, Set<string>> {
@@ -29,8 +32,7 @@ const projectsBySessionOnce = oncePerRead(projectsBySession);
  */
 export function lastActivityOf({ hostSessionId, hostAgentId }: ActivityTarget, env: HostEnv = process.env): Date | null {
   if (!isFileNameId(hostSessionId) || (hostAgentId !== null && !isFileNameId(hostAgentId))) return null;
-  const projects = path.join(hostFolder(env, "CLAUDE_CONFIG_DIR", ".claude"), "projects");
-  const holding = projectsBySessionOnce(projects).get(sessionKey(hostSessionId)) ?? [];
+  const holding = projectsBySessionOnce(projectsFolder(env)).get(sessionKey(hostSessionId)) ?? [];
   return lastWrite(
     [...holding].flatMap((project) => {
       const session = path.join(project, hostSessionId);

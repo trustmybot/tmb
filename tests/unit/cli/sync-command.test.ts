@@ -1,13 +1,15 @@
 // `tmb sync` polls every repo's remote now, on recorded answers: it passes the floor, never a live
 // claim, prints one line per repo and exits 1 only when a remote could not be read. No network.
 import { spawnSync } from "node:child_process";
+import { rmSync } from "node:fs";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { SyncCommand, type SyncCommandOptions } from "../../../src/cli/commands/sync.ts";
 import { UnknownActionError, UsageError } from "../../../src/cli/program/command.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import type { Ask, GhListen } from "../../../src/syncer/index.ts";
+import { forgetAmounts, totals, writeTranscript } from "../../lib/older-usage.ts";
 import { openSplitSession, price, priceFetch } from "../../lib/prices.ts";
-import { dir, everyList, nothingChanged, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "../syncer/sync-fixtures.ts";
+import { dir, everyList, nothingChanged, recordedAsk, recordFile, REMOTE, set, setUpEachTest, withStore } from "../syncer/sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -100,12 +102,26 @@ describe("tmb sync prices", () => {
     try {
       withStore((store) => openSplitSession(store, "a"));
       const fetch = priceFetch({ prices: [price({ model: "a" }), price({ model: "b" })] });
-      expect(await sync({ prices: { fetch } }, ["prices"])).toEqual({ code: 0, lines: ["prices: rows added: 1, exchange days added: 1"] });
-      expect(await sync({ prices: { fetch } }, ["prices"])).toEqual({ code: 0, lines: ["prices: rows added: 0, exchange days added: 0"] });
+      expect(await sync({ prices: { fetch } }, ["prices"])).toEqual({ code: 0, lines: ["prices: rows added: 1, exchange days added: 1, runs and sessions split: 0"] });
+      expect(await sync({ prices: { fetch } }, ["prices"])).toEqual({ code: 0, lines: ["prices: rows added: 0, exchange days added: 0, runs and sessions split: 0"] });
       expect(priceRows().map((row) => row.model)).toEqual(["a"]);
     } finally {
       if (before === undefined) delete process.env.TMB_NO_UPDATE;
       else process.env.TMB_NO_UPDATE = before;
+    }
+  });
+
+  test("splits an older run's usage from its Claude Code transcript, and prints how many it split", async () => {
+    const at = "2026-12-21T10:00:00.000Z";
+    const id = withStore((store) => store.appendRun({ kind: "agent", role: "worker", host: "claude-code" }, { role: "worker", startedAt: at, endedAt: at, cost: [totals("a", 5)] }));
+    forgetAmounts(recordFile());
+    const file = writeTranscript(process.env.CLAUDE_CONFIG_DIR!, { project: "sync-prices", session: "s1", agent: "x" }, [{ at, model: "a", input: 5 }]);
+    try {
+      const fetch = priceFetch({ prices: [price({ model: "a" })] });
+      expect(await sync({ prices: { fetch } }, ["prices"])).toEqual({ code: 0, lines: ["prices: rows added: 1, exchange days added: 1, runs and sessions split: 1"] });
+      expect(withStore((store) => store.getRun(id)!.amount)).toMatchObject({ lines: [{ model: "a", day: "2026-12-21" }], missing: [] });
+    } finally {
+      rmSync(file);
     }
   });
 
