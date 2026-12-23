@@ -19,6 +19,7 @@ const review = (id: string, fields: Partial<ClaimReview> = {}): ClaimReview => (
   answeredDefeaters: [],
   sentences: [{ line: 3, text: `${id} holds.`, status: "verified", reason: "confirmed" }],
   sentencesNotVerified: [],
+  wrongNumbers: [],
   staleConfirmations: [],
   numbers: [],
   ...fields,

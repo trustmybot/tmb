@@ -127,6 +127,10 @@ function claimSection(claim: ClaimReview): string[] {
     out.push("", "Sentences not verified beneath it:", "");
     for (const sentence of beneath) out.push(`- Line ${at(sentence)} on ${sentence.claim} (${sentence.status}): ${sentence.reason}`);
   }
+  if (claim.wrongNumbers.length > 0) {
+    out.push("", "Numbers written wrong, on it or beneath it:", "");
+    for (const wrong of claim.wrongNumbers) out.push(`- Line ${at(wrong)} on ${wrong.claim}: writes ${wrong.text}, but ${wrong.operand} is ${wrong.value}`);
+  }
   if (claim.staleConfirmations.length > 0) {
     out.push("", "Stale confirmations:", "");
     for (const confirmation of claim.staleConfirmations) out.push(`- by ${confirmation.by} on ${confirmation.on}, of a sentence no longer tagged: ${confirmation.sentence.replace(/\s*\n\s*/g, " ")}`);

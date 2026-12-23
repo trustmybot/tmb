@@ -37,7 +37,7 @@ export abstract class RecordCommand extends ParsedCommand<RecordRequest> {
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) {
       output.err(cannotOpenLine(projectDir, opened.error));
-      return 1;
+      return this.refusedExit;
     }
     try {
       const result = await runTool(request.operation, opened.store, HUMAN, request.input, { projectDir, remoteIssues: remoteIssueWriter(projectDir), readRemoteIssue: remoteIssueReader() });

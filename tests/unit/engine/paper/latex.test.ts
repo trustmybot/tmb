@@ -291,3 +291,25 @@ describe("unknown constructs", () => {
     expect(texts(document).join(" ")).not.toMatch(/777|888/);
   });
 });
+
+describe("the expanded source's size", () => {
+  const fanOut = (depth: number) => {
+    const files: Record<string, string> = { [PAPER]: "\\input{f0}\n" };
+    for (let at = 0; at < depth; at++) files[`p/f${at}.tex`] = `\\input{f${at + 1}}\n\\input{f${at + 1}}\n`;
+    files[`p/f${depth}.tex`] = `${"Opus wins. ".repeat(100)}\n`;
+    return files;
+  };
+
+  test("files that each include the next twice are refused, naming the limit and the file, instead of expanding without bound", () => {
+    const files = fanOut(19);
+    const started = performance.now();
+    const result = parseLatex(PAPER, (file) => files[file]);
+    expect(performance.now() - started).toBeLessThan(10_000);
+    expect(result).toMatchObject({ ok: false, error: { reason: expect.stringMatching(/^with its includes in place the source passes 16 MiB at the \\input of p\/f\d+\.tex/) } });
+  });
+
+  test("a source that includes a file many times within the limit is read", () => {
+    const files = fanOut(6);
+    expect(parseLatex(PAPER, (file) => files[file]).ok).toBe(true);
+  });
+});

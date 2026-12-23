@@ -4,7 +4,7 @@
 import type { EvidenceValue } from "./evidence.ts";
 import type { ArgumentGraph, GraphEdge, NodeKind } from "./graph.ts";
 import type { NormSource } from "./norms.ts";
-import type { AnsweredDefeater, ChainLink, ClaimVerdict, DefeaterState, SentenceNotVerified, SentenceStatusOf, UnansweredDefeater, Verdict } from "./propagation.ts";
+import type { AnsweredDefeater, ChainLink, ClaimVerdict, DefeaterState, SentenceNotVerified, SentenceStatusOf, UnansweredDefeater, Verdict, WrongNumberOn } from "./propagation.ts";
 import type { NumberMatch } from "./prose.ts";
 import type { ClaimKind, ClaimRegistry, DefeaterRaiser, RegistryVersion, SentenceConfirmation } from "./registry.ts";
 
@@ -50,6 +50,8 @@ export type ClaimReview = {
   sentences: SentenceStatusOf[];
   /** The sentences, on the claim or beneath it, that keep it from being accepted. */
   sentencesNotVerified: SentenceNotVerified[];
+  /** The numbers written wrong, on the claim or beneath it, that keep it from being accepted. */
+  wrongNumbers: WrongNumberOn[];
   /** The claim's confirmations that match none of its tagged sentences. */
   staleConfirmations: SentenceConfirmation[];
   numbers: NumberMatch[];

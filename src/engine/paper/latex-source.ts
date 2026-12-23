@@ -30,6 +30,8 @@ export type LatexStreamResult = { ok: true; stream: LatexStream } | { ok: false;
 /** The first marker character; the tag at index i is the character TAG_BASE + i. */
 export const TAG_BASE = 0xe000;
 const TAG_LIMIT = 0xf8ff - TAG_BASE;
+/** The most characters of source the paper may hold with every include in place: far above a book's few MB. */
+const EXPANDED_LIMIT = 16 * 1024 * 1024;
 const SKIPPED_ENVIRONMENTS = ["verbatim", "verbatim*", "lstlisting"];
 const INCLUDE = /\\(input|include)\s*\{([^}]*)\}/g;
 const CLAIM_TAG = /^\s*claim:(.*)$/;
@@ -66,6 +68,8 @@ function commentStart(line: string): number {
 
 type Builder = { chars: string[]; lines: number[] };
 
+const tooLarge = (where: string) => `with its includes in place the source passes ${EXPANDED_LIMIT / 1024 / 1024} MiB ${where}: include each file once`;
+
 export function readLatexStream(paper: string, readFile: LatexFileReader): LatexStreamResult {
   const main = readFile(paper);
   if (main === undefined) return { ok: false, error: { line: 0, reason: `the paper ${paper} is not a file at the commit` } };
@@ -77,6 +81,8 @@ export function readLatexStream(paper: string, readFile: LatexFileReader): Latex
   const mainLines = main.split(/\r?\n/);
   let nextBase = mainLines.length;
   let skipping: string | null = null;
+  // Each inclusion counts its file's whole source, comments too, and one more, so empty files count.
+  let expanded = main.length;
 
   const emit = (text: string, line: number) => {
     for (let at = 0; at < text.length; at++) {
@@ -154,6 +160,8 @@ export function readLatexStream(paper: string, readFile: LatexFileReader): Latex
       includes.push({ file, line, problem: "missing", chain: [...stack, file] });
       return null;
     }
+    expanded += text.length + 1;
+    if (expanded > EXPANDED_LIMIT) return { line, reason: tooLarge(`at the \\input of ${file}`) };
     if (!read.includes(file)) read.push(file);
     const fileLines = text.split(/\r?\n/);
     const base = nextBase;
@@ -167,6 +175,7 @@ export function readLatexStream(paper: string, readFile: LatexFileReader): Latex
     return failure;
   };
 
+  if (expanded > EXPANDED_LIMIT) return { ok: false, error: { line: 0, reason: tooLarge(`in ${paper}`) } };
   const failure = readFileLines(paper, mainLines, 0, [paper]);
   if (failure) return { ok: false, error: failure };
   return { ok: true, stream: { text: out.chars.join(""), lines: out.lines, tags, files, includes, read, lastLine: nextBase } };

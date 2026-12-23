@@ -9,7 +9,7 @@ metadata:
 
 A paper is an argument: claims, the evidence under them and the reasons they could be false. Code decides every verdict from the committed data, as a test suite decides on code, so the same commit always gets the same answer. The tools count, compare and propagate; this skill covers only what they leave to judgment.
 
-A verdict is only as good as the claim registry it tests. "Supported" means the registry's predicate holds on the data. "Accepted" means more: every sentence tagged with the claim is verified, and no defeater is open, on the claim and on every claim beneath it.
+A verdict is only as good as the claim registry it tests. "Supported" means the registry's predicate holds on the data. "Accepted" means more: every sentence tagged with the claim is verified, no number is written wrong (`number_mismatch`), and no defeater is open, on the claim and on every claim beneath it.
 
 CRITICAL: no verdict comes from your own reading. Every verdict is the tool's. When you disagree with one, fix the registry or the data where they are wrong, or report it to the Human; never override it, restate it or soften it. Never report a share of supported claims as the paper's quality: report it beside the coverage record of Step 4.
 
@@ -88,8 +88,8 @@ Read `report.md`: each claim with its verdict, its reason chain, its sentences a
 
 | Verdict | It means | What to do |
 |---|---|---|
-| Supported and accepted | The predicate holds, every sentence on it and beneath it is verified, and every defeater there is answered | With no defeaters and no sub-claims registered, read it as "the predicate holds and a person confirmed the wording" |
-| Supported but not accepted | The predicate holds, but the report lists an open or responded defeater, or a sentence not verified, on the claim or on one beneath it | A defeater is answered only by `answeredBy` naming an accepted claim, or by a `decision`. Report each open one, and each response as the author's reply, not an answer. When data can settle it, the author registers the answering claim; when only judgment can, the Human decides. Sentences: Step 7 |
+| Supported and accepted | The predicate holds, every sentence on it and beneath it is verified, no number there is written wrong, and every defeater there is answered | With no defeaters and no sub-claims registered, read it as "the predicate holds and a person confirmed the wording" |
+| Supported but not accepted | The predicate holds, but the report lists an open or responded defeater, a sentence not verified, or a number written wrong, on the claim or on one beneath it | A defeater is answered only by `answeredBy` naming an accepted claim, or by a `decision`. Report each open one, and each response as the author's reply, not an answer. When data can settle it, the author registers the answering claim; when only judgment can, the Human decides. A wrong number: the author corrects it from the data. Sentences: Step 7 |
 | Refuted | The predicate fails on the data | Report it with its reason chain. The paper's sentence or its conclusion changes, or the data was wrong; never edit a predicate only to turn the verdict |
 | Untested | Its evidence did not resolve, its predicate is missing or unreadable, it was left out of the graph, or it rests on a sub-claim that is refuted or untested | Follow the reason chain to the first cause and fix that: the query, the predicate, the tag or the sub-claim. The chain's first link also holds the claim's own failure, when it has one: report both |
 

@@ -166,7 +166,8 @@ describe("reading at the commit", () => {
 
     const tip = paperEvaluate(store, PLANNER, { paper: PAPER }, context());
     expect(tip.commit).toBe(git(project, "rev-parse", "main"));
-    expect(verdictsOf(outOf(tip.commit)).find((held) => held.id === "c_ref")!.status).toBe("supported_accepted");
+    // Supported on the tip's data, but its sentence still writes .75 for a rate that is now 0.70.
+    expect(verdictsOf(outOf(tip.commit)).find((held) => held.id === "c_ref")!.status).toBe("supported_not_accepted");
     expect(typesOf(outOf(tip.commit), "structural")).not.toContain("invalid_registry");
   });
 
@@ -794,12 +795,13 @@ describe("paper_compare", () => {
 
   function commitEdit(): { base: string; head: string } {
     const base = git(project, "rev-parse", "HEAD");
-    const kept = CLAIMS.filter((held) => held.id !== "c_acc").map((held) => (held.id === "c_low" ? { ...held, scope: "at every effort" } : held));
+    const rewritten = confirmedAs("Haiku is lower than Opus, .70 for Haiku.");
+    const kept = CLAIMS.filter((held) => held.id !== "c_acc").map((held) => (held.id === "c_low" ? { ...held, scope: "at every effort" } : held.id === "c_ref" ? { ...held, ...rewritten } : held));
     const added = claim("c_new", "finding", { op: "less_than", operands: ["opus", "haiku"] }, confirmedAs("Opus beats Haiku."));
     const head = commitFiles(
       {
         [REGISTRY]: registryText([...kept, added]),
-        [PAPER]: PAPER_TEXT.replace("Opus stays within its band. <!-- claim: c_acc -->", "Opus beats Haiku. <!-- claim: c_new -->").replace("The ratio held, see [the notes](notes.md).", "The ratio held."),
+        [PAPER]: PAPER_TEXT.replace(".75 for Haiku", ".70 for Haiku").replace("Opus stays within its band. <!-- claim: c_acc -->", "Opus beats Haiku. <!-- claim: c_new -->").replace("The ratio held, see [the notes](notes.md).", "The ratio held."),
         [DATA]: "model,rate\nopus,0.7134\nhaiku,0.70\n",
       },
       "edit the paper",
@@ -848,6 +850,7 @@ describe("paper_compare", () => {
     expect(comparison.findings.gone.map(({ layer, type, subject }) => [layer, type, subject])).toContainEqual(["structural", "missing_path", "papers/study/notes.md"]);
     expect(comparison.findings.gone.map(({ layer, type }) => [layer, type])).toEqual([
       ["structural", "missing_path"],
+      ["semantic", "number_mismatch"],
       ["norm", "argument_graph.recommendation_support"],
     ]);
     expect(comparison.findings.appeared.map(({ type }) => type)).not.toContain("missing_path");
@@ -1321,5 +1324,47 @@ describe("the plan of analyses and the artifacts are read at the commit", () => 
     expect(defects.map((row) => row.subject)).toEqual(["norms.artifacts.paper.release"]);
     expect(defects[0]!.detail).toContain("the artifact paper names the release tag v9, which is no tag of the repo");
     expect(summary.norms.skipped).toContain("project.source_differs_from_release");
+  });
+});
+
+describe("a number the paper writes wrong", () => {
+  test("leaves its claim supported but not accepted, and verdicts.json and the report give the line, the number and the value", () => {
+    commitFiles({ [PAPER]: PAPER_TEXT.replace(".71 for Opus", ".68 for Opus"), [REGISTRY]: registryText(CLAIMS.map((entry) => (entry.id === "c_low" ? { ...entry, defeaters: [], ...confirmedAs("Opus has the lowest false-alarm rate, .68 for Opus.") } : entry)), []) }, "a wrong number");
+    const out = outOf(paperEvaluate(store, PLANNER, { paper: PAPER }, context()).commit);
+    const held = (JSON.parse(read(out, "verdicts.json")) as { claims: Entry[] }).claims.find((entry) => entry.id === "c_low")!;
+    expect(held).toMatchObject({ status: "supported_not_accepted", accepted: false, wrongNumbers: [{ claim: "c_low", line: 5, text: ".68", operand: "opus", value: 0.7134 }] });
+    expect(read(out, "report.md")).toContain("- Line 5 on c_low: writes .68, but opus is 0.7134");
+  });
+});
+
+describe("claims whose defeaters answer each other", () => {
+  const ids = Array.from({ length: 12 }, (_, at) => `c${String(at).padStart(2, "0")}`);
+  /** Each claim has one defeater per other claim, answered by it: one cycle through all of them; `under` rests on c00 and c00 on `below`. */
+  const files = (below: string) => {
+    const entries = ids.map((id) => claim(id, "finding", { op: "less_than", operands: ["opus", "haiku"] }, { defeaters: ids.filter((other) => other !== id).map((other) => `by_${other}`), ...(id === "c00" ? { parents: ["under"] } : {}) }));
+    const extra = [
+      claim("under", "finding", { op: "less_than", operands: ["opus", "haiku"] }),
+      claim("below", "finding", { op: "less_than", operands: ["opus", "haiku"] }, { parents: ["c00"], scope: below }),
+    ];
+    return { [REGISTRY]: registryText([...entries, ...extra], ids.map((id) => ({ id: `by_${id}`, answeredBy: id }))) };
+  };
+  const fingerprints = (commit: string) => Object.fromEntries(verdictsOf(outOf(commit)).flatMap((held) => (held.fingerprint === null ? [] : [[held.id, held.fingerprint]])));
+
+  test("12 claims in one cycle are evaluated in under a second, and a change beneath one changes every claim resting on it", () => {
+    const first = commitFiles(files("at high effort"), "a cycle");
+    const started = performance.now();
+    paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    expect(performance.now() - started).toBeLessThan(1000);
+    const before = fingerprints(first);
+    expect(new Set(Object.values(before)).size).toBe(ids.length + 2);
+
+    const second = commitFiles({ "README.md": "# Elsewhere\n" }, "elsewhere");
+    paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    expect(fingerprints(second)).toEqual(before);
+
+    const third = commitFiles(files("at low effort"), "below changes");
+    paperEvaluate(store, PLANNER, { paper: PAPER }, context());
+    const after = fingerprints(third);
+    expect(Object.keys(before).filter((id) => after[id] !== before[id]).sort()).toEqual(["below", ...ids, "under"]);
   });
 });

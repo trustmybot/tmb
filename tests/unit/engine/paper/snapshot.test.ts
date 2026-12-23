@@ -21,7 +21,7 @@ const GRAPH: ArgumentGraph = {
 };
 
 const review = (id: string, verdict: ClaimReview["verdict"], accepted: boolean, fingerprint: string | null): ClaimReview =>
-  ({ id, verdict, accepted, fingerprint, status: "untested", chain: [], unansweredDefeaters: [], answeredDefeaters: [], sentences: [], sentencesNotVerified: [], staleConfirmations: [], numbers: [] }) as ClaimReview;
+  ({ id, verdict, accepted, fingerprint, status: "untested", chain: [], unansweredDefeaters: [], answeredDefeaters: [], sentences: [], sentencesNotVerified: [], wrongNumbers: [], staleConfirmations: [], numbers: [] }) as ClaimReview;
 
 const built = () =>
   buildSnapshot({

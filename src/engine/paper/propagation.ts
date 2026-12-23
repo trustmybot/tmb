@@ -2,7 +2,8 @@
 // every claim has its own verdict, verdicts flow up the argument graph. A claim resting on a refuted or
 // untested sub-claim is untested; a supported claim is accepted only when each defeater on it and on every
 // claim beneath it is answered (section 2, Edge case 4) and each sentence tagged with it or with a claim
-// beneath it is verified (section 8). A defeater naming a claim in answeredBy is answered only when that
+// beneath it is verified (section 8). A number written wrong, on it or beneath it, keeps it from being accepted
+// too, whatever its verdict's data says, since the paper is what is compared with the data. A defeater naming a claim in answeredBy is answered only when that
 // claim is accepted, so acceptance is the least fixed point over those edges: a cycle of them answers nothing,
 // and a reason names the cycle only when no claim in it fails for a cause of its own.
 import { compareText } from "./findings.ts";
@@ -41,6 +42,10 @@ export type AnsweredDefeater = { id: string; answeredBy: string | null; decision
 export type SentenceNotVerified = { claim: string; line: number; text: string; status: Exclude<SentenceStatus, "verified">; reason: string };
 /** A tagged sentence's status as acceptance reads it. */
 export type SentenceStatusOf = { line: number; text: string; status: SentenceStatus; reason: string };
+/** A number a tagged sentence writes that is not the value of the operand whose label it stands beside. */
+export type WrongNumber = { line: number; text: string; operand: string; value: number | string };
+/** A wrong number with the claim named by it: the claim itself or one beneath it. */
+export type WrongNumberOn = WrongNumber & { claim: string };
 export type PropagatedVerdict = {
   id: string;
   verdict: Verdict;
@@ -49,6 +54,7 @@ export type PropagatedVerdict = {
   unansweredDefeaters: UnansweredDefeater[];
   answeredDefeaters: AnsweredDefeater[];
   sentencesNotVerified: SentenceNotVerified[];
+  wrongNumbers: WrongNumberOn[];
 };
 type FinalVerdict = { verdict: Verdict; chain: ChainLink[] };
 
@@ -91,15 +97,19 @@ export function finalVerdicts(verdicts: readonly ClaimVerdict[], subClaims: Read
 
 type Answering = { claim: string; defeater: AnsweringDefeater };
 
+const wrongNumberOrder = (a: WrongNumber, b: WrongNumber) => a.line - b.line || compareText(a.text, b.text) || compareText(a.operand, b.operand);
+
 /**
  * Each claim's final verdict, in id order. `subClaims` maps a claim to the claims whose parents name it;
- * `defeaters` maps a claim to the defeaters on it; `sentences` maps a claim to its tagged sentences' statuses.
+ * `defeaters` maps a claim to the defeaters on it; `sentences` maps a claim to its tagged sentences' statuses;
+ * `wrongNumbers` maps a claim to the numbers written wrong that name it.
  */
 export function propagateVerdicts(
   verdicts: readonly ClaimVerdict[],
   subClaims: ReadonlyMap<string, readonly string[]>,
   defeaters: ReadonlyMap<string, readonly DefeaterInput[]>,
   sentences: ReadonlyMap<string, readonly SentenceStatusOf[]>,
+  wrongNumbers: ReadonlyMap<string, readonly WrongNumber[]> = new Map(),
 ): PropagatedVerdict[] {
   const final = finalVerdicts(verdicts, subClaims);
   const beneathOf = new Map([...final.keys()].map((id) => [id, claimAndBeneath(id, subClaims)]));
@@ -117,7 +127,8 @@ export function propagateVerdicts(
       beneath !== undefined &&
       final.get(id)!.verdict === "supported" &&
       beneath.every((claim) => (defeaters.get(claim) ?? []).every((defeater) => answeredNow(claim, defeater))) &&
-      beneath.every((claim) => (sentences.get(claim) ?? []).every((sentence) => sentence.status === "verified"))
+      beneath.every((claim) => (sentences.get(claim) ?? []).every((sentence) => sentence.status === "verified")) &&
+      beneath.every((claim) => !wrongNumbers.has(claim))
     );
   };
   for (let changed = true; changed; ) {
@@ -153,7 +164,10 @@ export function propagateVerdicts(
 
   const keyOfAnswering = (held: Answering) => keyOf(held.claim, held.defeater.id);
   /** Each failing answering defeater `start` reaches through the claims they wait on, with the path to it, nearest first. */
+  const reached = new Map<string, Map<string, Answering[]>>();
   const reachedFrom = (start: Answering): Map<string, Answering[]> => {
+    const known = reached.get(keyOfAnswering(start));
+    if (known !== undefined) return known;
     const paths = new Map([[keyOfAnswering(start), [start]]]);
     const queue = [start];
     for (let at = queue.shift(); at !== undefined; at = queue.shift()) {
@@ -163,6 +177,7 @@ export function propagateVerdicts(
         queue.push(next);
       }
     }
+    reached.set(keyOfAnswering(start), paths);
     return paths;
   };
 
@@ -183,13 +198,17 @@ export function propagateVerdicts(
       const unverified = [...(sentences.get(claim) ?? [])].sort((a, b) => a.line - b.line || compareText(a.text, b.text)).find((sentence) => sentence.status !== "verified");
       if (unverified !== undefined) return `the sentence on line ${unverified.line}, tagged with the claim ${claim}, is not verified (${unverified.status})`;
     }
+    for (const claim of sorted) {
+      const wrong = [...(wrongNumbers.get(claim) ?? [])].sort(wrongNumberOrder)[0];
+      if (wrong !== undefined) return `the sentence on line ${wrong.line}, tagged with the claim ${claim}, writes ${wrong.text}, but ${wrong.operand} is ${wrong.value}`;
+    }
     return null;
   };
 
   /**
    * Why the claim a defeater in a cycle waits on is not accepted: the first claim of the cycle, nearest first, that
-   * fails for a cause of its own, refuted, untested, a defeater outside the cycle or a sentence not verified; the
-   * cycle only when nothing else keeps its claims unaccepted.
+   * fails for a cause of its own, refuted, untested, a defeater outside the cycle, a sentence not verified or a
+   * number written wrong; the cycle only when nothing else keeps its claims unaccepted.
    */
   const cycleCause = (start: Answering, cycle: readonly Answering[]): string => {
     const members = [...reachedFrom(start).values()].filter((path) => reachedFrom(path[path.length - 1]!).has(keyOfAnswering(start)));
@@ -228,8 +247,11 @@ export function propagateVerdicts(
     const sentencesNotVerified = beneath
       .flatMap((claim) => (sentences.get(claim) ?? []).flatMap((sentence) => (sentence.status === "verified" ? [] : [{ claim, line: sentence.line, text: sentence.text, status: sentence.status, reason: sentence.reason }])))
       .sort((a, b) => compareText(a.claim, b.claim) || a.line - b.line || compareText(a.text, b.text));
-    const accepted = verdict === "supported" && unansweredDefeaters.length === 0 && sentencesNotVerified.length === 0;
-    return { id, verdict, accepted, chain, unansweredDefeaters, answeredDefeaters, sentencesNotVerified };
+    const wrong = beneath
+      .flatMap((claim) => (wrongNumbers.get(claim) ?? []).map((number) => ({ claim, ...number })))
+      .sort((a, b) => compareText(a.claim, b.claim) || wrongNumberOrder(a, b));
+    const accepted = verdict === "supported" && unansweredDefeaters.length === 0 && sentencesNotVerified.length === 0 && wrong.length === 0;
+    return { id, verdict, accepted, chain, unansweredDefeaters, answeredDefeaters, sentencesNotVerified, wrongNumbers: wrong };
   });
 }
 

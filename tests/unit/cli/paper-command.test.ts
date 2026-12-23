@@ -186,6 +186,15 @@ describe("the exit code", () => {
     expect(existsSync(reviewFolder())).toBe(false);
   });
 
+  test("a call in a folder with no record exits 2, the refusal code", async () => {
+    store.close();
+    rmSync(path.join(project, ".tmb"), { recursive: true, force: true });
+    const result = await paper("scan", PAPER);
+    expect(result.code).toBe(PAPER_REFUSED_EXIT);
+    expect(result.err).toContain("no tmb record");
+    expect(result.out).toBe("");
+  });
+
   test("a comparison whose base cannot be read exits 2, naming the commit", async () => {
     const refused = await paper("compare", PAPER, "--base", "no-such-commit");
     expect(refused.code).toBe(PAPER_REFUSED_EXIT);

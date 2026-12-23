@@ -9,7 +9,7 @@ import { compareText, Defects, type Finding, findingOf } from "./findings.ts";
 import type { ArgumentGraph } from "./graph.ts";
 import { evaluateOverGroups } from "./groups.ts";
 import { evaluatePredicate, operandTypeError, type Predicate, readPredicate } from "./predicate.ts";
-import { type ClaimVerdict, type DefeaterInput, propagateVerdicts, type PropagatedVerdict } from "./propagation.ts";
+import { type ClaimVerdict, type DefeaterInput, propagateVerdicts, type PropagatedVerdict, type WrongNumber } from "./propagation.ts";
 import { asWritten, type BindingClause, checkNumbers, claimsByClause, type NumberMatch, type Operand, type SentenceClaim, valueDecimals, wordMismatches } from "./prose.ts";
 import { type ClaimRegistry, defeaterDecision, type RegistryClaim, type RegistryEntry, referencedIds, uncheckedNumbers } from "./registry.ts";
 import { reviewSentences, type SentenceReview } from "./sentences.ts";
@@ -65,6 +65,7 @@ export function evaluateClaims(structure: StructuralResult, dataFiles: DataFiles
   };
 
   const numbers: NumberMatch[] = [];
+  const wrongNumbers = new Map<string, WrongNumber[]>();
   const equalsPrecision = new Map<string, number>();
   const claimEntries = new Map(registry.claims.map((claim) => [claim.id, claim]));
   const readableClaims = (ids: readonly string[]): SentenceClaim[] | null => {
@@ -73,6 +74,12 @@ export function evaluateClaims(structure: StructuralResult, dataFiles: DataFiles
       return predicate ? [{ id, predicate }] : [];
     });
     return read.length === new Set(ids).size ? read : null;
+  };
+  /** A written number code knows is wrong: a finding, and no claim it names is accepted. */
+  const wrong = (mismatch: { text: string; operand: string; value: number | string; claims: string[] }, detail: string, line: number) => {
+    defects.add("number_mismatch", `${mismatch.text} for ${mismatch.operand}`, detail, [line], mismatch.claims);
+    const { text, operand, value } = mismatch;
+    for (const claim of mismatch.claims) wrongNumbers.set(claim, [...(wrongNumbers.get(claim) ?? []), { line, text, operand, value }]);
   };
   for (const [index, sentence] of document.sentences.entries()) {
     if (sentence.claims.length === 0) continue;
@@ -102,11 +109,11 @@ export function evaluateClaims(structure: StructuralResult, dataFiles: DataFiles
     }
     for (const mismatch of checked.mismatches) {
       const detail = `the sentence writes ${mismatch.text} next to "${mismatch.label}", but ${mismatch.operand} is ${mismatch.value}, written ${asWritten(mismatch.value, mismatch)} at that precision`;
-      defects.add("number_mismatch", `${mismatch.text} for ${mismatch.operand}`, detail, [sentence.line], mismatch.claims);
+      wrong(mismatch, detail, sentence.line);
     }
     for (const mismatch of checkDates(sentence.text, claims, operands)) {
       const detail = `the sentence writes ${mismatch.text} next to "${mismatch.label}", but ${mismatch.operand} is ${mismatch.value}, written ${mismatch.asWritten} at that precision`;
-      defects.add("number_mismatch", `${mismatch.text} for ${mismatch.operand}`, detail, [sentence.line], mismatch.claims);
+      wrong(mismatch, detail, sentence.line);
     }
     for (const number of checked.unbound) {
       const detail = `the sentence writes ${number.text}, which states no labelled operand of ${number.claims.join(", ")} at the precision written and is in none of their unchecked lists`;
@@ -188,7 +195,7 @@ export function evaluateClaims(structure: StructuralResult, dataFiles: DataFiles
     const answering: AnsweringClaims = { registered, restingOn: claimAndAbove(claim.id, parentsOf) };
     defeaters.set(claim.id, [...(defeaters.get(claim.id) ?? []), ...check.uncontrolled.map((difference) => uncontrolledFactorStatus(claim, difference, answering))]);
   }
-  const propagation = propagateVerdicts(verdicts, subClaims, defeaters, sentencesByClaim);
+  const propagation = propagateVerdicts(verdicts, subClaims, defeaters, sentencesByClaim, wrongNumbers);
   for (const verdict of propagation) {
     const blocking = verdict.unansweredDefeaters.filter((defeater) => defeater.claim === verdict.id && comparisons.checks.some((check) => check.claim === verdict.id && check.uncontrolled.some((difference) => uncontrolledFactorId(difference.factor) === defeater.id)));
     if (blocking.length === 0) continue;

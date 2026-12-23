@@ -425,6 +425,7 @@ function evaluateAt(input: PaperReviewInput): Evaluation {
       answeredDefeaters: verdict.answeredDefeaters.map(raised),
       sentences: evaluation.sentences.sentences.filter((sentence) => sentence.claim === verdict.id).map(({ line, text, status, reason }) => ({ line, text, status, reason })),
       sentencesNotVerified: verdict.sentencesNotVerified,
+      wrongNumbers: verdict.wrongNumbers,
       staleConfirmations: evaluation.sentences.stale.filter((confirmation) => confirmation.claim === verdict.id).map(({ sentence, by, on }) => ({ sentence, by, on })),
       numbers: evaluation.numbers.filter((match) => tagged.has(match.line) && match.operands.some((operand) => operands.has(operand))),
     };
@@ -582,8 +583,9 @@ const sha256 = (value: unknown) => createHash("sha256").update(JSON.stringify(ca
  * entries of its defeaters and of its operands' evidence with the parts they derive from, its operands'
  * values, the defined terms that evidence is held to, its sub-claims' fingerprints and those of the registered claims its
  * defeaters and its controlledBy name in answeredBy. Its entry holds its varies and controlledBy. A claim naming an
- * analysis also holds the plan file's name and what the plan's text says of that analysis. A claim reached again
- * on its own path stands as a cycle mark.
+ * analysis also holds the plan file's name and what the plan's text says of that analysis. Claims resting on each
+ * other in a cycle are hashed once as a group: each stands as a cycle mark in the others, and each fingerprint
+ * covers the whole group's, so a change beneath any of them changes all of them.
  */
 function claimFingerprints(document: DocumentGraph, registry: ClaimRegistry, evidence: readonly EvidenceValue[], terms: readonly TermMatch[], planText?: string | null): Record<string, string> {
   const planFile = registry.norms.analyses?.file ?? null;
@@ -599,7 +601,6 @@ function claimFingerprints(document: DocumentGraph, registry: ClaimRegistry, evi
   const values = new Map(evidence.map((value) => [value.id, value.resolved ? { value: value.value } : { unresolved: value.reason }]));
   const subClaims = new Map<string, string[]>();
   for (const claim of registry.claims) for (const parent of claim.parents) subClaims.set(parent, [...(subClaims.get(parent) ?? []), claim.id]);
-  const acyclic = new Map<string, string>();
   const withParts = (operands: readonly string[]): string[] => {
     const reached: string[] = [];
     const pending = [...operands].reverse();
@@ -612,33 +613,68 @@ function claimFingerprints(document: DocumentGraph, registry: ClaimRegistry, evi
     return reached;
   };
 
-  const fingerprint = (id: string, path: ReadonlySet<string>): { hash: string; cyclic: boolean } => {
-    const known = acyclic.get(id);
-    if (known !== undefined) return { hash: known, cyclic: false };
-    if (path.has(id)) return { hash: `cycle:${id}`, cyclic: true };
+  const answeringClaims = (claim: RegistryClaim): string[] => {
+    const named = [...[claim.defeaters ?? []].flat().map((defeater) => defeaters.get(defeater)?.answeredBy), ...(claim.controlledBy ?? []).map((control) => control.answeredBy)];
+    return [...new Set(named.filter((answer): answer is string => typeof answer === "string" && claims.has(answer)))].sort(compareText);
+  };
+  const subsOf = (id: string) => [...(subClaims.get(id) ?? [])].sort(compareText);
+  const restsOn = new Map([...claims].map(([id, claim]) => [id, [...subsOf(id), ...answeringClaims(claim)]]));
+
+  const fingerprints = new Map<string, string>();
+  /** The claim's hash, each claim it rests on standing as its fingerprint, or as a cycle mark while its group has none. */
+  const hashOf = (id: string): string => {
     const claim = claims.get(id)!;
-    const within = new Set(path).add(id);
-    const subs = [...(subClaims.get(id) ?? [])].sort(compareText).map((sub) => ({ id: sub, ...fingerprint(sub, within) }));
-    const answeringIds = [...[claim.defeaters ?? []].flat().map((defeater) => defeaters.get(defeater)?.answeredBy), ...(claim.controlledBy ?? []).map((control) => control.answeredBy)];
+    const held = (other: string) => ({ id: other, fingerprint: fingerprints.get(other) ?? `cycle:${other}` });
     const reached = withParts(predicateOperands(claim));
-    const answering = [...new Set(answeringIds.filter((answer): answer is string => typeof answer === "string" && claims.has(answer)))].sort(compareText).map((answer) => ({ id: answer, ...fingerprint(answer, within) }));
-    const hash = sha256({
+    return sha256({
       entry: claim,
       sentences: document.sentences.filter((sentence) => sentence.claims.includes(id)).map((sentence) => sentence.text),
       defeaters: [claim.defeaters ?? []].flat().map((defeater) => defeaters.get(defeater) ?? { id: defeater, missing: true }),
       evidence: reached.map((operand) => evidenceEntries.get(operand) ?? { id: operand, missing: true }),
       terms: terms.filter((match) => reached.includes(match.evidence)).map((match) => ({ ...match, entry: termEntries.get(match.term) ?? null })),
       operands: predicateOperands(claim).map((operand) => ({ id: operand, ...(values.get(operand) ?? { unresolved: "no such evidence" }) })),
-      subClaims: subs.map((sub) => ({ id: sub.id, fingerprint: sub.hash })),
-      answeringClaims: answering.map((answer) => ({ id: answer.id, fingerprint: answer.hash })),
+      subClaims: subsOf(id).map(held),
+      answeringClaims: answeringClaims(claim).map(held),
       ...(typeof claim.analysis === "string" ? { analysis: analysisOf(claim.analysis) } : {}),
     });
-    const cyclic = [...subs, ...answering].some((held) => held.cyclic);
-    if (!cyclic) acyclic.set(id, hash);
-    return { hash, cyclic };
   };
 
-  return Object.fromEntries([...claims.keys()].sort(compareText).map((id) => [id, fingerprint(id, new Set()).hash]));
+  for (const group of stronglyConnected([...claims.keys()].sort(compareText), restsOn)) {
+    const hashes = group.sort(compareText).map((id) => ({ id, hash: hashOf(id) }));
+    const cycle = group.length > 1 || restsOn.get(group[0]!)!.includes(group[0]!);
+    const whole = cycle ? sha256(hashes) : null;
+    for (const { id, hash } of hashes) fingerprints.set(id, whole === null ? hash : sha256({ claim: hash, cycle: whole }));
+  }
+  return Object.fromEntries([...claims.keys()].sort(compareText).map((id) => [id, fingerprints.get(id)!]));
+}
+
+/** The strongly connected components of the graph (Tarjan), each after every component it has an edge to. */
+function stronglyConnected(nodes: readonly string[], edges: ReadonlyMap<string, readonly string[]>): string[][] {
+  const index = new Map<string, number>();
+  const open: string[] = [];
+  const isOpen = new Set<string>();
+  const components: string[][] = [];
+  /** Visits `node` and returns the lowest index of an open node it reaches. */
+  const visit = (node: string): number => {
+    const own = index.size;
+    index.set(node, own);
+    open.push(node);
+    isOpen.add(node);
+    let low = own;
+    for (const next of edges.get(node) ?? []) {
+      const seen = index.get(next);
+      if (seen === undefined) low = Math.min(low, visit(next));
+      else if (isOpen.has(next)) low = Math.min(low, seen);
+    }
+    if (low === own) {
+      const component = open.splice(open.lastIndexOf(node));
+      for (const member of component) isOpen.delete(member);
+      components.push(component);
+    }
+    return low;
+  };
+  for (const node of nodes) if (!index.has(node)) visit(node);
+  return components;
 }
 
 /** The claims whose fingerprint differs between two runs, and those only one run has, each in id order. */

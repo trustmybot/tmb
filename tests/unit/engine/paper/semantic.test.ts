@@ -467,6 +467,7 @@ describe("dependency propagation", () => {
       unansweredDefeaters: [],
       answeredDefeaters: [],
       sentencesNotVerified: [],
+      wrongNumbers: [],
     });
     expect(evaluation.propagation.map(({ id, verdict, accepted }) => `${id}:${verdict}:${accepted}`)).toEqual(["leaf:refuted:false", "mid:untested:false", "side:supported:true", "top:untested:false"]);
   });
@@ -932,5 +933,42 @@ describe("dates as evidence", () => {
     ]);
     expect(findingsOf(evaluation)).toEqual([{ type: "word_operator_mismatch", subject: "The last rule came earlier than the first scoring.", sites: [3] }]);
     expect(evaluation.findings[0]!.detail).toContain('says "earlier", which the word table maps to before');
+  });
+});
+
+describe("a written number that is not its operand's value", () => {
+  const WRONG = "Opus has the lowest rate, .68 for Opus.";
+  const claims: Claim[] = [
+    { id: "wrong", text: WRONG, fields: predicate("lowest_of", ["opus", "haiku"]) },
+    { id: "above", fields: predicate("less_than", ["opus", "sonnet"]) },
+    { id: "answered", fields: { ...predicate("less_than", ["opus", "haiku"]), defeaters: ["d1"] } },
+  ];
+  const extra = { defeaters: [{ id: "d1", text: "The rates may be noise.", answeredBy: "wrong" }] };
+  const run = () => {
+    const { markdown, registry } = paper(claims, extra);
+    (registry.claims[0] as Entry).parents = ["above"];
+    return evaluateClaims(built(markdown, registry), DATA);
+  };
+  const of = (id: string) => run().propagation.find((verdict) => verdict.id === id)!;
+  const held = { claim: "wrong", line: 3, text: ".68", operand: "opus", value: 0.7134 };
+
+  test("keeps its claim from being accepted, the verdict staying what the data gives, and says why", () => {
+    expect(run().findings.map((finding) => finding.type)).toEqual(["number_mismatch"]);
+    expect(of("wrong")).toMatchObject({ verdict: "supported", accepted: false, wrongNumbers: [held] });
+  });
+
+  test("keeps a claim resting on it from being accepted", () => {
+    expect(of("above")).toMatchObject({ verdict: "supported", accepted: false, wrongNumbers: [held] });
+  });
+
+  test("leaves a defeater it is named to answer unanswered", () => {
+    expect(of("answered")).toMatchObject({ accepted: false, wrongNumbers: [] });
+    expect(of("answered").unansweredDefeaters[0]!.reason).toBe("the defeater d1 is answered by the claim wrong, which is not accepted: the sentence on line 3, tagged with the claim wrong, writes .68, but opus is 0.7134");
+  });
+
+  test("an unbound number and a word that does not fit its operator leave their claim accepted", () => {
+    const evaluation = evaluate([{ id: "stray", text: "Opus is the highest, in 9000 runs.", fields: predicate("lowest_of", ["opus", "haiku"]) }]);
+    expect(evaluation.findings.map((finding) => finding.type).sort()).toEqual(["unbound_number", "word_operator_mismatch"]);
+    expect(evaluation.propagation[0]).toMatchObject({ accepted: true, wrongNumbers: [] });
   });
 });
