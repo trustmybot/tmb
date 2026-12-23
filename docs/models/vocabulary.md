@@ -253,7 +253,6 @@ The docs task that renames a thing adds the old name to the retired column in th
 | cmd:history | tmb history |  |
 | cmd:sync | tmb sync |  |
 | cmd:graph | tmb graph, tmb graph map |  |
-| cmd:index | tmb index |  |
 | cmd:tools | tmb tools, tmb tools install |  |
 | cmd:dashboard | tmb dashboard |  |
 | cmd:update | tmb update |  |

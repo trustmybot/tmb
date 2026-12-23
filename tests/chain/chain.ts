@@ -114,7 +114,7 @@ export function graphTypeBased(findings: Finding[], repo: string): boolean {
 
 /**
  * Whether doctor warns that the code graph of `repo` was built without its language tool: the warning
- * quotes the language tools' note, which names `tools install`, and its fix names the index command.
+ * quotes the language tools' note, which names `tools install`, and its fix names the Re-index button.
  */
 export function graphLacksLanguageTool(findings: Finding[], repo: string, program: string): boolean {
   return findings.some(
@@ -124,7 +124,7 @@ export function graphLacksLanguageTool(findings: Finding[], repo: string, progra
       finding.summary.startsWith(`the code graph of ${repo}: `) &&
       finding.summary.includes('its language tools note "') &&
       finding.summary.includes("tools install") &&
-      finding.fix?.includes(`${program} index`) === true,
+      finding.fix?.includes(`press Re-index on the Code Graph page (\`${program} dashboard\`)`) === true,
   );
 }
 

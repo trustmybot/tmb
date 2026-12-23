@@ -16,7 +16,7 @@ import { fakeClaudeFolder } from "./fake-host.ts";
 if (process.env.TMB_STATE_DIR === undefined) {
   const stateDir = mkdtempSync(path.join(tmpdir(), "tmb-test-state-"));
   process.env.TMB_STATE_DIR = stateDir;
-  // Installs off: init and `tmb index` build the code graph with `installTools: true`, and a repo
+  // Installs off: init and the dashboard's build make the code graph with `installTools: true`, and a repo
   // with a .ts file would download the TypeScript compiler from npm. A test that wants a tool calls
   // installPinnedTools or installTool directly, which this setting does not touch.
   writeFileSync(path.join(stateDir, "tools.json"), JSON.stringify({ install: false }));
