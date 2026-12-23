@@ -1,4 +1,5 @@
 // Usage stored as totals only: what waits for its split, and what a search for it writes.
+import { Database } from "bun:sqlite";
 import { expect, setDefaultTimeout, test } from "bun:test";
 import type { ModelUsage, NewRun, Store } from "../../../../src/engine/record/index.ts";
 import { forgetAmounts, totals } from "../../../lib/older-usage.ts";
@@ -23,6 +24,15 @@ const split = (model: string, inputTokens: number): ModelUsage => {
   return { ...usage, parts: [{ firstUsedAt: START, tier: "standard", region: null, promptOver: null, promptUpTo: null, ...counts }] };
 };
 const olderRun = (s: Store, cost: NewRun["cost"], endedAt: string | null = END): string => s.appendRun(WORKER, { role: "worker", startedAt: START, endedAt, cost });
+/** Stores the number of the last search, as another build would. */
+function storeSearch(number: number): void {
+  const db = new Database(dbPath);
+  try {
+    db.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('split_search', ?)", [JSON.stringify(number)]);
+  } finally {
+    db.close();
+  }
+}
 const stored = (id: string) => peek((db) => db.query("SELECT cost, amount FROM runs WHERE id = ?").get(id) as { cost: string; amount: string | null });
 
 test("ended runs and sessions with tokens not split wait, with the session a run names", () => {
@@ -70,7 +80,27 @@ test("no split, or parts that do not add up to the totals, keeps the cost and sa
   expect(s.getRun(none)!.amount).toEqual({ lines: [], missing: [{ model: "a", why: "not_split" }] });
   expect(s.getRun(wrong)!.amount).toEqual(s.getRun(none)!.amount);
   expect(s.getRun(partly)!.amount!.missing.map(({ why }) => why)).toEqual(["not_split", "not_split"]);
+  s.prices.noteSplitSearch();
   expect(s.prices.unsplitUsages()).toEqual([]);
+});
+
+test("a search with a higher number takes what is still not split once more, and writes an event only for a split it finds", () => {
+  const s = open();
+  const [found, lost] = [olderRun(s, [totals("a", 5)]), olderRun(s, [totals("a", 6)])];
+  const done = olderRun(s, [split("a", 7)]);
+  s.prices.noteSplitSearch();
+  expect(s.prices.unsplitUsages()).toEqual([]);
+  storeSearch(0);
+  expect(s.prices.unsplitUsages().map(({ id }) => id)).toEqual([found, lost]);
+  expect(s.prices.splitUsages().map(({ id }) => id)).toEqual([done]);
+  expect(s.prices.settleSplits(s.prices.unsplitUsages(), new Map([[found, [split("a", 5)]]]))).toBe(1);
+  expect([found, lost].map((id) => s.history(id).length)).toEqual([2, 1]);
+  s.prices.noteSplitSearch();
+  expect(s.prices.unsplitUsages()).toEqual([]);
+  // A newer build's number stays.
+  storeSearch(99);
+  s.prices.noteSplitSearch();
+  expect(peek((db) => db.query("SELECT value FROM meta WHERE key = 'split_search'").get())).toEqual({ value: "99" });
 });
 
 test("the plugin's flat cost gets its parts and keeps its other fields", () => {

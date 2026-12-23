@@ -39,7 +39,7 @@ export {
   type PublishedPrice,
   type PublishedPrices,
   type SplitReader,
-  type UnsplitUsage,
+  type EndedUsage,
   emptySyncRow,
   type CheckRunEnd,
   type Doc,

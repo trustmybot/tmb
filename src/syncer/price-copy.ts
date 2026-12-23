@@ -27,14 +27,15 @@ const messageOf = (error: unknown): string => (error instanceof Error ? error.me
 
 /**
  * Gives the runs and sessions stored as totals only the split their host still shows; returns how many
- * got one. Each is searched for once. No transaction is open while the transcripts are read.
+ * got one. Each is searched for once per number of the search. No transaction is open while the transcripts are read.
  */
 function fillSplits(store: Store, splitsOf: SplitReader): number {
   const waiting = store.prices.unsplitUsages();
-  if (waiting.length === 0) return 0;
-  const found = splitsOf(waiting);
+  const found = waiting.length === 0 ? new Map() : splitsOf(waiting, store.prices.splitUsages());
   let split = 0;
   for (let at = 0; at < waiting.length; at += SPLITS_PER_WRITE) split += store.prices.settleSplits(waiting.slice(at, at + SPLITS_PER_WRITE), found);
+  // Last, so a search cut short is made again.
+  store.prices.noteSplitSearch();
   return split;
 }
 

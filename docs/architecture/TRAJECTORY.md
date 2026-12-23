@@ -422,7 +422,10 @@ stateDiagram-v2
 
 - **Low and high.** They differ when the host does not say a condition the price depends on, such as a cache write's lifetime. They are then the cheapest and the dearest price that may apply.
 - **Written with the cost, computed again later.** The event that writes a run's or session's cost writes its amount. When a [price copy](#prices-are-copied-once-a-day) adds a row for a model, late or corrected, tmb computes the amounts that used it again, still at the prices of the time of use, and writes an event where one changed.
-- **Older usage gets its split from the host's transcript.** An ended run or session with totals only is searched for once, by the [price copy](#prices-are-copied-once-a-day), in the transcripts its host still keeps: today Claude Code's. A transcript fits when its totals are exactly the same for every model that used a token, and all its usage lies between the start and the end, give or take two minutes. A run that names its session looks only in that session's transcripts. The parts and the amount are then written in one event, and the totals never change. With no fit the cost stays as it is and the amount says `not_split`. The amount, written either way, is also what marks the search as made.
+- **Older usage gets its split from the host's transcript.** The [price copy](#prices-are-copied-once-a-day) looks for an ended run or session with totals only in the transcripts its host still keeps: today Claude Code's. A run that names its session looks only in that session's transcripts. The parts and the amount are then written in one event, and the totals never change. With no fit the cost stays as it is and the amount says `not_split`.
+  - **A whole transcript fits** when its totals are exactly the same for every model that used a token, and all its usage lies between the start and the end, give or take two minutes. It goes first.
+  - **A stretch of a resumed agent's transcript fits** a run when the requests between the run's start and end have exactly its totals. Runs share a transcript only when their stretches share no request.
+  - **Each is looked for once per number of the search.** The number is a constant in the code, raised when a host's reader can find more. A record whose [`meta`](#meta) holds a lower one looks once more for all that says `not_split`, then stores the new number.
 - **One query reads them.** `costAmounts` on the store gives the lines of runs and sessions for a period of UTC days, and every gap with its reason. A sum of lines is whole only when the period has no gap. Lines keep the vendor's currency; `exchangeRatesOn` gives the rates of a day, or of the last day before it.
 
 | A gap's reason | Means |
@@ -433,12 +436,12 @@ stateDiagram-v2
 | `no_price` | No known price fits the model's usage that day |
 
 - **Example.** A model's list price is $3 per million input tokens, and per million cache write tokens $3.75 for five minutes or $6 for an hour. A run used 1,000,000 input tokens and wrote 100,000 cache tokens of an unknown lifetime. Its line says low $3.375 and high $3.60.
-- **Example of an older run.** A run ended on December 10 with 30 input tokens and no `parts`. One transcript of its session holds two requests of 10 and 20 input tokens in that hour. The next copy gives the run one part of 30 tokens on December 10, and its amount.
+- **Example of an older run.** A run ended on December 10 with 30 input tokens and no `parts`. One transcript of its session holds two requests of 10 and 20 input tokens in that hour. The next copy gives the run one part of 30 tokens on December 10, and its amount. Had the agent been resumed the day after, its later requests would be another run's stretch.
 - **Edge case 1.** A price changes at noon. A part of that day's usage first used in the morning keeps the morning's price, its afternoon tokens included. A part first used after noon, such as another service tier, region or prompt range, takes the new price that same day.
 - **Edge case 2.** One count of a model's day has no price. The whole model and day is a gap, not a smaller line.
 - **Edge case 3.** The prices cannot be read when a run stops. The cost is written with no amount, and `costAmounts` computes it when it is read.
 - **Edge case 4.** A gap with no day of its own, `not_measured` or `not_split`, falls in the period that holds the day its run or session started.
-- **Edge case 5.** Two transcripts fit one older run and split its tokens differently, or one transcript fits two runs. Nothing says which is right, so none of those runs gets a split, and each says `not_split`.
+- **Edge case 5.** Two transcripts fit one older run and split its tokens differently, or two runs fit one transcript or share a request of it. Nothing says which is right, so none of those runs gets a split, and each says `not_split`.
 
 ## 6. A check run is one execution of a task's checks on one commit
 
@@ -1167,7 +1170,7 @@ One row per remote repository and list. It is not folded from events: a poll tha
 | `key` | TEXT | PK |  |
 | `value` | TEXT | NOT NULL | CHECK `json_valid(value)` |
 
-- **Example.** The record's facts apart from its history: which tmb wrote its shape, the newest change the planner was told of ([ENGINE.md](ENGINE.md#tmbs-own-events)), and how the last [price copy](#prices-are-copied-once-a-day) went. Writing one is not an event.
+- **Example.** The record's facts apart from its history: which tmb wrote its shape, the newest change the planner was told of ([ENGINE.md](ENGINE.md#tmbs-own-events)), how the last [price copy](#prices-are-copied-once-a-day) went, and the number of its last [search for splits](#an-amount-is-an-estimate-at-list-prices). Writing one is not an event.
 
 #### `prices`
 

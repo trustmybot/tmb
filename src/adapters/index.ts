@@ -3,7 +3,7 @@
 import { adapter as antigravity } from "./antigravity/index.ts";
 import { adapter as claudeCode } from "./claude-code/index.ts";
 import { adapter as codex } from "./codex/index.ts";
-import type { ActivityProbe, SplitReader } from "../engine/index.ts";
+import type { ActivityProbe, EndedUsage, SplitReader } from "../engine/index.ts";
 import type { HostAdapter } from "./host-adapter.ts";
 import { HostRegistry } from "./registry.ts";
 
@@ -30,7 +30,13 @@ export function activityProbeOf(adapters: readonly HostAdapter[]): ActivityProbe
 
 /** The split usage each waiting run and session's host finds for it; a run that names no host is asked of every one of `adapters`. */
 export function splitReaderOf(adapters: readonly HostAdapter[]): SplitReader {
-  return (waiting) => new Map(adapters.flatMap((adapter) => [...(adapter.splitsOf?.(waiting.filter(({ host }) => host === null || host === adapter.id)) ?? [])]));
+  return (waiting, split) =>
+    new Map(
+      adapters.flatMap((adapter) => {
+        const ofHost = (usages: readonly EndedUsage[]) => usages.filter(({ host }) => host === null || host === adapter.id);
+        return [...(adapter.splitsOf?.(ofHost(waiting), ofHost(split)) ?? [])];
+      }),
+    );
 }
 
 export type { AskHuman, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, MachineWiring, SessionTextLimit } from "./host-adapter.ts";

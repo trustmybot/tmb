@@ -246,7 +246,7 @@ export interface HostAdapter {
   readUsage?(transcriptFile: string | undefined): ModelUsage[] | null;
   /**
    * The split usage of runs and sessions stored with totals only, from the host's transcripts: only
-   * where one transcript has exactly those totals in the time of the run or session. A run that names
+   * where one transcript, or a run's own stretch of one, has exactly those totals in the time of the run or session. A run that names
    * no host is asked of every host. Reads whole files. Never throws. Absent when the host keeps none tmb can read.
    */
   readonly splitsOf?: SplitReader;
