@@ -1,0 +1,126 @@
+// After an update, a session start brings a project's real Claude Code files to what a fresh
+// `tmb init` of the running version writes (trustmybot/tmb#128).
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { adapter as claudeCode, roleFiles, settingsFile } from "../../../src/adapters/claude-code/index.ts";
+import { roleFileText } from "../../../src/adapters/claude-code/role-files.ts";
+import { hookCommand } from "../../../src/adapters/claude-code/settings.ts";
+import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
+import { refreshProject } from "../../../src/cli/updates/refresh.ts";
+import { installPushGate, openProjectStore, SUBAGENT_ROLES, tiedProgram, tieProgram, writeSetting } from "../../../src/engine/index.ts";
+import type { Actor, Store } from "../../../src/engine/record/index.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const HUMAN: Actor = { kind: "human" };
+const COMMAND = [path.join(tmpdir(), "tmb bin", "tmb")];
+const A = "1.0.0";
+const B = "1.1.0";
+
+let root: string;
+const savedEnv = { XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR };
+
+beforeEach(() => {
+  root = mkdtempSync(path.join(tmpdir(), "tmb-refresh-"));
+  process.env.XDG_CONFIG_HOME = path.join(root, ".no-xdg");
+  process.env.GIT_CONFIG_GLOBAL = path.join(root, ".no-gitconfig");
+  delete process.env.CLAUDE_PROJECT_DIR;
+});
+
+afterEach(() => {
+  rmSync(root, { recursive: true, force: true });
+  for (const [key, value] of Object.entries(savedEnv)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+});
+
+function newProject(name: string): string {
+  const dir = path.join(root, name);
+  mkdirSync(dir);
+  expect(spawnSync("git", ["init", "-q"], { cwd: dir, timeout: 10_000 }).status).toBe(0);
+  // The Human's own entries, which a refresh must leave as they are.
+  mkdirSync(path.join(dir, ".claude"), { recursive: true });
+  writeFileSync(
+    settingsFile.path(dir),
+    JSON.stringify({ permissions: { allow: ["Bash(ls)"] }, hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "echo mine" }] }] } }, null, 2),
+  );
+  writeFileSync(path.join(dir, ".mcp.json"), JSON.stringify({ mcpServers: { mine: { command: "my-server" } } }, null, 2));
+  writeFileSync(path.join(dir, ".claude", "agents-readme.txt"), "mine\n");
+  return dir;
+}
+
+function withStore<T>(dir: string, use: (store: Store) => T): T {
+  const opened = openProjectStore(dir, { create: false });
+  if (!opened.ok) throw new Error(opened.error.message);
+  try {
+    return use(opened.store);
+  } finally {
+    opened.store.close();
+  }
+}
+
+/** The command a program installed beside COMMAND's tmb runs. */
+const commandOf = (program: string): string[] => (program === "tmb" ? COMMAND : [path.join(path.dirname(COMMAND[0]!), program)]);
+
+/** What `tmb init` of `program` at `version` leaves: the host's wiring, git's push hook, the tie and the host setting. */
+function wire(dir: string, version: string, program = "tmb"): void {
+  const command = commandOf(program);
+  claudeCode.setup(dir, command);
+  installPushGate(dir, command);
+  withStore(dir, (store) => {
+    tieProgram(store, HUMAN, { program, version, command });
+    writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner" });
+  });
+}
+
+/** Makes the project's files look as an earlier version wrote them: a changed role, a role since dropped, a hook since moved. */
+function ageFiles(dir: string): void {
+  const worker = SUBAGENT_ROLES[0]!;
+  writeFileSync(roleFiles.filePath(dir, worker.name), roleFileText({ ...worker, prompt: "An older prompt." }));
+  writeFileSync(roleFiles.filePath(dir, "dropped-role"), roleFileText({ ...worker, name: "dropped-role" }));
+  const settings = JSON.parse(readFileSync(settingsFile.path(dir), "utf8"));
+  settings.hooks.Stop = [{ hooks: [{ type: "command", command: hookCommand(COMMAND, "session-end") }] }];
+  writeFileSync(settingsFile.path(dir), JSON.stringify(settings, null, 2));
+}
+
+/** The files init writes, by path relative to the project. */
+function wiredFiles(dir: string): Record<string, string> {
+  const files: Record<string, string> = {};
+  const agents = path.join(dir, ".claude", "agents");
+  for (const name of readdirSync(agents).sort()) files[`.claude/agents/${name}`] = readFileSync(path.join(agents, name), "utf8");
+  for (const file of [".claude/settings.local.json", ".mcp.json", ".git/info/exclude", ".git/hooks/pre-push"]) files[file] = readFileSync(path.join(dir, file), "utf8");
+  return files;
+}
+
+const refresh = (dir: string, version = B, program = "tmb") => refreshProject({ projectDir: dir, program: { name: program, version }, tmbCommand: COMMAND, adapters: HOST_ADAPTERS });
+/** The refreshes the record holds: each a change of the program tie whose event names the refresh. */
+const refreshes = (dir: string) =>
+  withStore(dir, (store) => store.listSettingChanges("program").flatMap((change) => (store.history(change.id)[0]!.data.refresh ? [store.history(change.id)[0]!.data.refresh as Record<string, any>] : [])));
+
+describe("refreshing a project's host files after an update", () => {
+  test("a project wired by A, opened by B, ends with the files a fresh init by B writes, and one refresh in the record", () => {
+    const old = newProject("old");
+    wire(old, A);
+    ageFiles(old);
+    const fresh = newProject("fresh");
+    wire(fresh, B);
+
+    const line = refresh(old);
+    expect(line).toContain(`tmb refreshed this project's host files from tmb ${A} to ${B}`);
+    expect(line).toContain("takes effect from the next session");
+    expect(wiredFiles(old)).toEqual(wiredFiles(fresh));
+    expect(existsSync(roleFiles.filePath(old, "dropped-role"))).toBe(false);
+
+    const entries = refreshes(old);
+    expect(entries).toHaveLength(1);
+    const detail = entries[0]!;
+    expect(detail).toMatchObject({ program: "tmb", from: A, to: B, hosts: ["claude-code"] });
+    expect(detail.changed.join("\n")).toContain("dropped-role");
+    expect(withStore(old, tiedProgram)).toEqual({ program: "tmb", version: B, command: COMMAND });
+  });
+});

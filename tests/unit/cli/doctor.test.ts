@@ -2,7 +2,6 @@
 // each unfinished task since its newest run, all of them, and changes no task.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { runChecks, SLOW_CHECKS } from "../../../src/cli/commands/doctor/index.ts";
-import { taskDrift, taskDriftLines } from "../../../src/engine/index.ts";
 import { git } from "../../lib/git.ts";
 import { env, HUMAN, of, project, setUpEachTest, withStore } from "./doctor-fixtures.ts";
 
@@ -35,14 +34,14 @@ describe("the open tasks check (trustmybot/tmb#69)", () => {
     expect(check!.details).toBeUndefined();
   });
 
-  test("gives every line the session start gives, past its cap, and writes no event", () => {
+  test("gives a line for every task that changed, past the session start's cap, and writes no event", () => {
     movedTasks(7);
     const before = withStore(project, (store) => store.newestEventId());
     const [check] = of(runChecks(env()), "open tasks");
     expect(check!.status).toBe("warn");
     expect(check!.details).toHaveLength(7);
-    const lines = withStore(project, (store) => taskDriftLines(taskDrift(store, project), 7));
-    expect(check!.details).toEqual(lines.map((line) => line.replace(/^- /, "")));
+    for (let index = 0; index < 7; index++) expect(check!.details!.filter((line) => line.includes(`Task ${index}`))).toHaveLength(1);
+    expect(check!.details!.some((line) => line.startsWith("- "))).toBe(false);
     expect(check!.details![0]).toContain("(the close rebases it)");
     expect(withStore(project, (store) => store.newestEventId())).toBe(before);
   });

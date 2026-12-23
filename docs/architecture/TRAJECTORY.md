@@ -903,7 +903,7 @@ One row per failed attempt of a check on a pull request (trustmybot/tmb#864), wr
 | `state` | TEXT | NOT NULL | Default `'open'`. `open`, `approved`, `pr_open`, `merged`, `closed` or `abandoned` ([ENUMS.md](../contributing/ENUMS.md)) |  |
 | `repo_id` | TEXT | NOT NULL | FK → `repos.id`. The repo it was cut in; the project folder itself is the row with path `.`. The upgrade to version 39 gives each row that named none the project folder's row, made by a `repo` event when the record holds none, by one `updated` event stamped at the row's own last change |  |
 | `abandon_reason` | TEXT | nullable | Why it was abandoned |  |
-| `area` | TEXT | nullable | The code graph area it belongs to, by the area's name in its repo's graph. feature_start sets it, and a reopen of a branch that had none; NULL on branches started before version 36 or where the repo had no areas. One open branch per area ([3_WORKFLOW.md](../flows/3_WORKFLOW.md)) |  |
+| `area` | TEXT | nullable | The code graph area it belongs to, by the area's name in its repo's graph. feature_start records it when given, also on a reopen of a branch that had none; else NULL. Information only ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#the-feature-branch)) |  |
 | `created_by` | TEXT | NOT NULL |  |  |
 | `created_at` | TEXT | NOT NULL |  |  |
 | `updated_at` | TEXT | NOT NULL |  |  |

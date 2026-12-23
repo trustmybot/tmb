@@ -1,6 +1,7 @@
 // While a real rebuild runs (code-graph builds off the caller's thread since 0.1.0-dev.25), the
 // dashboard answers a status request before the rebuild ends and says `rebuilding: true`; a second
-// graph read that arrives meanwhile waits its turn and shares the finished rebuild.
+// graph read that arrives meanwhile waits its turn and shares the finished rebuild. The graph it
+// leaves is current until the resolution strategy changes.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -93,5 +94,45 @@ describe("the dashboard during a real rebuild", () => {
     expect(opens).toBe(3);
     const after = (await reads.status(request("/api/graph/status")).json()) as GraphStatus;
     expect(after).toEqual({ commit: head, rebuilding: false, since: null, target: head, due: false });
+  });
+
+  test("a built graph is current: a read of it is no rebuild, until the resolution strategy changes at the same commit", async () => {
+    const guard = new RequestGuard();
+    guard.listenOn(PORT);
+    const head = git(project, "rev-parse", "HEAD");
+    let seen: GraphStatus | null = null;
+    const reads: GraphReads = new GraphReads(project, store, guard, async (...args) => {
+      seen = (await reads.status(request("/api/graph/status")).json()) as GraphStatus;
+      return openView(...args);
+    });
+    const routes = new DashboardRoutes(store, HUMAN, {} as never, guard, reads, {} as never, {} as never).table(null);
+    const statusNow = async () => (await new GraphReads(project, store, guard).status(request("/api/graph/status")).json()) as GraphStatus;
+    expect((await routes["/api/graph/tree"](request("/api/graph/tree"))).status).toBe(200);
+    expect(seen!.rebuilding).toBe(false);
+    expect(await statusNow()).toEqual({ commit: head, rebuilding: false, since: null, target: head, due: false });
+
+    writeSetting(store, HUMAN, "graph_resolution", "type-based");
+    try {
+      expect(await statusNow()).toEqual({ commit: head, rebuilding: false, since: null, target: head, due: true });
+      // While a read of it runs, the status says a rebuild runs.
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      let entered = () => {};
+      const inRead = new Promise<void>((resolve) => (entered = resolve));
+      const slow = new GraphReads(project, store, guard, async (...args) => {
+        entered();
+        await held;
+        return openView(...args);
+      });
+      const read = new DashboardRoutes(store, HUMAN, {} as never, guard, slow, {} as never, {} as never).table(null)["/api/graph/tree"](request("/api/graph/tree"));
+      await inRead;
+      expect(await (await slow.status(request("/api/graph/status"))).json()).toEqual({ commit: head, rebuilding: true, since: expect.any(String), target: head, due: true });
+      // Back to the strategy the graph was built by before the read goes on, so the read builds nothing.
+      writeSetting(store, HUMAN, "graph_resolution", "name-based");
+      release();
+      expect((await read).status).toBe(200);
+    } finally {
+      writeSetting(store, HUMAN, "graph_resolution", "name-based");
+    }
   });
 });

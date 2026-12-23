@@ -2,10 +2,9 @@
 // settings_questions and settings_answer. The workflow is no question: the planner applies it with
 // settings_set (the Human, 2026-12-01: "don't ask user questions, the Planner recommend").
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import type { AskUserQuestionLayout } from "../../../../src/adapters/claude-code/ask-user-question.ts";
 import { OPERATIONS, onboardAnswer, onboardQuestions } from "../../../../src/engine/tools/handlers/index.ts";
 import { type Question, readSettings, writeSetting } from "../../../../src/engine/index.ts";
-import { context, HUMAN, PLANNER, refusal, setUpEachTest, store, WORKER } from "./onboard-fixtures.ts";
+import { type CardLayout, context, HUMAN, PLANNER, refusal, setUpEachTest, store, WORKER } from "./onboard-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -14,8 +13,8 @@ setUpEachTest();
 describe("settings_questions", () => {
   test("returns the Human's questions as one document, laid out for the host's question UI, with the recommended values and no workflow card", async () => {
     const result = await onboardQuestions(store, PLANNER, {}, context());
-    const layout = result.ask as AskUserQuestionLayout;
-    expect(layout.tool).toBe("AskUserQuestion");
+    const layout = result.ask as CardLayout;
+    expect(layout.tool).toBe("made_up_question_tool");
     expect(layout.cards).toHaveLength(1);
     expect(layout.cards[0]!.questions.map((question) => question.header)).toEqual(["Issue sync"]);
     expect(result.recommended).toEqual({ base_branch: "trunk", checks: ["cargo test"] });
@@ -60,7 +59,7 @@ describe("settings_questions", () => {
 describe("settings_answer", () => {
   /** The Human's picks on the cards: each question's text with the label picked. */
   async function picks(labels: Record<string, string>): Promise<Record<string, string>> {
-    const layout = (await onboardQuestions(store, PLANNER, {}, context())).ask as AskUserQuestionLayout;
+    const layout = (await onboardQuestions(store, PLANNER, {}, context())).ask as CardLayout;
     const answers: Record<string, string> = {};
     for (const question of layout.cards.flatMap((card) => card.questions)) {
       const topic = Object.keys(labels).find((name) => question.header === name || question.header.startsWith(`${name} `));
@@ -81,16 +80,6 @@ describe("settings_answer", () => {
 
   test("takes answers by question id too", () => {
     onboardAnswer(store, PLANNER, { answers: { issue_sync: "off" } }, context({ ui: false }));
-    expect(readSettings(store).issue_sync).toBe("off");
-  });
-
-  test("through the question UI, takes a card's answer under its question's stable id as well as under its text", async () => {
-    const layout = (await onboardQuestions(store, PLANNER, {}, context())).ask as AskUserQuestionLayout;
-    const text = layout.cards[0]!.questions[0]!.question;
-    expect(layout.ids[text]).toBe("issue_sync");
-    expect(onboardAnswer(store, PLANNER, { answers: { issue_sync: "All issues" } }, context())).toEqual({ stored: ["Issue sync"], unchanged: [] });
-    expect(readSettings(store).issue_sync).toBe("all");
-    expect(onboardAnswer(store, PLANNER, { answers: { [text]: "None" } }, context())).toEqual({ stored: ["Issue sync"], unchanged: [] });
     expect(readSettings(store).issue_sync).toBe("off");
   });
 

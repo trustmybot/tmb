@@ -1,10 +1,9 @@
 // A listener's fold of one pull request (trustmybot/tmb#70) keeps what an earlier poll's batched
 // ask missed on the details row, so the next poll still asks for it. No network.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { emptySyncRow, openProjectStore } from "../../../src/engine/index.ts";
 import { type Answer, foldPullRequest } from "../../../src/syncer/index.ts";
 import { DETAILS_ROW } from "../../../src/syncer/sync.ts";
-import { dir, graphqlStandIn, pullRequestNode, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { dir, graphqlStandIn, pullRequestNode, recordedAsk, REMOTE, setUpEachTest, withStore, emptySyncRow, openedStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -45,16 +44,7 @@ const fold = (graphql: Parameters<typeof recordedAsk>[0][number][1], answer: Ans
   return { recorded, done: foldOnOwnStore(recorded.ask) };
 };
 
-// The store stays open until the fold's promise settles, as the listener keeps its own.
-async function foldOnOwnStore(ask: Parameters<typeof foldPullRequest>[3]) {
-  const opened = openProjectStore(dir, { create: false });
-  if (!opened.ok) throw opened.error;
-  try {
-    return await foldPullRequest(opened.store, ".", REPO, ask, 2, { now: () => new Date("2026-11-30T00:00:00Z") });
-  } finally {
-    opened.store.close();
-  }
-}
+const foldOnOwnStore = (ask: Parameters<typeof foldPullRequest>[3]) => foldPullRequest(openedStore(), ".", REPO, ask, 2, { now: () => new Date("2026-11-30T00:00:00Z") });
 
 describe("a listener's fold of a pull request not yet held", () => {
   test("keeps the poll's leftover items on the details row, with their close, and does not ask the remote about them", async () => {

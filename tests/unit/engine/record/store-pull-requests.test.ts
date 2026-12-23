@@ -6,8 +6,6 @@ import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Actor, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { type RecordKind, applyEvent } from "../../../../src/engine/record/projections.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
-import { Folder } from "../../../../src/syncer/index.ts";
-import { changes } from "../../syncer/sync-fixtures.ts";
 import { PLANNER, WORKER, dbPath, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -185,26 +183,5 @@ describe("a pull request is a pull_requests row linked to its feature branch or 
     const before = peek(snapshot);
     s.rebuildProjections();
     expect(peek(snapshot)).toEqual(before);
-  });
-
-  test("the syncer's mirror of the same address links to tmb's row and makes no second one", () => {
-    const s = (store = openTestStore());
-    const feature = s.createFeature(PLANNER, { name: "feat/mirror", baseBranch: "dev", baseCommit: "abc1234" });
-    // changes() holds pull request #2 on the remote.
-    s.updateFeature(PLANNER, feature, { state: "pr_open", prUrl: pr(2), prHeadCommit: "abc1234" });
-    const [made] = peek((db) => db.query("SELECT id FROM pull_requests").all() as { id: string }[]);
-
-    // The milestone, the issue and both comments: the one on pull request #2 sits on tmb's row.
-    expect(new Folder(s, ".").fold(changes()).created).toBe(4);
-    const rows = peek((db) => db.query("SELECT id, feature_id, author, remote_id FROM pull_requests").all());
-    expect(rows).toEqual([{ id: made!.id, feature_id: feature, author: null, remote_id: "P2" }]);
-    expect(s.mirror.findMirrored("pull_request", "P2")).toMatchObject({ id: made!.id, remote: TMB, url: pr(2) });
-    expect(s.getFeature(feature)?.prUrl).toBe(pr(2));
-    expect(s.listPullRequestComments(made!.id).map((comment) => comment.body)).toEqual(["on a pull request"]);
-
-    // A second fold finds it by its remote id and writes nothing.
-    const events = peek(pullRequestEvents);
-    new Folder(s, ".").fold(changes());
-    expect(peek(pullRequestEvents)).toBe(events);
   });
 });

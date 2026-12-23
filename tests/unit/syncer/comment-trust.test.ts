@@ -2,12 +2,10 @@
 // read-only, through the injected Ask, changing only that comment's row (the Human: "only sync and read only").
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { projectDbPath } from "../../../src/engine/index.ts";
-import { PROJECTION_TABLES } from "../../../src/engine/record/schema.ts";
 import { Folder, syncProject } from "../../../src/syncer/index.ts";
 import { toComment, toIssue, toPullRequest } from "../../../src/syncer/github.ts";
 import { readGhOutput } from "../../../src/syncer/transport.ts";
-import { changes, dir, everyList, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { changes, dbPath, dir, everyList, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -42,12 +40,16 @@ describe("the author's role on the remote", () => {
   });
 });
 
-/** Every projection table but `comments` and the search index, and the kinds of the events after `after`. */
+/** What a poll itself writes beside the rows it reads: the events, and where each list was read to. */
+const POLLS_OWN = ["events", "sync_state"];
+
+/** Every table but `comments`, the search index and the poll's own, and the kinds of the events after `after`. */
 function outsideComments(after: string): { tables: Record<string, unknown[]>; events: { record_kind: string; type: string }[] } {
-  const db = new Database(projectDbPath(dir), { readonly: true });
+  const db = new Database(dbPath(), { readonly: true });
   try {
     const tables: Record<string, unknown[]> = {};
-    for (const table of PROJECTION_TABLES) if (table !== "comments") tables[table] = db.query(`SELECT * FROM ${table} ORDER BY id`).all();
+    const names = db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%search%' ORDER BY name").all() as { name: string }[];
+    for (const { name } of names) if (name !== "comments" && !POLLS_OWN.includes(name)) tables[name] = db.query(`SELECT * FROM "${name}" ORDER BY rowid`).all();
     return { tables, events: db.query("SELECT record_kind, type FROM events WHERE id > ? ORDER BY id").all(after) as { record_kind: string; type: string }[] };
   } finally {
     db.close();
@@ -128,7 +130,7 @@ describe("a comment read again keeps the role the remote last reported", () => {
 
   test("a role-only change does not set the comment's updated_at", () => {
     readAgain("COLLABORATOR", "NONE", "2027-01-01T00:00:00Z");
-    const db = new Database(projectDbPath(dir), { readonly: true });
+    const db = new Database(dbPath(), { readonly: true });
     try {
       expect(db.query("SELECT updated_at FROM comments WHERE remote_id = 'C1'").get()).toEqual({ updated_at: null });
     } finally {

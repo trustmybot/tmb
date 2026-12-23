@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import { serverEntry } from "../../../../src/adapters/claude-code/mcp-json.ts";
-import { type Actor, configFileContents, DEFAULT_HOST_ROLE, openProjectStore, type SkillEvalState, writeSetting } from "../../../../src/engine/index.ts";
+import type { Actor, SkillEvalState } from "../../../../src/engine/index.ts";
+import { openRecord } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -90,11 +91,10 @@ beforeEach(() => {
   run("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"], project);
   write(path.join(project, "untracked.txt"), "not in the tree\n");
   write(path.join(project, ".mcp.json"), JSON.stringify({ mcpServers: { tmb: serverEntry([fakeTmb, "--flag"]) } }));
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw new Error(opened.error.message);
-  writeSetting(opened.store, HUMAN, "base_branch", "main");
-  writeSetting(opened.store, HUMAN, "branching_strategy", "feature-branch");
-  writeSetting(opened.store, HUMAN, "checks", ["bun test", "bun run lint"]);
+  const opened = openRecord({}, project);
+  opened.set("base_branch", "main");
+  opened.set("branching_strategy", "feature-branch");
+  opened.set("checks", ["bun test", "bun run lint"]);
   opened.store.close();
 
   skillDir = path.join(project, ".claude", "skills", "demo");
@@ -259,9 +259,8 @@ describe("start", () => {
 
   test("refuses a project with no base branch set", () => {
     rmSync(path.join(project, ".tmb"), { recursive: true });
-    const opened = openProjectStore(project, { create: true });
-    if (!opened.ok) throw new Error(opened.error.message);
-    writeSetting(opened.store, HUMAN, "branching_strategy", "feature-branch");
+    const opened = openRecord({}, project);
+    opened.set("branching_strategy", "feature-branch");
     opened.store.close();
     expect(() => evaluator.start({ projectDir: project, skillDir })).toThrow(/base branch or branching strategy is not set; ask the planner to set them with settings_set, or set them in \.tmb\/config\.toml/);
   });
@@ -309,7 +308,7 @@ describe("the case scaffold", () => {
     const script = readFileSync(path.join(plugin(runId, "with-skill"), "evals", "case-a", "tmb-scaffold.sh"), "utf8");
     expect(script).not.toContain("onboard");
     expect(script).not.toContain("TMB_UNATTENDED");
-    expect(script).toContain(configFileContents({ host_roles: { "claude-code": DEFAULT_HOST_ROLE }, base_branch: "main", branching_strategy: "feature-branch", checks: ["bun test", "bun run lint"] }));
+    for (const line of ['claude-code = "planner"', 'base_branch = "main"', 'branching_strategy = "feature-branch"', '"bun run lint"']) expect(script).toContain(line);
   });
 
   describe("in a workspace", () => {
@@ -326,10 +325,9 @@ describe("the case scaffold", () => {
     }
 
     function record(repos: Record<string, unknown>): void {
-      const opened = openProjectStore(workspace, { create: true });
-      if (!opened.ok) throw new Error(opened.error.message);
-      writeSetting(opened.store, HUMAN, "branching_strategy", "feature-branch");
-      writeSetting(opened.store, HUMAN, "repos", repos);
+      const opened = openRecord({}, workspace);
+      opened.set("branching_strategy", "feature-branch");
+      opened.set("repos", repos);
       opened.store.close();
     }
 
@@ -436,8 +434,7 @@ describe("the case scaffold", () => {
 
     test("refuses a managed repo with no base branch, naming it", () => {
       // A write refuses such a policy; a record from before config files holds it in its rows alone.
-      const opened = openProjectStore(workspace, { create: false });
-      if (!opened.ok) throw new Error(opened.error.message);
+      const opened = openRecord({}, workspace);
       opened.store.recordSettingChange(HUMAN, { key: "repos", oldValue: JSON.stringify(REPOS), newValue: JSON.stringify({ ...REPOS, "libs/ui": {} }), how: null });
       opened.store.close();
       // Without the marker the missing file reads as one that never existed, as in such a record.

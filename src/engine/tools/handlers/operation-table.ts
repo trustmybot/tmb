@@ -164,7 +164,7 @@ const DEFINITIONS = {
     title: "Start a feature branch",
     permission: "feature.start",
     description:
-      "Start a feature branch from the base tip, or reopen a merged one: one open branch per code graph area. Its tasks fold into it. Use it before the first task_start of a change.",
+      "Start a feature branch from the base tip, or reopen a merged one. Its tasks fold into it. Use it before the first task_start of a change.",
     inputSchema: featureInputs.featureStartSchema,
     run: feature.featureStart,
     annotations: { readOnlyHint: false, openWorldHint: true },

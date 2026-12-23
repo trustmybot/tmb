@@ -2,11 +2,10 @@
 // changed — who closed or merged one, and a pull request's closes, review decision and checks —
 // asked for in one GraphQL ask, before the fold writes the events. No network.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { emptySyncRow } from "../../../src/engine/index.ts";
 import { type Answer, type Ask, type Changes, Folder, keptOf, LISTS, readDetails, type Request, syncBriefly, syncProject } from "../../../src/syncer/index.ts";
 import type { DetailsWanted } from "../../../src/syncer/fold.ts";
 import { DETAILS_ROW } from "../../../src/syncer/sync.ts";
-import { batchedAsks, changes, dir, eventCount, graphqlStandIn, issueNode, listRows, nothingChanged, pullRequestNode, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { batchedAsks, changes, dir, eventCount, graphqlStandIn, issueNode, listRows, nothingChanged, pullRequestNode, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore, emptySyncRow } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);

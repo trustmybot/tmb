@@ -1,9 +1,8 @@
 // The syncer's polls of the remote, on recorded answers: no network.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { writeSetting } from "../../../src/engine/index.ts";
 import { type Answer, type Ask, syncProject } from "../../../src/syncer/index.ts";
-import { batchedAsks, dir, eventCount, everyList, listRows, nothingChanged, onePage, recorded, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { batchedAsks, dir, eventCount, everyList, listRows, nothingChanged, onePage, recorded, recordedAsk, REMOTE, setUpEachTest, withStore, set } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -49,7 +48,7 @@ describe("polling the remote", () => {
   });
 
   test("issue sync off: the syncer does nothing", async () => {
-    withStore((store) => writeSetting(store, { kind: "human" }, "issue_sync", "off"));
+    set("issue_sync", "off");
     const asked = recordedAsk(everyList());
     const [outcome] = await syncProject(dir, { askFor: () => asked.ask, force: true });
     expect(outcome).toMatchObject({ ok: false, cannot: "off" });
@@ -79,7 +78,7 @@ describe("polling the remote", () => {
     expect(asked.every((path) => path.includes("repos/trustmybot/tmb/"))).toBe(true);
     asked.length = 0;
     spawnSync("git", ["-C", dir, "remote", "add", "upstream", "https://github.com/upstream-org/tmb.git"]);
-    withStore((store) => writeSetting(store, { kind: "human" }, "issue_remote", "upstream"));
+    set("issue_remote", "upstream");
     const [fromUpstream] = await syncProject(dir, { askFor: () => noClient, force: true });
     expect(fromUpstream).toMatchObject({ remote: "github.com/upstream-org/tmb" });
     expect(asked.length).toBeGreaterThan(0);
@@ -87,7 +86,7 @@ describe("polling the remote", () => {
   });
 
   test("issue_remote naming a remote that does not exist leaves the repo unread, never falling back to origin", async () => {
-    withStore((store) => writeSetting(store, { kind: "human" }, "issue_remote", "upstream"));
+    set("issue_remote", "upstream");
     const asked = recordedAsk(everyList());
     const [outcome] = await syncProject(dir, { askFor: () => asked.ask, force: true });
     expect(outcome).toMatchObject({ ok: false, cannot: "not_github", remote: null, why: "issue_remote upstream names no GitHub repository" });

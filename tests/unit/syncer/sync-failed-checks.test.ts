@@ -2,11 +2,10 @@
 // fold: every failed attempt on every commit is a row, and an ask that fails loses nothing and is made
 // again. The answers are small ones in GitHub's GraphQL shape. No network.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type Actor, type FailedCheck, keepRemoteLists, keptRemoteLists, openProjectStore, pageFailedCheckWork, takeOutsideChanges, writeSetting } from "../../../src/engine/index.ts";
-import { markNamesTold } from "../../../src/engine/workspace/index.ts";
-import { type Answer, type Ask, type FetchGit, foldPullRequest, REMOTE_LISTS_ROW, type Request, syncBriefly, syncProject } from "../../../src/syncer/index.ts";
+import type { Actor, FailedCheck } from "../../../src/engine/index.ts";
+import { type Answer, type Ask, type FetchGit, foldPullRequest, keepRemoteLists, keptRemoteLists, REMOTE_LISTS_ROW, type Request, syncBriefly, syncProject } from "../../../src/syncer/index.ts";
 import { FAILED_CHECKS_ASKS_MAX, FAILED_CHECKS_ROW, FAILED_CHECKS_AGAIN_COMMITS_MAX, OPEN_FAILED_CHECKS_ROW, passesAround, PAST_FAILED_CHECKS_ROW, readFailedChecks, readPasses } from "../../../src/syncer/failed-checks.ts";
-import { annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, nothingChanged, pullRequestNode, recorded, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, nothingChanged, openedStore, pullRequestNode, recorded, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -87,6 +86,15 @@ const opened = (...numbers: number[]) =>
 const poll = async (ask: ReturnType<typeof remote>["ask"], now = NOW) => (await syncProject(dir, { askFor: () => ask, force: true, now: () => now }))[0];
 const quiet = () => recordedAsk(nothingChanged());
 const rows = (number = 2) => withStore((store) => store.listFailedChecks(store.mirror.pullRequestAt(PR(number))!.id));
+const allChecks = () => withStore((store) => store.failedChecks.pageFailedChecks({ limit: 100, offset: 0 }).checks);
+/** Whether each was recorded as a past failure, one the planner is not told of. */
+const past = (checks: FailedCheck[]) => withStore((store) => checks.map((check) => store.history(check.id)[0]!.data.past === true));
+/** Whether a pull request's row is tied to local work. */
+const linked = (number: number) =>
+  withStore((store) => {
+    const row = store.mirror.pullRequestAt(PR(number))!;
+    return row.feature_id !== null || row.task_id !== null;
+  });
 const syncRow = () => withStore((store) => store.mirror.syncRows(REMOTE).find((row) => row.list === FAILED_CHECKS_ROW));
 const stillToAsk = () => JSON.parse(syncRow()?.resume ?? "[]");
 
@@ -126,8 +134,7 @@ describe("a poll records the failed checks", () => {
     await poll(first.ask);
     expect(first.askedFor().sort()).toEqual(["P2", "P3"]);
     expect(rows(3)).toHaveLength(1);
-    const work = withStore((store) => pageFailedCheckWork(store, { limit: 10, offset: 0 }));
-    expect(Object.fromEntries(work.checks.map((each) => [each.pullRequestUrl, each.linked]))).toEqual({ [PR(2)]: true, [PR(3)]: false });
+    expect([linked(2), linked(3)]).toEqual([true, false]);
     const second = quiet();
     await poll(second.ask);
     expect(second.asked.some((request) => request.path === "graphql")).toBe(false);
@@ -158,13 +165,7 @@ describe("a poll records the failed checks", () => {
 
 /** The fold a listener runs on an event of pull request 2. */
 async function foldNow(ask: ReturnType<typeof remote>["ask"]) {
-  const store = openProjectStore(dir, { create: false });
-  if (!store.ok) throw store.error;
-  try {
-    expect(await foldPullRequest(store.store, ".", REPO, ask, 2, { now: () => NOW })).toMatchObject({ ok: true });
-  } finally {
-    store.store.close();
-  }
+  expect(await foldPullRequest(openedStore(), ".", REPO, ask, 2, { now: () => NOW })).toMatchObject({ ok: true });
 }
 
 describe("an ask for the failed checks that fails", () => {
@@ -281,11 +282,10 @@ describe("the past", () => {
   const pastRow = () => withStore((store) => store.mirror.syncRows(REMOTE).find((row) => row.list === PAST_FAILED_CHECKS_ROW));
   const empty = () => failedChecksAnswer([]);
 
-  test("the pull requests tmb opened, of any age, are read once, newest first, after what the poll needs and within its limit, and none is told as new", async () => {
+  test("the pull requests tmb opened, of any age, are read once, newest first, after what the poll needs and within its limit, each recorded as past", async () => {
     // 12 opened 10 to 21 December, one over a year before them, and one tmb did not open.
     held({ ...Object.fromEntries(Array.from({ length: 12 }, (_, index) => [index + 10, `2026-12-${index + 10}`])), 5: "2025-09-24" });
     held({ 4: "2026-12-15" }, false);
-    withStore((store) => takeOutsideChanges(store));
     const failing = (request: Request) => failedChecksAnswer([commit("aaa1111", [suite("S1", [{ id: `CR-${request.graphql!.variables.id}` }])])]);
     const first = remote([pull(2)], failing);
     await poll(first.ask);
@@ -295,7 +295,8 @@ describe("the past", () => {
     expect(second.askedFor()).toEqual(["P12", "P11", "P10", "P5"]);
     expect(rows(5)).toHaveLength(1);
     expect(rows(4)).toEqual([]);
-    expect(withStore((store) => takeOutsideChanges(store))).toBe("");
+    // Pull request 2 is not tmb's, so its failure is told of no more than those are.
+    expect(new Set(past(allChecks().filter((check) => check.remoteId !== "CR-P2")))).toEqual(new Set([true]));
 
     const before = eventCount();
     const third = remote([pull(2)], failing);
@@ -327,18 +328,15 @@ describe("the past", () => {
   });
 });
 
-test("the planner's line names the failed check the same fold recorded, by its record id", async () => {
-  opened(2);
-  withStore((store) => takeOutsideChanges(store));
-  await foldNow(remote([pull(2)], () => failedChecksAnswer([commit("aaa1111", [suite("S1", [{ id: "CR1" }])])]), "FAILURE").ask);
-  const [failed] = rows();
-  expect(withStore((store) => takeOutsideChanges(store))).toContain(`checks failed: "failure" (failed check ${failed!.id} "test": "failure", "https://ci.example/CR1"), read by tmb's syncer at`);
-});
-
 const at = (time: string) => `2026-12-22T${time}Z`;
 const failing = (...runs: Run[]) => () => failedChecksAnswer([commit("aaa1111", [suite("S1", runs)])]);
-const endings = (number?: number) =>
-  withStore((store) => pageFailedCheckWork(store, { limit: 100, offset: 0 }).checks.filter((each) => number === undefined || each.pullRequestUrl === PR(number)).map((each) => each.ending));
+/** What the record holds of how each failed check ended: its pull request's state, the commit of a later pass, and whether the last read found none. */
+const endings = () => withStore((store) => allChecks().map((check) => ({ state: store.mirror.rowOf("pull_request", check.pullRequestId)!.state, passedOn: check.nextPass?.commit ?? null, noPass: check.noPass })));
+const STILL_OPEN = { state: "open", passedOn: null, noPass: false };
+const LAST_READ_TO_COME = { state: "merged", passedOn: null, noPass: false };
+const MERGED_RED = { state: "merged", passedOn: null, noPass: true };
+const CLOSED_RED = { state: "closed", passedOn: null, noPass: true };
+const passedOn = (commit: string) => ({ state: "open", passedOn: commit, noPass: false });
 /** Puts the first poll behind, so failures that end after NOW are new ones. */
 const firstPoll = () => poll(remote([], () => failedChecksAnswer([])).ask);
 
@@ -369,7 +367,7 @@ describe("how a failure ended", () => {
     const first = remote([pull(2)], failing({ id: "CR1" }), "FAILURE", (request) => passesAnswer(request, [["0001111", { test: [at("00:00:00")] }], ["aaa1111"], ["bbb2222", { test: [at("02:00:00")] }]]));
     await poll(first.ask);
     expect(rows()[0]).toMatchObject({ nextPass: { commit: "bbb2222", at: at("02:00:00") }, lastPass: { commit: "0001111", at: at("00:00:00") }, noPass: false });
-    expect(endings()).toEqual(["fixed"]);
+    expect(endings()).toEqual([passedOn("bbb2222")]);
     const asked = first.asked.filter((request) => namesOf(request).length > 0);
     expect(asked.map(namesOf)).toEqual([["test"]]);
     expect(asked[0]!.graphql!.query).toContain("filterBy: {checkName: $name0, checkType: ALL, conclusions: [SUCCESS]}");
@@ -378,7 +376,7 @@ describe("how a failure ended", () => {
     const second = remote([pull(2)], failing({ id: "CR1" }), "FAILURE");
     await poll(second.ask);
     expect([second.askedFor(), second.askedForPasses()]).toEqual([["P2"], []]);
-    expect(endings()).toEqual(["fixed"]);
+    expect(endings()).toEqual([passedOn("bbb2222")]);
   });
 
   test("a pass on the same commit is a rerun, also of a commit status", async () => {
@@ -389,22 +387,22 @@ describe("how a failure ended", () => {
         failedChecksAnswer([{ ...commit("aaa1111", [], [{ ...status, state: "SUCCESS", createdAt: at("03:00:00") }]), checkSuites: page([{ id: "S1", passed0: page([run({ id: "OK", conclusion: "SUCCESS", completedAt: at("02:00:00") })]) }]) }]),
       ).ask,
     );
-    expect(endings()).toEqual(["rerun", "rerun"]);
+    expect(endings()).toEqual([passedOn("aaa1111"), passedOn("aaa1111")]);
   });
 
   test("with no later pass it is open, then merged red once the pull request merged and was read a last time", async () => {
     opened(2);
     await poll(remote([pull(2)], failing({ id: "CR1" }), "FAILURE").ask);
-    expect(endings()).toEqual(["open"]);
+    expect(endings()).toEqual([STILL_OPEN]);
     const merged = pull(2, "aaa1111", at("05:00:00"), "merged");
     // The last read fails: how it ended is not known until the next one.
     await poll(remote([merged], failing({ id: "CR1" }), "FAILURE", () => down).ask);
-    expect(endings()).toEqual([null]);
+    expect(endings()).toEqual([LAST_READ_TO_COME]);
     expect(stillToAsk()).toEqual(["P2"]);
     const last = remote([merged], failing({ id: "CR1" }), "FAILURE", (request) => passesAnswer(request, [["aaa1111"]]));
     await poll(last.ask);
     expect(last.askedForPasses()).toEqual(["P2"]);
-    expect(endings()).toEqual(["merged_red"]);
+    expect(endings()).toEqual([MERGED_RED]);
 
     // Changed again, as by a comment: its failures are read, and how the ended one ended is not asked.
     const later = remote([pull(2, "aaa1111", at("06:00:00"), "merged")], failing({ id: "CR1" }), "FAILURE");
@@ -416,9 +414,9 @@ describe("how a failure ended", () => {
     opened(2);
     const none = (request: Request) => passesAnswer(request, [["aaa1111"]]);
     await poll(remote([pull(2, "aaa1111", at("01:00:00"), "closed")], failing({ id: "CR1" }), "FAILURE", none).ask);
-    expect(endings()).toEqual(["closed"]);
+    expect(endings()).toEqual([CLOSED_RED]);
     await poll(remote([pull(2, "aaa1111", at("02:00:00"))], failing({ id: "CR1" }), "FAILURE", none).ask);
-    expect(endings()).toEqual(["open"]);
+    expect(endings()).toEqual([STILL_OPEN]);
     expect(rows()[0]!.noPass).toBe(false);
   });
 
@@ -445,12 +443,11 @@ describe("an open pull request that nothing changed", () => {
     return poll((request) => (request.path === "graphql" ? answering.ask(request) : lists.ask(request)));
   };
 
-  test("another account's, whose check fails with no word of it: the failure and the result come in, it ends as closed at one last read, and is never asked about again nor told", async () => {
+  test("another account's, whose check fails with no word of it: the failure and the result come in, it ends as closed at one last read, and is never asked about again", async () => {
     await firstPoll();
     const open = { ...pull(888, "5cdbc67e3816936d2c05ca96b6f06f7892b64740"), user: { login: "ZaxShen" } };
     const pending = remote([open], () => failedChecksAnswer([]), "PENDING");
     await poll(pending.ask);
-    withStore((store) => takeOutsideChanges(store));
     const excerpt = (): Answer => ({ sent: true, status: 200, headers: {}, body: recorded("pull-888-failed-checks") });
     const none = (request: Request) => passesAnswer(request, [["6b6134784c942cfc377e291fee47e8b31a6a4721"], ["5cdbc67e3816936d2c05ca96b6f06f7892b64740"]]);
 
@@ -458,62 +455,49 @@ describe("an open pull request that nothing changed", () => {
     await unchanged(finished);
     expect(withStore((store) => store.mirror.pullRequestAt(PR(888)))).toMatchObject({ checks: "failure", state: "open" });
     expect(rows(888)).toMatchObject([{ name: "test", headCommit: open.head.sha, conclusion: "failure", endedAt: "2026-12-22T19:53:09Z" }]);
-    const work = () => withStore((store) => pageFailedCheckWork(store, { limit: 10, offset: 0 }).checks[0]!);
-    expect(work()).toMatchObject({ linked: false, mayComeFrom: [], passedReviews: [], ending: "open" });
+    expect([linked(888), endings()]).toEqual([false, [STILL_OPEN]]);
 
     const closing = remote([{ ...open, state: "closed", updated_at: "2026-12-22T21:00:00Z" }], excerpt, "FAILURE", none);
     await poll(closing.ask);
     expect([closing.askedFor(), closing.askedForPasses()]).toEqual([["P888"], ["P888"]]);
-    expect(work()).toMatchObject({ linked: false, mayComeFrom: [], fixedBy: [], ending: "closed" });
+    expect([linked(888), endings()]).toEqual([false, [CLOSED_RED]]);
 
     const before = eventCount();
     const after = remote([open], excerpt, "FAILURE", none);
     await unchanged(after);
     expect(after.asked).toEqual([]);
     expect(eventCount()).toBe(before);
-    expect(withStore((store) => takeOutsideChanges(store))).toBe("");
   });
 
-  test("one tmb opened and then abandoned keeps the tasks its failure may come from, and ends as closed", async () => {
+  test("one tmb opened and then abandoned stays tied to it, ends as closed and is asked no more", async () => {
     opened(2);
-    const task = withStore((store) => {
-      const feature = store.listFeatures().find((each) => each.name === "feat/2")!.id;
-      const id = store.appendTask(PLANNER, { issueId: store.createIssue(PLANNER, { title: "i" }), title: "t", featureId: feature, state: "in_progress" });
-      store.appendRun({ kind: "agent", role: "worker", host: "h" }, { taskId: id, role: "worker" });
-      store.updateTask(PLANNER, id, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: "aaa1111" });
-      return id;
-    });
     const none = (request: Request) => passesAnswer(request, [["aaa1111"]]);
     await poll(remote([pull(2)], failing({ id: "CR1", completedAt: "2099-01-01T00:00:00Z" }), "FAILURE", none).ask);
     withStore((store) => store.updateFeature(PLANNER, store.listFeatures().find((each) => each.name === "feat/2")!.id, { state: "abandoned" }));
     await poll(remote([pull(2, "aaa1111", at("05:00:00"), "closed")], failing({ id: "CR1" }), "FAILURE", none).ask);
-    const [work] = withStore((store) => pageFailedCheckWork(store, { limit: 10, offset: 0 }).checks);
-    expect(work).toMatchObject({ linked: true, ending: "closed", fixedBy: [], mayComeFrom: [{ task: { id: task }, workerRuns: [{ role: "worker" }] }] });
+    expect([linked(2), endings()]).toEqual([true, [CLOSED_RED]]);
     const after = remote([], () => down);
     await unchanged(after);
     expect(after.asked).toEqual([]);
   });
 
-  test("a second failing check is told once though the overall result stays failure", async () => {
+  test("a second failing check is recorded once, as a new one, though the overall result stays failure", async () => {
     opened(2);
     await firstPoll();
     const one = { id: "CR1", name: "lint", completedAt: at("01:00:00") };
     await poll(remote([pull(2)], failing(one), "FAILURE").ask);
-    withStore((store) => takeOutsideChanges(store));
     await unchanged(remote([pull(2)], failing(one, { id: "CR2", name: "CodeQL", completedAt: at("02:00:00") }), "FAILURE"));
-    const told = withStore((store) => takeOutsideChanges(store));
     const second = rows().find((each) => each.name === "CodeQL")!;
-    expect(told.split("\n").filter((line) => line.startsWith("- "))).toEqual([expect.stringContaining(`failed check ${second.id} "CodeQL": "failure" on commit "aaa1111", "https://ci.example/CR2", read by tmb's syncer at`)]);
+    expect(second).toMatchObject({ headCommit: "aaa1111", conclusion: "failure", url: "https://ci.example/CR2" });
+    expect(past([second])).toEqual([false]);
     await unchanged(remote([pull(2)], failing(one, { id: "CR2", name: "CodeQL" }), "FAILURE"));
-    expect(withStore((store) => takeOutsideChanges(store))).toBe("");
+    expect(rows()).toHaveLength(2);
   });
 
-  test("a failure that ended before the first poll is a past one and is not told", async () => {
+  test("a failure that ended before the first poll is recorded as a past one", async () => {
     opened(2);
-    withStore((store) => takeOutsideChanges(store));
     await poll(remote([pull(2)], failing({ id: "CR1" }), "PENDING").ask);
-    expect(rows()).toHaveLength(1);
-    expect(withStore((store) => takeOutsideChanges(store))).toBe("");
+    expect(past(rows())).toEqual([true]);
   });
 
   test("one whose checks passed is not asked, nor are the failures of one with no check on its head", async () => {
@@ -612,8 +596,6 @@ describe("a wait the remote asks for holds back both the failed checks and the r
     expect(await asks(NOW, { lists: limited })).toEqual({ failedChecks: 1, lists: 1 });
     expect(waitOf(REMOTE_LISTS_ROW)).toBe("2026-12-22T00:01:00.000Z");
     expect(withStore((store) => keptRemoteLists(store, REMOTE))).toMatchObject({ readAt: NOW.toISOString(), lists: { labels: [] } });
-    // Telling the planner of a new name writes the same row, and loses no wait.
-    withStore((store) => markNamesTold(store, REMOTE, null, { labels: ["x"] }));
     expect(await asks(DURING)).toEqual({ failedChecks: 0, lists: 0 });
     // The lists were asked for less than an hour ago, so only the failed checks are due.
     expect(await asks(AFTER)).toEqual({ failedChecks: 1, lists: 0 });
@@ -637,7 +619,6 @@ describe("a run given up after its fold leaves the changed pull requests to a la
   const never = <T>() => new Promise<T>(() => {});
   const failing = () => failedChecksAnswer([commit("aaa1111", [suite("S1", [{ id: "CR1" }])])]);
   const noPass = (request: Request) => passesAnswer(request, [["aaa1111"]]);
-  const endings = () => withStore((store) => pageFailedCheckWork(store, { limit: 9, offset: 0 }).checks.map((check) => check.ending));
   const merged = (number = 2) => pull(number, "aaa1111", at("05:00:00"), "merged");
   const fetched = async () => ({ ok: true, stdout: "", stderr: "", status: 0 });
   /** The same remote, whose batched ask for this pull request never answers. */
@@ -653,13 +634,13 @@ describe("a run given up after its fold leaves the changed pull requests to a la
     await poll(next.ask);
     expect(next.askedFor()).toContain("P2");
     expect(rows()).toMatchObject([{ remoteId: "CR1" }]);
-    expect(endings()).toEqual(["merged_red"]);
+    expect(endings()).toEqual([MERGED_RED]);
     expect(stillToAsk()).toEqual([]);
   };
 
   test("given up during the fetch after a merge", async () => {
     opened(2);
-    withStore((store) => writeSetting(store, { kind: "human" }, "base_branch", "dev"));
+    set("base_branch", "dev");
     await poll(remote([pull(2)], () => failedChecksAnswer([]), "PENDING").ask);
     let fetching = false;
     await giveUp(remote([merged()], failing, "FAILURE").ask, () => ((fetching = true), never()));
@@ -670,11 +651,11 @@ describe("a run given up after its fold leaves the changed pull requests to a la
 
   test("a failure recorded before the merge gets its ending, though the poll that saw the merge was given up", async () => {
     opened(2);
-    withStore((store) => writeSetting(store, { kind: "human" }, "base_branch", "dev"));
+    set("base_branch", "dev");
     await poll(remote([pull(2)], failing, "FAILURE").ask);
-    expect(endings()).toEqual(["open"]);
+    expect(endings()).toEqual([STILL_OPEN]);
     await giveUp(remote([merged()], failing, "FAILURE").ask, () => never());
-    expect(endings()).toEqual([null]);
+    expect(endings()).toEqual([LAST_READ_TO_COME]);
     await nextPollEndsIt(merged());
   });
 

@@ -1,6 +1,7 @@
 // In a workspace only the repo whose graph cannot be built is refused.
 import { expect, setDefaultTimeout, test } from "bun:test";
-import { writeFileSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { graphDbPath } from "../../../../src/engine/graph/index.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
 import { featureStart, issueCreate, issueGet, OPERATIONS, runTool } from "../../../../src/engine/tools/handlers/index.ts";
@@ -24,6 +25,7 @@ test("the other repo's lookups, tasks and reviews work, and issue tools work for
     const file = graphDbPath(workspace, "a");
     rmSync(`${file}-wal`, { force: true });
     rmSync(`${file}-shm`, { force: true });
+    mkdirSync(path.dirname(file), { recursive: true });
     writeFileSync(file, "not a database at all ".repeat(200));
 
     const find = (repo: string) => runTool("code_graph_find", store, PLANNER, { query: "hello", repo }, context());

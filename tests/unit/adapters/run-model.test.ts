@@ -5,9 +5,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
 import { adapter as codex } from "../../../src/adapters/codex/index.ts";
-import { openProjectStore } from "../../../src/engine/index.ts";
 import type { Run, Session, Store } from "../../../src/engine/record/index.ts";
 import { ATTENDED, project, useTempProject } from "./claude-code/hook-fixture.ts";
+import { openRecord } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -21,8 +21,7 @@ const SUBAGENT = { agent_id: "agent-1", agent_type: "worker" };
 const UNLISTED_IDS = ["nimbus-9.9-preview-20310101", "claude-opus-5-5[1m]"];
 
 function withStore<T>(use: (store: Store) => T): T {
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw opened.error;
+  const opened = openRecord({}, project);
   try {
     return use(opened.store);
   } finally {

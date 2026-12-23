@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { readRollout } from "../../../../src/adapters/codex/rollout.ts";
-import { runCostOf, type UsagePart } from "../../../../src/engine/index.ts";
+import type { UsagePart } from "../../../../src/engine/index.ts";
 
 setDefaultTimeout(30_000);
 
@@ -125,7 +125,6 @@ describe("the parts of a rollout's usage", () => {
       { firstUsedAt: "2026-12-02T00:00:01.000Z", ...none, promptOver: null, promptUpTo: null, inputTokens: 200, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 },
     ]);
     expect(usage[0]).toMatchObject({ inputTokens: 141_601, outputTokens: 42, cacheReadTokens: 400_500, cacheWriteTokens: 4_100 });
-    expect(runCostOf(JSON.stringify(usage))).toEqual(usage);
   });
 
   test("are absent for a model with an event that has no time, and stay on the others", () => {

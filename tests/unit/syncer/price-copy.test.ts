@@ -3,11 +3,11 @@
 import { existsSync, rmSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type PriceCopyState, projectDbPath } from "../../../src/engine/index.ts";
+import { type PriceCopyState } from "../../../src/engine/index.ts";
 import { copyPrices, startPriceCopy } from "../../../src/syncer/index.ts";
 import { forgetAmounts, totals } from "../../lib/older-usage.ts";
 import { openSplitSession, price, priceFetch, splitUsage } from "../../lib/prices.ts";
-import { dir, eventCount, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { dir, eventCount, setUpEachTest, withStore, dbPath } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -46,7 +46,7 @@ describe("copyPrices", () => {
 
   test("splits older usage before the file is read, so its model's prices come in, and searches for each once", async () => {
     const [found, lost] = [olderRun(5), olderRun(6)];
-    forgetAmounts(projectDbPath(dir));
+    forgetAmounts(dbPath());
     let searches = 0;
     const splitsOf = () => {
       searches += 1;
@@ -67,7 +67,7 @@ describe("copyPrices", () => {
 
   test("a search that breaks is noted as the failure", async () => {
     olderRun(5);
-    forgetAmounts(projectDbPath(dir));
+    forgetAmounts(dbPath());
     const why = "could not split the older usage: broken";
     const splitsOf = () => {
       throw new Error("broken");
@@ -88,12 +88,12 @@ describe("copyPrices", () => {
   });
 
   test("a project with no record reads nothing and gets none", async () => {
-    rmSync(path.dirname(projectDbPath(dir)), { recursive: true, force: true });
+    rmSync(path.dirname(dbPath()), { recursive: true, force: true });
     const never = (() => {
       throw new Error("the file was read");
     }) as unknown as typeof fetch;
     expect(await copyPrices(dir, { fetch: never })).toEqual({ ok: false, why: expect.stringContaining("no tmb database") });
-    expect(existsSync(projectDbPath(dir))).toBe(false);
+    expect(existsSync(dbPath())).toBe(false);
   });
 });
 
@@ -143,13 +143,13 @@ describe("startPriceCopy", () => {
   test("starts nothing when no model was used with split usage, or the project has no record", () => {
     expect(start()).toEqual({ started: false, spawned: [] });
     expect(state().triedAt).toBeNull();
-    rmSync(path.dirname(projectDbPath(dir)), { recursive: true, force: true });
+    rmSync(path.dirname(dbPath()), { recursive: true, force: true });
     expect(start()).toEqual({ started: false, spawned: [] });
   });
 
   test("starts when nothing is split yet but a run waits for its split, and not once it was searched for", async () => {
     olderRun(5);
-    forgetAmounts(projectDbPath(dir));
+    forgetAmounts(dbPath());
     expect(start().started).toBe(true);
     setState({});
     await copyPrices(dir, { now, fetch: priceFetch(null), splitsOf: () => new Map() });

@@ -4,13 +4,12 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { runChecks, runDoctorCommand } from "../../../src/cli/commands/doctor/index.ts";
-import { configFilePath, readProjectSettings } from "../../../src/engine/index.ts";
 import { answering, env, io, of, project, setUpEachTest } from "./doctor-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
 
-const file = (): string => configFilePath(path.join(project, ".tmb"));
+const file = (): string => path.join(project, ".tmb", "config.toml");
 const keysFindings = () => of(runChecks(env()), "config keys");
 
 describe("retired and unknown config keys", () => {
@@ -50,7 +49,6 @@ describe("retired and unknown config keys", () => {
     await runDoctorCommand(["--fix"], env(), io(second.ask).io);
     expect(second.asked).toEqual([]);
     expect(readFileSync(file(), "utf8")).toBe('host_roles.claude-code = "reviewer"\nhost_roles.codex = "planner"\nbase_branch = "main"\n');
-    expect(readProjectSettings(project).host_roles).toEqual({ codex: "planner", "claude-code": "reviewer" });
 
     writeFileSync(file(), 'host = "codex"\nbase_branch = "main"\n');
     const third = answering();

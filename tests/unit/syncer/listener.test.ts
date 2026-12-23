@@ -6,7 +6,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-import { type Actor, emptySyncRow, projectDbPath, SCHEMA_VERSION, type Store, type SyncRow, writeSetting } from "../../../src/engine/index.ts";
+import { type Actor, type Store, type SyncRow } from "../../../src/engine/index.ts";
 import {
   type Answer,
   Folder,
@@ -23,7 +23,7 @@ import {
   stopListener,
   type SyncOutcome,
 } from "../../../src/syncer/index.ts";
-import { changes, dir, graphqlStandIn, pullRequestNode, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { changes, dir, graphqlStandIn, pullRequestNode, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore, dbPath, emptySyncRow, set } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -35,6 +35,16 @@ const LEASE_MS = 10 * 60_000;
 const PR = (number: number): string => `https://github.com/trustmybot/tmb/pull/${number}`;
 
 const listenerRow = (): SyncRow | undefined => withStore((store) => store.mirror.syncRows(REMOTE).find((row) => row.list === LISTENER_ROW));
+/** The version the record's schema is at. */
+function schemaVersion(): number {
+  const db = new Database(dbPath(), { readonly: true });
+  try {
+    return (db.query("PRAGMA user_version").get() as { user_version: number }).user_version;
+  } finally {
+    db.close();
+  }
+}
+
 const putListenerRow = (fields: Partial<SyncRow>): void => withStore((store) => store.mirror.putSyncRow({ ...emptySyncRow(REMOTE, LISTENER_ROW), ...fields }));
 
 /** A spawn stand-in: records each command and answers the next pid. */
@@ -182,7 +192,7 @@ describe("startListener and renewListener", () => {
   });
 
   test("nothing starts while issue sync is off", () => {
-    withStore((store) => writeSetting(store, { kind: "human" }, "issue_sync", "off"));
+    set("issue_sync", "off");
     const fake = fakeSpawn();
     expect(startListener(dir, { leaseMs: LEASE_MS, now: () => T0, spawn: fake.spawn, alive: () => true })).toMatchObject({ started: false, why: "off" });
     expect(fake.spawned).toHaveLength(0);
@@ -404,14 +414,15 @@ describe("runListener", () => {
     const listener = listen();
     expect(listener.gh.running()).toEqual([PR(2)]);
     const setSchema = (version: number): void => {
-      const db = new Database(projectDbPath(dir));
+      const db = new Database(dbPath());
       try {
         db.run(`PRAGMA user_version = ${version}`);
       } finally {
         db.close();
       }
     };
-    setSchema(SCHEMA_VERSION + 1);
+    const version = schemaVersion();
+    setSchema(version + 1);
     // An event's fold cannot open the record and asks nothing; the check that follows ends the run.
     listener.gh.children[0]!.on.event("{}");
     listener.timer.tick();
@@ -419,7 +430,7 @@ describe("runListener", () => {
     expect(listener.timer.stopped()).toBe(true);
     expect(listener.gh.running()).toEqual([]);
     // The record it cannot open keeps its claim, but its process is gone: the newer build's renew starts the current build.
-    setSchema(SCHEMA_VERSION);
+    setSchema(version);
     expect(listenerRow()).toMatchObject({ claimedBy: OWN_ID, lastError: null });
     const spawn = fakeSpawn(5000);
     expect(renewListener(dir, { leaseMs: LEASE_MS, now: () => T0, alive: () => false, spawn: spawn.spawn, command: ["/new/tmb"] })).toEqual({ started: true, pid: 5000 });
@@ -429,15 +440,16 @@ describe("runListener", () => {
   test("a record reshaped by a second connection between a check's open and its write ends the listener once, without a failed check", async () => {
     withStore((store) => featureWithPullRequest(store, "feat/mirror", PR(2)));
     holdRow();
+    const version = schemaVersion();
     let reshapeAtNextCheck = false;
     // The check reads the clock while its store is open. Nothing in a check writes today, so the clock stands in for the write: a second connection reshapes the record, then this store's write meets the guard.
     const now = (): Date => {
       if (reshapeAtNextCheck) {
         reshapeAtNextCheck = false;
         withStore((open) => {
-          const db = new Database(projectDbPath(dir));
+          const db = new Database(dbPath());
           try {
-            db.run(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
+            db.run(`PRAGMA user_version = ${version + 1}`);
           } finally {
             db.close();
           }
@@ -492,7 +504,7 @@ describe("runListener", () => {
 
   test("does nothing while issue sync is off, and clears a claim it held", async () => {
     holdRow();
-    withStore((store) => writeSetting(store, { kind: "human" }, "issue_sync", "off"));
+    set("issue_sync", "off");
     const listener = listen();
     expect(await listener.run).toMatchObject({ end: "off" });
     expect(listener.gh.children).toHaveLength(0);

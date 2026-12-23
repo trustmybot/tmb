@@ -4,8 +4,7 @@ import * as fs from "node:fs";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { exitCode, formatFindings, runChecks, runDoctorCommand } from "../../../src/cli/commands/doctor/index.ts";
-import { projectDbPath } from "../../../src/engine/index.ts";
-import { answering, binDir, env, io, notOk, of, project, root, setUpEachTest, stateDir, VERSION } from "./doctor-fixtures.ts";
+import { answering, binDir, env, io, notOk, of, project, record, root, setUpEachTest, stateDir, VERSION } from "./doctor-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -30,14 +29,17 @@ describe("a healthy machine and project", () => {
     expect(await runDoctorCommand(["--json"], env(), streams)).toBe(0);
     const data = JSON.parse(out.join("\n")) as { check: string; status: string }[];
     expect(data.map((finding) => finding.check)).toContain("old builds");
-    expect(data.every((finding) => finding.status === "ok")).toBe(true);
+    expect(data.filter((finding) => finding.status !== "ok")).toEqual([]);
   });
 
   test("doctor writes nothing to the record or the graph", () => {
-    const before = [readFileSync(projectDbPath(project)), readFileSync(path.join(project, ".tmb", "graph.db"))];
+    // The fixture keeps the record open, so a write stays in the write-ahead log beside the file. An empty log
+    // is no log: Linux's SQLite deletes it when the writer closes, and a read-only open leaves an empty one.
+    const contents = (file: string) => (existsSync(file) ? readFileSync(file) : Buffer.alloc(0));
+    const held = () => [record.path, record.graphFile()].flatMap((file) => [Bun.hash(contents(file)), Bun.hash(contents(`${file}-wal`))]);
+    const before = held();
     runChecks(env());
-    expect(readFileSync(projectDbPath(project)).equals(before[0]!)).toBe(true);
-    expect(readFileSync(path.join(project, ".tmb", "graph.db")).equals(before[1]!)).toBe(true);
+    expect(held()).toEqual(before);
   });
 });
 

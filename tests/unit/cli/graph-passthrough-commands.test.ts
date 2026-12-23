@@ -171,6 +171,31 @@ describe("--task, --feature and --repo read that view", () => {
   });
 });
 
+describe("tmb graph map|find|symbol|scope", () => {
+  test("each lookup answers through the passthrough, with tmb's freshness line", async () => {
+    const map = await graph("map");
+    expect(map.code).toBe(0);
+    expect(map.out).toContain("Code graph of main at");
+    expect(map.out).toContain("src/");
+    const find = await graph("find", "applyDiscount");
+    expect(find.code).toBe(0);
+    expect(find.out).toContain("src/pricing/discount.ts");
+    const symbol = await graph("symbol", "applyDiscount");
+    expect(symbol.code).toBe(0);
+    expect(symbol.out).toContain("called by:");
+    expect(symbol.out).toContain("cartTotal");
+    const scope = await graph("scope", "--anchor", "applyDiscount");
+    expect(scope.code).toBe(0);
+    expect(scope.out).toContain("src/pricing/discount.ts");
+  });
+
+  test("a refusal is printed as the command's error", async () => {
+    const scope = await graph("scope");
+    expect(scope.code).toBe(1);
+    expect(scope.err).toContain("tmb graph:");
+  });
+});
+
 describe("arguments", () => {
   test("a flag that is no whole number, a missing name and an unknown flag are usage errors", async () => {
     await expect(graph("edges", "--limit", "many")).rejects.toThrow(new UsageError("--limit must be a whole number, got many"));
