@@ -37,11 +37,12 @@ export type RunningDashboard = { url: string; process: ChildProcess };
 
 /**
  * Starts `tmb dashboard` over `projectDir` from outside the repository, so the page's build settings
- * must come from --config.
+ * must come from --config; `env` adds to this process's environment.
  */
-export function spawnDashboard(projectDir: string): Promise<RunningDashboard> {
+export function spawnDashboard(projectDir: string, env: Record<string, string> = {}): Promise<RunningDashboard> {
   const server = spawn(process.execPath, [`--config=${path.join(ROOT, "bunfig.toml")}`, CLI, "dashboard", "--port", "0", "--project", projectDir], {
     cwd: projectDir,
+    env: { ...process.env, ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let stderr = "";

@@ -27,9 +27,9 @@ export function useRepoFilter(): RepoChoice {
 }
 
 /** A page's read of `path` for the chosen repo, made once the repo list says which repo that is. */
-export function useRepoRead<T>(path: string) {
+export function useRepoRead<T>(path: string, opts: { keepPrevious?: boolean } = {}) {
   const { chosen, ready } = useRepoFilter();
-  return useApi<T>(repoRead(path, chosen), { enabled: ready });
+  return useApi<T>(repoRead(path, chosen), { ...opts, enabled: ready });
 }
 
 /**

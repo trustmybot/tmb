@@ -2,7 +2,7 @@
 // checked against the code, in both directions, so neither can drift unseen. It checks that each
 // name in SETTING_NAMES has exactly one `### `name`` heading, in the order the config file writes the
 // keys, the repos policy table's fields against REPO_POLICY_FIELDS, the choices each key's Type
-// bullet lists for graph_resolution, issue_sync, pr_merger and host_roles against
+// bullet lists for graph_resolution, issue_sync, pr_merger, host_roles and dashboard against
 // their constants, and the defaults of graph_resolution, issue_sync and pr_merger. It reads only a
 // key's own section, so prose elsewhere in the file cannot match. A check, not a generator: the Set by
 // and Effect bullets are prose, and only the values named here are compared.
@@ -12,6 +12,7 @@ import path from "node:path";
 import { DEFAULT_RESOLUTION_STRATEGY, RESOLUTION_STRATEGIES } from "../../src/engine/graph/index.ts";
 import { CONFIG_FILE_SETTING_ORDER } from "../../src/engine/workspace/config-layout.ts";
 import { DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, HOST_ROLES, ISSUE_SYNC_MODES, PR_MERGERS, REPO_POLICY_FIELDS, SETTING_NAMES } from "../../src/engine/workspace/setting-types.ts";
+import { THEME_SETTINGS } from "../../src/theme-settings.ts";
 import { backticked, section, tablesIn } from "./schema-doc.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -68,7 +69,7 @@ function drifts(what: string, inDoc: readonly string[], inCode: readonly string[
   ];
 }
 
-/** The quoted role values in host_roles' Type cell, such as planner in `{"<host id>": "planner" | "reviewer"}`; a quoted placeholder in angle brackets is no value. */
+/** The quoted words in a Type cell, such as planner in `{"<host id>": "planner" | "reviewer"}`; a quoted placeholder in angle brackets is no value. */
 const quotedValues = (cell: string): string[] =>
   backticked(cell).flatMap((code) => [...code.matchAll(/"([^"]+)"/g)].map((m) => m[1] as string)).filter((value) => !value.startsWith("<"));
 
@@ -93,6 +94,7 @@ function settingsDrifts(markdown: string) {
       ...drifts("issue_sync choice", backticked(type("issue_sync")), ISSUE_SYNC_MODES, "ISSUE_SYNC_MODES"),
       ...drifts("pr_merger choice", backticked(type("pr_merger")), PR_MERGERS, "PR_MERGERS"),
       ...drifts("host_roles role", quotedValues(type("host_roles")), HOST_ROLES, "HOST_ROLES"),
+      ...drifts("dashboard key or value", quotedValues(type("dashboard")), Object.entries(THEME_SETTINGS).flatMap(([name, { values }]) => [name, ...values]), "THEME_SETTINGS"),
       ...drifts("repos policy graph_resolution choice", backticked(repos.get("graph_resolution")?.Type ?? ""), RESOLUTION_STRATEGIES, "RESOLUTION_STRATEGIES"),
     ],
     defaults: [

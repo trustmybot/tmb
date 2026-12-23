@@ -5,7 +5,13 @@ import type { LabelList, ProjectLabels } from '../../api/index.ts';
 /** The group the code graph's areas fill while the list names no area label of its own. */
 export const AREA_GROUP = 'area';
 
-/** One label in the draft. Its name is its group, a slash and `value`. */
+/** The group of names that are in none, such as the issue types: such a name has no group in front. */
+export const NO_GROUP = '';
+
+/** What stands in front of the names of a group. */
+export const prefixOf = (group: string) => (group === NO_GROUP ? '' : `${group}/`);
+
+/** One label or type in the draft. Its name is its group's prefix and `value`. */
 export interface Entry {
   id: string;
   group: string;
@@ -29,7 +35,7 @@ export interface CarriedChange {
   issues: number;
 }
 
-export const nameOf = (entry: Entry) => `${entry.group}/${entry.value.trim()}`;
+export const nameOf = (entry: Entry) => `${prefixOf(entry.group)}${entry.value.trim()}`;
 
 export const isRenamed = (entry: Entry) => entry.was !== null && !entry.removed && nameOf(entry) !== entry.was.name;
 
@@ -41,7 +47,7 @@ export const isChanged = (draft: Draft) => draft.entries.some(isEdited);
 
 export function startDraft(read: LabelList): Draft {
   const entries = Object.entries(read.groups).flatMap(([group, { labels }]) =>
-    Object.entries(labels).map(([name, description]) => ({ id: name, group, value: name.slice(group.length + 1), description, was: { name, description }, removed: false })),
+    Object.entries(labels).map(([name, description]) => ({ id: name, group, value: name.slice(prefixOf(group).length), description, was: { name, description }, removed: false })),
   );
   return { read, entries };
 }
@@ -64,7 +70,7 @@ export function withoutEntry(draft: Draft, id: string): Draft {
 
 /** The entry back as it was read. */
 export const restored = (draft: Draft, entry: Entry): Draft =>
-  entry.was === null ? draft : withEntry(draft, entry.id, { value: entry.was.name.slice(entry.group.length + 1), description: entry.was.description, removed: false });
+  entry.was === null ? draft : withEntry(draft, entry.id, { value: entry.was.name.slice(prefixOf(entry.group).length), description: entry.was.description, removed: false });
 
 const kept = (draft: Draft) => draft.entries.filter((entry) => !entry.removed);
 
@@ -108,6 +114,6 @@ export const changeText = ({ name, to, issues }: CarriedChange) =>
 
 /** The entry a refusal names, by its name in the draft or, for a removed one, the name it had; null when it names none. */
 export function refusedEntry(draft: Draft, message: string): Entry | null {
-  const names = (name: string) => message.includes(`the label ${name} `) || message.includes(`the label ${JSON.stringify(name)} `) || message.includes(`names ${JSON.stringify(name)},`);
+  const names = (name: string) => message.includes(`the label ${name} `) || message.includes(`the label ${JSON.stringify(name)} `) || message.includes(`names ${JSON.stringify(name)},`) || message.includes(`the type ${name} `) || (name === '' && message.startsWith('a name in types '));
   return draft.entries.find((entry) => names(entry.removed ? entry.was!.name : nameOf(entry))) ?? null;
 }

@@ -21,6 +21,7 @@ export type ClosingVariant = "closing" | "closing-calm" | "closing-calm-midway" 
 export type SettingsReport = {
   background: { unknown: string; missing: string; kept: string; storedAfterSet: string | null; attributeAfterSet: string | null };
   font: { unknown: string; missing: string; kept: string; storedAfterSet: string | null; attributeAfterSet: string | null };
+  docks: { unknown: string; missing: string; kept: string; storedAfterSet: string | null; attributeAfterSet: string | null };
 };
 export type ThemeMenuReport = { settings: SettingsReport; steps: MenuStep[]; scrimHole: ScrimHole | null; buttonClickWhileOpen: { expandedChanges: string[] } };
 
@@ -43,7 +44,7 @@ type El = {
   classList: { contains(name: string): boolean };
   closest(selector: string): El | null;
 };
-type EventInit = { bubbles: boolean; key?: string; pointerType?: string };
+type EventInit = { bubbles: boolean; cancelable?: boolean; key?: string; pointerType?: string };
 type Dom = {
   document: El & { body: El & { appendChild(child: El): void }; documentElement: El; activeElement: El | null; createElement(tag: string): El };
   localStorage: { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void };
@@ -65,9 +66,10 @@ async function main(): Promise<void> {
   const { MotionGlobalConfig } = await import("motion/react");
   MotionGlobalConfig.skipAnimations = true;
   const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
-  const [{ BACKGROUND, FONT }, { ThemeMenu, THEME_MENU_OPEN_ATTRIBUTE }, { HELP, PageHelp }, { createRoot }, react] = await Promise.all([
+  const [{ BACKGROUND, DOCKS, FONT }, { ThemeMenu }, { THEME_MENU_OPEN_ATTRIBUTE }, { HELP, PageHelp }, { createRoot }, react] = await Promise.all([
     import(path.join(web, "theme", "index.ts")),
     import(path.join(web, "ui", "ThemeMenu.tsx")),
+    import(path.join(web, "ui", "SettingsMenu.tsx")),
     import(path.join(web, "shared", "index.ts")),
     import("react-dom/client"),
     import("react"),
@@ -96,10 +98,13 @@ async function main(): Promise<void> {
   const settings: SettingsReport = {
     background: probe(BACKGROUND, "lava-lamp", "aurora", "rain"),
     font: probe(FONT, "Comic Sans", "geist", "system"),
+    docks: probe(DOCKS, "sometimes", "shown", "hide"),
   };
 
   const root = document.createElement("div");
   document.body.appendChild(root);
+  const outside = document.createElement("button");
+  document.body.appendChild(outside);
   const helpRoot = document.createElement("div");
   document.body.appendChild(helpRoot);
   await act(async () => {
@@ -212,8 +217,13 @@ async function main(): Promise<void> {
   await act(() => settle(300));
   watch.disconnect();
   record("after clicking the button while open");
+  await run("open to leave", () => button().click());
+  await run("focus leaves for the page", () => outside.focus());
   await run("focus the page help", () => helpTrigger().focus());
   await run("click the page help", () => helpTrigger().click());
+  await run("open over the open page help", () => button().click());
+  await run("Escape over the open page help", () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+  await run("Escape again", () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
 
   const report: ThemeMenuReport = { settings, steps, scrimHole, buttonClickWhileOpen: { expandedChanges } };
   process.stdout.write(JSON.stringify(report));
@@ -241,8 +251,9 @@ async function closing(variant: ClosingVariant): Promise<void> {
   // happy-dom's Web Animations break motion's own; without them motion runs each animation on frames.
   delete (globalThis as unknown as { Element: { prototype: { animate?: unknown } } }).Element.prototype.animate;
   const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
-  const [{ ThemeMenu, THEME_MENU_OPEN_ATTRIBUTE, CLOSE_DEADLINE_MS }, { HELP, PageHelp }, { createRoot }, react] = await Promise.all([
+  const [{ ThemeMenu }, { THEME_MENU_OPEN_ATTRIBUTE, CLOSE_DEADLINE_MS }, { HELP, PageHelp }, { createRoot }, react] = await Promise.all([
     import(path.join(web, "ui", "ThemeMenu.tsx")),
+    import(path.join(web, "ui", "SettingsMenu.tsx")),
     import(path.join(web, "shared", "index.ts")),
     import("react-dom/client"),
     import("react"),

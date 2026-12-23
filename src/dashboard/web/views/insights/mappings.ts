@@ -1,11 +1,12 @@
 // Each Insights read's answer as the props its charts draw, with the rows of each card's table and
 // CSV, the finding in words, and the not-measured count. The reads compute every statistic; these
 // only pick, order, sum for a total and name.
-import type { BasisWords, DurationSpread, Granularity, InsightChecks, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, ModelTokens, Spread, StopCause, TimeBucket, TokenCounts, TokenSpread, WaitingGroup, WaitingItem } from '../../api/index.ts';
+import type { BasisWords, DurationSpread, Granularity, InsightChecks, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, Interval, ModelTokens, Spread, StopCause, TimeBucket, TokenCounts, TokenSpread, UsageAmount, WaitingGroup, WaitingItem } from '../../api/index.ts';
 import { hrefFor, runModelText, statusLook } from '../../shared/index.ts';
-import type { BarListItem, ChartTable, ColumnCategory, HistogramBucket, LegendEntry, Series, StackedSegment, StatusSeries } from '../../ui/index.ts';
-import { bucketCell, bucketName, bucketPhrase, dayLabel, durationWords, exactCount, fewUnits, GRANULARITY_NAME, measuredUnitWords, measuredWords, percentWords, plural, sampleWords, shortCount, type UnitCounts, unitWords } from './format.ts';
+import { type BarListItem, type ChartTable, type ColumnCategory, foldSeries, type HistogramBucket, type LegendEntry, type Series, type StackedSegment, type StatusSeries } from '../../ui/index.ts';
+import { bucketCell, bucketName, bucketPhrase, dayLabel, durationWords, exactCount, fewUnits, GRANULARITY_NAME, intervalWords, measuredUnitWords, measuredWords, percentileBasis, percentWords, plural, sampleWords, shortCount, type UnitCounts, unitWords } from './format.ts';
 import { sessionsLeftOutWords } from './filters.ts';
+import { AMOUNT_COLUMNS, amountCells, amountFigure, amountTip, coverageWords, DEFAULT_MEASURE, grouped, medianAmountTip, medianTokensTip, stackedTip, type UsageMeasure, usageView, type UsageView, type Viewed } from './measure.ts';
 import { type InsightPeriod, periodPhrase } from './period.ts';
 
 /** What every card shows besides its chart: its finding, its rows, and whether it has anything to draw. */
@@ -13,10 +14,10 @@ export interface CardModel {
   label: string;
   table: ChartTable;
   legend?: LegendEntry[];
-  /** Names every legend entry, however many. */
-  everySeries?: boolean;
   /** What the card's figures rest on: "12 measured runs". */
   basis?: string;
+  /** What the card's amounts cover: "23 of 261 runs priced", when it draws amounts. */
+  coverage?: string;
   /** "<n> runs not measured", when the read counted rows it could not measure. */
   note?: string;
   /** Why the card's token figures leave main sessions out, when they do. */
@@ -46,9 +47,17 @@ export interface HistogramModel extends CardModel {
   markers: { label: string; value: number }[];
 }
 
+/** A rate as a RateTile draws it. */
+export interface TileRate {
+  numerator: number;
+  denominator: number;
+  few?: string;
+  interval?: string;
+}
+
 export interface RatesModel extends CardModel {
-  firstPass: { numerator: number; denominator: number; few?: string };
-  checks: { numerator: number; denominator: number; few?: string };
+  firstPass: TileRate;
+  checks: TileRate;
 }
 
 export const noDataText = (period: InsightPeriod) => `No data ${periodPhrase(period)}`;
@@ -60,16 +69,16 @@ export const unitsNotMeasuredNote = (counts: UnitCounts) => (counts.runs + count
 
 const notMeasuredUnits = (counts: Pick<TokenCounts, 'notMeasured' | 'sessionsNotMeasured'>): UnitCounts => ({ runs: counts.notMeasured, sessions: counts.sessionsNotMeasured });
 
-const NOT_MEASURED = 'not measured';
+export const NOT_MEASURED = 'not measured';
 const FEW_RUNS = 'few runs';
 const ENDED_RUNS: BasisWords = { one: 'ended run', many: 'ended runs', few: FEW_RUNS };
 const TOOL_RUNS: BasisWords = { one: 'run with tool counts', many: 'runs with tool counts', few: FEW_RUNS };
 const STOPPED_RUNS: BasisWords = { one: 'stopped run with a cause', many: 'stopped runs with a cause', few: FEW_RUNS };
 const RUNS: BasisWords = { one: 'run', many: 'runs', few: FEW_RUNS };
-const TIMED_COMMAND_RUNS: BasisWords = { one: 'timed command run', many: 'timed command runs', few: FEW_RUNS };
+const TIMED_COMMAND_RUNS: BasisWords = { one: 'timed command run', many: 'timed command runs', few: 'few command runs' };
 const CLOSED_TASKS: BasisWords = { one: 'closed task', many: 'closed tasks', few: 'few tasks' };
 /** What a figure on fewer than the sample size's rows is called. */
-const TOO_FEW = 'too few to compare';
+export const TOO_FEW = 'too few to compare';
 const REVIEWS: BasisWords = { one: 'review', many: 'reviews', few: TOO_FEW };
 const CHECKED_TASKS: BasisWords = { one: 'task with a check run', many: 'tasks with a check run', few: TOO_FEW };
 const COMMAND_RUNS: BasisWords = { one: 'command run', many: 'command runs', few: TOO_FEW };
@@ -79,11 +88,12 @@ const FEATURE_BRANCHES: BasisWords = { one: 'feature branch', many: 'feature bra
 const WAITING_ITEMS: BasisWords = { one: 'item waiting now', many: 'items waiting now', few: TOO_FEW };
 const ISSUE_CHANGES: BasisWords = { one: 'opening or closing', many: 'openings and closings', few: TOO_FEW };
 const MEASURED_ISSUES: BasisWords = { one: 'closed issue with measured runs', many: 'closed issues with measured runs', few: TOO_FEW };
+const PRICED_ISSUES: BasisWords = { one: 'closed issue with priced runs', many: 'closed issues with priced runs', few: TOO_FEW };
 const REVIEWED_THINGS: BasisWords = { one: 'reviewed branch or task', many: 'reviewed branches and tasks', few: 'few reviewed' };
 const CHECK_RUNS: BasisWords = { one: 'check run', many: 'check runs', few: 'few check runs' };
 
 /** A bucket's place on a chart over time: its days in full for the tooltip, short under the column, a cut week marked partial. */
-const bucketColumn = (bucket: TimeBucket) => ({ key: bucket.from, label: bucketName(bucket), axis: { text: dayLabel(bucket.from), ...(bucket.partial ? { note: 'partial' } : {}) } });
+export const bucketColumn = (bucket: TimeBucket) => ({ key: bucket.from, label: bucketName(bucket), axis: { text: dayLabel(bucket.from), ...(bucket.partial ? { note: 'partial' } : {}) } });
 
 /**
  * The finding over several groups, each on its own count: the first of `ranked` leads those with
@@ -99,8 +109,8 @@ function leadWords(ranked: readonly { name: string; count: number; sessions?: nu
   return parts.join(' ');
 }
 
-/** A status series with the Badge's icon and word for `status`. */
-export const statusSeries = (status: string): StatusSeries => ({ key: status, kind: 'status', ...statusLook(status) });
+/** A status series with the Badge's icon and word for `status`, at its fixed `slot` in the chart. */
+export const statusSeries = (status: string, slot: number): StatusSeries => ({ key: status, kind: 'status', slot, ...statusLook(status) });
 
 const sum = (values: readonly number[]) => values.reduce((total, n) => total + n, 0);
 
@@ -125,12 +135,18 @@ export const TOKEN_MEASURES: readonly { measure: TokenMeasure; title: string; wo
 ];
 export const LEAD_TOKEN_MEASURE: TokenMeasure = 'output';
 
-export interface TokensModel extends ColumnModel {
+export interface TokensModel extends ColumnModel, Viewed {
   /** The other kinds' totals, shown beside the lead one. */
   others: { title: string; value: string }[];
+  /** What else the card says of its figures. */
+  remarks: string[];
 }
 
-const perWords = (granularity: Granularity) => (granularity === 'week' ? 'per week' : 'per day');
+/** Why the cards of one kind of token each become one card when amounts are drawn. */
+const EVERY_KIND = 'An amount covers every kind of token, as the record prices a run as a whole: this card stands for the output, input, cache read and cache write ones.';
+const AMOUNT_BESIDE_A_KIND = 'The amounts in the tooltips and the table cover every kind of token, not this kind alone.';
+
+export const perWords = (granularity: Granularity) => (granularity === 'week' ? 'per week' : 'per day');
 
 /** A bucket's tokens as the chart stacks them: the runs' per model, then the main sessions' per role and model. */
 const tokenEntries = (bucket: InsightTokens['buckets'][number]) => [
@@ -138,60 +154,88 @@ const tokenEntries = (bucket: InsightTokens['buckets'][number]) => [
   ...bucket.mainModels.map((m) => ({ ...m, runs: 0, source: `Main session · ${m.role}`, key: `main:${m.role}:${m.model}`, label: `Main session · ${m.role} · ${m.model}` })),
 ];
 
-/** Tokens of one kind over time, stacked by source and model, each a series of its own; they rank by output tokens on every card, so each keeps its pattern. */
-export function tokensChart(read: InsightTokens, period: InsightPeriod, measure: TokenMeasure = LEAD_TOKEN_MEASURE): TokensModel {
+type TokenEntry = ReturnType<typeof tokenEntries>[number];
+
+/** Tokens of one kind, or the amount, over time, stacked by source and model: the series with the most output tokens, the same ones on every card, or with the largest amount, then the rest as one. The table names every one. */
+export function tokensChart(read: InsightTokens, period: InsightPeriod, kind: TokenMeasure = LEAD_TOKEN_MEASURE, measure: UsageMeasure = DEFAULT_MEASURE): TokensModel {
+  const view = usageView(measure, read.amount);
+  const inTokens = measure === 'tokens';
+  const usedOf = (e: TokenEntry) => ({ outputTokens: e.output, amount: e.amount });
   const buckets = read.buckets.map((bucket) => ({ ...bucket, entries: tokenEntries(bucket) }));
-  const entries = buckets.flatMap((b) => b.entries);
-  const totalOf = (kind: TokenMeasure, key?: string) => sum(entries.filter((e) => key === undefined || e.key === key).map((e) => e[kind]));
-  const labels = new Map(entries.map((e) => [e.key, e.label]));
-  const outputOf = new Map([...labels.keys()].map((key) => [key, totalOf(LEAD_TOKEN_MEASURE, key)]));
-  const ranked = [...labels.keys()].sort((a, b) => outputOf.get(b)! - outputOf.get(a)! || a.localeCompare(b));
-  const series: Series[] = ranked.map((key) => ({ key, label: labels.get(key)! }));
-  const legend: LegendEntry[] = series.map((s) => ({ series: s, value: shortCount(totalOf(measure, s.key)) }));
-  const categories = buckets.map((b) => {
-    const values = Object.fromEntries(b.entries.map((e) => [e.key, e[measure]]));
-    const notMeasured = b.runs + b.sessions === 0 && b.notMeasured + b.sessionsNotMeasured > 0;
-    return { ...bucketColumn(b), values, ...(notMeasured ? { notMeasured } : {}), ...(b.runs + b.sessions > 0 ? { basis: `column on ${measuredUnitWords(b, read.minSample)}` } : {}) };
-  });
-  const { words } = TOKEN_MEASURES.find((t) => t.measure === measure)!;
-  const total = totalOf(measure);
-  const peak = peakOf(buckets, (b) => sum(b.entries.map((e) => e[measure])));
-  const top = [...ranked].sort((a, b) => totalOf(measure, b) - totalOf(measure, a))[0];
-  const lead = measure === LEAD_TOKEN_MEASURE;
-  const columns = lead ? TOKEN_MEASURES : TOKEN_MEASURES.filter((t) => t.measure === measure);
+  const isDrawn = (e: TokenEntry) => view.valueOf(usedOf(e)) !== null;
+  const entries = buckets.flatMap((b) => b.entries.filter(isDrawn));
+  const valueOf = (e: TokenEntry) => (inTokens ? e[kind] : (view.valueOf(usedOf(e)) ?? 0));
+  const rankOf = (e: TokenEntry) => view.valueOf(usedOf(e)) ?? 0;
+  const totalOf = (of: (e: TokenEntry) => number, key?: string) => sum(entries.filter((e) => key === undefined || e.key === key).map(of));
+  const named = new Map(entries.map((e) => [e.key, { label: e.label, slot: e.slot }]));
+  const rank = new Map([...named.keys()].map((key) => [key, totalOf(rankOf, key)]));
+  const ranked = [...named.keys()].sort((a, b) => rank.get(b)! - rank.get(a)! || a.localeCompare(b));
+  const { series, drawnKey } = foldSeries(ranked.map((key) => ({ key, ...named.get(key)! })));
+  const drawn = (of: readonly TokenEntry[]) => {
+    const values: Record<string, number> = {};
+    for (const e of of) values[drawnKey(e.key)] = (values[drawnKey(e.key)] ?? 0) + valueOf(e);
+    return values;
+  };
+  const totals = drawn(entries);
+  const legend: LegendEntry[] = series.map((s) => ({ series: s, value: view.format(totals[s.key] ?? 0) }));
+  const categories = buckets.map((b) => ({
+    ...bucketColumn(b),
+    values: drawn(b.entries.filter(isDrawn)),
+    tips: Object.fromEntries([...grouped(b.entries.filter(isDrawn), (e) => drawnKey(e.key))].map(([key, held]) => [key, stackedTip(view, held.map(usedOf), b.amount)])),
+    ...columnRests(view, b, read.minSample),
+  }));
+  const { words } = inTokens ? TOKEN_MEASURES.find((t) => t.measure === kind)! : { words: view.noun };
+  const total = totalOf(valueOf);
+  const peak = peakOf(buckets, (b) => sum(b.entries.map(valueOf)));
+  const top = [...ranked].sort((a, b) => totalOf(valueOf, b) - totalOf(valueOf, a))[0];
+  const lead = kind === LEAD_TOKEN_MEASURE;
+  const columns = lead ? TOKEN_MEASURES : TOKEN_MEASURES.filter((t) => t.measure === kind);
   const headers = [...columns.map((t) => t.title), ...(lead ? ['Total tokens'] : [])];
   const allKinds = (e: ModelTokens) => sum(TOKEN_MEASURES.map((t) => e[t.measure]));
+  const finding = peak === null || top === undefined ? null : { peak: `most ${bucketPhrase(peak.bucket, read.granularity)} with ${view.format(peak.value)}`, top: named.get(top)!.label, share: percentWords(totalOf(valueOf, top) / total) };
   return {
     series,
     categories,
     legend,
-    everySeries: true,
-    others: TOKEN_MEASURES.filter((t) => t.measure !== measure).map((t) => ({ title: t.title, value: shortCount(totalOf(t.measure)) })),
+    others: inTokens ? TOKEN_MEASURES.filter((t) => t.measure !== kind).map((t) => ({ title: t.title, value: shortCount(totalOf((e) => e[t.measure])) })) : [],
+    remarks: inTokens ? (lead ? [] : [AMOUNT_BESIDE_A_KIND]) : [EVERY_KIND],
     empty: total === 0,
     emptyText: read.runs + read.sessions > 0 ? `0 ${words} ${periodPhrase(period)}` : undefined,
     subtitle: `${words.charAt(0).toUpperCase()}${words.slice(1)} ${perWords(read.granularity)}, stacked by source and model`,
     label:
-      peak === null || top === undefined
+      finding === null
         ? `No ${words} ${periodPhrase(period)}`
-        : `${shortCount(total)} ${words} ${periodPhrase(period)}, most ${bucketPhrase(peak.bucket, read.granularity)} with ${shortCount(peak.value)}; ${labels.get(top)} used ${percentWords(totalOf(measure, top) / total)} of them.`,
+        : inTokens
+          ? `${shortCount(total)} ${words} ${periodPhrase(period)}, ${finding.peak}; ${finding.top} used ${finding.share} of them.`
+          : `${view.format(total)} ${periodPhrase(period)}, ${finding.peak}; ${finding.top} was ${finding.share} of it, ${coverageWords(read.amount)}.`,
     table: {
-      columns: [GRANULARITY_NAME[read.granularity], 'Source', 'Model', 'Runs', 'Main sessions', ...headers],
+      columns: [GRANULARITY_NAME[read.granularity], 'Source', 'Model', 'Runs', 'Main sessions', ...headers, ...AMOUNT_COLUMNS],
       rows: buckets.flatMap((b) => [
-        ...b.entries.map((e) => [bucketCell(b), e.source, e.model, e.runs, e.sessions, ...columns.map((t) => e[t.measure]), ...(lead ? [allKinds(e)] : [])]),
-        ...(b.notMeasured + b.sessionsNotMeasured > 0 ? [[bucketCell(b), NOT_MEASURED, NOT_MEASURED, b.notMeasured, b.sessionsNotMeasured, ...headers.map(() => NOT_MEASURED)]] : []),
+        ...b.entries.map((e) => [bucketCell(b), e.source, e.model, e.runs, e.sessions, ...columns.map((t) => e[t.measure]), ...(lead ? [allKinds(e)] : []), ...amountCells(e.amount)]),
+        ...(b.notMeasured + b.sessionsNotMeasured > 0 ? [[bucketCell(b), NOT_MEASURED, NOT_MEASURED, b.notMeasured, b.sessionsNotMeasured, ...headers.map(() => NOT_MEASURED), ...AMOUNT_COLUMNS.map(() => NOT_MEASURED)]] : []),
       ]),
     },
     basis: measuredUnitWords(read, read.minSample),
     note: unitsNotMeasuredNote(notMeasuredUnits(read)),
     leftOut: sessionsLeftOutWords(read.sessionsLeftOut),
+    view,
+    ...view.state,
   };
+}
+
+/** What a column of tokens rests on, or that its bucket holds only rows without the measure drawn. */
+export function columnRests(view: UsageView, bucket: TokenCounts & { amount: UsageAmount }, minSample: number): { notMeasured?: true; basis?: string } {
+  const all = bucket.runs + bucket.notMeasured + bucket.sessions + bucket.sessionsNotMeasured;
+  if (view.measure === 'amount') return all > 0 && bucket.amount.totals.length === 0 ? { notMeasured: true } : {};
+  if (bucket.runs + bucket.sessions > 0) return { basis: `column on ${measuredUnitWords(bucket, minSample)}` };
+  return all > 0 ? { notMeasured: true } : {};
 }
 
 export function throughputChart(read: InsightThroughput, period: InsightPeriod): ColumnModel {
   const total = sum(read.buckets.map((b) => b.closed));
   const peak = peakOf(read.buckets, (b) => b.closed);
   return {
-    series: [{ key: 'closed', label: 'closed tasks' }],
+    series: [{ key: 'closed', label: 'closed tasks', slot: 0 }],
     categories: read.buckets.map((b) => ({ ...bucketColumn(b), values: { closed: b.closed } })),
     empty: total === 0,
     subtitle: `Tasks that reached done, ${perWords(read.granularity)}`,
@@ -221,27 +265,25 @@ export function toolsChart(read: InsightTools): BarListModel {
 type Role = InsightTime['roles'][number];
 
 export interface DurationModel extends HistogramModel {
-  /** The runs above the far fence, longest first; `more` of them past the list. */
-  apart: { fence: string; runs: DurationSpread['outliers']; more: number; count: number } | null;
+  /** The runs above the far fence, longest first; `more` of them past the list, `countedIn` the figures that hold them. */
+  apart: { fence: string; countedIn: string; runs: DurationSpread['outliers']; more: number; count: number } | null;
 }
 
 export function durationHistogram(role: Role, minSample: number): DurationModel {
   const d = role.durationMs;
-  const measured = d.count > 0 && d.p50 !== null && d.p90 !== null;
-  const apart = d.outlierCount > 0 && d.fence !== null ? { fence: durationWords(d.fence), runs: d.outliers, more: d.outlierCount - d.outliers.length, count: d.outlierCount } : null;
-  const basis = sampleWords(d.count, ENDED_RUNS, minSample);
+  const measured = d.count > 0 && d.p50 !== null;
+  const apart = d.outlierCount > 0 && d.fence !== null ? { fence: durationWords(d.fence), countedIn: d.p90 === null ? 'the median' : 'the median and p90', runs: d.outliers, more: d.outlierCount - d.outliers.length, count: d.outlierCount } : null;
+  const basis = percentileBasis(sampleWords(d.count, ENDED_RUNS, minSample), ENDED_RUNS.few, { name: '90th', value: d.p90, count: d.count, minSample });
   return {
     buckets: d.buckets,
     markers: measured
-      ? [
-          { label: 'median', value: d.p50! },
-          { label: 'p90', value: d.p90! },
-        ]
+      ? [{ label: 'median', value: d.p50! }, ...(d.p90 === null ? [] : [{ label: 'p90', value: d.p90 }])]
       : [],
     apart,
+    subtitle: `How long each ${role.role} run took, the median${d.p90 === null ? '' : ' and the 90th percentile'} marked`,
     empty: !measured,
     label: measured
-      ? `${role.role} runs took ${durationWords(d.p50!)} at the median and ${durationWords(d.p90!)} at the 90th percentile, over ${basis}${apart ? `; ${plural(apart.count, 'run')} above ${apart.fence} listed apart` : ''}.`
+      ? `${role.role} runs took ${durationWords(d.p50!)} at the median${d.p90 === null ? '' : ` and ${durationWords(d.p90)} at the 90th percentile`}, over ${basis}${apart ? `; ${plural(apart.count, 'run')} above ${apart.fence} listed apart` : ''}.`
       : `No ${role.role} run has a duration`,
     table: {
       columns: ['From', 'To', 'Runs'],
@@ -260,7 +302,7 @@ export const noRoleDurations = (read: InsightTime): CardModel => ({
   note: notMeasuredNote(read.notMeasured),
 });
 
-export type RoleMeasure = 'toolCalls' | 'outputTokens' | 'cacheHitShare';
+export type RoleMeasure = 'toolCalls' | 'outputTokens' | 'amount' | 'cacheHitShare';
 
 /** The spread's units of a token measure, runs and main sessions apart; null for tool calls, which only runs have. */
 const unitsOfSpread = (spread: Spread | TokenSpread): { measured: UnitCounts; notMeasured: UnitCounts } | null =>
@@ -268,41 +310,60 @@ const unitsOfSpread = (spread: Spread | TokenSpread): { measured: UnitCounts; no
     ? { measured: { runs: spread.count - spread.sessions, sessions: spread.sessions }, notMeasured: { runs: spread.notMeasured - spread.sessionsNotMeasured, sessions: spread.sessionsNotMeasured } }
     : null;
 
+/** A table's cell for a 90th or 95th percentile, in words when it rests on too few rows for one. */
+const highCell = (value: number | null, counts: UnitCounts | undefined, format: (value: number) => string) => (value === null ? (counts ? fewUnits(counts) : FEW_RUNS) : format(value));
+
 const addUnits = (all: readonly UnitCounts[]): UnitCounts => ({ runs: sum(all.map((c) => c.runs)), sessions: sum(all.map((c) => c.sessions)) });
 
-const MEASURE_WORDS: Record<RoleMeasure, string> = { toolCalls: 'tool calls', outputTokens: 'output tokens', cacheHitShare: 'cache-hit share' };
+const MEASURE_WORDS: Record<RoleMeasure, string> = { toolCalls: 'tool calls', outputTokens: 'output tokens', amount: 'amount', cacheHitShare: 'cache-hit share' };
 
-const MEASURE_TITLES: Record<RoleMeasure, string> = { toolCalls: 'Tool calls', outputTokens: 'Output tokens', cacheHitShare: 'Cache-hit share' };
+const MEASURE_TITLES: Record<RoleMeasure, string> = { toolCalls: 'Tool calls', outputTokens: 'Output tokens', amount: 'Amount', cacheHitShare: 'Cache-hit share' };
 
-/** One bar per role that has the measure: its p95, with its p50 marked. A token measure counts main sessions beside runs. */
+/** One bar per role that has the measure: its median, with its p95 marked where it rests on enough rows for one. A token measure counts main sessions beside runs, and one of usage says the other in its tooltip and its table. */
 export function roleMeasureBars(read: InsightTime, measure: RoleMeasure, format: (value: number) => string): BarListModel {
-  const measured = read.roles.map((r) => ({ role: r.role, spread: r[measure] })).filter((r): r is { role: string; spread: Spread & { p50: number; p95: number; max: number } } => r.spread.count > 0 && r.spread.p50 !== null && r.spread.p95 !== null && r.spread.max !== null);
+  const usage = measure === 'outputTokens' || measure === 'amount';
+  const state = measure === 'amount' ? usageView(measure, read.amount).state : {};
+  const roleOf = (name: string) => read.roles.find((r) => r.role === name)!;
+  const otherMedian = (name: string) => {
+    const { outputTokens, amount } = roleOf(name);
+    const { p50: median, tally } = amount;
+    if (measure === 'outputTokens') return medianAmountTip({ median, tally });
+    return medianTokensTip(outputTokens.p50);
+  };
+  const otherCells = (name: string) => {
+    const { outputTokens, amount } = roleOf(name);
+    return measure === 'amount' ? [outputTokens.p50 === null ? NOT_MEASURED : exactCount(outputTokens.p50), coverageWords(amount.tally)] : [amountFigure(amount.p50, amount.tally), coverageWords(amount.tally)];
+  };
+  const measured = read.roles.map((r) => ({ role: r.role, spread: r[measure] })).filter((r): r is { role: string; spread: Spread & { p50: number; max: number } } => r.spread.count > 0 && r.spread.p50 !== null && r.spread.max !== null);
   const tokenMeasure = measure !== 'toolCalls';
   const basisOf = (spread: Spread) => {
     const units = unitsOfSpread(spread);
-    return units === null ? sampleWords(spread.count, TOOL_RUNS, read.minSample) : measuredUnitWords(units.measured, read.minSample);
+    const words = units === null ? sampleWords(spread.count, TOOL_RUNS, read.minSample) : measuredUnitWords(units.measured, read.minSample);
+    return percentileBasis(words, units === null ? TOOL_RUNS.few : fewUnits(units.measured), { name: '95th', value: spread.p95, count: spread.count, minSample: read.minSample });
   };
   const countCells = (spread: Spread) => {
     const units = unitsOfSpread(spread);
     return units === null ? [spread.count] : [units.measured.runs, units.measured.sessions];
   };
   const unitsOf = (which: 'measured' | 'notMeasured') => addUnits(read.roles.flatMap((r) => unitsOfSpread(r[measure])?.[which] ?? []));
-  const items = measured.map(({ role, spread }) => ({ key: role, label: role, value: spread.p95, marker: { label: 'p50', value: spread.p50 }, basis: `on ${basisOf(spread)}` }));
-  const ranked = [...measured].sort((a, b) => b.spread.p95 - a.spread.p95);
+  const restsOn = (role: string, spread: Spread) => (measure === 'amount' ? percentileBasis(`${coverageWords(roleOf(role).amount.tally)}${spread.count < read.minSample ? `, ${fewUnits(unitsOfSpread(spread)!.measured)}` : ''}`, fewUnits(unitsOfSpread(spread)!.measured), { name: '95th', value: spread.p95, count: spread.count, minSample: read.minSample }) : `on ${basisOf(spread)}`);
+  const items = measured.map(({ role, spread }) => ({ key: role, label: role, value: spread.p50, ...(spread.p95 === null ? {} : { marker: { label: 'p95', value: spread.p95 } }), basis: restsOn(role, spread), ...(usage ? { tip: otherMedian(role) } : {}) }));
+  const ranked = [...measured].sort((a, b) => b.spread.p50 - a.spread.p50);
   const lead = (name: string) => {
     const { spread } = ranked.find((r) => r.role === name)!;
     const units = unitsOfSpread(spread)?.measured;
     const noun = !units || units.sessions === 0 ? 'runs' : units.runs === 0 ? 'sessions' : 'runs and sessions';
-    return `${name} ${noun} have the highest p95 ${MEASURE_WORDS[measure]}, ${format(spread.p95)}, with a p50 of ${format(spread.p50)}.`;
+    return `${name} ${noun} have the highest median ${MEASURE_WORDS[measure]}, ${format(spread.p50)}${spread.p95 === null ? '' : `, with a p95 of ${format(spread.p95)}`}.`;
   };
   return {
     items,
     empty: items.length === 0,
     label: ranked.length === 0 ? `No run ${tokenMeasure ? 'or main session ' : ''}has ${MEASURE_WORDS[measure]}` : `${MEASURE_TITLES[measure]} by role. ${leadWords(ranked.map((r) => ({ name: r.role, count: r.spread.count, sessions: unitsOfSpread(r.spread)?.measured.sessions })), read.minSample, lead)}`,
-    table: { columns: ['Role', 'Runs measured', ...(tokenMeasure ? ['Main sessions measured'] : []), 'p50', 'p95', 'Max'], rows: measured.map(({ role, spread }) => [role, ...countCells(spread), format(spread.p50), format(spread.p95), format(spread.max)]) },
+    table: { columns: ['Role', ...(measure === 'amount' ? ['Runs priced', 'Main sessions priced'] : ['Runs measured', ...(tokenMeasure ? ['Main sessions measured'] : [])]), 'Median', 'p95', 'Max', ...(usage ? [measure === 'amount' ? 'Median output tokens' : 'Median amount', 'Amount covers'] : [])], rows: measured.map(({ role, spread }) => [role, ...countCells(spread), format(spread.p50), highCell(spread.p95, unitsOfSpread(spread)?.measured, format), format(spread.max), ...(usage ? otherCells(role) : [])]) },
     basis: tokenMeasure ? measuredUnitWords(unitsOf('measured'), read.minSample) : sampleWords(sum(measured.map((r) => r.spread.count)), TOOL_RUNS, read.minSample),
     note: tokenMeasure ? unitsNotMeasuredNote(unitsOf('notMeasured')) : notMeasuredNote(sum(read.roles.map((r) => r[measure].notMeasured))),
     leftOut: tokenMeasure ? sessionsLeftOutWords(read.sessionsLeftOut) : undefined,
+    ...state,
   };
 }
 
@@ -311,10 +372,14 @@ export const RATE_WORDS = {
   checks: { title: 'Check pass rate', of: 'check runs', did: 'passed' },
 } as const;
 
+export const tileInterval = (interval: Interval | null) => (interval === null ? {} : { interval: intervalWords(interval) });
+/** A table's cell for a rate's interval. */
+export const intervalCell = (interval: Interval | null) => (interval === null ? 'not measured' : `${percentWords(interval.low)} to ${percentWords(interval.high)}`);
+
 export function qualityRates(read: InsightQuality): RatesModel {
   const fewWords = (count: number, basis: BasisWords) => (count > 0 && count < read.minSample ? { few: basis.few } : {});
-  const firstPass = { numerator: read.passedFirst, denominator: read.reviewed, ...fewWords(read.reviewed, REVIEWED_THINGS) };
-  const checks = { numerator: read.checksPassed, denominator: read.checkRuns, ...fewWords(read.checkRuns, CHECK_RUNS) };
+  const firstPass = { numerator: read.passedFirst, denominator: read.reviewed, ...fewWords(read.reviewed, REVIEWED_THINGS), ...tileInterval(read.intervals.firstPass) };
+  const checks = { numerator: read.checksPassed, denominator: read.checkRuns, ...fewWords(read.checkRuns, CHECK_RUNS), ...tileInterval(read.intervals.checkPass) };
   const words = (rate: number | null, title: string) => (rate === null ? `${title} not measured` : `${title} ${percentWords(rate)}`);
   return {
     firstPass,
@@ -322,10 +387,10 @@ export function qualityRates(read: InsightQuality): RatesModel {
     empty: read.reviewed === 0 && read.checkRuns === 0,
     label: `${words(read.firstPassRate, RATE_WORDS.firstPass.title)}; ${words(read.checkPassRate, RATE_WORDS.checks.title).toLowerCase()}.`,
     table: {
-      columns: ['Rate', 'Passed', 'Of', 'Percent'],
+      columns: ['Rate', 'Passed', 'Of', 'Percent', '95% interval'],
       rows: [
-        [RATE_WORDS.firstPass.title, read.passedFirst, read.reviewed, read.firstPassRate === null ? 'not measured' : percentWords(read.firstPassRate)],
-        [RATE_WORDS.checks.title, read.checksPassed, read.checkRuns, read.checkPassRate === null ? 'not measured' : percentWords(read.checkPassRate)],
+        [RATE_WORDS.firstPass.title, read.passedFirst, read.reviewed, read.firstPassRate === null ? 'not measured' : percentWords(read.firstPassRate), intervalCell(read.intervals.firstPass)],
+        [RATE_WORDS.checks.title, read.checksPassed, read.checkRuns, read.checkPassRate === null ? 'not measured' : percentWords(read.checkPassRate), intervalCell(read.intervals.checkPass)],
       ],
     },
     basis: `${measuredWords(read.reviewed, REVIEWED_THINGS, read.minSample)}; ${measuredWords(read.checkRuns, CHECK_RUNS, read.minSample)}`,
@@ -334,16 +399,16 @@ export function qualityRates(read: InsightQuality): RatesModel {
 }
 
 export interface FirstChecksModel extends StackedModel {
-  rate: { numerator: number; denominator: number; few?: string };
+  rate: TileRate;
 }
 
 export const FIRST_CHECK_WORDS = { title: 'First-time pass rate', of: 'tasks', did: 'passed their first check run' } as const;
 
 /** How a task's first check run ended, each with its own icon and words; a setup failure is no failure of the work, so it takes a warning's look. */
 const FIRST_CHECK_SERIES: Record<'passed' | 'failedWork' | 'failedSetup', StatusSeries> = {
-  passed: { ...statusSeries('passed'), word: 'passed first time' },
-  failedWork: { ...statusSeries('failed'), key: 'failed_work', word: 'failed on the work' },
-  failedSetup: { ...statusSeries('not_run'), key: 'failed_setup', word: 'failed on setup' },
+  passed: { ...statusSeries('passed', 0), word: 'passed first time' },
+  failedWork: { ...statusSeries('failed', 1), key: 'failed_work', word: 'failed on the work' },
+  failedSetup: { ...statusSeries('not_run', 2), key: 'failed_setup', word: 'failed on setup' },
 };
 
 /** The first-time pass rate, and every task's first check run as passed, failed on the work or failed on its worktree's setup. */
@@ -355,7 +420,7 @@ export function firstChecks(read: InsightQuality): FirstChecksModel {
     { series: FIRST_CHECK_SERIES.failedSetup, value: failedSetup },
   ];
   return {
-    rate: { numerator: passed, denominator: tasks, ...(tasks > 0 && tasks < read.minSample ? { few: TOO_FEW } : {}) },
+    rate: { numerator: passed, denominator: tasks, ...(tasks > 0 && tasks < read.minSample ? { few: TOO_FEW } : {}), ...tileInterval(read.intervals.firstChecks) },
     segments,
     empty: tasks === 0,
     label: tasks === 0 ? 'No task has a first check run' : `${exactCount(passed)} of ${plural(tasks, 'task')} passed the first check run; ${exactCount(failedWork)} failed on the work and ${exactCount(failedSetup)} on setup.`,
@@ -370,13 +435,13 @@ export function reviewsPassed(read: InsightQuality): StackedModel {
   const total = pass + fail;
   return {
     segments: [
-      { series: statusSeries('pass'), value: pass },
-      { series: statusSeries('fail'), value: fail },
+      { series: statusSeries('pass', 0), value: pass },
+      { series: statusSeries('fail', 1), value: fail },
     ],
     empty: total === 0,
     label: total === 0 ? 'No review verdicts' : `${percentWords(pass / total)} of reviews passed: ${exactCount(pass)} of ${plural(total, 'review')} passed and ${exactCount(fail)} failed.`,
     table: { columns: ['Verdict', 'Reviews'], rows: [['pass', pass], ['fail', fail]] },
-    basis: measuredWords(total, REVIEWS, read.minSample),
+    basis: `${measuredWords(total, REVIEWS, read.minSample)}${read.intervals.reviewsPassed === null ? '' : `; ${percentWords(pass / total)} passed, ${intervalWords(read.intervals.reviewsPassed)}`}`,
   };
 }
 
@@ -385,9 +450,9 @@ export interface ListedModel extends BarListModel {
   more?: string;
 }
 
-const moreWords = (count: number, noun: string, many?: string) => (count > 0 ? `and ${plural(count, `more ${noun}`, many && `more ${many}`)}` : undefined);
+export const moreWords = (count: number, noun: string, many?: string) => (count > 0 ? `and ${plural(count, `more ${noun}`, many && `more ${many}`)}` : undefined);
 
-const joined = (...notes: (string | undefined)[]) => notes.filter(Boolean).join('; ') || undefined;
+export const joined = (...notes: (string | undefined)[]) => notes.filter(Boolean).join('; ') || undefined;
 
 /** One bar per check command, most failures first, each on how many times it ran. */
 export function failingChecks(read: InsightQuality): ListedModel {
@@ -398,29 +463,35 @@ export function failingChecks(read: InsightQuality): ListedModel {
     return `${name} failed most, ${exactCount(top.failed)} of ${plural(top.runs, 'run')}.`;
   };
   return {
-    items: commands.rows.map((c) => ({ key: c.command, label: c.command, value: c.failed, basis: `on ${sampleWords(c.runs, COMMAND_RUNS, read.minSample)}` })),
+    items: commands.rows.map((c) => ({ key: c.command, label: c.command, value: c.failed, basis: `${percentWords(c.failRate)} failed, on ${sampleWords(c.runs, COMMAND_RUNS, read.minSample)}` })),
     more: moreWords(commands.more, 'command'),
     empty: failed === 0,
     emptyText: runs > 0 ? 'No check command failed' : undefined,
     label: failed === 0 ? 'No check command failed' : `Check command failures. ${leadWords(failing.map((c) => ({ name: c.command, count: c.runs })), read.minSample, lead)}`,
-    table: { columns: ['Command', 'Failed', 'Runs'], rows: commands.rows.map((c) => [c.command, c.failed, c.runs]) },
+    table: { columns: ['Command', 'Failed', 'Runs', 'Fail rate'], rows: commands.rows.map((c) => [c.command, c.failed, c.runs, percentWords(c.failRate)]) },
     basis: measuredWords(runs, COMMAND_RUNS, read.minSample),
     note: notRun > 0 ? `${plural(notRun, 'command')} not run` : undefined,
   };
 }
 
-/** One bar per task, linked to it, most output tokens first, each on its runs. */
-export function expensiveTasks(read: InsightQuality): ListedModel {
-  const { tasks, measuredTasks, notMeasured, withoutTask } = read.expensiveTasks;
+/** One bar per task, linked to it, the most output tokens or the largest amount first, each on its runs. */
+export function expensiveTasks(read: InsightQuality, measure: UsageMeasure = DEFAULT_MEASURE): ListedModel & Viewed {
+  const { amount, tasks: byTokens, byAmount, measuredTasks, notMeasured, withoutTask } = read.expensiveTasks;
+  const view = usageView(measure, amount);
+  const inTokens = measure === 'tokens';
+  const tasks = inTokens ? byTokens : byAmount;
   const top = tasks.rows[0];
+  const withoutWords = withoutTask > 0 ? `${plural(withoutTask, 'run')} that ${withoutTask === 1 ? 'names' : 'name'} no task left out` : undefined;
   return {
-    items: tasks.rows.map((t) => ({ key: t.id, label: t.title, value: t.outputTokens, href: hrefFor('task', t.id), basis: joined(plural(t.runs, 'run'), notMeasuredNote(t.notMeasured)) })),
+    items: tasks.rows.map((t) => ({ key: t.id, label: t.title, value: view.valueOf(t)!, href: hrefFor('task', t.id), ...(inTokens ? { basis: joined(plural(t.runs, 'run'), notMeasuredNote(t.notMeasured)), tip: view.other(t) } : { basis: view.other(t) }) })),
     more: moreWords(tasks.more, 'task'),
     empty: top === undefined,
-    label: top === undefined ? 'No task has a measured run' : `${top.title} used the most output tokens, ${shortCount(top.outputTokens)} over ${plural(top.runs, 'run')}.`,
-    table: { columns: ['Task', 'Output tokens', 'Runs', 'Runs not measured'], rows: tasks.rows.map((t) => [t.title, t.outputTokens, t.runs, t.notMeasured]) },
+    label: top === undefined ? 'No task has a measured run' : inTokens ? `${top.title} used the most output tokens, ${shortCount(top.outputTokens)} over ${plural(top.runs, 'run')}.` : `${top.title} cost the most, ${view.format(view.valueOf(top)!)}, ${coverageWords(top.amount)}.`,
+    table: { columns: ['Task', 'Output tokens', 'Runs', 'Runs not measured', ...AMOUNT_COLUMNS], rows: tasks.rows.map((t) => [t.title, t.outputTokens, t.runs, t.notMeasured, ...amountCells(t.amount)]) },
     basis: measuredWords(measuredTasks, MEASURED_TASKS, read.minSample),
-    note: joined(notMeasuredNote(notMeasured), withoutTask > 0 ? `${plural(withoutTask, 'run')} that ${withoutTask === 1 ? 'names' : 'name'} no task left out` : undefined),
+    view,
+    ...view.state,
+    note: joined(inTokens ? notMeasuredNote(notMeasured) : undefined, withoutWords),
   };
 }
 
@@ -479,13 +550,13 @@ export function gateRefusals(read: InsightQuality): GateRefusalsModel {
 
 export interface LeadTimeModel extends ListedModel {
   /** Each stretch's median and what it rests on, in words. */
-  medians: { title: string; value: string; basis: string }[];
+  medians: { title: string; value: string; basis: string; interval?: string }[];
 }
 
 /** Each feature branch's time from its first task to its pull request, longest first, linked to its tasks, and the medians of that stretch and of the one to the merge. */
 export function leadTimes(read: InsightFlow): LeadTimeModel {
   const { branches, count, lead, merge, notMeasured, mergeNotRecorded } = read.leadTime;
-  const median = (title: string, { medianMs, measured }: typeof lead) => ({ title, value: medianMs === null ? NOT_MEASURED : `${durationWords(medianMs)} median`, basis: `on ${measuredWords(measured, FEATURE_BRANCHES, read.minSample)}` });
+  const median = (title: string, { medianMs, measured, interval }: typeof lead) => ({ title, ...(interval === null ? {} : { interval: intervalWords(interval, durationWords) }), value: medianMs === null ? NOT_MEASURED : `${durationWords(medianMs)} median`, basis: `on ${measuredWords(measured, FEATURE_BRANCHES, read.minSample)}` });
   const mergeWords = (b: (typeof branches.rows)[number]) => (b.mergeMs !== null ? `${durationWords(b.mergeMs)} to the merge` : b.merged ? 'merged, time not recorded' : 'not merged');
   const medians = [median('First task to pull request', lead), median('Pull request to merge', merge)];
   return {
@@ -541,14 +612,14 @@ export interface BacklogModel extends ColumnModel {
   open: { label: string; title: string; series: Series[]; categories: ColumnCategory[] };
 }
 
-/** Issues opened beside issues closed in each bucket, and the open ones at its end. */
+/** Issues opened stacked against issues closed in each bucket, and the open ones at its end. */
 export function backlogTrend(read: InsightFlow, period: InsightPeriod): BacklogModel {
   const { buckets, notMeasured } = read.backlog;
   const held = buckets.filter((b) => b.open !== null);
   const opened = sum(held.map((b) => b.opened!));
   const closed = sum(held.map((b) => b.closed!));
   const openNow = held.at(-1)?.open ?? 0;
-  const series: Series[] = [{ key: 'opened', label: 'opened' }, { key: 'closed', label: 'closed' }];
+  const series: Series[] = [{ key: 'opened', label: 'opened', slot: 0 }, { key: 'closed', label: 'closed', slot: 1 }];
   const columns = (values: (b: (typeof buckets)[number]) => Record<string, number>) => buckets.map((b) => ({ ...bucketColumn(b), ...(b.open === null ? { values: {}, notMeasured: true } : { values: values(b) }) }));
   const unit = read.granularity;
   const before = buckets.length - held.length;
@@ -559,7 +630,7 @@ export function backlogTrend(read: InsightFlow, period: InsightPeriod): BacklogM
     open: {
       title: `Open at the end of each ${unit}`,
       label: `${plural(openNow, 'issue')} open at the end of the period.`,
-      series: [{ key: 'open', label: 'open' }],
+      series: [{ key: 'open', label: 'open', slot: 0 }],
       categories: columns((b) => ({ open: b.open! })),
     },
     empty: opened + closed + openNow === 0,
@@ -571,23 +642,39 @@ export function backlogTrend(read: InsightFlow, period: InsightPeriod): BacklogM
   };
 }
 
-/** The output tokens of each closed issue's runs as a histogram, the median marked. */
-export function issueTokens(read: InsightFlow): HistogramModel {
-  const { count, p50, buckets, notMeasured, withoutRuns, runsNotMeasured } = read.issueTokens;
+/** The output tokens, or the amount, of each closed issue's runs as a histogram, the median marked. */
+export function issueTokens(read: InsightFlow, measure: UsageMeasure = DEFAULT_MEASURE): HistogramModel & Viewed {
+  const { issueTokens: tokens } = read;
+  const { amount } = tokens;
+  const view = usageView(measure, amount.tally);
+  const inTokens = measure === 'tokens';
+  const { count, p50, notMeasured } = inTokens ? tokens : amount;
+  const { withoutRuns } = tokens;
+  const missingRuns = inTokens ? tokens.runsNotMeasured : amount.runsNotPriced;
   const leftOut = notMeasured + withoutRuns;
   const none = 'No closed issue has a measured run';
+  const has = inTokens ? 'measured' : 'priced';
+  const edge = (value: number) => (inTokens ? Math.round(value) : view.exact(value));
+  const issuesWords = sampleWords(count, inTokens ? MEASURED_ISSUES : PRICED_ISSUES, read.minSample);
   return {
-    buckets,
+    buckets: inTokens
+      ? tokens.buckets.map((b) => ({ ...b, tip: amountTip(b.amount) }))
+      : amount.buckets.map((b) => ({ ...b, tip: view.other(b) })),
     markers: p50 === null ? [] : [{ label: 'median', value: p50 }],
     empty: count === 0,
     emptyText: leftOut > 0 ? `Not measured: ${none.charAt(0).toLowerCase()}${none.slice(1)}` : undefined,
-    label: p50 === null ? none : `${shortCount(p50)} output tokens per closed issue at the median, over ${sampleWords(count, MEASURED_ISSUES, read.minSample)}.`,
-    table: { columns: ['From', 'To', 'Issues'], rows: buckets.map((b) => [Math.round(b.from), Math.round(b.to), b.count]) },
-    basis: measuredWords(count, MEASURED_ISSUES, read.minSample),
+    label: p50 === null ? none : `${view.format(p50)}${inTokens ? ' output tokens' : ''} per closed issue at the median, over ${issuesWords}.`,
+    table: {
+      columns: ['From', 'To', 'Issues', ...(inTokens ? [] : ['Output tokens']), ...AMOUNT_COLUMNS],
+      rows: inTokens ? tokens.buckets.map((b) => [edge(b.from), edge(b.to), b.count, ...amountCells(b.amount)]) : amount.buckets.map((b) => [edge(b.from), edge(b.to), b.count, b.outputTokens, ...amountCells(b.amount)]),
+    },
+    view,
+    ...view.state,
+    basis: measuredWords(count, inTokens ? MEASURED_ISSUES : PRICED_ISSUES, read.minSample),
     note: joined(
-      notMeasured > 0 ? `${plural(notMeasured, 'closed issue')} left out: none of ${notMeasured === 1 ? 'its' : 'their'} runs is measured` : undefined,
+      notMeasured > 0 ? `${plural(notMeasured, 'closed issue')} left out: none of ${notMeasured === 1 ? 'its' : 'their'} runs is ${has}` : undefined,
       withoutRuns > 0 ? `${plural(withoutRuns, 'closed issue')} with no run left out` : undefined,
-      runsNotMeasured > 0 ? `${plural(runsNotMeasured, 'run')} of the issues counted not measured` : undefined,
+      missingRuns > 0 ? `${plural(missingRuns, 'run')} of the issues counted not ${has}` : undefined,
     ),
   };
 }
@@ -609,7 +696,7 @@ export function reviewAttempts(read: InsightQuality): BarListModel {
 export function outcomesOverTime(read: InsightOutcomes, period: InsightPeriod): ColumnModel {
   const finished = sum(read.buckets.map((b) => b.finished));
   const stopped = sum(read.buckets.map((b) => b.stopped));
-  const series = [statusSeries('finished'), statusSeries('stopped')];
+  const series = [statusSeries('finished', 0), statusSeries('stopped', 1)];
   return {
     series,
     categories: read.buckets.map((b) => ({ ...bucketColumn(b), values: { finished: b.finished, stopped: b.stopped } })),
@@ -631,15 +718,15 @@ const STATUS_CAUSES: ReadonlySet<StopCause> = new Set(['failed']);
 
 export const causeWord = (cause: string) => cause.replace(/_/g, ' ');
 
-const causeSeries = (cause: StopCause): Series => (STATUS_CAUSES.has(cause) ? statusSeries(cause) : { key: cause, label: causeWord(cause) });
+const causeSeries = (cause: StopCause, slot: number): Series => (STATUS_CAUSES.has(cause) ? statusSeries(cause, slot) : { key: cause, label: causeWord(cause), slot });
 
 export function stopCauses(read: InsightOutcomes): StackedModel {
-  const totals = read.causes.map((cause) => ({ cause, value: sum(read.buckets.map((b) => b.stopCauses[cause] ?? 0)) }));
+  const totals = read.causes.map(({ cause, slot }) => ({ cause, slot, value: sum(read.buckets.map((b) => b.stopCauses[cause] ?? 0)) }));
   const named = totals.filter((t) => t.value > 0);
   const total = sum(named.map((t) => t.value));
   const top = [...named].sort((a, b) => b.value - a.value)[0];
   return {
-    segments: named.map((t) => ({ series: causeSeries(t.cause), value: t.value })),
+    segments: named.map((t) => ({ series: causeSeries(t.cause, t.slot), value: t.value })),
     empty: total === 0,
     label: top === undefined ? 'No stopped run names its cause' : `${plural(total, 'stopped run')} named a cause; the most common was ${causeWord(top.cause)}, ${exactCount(top.value)}.`,
     table: { columns: ['Cause', 'Runs'], rows: totals.map((t) => [causeWord(t.cause), t.value]) },
@@ -648,18 +735,24 @@ export function stopCauses(read: InsightOutcomes): StackedModel {
   };
 }
 
-/** One bar per check command, slowest first: its median time, with its p90 marked. */
+/** One bar per check command, slowest first: its median time, with its p90 marked where it rests on enough runs for one. */
 export function slowestChecks(read: InsightChecks): BarListModel {
-  const items = read.commands.map((c) => ({ key: c.command, label: c.command, value: c.p50Ms, marker: { label: 'p90', value: c.p90Ms }, basis: `on ${sampleWords(c.runs, RUNS, read.minSample)}` }));
+  const items = read.commands.map((c) => ({
+    key: c.command,
+    label: c.command,
+    value: c.p50Ms,
+    ...(c.p90Ms === null ? {} : { marker: { label: 'p90', value: c.p90Ms } }),
+    basis: `on ${percentileBasis(sampleWords(c.runs, RUNS, read.minSample), RUNS.few, { name: '90th', value: c.p90Ms, count: c.runs, minSample: read.minSample })}`,
+  }));
   const lead = (name: string) => {
     const slowest = read.commands.find((c) => c.command === name)!;
-    return `${name} is the slowest check command, ${durationWords(slowest.p50Ms)} at the median and ${durationWords(slowest.p90Ms)} at the 90th percentile over ${plural(slowest.runs, 'run')}.`;
+    return `${name} is the slowest check command, ${durationWords(slowest.p50Ms)} at the median${slowest.p90Ms === null ? '' : ` and ${durationWords(slowest.p90Ms)} at the 90th percentile`} over ${plural(slowest.runs, 'run')}.`;
   };
   return {
     items,
     empty: items.length === 0,
     label: items.length === 0 ? 'No timed check command' : `Check command times. ${leadWords(read.commands.map((c) => ({ name: c.command, count: c.runs })), read.minSample, lead)}`,
-    table: { columns: ['Command', 'Runs', 'Median', 'p90'], rows: read.commands.map((c) => [c.command, c.runs, durationWords(c.p50Ms), durationWords(c.p90Ms)]) },
+    table: { columns: ['Command', 'Runs', 'Median', 'p90'], rows: read.commands.map((c) => [c.command, c.runs, durationWords(c.p50Ms), highCell(c.p90Ms, undefined, durationWords)]) },
     basis: sampleWords(sum(read.commands.map((c) => c.runs)), TIMED_COMMAND_RUNS, read.minSample),
     note: notMeasuredNote(read.notMeasured, 'command run'),
   };

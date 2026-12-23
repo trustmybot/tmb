@@ -1,13 +1,14 @@
-// The Insights page's Flow section, run as `tmb dashboard` over a workspace of two repos: lead time
+// The Insights page's Flow section, and the closed issues' tokens of its Work mix section, run as `tmb dashboard` over a workspace of two repos: lead time
 // per feature branch, what waits on the Human now, the backlog's trend and output tokens per closed
 // issue, each with the count it rests on, under a period, a repo and the run filters, and said in
 // words on the page.
+import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { TRIAGE_LABEL } from "../../../src/dashboard/record/index.ts";
+import { RecordQueries, TRIAGE_LABEL } from "../../../src/dashboard/record/index.ts";
 import type { InsightFlow } from "../../../src/dashboard/web/api/index.ts";
 import { type Actor, openProjectStore, writeSetting } from "../../../src/engine/index.ts";
 import { TRIAGE_LABEL as ENGINE_TRIAGE_LABEL } from "../../../src/engine/workspace/index.ts";
@@ -28,7 +29,8 @@ const sha = (n: number) => String(n).repeat(40);
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 
-const dayBack = (daysAgo: number) => new Date(Date.now() - daysAgo * DAY_MS).toISOString().slice(0, 10);
+const NOW = Date.now();
+const dayBack = (daysAgo: number) => new Date(NOW - daysAgo * DAY_MS).toISOString().slice(0, 10);
 const at = (daysAgo: number, time = "12:00") => `${dayBack(daysAgo)}T${time}:00.000Z`;
 const prUrl = (n: number) => `https://github.com/o/shop/pull/${n}`;
 
@@ -57,7 +59,8 @@ beforeAll(async () => {
   try {
     writeSetting(store, HUMAN, "repos", { shop: { base_branch: "main" }, lint: { base_branch: "main" } });
     const repoId = Object.fromEntries(["shop", "lint"].map((repo) => [repo, store.registerRepo(HUMAN, repo)]));
-    const issue = (title: string, openedDaysAgo: number, repo = "shop", labels: string[] = []) => store.backdated(at(openedDaysAgo), () => store.createIssue(PLANNER, { title, repoId: repoId[repo]!, labels }));
+    const issue = (title: string, openedDaysAgo: number, repo = "shop", labels: string[] = [], milestone?: string) =>
+      store.backdated(at(openedDaysAgo), () => store.createIssue(PLANNER, { title, repoId: repoId[repo]!, labels, ...(milestone === undefined ? {} : { milestone }) }));
     const close = (id: string, daysAgo: number) => store.backdated(at(daysAgo), () => store.updateIssue(HUMAN, id, { state: "closed" }));
     const task = (issueId: string, startedAt: string, featureId?: string) =>
       store.backdated(startedAt, () => store.appendTask(PLANNER, { issueId, title: "Work", state: "in_progress", kind: "code", repo: "shop", baseCommit: base, ...(featureId === undefined ? {} : { featureId }) }));
@@ -65,7 +68,7 @@ beforeAll(async () => {
     const openPr = (featureId: string, n: number, openedAt: string, head: string) => store.backdated(openedAt, () => store.updateFeature(PLANNER, featureId, { state: "pr_open", prUrl: prUrl(n), prHeadCommit: head }));
     const learnMerged = (n: number, learnedAt: string) => store.backdated(learnedAt, () => store.mirror.updateMirrored(SYNCER, "pull_request", String(store.mirror.pullRequestAt(prUrl(n))!.id), { state: "merged", remote_id: `PR_${n}` }));
 
-    const main = issue("Main work", 9);
+    const main = issue("Main work", 9, "shop", [], "Beta");
     ids.byTmb = feature("feat/by-tmb");
     task(main, at(5, "10:00"), ids.byTmb);
     task(main, at(5, "11:00"), ids.byTmb);
@@ -100,7 +103,8 @@ beforeAll(async () => {
     review(ids.onGithub, sha(2), "pass", 4);
 
     ids.triage = issue("Needs triage", 8, "shop", [TRIAGE_LABEL]);
-    const lintTriage = issue("Lint triage", 2, "lint");
+    const lintTriage = issue("Lint triage", 2, "lint", [], "Lint first");
+    store.updateIssue(PLANNER, ids.triage, { status: "in_review" });
     store.backdated(at(1), () => store.updateIssue(PLANNER, lintTriage, { labels: [TRIAGE_LABEL] }));
     const doneTriage = issue("Triaged and closed", 9, "shop", [TRIAGE_LABEL]);
     close(doneTriage, 8);
@@ -110,7 +114,7 @@ beforeAll(async () => {
       store.endRun(actor, id, { endedAt: at(3, "12:05"), outcome: "finished", cost: output === null ? null : [{ model: "opus", inputTokens: 1, outputTokens: output, cacheReadTokens: 0, cacheWriteTokens: 0 }], usage: { usageSource: output === null ? "not_measured" : "transcript" } });
     };
     const delivered = (title: string, runs: Array<[Actor, number | null]>) => {
-      const id = issue(title, 3);
+      const id = issue(title, 3, "shop", [], title === "No run" ? "Alpha" : "Beta");
       const taskId = task(id, at(3));
       for (const [actor, output] of runs) run(taskId, actor, output);
       close(id, 2);
@@ -150,8 +154,8 @@ describe("the flow read", () => {
         more: 0,
       },
       count: 3,
-      lead: { medianMs: 3 * HOUR_MS, measured: 3 },
-      merge: { medianMs: HOUR_MS, measured: 1 },
+      lead: { medianMs: 3 * HOUR_MS, measured: 3, interval: { low: HOUR_MS, high: 5 * HOUR_MS } },
+      merge: { medianMs: HOUR_MS, measured: 1, interval: null },
       notMeasured: 0,
       mergeNotRecorded: 1,
     });
@@ -189,6 +193,55 @@ describe("the flow read", () => {
     expect((await flow("days=7&role=reviewer")).issueTokens).toMatchObject({ count: 1, p50: 50, notMeasured: 0, withoutRuns: 4 });
     expect((await flow(`from=${dayBack(1)}&to=${dayBack(0)}`)).issueTokens).toMatchObject({ count: 0, p50: null });
   });
+
+  test("today's open issues are counted by status in the order work moves, whatever the period, and by repo", async () => {
+    expect((await flow()).statusToday).toEqual({ held: true, statuses: [{ status: "backlog", slot: 1, count: 2 }, { status: "in_review", slot: 4, count: 1 }] });
+    expect((await flow(`from=${dayBack(20)}&to=${dayBack(20)}&repo=lint`)).statusToday).toEqual({ held: true, statuses: [{ status: "backlog", slot: 1, count: 1 }] });
+  });
+
+  test("a record that holds no status says which issues are open and which closed", () => {
+    const held = new Database(path.join(scratch, ".tmb", "trajectory.db"), { readonly: true });
+    const copy = Database.deserialize(held.serialize());
+    held.close();
+    copy.exec("ALTER TABLE issues DROP COLUMN status");
+    const read = new RecordQueries(copy).insightFlow(scratch, { period: { from: dayBack(6), to: dayBack(0) }, filters: { role: [], vendor: [], family: [], model: [], effort: [] }, tzOffset: 0 });
+    expect(read.statusToday).toEqual({ held: false, open: 3, closed: 6 });
+    copy.close();
+  });
+
+  test("the burn-up is of the milestone with the most open issues, or of the one chosen, over the issues it holds today", async () => {
+    const params = `from=${dayBack(10)}&to=${dayBack(0)}&by=day`;
+    const { burnUp } = await flow(params);
+    const beta = burnUp.milestones.find((m) => m.title === "Beta")!;
+    expect(burnUp.chosen).toBe(beta.id);
+    expect(beta).toMatchObject({ state: "open", open: 1, closed: 4 });
+    expect(burnUp.buckets.map((b) => [b.closed, b.total])).toEqual([[null, null], [0, 1], [0, 1], [0, 1], [0, 1], [0, 1], [0, 1], [0, 5], [4, 5], [4, 5], [4, 5]]);
+    const alpha = burnUp.milestones.find((m) => m.title === "Alpha")!;
+    const chosen = (await flow(`${params}&milestone=${alpha.id}`)).burnUp;
+    expect(chosen.chosen).toBe(alpha.id);
+    expect(chosen.buckets.at(-1)).toMatchObject({ closed: 1, total: 1 });
+    const lint = (await flow(`${params}&milestone=${alpha.id}&repo=lint`)).burnUp;
+    expect(lint.milestones.map((m) => m.title)).toEqual(["Lint first"]);
+    expect(lint.chosen).toBe(lint.milestones[0]!.id);
+  });
+
+  test("closes per day name every day of the period, by the week too, and none before the record held issues", async () => {
+    const { closes } = await flow(`from=${dayBack(10)}&to=${dayBack(0)}&by=week`);
+    expect(closes.days.map((d) => d.closed)).toEqual([null, 0, 1, 0, 0, 0, 0, 0, 5, 0, 0]);
+    expect(closes.days[0]!.day).toBe(dayBack(10));
+    expect((await flow("days=7&repo=lint")).closes.days.every((d) => d.closed === 0 || d.closed === null)).toBe(true);
+  });
+
+  test("runs by weekday and hour follow the offset, the repo and the run filters", async () => {
+    const started = async (params: string) => (await flow(params)).hours.cells.filter((c) => c.runs > 0).map(({ weekday, block, runs }) => ({ weekday, block, runs }));
+    const weekday = (new Date(at(3)).getUTCDay() + 6) % 7;
+    expect(await started("days=7")).toEqual([{ weekday, block: 4, runs: 6 }]);
+    expect(await started("days=7&tz_offset=-300")).toEqual([{ weekday, block: 2, runs: 6 }]);
+    expect(await started("days=7&role=reviewer")).toEqual([{ weekday, block: 4, runs: 1 }]);
+    expect(await started("days=7&model=gpt")).toEqual([]);
+    expect(await started("days=7&effort=high")).toEqual([]);
+    expect(await started("days=7&repo=lint")).toEqual([]);
+  });
 });
 
 describe("the page", () => {
@@ -199,9 +252,13 @@ describe("the page", () => {
     return JSON.parse(result.stdout) as RenderedStep[];
   };
   const SECTION = '[data-insights-section="flow"]';
+  const WORK_MIX = '[data-insights-section="work-mix"]';
 
   test("each card says its figures, what they rest on and too few to compare", () => {
-    const [page] = render([{ hash: "#/insights?days=7", texts: ["Lead time per feature branch", "Waiting on the Human", "Backlog trend"], selectors: [SECTION] }]);
+    const [page, workMix] = render([
+      { hash: "#/insights/flow?days=7", texts: ["Lead time per feature branch", "Waiting on the Human", "Backlog trend"], selectors: [SECTION] },
+      { hash: "#/insights/work-mix?days=7", texts: ["Output tokens per closed issue"], selectors: [WORK_MIX] },
+    ]);
     const text = page!.found[SECTION]![0]!;
     for (const words of [
       "3 h median",
@@ -212,20 +269,40 @@ describe("the page", () => {
       "On 4 items waiting now, too few to compare",
       "On 11 openings and closings",
       "Open at the end of each day",
-      "On 3 closed issues with measured runs, too few to compare",
-      "1 closed issue left out: none of its runs is measured",
     ]) {
       expect(text).toContain(words);
     }
+    for (const words of ["On 3 closed issues with measured runs, too few to compare", "1 closed issue left out: none of its runs is measured"]) expect(workMix!.found[WORK_MIX]![0]).toContain(words);
+  });
+
+  test("the new charts say their finding, and a milestone in the address is the one drawn and picked", async () => {
+    const alpha = (await flow()).burnUp.milestones.find((m) => m.title === "Alpha")!;
+    const CARD = (card: string) => `[data-insights-card="${card}"]`;
+    const PICKER = "[data-milestone-picker]";
+    const cards = ["status-today", "burn-up", "closes-per-day", "run-hours"].map(CARD);
+    const [page, picked] = render([
+      { hash: "#/insights/flow?days=7", texts: ["the issues it holds today", "in review"], selectors: [...cards, PICKER] },
+      { hash: `#/insights/flow?days=7&milestone=${alpha.id}`, texts: ["Alpha: the issues it holds today"], selectors: [PICKER] },
+    ]);
+    const [status, burnUp, closes, hours] = cards.map((card) => page!.found[card]![0]!);
+    for (const words of ["backlog2 (67%)", "in review1 (33%)"]) expect(status).toContain(words);
+    expect(burnUp).toContain("Beta: the issues it holds today");
+    expect(burnUp).toContain("On 5 issues, too few to compare");
+    expect(closes).toContain("On 5 closings, too few to compare");
+    expect(hours).toContain("On 6 runs, few runs");
+    expect(page!.labels.some((label) => label.startsWith("5 issues closed in the last 7 days, most on"))).toBe(true);
+    expect(page!.labels).toContain("Beta: 4 of 5 issues closed at the end of the period.");
+    expect(picked!.found[PICKER]![0]).toContain("Milestone: Alpha");
   });
 
   test("the cards that cannot apply a run filter say so, and a repo with nothing measured draws no zero", () => {
-    const [filtered, lint] = render([
-      { hash: "#/insights?days=7&role=reviewer", texts: ["Waiting on the Human", "names no agent run"], selectors: [SECTION] },
-      { hash: "#/insights?days=7&repo=lint", texts: ["Lead time per feature branch", "Lint triage"], selectors: [`${SECTION} [data-card-state="empty"]`] },
+    const [filtered, lint, lintMix] = render([
+      { hash: "#/insights/flow?days=7&role=reviewer", texts: ["Waiting on the Human", "names no agent run"], selectors: [SECTION] },
+      { hash: "#/insights/flow?days=7&repo=lint", texts: ["Lead time per feature branch", "Lint triage"], selectors: [`${SECTION} [data-card-state="empty"]`] },
+      { hash: "#/insights/work-mix?days=7&repo=lint", texts: ["Output tokens per closed issue"], selectors: [`${WORK_MIX} [data-card-state="empty"]`] },
     ]);
     for (const words of ["a feature branch has no one role, model or effort", "what waits on the Human names no agent run", "an issue opened or closed names no agent run"]) expect(filtered!.found[SECTION]![0]).toContain(words);
-    const empty = lint!.found[`${SECTION} [data-card-state="empty"]`]!;
+    const empty = [...lint!.found[`${SECTION} [data-card-state="empty"]`]!, ...lintMix!.found[`${WORK_MIX} [data-card-state="empty"]`]!];
     for (const title of ["Lead time per feature branch", "Output tokens per closed issue"]) expect(empty.find((card) => card.startsWith(title))).toContain("No data in the last 7 days");
   });
 });

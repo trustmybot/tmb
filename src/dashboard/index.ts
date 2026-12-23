@@ -3,18 +3,38 @@
 // acting as the Human, so every rule holds here as it does for an agent or the command line.
 // It listens on the loopback address only and answers the API only to its own host name.
 import { Database } from "bun:sqlite";
+import { get } from "node:http";
 import page from "./web/index.html";
 import { type Actor, openProjectStore, projectDbPath, type RecordReadListener, type RemoteIssueWriter, type Store } from "../engine/index.ts";
-import { BUSY_TIMEOUT_MS, DEFAULT_PORT, HOST, MAX_BODY_BYTES, fail, RequestGuard } from "./http/index.ts";
+import { BUSY_TIMEOUT_MS, DEFAULT_PORT, HOST, MAX_BODY_BYTES, fail, failure, RequestGuard } from "./http/index.ts";
 import { GraphReads } from "./graph/index.ts";
 import { PullRequestRefresher, RecordQueries } from "./record/index.ts";
-import { DashboardRoutes } from "./routes/index.ts";
+import { DashboardRoutes, themedPage } from "./routes/index.ts";
 
 export { DEFAULT_PORT } from "./http/index.ts";
 
 const HUMAN: Actor = { kind: "human" };
 
 export type Dashboard = { url: string; port: number; stop(): Promise<void> };
+
+/** Where the server answers the page as Bun bundled it, for its own use: Bun gives a bundled page's HTML only through a route. */
+const BUNDLED_PAGE_PATH = "/bundled-page";
+
+/** The page's HTML as Bun bundled it. It is read through node:http, because Bun's fetch would send the request to a proxy the environment names. */
+function bundledPage(port: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    get({ host: HOST, port, path: BUNDLED_PAGE_PATH, agent: false }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (chunk: Buffer) => chunks.push(chunk));
+      res.on("error", reject);
+      res.on("end", () => {
+        const body = Buffer.concat(chunks).toString("utf8");
+        if (res.statusCode === 200) resolve(body);
+        else reject(new Error(`the dashboard's page did not build: HTTP ${res.statusCode} ${body}`));
+      });
+    }).on("error", reject);
+  });
+}
 
 /**
  * Serves the dashboard for the project at `projectDir` until stop() is called. Refuses a
@@ -45,12 +65,19 @@ export function startDashboard(options: {
     options.onRecordRead,
   );
 
-  const server = Bun.serve({
+  const servePage = async () => {
+    try {
+      return new Response(themedPage(store, await bundledPage(server.port!)), { headers: { "content-type": "text/html;charset=utf-8", "cache-control": "no-store" } });
+    } catch (error) {
+      return failure(error);
+    }
+  };
+  const server: Bun.Server<undefined> = Bun.serve({
     hostname: HOST,
     port: options.port ?? DEFAULT_PORT,
     development: false,
     maxRequestBodySize: MAX_BODY_BYTES,
-    routes: routes.table(page),
+    routes: { ...routes.table(servePage), [BUNDLED_PAGE_PATH]: page },
     fetch(req) {
       const path = new URL(req.url).pathname;
       return path.startsWith("/api/") ? fail(404, "not_found", `no API at ${path}`) : new Response("Not found", { status: 404 });

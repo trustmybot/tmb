@@ -2,6 +2,7 @@
 // under a comment heading, with the options of a setting that takes one of a fixed set listed
 // above it (CONFIG.md, "The file's layout").
 import { RESOLUTION_STRATEGIES } from "../graph/index.ts";
+import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
 import type { IgnoredLines } from "./retired-keys.ts";
 import { HOST_ROLES, ISSUE_SYNC_MODES, PR_MERGERS, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type SettingName, type Settings, TMB_FILES_VALUES } from "./setting-types.ts";
 import { type TomlTable, type TomlValue, tomlInlineTableBlock, tomlLines, tomlTableBlock } from "./toml.ts";
@@ -64,9 +65,15 @@ function repoBlock(name: string, policy: Record<string, unknown>, ignored: reado
   return [...tomlTableBlock(["repos", name], table), ...ignored];
 }
 
+/** The `[dashboard]` table: each Theme setting the project sets, under its options comment. */
+function dashboardBlock(dashboard: NonNullable<Settings["dashboard"]>): string[] {
+  const set = THEME_SETTING_NAMES.filter((name) => isSet(dashboard[name]));
+  return ["[dashboard]", ...set.flatMap((name) => [`# ${THEME_SETTINGS[name].values.join(" | ")}`, ...tomlLines({ [name]: asToml(dashboard[name]) })])];
+}
+
 /**
  * The config file's text for `settings`: the header, then each set key in its group, scalar keys
- * first, a group's tables (one `[role_models.<host>]` per host) after its keys, then the `[repo_defaults]` table and one `[repos.<name>]` table per repo in name order.
+ * first, a group's tables (one `[role_models.<host>]` per host) after its keys, then the `[dashboard]` table, the `[repo_defaults]` table and one `[repos.<name>]` table per repo in name order.
  * Unset keys are left out. `ignored` is the old file's ignored keys, each written back in its table.
  */
 export function configFileContents(settings: Partial<Settings>, ignored: IgnoredLines = { top: [], defaults: [], repos: {} }): string {
@@ -81,6 +88,7 @@ export function configFileContents(settings: Partial<Settings>, ignored: Ignored
     const lines = [...block, ...empty, ...tables.flatMap((table, at) => [...(at === 0 && block.length + empty.length === 0 ? [] : [""]), ...table])];
     if (lines.length > 0) sections.push([`# ${group.heading}`, ...lines]);
   }
+  if (isSet(settings.dashboard)) sections.push(["# Dashboard: its Theme settings", ...dashboardBlock(settings.dashboard!)]);
   const defaults = [...settingBlock(settings, REPO_DEFAULT_NAMES), ...ignored.defaults];
   if (defaults.length > 0) sections.push(["# Repo defaults: what a repo follows when it sets none", `[${REPO_DEFAULTS_KEY}]`, ...defaults]);
   if (isSet(settings.repos)) {
@@ -92,4 +100,4 @@ export function configFileContents(settings: Partial<Settings>, ignored: Ignored
 }
 
 /** Every setting in the order the file writes them; CONFIG.md's key headings follow it. */
-export const CONFIG_FILE_SETTING_ORDER: readonly SettingName[] = [...GROUPS.flatMap((group) => group.names), ...REPO_DEFAULT_NAMES, "repos"];
+export const CONFIG_FILE_SETTING_ORDER: readonly SettingName[] = [...GROUPS.flatMap((group) => group.names), "dashboard", ...REPO_DEFAULT_NAMES, "repos"];

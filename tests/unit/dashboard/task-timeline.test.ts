@@ -14,12 +14,13 @@ import { openRecord, type TestRecord } from "../../lib/record.ts";
 setDefaultTimeout(30_000);
 
 type Row = Record<string, unknown>;
-type Detail = { runs: Row[]; reviews: Row[]; check_runs: Row[] };
+type Detail = { task: Row; runs: Row[]; reviews: Row[]; check_runs: Row[]; failed_checks: Row[]; fixes: Row[] };
 type Entry = { kind: string; id: string; number?: number; startedAt: string; endedAt: string | null };
 
 // Imported by a computed path: the tests' tsconfig has no JSX setting for a .tsx import.
 const TASKS = path.join(REPO_ROOT, "src", "dashboard", "web", "views", "tasks");
 const { taskTimeline } = (await import(path.join(TASKS, "timeline.ts"))) as { taskTimeline(detail: Detail): Entry[] };
+const { TaskPage } = await import(path.join(TASKS, "TaskPage.tsx"));
 const { TimelineSection } = await import(path.join(TASKS, "TimelineSection.tsx"));
 
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
@@ -35,7 +36,7 @@ const run = (id: string, start: string, end: string | null, more: Row = {}): Row
   ...more,
 });
 const reviewer = (id: string, start: string, end: string | null) => run(id, start, end, { role: "reviewer", host: "codex", model: "opus" });
-const review = (id: string, made: string, by: Row | null, more: Row = {}): Row => ({ id, verdict: "pass", findings: [], feature_id: "f", task_id: null, commit_sha: COMMIT, carried_from: null, created_at: at(made), run: by, ...more });
+const review = (id: string, made: string, by: Row | null, more: Row = {}): Row => ({ id, verdict: "pass", findings: [], feature_id: "f", task_id: null, commit_sha: COMMIT, carried_from: null, shared_with: 3, created_at: at(made), run: by, ...more });
 const check = (id: string, start: string, result: string, statuses: string[] = []): Row => ({
   id,
   started_at: at(start),
@@ -44,7 +45,8 @@ const check = (id: string, start: string, result: string, statuses: string[] = [
   commit_sha: COMMIT,
   commands: statuses.map((status) => ({ command: "bun test", status, exitCode: 0, startedAt: null, endedAt: null, outputTail: `${status} output` })),
 });
-const detail = (parts: Partial<Detail>): Detail => ({ runs: [], reviews: [], check_runs: [], ...parts });
+const detail = (parts: Partial<Detail>): Detail => ({ task: { id: "t1" }, runs: [], reviews: [], check_runs: [], failed_checks: [], fixes: [], ...parts });
+const failedCheck = (id: string, ended: string | null, more: Row = {}): Row => ({ id, name: "test (linux)", url: `https://ci.example/${id}`, pull_request_url: "https://github.com/o/r/pull/12", ended_at: ended && at(ended), recorded_at: at("23:00"), ending: "open", may_come_from: [{ id: "t1", title: "This task" }], fixed_by: [], ...more });
 const named = (entries: Entry[]) => entries.map((e) => (e.number === undefined ? `${e.kind} ${e.id}` : `${e.kind} ${e.number}`));
 
 describe("the order and numbers of a task's timeline", () => {
@@ -78,6 +80,11 @@ describe("the order and numbers of a task's timeline", () => {
     expect(named(taskTimeline(detail({ runs: [wroteNone, wrote], reviews: [review("v1", "11:10", wrote)] })))).toEqual(["review 1", "run r2"]);
   });
 
+  test("places a failed remote check by its end, so after the review that passed its commit, and by when it was recorded with none", () => {
+    const parts = { reviews: [review("v1", "11:10", reviewer("r1", "11:00", "11:20"))], check_runs: [check("c1", "10:20", "passed")], failed_checks: [failedCheck("f2", null), failedCheck("f1", "11:30")] };
+    expect(named(taskTimeline(detail(parts)))).toEqual(["check c1", "review 1", "remote_check f1", "remote_check f2"]);
+  });
+
   test("is one entry for a single run and empty for a task with none", () => {
     expect(named(taskTimeline(detail({ runs: [run("w1", "10:00", null)] })))).toEqual(["work 1"]);
     expect(taskTimeline(detail({}))).toEqual([]);
@@ -104,9 +111,10 @@ describe("the Timeline section", () => {
     expect(icon(failed)).not.toBe(icon(passed));
   });
 
-  test("says a branch's review judged the whole branch, and not so of a review of the task", () => {
-    expect(html({ reviews: [review("v1", "11:10", null)] })).toContain("reviewed the whole branch");
-    expect(html({ reviews: [review("v1", "11:10", null, { feature_id: null, task_id: "t" })] })).not.toContain("whole branch");
+  test("marks a branch review with how many tasks share it, and not so a review of the task", () => {
+    expect(html({ reviews: [review("v1", "11:10", null)] })).toContain("branch review, shared with 3 tasks");
+    expect(html({ reviews: [review("v1", "11:10", null, { shared_with: 1 })] })).toContain("branch review, shared with 1 task<");
+    expect(html({ reviews: [review("v1", "11:10", null, { feature_id: null, task_id: "t", shared_with: null })] })).not.toContain("branch review");
   });
 
   test("tells a failed check from a passed one by word and icon, and keeps its commands' output and its link", () => {
@@ -146,12 +154,85 @@ describe("the Timeline section", () => {
   });
 
   test("shows a worker run's facts and link, and running with no length while it has no end", () => {
-    const done = html({ runs: [run("w1", "10:00", "10:30", { model: "opus", requested_model: "best", runner: "tmb-worker", tool_calls: 7, outcome: "stopped", stop_cause: "max_turns", tokens: { input: 1000, output: 200, cacheRead: 0, cacheWrite: 0 } })] });
-    for (const text of ["Work 1", "stopped", "max turns", "claude-code", "opus (asked: best)", "took 30 min", "tmb-worker", "1,200", "Tool calls", "#/runs?q=w1"]) expect(done).toContain(text);
+    const done = html({ runs: [run("w1", "10:00", "10:30", { model: "opus", requested_model: "best", runner: "tmb-worker", tool_calls: 7, outcome: "stopped", stop_cause: "max_turns", usage: { total: 48_563, kinds: [{ kind: "input", tokens: 1_200 }, { kind: "cache read", tokens: 47_363 }] } })] });
+    for (const text of ["Work 1", "stopped", "max turns", "claude-code", "opus (asked: best)", "took 30 min", "tmb-worker", "Tool calls", "#/runs?q=w1"]) expect(done).toContain(text);
     const open = html({ runs: [run("w1", "10:00", null)] });
     expect(open).toContain("running");
     expect(open).not.toContain("took");
     expect(html({ runs: [run("w1", "10:00", null, { model: null, requested_model: "sonnet" })] })).toContain("asked: sonnet");
+  });
+});
+
+describe("a failed remote check on a task's page", () => {
+  const words = (markup: string) => markup.replaceAll(/<[^>]*>/g, "|").replaceAll(/\|+/g, "|");
+  const others = [{ id: "t2", title: "Second task" }, { id: "t3", title: "Third task" }];
+  const timeline = (more: Row) => renderToStaticMarkup(createElement(TimelineSection, { detail: detail({ failed_checks: [failedCheck("f1", "11:30", more)] }) }));
+  const page = (fixes: Row[]) => renderToStaticMarkup(createElement(TaskPage, { detail: detail({ fixes }) }));
+
+  test("shows on the timeline its name, link, how it ended and the other tasks it may also come from, never one cause", () => {
+    const markup = timeline({ ending: "fixed", may_come_from: [{ id: "t1", title: "This task" }, ...others] });
+    const text = words(markup);
+    for (const part of ["|Failed remote check|test (linux)|", "|fixed|", "may come from this task or 2 others", "|May Also Come From|Second task|Third task|"]) expect(text).toContain(part);
+    for (const href of ["https://ci.example/f1", "https://github.com/o/r/pull/12", "#/tasks/t2", "#/tasks/t3"]) expect(markup).toContain(`href="${href}"`);
+    expect(markup).not.toContain("#/tasks/t1");
+    expect(text).not.toMatch(/cause|broke/i);
+  });
+
+  test("lists no other task when it may come from this one alone, and says when its ending is not known yet", () => {
+    const text = words(timeline({ ending: null, url: null }));
+    expect(text).toContain("may come from this task ·");
+    expect(text).toContain("|not known yet|");
+    expect(text).not.toContain("Also Come From");
+  });
+
+  test("a fix task's page names above its spec each check it fixes, how it ended and the tasks it may come from; another task's says nothing", () => {
+    const markup = page([failedCheck("f1", "11:30", { ending: "merged_red", may_come_from: others })]);
+    const text = words(markup);
+    expect(text).toContain("|This task fixes a failed remote check:|test (linux)|");
+    expect(text).toContain("|merged while failing|");
+    expect(text).toContain("|It may come from any of 2 tasks|Second task|Third task|");
+    for (const href of ["https://ci.example/f1", "#/tasks/t2", "#/tasks/t3"]) expect(markup).toContain(`href="${href}"`);
+    expect(markup.indexOf("data-fixes-remote-check")).toBeLessThan(markup.indexOf(">Spec<"));
+    expect(words(page([failedCheck("f1", "11:30", { may_come_from: [] })]))).not.toContain("may come from");
+    expect(page([])).not.toContain("remote check");
+  });
+});
+
+describe("the tokens on the timeline", () => {
+  const usage = { total: 1_234_567, kinds: [{ kind: "input", tokens: 1_200 }, { kind: "output", tokens: 340 }, { kind: "cache read", tokens: 1_233_027 }] };
+  const parts = (markup: string) => {
+    const [summary, opened] = markup.split("</summary>");
+    return { summary: summary!, opened: opened! };
+  };
+  const work = (more: Row) => parts(renderToStaticMarkup(createElement(TimelineSection, { detail: detail({ runs: [run("w1", "10:00", "10:30", more)] }) })));
+  const words = (markup: string) => markup.replaceAll(/<[^>]*>/g, "|").replaceAll(/\|+/g, "|");
+
+  test("stand on the folded line of a worker's run and of a review, short with the exact count in the title", () => {
+    const review1 = parts(renderToStaticMarkup(createElement(TimelineSection, { detail: detail({ reviews: [review("v1", "11:10", { ...reviewer("r1", "11:00", "11:20"), usage })] }) })));
+    for (const { summary } of [work({ usage }), review1]) {
+      expect(summary).toContain('title="1,234,567 tokens"');
+      expect(summary).toContain(">1.2M tokens<");
+    }
+  });
+
+  test("opened, name each kind the record holds and their sum, and no kind it does not hold", () => {
+    const { opened } = work({ usage });
+    expect(words(opened)).toContain("|Tokens|Input|1.2k|Output|340|Cache read|1.2M|Total|1.2M|");
+    expect(opened).not.toContain("Cache write");
+    for (const exact of ["1,200 tokens", "340 tokens", "1,233,027 tokens", "1,234,567 tokens"]) expect(opened).toContain(`title="${exact}"`);
+  });
+
+  test("say not measured, never zero, for a run with none, and nothing for a check or a review with no run", () => {
+    const { summary, opened } = work({ usage: null });
+    expect(summary).toContain(">tokens not measured<");
+    expect(words(opened)).toContain("|Tokens|not measured|");
+    const without = renderToStaticMarkup(createElement(TimelineSection, { detail: detail({ reviews: [review("v1", "11:10", null)], check_runs: [check("c1", "10:20", "passed", ["passed"])] }) }));
+    expect(without.toLowerCase()).not.toContain("tokens");
+  });
+
+  test("show no amount", () => {
+    const { summary, opened } = work({ usage });
+    expect(summary + opened).not.toMatch(/[$€£]|price|USD/i);
   });
 });
 
@@ -193,6 +274,19 @@ describe("the reviews a task's read answers", () => {
     reviewed("11:30", { featureId: feature("feat/other") });
     const onTask = reviewed("12:00", { taskId });
     expect(reviewsOf(taskId).map((r) => r.id).sort()).toEqual([onBranch, onTask].sort());
+  });
+
+  test("say how many tasks each branch review covered, and none for a review of the task", () => {
+    const branch = feature("feat/shared");
+    const [early, late] = [task(branch), task(branch)];
+    task(branch);
+    store.appendRun(WORKER, { taskId: early, role: "worker", startedAt: at("10:00") });
+    store.appendRun(WORKER, { taskId: late, role: "worker", startedAt: at("12:00") });
+    reviewed("11:00", { featureId: branch });
+    reviewed("13:00", { featureId: branch });
+    reviewed("14:00", { taskId: early });
+    expect(reviewsOf(early).map((r) => r.shared_with)).toEqual([1, 2, null]);
+    expect(reviewsOf(late).map((r) => r.shared_with)).toEqual([2]);
   });
 
   test("hold their findings and the reviewer's run", () => {

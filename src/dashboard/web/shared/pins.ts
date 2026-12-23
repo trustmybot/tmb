@@ -10,6 +10,8 @@ export interface TablePins {
   keyOf: (row: Row) => string;
   /** The row's name, for its pin button's accessible name. */
   nameOf: (row: Row) => string;
+  /** Whether a row can be pinned, every row when left out; one that cannot has no pin button. */
+  canPin?: (row: Row) => boolean;
   toggle: (row: Row, pinned: boolean) => void;
   busy: boolean;
   /** Why the last pin or unpin was refused, such as a pin past the cap. */
@@ -23,6 +25,7 @@ export interface PinShape {
   /** A pinned row as the list shows it, when the list reshapes the rows it reads. */
   rowOf?: (pin: ListPins['pins'][number]) => Row;
   nameOf: (row: Row) => string;
+  canPin?: (row: Row) => boolean;
 }
 
 const keyOfRef = (ref: PinRef) => `${ref.kind}:${ref.id}`;
@@ -31,7 +34,7 @@ const keyOfRef = (ref: PinRef) => `${ref.kind}:${ref.id}`;
 export function useListPins(list: PinList, shape: PinShape): TablePins {
   const read = useRepoRead<ListPins>(`pins/${list}`);
   const write = usePinWrite(list);
-  const { refOf, rowOf, nameOf } = shape;
+  const { refOf, rowOf, nameOf, canPin } = shape;
   const rows = useMemo(() => (read.data?.pins ?? []).map((pin) => (rowOf ? rowOf(pin) : pin.row)), [read.data, rowOf]);
   const { mutate, isPending, error } = write;
   return useMemo(
@@ -39,11 +42,12 @@ export function useListPins(list: PinList, shape: PinShape): TablePins {
       rows,
       keyOf: (row: Row) => keyOfRef(refOf(row)),
       nameOf,
+      canPin,
       toggle: (row: Row, pinned: boolean) => mutate({ pin: !pinned, ref: refOf(row) }),
       busy: isPending,
       error: error?.message ?? null,
     }),
-    [rows, refOf, nameOf, mutate, isPending, error],
+    [rows, refOf, nameOf, canPin, mutate, isPending, error],
   );
 }
 

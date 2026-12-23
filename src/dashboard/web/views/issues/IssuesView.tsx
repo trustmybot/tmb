@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { MilestoneIcon, PlusIcon, TagIcon } from '@primer/octicons-react';
+import { ListUnorderedIcon, MilestoneIcon, PlusIcon, TagIcon } from '@primer/octicons-react';
 import type { Row } from '../../api/index.ts';
 import { Loading, pageHref, useListPins, useRepoRead } from '../../shared/index.ts';
 import { Button } from '../../ui/index.ts';
@@ -15,6 +15,9 @@ export function IssuesView() {
     <div className="flex flex-wrap gap-2">
       <Button href={pageHref('labels')} leadingVisual={TagIcon} className="min-h-(--tmb-ctl-h)">
         Labels
+      </Button>
+      <Button href={pageHref('types')} leadingVisual={ListUnorderedIcon} className="min-h-(--tmb-ctl-h)">
+        Types
       </Button>
       <Button href={pageHref('milestones')} leadingVisual={MilestoneIcon} className="min-h-(--tmb-ctl-h)">
         Milestones

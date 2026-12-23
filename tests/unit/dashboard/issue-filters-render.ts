@@ -13,11 +13,12 @@ export type IssueListView = {
   tabs: Array<{ text: string; checked: string | null; bold: boolean; outlined: boolean }>;
   subIssues: Array<{ digits: string; words: string | null; now: string | null; max: string | null }>;
   statuses: string[];
+  remotes: Array<{ cell: string; besideTitle: string; href: string | null; tooltip: string | null; target: string | null; leaves: string | null }>;
   chips: string[];
   clearFilters: boolean;
   selects: number;
   sortWords: boolean;
-  headers: Array<{ text: string; ariaSort: string | null; button: boolean }>;
+  headers: Array<{ text: string; hiddenBelow: string | null; tooltip: string | null; ariaSort: string | null; button: boolean }>;
   menus: Record<string, { trigger: string; items: Array<{ name: string; role: string | null; checked: string | null; checkShown: boolean }> }>;
   empty: string | null;
   emptyDescription: string | null;
@@ -65,11 +66,26 @@ async function main(): Promise<void> {
       return { digits: s.querySelector("[aria-hidden=true]")?.textContent ?? "", words: bar.getAttribute("aria-label"), now: bar.getAttribute("aria-valuenow"), max: bar.getAttribute("aria-valuemax") };
     }),
     statuses: all(root, "tbody tr").map((tr) => all(tr, "td")[all(root, "th").findIndex((th) => th.textContent === "State")]?.textContent ?? "").filter((t) => t !== ""),
+    remotes: all(root, "tbody tr").flatMap((tr) => {
+      const cell = all(tr, "td")[all(root, "th").findIndex((th) => th.textContent === "Remote")];
+      if (!cell) return [];
+      const link = cell.querySelector("a");
+      return [
+        {
+          cell: cell.textContent ?? "",
+          besideTitle: tr.querySelector("[data-remote-beside-title]")?.textContent ?? "",
+          href: link?.getAttribute("href") ?? null,
+          tooltip: link?.getAttribute("title") ?? null,
+          target: link?.getAttribute("target") ?? null,
+          leaves: link?.querySelector("svg")?.getAttribute("aria-label") ?? null,
+        },
+      ];
+    }),
     chips: all(root, "[data-filter-chip]").map((c) => `${c.textContent}|${c.querySelector("button")?.getAttribute("aria-label")}`),
     clearFilters: all(bar(), "a").some((a) => a.textContent === "Clear filters"),
     selects: all(bar(), "select").length,
     sortWords: /\bSort\b/.test(bar().textContent ?? ""),
-    headers: all(root, "th").map((th) => ({ text: th.textContent ?? "", ariaSort: th.getAttribute("aria-sort"), button: th.querySelector("button") !== null })),
+    headers: all(root, "th").map((th) => ({ text: th.textContent ?? "", hiddenBelow: /@max-\[(\w+)\]:hidden/.exec(th.getAttribute("class") ?? "")?.[1] ?? null, tooltip: th.querySelector("button")?.getAttribute("title") ?? null, ariaSort: th.getAttribute("aria-sort"), button: th.querySelector("button") !== null })),
     menus: Object.fromEntries(
       all(root, "[data-filter-menu]").map((m) => [
         m.getAttribute("data-filter-menu")!,

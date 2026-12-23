@@ -1,0 +1,31 @@
+import type { InsightSummary } from '../../api/index.ts';
+import { KpiTile } from '../../ui/index.ts';
+import { ChangeWords } from './ComparePeriods.tsx';
+import { IGNORED_FILTERS } from './filters.ts';
+import { InsightCard } from './InsightCard.tsx';
+import { type InsightScope, useInsight } from './reads.ts';
+import { type SummaryModel, summaryTiles } from './summary.ts';
+
+export const SummaryTiles = ({ tiles }: Pick<SummaryModel, 'tiles'>) => (
+  <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3" data-summary-tiles="">
+    {tiles.map(({ key, change, before, ...tile }) => (
+      <KpiTile key={key} {...tile} change={
+          change && (
+            <>
+              <ChangeWords change={change} />
+              {before && <span className="block text-fg-muted tabular-nums">{before}</span>}
+            </>
+          )
+        } />
+    ))}
+  </div>
+);
+
+export function HeadlinesCard({ scope }: { scope: InsightScope }) {
+  const q = useInsight<InsightSummary>('summary', scope);
+  return (
+    <InsightCard title="Headline measures" subtitle="What the period came to" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.summary} model={(read) => summaryTiles(read, scope.measure)}>
+      {(m) => <SummaryTiles tiles={m.tiles} />}
+    </InsightCard>
+  );
+}

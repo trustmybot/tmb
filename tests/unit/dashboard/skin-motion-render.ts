@@ -3,9 +3,9 @@
 //
 // Usage: bun skin-motion-render.ts [calm | spotlight | lit]
 // With calm, the DOM prefers reduced motion, and it prints what the counting numbers, the running
-// badge, the clock, the running times and how often each rendered, and the spotlight show then. With spotlight, it prints the tone and row the
-// spotlight takes for each point in a page of cards and rows. With lit, it prints the spotlight's state after a mouse
-// enters a card's row, after it leaves the card, after it comes back, and after reduced motion turns on.
+// badge, the clock, the running times and how often each rendered, and the spotlight show then. With spotlight, it prints the tone and item the
+// spotlight takes for each point in a page of cards and rows. With lit, it prints the spotlight's state as a mouse enters a
+// card's row, moves inside it, goes to the next row and leaves, as the keyboard focuses a row, and all again under reduced motion.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
@@ -17,11 +17,16 @@ export type SearchStep = {
   value: string | null;
   focus: string;
 };
-export type CalmReport = { count: string | null; countLater: string | null; shimmer: boolean; badgeText: string; slidingClock: boolean; clock: string | null; spotLitAfterMove: boolean; slidingElapsed: boolean; elapsed: string | null; elapsedLater: string | null; steadyElapsed: string | null; renders: { turning: number; steady: number } };
+export type CalmReport = { count: string | null; countLater: string | null; shimmer: boolean; badgeText: string; slidingClock: boolean; clock: string | null; spotLitOnEnter: boolean; slidingElapsed: boolean; elapsed: string | null; elapsedLater: string | null; steadyElapsed: string | null; renders: { turning: number; steady: number } };
 export type SkinMotionReport = { steps: SearchStep[] };
-export type SpotReport = Record<string, { tone: string; row: string | null } | null>;
-export type LitStep = { hidden: boolean; lit: boolean; tone: string | null; clip: string | null };
-export type LitReport = { before: LitStep; over: LitStep; left: LitStep; relit: LitStep; calmed: LitStep };
+export type SpotReport = Record<string, { tone: string; item: string } | null>;
+export type LitGlow = { tone: string | null; lit: boolean; top: string; height: string; bands: string[] };
+export type LitStep = { hidden: boolean; glows: LitGlow[] };
+export type LitReport = {
+  listeners: string[];
+  mutationsInside: number;
+  steps: Record<"before" | "entered" | "moved" | "nextRow" | "left" | "faded" | "clicked" | "focused" | "blurred" | "removed" | "swept" | "calmEntered" | "calmLeft", LitStep>;
+};
 
 type El = {
   tagName: string;
@@ -91,7 +96,7 @@ async function calm(): Promise<void> {
   await act(async () => settle(1100));
   const card = document.querySelector(".tmb-card")!;
   await act(async () => {
-    card.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+    card.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
   });
   const report: CalmReport = {
     count: first,
@@ -100,7 +105,7 @@ async function calm(): Promise<void> {
     badgeText: document.querySelector("[data-status-tone]")?.textContent ?? "",
     slidingClock: document.querySelector("[data-clock]") !== null,
     clock: document.querySelector("time [aria-hidden]")?.textContent ?? null,
-    spotLitAfterMove: document.querySelector(".tmb-spot")?.hidden === false,
+    spotLitOnEnter: document.querySelector(".tmb-spot")?.hidden === false,
     slidingElapsed: document.querySelector("[data-run-time] [data-sliding]") !== null,
     elapsed: elapsedFirst,
     elapsedLater: elapsed(),
@@ -115,7 +120,7 @@ async function spotlight(): Promise<void> {
   GlobalRegistrator.register({ url: "http://127.0.0.1/" });
   type Node = { id: string };
   const document = (globalThis as unknown as { document: { body: { innerHTML: string }; getElementById(id: string): Node | null } }).document;
-  const { spotTarget } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "ui", "Spotlight.tsx"));
+  const { spotItem, spotTone } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "ui", "Spotlight.tsx"));
   document.body.innerHTML = `
   <div id="card" data-spot-host>
     <div id="plain" data-spot-row><span id="a">a</span></div>
@@ -125,8 +130,9 @@ async function spotlight(): Promise<void> {
   </div>
   <div id="toned" data-spot-host data-spot-tone="warn"><span id="e">e</span></div>`;
   const at = (host: string, target: string) => {
-    const found = spotTarget(document.getElementById(host)!, document.getElementById(target)!) as { tone: string; row: Node | null } | null;
-    return found && { tone: found.tone, row: found.row?.id ?? null };
+    const card = document.getElementById(host)!;
+    const item = spotItem(card, document.getElementById(target)!) as Node | null;
+    return item && { tone: spotTone(card, item) as string, item: item.id };
   };
   const report: SpotReport = { "card a": at("card", "a"), "card b": at("card", "b"), "card c": at("card", "c"), "card d": at("card", "d"), "toned e": at("toned", "e") };
   process.stdout.write(JSON.stringify(report));
@@ -136,48 +142,110 @@ async function spotlight(): Promise<void> {
 async function lit(): Promise<void> {
   GlobalRegistrator.register({ url: "http://127.0.0.1/" });
   let reduce = false;
-  const changes = new Set<() => void>();
-  (globalThis as unknown as { matchMedia(q: string): unknown }).matchMedia = (q: string) => ({
-    get matches() {
-      return q.includes("reduce") && reduce;
-    },
-    media: q,
-    addEventListener: (_: string, f: () => void) => changes.add(f),
-    removeEventListener: (_: string, f: () => void) => changes.delete(f),
-  });
+  (globalThis as unknown as { matchMedia(q: string): unknown }).matchMedia = (q: string) => ({ matches: q.includes("reduce") && reduce, media: q, addEventListener() {}, removeEventListener() {} });
+  const listeners: string[] = [];
+  const target = (globalThis as unknown as { Element: { prototype: { addEventListener(type: string, ...rest: unknown[]): void } } }).Element.prototype;
+  const listen = target.addEventListener;
+  target.addEventListener = function (this: { className?: unknown }, type: string, ...rest: unknown[]) {
+    if (this?.className === "tmb-card") listeners.push(type);
+    return listen.call(this, type, ...rest);
+  };
   const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
   const [{ Box, BoxRow }, { createRoot }, react] = await Promise.all([import(path.join(web, "ui", "Box.tsx")), import("react-dom/client"), import("react")]);
   const { act, createElement } = react;
-  type Spot = El & { hidden: boolean; hasAttribute(name: string): boolean; firstElementChild: (El & { className: string; style: { clipPath: string } }) | null };
-  const dom = globalThis as unknown as Dom & { IS_REACT_ACT_ENVIRONMENT: boolean; document: { querySelector(s: string): El | null } };
-  dom.IS_REACT_ACT_ENVIRONMENT = true;
-  const root = dom.document.createElement("div");
-  dom.document.body.appendChild(root);
-  await act(async () => createRoot(root).render(createElement(Box, { tone: "run" }, createElement(BoxRow, null, createElement("span", { id: "cell" }, "cell")))));
-  const spot = () => dom.document.querySelector(".tmb-spot") as Spot;
-  const step = (): LitStep => {
-    const clip = spot().firstElementChild;
-    return { hidden: spot().hidden, lit: spot().hasAttribute("data-lit"), tone: clip?.className.match(/tmb-tone-(\w+)/)?.[1] ?? null, clip: clip?.style.clipPath ?? null };
+  type Found = El & { id: string; hidden: boolean; className: string; style: { top: string; height: string }; hasAttribute(name: string): boolean; focus(): void; blur(): void; matches(s: string): boolean; querySelectorAll(s: string): Iterable<Found>; getBoundingClientRect(): object };
+  type Mouse = EventInit & { clientX?: number; clientY?: number; relatedTarget?: unknown };
+  const dom = globalThis as unknown as Dom & {
+    document: { head: El & { innerHTML: string }; querySelector(s: string): Found | null };
+    PointerEvent: new (type: string, init: Mouse) => object;
+    Element: { prototype: Found };
+    MutationObserver: new (f: (records: unknown[]) => void) => { observe(el: unknown, o: object): void; takeRecords(): unknown[] };
   };
-  const before = step();
-  await act(async () => {
-    dom.document.querySelector("#cell")!.dispatchEvent(new dom.PointerEvent("pointermove", { bubbles: true }));
-  });
-  const over = step();
-  await act(async () => {
-    dom.document.querySelector(".tmb-card")!.dispatchEvent(new dom.PointerEvent("pointerleave", { bubbles: false }));
-  });
-  const left = step();
-  await act(async () => {
-    dom.document.querySelector("#cell")!.dispatchEvent(new dom.PointerEvent("pointermove", { bubbles: true }));
-  });
-  const relit = step();
-  await act(async () => {
-    reduce = true;
-    for (const change of changes) change();
-  });
-  const report: LitReport = { before, over, left, relit, calmed: step() };
-  process.stdout.write(JSON.stringify(report));
+  const { document } = dom;
+  document.head.innerHTML = "<style>.tmb-spot { --tmb-spot-cell: 11px; --tmb-spot-gap: 3px; --tmb-spot-radius: 2px; }</style>";
+  const ROW = 40;
+  dom.Element.prototype.getBoundingClientRect = function (this: Found) {
+    const row = this.id.startsWith("row") ? Number(this.id.slice(3)) : null;
+    const top = row === null ? 0 : row * ROW;
+    const height = row === null ? 10 * ROW : ROW;
+    return { left: 0, right: 600, width: 600, top, bottom: top + height, height, x: 0, y: top };
+  };
+  let keyboard = false;
+  const matches = dom.Element.prototype.matches;
+  dom.Element.prototype.matches = function (this: Found, s: string) {
+    return s === ":focus-visible" ? keyboard : matches.call(this, s);
+  };
+  dom.IS_REACT_ACT_ENVIRONMENT = true;
+  const mount = document.createElement("div");
+  document.body.appendChild(mount);
+  const root = createRoot(mount);
+  const page = (rows: number) => createElement(Box, { tone: "run" }, Array.from({ length: rows }, (_, i) => createElement(BoxRow, { key: i, id: `row${i}`, tabIndex: 0 }, createElement("span", { id: `a${i}` }, "a"), createElement("span", { id: `b${i}` }, "b"))));
+  await act(async () => root.render(page(10)));
+
+  const step = (): LitStep => {
+    const spot = document.querySelector(".tmb-spot")!;
+    return {
+      hidden: spot.hidden,
+      glows: [...spot.querySelectorAll(".tmb-spot-clip")].map((g) => ({
+        tone: g.className.match(/tmb-tone-(\w+)/)?.[1] ?? null,
+        lit: g.hasAttribute("data-lit"),
+        top: g.style.top,
+        height: g.style.height,
+        bands: [...g.querySelectorAll(".tmb-spot-band")].map((band) => [...band.querySelectorAll("path")].map((p) => p.getAttribute("d")).join("")),
+      })),
+    };
+  };
+  const point = (type: string, selector: string, x = 0, y = 0) =>
+    act(async () => {
+      document.querySelector(selector)!.dispatchEvent(new dom.PointerEvent(type, { bubbles: type !== "pointerleave", clientX: x, clientY: y }));
+    });
+  const fadeAll = () =>
+    act(async () => {
+      for (const g of document.querySelector(".tmb-spot")!.querySelectorAll(".tmb-spot-clip:not([data-lit])")) {
+        g.dispatchEvent(Object.assign(new dom.Event("animationend", { bubbles: true }) as object, { animationName: "tmb-spot-out" }));
+      }
+    });
+
+  const steps = {} as LitReport["steps"];
+  steps.before = step();
+  await point("pointerover", "#a1", 100, 60);
+  steps.entered = step();
+  const watch = new dom.MutationObserver(() => {});
+  watch.observe(document.querySelector(".tmb-card"), { subtree: true, childList: true, attributes: true });
+  for (let i = 0; i < 50; i++) {
+    await point("pointermove", "#a1", 100 + i * 10, 60);
+    await point("pointerover", i % 2 ? "#a1" : "#b1", 100 + i * 10, 60);
+  }
+  const mutationsInside = watch.takeRecords().length;
+  steps.moved = step();
+  await point("pointerover", "#a2", 300, 100);
+  steps.nextRow = step();
+  await point("pointerleave", ".tmb-card");
+  steps.left = step();
+  await fadeAll();
+  steps.faded = step();
+  await act(async () => document.querySelector("#row3")!.focus());
+  steps.clicked = step();
+  await act(async () => document.querySelector("#row3")!.blur());
+  keyboard = true;
+  await act(async () => document.querySelector("#row3")!.focus());
+  steps.focused = step();
+  await act(async () => document.querySelector("#row3")!.blur());
+  steps.blurred = step();
+  await fadeAll();
+  await point("pointerover", "#a9", 10, 370);
+  await act(async () => root.render(page(9)));
+  steps.removed = step();
+  for (let i = 0; i < 9; i++) await point("pointerover", `#a${i}`, 10, i * ROW + 5);
+  steps.swept = step();
+  await point("pointerleave", ".tmb-card");
+  await fadeAll();
+  reduce = true;
+  await point("pointerover", "#a1", 100, 60);
+  steps.calmEntered = step();
+  await point("pointerleave", ".tmb-card");
+  steps.calmLeft = step();
+  process.stdout.write(JSON.stringify({ listeners, mutationsInside, steps } satisfies LitReport));
   process.exit(0);
 }
 

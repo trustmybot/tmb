@@ -4,6 +4,7 @@
 import { existsSync } from "node:fs";
 import { DEFAULT_RESOLUTION_STRATEGY, type ResolutionStrategy } from "../graph/index.ts";
 import type { Actor, Store } from "../record/index.ts";
+import { THEME_SETTING_NAMES, THEME_SETTINGS, type ThemeValues } from "../../theme-settings.ts";
 import { configFilePath, configFileText, normalisedSettings, readConfigFile, restoreConfigFile, writeConfigFile } from "./config-file.ts";
 import { LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
 import { DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, type PrMerger, type PrTests, type HostRole, type IssueSync, type HostRoleModels, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingValues, type SettingName } from "./setting-types.ts";
@@ -141,6 +142,12 @@ export function issueSyncOf(settings: Settings): IssueSync {
 /** Who merges a feature branch's pull request: the setting, else the Human (trustmybot/tmb#570). */
 export function prMergerOf(settings: Settings): PrMerger {
   return settings.pr_merger ?? DEFAULT_PR_MERGER;
+}
+
+/** The dashboard's Theme settings in force: each the project's value, else its default. */
+export function themeOf(settings: Settings): ThemeValues {
+  const defaults = Object.fromEntries(THEME_SETTING_NAMES.map((name) => [name, THEME_SETTINGS[name].fallback])) as ThemeValues;
+  return { ...defaults, ...settings.dashboard };
 }
 
 /** Whether the syncer runs: unless the Human turned it off. */

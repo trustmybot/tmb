@@ -2,3 +2,5 @@
 // The marks are tmb-brand's logo/trustmybot-mark-{dark,light}.svg: the dark mark for night, the light one for day.
 export { default as markNight } from './trustmybot-mark-dark.svg';
 export { default as markDay } from './trustmybot-mark-light.svg';
+// Van Gogh's The Starry Night, a public-domain scan: the-starry-night.txt records its source and licence.
+export { default as starryNight } from './the-starry-night.avif';

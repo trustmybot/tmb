@@ -1,0 +1,189 @@
+// The Theme settings are the project's: kept in .tmb/config.toml's `dashboard` table, read by every
+// browser on every port, and changed in the Theme menu through a route that writes that table alone.
+import { afterAll, afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { type Actor, openProjectStore, SETTING_NAMES, type Store, writeSetting } from "../../../src/engine/index.ts";
+import { settingsGet } from "../../../src/engine/tools/handlers/index.ts";
+import { gitRepo } from "../../lib/project.ts";
+import { type RunningDashboard, spawnDashboard } from "./server.ts";
+import type { ThemeAction, ThemeView } from "./theme-render.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const HUMAN: Actor = { kind: "human" };
+const DEFAULTS = { color_mode: "auto", background: "static", font: "jetbrains-mono", docks: "hide" };
+
+const folders: string[] = [];
+let dir: string;
+let running: RunningDashboard[];
+
+function inStore<T>(use: (store: Store) => T): T {
+  const opened = openProjectStore(dir, { create: true });
+  if (!opened.ok) throw opened.error;
+  try {
+    return use(opened.store);
+  } finally {
+    opened.store.close();
+  }
+}
+
+async function launch(): Promise<string> {
+  const dashboard = await spawnDashboard(dir);
+  running.push(dashboard);
+  return dashboard.url;
+}
+
+beforeEach(() => {
+  running = [];
+  dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-dashboard-theme-")));
+  folders.push(dir);
+  gitRepo(dir, { "README.md": "one\n" });
+  inStore((store) => {
+    writeSetting(store, HUMAN, "issue_sync", "off");
+    writeSetting(store, HUMAN, "base_branch", "main");
+  });
+});
+afterEach(() => {
+  for (const { process } of running) process.kill("SIGTERM");
+});
+afterAll(() => {
+  for (const folder of folders) rmSync(folder, { recursive: true, force: true });
+});
+
+const configFile = () => path.join(dir, ".tmb", "config.toml");
+const configText = () => readFileSync(configFile(), "utf8");
+const read = async (url: string) => (await fetch(new URL("api/theme", url))).json();
+
+async function post(url: string, body: unknown, headers: Record<string, string> = {}): Promise<{ status: number; body: Record<string, unknown> }> {
+  const { token } = (await (await fetch(new URL("api/token", url))).json()) as { token: string };
+  const res = await fetch(new URL("api/theme", url), { method: "POST", headers: { "content-type": "application/json", "x-tmb-token": token, ...headers }, body: JSON.stringify(body) });
+  return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+}
+
+/** Opens the page in a new browser that holds `stored`, and gives what it showed at first and after each action. */
+async function browser(url: string, actions: ThemeAction[], stored: Record<string, string> = {}): Promise<ThemeView[]> {
+  const child = Bun.spawn([process.execPath, path.join(import.meta.dir, "theme-render.ts"), url, JSON.stringify(stored), JSON.stringify(actions)], { stdout: "pipe", stderr: "pipe" });
+  const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+  if (code !== 0) throw new Error(err);
+  return JSON.parse(out) as ThemeView[];
+}
+
+describe("the route", () => {
+  test("answers each setting's default while none is set, and writes one key as the Human, keeping the others", async () => {
+    const url = await launch();
+    expect(await read(url)).toEqual(DEFAULTS);
+    expect(await post(url, { key: "background", value: "rain" })).toEqual({ status: 200, body: { ...DEFAULTS, background: "rain" } });
+    expect(await post(url, { key: "font", value: "geist" })).toMatchObject({ status: 200, body: { background: "rain", font: "geist" } });
+    expect(configText()).toContain('[dashboard]\n# static | rain | aurora | stars\nbackground = "rain"\n# jetbrains-mono | geist | system\nfont = "geist"\n');
+    inStore((store) => {
+      expect(settingsGet(store, HUMAN, {}, { projectDir: dir }).settings).toMatchObject({ dashboard: { background: "rain", font: "geist" }, base_branch: "main", issue_sync: "off" });
+      const change = store.newestSettingChange("dashboard", null)!;
+      expect(change).toMatchObject({ key: "dashboard", createdBy: HUMAN });
+      expect(JSON.parse(change.oldValue!)).toEqual({ background: "rain" });
+    });
+  });
+
+  test("refuses every other setting, an unknown value, a body of more than one key and value, and a change without the token; none writes", async () => {
+    const url = await launch();
+    const before = configText();
+    for (const key of [...SETTING_NAMES, "repo_defaults", "__proto__", "constructor"]) {
+      const refused = await post(url, { key, value: "dark" });
+      expect(refused.status).toBe(400);
+      expect(refused.body.message).toBe(`dashboard takes color_mode, background, font and docks, not ${key}`);
+    }
+    expect((await post(url, { key: "font", value: "comic" })).body.message).toBe('dashboard\'s font must be jetbrains-mono, geist or system, got "comic"');
+    for (const body of [{}, { key: "font" }, { value: "geist" }, { key: "font", value: "geist", base_branch: "x" }, { setting: "base_branch", key: "font", value: "geist" }]) expect((await post(url, body)).status).toBe(400);
+    expect((await post(url, { key: "font", value: "geist" }, { "x-tmb-token": "wrong" })).status).toBe(403);
+    expect(configText()).toBe(before);
+  });
+});
+
+describe("the page", () => {
+  test("a setting changed in one browser is what another shows on another port, whatever that one had kept, and after a reload", async () => {
+    const [first, second] = await Promise.all([launch(), launch()]);
+    expect(first).not.toBe(second);
+    await browser(first, [
+      { pick: "background", choice: "Digital rain" },
+      { pick: "colorMode", choice: "Night" },
+      { pick: "docks", choice: "Always shown" },
+      { pick: "font", choice: "Geist" },
+      { wait: { "color-mode": "dark", docks: "shown", font: "geist" } },
+      { saved: { color_mode: "dark", background: "rain", font: "geist", docks: "shown" } },
+    ]);
+    const project = { "color-mode": "dark", background: "rain", font: "geist", docks: "shown" };
+    const views = await browser(second, [{ wait: project }], { "tmb-background": "aurora", "tmb-color-mode": "light" });
+    expect(views[0]!.attributes).toEqual(project);
+    expect(views[1]!).toEqual({ attributes: project, stored: project, alert: null });
+  });
+
+  test("the served HTML carries the values in force at each load, so a browser with empty storage first paints them", async () => {
+    const url = await launch();
+    const block = async () => {
+      const page = await fetch(url);
+      expect(page.headers.get("cache-control")).toBe("no-store");
+      return JSON.parse(/<script type="application\/json" id="tmb-theme">([^<]*)<\/script>/.exec(await page.text())![1]!) as unknown;
+    };
+    expect(await block()).toEqual(DEFAULTS);
+    writeFileSync(configFile(), `${configText()}\n[dashboard]\ncolor_mode = "dark"\nbackground = "rain"\nfont = "geist"\n`);
+    expect(await block()).toEqual({ color_mode: "dark", background: "rain", font: "geist", docks: "hide" });
+    const [first] = await browser(url, []);
+    expect(first).toMatchObject({ attributes: { "color-mode": "dark", background: "rain", font: "geist", docks: "hide" }, stored: { background: null } });
+  });
+
+  test("the page is served whole through a proxy setting that leads nowhere, with its styles and script", async () => {
+    const dashboard = await spawnDashboard(dir, { HTTP_PROXY: "http://127.0.0.1:1", http_proxy: "http://127.0.0.1:1", NO_PROXY: "", no_proxy: "" });
+    running.push(dashboard);
+    const page = await fetch(dashboard.url);
+    expect(page.status).toBe(200);
+    const assets = [...(await page.text()).matchAll(/(?:href|src)="(\/[^"]+\.(?:css|js))"/g)].map((m) => m[1]!);
+    expect(assets.length).toBeGreaterThanOrEqual(2);
+    for (const asset of assets) expect((await fetch(new URL(asset, dashboard.url))).status).toBe(200);
+  });
+
+  test("a value the settings refuse never reaches the page, which paints the browser's own and says in words why the read failed", async () => {
+    const url = await launch();
+    writeFileSync(configFile(), `${configText()}\n[dashboard]\nbackground = '</script><script>globalThis.ran = "yes"</script>'\n`);
+    const page = await fetch(url);
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).not.toContain("globalThis.ran");
+    expect(html).toContain('id="tmb-theme">null</script>');
+    const views = await browser(url, [{ open: true }, { waitText: "Theme settings could not be read" }], { "tmb-background": "stars" });
+    expect(views[0]!.attributes["background"]).toBe("stars");
+    expect(views.at(-1)!.alert).toContain("dashboard's background must be static, rain, aurora or stars");
+    expect(views.at(-1)!.attributes["background"]).toBe("stars");
+  });
+
+  test("a server that does not answer the read after load is said in the Theme menu, and the page keeps the values it was served with", async () => {
+    const url = await launch();
+    await post(url, { key: "background", value: "stars" });
+    const views = await browser(url, [{ unreachable: true }, { open: true }, { waitText: "Theme settings could not be read" }]);
+    expect(views.at(-1)!).toMatchObject({ alert: "The project's Theme settings could not be read: Failed to fetch. The page shows the values it last had.", attributes: { background: "stars" } });
+  });
+
+  test("a refused save says why in words and returns the page to the project's value", async () => {
+    const url = await launch();
+    await post(url, { key: "background", value: "stars" });
+    const valid = configText();
+    const views = await browser(url, [{ wait: { background: "stars" } }, { write: configFile(), text: 'base_branch = ""\n' }, { pick: "background", choice: "Aurora" }, { waitText: "Background was not saved" }]);
+    expect(views[3]!.attributes["background"]).toBe("aurora");
+    const last = views.at(-1)!;
+    expect(last.alert).toContain("base branch must be a non-empty text");
+    expect(last.alert).toEndWith("The page is back to the project's value.");
+    expect(last.attributes["background"]).toBe("stars");
+    expect(last.stored["background"]).toBe("stars");
+    writeFileSync(configFile(), valid);
+    expect(await read(url)).toMatchObject({ background: "stars" });
+  });
+
+  test("a save the server does not answer says so and returns the page to the project's value", async () => {
+    const url = await launch();
+    await post(url, { key: "font", value: "geist" });
+    const views = await browser(url, [{ wait: { font: "geist" } }, { unreachable: true }, { pick: "font", choice: "System" }, { waitText: "Font was not saved" }]);
+    expect(views.at(-1)!).toMatchObject({ alert: "Font was not saved: the dashboard server did not answer. The page is back to the project's value.", attributes: { font: "geist" }, stored: { font: "geist" } });
+    expect(await read(url)).toMatchObject({ font: "geist" });
+  });
+});

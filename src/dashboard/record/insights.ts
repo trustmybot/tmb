@@ -1,6 +1,7 @@
 // The numbers the Insights page draws (dashboard-charts-design, "Server"): its period and filters,
 // its day and week buckets, every percentile and histogram, and Compare Periods' measures and their change,
 // computed here and nowhere else.
+import { type AmountTotal, type HeldAmount, taskAmountOf } from "./amounts.ts";
 
 /** The presets the Insights page offers, in days back from today, today included. */
 export const INSIGHT_RANGES = [7, 30, 90] as const;
@@ -22,6 +23,7 @@ export type PeriodParams = { days: string | null; from: string | null; to: strin
 export class PeriodError extends Error {}
 
 const DAY_MS = 86_400_000;
+const MINUTE_MS = 60_000;
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Whether `text` is a real calendar day written YYYY-MM-DD. */
@@ -84,10 +86,14 @@ export function periodOverlap(a: { from: string; to: string }, b: { from: string
 
 /** The fewest rows a figure rests on before the page calls it few, or a comparison too few to compare. */
 export const MIN_SAMPLE = 10;
+/** The fewest rows a 90th or 95th percentile rests on: under it one or two rows would set it, so none is given. */
+export const PERCENTILE_FLOOR = 20;
 /** The upper far fence is the third quartile plus this many interquartile ranges; a duration above it is an outlier. */
 export const OUTLIER_FENCE = 3;
 /** The most rows a card lists, such as outlier runs, stopped runs, tasks or check commands; the rest are counted. */
 export const OUTLIER_LIST_LIMIT = 5;
+/** How many of the tasks with the most worker runs the page lists. */
+export const TOP_RERUN_TASKS = 10;
 /**
  * What a failed check command prints when its worktree was not set up, and not the work, made it
  * fail: a command the shell cannot find, or a package that does not resolve. A relative path that
@@ -104,8 +110,8 @@ export const SETUP_FAILURE_PATTERNS: readonly RegExp[] = [
 export const isSetupFailure = (failedOutputs: readonly string[]): boolean =>
   failedOutputs.length > 0 && failedOutputs.every((output) => SETUP_FAILURE_PATTERNS.some((pattern) => pattern.test(output)));
 
-/** The first OUTLIER_LIST_LIMIT of `rows`, and how many are past the list. */
-export const listed = <T>(rows: readonly T[]): { rows: T[]; more: number } => ({ rows: rows.slice(0, OUTLIER_LIST_LIMIT), more: Math.max(0, rows.length - OUTLIER_LIST_LIMIT) });
+/** The first `limit` of `rows`, and how many are past the list. */
+export const listed = <T>(rows: readonly T[], limit: number = OUTLIER_LIST_LIMIT): { rows: T[]; more: number } => ({ rows: rows.slice(0, limit), more: Math.max(0, rows.length - limit) });
 
 /** A period longer than this many days is drawn by the week when the read names no granularity. */
 export const WEEK_DEFAULT_OVER_DAYS = 14;
@@ -171,8 +177,52 @@ export function backlogOf(timelines: readonly IssueTimeline[], buckets: readonly
   });
 }
 
-/** What a compared measure counts: a count, tokens, a duration in milliseconds, or a rate as a share from 0 to 1. */
-export type MeasureUnit = "count" | "tokens" | "duration" | "rate";
+/** One bucket of a burn-up: the issues of the milestone opened by its end, and those of them closed then; null for a bucket that ended before the record held issues. */
+export type BurnUpBucket = TimeBucket & ({ total: number; closed: number } | { total: null; closed: null });
+
+/** A milestone's scope and closed issues at the end of each bucket, from the timelines of the issues it holds today. */
+export function burnUpOf(timelines: readonly IssueTimeline[], buckets: readonly TimeBucket[], heldFrom: string | null): BurnUpBucket[] {
+  const openedOn = timelines.flatMap((timeline) => timeline[0]?.day ?? []);
+  return backlogOf(timelines, buckets, heldFrom).map(({ from, to, partial, open }) => {
+    const total = openedOn.filter((day) => day <= to).length;
+    return open === null ? { from, to, partial, total: null, closed: null } : { from, to, partial, total, closed: total - open };
+  });
+}
+
+/** How many hours one block of the weekday by hour chart covers. */
+export const HOUR_BLOCK = 3;
+const HOURS_IN_DAY = 24;
+
+/** One weekday, Monday 0, and block of hours, from 0, with the runs started in it and the strength they are drawn in, null for none. */
+export type HourCell = { weekday: number; block: number; runs: number; step: number | null };
+
+/** The runs by weekday and block of `block` hours; `steps` holds the most runs each strength stands for. */
+export type RunHours = { block: number; steps: number[]; cells: HourCell[] };
+
+/** Every weekday and block of hours, those with no run at 0, from the instants runs started at `tzOffset` minutes east of UTC. */
+export function runHoursOf(startedAt: readonly string[], tzOffset: number): RunHours {
+  const blocks = HOURS_IN_DAY / HOUR_BLOCK;
+  const runs = new Array<number>(DAYS_IN_WEEK * blocks).fill(0);
+  for (const at of startedAt) {
+    const local = new Date(Date.parse(at) + tzOffset * MINUTE_MS);
+    if (Number.isNaN(local.getTime())) continue;
+    runs[((local.getUTCDay() + 6) % DAYS_IN_WEEK) * blocks + Math.floor(local.getUTCHours() / HOUR_BLOCK)]! += 1;
+  }
+  const steps = heatSteps(runs);
+  return { block: HOUR_BLOCK, steps, cells: runs.map((count, i) => ({ weekday: Math.floor(i / blocks), block: i % blocks, runs: count, step: heatStepOf(count, steps) })) };
+}
+
+/** The issues closed on each day, null for a day before the record held issues, with the strength each count is drawn in, null for none. */
+export type ClosesPerDay = { steps: number[]; days: Array<{ day: string; closed: number | null; step: number | null }> };
+
+export function closesPerDayOf(timelines: readonly IssueTimeline[], days: readonly string[], heldFrom: string | null): ClosesPerDay {
+  const buckets = backlogOf(timelines, timeBuckets(days, "day"), heldFrom);
+  const steps = heatSteps(buckets.map(({ closed }) => closed));
+  return { steps, days: buckets.map(({ from, closed }) => ({ day: from, closed, step: heatStepOf(closed, steps) })) };
+}
+
+/** What a compared measure counts: a count, tokens, an amount of money, a duration in milliseconds, or a rate as a share from 0 to 1. */
+export type MeasureUnit = "count" | "tokens" | "amount" | "duration" | "rate";
 /** Which way a measure gets better; "none" for a measure that is neither, such as how many runs there were. */
 export type BetterDirection = "higher" | "lower" | "none";
 
@@ -191,6 +241,8 @@ export type CompareMeasureKey =
   | "cacheHitShare"
   | "agentRuns"
   | "tokensPerRun"
+  | "totalAmount"
+  | "amountPerRun"
   | "medianRunDurationMs"
   | "closedTasks"
   | "firstPassRate"
@@ -202,18 +254,21 @@ export type BasisWords = { one: string; many: string; few: string };
 
 const FEW_RUNS = "few runs";
 const MEASURED_RUNS: BasisWords = { one: "measured run", many: "measured runs", few: FEW_RUNS };
+const PRICED_RUNS: BasisWords = { one: "priced run", many: "priced runs", few: FEW_RUNS };
 
 /** A measure Compare Periods shows: its name, unit, better direction and what its value rests on. */
 export type CompareMeasure = { key: CompareMeasureKey; name: string; unit: MeasureUnit; better: BetterDirection; basis: BasisWords };
 
 /** Every measure Compare Periods shows, in the order the table lists them: output tokens lead, since cache reads swamp any total. */
 export const COMPARE_MEASURES: readonly CompareMeasure[] = [
-  { key: "outputTokens", name: "Output tokens", unit: "tokens", better: "lower", basis: MEASURED_RUNS },
-  { key: "inputTokens", name: "Input tokens", unit: "tokens", better: "lower", basis: MEASURED_RUNS },
+  { key: "outputTokens", name: "Output tokens", unit: "tokens", better: "none", basis: MEASURED_RUNS },
+  { key: "inputTokens", name: "Input tokens", unit: "tokens", better: "none", basis: MEASURED_RUNS },
   { key: "cacheReadTokens", name: "Cache read tokens", unit: "tokens", better: "none", basis: MEASURED_RUNS },
   { key: "cacheWriteTokens", name: "Cache write tokens", unit: "tokens", better: "none", basis: MEASURED_RUNS },
-  { key: "totalTokens", name: "Total tokens", unit: "tokens", better: "lower", basis: MEASURED_RUNS },
-  { key: "tokensPerRun", name: "Total tokens per run", unit: "tokens", better: "lower", basis: MEASURED_RUNS },
+  { key: "totalTokens", name: "Total tokens", unit: "tokens", better: "none", basis: MEASURED_RUNS },
+  { key: "tokensPerRun", name: "Total tokens per run", unit: "tokens", better: "none", basis: MEASURED_RUNS },
+  { key: "totalAmount", name: "Amount", unit: "amount", better: "none", basis: PRICED_RUNS },
+  { key: "amountPerRun", name: "Amount per run", unit: "amount", better: "none", basis: PRICED_RUNS },
   { key: "cacheHitShare", name: "Cache hit share", unit: "rate", better: "higher", basis: MEASURED_RUNS },
   { key: "agentRuns", name: "Agent runs", unit: "count", better: "none", basis: { one: "run", many: "runs", few: FEW_RUNS } },
   { key: "medianRunDurationMs", name: "Median run duration", unit: "duration", better: "lower", basis: { one: "ended run", many: "ended runs", few: FEW_RUNS } },
@@ -223,26 +278,45 @@ export const COMPARE_MEASURES: readonly CompareMeasure[] = [
   { key: "toolCallsPerRun", name: "Tool calls per run", unit: "count", better: "lower", basis: { one: "run with tool counts", many: "runs with tool counts", few: FEW_RUNS } },
 ];
 
+export type SummaryMeasureKey = "firstCheckRate" | "reopenRate" | "closedTasks" | "medianLeadMs" | "tokensPerClosedIssue" | "outputTokensPerRun" | "waitingOnHuman";
+
+/** A headline measure of the Summary tab; `inAmount` is what a token measure is called, and rests on, as an amount. */
+export type SummaryMeasure = { key: SummaryMeasureKey; name: string; unit: MeasureUnit; better: BetterDirection; basis: BasisWords; inAmount?: { name: string; basis: BasisWords } };
+
+/** The Summary tab's headline measures, in the order its tiles stand. */
+export const SUMMARY_MEASURES: readonly SummaryMeasure[] = [
+  { key: "firstCheckRate", name: "First-time pass rate", unit: "rate", better: "higher", basis: { one: "task with a check run", many: "tasks with a check run", few: "few tasks" } },
+  { key: "reopenRate", name: "Reopen rate", unit: "rate", better: "lower", basis: { one: "task with a check run", many: "tasks with a check run", few: "few tasks" } },
+  { key: "closedTasks", name: "Tasks closed", unit: "count", better: "none", basis: { one: "closed task", many: "closed tasks", few: "few tasks" } },
+  { key: "medianLeadMs", name: "Median lead time", unit: "duration", better: "lower", basis: { one: "feature branch", many: "feature branches", few: "few feature branches" } },
+  { key: "tokensPerClosedIssue", name: "Output tokens per closed issue", unit: "tokens", better: "none", basis: { one: "closed issue with measured runs", many: "closed issues with measured runs", few: "few issues" }, inAmount: { name: "Amount per closed issue", basis: { one: "closed issue with priced runs", many: "closed issues with priced runs", few: "few issues" } } },
+  { key: "outputTokensPerRun", name: "Median output tokens per run", unit: "tokens", better: "none", basis: MEASURED_RUNS, inAmount: { name: "Median amount per run", basis: PRICED_RUNS } },
+  { key: "waitingOnHuman", name: "Waiting on the Human", unit: "count", better: "lower", basis: { one: "item waiting now", many: "items waiting now", few: "few items" } },
+];
+
 /** The word a change is called by. */
-export type ChangeWord = "better" | "worse" | "about the same" | "up" | "down";
+export type ChangeWord = "better" | "worse" | "about the same" | "more" | "fewer" | "less" | "up" | "down";
 
 /**
  * A measure's change from Period 1 to Period 2: none without a Period 1 value to measure from, none
  * without a Period 2 value, none when either period rests on fewer than MIN_SAMPLE rows, naming both
- * counts, else its amount, in percent of Period 1 or in percentage points for a rate,
+ * counts, none where their intervals leave it open whether they differ, none between amounts in different currencies, else its amount, in percent of Period 1 or in percentage points for a rate,
  * its direction and its word.
  */
 export type MeasureChange =
   | { kind: "no_baseline" }
   | { kind: "no_data" }
   | { kind: "too_few"; before: number; after: number }
+  | { kind: "no_clear_difference" }
+  | { kind: "currencies_differ" }
   | { kind: "change"; amount: number; scale: "percent" | "points"; direction: "up" | "down" | "flat"; word: ChangeWord };
 
 /**
- * The change of `measure` from `before`, Period 1's value, to `after`, Period 2's. A count, tokens or
- * a duration changes in percent of `before`, so a `before` of zero or none has no baseline; a rate
+ * The change of `measure` from `before`, Period 1's value, to `after`, Period 2's. A count, tokens, an
+ * amount or a duration changes in percent of `before`, so a `before` of zero or none has no baseline; a rate
  * changes in percentage points. Within the threshold the change is "about the same"; past it, better
- * or worse in the measure's own direction, or up or down for a measure with none.
+ * or worse in the measure's own direction, more or fewer for tokens, and more or less for an amount, which are neither good nor bad,
+ * or up or down for any other measure with none.
  */
 export function measureChange(measure: Pick<CompareMeasure, "unit" | "better">, before: number | null, after: number | null): MeasureChange {
   const rate = measure.unit === "rate";
@@ -255,7 +329,9 @@ export function measureChange(measure: Pick<CompareMeasure, "unit" | "better">, 
   const inputScale = Math.max(Math.abs(before), Math.abs(after));
   const tolerance = Number.EPSILON * inputScale * 100 / (rate ? 1 : Math.abs(before));
   if (Math.abs(amount) - threshold > tolerance) {
-    if (measure.better === "none") word = amount > 0 ? "up" : "down";
+    if (measure.unit === "tokens") word = amount > 0 ? "more" : "fewer";
+    else if (measure.unit === "amount") word = amount > 0 ? "more" : "less";
+    else if (measure.better === "none") word = amount > 0 ? "up" : "down";
     else word = (amount > 0) === (measure.better === "higher") ? "better" : "worse";
   }
   return { kind: "change", amount, scale: rate ? "points" : "percent", direction, word };
@@ -263,18 +339,163 @@ export function measureChange(measure: Pick<CompareMeasure, "unit" | "better">, 
 
 /**
  * A measure's value in one period, null when nothing was there to measure, how many rows it rests on,
- * for a token measure how many of those are main sessions, and, for a duration, its 90th percentile.
+ * for a token measure how many of those are main sessions, and, for a duration, its 90th percentile, null under PERCENTILE_FLOOR.
  */
 export type ComparedValue = { value: number | null; basis: number; sessions?: number; p90?: number | null };
 
-/** The change of `measure` between two periods, called only when both rest on MIN_SAMPLE rows or more. */
-export function comparedChange(measure: Pick<CompareMeasure, "unit" | "better">, before: ComparedValue, after: ComparedValue): MeasureChange {
+/** The ends of a 95% confidence interval. */
+export type Interval = { low: number; high: number };
+/** The standard normal quantile of a two-sided 95% interval. */
+export const INTERVAL_Z = 1.96;
+/** The percentiles of the resampled values an interval of the same 95% runs between. */
+const INTERVAL_PERCENTILES = { low: 2.5, high: 97.5 } as const;
+/** How many times a bootstrap interval resamples, and the seed it draws from, fixed so that a reload shows the same interval. */
+export const BOOTSTRAP_RESAMPLES = 2000;
+export const BOOTSTRAP_SEED = 20261208;
+
+/** The Wilson score interval of a rate; null of nothing. */
+export function wilsonInterval(count: number, total: number): Interval | null {
+  if (total === 0) return null;
+  const share = count / total;
+  const zz = INTERVAL_Z ** 2;
+  const centre = share + zz / (2 * total);
+  const reach = INTERVAL_Z * Math.sqrt((share * (1 - share)) / total + zz / (4 * total ** 2));
+  const scale = 1 + zz / total;
+  return { low: count === 0 ? 0 : (centre - reach) / scale, high: count === total ? 1 : (centre + reach) / scale };
+}
+
+/** A repeatable stream of numbers from 0 up to 1 (the mulberry32 generator). */
+function seededRandom(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let mixed = Math.imul(state ^ (state >>> 15), state | 1);
+    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
+  };
+}
+
+/** One value of a measure and the issue its work was for, which a bootstrap keeps together; a mean counts it `weight` times, once when left out. */
+export type IssueValue = { issueKey: string; value: number; weight?: number };
+
+/** What a bootstrap estimates again on each resample. */
+export type Estimate = "median" | "mean";
+
+/**
+ * The percentile bootstrap interval of a median or a mean, resampling whole issues, as the runs of
+ * one issue are alike. Null on fewer than two issues, where nothing says how issues differ.
+ */
+export function bootstrapInterval(values: readonly IssueValue[], estimate: Estimate): Interval | null {
+  const issueAt = new Map([...new Set(values.map((v) => v.issueKey))].sort().map((key, i) => [key, i]));
+  if (issueAt.size < 2) return null;
+  const sorted = values.map(({ issueKey, value, weight = 1 }) => ({ issue: issueAt.get(issueKey)!, value, weight })).sort((a, b) => a.value - b.value);
+  const random = seededRandom(BOOTSTRAP_SEED);
+  const drawn = new Uint32Array(issueAt.size);
+  const estimates = Array.from({ length: BOOTSTRAP_RESAMPLES }, () => {
+    drawn.fill(0);
+    for (let i = 0; i < drawn.length; i++) drawn[Math.floor(random() * drawn.length)]! += 1;
+    let count = 0;
+    let weights = 0;
+    let sum = 0;
+    for (const { issue, value, weight } of sorted) {
+      count += drawn[issue]!;
+      weights += drawn[issue]! * weight;
+      sum += drawn[issue]! * weight * value;
+    }
+    if (estimate === "mean") return weights === 0 ? 0 : sum / weights;
+    let below = 0;
+    return sorted.find(({ issue }) => (below += drawn[issue]!) >= count / 2)!.value;
+  });
+  return { low: percentile(estimates, INTERVAL_PERCENTILES.low)!, high: percentile(estimates, INTERVAL_PERCENTILES.high)! };
+}
+
+/** A value with the interval around it, null where too little tells one. */
+export type IntervalValue = ComparedValue & { interval: Interval | null };
+
+export const rateValue = (count: number, total: number): IntervalValue => ({ value: total === 0 ? null : count / total, basis: total, interval: wilsonInterval(count, total) });
+export const medianValue = (values: readonly IssueValue[]): IntervalValue => ({ value: percentile(values.map((v) => v.value), 50), basis: values.length, interval: bootstrapInterval(values, "median") });
+export function meanValue(values: readonly IssueValue[]): IntervalValue {
+  const weights = values.reduce((sum, v) => sum + (v.weight ?? 1), 0);
+  return { value: weights === 0 ? null : values.reduce((sum, v) => sum + v.value * (v.weight ?? 1), 0) / weights, basis: values.length, interval: weights === 0 ? null : bootstrapInterval(values, "mean") };
+}
+
+/**
+ * A period's total. Another such period would have held other issues, more or fewer of them, so its
+ * interval takes the issues as arriving at random, each with what it used: the normal interval of a
+ * compound Poisson total, whose variance is the sum of the squares of each issue's part.
+ */
+export function totalValue(values: readonly IssueValue[]): IntervalValue {
+  const byIssue = new Map<string, number>();
+  for (const { issueKey, value } of values) byIssue.set(issueKey, (byIssue.get(issueKey) ?? 0) + value);
+  const parts = [...byIssue.values()];
+  const total = parts.reduce((sum, part) => sum + part, 0);
+  const reach = INTERVAL_Z * Math.sqrt(parts.reduce((sum, part) => sum + part ** 2, 0));
+  return { value: total, basis: values.length, interval: values.length === 0 ? null : { low: Math.max(0, total - reach), high: total + reach } };
+}
+
+const overlap = (a: Interval, b: Interval) => a.low <= b.high && b.low <= a.high;
+
+/** The change of `measure` between two groups, called only when both rest on MIN_SAMPLE rows or more and their intervals stand apart. */
+export function clearChange(measure: Pick<CompareMeasure, "unit" | "better">, before: IntervalValue, after: IntervalValue): MeasureChange {
   if (before.basis < MIN_SAMPLE || after.basis < MIN_SAMPLE) return { kind: "too_few", before: before.basis, after: after.basis };
+  if (before.interval === null || after.interval === null || overlap(before.interval, after.interval)) return { kind: "no_clear_difference" };
   return measureChange(measure, before.value, after.value);
 }
 
-/** The dimensions an Insights read filters its runs by, each a column of the run. */
-export const INSIGHT_DIMENSIONS = ["role", "model", "effort"] as const;
+/**
+ * What a usage figure's amount adds up to and covers: a total per currency, never added together,
+ * over the `priced` of its `runs` and the `pricedSessions` of its main `sessions`. What has no price
+ * is in no total and never estimated; `partial` when something priced leaves tokens out.
+ */
+export type UsageAmount = { totals: AmountTotal[]; partial: boolean; runs: number; priced: number; sessions: number; pricedSessions: number };
+/** One run, or one main session, `session` naming which, that a usage figure counts, and its amount. */
+export type AmountUse = { session: number | null; amount: HeldAmount | null };
+
+export const isPriced = (amount: HeldAmount | null): amount is HeldAmount => amount !== null && amount.totals.length > 0;
+export const useOfRun = (amount: HeldAmount | null): AmountUse => ({ session: null, amount });
+
+/** The amount of a figure over `uses`: the one rule for what an amount covers. A main session with several uses counts once, and is priced in part when only some of them are. */
+export function usageAmountOf(uses: readonly AmountUse[]): UsageAmount {
+  const { totals, partial } = taskAmountOf(uses.map((use) => use.amount));
+  const priced = uses.filter((use) => isPriced(use.amount));
+  const runsIn = (held: readonly AmountUse[]) => held.filter((use) => use.session === null).length;
+  const sessionsIn = (held: readonly AmountUse[]) => new Set(held.flatMap((use) => use.session ?? []));
+  const pricedSessions = sessionsIn(priced);
+  const partlyPriced = uses.some((use) => use.session !== null && !isPriced(use.amount) && pricedSessions.has(use.session));
+  return { totals, partial: partial || partlyPriced, runs: runsIn(uses), priced: runsIn(priced), sessions: sessionsIn(uses).size, pricedSessions: pricedSessions.size };
+}
+
+export const inOneCurrency = (amount: Pick<UsageAmount, "totals">) => amount.totals.length === 1;
+
+/** Each amount as the one number a statistic takes, its low end, null for one not priced; all null when they are in several currencies, which are never compared. */
+export function amountValues(amounts: ReadonlyArray<HeldAmount | null>): Array<number | null> {
+  const one = inOneCurrency(taskAmountOf(amounts));
+  return amounts.map((amount) => (one ? (amount?.totals[0]?.low ?? null) : null));
+}
+
+/** A statistic of an amount, over the priced rows in one currency, and what it covers. */
+export type WithTally<S> = S & { tally: UsageAmount };
+export type AmountValue = WithTally<IntervalValue>;
+
+/** The priced rows as values a bootstrap takes, each by its issue. */
+export const amountIssueValues = (rows: ReadonlyArray<{ issueKey: string; amount: HeldAmount | null }>): IssueValue[] =>
+  amountValues(rows.map((row) => row.amount)).flatMap((value, i) => (value === null ? [] : [{ issueKey: rows[i]!.issueKey, value }]));
+
+const medianAmount = (runs: ReadonlyArray<{ issueKey: string; amount: HeldAmount | null }>): AmountValue => ({ ...medianValue(amountIssueValues(runs)), tally: usageAmountOf(runs.map((run) => useOfRun(run.amount))) });
+
+/** The change between two amounts as clearChange calls it, none when they are not in one currency. */
+export function amountChange(before: AmountValue, after: AmountValue): MeasureChange {
+  const currencies = new Set([...before.tally.totals, ...after.tally.totals].map(({ currency }) => currency));
+  return currencies.size > 1 ? { kind: "currencies_differ" } : clearChange({ unit: "amount", better: "none" }, before, after);
+}
+
+/** The columns of a run its filter values are read from. */
+export const RUN_DIMENSIONS = ["role", "model", "effort"] as const;
+export type RunDimension = (typeof RUN_DIMENSIONS)[number];
+/** The dimensions that describe a run's model, highest first: a choice in one narrows the values each later one offers. */
+export const MODEL_DIMENSIONS = ["vendor", "family", "model", "effort"] as const;
+/** The dimensions an Insights read filters its runs by: vendor and family are the model's, the others columns of the run. */
+export const INSIGHT_DIMENSIONS = ["role", ...MODEL_DIMENSIONS] as const;
 export type InsightDimension = (typeof INSIGHT_DIMENSIONS)[number];
 /** The filter value for runs that name no value in a dimension, such as a run with no effort. */
 export const FILTER_NONE = "~none";
@@ -282,16 +503,25 @@ export const FILTER_NONE = "~none";
 /** The values chosen per dimension, null for "names none"; an empty list keeps every run. */
 export type InsightFilters = Record<InsightDimension, Array<string | null>>;
 
-export const NO_FILTERS: InsightFilters = { role: [], model: [], effort: [] };
+export const NO_FILTERS: InsightFilters = { role: [], vendor: [], family: [], model: [], effort: [] };
+
+/** Whether any dimension has a value chosen. */
+export const hasFilters = (filters: InsightFilters): boolean => INSIGHT_DIMENSIONS.some((d) => filters[d].length > 0);
+
+/** The values one repeated parameter names, null for FILTER_NONE. */
+export const parseChosen = (values: readonly string[]): Array<string | null> => [...new Set(values.filter((v) => v !== ""))].map((v) => (v === FILTER_NONE ? null : v));
 
 /** The filters the parameters name: each dimension's values, repeated, FILTER_NONE for none. */
 export function parseFilters(valuesOf: (name: InsightDimension) => readonly string[]): InsightFilters {
-  const chosen = (name: InsightDimension) => [...new Set(valuesOf(name).filter((v) => v !== ""))].map((v) => (v === FILTER_NONE ? null : v));
-  return { role: chosen("role"), model: chosen("model"), effort: chosen("effort") };
+  const chosen = (name: InsightDimension) => parseChosen(valuesOf(name));
+  return { role: chosen("role"), vendor: chosen("vendor"), family: chosen("family"), model: chosen("model"), effort: chosen("effort") };
 }
 
 /** A run's values in the filters' dimensions. */
 export type DimensionValues = Record<InsightDimension, string | null>;
+
+/** The filter values of a run whose columns hold `run`. */
+export const dimensionValuesOf = (run: Record<RunDimension, string | null>): DimensionValues => ({ ...run, ...vendorAndFamilyOf(run.model) });
 
 /** Whether a run's values are among those chosen in every dimension but `except`. */
 export function passesFilters(values: DimensionValues, filters: InsightFilters, except?: InsightDimension): boolean {
@@ -309,10 +539,26 @@ export function sessionsLeftOut(scope: Pick<InsightScope, "repo" | "filters">): 
 /** A session's values in the filters' dimensions: its role, and every model its cost names. */
 export type SessionValues = { role: string; models: readonly string[] };
 
-/** Whether the filters, but `except`'s, keep a session: by its role and any of its models, none standing for "names none"; an effort filter keeps no session. */
-export function sessionPassesFilters({ role, models }: SessionValues, filters: InsightFilters, except?: InsightDimension): boolean {
-  const held: Record<InsightDimension, ReadonlyArray<string | null>> = { role: [role], model: models.length === 0 ? [null] : models, effort: [] };
-  return INSIGHT_DIMENSIONS.every((d) => d === except || filters[d].length === 0 || held[d].some((value) => filters[d].includes(value)));
+/** A session's filter values, one set per model its cost names, or one that names none. */
+export const sessionDimensionValues = ({ role, models }: SessionValues): DimensionValues[] => (models.length === 0 ? [null] : models).map((model) => dimensionValuesOf({ role, model, effort: null }));
+
+/** Whether the filters, but `except`'s, keep a session: by its role and any one of its models; an effort filter keeps no session. */
+export function sessionPassesFilters(session: SessionValues, filters: InsightFilters, except?: InsightDimension): boolean {
+  if (except !== "effort" && filters.effort.length > 0) return false;
+  return sessionDimensionValues(session).some((values) => passesFilters(values, { ...filters, effort: [] }, except));
+}
+
+/** Whether the choices above `dimension` leave `values` among those it offers; nothing narrows the role. */
+export function offeredUnder(values: Partial<DimensionValues>, dimension: InsightDimension, filters: InsightFilters): boolean {
+  const above = MODEL_DIMENSIONS.slice(0, Math.max(0, MODEL_DIMENSIONS.findIndex((d) => d === dimension)));
+  return above.every((d) => filters[d].length === 0 || values[d] === undefined || filters[d].includes(values[d]));
+}
+
+/** Whether a chosen value no run or session holds can still stand under the choices above it: a model by its own vendor and family, a family by any vendor it is of. */
+export function canStandUnder(value: string | null, dimension: InsightDimension, filters: InsightFilters): boolean {
+  if (dimension === "model") return offeredUnder(vendorAndFamilyOf(value), dimension, filters);
+  if (dimension === "family") return filters.vendor.length === 0 || MODEL_GROUPS.some(({ vendor, family }) => family === value && filters.vendor.includes(vendor));
+  return true;
 }
 
 /** One Insights read: its period and filters, the browser's offset from UTC, the repo it narrows to, and what a chart over time draws a column for, by the period's length when left out. */
@@ -328,10 +574,22 @@ export const TOP_TOOLS = 8;
  */
 export const PERCENTILE_METHOD = "nearest-rank";
 
+/** The bucket a value from `min` to `max` falls in. */
+const bucketIndex = (value: number, min: number, max: number) => (min === max ? 0 : Math.min(Math.floor((value - min) / ((max - min) / HISTOGRAM_BUCKETS)), HISTOGRAM_BUCKETS - 1));
+
+/** The rows each bucket of a histogram of their values holds, the buckets as `histogram` makes them. */
+export function rowsPerBucket<T>(rows: readonly T[], valueOf: (row: T) => number): T[][] {
+  const values = rows.map(valueOf);
+  const [min, max] = [Math.min(...values), Math.max(...values)];
+  const held: T[][] = histogram(values).map(() => []);
+  rows.forEach((row, i) => held[bucketIndex(values[i]!, min, max)]!.push(row));
+  return held;
+}
+
 /** One histogram bucket: the values from `from` up to `to`, the last bucket including `to`. */
 export type HistogramBucket = { from: number; to: number; count: number };
 
-/** A measure's spread: its histogram with p50, p95 and max, over the values that exist, and how many rows lack it. */
+/** A measure's spread: its histogram with p50, p95, null under PERCENTILE_FLOOR, and max, over the values that exist, and how many rows lack it. */
 export type Spread = { count: number; p50: number | null; p95: number | null; max: number | null; buckets: HistogramBucket[]; notMeasured: number };
 
 /** The nearest-rank `p`th percentile of `values`; null when there are none. */
@@ -341,6 +599,9 @@ export function percentile(values: readonly number[], p: number): number | null 
   const rank = Math.max(1, Math.ceil((p / 100) * sorted.length));
   return sorted[rank - 1]!;
 }
+
+/** A percentile near an end of `values`, the 10th, 90th or 95th; null under PERCENTILE_FLOOR of them. */
+export const highPercentile = (values: readonly number[], p: 10 | 90 | 95): number | null => (values.length < PERCENTILE_FLOOR ? null : percentile(values, p));
 
 /**
  * `values` in HISTOGRAM_BUCKETS equal-width buckets from the smallest to the largest; one bucket
@@ -353,7 +614,7 @@ export function histogram(values: readonly number[]): HistogramBucket[] {
   if (min === max) return [{ from: min, to: max, count: values.length }];
   const width = (max - min) / HISTOGRAM_BUCKETS;
   const buckets = Array.from({ length: HISTOGRAM_BUCKETS }, (_, i) => ({ from: min + i * width, to: i === HISTOGRAM_BUCKETS - 1 ? max : min + (i + 1) * width, count: 0 }));
-  for (const value of values) buckets[Math.min(Math.floor((value - min) / width), HISTOGRAM_BUCKETS - 1)]!.count += 1;
+  for (const value of values) buckets[bucketIndex(value, min, max)]!.count += 1;
   return buckets;
 }
 
@@ -362,7 +623,7 @@ export function spreadOf(values: readonly number[], notMeasured: number): Spread
   return {
     count: values.length,
     p50: percentile(values, 50),
-    p95: percentile(values, 95),
+    p95: highPercentile(values, 95),
     max: values.length === 0 ? null : Math.max(...values),
     buckets: histogram(values),
     notMeasured,
@@ -373,7 +634,7 @@ export function spreadOf(values: readonly number[], notMeasured: number): Spread
 export type TimedRun = { runId: string; taskId: string | null; taskTitle: string | null; startedAt: string; durationMs: number };
 
 /**
- * The spread of run durations: the median and p90 over every ended run; the histogram over those up
+ * The spread of run durations: the median and p90, null under PERCENTILE_FLOOR, over every ended run; the histogram over those up
  * to `fence`, the upper far fence; and the `outlierCount` runs above it, the longest OUTLIER_LIST_LIMIT named.
  */
 export type DurationSpread = {
@@ -401,13 +662,547 @@ export function durationSpreadOf(runs: readonly TimedRun[], notMeasured: number)
   return {
     count: values.length,
     p50: percentile(values, 50),
-    p90: percentile(values, 90),
+    p90: highPercentile(values, 90),
     fence,
     buckets: histogram(values.filter((ms) => fence !== null && ms <= fence)),
     outliers: outliers.slice(0, OUTLIER_LIST_LIMIT),
     outlierCount: outliers.length,
     notMeasured,
   };
+}
+
+/** Each name's slot, its place in their alphabetical order: a chart draws a series by it, so the look follows the name and not the answer. */
+export const slotsOf = (names: Iterable<string>): Map<string, number> => new Map([...new Set(names)].sort((a, b) => a.localeCompare(b)).map((name, slot) => [name, slot]));
+
+/** What one role used in one run, or in one main session, `session` naming which and null for a run. */
+export type RoleUse = AmountUse & { role: string; outputTokens: number };
+/** One role's output tokens and amount, each with its part of every role's, null of nothing or of several currencies, over its measured runs and main sessions. */
+export type RoleTokens = { role: string; slot: number; runs: number; sessions: number; outputTokens: number; share: number | null; amount: UsageAmount; amountShare: number | null };
+
+/** An amount's part of `whole`; null when it has none, or when `whole` is in several currencies. */
+export const amountShareOf = (amount: UsageAmount, whole: UsageAmount): number | null => {
+  const [part, total] = [amount.totals[0]?.low, whole.totals[0]?.low];
+  return part === undefined || !total || !inOneCurrency(whole) ? null : part / total;
+};
+
+/** The output tokens and the amount of each role, most tokens first; a main session with several uses counts once. */
+export function roleTokensOf(uses: readonly RoleUse[], slots: ReadonlyMap<string, number>): RoleTokens[] {
+  const total = uses.reduce((sum, use) => sum + use.outputTokens, 0);
+  const whole = usageAmountOf(uses);
+  return [...Map.groupBy(uses, (use) => use.role)]
+    .map(([role, held]) => {
+      const outputTokens = held.reduce((sum, use) => sum + use.outputTokens, 0);
+      const amount = usageAmountOf(held);
+      return {
+        role,
+        slot: slots.get(role)!,
+        runs: amount.runs,
+        sessions: amount.sessions,
+        outputTokens,
+        share: total === 0 ? null : outputTokens / total,
+        amount,
+        amountShare: amountShareOf(amount, whole),
+      };
+    })
+    .sort((a, b) => b.outputTokens - a.outputTokens || a.slot - b.slot);
+}
+
+/** The label group the work mix is read by when none is named, and the one its heatmap always reads. */
+export const DEFAULT_LABEL_GROUP = "area";
+/** How many of the issues that used the most the page lists, and whose share of the tokens it gives. */
+export const TOP_ISSUES = 10;
+/** How many steps of strength a heatmap's cells take, each an equal part of the way to the largest. */
+export const HEAT_STEPS = 5;
+
+/** The group of a label, the part before its first slash; null for a label of no group. */
+export function labelGroupOf(label: string): string | null {
+  const slash = label.indexOf("/");
+  return slash > 0 && slash < label.length - 1 ? label.slice(0, slash) : null;
+}
+
+/** An issue as the work mix groups it: its type and labels as they stand now. */
+export type WorkIssue = { id: string; title: string; type: string | null; labels: readonly string[] };
+/** A run as the work mix counts it: the issue of its task, null for none, its tokens and time, null when not measured, and its amount. */
+export type WorkRun = { issueId: string | null; outputTokens: number | null; totalTokens: number | null; durationMs: number | null; amount: HeldAmount | null };
+/** What a group of runs adds up to: tokens over its measured runs, null when it has none, run time over its ended ones, its part of every run's output tokens, its amount over its priced ones, and that amount's part of every run's. */
+export type WorkTally = { runs: number; notMeasured: number; issues: number; outputTokens: number | null; totalTokens: number | null; durationMs: number | null; notEnded: number; share: number | null; amount: UsageAmount; amountShare: number | null };
+/** One label or type, null for the issues that have none, at its slot among the names the record holds. */
+export type WorkName = { name: string | null; slot: number };
+/** Output tokens per measured issue, or the amount per issue with a priced run: the median, the quartiles and the mean, all null on fewer than MIN_SAMPLE such runs. */
+export type PerIssue = { issues: number; median: number | null; q1: number | null; q3: number | null; mean: number | null };
+/** An area and type with runs; `step` is its strength by tokens and `amountStep` by amount, from 1 to HEAT_STEPS, null when it has none to show. */
+export type WorkCell = WorkTally & { area: string | null; type: string | null; step: number | null; amountStep: number | null };
+
+export type WorkMix = {
+  /** Every run's amount: of tasks, with no issue, and of branch reviews. */
+  amount: UsageAmount;
+  labelGroup: string;
+  /** Every label group the record holds, the default one always among them. */
+  labelGroups: string[];
+  /** The runs of tasks, each once. */
+  taskRuns: WorkTally;
+  /** The runs with neither a task nor a branch to review. */
+  withoutIssue: WorkTally;
+  /** The reviews of a whole feature branch, in no other group; `issues` are those of the branches' tasks. */
+  branchReviews: WorkTally;
+  /** The task runs whose issue has a label of the group, an area, and a type. */
+  coverage: { labelled: number; withArea: number; typed: number };
+  /** The issues counted under each of their several labels of the group, and under each of their several areas. */
+  counted: { severalLabels: number; severalAreas: number };
+  labels: Array<WorkName & WorkTally>;
+  types: Array<WorkName & WorkTally & { perIssue: PerIssue; perIssueAmount: PerIssue }>;
+  areaByType: { areas: WorkName[]; types: WorkName[]; cells: WorkCell[]; steps: number[]; amountSteps: number[] };
+  /** Every issue with a run, most output tokens first, those not measured last; `labels` are its labels of the group. */
+  issues: Array<WorkTally & { id: string; title: string; type: string | null; labels: string[] }>;
+  /** The first TOP_ISSUES measured issues' part of every run's output tokens. */
+  topIssues: { count: number; share: number | null };
+  /** The same of the TOP_ISSUES issues with the largest amount, by their part of every run's amount. */
+  topIssuesByAmount: { count: number; share: number | null };
+};
+
+export const sumOf = (values: ReadonlyArray<number | null>): number | null => {
+  const measured = values.filter((value) => value !== null);
+  return measured.length === 0 ? null : measured.reduce((sum, value) => sum + value, 0);
+};
+
+function perIssueOf(runs: ReadonlyArray<{ issueId: string | null; value: number | null }>): PerIssue {
+  const measured = Map.groupBy(runs.filter((run) => run.value !== null), (run) => run.issueId);
+  const values = [...measured.values()].map((held) => sumOf(held.map((run) => run.value))!);
+  const measuredRuns = [...measured.values()].reduce((sum, held) => sum + held.length, 0);
+  if (measuredRuns < MIN_SAMPLE) return { issues: values.length, median: null, q1: null, q3: null, mean: null };
+  return { issues: values.length, median: percentile(values, 50), q1: percentile(values, 25), q3: percentile(values, 75), mean: sumOf(values)! / values.length };
+}
+
+/** The upper bounds of HEAT_STEPS equal steps up to the largest of `values`; none when nothing is above 0. */
+export function heatSteps(values: ReadonlyArray<number | null>): number[] {
+  const max = Math.max(0, ...values.filter((value) => value !== null));
+  return max === 0 ? [] : Array.from({ length: HEAT_STEPS }, (_, i) => (max * (i + 1)) / HEAT_STEPS);
+}
+
+/** The step `value` falls in, from 1; null when there is none to show. */
+export const heatStepOf = (value: number | null, steps: readonly number[]): number | null => (value === null || value === 0 || steps.length === 0 ? null : Math.min(steps.findIndex((upTo) => value <= upTo) + 1 || steps.length, steps.length));
+
+/**
+ * Where the runs' tokens and time went. `issues` are all the record holds in the scope, whatever the
+ * period, so that groups and slots do not change with it. An issue with several labels of a group
+ * counts under each; one with none, or no type, under null.
+ */
+export function workMixOf(taskRuns: readonly WorkRun[], apart: { withoutIssue: readonly WorkRun[]; branchReviews: readonly WorkRun[]; reviewedIssues: number }, issues: readonly WorkIssue[], labelGroup: string): WorkMix {
+  const everyRun = [...taskRuns, ...apart.withoutIssue, ...apart.branchReviews];
+  const amountOf = (runs: readonly WorkRun[]) => usageAmountOf(runs.map((run) => useOfRun(run.amount)));
+  const whole = amountOf(everyRun);
+  const total = sumOf(everyRun.map((run) => run.outputTokens));
+  const shareOf = (tokens: number | null) => (tokens === null || total === null || total === 0 ? null : tokens / total);
+  const tally = (runs: readonly WorkRun[]): WorkTally => {
+    const outputTokens = sumOf(runs.map((run) => run.outputTokens));
+    const amount = amountOf(runs);
+    return {
+      runs: runs.length,
+      notMeasured: runs.filter((run) => run.outputTokens === null).length,
+      issues: new Set(runs.flatMap((run) => run.issueId ?? [])).size,
+      outputTokens,
+      totalTokens: sumOf(runs.map((run) => run.totalTokens)),
+      durationMs: sumOf(runs.map((run) => run.durationMs)),
+      notEnded: runs.filter((run) => run.durationMs === null).length,
+      share: shareOf(outputTokens),
+      amount,
+      amountShare: amountShareOf(amount, whole),
+    };
+  };
+  const issueOf = new Map(issues.map((issue) => [issue.id, issue]));
+  const heldIn = (group: string, issue: WorkIssue) => [...new Set(issue.labels.filter((label) => labelGroupOf(label) === group))];
+  const labelsOf = (group: string) => (run: WorkRun) => heldIn(group, issueOf.get(run.issueId!)!);
+  const typesOf = (run: WorkRun) => issueOf.get(run.issueId!)!.type ?? [];
+  const orNone = (names: readonly string[]): Array<string | null> => (names.length === 0 ? [null] : [...names]);
+  const slotIn = (names: Iterable<string>) => {
+    const slots = slotsOf(names);
+    return (name: string | null) => (name === null ? slots.size : slots.get(name)!);
+  };
+  const labelSlot = slotIn(issues.flatMap((issue) => heldIn(labelGroup, issue)));
+  const areaSlot = slotIn(issues.flatMap((issue) => heldIn(DEFAULT_LABEL_GROUP, issue)));
+  const typeSlot = slotIn(issues.flatMap((issue) => issue.type ?? []));
+  const grouped = (namesOf: (run: WorkRun) => string | readonly string[]) => {
+    const groups = new Map<string | null, WorkRun[]>();
+    for (const run of taskRuns) for (const name of orNone([namesOf(run)].flat())) groups.set(name, [...(groups.get(name) ?? []), run]);
+    return groups;
+  };
+  const mostFirst = <T extends WorkTally>(a: T, b: T) => (b.outputTokens ?? -1) - (a.outputTokens ?? -1);
+  const bySlot = (a: WorkName, b: WorkName) => a.slot - b.slot;
+
+  const ranked = [...Map.groupBy(taskRuns, (run) => run.issueId!)]
+    .map(([id, runs]) => {
+      const issue = issueOf.get(id)!;
+      return { id, title: issue.title, type: issue.type, labels: heldIn(labelGroup, issue), ...tally(runs) };
+    })
+    .sort((a, b) => mostFirst(a, b) || a.id.localeCompare(b.id));
+  const top = ranked.filter((issue) => issue.outputTokens !== null).slice(0, TOP_ISSUES);
+  const drawnAmount = (tally: WorkTally) => (inOneCurrency(whole) ? (tally.amount.totals[0]?.low ?? null) : null);
+  const topByAmount = ranked.filter((issue) => drawnAmount(issue) !== null).sort((a, b) => drawnAmount(b)! - drawnAmount(a)!).slice(0, TOP_ISSUES);
+
+  const areas = grouped(labelsOf(DEFAULT_LABEL_GROUP));
+  const cells = [...areas].flatMap(([area, runs]) => [...Map.groupBy(runs, (run) => issueOf.get(run.issueId!)!.type)].map(([type, held]) => ({ area, type, ...tally(held) })));
+  const steps = heatSteps(cells.map((cell) => cell.outputTokens));
+  const amountSteps = heatSteps(cells.map(drawnAmount));
+  const types = grouped(typesOf);
+  const several = (group: string) => ranked.filter((issue) => heldIn(group, issueOf.get(issue.id)!).length > 1).length;
+
+  const perIssue = (runs: readonly WorkRun[]) => {
+    const amounts = amountValues(runs.map((run) => run.amount));
+    return { perIssue: perIssueOf(runs.map(({ issueId, outputTokens }) => ({ issueId, value: outputTokens }))), perIssueAmount: perIssueOf(runs.map(({ issueId }, i) => ({ issueId, value: amounts[i]! }))) };
+  };
+
+  return {
+    amount: whole,
+    labelGroup,
+    labelGroups: [...new Set([DEFAULT_LABEL_GROUP, ...issues.flatMap((issue) => issue.labels.flatMap((label) => labelGroupOf(label) ?? []))])].sort((a, b) => Number(b === DEFAULT_LABEL_GROUP) - Number(a === DEFAULT_LABEL_GROUP) || a.localeCompare(b)),
+    taskRuns: tally(taskRuns),
+    withoutIssue: tally(apart.withoutIssue),
+    branchReviews: { ...tally(apart.branchReviews), issues: apart.reviewedIssues },
+    coverage: {
+      labelled: taskRuns.filter((run) => labelsOf(labelGroup)(run).length > 0).length,
+      withArea: taskRuns.length - (areas.get(null)?.length ?? 0),
+      typed: taskRuns.length - (types.get(null)?.length ?? 0),
+    },
+    counted: { severalLabels: several(labelGroup), severalAreas: several(DEFAULT_LABEL_GROUP) },
+    labels: [...grouped(labelsOf(labelGroup))].map(([name, runs]) => ({ name, slot: labelSlot(name), ...tally(runs) })).sort((a, b) => mostFirst(a, b) || bySlot(a, b)),
+    types: [...types].map(([name, runs]) => ({ name, slot: typeSlot(name), ...tally(runs), ...perIssue(runs) })).sort((a, b) => mostFirst(a, b) || bySlot(a, b)),
+    areaByType: {
+      areas: [...areas.keys()].map((name) => ({ name, slot: areaSlot(name) })).sort(bySlot),
+      types: [...types.keys()].map((name) => ({ name, slot: typeSlot(name) })).sort(bySlot),
+      cells: cells.map((cell) => ({ ...cell, step: heatStepOf(cell.outputTokens, steps), amountStep: heatStepOf(drawnAmount(cell), amountSteps) })),
+      steps,
+      amountSteps,
+    },
+    issues: ranked,
+    topIssues: { count: top.length, share: shareOf(sumOf(top.map((issue) => issue.outputTokens))) },
+    topIssuesByAmount: { count: topByAmount.length, share: sumOf(topByAmount.map((issue) => issue.amountShare)) },
+  };
+}
+
+/** The vendor or family of a model whose name tells none, a group of its own. */
+export const UNKNOWN_GROUP = "unknown";
+/** How model names begin, a whole part of the name up to a hyphen, by vendor and family; the first that fits names both. The bare ones are the hosts' own short names. */
+const MODEL_PREFIXES: ReadonlyArray<{ prefixes: readonly string[]; vendor: string; family: string }> = [
+  ...["Opus", "Sonnet", "Haiku", "Fable", "Mythos"].map((family) => ({ prefixes: [`claude-${family.toLowerCase()}`, family.toLowerCase()], vendor: "Anthropic", family: `Claude ${family}` })),
+  { prefixes: ["claude"], vendor: "Anthropic", family: UNKNOWN_GROUP },
+  { prefixes: ["gpt"], vendor: "OpenAI", family: "GPT" },
+  { prefixes: ["o1", "o3", "o4"], vendor: "OpenAI", family: "OpenAI o-series" },
+  { prefixes: ["gemini", "flash", "pro"], vendor: "Google", family: "Gemini" },
+];
+
+/** Every pair of vendor and family a model can be of. */
+const MODEL_GROUPS: ReadonlyArray<{ vendor: string; family: string }> = [...MODEL_PREFIXES, { vendor: UNKNOWN_GROUP, family: UNKNOWN_GROUP }];
+
+/** A model's vendor and family, read from how its name begins, until the record holds a models table. */
+export function vendorAndFamilyOf(model: string | null): { vendor: string; family: string } {
+  const name = (model ?? "").toLowerCase();
+  const known = MODEL_PREFIXES.find(({ prefixes }) => prefixes.some((prefix) => `${name}-`.startsWith(`${prefix}-`)));
+  return { vendor: known?.vendor ?? UNKNOWN_GROUP, family: known?.family ?? UNKNOWN_GROUP };
+}
+
+/**
+ * What the values of a measure come to: the median and the mean beside it, the quartiles from
+ * MIN_SAMPLE values, the 10th and 90th percentiles from PERCENTILE_FLOOR, and, under MIN_SAMPLE, every
+ * value on its own, smallest first. `notMeasured` rows lack the measure and are in none of these.
+ */
+export type Summary = {
+  count: number;
+  notMeasured: number;
+  median: number | null;
+  mean: number | null;
+  q1: number | null;
+  q3: number | null;
+  p10: number | null;
+  p90: number | null;
+  values: number[] | null;
+};
+
+export function summaryOf(values: readonly number[], notMeasured: number): Summary {
+  const few = values.length < MIN_SAMPLE;
+  return {
+    count: values.length,
+    notMeasured,
+    median: percentile(values, 50),
+    mean: values.length === 0 ? null : sumOf(values)! / values.length,
+    q1: few ? null : percentile(values, 25),
+    q3: few ? null : percentile(values, 75),
+    p10: highPercentile(values, 10),
+    p90: highPercentile(values, 90),
+    values: few ? [...values].sort((a, b) => a - b) : null,
+  };
+}
+
+/** A run as the models read counts it; its tokens and time are null when not measured, and `issueKey` names its issue, else the feature branch it judged, else itself. */
+export type ModelRun = { host: string | null; role: string; model: string | null; taskId: string | null; issueKey: string; outputTokens: number | null; totalTokens: number | null; durationMs: number | null; amount: HeldAmount | null };
+/** Tokens, time and amount per run, or per task. */
+export type ModelMeasures = { outputTokens: Summary; totalTokens: Summary; durationMs: Summary; amount: WithTally<Summary> };
+/** The runs of one role on one host by one model, family or vendor; `name` is null for runs that name no model. Tasks are those of its runs, a task with a run not measured being not measured itself, and `withoutTask` runs have none. */
+export type ModelGroup = { host: string | null; role: string; name: string | null; slot: number; runs: number; few: boolean; perRun: ModelMeasures; tasks: number; withoutTask: number; perTask: ModelMeasures };
+/** A vendor's or a family's part of one role's runs, on every host, each host named. */
+export type RunShare = { name: string; slot: number; runs: number; share: number; hosts: Array<string | null> };
+export type RoleShares = { role: string; runs: number; vendors: RunShare[]; families: RunShare[] };
+/** A main session's use of one model, as one of the units of a SessionGroup. */
+export type ModelSession = { host: string; role: string; model: string; outputTokens: number; totalTokens: number; amount: HeldAmount | null };
+/** The main sessions of one role on one host that used a model, apart from every run. */
+export type SessionGroup = { host: string; role: string; name: string; slot: number; sessions: number; outputTokens: Summary; totalTokens: Summary; amount: WithTally<Summary> };
+
+export type ModelsMix = {
+  runs: number;
+  /** Every run's amount. */
+  amount: UsageAmount;
+  /** The runs whose tokens were not measured, and those with no end. */
+  notMeasured: number;
+  notEnded: number;
+  /** Each role's runs by vendor and by family, most first. */
+  shares: RoleShares[];
+  models: Array<ModelGroup & { vendor: string; family: string }>;
+  families: ModelGroup[];
+  vendors: ModelGroup[];
+  sessions: SessionGroup[];
+};
+
+const MODEL_MEASURES = ["outputTokens", "totalTokens", "durationMs"] as const;
+
+export const byNameNoneLast = (a: string | null, b: string | null) => Number(a === null) - Number(b === null) || (a ?? "").localeCompare(b ?? "");
+
+const summaryOfHeld = (held: ReadonlyArray<number | null>): Summary => {
+  const values = held.filter((value) => value !== null);
+  return summaryOf(values, held.length - values.length);
+};
+
+/** The spread of the rows' amounts, over `uses`, the runs or main sessions they are made of. */
+export const amountSummary = (amounts: ReadonlyArray<HeldAmount | null>, uses: readonly AmountUse[] = amounts.map(useOfRun)): WithTally<Summary> => ({ ...summaryOfHeld(amountValues(amounts)), tally: usageAmountOf(uses) });
+
+const measuresOf = (rows: ReadonlyArray<Pick<ModelRun, (typeof MODEL_MEASURES)[number] | "amount">>, runs: ReadonlyArray<Pick<ModelRun, "amount">> = rows): ModelMeasures => ({
+  outputTokens: summaryOfHeld(rows.map((row) => row.outputTokens)),
+  totalTokens: summaryOfHeld(rows.map((row) => row.totalTokens)),
+  durationMs: summaryOfHeld(rows.map((row) => row.durationMs)),
+  amount: amountSummary(rows.map((row) => row.amount), runs.map((run) => useOfRun(run.amount))),
+});
+
+/** Each task as the sum of its runs, null in a measure that any of them lacks, and in amount when any has no price. */
+const taskSums = (runs: readonly ModelRun[]) =>
+  [...Map.groupBy(runs.filter((run) => run.taskId !== null), (run) => run.taskId).values()].map((held) => {
+    const whole = (measure: (typeof MODEL_MEASURES)[number]) => (held.some((run) => run[measure] === null) ? null : sumOf(held.map((run) => run[measure])));
+    return { outputTokens: whole("outputTokens"), totalTokens: whole("totalTokens"), durationMs: whole("durationMs"), amount: held.every((run) => isPriced(run.amount)) ? taskAmountOf(held.map((run) => run.amount)) : null };
+  });
+
+/**
+ * How the runs divide by model, and by the model's family and vendor, each role and each host apart.
+ * `recorded` are all the models the record holds in the scope, whatever the period, so that a slot does not change with it.
+ */
+export function modelsMixOf(runs: readonly ModelRun[], sessions: readonly ModelSession[], recorded: Iterable<string>): ModelsMix {
+  const names = [...recorded];
+  const modelSlots = slotsOf(names);
+  const groups = [UNKNOWN_GROUP, ...names].map((name) => vendorAndFamilyOf(name));
+  const vendorSlots = slotsOf(groups.map(({ vendor }) => vendor));
+  const familySlots = slotsOf(groups.map(({ family }) => family));
+  const modelSlot = (name: string | null) => (name === null ? modelSlots.size : modelSlots.get(name)!);
+  const vendorOf = (run: ModelRun) => vendorAndFamilyOf(run.model).vendor;
+  const familyOf = (run: ModelRun) => vendorAndFamilyOf(run.model).family;
+
+  const groupsBy = <N extends string | null>(nameOf: (run: ModelRun) => N, slotOf: (name: N) => number): Array<ModelGroup & { name: N }> =>
+    [...Map.groupBy(runs, (run) => JSON.stringify([run.role, run.host, nameOf(run)])).values()]
+      .map((held) => {
+        const tasks = taskSums(held);
+        const name = nameOf(held[0]!);
+        return {
+          host: held[0]!.host,
+          role: held[0]!.role,
+          name,
+          slot: slotOf(name),
+          runs: held.length,
+          few: held.length < MIN_SAMPLE,
+          perRun: measuresOf(held),
+          tasks: tasks.length,
+          withoutTask: held.filter((run) => run.taskId === null).length,
+          perTask: measuresOf(tasks, held.filter((run) => run.taskId !== null)),
+        };
+      })
+      .sort((a, b) => a.role.localeCompare(b.role) || byNameNoneLast(a.host, b.host) || b.runs - a.runs || a.slot - b.slot);
+
+  const sharesBy = (held: readonly ModelRun[], nameOf: (run: ModelRun) => string, slots: ReadonlyMap<string, number>): RunShare[] =>
+    [...Map.groupBy(held, nameOf)]
+      .map(([name, of]) => ({ name, slot: slots.get(name)!, runs: of.length, share: of.length / held.length, hosts: [...new Set(of.map((run) => run.host))].sort(byNameNoneLast) }))
+      .sort((a, b) => b.runs - a.runs || a.slot - b.slot);
+
+  return {
+    runs: runs.length,
+    amount: usageAmountOf(runs.map((run) => useOfRun(run.amount))),
+    notMeasured: runs.filter((run) => run.outputTokens === null).length,
+    notEnded: runs.filter((run) => run.durationMs === null).length,
+    shares: [...Map.groupBy(runs, (run) => run.role)]
+      .map(([role, held]) => ({ role, runs: held.length, vendors: sharesBy(held, vendorOf, vendorSlots), families: sharesBy(held, familyOf, familySlots) }))
+      .sort((a, b) => a.role.localeCompare(b.role)),
+    models: groupsBy((run) => run.model, modelSlot).map((group) => ({ ...group, ...vendorAndFamilyOf(group.name) })),
+    families: groupsBy(familyOf, (name) => familySlots.get(name)!),
+    vendors: groupsBy(vendorOf, (name) => vendorSlots.get(name)!),
+    sessions: [...Map.groupBy(sessions, ({ host, role, model }) => JSON.stringify([role, host, model])).values()]
+      .map((held) => ({
+        host: held[0]!.host,
+        role: held[0]!.role,
+        name: held[0]!.model,
+        slot: modelSlot(held[0]!.model),
+        sessions: held.length,
+        outputTokens: summaryOf(held.map((session) => session.outputTokens), 0),
+        totalTokens: summaryOf(held.map((session) => session.totalTokens), 0),
+        amount: amountSummary(held.map((session) => session.amount), held.map((session, i) => ({ session: i, amount: session.amount }))),
+      }))
+      .sort((a, b) => a.role.localeCompare(b.role) || a.host.localeCompare(b.host) || b.sessions - a.sessions || a.slot - b.slot),
+  };
+}
+
+/** One host's runs of one role, null for runs that name no host, at its slot among the hosts the record holds. */
+export type HostGroup = { host: string | null; slot: number; runs: number; share: number; outputTokens: Summary; durationMs: Summary; amount: WithTally<Summary> };
+/** A checked task under the host of the worker run its first check run judged. */
+export type HostTask = { host: string | null; passed: boolean };
+/** The tasks of one host whose first check run passed, of those that have one. */
+export type HostPassRate = { host: string | null; slot: number; passed: number; tasks: number; interval: Interval | null };
+
+export type HostsMix = {
+  runs: number;
+  /** Every run's amount. */
+  amount: UsageAmount;
+  /** The runs whose tokens were not measured, and those with no end. */
+  notMeasured: number;
+  notEnded: number;
+  /** Each role's runs by host, most first: roles do different work, so their figures are never pooled. */
+  roles: Array<{ role: string; runs: number; hosts: HostGroup[] }>;
+  firstChecks: HostPassRate[];
+};
+
+/**
+ * How the runs of each role, and the first check runs of tasks, divide by host. `recorded` are all
+ * the hosts the record holds in the scope, whatever the period, so that a slot does not change with it.
+ */
+export function hostsMixOf(runs: ReadonlyArray<Pick<ModelRun, "host" | "role" | "outputTokens" | "durationMs" | "amount">>, tasks: readonly HostTask[], recorded: Iterable<string>): HostsMix {
+  const slots = slotsOf(recorded);
+  const slotOf = (host: string | null) => (host === null ? slots.size : slots.get(host)!);
+  return {
+    runs: runs.length,
+    amount: usageAmountOf(runs.map((run) => useOfRun(run.amount))),
+    notMeasured: runs.filter((run) => run.outputTokens === null).length,
+    notEnded: runs.filter((run) => run.durationMs === null).length,
+    roles: [...Map.groupBy(runs, (run) => run.role)]
+      .map(([role, ofRole]) => ({
+        role,
+        runs: ofRole.length,
+        hosts: [...Map.groupBy(ofRole, (run) => run.host)]
+          .map(([host, held]) => ({ host, slot: slotOf(host), runs: held.length, share: held.length / ofRole.length, outputTokens: summaryOfHeld(held.map((run) => run.outputTokens)), durationMs: summaryOfHeld(held.map((run) => run.durationMs)), amount: amountSummary(held.map((run) => run.amount)) }))
+          .sort((a, b) => b.runs - a.runs || a.slot - b.slot),
+      }))
+      .sort((a, b) => a.role.localeCompare(b.role)),
+    firstChecks: [...Map.groupBy(tasks, (task) => task.host)]
+      .map(([host, held]) => {
+        const passed = held.filter((task) => task.passed).length;
+        return { host, slot: slotOf(host), passed, tasks: held.length, interval: wilsonInterval(passed, held.length) };
+      })
+      .sort((a, b) => a.slot - b.slot),
+  };
+}
+
+/** The runs' values of one measure, those that have it. */
+const issueValues = <M extends string>(runs: ReadonlyArray<{ issueKey: string } & Record<M, number | null>>, measure: M): IssueValue[] =>
+  runs.flatMap((run) => (run[measure] === null ? [] : [{ issueKey: run.issueKey, value: run[measure] }]));
+
+/** A model's median output tokens per run in each period, and the change from the first to the second; `amount` is the same of its amount per run. */
+export type ModelChange = { host: string | null; role: string; name: string | null; slot: number; before: IntervalValue; after: IntervalValue; change: MeasureChange; amount: { before: AmountValue; after: AmountValue; change: MeasureChange } };
+
+/** The change of every model either period ran, on its host and in its role, as clearChange calls it. `recorded` gives the slots, as for modelsMixOf. */
+export function modelChangesOf(before: readonly ModelRun[], after: readonly ModelRun[], recorded: Iterable<string>): ModelChange[] {
+  const slots = slotsOf(recorded);
+  const byModel = (runs: readonly ModelRun[]) => Map.groupBy(runs, ({ role, host, model }) => JSON.stringify([role, host, model]));
+  const held = { before: byModel(before), after: byModel(after) };
+  return [...new Set([...held.after.keys(), ...held.before.keys()])]
+    .map((key) => {
+      const [was, is] = [held.before.get(key) ?? [], held.after.get(key) ?? []];
+      const { host, role, model } = (is[0] ?? was[0])!;
+      const values = { before: medianValue(issueValues(was, "outputTokens")), after: medianValue(issueValues(is, "outputTokens")) };
+      const amounts = { before: medianAmount(was), after: medianAmount(is) };
+      return { host, role, name: model, slot: model === null ? slots.size : slots.get(model)!, ...values, change: clearChange({ unit: "tokens", better: "none" }, values.before, values.after), amount: { ...amounts, change: amountChange(amounts.before, amounts.after) } };
+    })
+    .sort((a, b) => a.role.localeCompare(b.role) || byNameNoneLast(a.host, b.host) || b.after.basis - a.after.basis || a.slot - b.slot);
+}
+
+/** What the Prompts tab measures of a tmb version, and which way each gets better. */
+export const PROMPT_MEASURES = {
+  firstPassRate: { unit: "rate", better: "higher" },
+  outputTokens: { unit: "tokens", better: "none" },
+  amount: { unit: "amount", better: "none" },
+  durationMs: { unit: "duration", better: "lower" },
+  reviews: { unit: "count", better: "lower" },
+} as const satisfies Record<string, Pick<CompareMeasure, "unit" | "better">>;
+export type PromptMeasure = keyof typeof PROMPT_MEASURES;
+
+/**
+ * A run as the prompts read counts it, with the tmb version it ran on. `passedFirst` holds whether
+ * the task's first check run passed, and `reviews` how many reviews its branch or task took until
+ * the first pass, each on the role's first run on that work alone, so that work counts once per
+ * role, under the version that began it.
+ */
+export type PromptRun = { version: string | null; role: string; host: string | null; model: string | null; issueKey: string; outputTokens: number | null; durationMs: number | null; amount: HeldAmount | null; passedFirst: boolean | null; reviews: number | null };
+/** One measure of a version, and its change from the version before it, null for the first and for a version with no place in the order. */
+export type PromptValue = IntervalValue & { change: MeasureChange | null };
+/** One role's runs on one tmb version; `version` is null for runs that recorded none, and `ordered` false for a name with no place in the order. */
+export type PromptVersion = { version: string | null; ordered: boolean; runs: number; hosts: Array<string | null>; models: Array<string | null> } & Record<Exclude<PromptMeasure, "amount">, PromptValue> & { amount: WithTally<PromptValue> };
+export type PromptRole = { role: string; runs: number; versions: PromptVersion[] };
+
+/** Whether a version is a semantic version, which has a place in the order of versions. */
+export function isOrderedVersion(version: string | null): version is string {
+  if (version === null) return false;
+  try {
+    return Bun.semver.order(version, version) === 0;
+  } catch {
+    return false;
+  }
+}
+
+/** The order of versions: semantic versions oldest first, then the names that are none, then no version. */
+export function byVersion(a: string | null, b: string | null): number {
+  const ordered = [isOrderedVersion(a), isOrderedVersion(b)];
+  if (ordered[0] !== ordered[1]) return ordered[0] ? -1 : 1;
+  return (ordered[0] ? Bun.semver.order(a!, b!) : 0) || byNameNoneLast(a, b);
+}
+
+/** The runs of each role by the tmb version they ran on, in version order. */
+export function promptVersionsOf(runs: readonly PromptRun[]): PromptRole[] {
+  type Values = Record<PromptMeasure, IntervalValue> & { amount: AmountValue };
+  const valuesOf = (held: readonly PromptRun[]): Values => {
+    const checked = held.filter((run) => run.passedFirst !== null);
+    return {
+      firstPassRate: rateValue(checked.filter((run) => run.passedFirst).length, checked.length),
+      outputTokens: medianValue(issueValues(held, "outputTokens")),
+      amount: medianAmount(held),
+      durationMs: medianValue(issueValues(held, "durationMs")),
+      reviews: meanValue(issueValues(held, "reviews")),
+    };
+  };
+  return [...Map.groupBy(runs, (run) => run.role)]
+    .map(([role, ofRole]) => {
+      let previous: Values | null = null;
+      const versions = [...Map.groupBy(ofRole, (run) => run.version)]
+        .sort(([a], [b]) => byVersion(a, b))
+        .map(([version, held]): PromptVersion => {
+          const values = valuesOf(held);
+          const before = isOrderedVersion(version) ? previous : null;
+          previous = values;
+          const valueOf = (measure: Exclude<PromptMeasure, "amount">): PromptValue => ({ ...values[measure], change: before === null ? null : clearChange(PROMPT_MEASURES[measure], before[measure], values[measure]) });
+          return {
+            version,
+            ordered: isOrderedVersion(version),
+            runs: held.length,
+            hosts: [...new Set(held.map((run) => run.host))].sort(byNameNoneLast),
+            models: [...new Set(held.map((run) => run.model))].sort(byNameNoneLast),
+            firstPassRate: valueOf("firstPassRate"),
+            outputTokens: valueOf("outputTokens"),
+            amount: { ...values.amount, change: before === null ? null : amountChange(before.amount, values.amount) },
+            durationMs: valueOf("durationMs"),
+            reviews: valueOf("reviews"),
+          };
+        });
+      return { role, runs: ofRole.length, versions };
+    })
+    .sort((a, b) => a.role.localeCompare(b.role));
 }
 
 /** Every calendar day from `from` through `to`, as YYYY-MM-DD, oldest first; none when `from` is after `to`. */

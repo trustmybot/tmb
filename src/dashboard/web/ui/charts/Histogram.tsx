@@ -3,7 +3,7 @@
 import { scaleLinear } from '@visx/scale';
 import { useId } from 'react';
 import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, LABEL_CLASS, SeriesPatterns, textWidth, useGrowOnce, useTip } from './parts.tsx';
-import { defaultFormat, type Series, seriesLook, svgId } from './series.ts';
+import { defaultFormat, type LoneSeries, loneLook, svgId } from './series.ts';
 
 const PLOT_HEIGHT = 150;
 const LANE = 16;
@@ -19,6 +19,8 @@ export interface HistogramBucket {
   from: number;
   to: number;
   count: number;
+  /** What else the bucket's tooltip and label say, after its count. */
+  tip?: string;
 }
 
 export interface HistogramProps {
@@ -26,7 +28,7 @@ export interface HistogramProps {
   buckets: readonly HistogramBucket[];
   /** The values marked on the buckets, each by its name; one past the last bucket is marked at its end. */
   markers: readonly { label: string; value: number }[];
-  series?: Series;
+  series?: LoneSeries;
   /** The counted thing's name for a count, such as n => n === 1 ? 'run' : 'runs'. */
   noun?: (count: number) => string;
   format?: (value: number) => string;
@@ -75,7 +77,7 @@ function Plot({ label, buckets, markers: marked, series = { key: 'count', label:
   const prefix = svgId(useId());
   const grow = useGrowOnce();
   const { tip, show, hide } = useTip();
-  const look = seriesLook(series, 0);
+  const look = loneLook(series);
   const n = Math.max(1, buckets.length);
   const band = width / n;
   const xAt = (position: number) => position * band;
@@ -92,12 +94,12 @@ function Plot({ label, buckets, markers: marked, series = { key: 'count', label:
 
   return (
     <>
-      <ChartSvg label={label} width={width} height={height}>
+      <ChartSvg label={label} width={width} height={height} focusable={buckets.some((b) => b.count > 0)}>
         <SeriesPatterns prefix={prefix} looks={[look]} />
         <line x1={0} x2={width} y1={y(0)} y2={y(0)} className="stroke-(--tmb-chart-axis)" />
         {buckets.map((b, i) => {
           const range = `${format(b.from)} to ${format(b.to)}`;
-          const text = `${range}: ${b.count.toLocaleString('en-US')} ${noun(b.count)}`;
+          const text = `${range}: ${b.count.toLocaleString('en-US')} ${noun(b.count)}${b.tip ? `, ${b.tip}` : ''}`;
           return (
             <g key={`${b.from}-${b.to}`}>
               <Bar

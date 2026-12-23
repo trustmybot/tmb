@@ -1,9 +1,10 @@
-// The aurora and starry-night backgrounds: tmb's own WebGL fragment shaders, drawn at 30 frames a
+// The aurora, day's starry sky and night's moving painting: tmb's own WebGL fragment shaders, drawn at 30 frames a
 // second at most, paused while the tab is hidden, a still frame when asked, and onFail when WebGL is missing.
 import { useEffect, useRef } from 'react';
 import { isNight } from '../theme/index.ts';
+import { bindPainting, paintingCrop, PAINTING, PAINTING_SLIDE_MS } from './painting.ts';
 
-export type SkyScene = 'aurora' | 'stars';
+export type SkyScene = 'aurora' | 'stars' | 'painting';
 
 const VERTEX = `
 attribute vec2 a_corner;
@@ -186,31 +187,17 @@ void main() {
     streak = (taper * exp(-side * side / 1.6) + 0.8 * exp(-dot(rel, rel) / 7.0)) * pow(sin(3.1416 * life), 0.7);
   }
 
-  float fall = point.y / size.y;
-  if (u_day > 0.5) {
-    float ink = clamp(max(points.r, max(points.g, points.b)) * 0.5 + streak * 0.5, 0.0, 0.62);
-    float veil = clamp(milk * 0.32, 0.0, 0.34);
-    vec3 veilTint = mix(vec3(0.42, 0.44, 0.86), vec3(0.86, 0.6, 0.5), core);
-    float alpha = ink + veil * (1.0 - ink);
-    gl_FragColor = vec4(vec3(0.16, 0.24, 0.42) * ink + veilTint * veil * (1.0 - ink), alpha);
-    return;
-  }
-
-  vec3 space = mix(vec3(0.03, 0.045, 0.085), vec3(0.008, 0.014, 0.04), smoothstep(0.0, 1.0, fall));
-  space += vec3(0.02, 0.012, 0.035) * noise(sky / 260.0);
-  vec3 haze = mix(vec3(0.36, 0.42, 0.9), vec3(0.62, 0.42, 0.82), clouds);
-  haze = mix(haze, vec3(1.0, 0.76, 0.5), clamp(core * 1.3, 0.0, 1.0));
-  vec3 color = space + haze * milk * 0.5 + vec3(0.05, 0.022, 0.012) * dust * body;
-  color += points * (0.45 + 0.55 * smoothstep(0.0, 0.6, fall));
-  color += vec3(0.9, 0.96, 1.0) * streak;
-  vec2 edge = point / size - 0.5;
-  color *= 1.0 - 0.45 * dot(edge, edge);
-  gl_FragColor = vec4(color, 1.0);
+  float ink = clamp(max(points.r, max(points.g, points.b)) * 0.5 + streak * 0.5, 0.0, 0.62);
+  float veil = clamp(milk * 0.32, 0.0, 0.34);
+  vec3 veilTint = mix(vec3(0.42, 0.44, 0.86), vec3(0.86, 0.6, 0.5), core);
+  float alpha = ink + veil * (1.0 - ink);
+  gl_FragColor = vec4(vec3(0.16, 0.24, 0.42) * ink + veilTint * veil * (1.0 - ink), alpha);
 }`;
 
+const FRAGMENTS: Record<SkyScene, string> = { aurora: AURORA, stars: STARS, painting: PAINTING };
 const FRAME_MS = 1000 / 30;
 const STILL_AT = 37;
-const UNIFORMS = ['u_res', 'u_scale', 'u_time', 'u_day', 'u_meteor', 'u_meteor_shape'] as const;
+const UNIFORMS = ['u_res', 'u_scale', 'u_time', 'u_day', 'u_meteor', 'u_meteor_shape', 'u_crop', 'u_phase'] as const;
 const METEOR_FIRST_MS = [4000, 6000] as const;
 const METEOR_EVERY_MS = [6000, 9000] as const;
 
@@ -238,7 +225,9 @@ function link(gl: WebGLRenderingContext, fragment: string): WebGLProgram | null 
   return program;
 }
 
-export function SkyCanvas({ scene, still, onFail }: { scene: SkyScene; still: boolean; onFail: () => void }) {
+type SkyCanvasProps = { still: boolean; onFail: () => void } & ({ scene: 'aurora' | 'stars'; image?: undefined } | { scene: 'painting'; image: HTMLImageElement });
+
+export function SkyCanvas({ scene, still, onFail, image }: SkyCanvasProps) {
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const canvas = document.createElement('canvas');
@@ -246,8 +235,9 @@ export function SkyCanvas({ scene, still, onFail }: { scene: SkyScene; still: bo
     if (!gl) return onFail();
     let uniform: Partial<Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>> = {};
     const build = () => {
-      const program = link(gl, scene === 'aurora' ? AURORA : STARS);
+      const program = link(gl, FRAGMENTS[scene]);
       if (!program) return false;
+      if (image) bindPainting(gl, program, image);
       uniform = Object.fromEntries(UNIFORMS.map((name) => [name, gl.getUniformLocation(program, name)]));
       return true;
     };
@@ -287,6 +277,11 @@ export function SkyCanvas({ scene, still, onFail }: { scene: SkyScene; still: bo
         gl.uniform4f(uniform.u_meteor ?? null, meteor.x, meteor.y, meteor.dx, meteor.dy);
         gl.uniform2f(uniform.u_meteor_shape ?? null, meteor.length, still || life > 1 ? -1 : life);
       }
+      if (image) {
+        const crop = paintingCrop(canvas.width / canvas.height);
+        gl.uniform4f(uniform.u_crop ?? null, crop.left, crop.top, crop.width, crop.height);
+        gl.uniform1f(uniform.u_phase ?? null, ((now - started) / PAINTING_SLIDE_MS) % 1);
+      }
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -305,7 +300,9 @@ export function SkyCanvas({ scene, still, onFail }: { scene: SkyScene; still: bo
       else raf = requestAnimationFrame(tick);
     };
     const resize = () => {
-      scale = Math.min(window.devicePixelRatio || 1, 1) * (window.innerWidth > 2000 ? 0.75 : 1);
+      scale = image
+        ? Math.min(window.devicePixelRatio || 1, (image.naturalWidth * paintingCrop(window.innerWidth / window.innerHeight).width) / window.innerWidth)
+        : Math.min(window.devicePixelRatio || 1, 1) * (window.innerWidth > 2000 ? 0.75 : 1);
       canvas.width = Math.max(1, Math.round(window.innerWidth * scale));
       canvas.height = Math.max(1, Math.round(window.innerHeight * scale));
       gl.viewport(0, 0, canvas.width, canvas.height);
@@ -339,6 +336,6 @@ export function SkyCanvas({ scene, still, onFail }: { scene: SkyScene; still: bo
       canvas.remove();
       gl.getExtension('WEBGL_lose_context')?.loseContext();
     };
-  }, [scene, still, onFail]);
+  }, [scene, still, onFail, image]);
   return <div ref={host} className="tmb-sky" data-scene={scene} aria-hidden="true" />;
 }

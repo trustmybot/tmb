@@ -1,0 +1,70 @@
+// The filters on a run's model, which Insights and Runs & Gates share: vendor, family, model and
+// effort, what each offers from the record's read, and the words for what is chosen.
+import { CpuIcon, OrganizationIcon, StackIcon, ZapIcon } from '@primer/octicons-react';
+import { useEffect } from 'react';
+import type { InsightFilterOption, InsightFilterOptions } from '../../api/index.ts';
+import { byOptionName, type FacetOption, type FilterChoice, type FilterField, NO_VALUE, valueName } from './facets.ts';
+import { type QueryChanges, queryHref } from './hashQuery.ts';
+
+const noValues = () => [];
+
+/** The read's value for a vendor or family a model's name does not tell. */
+const UNKNOWN_GROUP = 'unknown';
+const groupName = (value: string) => (value === UNKNOWN_GROUP ? 'Unknown' : value);
+
+export interface ModelField extends FilterField {
+  /** Several of its values, in words: "vendors". */
+  plural: string;
+}
+
+/** The Model menu's settings, highest first: a choice in one narrows what the read offers for those after it. */
+export const MODEL_FIELDS: readonly ModelField[] = [
+  { key: 'vendor', label: 'Vendor', plural: 'vendors', icon: OrganizationIcon, values: noValues, multi: true, name: groupName },
+  { key: 'family', label: 'Family', plural: 'families', icon: StackIcon, values: noValues, multi: true, name: groupName },
+  { key: 'model', label: 'Model', plural: 'models', icon: CpuIcon, values: noValues, multi: true, noneLabel: 'No model recorded' },
+  { key: 'effort', label: 'Effort', plural: 'efforts', icon: ZapIcon, values: noValues, multi: true, noneLabel: 'No effort' },
+];
+
+/** What is chosen in one setting, in words: its one value's name, or how many when several; null when none is. */
+function chosenWords(field: ModelField, chosen: readonly string[]): string | null {
+  if (chosen.length === 0) return null;
+  if (chosen.length > 1) return `${chosen.length} ${field.plural}`;
+  return chosen[0] === UNKNOWN_GROUP && field.name ? `Unknown ${field.label.toLowerCase()}` : valueName(field, chosen[0]!);
+}
+
+export const settingWords = (field: ModelField, filters: FilterChoice): string => chosenWords(field, filters[field.key] ?? []) ?? `All ${field.plural}`;
+
+/** The Model button's words: each setting's choice, or "All models". */
+export const modelSummary = (filters: FilterChoice): string => MODEL_FIELDS.flatMap((f) => chosenWords(f, filters[f.key] ?? []) ?? []).join(' · ') || 'All models';
+
+/** The parameters a read takes for what is chosen in `fields`, each value repeated under its field's key. */
+export const fieldParams = (fields: readonly FilterField[], filters: FilterChoice): Array<[string, string]> => fields.flatMap((f) => (filters[f.key] ?? []).map((v): [string, string] => [f.key, v]));
+
+/** A field's options as the menu lists them, by name, from the read's values and how many runs and main sessions hold each; only a role is marked as a main session's. */
+export const optionsOf = (field: FilterField, options: InsightFilterOptions | undefined): FacetOption[] =>
+  ((options as Record<string, InsightFilterOption[] | undefined> | undefined)?.[field.key] ?? [])
+    .map((o) => {
+      const value = o.value ?? NO_VALUE;
+      return { value, name: valueName(field, value) + (field.key === 'role' && o.sessions > 0 ? ' (main session)' : ''), count: o.runs + o.sessions };
+    })
+    .sort(byOptionName);
+
+/** The address's changes that drop each chosen value the read no longer offers because a higher choice excludes it; null when it offers them all. */
+export function excludedChanges(filters: FilterChoice, options: InsightFilterOptions): QueryChanges | null {
+  const changes = MODEL_FIELDS.flatMap((field) => {
+    const chosen = filters[field.key] ?? [];
+    const offered = new Set(optionsOf(field, options).map((o) => o.value));
+    const kept = chosen.filter((value) => offered.has(value));
+    return kept.length === chosen.length ? [] : [[field.key, kept] as const];
+  });
+  return changes.length === 0 ? null : Object.fromEntries(changes);
+}
+
+/** Drops from the address each chosen value a higher choice excludes, once the read for these filters has answered. */
+export function useDropExcluded(filters: FilterChoice, read: { data?: InsightFilterOptions; isPlaceholderData: boolean }): void {
+  const current = read.isPlaceholderData ? undefined : read.data;
+  useEffect(() => {
+    const changes = current && excludedChanges(filters, current);
+    if (changes) window.location.replace(queryHref(changes));
+  }, [current, filters]);
+}

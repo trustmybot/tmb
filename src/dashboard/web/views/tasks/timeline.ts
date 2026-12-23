@@ -1,5 +1,5 @@
 // The order and the numbers of a task's timeline, apart from its drawing.
-import type { Row, TaskDetail, TaskReview } from '../../api/index.ts';
+import type { FailedRemoteCheck, Row, TaskDetail, TaskReview } from '../../api/index.ts';
 
 type Timed = {
   id: string;
@@ -8,11 +8,12 @@ type Timed = {
   endedAt: string | null;
 };
 
-/** One entry: a worker run, a review, a check run, or a run of another role that wrote no review shown. */
+/** One entry: a worker run, a review, a check run, a failed remote check that may come from the task, or a run of another role that wrote no review shown. */
 export type TimelineEntry = Timed &
   (
     | { kind: 'work'; number: number; run: Row }
     | { kind: 'check'; check: TaskDetail['check_runs'][number] }
+    | { kind: 'remote_check'; check: FailedRemoteCheck }
     | { kind: 'run'; run: Row }
     | { kind: 'review'; number: number; review: TaskReview }
   );
@@ -32,8 +33,8 @@ function reviewTimes(review: TaskReview): Timed {
 /** Ids sort by when their row was made, which settles two entries that started together, such as two reviews of one run. */
 const oldestFirst = (a: Timed, b: Timed) => Date.parse(a.startedAt) - Date.parse(b.startedAt) || (a.id < b.id ? -1 : 1);
 
-/** A task's worker runs, reviews and check runs as one sequence, oldest first, the worker runs and the reviews each numbered from 1. */
-export function taskTimeline({ runs, reviews, check_runs }: Pick<TaskDetail, 'runs' | 'reviews' | 'check_runs'>): TimelineEntry[] {
+/** A task's worker runs, reviews, check runs and failed remote checks as one sequence, oldest first, the worker runs and the reviews each numbered from 1. */
+export function taskTimeline({ runs, reviews, check_runs, failed_checks }: Pick<TaskDetail, 'runs' | 'reviews' | 'check_runs' | 'failed_checks'>): TimelineEntry[] {
   const reviewRuns = new Set(reviews.map((review) => review.run?.['id']));
   const work = runs.filter((run) => run['role'] === WORKER);
   const others = runs.filter((run) => run['role'] !== WORKER && !reviewRuns.has(run['id']));
@@ -41,6 +42,7 @@ export function taskTimeline({ runs, reviews, check_runs }: Pick<TaskDetail, 'ru
     ...work.map((run) => ({ ...timed(run), run })).sort(oldestFirst).map((entry, i) => ({ ...entry, kind: 'work' as const, number: i + 1 })),
     ...reviews.map((review) => ({ ...reviewTimes(review), review })).sort(oldestFirst).map((entry, i) => ({ ...entry, kind: 'review' as const, number: i + 1 })),
     ...check_runs.map((check) => ({ ...timed(check), kind: 'check' as const, check })),
+    ...failed_checks.map((check) => ({ id: check.id, startedAt: check.ended_at ?? check.recorded_at, endedAt: null, kind: 'remote_check' as const, check })),
     ...others.map((run) => ({ ...timed(run), kind: 'run' as const, run })),
   ].sort(oldestFirst);
 }

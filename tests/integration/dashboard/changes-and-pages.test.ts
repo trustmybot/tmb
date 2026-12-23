@@ -181,7 +181,7 @@ describe("every page shows its data", () => {
   });
 
   test("one task: spec, and a timeline of its worker run, its check commands with their output, and its branch's review", async () => {
-    await show(`#/tasks/${ids.taskId}`, "ThemeToggle", SEED.checkCommand, SEED.checkOutput, SEED.failedCommand, SEED.failedOutput, "Timeline", "Work 1", "stopped", "Review 1", "reviewed the whole branch", SEED.branch);
+    await show(`#/tasks/${ids.taskId}`, "ThemeToggle", SEED.checkCommand, SEED.checkOutput, SEED.failedCommand, SEED.failedOutput, "Timeline", "Work 1", "stopped", "Review 1", "branch review, shared with 1 task", SEED.branch);
   });
 
   test("one task whose spec is stored as a JSON object: the API sends an object and the page shows labelled fields", async () => {
@@ -233,7 +233,7 @@ describe("every page shows its data", () => {
   });
 
   test("runs, checks and gate decisions", async () => {
-    await show("#/runs", "Agent Runs and Check Runs", "Agent run", "Check", "Per Session", "Per Day", "Gate Decisions", SEED.taskTitle, SEED.guardReason, SEED.workerModel, "max turns");
+    await show("#/runs", "Agent Runs, Check Runs and Failed Remote Checks", "Agent run", "Check", "Per Session", "Per Day", "Gate Decisions", SEED.taskTitle, SEED.guardReason, SEED.workerModel, "max turns");
   });
 
   test.each(["#/audit", "#/audit?kind=waiver&sort=what&order=asc", "#/audit/1"])("%s, an address of the page that is gone, shows Overview", async (hash) => {

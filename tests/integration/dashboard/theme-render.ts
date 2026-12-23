@@ -1,0 +1,87 @@
+// Opens the dashboard's page in a browser of its own, against a running server: the served HTML's data
+// block and inline script first, then the entry file main.tsx. Prints what its theme showed at first
+// paint and after each action as JSON.
+// A first action { unreachable: true } loses the server before main.tsx runs.
+//
+// Usage: bun theme-render.ts <base url> '<localStorage as JSON>' '<actions as JSON>'
+// An action picks a choice in the Theme menu by its setting and name, waits until <html> carries a
+// value, waits for a text, opens the Theme menu, waits until the server answers those values, writes a file as a person
+// editing it would, or loses the server from then on.
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import path from "node:path";
+import { inlineScript } from "../../unit/dashboard/html-text.ts";
+
+export type ThemeAction = { pick: string; choice: string } | { wait: Record<string, string> } | { waitText: string } | { saved: Record<string, string> } | { write: string; text: string } | { open: true } | { unreachable: true };
+export type ThemeView = { attributes: Record<string, string | null>; stored: Record<string, string | null>; alert: string | null };
+
+type El = { textContent: string | null; getAttribute(name: string): string | null; querySelector(selector: string): El | null; querySelectorAll(selector: string): ArrayLike<El>; appendChild(child: El): void; click(): void; id: string };
+type Dom = { document: { documentElement: El; head: El & { innerHTML: string }; body: El; querySelector(selector: string): El | null; createElement(tag: string): El }; localStorage: { getItem(key: string): string | null; setItem(key: string, value: string): void } };
+
+const NAMES = ["color-mode", "background", "font", "docks"];
+
+async function main(): Promise<void> {
+  const [base, storedJson, actionsJson] = process.argv.slice(2);
+  if (base === undefined || storedJson === undefined || actionsJson === undefined) throw new Error("usage: bun theme-render.ts <base url> '<localStorage as JSON>' '<actions as JSON>'");
+  GlobalRegistrator.register({ url: base });
+  const { MotionGlobalConfig } = await import("motion/react");
+  MotionGlobalConfig.skipAnimations = true;
+  const { document, localStorage } = globalThis as unknown as Dom;
+  for (const [key, value] of Object.entries(JSON.parse(storedJson) as Record<string, string>)) localStorage.setItem(key, value);
+  const root = document.createElement("div");
+  root.id = "root";
+  document.body.appendChild(root);
+  const html = document.documentElement;
+  const view = (): ThemeView => ({
+    attributes: Object.fromEntries(NAMES.map((name) => [name, html.getAttribute(`data-${name}`)])),
+    stored: Object.fromEntries(NAMES.map((name) => [name, localStorage.getItem(`tmb-${name}`)])),
+    alert: document.querySelector('.tmb-theme-panel [role="alert"]')?.textContent ?? null,
+  });
+  const served = await (await fetch(base)).text();
+  document.head.innerHTML = /<head>([\s\S]*?)<\/head>/.exec(served)![1]!.replace(/<(?:link|script)\b[^>]*\b(?:href|src)=[^>]*>/g, "");
+  new Function(inlineScript(served))();
+  const views = [view()];
+  const actions = JSON.parse(actionsJson) as ThemeAction[];
+  const loseServer = () => (globalThis.fetch = (() => Promise.reject(new TypeError("Failed to fetch"))) as unknown as typeof fetch);
+  if (actions[0] !== undefined && "unreachable" in actions[0]) loseServer();
+  // A non-literal path keeps the pages, which the dashboard's own tsconfig checks, out of the root typecheck.
+  await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "main.tsx"));
+
+  const until = async <T>(what: string, find: () => T | null | undefined | false): Promise<T> => {
+    const deadline = Date.now() + 10_000;
+    for (;;) {
+      const found = find();
+      if (found) return found;
+      if (Date.now() > deadline) throw new Error(`the page never showed ${what}; it shows ${JSON.stringify(view())}`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  };
+  for (const action of actions) {
+    if ("pick" in action) {
+      const button = await until("the Theme button", () => document.querySelector(".tmb-theme-button"));
+      if (button.getAttribute("aria-expanded") !== "true") button.click();
+      (await until(`the ${action.pick} tile`, () => document.querySelector(`.tmb-theme-row[data-setting="${action.pick}"] .tmb-theme-tile`))).click();
+      const choice = await until(`the choice ${action.choice}`, () => Array.from(document.querySelector(`.tmb-theme-row[data-setting="${action.pick}"]`)!.querySelectorAll(".tmb-theme-choice")).find((el) => el.textContent === action.choice));
+      choice.click();
+    } else if ("wait" in action) await until(JSON.stringify(action.wait), () => Object.entries(action.wait).every(([name, value]) => html.getAttribute(`data-${name}`) === value));
+    else if ("waitText" in action) await until(action.waitText, () => document.body.textContent?.includes(action.waitText));
+    else if ("saved" in action) {
+      const deadline = Date.now() + 10_000;
+      while (!Bun.deepEquals(await (await fetch("/api/theme")).json(), action.saved)) {
+        if (Date.now() > deadline) throw new Error(`the server never answered ${JSON.stringify(action.saved)}`);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    } else if ("write" in action) await Bun.write(action.write, action.text);
+    else if ("open" in action) (await until("the Theme button", () => document.querySelector(".tmb-theme-button"))).click();
+    else loseServer();
+    views.push(view());
+  }
+  process.stdout.write(JSON.stringify(views));
+}
+
+main().then(
+  () => process.exit(0),
+  (error: unknown) => {
+    process.stderr.write(String(error instanceof Error ? error.stack : error));
+    process.exit(1);
+  },
+);

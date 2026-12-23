@@ -1,11 +1,17 @@
 // How the Insights page writes its numbers: durations in hours, minutes and seconds, token counts
 // short with the exact count beside them, days and weeks by their dates, shares as
 // percents, and what a figure rests on.
-import type { BasisWords, Granularity, TimeBucket } from '../../api/index.ts';
+import type { BasisWords, Granularity, Interval, TimeBucket } from '../../api/index.ts';
+import { exactCount, shortCount } from '../../shared/index.ts';
+
+export { exactCount, shortCount };
 
 const SECOND_MS = 1000;
 const MINUTE_MS = 60 * SECOND_MS;
 const HOUR_MS = 60 * MINUTE_MS;
+
+/** Round times on a clock, for the axis of a duration. */
+export const ROUND_DURATIONS = [1, 5, 15, 30].map((n) => n * SECOND_MS).concat([1, 2, 5, 10, 15, 30].map((n) => n * MINUTE_MS), [1, 2, 5, 10, 24, 100, 1000].map((n) => n * HOUR_MS));
 
 /** A duration in words: "1 h 5 min", "5 min 20 s", "42 s", "350 ms". */
 export function durationWords(ms: number): string {
@@ -24,33 +30,6 @@ export function durationWords(ms: number): string {
   return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }
 
-const UNITS = [
-  { size: 1e9, suffix: 'B' },
-  { size: 1e6, suffix: 'M' },
-  { size: 1e3, suffix: 'k' },
-] as const;
-
-const shortNumber = (value: number) => (value < 10 ? String(Math.round(value * 10) / 10) : String(Math.round(value)));
-
-/** A count in short form: 340, 1.2k, 340k, 1.2M; the exact count is for the tooltip and the table. */
-export function shortCount(value: number): string {
-  const sign = value < 0 ? '-' : '';
-  const n = Math.abs(value);
-  const unitIndex = UNITS.findIndex((unit) => n >= unit.size);
-  if (unitIndex === -1) {
-    const whole = Math.round(n);
-    return whole >= 1000 ? `${sign}1k` : `${sign}${whole}`;
-  }
-  const unit = UNITS[unitIndex]!;
-  const scaled = shortNumber(n / unit.size);
-  const bigger = UNITS[unitIndex - 1];
-  if (bigger && Number(scaled) >= 1000) return `${sign}1${bigger.suffix}`;
-  return `${sign}${scaled}${unit.suffix}`;
-}
-
-/** A count with every digit, grouped: 1,234,567. */
-export const exactCount = (value: number) => value.toLocaleString('en-US');
-
 /** A count short, with the exact count after it when the short form rounds: "1.2M (1,234,567)". */
 export const countWithExact = (value: number) => {
   const short = shortCount(value);
@@ -60,6 +39,12 @@ export const countWithExact = (value: number) => {
 
 /** A share from 0 to 1 as a whole percent: "60%". */
 export const percentWords = (share: number) => `${Math.round(share * 100)}%`;
+
+/** What stands for the interval of a median or an average whose rows are all of one issue. */
+export const NO_INTERVAL = 'none, one issue';
+
+/** The interval around a figure: "95% interval 52% to 78%". */
+export const intervalWords = (interval: Interval, format: (value: number) => string = percentWords) => `95% interval ${format(interval.low)} to ${format(interval.high)}`;
 
 /** A calendar day, YYYY-MM-DD, as "Dec 21". */
 export const dayLabel = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -72,6 +57,10 @@ export const sampleWords = (count: number, basis: BasisWords, minSample: number)
 
 /** What a figure that needs rows to have a value rests on: with none there is no figure, so nothing to call few. */
 export const measuredWords = (count: number, basis: BasisWords, minSample: number) => (count === 0 ? plural(0, basis.one, basis.many) : sampleWords(count, basis, minSample));
+
+/** What a figure rests on, saying so when it is enough rows for a median and too few for the high percentile named: "12 ended runs, few runs for a 90th percentile". */
+export const percentileBasis = (words: string, few: string, percentile: { name: string; value: number | null; count: number; minSample: number }) =>
+  percentile.value === null && percentile.count >= percentile.minSample ? `${words}, ${few} for a ${percentile.name} percentile` : words;
 
 /** The runs and main sessions a token figure counts, kept apart. */
 export type UnitCounts = { runs: number; sessions: number };
@@ -105,3 +94,6 @@ export const bucketPhrase = (bucket: TimeBucket, granularity: Granularity) => `$
 
 /** What a column covers, as a header names it. */
 export const GRANULARITY_NAME: Record<Granularity, string> = { week: 'Week', day: 'Day' };
+
+/** A title as the start of a tooltip, which puts a colon after it. */
+export const withoutFullStop = (title: string) => title.replace(/[.:]+$/, '');

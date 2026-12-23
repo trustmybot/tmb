@@ -1,4 +1,6 @@
 // The entry point to the dashboard's record reads: the queries over the project's record and the pull request refresher. Other dashboard folders import this folder only through this file.
+export { type AmountGap, type AmountPrice, type AmountTotal, type ShownAmount, type TaskAmountTotal } from "./amounts.ts";
+export { type FailedRemoteCheck, type LinkedTask } from "./failed-checks.ts";
 export { PullRequestRefresher } from "./pull-requests.ts";
 export {
   type AttentionEntry,
@@ -8,13 +10,19 @@ export {
   type ComparedPeriod,
   type InsightChecks,
   type InsightCompare,
+  type InsightCost,
   type InsightFlow,
+  type InsightHosts,
+  type InsightModels,
   type InsightOutcomes,
+  type InsightPrompts,
   type InsightQuality,
+  type InsightSummary,
   type InsightThroughput,
   type InsightTime,
   type InsightTokens,
   type InsightTools,
+  type InsightWorkMix,
   LIVE_ACTIVITY_ROWS,
   RecordQueries,
   type ReviewedThing,
@@ -54,4 +62,5 @@ export {
   type Spread,
   TOP_TOOLS,
 } from "./insights.ts";
+export { parseRunFilters, type RunFilters } from "./run-filters.ts";
 export { type ListPins, PAGE_PIN_LISTS, type PagePinList, type PinnedRow } from "./queries.ts";

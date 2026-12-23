@@ -1,0 +1,16 @@
+import type { ReactNode } from 'react';
+import type { InsightThroughput } from '../../api/index.ts';
+import { ColumnChart } from '../../ui/index.ts';
+import { InsightCard } from './InsightCard.tsx';
+import { throughputChart } from './mappings.ts';
+import { IGNORED_FILTERS } from './filters.ts';
+import { type InsightScope, useInsight } from './reads.ts';
+
+export function ThroughputCard({ scope, action }: { scope: InsightScope; action?: ReactNode }) {
+  const q = useInsight<InsightThroughput>('throughput', scope);
+  return (
+    <InsightCard title="Closed tasks" subtitle="Tasks that reached done, over time" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.throughput} model={(data) => throughputChart(data, scope.period)} action={action}>
+      {(m) => <ColumnChart label={m.label} series={m.series} categories={m.categories} />}
+    </InsightCard>
+  );
+}

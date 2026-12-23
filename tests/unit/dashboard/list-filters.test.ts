@@ -22,7 +22,7 @@ type Facets = {
   facetOptions(rows: Row[], fields: readonly Field[], choice: Record<string, string[]>, field: Field): Array<{ value: string; name: string; count: number }>;
   NO_VALUE: string;
 };
-type Column = { key: string; header: string; main?: boolean; hideBelow?: string; sortValue?: (row: Row) => unknown };
+type Column = { key: string; header: string; title?: string; main?: boolean; hideBelow?: string; sortValue?: (row: Row) => unknown };
 
 let facets: Facets;
 beforeAll(async () => {
@@ -46,10 +46,10 @@ const cell = (view: ListView, header: string) => column(view, view.rows, header)
 const visibleCell = (view: ListView, header: string) => column(view, view.visibleRows, header);
 
 const TASKS: Row[] = [
-  { id: "t1", title: "Alpha task", state: "in_progress", kind: "code", branch: "tmb/a", issue_id: "i1", issue_title: "Issue One", feature_id: "f1", feature_name: "feat/one", last_check: "passed", agent_runs: 4, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-04T00:00:00Z" },
-  { id: "t2", title: "Bravo task", state: "done", kind: "docs", branch: "tmb/b", issue_id: "i1", issue_title: "Issue One", feature_id: "f1", feature_name: "feat/one", last_check: null, agent_runs: 0, created_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-02T00:00:00Z" },
-  { id: "t3", title: "Charlie task", state: "in_review", kind: "code", branch: "tmb/c", issue_id: "i2", issue_title: "Issue Two", feature_id: null, feature_name: null, last_check: "failed", agent_runs: 12, created_at: "2026-01-03T00:00:00Z", updated_at: "2026-01-03T00:00:00Z" },
-  { id: "t4", title: "Delta task", state: "done", kind: "code", branch: "tmb/d", issue_id: "i2", issue_title: "Issue Two", feature_id: "f2", feature_name: "feat/two", last_check: "passed", agent_runs: 3, created_at: "2026-01-04T00:00:00Z", updated_at: "2026-01-05T00:00:00Z" },
+  { id: "t1", title: "Alpha task", state: "in_progress", kind: "code", branch: "tmb/a", issue_id: "i1", issue_title: "Issue One", feature_id: "f1", feature_name: "feat/one", last_check: "passed", remote_checks: ["may_come_from"], agent_runs: 4, tokens: { total: 9_500, runs: 4, notMeasured: 1 }, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-04T00:00:00Z" },
+  { id: "t2", title: "Bravo task", state: "done", kind: "docs", branch: "tmb/b", issue_id: "i1", issue_title: "Issue One", feature_id: "f1", feature_name: "feat/one", last_check: null, remote_checks: [], agent_runs: 0, tokens: { total: null, runs: 0, notMeasured: 0 }, created_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-02T00:00:00Z" },
+  { id: "t3", title: "Charlie task", state: "in_review", kind: "code", branch: "tmb/c", issue_id: "i2", issue_title: "Issue Two", feature_id: null, feature_name: null, last_check: "failed", remote_checks: ["fixes"], agent_runs: 12, tokens: { total: 1_234_567, runs: 12, notMeasured: 0 }, created_at: "2026-01-03T00:00:00Z", updated_at: "2026-01-03T00:00:00Z" },
+  { id: "t4", title: "Delta task", state: "done", kind: "code", branch: "tmb/d", issue_id: "i2", issue_title: "Issue Two", feature_id: "f2", feature_name: "feat/two", last_check: "passed", remote_checks: ["may_come_from", "fixes"], agent_runs: 3, tokens: { total: null, runs: 3, notMeasured: 3 }, created_at: "2026-01-04T00:00:00Z", updated_at: "2026-01-05T00:00:00Z" },
 ];
 
 describe("the Tasks page", () => {
@@ -63,7 +63,7 @@ describe("the Tasks page", () => {
   const filtered = (choice: Record<string, string[]>) => ids(facets.applyFilters(TASKS, fields, choice));
 
   test("filters by state, kind, feature branch and issue, alone and combined", () => {
-    expect(fields.map((f) => f.key)).toEqual(["state", "kind", "feature", "issue", "agent_runs"]);
+    expect(fields.map((f) => f.key)).toEqual(["state", "kind", "feature", "issue", "remote_check", "agent_runs"]);
     expect(filtered({ state: ["done"] })).toEqual(["t2", "t4"]);
     expect(filtered({ kind: ["docs"] })).toEqual(["t2"]);
     expect(filtered({ feature: ["f1"] })).toEqual(["t1", "t2"]);
@@ -76,6 +76,14 @@ describe("the Tasks page", () => {
   test("names a feature branch and an issue by their names, not their ids", () => {
     expect(facets.facetOptions(TASKS, fields, {}, fields.find((f) => f.key === "feature")!).map((o) => o.name)).toEqual(["feat/one", "feat/two", "No feature branch"]);
     expect(facets.facetOptions(TASKS, fields, {}, fields.find((f) => f.key === "issue")!).map((o) => o.name)).toEqual(["Issue One", "Issue Two"]);
+  });
+
+  test("filters to the tasks a failed remote check may come from and to those that fix one, combined with the other filters", () => {
+    const remote = fields.find((f) => f.key === "remote_check")!;
+    expect(facets.facetOptions(TASKS, fields, {}, remote).map((o) => [o.name, o.count])).toEqual([["a failed check may come from it", 2], ["fixes a failed check", 2]]);
+    expect(filtered({ remote_check: ["may_come_from"] })).toEqual(["t1", "t4"]);
+    expect(filtered({ remote_check: ["fixes"] })).toEqual(["t3", "t4"]);
+    expect(filtered({ remote_check: ["may_come_from"], state: ["done"], issue: ["i2"] })).toEqual(["t4"]);
   });
 
   test("agent runs keeps the tasks with strictly more than the number, combined with the other filters", () => {
@@ -107,7 +115,7 @@ describe("the Tasks page", () => {
     test("shows every task, most recently updated first, with menus and no sort control among the filters", () => {
       const loaded = step("loaded");
       expect(cell(loaded, "Title")).toEqual(["Delta task", "Alpha task", "Charlie task", "Bravo task"]);
-      expect(Object.keys(loaded.menus)).toEqual(["state", "kind", "feature", "issue"]);
+      expect(Object.keys(loaded.menus)).toEqual(["state", "kind", "feature", "issue", "remote_check"]);
       expect(loaded.selects).toBe(0);
       expect(loaded.sortWords).toBe(false);
       expect(loaded.headers.every((h) => h.button)).toBe(true);
@@ -151,6 +159,63 @@ describe("the Tasks page", () => {
       expect(cell(issue!, "Title")).toEqual(["Delta task", "Charlie task"]);
       const [inProgress] = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks?state=in_progress");
       expect(cell(inProgress!, "Title")).toEqual(["Alpha task"]);
+    });
+
+    test("Tokens shows each task's total short, says what was not measured, and sorts by number with the unmeasured last", async () => {
+      const [desc] = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks?sort=tokens&order=desc");
+      const inOrder = cell(desc!, "Title").map((title, i) => [title, cell(desc!, "Tokens")[i]]);
+      expect(inOrder.slice(0, 2)).toEqual([["Charlie task", "1.2M"], ["Alpha task", "9.5knot all measured"]]);
+      expect(Object.fromEntries(inOrder.slice(2))).toEqual({ "Delta task": "not measured", "Bravo task": "not measured" });
+      const [asc] = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks?sort=tokens&order=asc");
+      expect(cell(asc!, "Title").slice(2)).toEqual(["Alpha task", "Charlie task"]);
+    });
+
+    test("the Tokens and Amount help say what is counted, and that branch reviews are shown apart and never added in", () => {
+      for (const key of ["tokens", "amount"]) {
+        const column = columns.find((c) => c.key === key)!;
+        expect(column.title).toContain("the task's own agent runs and the reviews of the task itself");
+        expect(column.title).toContain("branch reviews that covered the task are shown apart");
+        expect(column.title).toContain("never added in");
+        expect(column.hideBelow).toBeDefined();
+      }
+    });
+
+    test("Issue, then Feature branch, then Kind and Branch show only on wider cards, so the list does not scroll sideways", () => {
+      const shownFrom = Object.fromEntries(columns.map((c) => [c.header, c.hideBelow]));
+      expect(shownFrom).toMatchObject({ Issue: "2xl", "Feature branch": "monitor", Kind: "3xl", Branch: "3xl" });
+      for (const always of ["State", "Title", "Agent runs", "Updated"]) expect(shownFrom[always]).toBeUndefined();
+    });
+
+    // The card's width in rem at each window's width, as a browser lays it out.
+    test.each([
+      ["1280 px", 80, ["Kind", "Issue", "Feature branch", "Branch"]],
+      ["1512 px", 88, ["Kind", "Issue", "Feature branch", "Branch"]],
+      ["1920 px", 85, ["Kind", "Issue", "Feature branch", "Branch"]],
+      ["2560 px", 102, ["Kind", "Branch"]],
+      ["3000 px", 121, []],
+    ])("at a %s window the table hides only the columns that do not fit, Issue last", async (_window, cardRem, hidden) => {
+      const [view] = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks");
+      expect(view!.headers.filter((h) => h.hiddenBelow !== null && parseInt(h.hiddenBelow) > cardRem).map((h) => h.text)).toEqual(hidden);
+    });
+
+    test("at a 1512 px window the columns shown are no wider together than their card", async () => {
+      // Every width is measured in Chrome at 1512 px in the widest font, JetBrains Mono, rounded up: a row was given the
+      // longest usual content (tokens not all measured, a partial amount, branch reviews under both), and the columns
+      // hidden at that width were shown for the measurement. None is worked out.
+      const LEAST_PX: Record<string, number> = { State: 137, Title: 363, Kind: 76, Issue: 184, "Feature branch": 184, Branch: 109, "Last check": 127, "Agent runs": 127, Tokens: 154, Amount: 192, Updated: 149 };
+      const [PIN_PX, CARD_PX, CARD_REM] = [37, 1436, 88];
+      const [view] = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks");
+      const widthOf = (headers: ListView["headers"]) => headers.reduce((sum, h) => sum + LEAST_PX[h.text]!, PIN_PX);
+      const shown = view!.headers.filter((h) => h.hiddenBelow === null || parseInt(h.hiddenBelow) <= CARD_REM);
+      expect(view!.compact).toBe(true);
+      expect(shown.map((h) => h.text)).toEqual(["State", "Title", "Last check", "Agent runs", "Tokens", "Amount", "Updated"]);
+      expect(widthOf(shown)).toBeLessThanOrEqual(CARD_PX);
+      expect(widthOf([...shown, view!.headers.find((h) => h.text === "Issue")!])).toBeGreaterThan(CARD_PX);
+    });
+
+    test("a task's issue is found by the search while its column is hidden", async () => {
+      const [found] = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks?q=Issue%20Two");
+      expect(cell(found!, "Title")).toEqual(["Delta task", "Charlie task"]);
     });
 
     test("a typed number of agent runs filters with the repo, the search and the other filters, in a chip and the address", async () => {
@@ -212,20 +277,31 @@ describe("the Tasks page", () => {
 });
 
 const RUNS: Row[] = [
-  { id: 1, task_id: "t1", task_title: "Alpha task", feature_id: "f1", feature_name: "feat/one", role: "worker", host: "claude-code", model: "opus", outcome: "finished", started_at: "2026-01-01T10:00:00Z", ended_at: "2026-01-01T10:05:00Z", created_by: agent("worker"), tokens: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0 } },
-  { id: 2, task_id: "t2", task_title: "Bravo task", role: "reviewer", host: "codex", model: "gpt", outcome: null, started_at: "2026-01-03T10:00:00Z", ended_at: null, created_by: agent("reviewer", "codex"), tokens: null },
-  { id: 3, task_id: "t1", task_title: "Alpha task", role: "worker", host: "claude-code", model: null, outcome: "stopped", stop_cause: "max_turns", started_at: "2026-01-02T10:00:00Z", ended_at: "2026-01-02T11:00:00Z", created_by: agent("worker"), tokens: null },
+  { id: 1, task_id: "t1", task_title: "Alpha task", feature_id: "f1", feature_name: "feat/one", role: "worker", host: "claude-code", model: "opus", outcome: "finished", started_at: "2026-01-01T10:00:00Z", ended_at: "2026-01-01T10:05:00Z", created_by: agent("worker"), usage: { total: 15, kinds: [{ kind: "input", tokens: 10 }, { kind: "output", tokens: 5 }] } },
+  { id: 2, task_id: "t2", task_title: "Bravo task", role: "reviewer", host: "codex", model: "gpt", outcome: null, started_at: "2026-01-03T10:00:00Z", ended_at: null, created_by: agent("reviewer", "codex"), usage: null },
+  { id: 3, task_id: "t1", task_title: "Alpha task", role: "worker", host: "claude-code", model: null, outcome: "stopped", stop_cause: "max_turns", started_at: "2026-01-02T10:00:00Z", ended_at: "2026-01-02T11:00:00Z", created_by: agent("worker"), usage: null },
 ];
 const CHECKS: Row[] = [
   { id: 1, task_id: "t1", task_title: "Alpha task", feature_id: "f1", feature_name: "feat/one", commit_sha: "abc1234", result: "failed", commands: [{ status: "failed" }, { status: "passed" }], started_at: "2026-01-04T10:00:00Z", ended_at: "2026-01-04T10:01:00Z", created_by: agent("worker") },
+];
+
+const remoteCheck = (id: string, name: string, ending: string | null, ended_at: string | null, url: string | null = `https://ci.example/${id}`): Row => ({
+  id, name, url, ending, ended_at, pull_request_url: "https://github.com/o/r/pull/12", recorded_at: "2026-01-06T00:00:00Z", may_come_from: [], fixed_by: [],
+});
+const REMOTE_CHECKS: Row[] = [
+  remoteCheck("c1", "test", "fixed", "2026-01-05T10:00:00Z"),
+  remoteCheck("c2", "lint", "merged_red", "2026-01-01T09:00:00Z"),
+  remoteCheck("c3", "build", null, null, null),
 ];
 
 describe("the Runs & Gates page", () => {
   let fields: Field[];
   let rows: Row[];
   let columns: { key: string; cell?: (r: Row) => unknown }[];
+  let runsAndChecks: (runs: Row[], checks: Row[], remoteChecks?: Row[]) => Row[];
   beforeAll(async () => {
-    const mod = (await import(path.join(WEB, "views", "runs", "RunsView.tsx"))) as { RUN_FILTERS: Field[]; RUN_LIST_COLUMNS: typeof columns; runsAndChecks(runs: Row[], checks: Row[]): Row[] };
+    const mod = (await import(path.join(WEB, "views", "runs", "RunsView.tsx"))) as { RUN_FILTERS: Field[]; RUN_LIST_COLUMNS: typeof columns; runsAndChecks(runs: Row[], checks: Row[], remoteChecks?: Row[]): Row[] };
+    runsAndChecks = mod.runsAndChecks;
     fields = mod.RUN_FILTERS;
     columns = mod.RUN_LIST_COLUMNS;
     rows = mod.runsAndChecks(RUNS, CHECKS);
@@ -241,31 +317,197 @@ describe("the Runs & Gates page", () => {
     ]);
   });
 
-  test("a run's Model cell names an unreported model as asked for, and the Model filter keeps it under no model", () => {
+  test("a run's Model cell names an unreported model as asked for", () => {
     const cell = columns.find((c) => c.key === "model")!.cell!;
     const unresolved = { ...rows[2]!, requested_model: "sonnet" };
     expect(renderToStaticMarkup(cell(unresolved) as ReactElement)).toContain(">asked: sonnet<");
     expect(renderToStaticMarkup(cell(rows[2]!) as ReactElement)).toContain("—");
-    expect(facets.applyFilters([unresolved], fields, { model: [facets.NO_VALUE] })).toHaveLength(1);
-    expect(facets.applyFilters([unresolved], fields, { model: ["sonnet"] })).toHaveLength(0);
   });
 
-  test("filters by kind, role, outcome, model and host, alone and combined", () => {
-    expect(fields.map((f) => f.key)).toEqual(["kind", "role", "outcome", "model", "host"]);
+  test("filters by kind, role, outcome and host, alone and combined", () => {
+    expect(fields.map((f) => f.key)).toEqual(["kind", "role", "outcome", "ended_as", "vendor", "family", "model", "effort", "host"]);
     expect(filtered({ kind: ["check"] })).toEqual(["check:1"]);
+    expect(filtered({ kind: ["run", "check"] })).toEqual(["run:1", "run:2", "run:3", "check:1"]);
     expect(filtered({ role: ["reviewer"] })).toEqual(["run:2"]);
     expect(filtered({ outcome: ["running"] })).toEqual(["run:2"]);
-    expect(filtered({ model: [facets.NO_VALUE] })).toEqual(["run:3"]);
     expect(filtered({ host: ["claude-code"] })).toEqual(["run:1", "run:3", "check:1"]);
     expect(filtered({ kind: ["run"], role: ["worker"], outcome: ["stopped"] })).toEqual(["run:3"]);
     expect(filtered({ kind: ["check"], host: ["codex"] })).toEqual([]);
   });
 
-  test("the Model filter counts an agent run with no model recorded, and never a check run", () => {
-    const model = fields.find((f) => f.key === "model")!;
-    const counts = (choice: Record<string, string[]>) => facets.facetOptions(rows, fields, choice, model).map((o) => [o.name, o.count]);
-    expect(counts({})).toEqual([["gpt", 1], ["opus", 1], ["No model", 1]]);
-    expect(counts({ kind: ["check"] })).toEqual([["gpt", 0], ["opus", 0], ["No model", 0]]);
+  test("a vendor, family, model or effort keeps every run its read answered and leaves out the checks, which have no model", () => {
+    const all = runsAndChecks(RUNS, CHECKS, REMOTE_CHECKS);
+    for (const key of ["vendor", "family", "model", "effort"]) {
+      expect(ids(facets.applyFilters(all, fields, { [key]: ["one", "two"] }))).toEqual(["run:1", "run:2", "run:3"]);
+      expect(facets.applyFilters(all, fields, { [key]: [facets.NO_VALUE], kind: ["check"] })).toEqual([]);
+    }
+  });
+
+  describe("the columns by the kinds shown", () => {
+    const CHECK_COLUMNS = ["Kind", "Outcome", "Task", "Feature branch", "Host", "Duration", "Started"];
+    const EVERY_COLUMN = ["Kind", "Role", "Outcome", "Task", "Feature branch", "Model", "Host", "Tokens", "Amount", "Duration", "Started"];
+    const show = async (hash: string, steps: ListStep[] = [], props: object = { runs: RUNS, checks: CHECKS, remoteChecks: REMOTE_CHECKS }) => render("views/runs/RunsView.tsx", "RunList", props, hash, steps);
+    const headers = (view: ListView) => view.headers.map((h) => h.text);
+
+    test("checks and remote checks hide what they can never fill, and a kind that fills it brings it back", async () => {
+      const [loaded, checks, both, remote, runs] = await show("#/runs", [{ menu: "kind", item: "Check" }, { menu: "kind", item: "Remote check" }, { menu: "kind", item: "Check" }, { menu: "kind", item: "Agent run" }]);
+      expect(headers(loaded!)).toEqual(EVERY_COLUMN);
+      expect(headers(checks!)).toEqual(CHECK_COLUMNS);
+      expect(headers(both!)).toEqual(CHECK_COLUMNS);
+      expect(headers(remote!)).toEqual(["Kind", "Outcome", "Task", "Started"]);
+      expect(headers(runs!)).toEqual(EVERY_COLUMN);
+      expect(headers((await show("#/runs?kind=check&kind=remote_check"))[0]!)).toEqual(CHECK_COLUMNS);
+      expect(headers((await show("#/runs?kind=check&kind=run"))[0]!)).toEqual(EVERY_COLUMN);
+    });
+
+    test("several kinds are chosen from the menu, each with a check mark and a chip that removes it alone, and none chosen shows every kind", async () => {
+      const [loaded, , both, one, none] = await show("#/runs", [{ menu: "kind", item: "Check" }, { menu: "kind", item: "Remote check" }, { removeChip: 0 }, { removeChip: 0 }]);
+      const marks = (view: ListView) => view.menus["kind"]!.items.map((i) => [i.name, i.role, i.checked, i.checkShown]);
+      expect(both!.hash).toBe("#/runs?kind=check&kind=remote_check");
+      expect(marks(both!)).toEqual([["Agent run", "menuitemcheckbox", "false", false], ["Check", "menuitemcheckbox", "true", true], ["Remote check", "menuitemcheckbox", "true", true]]);
+      expect(both!.chips).toEqual(["Kind: Check|Remove filter Kind: Check", "Kind: Remote check|Remove filter Kind: Remote check"]);
+      expect(new Set(cell(both!, "Kind"))).toEqual(new Set(["Check", "Remote check"]));
+      expect(one!.hash).toBe("#/runs?kind=remote_check");
+      expect(none!.hash).toBe("#/runs");
+      expect(none!.rows).toEqual(loaded!.rows);
+    });
+
+    test("the rows never decide them: an empty search or an empty list keeps the columns of its kinds", async () => {
+      expect(headers((await show("#/runs?q=nothing-holds-this"))[0]!)).toEqual(EVERY_COLUMN);
+      expect(headers((await show("#/runs?kind=run", [], { runs: [], checks: CHECKS }))[0]!)).toEqual(EVERY_COLUMN);
+      expect(headers((await show("#/runs", [], { runs: [], checks: CHECKS }))[0]!)).toEqual(EVERY_COLUMN);
+    });
+
+    test("a sort on a column that is hidden falls back to newest first", async () => {
+      const [byTokens, checks] = await show("#/runs?sort=tokens&order=asc", [{ menu: "kind", item: "Remote check" }]);
+      expect(byTokens!.headers.find((h) => h.text === "Tokens")!.ariaSort).toBe("ascending");
+      expect(checks!.headers.find((h) => h.text === "Started")!.ariaSort).toBe("descending");
+      expect(cell(checks!, "Task")).toEqual(["test on #12", "lint on #12", "build on #12"]);
+    });
+
+    test("the Model menu is off, with the reason as its tooltip, only while no kind shown has a model", async () => {
+      const [loaded, checks, pressed, , remote] = await show("#/runs", [{ menu: "kind", item: "Check" }, { modelMenu: true }, { menu: "kind", item: "Remote check" }, { menu: "kind", item: "Check" }]);
+      expect(loaded!.modelMenu).toEqual({ text: "Model: All models", disabled: null, tooltip: null, open: "false" });
+      expect(checks!.modelMenu).toMatchObject({ disabled: "true", tooltip: "Check runs have no model" });
+      expect(pressed!.modelMenu!.open).toBe("false");
+      expect(remote!.modelMenu!.tooltip).toBe("Remote checks have no model");
+      const [both, open] = await show("#/runs?kind=check&kind=remote_check").then(async ([first]) => [first, (await show("#/runs", [{ modelMenu: true }]))[1]]);
+      expect(both!.modelMenu!.tooltip).toBe("Check runs and remote checks have no model");
+      expect(open!.modelMenu!.open).toBe("true");
+    });
+
+    test("each value chosen in the Model menu has a chip that removes it alone, and Clear filters drops them all", async () => {
+      const [loaded, removed, cleared] = await show("#/runs?vendor=OpenAI&vendor=Anthropic&model=~none&effort=high", [{ removeChip: 0 }, { clear: true }]);
+      expect(loaded!.chips.map((chip) => chip.split("|")[0])).toEqual(["Vendor: OpenAI", "Vendor: Anthropic", "Model: No model recorded", "Effort: high"]);
+      expect(loaded!.modelMenu!.text).toBe("Model: 2 vendors · No model recorded · high");
+      expect(cell(loaded!, "Kind")).toEqual(["Agent run", "Agent run", "Agent run"]);
+      expect(removed!.hash).toBe("#/runs?model=%7Enone&effort=high&vendor=Anthropic");
+      expect(cleared!.hash).toBe("#/runs");
+    });
+  });
+
+  test("Ended as offers each ending in words and keeps only remote checks, which the run filters never count", () => {
+    const all = runsAndChecks(RUNS, CHECKS, REMOTE_CHECKS);
+    const options = (key: string) => facets.facetOptions(all, fields, {}, fields.find((f) => f.key === key)!).map((o) => [o.name, o.count]);
+    const kept = (choice: Record<string, string[]>) => ids(facets.applyFilters(all, fields, choice));
+    expect(options("kind")).toEqual([["Agent run", 3], ["Check", 1], ["Remote check", 3]]);
+    expect(options("ended_as")).toEqual([["Merged while failing", 1], ["Fixed", 1], ["Not known yet", 1]]);
+    expect(options("role").map(([name]) => name)).not.toContain("No role");
+    expect(options("host").map(([name]) => name)).not.toContain("No host");
+    expect(options("outcome").map(([name]) => name)).not.toContain("Fixed");
+    expect(kept({ kind: ["remote_check"] })).toEqual(["remote_check:c1", "remote_check:c2", "remote_check:c3"]);
+    expect(kept({ ended_as: ["merged_red"] })).toEqual(["remote_check:c2"]);
+    expect(kept({ ended_as: [facets.NO_VALUE] })).toEqual(["remote_check:c3"]);
+    expect(kept({ kind: ["check"], ended_as: ["fixed"] })).toEqual([]);
+    expect(kept({ role: ["worker"], ended_as: ["fixed"] })).toEqual([]);
+  });
+
+  test("a remote check fills only the columns that say something of it, by its end, with links to the remote", async () => {
+    const [view] = await render("views/runs/RunsView.tsx", "RunList", { runs: RUNS, checks: CHECKS, remoteChecks: REMOTE_CHECKS }, "#/runs");
+    expect(cell(view!, "Kind")).toEqual(["Remote check", "Check", "Agent run", "Agent run", "Agent run", "Remote check", "Remote check"]);
+    const [first] = view!.rows;
+    const shown = Object.fromEntries(view!.headers.map((h, i) => [h.text, first![i]]));
+    expect(shown).toMatchObject({ Kind: "Remote check", Outcome: "fixed", Task: "test on #12", Role: "", "Feature branch": "", Model: "", Host: "", Tokens: "", Amount: "", Duration: "" });
+    expect(shown["Started"]).not.toBe("");
+    const noTime = view!.rows.at(-1)!;
+    expect(noTime.filter((text) => text !== "")).toEqual(["Remote check", "not known yet", "build on #12"]);
+    const task = columns.find((c) => c.key === "task_title")!.cell!;
+    const links = (row: Row) => [...renderToStaticMarkup(task(row) as ReactElement).matchAll(/href="([^"]+)" target="_blank"/g)].map((m) => m[1]);
+    const [linked, , unlinked] = runsAndChecks([], [], REMOTE_CHECKS);
+    expect(links(linked!)).toEqual(["https://ci.example/c1", "https://github.com/o/r/pull/12"]);
+    expect(links(unlinked!)).toEqual(["https://github.com/o/r/pull/12"]);
+    const [searched] = await render("views/runs/RunsView.tsx", "RunList", { runs: RUNS, checks: CHECKS, remoteChecks: REMOTE_CHECKS }, "#/runs?q=lint&ended_as=merged_red");
+    expect(cell(searched!, "Task")).toEqual(["lint on #12"]);
+    expect(searched!.chips).toEqual(["Ended as: Merged while failing|Remove filter Ended as: Merged while failing"]);
+  });
+
+  // The card's width in rem at each window's width, as a browser lays it out; the columns fit it only without the ones named.
+  test.each([
+    ["1280 px", 80, ["Feature branch", "Model", "Host", "Duration"]],
+    ["1512 px", 88, ["Feature branch", "Model", "Host"]],
+    ["1920 px", 85, ["Feature branch", "Model", "Host"]],
+    ["2560 px", 102, ["Feature branch", "Host"]],
+  ])("at a %s window the table hides only the columns that do not fit, Model before Duration, Tokens and Amount", async (_window, cardRem, hidden) => {
+    const [view] = await render("views/runs/RunsView.tsx", "RunList", { runs: RUNS, checks: CHECKS }, "#/runs");
+    expect(view!.headers.filter((h) => h.hiddenBelow !== null && parseInt(h.hiddenBelow) > cardRem).map((h) => h.text)).toEqual(hidden);
+  });
+
+  test("at a 1512 px window the columns shown are no wider together than their card", async () => {
+    // Every width is measured in Chrome at 1512 px in the widest font, JetBrains Mono, rounded up: rows were given the
+    // longest usual content (a remote check, a run that stopped before it started, a start in an earlier year), and the
+    // columns hidden at that width were shown for the measurement. None is worked out.
+    const LEAST_PX: Record<string, number> = { Kind: 144, Role: 116, Outcome: 213, Task: 363, "Feature branch": 184, Model: 217, Host: 115, Tokens: 124, Amount: 106, Duration: 115, Started: 149 };
+    const [PIN_PX, CARD_PX, CARD_REM] = [37, 1436, 88];
+    const [view] = await render("views/runs/RunsView.tsx", "RunList", { runs: RUNS, checks: CHECKS }, "#/runs");
+    const shown = view!.headers.filter((h) => h.hiddenBelow === null || parseInt(h.hiddenBelow) <= CARD_REM);
+    expect(shown.length).toBe(8);
+    expect(shown.reduce((sum, h) => sum + LEAST_PX[h.text]!, PIN_PX)).toBeLessThanOrEqual(CARD_PX);
+  });
+
+  describe("a list cut at its limit", () => {
+    const WHOLE = { runs: 1000, sessions: 1, days: 1, checks: 300, failedChecks: 300, gateDecisions: 0 };
+    const said = async (totals: object, hash = "#/runs") => (await render("views/runs/RunsView.tsx", "RunList", { runs: RUNS, checks: CHECKS, remoteChecks: REMOTE_CHECKS, totals }, hash))[0]!.cutLists;
+
+    test("says how many of how many rows it shows and what the filters reach, for each kind shown", async () => {
+      const cut = { ...WHOLE, runs: 1234, checks: 301, failedChecks: 400 };
+      const checks = "Shown: the newest 300 of 301 check runs. The filters narrow only these 300.";
+      expect(await said(cut)).toEqual([
+        "Shown: the newest 1,000 of 1,234 agent runs. The filters narrow the list and reach the older ones too.",
+        checks,
+        "Shown: the newest 300 of 400 failed remote checks. The filters narrow only these 300.",
+      ]);
+      expect(await said(cut, "#/runs?kind=check")).toEqual([checks]);
+    });
+
+    test("Per Day says it too, and nothing while its days are whole or their total is not read yet", async () => {
+      const rows = [{ day: "2026-01-02", runs: 1, unmeasured: 0, tokens: [], duration_ms: 1000 }];
+      const ofDays = async (total?: number) => (await render("views/runs/RunsView.tsx", "DayList", { rows, total }, "#/runs", []))[0]!.cutLists;
+      expect(await ofDays(1001)).toEqual(["Shown: the newest 1,000 of 1,001 days. The filters narrow the list and reach the older ones too."]);
+      expect(await ofDays(1000)).toEqual([]);
+      expect(await ofDays()).toEqual([]);
+    });
+
+    test("says nothing when the limit holds every row", async () => {
+      expect(await said(WHOLE)).toEqual([]);
+    });
+  });
+
+  test("a run's amount opens the price of each token kind with what the kind comes to and since when; Escape closes it", async () => {
+    const price = (kind: string, amount: number, conditions = "") => ({ model: "opus", kind, conditions, amount, currency: "USD", validFrom: "22 Dec 2026" });
+    const priced = {
+      ...RUNS[0]!,
+      cost: [{ model: "opus", inputTokens: 1_000_000, outputTokens: 100_000, cacheReadTokens: 0, cacheWriteTokens: 50_000 }],
+      amount: { totals: [{ currency: "USD", low: 6.4, high: 6.4 }], partial: false, prices: [price("input", 4), price("output", 20), price("cache write", 8, "kept 1h")], gaps: [] },
+    };
+    const [loaded, open, closed] = await render("views/runs/RunsView.tsx", "RunList", { runs: [priced], checks: CHECKS }, "#/runs", [{ openAmount: 0 }, { key: "Escape" }]);
+    expect(loaded!.amountPanel).toBeNull();
+    expect(open!.amountPanel).toEqual([
+      ["Model", "Token kind", "Amount", "Price per million tokens", "Valid from"],
+      ["opus", "input", "USD 4.00", "USD 4.00", "22 Dec 2026"],
+      ["opus", "output", "USD 2.00", "USD 20.00", "22 Dec 2026"],
+      ["opus", "cache write, kept 1h", "USD 0.40", "USD 8.00", "22 Dec 2026"],
+    ]);
+    expect(closed!.amountPanel).toBeNull();
   });
 
   describe("in a browser", () => {
@@ -279,22 +521,25 @@ describe("the Runs & Gates page", () => {
       const loaded = step("loaded");
       expect(cell(loaded, "Kind")).toEqual(["Check", "Agent run", "Agent run", "Agent run"]);
       expect(cell(loaded, "Outcome").map((o) => o!.replace("runningrunning", "running"))).toEqual(["failed1 of 2 failed", "running", "stoppedmax turns", "finished"]);
-      expect(Object.keys(loaded.menus)).toEqual(["kind", "role", "outcome", "model", "host"]);
+      expect(Object.keys(loaded.menus)).toEqual(["kind", "role", "outcome", "ended_as", "host"]);
+      expect(loaded.modelMenu!.text).toBe("Model: All models");
       expect(loaded.selects).toBe(0);
       expect(loaded.sortWords).toBe(false);
       expect(loaded.headers.every((h) => h.button)).toBe(true);
       expect(loaded.headers.find((h) => h.text === "Started")!.ariaSort).toBe("descending");
     });
 
-    test("a check run's Model and Tokens show nothing, and an agent run missing them keeps its dash", () => {
+    test("a check run's Model and Tokens show nothing, and an agent run missing them says so", () => {
       expect(visibleCell(step("loaded"), "Model")).toEqual(["", "gpt", "—", "opus"]);
-      expect(visibleCell(step("loaded"), "Tokens")).toEqual(["", "—", "—", "15"]);
+      expect(visibleCell(step("loaded"), "Tokens")).toEqual(["", "not measured", "not measured", "15"]);
+      expect(visibleCell(step("loaded"), "Amount")).toEqual(["", "not priced", "not priced", "not priced"]);
     });
 
-    test("a screen reader is told a check run's blank Model and Tokens do not apply", () => {
+    test("a screen reader is told a check run's blank Model, Tokens and Amount do not apply", () => {
       const NOT_APPLICABLE = "not applicable to a check run";
       expect(cell(step("loaded"), "Model")).toEqual([NOT_APPLICABLE, "gpt", "—", "opus"]);
-      expect(cell(step("loaded"), "Tokens")).toEqual([NOT_APPLICABLE, "—", "—", "15"]);
+      expect(cell(step("loaded"), "Tokens")).toEqual([NOT_APPLICABLE, "not measured", "not measured", "15"]);
+      expect(cell(step("loaded"), "Amount")[0]).toBe(NOT_APPLICABLE);
     });
 
     test("the feature branch shows, is searched and sorts the same for a check run as for an agent run", async () => {

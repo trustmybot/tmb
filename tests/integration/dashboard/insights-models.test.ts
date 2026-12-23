@@ -1,0 +1,135 @@
+// The Models tab over `tmb dashboard`: GET /api/insights/models follows the period and every filter,
+// keeps roles, hosts and main sessions apart, and compares with a baseline only when asked; and the
+// tab draws the shares, the spreads, the averages and, in Compare Periods, each model's change.
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { type InsightModels } from "../../../src/dashboard/record/index.ts";
+import { type Actor, openProjectStore } from "../../../src/engine/index.ts";
+import { REPO_ROOT } from "../../lib/paths.ts";
+import { gitRepo } from "../../lib/project.ts";
+import type { RenderedStep, RenderStep } from "./render-page.ts";
+import { type RunningDashboard, spawnDashboard } from "./server.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
+const OPUS = "claude-opus-5-5";
+const HOUR_MS = 3_600_000;
+const DAY_HOURS = 24;
+const hoursAgo = (hours: number) => new Date(Date.now() - hours * HOUR_MS).toISOString();
+/** Period 1 as the 90 days that hold the older runs too, Period 2 the default 30. */
+const BASELINE = "p1_days=90";
+
+let scratch: string;
+let dashboard: RunningDashboard;
+
+beforeAll(async () => {
+  scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-dashboard-models-")));
+  gitRepo(scratch, { "README.md": "models\n" });
+  const opened = openProjectStore(scratch, { create: true });
+  if (!opened.ok) throw opened.error;
+  const store = opened.store;
+  try {
+    const task = () => store.appendTask(PLANNER, { issueId: store.createIssue(PLANNER, { title: "Charts" }), title: "Task", state: "in_progress", kind: "code" });
+    const run = (host: string, role: string, { model, ...of }: { model?: string; effort?: string; taskId?: string }, hours: number, output: number | null) => {
+      const actor = { kind: "agent", role, host } as Actor;
+      const id = store.appendRun(actor, { role, startedAt: hoursAgo(hours), ...of });
+      const cost = output === null ? null : [{ model: model ?? "unnamed", inputTokens: 1, outputTokens: output, cacheReadTokens: 100, cacheWriteTokens: 0 }];
+      store.endRun(actor, id, { endedAt: hoursAgo(hours - 1), outcome: "finished", ...(model === undefined ? {} : { model }), cost, usage: { usageSource: "transcript", toolCalls: 1 } });
+    };
+    const shared = task();
+    for (let i = 0; i < 20; i++) run("claude-code", "worker", { model: OPUS, effort: "high", taskId: i < 2 ? shared : task() }, 30 + i, 1000 * (i + 1));
+    run("claude-code", "worker", { model: "claude-haiku-5-5", effort: "low", taskId: task() }, 30, 70);
+    run("claude-code", "worker", { model: "claude-haiku-5-5", effort: "low", taskId: task() }, 31, null);
+    run("codex", "reviewer", { model: "gpt-6", taskId: shared }, 32, 300);
+    run("claude-code", "worker", {}, 33, 40);
+    for (let i = 0; i < 40; i++) run("claude-code", "worker", { model: OPUS, taskId: task() }, 40 * DAY_HOURS + i, 2000);
+    store.backdated(hoursAgo(30), () => store.openSession({ host: "claude-code", hostSessionId: "planner", role: "planner" }));
+    store.backdated(hoursAgo(29), () => store.endSession("claude-code", "planner", [{ model: OPUS, inputTokens: 1, outputTokens: 90_000, cacheReadTokens: 0, cacheWriteTokens: 0 }]));
+  } finally {
+    store.close();
+  }
+  dashboard = await spawnDashboard(scratch);
+}, 60_000);
+
+afterAll(() => {
+  dashboard?.process.kill("SIGTERM");
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+async function read(query = ""): Promise<InsightModels> {
+  const res = await fetch(new URL(`api/insights/models${query}`, dashboard.url));
+  expect(res.status).toBe(200);
+  return (await res.json()) as InsightModels;
+}
+
+const countsOf = (mix: InsightModels) => mix.models.map(({ role, host, name, runs }) => [role, host, name, runs]);
+
+describe("the read", () => {
+  test("each role and host apart, with tokens and time per run and per task, and the main session in none of them", async () => {
+    const mix = await read();
+    expect(countsOf(mix)).toEqual([["reviewer", "codex", "gpt-6", 1], ["worker", "claude-code", OPUS, 20], ["worker", "claude-code", "claude-haiku-5-5", 2], ["worker", "claude-code", null, 1]]);
+    expect(mix.models[1]).toMatchObject({
+      vendor: "Anthropic",
+      family: "Claude Opus",
+      few: false,
+      tasks: 19,
+      perRun: { outputTokens: { count: 20, median: 10_000, mean: 10_500, q1: 5000, q3: 15_000, p10: 2000, p90: 18_000, values: null }, durationMs: { median: HOUR_MS } },
+      perTask: { outputTokens: { count: 19, p90: null } },
+    });
+    expect(mix.models[2]).toMatchObject({ few: true, perRun: { outputTokens: { count: 1, notMeasured: 1, values: [70], q1: null } } });
+    expect(mix).toMatchObject({ runs: 24, notMeasured: 1, sessions: [{ role: "planner", name: OPUS, sessions: 1, outputTokens: { median: 90_000 } }], sessionsMeasured: 1, baseline: null });
+    expect(mix.shares.find(({ role }) => role === "worker")!.vendors.map(({ name, runs }) => [name, runs])).toEqual([["Anthropic", 22], ["unknown", 1]]);
+  });
+
+  test("the period and the role, model and effort filters each narrow it, the slots staying", async () => {
+    const whole = await read();
+    expect((await read("?days=90")).runs).toBe(64);
+    expect(countsOf(await read("?role=reviewer"))).toEqual([["reviewer", "codex", "gpt-6", 1]]);
+    expect((await read(`?model=${OPUS}`)).runs).toBe(20);
+    expect((await read("?model=~none")).models).toMatchObject([{ name: null, runs: 1 }]);
+    const low = await read("?effort=low");
+    expect(countsOf(low)).toEqual([["worker", "claude-code", "claude-haiku-5-5", 2]]);
+    expect(low).toMatchObject({ sessions: [] });
+    expect(low.sessionsLeftOut).toContain("effort");
+    expect(low.models[0]!.slot).toBe(whole.models[2]!.slot);
+    expect((await fetch(new URL("api/insights/models?days=5", dashboard.url))).status).toBe(400);
+  });
+
+  test("a baseline gives each model's change under the same filters with its intervals, and too few in either period no change", async () => {
+    const { baseline } = await read(`?${BASELINE}`);
+    const changeOf = (name: string) => baseline!.changes.find((held) => held.name === name)!;
+    expect(changeOf(OPUS)).toMatchObject({ before: { value: 2000, basis: 60, interval: { low: 2000 } }, after: { value: 10_000, basis: 20, interval: { high: expect.any(Number) } }, change: { kind: "change", amount: 400, word: "more" } });
+    expect(changeOf("gpt-6").change.kind).toBe("too_few");
+    expect((await read(`?${BASELINE}&role=reviewer`)).baseline!.changes.map(({ name }) => name)).toEqual(["gpt-6"]);
+  });
+});
+
+function render(steps: RenderStep[]): RenderedStep[] {
+  const result = spawnSync(process.execPath, [`--config=${path.join(REPO_ROOT, "bunfig.toml")}`, path.join(import.meta.dir, "render-page.ts"), dashboard.url, JSON.stringify(steps), "[]"], { cwd: REPO_ROOT, encoding: "utf8", timeout: 60_000 });
+  if (result.status !== 0) throw new Error(`the page did not render: ${result.stderr}`);
+  return JSON.parse(result.stdout) as RenderedStep[];
+}
+
+test("the tab: shares with a bar list, spreads with points for few runs, and averages; the address picks the vendor; the change only in Compare Periods", () => {
+  const CHOSEN = '[aria-label="Share of runs by"] [aria-checked="true"]';
+  const SECTIONS = '[data-insights-card="model-tokens"] [data-model-section]';
+  const CHANGE = '[data-insights-card="model-changes"]';
+  const [family, compared] = render([
+    { hash: "#/insights/models", texts: ["Average and median by model", "worker: 23 runs", "Main sessions, apart from every run"], selectors: [CHOSEN, SECTIONS, CHANGE] },
+    { hash: `#/insights/models?compare=1&${BASELINE}&share_by=vendor`, texts: ["Change in tokens per run by model", "400% more", "no clear difference", "worker: 23 runs"], selectors: [CHOSEN, CHANGE] },
+  ]);
+  expect(family!.found[CHOSEN]).toEqual(["Family"]);
+  expect(family!.found[SECTIONS]).toHaveLength(2);
+  expect(family!.found[CHANGE] ?? []).toEqual([]);
+  const labels = family!.labels.join("\n");
+  for (const words of ["Claude Opus: 20 of 23 runs, 87%", `${OPUS}: median 10,000, average 10,500, middle half 5,000 to 15,000, 10th to 90th percentile 2,000 to 18,000, on 20 runs`, "gpt-6: few runs, each a point: 300, on 1 run"]) expect(labels).toContain(words);
+  expect(compared!.found[CHOSEN]).toEqual(["Vendor"]);
+  expect(compared!.labels.join("\n")).toContain("Anthropic: 22 of 23 runs");
+  expect(compared!.found[CHANGE]).toHaveLength(1);
+  expect(compared!.reads.some((url) => url.includes("/api/insights/models?") && url.includes(BASELINE))).toBe(true);
+});

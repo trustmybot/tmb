@@ -28,6 +28,7 @@ import {
 } from '../../shared/index.ts';
 import { Label, ProgressBar } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
+import { RemoteIssue, remoteNumber } from './remote.tsx';
 
 // The engine's ISSUE_STATUSES, in its order: the dashboard's web code may not import the engine (a test keeps the two equal).
 export const ISSUE_STATUS_ORDER = ['draft', 'backlog', 'todo', 'in_progress', 'in_review', 'done', 'not_planned', 'duplicate'] as const;
@@ -68,7 +69,7 @@ const chips = (values: string[]) =>
   values.length === 0 ? (
     muted(null)
   ) : (
-    <span className="flex max-w-40 items-center gap-1" title={values.join(', ')}>
+    <span className="flex max-w-32 items-center gap-1" title={values.join(', ')}>
       <span className="min-w-0 truncate">
         <Label>{values[0]}</Label>
       </span>
@@ -115,14 +116,30 @@ const COLUMNS: Column[] = [
         <a href={hrefFor('issue', r['id'])} className={`${ENTITY_LINK} block min-w-0 truncate font-semibold text-fg`} title={String(r['title'] ?? '')} onClick={(e) => e.stopPropagation()}>
           {String(r['title'] ?? '')}
         </a>
+        <span className="shrink-0 text-xs text-fg-muted tabular-nums empty:hidden @min-[40rem]:hidden" data-remote-beside-title="">
+          <RemoteIssue row={r} />
+        </span>
         <SubIssues issue={r} />
       </span>
     ),
   },
+  {
+    key: 'remote_url',
+    header: 'Remote',
+    title: "The issue's number on its remote, such as GitHub; empty for an issue kept only in this record",
+    sortValue: remoteNumber,
+    emptyLast: true,
+    hideBelow: 'sm',
+    cell: (r) => (
+      <span className="text-fg-muted tabular-nums">
+        <RemoteIssue row={r} />
+      </span>
+    ),
+  },
   { key: 'milestone', header: 'Milestone', cell: (r) => narrow(String(r['milestone'] ?? '')), hideBelow: 'xl' },
-  { key: 'type', header: 'Type', cell: (r) => muted(r['type']), hideBelow: '2xl' },
+  { key: 'type', header: 'Type', cell: (r) => muted(r['type']), hideBelow: 'laptop' },
   { key: 'labels', header: 'Labels', sortValue: (r) => listValues('labels')(r).join(', ') || undefined, cell: (r) => chips(listValues('labels')(r)), hideBelow: 'lg' },
-  { key: 'assignees', header: 'Assignees', sortValue: (r) => listValues('assignees')(r).join(', ') || undefined, cell: (r) => narrow(listValues('assignees')(r).join(', ')), hideBelow: 'lg' },
+  { key: 'assignees', header: 'Assignees', sortValue: (r) => listValues('assignees')(r).join(', ') || undefined, cell: (r) => narrow(listValues('assignees')(r).join(', ')), hideBelow: 'monitor' },
   {
     key: 'task_count',
     header: 'Tasks',
@@ -135,8 +152,8 @@ const COLUMNS: Column[] = [
       </span>
     ),
   },
-  { key: 'opened_at', header: 'Opened', cell: time('opened_at') },
-  { key: 'updated_at', header: 'Updated', cell: time('updated_at'), hideBelow: '2xl' },
+  { key: 'opened_at', header: 'Opened', cell: time('opened_at'), hideBelow: 'laptop' },
+  { key: 'updated_at', header: 'Updated', cell: time('updated_at'), hideBelow: '3xl' },
 ];
 
 const matches = (issue: Row, needle: string) =>
@@ -168,6 +185,7 @@ export function IssueList({ rows, pins, action }: { rows: Row[]; pins?: TablePin
         sort={query.sort}
         onSort={query.setSort}
         pins={pins}
+        compact
         onRowClick={(r) => (window.location.hash = hrefFor('issue', r['id']))}
         empty={<FilteredEmpty list={query} noun={`${tab} issues`} />}
       />

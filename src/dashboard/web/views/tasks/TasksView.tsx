@@ -1,7 +1,8 @@
-import { GitBranchIcon, IssueOpenedIcon, PackageIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
+import { CloudIcon, GitBranchIcon, IssueOpenedIcon, PackageIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
 import { useMemo } from 'react';
-import type { Row } from '../../api/index.ts';
+import type { Row, TaskAmountTotal } from '../../api/index.ts';
 import {
+  amountColumn,
   applyFilters,
   Badge,
   type Column,
@@ -9,13 +10,20 @@ import {
   ENTITY_LINK,
   FilterBar,
   FilteredEmpty,
+  hasRuns,
   hrefFor,
   type ListField,
+  listValues,
   Loading,
   matchesSearch,
   statusLook,
   statusText,
+  SharedAmountLine,
+  SharedTokensLine,
   type TableSort,
+  TaskAmountOrNone,
+  TaskTokens,
+  TokenFigure,
   taskState,
   textValues,
   time,
@@ -50,6 +58,9 @@ const namesBy = (rows: readonly Row[], idKey: string, nameKey: string) => {
 
 const agentRuns = (task: Row) => (typeof task['agent_runs'] === 'number' ? task['agent_runs'] : null);
 
+/** How a task is tied to a failed remote check, by the engine's read; a candidate is never named the cause. */
+const REMOTE_CHECK_NAME: Readonly<Record<string, string>> = { may_come_from: 'a failed check may come from it', fixes: 'fixes a failed check' };
+
 /**
  * The Tasks page's filters. Feature branch and issue keep the ids the address has always held under
  * `feature` and `issue`, so a link from a feature branch or an issue still shows its tasks.
@@ -60,6 +71,7 @@ export function taskFilters(rows: readonly Row[]): ListField[] {
     { key: 'kind', label: 'Kind', icon: PackageIcon, values: textValues('kind'), name: capitalized },
     { key: 'feature', label: 'Feature branch', icon: GitBranchIcon, values: textValues('feature_id'), name: namesBy(rows, 'feature_id', 'feature_name'), noneLabel: 'No feature branch' },
     { key: 'issue', label: 'Issue', icon: IssueOpenedIcon, values: textValues('issue_id'), name: namesBy(rows, 'issue_id', 'issue_title') },
+    { key: 'remote_check', label: 'Remote check', icon: CloudIcon, values: listValues('remote_checks'), name: (v) => REMOTE_CHECK_NAME[v] ?? v, order: Object.keys(REMOTE_CHECK_NAME) },
     { kind: 'number', key: 'agent_runs', label: 'Agent runs', icon: PlayIcon, number: agentRuns },
   ];
 }
@@ -82,6 +94,8 @@ function StateCell({ task }: { task: Row }) {
   );
 }
 
+const SHOWN_APART = 'The branch reviews that covered the task are shown apart, on a second line whose tooltip says how many tasks share them, and are never added in.';
+
 export const TASK_COLUMNS: Column[] = [
   { key: 'state', header: 'State', sortValue: stateRank, cell: (r) => <StateCell task={r} /> },
   {
@@ -95,23 +109,23 @@ export const TASK_COLUMNS: Column[] = [
       </a>
     ),
   },
-  { key: 'kind', header: 'Kind', cell: (r) => muted(r['kind'] ? capitalized(String(r['kind'])) : null), hideBelow: '2xl' },
+  { key: 'kind', header: 'Kind', cell: (r) => muted(r['kind'] ? capitalized(String(r['kind'])) : null), hideBelow: '3xl' },
   {
     key: 'issue_title',
     header: 'Issue',
-    hideBelow: 'lg',
+    hideBelow: '2xl',
     cell: (r) => (r['issue_id'] ? narrowLink(hrefFor('issue', r['issue_id']), String(r['issue_title'] ?? r['issue_id'])) : muted(null)),
   },
   {
     key: 'feature_name',
     header: 'Feature branch',
-    hideBelow: 'xl',
+    hideBelow: 'monitor',
     cell: (r) => (r['feature_id'] ? narrowLink(hrefFor('feature', r['feature_id']), String(r['feature_name'] ?? r['feature_id']), true) : muted(null)),
   },
   {
     key: 'branch',
     header: 'Branch',
-    hideBelow: '2xl',
+    hideBelow: '3xl',
     cell: (r) => (r['branch'] ? <span className="block max-w-48 truncate font-mono text-xs text-fg-muted" title={String(r['branch'])}>{String(r['branch'])}</span> : muted(null)),
   },
   {
@@ -121,6 +135,29 @@ export const TASK_COLUMNS: Column[] = [
     cell: (r) => (r['last_check'] ? <Badge value={r['last_check']} /> : muted(null)),
   },
   { key: 'agent_runs', header: 'Agent runs', title: 'Agent runs of every role, check runs not counted' },
+  {
+    key: 'tokens',
+    header: 'Tokens',
+    title: `Tokens of every kind, summed over the task's own agent runs and the reviews of the task itself. ${SHOWN_APART}`,
+    hideBelow: 'md',
+    sortValue: (r) => (hasRuns(r['tokens']) ? r['tokens'].total : null),
+    cell: (r) => (
+      <span className="flex flex-col">
+        {hasRuns(r['tokens']) ? <TaskTokens tokens={r['tokens']} /> : <TokenFigure total={null} />}
+        <SharedTokensLine task={r} />
+      </span>
+    ),
+  },
+  amountColumn({
+    title: `What the tokens of the same runs as under Tokens cost at the vendors' list prices, per currency: the task's own agent runs and the reviews of the task itself. ${SHOWN_APART}`,
+    hideBelow: 'md',
+    cell: (r) => (
+      <span className="flex flex-col items-end">
+        <TaskAmountOrNone amount={r['amount'] as TaskAmountTotal | null | undefined} />
+        <SharedAmountLine task={r} />
+      </span>
+    ),
+  }),
   { key: 'updated_at', header: 'Updated', cell: time('updated_at') },
 ];
 
@@ -145,6 +182,7 @@ export function TaskList({ rows, pins }: { rows: Row[]; pins?: TablePins }) {
         rows={shown}
         columns={TASK_COLUMNS}
         filter={false}
+        compact
         sort={query.sort}
         onSort={query.setSort}
         pins={pins}

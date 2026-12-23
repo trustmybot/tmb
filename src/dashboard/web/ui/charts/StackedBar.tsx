@@ -2,33 +2,22 @@
 import { scaleLinear } from '@visx/scale';
 import { useId } from 'react';
 import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, SeriesName, SeriesPatterns, Swatch, useGrowOnce, useTip } from './parts.tsx';
-import { defaultFormat, foldSeries, type Series, seriesLooks, sharePercent, svgId } from './series.ts';
+import { defaultFormat, foldValues, type SeriesValue, seriesLooks, sharePercent, svgId } from './series.ts';
 
 const HEIGHT = 18;
 const SEGMENT_GAP = 2;
 
-export interface StackedSegment {
-  series: Series;
-  value: number;
-}
+export type StackedSegment = SeriesValue;
 
 export interface StackedBarProps {
   label: string;
-  /** Past the legend's limit, the rest are drawn as one "other" segment. */
+  /** Past the series a chart names, the rest are drawn as one "other" segment. */
   segments: readonly StackedSegment[];
   format?: (value: number) => string;
 }
 
-function foldSegments(given: readonly StackedSegment[]): StackedSegment[] {
-  const { series, drawnKey } = foldSeries(given.map((s) => s.series));
-  if (series.length === given.length) return [...given];
-  const values = new Map<string, number>();
-  for (const s of given) values.set(drawnKey(s.series.key), (values.get(drawnKey(s.series.key)) ?? 0) + s.value);
-  return series.map((s) => ({ series: s, value: values.get(s.key) ?? 0 }));
-}
-
 function Plot({ label, segments: givenSegments, format = defaultFormat, width }: StackedBarProps & { width: number }) {
-  const segments = foldSegments(givenSegments);
+  const segments = foldValues(givenSegments);
   const prefix = svgId(useId());
   const grow = useGrowOnce();
   const { tip, show, hide } = useTip();
@@ -41,7 +30,7 @@ function Plot({ label, segments: givenSegments, format = defaultFormat, width }:
   return (
     <div className="space-y-2">
       <div className="relative">
-        <ChartSvg label={label} width={width} height={HEIGHT}>
+        <ChartSvg label={label} width={width} height={HEIGHT} focusable={drawn.length > 0}>
           <SeriesPatterns prefix={prefix} looks={looks} />
           {drawn.map(({ s, i }, d) => {
             const left = x(start);

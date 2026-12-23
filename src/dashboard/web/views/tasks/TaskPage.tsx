@@ -1,7 +1,8 @@
 import { GitBranchIcon, IssueOpenedIcon } from '@primer/octicons-react';
-import type { TaskDetail } from '../../api/index.ts';
-import { Badge, hrefFor } from '../../shared/index.ts';
+import type { TaskAmountTotal, TaskDetail } from '../../api/index.ts';
+import { Badge, BranchReviewTotals, hasRuns, hrefFor, TaskAmount, TaskTokens } from '../../shared/index.ts';
 import { TaskSidebar } from './TaskSidebar.tsx';
+import { FixesRemoteChecks } from './RemoteChecks.tsx';
 import { SpecSection } from './sections.tsx';
 import { TimelineSection } from './TimelineSection.tsx';
 
@@ -24,7 +25,15 @@ export function TaskPage({ detail }: { detail: TaskDetail }) {
             <IssueOpenedIcon size={16} aria-hidden="true" />
             <span className="break-words">{String(task['issue_title'] ?? issueId)}</span>
           </a>
+          {hasRuns(task['tokens']) ? (
+            <span className="inline-flex items-baseline gap-1.5" data-task-tokens>
+              <TaskTokens tokens={task['tokens']} named />
+            </span>
+          ) : null}
+          {task['amount'] ? <TaskAmount amount={task['amount'] as TaskAmountTotal} /> : null}
         </div>
+        <BranchReviewTotals task={task} />
+        <FixesRemoteChecks checks={detail.fixes} />
         <p className="text-sm text-fg-muted">Tasks are written by the planner. To change this one, ask the planner.</p>
       </div>
       <div className="grid gap-6 md:grid-cols-[minmax(0,1fr)_256px]">

@@ -1,5 +1,6 @@
 import { flushSync } from 'react-dom';
 import { COLOR_MODE, type ColorMode, isNight } from './colorMode.ts';
+import { chooseTheme } from './project.ts';
 
 export const REVEAL_MS = 800;
 const REVEAL_EASING = 'cubic-bezier(0.65, 0, 0.35, 1)';
@@ -11,16 +12,23 @@ type ViewTransitionDocument = Document & {
 const prefersReducedMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 let revealing = false;
+let waiting: (() => void) | null = null;
 
 /**
- * Switches the colour mode with a circle that grows from `origin` over the page, through the View
+ * Chooses the colour mode with a circle that grows from `origin` over the page, through the View
  * Transitions API; a plain switch where that API is missing, under reduced motion, or when day or
- * night would not change.
+ * night would not change. The page is painted live under the circle, so a mode that changed while it
+ * grows would flash the whole screen: a choice made then waits for the end, and only the newest is kept.
  */
 export function revealColorMode(mode: ColorMode, origin: { x: number; y: number }) {
-  const apply = () => COLOR_MODE.set(mode);
+  if (revealing) {
+    waiting = () => revealColorMode(mode, origin);
+    return;
+  }
+  if (mode === COLOR_MODE.parse(document.documentElement.dataset['colorMode'])) return;
+  const apply = () => chooseTheme('color_mode', mode);
   const doc = document as ViewTransitionDocument;
-  if (revealing || typeof doc.startViewTransition !== 'function' || prefersReducedMotion() || isNight(mode) === isNight()) return apply();
+  if (typeof doc.startViewTransition !== 'function' || prefersReducedMotion() || isNight(mode) === isNight()) return apply();
 
   const root = document.documentElement;
   const { x, y } = origin;
@@ -37,5 +45,8 @@ export function revealColorMode(mode: ColorMode, origin: { x: number; y: number 
     revealing = false;
     delete root.dataset['tmbReveal'];
     root.style.removeProperty('--tmb-reveal-from');
+    const next = waiting;
+    waiting = null;
+    next?.();
   });
 }

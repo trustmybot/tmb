@@ -8,7 +8,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
 export type NewIssueAction = { click: string } | { menu: string; pick: string } | { type: string; text: string } | { tick: string } | { wait: string };
-export type NewIssueView = { hash: string; text: string; alerts: string[]; selects: number; saveDisabled: boolean | null; values: Record<string, string>; menus: Record<string, string[]>; sections: Record<string, string> };
+export type NewIssueView = { hash: string; text: string; alerts: string[]; selects: number; saveDisabled: boolean | null; values: Record<string, string>; menus: Record<string, string[]>; sections: Record<string, string>; links: Record<string, string> };
 
 type El = {
   textContent: string | null;
@@ -85,6 +85,7 @@ async function main(): Promise<void> {
       values: Object.fromEntries(fields().map((el) => [captionOf(el), el.value])),
       menus: Object.fromEntries(all("[data-choice-menu]").map((el) => [el.getAttribute("data-choice-menu"), names(el)])),
       sections: Object.fromEntries(all("[data-sidebar-section]").map((el) => [el.getAttribute("data-sidebar-section"), text(el)])),
+      links: Object.fromEntries(all("main a").map((el) => [text(el), el.getAttribute("href") ?? ""])),
     });
   }
   process.stdout.write(JSON.stringify(views));

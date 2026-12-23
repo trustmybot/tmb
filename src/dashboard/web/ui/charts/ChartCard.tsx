@@ -4,6 +4,7 @@ import { DownloadIcon, GraphIcon, KebabHorizontalIcon, TableIcon } from '@primer
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Box, BoxHeader } from '../Box.tsx';
 import { buttonClass } from '../Button.tsx';
+import { MoreCues, useOverflow } from '../MoreCue.tsx';
 import { type ChartTable, csvFileName, downloadCsv } from './csv.ts';
 import { Legend, type LegendEntry } from './parts.tsx';
 
@@ -52,33 +53,38 @@ function CardMenu({ title, view, onToggle, onDownload }: { title: string; view: 
 }
 
 export function ChartTableView({ caption, table, captionRef }: { caption: string; table: ChartTable; captionRef?: React.Ref<HTMLTableCaptionElement> }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const overflow = useOverflow(scroller);
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm tabular-nums">
-        <caption ref={captionRef} tabIndex={-1} className="pb-2 text-left text-xs text-fg-muted focus-visible:outline-2 focus-visible:outline-(--tmb-teal)">
-          {caption}
-        </caption>
-        <thead>
-          <tr className="border-b border-(--tmb-line-strong) text-left text-fg-muted">
-            {table.columns.map((c) => (
-              <th key={c} scope="col" className="px-2 py-1.5 font-semibold">
-                {c}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {table.rows.map((row, i) => (
-            <tr key={i} className="border-b border-(--tmb-line) last:border-b-0">
-              {row.map((cell, j) => (
-                <td key={j} className="whitespace-nowrap px-2 py-1.5 text-fg">
-                  {String(cell)}
-                </td>
+    <div className="relative">
+      <div ref={scroller} className="overflow-x-auto">
+        <table className="w-full text-sm tabular-nums">
+          <caption ref={captionRef} tabIndex={-1} className="pb-2 text-left text-xs text-fg-muted focus-visible:outline-2 focus-visible:outline-(--tmb-teal)">
+            {caption}
+          </caption>
+          <thead>
+            <tr className="border-b border-(--tmb-line-strong) text-left text-fg-muted">
+              {table.columns.map((c) => (
+                <th key={c} scope="col" className="px-2 py-1.5 font-semibold">
+                  {c}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {table.rows.map((row, i) => (
+              <tr key={i} className="border-b border-(--tmb-line) last:border-b-0">
+                {row.map((cell, j) => (
+                  <td key={j} className="whitespace-nowrap px-2 py-1.5 text-fg">
+                    {String(cell)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <MoreCues overflow={overflow} />
     </div>
   );
 }
@@ -89,8 +95,8 @@ export interface ChartCardProps {
   /** The rows the chart draws, for the table view and the CSV. */
   table: ChartTable;
   legend?: readonly LegendEntry[];
-  /** Names every legend entry, however many. */
-  everySeries?: boolean;
+  /** What picks what the card draws, above the chart and its table alike. */
+  controls?: ReactNode;
   /** One line under the chart, such as how many rows were not measured. */
   note?: ReactNode;
   /** What stands under the chart and its table alike, such as the rows listed apart from both. */
@@ -99,7 +105,7 @@ export interface ChartCardProps {
   children: ReactNode;
 }
 
-export function ChartCard({ title, subtitle, table, legend = [], everySeries, note, footer, initialView = 'chart', children }: ChartCardProps) {
+export function ChartCard({ title, subtitle, table, legend = [], controls, note, footer, initialView = 'chart', children }: ChartCardProps) {
   const [view, setView] = useState<ChartView>(initialView);
   const captionRef = useRef<HTMLTableCaptionElement>(null);
   const chosen = useRef(false);
@@ -120,8 +126,9 @@ export function ChartCard({ title, subtitle, table, legend = [], everySeries, no
         <CardMenu title={title} view={view} onToggle={toggle} onDownload={() => downloadCsv(table, csvFileName(title))} />
       </BoxHeader>
       <div className="space-y-3 px-4 py-3">
+        {controls}
         {view === 'table' ? <ChartTableView caption={`${title}: ${subtitle}`} table={table} captionRef={captionRef} /> : children}
-        <Legend entries={legend} everySeries={everySeries} />
+        <Legend entries={legend} />
         {footer}
         {note && <p className="text-xs text-fg-muted">{note}</p>}
       </div>

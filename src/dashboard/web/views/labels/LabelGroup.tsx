@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useRef } from 'react';
 import type { ProjectLabels } from '../../api/index.ts';
 import { FIELD } from '../../shared/index.ts';
 import { Box, BoxHeader, BoxRow, Button, Flash, Label } from '../../ui/index.ts';
-import { AREA_GROUP, type Draft, type Entry, isRedescribed, isRenamed, nameOf, openIssues, takesGraphAreas } from './draft.ts';
+import { AREA_GROUP, type Draft, type Entry, isRedescribed, isRenamed, nameOf, openIssues, prefixOf, takesGraphAreas } from './draft.ts';
 
 export interface RowActions {
   change: (id: string, change: { value?: string; description?: string }) => void;
@@ -14,10 +14,12 @@ export interface RowActions {
   add: (group: string) => void;
 }
 
-interface Props {
+interface RowsProps {
   group: string;
   draft: Draft;
-  data: ProjectLabels;
+  openIssuesBy: Record<string, number>;
+  /** What an entry is called, such as theme label. */
+  noun: string;
   /** The entries shown as fields. */
   open: readonly string[];
   refusal: { message: string; entry: string | null } | null;
@@ -25,8 +27,24 @@ interface Props {
   actions: RowActions;
 }
 
-export function LabelGroup({ group, draft, data, open, refusal, busy, actions }: Props) {
-  const entries = draft.entries.filter((entry) => entry.group === group);
+const entriesOf = (draft: Draft, group: string) => draft.entries.filter((entry) => entry.group === group);
+
+/** The rows of one group of the draft, each as text with its buttons, or as fields while it is edited. */
+export function EntryRows({ group, draft, openIssuesBy, noun, open, refusal, busy, actions }: RowsProps) {
+  return entriesOf(draft, group).map((entry) => (
+    <BoxRow key={entry.id} data-label-row={entry.id} className="space-y-2">
+      {open.includes(entry.id) ? (
+        <EntryFields entry={entry} noun={noun} busy={busy} actions={actions} />
+      ) : (
+        <EntryRow entry={entry} issues={openIssuesBy[entry.was?.name ?? nameOf(entry)] ?? 0} busy={busy} actions={actions} />
+      )}
+      {refusal?.entry === entry.id && <EntryRefusal message={refusal.message} />}
+    </BoxRow>
+  ));
+}
+
+export function LabelGroup({ data, ...rows }: Omit<RowsProps, 'openIssuesBy' | 'noun'> & { data: ProjectLabels }) {
+  const { group, draft, busy, actions } = rows;
   const areas = group === AREA_GROUP && takesGraphAreas(draft) ? data.graph_areas : [];
   const limit = draft.read.groups[group]?.at_most;
   return (
@@ -40,16 +58,7 @@ export function LabelGroup({ group, draft, data, open, refusal, busy, actions }:
           Add a label
         </Button>
       </BoxHeader>
-      {entries.map((entry) => (
-        <BoxRow key={entry.id} data-label-row={entry.id} className="space-y-2">
-          {open.includes(entry.id) ? (
-            <EntryFields entry={entry} busy={busy} actions={actions} />
-          ) : (
-            <EntryRow entry={entry} issues={data.open_issues[entry.was?.name ?? nameOf(entry)] ?? 0} busy={busy} actions={actions} />
-          )}
-          {refusal?.entry === entry.id && <EntryRefusal message={refusal.message} />}
-        </BoxRow>
-      ))}
+      <EntryRows {...rows} openIssuesBy={data.open_issues} noun={`${group} label`} />
       {areas.length > 0 && (
         <BoxRow>
           <p className="max-w-prose text-sm text-fg-muted">The labels below are the code graph's areas, so they are not edited here. An area label you add takes the place of all of them.</p>
@@ -66,7 +75,7 @@ export function LabelGroup({ group, draft, data, open, refusal, busy, actions }:
           />
         </BoxRow>
       ))}
-      {entries.length === 0 && areas.length === 0 && (
+      {entriesOf(draft, group).length === 0 && areas.length === 0 && (
         <BoxRow>
           <p className="text-sm text-fg-muted">No labels in this group.</p>
         </BoxRow>
@@ -75,21 +84,25 @@ export function LabelGroup({ group, draft, data, open, refusal, busy, actions }:
   );
 }
 
+/** Names with their descriptions and counts, and no button. */
+export function ReadOnlyRows({ entries, openIssuesBy }: { entries: Record<string, string>; openIssuesBy: Record<string, number> }) {
+  return Object.entries(entries).map(([name, description]) => (
+    <BoxRow key={name} data-label-row={name}>
+      <LabelText name={name} description={description} count={openIssues(openIssuesBy[name] ?? 0)} />
+    </BoxRow>
+  ));
+}
+
 /** The project's own labels that are in no group: shown, and kept by a save as they are, but not edited here. */
 export function UngroupedLabels({ labels, openIssuesBy }: { labels: Record<string, string>; openIssuesBy: ProjectLabels['open_issues'] }) {
-  const entries = Object.entries(labels);
-  if (entries.length === 0) return null;
+  if (Object.keys(labels).length === 0) return null;
   return (
     <Box data-label-ungrouped="">
       <BoxHeader>
         <h3 className="text-base font-semibold text-fg">Labels with no group</h3>
         <p className="text-xs text-fg-muted">The project's own labels. An issue carries any number of these; they are not edited here.</p>
       </BoxHeader>
-      {entries.map(([name, description]) => (
-        <BoxRow key={name} data-label-row={name}>
-          <LabelText name={name} description={description} count={openIssues(openIssuesBy[name] ?? 0)} />
-        </BoxRow>
-      ))}
+      <ReadOnlyRows entries={labels} openIssuesBy={openIssuesBy} />
     </Box>
   );
 }
@@ -104,11 +117,7 @@ export function FollowedList({ data }: { data: ProjectLabels }) {
           <BoxHeader>
             <h3 className="text-base font-semibold text-fg">{group}</h3>
           </BoxHeader>
-          {Object.entries(labels).map(([name, description]) => (
-            <BoxRow key={name} data-label-row={name}>
-              <LabelText name={name} description={description} count={openIssues(data.open_issues[name] ?? 0)} />
-            </BoxRow>
-          ))}
+          <ReadOnlyRows entries={labels} openIssuesBy={data.open_issues} />
         </Box>
       ))}
       <UngroupedLabels labels={other} openIssuesBy={data.open_issues} />
@@ -175,8 +184,9 @@ function EntryRow({ entry, issues, busy, actions }: { entry: Entry; issues: numb
   );
 }
 
-function EntryFields({ entry, busy, actions }: { entry: Entry; busy: boolean; actions: RowActions }) {
-  const which = entry.was?.name ?? `the new ${entry.group} label`;
+function EntryFields({ entry, noun, busy, actions }: { entry: Entry; noun: string; busy: boolean; actions: RowActions }) {
+  const which = entry.was?.name ?? `the new ${noun}`;
+  const prefix = prefixOf(entry.group);
   return (
     <form
       aria-label={`Edit ${which}`}
@@ -190,8 +200,8 @@ function EntryFields({ entry, busy, actions }: { entry: Entry; busy: boolean; ac
         <label className="block space-y-1">
           <span className="block text-sm font-semibold text-fg">Name</span>
           <span className="flex items-center gap-1">
-            <span className="shrink-0 text-sm text-fg-muted">{entry.group}/</span>
-            <input className={FIELD} aria-label={`Name of ${which}, after ${entry.group}/`} autoFocus disabled={busy} value={entry.value} onChange={(e) => actions.change(entry.id, { value: e.target.value })} />
+            {prefix !== '' && <span className="shrink-0 text-sm text-fg-muted">{prefix}</span>}
+            <input className={FIELD} aria-label={`Name of ${which}${prefix === '' ? '' : `, after ${prefix}`}`} autoFocus disabled={busy} value={entry.value} onChange={(e) => actions.change(entry.id, { value: e.target.value })} />
           </span>
         </label>
         <label className="block space-y-1">

@@ -3,7 +3,10 @@
 // which the caller passes in from the dashboard's one status map.
 import type { ComponentType } from 'react';
 
-export const SERIES_PATTERNS = ['solid', 'hatch', 'dots', 'outline', 'crosshatch', 'vertical', 'horizontal', 'dense-dots'] as const;
+export const SERIES_PATTERNS = [
+  'solid', 'hatch', 'dots', 'outline', 'crosshatch', 'vertical', 'horizontal', 'dense-dots',
+  'back-hatch', 'grid', 'rings', 'squares', 'dashes', 'zigzag', 'triangles', 'plus', 'checks', 'bricks', 'diamonds', 'crosses', 'waves', 'dotted-lines', 'corners', 'chevrons',
+] as const;
 export type SeriesPattern = (typeof SERIES_PATTERNS)[number];
 
 export const CHART_TONES = ['ok', 'run', 'bad', 'warn', 'neutral'] as const;
@@ -15,6 +18,8 @@ export const OTHER_KEY = 'other';
 const OTHER_LABEL = 'other';
 
 export const MAX_LEGEND_ENTRIES = 8;
+/** How many series a chart names before the rest fold into "other", which takes the legend's last entry. */
+export const MAX_NAMED_SERIES = MAX_LEGEND_ENTRIES - 1;
 export const TOOLTIP_OFFSET = 8;
 export const BAR_GROW_MS = 520;
 export const BAR_STAGGER_MS = 18;
@@ -23,56 +28,64 @@ export const CHIP_RADIUS = 7;
 
 export type StatusIcon = ComponentType<{ size?: number; className?: string }>;
 
-export interface OrdinarySeries {
+interface NamedSeries {
+  key: string;
+  /** The series' own place among every name of its kind, whichever of them a chart shows: its look follows it, so a filter never changes it. */
+  slot: number;
+  other?: false;
+}
+
+export interface OrdinarySeries extends NamedSeries {
+  label: string;
+  kind?: 'ordinary';
+}
+
+/** The catch-all series, drawn in the neutral grey with the one pattern no slot takes. */
+export interface OtherSeries {
   key: string;
   label: string;
   kind?: 'ordinary';
-  /** The catch-all series, such as "other", drawn in the neutral grey. */
-  other?: boolean;
+  other: true;
 }
 
-export interface StatusSeries {
-  key: string;
+export interface StatusSeries extends NamedSeries {
   kind: 'status';
   tone: ChartTone;
   icon: StatusIcon;
   word: string;
 }
 
-export type Series = OrdinarySeries | StatusSeries;
+export type Series = OrdinarySeries | OtherSeries | StatusSeries;
+
+/** The one series of a chart that has no other to be told from. */
+export type LoneSeries = Pick<OrdinarySeries, 'key' | 'label'>;
 
 export interface SeriesLook {
   key: string;
   label: string;
   pattern: SeriesPattern;
-  /** How many times its usual size the pattern is drawn, over 1 only past the last pattern. */
-  scale: number;
   colour: string;
   tone?: ChartTone;
   icon?: StatusIcon;
 }
 
-/** The patterns that look different when drawn larger: a solid fill and an outline do not. */
-const SCALING_PATTERNS = SERIES_PATTERNS.filter((pattern) => pattern !== 'solid' && pattern !== 'outline');
+const OTHER_PATTERN: SeriesPattern = 'dense-dots';
+const SLOT_PATTERNS = SERIES_PATTERNS.filter((pattern) => pattern !== OTHER_PATTERN);
 
-/** The fill of the series at `index`: each pattern once, then the scaling ones again at twice their size, three times, and so on, so no two series share a fill. */
-function seriesFill(index: number): Pick<SeriesLook, 'pattern' | 'scale'> {
-  if (index < SERIES_PATTERNS.length) return { pattern: SERIES_PATTERNS[index]!, scale: 1 };
-  const past = index - SERIES_PATTERNS.length;
-  return { pattern: SCALING_PATTERNS[past % SCALING_PATTERNS.length]!, scale: 2 + Math.floor(past / SCALING_PATTERNS.length) };
-}
-
-/** The look of the series at `index` in its chart: a fill no other series of the chart has, a status series too. */
-export function seriesLook(series: Series, index: number): SeriesLook {
-  const fill = seriesFill(index);
-  if (series.kind === 'status') {
-    return { key: series.key, label: series.word, ...fill, colour: `var(--tone-${series.tone})`, tone: series.tone, icon: series.icon };
-  }
-  const colour = series.other ? OTHER_COLOUR : ORDINARY_COLOURS[index % ORDINARY_COLOURS.length]!;
-  return { key: series.key, label: series.label, ...fill, colour };
+/**
+ * The look of a series, from its slot alone, never its rank or the series beside it. Slots a whole
+ * turn of the patterns apart share one; `foldSeries` keeps two such series out of one chart.
+ */
+export function seriesLook(series: Series): SeriesLook {
+  if (series.other) return { key: series.key, label: series.label, pattern: OTHER_PATTERN, colour: OTHER_COLOUR };
+  const pattern = SLOT_PATTERNS[series.slot % SLOT_PATTERNS.length]!;
+  if (series.kind === 'status') return { key: series.key, label: series.word, pattern, colour: `var(--tone-${series.tone})`, tone: series.tone, icon: series.icon };
+  return { key: series.key, label: series.label, pattern, colour: ORDINARY_COLOURS[series.slot % ORDINARY_COLOURS.length]! };
 }
 
 export const seriesLooks = (series: readonly Series[]) => series.map(seriesLook);
+
+export const loneLook = (series: LoneSeries) => seriesLook({ ...series, slot: 0 });
 
 export interface FoldedSeries {
   series: Series[];
@@ -80,12 +93,36 @@ export interface FoldedSeries {
   drawnKey: (key: string) => string;
 }
 
-/** The series a chart draws: past MAX_LEGEND_ENTRIES, the first ones keep their place and the rest fold into one "other" series. */
-export function foldSeries(series: readonly Series[]): FoldedSeries {
-  if (series.length <= MAX_LEGEND_ENTRIES) return { series: [...series], drawnKey: (key) => key };
-  const kept = series.filter((s) => s.key !== OTHER_KEY).slice(0, MAX_LEGEND_ENTRIES - 1);
+/**
+ * The series a chart draws, no two with one pattern: the first `most` keep their place, and
+ * the rest, with any whose pattern an earlier one has, fold into one "other" series.
+ */
+export function foldSeries(series: readonly Series[], most: number = MAX_NAMED_SERIES): FoldedSeries {
+  const named = series.filter((s) => s.key !== OTHER_KEY);
+  const drawn = new Set<SeriesPattern>();
+  const kept = named
+    .filter((s) => {
+      const { pattern } = seriesLook(s);
+      return !drawn.has(pattern) && drawn.add(pattern);
+    })
+    .slice(0, most);
+  if (kept.length === named.length) return { series: [...series], drawnKey: (key) => key };
   const keptKeys = new Set(kept.map((s) => s.key));
   return { series: [...kept, { key: OTHER_KEY, label: OTHER_LABEL, other: true }], drawnKey: (key) => (keptKeys.has(key) ? key : OTHER_KEY) };
+}
+
+export interface SeriesValue {
+  series: Series;
+  value: number;
+}
+
+/** The parts of a whole a chart draws, those of the folded series summed as one. */
+export function foldValues(given: readonly SeriesValue[], most?: number): SeriesValue[] {
+  const { series, drawnKey } = foldSeries(given.map((s) => s.series), most);
+  if (series.length === given.length) return [...given];
+  const values = new Map<string, number>();
+  for (const s of given) values.set(drawnKey(s.series.key), (values.get(drawnKey(s.series.key)) ?? 0) + s.value);
+  return series.map((s) => ({ series: s, value: values.get(s.key) ?? 0 }));
 }
 
 /** An id safe inside `url(#…)`, from React's useId. */

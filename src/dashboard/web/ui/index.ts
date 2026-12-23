@@ -9,41 +9,66 @@ export { CodeBlock } from './CodeBlock.tsx';
 export { CounterLabel } from './CounterLabel.tsx';
 export { COUNT_UP_MS, countAt, CountUp } from './CountUp.tsx';
 export { Elapsed, elapsedParts, elapsedSeconds, elapsedText, elapsedWords } from './Elapsed.tsx';
+export { addDays, addMonths, dayWords, daysIn, type DaySpan, firstOfMonth, lastOfMonth, monthOf, spanWords, weekStart } from './days.ts';
 export { DescriptionList } from './DescriptionList.tsx';
 export { Disclosure } from './Disclosure.tsx';
 export { ExpandingSearch, searchButtonName } from './ExpandingSearch.tsx';
 export { Flash } from './Flash.tsx';
+export { DOCK_EDGE_STRIP_PX, DOCK_LEAVE_DELAY_MS, DOCK_SLIDE_MS, HidingDock } from './HidingDock.tsx';
 export { Label, LABEL_COLORS, type LabelVariant } from './Label.tsx';
 export { Markdown } from './Markdown.tsx';
+export { MoreCues, useOverflow } from './MoreCue.tsx';
 export { type NavTab, PageDock, PageNav, PageTabBar, type TabHref } from './PageNav.tsx';
 export { ProgressBar } from './ProgressBar.tsx';
+export { RangeCalendar, type RangeCalendarProps } from './RangeCalendar.tsx';
+export { type FixedRange, type PickedPeriod } from './rangePicking.ts';
 export { RelativeTime } from './RelativeTime.tsx';
 export { ALL_REPOS, RepoMenu } from './RepoMenu.tsx';
 export { currentSection, scrollProgress, scrolls, SECTION_RAIL_SHOWN, SectionRail, useSectionAnchors } from './SectionRail.tsx';
+export { ChoiceGroup, ChoicesGroup, type MenuSetting, SettingsMenu, useThemeMenuOpen } from './SettingsMenu.tsx';
+export { SideDock, SideNav, SideTabRow } from './SideNav.tsx';
 export { SlidingNumber } from './SlidingNumber.tsx';
-export { DEFAULT_SPOT_TONE, SPOT_HOST, SPOT_ROW, SPOT_TONE, Spotlight, spotTarget, STATUS_TONE } from './Spotlight.tsx';
+export { DEFAULT_SPOT_TONE, SPOT_HOST, SPOT_ROW, SPOT_TONE, Spotlight, spotItem, spotTone, STATUS_TONE } from './Spotlight.tsx';
 export { TextShimmerWave } from './TextShimmerWave.tsx';
-export { BACKGROUND_CHOICES, COLOR_MODE_CHOICES, FONT_CHOICES, ThemeMenu, type ThemeSetting, useThemeMenuOpen } from './ThemeMenu.tsx';
-export { BarList, type BarListItem, type BarListProps } from './charts/BarList.tsx';
+export { BACKGROUND_CHOICES, COLOR_MODE_CHOICES, DOCKS_CHOICES, FONT_CHOICES, ThemeMenu, type ThemeSetting } from './ThemeMenu.tsx';
+export { TmbMark } from './TmbMark.tsx';
+export { BarList, changeWords, type BarListItem, type BarListProps } from './charts/BarList.tsx';
+export { BoxPlot, type BoxPlotProps, type BoxPlotRow, logTicks } from './charts/BoxPlot.tsx';
+export { CalendarStrip, type CalendarStripProps, type StripDay } from './charts/CalendarStrip.tsx';
 export { ChartCard, type ChartCardProps, ChartTableView, type ChartView } from './charts/ChartCard.tsx';
 export { ColumnChart, type ColumnCategory, type ColumnChartProps } from './charts/ColumnChart.tsx';
+export { type ColumnPanel, ColumnPanels } from './charts/ColumnPanels.tsx';
 export { type Cell, type ChartTable, csvCell, csvFileName, downloadCsv, toCsv } from './charts/csv.ts';
+export { Donut, type DonutProps, type DonutSlice, MAX_SLICES } from './charts/Donut.tsx';
+export { Heatmap, type HeatmapAxisItem, type HeatmapCell, type HeatmapProps } from './charts/Heatmap.tsx';
 export { Histogram, type HistogramBucket, type HistogramProps, placeMarkers } from './charts/Histogram.tsx';
+export { KpiTile, type KpiTileProps } from './charts/KpiTile.tsx';
 export { Legend, type LegendEntry } from './charts/parts.tsx';
+export { LineChart, type LineChartProps, type LinePoint, shortNames } from './charts/LineChart.tsx';
 export { RateTile, type RateTileProps, rateWords } from './charts/RateTile.tsx';
 export {
   BAR_GROW_MS,
   BAR_STAGGER_MS,
   CHART_TONES,
   type ChartTone,
+  foldSeries,
+  foldValues,
+  type LoneSeries,
   MAX_LEGEND_ENTRIES,
+  MAX_NAMED_SERIES,
   type OrdinarySeries,
+  type OtherSeries,
   type Series,
   SERIES_PATTERNS,
   type SeriesPattern,
+  type SeriesValue,
   seriesLook,
   type StatusIcon,
   type StatusSeries,
   TOOLTIP_OFFSET,
 } from './charts/series.ts';
+export { type ScatterGroup, ScatterPlot, type ScatterPlotProps, type ScatterPoint } from './charts/ScatterPlot.tsx';
+export { Sparkline, type SparklineProps, type SparkPoint } from './charts/Sparkline.tsx';
+export { squarify } from './charts/squarify.ts';
 export { StackedBar, type StackedBarProps, type StackedSegment } from './charts/StackedBar.tsx';
+export { tileLines, Treemap, type TreemapProps, type TreemapTile } from './charts/Treemap.tsx';

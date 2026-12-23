@@ -31,6 +31,27 @@
   --tmb-column: max(1680px, 80vw);
   --tmb-gutter: clamp(12px, 2.5vw, 48px);
   --tmb-ctl-h: 2.25rem;
+  --tmb-setting-panel-min: 14rem;
+  --tmb-setting-panel-max: 24rem;
+  --tmb-calendar-cell: 2.25rem;
+  --tmb-calendar-gap: 1.5rem;
+  --tmb-calendar-months: calc(14 * var(--tmb-calendar-cell) + var(--tmb-calendar-gap));
+  --tmb-calendar-panel: calc(var(--tmb-calendar-months) + 2.75rem);
+  --tmb-calendar-space: 0.75rem;
+  --tmb-calendar-space-small: 0.375rem;
+  --tmb-calendar-text: 0.8125rem;
+  --tmb-calendar-text-small: 0.75rem;
+  --tmb-calendar-day-inset: 1px;
+  --tmb-calendar-line: 1.5px;
+  --tmb-calendar-underline: 2px;
+  --tmb-calendar-chip: 0.9375rem;
+  --tmb-calendar-chip-offset: -0.1875rem;
+  --tmb-calendar-chip-text: 0.6875rem;
+  --tmb-calendar-swatch: 1.375rem;
+  --tmb-roll-width: 12.25rem;
+  --tmb-roll-height: 9.4rem;
+  --tmb-roll-item: 1.875rem;
+  --tmb-roll-year: 4.25rem;
   --tmb-rail-edge: 0.375rem;
   --tmb-rail-top: 5rem;
   --tmb-rail-bottom: var(--tmb-dock-clearance);
@@ -43,6 +64,14 @@
   --tmb-rail-gap: 0.25rem;
   --tmb-rail-label-gap: 0.5rem;
   --tmb-rail-scroll-offset: 1rem;
+  --tmb-page-dock-edge: max(14px, env(safe-area-inset-bottom, 0px));
+  --tmb-side-dock-edge: max(14px, env(safe-area-inset-left, 0px));
+  --tmb-side-dock-width: 5.5rem;
+  --tmb-side-dock-tile-h: 4.75rem;
+  --tmb-side-dock-icon: 1.5rem;
+  --tmb-side-dock-label: 0.8125rem;
+  --tmb-side-dock-room: calc(var(--tmb-side-dock-edge) + var(--tmb-side-dock-width) + 1rem);
+  --tmb-side-dock-top: 5rem;
   --tmb-table-head-text: 0.875rem;
   --tmb-table-head-h: 2.625rem;
   --tmb-table-sort-icon: 1.15em;
@@ -95,17 +124,45 @@
   --tmb-chart-series-2: light-dark(rgb(13 148 136 / 0.48), rgb(45 212 191 / 0.48));
   --tmb-chart-series-3: light-dark(rgb(13 148 136 / 0.3), rgb(45 212 191 / 0.3));
   --tmb-chart-other: light-dark(rgb(110 119 129 / 0.55), rgb(139 148 158 / 0.55));
+  --tmb-chart-heat-1: light-dark(rgb(13 148 136 / 0.1), rgb(45 212 191 / 0.08));
+  --tmb-chart-heat-2: light-dark(rgb(13 148 136 / 0.22), rgb(45 212 191 / 0.17));
+  --tmb-chart-heat-3: light-dark(rgb(13 148 136 / 0.34), rgb(45 212 191 / 0.26));
+  --tmb-chart-heat-4: light-dark(rgb(13 148 136 / 0.47), rgb(45 212 191 / 0.35));
+  --tmb-chart-heat-5: light-dark(rgb(13 148 136 / 0.6), rgb(45 212 191 / 0.45));
   --tmb-chart-wash: 0.16;
   --tmb-chart-grid: light-dark(rgb(12 60 54 / 0.1), rgb(255 255 255 / 0.08));
   --tmb-chart-axis: light-dark(rgb(12 60 54 / 0.32), rgb(255 255 255 / 0.26));
   --tmb-chart-label: light-dark(#4d6166, #94a3b3);
   --tmb-chart-marker: light-dark(#1f2328, #e6edf3);
 
+  /* The range calendar's periods: teal, amber, violet, pink, blue, grey, none the red of a failure. White reads
+     on each at 4.5:1 or more, so an end day's numeral does; the period's number, not the hue, tells two apart. */
+  --tmb-period-1: light-dark(#0f766e, #0d7d74);
+  --tmb-period-2: light-dark(#a85a00, #b06000);
+  --tmb-period-3: light-dark(#5a2ea6, #7f56e0);
+  --tmb-period-4: light-dark(#b8327f, #c43d8c);
+  --tmb-period-5: light-dark(#2a63c8, #2f6fd6);
+  --tmb-period-6: light-dark(#3d444d, #69727d);
+  --tmb-period-numeral: #ffffff;
+  --tmb-period-between: 0.24;
+  --tmb-period-faded: 0.1;
+  --tmb-period-faded-text: color-mix(in srgb, var(--fgColor-default) 40%, var(--fgColor-muted));
+  --tmb-period-fade: 160ms;
+  --tmb-calendar-glass: rgb(from var(--tmb-popover) r g b / 90%);
+  --tmb-calendar-blur: 18px;
+  --tmb-roll-band: rgb(from var(--tmb-teal) r g b / 16%);
+  --tmb-roll-band-line: rgb(from var(--tmb-teal) r g b / 55%);
+
   --tmb-font: "JetBrains Mono Variable", var(--fontStack-monospace);
   --tmb-backdrop-fill: var(--tmb-wash), var(--tmb-bg);
   --tmb-rain-opacity: 0.2;
   --tmb-aurora-opacity: 0.85;
   --tmb-stars-opacity: 0.8;
+  --tmb-painting-scrim: 63%;
+  --tmb-painting-veil: rgb(from var(--tmb-bg) r g b / var(--tmb-painting-scrim));
+  --tmb-aurora-card-fill: 72%;
+  --tmb-aurora-veil: rgb(from var(--tmb-bg) r g b / var(--tmb-aurora-card-fill));
+  --tmb-card-veil: transparent;
   --tmb-scrim: rgb(from var(--tmb-bg) r g b / 62%);
   --tmb-scrim-blur: 6px;
 }
@@ -191,26 +248,56 @@
   --tmb-graph-viewport: calc(100dvh - var(--tmb-dock-clearance) - 1rem);
 }
 
-/* Night: the dark mode, or auto on a system that prefers dark. The sky backgrounds paint their own night sky. */
+/* Night: the dark mode, or auto on a system that prefers dark. The sky backgrounds paint their own night sky,
+   and a card over them dims it once more, over the painting by the same scrim, so its muted text stays readable. */
 [data-color-mode="dark"] {
   --tmb-chart-wash: 0.24;
   --tmb-rain-opacity: 0.3;
   --tmb-aurora-opacity: 0.55;
-  --tmb-stars-opacity: 0.9;
 }
 [data-color-mode="dark"]:is([data-background="aurora"], [data-background="stars"]) {
   --tmb-backdrop-fill: var(--tmb-bg);
+}
+[data-color-mode="dark"][data-background="aurora"] {
+  --tmb-card-veil: var(--tmb-aurora-veil);
+}
+[data-color-mode="dark"][data-background="stars"] {
+  --tmb-card-veil: var(--tmb-painting-veil);
 }
 @media (prefers-color-scheme: dark) {
   [data-color-mode="auto"] {
     --tmb-chart-wash: 0.24;
     --tmb-rain-opacity: 0.3;
     --tmb-aurora-opacity: 0.55;
-    --tmb-stars-opacity: 0.9;
   }
   [data-color-mode="auto"]:is([data-background="aurora"], [data-background="stars"]) {
     --tmb-backdrop-fill: var(--tmb-bg);
   }
+  [data-color-mode="auto"][data-background="aurora"] {
+    --tmb-card-veil: var(--tmb-aurora-veil);
+  }
+  [data-color-mode="auto"][data-background="stars"] {
+    --tmb-card-veil: var(--tmb-painting-veil);
+  }
+}
+
+/* The digital rain moves in steps, and a repaint between two steps covers only part of the window. A backdrop
+   filter at that part's edge blurs in the surface's own text from the last frame, so the surface flashes.
+   Over the rain nothing filters its backdrop: a denser fill quiets the glyphs instead. */
+:root[data-background="rain"] {
+  --tmb-rain-card-fill: 90%;
+  --tmb-rain-card-tint: 3%;
+  --tmb-rain-chrome-fill: 97%;
+  --tmb-rain-scrim-fill: 86%;
+  --tmb-card-veil: rgb(from color-mix(in srgb, var(--tmb-teal) var(--tmb-rain-card-tint), var(--tmb-bg)) r g b / var(--tmb-rain-card-fill));
+  --tmb-chrome: rgb(from light-dark(#f7fbfa, #0c1217) r g b / var(--tmb-rain-chrome-fill));
+  --tmb-scrim: rgb(from var(--tmb-bg) r g b / var(--tmb-rain-scrim-fill));
+}
+:root[data-background="rain"] *,
+:root[data-background="rain"] *::before,
+:root[data-background="rain"] *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
 ::view-transition-old(root),
@@ -290,7 +377,10 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
   .tmb-rain,
   .tmb-sky,
-  .tmb-sky canvas {
+  .tmb-sky canvas,
+  .tmb-painting,
+  .tmb-painting::after,
+  .tmb-painting img {
     position: absolute;
     inset: 0;
     width: 100%;
@@ -304,6 +394,13 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
   .tmb-sky[data-scene="stars"] {
     opacity: var(--tmb-stars-opacity);
+  }
+  .tmb-painting img {
+    object-fit: cover;
+  }
+  .tmb-painting::after {
+    content: "";
+    background: var(--tmb-painting-veil);
   }
 
   .tmb-column {
@@ -328,10 +425,22 @@ html[data-tmb-reveal]::view-transition-new(root) {
 
   .tmb-card {
     border-radius: var(--radius-card);
-    background: var(--tmb-surface);
+    background: linear-gradient(var(--tmb-surface), var(--tmb-surface)), var(--tmb-card-veil);
     -webkit-backdrop-filter: blur(14px) saturate(160%);
     backdrop-filter: blur(14px) saturate(160%);
     box-shadow: inset 0 0 0 1px var(--tmb-line), var(--tmb-hl), var(--tmb-shadow);
+  }
+
+  :root[data-background="rain"] .tmb-card .tmb-card {
+    --tmb-card-veil: transparent;
+  }
+
+  /* A Markdown table inside a card shows that card's glass: a second wash and blur would lighten
+     the night sky behind it until its muted header is hard to read. */
+  .tmb-card .tmb-markdown-table {
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 
   .tmb-lang-bar {
@@ -472,7 +581,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-nav {
     position: fixed;
     inset-inline: 0;
-    bottom: max(14px, env(safe-area-inset-bottom));
+    bottom: var(--tmb-page-dock-edge);
     z-index: 40;
     display: flex;
     justify-content: center;
@@ -518,6 +627,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
   .tmb-dock-item[aria-current="page"] {
     color: var(--fgColor-default);
+    font-weight: 700;
   }
   .tmb-selected,
   .tmb-dock-item[aria-current="page"] {
@@ -534,6 +644,108 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-dock-name {
     line-height: 1.2;
     white-space: nowrap;
+  }
+
+  /* Centred on the window, or as near to it as the header and the page dock allow. */
+  .tmb-side-nav {
+    position: fixed;
+    top: 0;
+    left: var(--tmb-side-dock-edge);
+    z-index: 4;
+    display: grid;
+    grid-template-rows: minmax(var(--tmb-side-dock-top), 1fr) minmax(0, auto) minmax(var(--tmb-dock-clearance), 1fr);
+    height: 100dvh;
+    pointer-events: none;
+  }
+  .tmb-side-dock {
+    position: relative;
+    grid-row: 2;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.25rem;
+    width: var(--tmb-side-dock-width);
+    padding: 0.25rem;
+    font-size: var(--tmb-side-dock-label);
+    max-height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding: 0.25rem;
+    scrollbar-width: none;
+    pointer-events: auto;
+  }
+  .tmb-side-dock .tmb-dock-item {
+    height: var(--tmb-side-dock-tile-h);
+    aspect-ratio: auto;
+  }
+  .tmb-side-dock .tmb-dock-item > svg {
+    width: var(--tmb-side-dock-icon);
+    height: auto;
+  }
+  .tmb-side-dock .tmb-dock-item:focus-visible {
+    outline: 2px solid var(--tmb-teal);
+    outline-offset: 1px;
+  }
+  .tmb-beside-side-dock:has(.tmb-side-dock) {
+    padding-left: max(0px, var(--tmb-side-dock-room) - var(--tmb-gutter) - max(0px, (100vw - var(--tmb-column)) / 2));
+  }
+  /* A side dock that hides lies over the page when it returns, so the page keeps no room for it. */
+  .tmb-beside-side-dock:has([data-dock-edge="left"]) {
+    padding-left: 0;
+  }
+
+  [data-dock-edge] > .tmb-dock {
+    transition: translate var(--tmb-dock-slide) cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  [data-dock-edge="bottom"][data-dock-away] > .tmb-dock {
+    translate: 0 calc(100% + 3rem);
+  }
+  [data-dock-edge="left"][data-dock-away] > .tmb-dock {
+    translate: calc(-100% - 3rem) 0;
+  }
+  .tmb-dock-handle {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    pointer-events: auto;
+    cursor: pointer;
+    transition: opacity var(--tmb-dock-slide);
+  }
+  .tmb-dock-handle > span {
+    border-radius: 999px;
+    background-color: rgb(from var(--fgColor-muted) r g b / 45%);
+  }
+  [data-dock-edge]:not([data-dock-away]) > .tmb-dock-handle:not(:focus-visible) {
+    opacity: 0;
+  }
+  .tmb-dock-handle:focus-visible {
+    outline: none;
+  }
+  .tmb-dock-handle:focus-visible > span {
+    outline: 2px solid var(--tmb-teal);
+    outline-offset: 1px;
+  }
+  [data-dock-edge="bottom"] > .tmb-dock-handle {
+    left: 50%;
+    bottom: calc(-1 * var(--tmb-page-dock-edge));
+    width: 7rem;
+    height: var(--tmb-page-dock-edge);
+    translate: -50% 0;
+  }
+  [data-dock-edge="bottom"] > .tmb-dock-handle > span {
+    width: 6rem;
+    height: 6px;
+  }
+  [data-dock-edge="left"] > .tmb-dock-handle {
+    grid-area: 2 / 1 / 3 / 2;
+    align-self: center;
+    left: calc(-1 * var(--tmb-side-dock-edge));
+    width: var(--tmb-side-dock-edge);
+    height: 7rem;
+  }
+  [data-dock-edge="left"] > .tmb-dock-handle > span {
+    width: 6px;
+    height: 6rem;
   }
 
   .tmb-tabbar {
@@ -595,9 +807,48 @@ html[data-tmb-reveal]::view-transition-new(root) {
     color: var(--fgColor-default);
     border-color: var(--tmb-line-strong);
   }
-  .tmb-theme-button > span {
+  .tmb-theme-button[aria-disabled="true"] {
+    border-color: var(--tmb-line);
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+  .tmb-theme-mark {
+    display: grid;
+    place-items: center;
+  }
+  .tmb-theme-mark > span {
     grid-area: 1 / 1;
     display: grid;
+  }
+  .tmb-theme-button[data-summary] {
+    display: inline-flex;
+    align-items: center;
+    width: auto;
+    min-width: 0;
+    max-width: 100%;
+    height: auto;
+    min-height: var(--tmb-ctl-h);
+    flex: 0 1 auto;
+    padding-right: 0.75rem;
+    color: var(--fgColor-default);
+    font-size: 0.8125rem;
+    text-align: left;
+  }
+  .tmb-theme-button[data-summary] .tmb-theme-mark {
+    flex: none;
+    width: calc(var(--tmb-ctl-h) - 2px);
+    color: var(--fgColor-muted);
+  }
+  .tmb-theme-summary {
+    min-width: 0;
+    padding-block: 0.25rem;
+    line-height: 1.3;
+  }
+  .tmb-theme-summary[data-one-line] {
+    max-width: 24rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .tmb-theme-button:focus-visible,
   .tmb-theme-panel :focus-visible {
@@ -638,6 +889,11 @@ html[data-tmb-reveal]::view-transition-new(root) {
       var(--tmb-scrim-hole-left, -1px) var(--tmb-scrim-hole-top, -1px)
     );
   }
+  /* The round hole suits a square button; a wide one keeps the clip's rectangle alone. */
+  .tmb-theme-scrim[data-summary] {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
   .tmb-theme-scrim[data-open] {
     pointer-events: auto;
   }
@@ -650,6 +906,56 @@ html[data-tmb-reveal]::view-transition-new(root) {
     opacity: 0;
     pointer-events: none;
   }
+
+  .tmb-guide-panel {
+    --tmb-guide-max-h: min(46rem, 80dvh);
+    --tmb-guide-indent: 1.5rem;
+    --tmb-guide-row-h: 2rem;
+    --tmb-guide-step-gap: 0.375rem;
+    max-height: var(--tmb-guide-max-h);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .tmb-guide-name {
+    font-weight: 600;
+    color: var(--fgColor-default);
+  }
+  .tmb-guide-name button {
+    display: flex;
+    width: 100%;
+    min-height: var(--tmb-guide-row-h);
+    align-items: center;
+    gap: calc(var(--tmb-guide-indent) - 1rem);
+    border-radius: var(--radius-inner);
+    text-align: left;
+    cursor: pointer;
+  }
+  .tmb-guide-name button:hover {
+    background: var(--tmb-surface-hover);
+  }
+  .tmb-guide-name button:focus-visible {
+    outline: 2px solid var(--tmb-teal);
+    outline-offset: -2px;
+  }
+  .tmb-guide-name svg {
+    flex-shrink: 0;
+    color: var(--fgColor-muted);
+    transition: transform 0.12s;
+  }
+  .tmb-guide-name button[aria-expanded="true"] svg {
+    transform: rotate(90deg);
+  }
+  .tmb-guide-steps {
+    display: grid;
+    gap: var(--tmb-guide-step-gap);
+    padding: 0.25rem 0 0.5rem var(--tmb-guide-indent);
+    list-style: decimal;
+    color: var(--fgColor-default);
+  }
+  .tmb-guide-steps strong {
+    font-weight: 600;
+  }
+
   .tmb-theme-panel:not([inert]) .tmb-theme-row {
     pointer-events: auto;
   }
@@ -666,16 +972,47 @@ html[data-tmb-reveal]::view-transition-new(root) {
     z-index: 1;
     background: var(--tmb-popover);
   }
-  .tmb-theme-face {
+  /* The lead above the panel gives way before the panel's list does, so a panel near the window's
+     bottom edge first moves up and only then scrolls. */
+  .tmb-theme-stretch {
     position: absolute;
-    top: 0;
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.4rem 0.75rem;
+    flex-direction: column;
     width: max-content;
-    min-height: var(--tmb-ctl-h);
-    padding: 0.25rem 0.75rem;
+    pointer-events: none;
+  }
+  .tmb-theme-stretch::before {
+    content: "";
+    flex: 0 9999 var(--tmb-setting-panel-lead);
+  }
+  .tmb-theme-stretch[data-side="left"] {
+    right: 100%;
+  }
+  .tmb-theme-stretch[data-side="right"] {
+    left: 100%;
+  }
+  /* Takes the pointer across the gap between the tile and its panel, so the panel stays open on the way. */
+  .tmb-theme-reach {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 auto;
+    min-height: 0;
+    pointer-events: auto;
+  }
+  .tmb-theme-stretch[data-side="left"] .tmb-theme-reach {
+    padding-right: var(--tmb-setting-panel-gap);
+  }
+  .tmb-theme-stretch[data-side="right"] .tmb-theme-reach {
+    padding-left: var(--tmb-setting-panel-gap);
+  }
+  .tmb-theme-face {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    min-width: min(var(--tmb-setting-panel-min), var(--tmb-setting-panel-room));
+    max-width: min(var(--tmb-setting-panel-max), var(--tmb-setting-panel-room));
+    min-height: 0;
+    padding: 0.5rem;
     border: 1px solid var(--tmb-line-strong);
     border-radius: var(--radius-control);
     background: var(--tmb-popover);
@@ -683,43 +1020,106 @@ html[data-tmb-reveal]::view-transition-new(root) {
     color: var(--fgColor-default);
     font-size: 0.8125rem;
   }
-  .tmb-theme-face[data-side="left"] {
-    right: 0;
-    padding-right: calc(var(--tmb-ctl-h) + 0.6rem);
+  .tmb-theme-face > * {
+    flex: none;
   }
-  .tmb-theme-face[data-side="right"] {
+  .tmb-theme-face > button {
+    align-self: flex-start;
+  }
+  .tmb-theme-stretch[data-wide] {
+    --tmb-setting-panel-max: var(--tmb-calendar-panel);
+  }
+  .tmb-theme-stretch[data-wide] .tmb-theme-face {
+    width: min(var(--tmb-calendar-panel), var(--tmb-setting-panel-room));
+    gap: var(--tmb-calendar-space);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--tmb-calendar-space);
+    border-radius: var(--radius-card);
+    background: var(--tmb-calendar-glass);
+    -webkit-backdrop-filter: blur(var(--tmb-calendar-blur)) saturate(160%);
+    backdrop-filter: blur(var(--tmb-calendar-blur)) saturate(160%);
+  }
+  .tmb-theme-stretch[data-wide] .tmb-theme-label {
+    padding-inline: 0;
+  }
+  .tmb-theme-problem {
+    position: absolute;
+    width: max-content;
+    border-radius: var(--radius-control);
+    background: var(--tmb-popover);
+    box-shadow: var(--tmb-bar-shadow);
+    pointer-events: auto;
+  }
+  .tmb-theme-problem[data-side="left"] {
+    right: 0;
+  }
+  .tmb-theme-problem[data-side="right"] {
     left: 0;
-    padding-left: calc(var(--tmb-ctl-h) + 0.6rem);
   }
   .tmb-theme-label {
     display: flex;
     flex-direction: column;
+    padding: 0.1rem 0.5rem 0;
     font-weight: 600;
     line-height: 1.2;
-    white-space: nowrap;
   }
   .tmb-theme-label small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     font-size: 0.7rem;
     font-weight: 400;
     color: var(--fgColor-muted);
   }
-  .tmb-theme-choices {
+  .tmb-theme-face > .tmb-theme-choices {
     display: flex;
-    flex-wrap: wrap;
-    gap: 0.25rem;
+    flex: 0 1 auto;
+    flex-direction: column;
+    gap: 0.125rem;
+    min-height: calc(var(--tmb-ctl-h) - 0.5rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
   }
   .tmb-theme-choice {
-    display: inline-flex;
+    display: flex;
+    flex: none;
     align-items: center;
-    gap: 0.35rem;
+    gap: 0.4rem;
+    width: 100%;
     height: calc(var(--tmb-ctl-h) - 0.5rem);
-    padding: 0 0.6rem;
+    padding: 0 0.5rem;
     border: 1px solid transparent;
     border-radius: var(--radius-inner);
     color: var(--fgColor-muted);
+    text-align: left;
     white-space: nowrap;
     cursor: pointer;
     transition: color 0.2s, background-color 0.2s, border-color 0.2s;
+  }
+  .tmb-theme-choices .tmb-theme-choice:focus-visible {
+    outline-offset: -2px;
+  }
+  .tmb-theme-choice-check {
+    display: grid;
+    flex: none;
+    width: 14px;
+  }
+  .tmb-theme-choice-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tmb-theme-choice-count {
+    flex: none;
+    margin-left: auto;
+    padding-left: 0.75rem;
+    font-weight: 400;
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    color: var(--fgColor-muted);
   }
   .tmb-theme-choice:hover {
     color: var(--fgColor-default);
@@ -730,16 +1130,6 @@ html[data-tmb-reveal]::view-transition-new(root) {
     font-weight: 600;
     border-color: rgb(from var(--fgColor-default) r g b / 45%);
     background-color: rgb(from var(--fgColor-default) r g b / 8%);
-  }
-  @media (max-width: 560px) {
-    .tmb-theme-choice-text {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
   }
 
   .tmb-goo {
@@ -760,18 +1150,22 @@ html[data-tmb-reveal]::view-transition-new(root) {
     --tmb-spot-cell: 11px;
     --tmb-spot-gap: 3px;
     --tmb-spot-radius: 2px;
-    --tmb-spot-reach: 150px;
+    --tmb-spot-wave: 0.9s;
+    --tmb-spot-rise: 0.36s;
+    --tmb-spot-crest: 1;
+    --tmb-spot-highlight: 1;
+    --tmb-spot-lit: 0.3;
+    --tmb-spot-breath: 4s;
+    --tmb-spot-breath-depth: 0.3;
     --tmb-spot-fade: 0.45s;
     position: absolute;
+    top: 0;
+    left: 0;
+    height: 100%;
     z-index: -1;
     overflow: hidden;
     border-radius: inherit;
     pointer-events: none;
-    opacity: 0;
-    transition: opacity var(--tmb-spot-fade) ease-out;
-  }
-  .tmb-spot[data-lit] {
-    opacity: 1;
   }
   .tmb-spot[hidden] {
     display: none;
@@ -782,19 +1176,25 @@ html[data-tmb-reveal]::view-transition-new(root) {
     --tmb-spot-mid: light-dark(rgb(from var(--tone) r g b / 13%), rgb(from var(--tone) r g b / 11%));
     --tmb-spot-dark: light-dark(rgb(from var(--tone) r g b / 18%), rgb(from var(--tone) r g b / 15%));
     position: absolute;
-    inset: 0;
-    transition: clip-path var(--tmb-spot-fade) ease-out;
+    overflow: hidden;
+    border-radius: var(--tmb-spot-item-radius, 0);
   }
-  .tmb-spot-mosaic {
+  .tmb-spot-clip:not([data-lit]) {
+    opacity: 0;
+    animation: tmb-spot-out var(--tmb-spot-fade) ease-out;
+  }
+  .tmb-spot-breath {
     position: absolute;
-    top: 0;
-    left: 0;
-    animation: tmb-spot-in var(--tmb-spot-fade) ease-out;
+    inset: 0;
+    animation: tmb-spot-breathe var(--tmb-spot-breath) ease-in-out var(--tmb-spot-wave) infinite;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .tmb-spot {
-      display: none;
-    }
+  .tmb-spot-band {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: calc(var(--tmb-spot-lit) + (var(--tmb-spot-highlight) - var(--tmb-spot-lit)) * var(--tmb-spot-near));
+    animation: tmb-spot-wave var(--tmb-spot-rise) ease-in-out calc((var(--tmb-spot-wave) - var(--tmb-spot-rise)) * var(--tmb-spot-turn)) backwards;
   }
 
   .tmb-shimmer {
@@ -998,15 +1398,370 @@ html[data-tmb-reveal]::view-transition-new(root) {
     }
   }
 
+  .tmb-calendar [data-top="1"] {
+    --period: var(--tmb-period-1);
+  }
+  .tmb-calendar [data-top="2"] {
+    --period: var(--tmb-period-2);
+  }
+  .tmb-calendar [data-top="3"] {
+    --period: var(--tmb-period-3);
+  }
+  .tmb-calendar [data-top="4"] {
+    --period: var(--tmb-period-4);
+  }
+  .tmb-calendar [data-top="5"] {
+    --period: var(--tmb-period-5);
+  }
+  .tmb-calendar [data-top="6"] {
+    --period: var(--tmb-period-6);
+  }
+  .tmb-calendar [data-bottom="1"] {
+    --period-below: var(--tmb-period-1);
+  }
+  .tmb-calendar [data-bottom="2"] {
+    --period-below: var(--tmb-period-2);
+  }
+  .tmb-calendar [data-bottom="3"] {
+    --period-below: var(--tmb-period-3);
+  }
+  .tmb-calendar [data-bottom="4"] {
+    --period-below: var(--tmb-period-4);
+  }
+  .tmb-calendar [data-bottom="5"] {
+    --period-below: var(--tmb-period-5);
+  }
+  .tmb-calendar [data-bottom="6"] {
+    --period-below: var(--tmb-period-6);
+  }
+  .tmb-calendar {
+    display: flex;
+    flex-direction: column;
+    gap: var(--tmb-calendar-space);
+    color: var(--fgColor-default);
+    font-size: var(--tmb-calendar-text);
+  }
+  .tmb-calendar-fixed {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--tmb-calendar-space-small);
+  }
+  .tmb-calendar-months {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--tmb-calendar-space) var(--tmb-calendar-gap);
+  }
+  .tmb-calendar-month {
+    width: calc(7 * var(--tmb-calendar-cell));
+  }
+  .tmb-calendar-head {
+    display: grid;
+    grid-template-columns: var(--tmb-calendar-cell) 1fr var(--tmb-calendar-cell);
+    align-items: center;
+  }
+  .tmb-calendar-name {
+    position: relative;
+    display: flex;
+    grid-column: 2;
+    justify-content: center;
+  }
+  .tmb-calendar-month-button,
+  .tmb-calendar-step {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--tmb-calendar-space-small);
+    border: 1px solid transparent;
+    border-radius: var(--radius-inner);
+    color: var(--fgColor-default);
+    cursor: pointer;
+  }
+  .tmb-calendar-month-button {
+    height: var(--tmb-calendar-cell);
+    padding-inline: var(--tmb-calendar-space);
+    font-weight: 600;
+  }
+  .tmb-calendar-step {
+    width: var(--tmb-calendar-cell);
+    height: var(--tmb-calendar-cell);
+  }
+  .tmb-calendar-month-button:is(:hover, [aria-expanded="true"]),
+  .tmb-calendar-step:not([aria-disabled]):hover {
+    border-color: var(--tmb-line-strong);
+    background: var(--control-transparent-bgColor-hover);
+  }
+  .tmb-calendar-week {
+    display: grid;
+    grid-template-columns: repeat(7, var(--tmb-calendar-cell));
+  }
+  .tmb-calendar-weekday {
+    padding-block: var(--tmb-calendar-space-small);
+    color: var(--fgColor-muted);
+    font-size: var(--tmb-calendar-text-small);
+    text-align: center;
+  }
+
+  /* One day: its number, over a fill drawn by ::before in its period's colour, solid on an end day and light
+     between; a day two periods share is split, the first above. ::after is the preview's dashed outline. */
+  .tmb-day {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: var(--tmb-calendar-cell);
+    border-radius: var(--radius-inner);
+    color: var(--fgColor-default);
+    cursor: pointer;
+    transition: color var(--tmb-period-fade);
+  }
+  .tmb-day:hover {
+    background: var(--control-transparent-bgColor-active);
+  }
+  .tmb-day::before,
+  .tmb-day::after {
+    content: "";
+    position: absolute;
+    inset: var(--tmb-calendar-day-inset) 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+  .tmb-day::before {
+    background: linear-gradient(var(--period, transparent) 50%, var(--period-below, transparent) 50%);
+    opacity: 0;
+    transition: opacity var(--tmb-period-fade);
+  }
+  .tmb-day[data-part]::before {
+    opacity: 1;
+  }
+  .tmb-day[data-part="between"]::before {
+    border-radius: 0;
+    opacity: var(--tmb-period-between);
+  }
+  .tmb-day:is([data-part="start"], [data-preview="start"])::before,
+  .tmb-day[data-preview="start"]::after {
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
+  }
+  .tmb-day:is([data-part="end"], [data-preview="end"])::before,
+  .tmb-day[data-preview="end"]::after {
+    border-start-start-radius: 0;
+    border-end-start-radius: 0;
+  }
+  .tmb-day[data-faded]::before {
+    opacity: var(--tmb-period-faded);
+  }
+  .tmb-day[data-preview]::after {
+    border: var(--tmb-calendar-line) dashed var(--fgColor-muted);
+  }
+  .tmb-day[data-preview="start"]::after {
+    border-inline-end: 0;
+  }
+  .tmb-day[data-preview="end"]::after {
+    border-inline-start: 0;
+  }
+  .tmb-day[data-preview="between"]::after {
+    border-inline: 0;
+    border-radius: 0;
+  }
+  .tmb-day:is([data-part="start"], [data-part="end"], [data-part="single"]):not([data-faded]) {
+    color: var(--tmb-period-numeral);
+    font-weight: 700;
+  }
+  .tmb-day[data-faded] {
+    color: var(--tmb-period-faded-text);
+  }
+  .tmb-day[aria-current="date"] .tmb-day-number {
+    text-decoration: underline;
+    text-decoration-thickness: var(--tmb-calendar-underline);
+    text-underline-offset: var(--tmb-calendar-underline);
+  }
+  .tmb-day:disabled {
+    background: none;
+    color: var(--fgColor-muted);
+    text-decoration: line-through;
+    cursor: not-allowed;
+  }
+  .tmb-day-period {
+    position: absolute;
+    top: var(--tmb-calendar-chip-offset);
+    left: var(--tmb-calendar-chip-offset);
+    min-width: var(--tmb-calendar-chip);
+    height: var(--tmb-calendar-chip);
+    border: 1px solid var(--period);
+    border-radius: calc(var(--radius-chip) * 0.6);
+    background: var(--tmb-popover);
+    color: var(--fgColor-default);
+    font-size: var(--tmb-calendar-chip-text);
+    font-weight: 700;
+    line-height: calc(var(--tmb-calendar-chip) - 2px);
+    text-align: center;
+  }
+  .tmb-day-period:empty {
+    display: none;
+  }
+  .tmb-day[data-faded] .tmb-day-period {
+    border-color: var(--tmb-line-strong);
+    color: var(--fgColor-muted);
+  }
+
+  .tmb-calendar-periods {
+    display: flex;
+    flex-direction: column;
+    gap: var(--tmb-calendar-space-small);
+    border-top: 1px solid var(--tmb-line);
+    padding-top: var(--tmb-calendar-space);
+  }
+  .tmb-calendar-period {
+    display: flex;
+    align-items: center;
+    gap: var(--tmb-calendar-space);
+    border-radius: var(--radius-inner);
+    transition: color var(--tmb-period-fade);
+  }
+  .tmb-period-swatch {
+    flex: none;
+    width: var(--tmb-calendar-swatch);
+    height: var(--tmb-calendar-swatch);
+    border: 1px solid var(--period);
+    border-radius: var(--radius-chip);
+    background: var(--period);
+    color: var(--tmb-period-numeral);
+    font-size: var(--tmb-calendar-text-small);
+    font-weight: 700;
+    line-height: calc(var(--tmb-calendar-swatch) - 2px);
+    text-align: center;
+    transition: color var(--tmb-period-fade), background-color var(--tmb-period-fade);
+  }
+  .tmb-period-name {
+    flex: none;
+    font-weight: 600;
+  }
+  .tmb-period-dates {
+    flex: 1;
+    min-width: 0;
+  }
+  .tmb-period-count {
+    color: var(--fgColor-muted);
+    white-space: nowrap;
+  }
+  .tmb-calendar-period[data-faded],
+  .tmb-calendar-period[data-faded] .tmb-period-swatch {
+    color: var(--fgColor-muted);
+  }
+  .tmb-calendar-period[data-faded] .tmb-period-swatch {
+    background: transparent;
+  }
+  .tmb-calendar-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--tmb-calendar-space);
+  }
+  .tmb-calendar-note {
+    flex: 1;
+    min-width: calc(5 * var(--tmb-calendar-cell));
+    color: var(--fgColor-muted);
+    font-size: var(--tmb-calendar-text-small);
+  }
+
+  .tmb-roll-window {
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: 1fr var(--tmb-roll-year);
+    width: var(--tmb-roll-width);
+    height: var(--tmb-roll-height);
+    overflow: hidden;
+    border: 1px solid var(--tmb-line-strong);
+    border-radius: var(--radius-control);
+    background: var(--tmb-popover);
+    box-shadow: var(--tmb-bar-shadow);
+    transform: translateX(-50%);
+  }
+  .tmb-roll-window::before {
+    content: "";
+    position: absolute;
+    inset: calc((100% - var(--tmb-roll-item)) / 2) var(--tmb-calendar-space-small);
+    border: 1px solid var(--tmb-roll-band-line);
+    border-radius: var(--radius-inner);
+    background: var(--tmb-roll-band);
+    pointer-events: none;
+  }
+  .tmb-roll {
+    position: relative;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-snap-type: y mandatory;
+    scrollbar-width: none;
+    padding-block: calc((var(--tmb-roll-height) - 2px - var(--tmb-roll-item)) / 2);
+    border-radius: var(--radius-control);
+  }
+  .tmb-roll::-webkit-scrollbar {
+    display: none;
+  }
+  .tmb-theme-panel .tmb-roll:focus-visible {
+    outline-offset: -3px;
+  }
+  .tmb-roll-item {
+    height: var(--tmb-roll-item);
+    line-height: var(--tmb-roll-item);
+    scroll-snap-align: center;
+    color: var(--fgColor-muted);
+    text-align: center;
+    cursor: pointer;
+  }
+  .tmb-roll-item[aria-selected="true"] {
+    color: var(--fgColor-default);
+    font-weight: 700;
+  }
+  .tmb-roll-item[aria-disabled="true"] {
+    text-decoration: line-through;
+  }
+
   .tmb-live-pulse {
     color: var(--tone-ok);
     animation: tmb-pulse 2s ease-in-out infinite;
   }
 }
 
-@keyframes tmb-spot-in {
+/* Outside the layers, since these states outrank the buttons' own utility classes. */
+.tmb-calendar-fixed [aria-pressed="true"] {
+  border-color: var(--tmb-teal);
+  background: var(--tmb-roll-band);
+  box-shadow: inset 0 0 0 1px var(--tmb-teal);
+}
+.tmb-calendar [aria-disabled="true"]:not([role="option"]) {
+  border-style: dashed;
+  border-color: var(--tmb-line-strong);
+  background: transparent;
+  box-shadow: none;
+  color: var(--fgColor-muted);
+  cursor: not-allowed;
+}
+
+@keyframes tmb-spot-wave {
   from {
     opacity: 0;
+  }
+  55% {
+    opacity: var(--tmb-spot-crest);
+  }
+}
+
+@keyframes tmb-spot-breathe {
+  50% {
+    opacity: calc(1 - var(--tmb-spot-breath-depth));
+  }
+}
+
+@keyframes tmb-spot-out {
+  from {
+    opacity: 1;
   }
 }
 

@@ -2,7 +2,7 @@
 import { listRepos } from "./kept-lists.ts";
 import { labelListInForce, type LabelListInForce } from "./label-list.ts";
 import type { ListsInForce } from "./lists-in-force.ts";
-import { DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, FROM_REMOTE, type FromRemote, DEFAULT_TMB_FILES, type HostRoles, type IssueFields, type IssueTypes, type LabelList, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
+import { type DashboardSettings, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, FROM_REMOTE, type FromRemote, DEFAULT_TMB_FILES, type HostRoles, type IssueFields, type IssueTypes, type LabelList, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
 
 const LABELS: Record<SettingName, string> = {
   host_roles: "host roles",
@@ -22,6 +22,7 @@ const LABELS: Record<SettingName, string> = {
   types: "issue types",
   fields: "issue fields",
   required: "required on issues and pull requests",
+  dashboard: "dashboard",
 };
 
 /** A role's model as one text: the model, then a colon and the effort when one is named. */
@@ -136,6 +137,10 @@ export function settingLines(settings: Settings, listsOf?: (repo: string | null)
       const hosts = Object.entries((value ?? {}) as HostRoleModels).filter(([, roles]) => Object.keys(roles).length > 0);
       const shown = hosts.map(([host, roles]) => `${host}: ${Object.entries(roles).map(([role, pair]) => `${role} ${roleModelText(pair)}`).join(", ")}`).join("; ");
       return `${LABELS[name]}: ${hosts.length === 0 ? "each role on its own default" : shown}${value === null ? " (not set)" : ""}`;
+    }
+    if (name === "dashboard") {
+      const set = Object.entries((value ?? {}) as DashboardSettings).map(([theme, chosen]) => `${theme} ${chosen}`);
+      return `${LABELS[name]}: ${set.length === 0 ? "each Theme setting on its default" : set.join(", ")}${value === null ? " (not set)" : ""}`;
     }
     const shown =
       value === null ? "(not set)" : Array.isArray(value) ? (value.length === 0 ? "(none)" : value.map((check) => JSON.stringify(check)).join(", ")) : value;

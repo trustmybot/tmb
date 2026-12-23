@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { useApi, useIssueWrite, type IssueOptions, type Row } from '../../api/index.ts';
 import { FIELD, repoRead } from '../../shared/index.ts';
 import { Button, type Choice, ChoiceMenu } from '../../ui/index.ts';
+import { ChangedOnGitHub } from './remote.tsx';
 import { None, Section } from './Section.tsx';
 import { WriteError } from './WriteError.tsx';
 
@@ -19,6 +20,8 @@ export interface EditableFieldProps {
   multi?: boolean;
   /** The caption of a box that takes a name the menu does not have. */
   typedName?: string;
+  /** The fields changed on the issue's remote and not here, as the engine refuses them. */
+  changedOnRemote: readonly string[];
   /** The values as the sidebar shows them; called only when there are some. */
   children: (values: string[]) => ReactNode;
 }
@@ -31,7 +34,7 @@ function valuesOf(issue: Row, field: Field): string[] {
 
 const same = (a: readonly string[], b: readonly string[]) => JSON.stringify(a) === JSON.stringify(b);
 
-function FieldEditor({ title, field, issue, repo, choicesOf, multi = false, typedName, onDone }: Omit<EditableFieldProps, 'children'> & { onDone: () => void }) {
+function FieldEditor({ title, field, issue, repo, choicesOf, multi = false, typedName, onDone }: Omit<EditableFieldProps, 'children' | 'changedOnRemote'> & { onDone: () => void }) {
   const [base] = useState(issue);
   const before = valuesOf(base, field);
   const [chosen, setChosen] = useState(before);
@@ -99,21 +102,23 @@ function FieldEditor({ title, field, issue, repo, choicesOf, multi = false, type
 }
 
 /** A sidebar section whose value the Human can change; a refused change says why here and keeps what was chosen. */
-export function EditableField({ children, ...props }: EditableFieldProps) {
+export function EditableField({ children, changedOnRemote, ...props }: EditableFieldProps) {
   const [editing, setEditing] = useState<boolean>();
-  if (editing) return <FieldEditor {...props} onDone={() => setEditing(false)} />;
+  const here = !changedOnRemote.includes(props.field);
+  if (editing && here) return <FieldEditor {...props} onDone={() => setEditing(false)} />;
   const values = valuesOf(props.issue, props.field);
   return (
     <Section
       title={props.title}
-      aside={
+      aside={here && (
         // Focus comes back here once an edit is done, not on the page's first showing.
         <Button size="small" variant="invisible" aria-label={`Edit ${props.title.toLowerCase()}`} autoFocus={editing === false} onClick={() => setEditing(true)}>
           Edit
         </Button>
-      }
+      )}
     >
       {values.length > 0 ? children(values) : <None />}
+      {!here && <ChangedOnGitHub row={props.issue} />}
     </Section>
   );
 }

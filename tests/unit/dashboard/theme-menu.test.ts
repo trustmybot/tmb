@@ -1,5 +1,5 @@
-// The dashboard's Theme button and menu: a column of setting tiles of which at most one is widened
-// into its row of choices, the background and font choices kept in localStorage with a fallback for
+// The dashboard's Theme button and menu: a column of setting tiles of which at most one has its
+// panel of choices open beside it, the background and font choices cached in localStorage with a fallback for
 // an unknown value, index.html applying them before first paint, and the digital rain's even brightness.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -69,7 +69,7 @@ describe("the Theme menu", () => {
   });
 
   test("Tab from a tile reaches its own choices before the next tile", () => {
-    expect(step("focus Day/Night").tabOrder).toEqual(["Background: Digital rain", "Font: System", "Day/Night: System (day)", "Day", "Night", "System"]);
+    expect(step("focus Day/Night").tabOrder).toEqual(["Background: Digital rain", "Font: System", "Day/Night: System (day)", "Day", "Night", "System", "Docks: Hide by themselves"]);
     expect(step("point at Background").tabOrder.slice(0, 2)).toEqual(["Background: Digital rain", "Static"]);
   });
 
@@ -92,6 +92,12 @@ describe("the Theme menu", () => {
     expect(step("outside click")).toMatchObject({ open: "false", expanded: [], focus: "button" });
   });
 
+  test("closes once focus leaves it for the page, and leaves focus where it went", () => {
+    expect(step("open to leave").open).toBe("true");
+    expect(step("focus leaves for the page")).toMatchObject({ open: "false", expanded: [] });
+    expect(step("focus leaves for the page").focus).not.toBe("panel");
+  });
+
   test("the header's Theme button is a named glass control with aria-expanded, replacing the colour-mode toggle", async () => {
     const { AppHeader } = await import(path.join(WEB, "ui", "index.ts"));
     const html = renderToStaticMarkup(createElement(AppHeader, { home: "#/overview" }));
@@ -112,16 +118,82 @@ describe("the Theme menu's layer", () => {
     const others = [...css.matchAll(/z-index:\s*(-?\d+)/g)].map((m) => Number(m[1])).filter((z) => z !== layerZ);
     expect(others.length).toBeGreaterThan(0);
     expect(layerZ).toBeGreaterThan(Math.max(...others));
-    expect(readFileSync(path.join(WEB, "ui", "ThemeMenu.tsx"), "utf8")).toMatch(/createPortal\([\s\S]*tmb-theme-layer[\s\S]*document\.body\s*,?\s*\)/);
+    expect(readFileSync(path.join(WEB, "ui", "SettingsMenu.tsx"), "utf8")).toMatch(/createPortal\([\s\S]*tmb-theme-layer[\s\S]*document\.body\s*,?\s*\)/);
   });
 
-  test("draws its tiles and their rows of choices on an opaque surface, so nothing behind reads through", () => {
+  test("draws its tiles and their panels of choices on an opaque surface, so nothing behind reads through", () => {
     const popover = /--tmb-popover:\s*light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)/i.exec(css);
     expect(popover).not.toBeNull();
     for (const selector of [".tmb-theme-tile", ".tmb-theme-face"]) {
       expect(rule(selector)).toMatch(/background:\s*var\(--tmb-popover\);/);
       expect(rule(selector)).not.toContain("backdrop-filter");
     }
+  });
+});
+
+describe("an opened setting's panel", () => {
+  const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
+  const rule = (selector: string) => [...css.matchAll(new RegExp(`\\n\\s*${escapeRegExp(selector)} \\{([^}]*)\\}`, "g"))].map((m) => m[1]).join("");
+  const group = (props: Record<string, unknown>, component: "ChoiceGroup" | "ChoicesGroup") =>
+    import(path.join(WEB, "ui", "index.ts")).then((ui) => renderToStaticMarkup(createElement(ui[component], props)));
+  const buttons = (html: string) => html.match(/<button[\s\S]*?<\/button>/g) ?? [];
+
+  test("lists its options one per line, top to bottom, scrolling inside the panel when they do not fit", () => {
+    const list = rule(".tmb-theme-face > .tmb-theme-choices");
+    expect(list).toMatch(/flex-direction:\s*column;/);
+    expect(list).not.toContain("flex-wrap");
+    expect(list).toMatch(/overflow-y:\s*auto;/);
+    expect(rule(".tmb-theme-choice")).toMatch(/width:\s*100%;/);
+  });
+
+  test("sets each count at the right edge in tabular figures", () => {
+    const count = rule(".tmb-theme-choice-count");
+    expect(count).toMatch(/margin-left:\s*auto;/);
+    expect(count).toMatch(/font-variant-numeric:\s*tabular-nums;/);
+  });
+
+  test("is as wide as its longest option within the skin's named bounds and the window", () => {
+    for (const bound of ["min", "max"]) {
+      expect(css).toMatch(new RegExp(`--tmb-setting-panel-${bound}: \\d+rem;`));
+      expect(rule(".tmb-theme-face")).toContain(`${bound}-width: min(var(--tmb-setting-panel-${bound}), var(--tmb-setting-panel-room));`);
+    }
+    expect(rule(".tmb-theme-stretch")).toMatch(/width:\s*max-content;/);
+  });
+
+  test("marks the chosen option by a check icon, whether one or several can hold", async () => {
+    const one = buttons(await group({ label: "Mode", choices: [{ value: "a", label: "A" }, { value: "b", label: "B" }], value: "b", onPick: () => {} }, "ChoiceGroup"));
+    const several = buttons(await group({ label: "Model", allLabel: "All", choices: [{ value: "a", label: "A", count: 3 }], chosen: ["a"], onChange: () => {} }, "ChoicesGroup"));
+    for (const [open, chosen] of [one, several]) {
+      expect(open).toContain('aria-pressed="false"');
+      expect(open).not.toContain("<svg");
+      expect(chosen).toContain('aria-pressed="true"');
+      expect(chosen).toContain("octicon-check");
+    }
+  });
+
+  describe("fills only the window", () => {
+    type Stretch = { top: number; height: number; lead: number };
+    const stretch = async (place: { tileTop: number; firstTileTop: number; bottom: number; least: number }): Promise<Stretch> =>
+      (await import(path.join(WEB, "ui", "SettingsMenu.tsx"))).panelStretch(place);
+
+    test("level with its tile, from under the control to the bottom edge", async () => {
+      expect(await stretch({ tileTop: 300, firstTileTop: 200, bottom: 900, least: 224 })).toEqual({ top: 200, height: 700, lead: 100 });
+    });
+
+    test("from the window's top edge when too little is left under the control", async () => {
+      expect(await stretch({ tileTop: 720, firstTileTop: 677, bottom: 900, least: 224 })).toEqual({ top: 8, height: 892, lead: 712 });
+      expect((await stretch({ tileTop: 676, firstTileTop: 676, bottom: 900, least: 224 })).top).toBe(676);
+    });
+
+    test("when its tile is scrolled above the window or below it", async () => {
+      expect(await stretch({ tileTop: -100, firstTileTop: -200, bottom: 900, least: 224 })).toEqual({ top: 8, height: 892, lead: 0 });
+      expect(await stretch({ tileTop: 1000, firstTileTop: 950, bottom: 900, least: 224 })).toEqual({ top: 8, height: 892, lead: 892 });
+    });
+
+    test("and gives up the space above it before its list scrolls", () => {
+      expect(rule(".tmb-theme-stretch::before")).toMatch(/flex:\s*0 9999 var\(--tmb-setting-panel-lead\);/);
+      expect(rule(".tmb-theme-reach")).toMatch(/flex:\s*0 1 auto;\s*min-height:\s*0;/);
+    });
   });
 });
 
@@ -140,12 +212,18 @@ describe("the page's help under the open Theme menu", () => {
     expect(step("focus the page help")).toMatchObject({ focus: "page help", pageHelp: { inert: false, expanded: "true" } });
   });
 
+  test("keeps an open guide open under the menu: the first Escape closes the menu, the next the guide", () => {
+    expect(step("open over the open page help")).toMatchObject({ open: "true", pageHelp: { inert: true, expanded: "true" } });
+    expect(step("Escape over the open page help")).toMatchObject({ open: "false", pageHelp: { inert: false, expanded: "true" } });
+    expect(step("Escape again").pageHelp).toMatchObject({ expanded: "false" });
+  });
+
   test("stays aside while the menu's close animation runs, and returns once its tiles are gone", () => {
     expect(closing.opened).toMatchObject({ open: "true", rootMarked: true, helpInert: true });
     expect(closing.closing).toMatchObject({ open: "false", rootMarked: true, helpInert: true });
     expect(Number(closing.closing.gooOpacity)).toBeGreaterThan(0);
     expect(closing.closing.tileOpacities.some((o) => Number(o) > 0)).toBe(true);
-    expect(closing.released).toMatchObject({ open: "false", rootMarked: false, helpInert: false, gooOpacity: "0", tileOpacities: ["0", "0", "0"] });
+    expect(closing.released).toMatchObject({ open: "false", rootMarked: false, helpInert: false, gooOpacity: "0", tileOpacities: ["0", "0", "0", "0"] });
     expect(closing.releasedAfterMs).toBeGreaterThan(0);
   });
 
@@ -165,7 +243,7 @@ describe("the page's help under the open Theme menu", () => {
   });
 
   test("keeps the close deadline as one constant derived from the close animation's duration", () => {
-    const source = readFileSync(path.join(WEB, "ui", "ThemeMenu.tsx"), "utf8");
+    const source = readFileSync(path.join(WEB, "ui", "SettingsMenu.tsx"), "utf8");
     expect(source).toMatch(/const CLOSE_S = [\d.]+;/);
     expect(source).toMatch(/export const CLOSE_DEADLINE_MS = CLOSE_S \* /);
     expect(source).toMatch(/duration: open \? [\d.]+ : CLOSE_S/);
@@ -187,7 +265,7 @@ describe("the page's help under the open Theme menu", () => {
 
   test("follows the menu's open state alone, with no position shared between the two", () => {
     expect(hidden).not.toMatch(/\d+(px|rem)|top|left|right|inset|transform/);
-    expect(readFileSync(path.join(WEB, "ui", "ThemeMenu.tsx"), "utf8")).not.toContain("tmb-page-help");
+    expect(readFileSync(path.join(WEB, "ui", "SettingsMenu.tsx"), "utf8")).not.toContain("tmb-page-help");
   });
 });
 
@@ -284,13 +362,19 @@ describe("the background and font settings", () => {
     expect(report.settings.font).toEqual({ unknown: "jetbrains-mono", missing: "jetbrains-mono", kept: "geist", storedAfterSet: "system", attributeAfterSet: "system" });
   });
 
+  test("an unknown or missing stored docks choice falls back to hiding, a known one is kept, a choice is stored and applied", () => {
+    expect(report.settings.docks).toEqual({ unknown: "hide", missing: "hide", kept: "shown", storedAfterSet: "hide", attributeAfterSet: "hide" });
+  });
+
   test("the menu offers every setting's values, by name", async () => {
-    const { BACKGROUND_CHOICES, FONT_CHOICES, COLOR_MODE_CHOICES } = await import(path.join(WEB, "ui", "index.ts"));
-    const { BACKGROUND, FONT, COLOR_MODE } = await import(path.join(WEB, "theme", "index.ts"));
+    const { BACKGROUND_CHOICES, FONT_CHOICES, COLOR_MODE_CHOICES, DOCKS_CHOICES } = await import(path.join(WEB, "ui", "index.ts"));
+    const { BACKGROUND, FONT, COLOR_MODE, DOCKS } = await import(path.join(WEB, "theme", "index.ts"));
     const values = (choices: { value: string }[]) => choices.map((c) => c.value).sort();
     expect(values(BACKGROUND_CHOICES)).toEqual([...BACKGROUND.values].sort());
     expect(values(FONT_CHOICES)).toEqual([...FONT.values].sort());
     expect(values(COLOR_MODE_CHOICES)).toEqual([...COLOR_MODE.values].sort());
+    expect(values(DOCKS_CHOICES)).toEqual([...DOCKS.values].sort());
+    expect(DOCKS_CHOICES.map((c: { label: string }) => c.label)).toEqual(["Hide by themselves", "Always shown"]);
     expect(BACKGROUND_CHOICES.map((c: { label: string }) => c.label)).toEqual(["Static", "Digital rain", "Aurora", "Starry night"]);
     expect(FONT_CHOICES.map((c: { label: string }) => c.label)).toEqual(["JetBrains Mono", "Geist", "System"]);
   });
@@ -300,31 +384,45 @@ describe("index.html's first-paint script", () => {
   const page = readFileSync(path.join(WEB, "index.html"), "utf8");
   const script = inlineScript(page);
 
-  function firstPaint(stored: Record<string, string>): Record<string, string> {
+  function firstPaint(stored: Record<string, string>, project: Record<string, string> | null = null): Record<string, string> {
     const attributes: Record<string, string> = {};
     const localStorage = { getItem: (key: string) => stored[key] ?? null };
-    const document = { documentElement: { setAttribute: (name: string, value: string) => (attributes[name] = value) } };
+    const document = { getElementById: (id: string) => (id === "tmb-theme" ? { textContent: JSON.stringify(project) } : null), documentElement: { setAttribute: (name: string, value: string) => (attributes[name] = value) } };
     new Function("localStorage", "document", script)(localStorage, document);
     return attributes;
   }
 
+  test("applies the project's values the page was served with, whatever the browser stored", () => {
+    const project = { color_mode: "dark", background: "rain", font: "geist", docks: "shown" };
+    const applied = { "data-color-mode": "dark", "data-background": "rain", "data-font": "geist", "data-docks": "shown" };
+    expect(firstPaint({}, project)).toEqual(applied);
+    expect(firstPaint({ "tmb-color-mode": "light", "tmb-background": "aurora", "tmb-font": "system", "tmb-docks": "hide" }, project)).toEqual(applied);
+  });
+
+  test("falls back to the stored choice for each value the page was served without, or with one it does not know", () => {
+    expect(firstPaint({ "tmb-background": "stars", "tmb-font": "geist" }, { color_mode: "dark", font: "Comic Sans" })).toEqual({ "data-color-mode": "dark", "data-background": "stars", "data-font": "geist" });
+  });
+
   test("applies each stored choice before the app loads", () => {
-    expect(firstPaint({ "tmb-color-mode": "dark", "tmb-background": "stars", "tmb-font": "geist" })).toEqual({
+    expect(firstPaint({ "tmb-color-mode": "dark", "tmb-background": "stars", "tmb-font": "geist", "tmb-docks": "shown" })).toEqual({
       "data-color-mode": "dark",
       "data-background": "stars",
       "data-font": "geist",
+      "data-docks": "shown",
     });
   });
 
   test("leaves an unknown stored value unapplied, so the stylesheet's default shows", () => {
-    expect(firstPaint({ "tmb-background": "lava-lamp", "tmb-font": "Comic Sans", "tmb-color-mode": "sepia" })).toEqual({});
+    expect(firstPaint({ "tmb-background": "lava-lamp", "tmb-font": "Comic Sans", "tmb-color-mode": "sepia", "tmb-docks": "sometimes" })).toEqual({});
   });
 
   test("accepts exactly the values the settings accept", async () => {
-    const { BACKGROUND, FONT, COLOR_MODE } = await import(path.join(WEB, "theme", "index.ts"));
-    for (const setting of [BACKGROUND, FONT, COLOR_MODE]) {
+    const { BACKGROUND, FONT, COLOR_MODE, DOCKS } = await import(path.join(WEB, "theme", "index.ts"));
+    for (const setting of [BACKGROUND, FONT, COLOR_MODE, DOCKS]) {
       for (const value of setting.values) {
-        expect(firstPaint({ [setting.key]: value })).toEqual({ [`data-${setting.key.replace(/^tmb-/, "")}`]: value });
+        const attribute = setting.key.replace(/^tmb-/, "");
+        expect(firstPaint({ [setting.key]: value })).toEqual({ [`data-${attribute}`]: value });
+        expect(firstPaint({}, { [attribute.replaceAll("-", "_")]: value })).toEqual({ [`data-${attribute}`]: value });
       }
     }
   });

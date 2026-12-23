@@ -1,8 +1,9 @@
-import { ChecklistIcon } from '@primer/octicons-react';
-import type { ReactNode } from 'react';
-import type { Actor, CheckCommand, ReviewFinding, Row, TaskDetail, TaskReview } from '../../api/index.ts';
-import { Avatar, Badge, durationText, pageHref, RUN_COLUMNS, runModelText, Sha, statusText } from '../../shared/index.ts';
+import { ChecklistIcon, CloudIcon, type Icon } from '@primer/octicons-react';
+import type { ComponentProps, ReactNode } from 'react';
+import type { Actor, CheckCommand, FailedRemoteCheck, ReviewFinding, Row, TaskDetail, TaskReview } from '../../api/index.ts';
+import { AmountBreakdown, amountOf, Avatar, Badge, durationText, endingStatus, pageHref, RUN_COLUMNS, RunAmount, runModelText, runTokenTotal, runUsage, Sha, sharedWithText, statusText, TokenFigure, UsageBreakdown } from '../../shared/index.ts';
 import { CodeBlock, DescriptionList, Disclosure, Label, Markdown, RelativeTime } from '../../ui/index.ts';
+import { RemoteCheckDetails } from './RemoteChecks.tsx';
 import { InlineCode, Meta, Muted, Section } from './Section.tsx';
 import { taskTimeline, type TimelineEntry } from './timeline.ts';
 
@@ -43,17 +44,28 @@ const RunsLink = ({ id, children }: { id: unknown; children: string }) => (
   </a>
 );
 
+/** A run's facts, its amount after its tokens when it has a priced line or a gap to explain. */
+function runDetails(run: Row): ComponentProps<typeof DescriptionList>['items'] {
+  const amount = amountOf(run);
+  const explained = amount !== null && amount.totals.length + amount.gaps.length > 0;
+  return RUN_DETAILS.flatMap((c) => {
+    if (c.key !== 'tokens') return [{ term: c.header, detail: c.cell?.(run) ?? String(run[c.key] ?? '—') }];
+    const tokens = { term: c.header, detail: <UsageBreakdown usage={runUsage(run)} /> };
+    return explained ? [tokens, { term: 'Amount', detail: <AmountBreakdown amount={amount} cost={run['cost']} /> }] : [tokens];
+  });
+}
+
 function RunDetails({ run }: { run: Row }) {
   return (
     <div className="space-y-3">
-      <DescriptionList items={RUN_DETAILS.map((c) => ({ term: c.header, detail: c.cell?.(run) ?? String(run[c.key] ?? '—') }))} />
+      <DescriptionList items={runDetails(run)} />
       <RunsLink id={run['id']}>Open this run on Runs & Gates</RunsLink>
     </div>
   );
 }
 
-/** What an entry is drawn from: its marker, its name and status, the short facts after them, and what opening it shows. */
-type Drawn = { marker: ReactNode; head: ReactNode; facts: (string | null)[]; details: ReactNode };
+/** What an entry is drawn from: its marker, its name and status, the short facts after them, the run whose tokens it shows, and what opening it shows. */
+type Drawn = { marker: ReactNode; head: ReactNode; facts: (string | null)[]; run?: Row | null; details: ReactNode };
 
 function hostAndModel(run: Row): (string | null)[] {
   const actor = run['created_by'] as Actor | null | undefined;
@@ -71,6 +83,7 @@ function drawnRun(name: string, marker: ReactNode, run: Row): Drawn {
       </>
     ),
     facts: [run['stop_cause'] ? statusText(run['stop_cause']) : null, ...hostAndModel(run)],
+    run,
     details: <RunDetails run={run} />,
   };
 }
@@ -88,10 +101,11 @@ function drawnReview(number: number, review: TaskReview): Drawn {
       <>
         <span className="font-semibold">Review {number}</span>
         <Badge value={VERDICT_STATUS[verdict] ?? verdict} />
-        {review['feature_id'] ? <span>reviewed the whole branch</span> : null}
+        {review.shared_with === null ? null : <span>branch review, {sharedWithText(review.shared_with)}</span>}
       </>
     ),
     facts: [findingsText(review.findings), review['carried_from'] ? 'carried over from an earlier review by a rebase' : null, ...(review.run ? hostAndModel(review.run) : [])],
+    run: review.run,
     details: <ReviewDetails review={review} />,
   };
 }
@@ -136,15 +150,17 @@ function CheckDetails({ check }: { check: TaskDetail['check_runs'][number] }) {
   );
 }
 
+const CheckMarker = ({ icon: MarkerIcon }: { icon: Icon }) => (
+  <span className={`grid shrink-0 place-items-center tmb-control text-fg-muted ${MARKER.tile}`}>
+    <MarkerIcon size={MARKER.icon} aria-hidden="true" />
+  </span>
+);
+
 function drawnCheck(check: TaskDetail['check_runs'][number]): Drawn {
   const failed = check.commands.filter((c) => c.status === 'failed').length;
   const commands = counted(check.commands.length, 'command');
   return {
-    marker: (
-      <span className={`grid shrink-0 place-items-center tmb-control text-fg-muted ${MARKER.tile}`}>
-        <ChecklistIcon size={MARKER.icon} aria-hidden="true" />
-      </span>
-    ),
+    marker: <CheckMarker icon={ChecklistIcon} />,
     head: (
       <>
         <span>Check run</span>
@@ -157,7 +173,23 @@ function drawnCheck(check: TaskDetail['check_runs'][number]): Drawn {
   };
 }
 
-function drawn(entry: TimelineEntry): Drawn {
+function drawnRemoteCheck(check: FailedRemoteCheck, taskId: string): Drawn {
+  const others = check.may_come_from.filter((task) => task.id !== taskId);
+  return {
+    marker: <CheckMarker icon={CloudIcon} />,
+    head: (
+      <>
+        <span>Failed remote check</span>
+        <span className="font-semibold wrap-anywhere">{check.name}</span>
+        <Badge value={endingStatus(check.ending)} />
+      </>
+    ),
+    facts: [others.length === 0 ? 'may come from this task' : `may come from this task or ${counted(others.length, 'other')}`],
+    details: <RemoteCheckDetails check={check} others={others} />,
+  };
+}
+
+function drawn(entry: TimelineEntry, taskId: string): Drawn {
   switch (entry.kind) {
     case 'work':
       return drawnRun(`Work ${entry.number}`, <Avatar author="worker" size={MARKER.avatar} />, entry.run);
@@ -165,6 +197,8 @@ function drawn(entry: TimelineEntry): Drawn {
       return drawnReview(entry.number, entry.review);
     case 'check':
       return drawnCheck(entry.check);
+    case 'remote_check':
+      return drawnRemoteCheck(entry.check, taskId);
     case 'run': {
       const role = String(entry.run['role']);
       return drawnRun(`Run by the ${role}`, <Avatar author={role} size={MARKER.avatar} />, entry.run);
@@ -172,8 +206,9 @@ function drawn(entry: TimelineEntry): Drawn {
   }
 }
 
-function Entry({ entry, last }: { entry: TimelineEntry; last: boolean }) {
-  const { marker, head, facts, details } = drawn(entry);
+function Entry({ entry, taskId, last }: { entry: TimelineEntry; taskId: string; last: boolean }) {
+  const { marker, head, facts, run, details } = drawn(entry, taskId);
+  const amount = run ? amountOf(run) : null;
   return (
     <li className="flex gap-3" data-timeline={entry.kind}>
       <div className="flex w-10 shrink-0 flex-col items-center">
@@ -189,6 +224,8 @@ function Entry({ entry, last }: { entry: TimelineEntry; last: boolean }) {
                 {facts.filter((fact) => fact !== null).map((fact) => `${fact} · `)}
                 <RelativeTime value={entry.startedAt} />
                 {entry.endedAt ? ` · took ${durationText(Date.parse(entry.endedAt) - Date.parse(entry.startedAt))}` : null}
+                {run ? <> · <TokenFigure total={runTokenTotal(run)} named /></> : null}
+                {amount && amount.totals.length > 0 ? <> · <RunAmount amount={amount} /></> : null}
               </Meta>
             </>
           }
@@ -207,7 +244,7 @@ export function TimelineSection({ detail }: { detail: TaskDetail }) {
       {entries.length ? (
         <ol>
           {entries.map((entry, i) => (
-            <Entry key={`${entry.kind}:${entry.id}`} entry={entry} last={i === entries.length - 1} />
+            <Entry key={`${entry.kind}:${entry.id}`} entry={entry} taskId={String(detail.task['id'])} last={i === entries.length - 1} />
           ))}
         </ol>
       ) : (

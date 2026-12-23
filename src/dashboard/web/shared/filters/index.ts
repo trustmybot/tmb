@@ -2,5 +2,7 @@
 export { ANY_VALUE, applyFilters, byOptionName, chosenTab, chosenValues, type FacetOption, facetOptions, type FilterChoice, type FilterField, type ListField, listValues, matchesSearch, NO_VALUE, type NumberField, paramValues, readChoice, type TabField, tabCounts, textValues, valueName } from './facets.ts';
 export { chosenWords, FilterBar, FilteredEmpty } from './FilterBar.tsx';
 export { FilterMenu } from './FilterMenu.tsx';
+export { fieldParams, MODEL_FIELDS, optionsOf, useDropExcluded } from './modelFilters.ts';
+export { ModelMenu } from './ModelMenu.tsx';
 export { goQuery, ORDER_PARAM, queryHref, readSort, SORT_PARAM, sortChanges, type QueryChanges } from './hashQuery.ts';
 export { type ListQuery, useListQuery } from './useListQuery.ts';

@@ -31,23 +31,24 @@ const Text = ({ children }: { children: ReactNode }) => <span className="break-w
 export function Sidebar({ detail }: { detail: IssueDetail }) {
   const { issue, comments, tasks } = detail;
   const repo = chosenRepo(detail.repo, useRepoFilter().repos);
+  const field = { issue, repo, changedOnRemote: detail.changed_on_remote };
   const participants = [...new Set([issue, ...comments].map((row) => String(row['author'] ?? '')).filter((name) => name !== ''))];
   return (
     <aside aria-label="Issue details" className="min-w-0">
-      <EditableField title="Assignees" field="assignees" issue={issue} repo={repo} multi typedName="Add a name" choicesOf={(o) => o.assignees.map(asChoice)}>
+      <EditableField title="Assignees" field="assignees" {...field} multi typedName="Add a name" choicesOf={(o) => o.assignees.map(asChoice)}>
         {(names) => <Names names={names} />}
       </EditableField>
-      <EditableField title="Labels" field="labels" issue={issue} repo={repo} multi choicesOf={(o) => o.label_groups.flatMap((group) => group.labels.map((l) => ({ ...asChoice(l.name), hint: l.description })))}>
+      <EditableField title="Labels" field="labels" {...field} multi choicesOf={(o) => o.label_groups.flatMap((group) => group.labels.map((l) => ({ ...asChoice(l.name), hint: l.description })))}>
         {(labels) => (
           <span className="flex flex-wrap gap-1">
             {labels.map((label) => <Label key={label}>{label}</Label>)}
           </span>
         )}
       </EditableField>
-      <EditableField title="Type" field="type" issue={issue} repo={repo} choicesOf={(o) => o.types.map(asChoice)}>
+      <EditableField title="Type" field="type" {...field} choicesOf={(o) => o.types.map(asChoice)}>
         {([type]) => <Text>{type}</Text>}
       </EditableField>
-      <EditableField title="Priority" field="priority" issue={issue} repo={repo} choicesOf={() => PRIORITY_CHOICES}>
+      <EditableField title="Priority" field="priority" {...field} choicesOf={() => PRIORITY_CHOICES}>
         {([priority]) => <Text>{capitalized(priority!)}</Text>}
       </EditableField>
       <Section title="Milestone">{issue['milestone'] ? <Text>{String(issue['milestone'])}</Text> : <None />}</Section>

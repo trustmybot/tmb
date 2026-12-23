@@ -1,4 +1,5 @@
-// The role tile: tmb's built-in roles show their Lucide icon, every other name its two letters, and
+// The role tile: tmb shows its logo mark, the Human Tabler's user-hexagon and the built-in roles their
+// Lucide icon, every other name its two letters, and
 // the role's name stays in words wherever a tile is shown.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
@@ -58,10 +59,39 @@ describe("a built-in role's tile", () => {
   });
 });
 
+describe("the tiles of tmb and the Human", () => {
+  test("tmb shows the header's logo mark, one for day and one for night, and no letters", async () => {
+    const { AppHeader } = await import(path.join(WEB, "ui", "AppHeader.tsx"));
+    const sources = (html: string) => [...html.matchAll(/<img src="([^"]+)"/g)].map((m) => m[1]);
+    const header = sources(renderToStaticMarkup(createElement(AppHeader, { home: "#/" })));
+    expect(header).toHaveLength(2);
+    for (const size of SIZES) {
+      const html = tile("tmb", size);
+      expect(sources(html)).toEqual(header);
+      expect(html).toContain("dark:hidden");
+      expect(html).toContain("hidden dark:block");
+      expect(textOf(html).trim()).toBe("");
+    }
+  });
+
+  test("the Human shows the user-hexagon in the text colour, sized to the tile, and no letters", () => {
+    for (const [size, px] of [["small", 12], ["medium", 20]] as const) {
+      const html = tile("human", size);
+      expect(html).toContain('d="M12 13a3 3 0 1 0 0 -6a3 3 0 0 0 0 6"');
+      expect(html).toContain('stroke="currentColor"');
+      expect(html).toContain(`width="${px}"`);
+      expect(textOf(html).trim()).toBe("");
+    }
+  });
+
+  test("each keeps its name in words beside the tile", () => {
+    for (const author of ["tmb", "human"]) expect(textOf(renderToStaticMarkup(authorCell({ author })))).toBe(author);
+  });
+});
+
 describe("every other name", () => {
   for (const [name, letters] of [
     ["swe", "SW"],
-    ["human", "HU"],
     ["Alice", "AL"],
     ["workers", "WO"],
     ["constructor", "CO"],

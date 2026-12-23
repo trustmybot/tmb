@@ -2,13 +2,15 @@ import { useEffect, useRef } from 'react';
 import { Button, Flash } from '../../ui/index.ts';
 import { type CarriedChange, changeText } from './draft.ts';
 
-interface Props {
+export interface SaveBarProps {
+  /** What the list is of, such as label. */
+  noun: string;
   changed: boolean;
   saved: boolean;
   busy: boolean;
-  /** Why the save was not made, when the reason names no label on the page. */
+  /** Why the save was not made, when the reason names no entry on the page. */
   refusal: string | null;
-  /** The labels open issues carry that wait for the Human's yes, or null while nothing waits. */
+  /** The names open issues carry that wait for the Human's yes, or null while nothing waits. */
   confirming: readonly CarriedChange[] | null;
   onSave: () => void;
   onConfirm: () => void;
@@ -16,15 +18,15 @@ interface Props {
   onDiscard: () => void;
 }
 
-/** Held above the dock while there is something to say, so a change to any label on a long page keeps Save in view. */
+/** Held above the dock while there is something to say, so a change to any row of a long page keeps Save in view. */
 const BAR = 'sticky bottom-(--tmb-dock-clearance) z-10 flex max-h-[60dvh] flex-col gap-3 overflow-y-auto rounded-card border border-(--tmb-line-strong) bg-(--tmb-popover) p-3 shadow-(--tmb-hl)';
 
-export function SaveBar({ changed, saved, busy, refusal, confirming, onSave, onConfirm, onKeepEditing, onDiscard }: Props) {
+export function SaveBar({ noun, changed, saved, busy, refusal, confirming, onSave, onConfirm, onKeepEditing, onDiscard }: SaveBarProps) {
   return (
     <div className={changed || saved || refusal !== null ? BAR : undefined}>
       {refusal !== null && <Flash variant="danger">{refusal}</Flash>}
       {confirming !== null ? (
-        <Confirm changes={confirming} busy={busy} onConfirm={onConfirm} onKeepEditing={onKeepEditing} />
+        <Confirm noun={noun} changes={confirming} busy={busy} onConfirm={onConfirm} onKeepEditing={onKeepEditing} />
       ) : (
         changed && (
           <div className="flex flex-wrap items-center gap-2">
@@ -39,13 +41,13 @@ export function SaveBar({ changed, saved, busy, refusal, confirming, onSave, onC
         )
       )}
       <p role="status" className={saved ? 'text-sm text-fg' : 'sr-only'}>
-        {saved && "Saved to the project's labels setting."}
+        {saved && `Saved to the project's ${noun}s setting.`}
       </p>
     </div>
   );
 }
 
-function Confirm({ changes, busy, onConfirm, onKeepEditing }: { changes: readonly CarriedChange[]; busy: boolean; onConfirm: () => void; onKeepEditing: () => void }) {
+function Confirm({ noun, changes, busy, onConfirm, onKeepEditing }: { noun: string; changes: readonly CarriedChange[]; busy: boolean; onConfirm: () => void; onKeepEditing: () => void }) {
   const region = useRef<HTMLDivElement>(null);
   useEffect(() => region.current?.focus(), []);
   return (
@@ -59,7 +61,7 @@ function Confirm({ changes, busy, onConfirm, onKeepEditing }: { changes: readonl
               </li>
             ))}
           </ul>
-          <p>No issue is rewritten: each keeps the label it has.</p>
+          <p>No issue is rewritten: each keeps the {noun} it has.</p>
           <div className="flex flex-wrap gap-2">
             <Button variant="primary" disabled={busy} onClick={onConfirm}>
               Save anyway

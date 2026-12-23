@@ -5,8 +5,9 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ComparedMeasure, InsightChecks, InsightCompare, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, DurationSpread, Spread, TimeBucket, TokenSpread } from "../../../src/dashboard/web/api/index.ts";
+import type { ComparedMeasure, InsightChecks, InsightCompare, InsightFlow, InsightHosts, InsightOutcomes, InsightQuality, InsightSummary, SummaryValue, InsightThroughput, InsightTime, InsightTokens, InsightTools, InsightWorkMix, DurationSpread, MeasureSummary, Spread, TimeBucket, TokenSpread } from "../../../src/dashboard/web/api/index.ts";
 import { textOf } from "./html-text.ts";
+import { unpriced } from "./usage-amounts.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -15,30 +16,45 @@ setDefaultTimeout(30_000);
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 const INSIGHTS = path.join(WEB, "views", "insights");
 const format = await import(path.join(INSIGHTS, "format.ts"));
+const workMix = await import(path.join(INSIGHTS, "workMix.ts"));
+const { LabelTiles } = await import(path.join(INSIGHTS, "WorkMixCards.tsx"));
 const map = await import(path.join(INSIGHTS, "mappings.ts"));
 const reads = await import(path.join(INSIGHTS, "reads.ts"));
 const period = await import(path.join(INSIGHTS, "period.ts"));
-const filters = await import(path.join(INSIGHTS, "filters.ts"));
+const filters = { ...(await import(path.join(INSIGHTS, "..", "..", "shared", "filters", "modelFilters.ts"))), ...(await import(path.join(INSIGHTS, "filters.ts"))) };
 const { InsightCard } = await import(path.join(INSIGHTS, "InsightCard.tsx"));
 const compare = await import(path.join(INSIGHTS, "compare.ts"));
-const { ChangeCell, ComparePickers, ValueCell } = await import(path.join(INSIGHTS, "ComparePeriods.tsx"));
+const flowMap = await import(path.join(INSIGHTS, "flow.ts"));
+const summary = await import(path.join(INSIGHTS, "summary.ts"));
+const { SummaryTiles } = await import(path.join(INSIGHTS, "SummaryCards.tsx"));
+const prompts = await import(path.join(INSIGHTS, "prompts.ts"));
+const hosts = await import(path.join(INSIGHTS, "hosts.ts"));
+const rework = await import(path.join(INSIGHTS, "rework.ts"));
+const { remoteFailures } = await import(path.join(INSIGHTS, "remoteFailures.ts"));
+const { RemoteFailureEndings } = await import(path.join(INSIGHTS, "RemoteFailuresCard.tsx"));
+const { ChangeCell, ValueCell } = await import(path.join(INSIGHTS, "ComparePeriods.tsx"));
 const ui = await import(path.join(WEB, "ui", "index.ts"));
 const { BarList, StackedBar } = ui;
-const { OutlierRuns } = await import(path.join(INSIGHTS, "TimeSection.tsx"));
-const { LatestRefusals, StoppedRunList } = await import(path.join(INSIGHTS, "QualitySection.tsx"));
-const { WaitingList } = await import(path.join(INSIGHTS, "FlowSection.tsx"));
+const { OutlierRuns } = await import(path.join(INSIGHTS, "TimeCards.tsx"));
+const { LatestRefusals, StoppedRunList } = await import(path.join(INSIGHTS, "QualityCards.tsx"));
+const { WaitingList } = await import(path.join(INSIGHTS, "FlowCards.tsx"));
+const sections = await import(path.join(INSIGHTS, "sections.ts"));
+const { InsightSectionNav } = await import(path.join(INSIGHTS, "InsightSectionNav.tsx"));
+const { seriesLook } = await import(path.join(WEB, "ui", "charts", "series.ts"));
 const { STATUS } = await import(path.join(WEB, "shared", "status.ts"));
 
 type Column = { series: { key: string; label?: string; kind?: string; word?: string; icon?: unknown; tone?: string; other?: boolean }[]; categories: { key: string; label: string; values: Record<string, number>; axis?: { text: string; note?: string }; basis?: string; notMeasured?: boolean }[] };
 type Card = { label: string; table: { columns: string[]; rows: (string | number)[][] }; basis?: string; note?: string; subtitle?: string; empty: boolean; emptyText?: string; legend?: { series: { key: string }; value?: string }[] };
-type Items = { items: { key: string; label: string; value: number; marker?: { label: string; value: number }; basis?: string }[] };
+type Items = { items: { key: string; label: string; value: number; marker?: { label: string; value: number }; basis?: string; tip?: string }[] };
 type Segments = { segments: { series: { key: string; kind?: string; word?: string; icon?: unknown; tone?: string; label?: string }; value: number }[] };
 
+const COVERS = ["no amount", "0 of 1 run priced"];
 const spread = (s: Partial<Spread>): Spread => ({ count: 0, p50: null, p95: null, max: null, buckets: [], notMeasured: 0, ...s });
 
 const tokenSpread = (s: Partial<TokenSpread>): TokenSpread => ({ ...spread(s), sessions: 0, sessionsNotMeasured: 0, ...s });
 
 const durations = (s: Partial<DurationSpread>): DurationSpread => ({ count: 0, p50: null, p90: null, fence: null, buckets: [], outliers: [], outlierCount: 0, notMeasured: 0, ...s });
+const amountSpread = (runs: number, sessions = 0) => ({ ...tokenSpread({ notMeasured: runs + sessions, sessionsNotMeasured: sessions }), tally: unpriced(runs, sessions) });
 const day = (date: string): TimeBucket => ({ from: date, to: date, partial: false });
 const week = (from: string, to: string, partial = false): TimeBucket => ({ from, to, partial });
 const byDay = { granularity: "day", minSample: 10 } as const;
@@ -89,6 +105,73 @@ describe("the number formats", () => {
   });
 });
 
+describe("the sections", () => {
+  type Section = { key: string; title: string; icon: unknown; cards: readonly string[] };
+  const all = sections.INSIGHT_SECTIONS as readonly Section[];
+  const at = (path?: string, param: string | null = null) => sections.openSection(path, sections.linkedCard(param)).key;
+
+  test("eight, in order, each at its own address", () => {
+    expect(all.map((s) => [s.key, s.title])).toEqual([["summary", "Summary"], ["work-mix", "Work mix"], ["models", "Models"], ["cost", "Cost"], ["hosts", "Hosts"], ["prompts", "Prompts"], ["quality", "Quality"], ["flow", "Flow"]]);
+    for (const { key } of all) expect(at(key)).toBe(key);
+    expect(at()).toBe("summary");
+    expect(at("nonsense")).toBe("summary");
+  });
+
+  test("every card stands on exactly one section", () => {
+    const cards = all.flatMap((s) => s.cards);
+    expect(new Set(cards).size).toBe(cards.length);
+    expect(Object.fromEntries(all.map((s) => [s.key, s.cards]))).toEqual({
+      summary: ["headline-measures", "compare-periods"],
+      "work-mix": ["label-tokens", "type-tokens", "role-tokens", "issue-tokens", "area-by-type", "top-issues", "expensive-tasks"],
+      models: ["model-share", "model-changes", "model-tokens", "model-durations", "model-averages", "output-tokens", "input-tokens", "cache-read-tokens", "cache-write-tokens", "run-duration", "tool-calls-per-run", "output-tokens-per-run", "cache-hit-share", "calls-per-tool"],
+      cost: ["cost-per-million", "task-tokens-amount", "usage-over-time", "amount-per-task", "amount-per-pull-request", "rework-amount", "role-amount"],
+      hosts: ["host-share", "host-tokens", "host-durations", "host-pass-rate"],
+      prompts: ["prompt-pass-rate", "prompt-tokens", "prompt-durations", "prompt-reviews"],
+      quality: ["first-checks", "rework-rates", "remote-failures", "reopen-causes", "task-runs", "rerun-tasks", "review-failures", "reviews-passed", "pass-rates", "review-attempts", "failing-checks", "run-outcomes", "stop-causes", "stopped-runs", "gate-refusals"],
+      flow: ["closed-tasks", "backlog", "status-today", "burn-up", "closes-per-day", "run-hours", "slowest-checks", "lead-time", "waiting"],
+    });
+  });
+
+  test.each([
+    ["tokens", "models"],
+    ["time", "models"],
+    ["throughput", "flow"],
+    ["tools", "models"],
+    ["outcomes", "quality"],
+    ["quality", "quality"],
+    ["flow", "flow"],
+    ["checks", "flow"],
+  ])("an old link to the section %s opens %s, the section that holds its card", (old, section) => {
+    expect(at(undefined, old)).toBe(section);
+    expect(all.find((s) => s.key === section)!.cards).toContain(sections.linkedCard(old));
+  });
+
+  test("a card's own key opens its section; a name of neither, or of Object's own, opens Summary; the path's section wins over the link's", () => {
+    expect(at(undefined, "issue-tokens")).toBe("work-mix");
+    expect(at(undefined, "nonsense")).toBe("summary");
+    expect(at(undefined, "constructor")).toBe("summary");
+    expect(at("models", "checks")).toBe("models");
+  });
+
+  test.each(["SideDock", "SideTabRow"])("%s links every section in order, each with its own icon and its name, the current one marked for a screen reader", (nav) => {
+    const tabs = all.map((s) => [s.key, s.title, s.icon]);
+    const markup = renderToStaticMarkup(createElement(ui[nav], { label: "Insights sections", tabs, active: "quality", hrefOf: (key: string) => `#/insights/${key}` }));
+    const links = [...markup.matchAll(/<a\b([^>]*)>(.*?)<\/a>/g)].map(([, attrs, inner]) => ({ href: /href="([^"]*)"/.exec(attrs!)![1], current: attrs!.includes('aria-current="page"'), name: inner!.replace(/<[^>]*>/g, ""), icon: /<path[^>]*\bd="([^"]*)"/.exec(inner!)?.[1] }));
+    expect(markup).toMatch(/<nav[^>]*aria-label="Insights sections"/);
+    expect(links.map((l) => l.href)).toEqual(all.map((s) => `#/insights/${s.key}`));
+    expect(links.map((l) => l.name)).toEqual(all.map((s) => s.title));
+    expect(links.filter((l) => l.current).map((l) => l.name)).toEqual(["Quality"]);
+    expect(links.every((l) => l.icon !== undefined)).toBe(true);
+    expect(new Set(links.map((l) => l.icon)).size).toBe(all.length);
+  });
+
+  test("the page's section navigation is the dock on a wide screen", () => {
+    const markup = renderToStaticMarkup(createElement(InsightSectionNav, { current: "quality" }));
+    expect(markup).toMatch(/<nav[^>]*aria-label="Insights sections"[^>]*class="[^"]*tmb-side-dock/);
+    expect(markup).toMatch(/href="#\/insights\/quality" aria-current="page"/);
+  });
+});
+
 describe("the reads", () => {
   const none = { role: [], model: [], effort: [] };
   test("each read names the period, the time zone offset, the filters and the chosen repo", () => {
@@ -98,6 +181,28 @@ describe("the reads", () => {
       "insights/time?from=2026-12-01&to=2026-12-14&tz_offset=0&role=worker&role=%7Enone&model=opus",
     );
   });
+});
+
+test("the label group chosen reaches the work mix read alone, and the default names none", () => {
+  const scope = { period: { preset: "30" }, filters: { role: [], model: [], effort: [] }, by: "day", labelGroup: "theme" };
+  expect(reads.insightRead("work-mix", scope, 0, null)).toBe("insights/work-mix?days=30&tz_offset=0&label_group=theme");
+  expect(reads.insightRead("work-mix", { ...scope, labelGroup: null }, 0, "tmb")).toBe("insights/work-mix?days=30&tz_offset=0&repo=tmb");
+  expect(reads.insightRead("tools", scope, 0, null)).not.toContain("label_group");
+});
+
+test("the milestone chosen reaches the flow read alone, and the default names none", () => {
+  const scope = { period: { preset: "30" }, filters: { role: [], model: [], effort: [] }, by: null, milestone: "M1" };
+  expect(reads.insightRead("flow", scope, 0, null)).toBe("insights/flow?days=30&tz_offset=0&milestone=M1");
+  expect(reads.insightRead("flow", { ...scope, milestone: null }, 0, null)).toBe("insights/flow?days=30&tz_offset=0");
+  expect(reads.insightRead("summary", scope, 0, null)).not.toContain("milestone");
+});
+
+test("the baseline reaches the models and summary reads alone, and Single Period names none", () => {
+  const scope = { period: { preset: "30" }, filters: { role: [], model: [], effort: ["high"] }, by: null, baseline: { preset: "custom", from: "2026-11-01", to: "2026-11-30" } };
+  expect(reads.insightRead("models", scope, 0, "tmb")).toBe("insights/models?days=30&tz_offset=0&effort=high&p1_from=2026-11-01&p1_to=2026-11-30&repo=tmb");
+  expect(reads.insightRead("models", { ...scope, baseline: null }, 0, null)).toBe("insights/models?days=30&tz_offset=0&effort=high");
+  expect(reads.insightRead("summary", { ...scope, by: "day" }, 0, null)).toBe("insights/summary?days=30&tz_offset=0&effort=high&by=day&p1_from=2026-11-01&p1_to=2026-11-30");
+  expect(reads.insightRead("time", scope, 0, null)).not.toContain("p1_");
 });
 
 describe("Week or Day", () => {
@@ -121,8 +226,27 @@ describe("the period", () => {
   const today = "2026-12-21";
   const at = (query: string) => period.periodOf(new URLSearchParams(query), today);
 
-  test("the presets are data, in the order the page offers them", () => {
-    expect(period.PERIOD_CHOICES.map((c: { label: string }) => c.label)).toEqual(["Last 7 Days", "Last 30 Days", "Last 90 Days", "All Time", "Custom Dates"]);
+  test("the calendar's fixed ranges, in their order: weeks from Monday, this week and month ending today", () => {
+    expect(period.fixedRanges("2026-12-23", "2026-12-08").map(({ label, span }: { label: string; span: { from: string; to: string } }) => [label, span.from, span.to])).toEqual([
+      ["This week", "2026-12-21", "2026-12-23"],
+      ["Last week", "2026-12-14", "2026-12-20"],
+      ["This month", "2026-12-01", "2026-12-23"],
+      ["Last month", "2026-11-01", "2026-11-30"],
+      ["Last 7 days", "2026-12-17", "2026-12-23"],
+      ["Last 30 days", "2026-11-24", "2026-12-23"],
+      ["Last 90 days", "2026-09-25", "2026-12-23"],
+      ["All time", "2026-12-08", "2026-12-23"],
+    ]);
+    const onNewYear = period.fixedRanges("2027-01-01", null);
+    expect(onNewYear.map((r: { span: object }) => r.span).slice(0, 4)).toEqual([{ from: "2026-12-28", to: "2027-01-01" }, { from: "2026-12-21", to: "2026-12-27" }, { from: "2027-01-01", to: "2027-01-01" }, { from: "2026-12-01", to: "2026-12-31" }]);
+    expect(onNewYear.at(-1).span.from).toBeNull();
+  });
+
+  test("a preset picked stays a preset, and a week, a month or two days become dates", () => {
+    for (const preset of ["7", "30", "90", "all"]) expect(period.periodOfPick(period.pickedOf({ preset }), today)).toEqual({ preset });
+    expect(period.periodOfPick({ fixed: "last-month" }, today)).toEqual({ preset: "custom", from: "2026-11-01", to: "2026-11-30" });
+    const custom = { preset: "custom", from: "2026-12-01", to: "2026-12-14" };
+    expect(period.periodOfPick(period.pickedOf(custom), today)).toEqual(custom);
   });
 
   test("an address with days=7, 30 or 90 keeps that range, all is All Time, and anything else is the last 30 days", () => {
@@ -173,26 +297,36 @@ describe("the period", () => {
 });
 
 describe("the filters", () => {
-  test("the address's role, model and effort are the filters, each value a parameter of the reads", () => {
-    const chosen = filters.filtersOf(new URLSearchParams("role=worker&role=reviewer&model=~none&effort=high"));
-    expect(chosen).toEqual({ role: ["worker", "reviewer"], model: ["~none"], effort: ["high"] });
-    expect(filters.activeFilterCount(chosen)).toBe(4);
-    expect(filters.filterWords(chosen)).toEqual(["Role: worker", "Role: reviewer", "Model: No model recorded", "Effort: high"]);
-    expect(filters.clearFilterChanges()).toEqual({ role: null, model: null, effort: null });
+  test("the address's role, vendor, family, model and effort are the filters, each value a parameter of the reads", () => {
+    const chosen = filters.filtersOf(new URLSearchParams("role=worker&role=reviewer&vendor=Anthropic&family=unknown&model=~none&effort=high"));
+    expect(chosen).toEqual({ role: ["worker", "reviewer"], vendor: ["Anthropic"], family: ["unknown"], model: ["~none"], effort: ["high"] });
+    expect(filters.activeFilterCount(chosen)).toBe(6);
+    expect(new URLSearchParams(filters.filterParams(chosen)).toString()).toBe("role=worker&role=reviewer&vendor=Anthropic&family=unknown&model=%7Enone&effort=high");
+    expect(filters.filterWords(chosen)).toEqual(["Role: worker", "Role: reviewer", "Vendor: Anthropic", "Family: Unknown", "Model: No model recorded", "Effort: high"]);
+    expect(filters.clearFilterChanges()).toEqual({ role: null, vendor: null, family: null, model: null, effort: null });
   });
 
   test("a menu's options are the read's values with their runs and main sessions counted, null as the no-value option", () => {
     const field = filters.FILTER_FIELDS.find((f: { key: string }) => f.key === "model");
     const options = filters.optionsOf(field, { role: [], model: [{ value: "opus", runs: 3, sessions: 2 }, { value: null, runs: 1, sessions: 0 }], effort: [] });
     expect(options).toEqual([
-      { value: "opus", name: "opus (main session)", count: 5 },
+      { value: "opus", name: "opus", count: 5 },
       { value: "~none", name: "No model recorded", count: 1 },
     ]);
+  });
+
+  test("every Model setting's value reads its plain name, and only a role says it is a main session's", () => {
+    const held = [{ value: "Anthropic", runs: 200, sessions: 8 }];
+    const names = filters.FILTER_FIELDS.map((field: { key: string }) => [field.key, filters.optionsOf(field, { role: held, vendor: held, family: held, model: held, effort: held })[0]]);
+    const plain = { value: "Anthropic", name: "Anthropic", count: 208 };
+    expect(Object.fromEntries(names)).toEqual({ role: { ...plain, name: "Anthropic (main session)" }, vendor: plain, family: plain, model: plain, effort: plain });
   });
 
   test("each menu lists its options A to Z, case ignored and numbers in natural order, with the missing value last", () => {
     const given: Record<string, (string | null)[]> = {
       role: ["worker", null, "Reviewer", "planner"],
+      vendor: ["unknown", "OpenAI", "Anthropic"],
+      family: ["GPT", "Claude Opus"],
       model: ["opus", "gpt-6.10-sol", null, "gpt-6.2-sol", "Haiku", "gpt-6.1-sol", "zeta"],
       effort: ["medium", "high", null, "low"],
     };
@@ -200,21 +334,39 @@ describe("the filters", () => {
     const names = filters.FILTER_FIELDS.map((field: { key: string }) => filters.optionsOf(field, read).map((o: { name: string }) => o.name));
     expect(names).toEqual([
       ["planner", "Reviewer", "worker", "No role"],
+      ["Anthropic", "OpenAI", "Unknown"],
+      ["Claude Opus", "GPT"],
       ["gpt-6.1-sol", "gpt-6.2-sol", "gpt-6.10-sol", "Haiku", "opus", "zeta", "No model recorded"],
-      ["high", "low", "medium", "No effort recorded"],
+      ["high", "low", "medium", "No effort"],
     ]);
+  });
+
+  test("the Model button says each setting's choice in words, a count when several, and All models when none", () => {
+    const words = (over: object) => filters.modelSummary({ ...filters.NO_FILTERS, ...over });
+    expect(words({ role: ["worker"] })).toBe("All models");
+    expect(words({ vendor: ["Anthropic"], family: ["Claude Opus"], effort: ["medium"] })).toBe("Anthropic · Claude Opus · medium");
+    expect(words({ family: ["Claude Opus", "Claude Haiku"], effort: ["~none"] })).toBe("2 families · No effort");
+    expect(words({ vendor: ["unknown"], family: ["unknown"] })).toBe("Unknown vendor · Unknown family");
+  });
+
+  test("a chosen value the read no longer offers is dropped, the others kept, and nothing changes when all are offered", () => {
+    const options = { role: [], vendor: [{ value: "OpenAI", runs: 1, sessions: 0 }], family: [{ value: "GPT", runs: 1, sessions: 0 }], model: [], effort: [{ value: null, runs: 1, sessions: 0 }] };
+    const chosen = { role: ["worker"], vendor: ["OpenAI"], family: ["Claude Opus", "GPT"], model: ["claude-opus-5-5"], effort: ["~none"] };
+    expect(filters.excludedChanges(chosen, options)).toEqual({ family: ["GPT"], model: [] });
+    expect(filters.excludedChanges({ ...chosen, family: ["GPT"], model: [] }, options)).toBeNull();
   });
 });
 
-const tokens = (model: string, input: number, output: number, runs = 1) => ({ model, input, output, cacheRead: 5000, cacheWrite: 1, runs });
-const mainTokens = (role: string, model: string, input: number, output: number, sessions = 1) => ({ role, model, input, output, cacheRead: 5000, cacheWrite: 1, sessions });
+const SLOTS: Record<string, number> = { "planner opus": 0, haiku: 1, opus: 2 };
+const tokens = (model: string, input: number, output: number, runs = 1, slot = SLOTS[model] ?? 0) => ({ model, input, output, cacheRead: 5000, cacheWrite: 1, runs, slot, amount: unpriced(runs) });
+const mainTokens = (role: string, model: string, input: number, output: number, sessions = 1) => ({ role, model, input, output, cacheRead: 5000, cacheWrite: 1, sessions, amount: unpriced(0, sessions), slot: SLOTS[`${role} ${model}`] ?? 0 });
 type TokenBuckets = InsightTokens["buckets"];
-type GivenBucket = Omit<TokenBuckets[number], "sessions" | "sessionsNotMeasured" | "mainModels"> & Partial<TokenBuckets[number]>;
+type GivenBucket = Omit<TokenBuckets[number], "sessions" | "sessionsNotMeasured" | "mainModels" | "roles" | "amount"> & Partial<TokenBuckets[number]>;
 /** A tokens read of these buckets, its counts summed over them; a bucket that names no session counts none. */
 const tokensRead = (given: GivenBucket[], over: { granularity: "day" | "week"; minSample: number } = byDay, sessionsLeftOut: InsightTokens["sessionsLeftOut"] = []): InsightTokens => {
-  const buckets = given.map((b) => ({ sessions: 0, sessionsNotMeasured: 0, mainModels: [], ...b }));
+  const buckets = given.map((b) => ({ sessions: 0, sessionsNotMeasured: 0, mainModels: [], roles: [], amount: unpriced(b.runs + b.notMeasured, (b.sessions ?? 0) + (b.sessionsNotMeasured ?? 0)), ...b }));
   const total = (key: "runs" | "notMeasured" | "sessions" | "sessionsNotMeasured") => buckets.reduce((n, b) => n + b[key], 0);
-  return { ...over, buckets, sessionsLeftOut, runs: total("runs"), notMeasured: total("notMeasured"), sessions: total("sessions"), sessionsNotMeasured: total("sessionsNotMeasured") };
+  return { ...over, buckets, amount: unpriced(total("runs") + total("notMeasured"), total("sessions") + total("sessionsNotMeasured")), roles: [], sessionsLeftOut, runs: total("runs"), notMeasured: total("notMeasured"), sessions: total("sessions"), sessionsNotMeasured: total("sessionsNotMeasured") };
 };
 
 describe("tokens over time", () => {
@@ -234,8 +386,8 @@ describe("tokens over time", () => {
       { title: "Cache read tokens", value: "10k" },
       { title: "Cache write tokens", value: "2" },
     ]);
-    expect(m.table.columns).toEqual(["Day", "Source", "Model", "Runs", "Main sessions", "Output tokens", "Input tokens", "Cache read tokens", "Cache write tokens", "Total tokens"]);
-    expect(m.table.rows[0]).toEqual(["2026-12-20", "Runs", "opus", 2, 0, 50, 100, 5000, 1, 5151]);
+    expect(m.table.columns).toEqual(["Day", "Source", "Model", "Runs", "Main sessions", "Output tokens", "Input tokens", "Cache read tokens", "Cache write tokens", "Total tokens", "Amount", "Amount covers"]);
+    expect(m.table.rows[0]).toEqual(["2026-12-20", "Runs", "opus", 2, 0, 50, 100, 5000, 1, 5151, "no amount", "0 of 2 runs priced"]);
   });
 
   test("input, cache read and cache write tokens are each a chart of their own, a model keeping its place on every one", () => {
@@ -244,7 +396,7 @@ describe("tokens over time", () => {
       const m: Column & Card = map.tokensChart(flipped, { preset: "30" }, measure);
       expect(m.series.map((x) => x.label)).toEqual(["Runs · opus", "Runs · haiku"]);
       expect(Object.values(m.categories[0]!.values).sort()).toEqual([...values].sort());
-      expect(m.table.columns).toEqual(["Day", "Source", "Model", "Runs", "Main sessions", title]);
+      expect(m.table.columns).toEqual(["Day", "Source", "Model", "Runs", "Main sessions", title, "Amount", "Amount covers"]);
     }
   });
 
@@ -253,10 +405,10 @@ describe("tokens over time", () => {
     expect(m.basis).toBe("2 measured runs, few runs");
     expect(m.note).toBe("3 runs not measured");
     expect(m.categories.map((c) => c.notMeasured ?? false)).toEqual([false, true]);
-    expect(m.table.rows.at(-1)).toEqual(["2026-12-21", "not measured", "not measured", 2, 0, "not measured", "not measured", "not measured", "not measured", "not measured"]);
+    expect(m.table.rows.at(-1)).toEqual(["2026-12-21", "not measured", "not measured", 2, 0, ...Array(7).fill("not measured")]);
     const markup = renderToStaticMarkup(createElement(ui.ColumnChart, { label: m.label, series: m.series, categories: m.categories }));
     expect(markup).toMatch(/data-category="2026-12-21" data-not-measured=""><text/);
-    expect(markup).toContain('aria-label="Dec 20, Runs · opus: 50, column on 2 measured runs, few runs"');
+    expect(markup).toContain('aria-label="Dec 20, Runs · opus: 50, column on 2 measured runs, few runs, no amount, 0 of 2 runs priced"');
     expect(ui.toCsv(m.table)).toContain("2026-12-21,not measured,not measured,2,0,not measured");
   });
 
@@ -291,8 +443,8 @@ describe("tokens over time", () => {
     expect(m.series.map((s) => s.label)).toEqual(["Runs · opus", "Main session · planner · opus"]);
     expect(m.categories[0]!.values).toEqual({ "run:opus": 50, "main:planner:opus": 3 });
     expect(m.table.rows.slice(0, 2)).toEqual([
-      ["2026-12-20", "Runs", "opus", 158, 0, 50, 100, 5000, 1, 5151],
-      ["2026-12-20", "Main session · planner", "opus", 0, 16, 3, 20, 5000, 1, 5024],
+      ["2026-12-20", "Runs", "opus", 158, 0, 50, 100, 5000, 1, 5151, "no amount", "0 of 158 runs priced"],
+      ["2026-12-20", "Main session · planner", "opus", 0, 16, 3, 20, 5000, 1, 5024, "no amount", "0 of 16 main sessions priced"],
     ]);
     expect(m.table.rows.at(-1)!.slice(0, 6)).toEqual(["2026-12-21", "not measured", "not measured", 0, 1, "not measured"]);
   });
@@ -318,17 +470,26 @@ describe("tokens over time", () => {
     expect(card(tokensRead(rows))).not.toContain("Main sessions");
   });
 
-  test("every model is a series and a legend entry of its own, however many, and none is folded into other models", () => {
+  test("past the seven series with the most output tokens the rest are one other series, the same seven on every card, and the table names them all", () => {
     const MODELS = Array.from({ length: 10 }, (_, i) => `model-${i}`);
-    const many = tokensRead([{ ...day("2026-12-21"), runs: 5, notMeasured: 0, models: MODELS.map((model, i) => tokens(model, 0, 100 - i)) }]);
+    const many = tokensRead([{ ...day("2026-12-21"), runs: 5, notMeasured: 0, models: MODELS.map((model, i) => tokens(model, i, 100 - i, 1, i)) }]);
     const m: Column & Card = map.tokensChart(many, { preset: "7" });
-    expect(m.series.map((x) => x.label)).toEqual(MODELS.map((model) => `Runs · ${model}`));
-    expect(m.categories[0]!.values).toEqual(Object.fromEntries(MODELS.map((model, i) => [`run:${model}`, 100 - i])));
-    const card = renderToStaticMarkup(
-      createElement(InsightCard, { title: "Output tokens", subtitle: "", q: { refetch: () => undefined, error: null, data: many }, scope: { period: { preset: "7" }, filters: { role: [], model: [], effort: [] }, today: "2026-12-21" }, model: (data: InsightTokens) => map.tokensChart(data, { preset: "7" }), children: () => null }),
-    );
-    expect([...card.matchAll(/data-series="run:([^"]+)"/g)].map((x) => x[1])).toEqual(MODELS);
-    expect(card).not.toContain("other models");
+    const top = MODELS.slice(0, 7);
+    expect(m.series.map((x) => x.label)).toEqual([...top.map((model) => `Runs · ${model}`), "other"]);
+    expect(m.categories[0]!.values).toEqual({ ...Object.fromEntries(top.map((model, i) => [`run:${model}`, 100 - i])), other: 93 + 92 + 91 });
+    expect(m.legend!.at(-1)).toMatchObject({ series: { key: "other" }, value: "276" });
+    expect(m.table.rows.map((r) => r[2])).toEqual(MODELS);
+    const input: Column & Card = map.tokensChart(many, { preset: "7" }, "input");
+    expect(input.series).toEqual(m.series);
+    expect(input.categories[0]!.values.other).toBe(7 + 8 + 9);
+  });
+
+  test("a model keeps its pattern and tint when the period or a filter leaves other models out or turns the ranking", () => {
+    const lookOf = (read: InsightTokens, key: string) => seriesLook(map.tokensChart(read, { preset: "7" }).series.find((s: { key: string }) => s.key === key));
+    const of = (...models: ReturnType<typeof tokens>[]) => tokensRead([{ ...day("2026-12-21"), runs: 5, notMeasured: 0, models }]);
+    const look = lookOf(of(tokens("opus", 1, 90), tokens("haiku", 1, 5)), "run:opus");
+    expect(lookOf(of(tokens("opus", 1, 5)), "run:opus")).toEqual(look);
+    expect(lookOf(of(tokens("haiku", 1, 900), tokens("opus", 1, 5)), "run:opus")).toEqual(look);
   });
 
   test("a range with no runs is empty with no note; measured runs that used none of a kind say 0, not no data", () => {
@@ -343,7 +504,7 @@ describe("throughput", () => {
   test("closed tasks over time as one plain series, 0 kept for a day with none, with how many it rests on", () => {
     const read: InsightThroughput = { ...byDay, buckets: [{ ...day("2026-12-20"), closed: 3 }, { ...day("2026-12-21"), closed: 0 }], notMeasured: 0 };
     const m: Column & Card = map.throughputChart(read, { preset: "7" });
-    expect(m.series).toEqual([{ key: "closed", label: "closed tasks" }]);
+    expect(m.series).toMatchObject([{ key: "closed", label: "closed tasks", slot: 0 }]);
     expect(m.categories.map((c) => c.values)).toEqual([{ closed: 3 }, { closed: 0 }]);
     expect(m.table.rows).toEqual([["2026-12-20", 3], ["2026-12-21", 0]]);
     expect(m.label).toBe("3 tasks closed in the last 7 days, most on Dec 20 with 3.");
@@ -371,49 +532,66 @@ describe("tools", () => {
 
 const time: InsightTime = {
   minSample: 10,
+  amount: unpriced(4),
   sessionsLeftOut: [],
   roles: [
     {
       role: "reviewer",
       runs: 1,
       sessions: 0,
-      durationMs: durations({ count: 1, p50: 60_000, p90: 60_000, fence: 60_000, buckets: [{ from: 60_000, to: 60_000, count: 1 }] }),
-      toolCalls: spread({ count: 1, p50: 2, p95: 2, max: 2 }),
+      durationMs: durations({ count: 1, p50: 60_000, fence: 60_000, buckets: [{ from: 60_000, to: 60_000, count: 1 }] }),
+      toolCalls: spread({ count: 1, p50: 2, max: 2 }),
       outputTokens: tokenSpread({ notMeasured: 1 }),
       cacheHitShare: tokenSpread({ notMeasured: 1 }),
+      amount: amountSpread(1),
     },
     {
       role: "worker",
       runs: 3,
       sessions: 0,
-      durationMs: durations({ count: 2, p50: 300_000, p90: 900_000, fence: 2_700_000, buckets: [{ from: 300_000, to: 600_000, count: 1 }, { from: 600_000, to: 900_000, count: 1 }], notMeasured: 1 }),
-      toolCalls: spread({ count: 2, p50: 4, p95: 10, max: 10, notMeasured: 1 }),
-      outputTokens: tokenSpread({ count: 2, p50: 50, p95: 1_500_000, max: 1_500_000, notMeasured: 1 }),
-      cacheHitShare: tokenSpread({ count: 2, p50: 0, p95: 0.6, max: 0.6, notMeasured: 1 }),
+      durationMs: durations({ count: 2, p50: 300_000, fence: 2_700_000, buckets: [{ from: 300_000, to: 600_000, count: 1 }, { from: 600_000, to: 900_000, count: 1 }], notMeasured: 1 }),
+      toolCalls: spread({ count: 2, p50: 4, max: 10, notMeasured: 1 }),
+      outputTokens: tokenSpread({ count: 2, p50: 50, max: 1_500_000, notMeasured: 1 }),
+      amount: amountSpread(3),
+      cacheHitShare: tokenSpread({ count: 2, p50: 0, max: 0.6, notMeasured: 1 }),
     },
   ],
   notMeasured: 3,
 };
 
 describe("time per role", () => {
+  const enoughRuns = { ...time.roles[1]!, durationMs: durations({ ...time.roles[1]!.durationMs, count: 20, p90: 900_000 }) };
+
   test("a role's durations read as the median with the 90th percentile, and what they rest on; no mean, p95 or max", () => {
-    const m = map.durationHistogram(time.roles[1]!, 10);
+    const m = map.durationHistogram(enoughRuns, 10);
     expect(m.markers).toEqual([{ label: "median", value: 300_000 }, { label: "p90", value: 900_000 }]);
+    expect(m.subtitle).toBe("How long each worker run took, the median and the 90th percentile marked");
+    expect(m.basis).toBe("20 ended runs");
+    expect(m.label).toBe("worker runs took 5 min at the median and 15 min at the 90th percentile, over 20 ended runs.");
+  });
+
+  test("with too few runs for a 90th percentile a role shows its median alone and says few runs", () => {
+    const between = map.durationHistogram({ ...enoughRuns, durationMs: durations({ ...enoughRuns.durationMs, count: 19, p90: null }) }, 10);
+    expect(between.markers).toEqual([{ label: "median", value: 300_000 }]);
+    expect(between.basis).toBe("19 ended runs, few runs for a 90th percentile");
+    expect(between.subtitle).toBe("How long each worker run took, the median marked");
+    const m = map.durationHistogram(time.roles[1]!, 10);
+    expect(m.markers).toEqual([{ label: "median", value: 300_000 }]);
     expect(m.buckets).toBe(time.roles[1]!.durationMs.buckets);
     expect(m.table.rows).toEqual([["5 min", "10 min", 1], ["10 min", "15 min", 1]]);
     expect(m.note).toBe("1 run not measured");
     expect(m.basis).toBe("2 ended runs, few runs");
     expect(m.apart).toBeNull();
-    expect(m.label).toBe("worker runs took 5 min at the median and 15 min at the 90th percentile, over 2 ended runs, few runs.");
+    expect(m.label).toBe("worker runs took 5 min at the median, over 2 ended runs, few runs.");
   });
 
   const outlier = (runId: string, taskId: string | null, hours: number) => ({ runId, taskId, taskTitle: taskId === null ? null : `Task ${taskId}`, startedAt: "2026-12-14T12:00:00.000Z", durationMs: hours * 3_600_000 });
 
   test("runs above the far fence are listed apart, each linking to its task, or to its run when it has none, and counted past the list", () => {
     const m = map.durationHistogram({ ...time.roles[1]!, durationMs: durations({ ...time.roles[1]!.durationMs, count: 12, outliers: [outlier("RUN1", "TASK1", 168), outlier("RUN2", null, 5)], outlierCount: 3 }) }, 10);
-    expect(m.apart).toMatchObject({ fence: "45 min", count: 3, more: 1 });
+    expect(m.apart).toMatchObject({ fence: "45 min", countedIn: "the median", count: 3, more: 1 });
     expect(m.table.rows.at(-1)).toEqual(["above 45 min", "listed apart", 3]);
-    expect(m.label).toContain("over 12 ended runs; 3 runs above 45 min listed apart.");
+    expect(m.label).toContain("over 12 ended runs, few runs for a 90th percentile; 3 runs above 45 min listed apart.");
     const markup = renderToStaticMarkup(createElement(OutlierRuns, { role: "worker", apart: m.apart }));
     expect(markup).toContain('href="#/tasks/TASK1"');
     expect(markup).toContain('href="#/runs?q=RUN2"');
@@ -430,34 +608,36 @@ describe("time per role", () => {
     expect(m.note).toBe("2 runs not measured");
   });
 
-  test("each measure is one bar per role that has it, saying what it rests on: p95 with the p50 marked, the roles without it counted as not measured", () => {
+  test("each measure is one bar per role that has it, saying what it rests on: its median, with the p95 only from enough runs, the roles without it counted as not measured", () => {
     const calls: Items & Card = map.roleMeasureBars(time, "toolCalls", format.exactCount);
     expect(calls.items).toEqual([
-      { key: "reviewer", label: "reviewer", value: 2, marker: { label: "p50", value: 2 }, basis: "on 1 run with tool counts, few runs" },
-      { key: "worker", label: "worker", value: 10, marker: { label: "p50", value: 4 }, basis: "on 2 runs with tool counts, few runs" },
+      { key: "reviewer", label: "reviewer", value: 2, basis: "on 1 run with tool counts, few runs" },
+      { key: "worker", label: "worker", value: 4, basis: "on 2 runs with tool counts, few runs" },
     ]);
     expect(calls.note).toBe("1 run not measured");
     expect(calls.label).toBe("Tool calls by role. Too few to compare: worker 2 runs, reviewer 1 run.");
     const output: Items & Card = map.roleMeasureBars(time, "outputTokens", format.shortCount);
     expect(output.items.map((i) => i.key)).toEqual(["worker"]);
     expect(output.note).toBe("2 runs not measured");
-    expect(output.table.rows).toEqual([["worker", 2, 0, "50", "1.5M", "1.5M"]]);
+    expect(output.table.rows).toEqual([["worker", 2, 0, "50", "few runs", "1.5M", "no amount", "0 of 3 runs priced"]]);
   });
 
   test("a role leads only among those with enough runs, the others named as too few to compare", () => {
-    const enough = { ...time, roles: [time.roles[0]!, { ...time.roles[1]!, toolCalls: spread({ count: 10, p50: 1, p95: 1, max: 1 }) }] };
-    expect(map.roleMeasureBars(enough, "toolCalls", format.exactCount).label).toBe("Tool calls by role. worker runs have the highest p95 tool calls, 1, with a p50 of 1. Too few to compare: reviewer 1 run.");
+    const enough = { ...time, roles: [time.roles[0]!, { ...time.roles[1]!, toolCalls: spread({ count: 20, p50: 1, p95: 3, max: 4 }) }] };
+    const m: Items & Card = map.roleMeasureBars(enough, "toolCalls", format.exactCount);
+    expect(m.label).toBe("Tool calls by role. worker runs have the highest median tool calls, 1, with a p95 of 3. Too few to compare: reviewer 1 run.");
+    expect(m.items.find((i) => i.key === "worker")).toMatchObject({ value: 1, marker: { label: "p95", value: 3 }, basis: "on 20 runs with tool counts" });
   });
 
   test("the planner's sessions are a bar of their own on the token measures, named as sessions, and on no measure of runs", () => {
-    const planner = { role: "planner", runs: 0, sessions: 12, durationMs: durations({}), toolCalls: spread({}), outputTokens: tokenSpread({ count: 10, p50: 5, p95: 9, max: 9, notMeasured: 2, sessions: 10, sessionsNotMeasured: 2 }), cacheHitShare: tokenSpread({ notMeasured: 12, sessionsNotMeasured: 12 }) };
+    const planner = { role: "planner", runs: 0, sessions: 12, durationMs: durations({}), amount: amountSpread(0, 12), toolCalls: spread({}), outputTokens: tokenSpread({ count: 10, p50: 5, max: 9, notMeasured: 2, sessions: 10, sessionsNotMeasured: 2 }), cacheHitShare: tokenSpread({ notMeasured: 12, sessionsNotMeasured: 12 }) };
     const read: InsightTime = { ...time, roles: [planner, ...time.roles] };
     const output: Items & Card & { leftOut?: string } = map.roleMeasureBars(read, "outputTokens", format.shortCount);
-    expect(output.items[0]).toMatchObject({ label: "planner", value: 9, basis: "on 10 measured main sessions" });
-    expect(output.label).toBe("Output tokens by role. planner sessions have the highest p95 output tokens, 9, with a p50 of 5. Too few to compare: worker 2 runs.");
+    expect(output.items.find((i) => i.key === "planner")).toEqual({ key: "planner", label: "planner", value: 5, basis: "on 10 measured main sessions, few sessions for a 95th percentile", tip: "no amount, 0 of 12 main sessions priced" });
+    expect(output.label).toBe("Output tokens by role. planner sessions have the highest median output tokens, 5. Too few to compare: worker 2 runs.");
     expect(output.basis).toBe("2 measured runs and 10 measured main sessions");
     expect(output.note).toBe("2 runs and 2 main sessions not measured");
-    expect(output.table.rows[0]).toEqual(["planner", 0, 10, "5", "9", "9"]);
+    expect(output.table.rows).toContainEqual(["planner", 0, 10, "5", "few sessions", "9", "no amount", "0 of 12 main sessions priced"]);
     const calls: Items & Card & { leftOut?: string } = map.roleMeasureBars({ ...read, sessionsLeftOut: ["repo"] }, "toolCalls", format.exactCount);
     expect(calls.items.map((i) => i.key)).toEqual(["reviewer", "worker"]);
     expect(calls.note).toBe("1 run not measured");
@@ -466,7 +646,7 @@ describe("time per role", () => {
   });
 
   test("no roles leaves the duration card empty", () => {
-    expect(map.noRoleDurations({ minSample: 10, sessionsLeftOut: [], roles: [], notMeasured: 0 })).toMatchObject({ empty: true, note: undefined });
+    expect(map.noRoleDurations({ minSample: 10, amount: unpriced(), sessionsLeftOut: [], roles: [], notMeasured: 0 })).toMatchObject({ empty: true, note: undefined });
   });
 });
 
@@ -489,9 +669,9 @@ const quality: InsightQuality = {
   failingChecks: {
     commands: {
       rows: [
-        { command: "bun test", runs: 3, failed: 2 },
-        { command: "tsc", runs: 40, failed: 1 },
-        { command: "lint", runs: 40, failed: 0 },
+        { command: "bun test", runs: 3, failed: 2, failRate: 2 / 3 },
+        { command: "tsc", runs: 40, failed: 1, failRate: 0.025 },
+        { command: "lint", runs: 40, failed: 0, failRate: 0 },
       ],
       more: 2,
     },
@@ -499,7 +679,7 @@ const quality: InsightQuality = {
     failed: 3,
     notRun: 4,
   },
-  expensiveTasks: { tasks: { rows: [{ id: "t1", title: "Dear", outputTokens: 12_345, runs: 3, notMeasured: 1 }], more: 1 }, measuredTasks: 2, notMeasured: 1, withoutTask: 2 },
+  expensiveTasks: { amount: unpriced(3), byAmount: { rows: [], more: 0 }, tasks: { rows: [{ id: "t1", title: "Dear", outputTokens: 12_345, runs: 3, notMeasured: 1, amount: unpriced(3) }], more: 1 }, measuredTasks: 2, notMeasured: 1, withoutTask: 2 },
   stoppedRuns: {
     runs: { rows: [{ runId: "r1", taskId: null, taskTitle: null, role: "reviewer", model: null, requestedModel: null, startedAt: "2026-12-21T12:00:00.000Z", durationMs: null, stopCause: null }], more: 4 },
     stopped: 5,
@@ -514,7 +694,206 @@ const quality: InsightQuality = {
     notMeasured: 0,
     withoutRepo: 1,
   },
+  intervals: { firstChecks: { low: 0.47, high: 0.91 }, firstPass: { low: 0.06, high: 0.79 }, checkPass: { low: 0.09, high: 0.91 }, reviewsPassed: { low: 0.1, high: 0.7 } },
+  rework: {
+    tasks: { passedFirst: { count: 9, total: 12, interval: { low: 0.47, high: 0.91 } }, reopened: { count: 3, total: 13, interval: { low: 0.08, high: 0.5 } } },
+    branches: { passedFirst: { count: 1, total: 4, interval: { low: 0.05, high: 0.7 } }, reopened: { count: 0, total: 4, interval: { low: 0, high: 0.49 } } },
+    causes: [{ cause: "reopened", count: 3 }, { cause: "pull_request_fix", count: 1 }],
+    tasksReopened: 3,
+  },
+  remoteFailures: {
+    passedReview: { count: 7, total: 12, interval: { low: 0.32, high: 0.81 } },
+    endings: [{ ending: "fixed", failed: 9, passedReview: 6 }, { ending: "closed", failed: 1, passedReview: 1 }, { ending: "open", failed: 1, passedReview: 0 }, { ending: null, failed: 1, passedReview: 0 }],
+    tasks: { failedAfter: { count: 3, total: 12, interval: { low: 0.09, high: 0.53 } }, reviewedAlone: 1, reviewedWithBranch: 11, withoutReview: 40 },
+  },
+  taskRuns: {
+    amount: unpriced(8),
+    tasks: [
+      { id: "t1", title: "Dear", runs: 7, outputTokens: 90_000, outcome: "reworked", amount: unpriced(7) },
+      { id: "t2", title: "Easy", runs: 1, outputTokens: 2000, outcome: "passed_first", amount: unpriced(1) },
+    ],
+    notMeasured: 1,
+  },
+  rerunTasks: { tasks: { rows: [{ id: "t1", title: "Dear", runs: 6 }, { id: "t3", title: "Again", runs: 2 }], more: 1 }, rerun: 3, withRuns: 12 },
+  reviewFailures: { reviews: 9, failed: 4, findings: 7, areas: [{ area: "area/engine", findings: 6, reviews: 2 }, { area: "area/dashboard", findings: 4, reviews: 1 }, { area: null, findings: 1, reviews: 1 }], severalAreas: 1, withoutBlocking: 1 },
 };
+
+describe("rework", () => {
+  test("tasks and feature branches apart, each rate with its count and interval, and one with nothing to rate named as not measured", () => {
+    const m = rework.reworkRates(quality);
+    expect(m.strips.map((strip: { title: string; items: { label: string }[] }) => [strip.title, strip.items.map((item) => item.label)])).toEqual([
+      ["Tasks", ["passed first time", "reopened"]],
+      ["Feature branches", ["passed first time (few branches)", "reopened (few branches)"]],
+    ]);
+    expect(m.strips[0].items[0]).toMatchObject({ value: 0.75, interval: { low: 0.47, high: 0.91 }, basis: "9 of 12 tasks · 95% interval 47% to 91%" });
+    const unrated = rework.reworkRates({ ...quality, rework: { ...quality.rework, tasks: { ...quality.rework.tasks, passedFirst: { count: 0, total: 0, interval: null } } } });
+    expect(unrated.table.rows).toContainEqual(["Tasks", "passed first time", 0, 0, "not measured", "not measured"]);
+    expect(unrated.remarks).toContain("Tasks, passed first time: not measured in this period.");
+    expect(m.basis).toBe("13 tasks; 4 feature branches, few branches");
+  });
+
+  test("the causes of reopening in words, and none where tasks were checked and none went back", () => {
+    const m = rework.reopenCauses(quality);
+    expect(m.items.map((item: { label: string; value: number }) => [item.label, item.value])).toEqual([["reopened for more work", 3], ["fix for its open pull request", 1]]);
+    const causes = ["failed_check", "review_comment", "human_feedback"].map((cause) => ({ cause, count: 1 }));
+    expect(rework.reopenCauses({ ...quality, rework: { ...quality.rework, causes } }).items.map((item: { label: string }) => item.label)).toEqual(["fix for a failed remote check", "fix for a pull request comment", "change the Human asked for"]);
+    expect(rework.reopenCauses({ ...quality, rework: { ...quality.rework, causes: [], tasksReopened: 0 } })).toMatchObject({ empty: true, emptyText: "No task was reopened in this period" });
+  });
+
+  test("each task is a point that opens it, its outcome in words", () => {
+    const m = rework.taskRuns(quality);
+    expect(m.points[0]).toMatchObject({ x: 7, y: 90_000, group: "reworked", href: "#/tasks/t1", words: "7 runs, 90,000 output tokens, failed its first check or was reopened, no amount, 0 of 7 runs priced" });
+    expect(m).toMatchObject({ note: "1 task not measured", basis: "2 tasks, few tasks" });
+  });
+
+  test("a task's title loses its full stop on its point, where a colon follows it, and keeps it in the table", () => {
+    const [task] = quality.taskRuns.tasks;
+    const m = rework.taskRuns({ ...quality, taskRuns: { ...quality.taskRuns, tasks: [{ ...task, title: "Runs end on time." }] } });
+    expect(m.points[0].label).toBe("Runs end on time");
+    expect(m.table.rows[0][0]).toBe("Runs end on time.");
+  });
+
+  test("the tasks with the most worker runs in the read's order, each opening its task, with how many tasks it rests on", () => {
+    const m = rework.rerunTasks(quality);
+    expect(m.items).toEqual([{ key: "t1", label: "Dear", value: 6, href: "#/tasks/t1" }, { key: "t3", label: "Again", value: 2, href: "#/tasks/t3" }]);
+    expect(m).toMatchObject({ empty: false, more: "and 1 more task", basis: "3 tasks with more than one run, of 12 tasks with a worker run", label: "3 of 12 tasks took more than one worker run. Dear took the most, 6." });
+    expect(m.table).toEqual({ columns: ["Task", "Worker runs"], rows: [["Dear", 6], ["Again", 2]] });
+    const none = { tasks: { rows: [], more: 0 }, rerun: 0, withRuns: 4 };
+    expect(rework.rerunTasks({ ...quality, rerunTasks: none })).toMatchObject({ empty: true, emptyText: "No task took more than one worker run", basis: "4 tasks with a worker run, too few to compare" });
+    expect(rework.rerunTasks({ ...quality, rerunTasks: { ...none, withRuns: 0 } })).toMatchObject({ empty: true, emptyText: undefined });
+  });
+
+  test("why branch reviews fail: blocking findings by area, on how many failed reviews, and what the grouping is", () => {
+    const m = rework.reviewFailures(quality);
+    expect(m.items.map((item: { label: string; value: number; basis: string }) => [item.label, item.value, item.basis])).toEqual([
+      ["area/engine", 6, "on 2 failed reviews, too few to compare"],
+      ["area/dashboard", 4, "on 1 failed review, too few to compare"],
+      ["no area label", 1, "on 1 failed review, too few to compare"],
+    ]);
+    expect(m).toMatchObject({ empty: false, basis: "4 failed reviews, too few to compare, of 9 feature branch reviews", note: "1 failed review with no blocking finding", label: "7 blocking findings in 4 failed reviews, too few to compare." });
+    expect(m.remarks).toEqual([
+      "The record stores no category for a finding, so findings are grouped by the area labels of the issues on the reviewed branch.",
+      "1 failed review of a branch in several areas counts under each, so the bars add up to more than 7 findings.",
+    ]);
+    expect(m.table.rows).toEqual([["area/engine", 6, 2], ["area/dashboard", 4, 1], ["no area label", 1, 1]]);
+    expect(rework.reviewFailures({ ...quality, reviewFailures: { ...quality.reviewFailures, reviews: 30, failed: 12 } }).label).toBe("7 blocking findings in 12 failed reviews; most on branches with area/engine, 6.");
+    const none = { reviews: 5, failed: 0, findings: 0, areas: [], severalAreas: 0, withoutBlocking: 0 };
+    expect(rework.reviewFailures({ ...quality, reviewFailures: none })).toMatchObject({ empty: true, emptyText: "No feature branch review failed" });
+    expect(rework.reviewFailures({ ...quality, reviewFailures: { ...none, failed: 1, withoutBlocking: 1 } }).emptyText).toBe("No failed review names a blocking finding");
+    expect(rework.reviewFailures({ ...quality, reviewFailures: { ...none, reviews: 0 } }).emptyText).toBeUndefined();
+  });
+});
+
+describe("failed remote checks", () => {
+  const NONE = { count: 0, total: 0, interval: null };
+  const NO_TASKS = { failedAfter: NONE, reviewedAlone: 0, reviewedWithBranch: 0, withoutReview: 0 };
+  const ended = (m: Segments) => m.segments.map(({ series, value }) => [series.word, value]);
+
+  test("how many failed, the share our review had passed with its denominator in words, and how each ended with the shared word, icon and tone", () => {
+    const m = remoteFailures(quality);
+    expect(ui.rateWords(m.passedReview)).toBe("7 of 12 failed remote checks had passed our review");
+    expect(m).toMatchObject({ empty: false, basis: "12 failed remote checks", label: "12 failed remote checks, 7 of them passed by our review first; 3 of 12 reviewed tasks then failed one" });
+    expect(ended(m.endings.all)).toEqual([["fixed", 9], ["still failing", 1], ["closed while failing", 1], ["not known yet", 1]]);
+    expect(m.endings.all.segments.map(({ series }: Segments["segments"][number]) => STATUS[series.key])).toEqual(m.endings.all.segments.map(({ series }: Segments["segments"][number]) => expect.objectContaining({ icon: series.icon, tone: series.tone, word: series.word })));
+    expect(m.table.rows).toEqual([["fixed", 9, 6], ["still failing", 1, 0], ["closed while failing", 1, 1], ["not known yet", 1, 0]]);
+    expect(m.remarks[0]).toContain("gives no failure rate");
+  });
+
+  test("the card's control shows all failures or only those our review had passed, an ending keeping its look", () => {
+    const m = remoteFailures(quality);
+    expect(ended(m.endings.passed_review)).toEqual([["fixed", 6], ["closed while failing", 1]]);
+    const looksOf = (choice: string) => Object.fromEntries(m.endings[choice].segments.map(({ series }: Segments["segments"][number]) => [series.key, seriesLook(series as never).pattern]));
+    expect(looksOf("all")).toMatchObject(looksOf("passed_review"));
+    const shown = (initial?: string, model = m) => renderToStaticMarkup(createElement(RemoteFailureEndings, { model, initial }));
+    expect(shown()).toContain('aria-checked="true" tabindex="0" class="min-h-7');
+    expect(textOf(shown())).toContain("12 failed remote checks");
+    expect(textOf(shown("passed_review"))).toContain("7 failed remote checks our review had passed");
+    const none = remoteFailures({ ...quality, remoteFailures: { passedReview: { count: 0, total: 1, interval: null }, endings: [{ ending: "open", failed: 1, passedReview: 0 }], tasks: NO_TASKS } });
+    expect(textOf(shown("passed_review", none))).toContain("No failed remote check had passed our review");
+    expect(shown("passed_review", none)).not.toContain("data-segment");
+  });
+
+  test("the tasks that passed our review and then failed, of those reviewed, beside the checks, with the tasks left out counted", () => {
+    const m = remoteFailures(quality);
+    expect(ui.rateWords(m.tasks)).toBe("3 of 12 tasks that passed our review then had a failed remote check or were reopened for one");
+    expect(m.tasks.interval).toBe("95% interval 9% to 53%");
+    expect(m.tasksLeftOut).toBe("40 finished tasks left out: no passing review covers them");
+    expect(m.tasksReviewed).toBe("Of 12 counted tasks, 1 passed a review of its own and 11 passed with their feature branch");
+    const withTasks = (tasks: object) => remoteFailures({ ...quality, remoteFailures: { ...quality.remoteFailures, tasks } });
+    expect(withTasks({ ...quality.remoteFailures.tasks, withoutReview: 1 }).tasksLeftOut).toBe("1 finished task left out: no passing review covers it");
+    expect(withTasks({ failedAfter: { count: 0, total: 2, interval: { low: 0, high: 0.66 } }, reviewedAlone: 2, reviewedWithBranch: 0, withoutReview: 0 })).toMatchObject({ tasks: { few: "too few to compare" }, tasksLeftOut: undefined });
+  });
+
+  test("no reviewed task reads as not measured, never 0%", () => {
+    const m = remoteFailures({ ...quality, remoteFailures: { ...quality.remoteFailures, tasks: { ...NO_TASKS, withoutReview: 5 } } });
+    expect(m.tasksReviewed).toBeUndefined();
+    const tile = textOf(renderToStaticMarkup(createElement(ui.RateTile, m.tasks)));
+    expect(tile).toContain("not measured: no tasks that passed our review yet");
+    expect(tile).not.toMatch(/%|NaN/);
+  });
+
+  test("reviewed tasks with no failed check still show the card, and left-out tasks alone are named on the empty one", () => {
+    const passedOnly = remoteFailures({ ...quality, remoteFailures: { passedReview: NONE, endings: [], tasks: { failedAfter: { count: 0, total: 11, interval: { low: 0, high: 0.26 } }, reviewedAlone: 0, reviewedWithBranch: 11, withoutReview: 0 } } });
+    expect(passedOnly).toMatchObject({ empty: false, endings: { all: { title: "No remote check failed", segments: [] } } });
+    expect(remoteFailures({ ...quality, remoteFailures: { passedReview: NONE, endings: [], tasks: { ...NO_TASKS, withoutReview: 5 } } })).toMatchObject({ empty: true, note: expect.stringContaining("5 finished tasks left out") });
+  });
+
+  test("a period with none recorded says there is no data, never zero", () => {
+    const m = remoteFailures({ ...quality, remoteFailures: { passedReview: NONE, endings: [], tasks: NO_TASKS } });
+    expect(m.empty).toBe(true);
+    const card = createElement(InsightCard, { title: "Failed remote checks", subtitle: "", q: { data: quality, error: null, refetch: () => {} }, scope: { period: { preset: "7" }, filters: filters.NO_FILTERS, today: "2026-12-21" }, model: () => m, children: () => null });
+    expect(renderToStaticMarkup(card)).toContain('data-card-state="empty"');
+    expect(textOf(renderToStaticMarkup(card))).not.toMatch(/\b0\b/);
+  });
+});
+
+describe("prompts", () => {
+  const none = { value: null, basis: 0, interval: null, change: null };
+  const version = (name: string | null, of: Record<string, unknown> = {}) => ({ version: name, ordered: name !== null, runs: 20, hosts: ["claude-code"], models: ["opus"], firstPassRate: none, outputTokens: none, amount: { ...none, tally: unpriced(20) }, durationMs: none, reviews: none, ...of });
+  const rate = (value: number, basis: number, change: unknown) => ({ value, basis, interval: { low: value - 0.1, high: value + 0.1 }, change });
+  const read = {
+    minSample: 10,
+    amount: unpriced(60),
+    runs: 60,
+    historyFrom: "2026-12-08",
+    hosts: 2,
+    models: 1,
+    roles: [
+      { role: "reviewer", runs: 20, versions: [version("1.0.0-dev.8.gh1")] },
+      {
+        role: "worker",
+        runs: 40,
+        versions: [version("1.0.0-dev.8.gh1", { firstPassRate: rate(0.5, 15, null) }), version("1.0.0-dev.9.gh2", { firstPassRate: rate(0.8, 14, { kind: "change", amount: 30, scale: "points", direction: "up", word: "better" }) }), version(null, { firstPassRate: rate(0.4, 3, null) })],
+      },
+    ],
+  };
+
+  test("a role's versions as points with their runs and tasks counted, few ones marked, and the newest against the one before in words", () => {
+    const m = prompts.promptPanels(read, "firstPassRate");
+    expect(m.sections).toHaveLength(1);
+    const { points, verdict } = m.sections[0];
+    expect(points.map((p: { short: string; counts: number[]; few: boolean }) => [p.short, p.counts, p.few])).toEqual([["8", [20, 15], false], ["9", [20, 14], false], [undefined, [20, 3], true]]);
+    expect(verdict).toBe("1.0.0-dev.9.gh2 against 1.0.0-dev.8.gh1: up 30 pp, better.");
+    expect(points[1].words).toBe("1.0.0-dev.9.gh2: first-time pass rate 80%, 95% interval 70% to 90%, on 14 tasks, of 20 runs; against the version before: up 30 pp, better");
+    expect(points[2]).toMatchObject({ key: "no version", label: "no version" });
+    expect(m.remarks).toEqual(["reviewer: not measured, as no run of this role began a task that was checked."]);
+    expect(m.table.rows).toHaveLength(4);
+  });
+
+  test("a change on too few rows and one whose intervals overlap both read no clear difference", () => {
+    const of = (change: unknown) => prompts.versionChange({ ...none, change });
+    expect(of({ kind: "too_few", before: 3, after: 20 })).toBe("no clear difference");
+    expect(of({ kind: "no_clear_difference" })).toBe("no clear difference");
+    expect(of({ kind: "change", amount: -20, scale: "percent", direction: "down", word: "fewer" })).toBe("down 20%");
+    expect(of(null)).toBeNull();
+  });
+
+  test("the text above says that a version stands for its prompts, what else changed and since when", () => {
+    const words = prompts.promptIntro(read).join(" ");
+    for (const part of ["stands for its prompts and skills", "keeps no prompt version yet", "Host and model changed over the same time", "2 hosts and 1 model", "starts on 8 Dec 2026"]) expect(words).toContain(part);
+    expect(prompts.promptIntro(undefined).join(" ")).toContain("stands for its prompts and skills");
+  });
+});
 
 describe("quality", () => {
   test("the first-time pass rate names passed, failed on the work and failed on setup, each with its own icon, word and pattern", () => {
@@ -523,7 +902,7 @@ describe("quality", () => {
     expect(new Set(m.segments.map((s) => s.series.icon)).size).toBe(3);
     const markup = renderToStaticMarkup(createElement(StackedBar, { label: m.label, segments: m.segments }));
     expect([...markup.matchAll(/data-swatch="([^"]+)"/g)].map((match) => match[1])).toEqual(["solid", "hatch", "dots"]);
-    expect(m.rate).toEqual({ numerator: 9, denominator: 12 });
+    expect(m.rate).toEqual({ numerator: 9, denominator: 12, interval: "95% interval 47% to 91%" });
     expect(m.label).toBe("9 of 12 tasks passed the first check run; 1 failed on the work and 2 on setup.");
     expect(m).toMatchObject({ basis: "12 tasks with a check run", note: "1 task not measured", empty: false });
   });
@@ -531,16 +910,17 @@ describe("quality", () => {
   test("under the sample size the first-time pass rate is too few to compare, and with no task it is empty", () => {
     const of = (tasks: number, passed: number) => map.firstChecks({ ...quality, firstChecks: { tasks, passed, failedWork: 0, failedSetup: 0, notMeasured: 0 } });
     expect(of(9, 9)).toMatchObject({ rate: { few: "too few to compare" }, basis: "9 tasks with a check run, too few to compare" });
-    expect(of(10, 10).rate).toEqual({ numerator: 10, denominator: 10 });
+    expect(of(10, 10).rate).not.toHaveProperty("few");
     expect(of(0, 0)).toMatchObject({ empty: true, label: "No task has a first check run" });
   });
 
   test("failing check commands: each on its runs, one with too few never named as failing most", () => {
     const m: Items & Card & { more?: string } = map.failingChecks(quality);
-    expect(m.items.map((i) => [i.label, i.value, i.basis])).toEqual([["bun test", 2, "on 3 command runs, too few to compare"], ["tsc", 1, "on 40 command runs"], ["lint", 0, "on 40 command runs"]]);
+    expect(m.items.map((i) => [i.label, i.value, i.basis])).toEqual([["bun test", 2, "67% failed, on 3 command runs, too few to compare"], ["tsc", 1, "3% failed, on 40 command runs"], ["lint", 0, "0% failed, on 40 command runs"]]);
+    expect(m.table).toEqual({ columns: ["Command", "Failed", "Runs", "Fail rate"], rows: [["bun test", 2, 3, "67%"], ["tsc", 1, 40, "3%"], ["lint", 0, 40, "0%"]] });
     expect(m.label).toBe("Check command failures. tsc failed most, 1 of 40 runs. Too few to compare: bun test 3 runs.");
     expect(m).toMatchObject({ more: "and 2 more commands", note: "4 commands not run", basis: "90 command runs" });
-    const clean = { commands: { rows: [{ command: "tsc", runs: 4, failed: 0 }], more: 0 }, runs: 4, failed: 0, notRun: 0 };
+    const clean = { commands: { rows: [{ command: "tsc", runs: 4, failed: 0, failRate: 0 }], more: 0 }, runs: 4, failed: 0, notRun: 0 };
     expect(map.failingChecks({ ...quality, failingChecks: clean })).toMatchObject({ empty: true, emptyText: "No check command failed" });
     expect(map.failingChecks({ ...quality, failingChecks: { ...clean, commands: { rows: [], more: 0 }, runs: 0 } })).toMatchObject({ empty: true, emptyText: undefined });
   });
@@ -581,11 +961,11 @@ describe("quality", () => {
 
   test("the two rates as numerator and denominator, each in the table, not measured with nothing to rate", () => {
     const m = map.qualityRates(quality);
-    expect(m.firstPass).toEqual({ numerator: 1, denominator: 3, few: "few reviewed" });
-    expect(m.checks).toEqual({ numerator: 1, denominator: 2, few: "few check runs" });
-    expect(m.table.rows).toEqual([["First-pass rate", 1, 3, "33%"], ["Check pass rate", 1, 2, "50%"]]);
+    expect(m.firstPass).toEqual({ numerator: 1, denominator: 3, few: "few reviewed", interval: "95% interval 6% to 79%" });
+    expect(m.checks).toEqual({ numerator: 1, denominator: 2, few: "few check runs", interval: "95% interval 9% to 91%" });
+    expect(m.table.rows).toEqual([["First-pass rate", 1, 3, "33%", "6% to 79%"], ["Check pass rate", 1, 2, "50%", "9% to 91%"]]);
     expect(m.note).toBe("1 review or check run not measured");
-    expect(map.qualityRates({ ...quality, checkRuns: 10 }).checks).toEqual({ numerator: 1, denominator: 10 });
+    expect(map.qualityRates({ ...quality, checkRuns: 10 }).checks).not.toHaveProperty("few");
     const none = map.qualityRates({ ...quality, firstPassRate: null, reviewed: 0, passedFirst: 0, checkPassRate: null, checkRuns: 0, checksPassed: 0 });
     expect(none.empty).toBe(true);
     expect(none.label).toBe("First-pass rate not measured; check pass rate not measured.");
@@ -598,7 +978,7 @@ describe("quality", () => {
       ["status", "fail", STATUS.fail.icon, "bad", 4],
     ]);
     expect(m.label).toBe("33% of reviews passed: 2 of 6 reviews passed and 4 failed.");
-    expect(m.basis).toBe("6 reviews, too few to compare");
+    expect(m.basis).toBe("6 reviews, too few to compare; 33% passed, 95% interval 10% to 70%");
     expect(map.reviewsPassed({ ...quality, verdicts: { pass: 0, fail: 0 } }).empty).toBe(true);
   });
 
@@ -613,7 +993,7 @@ describe("quality", () => {
 const none = { failed: 0, max_turns: 0, canceled: 0, escalated: 0, stuck: 0, not_started: 0 };
 const outcomes: InsightOutcomes = {
   ...byDay,
-  causes: ["failed", "max_turns", "canceled", "escalated", "stuck", "not_started"],
+  causes: [{ cause: "failed", slot: 2 }, { cause: "max_turns", slot: 3 }, { cause: "canceled", slot: 0 }, { cause: "escalated", slot: 1 }, { cause: "stuck", slot: 5 }, { cause: "not_started", slot: 4 }],
   buckets: [
     { ...day("2026-12-20"), finished: 1, stopped: 2, stopCauses: { ...none, max_turns: 1, failed: 1 } },
     { ...day("2026-12-21"), finished: 2, stopped: 0, stopCauses: none },
@@ -624,12 +1004,17 @@ const outcomes: InsightOutcomes = {
 
 describe("flow", () => {
   const nothing = { rows: [], more: 0, count: 0 };
+  const issueTokensOf = (of: Partial<InsightFlow["issueTokens"]>): InsightFlow["issueTokens"] => ({ ...spread({}), withoutRuns: 0, runsNotMeasured: 0, amount: { ...spread({}), buckets: [], runsNotPriced: 0, tally: unpriced() }, ...of, buckets: of.buckets ?? [] });
   const read = (part: Partial<InsightFlow>): InsightFlow => ({
     ...byDay,
-    leadTime: { branches: { rows: [], more: 0 }, count: 0, lead: { medianMs: null, measured: 0 }, merge: { medianMs: null, measured: 0 }, notMeasured: 0, mergeNotRecorded: 0 },
+    leadTime: { branches: { rows: [], more: 0 }, count: 0, lead: { medianMs: null, measured: 0, interval: null }, merge: { medianMs: null, measured: 0, interval: null }, notMeasured: 0, mergeNotRecorded: 0 },
     waiting: { pullRequests: nothing, branches: nothing, issues: nothing, notMeasured: 0 },
     backlog: { buckets: [], notMeasured: 0 },
-    issueTokens: { ...spread({}), withoutRuns: 0, runsNotMeasured: 0 },
+    issueTokens: issueTokensOf({}),
+    statusToday: { held: true, statuses: [] },
+    burnUp: { milestones: [], chosen: null, buckets: [], notMeasured: 0 },
+    closes: { steps: [], days: [] },
+    hours: { block: 3, steps: [], cells: [] },
     ...part,
   });
   const HOUR = 3_600_000;
@@ -640,8 +1025,8 @@ describe("flow", () => {
         leadTime: {
           branches: { rows: [{ id: "F1", name: "feat/slow", leadMs: 5 * HOUR, mergeMs: null, merged: true }, { id: "F2", name: "feat/quick", leadMs: HOUR, mergeMs: null, merged: false }], more: 1 },
           count: 4,
-          lead: { medianMs: HOUR, measured: 3 },
-          merge: { medianMs: null, measured: 0 },
+          lead: { medianMs: HOUR, measured: 3, interval: null },
+          merge: { medianMs: null, measured: 0, interval: null },
           notMeasured: 1,
           mergeNotRecorded: 2,
         },
@@ -686,11 +1071,58 @@ describe("flow", () => {
   });
 
   test("tokens per closed issue mark the median, and issues none of whose runs is measured are counted apart", () => {
-    const m = map.issueTokens(read({ issueTokens: { ...spread({ count: 2, p50: 300, p95: 900, max: 900, buckets: [{ from: 300, to: 900, count: 2 }], notMeasured: 1 }), withoutRuns: 4, runsNotMeasured: 0 } }));
+    const m = map.issueTokens(read({ issueTokens: issueTokensOf({ count: 2, p50: 300, p95: 900, max: 900, buckets: [{ from: 300, to: 900, count: 2, amount: unpriced(2) }], notMeasured: 1, withoutRuns: 4 }) }));
     expect(m.markers).toEqual([{ label: "median", value: 300 }]);
     expect(m.basis).toBe("2 closed issues with measured runs, too few to compare");
     expect(m.note).toBe("1 closed issue left out: none of its runs is measured; 4 closed issues with no run left out");
-    expect(map.issueTokens(read({ issueTokens: { ...spread({ notMeasured: 1 }), withoutRuns: 0, runsNotMeasured: 0 } }))).toMatchObject({ empty: true, emptyText: "Not measured: no closed issue has a measured run" });
+    expect(map.issueTokens(read({ issueTokens: issueTokensOf({ notMeasured: 1 }) }))).toMatchObject({ empty: true, emptyText: "Not measured: no closed issue has a measured run" });
+  });
+
+  test("lead time says the interval around its median, and none where one branch gives none", () => {
+    const of = (interval: { low: number; high: number } | null) => map.leadTimes(read({ leadTime: { ...read({}).leadTime, count: 2, lead: { medianMs: HOUR, measured: 2, interval } } })).medians[0];
+    expect(of({ low: HOUR, high: 3 * HOUR }).interval).toBe("95% interval 1 h to 3 h");
+    expect(of(null)).not.toHaveProperty("interval");
+  });
+
+  test("today's status names each status with its icon and word, no status apart, and a record with none shows open and closed and says so", () => {
+    const held: Segments & Card & { remarks: string[] } = flowMap.statusToday(read({ statusToday: { held: true, statuses: [{ status: "todo", slot: 2, count: 3 }, { status: null, slot: 5, count: 1 }] } }));
+    expect(held.segments.map((s) => [s.series.word ?? s.series.label, s.series.icon !== undefined, s.value])).toEqual([["todo", true, 3], ["no status", false, 1]]);
+    expect(held.remarks).toEqual([]);
+    const without: Segments & Card & { remarks: string[] } = flowMap.statusToday(read({ statusToday: { held: false, open: 2, closed: 5 } }));
+    expect(without.table.rows).toEqual([["open", 2], ["closed", 5]]);
+    expect(without.remarks[0]).toContain("holds no issue status");
+    expect(flowMap.statusToday(read({}))).toMatchObject({ empty: true, emptyText: "No issue is open now" });
+  });
+
+  test("a burn-up draws closed against the whole scope, a bucket before the record not measured, and says membership is as of today", () => {
+    const milestones = [{ id: "M1", title: "Beta", repo: null, state: "open", open: 2, closed: 1 }];
+    const buckets = [{ ...day("2026-12-19"), total: null, closed: null }, { ...day("2026-12-20"), total: 2, closed: 0 }, { ...day("2026-12-21"), total: 3, closed: 1 }];
+    const m = flowMap.burnUp(read({ burnUp: { milestones, chosen: "M1", buckets, notMeasured: 1 } }), { preset: "7" });
+    expect(m.points.map((p: { value: number | null }) => p.value)).toEqual([null, 0, 1]);
+    expect(m.total.values).toEqual([null, 2, 3]);
+    expect(m.points[2].words).toBe("Dec 21: 1 of 3 issues closed");
+    expect(m.remarks[0]).toContain("the issues it holds today");
+    expect(m.note).toBe("1 day before the record held issues not measured; 1 issue recorded as closed already not measured");
+    expect(flowMap.burnUp(read({}), { preset: "7" })).toMatchObject({ empty: true, emptyText: "The record holds no milestone" });
+    expect(flowMap.milestoneChoices(milestones)).toEqual([{ value: "M1", name: "Beta", hint: "2 open, 1 closed" }]);
+  });
+
+  test("closes per day print each count and keep a day not measured apart from 0", () => {
+    const m = flowMap.closesPerDay(read({ closes: { steps: [0.6, 1.2, 1.8, 2.4, 3], days: [{ day: "2026-12-19", closed: null, step: null }, { day: "2026-12-20", closed: 0, step: null }, { day: "2026-12-21", closed: 3, step: 5 }] } }), { preset: "7" });
+    expect(m.days.map((d: { text: string | null; detail: string }) => [d.text, d.detail])).toEqual([[null, "Dec 19: not measured"], ["0", "Dec 20: 0 issues closed"], ["3", "Dec 21: 3 issues closed"]]);
+    expect(m.stepLabels).toEqual([null, "1", null, "2", "3"]);
+    expect(m.table.rows).toEqual([["2026-12-19", "not measured"], ["2026-12-20", 0], ["2026-12-21", 3]]);
+    expect(m.basis).toBe("3 closings, too few to compare");
+  });
+
+  test("runs by weekday and hour name the block they peak in, one table row per weekday", () => {
+    const cells = Array.from({ length: 56 }, (_, i) => ({ weekday: Math.floor(i / 8), block: i % 8, runs: i === 11 ? 4 : 0, step: i === 11 ? 5 : null }));
+    const m = flowMap.runHours(read({ hours: { block: 3, steps: [0.8, 1.6, 2.4, 3.2, 4], cells } }), { preset: "7" });
+    expect(m.label).toContain("most on Tuesday 09-12 with 4");
+    expect(m.columns.map((c: { label: string }) => c.label)).toEqual(["00-03", "03-06", "06-09", "09-12", "12-15", "15-18", "18-21", "21-24"]);
+    expect(m.table.rows).toHaveLength(7);
+    expect(m.table.rows[1]).toEqual(["Tuesday", 0, 0, 0, 4, 0, 0, 0, 0]);
+    expect(m.basis).toBe("4 runs, few runs");
   });
 });
 
@@ -732,11 +1164,11 @@ describe("outcomes", () => {
 });
 
 describe("checks", () => {
-  test("one bar per command, its median with the p90 marked and how many runs it rests on, the full command in the table", () => {
-    const read: InsightChecks = { minSample: 10, commands: [{ command: "bun test tests/unit/dashboard tests/integration/dashboard", runs: 2, p50Ms: 20_000, p90Ms: 30_000 }], notMeasured: 1 };
+  test("one bar per command, its median with the p90 marked from enough runs and how many it rests on, the full command in the table", () => {
+    const read: InsightChecks = { minSample: 10, commands: [{ command: "bun test tests/unit/dashboard tests/integration/dashboard", runs: 20, p50Ms: 20_000, p90Ms: 30_000 }, { command: "tsc", runs: 12, p50Ms: 10_000, p90Ms: null }], notMeasured: 1 };
     const m: Items & Card = map.slowestChecks(read);
-    expect(m.items).toEqual([{ key: read.commands[0]!.command, label: read.commands[0]!.command, value: 20_000, marker: { label: "p90", value: 30_000 }, basis: "on 2 runs, few runs" }]);
-    expect(m.table.rows).toEqual([[read.commands[0]!.command, 2, "20 s", "30 s"]]);
+    expect(m.items).toEqual([{ key: read.commands[0]!.command, label: read.commands[0]!.command, value: 20_000, marker: { label: "p90", value: 30_000 }, basis: "on 20 runs" }, { key: "tsc", label: "tsc", value: 10_000, basis: "on 12 runs, few runs for a 90th percentile" }]);
+    expect(m.table.rows).toEqual([[read.commands[0]!.command, 20, "20 s", "30 s"], ["tsc", 12, "10 s", "few runs"]]);
     expect(m.table.columns).toEqual(["Command", "Runs", "Median", "p90"]);
     expect(m.note).toBe("1 command run not measured");
   });
@@ -839,15 +1271,11 @@ describe("compare periods", () => {
     expect(period.periodChanges({ preset: "7" }, period.BASELINE_NAMES)).toEqual({ p1_days: "7", p1_from: null, p1_to: null });
   });
 
-  test("Swap puts each period in the other's place", () => {
-    expect(compare.swapChanges({ preset: "custom", from: "2026-11-01", to: "2026-11-30" }, { preset: "7" })).toEqual({
-      p1_days: "7",
-      p1_from: null,
-      p1_to: null,
-      days: null,
-      from: "2026-11-01",
-      to: "2026-11-30",
-    });
+  test("one period saved is the single period and drops Compare Periods; two are Compare Periods with the first as the baseline", () => {
+    const custom = { preset: "custom", from: "2026-11-01", to: "2026-11-30" };
+    expect(compare.savedChanges([{ preset: "7" }])).toEqual({ compare: null, p1_days: null, p1_from: null, p1_to: null, days: "7", from: null, to: null });
+    expect(compare.savedChanges([custom, { preset: "7" }])).toEqual({ compare: "1", p1_days: null, p1_from: "2026-11-01", p1_to: "2026-11-30", days: "7", from: null, to: null });
+    expect(compare.savedChanges([{ preset: "90" }, custom])).toEqual({ compare: "1", p1_days: "90", p1_from: null, p1_to: null, days: null, from: "2026-11-01", to: "2026-11-30" });
   });
 
   test("the compare read takes both periods, the time zone offset, the filters and the repo", () => {
@@ -864,14 +1292,14 @@ describe("compare periods", () => {
     expect(compare.changeLook({ kind: "change", amount: 0, scale: "percent", direction: "flat", word: "about the same" })).toEqual({ amount: "0%", word: "about the same", arrow: "flat" });
     expect(compare.changeLook({ kind: "no_baseline" })).toEqual({ amount: "", word: "no baseline", arrow: "none" });
     expect(compare.changeLook({ kind: "no_data" })).toEqual({ amount: "", word: "no data in Period 2", arrow: "none" });
-    expect(compare.changeLook({ kind: "too_few", before: 4, after: 1 })).toEqual({ amount: "", word: "too few to compare", arrow: "none" });
+    expect(compare.changeLook({ kind: "too_few", before: 4, after: 1 })).toEqual({ amount: "", word: "no clear difference", arrow: "none" });
   });
 
   const measure = (change: ComparedMeasure["change"]): ComparedMeasure => ({
     key: "tokensPerRun",
     name: "Tokens per run",
     unit: "tokens",
-    better: "lower",
+    better: "none",
     basis: { one: "measured run", many: "measured runs", few: "few runs" },
     period1: { value: 1000, basis: 4 },
     period2: { value: 800, basis: 1 },
@@ -888,6 +1316,12 @@ describe("compare periods", () => {
     const worse = renderToStaticMarkup(createElement(ChangeCell, { measure: measure({ kind: "change", amount: 20, scale: "percent", direction: "up", word: "worse" }) }));
     expect(worse).toContain("octicon-arrow-up");
     expect(textOf(worse)).toContain("worse");
+    for (const [word, direction] of [["fewer", "down"], ["more", "up"]] as const) {
+      const neutral = renderToStaticMarkup(createElement(ChangeCell, { measure: measure({ kind: "change", amount: 20, scale: "percent", direction, word }) }));
+      expect(neutral).toContain(`octicon-arrow-${direction}`);
+      expect(textOf(neutral)).toContain(word);
+      expect(neutral).not.toMatch(/tmb-tone|tone-text/);
+    }
     const same = renderToStaticMarkup(createElement(ChangeCell, { measure: measure({ kind: "change", amount: 0, scale: "percent", direction: "flat", word: "about the same" }) }));
     expect(same).toContain("octicon-dash");
     expect(textOf(same)).toContain("about the same");
@@ -898,16 +1332,18 @@ describe("compare periods", () => {
 
   test("a change on too few runs says so with both counts, with no arrow, amount, or better or worse mark", () => {
     const markup = renderToStaticMarkup(createElement(ChangeCell, { measure: measure({ kind: "too_few", before: 4, after: 1 }) }));
-    expect(textOf(markup, " ")).toContain("too few to compare");
-    expect(textOf(markup, " ")).toContain("4 and 1 measured run");
+    expect(textOf(markup, " ")).toContain("no clear difference");
+    expect(textOf(markup, " ")).toContain("too few: 4 and 1 measured run");
     expect(markup).not.toMatch(/octicon-arrow|octicon-dash|tmb-tone|better|worse/);
   });
 
   test("a duration shows its median with the p90 beside it, and a value on few runs keeps its figure and says few runs", () => {
-    const duration = { ...measure({ kind: "no_data" }), unit: "duration", period1: { value: 300_000, basis: 12, p90: 900_000 }, period2: { value: 60_000, basis: 1, p90: 60_000 } };
+    const duration = { ...measure({ kind: "no_data" }), unit: "duration", period1: { value: 300_000, basis: 20, p90: 900_000 }, period2: { value: 60_000, basis: 1, p90: null } };
     const cell = (period: string) => textOf(renderToStaticMarkup(createElement(ValueCell, { measure: duration, period, minSample: 10 })), " ").trim();
-    expect(cell("period1")).toMatch(/5 min\s+p90 15 min\s+on 12 measured runs$/);
-    expect(cell("period2")).toMatch(/1 min\s+p90 1 min\s+on 1 measured run, few runs$/);
+    expect(cell("period1")).toMatch(/5 min\s+p90 15 min\s+on 20 measured runs$/);
+    expect(cell("period2")).toMatch(/1 min\s+on 1 measured run, few runs$/);
+    const between = { ...duration, period1: { value: 300_000, basis: 12, p90: null } };
+    expect(textOf(renderToStaticMarkup(createElement(ValueCell, { measure: between, period: "period1", minSample: 10 })), " ")).toMatch(/5 min\s+on 12 measured runs, few runs for a 90th percentile\s*$/);
   });
 
   test("values read in their unit, with what they rest on", () => {
@@ -921,9 +1357,9 @@ describe("compare periods", () => {
     expect(compare.betterWords({ better: "none" })).toBe("Neither way is better");
   });
 
-  const output = (date: string, outputTokens: number | null, runs: number, notMeasured = 0) => ({ ...day(date), outputTokens, runs, notMeasured, sessions: 0, sessionsNotMeasured: 0 });
-  const period1 = { from: "2026-11-01", to: "2026-11-03", hasData: true, runs: 12, notMeasured: 1, sessions: 0, sessionsNotMeasured: 0, buckets: [output("2026-11-01", 10, 6), output("2026-11-02", 20, 6), output("2026-11-03", null, 0, 1)] };
-  const period2 = { from: "2026-12-01", to: "2026-12-02", hasData: false, runs: 0, notMeasured: 0, sessions: 0, sessionsNotMeasured: 0, buckets: [output("2026-12-01", 0, 0), output("2026-12-02", 0, 0)] };
+  const output = (date: string, outputTokens: number | null, runs: number, notMeasured = 0) => ({ ...day(date), outputTokens, runs, notMeasured, sessions: 0, sessionsNotMeasured: 0, amount: unpriced(runs + notMeasured) });
+  const period1 = { amount: unpriced(13), from: "2026-11-01", to: "2026-11-03", hasData: true, runs: 12, notMeasured: 1, sessions: 0, sessionsNotMeasured: 0, buckets: [output("2026-11-01", 10, 6), output("2026-11-02", 20, 6), output("2026-11-03", null, 0, 1)] };
+  const period2 = { amount: unpriced(), from: "2026-12-01", to: "2026-12-02", hasData: false, runs: 0, notMeasured: 0, sessions: 0, sessionsNotMeasured: 0, buckets: [output("2026-12-01", 0, 0), output("2026-12-02", 0, 0)] };
   const both = { ...byDay, sessionsLeftOut: [], period1, period2 };
 
   test("periods that share days say so, naming the days; a period with no data says so in words", () => {
@@ -938,12 +1374,12 @@ describe("compare periods", () => {
       ["Period 2, 1 Dec to 2 Dec 2026", "No data on 0 measured runs"],
     ]);
     expect(compare.alignedBuckets(both)).toEqual([
-      { key: "day-1", label: "Day 1", axis: { text: "Day 1" }, values: { period1: 10, period2: 0 } },
-      { key: "day-2", label: "Day 2", axis: { text: "Day 2" }, values: { period1: 20, period2: 0 } },
-      { key: "day-3", label: "Day 3", axis: { text: "Day 3" }, values: { period1: undefined, period2: undefined } },
+      { key: "day-1", label: "Day 1", axis: { text: "Day 1" }, values: { period1: 10, period2: 0 }, tips: { period1: "no amount, 0 of 6 runs priced", period2: "no amount, no runs" } },
+      { key: "day-2", label: "Day 2", axis: { text: "Day 2" }, values: { period1: 20, period2: 0 }, tips: { period1: "no amount, 0 of 6 runs priced", period2: "no amount, no runs" } },
+      { key: "day-3", label: "Day 3", axis: { text: "Day 3" }, values: { period1: undefined, period2: undefined }, tips: { period1: "no amount, 0 of 1 run priced" } },
     ]);
     expect(compare.alignedTable(both).columns.slice(0, 4)).toEqual(["Day", "Period 1 day", "Period 1 output tokens", "Period 1 measured runs"]);
-    expect(compare.alignedTable(both).rows[2]).toEqual([3, "2026-11-03", "not measured", 0, 0, "", "", "", ""]);
+    expect(compare.alignedTable(both).rows[2]).toEqual([3, "2026-11-03", "not measured", 0, 0, ...COVERS, "", "", "", "", "", ""]);
     expect(compare.notMeasuredWords(both)).toBe("Runs not measured, left out of every token figure: 1 in Period 1, 0 in Period 2.");
     expect(compare.notMeasuredWords({ period1: { ...period1, notMeasured: 0 }, period2 })).toBeNull();
     const legend = renderToStaticMarkup(createElement(ui.Legend, { entries: compare.periodLegend(both) }));
@@ -955,36 +1391,327 @@ describe("compare periods", () => {
     const m = { ...measure({ kind: "too_few", before: 4, after: 3 }), period1: { value: 1000, basis: 4, sessions: 0 }, period2: { value: 800, basis: 3, sessions: 2 } };
     expect(compare.valueBasis(m.period1, m.basis, 10)).toBe("4 measured runs, few runs");
     expect(compare.valueBasis(m.period2, m.basis, 10)).toBe("1 measured run and 2 measured main sessions, few runs and sessions");
-    expect(compare.tooFewWords(m)).toBe("4 and 3 measured runs and main sessions");
+    expect(compare.tooFewWords(m)).toBe("too few: 4 and 3 measured runs and main sessions");
     expect(compare.notMeasuredWords({ period1, period2: { ...period2, sessionsNotMeasured: 2 } })).toBe(
       "Runs not measured, left out of every token figure: 1 in Period 1, 0 in Period 2. Main sessions not measured, left out of every token figure: 0 in Period 1, 2 in Period 2.",
     );
   });
 
   test("by the week, a week number is partial when either period's week is", () => {
-    const weeks = (partial: boolean) => ({ ...period1, buckets: [{ ...week("2026-11-01", "2026-11-01", partial), outputTokens: 1, runs: 1, notMeasured: 0 }] });
+    const weeks = (partial: boolean) => ({ ...period1, buckets: [{ ...week("2026-11-01", "2026-11-01", partial), outputTokens: 1, runs: 1, notMeasured: 0, amount: unpriced(1) }] });
     const aligned = (first: boolean, second: boolean) => compare.alignedBuckets({ ...byWeek, period1: weeks(first), period2: weeks(second) })[0];
     expect(aligned(false, true)).toMatchObject({ label: "Week 1 (partial)", axis: { text: "Week 1", note: "partial" } });
     expect(aligned(false, false)).toMatchObject({ label: "Week 1", axis: { text: "Week 1" } });
   });
 
   test("the rows sort by each column's value", () => {
-    const read: InsightCompare = { ...byDay, sessionsLeftOut: [], period1, period2, overlap: null, thresholds: { percent: 5, points: 1 }, measures: [measure({ kind: "no_baseline" }), { ...measure({ kind: "change", amount: -20, scale: "percent", direction: "down", word: "better" }), key: "x" }] };
+    const read: InsightCompare = { ...byDay, sessionsLeftOut: [], period1, period2, overlap: null, thresholds: { percent: 5, points: 1 }, measures: [measure({ kind: "no_baseline" }), { ...measure({ kind: "change", amount: -20, scale: "percent", direction: "down", word: "fewer" }), key: "x" }] };
     expect(compare.compareRows(read).map((r: Record<string, unknown>) => [r.key, r.period1, r.period2, r.change])).toEqual([
       ["tokensPerRun", 1000, 800, null],
       ["x", 1000, 800, -20],
     ]);
   });
 
-  test("the pickers: Period 1 (baseline) and Period 2, each with presets and Custom Dates under its own names, and a Swap button", () => {
-    const markup = renderToStaticMarkup(createElement(ComparePickers, { scope: { period: { preset: "30" }, filters: none, today }, period1: { preset: "custom", from: "2026-10-23", to: "2026-11-21" } }));
-    const text = textOf(markup);
-    expect(text).toContain("Period 1 (baseline)");
-    expect(text).toContain("Period 2");
-    expect(text).toContain("Swap periods");
-    expect(markup).toContain('aria-label="Period 1 (baseline)"');
-    expect(markup).toContain('aria-label="Period 2"');
-    expect(markup).toContain('name="p1_from"');
-    expect(markup).toContain('value="2026-10-23"');
+  test.each([
+    ["single", { preset: "30" }, "week", "Last 30 days · by week"],
+    ["single", { preset: "all" }, "week", "All time · by week"],
+    ["single", { preset: "custom", from: "2026-12-01", to: "2026-12-14" }, "day", "1 Dec to 14 Dec 2026 · by day"],
+    ["single", { preset: "7" }, undefined, "Last 7 days"],
+    ["compare", { preset: "30" }, "week", "Compare: last 30 days with the 30 before · by week"],
+    ["compare", { preset: "7" }, "day", "Compare: last 7 days with 23 Oct to 21 Nov 2026 · by day"],
+    ["compare", { preset: "custom", from: "2026-11-22", to: "2026-12-21" }, "day", "Compare: 22 Nov to 21 Dec 2026 with the 30 days before · by day"],
+    ["compare", { preset: "all" }, "week", "Compare: all time with 23 Oct to 21 Nov 2026 · by week"],
+  ])("the folded button in %s says %o by %s as %s", (mode, chosen, by, words) => {
+    expect(compare.periodSummary(mode, compare.baselineOf(params(""), today), chosen, today, by)).toBe(words);
+  });
+
+  test("a baseline of one day, of another length, or not just before Period 2 is named by what it is", () => {
+    const custom = (from: string, to: string) => ({ preset: "custom", from, to });
+    expect(period.baselineName(custom("2026-12-20", "2026-12-20"), custom("2026-12-21", "2026-12-21"), today)).toBe("the day before");
+    expect(period.baselineName(custom("2026-12-10", "2026-12-14"), { preset: "7" }, today)).toBe("10 Dec to 14 Dec 2026");
+    expect(period.baselineName(custom("2026-12-07", "2026-12-13"), { preset: "7" }, today)).toBe("7 Dec to 13 Dec 2026");
+    expect(period.baselineName({ preset: "all" }, { preset: "7" }, today)).toBe("all time");
+  });
+});
+
+describe("work mix", () => {
+  const tally = (runs: number, issues: number, outputTokens: number | null, share: number | null = null, notMeasured = 0) => ({ runs, notMeasured, issues, outputTokens, totalTokens: outputTokens === null ? null : outputTokens * 40, durationMs: runs * 60_000, notEnded: 0, share, amount: unpriced(runs), amountShare: null });
+  const none = tally(0, 0, null);
+  const perIssue = (issues: number, median: number | null) => ({ issues, median, q1: median, q3: median, mean: median });
+  const read: InsightWorkMix = {
+    minSample: 10,
+    amount: unpriced(29),
+    labelGroup: "area",
+    labelGroups: ["area", "theme"],
+    taskRuns: tally(25, 6, 9000, 0.9, 1),
+    withoutIssue: none,
+    branchReviews: tally(4, 3, 1000, 0.1),
+    coverage: { labelled: 20, withArea: 20, typed: 22 },
+    counted: { severalLabels: 1, severalAreas: 1 },
+    labels: [
+      { name: null, slot: 2, ...tally(5, 1, 5000, 0.5) },
+      { name: "area/dashboard", slot: 0, ...tally(15, 4, 3000, 0.3) },
+      { name: "area/docs", slot: 1, ...tally(6, 2, null, null, 6) },
+    ],
+    types: [
+      { name: "feature", slot: 1, ...tally(16, 4, 6000, 0.6), perIssue: perIssue(4, 1200), perIssueAmount: perIssue(0, null) },
+      { name: null, slot: 2, ...tally(3, 1, 2000, 0.2), perIssue: perIssue(1, null), perIssueAmount: perIssue(0, null) },
+    ],
+    areaByType: {
+      areas: [{ name: "area/dashboard", slot: 0 }, { name: null, slot: 2 }],
+      types: [{ name: "feature", slot: 1 }, { name: null, slot: 2 }],
+      cells: [
+        { area: "area/dashboard", type: "feature", step: 5, amountStep: null, ...tally(12, 3, 3000, 0.3) },
+        { area: null, type: null, step: null, amountStep: null, ...tally(2, 1, null, null, 2) },
+      ],
+      steps: [600, 1200, 1800, 2400, 3000],
+      amountSteps: [],
+    },
+    issues: [
+      { id: "i1", title: "Charts", type: "feature", labels: [], ...tally(5, 1, 5000, 0.5) },
+      { id: "i2", title: "Tabs", type: null, labels: ["area/dashboard"], ...tally(2, 1, 3000, 0.3) },
+      { id: "i3", title: "Not measured", type: "bug", labels: ["area/docs"], ...tally(1, 1, null, null, 1) },
+    ],
+    topIssues: { count: 2, share: 0.8 },
+    topIssuesByAmount: { count: 0, share: null },
+  };
+
+  test("by label: every group is a tile, no area and branch reviews named and apart, with coverage and what is counted twice in words", () => {
+    const m = workMix.labelTokens(read);
+    expect(m.tiles.map((t: { label: string; value: number; apart: boolean }) => [t.label, t.value, t.apart])).toEqual([["no area", 5000, true], ["dashboard", 3000, false], ["docs", 0, false], ["branch review", 1000, true]]);
+    expect(m.tiles[1].basis).toBe("30% of all run tokens, 15 runs on 4 issues, 15 min of run time, no amount, 0 of 15 runs priced");
+    expect(m.basis).toBe("25 runs on 6 issues: 20 with an area label, 5 without");
+    expect(m.note).toBe("1 run not measured");
+    expect(m.apartLabel).toBe("Dashed: in no area, or counted apart");
+    expect(m.label).toStartWith("area/dashboard used the most output tokens by area, 3k");
+    expect(m.remarks.join(" ")).toContain("1 issue with several area labels is counted under each, so the tiles add up to more than the total.");
+    expect(m.remarks.join(" ")).toContain("Counted apart: 4 reviews of whole feature branches, with 3 issues on them, 1k tokens, 10%.");
+    expect(m.table.rows).toHaveLength(4);
+    expect(m.table.rows.find((row: string[]) => row[0] === "area/docs")).toEqual(["area/docs", 6, 6, 2, "not measured", "not measured", "not measured", "6 min", 0, "no amount", "0 of 6 runs priced", "not priced"]);
+  });
+
+  test("a label opens the tiles of its own issues, each a link to its page; branch reviews open none", () => {
+    const m = workMix.labelTokens(read);
+    expect(m.issuesOf.get("label:area/dashboard").tiles).toMatchObject([{ label: "Tabs", value: 3000, href: "#/issues/i2" }]);
+    expect(m.issuesOf.get("label:").tiles.map((t: { label: string }) => t.label)).toEqual(["Charts"]);
+    const markup = renderToStaticMarkup(createElement(LabelTiles, { model: m }));
+    expect(markup).toMatch(/<g role="button"[^>]*aria-label="dashboard: 3,000/);
+    expect(markup).toMatch(/<g role="img"[^>]*aria-label="branch review: 1,000/);
+  });
+
+  test("by type: the median per issue with its issues and runs, and few runs in words in its place", () => {
+    const m = workMix.typeTokens(read);
+    expect(m.items).toEqual([
+      { key: "type:feature", label: "Feature", value: 6000, basis: "median 1.2k per issue · 4 issues · 16 runs", tip: "no amount, 0 of 16 runs priced" },
+      { key: "type:", label: "no type", value: 2000, basis: "3 runs on 1 issue, few runs", tip: "no amount, 0 of 3 runs priced" },
+    ]);
+    expect(m.basis).toContain("22 with a type, 3 without");
+    expect(m.table.rows[1].slice(-4)).toEqual(["few runs", "few runs", "few runs", "few runs"]);
+  });
+
+  test("by area and type: a cell prints its tokens and runs, one not measured says so and has no strength, and few runs are marked", () => {
+    const m = workMix.areaByType(read);
+    expect(m.rows.map((r: { label: string }) => r.label)).toEqual(["dashboard", "no area"]);
+    expect(m.cells).toMatchObject([{ row: "area/dashboard", column: "feature", text: "3k", note: "12 runs", step: 5, few: false }, { row: "", column: "", text: "not measured", note: "2 runs", step: null, few: true }]);
+    expect(m.cells[0].detail).toContain("12 runs on 3 issues");
+    expect(m.stepLabels[0]).toBe("up to 600");
+  });
+
+  test.each([["tokens", "not measured, or n/m in a narrow cell: none of the cell's runs has its tokens measured."], ["amount", "not priced, or n/p in a narrow cell: none of the cell's runs has a price."]])("by area and type in %s: the note explains a cell without a figure in the cell's own words", (measure, note) => {
+    const m = workMix.areaByType(read, measure);
+    expect(m.remarks[0]).toBe(note);
+    const without = m.cells.filter((cell: { short?: string }) => cell.short !== undefined);
+    expect(without.length).toBeGreaterThan(0);
+    for (const cell of without) expect(note.startsWith(`${cell.text}, or ${cell.short} `)).toBe(true);
+  });
+
+  test("the issues that used the most link to their pages with their share; one not measured is in the table alone", () => {
+    const m = workMix.topIssues(read);
+    expect(m.items).toMatchObject([{ label: "Charts", value: 5000, href: "#/issues/i1", basis: "50% · Feature · 5 runs" }, { label: "Tabs", href: "#/issues/i2", basis: "30% · no type · 2 runs" }]);
+    expect(m.remarks[0]).toBe("These 2 issues hold 80% of all run tokens.");
+    expect(m.table.rows.at(-1).slice(0, 2)).toEqual(["Not measured", "Bug"]);
+  });
+
+  test("with no runs every card is empty, and with none measured it says that instead of no data", () => {
+    const empty: InsightWorkMix = { ...read, taskRuns: none, branchReviews: none, labels: [], types: [], issues: [], areaByType: { areas: [], types: [], cells: [], steps: [], amountSteps: [] }, coverage: { labelled: 0, withArea: 0, typed: 0 }, topIssues: { count: 0, share: null } };
+    for (const model of [workMix.labelTokens, workMix.typeTokens, workMix.areaByType, workMix.topIssues]) {
+      expect(model(empty)).toMatchObject({ empty: true, emptyText: undefined });
+      expect(model({ ...empty, taskRuns: tally(2, 1, null, null, 2) })).toMatchObject({ empty: true, emptyText: "No run in this period has its tokens measured" });
+    }
+  });
+});
+
+describe("summary", () => {
+  const value = (of: Partial<SummaryValue>): SummaryValue => ({
+    key: "firstCheckRate",
+    name: "First-time pass rate",
+    unit: "rate",
+    better: "higher",
+    basis: { one: "task with a check run", many: "tasks with a check run", few: "few tasks" },
+    period: { value: 0.75, basis: 20, interval: { low: 0.53, high: 0.89 } },
+    series: [{ ...day("2026-12-20"), value: null, basis: 0 }, { ...day("2026-12-21"), value: 0.75, basis: 20 }],
+    notMeasured: 0,
+    baseline: null,
+    change: null,
+    amount: null,
+    ...of,
+  });
+  const read = (measures: SummaryValue[], baseline: InsightSummary["baseline"] = null): InsightSummary => ({ ...byDay, measures, baseline });
+  const before = { from: "2026-11-01", to: "2026-11-30" };
+  const model = (measures: SummaryValue[], baseline?: InsightSummary["baseline"]) => summary.summaryTiles(read(measures, baseline));
+  const tiles = (measures: SummaryValue[], baseline?: InsightSummary["baseline"]) => renderToStaticMarkup(createElement(SummaryTiles, { tiles: model(measures, baseline).tiles }));
+
+  test("a tile says its value, its count and its interval, draws its line, and links to the card that explains it", () => {
+    const markup = tiles([value({ notMeasured: 2 })]);
+    for (const text of ["75%", "on 20 tasks with a check run, 2 not measured", "95% interval 53% to 89%"]) expect(textOf(markup, " ")).toContain(text);
+    expect(markup).toContain('href="#/insights/quality?section=first-checks"');
+    expect(markup).toContain('aria-label="Dec 21: 75% on 20 tasks with a check run"');
+    expect(markup).not.toContain("data-change");
+  });
+
+  test("every measure links to a card of a tab", () => {
+    for (const card of Object.values(summary.MEASURE_CARD) as string[]) expect(sections.INSIGHT_SECTIONS.some((s: { cards: readonly string[] }) => s.cards.includes(card))).toBe(true);
+  });
+
+  test("under the sample floor a tile keeps its value, says few of what it counts and draws no line", () => {
+    const markup = tiles([value({ period: { value: 1, basis: 9, interval: { low: 0.7, high: 1 } } })]);
+    expect(textOf(markup, " ")).toMatch(/on 9 tasks with a check run\s*,\s*few tasks/);
+    expect(textOf(markup, " ")).not.toContain("few runs");
+    expect(textOf(markup, " ")).toContain("100%");
+    expect(markup).not.toContain("data-sparkline");
+  });
+
+  test("a tile that counts runs says few runs under the sample floor, in the table too", () => {
+    const runs = value({ key: "outputTokensPerRun", name: "Median output tokens per run", unit: "tokens", basis: { one: "measured run", many: "measured runs", few: "few runs" }, period: { value: 1_200, basis: 3, interval: null } });
+    expect(textOf(tiles([runs]), " ")).toMatch(/on 3 measured runs\s*,\s*few runs/);
+    expect(model([runs]).table.rows[0]).toContain("3 measured runs, few runs");
+  });
+
+  test("what waits on the Human is as of now: no line, no few runs and no baseline", () => {
+    const waiting = value({ key: "waitingOnHuman", name: "Waiting on the Human", unit: "count", better: "lower", period: { value: 2, basis: 2, interval: null }, series: null, change: { kind: "no_baseline" } });
+    const text = textOf(tiles([waiting], before), " ");
+    for (const words of ["As of now, whatever the period", "no baseline"]) expect(text).toContain(words);
+    expect(text).not.toContain("few");
+    expect(tiles([waiting], before)).not.toContain("data-sparkline");
+  });
+
+  test("a change says an arrow and a word; a token change has no good or bad tone; too few and overlapping both read no clear difference", () => {
+    const at = (change: SummaryValue["change"], of: Partial<SummaryValue> = {}) => tiles([value({ baseline: { value: 0.4, basis: 12, interval: null }, change, ...of })], before);
+    const better = at({ kind: "change", amount: 35, scale: "points", direction: "up", word: "better" });
+    expect(better).toContain("octicon-arrow-up");
+    expect(better).toContain("tmb-tone-ok");
+    for (const words of ["+35 pp", "better", "Period 1: 40% on 12 tasks with a check run"]) expect(textOf(better, " ")).toContain(words);
+    const tokens = at({ kind: "change", amount: 60, scale: "percent", direction: "up", word: "more" }, { key: "outputTokensPerRun", unit: "tokens", better: "none" });
+    expect(textOf(tokens, " ")).toContain("more");
+    expect(tokens).toContain("octicon-arrow-up");
+    expect(tokens).not.toMatch(/tmb-tone|tone-text/);
+    for (const change of [{ kind: "no_clear_difference" }, { kind: "too_few", before: 3, after: 20 }] as const) {
+      expect(textOf(at(change), " ")).toContain("no clear difference");
+      expect(at(change)).not.toMatch(/octicon-arrow|tmb-tone/);
+    }
+  });
+
+  test("the table holds each measure's figures, its change and every point of its line", () => {
+    const m = model([value({ baseline: { value: 0.4, basis: 12, interval: null }, change: { kind: "no_clear_difference" } })], before);
+    expect(m.table.columns).toEqual(["Measure", "Value", "Rests on", "Not measured", "95% interval", "Period 1", "Period 1 rests on", "Change", "2026-12-20", "2026-12-21"]);
+    expect(m.table.rows).toEqual([["First-time pass rate", "75%", "20 tasks with a check run", 0, "53% to 89%", "40%", "12 tasks with a check run", "no clear difference", "not measured", "75%"]]);
+    expect(model([value({ period: { value: null, basis: 0, interval: null }, series: [] })]).empty).toBe(true);
+  });
+});
+
+describe("tokens by role over time", () => {
+  const role = (name: string, slot: number, outputTokens: number, share: number, runs = 1, sessions = 0) => ({ role: name, slot, runs, sessions, outputTokens, share, amount: unpriced(runs, sessions), amountShare: null });
+  const buckets = [
+    { ...day("2026-12-20"), runs: 2, notMeasured: 1, sessions: 1, models: [], roles: [role("planner", 0, 600, 0.6, 0, 1), role("worker", 2, 400, 0.4, 2)] },
+    { ...day("2026-12-21"), runs: 0, notMeasured: 2, models: [] },
+  ];
+  const read: InsightTokens = { ...tokensRead(buckets), roles: [role("planner", 0, 600, 0.6, 0, 1), role("worker", 2, 400, 0.4, 2)] };
+
+  test("each role is a series with its share in words and a pattern of its own; a bucket with nothing measured is no zero", () => {
+    const m: Column & Card = workMix.roleTokens(read, { preset: "7" });
+    expect(m.categories[0]).toMatchObject({ values: { planner: 600, worker: 400 }, basis: "column on 2 measured runs and 1 measured main session, few runs and sessions" });
+    expect(m.categories[1]!.notMeasured).toBe(true);
+    expect(m.legend!.map((entry) => [entry.series.key, entry.value])).toEqual([["planner", "600, 60%"], ["worker", "400, 40%"]]);
+    expect(new Set(m.series.map((s) => seriesLook(s).pattern)).size).toBe(2);
+    expect(m.label).toBe("The planner role used the most output tokens in the last 7 days, 600, 60% of every role's.");
+    expect(m.table.rows).toEqual([
+      ["2026-12-20", "planner", 0, 1, 600, "60%", "no amount", "0 of 1 main session priced", "not priced"],
+      ["2026-12-20", "worker", 2, 0, 400, "40%", "no amount", "0 of 2 runs priced", "not priced"],
+      ["2026-12-20", "not measured", 1, 0, ...Array(5).fill("not measured")],
+      ["2026-12-21", "not measured", 2, 0, ...Array(5).fill("not measured")],
+    ]);
+  });
+
+  test("past the roles a chart names, the legend sums the rest as other", () => {
+    const roles = Array.from({ length: 9 }, (_, i) => role(`role ${i}`, i, 100, 1 / 9));
+    const m: Card = workMix.roleTokens({ ...read, roles }, { preset: "7" });
+    expect(m.legend).toHaveLength(8);
+    expect(m.legend!.at(-1)).toMatchObject({ series: { key: "other" }, value: "200" });
+  });
+
+  test("no run is no data, and measured runs of no output say 0", () => {
+    const none: Card = workMix.roleTokens(tokensRead([{ ...day("2026-12-21"), runs: 0, notMeasured: 0, models: [] }]), { preset: "7" });
+    expect(none).toMatchObject({ empty: true, emptyText: undefined });
+    const zero: Card = workMix.roleTokens({ ...tokensRead([{ ...day("2026-12-21"), runs: 1, notMeasured: 0, models: [] }]), roles: [{ ...role("worker", 2, 0, 0), share: null }] }, { preset: "7" });
+    expect(zero).toMatchObject({ empty: true, emptyText: "0 output tokens in the last 7 days" });
+  });
+});
+
+describe("hosts", () => {
+  const summaryOf = (s: Partial<MeasureSummary>): MeasureSummary => ({ count: 0, notMeasured: 0, median: null, mean: null, q1: null, q3: null, p10: null, p90: null, values: null, ...s });
+  const read: InsightHosts = {
+    minSample: 10,
+    amount: unpriced(15),
+    runs: 15,
+    notMeasured: 2,
+    notEnded: 15,
+    roles: [
+      {
+        role: "worker",
+        runs: 15,
+        hosts: [
+          { host: "claude-code", slot: 0, runs: 12, share: 0.8, outputTokens: summaryOf({ count: 12, median: 500, mean: 600, q1: 300, q3: 900 }), durationMs: summaryOf({ notMeasured: 12 }), amount: { ...summaryOf({ notMeasured: 12 }), tally: unpriced(12) } },
+          { host: null, slot: 2, runs: 3, share: 0.2, outputTokens: summaryOf({ count: 1, notMeasured: 2, median: 70, mean: 70, values: [70] }), durationMs: summaryOf({ notMeasured: 3 }), amount: { ...summaryOf({ notMeasured: 3 }), tally: unpriced(3) } },
+        ],
+      },
+    ],
+    firstChecks: [
+      { host: "claude-code", slot: 0, passed: 9, tasks: 12, interval: { low: 0.47, high: 0.91 } },
+      { host: null, slot: 2, passed: 1, tasks: 2, interval: { low: 0.09, high: 0.91 } },
+    ],
+    notChecked: 1,
+    withoutWorker: 2,
+  };
+
+  test("the share of runs names each host, a run with none as No host, each with a pattern of its own", () => {
+    const m = hosts.hostShares(read);
+    expect(m.roles[0].items).toMatchObject([{ label: "claude-code", value: 12, basis: "80%" }, { label: "No host", value: 3, basis: "20%" }]);
+    expect(m.roles[0].title).toBe("worker: 15 runs");
+    expect(new Set(m.roles[0].slices.map((slice: { series: Column["series"][number] }) => seriesLook(slice.series).pattern)).size).toBe(2);
+    expect(m.table.rows).toEqual([["worker", "claude-code", 12, "80%"], ["worker", "No host", 3, "20%"]]);
+  });
+
+  test("tokens per run rest on the measured runs; a host with few has no quartiles and leads nothing", () => {
+    const m = hosts.hostBoxes(read, "outputTokens");
+    expect(m.sections[0].rows).toMatchObject([{ label: "claude-code", median: 500, q1: 300, q3: 900, basis: "12 measured runs" }, { label: "No host", q1: null, values: [70], basis: "1 measured run" }]);
+    expect(m.label).toBe("worker: claude-code has the highest median output tokens per run, 500, over 12 measured runs.");
+    expect(m).toMatchObject({ basis: "13 measured runs", note: "2 runs not measured" });
+    expect(m.table.rows[1]).toEqual(["worker", "No host", 1, 2, "70", "70", "few runs", "few runs", "few runs", "few runs", "no amount", "0 of 3 runs priced"]);
+  });
+
+  test("a measure no run has is said, and no run at all is no data", () => {
+    expect(hosts.hostBoxes(read, "durationMs")).toMatchObject({ empty: true, emptyText: "No run in this period has ended", basis: "0 ended runs" });
+    const none = { ...read, runs: 0, notMeasured: 0, notEnded: 0, roles: [], firstChecks: [], notChecked: 0, withoutWorker: 0 };
+    for (const m of [hosts.hostShares(none), hosts.hostBoxes(none, "outputTokens"), hosts.hostPassRates(none)]) expect([m.empty, m.emptyText]).toEqual([true, undefined]);
+  });
+
+  test("the pass rate is a tile per host with its interval, few tasks too few to compare", () => {
+    const m = hosts.hostPassRates(read);
+    expect(m.tiles).toEqual([
+      { key: "claude-code", title: "claude-code", numerator: 9, denominator: 12, interval: "95% interval 47% to 91%" },
+      { key: "No host", title: "No host", numerator: 1, denominator: 2, few: "too few to compare", interval: "95% interval 9% to 91%" },
+    ]);
+    expect(m.note).toBe("1 task not measured; 2 tasks with no worker run left out");
+    expect(m.table.rows).toEqual([["claude-code", 9, 12, "75%", "47% to 91%"], ["No host", 1, 2, "50%", "9% to 91%"]]);
   });
 });

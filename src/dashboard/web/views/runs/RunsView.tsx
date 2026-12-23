@@ -1,7 +1,8 @@
-import { ChecklistIcon, CpuIcon, PersonIcon, PlayIcon, ServerIcon, StackIcon, VerifiedIcon } from '@primer/octicons-react';
-import { useMemo } from 'react';
-import type { Actor, Row } from '../../api/index.ts';
+import { ChecklistIcon, CloudIcon, IterationsIcon, PersonIcon, PlayIcon, ServerIcon, StackIcon, VerifiedIcon, type Icon } from '@primer/octicons-react';
+import { type ReactNode, useMemo } from 'react';
+import type { Actor, FailedRemoteCheck, InsightFilterOptions, Row, RunTotals } from '../../api/index.ts';
 import {
+  amountColumn,
   applyFilters,
   Avatar,
   Badge,
@@ -10,15 +11,25 @@ import {
   authorCell,
   badge,
   durationText,
+  endingStatus,
+  endingWord,
   entityLink,
+  fieldParams,
   FilterBar,
+  type FilterChoice,
   FilteredEmpty,
   type FilterField,
   matchesSearch,
+  MODEL_FIELDS,
+  ModelMenu,
   modelTokensCell,
+  pullRequestName,
+  RemoteLink,
+  runAmountCell,
   runDurationCell,
   runModelText,
   runTokensCell,
+  runTokenTotal,
   statusText,
   type TableSort,
   textValues,
@@ -26,6 +37,8 @@ import {
   Loading,
   Subhead,
   unpinned,
+  useChosenRepo,
+  useDropExcluded,
   useListPins,
   type PinShape,
   type TablePins,
@@ -60,23 +73,65 @@ export const DAY_MEASURE_COLUMNS: Column[] = [
   { key: 'duration_ms', header: 'Duration', cell: (r) => durationText(Number(r['duration_ms'] ?? 0)), hideBelow: 'sm' },
 ];
 
-export type RunKind = 'run' | 'check';
+export type RunKind = 'run' | 'check' | 'remote_check';
 
-const KIND_NAME: Record<RunKind, string> = { run: 'Agent run', check: 'Check' };
+const KIND_NAME: Record<RunKind, string> = { run: 'Agent run', check: 'Check', remote_check: 'Remote check' };
+
+const KIND_PLURAL: Record<RunKind, string> = { run: 'agent runs', check: 'check runs', remote_check: 'remote checks' };
+
+const KINDS = Object.keys(KIND_NAME) as RunKind[];
+
+/** The columns each kind of row can fill; a column shows while the Kind filter leaves a kind that fills it. */
+export const KIND_COLUMNS: Record<RunKind, readonly string[]> = {
+  run: ['kind', 'role', 'status', 'task_title', 'feature_name', 'model', 'host', 'tokens', 'amount', 'duration', 'started_at'],
+  check: ['kind', 'status', 'task_title', 'feature_name', 'host', 'duration', 'started_at'],
+  remote_check: ['kind', 'status', 'task_title', 'started_at'],
+};
+
+/** The kinds the Kind filter leaves: every kind when it names none this page knows. */
+export function kindsShown(choice: FilterChoice): RunKind[] {
+  const chosen = KINDS.filter((kind) => choice['kind']?.includes(kind));
+  return chosen.length === 0 ? KINDS : chosen;
+}
+
+const fillsAny = (kinds: readonly RunKind[], column: string) => kinds.some((kind) => KIND_COLUMNS[kind].includes(column));
+
+export const columnsFor = (kinds: readonly RunKind[]): Column[] => RUN_LIST_COLUMNS.filter((column) => fillsAny(kinds, column.key));
+
+/** Why the Model menu is off, in words: the kinds shown have no model; undefined when one has. */
+function noModelReason(kinds: readonly RunKind[]): string | undefined {
+  if (fillsAny(kinds, 'model')) return undefined;
+  return `${capitalized(kinds.map((kind) => KIND_PLURAL[kind]).join(' and '))} have no model`;
+}
 
 const actorOf = (r: Row) => (r['created_by'] ?? null) as Actor | null;
 const roleOf = (actor: Actor | null) => (actor === null ? null : actor.kind === 'agent' ? actor.role : actor.kind);
 const hostOf = (actor: Actor | null) => (actor?.kind === 'agent' ? actor.host : null);
 const statusOf = (r: Row, resultKey: string) => (r['ended_at'] ? (r[resultKey] ?? 'ended') : 'running');
 const isCheck = (r: Row) => r['kind'] === 'check';
+const isRemoteCheck = (r: Row) => r['kind'] === 'remote_check';
+const isLocal = (r: Row) => !isRemoteCheck(r);
 const failedCommands = (r: Row) => (Array.isArray(r['commands']) ? (r['commands'] as Row[]) : []).filter((c) => c['status'] === 'failed').length;
 const commandCount = (r: Row) => (Array.isArray(r['commands']) ? r['commands'].length : 0);
 
-/** Agent runs and check runs as one list, each with its kind, role, host and status in the same columns. */
-export function runsAndChecks(runs: readonly Row[], checks: readonly Row[]): Row[] {
+/**
+ * Agent runs, check runs and failed remote checks as one list, each with its kind, role, host and status in the same
+ * columns. A remote check is placed by its end, the one time the remote gives, and holds nothing of a run.
+ */
+export function runsAndChecks(runs: readonly Row[], checks: readonly Row[], remoteChecks: readonly FailedRemoteCheck[] = []): Row[] {
   return [
     ...runs.map((r) => ({ ...r, id: `run:${String(r['id'])}`, kind: 'run', role: r['role'] ?? roleOf(actorOf(r)), host: r['host'] ?? hostOf(actorOf(r)), status: statusOf(r, 'outcome') })),
     ...checks.map((c) => ({ ...c, id: `check:${String(c['id'])}`, kind: 'check', role: roleOf(actorOf(c)), host: hostOf(actorOf(c)), model: null, status: statusOf(c, 'result') })),
+    ...remoteChecks.map((c) => ({
+      id: `remote_check:${c.id}`,
+      kind: 'remote_check',
+      task_title: c.name,
+      url: c.url,
+      pull_request_url: c.pull_request_url,
+      ending: c.ending,
+      status: endingStatus(c.ending),
+      started_at: c.ended_at,
+    })),
   ];
 }
 
@@ -85,12 +140,18 @@ const capitalized = (v: string) => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
+const ENDINGS = ['open', 'merged_red', 'closed', 'fixed', 'rerun'];
+
+/** The Model menu's fields, whose choice the runs' read has already applied: a choice here leaves out the checks, which have no model. */
+const RUN_MODEL_FIELDS: readonly FilterField[] = MODEL_FIELDS.map((field) => ({ ...field, filteredByRead: true, appliesTo: (r) => !isCheck(r) && isLocal(r) }));
+
 export const RUN_FILTERS: readonly FilterField[] = [
-  { key: 'kind', label: 'Kind', icon: StackIcon, values: textValues('kind'), name: (v) => KIND_NAME[v as RunKind] ?? v, order: ['run', 'check'] },
-  { key: 'role', label: 'Role', icon: PersonIcon, values: textValues('role'), noneLabel: 'No role' },
-  { key: 'outcome', label: 'Outcome', icon: VerifiedIcon, values: textValues('status'), name: capitalized },
-  { key: 'model', label: 'Model', icon: CpuIcon, values: textValues('model'), noneLabel: 'No model', appliesTo: (r) => !isCheck(r) },
-  { key: 'host', label: 'Host', icon: ServerIcon, values: textValues('host'), noneLabel: 'No host' },
+  { key: 'kind', label: 'Kind', icon: StackIcon, values: textValues('kind'), multi: 'any', name: (v) => KIND_NAME[v as RunKind] ?? v, order: ['run', 'check', 'remote_check'] },
+  { key: 'role', label: 'Role', icon: PersonIcon, values: textValues('role'), noneLabel: 'No role', appliesTo: isLocal },
+  { key: 'outcome', label: 'Outcome', icon: VerifiedIcon, values: textValues('status'), name: capitalized, appliesTo: isLocal },
+  { key: 'ended_as', label: 'Ended as', icon: IterationsIcon, values: textValues('ending'), name: (v) => capitalized(endingWord(v)), noneLabel: capitalized(endingWord(null)), order: ENDINGS, appliesTo: isRemoteCheck },
+  ...RUN_MODEL_FIELDS,
+  { key: 'host', label: 'Host', icon: ServerIcon, values: textValues('host'), noneLabel: 'No host', appliesTo: isLocal },
 ];
 
 export const RUN_DEFAULT_SORT: TableSort = { key: 'started_at', desc: true };
@@ -110,8 +171,10 @@ const modelCell = (r: Row) => {
   );
 };
 
+const KIND_ICON: Record<RunKind, Icon> = { run: PlayIcon, check: ChecklistIcon, remote_check: CloudIcon };
+
 function KindCell({ kind }: { kind: unknown }) {
-  const KindIcon = kind === 'check' ? ChecklistIcon : PlayIcon;
+  const KindIcon = KIND_ICON[kind as RunKind] ?? PlayIcon;
   return (
     <span className="inline-flex items-center gap-1.5 text-fg-muted">
       <KindIcon size={14} aria-hidden="true" />
@@ -138,19 +201,30 @@ function OutcomeCell({ row }: { row: Row }) {
   );
 }
 
-const tokenTotal = (r: Row) => {
-  const t = r['tokens'] as { input?: number; output?: number } | null | undefined;
-  return typeof t?.input === 'number' && typeof t.output === 'number' ? t.input + t.output : undefined;
-};
-
 const durationMs = (r: Row) => {
   const ms = Date.parse(String(r['ended_at'] ?? '')) - Date.parse(String(r['started_at'] ?? ''));
   return Number.isNaN(ms) ? undefined : ms;
 };
 
+/** A remote check's name and pull request, each a link to the remote. */
+const remoteCheckCell = (r: Row) => (
+  <>
+    <RemoteLink href={r['url'] as string | null}>{String(r['task_title'])}</RemoteLink>
+    <span className="text-fg-muted">
+      {' on '}
+      <RemoteLink href={String(r['pull_request_url'])}>{pullRequestName(String(r['pull_request_url']))}</RemoteLink>
+    </span>
+  </>
+);
+
+const taskCell = entityLink('task', 'task_id', 'task_title');
+
+/** A column that says nothing of a remote check, which no agent runs: its cell is empty there. */
+const localOnly = (column: Column): Column => ({ ...column, cell: (r) => (isRemoteCheck(r) ? null : column.cell!(r)) });
+
 export const RUN_LIST_COLUMNS: Column[] = [
   { key: 'kind', header: 'Kind', cell: (r) => <KindCell kind={r['kind']} /> },
-  {
+  localOnly({
     key: 'role',
     header: 'Role',
     cell: (r) =>
@@ -162,68 +236,144 @@ export const RUN_LIST_COLUMNS: Column[] = [
       ) : (
         muted(null)
       ),
-  },
+  }),
   { key: 'status', header: 'Outcome', cell: (r) => <OutcomeCell row={r} /> },
-  { key: 'task_title', header: 'Task', main: true, truncate: true, cell: entityLink('task', 'task_id', 'task_title') },
-  { key: 'feature_name', header: 'Feature branch', cell: (r) => <span className="block max-w-40 truncate font-mono text-xs">{entityLink('feature', 'feature_id', 'feature_name')(r)}</span>, hideBelow: '2xl' },
-  { key: 'model', header: 'Model', cell: (r) => (isCheck(r) ? NOT_APPLICABLE : modelCell(r)), hideBelow: 'xl' },
-  { key: 'host', header: 'Host', cell: (r) => muted(r['host']), hideBelow: '2xl' },
-  { key: 'tokens', header: 'Tokens', sortValue: tokenTotal, cell: (r) => (isCheck(r) ? NOT_APPLICABLE : runTokensCell(r)), hideBelow: 'xl' },
-  { key: 'duration', header: 'Duration', sortValue: durationMs, cell: runDurationCell, hideBelow: 'lg' },
-  { key: 'started_at', header: 'Started', cell: time('started_at') },
+  { key: 'task_title', header: 'Task', main: true, truncate: true, cell: (r) => (isRemoteCheck(r) ? remoteCheckCell(r) : taskCell(r)) },
+  localOnly({ key: 'feature_name', header: 'Feature branch', cell: (r) => <span className="block max-w-40 truncate font-mono text-xs">{entityLink('feature', 'feature_id', 'feature_name')(r)}</span>, hideBelow: '3xl' }),
+  localOnly({ key: 'model', header: 'Model', cell: (r) => (isCheck(r) ? NOT_APPLICABLE : modelCell(r)), hideBelow: 'monitor' }),
+  localOnly({ key: 'host', header: 'Host', cell: (r) => muted(r['host']), hideBelow: '3xl' }),
+  localOnly({ key: 'tokens', header: 'Tokens', sortValue: runTokenTotal, cell: (r) => (isCheck(r) ? NOT_APPLICABLE : runTokensCell(r)), hideBelow: 'xl' }),
+  localOnly(amountColumn({ title: "What an agent run's tokens cost at the vendors' list prices", cell: (r) => (isCheck(r) ? NOT_APPLICABLE : runAmountCell(r)), hideBelow: 'xl' })),
+  localOnly({ key: 'duration', header: 'Duration', sortValue: durationMs, cell: runDurationCell, hideBelow: 'laptop' }),
+  { key: 'started_at', header: 'Started', title: 'When a run started; for a remote check, when it ended', cell: (r) => (isRemoteCheck(r) && r['started_at'] === null ? null : time('started_at')(r)) },
 ];
 
 const matches = (r: Row, needle: string) =>
-  matchesSearch(needle, [r['id'], r['task_title'], r['feature_name'], r['model'], r['requested_model'], r['role'], r['host'], r['runner'], r['stop_cause'], r['commit_sha']]);
+  matchesSearch(needle, [r['id'], r['task_title'], r['feature_name'], r['model'], r['requested_model'], r['role'], r['host'], r['runner'], r['stop_cause'], r['commit_sha'], r['pull_request_url']]);
 
 /** A listed run's id is its kind and its record id, `run:<id>` or `check:<id>`, as runsAndChecks gives it. */
 const RUN_PINS: PinShape = {
   refOf: (r) => ({ kind: String(r['kind']), id: String(r['id']).slice(String(r['kind']).length + 1) }),
   rowOf: (pin) => runsAndChecks(pin.kind === 'run' ? [pin.row] : [], pin.kind === 'check' ? [pin.row] : [])[0]!,
+  canPin: isLocal,
   nameOf: (r) => `${KIND_NAME[r['kind'] as RunKind] ?? String(r['kind'])} of ${String(r['task_title'] || r['role'] || 'no task')}, started ${String(r['started_at'] ?? 'at no time')}`,
 };
 
-export function RunList({ runs, checks, pins }: { runs: Row[]; checks: Row[]; pins?: TablePins }) {
-  const rows = useMemo(() => runsAndChecks(runs, checks), [runs, checks]);
+/** The most rows each read of runs answers, the server's own cap: the list must hold every run Per Session and Per Day count. */
+const RUN_LIMIT = 1000;
+/** The most rows the reads of checks, failed remote checks and gate decisions answer. */
+const CHECK_LIMIT = 300;
+
+/** Each kind's list: its total's name, its limit, its rows in words, and whether the page's filters choose its rows before the limit cuts them. */
+const KIND_LIST: Record<RunKind, { list: keyof RunTotals; limit: number; noun: string; filteredFirst: boolean }> = {
+  run: { list: 'runs', limit: RUN_LIMIT, noun: 'agent runs', filteredFirst: true },
+  check: { list: 'checks', limit: CHECK_LIMIT, noun: 'check runs', filteredFirst: false },
+  remote_check: { list: 'failedChecks', limit: CHECK_LIMIT, noun: 'failed remote checks', filteredFirst: false },
+};
+
+/** Says that a list is cut at its limit, how many rows it has in all and what the filters can reach; nothing for a whole list. */
+function CutNote({ total, limit, noun, filteredFirst }: { total: number; limit: number; noun: string; filteredFirst: boolean }) {
+  if (total <= limit) return null;
+  const shown = limit.toLocaleString();
+  return (
+    <p data-cut-list className="text-sm text-fg-muted">
+      Shown: the newest {shown} of {total.toLocaleString()} {noun}. The filters narrow {filteredFirst ? 'the list and reach the older ones too' : `only these ${shown}`}.
+    </p>
+  );
+}
+
+/**
+ * The runs, check runs and failed remote checks in one list. `runs` are those the runs' read keeps under every filter,
+ * filtered here again only so that a new choice applies at once, before its read answers. `offered` are the runs the
+ * menus count, those the search and the Model menu leave, `runs` when left out; `modelOptions` is what that menu offers.
+ */
+export function RunList({ runs, offered = runs, checks, remoteChecks, totals, pins, modelOptions }: { runs: Row[]; offered?: Row[]; checks: Row[]; remoteChecks?: FailedRemoteCheck[]; totals?: RunTotals; pins?: TablePins; modelOptions?: InsightFilterOptions }) {
   const query = useListQuery(RUN_FILTERS, RUN_DEFAULT_SORT);
-  const searched = rows.filter((r) => matches(r, query.needle));
-  const shown = applyFilters(searched, RUN_FILTERS, query.choice);
+  const rows = useMemo(() => runsAndChecks(runs, checks, remoteChecks), [runs, checks, remoteChecks]);
+  const offeredRows = useMemo(() => (offered === runs ? rows : runsAndChecks(offered, checks, remoteChecks)), [offered, runs, rows, checks, remoteChecks]);
+  const shown = applyFilters(rows.filter((r) => matches(r, query.needle)), RUN_FILTERS, query.choice);
   const counted = unpinned(shown, pins).length;
+  const kinds = kindsShown(query.choice);
+  const columns = columnsFor(kinds);
+  const sort = columns.some((column) => column.key === query.sort.key) ? query.sort : RUN_DEFAULT_SORT;
+  const modelMenu = <ModelMenu filters={query.choice} options={modelOptions} onChange={query.setValues} disabledReason={noModelReason(kinds)} />;
   return (
     <div className="space-y-4">
-      <FilterBar list={query} rows={searched} searchLabel="Search runs" searchPlaceholder="Search by task, feature branch, model, role or host" />
+      <FilterBar list={query} rows={offeredRows.filter((r) => matches(r, query.needle))} searchLabel="Search runs" searchPlaceholder="Search by task, feature branch, remote check, pull request, model, role or host" folded={{ fields: RUN_MODEL_FIELDS, menu: modelMenu }} />
       <p className="sr-only" aria-live="polite">
         {counted} {counted === 1 ? 'run' : 'runs'}
       </p>
-      <DataTable rows={shown} columns={RUN_LIST_COLUMNS} filter={false} sort={query.sort} onSort={query.setSort} pins={pins} empty={<FilteredEmpty list={query} noun="runs" />} />
+      {totals && kinds.map((kind) => {
+        const { list, ...cut } = KIND_LIST[kind];
+        return <CutNote key={kind} total={totals[list]} {...cut} />;
+      })}
+      <DataTable rows={shown} columns={columns} filter={false} compact sort={sort} onSort={query.setSort} pins={pins} empty={<FilteredEmpty list={query} noun="runs" />} />
     </div>
   );
 }
 
+/** The runs per day, saying above the table when its limit cuts it. */
+export function DayList({ rows, total = rows.length, empty }: { rows: Row[]; total?: number; empty?: ReactNode }) {
+  return (
+    <>
+      <CutNote total={total} limit={RUN_LIMIT} noun="days" filteredFirst />
+      <DataTable rows={rows} columns={DAY_MEASURE_COLUMNS} empty={empty} />
+    </>
+  );
+}
+
+const withParams = (path: string, params: Array<[string, string]>) => (params.length === 0 ? path : `${path}${path.includes('?') ? '&' : '?'}${new URLSearchParams(params)}`);
+
+/** Mounted afresh for each repo, so that the rows kept while a filter's read loads are never another repo's. */
 export function RunsView() {
-  const runs = useRepoRead<Row[]>('runs?limit=300');
-  const sessions = useRepoRead<Row[]>('run-measures/sessions?limit=300');
-  // The day each run falls on in the browser's time zone, as minutes east of UTC.
-  const days = useRepoRead<Row[]>(`run-measures/days?tz_offset=${-new Date().getTimezoneOffset()}&limit=300`);
-  const checks = useRepoRead<Row[]>('checks?limit=300');
-  const guards = useRepoRead<Row[]>('gate-decisions?limit=300');
+  return <RunsPage key={useChosenRepo()} />;
+}
+
+function RunsPage() {
+  const query = useListQuery(RUN_FILTERS, RUN_DEFAULT_SORT);
+  const filters = query.choice;
+  const chosen = fieldParams(MODEL_FIELDS, filters);
+  const search: Array<[string, string]> = query.needle ? [['q', query.needle]] : [];
+  const offeredFilters = [...chosen, ...search];
+  const everyFilter = [...fieldParams(RUN_FILTERS, filters), ...search];
+  // The browser's time zone, as minutes east of UTC.
+  const tzOffset = -new Date().getTimezoneOffset();
+  const options = useRepoRead<InsightFilterOptions>(withParams(`insights/filters?days=all&tz_offset=${tzOffset}`, [...(filters['role'] ?? []).map((role): [string, string] => ['role', role]), ...chosen]), { keepPrevious: true });
+  useDropExcluded(filters, options);
+  const runs = useRepoRead<Row[]>(withParams(`runs?limit=${RUN_LIMIT}`, everyFilter), { keepPrevious: true });
+  const offered = useRepoRead<Row[]>(withParams(`runs?limit=${RUN_LIMIT}`, offeredFilters), { keepPrevious: true });
+  const sessions = useRepoRead<Row[]>(withParams(`run-measures/sessions?limit=${RUN_LIMIT}`, everyFilter), { keepPrevious: true });
+  const days = useRepoRead<Row[]>(withParams(`run-measures/days?tz_offset=${tzOffset}&limit=${RUN_LIMIT}`, everyFilter), { keepPrevious: true });
+  const checks = useRepoRead<Row[]>(`checks?limit=${CHECK_LIMIT}`);
+  const remoteChecks = useRepoRead<FailedRemoteCheck[]>(`failed-checks?limit=${CHECK_LIMIT}`);
+  const guards = useRepoRead<Row[]>(`gate-decisions?limit=${CHECK_LIMIT}`);
+  const totals = useRepoRead<RunTotals>(withParams(`run-totals?tz_offset=${tzOffset}`, everyFilter), { keepPrevious: true }).data;
   const pins = useListPins('runs', RUN_PINS);
+  const noneMatch = (rows: Row[], noun: string) => (rows.length === 0 && query.active ? <FilteredEmpty list={query} noun={noun} /> : undefined);
   return (
     <div className="space-y-8">
       <section>
-        <Subhead>Agent Runs and Check Runs</Subhead>
-        <Loading q={runs}>{(runRows) => <Loading q={checks}>{(checkRows) => <RunList runs={runRows} checks={checkRows} pins={pins} />}</Loading>}</Loading>
+        <Subhead>Agent Runs, Check Runs and Failed Remote Checks</Subhead>
+        <Loading q={runs}>
+          {(runRows) => (
+            <Loading q={checks}>
+              {(checkRows) => <Loading q={remoteChecks}>{(remoteRows) => <RunList runs={runRows} offered={offered.data} checks={checkRows} remoteChecks={remoteRows} totals={totals} pins={pins} modelOptions={options.data} />}</Loading>}
+            </Loading>
+          )}
+        </Loading>
       </section>
       <section>
         <Subhead>Per Session</Subhead>
-        <Loading q={sessions}>{(rows) => <DataTable rows={rows} columns={SESSION_MEASURE_COLUMNS} />}</Loading>
+        {totals && <CutNote total={totals.sessions} limit={RUN_LIMIT} noun="sessions" filteredFirst />}
+        <Loading q={sessions}>{(rows) => <DataTable rows={rows} columns={SESSION_MEASURE_COLUMNS} empty={noneMatch(rows, 'sessions')} />}</Loading>
       </section>
       <section>
         <Subhead>Per Day</Subhead>
-        <Loading q={days}>{(rows) => <DataTable rows={rows} columns={DAY_MEASURE_COLUMNS} />}</Loading>
+        <Loading q={days}>{(rows) => <DayList rows={rows} total={totals?.days} empty={noneMatch(rows, 'agent runs')} />}</Loading>
       </section>
       <section>
         <Subhead>Gate Decisions</Subhead>
+        {totals && <CutNote total={totals.gateDecisions} limit={CHECK_LIMIT} noun="gate decisions" filteredFirst={false} />}
         <Loading q={guards}>{(rows) => <DataTable rows={rows} columns={GATE_DECISION_COLUMNS} />}</Loading>
       </section>
     </div>

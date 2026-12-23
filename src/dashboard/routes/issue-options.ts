@@ -1,8 +1,8 @@
 // What the page's New issue form and issue sidebar offer for one repo: its issue forms, as the
-// engine's issue_form_list reads them, its milestones, the types and assignees its issues use, and
-// the labels issue_create takes there.
+// engine's issue_form_list reads them, its milestones, the project's types, the assignees its issues
+// use, and the labels issue_create takes there.
 import { existsSync } from "node:fs";
-import { type Actor, AREA_GROUP, graphDbPath, HandlerError, labelsInForce, listAreas, openGraphDbReadOnly, type OperationContext, OPERATIONS, readSettings, resolveRepo, type Store, triageMarks } from "../../engine/index.ts";
+import { type Actor, AREA_GROUP, graphDbPath, HandlerError, labelsInForce, listAreas, listsInForce, openGraphDbReadOnly, type OperationContext, OPERATIONS, readSettings, resolveRepo, type Store, triageMarks } from "../../engine/index.ts";
 import type { RecordQueries } from "../record/index.ts";
 
 /** The area every repo has, with or without a code graph. */
@@ -13,12 +13,17 @@ type LabelGroupOptions = { name: string; at_most: number | null; labels: { name:
 /** The options for the repo `named` names, or the only one; a workspace of several with none named is refused, as issue_create is. */
 export function issueOptions(store: Store, actor: Actor, context: OperationContext, queries: RecordQueries, named: string | undefined) {
   const repo = resolveRepo(store, context.projectDir, named).name;
+  const { milestones, types: typesInUse, assignees } = queries.issueChoices(named);
+  // With no list of types the engine takes any, so those in use are the only ones to offer.
+  const { types } = listsInForce(store, readSettings(store), repo);
   const groups = labelGroups(store, context.projectDir, repo);
   // The engine puts the mark on itself, the project's own label where one is mapped to it.
   const marks = new Set(triageMarks(labelsInForce(store, readSettings(store), repo).list));
   return {
     ...issueForms(store, actor, context, named),
-    ...queries.issueChoices(named),
+    milestones,
+    types: types === null ? typesInUse : Object.keys(types),
+    assignees,
     label_groups: groups.map((group) => ({ ...group, labels: group.labels.filter((label) => !marks.has(label.name)) })),
     triage_group: groups.find((group) => group.labels.some((label) => marks.has(label.name)))?.name ?? null,
   };

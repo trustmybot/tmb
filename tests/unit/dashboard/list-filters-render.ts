@@ -5,7 +5,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
-export type ListStep = { menu: string; item: string } | { header: string } | { removeChip: number } | { type: string; text: string } | { clear: true };
+export type ListStep = { menu: string; item: string } | { header: string } | { removeChip: number } | { modelMenu: true } | { type: string; text: string } | { clear: true } | { openAmount: number } | { key: string };
 
 export type ListView = {
   step: string;
@@ -16,8 +16,16 @@ export type ListView = {
   chips: string[];
   selects: number;
   sortWords: boolean;
-  headers: Array<{ text: string; ariaSort: string | null; button: boolean }>;
+  headers: Array<{ text: string; hiddenBelow: string | null; ariaSort: string | null; button: boolean }>;
+  /** Whether every cell of the table has the narrower padding. */
+  compact: boolean;
+  /** What each list cut at its limit says above the table. */
+  cutLists: string[];
+  /** The rows of the panel that holds the prices behind an amount, null while none is open. */
+  amountPanel: string[][] | null;
   menus: Record<string, { trigger: string; items: Array<{ name: string; role: string | null; checked: string | null; checkShown: boolean }> }>;
+  /** The folded Model menu's button, null on a page without one. */
+  modelMenu: { text: string; disabled: string | null; tooltip: string | null; open: string | null } | null;
   numbers: Record<string, { label: string; text: string; invalid: string | null; refusal: string | null; described: boolean }>;
   spotTones: Array<string | null>;
   empty: string | null;
@@ -38,7 +46,7 @@ type El = {
   remove(): void;
   classList: { contains(name: string): boolean };
 };
-type Dom = { document: { body: { appendChild(child: El): void }; createElement(tag: string): El }; location: { hash: string }; HTMLInputElement: { prototype: object } };
+type Dom = { document: { body: El & { appendChild(child: El): void }; createElement(tag: string): El }; location: { hash: string }; HTMLInputElement: { prototype: object } };
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
 
@@ -57,12 +65,15 @@ async function main(): Promise<void> {
   createRoot(root).render(react.createElement(mod[exportName], JSON.parse(propsJson)));
 
   const all = (el: El, selector: string) => Array.from(el.querySelectorAll(selector));
-  const bar = () => root.querySelector("[data-filter-bar]")!;
+  /** The page's filter bar, or the whole root on a part of a page that has none. */
+  const bar = () => root.querySelector("[data-filter-bar]") ?? root;
   const visibleText = (el: El) => {
     const copy = el.cloneNode(true);
     for (const hidden of all(copy, ".sr-only")) hidden.remove();
     return copy.textContent ?? "";
   };
+  const modelMenuOf = (button: El | null) => button && { text: button.textContent ?? "", disabled: button.getAttribute("aria-disabled"), tooltip: button.getAttribute("title"), open: button.getAttribute("aria-expanded") };
+  const amountPanelOf = (panel: El | null) => panel && all(panel, "tr").map((tr) => all(tr, "th, td").map((each) => each.textContent ?? ""));
   const view = (step: string): ListView => ({
     step,
     hash: dom.location.hash,
@@ -71,7 +82,10 @@ async function main(): Promise<void> {
     chips: all(root, "[data-filter-chip]").map((c) => `${c.textContent}|${c.querySelector("button")?.getAttribute("aria-label")}`),
     selects: all(bar(), "select").length,
     sortWords: /\bSort\b/.test(bar().textContent ?? ""),
-    headers: all(root, "th").map((th) => ({ text: th.textContent ?? "", ariaSort: th.getAttribute("aria-sort"), button: th.querySelector("button") !== null })),
+    headers: all(root, "th").map((th) => ({ text: th.textContent ?? "", hiddenBelow: /@max-\[(\w+)\]:hidden/.exec(th.getAttribute("class") ?? "")?.[1] ?? null, ariaSort: th.getAttribute("aria-sort"), button: th.querySelector("button") !== null })),
+    compact: all(root, "tbody tr[data-spot-row] td:not(.tmb-pin-cell)").every((td) => td.classList.contains("px-2.5")),
+    cutLists: all(root, "[data-cut-list]").map((p) => p.textContent ?? ""),
+    amountPanel: amountPanelOf(dom.document.body.querySelector("[data-amount-panel]")),
     menus: Object.fromEntries(
       all(root, "[data-filter-menu]").map((m) => [
         m.getAttribute("data-filter-menu")!,
@@ -86,6 +100,7 @@ async function main(): Promise<void> {
         },
       ]),
     ),
+    modelMenu: modelMenuOf(root.querySelector("[data-filter-bar] .tmb-theme-button")),
     numbers: Object.fromEntries(
       all(root, "[data-number-filter]").map((n) => {
         const input = n.querySelector("input")!;
@@ -123,6 +138,9 @@ async function main(): Promise<void> {
     } else if ("header" in step) {
       await click(all(root, "th").find((th) => th.textContent === step.header)?.querySelector("button"), `${step.header} header`);
       out.push(view(`header ${step.header}`));
+    } else if ("modelMenu" in step) {
+      await click(root.querySelector("[data-filter-bar] .tmb-theme-button"), "the Model menu");
+      out.push(view("press Model"));
     } else if ("type" in step) {
       const input = root.querySelector(`[data-number-filter="${step.type}"] input`);
       if (!input) throw new Error(`no number filter: ${step.type}`);
@@ -131,6 +149,13 @@ async function main(): Promise<void> {
       input.dispatchEvent(new Event("input", { bubbles: true }));
       await settle();
       out.push(view(`type ${step.text}`));
+    } else if ("openAmount" in step) {
+      await click(all(root, "[data-amount-open]")[step.openAmount], `amount ${step.openAmount}`);
+      out.push(view(`amount ${step.openAmount}`));
+    } else if ("key" in step) {
+      dom.document.body.dispatchEvent(Object.assign(new Event("keydown", { bubbles: true }), { key: step.key }));
+      await settle();
+      out.push(view(`key ${step.key}`));
     } else if ("clear" in step) {
       const link = all(bar(), "a").find((a) => a.textContent === "Clear filters");
       if (!link) throw new Error("no Clear filters link");

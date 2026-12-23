@@ -63,7 +63,6 @@ describe("one rule for where the record is", () => {
       }
     };
     walk(src);
-    // The dashboard's help copy names the file to the Human and opens nothing.
-    expect(offenders.sort()).toEqual(["dashboard/web/shared/help-copy.ts", "engine/workspace/project.ts"]);
+    expect(offenders).toEqual(["engine/workspace/project.ts"]);
   });
 });

@@ -5,7 +5,7 @@ import { Spotlight } from './Spotlight.tsx';
 type Props = HTMLAttributes<HTMLElement>;
 const join = (base: string, extra?: string) => (extra ? `${base} ${extra}` : base);
 
-/** A glass card lit by a spotlight under the pointer, in its status's tone when `tone` names one; a chart's card passes `spotlight={false}`. */
+/** A glass card lit by a spotlight while the pointer or the keyboard focus is on it or on one of its rows, in its status's tone when `tone` names one; a chart's card passes `spotlight={false}`. */
 export function Box({ className, children, tone, spotlight = true, ...rest }: Props & { tone?: string; spotlight?: boolean; ref?: Ref<HTMLDivElement> }) {
   return (
     <div {...rest} data-spot-host={spotlight ? '' : undefined} data-spot-tone={spotlight ? tone : undefined} className={join('tmb-card', className)}>

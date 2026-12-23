@@ -13,7 +13,7 @@ setDefaultTimeout(30_000);
 // the dashboard's own tsconfig, out of the root typecheck.
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 const { TABS } = await import(path.join(WEB, "App.tsx"));
-const { PageDock, PageTabBar, AppHeader, clockText } = await import(path.join(WEB, "ui", "index.ts"));
+const { PageDock, PageTabBar, SideDock, SideTabRow, AppHeader, clockText } = await import(path.join(WEB, "ui", "index.ts"));
 const { HELP, PAGE_NAME } = await import(path.join(WEB, "shared", "index.ts"));
 
 const ROUTES = ["overview", "insights", "issues", "tasks", "runs", "code"];
@@ -71,6 +71,59 @@ describe("the dock's current tile", () => {
 
   test("hover and keyboard focus still ease in their own looks", () => {
     expect(skin).toMatch(/\.tmb-dock-item:hover,\s*\.tmb-dock-item:focus-visible\s*\{\s*transition:[^}]*border-color/);
+  });
+});
+
+describe("the side dock", () => {
+  const skin = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
+  const rule = (selector: string) => skin.slice(skin.indexOf(`  ${selector} {`)).split("}")[0]!;
+  const props = { label: "Parts", tabs: TABS, active: "issues", hrefOf: (key: string) => `#/${key}` };
+  const side = renderToStaticMarkup(createElement(SideDock, props));
+
+  test("draws the page dock's own tiles on the same glass bar", () => {
+    const page = navs.dock("issues");
+    const named = (html: string) => links(html).map(({ href, current, html: tile }) => ({ href, current, name: tile.replace(/<[^>]*>/g, ""), icon: /<path[^>]*\bd="([^"]*)"/.exec(tile)?.[1] }));
+    expect(named(side)).toEqual(named(page));
+    const classes = (html: string) => /<nav[^>]*class="([^"]*)"/.exec(html)![1]!.split(" ");
+    expect(classes(side)).toEqual([...classes(page), "tmb-side-dock"]);
+  });
+
+  test("takes its width from one skin token, 88 px at the default text size, which its tiles fill and the page's left margin follows", () => {
+    expect(Number(/--tmb-side-dock-width:\s*([\d.]+)rem;/.exec(skin)?.[1]) * 16).toBe(88);
+    expect(rule(".tmb-side-dock")).toContain("width: var(--tmb-side-dock-width);");
+    expect(skin).toMatch(/--tmb-side-dock-room:\s*calc\([^;]*var\(--tmb-side-dock-width\)/);
+    expect(rule(".tmb-beside-side-dock:has(.tmb-side-dock)")).toContain("var(--tmb-side-dock-room)");
+    expect(side).not.toMatch(/<(?:a|nav)[^>]*style=/);
+    expect(rule(".tmb-dock-name")).toContain("white-space: nowrap;");
+  });
+
+  test("has tiles taller than the page dock's shape would make them, their height, icon and label scaling with the text", () => {
+    const rem = (token: string) => Number(new RegExp(`${token}:\\s*([\\d.]+)rem;`).exec(skin)?.[1]);
+    expect(rem("--tmb-side-dock-tile-h")).toBeGreaterThan(rem("--tmb-side-dock-width") / 1.6);
+    expect(rule(".tmb-side-dock .tmb-dock-item")).toMatch(/height:\s*var\(--tmb-side-dock-tile-h\);\s*aspect-ratio:\s*auto;/);
+    expect(rem("--tmb-side-dock-icon")).toBeGreaterThan(0);
+    expect(rule(".tmb-side-dock .tmb-dock-item > svg")).toContain("width: var(--tmb-side-dock-icon);");
+    expect(rem("--tmb-side-dock-label")).toBeGreaterThan(0);
+    expect(rule(".tmb-side-dock")).toContain("font-size: var(--tmb-side-dock-label);");
+  });
+
+  test("marks the current tile by a fill, a border and a heavier name, not by colour alone", () => {
+    const current = /\.tmb-dock-item\[aria-current="page"\] \{([^}]*)\}/.exec(skin)![1]!;
+    expect(Number(/font-weight:\s*(\d+)/.exec(current)![1])).toBeGreaterThan(Number(/font-weight:\s*(\d+)/.exec(rule(".tmb-dock-item"))![1]));
+    expect(skin).toMatch(/\.tmb-selected,\s*\.tmb-dock-item\[aria-current="page"\] \{[^}]*border-color:[^}]*background:/);
+  });
+
+  test("keeps clear of the header and the page dock, scrolls inside itself, and shows a focus ring", () => {
+    expect(rule(".tmb-side-nav")).toMatch(/minmax\(var\(--tmb-side-dock-top\), 1fr\) minmax\(0, auto\) minmax\(var\(--tmb-dock-clearance\), 1fr\)/);
+    expect(rule(".tmb-side-dock")).toMatch(/max-height:\s*100%;\s*overflow-y:\s*auto/);
+    expect(rule(".tmb-side-dock .tmb-dock-item:focus-visible")).toMatch(/outline:\s*2px solid var\(--tmb-teal\)/);
+  });
+
+  test("becomes, on a narrow screen, a row that scrolls inside itself with the current one filled, bordered and heavier", () => {
+    const row = renderToStaticMarkup(createElement(SideTabRow, props));
+    expect(row).toMatch(/<nav[^>]*class="[^"]*max-w-full[^"]*overflow-x-auto/);
+    expect(row).toMatch(/href="#\/issues" aria-current="page" class="[^"]*border [^"]*tmb-selected font-semibold/);
+    expect(row.match(/tmb-selected/g)).toHaveLength(1);
   });
 });
 

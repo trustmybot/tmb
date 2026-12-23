@@ -3,7 +3,7 @@
 import { useParentSize } from '@visx/responsive';
 import { BarRounded } from '@visx/shape';
 import { motion, useReducedMotion } from 'motion/react';
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { BAR_GROW_MS, BAR_STAGGER_MS, CHIP_RADIUS, MAX_LEGEND_ENTRIES, patternId, type Series, type SeriesLook, seriesLook, type SeriesPattern, svgId, TOOLTIP_OFFSET } from './series.ts';
 
 const PATTERN_SIZE = 6;
@@ -18,18 +18,41 @@ const LINE_WIDTH = 1.5;
 const FINE_SIZE = 4;
 const DENSE_SIZE = 3;
 
+const WIDE_SIZE = 8;
+
+/** The marks of the patterns that are one path on their tile: a line drawn along `d`, or a shape filled with it. */
+const PATH_TILES: Partial<Record<SeriesPattern, { size: number; d: string; filled?: true }>> = {
+  grid: { size: PATTERN_SIZE, d: 'M3 0V6M0 3H6' },
+  rings: { size: WIDE_SIZE, d: 'M4 1.6A2.4 2.4 0 1 1 4 6.4A2.4 2.4 0 1 1 4 1.6Z' },
+  squares: { size: PATTERN_SIZE, d: 'M1.5 1.5H4.5V4.5H1.5Z', filled: true },
+  dashes: { size: PATTERN_SIZE, d: 'M0 1.5H3.5M3 4.5H6M0 4.5H0.5' },
+  zigzag: { size: PATTERN_SIZE, d: 'M0 4.5L3 1.5L6 4.5' },
+  triangles: { size: WIDE_SIZE, d: 'M4 1L7.2 7H0.8Z', filled: true },
+  plus: { size: WIDE_SIZE, d: 'M4 1.5V6.5M1.5 4H6.5' },
+  checks: { size: PATTERN_SIZE, d: 'M0 0H3V3H0ZM3 3H6V6H3Z', filled: true },
+  bricks: { size: WIDE_SIZE, d: 'M0 0.75H8M0 4.75H8M2 0.75V4.75M6 4.75V8' },
+  diamonds: { size: WIDE_SIZE, d: 'M4 0.8L7.2 4L4 7.2L0.8 4Z', filled: true },
+  crosses: { size: WIDE_SIZE, d: 'M2 2L6 6M6 2L2 6' },
+  waves: { size: WIDE_SIZE, d: 'M0 4C1.3 1 2.7 1 4 4S6.7 7 8 4' },
+  'dotted-lines': { size: WIDE_SIZE, d: 'M0 1.5H8M1 5.5H3M5 5.5H7' },
+  corners: { size: WIDE_SIZE, d: 'M1.5 6.5V1.5H6.5' },
+  chevrons: { size: WIDE_SIZE, d: 'M2 0L6 4L2 8' },
+};
+
 /** The tile each pattern repeats: its size, its turn, and the marks drawn on the wash. */
 function patternTile(pattern: SeriesPattern, colour: string): { size: number; turn?: string; marks: ReactNode } {
   const stroke = { stroke: colour, strokeWidth: LINE_WIDTH };
+  const path = PATH_TILES[pattern];
+  if (path) return { size: path.size, marks: <path d={path.d} style={path.filled ? { fill: colour } : { ...stroke, fill: 'none' }} /> };
   switch (pattern) {
     case 'solid':
       return { size: PATTERN_SIZE, marks: <rect width={PATTERN_SIZE} height={PATTERN_SIZE} style={{ fill: colour }} /> };
     case 'hatch':
       return { size: PATTERN_SIZE, turn: 'rotate(45)', marks: <line x1={1} x2={1} y1={0} y2={PATTERN_SIZE} style={{ stroke: colour, strokeWidth: 2 }} /> };
+    case 'back-hatch':
+      return { size: PATTERN_SIZE, turn: 'rotate(-45)', marks: <line x1={1} x2={1} y1={0} y2={PATTERN_SIZE} style={{ stroke: colour, strokeWidth: 2 }} /> };
     case 'dots':
       return { size: PATTERN_SIZE, marks: <circle cx={PATTERN_SIZE / 2} cy={PATTERN_SIZE / 2} r={1.4} style={{ fill: colour }} /> };
-    case 'outline':
-      return { size: PATTERN_SIZE, marks: null };
     case 'crosshatch':
       return {
         size: PATTERN_SIZE,
@@ -47,6 +70,8 @@ function patternTile(pattern: SeriesPattern, colour: string): { size: number; tu
       return { size: FINE_SIZE, marks: <line x1={0} x2={FINE_SIZE} y1={1} y2={1} style={stroke} /> };
     case 'dense-dots':
       return { size: DENSE_SIZE, marks: <circle cx={DENSE_SIZE / 2} cy={DENSE_SIZE / 2} r={0.8} style={{ fill: colour }} /> };
+    default:
+      return { size: PATTERN_SIZE, marks: null };
   }
 }
 
@@ -56,9 +81,8 @@ export function SeriesPatterns({ prefix, looks }: { prefix: string; looks: reado
     <defs>
       {looks.map((look, i) => {
         const { size, turn, marks } = patternTile(look.pattern, look.colour);
-        const transform = [turn, look.scale > 1 && `scale(${look.scale})`].filter(Boolean).join(' ') || undefined;
         return (
-          <pattern key={look.key} id={patternId(prefix, i)} data-pattern={look.pattern} data-pattern-scale={look.scale > 1 ? look.scale : undefined} width={size} height={size} patternUnits="userSpaceOnUse" patternTransform={transform}>
+          <pattern key={look.key} id={patternId(prefix, i)} data-pattern={look.pattern} width={size} height={size} patternUnits="userSpaceOnUse" patternTransform={turn}>
             {look.pattern !== 'solid' && <rect width={size} height={size} style={washStyle(look.colour)} />}
             {marks}
           </pattern>
@@ -76,9 +100,9 @@ export const barStyle = (prefix: string, index: number, look: SeriesLook): CSSPr
 export function Swatch({ look }: { look: SeriesLook }) {
   const prefix = svgId(useId());
   return (
-    <svg width={16} height={10} aria-hidden="true" data-swatch={look.pattern} className="shrink-0">
+    <svg width={26} height={14} aria-hidden="true" data-swatch={look.pattern} className="shrink-0">
       <SeriesPatterns prefix={prefix} looks={[look]} />
-      <BarRounded x={0.75} y={0.75} width={14.5} height={8.5} radius={CHIP_RADIUS} all style={barStyle(prefix, 0, look)} className="stroke-(--series) [stroke-width:var(--series-stroke)]" />
+      <BarRounded x={0.75} y={0.75} width={24.5} height={12.5} radius={CHIP_RADIUS} all style={barStyle(prefix, 0, look)} className="stroke-(--series) [stroke-width:var(--series-stroke)]" />
     </svg>
   );
 }
@@ -104,15 +128,15 @@ export interface LegendEntry {
   value?: string;
 }
 
-/** Each series' pattern beside its word and value, in the chart's series order; past the limit, a count of the rest, unless `everySeries` names them all. */
-export function Legend({ entries, everySeries = false }: { entries: readonly LegendEntry[]; everySeries?: boolean }) {
+/** Each series' pattern beside its word and value, in the chart's series order; past the limit, a count of the rest. */
+export function Legend({ entries }: { entries: readonly LegendEntry[] }) {
   if (entries.length === 0) return null;
-  const shown = everySeries ? entries : entries.slice(0, MAX_LEGEND_ENTRIES);
+  const shown = entries.slice(0, MAX_LEGEND_ENTRIES);
   const rest = entries.length - shown.length;
   return (
     <ul aria-label="Legend" className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
-      {shown.map((entry, i) => {
-        const look = seriesLook(entry.series, i);
+      {shown.map((entry) => {
+        const look = seriesLook(entry.series);
         return (
           <li key={look.key} data-series={look.key} className="inline-flex items-center gap-1.5">
             <Swatch look={look} />
@@ -136,6 +160,25 @@ export function useGrowOnce(): boolean {
   return !calm && !shown.current;
 }
 
+const NEXT_KEYS = ['ArrowRight', 'ArrowDown'];
+const PREVIOUS_KEYS = ['ArrowLeft', 'ArrowUp'];
+
+/** One tab stop for a chart of many marks: the arrow keys, Home and End move the focus among the `count` marks under `marks`. */
+export function useArrowKeys(count: number, first = 0) {
+  const [reached, reach] = useState(first);
+  const marks = useRef<SVGGElement>(null);
+  const current = Math.min(reached, count - 1);
+  const onKeyDown = (e: KeyboardEvent) => {
+    const step = NEXT_KEYS.includes(e.key) ? 1 : PREVIOUS_KEYS.includes(e.key) ? -1 : 0;
+    const to = e.key === 'Home' ? 0 : e.key === 'End' ? count - 1 : current + step;
+    if (to === current || to < 0 || to >= count) return;
+    e.preventDefault();
+    reach(to);
+    marks.current?.querySelectorAll<SVGElement>('[data-mark]')[to]?.focus();
+  };
+  return { marks, current, reach, onKeyDown };
+}
+
 export interface Tip {
   x: number;
   y: number;
@@ -148,10 +191,22 @@ export function useTip() {
   return { tip, show: setTip, hide };
 }
 
+const TIP_EDGE_GAP = 8;
+/** How far a tooltip moves sideways to stay whole inside a window of `width`. */
+export const shiftInside = (left: number, right: number, width: number) => Math.max(TIP_EDGE_GAP - left, Math.min(0, width - TIP_EDGE_GAP - right));
+
 export function ChartTip({ tip }: { tip: Tip | null }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!box.current) return;
+    box.current.style.marginLeft = '0px';
+    const { left, right } = box.current.getBoundingClientRect();
+    box.current.style.marginLeft = `${shiftInside(left, right, document.documentElement.clientWidth)}px`;
+  }, [tip]);
   if (!tip) return null;
   return (
     <div
+      ref={box}
       role="tooltip"
       className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full w-max max-w-xs break-words rounded-chip border border-(--tmb-line-strong) bg-(--tmb-popover) px-2 py-1 text-xs text-fg tabular-nums shadow-(--tmb-shadow)"
       style={{ left: tip.x, top: tip.y - TOOLTIP_OFFSET }}
@@ -171,7 +226,7 @@ export interface BarProps {
   /** The free end that takes the chip radius. */
   corner: Corner;
   /** The axis the bar grows along. */
-  grows: 'up' | 'right';
+  grows: 'up' | 'right' | 'left';
   grow: boolean;
   order: number;
   style: CSSProperties;
@@ -186,7 +241,7 @@ export function Bar({ x, y, width, height, corner, grows, grow, order, style, la
   if (width <= 0 || height <= 0) return null;
   const scale = grows === 'up' ? { scaleY: 0 } : { scaleX: 0 };
   const done = grows === 'up' ? { scaleY: 1 } : { scaleX: 1 };
-  const origin = grows === 'up' ? { originY: 1 } : { originX: 0 };
+  const origin = grows === 'up' ? { originY: 1 } : { originX: grows === 'right' ? 0 : 1 };
   return (
     <motion.g data-bar="" initial={grow ? scale : false} animate={done} transition={{ duration: BAR_GROW_MS / 1000, delay: (order * BAR_STAGGER_MS) / 1000, ease: 'easeOut' }} style={origin}>
       <BarRounded
@@ -211,6 +266,54 @@ export function Bar({ x, y, width, height, corner, grows, grow, order, style, la
   );
 }
 
+export interface MarkProps {
+  /** What the mark is and holds, read as its label and shown as its tooltip. */
+  words: string;
+  /** The page the mark opens. */
+  href?: string;
+  /** What pressing the mark does, when it opens no page. */
+  onOpen?: () => void;
+  tip: Omit<Tip, 'text'>;
+  /** -1 for a mark the arrow keys reach, in a chart of too many for a tab stop each. */
+  tabIndex?: 0 | -1;
+  onShow: (tip: Tip) => void;
+  onHide: () => void;
+  children: ReactNode;
+}
+
+/** A focused mark is outlined on its own shapes, not on what it only decorates itself with. */
+const MARK_CLASS = 'outline-none [&:focus-visible>rect]:stroke-(--tmb-chart-marker) [&:focus-visible>rect]:[stroke-width:2] [&:focus-visible>path[data-shape]]:stroke-(--tmb-chart-marker) [&:focus-visible>path[data-shape]]:[stroke-width:2]';
+
+/** A focusable area of a chart, a link, a button or neither, showing its tooltip on focus and hover. */
+export function Mark({ words, href, onOpen, tip, tabIndex = 0, onShow, onHide, children }: MarkProps) {
+  const show = () => onShow({ ...tip, text: words });
+  const shared = { 'data-mark': '', 'aria-label': words, tabIndex, onFocus: show, onBlur: onHide, onMouseEnter: show, onMouseLeave: onHide };
+  if (href !== undefined) {
+    return (
+      <a href={href} {...shared} className={`cursor-pointer ${MARK_CLASS}`}>
+        {children}
+      </a>
+    );
+  }
+  if (onOpen === undefined) {
+    return (
+      <g role="img" {...shared} className={`cursor-default ${MARK_CLASS}`}>
+        {children}
+      </g>
+    );
+  }
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    onOpen();
+  };
+  return (
+    <g role="button" {...shared} onClick={onOpen} onKeyDown={onKeyDown} className={`cursor-pointer ${MARK_CLASS}`}>
+      {children}
+    </g>
+  );
+}
+
 /** A chart sized to its container's width: `children` gets the width to lay out at. */
 export function ChartFrame({ children }: { children: (width: number) => ReactNode }) {
   const { parentRef, width } = useParentSize({ debounceTime: 50, ignoreDimensions: ['height', 'top', 'left'] });
@@ -221,10 +324,10 @@ export function ChartFrame({ children }: { children: (width: number) => ReactNod
   );
 }
 
-/** The chart's svg: an image whose label states its finding, or a group when it holds links, scaled to the frame's width. */
-export function ChartSvg({ label, width, height, role = 'img', children }: { label: string; width: number; height: number; role?: 'img' | 'group'; children: ReactNode }) {
+/** The chart's svg, its label stating its finding, scaled to the frame's width: a group when a mark in it takes focus, so that a screen reader reaches the marks, else one image. */
+export function ChartSvg({ label, width, height, focusable, children }: { label: string; width: number; height: number; focusable: boolean; children: ReactNode }) {
   return (
-    <svg role={role} aria-label={label} viewBox={`0 0 ${width} ${height}`} width="100%" height={height} preserveAspectRatio="xMinYMin meet" className="block overflow-visible tabular-nums">
+    <svg role={focusable ? 'group' : 'img'} aria-label={label} viewBox={`0 0 ${width} ${height}`} width="100%" height={height} preserveAspectRatio="xMinYMin meet" className="block overflow-visible tabular-nums">
       {children}
     </svg>
   );

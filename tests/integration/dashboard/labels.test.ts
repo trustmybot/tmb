@@ -232,10 +232,10 @@ describe("the page", () => {
   });
 });
 
-test("the Issues page links to Labels and Milestones, and Milestones links back", async () => {
-  // The page help holds "New issue" too; only the loaded page has the three buttons side by side.
-  const [issues] = await page([{ wait: "LabelsMilestonesNew issue" }], "#/issues");
-  expect(issues!.links).toMatchObject({ Labels: "#/labels", Milestones: "#/milestones" });
+test("the Issues page links to Labels, Types and Milestones, and Milestones links back", async () => {
+  // The page help holds "New issue" too; only the loaded page has the buttons side by side.
+  const [issues] = await page([{ wait: "LabelsTypesMilestonesNew issue" }], "#/issues");
+  expect(issues!.links).toMatchObject({ Labels: "#/labels", Types: "#/types", Milestones: "#/milestones" });
   const [milestones] = await page([{ wait: "Milestones are made when" }], "#/milestones");
   expect(milestones!.links["Issues"]).toBe("#/issues");
 });

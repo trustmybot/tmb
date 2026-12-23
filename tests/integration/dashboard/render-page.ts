@@ -4,22 +4,23 @@
 // gives each such file a fresh React.
 //
 // Usage: bun render-page.ts <base url> '<steps as JSON>' ['<failing paths as JSON>']
-// A step is { hash, texts, selectors, fill }: the page goes to `hash`, types each `fill` value into the
-// field its selector names and leaves the field, as a person would, then waits until it shows every text and
+// A step is { hash, texts, selectors, press, fill }: the page goes to `hash`, clicks what each `press`
+// selector names, types each `fill` value into the field its selector names and leaves the field, as a
+// person would, or with `pressOutside` presses the page beside it, then waits until it shows every text and
 // every read it started has answered and been drawn, and reports its text, every aria-label it
-// holds, the API paths it has read so far, its address and, for each selector, the text of each
+// holds, the API paths it has read so far, its address, the text of each element it scrolled to and, for each selector, the text of each
 // element it matches. An optional third argument, a JSON list of path
 // fragments, makes every API read whose path holds one of them answer 500.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
-export type RenderStep = { hash: string; texts: string[]; selectors?: string[]; fill?: { selector: string; value: string }[] };
-export type RenderedStep = { text: string; found: Record<string, string[]>; labels: string[]; reads: string[]; hash: string };
+export type RenderStep = { hash: string; texts: string[]; selectors?: string[]; press?: string[]; fill?: { selector: string; value: string; pressOutside?: boolean }[] };
+export type RenderedStep = { text: string; found: Record<string, string[]>; labels: string[]; reads: string[]; hash: string; scrolledTo: string[] };
 
 type Found = { textContent: string | null; getAttribute(name: string): string | null };
-type Field = Found & { value: string; focus(): void; blur(): void; dispatchEvent(event: Event): boolean };
-type Root = Found & { querySelectorAll(selector: string): ArrayLike<Found>; querySelector(selector: string): Field | null };
-type Dom = { document: { body: { appendChild(child: Root): void }; createElement(tag: string): Root }; window: { location: { hash: string } } };
+type Field = Found & { value: string; focus(): void; blur(): void; click(): void; dispatchEvent(event: Event): boolean };
+type Root = Found & { dispatchEvent(event: Event): boolean; querySelectorAll(selector: string): ArrayLike<Found>; querySelector(selector: string): Field | null };
+type Dom = { document: { body: Root & { appendChild(child: Root): void }; createElement(tag: string): Root }; window: { location: { hash: string } } };
 
 async function main(): Promise<void> {
   const [base, stepsJson, failJson] = process.argv.slice(2);
@@ -27,6 +28,9 @@ async function main(): Promise<void> {
   const steps = JSON.parse(stepsJson) as RenderStep[];
   const failing = failJson === undefined ? [] : (JSON.parse(failJson) as string[]);
   GlobalRegistrator.register({ url: base });
+  // happy-dom's Web Animations cannot run motion's animations; motion then jumps each one to its end.
+  const { MotionGlobalConfig } = await import("motion/react");
+  MotionGlobalConfig.skipAnimations = true;
   const reads: string[] = [];
   let readsPending = 0;
   const pageFetch = globalThis.fetch;
@@ -45,29 +49,44 @@ async function main(): Promise<void> {
   const dom = globalThis as unknown as Dom;
   const root = dom.document.createElement("div");
   dom.document.body.appendChild(root);
+  // The whole body, as a menu opens beside the page's root.
+  const page = dom.document.body;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   createRoot(root).render(react.createElement(QueryClientProvider, { client }, react.createElement(App)));
   const out: RenderedStep[] = [];
+  let scrolledTo: Found[] = [];
+  (globalThis as unknown as { Element: { prototype: { scrollIntoView(this: Found): void } } }).Element.prototype.scrollIntoView = function () {
+    scrolledTo.push(this);
+  };
   for (const step of steps) {
+    scrolledTo = [];
     dom.window.location.hash = step.hash;
     const deadline = Date.now() + 10_000;
-    for (const { selector, value } of step.fill ?? []) {
-      let field = root.querySelector(selector);
-      while (field === null) {
+    const shown = async (selector: string): Promise<Field> => {
+      for (;;) {
+        const field = page.querySelector(selector);
+        if (field !== null) return field;
         if (Date.now() > deadline) throw new Error(`${step.hash} never showed ${selector}`);
         await new Promise((resolve) => setTimeout(resolve, 50));
-        field = root.querySelector(selector);
       }
+    };
+    for (const selector of step.press ?? []) {
+      (await shown(selector)).click();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    for (const { selector, value, pressOutside } of step.fill ?? []) {
+      const field = await shown(selector);
       field.focus();
       const setValue = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), "value")?.set;
       setValue?.call(field, value);
       field.dispatchEvent(new Event("input", { bubbles: true }));
-      field.blur();
+      if (pressOutside) root.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      else field.blur();
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     let drawn: string | undefined;
     for (;;) {
-      const text = root.textContent ?? "";
+      const text = page.textContent ?? "";
       const showsTexts = step.texts.every((t) => text.includes(t));
       const settled = showsTexts && readsPending === 0 && client.isFetching() === 0;
       if (settled && drawn === text) break;
@@ -79,9 +98,9 @@ async function main(): Promise<void> {
       }
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
-    const found = Object.fromEntries((step.selectors ?? []).map((s) => [s, Array.from(root.querySelectorAll(s), (e) => e.textContent ?? "")]));
-    const labels = Array.from(root.querySelectorAll("[aria-label]"), (e) => e.getAttribute("aria-label") ?? "");
-    out.push({ text: root.textContent ?? "", found, labels, reads: [...reads], hash: dom.window.location.hash });
+    const found = Object.fromEntries((step.selectors ?? []).map((s) => [s, Array.from(page.querySelectorAll(s), (e) => e.textContent ?? "")]));
+    const labels = Array.from(page.querySelectorAll("[aria-label]"), (e) => e.getAttribute("aria-label") ?? "");
+    out.push({ text: page.textContent ?? "", found, labels, reads: [...reads], hash: dom.window.location.hash, scrolledTo: scrolledTo.map((e) => e.textContent ?? "") });
   }
   process.stdout.write(JSON.stringify(out));
 }

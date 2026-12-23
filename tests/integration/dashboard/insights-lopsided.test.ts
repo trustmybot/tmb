@@ -92,24 +92,26 @@ describe("a small, lopsided record", () => {
 
   test("the 7-day run is listed apart with its task, out of the buckets and still in the median", async () => {
     const { durationMs } = (await read<InsightTime>(`time?${PERIOD_2}`)).roles[0]!;
-    expect(durationMs).toMatchObject({ count: 12, p50: 5 * MINUTE_MS, p90: 9 * MINUTE_MS, outlierCount: 1 });
+    expect(durationMs).toMatchObject({ count: 12, p50: 5 * MINUTE_MS, p90: null, outlierCount: 1 });
     expect(durationMs.outliers).toMatchObject([{ taskId: longTask, taskTitle: "Left open for a week", durationMs: LONG_RUN_MS }]);
     expect(durationMs.buckets.reduce((n, b) => n + b.count, 0)).toBe(11);
     expect(durationMs.buckets.at(-1)!.to).toBe(9 * MINUTE_MS);
   });
 
-  test("with ten runs in each period, a change is called, output tokens first", async () => {
+  test("with ten runs in each period, a change is called where the intervals stand apart, and a total whose intervals overlap has none", async () => {
     const compared = await read<InsightCompare>(`compare?${PERIOD_2}&${PERIOD_1}`);
     const byKey = Object.fromEntries(compared.measures.map((m) => [m.key, m])) as Record<string, ComparedMeasure>;
     expect(compared.measures[0]!.key).toBe("outputTokens");
-    expect(byKey.outputTokens).toMatchObject({ period1: { value: 1000, basis: 10 }, period2: { value: 500, basis: 10 }, change: { kind: "change", amount: -50, word: "better" } });
-    expect(byKey.medianRunDurationMs).toMatchObject({ period1: { value: 5 * MINUTE_MS, p90: 9 * MINUTE_MS }, period2: { value: 5 * MINUTE_MS, p90: 9 * MINUTE_MS }, change: { word: "about the same" } });
+    expect(byKey.outputTokens).toMatchObject({ period1: { value: 1000, basis: 10 }, period2: { value: 500, basis: 10 }, change: { kind: "no_clear_difference" } });
+    expect(byKey.tokensPerRun).toMatchObject({ period1: { basis: 10 }, period2: { basis: 10 }, change: { kind: "change", word: "fewer" } });
+    expect(byKey.tokensPerRun!.change).toMatchObject({ amount: expect.closeTo(-49.96, 1) });
+    expect(byKey.medianRunDurationMs).toMatchObject({ period1: { value: 5 * MINUTE_MS, p90: null }, period2: { value: 5 * MINUTE_MS, p90: null }, change: { kind: "no_clear_difference" } });
     expect(byKey.closedTasks!.change).toEqual({ kind: "too_few", before: 0, after: 0 });
     expect(compared.period2.buckets.map((b) => b.outputTokens)).toEqual([500, null]);
   });
 
   test("the page links the 7-day run to its task, states each count and says how many runs were not measured", () => {
-    const steps = [{ hash: `#/insights?${PERIOD_2}`, texts: ["Listed apart", "Output tokens per run"], selectors: ['[data-outliers="worker"]', "[data-not-measured]", "[data-basis]"] }];
+    const steps = [{ hash: `#/insights/models?${PERIOD_2}`, texts: ["Listed apart", "Output tokens per run"], selectors: ['[data-outliers="worker"]', "[data-not-measured]", "[data-basis]"] }];
     const result = spawnSync(process.execPath, [`--config=${path.join(REPO_ROOT, "bunfig.toml")}`, path.join(import.meta.dir, "render-page.ts"), dashboard.url, JSON.stringify(steps)], { cwd: REPO_ROOT, encoding: "utf8", timeout: 60_000, env: { ...process.env, TZ: "UTC" } });
     if (result.status !== 0) throw new Error(`the page did not render: ${result.stderr}`);
     const [page] = JSON.parse(result.stdout) as RenderedStep[];
@@ -118,7 +120,7 @@ describe("a small, lopsided record", () => {
     expect(apart).toContain("168 hLeft open for a week");
     expect(page!.found["[data-not-measured]"]).toContain("2 runs not measured");
     expect(page!.found["[data-basis]"]).toContain("On 10 measured runs");
-    expect(page!.found["[data-basis]"]).toContain("On 12 ended runs");
+    expect(page!.found["[data-basis]"]).toContain("On 12 ended runs, few runs for a 90th percentile");
     expect(page!.labels.some((label) => label.startsWith("500 output tokens from"))).toBe(true);
   });
 });

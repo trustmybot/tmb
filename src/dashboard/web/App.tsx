@@ -3,7 +3,7 @@ import { CodeIcon, GraphIcon, HomeIcon, IssueOpenedIcon, PlayIcon, TasklistIcon 
 import { useLiveRefresh } from './api/index.ts';
 import { HELP, helpKey, PAGE_NAME, PageHelp, pageHref, REPO_PARAM, RepoFilter, useHashParam } from './shared/index.ts';
 import { AppHeader, Backdrop, PageNav, SectionRail, type NavTab } from './ui/index.ts';
-import { CodeView, InsightsView, IssuesView, IssueView, LabelsView, MilestonesView, MilestoneView, OverviewView, RunsView, TasksView, TaskView } from './views/index.ts';
+import { CodeView, InsightsView, IssuesView, IssueView, LabelsView, MilestonesView, MilestoneView, OverviewView, RunsView, TasksView, TaskView, TypesView } from './views/index.ts';
 
 export const TABS: readonly NavTab[] = [
   ['overview', PAGE_NAME.overview, HomeIcon],
@@ -15,7 +15,7 @@ export const TABS: readonly NavTab[] = [
 ];
 
 /** The dock tile a page with no tile of its own is marked under. */
-const DOCK_PARENT: Readonly<Record<string, string>> = { milestones: 'issues', labels: 'issues' };
+const DOCK_PARENT: Readonly<Record<string, string>> = { milestones: 'issues', labels: 'issues', types: 'issues' };
 
 const APP_NAME = 'TMB Dashboard';
 
@@ -79,9 +79,10 @@ function TabView({ tab, id }: { tab: string; id: string | undefined }) {
     case 'issues': return <IssuesView />;
     case 'milestones': return id ? <MilestoneView id={id} /> : <MilestonesView />;
     case 'labels': return <LabelsView />;
+    case 'types': return <TypesView />;
     case 'tasks': return <TasksView />;
     case 'runs': return <RunsView />;
-    case 'insights': return <InsightsView />;
+    case 'insights': return <InsightsView section={id} />;
     case 'code': return <CodeView part={id} />;
     default: return <OverviewView />;
   }

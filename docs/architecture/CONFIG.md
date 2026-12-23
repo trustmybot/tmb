@@ -33,6 +33,7 @@ flowchart LR
 flowchart LR
     I["tmb init"] --> W["A write, through tmb"]
     P["planner: settings_set, settings_answer"] --> W
+    D["The Human, on the dashboard"] --> W
     H["The Human, by hand"] --> F
     W --> F["The config file: the value in force"]
     W -.-> A["The record: who changed what, as history"]
@@ -53,7 +54,7 @@ The planner reads them with `settings_get`. Hooks only read them. Every key is s
 - **Edge case 1.** The Human edits the file by hand. tmb reads the new value. That edit has no history, and no check compares the file with the record.
 - **Edge case 2.** `labels` keeps its own rule: a hand-edited list that breaks the list's rules reads as the default list, and `tmb doctor` names it ([The labels list](#the-labels-list)).
 
-tmb writes the file whole, through a temp file it renames over the old one, for a person to read and search. The first line says who may edit it, two comment lines say where to ask for help and which page explains every key (a page name, not a path: [the docs never ship](../README.md)), then each set key stands under a comment heading for its group, in this order: Workflow, Issues, Hosts, Repo defaults, Repos. An unset key is left out, and so is a group with no key set. Scalar keys come first, a nested value as dotted keys, one line each, such as `labels.groups.area.labels = {}`. The Hosts group ends with one `[role_models.<host>]` table per host, in host id order, each role one inline table, so no key that follows lands inside a table. Then the `[repo_defaults]` table, then one `[repos.<name>]` table per repo, in name order. Above each key that takes one of a fixed set, a comment line lists the options, such as `# human | planner`; the lists come from the code's own constants, so they cannot drift.
+tmb writes the file whole, through a temp file it renames over the old one, for a person to read and search. The first line says who may edit it, two comment lines say where to ask for help and which page explains every key (a page name, not a path: [the docs never ship](../README.md)), then each set key stands under a comment heading for its group, in this order: Workflow, Issues, Hosts, Dashboard, Repo defaults, Repos. An unset key is left out, and so is a group with no key set. Scalar keys come first, a nested value as dotted keys, one line each, such as `labels.groups.area.labels = {}`. The Hosts group ends with one `[role_models.<host>]` table per host, in host id order, each role one inline table, so no key that follows lands inside a table. Then the `[dashboard]` table, then the `[repo_defaults]` table, then one `[repos.<name>]` table per repo, in name order. Above each key that takes one of a fixed set, a comment line lists the options, such as `# human | planner`; the lists come from the code's own constants, so they cannot drift.
 
 ```toml
 # Only the Human edits this file, or an agent with the Human's approval.
@@ -81,6 +82,11 @@ worker = { model = "claude-sonnet-5-5", effort = "medium" }
 [role_models.codex]
 worker = { model = "gpt-6.2-sol", effort = "medium" }
 
+# Dashboard: its Theme settings
+[dashboard]
+# auto | light | dark
+color_mode = "dark"
+
 # Repo defaults: what a repo follows when it sets none
 [repo_defaults]
 labels.groups.theme.labels."theme/regression" = "Something that worked before is broken."
@@ -97,7 +103,7 @@ base_branch = "main"
 
 **Every key in `SETTING_NAMES`, in `src/engine/workspace/setting-types.ts`, has one heading below, named by the key, in the order `config.toml` writes them: search the file for a key's name to find its heading.** [settings-table.test.ts](../../tests/lint/settings-table.test.ts) checks the headings against the code. Each heading lists the key's type, default, who sets it and what it does.
 
-The groups are the comment headings `config.toml` writes: [Workflow](#workflow), [Issues](#issues), [Hosts](#hosts), [Repo defaults](#repo-defaults) and [Repos](#repos).
+The groups are the comment headings `config.toml` writes: [Workflow](#workflow), [Issues](#issues), [Hosts](#hosts), [Dashboard](#dashboard), [Repo defaults](#repo-defaults) and [Repos](#repos).
 
 ## Workflow
 
@@ -177,6 +183,27 @@ reviewer = { model = "claude-opus-5-5", effort = "high" }
 [role_models.codex]
 worker = { model = "gpt-6.2-sol", effort = "medium" }
 ```
+
+## Dashboard
+
+### `dashboard`
+
+- **Type:** object: `{"color_mode"?: "auto" | "light" | "dark", "background"?: "static" | "rain" | "aurora" | "stars", "font"?: "jetbrains-mono" | "geist" | "system", "docks"?: "hide" | "shown"}`, in the file one `[dashboard]` table
+- **Default:** unset. A key left out reads as its own default: `auto`, `static`, `jetbrains-mono` and `hide`
+- **Set by:** the Human, in the dashboard's Theme menu or by hand; the planner via `settings_set` on the Human's word, which changes the keys it names and leaves the others
+- **Effect:** How the dashboard looks in this project, in every browser and on every port. `color_mode` is the menu's Day/Night, where `auto` follows the system; `docks` says whether the floating docks hide while not in use. The keys and their values are defined once, in `src/theme-settings.ts`, for the engine and the page.
+
+### The project's Theme settings win
+
+**The page shows the project's `dashboard` values, whatever a browser kept.** The server writes them into the page at each load, so the first paint already shows them. A browser keeps the last values it saw in its `localStorage`, and paints them first only when the page came without the project's.
+
+- **Example 1.** The Human picks Digital rain in one browser. The page changes at once and saves `background = "rain"`, recorded as the Human's change. Another browser, on another port, shows Digital rain at its next load.
+- **Example 2.** A browser kept Aurora and the project says Digital rain. The first paint shows Digital rain, and the browser keeps that in place of Aurora.
+- **Example 3.** The save fails, because the server refuses it or does not answer. The Theme menu says so in words, and the page returns to the project's value.
+- **Edge case 1.** Another tab is open when a setting changes. It shows the change at its next load.
+- **Edge case 2.** A browser opens the dashboard on a port it has not seen. It kept nothing for that address, and the first paint shows the project's values all the same.
+- **Edge case 3.** The project's values cannot be read, as when `config.toml` holds a value `dashboard` does not take. The page shows the values the browser kept, or else the defaults, and the Theme menu says in words that the read failed and why.
+- **Refused.** The dashboard's `/api/theme` route takes one Theme setting's key and value. It writes the `dashboard` table and no other setting.
 
 ## Repo defaults
 

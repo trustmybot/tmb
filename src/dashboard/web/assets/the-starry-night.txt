@@ -1,0 +1,14 @@
+the-starry-night.avif
+
+Work:       The Starry Night, Vincent van Gogh, 1889
+File page:  https://commons.wikimedia.org/wiki/File:Van_Gogh_-_Starry_Night_-_Google_Art_Project.jpg
+Downloaded: https://upload.wikimedia.org/wikipedia/commons/thumb/e/ea/Van_Gogh_-_Starry_Night_-_Google_Art_Project.jpg/3840px-Van_Gogh_-_Starry_Night_-_Google_Art_Project.jpg
+            on 2026-12-22, 3840 x 3041 JPEG, 5,633,557 bytes,
+            SHA-256 e2eeb9d639335c0d069c527d12121ed49f9bc566e539123fb667d0cbe80a7ab6
+Credit:     Google Arts & Culture, bgEuwDxel93-Pg
+Licence, as Wikimedia Commons states it:
+            License "Public domain", Usage terms "Public domain", Copyrighted "False",
+            Attribution required "false"; category "PD-Art (PD-old-100-expired)"
+
+Changes made for tmb: the bare canvas at the edges cropped away (3752 x 2980 at 46, 10),
+resized to 2560 x 2034 and compressed to AVIF.

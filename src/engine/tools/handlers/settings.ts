@@ -21,6 +21,7 @@ import {
   type LabelListInForce,
   readSettings,
   renamedHint,
+  type DashboardSettings,
   type HostRoleModels,
   type RepoPolicies,
   type Settings,
@@ -32,6 +33,7 @@ import {
 import { workingRepos } from "../../workspace/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { RESOLUTION_STRATEGIES } from "../../graph/index.ts";
+import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../../theme-settings.ts";
 import { type OperationContext } from "./common.ts";
 import { IssueService } from "./operations.ts";
 import { HandlerError } from "../errors.ts";
@@ -172,6 +174,11 @@ export const settingsSetSchema: InputSchema = {
       description: "Only on the Human's word: what a new issue and pull request must carry. assignees, labels, type, fields, projects, milestone, relationships, development: true or false; labels also a list of groups, fields of names.",
       additionalProperties: {},
     },
+    dashboard: {
+      type: "object",
+      description: `Only on the Human's word: the dashboard's Theme settings; one left out keeps its value. ${THEME_SETTING_NAMES.map((name) => `${name}: ${THEME_SETTINGS[name].values.join(", ")}`).join("; ")}.`,
+      additionalProperties: { type: "string", pattern: NOT_BLANK },
+    },
     repos: {
       type: "object",
       description: "In a workspace: each named repo's settings, replacing its own; others keep theirs. exempt: true for a repo tmb does no work in.",
@@ -203,8 +210,8 @@ export const settingsSetSchema: InputSchema = {
   additionalProperties: false,
 };
 
-type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "issue_sync" | "role_models" | "labels" | "account" | "issue_remote" | "pr_merger" | "pr_tests" | "tmb_files" | "types" | "fields" | "required" | "session_areas";
-const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "session_areas"];
+type SetName = ProjectSetting | "shared_folders" | "graph_resolution" | "repos" | "issue_sync" | "role_models" | "labels" | "account" | "issue_remote" | "pr_merger" | "pr_tests" | "tmb_files" | "types" | "fields" | "required" | "session_areas" | "dashboard";
+const SET_NAMES: readonly SetName[] = [...PROJECT_SETTINGS, "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "session_areas", "dashboard"];
 
 /** A change's answer: no list in force, and of the settings' written lists only those it changed; `lists_left_out` says so. */
 export type SettingsSetResult = Omit<SettingsView, "labels" | "types" | "fields" | "repo_lists"> & { lists_left_out?: string; changed: SetName[] };
@@ -219,8 +226,8 @@ function withoutUnchangedLists(after: Settings, before: Settings): Settings {
   return { ...strip(after, before), repos };
 }
 
-/** The role models with the named hosts' maps replaced; a host not named keeps its own. A value that is no map is left for the setting's check to refuse. */
-function mergedHostModels(current: HostRoleModels | null, value: unknown): unknown {
+/** The table with the named keys' values replaced; a key not named keeps its own. A value that is no table is left for the setting's check to refuse. */
+function mergedTable(current: HostRoleModels | DashboardSettings | null, value: unknown): unknown {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
   return { ...(current ?? {}), ...value };
 }
@@ -370,8 +377,8 @@ export class SettingsService {
               ? this.store.setSessionAreas(this.actor, areaChange!.session, areaChange!.areas)
               : name === "repos"
                 ? writeSetting(this.store, this.actor, name, nextRepos)
-                : name === "role_models"
-                  ? writeSetting(this.store, this.actor, name, mergedHostModels(current.role_models, values.role_models))
+                : name === "role_models" || name === "dashboard"
+                  ? writeSetting(this.store, this.actor, name, mergedTable(readSettings(this.store)[name], values[name]))
                   : writeSetting(this.store, this.actor, name, values[name]);
           if (wrote) changed.push(name);
         }

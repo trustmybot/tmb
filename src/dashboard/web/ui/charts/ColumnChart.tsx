@@ -13,6 +13,7 @@ const NOTE_LINE = 13;
 const MIN_TICK_SPACING = 56;
 const Y_TICKS = 4;
 const BAND_PADDING = 0.25;
+const TICK_GAP = 8;
 
 export interface ColumnCategory {
   key: string;
@@ -24,12 +25,14 @@ export interface ColumnCategory {
   axis?: { text: string; note?: string };
   /** What the column rests on, added to its tooltips, such as "on 12 runs". */
   basis?: string;
+  /** What else a series' tooltip says, after `basis`, by the key of its series. */
+  tips?: Readonly<Record<string, string>>;
 }
 
 export interface ColumnChartProps {
   /** The chart's finding in words, read as the image's label. */
   label: string;
-  /** One series draws plain columns; several stack in this order, the first at the bottom. Past the legend's limit the rest stack as one "other" series. */
+  /** One series draws plain columns; several stack in this order, the first at the bottom. Past the series a chart names the rest stack as one "other" series. */
   series: readonly Series[];
   categories: readonly ColumnCategory[];
   format?: (value: number) => string;
@@ -37,8 +40,10 @@ export interface ColumnChartProps {
   tipFormat?: (value: number) => string;
   /** Draws each category's series side by side from zero, in series order, instead of stacked. */
   grouped?: boolean;
-  /** Draws every series as its own, however many, instead of folding those past the legend's limit. */
-  everySeries?: boolean;
+  /** The whole chart's height, without the line `axis.note` adds. */
+  height?: number;
+  /** The least room left of the columns, so that charts over the same categories line up; the axis's own labels when left out. */
+  axisRoom?: number;
 }
 
 /** Every `step`-th category's label, so labels keep their spacing at any width. */
@@ -55,27 +60,37 @@ function foldCategories(given: readonly Series[], givenCategories: readonly Colu
   return { series, categories };
 }
 
-function Plot({ label, series: givenSeries, categories: givenCategories, format = defaultFormat, tipFormat = format, grouped = false, everySeries = false, width }: ColumnChartProps & { width: number }) {
-  const { series, categories } = everySeries ? { series: givenSeries, categories: givenCategories } : foldCategories(givenSeries, givenCategories);
+const totalsOf = (series: readonly Series[], categories: readonly ColumnCategory[], grouped: boolean) =>
+  categories.map((c) => (c.notMeasured ? 0 : grouped ? Math.max(0, ...series.map((s) => c.values[s.key] ?? 0)) : series.reduce((sum, s) => sum + (c.values[s.key] ?? 0), 0)));
+
+function yAxisOf(totals: readonly number[], height: number, format: (value: number) => string) {
+  const y = scaleLinear<number>({ domain: [0, Math.max(0, ...totals) || 1], range: [height - MARGIN.bottom, MARGIN.top], nice: Y_TICKS });
+  const ticks = y.ticks(Y_TICKS);
+  return { y, ticks, room: Math.max(...ticks.map((t) => textWidth(format(t)))) + TICK_GAP };
+}
+
+/** The room a chart's own axis labels take left of its columns. */
+export const axisRoomOf = ({ series, categories, format = defaultFormat, grouped = false, height = HEIGHT }: ColumnChartProps) => yAxisOf(totalsOf(series, categories, grouped), height, format).room;
+
+function Plot({ label, series: givenSeries, categories: givenCategories, format = defaultFormat, tipFormat = format, grouped = false, height: plotHeight = HEIGHT, axisRoom = 0, width }: ColumnChartProps & { width: number }) {
+  const { series, categories } = foldCategories(givenSeries, givenCategories);
   const prefix = svgId(useId());
   const grow = useGrowOnce();
   const { tip, show, hide } = useTip();
   const looks = seriesLooks(series);
-  const totals = categories.map((c) => (c.notMeasured ? 0 : grouped ? Math.max(0, ...series.map((s) => c.values[s.key] ?? 0)) : series.reduce((sum, s) => sum + (c.values[s.key] ?? 0), 0)));
-  const yMax = Math.max(1, ...totals);
-  const y = scaleLinear<number>({ domain: [0, yMax], range: [HEIGHT - MARGIN.bottom, MARGIN.top], nice: Y_TICKS });
-  const ticks = y.ticks(Y_TICKS);
-  const left = Math.max(...ticks.map((t) => textWidth(format(t)))) + 8;
+  const totals = totalsOf(series, categories, grouped);
+  const { y, ticks, room } = yAxisOf(totals, plotHeight, format);
+  const left = Math.max(room, axisRoom);
   const x = scaleBand<string>({ domain: categories.map((c) => c.key), range: [left, width - MARGIN.right], padding: BAND_PADDING });
   const step = labelStep(categories.length, width - left - MARGIN.right);
   const stacked = series.length > 1;
   const inner = scaleBand<string>({ domain: series.map((s) => s.key), range: [0, x.bandwidth()], padding: grouped ? 0.1 : 0 });
-  const height = HEIGHT + (categories.some((c) => c.axis?.note) ? NOTE_LINE : 0);
+  const height = plotHeight + (categories.some((c) => c.axis?.note) ? NOTE_LINE : 0);
   let order = 0;
 
   return (
     <>
-      <ChartSvg label={label} width={width} height={height}>
+      <ChartSvg label={label} width={width} height={height} focusable={totals.some((total) => total > 0)}>
         <SeriesPatterns prefix={prefix} looks={looks} />
         {ticks.map((t) => (
           <Group key={t} top={y(t)}>
@@ -101,7 +116,7 @@ function Plot({ label, series: givenSeries, categories: givenCategories, format 
                   const barWidth = grouped ? inner.bandwidth() : x.bandwidth();
                   base = grouped ? y(value) : base - barHeight;
                   const name = stacked ? `${c.label}, ${looks[si]!.label}` : c.label;
-                  const text = `${name}: ${tipFormat(value)}${c.basis ? `, ${c.basis}` : ''}`;
+                  const text = `${name}: ${tipFormat(value)}${c.basis ? `, ${c.basis}` : ''}${c.tips?.[s.key] ? `, ${c.tips[s.key]}` : ''}`;
                   return (
                     <Bar
                       key={s.key}
@@ -122,12 +137,12 @@ function Plot({ label, series: givenSeries, categories: givenCategories, format 
                   );
                 })}
               {i % step === 0 && (
-                <text x={bx + x.bandwidth() / 2} y={HEIGHT - 6} textAnchor="middle" className={LABEL_CLASS}>
+                <text x={bx + x.bandwidth() / 2} y={plotHeight - 6} textAnchor="middle" className={LABEL_CLASS}>
                   {c.axis?.text ?? c.label}
                 </text>
               )}
               {c.axis?.note && (
-                <text x={bx + x.bandwidth() / 2} y={HEIGHT - 6 + NOTE_LINE} textAnchor="middle" className={LABEL_CLASS}>
+                <text x={bx + x.bandwidth() / 2} y={plotHeight - 6 + NOTE_LINE} textAnchor="middle" className={LABEL_CLASS}>
                   {c.axis.note}
                 </text>
               )}

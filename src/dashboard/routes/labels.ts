@@ -1,9 +1,10 @@
 // The Labels page's read and write: the project's label list in force, and the Human's edit of it,
 // written through the engine's own setting write, which checks it and keeps its history.
-import { type Actor, FROM_REMOTE, labelsInForce as listInForce, readSettings, SettingError, type Store, workingRepos, workspaceRepos, writeSetting } from "../../engine/index.ts";
+import { type Actor, FROM_REMOTE, labelsInForce as listInForce, readSettings, type Store, workingRepos, workspaceRepos, writeSetting } from "../../engine/index.ts";
 import { HttpError, type Json } from "../http/index.ts";
 import type { RecordQueries } from "../record/index.ts";
 import { areaLabel, graphAreas } from "./issue-options.ts";
+import { inEnginesWords } from "./setting-refusal.ts";
 
 type GraphAreaLabel = { name: string; description: string; repos: string[] };
 
@@ -37,16 +38,6 @@ export function saveLabels(store: Store, actor: Actor, body: Json): { changed: b
       return { changed: writeSetting(store, actor, "labels", body.list) };
     }),
   );
-}
-
-/** Runs `use`, answering a setting the engine refuses in its own words rather than as an internal error. */
-function inEnginesWords<T>(use: () => T): T {
-  try {
-    return use();
-  } catch (error) {
-    if (error instanceof SettingError) throw new HttpError(400, "invalid_input", error.message);
-    throw error;
-  }
 }
 
 /** Every repo's code graph areas as labels, an area several repos have once, naming each. */

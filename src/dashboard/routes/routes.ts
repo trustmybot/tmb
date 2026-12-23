@@ -5,9 +5,12 @@ import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, t
 import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { BASELINE_PARAMS, type PullRequestRefresher, clampLimit, type InsightScope, PAGE_PIN_LISTS, type PagePinList, parseBaselinePeriod, parseFilters, parseGranularity, parsePeriod, type Period, PeriodError, type RecordQueries, TZ_OFFSET_MAX } from "../record/index.ts";
+import { BASELINE_PARAMS, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, parseBaselinePeriod, parseFilters, parseGranularity, parsePeriod, parseRunFilters, type Period, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
 import { issueOptions } from "./issue-options.ts";
 import { labelsInForce, saveLabels } from "./labels.ts";
+import { fieldsChangedOnRemote } from "./remote-fields.ts";
+import { saveTheme, themeInForce } from "./theme.ts";
+import { saveTypes, typesInForce } from "./types.ts";
 // web/assets/trustmybot-mark-dark.svg at 16, 32 and 48 pixels, for a browser that asks for /favicon.ico unprompted.
 import faviconPath from "./favicon.ico" with { type: "file" };
 
@@ -21,6 +24,9 @@ function tzOffsetOf(req: Request): number {
   }
   return offset;
 }
+
+/** The runs the Runs & Gates reads keep, from the parameters the page's own address names its filters and search by. */
+const runFiltersOf = (req: Request): RunFilters => parseRunFilters(new URL(req.url).searchParams);
 
 /** What the New issue form sends to issue_create. */
 const NEW_ISSUE_FIELDS = ["title", "body", "form", "fields", "repo", "milestone", "priority", "type", "labels"];
@@ -78,7 +84,10 @@ export class DashboardRoutes {
         GET: this.read((req) => issueOptions(this.store, this.actor, this.context, q, this.repoOf(req))),
         POST: this.write((_, body) => OPERATIONS.issue_create.run(this.store, this.actor, pick(body, NEW_ISSUE_FIELDS), this.context), { create: true }),
       },
-      "/api/issues/:id": this.read((req) => refreshed(() => q.issueDetail(req.params.id!))),
+      "/api/issues/:id": this.read(async (req) => {
+        const detail = refreshed(() => q.issueDetail(req.params.id!));
+        return detail && { ...detail, changed_on_remote: await fieldsChangedOnRemote(q, this.actor, this.context, detail.issue as Record<string, unknown>) };
+      }),
       "/api/milestones": this.read((req) => q.milestones(this.repoOf(req))),
       "/api/milestones/:id": this.read((req) => q.milestoneDetail(req.params.id!)),
       // The project's one label list and the Human's edit of it; the repo filter counts only where each repo follows its own remote.
@@ -86,28 +95,53 @@ export class DashboardRoutes {
         GET: this.read((req) => labelsInForce(this.store, this.context.projectDir, q, this.repoOf(req))),
         POST: this.write((_, body) => saveLabels(this.store, this.actor, body), { setting: true }),
       },
+      // The project's issue types and the Human's edit of them, as the labels are.
+      "/api/types": {
+        GET: this.read((req) => typesInForce(this.store, q, this.repoOf(req))),
+        POST: this.write((_, body) => saveTypes(this.store, this.actor, body), { setting: true }),
+      },
+      // The page's Theme settings, the project's own, and the Human's change of one.
+      "/api/theme": {
+        GET: this.read(() => themeInForce(this.store), "none"),
+        POST: this.write((_, body) => saveTheme(this.store, this.actor, body), { setting: true }),
+      },
       "/api/tasks": this.read((req) => refreshed(() => q.tasks(this.repoOf(req)))),
       "/api/tasks/:id": this.read((req) => refreshed(() => q.taskDetail(req.params.id!))),
       "/api/features": this.read((req) => refreshed(() => q.features(this.repoOf(req)))),
-      "/api/runs": this.read((req) => q.runs(limit(req), this.repoOf(req))),
+      "/api/runs": this.read((req) => q.runs(limit(req), this.repoOf(req), runFiltersOf(req))),
+      "/api/run-totals": this.read((req) => q.runTotals(tzOffsetOf(req), this.repoOf(req), runFiltersOf(req))),
       "/api/needs-attention": this.read((req) => q.needsAttention(this.context.projectDir, this.repoOf(req))),
       "/api/live-activity": this.read((req) => q.liveActivity(this.repoOf(req))),
-      "/api/run-measures/sessions": this.read((req) => q.sessionMeasures(limit(req), this.repoOf(req))),
-      "/api/run-measures/days": this.read((req) => q.dayMeasures(tzOffsetOf(req), limit(req), this.repoOf(req))),
+      "/api/run-measures/sessions": this.read((req) => q.sessionMeasures(limit(req), this.repoOf(req), runFiltersOf(req))),
+      "/api/run-measures/days": this.read((req) => q.dayMeasures(tzOffsetOf(req), limit(req), this.repoOf(req), runFiltersOf(req))),
       "/api/insights/tokens": this.read((req) => q.insightTokens(this.insightScopeOf(req))),
       "/api/insights/time": this.read((req) => q.insightTime(this.insightScopeOf(req))),
       "/api/insights/quality": this.read((req) => q.insightQuality(this.insightScopeOf(req))),
-      "/api/insights/flow": this.read((req) => refreshed(() => q.insightFlow(this.context.projectDir, this.insightScopeOf(req)))),
+      "/api/insights/flow": this.read((req) => refreshed(() => q.insightFlow(this.context.projectDir, this.insightScopeOf(req), param(req, "milestone") || undefined))),
       "/api/insights/throughput": this.read((req) => q.insightThroughput(this.insightScopeOf(req))),
       "/api/insights/tools": this.read((req) => q.insightTools(this.insightScopeOf(req))),
       "/api/insights/outcomes": this.read((req) => q.insightOutcomes(this.insightScopeOf(req))),
       "/api/insights/checks": this.read((req) => q.insightChecks(this.insightScopeOf(req))),
+      "/api/insights/work-mix": this.read((req) => q.insightWorkMix(this.insightScopeOf(req), param(req, "label_group") || undefined)),
+      "/api/insights/models": this.read((req) => {
+        const scope = this.insightScopeOf(req);
+        return q.insightModels(scope, this.namedBaselineOf(req, scope.tzOffset));
+      }),
+      "/api/insights/hosts": this.read((req) => q.insightHosts(this.insightScopeOf(req))),
+      "/api/insights/cost": this.read((req) => q.insightCost(this.insightScopeOf(req))),
+      "/api/insights/summary": this.read((req) => {
+        const scope = this.insightScopeOf(req);
+        const baseline = this.namedBaselineOf(req, scope.tzOffset);
+        return refreshed(() => q.insightSummary(this.context.projectDir, scope, baseline));
+      }),
+      "/api/insights/prompts": this.read((req) => q.insightPrompts(this.insightScopeOf(req))),
       "/api/insights/filters": this.read((req) => q.insightFilterOptions(this.insightScopeOf(req))),
       "/api/insights/compare": this.read((req) => {
         const period2 = this.insightScopeOf(req);
         return q.insightCompare({ ...period2, period: this.baselineOf(req, period2.tzOffset) }, period2);
       }),
       "/api/checks": this.read((req) => q.checkRuns(limit(req), this.repoOf(req))),
+      "/api/failed-checks": this.read((req) => q.failedChecks(limit(req), this.repoOf(req))),
       "/api/gate-decisions": this.read((req) => q.gateDecisions(limit(req), this.repoOf(req))),
       // The repos whose graphs the Code page can show: none in a project of one repo, which opens
       // straight on its graph.
@@ -150,20 +184,26 @@ export class DashboardRoutes {
 
   /**
    * An Insights read's period, filters, offset and repo from its parameters: `days` (7, 30, 90 or
-   * all) or `from` and `to`, today being today at `tz_offset`; `role`, `model` and `effort`, each
-   * repeated, `~none` for runs that name none; `by`, week or day, for what a chart over time draws a
-   * column for, by the period's length when left out. What they cannot name is refused, never widened.
+   * all) or `from` and `to`, today being today at `tz_offset`; `role`, `vendor`, `family`, `model`
+   * and `effort`, each repeated, `~none` for runs that name none; `by`, week or day, for what a
+   * chart over time draws a column for, by the period's length when left out. What they cannot name is refused, never widened.
    */
   private insightScopeOf(req: Request): InsightScope {
     const tzOffset = tzOffsetOf(req);
     const params = new URL(req.url).searchParams;
     try {
       const period = parsePeriod({ days: params.get("days"), from: params.get("from"), to: params.get("to") }, this.queries.today(tzOffset));
-      return { period, filters: parseFilters((name) => params.getAll(name)), tzOffset, repo: this.repoOf(req), granularity: parseGranularity(params.get("by")) };
+      return { period, filters: this.filtersOf(req), tzOffset, repo: this.repoOf(req), granularity: parseGranularity(params.get("by")) };
     } catch (error) {
       if (error instanceof PeriodError) throw new HttpError(400, "invalid_input", error.message);
       throw error;
     }
+  }
+
+  /** The runs a read keeps, from `role`, `vendor`, `family`, `model` and `effort`, each repeated, `~none` for runs that name none. */
+  private filtersOf(req: Request): InsightFilters {
+    const params = new URL(req.url).searchParams;
+    return parseFilters((name) => params.getAll(name));
   }
 
   /**
@@ -178,6 +218,11 @@ export class DashboardRoutes {
       if (error instanceof PeriodError) throw new HttpError(400, "invalid_input", `Period 1: ${error.message.replace(/\b(days|from|to)\b/g, (name) => `p1_${name}`)}`);
       throw error;
     }
+  }
+
+  /** Period 1 for a read that compares only when its parameters name one. */
+  private namedBaselineOf(req: Request, tzOffset: number): Period | undefined {
+    return Object.values(BASELINE_PARAMS).some((name) => param(req, name)) ? this.baselineOf(req, tzOffset) : undefined;
   }
 
   /**
@@ -207,7 +252,7 @@ export class DashboardRoutes {
       try {
         this.guard.checkHost(req);
         if (pull !== "none") await this.recordRead(pull === "wait");
-        const body = handler(req);
+        const body = await handler(req);
         return body === null ? fail(404, "not_found", "no such record") : json(body);
       } catch (error) {
         return failure(error);

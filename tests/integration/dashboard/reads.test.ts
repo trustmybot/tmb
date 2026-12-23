@@ -50,6 +50,19 @@ describe("the page", () => {
     }
   });
 
+  test("serves the starry night painting as a file of its own, which the page's HTML and styles never ask for", async () => {
+    const html = await (await realFetch(base)).text();
+    const script = new URL(/<script type="module"[^>]*src="([^"]+)"/.exec(html)![1]!, base);
+    const style = new URL(/<link rel="stylesheet"[^>]*href="([^"]+)"/.exec(html)![1]!, base);
+    const name = /["'`]([^"'`]*the-starry-night[^"'`]*\.avif)["'`]/.exec(await (await realFetch(script)).text())?.[1];
+    expect(name).toBeDefined();
+    expect(html + (await (await realFetch(style)).text())).not.toContain("the-starry-night");
+    const res = await realFetch(new URL(name!, script));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/avif");
+    expect(Buffer.from(await res.arrayBuffer()).equals(readFileSync(path.join(WEB, "assets", "the-starry-night.avif")))).toBe(true);
+  });
+
   test("answers /favicon.ico itself with an icon image", async () => {
     const res = await realFetch(new URL("favicon.ico", base), { redirect: "manual" });
     expect(res.status).toBe(200);
