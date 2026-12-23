@@ -1,10 +1,13 @@
 // A grant or revoke through the tool server rewrites the host's agent files at once, so the
 // role's agent file denies exactly the tmb tools its actions no longer allow; an agent file the
-// Human edited is kept, and a change that changes nothing rewrites nothing.
+// Human edited is kept, and a change that changes nothing rewrites nothing. On agy, the files of the
+// roles tmb ships that run commands end with the note on running them past the sandbox.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { adapter as antigravity } from "../../../src/adapters/antigravity/index.ts";
+import { SANDBOX_NOTE } from "../../../src/adapters/antigravity/host.ts";
 import { adapter } from "../../../src/adapters/claude-code/index.ts";
 import { openProjectStore, type Store, subagentRolesOf } from "../../../src/engine/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
@@ -93,5 +96,14 @@ describe("team_role_change and the agent files", () => {
     const refused = await session.call("team_role_change", { for_role: "worker", permission: "graph.write", change: "grant" });
     expect(refused.isError).toBe(true);
     expect(text(refused)).toContain("graph.write is now code_graph.write");
+  });
+});
+
+describe("Antigravity's agent files of the roles tmb ships", () => {
+  test("the worker's and the reviewer's end with the note on running commands past the sandbox", () => {
+    antigravity.writeRoles(project, subagentRolesOf(store, "antigravity"));
+    for (const name of ["worker", "reviewer"]) {
+      expect(readFileSync(path.join(project, ".agents", "agents", `${name}.md`), "utf8")).toEndWith(`\n${SANDBOX_NOTE}\n`);
+    }
   });
 });

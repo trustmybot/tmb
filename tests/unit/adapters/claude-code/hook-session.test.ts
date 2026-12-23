@@ -142,3 +142,27 @@ test("a main prompt records transcript usage before end", () => {
     opened.store.close();
   }
 });
+
+test("the hooks' session_id names the session: opened at its start, named by a subagent start's run, ended with the main transcript's tokens", () => {
+  createRecord();
+  const session_id = "cc-1";
+  const transcript_path = path.join(project, "main.jsonl");
+  writeFileSync(transcript_path, JSON.stringify({ type: "assistant", message: { id: "msg", model: "m", usage: { input_tokens: 100, output_tokens: 5 } } }));
+  const hook = (name: string, input: Record<string, unknown>) => adapter.answerHook(name, JSON.stringify({ cwd: project, session_id, ...input }), ATTENDED);
+  const read = () => {
+    const opened = openRecord({}, project);
+    try {
+      return { session: opened.store.sessionOf("claude-code", session_id), run: opened.store.openRuns("reviewer")[0] };
+    } finally {
+      opened.store.close();
+    }
+  };
+
+  hook("session-start", { hook_event_name: "SessionStart" });
+  const { session } = read();
+  expect(session).toMatchObject({ endedAt: null, cost: null });
+  hook("pre-tool-use", { hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: { subagent_type: "reviewer", prompt: "review it" } });
+  expect(read().run).toMatchObject({ sessionId: session!.id });
+  hook("session-end", { hook_event_name: "SessionEnd", transcript_path, reason: "exit" });
+  expect(read().session).toMatchObject({ id: session!.id, endedAt: expect.any(String), cost: [{ model: "m", inputTokens: 100, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 }] });
+});
