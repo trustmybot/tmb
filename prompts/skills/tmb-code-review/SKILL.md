@@ -54,7 +54,8 @@ Pass the same `feature` or `task_id` to each lookup below, and call one only whe
 | The question | Call MCP tool |
 |---|---|
 | A signature or a relied-on behaviour changed: who calls it at any depth, and which tests cover them? | `code_graph_impact` with name |
-| Does the change let one part reach another it must not, or how does a request reach the changed function? | `code_graph_path` with from and to |
+| Does the change add a call or an import from one area to another that the design forbids? | `code_graph_edges` with from and to (the two areas) |
+| How does a request reach the changed function? | `code_graph_path` with from and to |
 | Did the range add code nothing calls? | `code_graph_dead` with area (where the range landed); judge only rows the range added |
 | A caller count looks too low: a graph miss or no caller? | `code_graph_unresolved` with name |
 

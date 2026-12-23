@@ -81,6 +81,7 @@ Fill each gap the draft leaves with one lookup, passing `feature` to read the op
 | To learn | Call MCP tool |
 |---|---|
 | The project's layout | `code_graph_map` |
+| Which areas depend on which: the calls and imports between them | `code_graph_edges` |
 | Where a thing lives | `code_graph_find` |
 | What calls, imports and tests a symbol or file | `code_graph_symbol` |
 | What a change to a symbol or file may break: its callers at every depth and the tests that cover them | `code_graph_impact` |

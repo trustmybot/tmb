@@ -30,6 +30,12 @@ Wait for: the areas, the files in no area, and each area marked broken or for re
 - An area marked broken or for review: fix its patterns (Step 2).
 - An area that no longer fits: Call MCP tool: `code_graph_area_remove`, Parameters: name.
 
+Then check the links between the areas:
+Call MCP tool: `code_graph_edges`
+Parameters: none for every pair of areas; from and to (two area names) for the calls and imports behind one pair
+Wait for: how many calls and imports go from each area to each other one.
+A link the design does not allow is either a file in the wrong area (Step 2) or a real break of the design: tell the Human about the second.
+
 ### Step 4: Mark the test code
 The tests area decides what the code graph calls test code; everything else is production code. It starts with the files the built-in rule matches, such as `tests/` folders and `*.test.*` files. Compare it with the map and judge three things:
 - A folder of tests the rule misses, such as `qa/`: add its pattern to include.
