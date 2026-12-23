@@ -10,7 +10,7 @@ export function TaskPage({ detail }: { detail: TaskDetail }) {
   const { task } = detail;
   const issueId = String(task['issue_id']);
   return (
-    <div className="space-y-6">
+    <div className="tmb-pane space-y-6">
       <div className="space-y-2 border-b border-(--borderColor-default) pb-4">
         <h2 className="text-2xl leading-tight break-words text-fg md:text-[32px]">{String(task['title'] ?? '')}</h2>
         <div className="flex flex-wrap items-center gap-2 text-sm text-fg-muted">
