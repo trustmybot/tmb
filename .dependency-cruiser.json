@@ -872,7 +872,6 @@
         "pathNot": [
           "tests/unit/syncer/comment-trust.test.ts",
           "tests/unit/syncer/follow-lists.test.ts",
-          "tests/unit/syncer/issue-status.test.ts",
           "tests/unit/syncer/listener.test.ts",
           "tests/unit/syncer/price-copy.test.ts",
           "tests/unit/syncer/remote-lists.test.ts",
@@ -880,7 +879,6 @@
           "tests/unit/syncer/sync-details.test.ts",
           "tests/unit/syncer/sync-fetch-base.test.ts",
           "tests/unit/syncer/sync-fixtures.ts",
-          "tests/unit/syncer/sync-fold.test.ts",
           "tests/unit/syncer/sync-listener-fold.test.ts",
           "tests/unit/syncer/sync-lists-subset.test.ts",
           "tests/unit/syncer/sync-poll.test.ts",
