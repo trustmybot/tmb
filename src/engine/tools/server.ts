@@ -351,12 +351,22 @@ function emptyToolServer(version: string): Server {
   return server;
 }
 
-/** Serves what `makeServer` builds on stdin and stdout; resolves when stdin closes. `makeServer` may be called more than once for a connection, while the protocol revision settles. */
+/** Serves what `makeServer` builds on stdin and stdout; resolves once the client is gone. `makeServer` may be called more than once for a connection, while the protocol revision settles. */
 function serveUntilClosed(makeServer: () => Server): Promise<void> {
+  const { stdin, stdout } = process;
   const handle = serveStdio(makeServer);
   return new Promise<void>((resolve) => {
-    // The transport stops at stdin's end; the session ends with it.
-    process.stdin.once("end", () => void handle.close().finally(resolve));
+    const gone = () =>
+      void handle.close().finally(() => {
+        // A paused stdin at its end keeps the process alive, on a full core.
+        stdin.destroy();
+        resolve();
+      });
+    stdin.once("end", gone);
+    stdin.once("close", gone);
+    // A client that died before its first answer shows here first: the transport then stops reading
+    // stdin, whose end is never told.
+    stdout.once("error", gone);
   });
 }
 

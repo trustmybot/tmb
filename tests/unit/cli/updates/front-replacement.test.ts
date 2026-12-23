@@ -11,6 +11,7 @@ import path from "node:path";
 import { createInterface } from "node:readline";
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY, SUBSCRIPTION_ID_META_KEY } from "@modelcontextprotocol/server";
 import { openRecord, type TestRecord } from "../../../lib/record.ts";
+import { endLeftovers, eventuallyEnded } from "./process-end.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -43,6 +44,7 @@ beforeEach(() => {
 afterEach(() => {
   child?.kill("SIGKILL");
   child = undefined;
+  endLeftovers(engines());
   record.close();
   rmSync(scratch, { recursive: true, force: true });
 });
@@ -78,14 +80,18 @@ async function until(what: string, holds: () => boolean): Promise<void> {
 /** The versions of the engines whose input closed, ended or not. */
 const closing = () => (existsSync(path.join(scratch, "closing")) ? readFileSync(path.join(scratch, "closing"), "utf8").trim().split("\n") : []);
 
+/** The process ids of the engines started, ended or not. */
+const engines = () => (existsSync(path.join(scratch, "engines")) ? readFileSync(path.join(scratch, "engines"), "utf8").trim().split("\n").map(Number) : []);
+
 const text = (message: Message) => message.result?.content?.[0]?.text;
 
 for (const protocol of ["initialize", "server/discover"] as const) {
   const modern = protocol === "server/discover";
 
-  async function session(extra: Record<string, string> = {}) {
+  /** Starts a session; with `opens` false it does not wait for the first answer. */
+  async function session(extra: Record<string, string> = {}, opens = true) {
     install(OWN);
-    const env: NodeJS.ProcessEnv = { ...process.env, HOME: scratch, TMB_STATE_DIR: path.join(scratch, "state"), TMB_UPDATE_FILE: installed, TMB_RELEASES_URL: "http://127.0.0.1:9", TMB_RELEASES_API: "http://127.0.0.1:9", STALL_ENGINE_LISTENS: "1", STALL_ENGINE_LOG: path.join(scratch, "ended"), STALL_ENGINE_CLOSING: path.join(scratch, "closing"), ...(modern ? { STALL_ENGINE_PROTOCOL: MODERN } : {}), ...extra };
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: scratch, TMB_STATE_DIR: path.join(scratch, "state"), TMB_UPDATE_FILE: installed, TMB_RELEASES_URL: "http://127.0.0.1:9", TMB_RELEASES_API: "http://127.0.0.1:9", STALL_ENGINE_LISTENS: "1", STALL_ENGINE_LOG: path.join(scratch, "ended"), STALL_ENGINE_CLOSING: path.join(scratch, "closing"), SESSION_ENGINES: path.join(scratch, "engines"), ...(modern ? { STALL_ENGINE_PROTOCOL: MODERN } : {}), ...extra };
     for (const name of ["TMB_NO_UPDATE", "TMB_HANDED_OVER", "TMB_INSTALLED_FILE"]) delete env[name];
     const front = spawn(installed, ["mcp", "--host", "test", "--project", project], { env, stdio: ["pipe", "pipe", "pipe"] });
     child = front;
@@ -106,7 +112,7 @@ for (const protocol of ["initialize", "server/discover"] as const) {
     };
     const entry = () => JSON.parse(readFileSync(path.join(sessions, `${front.pid}.json`), "utf8")) as Entry;
     write(request(1, protocol, modern ? {} : { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } }));
-    await answer(1);
+    if (opens) await answer(1);
     if (!modern) write(line({ method: "notifications/initialized" }));
     /** Installs INSTALLED and has the next call move the engine there. */
     const move = async (id: number) => {
@@ -266,6 +272,45 @@ for (const protocol of ["initialize", "server/discover"] as const) {
   });
 
   if (!modern) {
+    describe.skipIf(typeof process.execve !== "function" || process.platform === "win32")("a session that ends while its front starts an engine", () => {
+      type Host = Awaited<ReturnType<typeof session>>;
+      const started = (count: number) => until(`engine ${count} starts`, () => engines().length === count);
+      /** Has the next call move the session, whose new engine is the second one started. */
+      const move = async (host: Host) => {
+        install(INSTALLED);
+        host.write(host.call(2, "issue_list"));
+        await started(2);
+      };
+      const moments: [string, (host: Host) => Promise<void>][] = [
+        ["at its start", () => started(1)],
+        ["during a move", async (host) => {
+          await host.answer(1);
+          await move(host);
+        }],
+        ["just after the front replaced itself", async (host) => {
+          await host.answer(1);
+          await move(host);
+          await started(3);
+          expect(host.entry().front).toBe(INSTALLED);
+        }],
+      ];
+      const ends: [string, (host: Host) => void][] = [
+        ["the host closes the connection", (host) => void host.front.stdin.end()],
+        ["the front gets a signal", (host) => void host.front.kill("SIGTERM")],
+      ];
+      for (const [when, reached] of moments) {
+        for (const [how, end] of ends) {
+          test(`leaves no engine: ${how} ${when}`, async () => {
+            const host = await session({ SESSION_REAL_ENGINE: "1" }, false);
+            await reached(host);
+            end(host);
+            await host.ended();
+            expect(await eventuallyEnded(engines())).toEqual([]);
+          });
+        }
+      }
+    });
+
     describe.skipIf(process.platform === "win32")("an engine that crashes while it serves", () => {
       test("ends the process with its exit code, though the host keeps its end open and the engine before it still runs a call", async () => {
         const host = await session({ STALL_ENGINE_LINGERS: "3000" });
