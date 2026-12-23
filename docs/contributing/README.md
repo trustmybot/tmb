@@ -83,11 +83,11 @@ flowchart LR
 
 ## CI
 
-**A pull request runs only the fast Linux checks and the tests its change can reach, so CI never slows a parallel session down. Everything else runs at a version tag.**
+**A pull request runs only the fast Linux checks and the tests of the modules it changes, so CI never slows a parallel session down. Everything else runs at a version tag.**
 
 | When | What runs |
 |---|---|
-| A pull request | `test` (typecheck, the component boundary lint, the link lint, the lint tests and the unit tests [the change can reach](../../tests/README.md#what-a-change-runs)). It is the one required check. |
+| A pull request | `test` (typecheck, the component boundary lint, the link lint, the lint tests and the unit tests of [the modules it changes](../../tests/README.md#what-a-change-runs)). It is the one required check. |
 | A push to `dev` | `test` without the unit tests. |
 | After each merge to `dev` | The dev channel's build. It does not block a pull request ([RELEASE.md](RELEASE.md)). |
 | Once a day | The price list's job. It does not touch `dev` or a pull request ([PRICE_LIST.md](PRICE_LIST.md)). |

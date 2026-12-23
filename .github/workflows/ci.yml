@@ -1,6 +1,6 @@
 name: ci
 
-# A pull request runs the static checks, tests/lint and the unit tests its change can reach; a push
+# A pull request runs the static checks, tests/lint and the unit tests of the modules it changes; a push
 # to dev runs the static checks and tests/lint. `chain` and `update-scenario` run on version tags
 # (rc and stable), where release.yml runs the whole `bun test` on macOS and Linux, so CI never
 # slows a lane down (trustmybot/tmb#164). Needs no secret.

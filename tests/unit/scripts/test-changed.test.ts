@@ -27,23 +27,23 @@ function stub(file: string, name: string, imports = "", body = ""): void {
 beforeAll(() => {
   repo = mkdtempSync(path.join(tmpdir(), "tmb-test-changed-"));
   write("package.json", "{}\n");
-  write("src/engine/a.ts", "export const a = 1;\n");
-  write("src/engine/b.ts", "export const b = 1;\n");
+  // Module b imports module a.
+  write("src/a/a.ts", "export const a = 1;\n");
+  write("src/a/other.ts", "export const other = 1;\n");
+  write("src/b/b.ts", `import { a } from "../a/a.ts";\nexport const b = a;\n`);
   write("src/dashboard/page.ts", "export const page = 1;\n");
+  write("scripts/tool.ts", "export const tool = 1;\n");
   write("prompts/greet/hello.md", "hello\n");
-  write("docs/guide/start.md", "start\n");
   write("tests/lib/helper.ts", "export const helper = 1;\n");
   stub("tests/lint/l.test.ts", "lint");
-  stub("tests/unit/engine/a.test.ts", "a", `import { a } from "../../../src/engine/a.ts";`, "a;");
-  stub("tests/unit/engine/b.test.ts", "b", `import { b } from "../../../src/engine/b.ts";`, "b;");
+  stub("tests/unit/a/a.test.ts", "a", `import { a } from "../../../src/a/a.ts";`, "a;");
+  stub("tests/unit/a/other.test.ts", "a-other", `import { other } from "../../../src/a/other.ts";`, "other;");
+  stub("tests/unit/b/b.test.ts", "b", `import { b } from "../../../src/b/b.ts";`, "b;");
   stub("tests/unit/dashboard/d.test.ts", "dashboard");
   write("tests/unit/dashboard/d-render.ts", "export const render = 1;\n");
-  stub("tests/unit/prompts/reader.test.ts", "prompt-reader", `const file = ["prompts", "greet", "hello.md"];`);
-  stub("tests/unit/prompts/guide.test.ts", "doc-reader", `const file = "docs/guide/start.md";`);
-  stub("tests/unit/prompts/folder.test.ts", "folder-reader", `const all = () => path.join(ROOT, "docs");`);
-  stub("tests/unit/prompts/word.test.ts", "word-only", `const kinds = () => expect(x).toBe(y, "docs");`);
-  stub("tests/integration/i.test.ts", "integration", `import { a } from "../../src/engine/a.ts";`, "a;");
-  stub("tests/workflow/w.test.ts", "workflow", `import { a } from "../../src/engine/a.ts";`, "a;");
+  stub("tests/unit/scripts/tool.test.ts", "script", `import { tool } from "../../../scripts/tool.ts";`, "tool;");
+  stub("tests/integration/i.test.ts", "integration", `import { a } from "../../src/a/a.ts";`, "a;");
+  stub("tests/workflow/w.test.ts", "workflow", `import { a } from "../../src/a/a.ts";`, "a;");
   git(repo, "init", "-q", "-b", "main");
   git(repo, "add", "-A");
   git(repo, "commit", "-qm", "base");
@@ -66,7 +66,7 @@ function changed(change: () => void, base = "base"): { code: number | null; ran:
   return { code: run.status, ran: [...output.matchAll(/^RAN (\S+)$/gm)].map((match) => match[1]!).sort(), output };
 }
 
-const EVERY_UNIT = ["a", "b", "dashboard", "doc-reader", "folder-reader", "lint", "prompt-reader", "word-only"];
+const EVERY_UNIT = ["a", "a-other", "b", "dashboard", "lint", "script"];
 
 describe("test:changed", () => {
   test("with no change, runs the lint tests only and says no unit test is selected", () => {
@@ -76,16 +76,29 @@ describe("test:changed", () => {
     expect(run.output).toContain("no unit test is selected");
   });
 
-  test("a change no unit test reaches runs the lint tests only and passes", () => {
-    const run = changed(() => write("notes.txt", "note\n"));
+  test.each(["notes.txt", "prompts/greet/hello.md", "docs/guide.md"])("%s, in no tested module, runs the lint tests only and passes", (file) => {
+    const run = changed(() => write(file, "changed\n"));
     expect(run.code).toBe(0);
     expect(run.ran).toEqual(["lint"]);
   });
 
-  test("an uncommitted change runs lint and the unit test that imports it, never integration or workflow", () => {
-    const run = changed(() => write("src/engine/a.ts", "export const a = 2;\n"));
+  test("a change in a module runs its own tests that import it, not those of a module that imports it", () => {
+    const run = changed(() => write("src/a/a.ts", "export const a = 2;\n"));
     expect(run.code).toBe(0);
     expect(run.ran).toEqual(["a", "lint"]);
+  });
+
+  test("a change in scripts/ runs the tests of tests/unit/scripts", () => {
+    const run = changed(() => write("scripts/tool.ts", "export const tool = 2;\n"));
+    expect(run.ran).toEqual(["lint", "script"]);
+  });
+
+  test("a changed test file always runs", () => {
+    const run = changed(() => {
+      write("src/a/a.ts", "export const a = 2;\n");
+      stub("tests/unit/b/new.test.ts", "new-b");
+    });
+    expect(run.ran).toEqual(["a", "lint", "new-b"]);
   });
 
   test("a committed change since the merge base counts, though the base has moved on", () => {
@@ -94,13 +107,13 @@ describe("test:changed", () => {
     git(repo, "commit", "-qam", "the base moves");
     git(repo, "checkout", "-q", "main");
     const run = changed(() => {
-      write("src/engine/b.ts", "export const b = 2;\n");
+      write("src/b/b.ts", "export const b = 2;\n");
       git(repo, "commit", "-qam", "b");
     }, "ahead");
     expect(run.ran).toEqual(["b", "lint"]);
   });
 
-  test("a dashboard source change runs all the dashboard unit tests and no engine one", () => {
+  test("a dashboard source change runs all the dashboard unit tests and no other module's", () => {
     const run = changed(() => write("src/dashboard/page.ts", "export const page = 2;\n"));
     expect(run.ran).toEqual(["dashboard", "lint"]);
   });
@@ -108,16 +121,6 @@ describe("test:changed", () => {
   test("a helper under tests/unit runs the tests beside it", () => {
     const run = changed(() => write("tests/unit/dashboard/d-render.ts", "export const render = 2;\n"));
     expect(run.ran).toEqual(["dashboard", "lint"]);
-  });
-
-  test("a prompt runs the test that names it in path segments", () => {
-    const run = changed(() => write("prompts/greet/hello.md", "hi\n"));
-    expect(run.ran).toEqual(["lint", "prompt-reader"]);
-  });
-
-  test("a new doc runs the test that names its folder", () => {
-    const run = changed(() => write("docs/guide/next.md", "next\n"));
-    expect(run.ran).toEqual(["doc-reader", "folder-reader", "lint"]);
   });
 
   test.each(["package.json", "bun.lock", "bunfig.toml", "tsconfig.json", "src/dashboard/web/tsconfig.json", "tests/lib/helper.ts"])(
@@ -130,9 +133,19 @@ describe("test:changed", () => {
     },
   );
 
-  test("a moved source file runs all unit tests and says why", () => {
-    const run = changed(() => renameSync(path.join(repo, "src/engine/b.ts"), path.join(repo, "src/engine/c.ts")));
-    expect(run.output).toContain("running all of tests/unit: src/engine/b.ts was deleted or moved");
+  test("a moved source file runs all its module's tests and says why", () => {
+    const run = changed(() => renameSync(path.join(repo, "src/a/other.ts"), path.join(repo, "src/a/moved.ts")));
+    // The test still importing the old path runs, and fails.
+    expect(run.code).toBe(1);
+    expect(run.output).toContain("running all of tests/unit/a: src/a/other.ts was deleted or moved");
+    expect(run.output).toContain("tests/unit/a/other.test.ts");
+    expect(run.ran).toEqual(["a", "lint"]);
+  });
+
+  test("a file directly under src, in no module, runs all unit tests", () => {
+    const run = changed(() => write("src/loose.ts", "export const loose = 1;\n"));
+    expect(run.ran).toEqual(EVERY_UNIT);
+    expect(run.output).toContain("src/loose.ts changed, which is in no module");
   });
 
   test("a failing lint test fails the run and stops it", () => {
@@ -145,7 +158,7 @@ describe("test:changed", () => {
   });
 
   test("a failing unit test fails the run", () => {
-    const run = changed(() => stub("tests/unit/engine/a.test.ts", "a", "", `throw new Error("broken");`));
+    const run = changed(() => stub("tests/unit/a/a.test.ts", "a", "", `throw new Error("broken");`));
     expect(run.code).toBe(1);
     expect(run.ran).toEqual(["a", "lint"]);
   });

@@ -62,7 +62,7 @@ Setup that more than one test needs lives once in [tests/lib](lib/), and a test 
 
 | When | Layers |
 |---|---|
-| Every pull request | On Linux: the static checks, Lint, and the Unit tests [the change can reach](#what-a-change-runs) |
+| Every pull request | On Linux: the static checks, Lint, and the Unit tests of [the modules it changes](#what-a-change-runs). A break in another module that the type check does not see shows at the rc. |
 | Every push to `dev` | On Linux: the static checks and Lint |
 | Every rc or stable tag | Everything `bun test` runs (Lint, Unit, Integration, Workflow simulation) on macOS and on Linux, the whole chain's steps that use no model, the update scenario on macOS and Windows, the pre-push hook line's test on Windows, and Install after the publish |
 | On request | Agent run, Agent chain, the whole chain with its session steps, [the whole suite in a Linux container](#the-whole-suite-in-a-linux-container) |
@@ -71,19 +71,20 @@ Setup that more than one test needs lives once in [tests/lib](lib/), and a test 
 
 ## What a change runs
 
-**A pull request runs only the tests its change can reach, and so can you: `bun run test:changed <base ref>`.** [scripts/test-changed.ts](../scripts/test-changed.ts) takes the files changed since the merge base with that ref, committed or not. It never runs Integration or Workflow simulation, and `TMB_TEST_PARALLEL=<n>` lowers its number of workers on a busy machine.
+**A pull request tests the modules it changes, and so can you: `bun run test:changed <base ref>`.** A module is a folder under `src/`, tested by `tests/unit/<module>`; `scripts/` and `prompts/` pair with their `tests/unit` folder the same way. [scripts/test-changed.ts](../scripts/test-changed.ts) takes the files changed since the merge base with that ref, committed or not. It never runs Integration or Workflow simulation, and `TMB_TEST_PARALLEL=<n>` lowers its number of workers on a busy machine.
 
 | Changed | Runs |
 |---|---|
 | Anything, or nothing | All of `tests/lint` |
-| Code | The unit test files that import it, directly or not (`bun test --changed`) |
-| A file under `src/dashboard` | Also all of `tests/unit/dashboard`, whose tests build their import paths as they run |
-| A file under `prompts/` or `docs/` | Also the unit test files that name its path, or a folder above it, in a string |
-| A helper or fixture under `tests/unit` | Also the tests beside it |
-| `package.json`, `bun.lock`, `bunfig.toml`, a tsconfig or a file under `tests/lib`, or a file under `src` or `scripts` deleted or moved | All of `tests/unit`, with a line that says why |
+| A file in a module | Of that module's unit tests, those that import it, directly or not (`bun test --changed`) |
+| A file under `src/dashboard` | All of `tests/unit/dashboard`, whose tests build their import paths as they run |
+| A file of a module deleted or moved | All of that module's unit tests, with a line that says why |
+| A unit test file | That file |
+| A helper or fixture under `tests/unit` | The tests beside it |
+| `package.json`, `bun.lock`, `bunfig.toml`, a tsconfig, a file under `tests/lib`, or a file directly under `src` | All of `tests/unit`, with a line that says why |
 
-- **Example.** A change to a dashboard page runs the lint tests and the dashboard's unit tests, and no engine test.
-- **Edge case.** A test reads by path a file the table does not cover, such as a workflow file in `.github`: the pull request does not run it, and the tag does.
+- **Example.** A change in `src/engine` runs engine unit tests only, though the CLI imports the engine.
+- **Edge case.** A docs page changes. The pull request runs the lint tests and no unit test.
 
 ## Rules for every test
 
