@@ -23,7 +23,7 @@ function AmountFigure({ totals, notes, stacked, title }: { totals: AmountTotal[]
     <span data-amount title={[totals.map((total) => moneyText(total, exactFigure)).join(', '), ...title].join('\n')} className={stacked ? 'inline-flex flex-col items-end' : 'inline-flex flex-wrap items-baseline gap-x-1.5'}>
       {totals.map((total) => (
         <span key={total.currency} className={MONEY}>
-          {moneyText(total, shortFigure)}
+          {`${moneyText(total, shortFigure)} `}
         </span>
       ))}
       {notes.length > 0 ? <span className="text-xs text-fg-muted">{notes.join(', ')}</span> : null}

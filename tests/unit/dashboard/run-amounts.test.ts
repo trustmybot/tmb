@@ -1,0 +1,224 @@
+// What agent runs and tasks cost, from the amounts the record holds: the reads that turn a stored
+// amount into totals, prices and reasons, and what Runs & Gates, Tasks and a task's page show of it.
+import { Database } from "bun:sqlite";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { RecordQueries, type ShownAmount, type TaskAmountTotal } from "../../../src/dashboard/record/index.ts";
+import { type Actor, type Amount, type AmountLine, openProjectStore, projectDbPath, type PublishedPrice, type Store } from "../../../src/engine/index.ts";
+import { REPO_ROOT } from "../../lib/paths.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+type Row = Record<string, unknown>;
+
+// Imported by a computed path: the tests' tsconfig has no JSX setting for a .tsx import.
+const WEB = path.join(REPO_ROOT, "src", "dashboard", "web");
+const { TaskPage } = await import(path.join(WEB, "views", "tasks", "TaskPage.tsx"));
+const { TASK_COLUMNS } = await import(path.join(WEB, "views", "tasks", "TasksView.tsx"));
+const { RUN_LIST_COLUMNS, runsAndChecks } = await import(path.join(WEB, "views", "runs", "RunsView.tsx"));
+const { DataTable } = await import(path.join(WEB, "shared", "DataTable.tsx"));
+
+const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
+const WORKER: Actor = { kind: "agent", role: "worker", host: "claude-code" };
+const REVIEWER: Actor = { kind: "agent", role: "reviewer", host: "claude-code" };
+const COMMIT = "0123456789abcdef0123456789abcdef01234567";
+const STARTED = "2026-12-22T10:00:00.000Z";
+
+const price = (over: Partial<PublishedPrice>): PublishedPrice => ({
+  vendor: "v", model: "opus", kind: "input", cacheTtl: null, tier: "standard", promptOver: null, promptUpTo: null, region: null, amount: 4, currency: "USD",
+  validFrom: "2026-12-22T07:24:49.049Z", validFromBasis: "first_seen", fetchedAt: STARTED, source: "https://example.test/prices", ...over,
+});
+/** The rows get the ids 1 to 4, in this order. */
+const PRICES = [
+  price({}),
+  price({ kind: "cache_write", cacheTtl: "1h", amount: 0.075 }),
+  price({ kind: "output", tier: "fast", promptOver: 200_000, region: "us", amount: 20, validFrom: "2026-12-24T00:00:00Z" }),
+  price({ model: "qwen", currency: "CNY", validFrom: "2026-12-01T00:00:00Z" }),
+];
+
+const line = (low: number, over: Partial<AmountLine> = {}): AmountLine => ({ model: "opus", day: "2026-12-22", currency: "USD", low, high: low, prices: [1], ...over });
+const whole = (...lines: AmountLine[]): Amount => ({ lines, missing: [] });
+const EARLY: Amount["missing"][number] = { model: "opus", day: "2026-12-10", why: "before_first_price" };
+const NOTHING_PRICED: Amount = { lines: [], missing: [EARLY] };
+
+let project: string;
+let store: Store;
+let db: Database;
+let queries: RecordQueries;
+let issueId: string;
+
+beforeEach(() => {
+  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-run-amounts-")));
+  const opened = openProjectStore(project, { create: true });
+  if (!opened.ok) throw opened.error;
+  store = opened.store;
+  issueId = store.createIssue(PLANNER, { title: "An issue" });
+  db = new Database(projectDbPath(project));
+  queries = new RecordQueries(db);
+  const insert = db.query(
+    "INSERT INTO prices (vendor, model, kind, cache_ttl, tier, prompt_over, prompt_up_to, region, amount, currency, valid_from, valid_from_basis, fetched_at, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  );
+  for (const p of PRICES) insert.run(p.vendor, p.model, p.kind, p.cacheTtl, p.tier, p.promptOver, p.promptUpTo, p.region, p.amount, p.currency, p.validFrom, p.validFromBasis, p.fetchedAt, p.source);
+});
+
+afterEach(() => {
+  db.close();
+  store.close();
+  rmSync(project, { recursive: true, force: true });
+});
+
+const feature = (name: string) => store.createFeature(PLANNER, { name, baseBranch: "main", baseCommit: COMMIT });
+const task = (featureId?: string) => store.appendTask(PLANNER, { issueId, title: "A task", state: "in_progress", kind: "code", ...(featureId === undefined ? {} : { featureId }) });
+/** A run with this amount stored as it is, so what the pages show can come from nowhere else. */
+function run(amount: Amount | null, taskId?: string, actor: Actor = WORKER): string {
+  const id = store.appendRun(actor, { ...(taskId === undefined ? {} : { taskId }), role: actor.kind === "agent" ? actor.role : "worker", startedAt: STARTED });
+  db.query("UPDATE runs SET amount = ? WHERE id = ?").run(amount === null ? null : JSON.stringify(amount), id);
+  return id;
+}
+const review = (target: { taskId?: string; featureId?: string }, runId: string) => store.appendReview(REVIEWER, { ...target, commitSha: COMMIT, verdict: "pass", findings: [], runId });
+const shown = (amount: Amount | null) => {
+  const id = run(amount);
+  return queries.runs(100).find((row) => row.id === id)!.amount as ShownAmount | null;
+};
+const listed = (id: string) => queries.tasks().find((row) => row.id === id)!.amount as TaskAmountTotal;
+const pageOf = (id: string): string => renderToStaticMarkup(createElement(TaskPage, { detail: queries.taskDetail(id) }));
+
+/** The Amount cells of a table's rows, tags left out, a space between two elements. */
+function amountCells(rows: Row[], columns: Array<{ key: string }>, desc?: boolean): string[] {
+  const sorting = desc === undefined ? {} : { sort: { key: "amount", desc }, onSort: () => {} };
+  const html = renderToStaticMarkup(createElement(DataTable, { rows, columns, filter: false, ...sorting }));
+  const at = columns.findIndex(({ key }) => key === "amount");
+  const body = /<tbody>(.*)<\/tbody>/s.exec(html)![1]!;
+  return [...body.matchAll(/<tr.*?<\/tr>/gs)].map(([row]) => textOf([...row.matchAll(/<td[^>]*>(.*?)<\/td>/gs)][at]![1]!));
+}
+const textOf = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
+const runCells = (desc?: boolean, checks: Row[] = []) => amountCells(runsAndChecks(queries.runs(100), checks), RUN_LIST_COLUMNS, desc);
+
+describe("a stored amount as the reads answer it", () => {
+  test("adds the lines of one currency, keeps both ends of a range, and never adds two currencies", () => {
+    expect(shown(whole(line(0.1), line(0.2, { high: 0.5 }), line(7, { model: "qwen", currency: "CNY", prices: [4] })))).toMatchObject({
+      totals: [{ currency: "CNY", low: 7, high: 7 }, { currency: "USD", low: 0.3, high: 0.6 }],
+      partial: false,
+      gaps: [],
+    });
+  });
+
+  test("is partial only when some tokens are priced and some are not", () => {
+    expect(shown({ lines: [line(1)], missing: [EARLY] })).toMatchObject({ totals: [{ currency: "USD", low: 1, high: 1 }], partial: true });
+    expect(shown(NOTHING_PRICED)).toMatchObject({ totals: [], partial: false });
+    expect(shown(null)).toBeNull();
+  });
+
+  test("says each gap's day and reason in words", () => {
+    const missing: Amount["missing"] = [EARLY, { ...EARLY, model: "gone" }, { model: "opus", day: "2026-12-22", why: "no_price" }, { model: "opus", why: "not_split" }];
+    expect(shown({ lines: [], missing })!.gaps).toEqual([
+      { day: "10 Dec 2026", reason: "no price published before 22 Dec 2026 for opus" },
+      { day: "10 Dec 2026", reason: "no price published yet for gone" },
+      { day: "22 Dec 2026", reason: "no published price fits the tokens opus used" },
+      { day: null, reason: "the record does not say on which days opus used its tokens, so no day's price applies" },
+    ]);
+  });
+
+  test("names the price rows its lines used and no other, each with what it holds for", () => {
+    expect(shown(whole(line(1, { prices: [2, 3] })))!.prices).toEqual([
+      { model: "opus", kind: "cache write", conditions: "kept 1h", amount: 0.075, currency: "USD", validFrom: "22 Dec 2026" },
+      { model: "opus", kind: "output", conditions: "fast tier, prompts over 200,000 tokens, region us", amount: 20, currency: "USD", validFrom: "24 Dec 2026" },
+    ]);
+  });
+});
+
+describe("a task's amount", () => {
+  test("adds its own runs and its own reviews per currency, and leaves out its branch's reviews", () => {
+    const branch = feature("feat/one");
+    const id = task(branch);
+    run(whole(line(1)), id);
+    run(whole(line(2, { high: 3 }), line(5, { currency: "CNY" })), id);
+    review({ taskId: id }, run(whole(line(10)), undefined, REVIEWER));
+    review({ featureId: branch }, run(whole(line(1000)), undefined, REVIEWER));
+    expect(listed(id)).toEqual({ totals: [{ currency: "CNY", low: 5, high: 5 }, { currency: "USD", low: 13, high: 14 }], partial: false, runs: 3, priced: 3 });
+  });
+
+  test("counts the runs with a priced line, and is the same on the task's page and its pinned row", () => {
+    const id = task();
+    run({ lines: [line(1)], missing: [EARLY] }, id);
+    run(NOTHING_PRICED, id);
+    run(null, id);
+    store.recordSettingChange({ kind: "human" }, { key: "pins.tasks", repo: null, oldValue: null, newValue: JSON.stringify([{ kind: "task", id, at: STARTED }]) });
+    expect(listed(id)).toEqual({ totals: [{ currency: "USD", low: 1, high: 1 }], partial: true, runs: 3, priced: 1 });
+    expect((queries.taskDetail(id)!.task as Row).amount).toEqual(listed(id));
+    expect(queries.pins("tasks").pins.map((pin) => pin.row.amount)).toEqual([listed(id)]);
+  });
+
+  test("shows on the Tasks list with how many runs are priced only when not all are, and nothing when none is", () => {
+    const [all, some, none] = [task(), task(), task()];
+    run(whole(line(1234.5)), all);
+    run({ lines: [line(1)], missing: [EARLY] }, some);
+    run(null, some);
+    run(NOTHING_PRICED, none);
+    task();
+    expect(amountCells(queries.tasks(), TASK_COLUMNS)).toEqual(["USD 1,234.50", "USD 1.00 partial, 1 of 2 runs", "", ""]);
+    expect(amountCells(queries.tasks(), TASK_COLUMNS, true)).toEqual(["USD 1,234.50", "USD 1.00 partial, 1 of 2 runs", "", ""]);
+    expect(amountCells(queries.tasks(), TASK_COLUMNS, false)).toEqual(["USD 1.00 partial, 1 of 2 runs", "USD 1,234.50", "", ""]);
+  });
+});
+
+describe("the Amount column of Runs & Gates", () => {
+  test("stands right after Tokens, and a pinned run holds the same amount", () => {
+    const keys = RUN_LIST_COLUMNS.map(({ key }: { key: string }) => key);
+    expect(keys[keys.indexOf("tokens") + 1]).toBe("amount");
+    const id = run(whole(line(1)));
+    store.recordSettingChange({ kind: "human" }, { key: "pins.runs", repo: null, oldValue: null, newValue: JSON.stringify([{ kind: "run", id, at: STARTED }]) });
+    expect(queries.pins("runs").pins.map((pin) => pin.row.amount)).toEqual([queries.runs(1)[0]!.amount]);
+  });
+
+  test("is empty, never zero, for a run with no amount, one with no priced line and a check run", () => {
+    run(null);
+    run(NOTHING_PRICED);
+    expect(runCells(undefined, [{ id: "c", started_at: STARTED, ended_at: STARTED, result: "passed", commands: [] }])).toEqual(["", "", ""]);
+  });
+
+  test("writes the currency's code, a range, the word partial, and an amount under a cent as more than zero", () => {
+    run(whole(line(0.00123)));
+    run({ lines: [line(2)], missing: [EARLY] });
+    run(whole(line(1.2, { high: 3.4 })));
+    run(whole(line(3.7095988)));
+    expect(runCells()).toEqual(["USD 3.71", "USD 1.20 to 3.40", "USD 2.00 partial", "USD 0.0012"]);
+  });
+
+  test("sorts by currency, then by the low end and the high end, with empty cells last in both directions", () => {
+    for (const amount of [whole(line(10)), null, whole(line(2)), whole(line(2, { high: 3 })), NOTHING_PRICED, whole(line(50, { currency: "CNY" }))]) run(amount);
+    expect(runCells(false)).toEqual(["CNY 50.00", "USD 2.00", "USD 2.00 to 3.00", "USD 10.00", "", ""]);
+    expect(runCells(true)).toEqual(["USD 10.00", "USD 2.00 to 3.00", "USD 2.00", "CNY 50.00", "", ""]);
+  });
+});
+
+describe("a task's page", () => {
+  test("shows the total at its top and each run's amount on its line, with the prices and the reasons in its detail", () => {
+    const id = task();
+    run({ lines: [line(3.7095988, { prices: [1, 2] })], missing: [EARLY] }, id);
+    run(null, id);
+    const page = pageOf(id);
+    expect(textOf(page.slice(0, page.indexOf("Tasks are written by the planner")))).toContain("USD 3.71 partial, 1 of 2 runs");
+    expect(page).toContain('title="USD 3.7095988\n10 Dec 2026: no price published before 22 Dec 2026 for opus"');
+    const [first, second] = [...page.matchAll(/<li[^>]*data-timeline="work".*?<\/details>/gs)].map(([entry]) => entry);
+    expect(textOf(/<summary.*?<\/summary>/s.exec(first!)![0])).toEndWith("tokens not measured · USD 3.71 partial");
+    expect([...first!.matchAll(/<tr data-price.*?<\/tr>/gs)].map(([row]) => textOf(row))).toEqual(["opus input USD 4.00 22 Dec 2026", "opus cache write, kept 1h USD 0.075 22 Dec 2026"]);
+    expect(first).toContain("10 Dec 2026: no price published before 22 Dec 2026 for opus</li>");
+    expect(second).not.toContain("USD");
+    expect(second).not.toContain("Amount");
+  });
+
+  test("gives the reason alone for a run with nothing priced, and no figure", () => {
+    const id = task();
+    run(NOTHING_PRICED, id);
+    const page = pageOf(id);
+    expect(page).not.toContain('data-amount="');
+    expect(page).not.toContain("USD");
+    expect(page).toContain("no price published before 22 Dec 2026 for opus</li>");
+  });
+});

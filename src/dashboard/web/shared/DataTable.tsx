@@ -299,7 +299,7 @@ export function DataTable({
                         data-sort-target=""
                         className={cx(
                           `group flex h-(--tmb-table-head-h) w-full cursor-pointer items-center gap-1 border-b border-(--tmb-line) px-4 text-left font-semibold hover:text-fg focus-visible:text-fg max-sm:px-2 ${FOCUS_RING}`,
-                          byKey.get(h.column.id)?.align === 'end' && 'justify-end',
+                          byKey.get(h.column.id)?.align === 'end' && 'flex-row-reverse',
                           dir && 'text-fg',
                         )}
                         title={byKey.get(h.column.id)?.title}
