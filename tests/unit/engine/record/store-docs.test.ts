@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { newId } from "../../../../src/engine/platform/ids.ts";
-import { type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
+import { SCHEMA_VERSION, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { OPERATIONS } from "../../../../src/engine/tools/handlers/operation-table.ts";
 import { search, searchSchema } from "../../../../src/engine/tools/handlers/operations.ts";
@@ -69,7 +69,7 @@ describe("an upgrade from v26 (trustmybot/tmb#472)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 49 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(db.query("SELECT * FROM tasks ORDER BY id").all()).toEqual(oldTasks.map((row) => ({ ...atV31("task", row), doc_id: null })));
       expect(db.query("SELECT * FROM docs").all()).toEqual([]);
       // No row changed, so no event was written and the search index gained no row; version 30's event naming the issue's repo aside.

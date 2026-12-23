@@ -3,7 +3,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import path from "node:path";
 import { newId } from "../../../../src/engine/platform/ids.ts";
-import { type Actor, type Store, openStore } from "../../../../src/engine/record/index.ts";
+import { type Actor, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { tiedProgram } from "../../../../src/engine/record/program-tie.ts";
 import { HUMAN, PLANNER, dbPath, dir, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL, NOT_STATUS_UPGRADE } from "./store-fixtures.ts";
@@ -111,7 +111,7 @@ describe("the audit trail goes; each entry moves to its own table (trustmybot/tm
     fresh.store.close();
     expect(shape(dbPath)).toEqual(shape(path.join(dir, "fresh.db")));
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 49 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(db.query("SELECT name FROM sqlite_master WHERE name = 'audit'").all()).toEqual([]);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
       const all = db.query(EVENTS_SQL).all();

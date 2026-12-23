@@ -199,7 +199,6 @@ describe("failed checks", () => {
 });
 
 test("a v46 record opens at the current version with every row and event unchanged and no failed check, and takes one", () => {
-  expect(SCHEMA_VERSION).toBe(49);
   const current = openTestStore();
   current.createIssue(HUMAN, { title: "local" });
   const id = pullRequest(current, 1);
@@ -218,7 +217,7 @@ test("a v46 record opens at the current version with every row and event unchang
   const result = openStore(dbPath, { create: false });
   if (!result.ok) throw result.error;
   const s = (store = result.store);
-  peek((upgraded) => expect(upgraded.query("PRAGMA user_version").get()).toEqual({ user_version: 49 }));
+  peek((upgraded) => expect(upgraded.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION }));
   expect(peek(read)).toEqual({ rows: { ...before.rows, failed_checks: [] }, events: before.events });
   expect(s.recordFailedChecks(SYNCER, id, [check("CR1")])).toBe(1);
 });

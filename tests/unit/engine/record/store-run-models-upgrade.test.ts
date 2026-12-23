@@ -135,7 +135,7 @@ test.each([
   expect(columns("runs").includes("effort_source")).toBe(version === 46);
 
   const s = open();
-  expect(peek((db) => db.query("PRAGMA user_version").get())).toEqual({ user_version: 49 });
+  expect(peek((db) => db.query("PRAGMA user_version").get())).toEqual({ user_version: SCHEMA_VERSION });
   expect(columns("failed_checks")).toContain("failures");
   expect(peek((db) => db.query("SELECT * FROM failed_checks").all())).toEqual([]);
   // The step to 46 runs once: it marks a v45 record's effort, and never touches the source a v46 record holds.

@@ -4,7 +4,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { newId } from "../../../../src/engine/platform/ids.ts";
-import { type Actor, type Store, openStore } from "../../../../src/engine/record/index.ts";
+import { type Actor, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { type RecordKind, applyEvent } from "../../../../src/engine/record/projections.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { dbPath, peek, snapshot, useStoreFixture, NOT_STATUS_UPGRADE } from "./store-fixtures.ts";
@@ -89,7 +89,7 @@ describe("an upgrade from v29 names the repo of each issue that names none (trus
 
     const s = upgrade();
     peek((d) => {
-      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: 49 });
+      expect(d.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(d.query("PRAGMA foreign_key_check").all()).toEqual([]);
       // Every issue keeps its last change's time.
       expect(d.query("SELECT id, updated_at FROM issues ORDER BY id").all()).toEqual(updatedAtBefore);

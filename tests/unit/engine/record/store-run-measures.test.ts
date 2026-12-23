@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { decide, handleEvent, openProjectStore, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
 import { newId } from "../../../../src/engine/platform/ids.ts";
-import { type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
+import { SCHEMA_VERSION, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { featureStart, issueCreate, taskDrop, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
 import { git } from "../../../lib/git.ts";
@@ -86,7 +86,7 @@ describe("an upgrade from v24 (trustmybot/tmb#256)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 49 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       const nulls = Object.fromEntries(MEASURES.map((column) => [column, null]));
       expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, ...nulls, model: null, runner: null, extension_id: null, requested_model: null, amount: null, effort_source: null, ...(row.ended_at === null ? {} : BACKFILLED_EFFORT) })));
       // No row changed, so no event was written before version 39.

@@ -4,7 +4,7 @@
 // them gives the same rows.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { type Store, openStore } from "../../../../src/engine/record/index.ts";
+import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { currentEventData } from "../../../../src/engine/record/projections.ts";
 import { PLANNER, WORKER, dbPath, downgradeVocabularyToV32, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
 
@@ -72,7 +72,7 @@ describe("an upgrade from v32 to the adopted gate decision and permission names"
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 49 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(snapshot(db)).toEqual(expected);
       expect(db.query(EVENTS_SQL).all()).toEqual(v32.events);
     });

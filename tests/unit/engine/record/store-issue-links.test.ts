@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { newId } from "../../../../src/engine/platform/ids.ts";
-import { type Actor, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
+import { type Actor, SCHEMA_VERSION, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { OPERATIONS } from "../../../../src/engine/tools/handlers/operation-table.ts";
 import { issueGet, issueGetSchema, issueList, issueListSchema } from "../../../../src/engine/tools/handlers/operations.ts";
@@ -59,7 +59,7 @@ describe("an upgrade from v25 (trustmybot/tmb#472)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 49 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       // Version 37 moves the closed issue's milestone into a milestones row and drops the `milestone` column.
       const levelOne = db.query("SELECT id FROM milestones WHERE title = 'Level 1'").get() as { id: string };
       // Version 39 gives each issue the project folder's repo row, the one version 37 made.

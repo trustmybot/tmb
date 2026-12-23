@@ -8,7 +8,7 @@ import path from "node:path";
 import { decide, handleEvent, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { version } from "../../../../src/engine/platform/index.ts";
-import { type Actor, ActorError, type Store, openStore } from "../../../../src/engine/record/index.ts";
+import { type Actor, ActorError, SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
@@ -71,7 +71,7 @@ describe("an upgrade from v22 (trustmybot/tmb#63)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 49 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
       expect(columnsOf(db, "sessions").map((column) => column.name)).toEqual([
         "id", "host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "cost", "tmb_version", "created_by", "created_at", "updated_at",
         "amount", "areas",
