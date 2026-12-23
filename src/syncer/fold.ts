@@ -2,8 +2,9 @@
 // events by tmb's syncer (trustmybot/tmb#70). A row is found by the remote's own id, so a rename
 // or a transfer changes the row and never makes a second one. A held row that already says what
 // the remote says gets no event, so a poll that finds nothing new writes nothing. A local row,
-// with no remote id, is never found here and never changed; notes and decisions stay local, and
-// one an older tmb published is found by its comment's id and left as the record holds it.
+// with no remote id, is never found here and never changed, but for a local milestone whose title the
+// remote's takes; notes and decisions stay local, and one an older tmb published is found by its
+// comment's id and left as the record holds it.
 import { dirname } from "node:path";
 import { closeIssuesIfDone, moveIssues, pendingIssueClose, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, githubRepoOf, issueRemoteOf, issueRepoOf, type MirroredRow, outcomeState, readSettings, repoOfRow, type Settings, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
@@ -24,6 +25,10 @@ export type FoldCount = { created: number; updated: number; skipped: number };
 
 /** A blank title on the remote still makes an issue the record can show. */
 export const UNTITLED = "(untitled)";
+
+const shortId = (id: string): string => id.slice(-8).toLowerCase();
+/** What ends the stand-in title of a milestone whose title another one took on the remote. */
+const standInMark = (id: string): string => ` (stand-in ${shortId(id)})`;
 
 /** tmb's syncer, naming the remote account that made the change when the remote says who. */
 export function syncerActor(account: string | null): Actor {
@@ -321,7 +326,8 @@ export class Folder {
 
   /** Marks a held row gone from the remote: deleted, or out of reach. Nothing is deleted. */
   markGone(kind: "issue" | "milestone" | "pull_request", id: string, at: string): void {
-    this.store.mirror.updateMirrored(syncerActor(null), kind, id, { remote_gone_at: at });
+    const title = kind === "milestone" ? this.titleOnceGone(id) : null;
+    this.store.mirror.updateMirrored(syncerActor(null), kind, id, { ...(title === null ? {} : { title }), remote_gone_at: at });
     this.count.updated += 1;
   }
 
@@ -436,22 +442,43 @@ export class Folder {
     // A milestone a local issue named before the remote had it is adopted, keeping its id and its issues.
     // A gone mirrored row is never adopted: localMilestoneTitled finds only rows with no remote id.
     const held = this.store.mirror.findMirrored("milestone", milestone.remoteId) ?? this.store.mirror.localMilestoneTitled(this.repo(), title);
-    if (held === null || held.title !== title) this.moveGoneTitle(title, held?.id ?? null);
+    if (held === null || held.title !== title) this.freeTitle(title, held?.id ?? null);
     this.put("milestone", milestone, { title, description: milestone.description, due_on: milestone.dueOn, state: milestone.state, ...remoteColumns(milestone) }, { repo_id: this.repo() }, null, held);
   }
 
   /**
-   * Frees `title` for the milestone about to take it, when a milestone of this repo gone from the
-   * remote holds it: the gone row is renamed `<title> (gone)`, or `<title> (gone <short id>)` when
-   * that is taken too, keeping its id and its issues. A live row holding the title is left as it is.
+   * Frees `title` for the milestone about to take it, since a repo holds one milestone of each title:
+   * another row of this repo that holds it is renamed, keeping its id and its issues. A local row
+   * becomes `<title> (local)` and one gone from the remote `<title> (gone)`. One still on the remote
+   * has another title there by now, so it waits under a stand-in title until the fold reaches it.
    */
-  private moveGoneTitle(title: string, takerId: string | null): void {
-    const gone = this.store.mirror.milestoneOfRepoTitled(this.repo(), title);
-    if (gone === null || gone.id === takerId || gone.remote_gone_at === null || gone.remote_id === null) return;
-    const plain = `${title} (gone)`;
-    const renamed = this.store.mirror.milestoneOfRepoTitled(this.repo(), plain) === null ? plain : `${title} (gone ${gone.id.slice(-8).toLowerCase()})`;
-    this.store.mirror.updateMirrored(syncerActor(null), "milestone", gone.id, { title: renamed });
+  private freeTitle(title: string, takerId: string | null): void {
+    const holder = this.store.mirror.milestoneOfRepoTitled(this.repo(), title);
+    if (holder === null || holder.id === takerId) return;
+    const renamed =
+      holder.remote_id === null ? this.titleAside(title, "local", holder.id)
+      : holder.remote_gone_at !== null ? this.titleAside(title, "gone", holder.id)
+      : `${title}${standInMark(holder.id)}`;
+    this.store.mirror.retitleMilestone(syncerActor(null), holder.id, renamed);
     this.count.updated += 1;
+  }
+
+  /** `<title> (<why>)`, or `<title> (<why> <short id>)` when another milestone of the repo has that title. */
+  private titleAside(title: string, why: "local" | "gone", id: string): string {
+    const plain = `${title} (${why})`;
+    return this.store.mirror.milestoneOfRepoTitled(this.repo(), plain) === null ? plain : `${title} (${why} ${shortId(id)})`;
+  }
+
+  /**
+   * The title a milestone found gone from the remote keeps, when it still waits under a stand-in one:
+   * no poll will bring its own, so it is named as any gone one whose title was taken, or gets the
+   * title back when no milestone has it now. Null when its title is no stand-in.
+   */
+  private titleOnceGone(id: string): string | null {
+    const held = String(this.store.mirror.rowOf("milestone", id)?.title ?? "");
+    if (!held.endsWith(standInMark(id))) return null;
+    const title = held.slice(0, -standInMark(id).length);
+    return this.store.mirror.milestoneOfRepoTitled(this.repo(), title) === null ? title : this.titleAside(title, "gone", id);
   }
 
   private issue(issue: RemoteIssue): void {
