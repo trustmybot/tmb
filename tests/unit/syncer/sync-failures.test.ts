@@ -4,13 +4,13 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { keepRemoteLists, keptRemoteLists, type NewFailedCheck, openProjectStore, type Store } from "../../../src/engine/index.ts";
-import { type Answer, type Ask, foldPullRequest, type Request, syncBriefly, syncProject } from "../../../src/syncer/index.ts";
+import type { NewFailedCheck } from "../../../src/engine/index.ts";
+import { type Answer, type Ask, foldPullRequest, keepRemoteLists, keptRemoteLists, type Request, syncBriefly, syncProject } from "../../../src/syncer/index.ts";
 import { FAILED_CHECKS_ROW } from "../../../src/syncer/failed-checks.ts";
 import { askFailures, failedTestsIn, FAILURE_NAME_CHARS_MAX, FAILURE_NAMES_MAX, FAILURES_ASKS_MAX, FAILURES_ROW } from "../../../src/syncer/failures.ts";
 import { jobLogPath } from "../../../src/syncer/github.ts";
 import { askThroughGh, ghArgs } from "../../../src/syncer/transport.ts";
-import { annotationsAnswer, asksAnnotations, dir, failedChecksAnswer, graphqlStandIn, pullRequestNode, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { annotationsAnswer, asksAnnotations, dir, failedChecksAnswer, graphqlStandIn, openedStore, pullRequestNode, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -58,31 +58,20 @@ const jobs = (...ids: number[]) => ids.map((id) => ({ remoteId: `CR${id}`, url: 
 const names = () => withStore((store) => Object.fromEntries(store.failedChecks.pageFailedChecks({ limit: 100, offset: 0 }).checks.map((check) => [check.remoteId, check.failures])));
 const row = () => withStore((store) => store.mirror.syncRows(REMOTE).find((each) => each.list === FAILURES_ROW));
 
-/** The project's record, open until `close`: `withStore` closes it before an ask answers. */
-function openRecord(): Store {
-  const opened = openProjectStore(dir, { create: false });
-  if (!opened.ok) throw opened.error;
-  return opened.store;
-}
-
 /** Runs the ask alone and returns what it asked for: a job's id, or a check run's node id. */
 async function run(answer: (request: Request) => Answer | Promise<Answer>, options: { pullRequest?: string; now?: Date } = {}): Promise<string[]> {
   const asked: string[] = [];
-  const store = openRecord();
-  try {
-    await askFailures({
-      store,
-      repo: REPO,
-      ask: async (request) => {
-        asked.push(jobOf(request) ?? String(request.graphql?.variables.id));
-        return answer(request);
-      },
-      clock: () => options.now ?? NOW,
-      pullRequest: options.pullRequest,
-    });
-  } finally {
-    store.close();
-  }
+  const store = openedStore();
+  await askFailures({
+    store,
+    repo: REPO,
+    ask: async (request) => {
+      asked.push(jobOf(request) ?? String(request.graphql?.variables.id));
+      return answer(request);
+    },
+    clock: () => options.now ?? NOW,
+    pullRequest: options.pullRequest,
+  });
   return asked;
 }
 
@@ -347,12 +336,8 @@ describe("in a poll", () => {
 
   test("a listener's event reads those of its pull request", async () => {
     failed(jobs(90), 3);
-    const store = openRecord();
-    try {
-      expect(await foldPullRequest(store, ".", REPO, remote(() => log(RUST_LOG)), 2, { now: () => NOW })).toMatchObject({ ok: true });
-    } finally {
-      store.close();
-    }
+    const store = openedStore();
+    expect(await foldPullRequest(store, ".", REPO, remote(() => log(RUST_LOG)), 2, { now: () => NOW })).toMatchObject({ ok: true });
     expect(names()).toEqual({ CR1: ["graph::tests::paths_are_named_once"], CR2: ["graph::tests::paths_are_named_once"], SC1: [], CR90: null });
   });
 });

@@ -865,31 +865,10 @@
     },
     {
       "name": "unit-tests-of-syncer",
-      "comment": "The unit tests of syncer import src/syncer only, type imports aside: a pull request runs only the unit tests of the modules it changes. Move a test to the module it tests, or take its setup from tests/lib. pathNot lists the files that broke this when the rule came; the list only shrinks (tests/lint/test-boundaries.test.ts).",
+      "comment": "The unit tests of syncer import src/syncer only, type imports aside: a pull request runs only the unit tests of the modules it changes. Move a test to the module it tests, or take its setup from tests/lib.",
       "severity": "error",
       "from": {
-        "path": "^tests/unit/syncer/",
-        "pathNot": [
-          "tests/unit/syncer/comment-trust.test.ts",
-          "tests/unit/syncer/follow-lists.test.ts",
-          "tests/unit/syncer/issue-lookup.test.ts",
-          "tests/unit/syncer/listener.test.ts",
-          "tests/unit/syncer/price-copy.test.ts",
-          "tests/unit/syncer/remote-lists.test.ts",
-          "tests/unit/syncer/sync-checks-told.test.ts",
-          "tests/unit/syncer/sync-details.test.ts",
-          "tests/unit/syncer/sync-failed-checks.test.ts",
-          "tests/unit/syncer/sync-failures.test.ts",
-          "tests/unit/syncer/sync-fetch-base.test.ts",
-          "tests/unit/syncer/sync-fixtures.ts",
-          "tests/unit/syncer/sync-listener-fold.test.ts",
-          "tests/unit/syncer/sync-lists-subset.test.ts",
-          "tests/unit/syncer/sync-poll.test.ts",
-          "tests/unit/syncer/sync-pull-request-end.test.ts",
-          "tests/unit/syncer/sync-required-reads.test.ts",
-          "tests/unit/syncer/sync-trigger.test.ts",
-          "tests/unit/syncer/writer.test.ts"
-        ]
+        "path": "^tests/unit/syncer/"
       },
       "to": {
         "path": "^src/",

@@ -2,9 +2,8 @@
 // origin once, so the code graph follows the remote (trustmybot/tmb#70). Git is stood in for: no network.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { writeSetting } from "../../../src/engine/index.ts";
 import { FETCH_ROW, type FetchGit, syncProject } from "../../../src/syncer/index.ts";
-import { dir, everyList, listRows, onePage, recorded, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { dir, everyList, listRows, onePage, recorded, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore, set } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -28,7 +27,7 @@ function listsWithMerge(): [string, Recording][] {
   return [["/pulls?", pulls], ...everyList()];
 }
 
-const setBase = (branch: string): void => void withStore((store) => writeSetting(store, { kind: "human" }, "base_branch", branch));
+const setBase = (branch: string): void => void set("base_branch", branch);
 const fetchRow = () => withStore((store) => store.mirror.syncRows(REMOTE).find((row) => row.list === FETCH_ROW));
 
 describe("fetching the base branch after a poll that records a merge", () => {
@@ -155,7 +154,7 @@ describe("the fetch after a merge on a fork whose issue_remote names another rep
   test("issue_remote naming the upstream by remote: the merge is recorded, but no fetch runs and no fetch row is written", async () => {
     setBase("dev");
     spawnSync("git", ["-C", dir, "remote", "add", "upstream", "https://github.com/upstream-org/tmb.git"]);
-    withStore((store) => writeSetting(store, { kind: "human" }, "issue_remote", "upstream"));
+    set("issue_remote", "upstream");
     const { git, calls } = standInGit(false, "would fail");
     const [outcome] = await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, fetchGit: git });
     expect(outcome).toMatchObject({ ok: true, remote: UPSTREAM });
@@ -167,7 +166,7 @@ describe("the fetch after a merge on a fork whose issue_remote names another rep
 
   test("issue_remote naming another owner/name: no fetch runs", async () => {
     setBase("dev");
-    withStore((store) => writeSetting(store, { kind: "human" }, "issue_remote", "upstream-org/tmb"));
+    set("issue_remote", "upstream-org/tmb");
     const { git, calls } = standInGit();
     const [outcome] = await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, fetchGit: git });
     expect(outcome).toMatchObject({ ok: true, remote: UPSTREAM });
@@ -177,7 +176,7 @@ describe("the fetch after a merge on a fork whose issue_remote names another rep
 
   test("issue_remote naming origin's own repository, in another case: the fetch runs as before", async () => {
     setBase("dev");
-    withStore((store) => writeSetting(store, { kind: "human" }, "issue_remote", "TrustMyBot/TMB"));
+    set("issue_remote", "TrustMyBot/TMB");
     const { git, calls } = standInGit();
     const [outcome] = await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, fetchGit: git });
     expect(outcome).toMatchObject({ ok: true });
@@ -186,7 +185,7 @@ describe("the fetch after a merge on a fork whose issue_remote names another rep
 
   test("issue_remote naming origin itself: the fetch runs as before", async () => {
     setBase("dev");
-    withStore((store) => writeSetting(store, { kind: "human" }, "issue_remote", "origin"));
+    set("issue_remote", "origin");
     const { git, calls } = standInGit();
     await syncProject(dir, { askFor: () => recordedAsk(listsWithMerge()).ask, force: true, fetchGit: git });
     expect(calls).toEqual([{ cwd: dir, args: ["fetch", "origin", "dev"] }]);

@@ -1,0 +1,87 @@
+// The syncer and the engine's tools together, the smallest case of each way they meet: a tool writes
+// a mirrored issue through the syncer's writer, a tool brings in an issue through its reader, and a
+// fold's finished checks reach the planner. Made-up answers: no network, no `gh`.
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { type Actor, takeOutsideChanges } from "../../../src/engine/index.ts";
+import { OPERATIONS } from "../../../src/engine/tools/handlers/index.ts";
+import { ToolSession } from "../../../src/engine/tools/server.ts";
+import { type Answer, type Ask, Folder, foldPullRequest, remoteIssueReader, type Send, writeIssue } from "../../../src/syncer/index.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const HUMAN: Actor = { kind: "human" };
+const PLANNER: Actor = { kind: "agent", role: "planner", host: "h" };
+const REMOTE = "github.com/trustmybot/tmb";
+const REPO = { host: "github.com", owner: "trustmybot", name: "tmb" };
+const URL = "https://github.com/trustmybot/tmb";
+
+let record: TestRecord;
+
+beforeEach(() => {
+  record = openRecord();
+  spawnSync("git", ["init", "-q", record.dir]);
+  spawnSync("git", ["-C", record.dir, "remote", "add", "origin", `${URL}.git`]);
+});
+afterEach(() => record.close());
+
+const json = (body: unknown): Answer => ({ sent: true, status: 200, headers: {}, body: JSON.stringify(body) });
+const rawIssue = (over: Record<string, unknown> = {}) => ({ node_id: "I1", number: 1, html_url: `${URL}/issues/1`, title: "Mirror the remote", body: "", state: "open", state_reason: null, labels: [], assignees: [], user: { login: "octocat" }, created_at: "2026-11-26T00:00:00Z", updated_at: "2026-11-26T00:00:00Z", ...over });
+
+/** The issue as a poll reads it, closed once `closed`. */
+const polled = (closed: boolean) => ({
+  milestones: [],
+  comments: [],
+  pullRequests: [],
+  issues: [
+    { remote: REMOTE, remoteId: "I1", remoteUpdatedAt: closed ? "2026-11-28T00:00:00Z" : "2026-11-26T00:00:00Z", gone: false, url: `${URL}/issues/1`, author: "octocat", createdAt: "2026-11-26T00:00:00Z", number: 1, title: "Mirror the remote", body: "", state: closed ? ("closed" as const) : ("open" as const), stateReason: closed ? ("completed" as const) : null, status: null, type: null, labels: [], assignees: [], fields: null, milestoneRemoteId: null },
+  ],
+});
+
+describe("the engine's tools with the syncer", () => {
+  test("the Human's close of a mirrored issue goes to the remote first and is recorded as the Human's, so the next poll writes nothing", async () => {
+    const { store, dir } = record;
+    new Folder(store, ".").fold(polled(false));
+    const id = store.listIssues()[0]!.id;
+    const send: Send = async () => json(rawIssue({ state: "closed", state_reason: "completed", updated_at: "2026-11-28T00:00:00Z" }));
+    const ask: Ask = async () => json(rawIssue());
+    await OPERATIONS.issue_update.run(store, HUMAN, { id, state: "closed" }, { projectDir: dir, remoteIssues: (target, edit) => writeIssue({ ask, send, target, edit, now: new Date("2026-11-28T00:00:00Z") }) });
+    expect(store.history(id).at(-1)).toMatchObject({ actor: HUMAN, data: { state: "closed", state_reason: "completed", remote_updated_at: "2026-11-28T00:00:00Z" } });
+    const events = store.history(id).length;
+    expect(new Folder(store, ".").fold(polled(true)).updated).toBe(0);
+    expect(store.history(id)).toHaveLength(events);
+  });
+
+  test("a tool call brings in an issue the record lacks", async () => {
+    const ask: Ask = async (request) =>
+      request.graphql !== undefined
+        ? json({ data: { nodes: [{ id: "I1", state: "OPEN", timelineItems: { nodes: [] } }] } })
+        : json(rawIssue());
+    const session = new ToolSession(record.dir, "host-a", false, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, null, undefined, undefined, undefined, undefined, undefined, undefined, undefined, remoteIssueReader({ askFor: () => ask }));
+    try {
+      const answer = await session.call("issue_get", { id: "trustmybot/tmb#1" });
+      expect(answer.isError).toBeUndefined();
+      expect(record.store.listIssues().map((issue) => issue.title)).toEqual(["Mirror the remote"]);
+    } finally {
+      session.close();
+    }
+  });
+
+  test("checks that finished on a pull request tmb opened before its first fold are told to the planner once", async () => {
+    const { store } = record;
+    const id = store.createFeature(PLANNER, { name: "feat/ci", baseBranch: "dev", baseCommit: "abc1234" });
+    store.updateFeature(PLANNER, id, { prUrl: `${URL}/pull/2`, state: "pr_open" });
+    takeOutsideChanges(store);
+    const pull = { html_url: `${URL}/pull/2`, node_id: "P2", number: 2, title: "Mirror", body: "", state: "open", merged_at: null, draft: false, user: { login: "octocat" }, head: { sha: "abc1234", ref: "feat/ci", repo: { full_name: "trustmybot/tmb" } }, base: { sha: "def5678", ref: "dev", repo: { full_name: "trustmybot/tmb" } }, labels: [], assignees: [], created_at: "2026-11-26T00:00:00Z", updated_at: "2026-11-27T00:00:00Z" };
+    const node = { id: "P2", state: "OPEN", mergedBy: null, timelineItems: { nodes: [] }, closingIssuesReferences: { nodes: [] }, reviewDecision: null, commits: { nodes: [{ commit: { statusCheckRollup: { state: "SUCCESS" } } }] } };
+    const ask: Ask = async (request) => {
+      if (request.graphql === undefined) return json(pull);
+      return request.graphql.variables.ids === undefined ? json({ data: { node: { commits: { pageInfo: { hasPreviousPage: false, startCursor: null }, nodes: [] } } } }) : json({ data: { nodes: [node] } });
+    };
+    await foldPullRequest(store, ".", REPO, ask, 2, { now: () => new Date("2026-11-30T00:00:00Z") });
+    expect(takeOutsideChanges(store).split("\n").filter((line) => line.startsWith("- "))).toEqual([expect.stringContaining(`- pull request #2 ${URL}/pull/2 (feature branch feat/ci): checks passed`)]);
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+});

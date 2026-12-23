@@ -1,10 +1,9 @@
 // A poll of some lists only, as the listener's tick reads the comments (trustmybot/tmb#70): the
 // other lists are neither asked, claimed nor kept. Recorded answers, no network.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { emptySyncRow } from "../../../src/engine/index.ts";
 import { type Answer, Folder, syncProject } from "../../../src/syncer/index.ts";
 import { DETAILS_ROW } from "../../../src/syncer/sync.ts";
-import { changes, dir, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { changes, dir, recordedAsk, REMOTE, setUpEachTest, withStore, emptySyncRow } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);

@@ -135,6 +135,14 @@ describe("the tasks a failed check may come from", () => {
     expect(candidates("CR0")).toEqual([]);
   });
 
+  test("an abandoned branch's failure still names the tasks it may come from", () => {
+    const { feature, pullRequest } = branch();
+    const a = fold(feature, "aaa");
+    fail(pullRequest, "CR1", "aaa");
+    store.updateFeature(PLANNER, feature, { state: "abandoned" });
+    expect(only("CR1")).toMatchObject({ linked: true, mayComeFrom: [{ task: a.task, workerRuns: [{ id: a.run }] }], fixedBy: [] });
+  });
+
   test("a task reopened and folded again is a candidate at each of its folds", () => {
     const { feature, pullRequest } = branch();
     const a = fold(feature, "aaa");
