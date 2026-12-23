@@ -88,6 +88,7 @@ export const STATUS: Readonly<Record<string, StatusLook>> = {
   review_stale: look('warn', HistoryIcon, 'review stale'),
   outcomes_unmet: look('warn', ChecklistIcon, 'outcomes unmet'),
   outcomes_missing: look('warn', ChecklistIcon, 'outcomes missing'),
+  close_missed: look('warn', IssueClosedIcon, 'close missed'),
 
   closed: look('neutral', IssueClosedIcon, 'closed'),
   abandoned: look('neutral', TrashIcon, 'abandoned'),

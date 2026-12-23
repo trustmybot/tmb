@@ -70,6 +70,8 @@ tmb closes an issue when every task on it that is not abandoned is merged, and i
 | `- [x] ...` | Met |
 | `- [ ] ~~...~~` or `- [x] ~~...~~` | Removed: ignored, whatever its box |
 
+A section whose items were all removed counts as settled, since the Human recorded each removal.
+
 - **Example 1.** Every task on an issue merges, and its section still has two unmet items. The issue stays open, and the close lines say `its work is merged but 2 required outcomes are unmet, so it stays open`. The edit that later ticks or strikes out the last of them closes it: an issue_update, or for a mirrored issue a change the syncer reads from the remote.
 - **Example 2.** An issue has no such section, or one with no item. It stays open, the close lines say `its work is merged but it lists no required outcomes, so it stays open`, and the planner's session start names it until the outcomes are listed and ticked, or someone closes the issue by hand.
 - **Example 3.** Someone reopens an issue whose outcomes are all met. An edit that settles nothing leaves it open. An issue_update that names a state or a status is taken as named, whatever its body settles.
@@ -77,6 +79,8 @@ tmb closes an issue when every task on it that is not abandoned is merged, and i
 - **Edge case 2.** A mirrored issue with an unmet outcome is not closed on the remote either: tmb checks the section before it writes the close there. Automatic closure also requires the remote update time to match the mirror. A missing or changed timestamp leaves the issue open until it can be checked again. Blocked and failed closes are recorded as notes on the issue.
 - **Edge case 3.** A closing keyword in a pull request's body, such as `Closes #N`, is GitHub's own: GitHub closes the issue on the merge, and tmb cannot hold it. The body is the planner's, so the planner names an issue with unmet outcomes by a plain reference, never a closing keyword.
 - **Edge case 4.** The Human or the planner closing an issue by hand with issue_update is not held by the section; only tmb's automatic closure is.
+
+**A missed close is named** (`close_missed`). An issue can stay open with its work merged and its outcomes settled: the remote close failed or was refused, the pass that saw the last tick had no remote writer, or it stopped before the close. The planner's session start and the dashboard's Needs attention then name it, to be closed by hand, on its remote when it has one. An issue someone reopened after its work was merged is left out. An issue gone from its remote is named for none of these or for its outcomes, since nobody can act on it.
 
 **issue_get and `tmb issue show` show delivery apart from outcomes** (IP-4, IP-14). Delivery is the issue's task counts by state and whether its work is merged; outcomes are the section's items, each met, unmet, removed or blocked (unmet while a live blocked_by link points at an open issue), with the item's own text as its evidence, or `no evidence given`. The states are the checkboxes recorded in the body, not verified product acceptance, and issue_get's `outcomesRecorded` and `tmb issue show`'s Outcomes heading say so. One next action follows; for unmet outcomes it asks to check the evidence for each, then tick it with that evidence or get the Human's recorded removal, never to tick or strike alone. A finished task count is never acceptance: with no section, or one with no item, the outcomes read `no required outcomes listed; acceptance is the Human's`, and merged work with unmet outcomes says the issue is not accepted. The read writes nothing.
 

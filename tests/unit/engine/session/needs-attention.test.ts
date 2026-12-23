@@ -1,7 +1,7 @@
 // The planner's open work lists each exception once per work, cause and evidence revision, derived
 // from the record on each read: routine progress adds nothing, an entry survives a restart and is
 // gone once its condition stops holding, and the read writes nothing (IP-11).
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -14,6 +14,7 @@ setDefaultTimeout(30_000);
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
 const HUMAN: Actor = { kind: "human" };
+const SYNCER: Actor = { kind: "tmb", source: "syncer" };
 const HEADING = "Needs attention (each stays until its cause is resolved):";
 const sha = (n: number) => String(n).repeat(40);
 
@@ -41,12 +42,20 @@ const feature = (name: string) => store.createFeature(HUMAN, { name, baseBranch:
 const branchAtNewestTask = () => memoisedTipOf(store, (each) => store.listFeatureTasks(each.id).filter((task) => task.state === "done").at(-1)?.commitSha ?? null);
 const causes = () => pendingExceptions(store).map((entry) => [entry.workId, entry.cause, entry.revision]);
 
-function mergedIssue(body: string): string {
-  const issueId = store.createIssue(PLANNER, { title: "With outcomes", body });
+function mergedWork(issueId: string): void {
   const taskId = store.appendTask(PLANNER, { issueId, title: "work", state: "in_progress" });
   store.updateTask(PLANNER, taskId, { state: "done", move: { cause: "merged", causeRef: null } });
+}
+
+function mergedIssue(body: string): string {
+  const issueId = store.createIssue(PLANNER, { title: "With outcomes", body });
+  mergedWork(issueId);
   return issueId;
 }
+
+const named = () => causes().map(([id, cause]) => [id, cause]);
+const close = (id: string) => store.updateIssue(HUMAN, id, { state: "closed" });
+const reopen = (id: string) => store.updateIssue(HUMAN, id, { state: "open" });
 
 describe("no exception", () => {
   test("open work has no Needs attention section, and routine task closes add none", () => {
@@ -115,21 +124,77 @@ describe("each cause", () => {
     const issueId = mergedIssue("## Required outcomes\n\n- [x] done\n- [ ] still owed\n");
     const revision = store.history(issueId).at(-1)!.id;
     expect(causes()).toEqual([[issueId, "outcomes_unmet", revision]]);
-    expect(openWork(store, OPEN_WORK_MAX)).toContain(`- ${issueId} With outcomes: outcomes_unmet (the work is merged but required outcomes are unmet) at ${revision.slice(0, 12)}; issue_update`);
+    expect(openWork(store, OPEN_WORK_MAX)).toContain(`- ${issueId} With outcomes: outcomes_unmet (the work is merged but required outcomes are unmet) at ${revision.slice(0, 12)}; an edit of the issue's body that ticks each met outcome or strikes out each one the Human removed, or task_start for the work left`);
   });
 
   test("an issue with merged work and no required outcome listed is one outcomes_missing entry", () => {
     const none = mergedIssue("Just a body.");
     const empty = mergedIssue("## Required outcomes\n");
     expect(causes()).toEqual([none, empty].sort().map((id) => [id, "outcomes_missing", store.history(id).at(-1)!.id]));
-    expect(openWork(store, OPEN_WORK_MAX)).toContain(`- ${none} With outcomes: outcomes_missing (the work is merged but no required outcomes are listed) at ${store.history(none).at(-1)!.id.slice(0, 12)}; issue_update to list the required outcomes and tick each with its evidence, or close the issue by hand`);
+    expect(openWork(store, OPEN_WORK_MAX)).toContain(`- ${none} With outcomes: outcomes_missing (the work is merged but no required outcomes are listed) at ${store.history(none).at(-1)!.id.slice(0, 12)}; an edit of the issue's body that lists the required outcomes and ticks each with its evidence, or closing the issue by hand`);
   });
 
-  test("an issue whose work is not merged yet, or whose outcomes are all met, is no entry", () => {
+  test("an issue whose work is not merged yet, or that is closed, is no entry", () => {
     const pending = store.createIssue(PLANNER, { title: "Pending", body: "## Required outcomes\n\n- [ ] owed\n" });
     store.appendTask(PLANNER, { issueId: pending, title: "work", state: "in_progress" });
-    mergedIssue("## Required outcomes\n\n- [x] done\n- [ ] ~~dropped~~\n");
+    close(mergedIssue("## Required outcomes\n\n- [x] done\n- [ ] ~~dropped~~\n"));
     expect(causes()).toEqual([]);
+  });
+});
+
+describe("a missed close", () => {
+  const MET = "## Required outcomes\n\n- [x] done\n";
+
+  test("an open issue with merged work and settled outcomes is one close_missed entry, its items all removed or not", () => {
+    const met = mergedIssue(MET);
+    const removed = mergedIssue("## Required outcomes\n\n- [ ] ~~dropped~~\n");
+    expect(causes()).toEqual([met, removed].sort().map((id) => [id, "close_missed", store.history(id).at(-1)!.id]));
+    expect(openWork(store, OPEN_WORK_MAX)).toContain(`- ${met} With outcomes: close_missed (the work is merged and its outcomes are settled but the issue is still open) at ${store.history(met).at(-1)!.id.slice(0, 12)}; closing the issue by hand, on its remote when it has one`);
+  });
+
+  test("an issue reopened after its work was merged is no entry, until later work is merged", () => {
+    const issueId = mergedIssue(MET);
+    close(issueId);
+    reopen(issueId);
+    store.updateIssue(HUMAN, issueId, { title: "Still reopened" });
+    expect(causes()).toEqual([]);
+    mergedWork(issueId);
+    expect(named()).toEqual([[issueId, "close_missed"]]);
+  });
+
+  test("a reopen before the work reached the base branch through its feature branch leaves the close missed", () => {
+    const issueId = store.createIssue(PLANNER, { title: "Goal", body: MET });
+    const featureId = feature("feat/late");
+    store.appendTask(PLANNER, { issueId, title: "t", state: "done", featureId, commitSha: sha(1) });
+    close(issueId);
+    reopen(issueId);
+    expect(causes()).toEqual([]);
+    store.updateFeature(HUMAN, featureId, { state: "merged" });
+    expect(named()).toEqual([[issueId, "close_missed"]]);
+  });
+
+  test("an issue gone from its remote is named for none of its outcomes", () => {
+    const ids = [MET, "No list.", "## Required outcomes\n\n- [ ] owed\n"].map((body, n) => {
+      const id = store.mirror.createMirrored(SYNCER, "issue", { title: `r${n}`, body, state: "open", repo_id: store.mirror.repoId(SYNCER, "."), remote: "github.com/o/r", remote_id: `I${n}`, remote_url: `https://github.com/o/r/issues/${n}` });
+      mergedWork(id);
+      return id;
+    });
+    expect(named().map(([, cause]) => cause).sort()).toEqual(["close_missed", "outcomes_missing", "outcomes_unmet"]);
+    for (const id of ids) store.mirror.updateMirrored(SYNCER, "issue", id, { remote_gone_at: "2026-12-01T00:00:00Z" });
+    expect(causes()).toEqual([]);
+  });
+
+  test("the task list is read once per call, however many issues and causes there are", () => {
+    for (const body of [MET, MET, "No list.", "## Required outcomes\n\n- [ ] owed\n"]) mergedIssue(body);
+    const issueId = store.createIssue(PLANNER, { title: "Goal" });
+    store.updateTask(PLANNER, store.appendTask(PLANNER, { issueId, title: "broke", state: "in_progress" }), { state: "failed", move: { cause: "environment_broken", causeRef: null, note: "the worktree broke" } });
+    const reads = spyOn(store, "listTasks");
+    try {
+      expect(pendingExceptions(store)).toHaveLength(5);
+      expect(reads).toHaveBeenCalledTimes(1);
+    } finally {
+      reads.mockRestore();
+    }
   });
 });
 
@@ -169,6 +234,8 @@ describe("dedup, revisions and resolution", () => {
     store.updateTask(PLANNER, taskId, { state: "in_progress", move: { cause: "reopened", causeRef: null, note: "fixed the worktree" } });
     store.appendReview(HUMAN, { featureId, commitSha: sha(1), verdict: "pass" });
     store.updateIssue(PLANNER, outcomes, { body: "## Required outcomes\n\n- [x] owed\n" });
+    expect(named()).toEqual([[outcomes, "close_missed"]]);
+    close(outcomes);
     expect(pendingExceptions(store)).toEqual([]);
     expect(openWork(store, OPEN_WORK_MAX)).not.toContain(HEADING);
   });

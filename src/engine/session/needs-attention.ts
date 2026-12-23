@@ -5,7 +5,7 @@
 // stands in place of the old, and an entry is gone once its condition stops holding: that is its
 // resolution. A run that never ended is no cause here: whether it stalled is a judgment that rests on no
 // commit or event, so the session start tells it apart (stalled-runs.ts).
-import { APPROVED, type Feature, OPEN, type Store, issueWorkDone, outcomeState } from "../record/index.ts";
+import { APPROVED, type Feature, OPEN, type Store, type StoredEvent, type Task, outcomeState, tasksMergedAt } from "../record/index.ts";
 
 /** The commit a feature branch is at now, or null when it cannot be read, as open work reads it. */
 export type FeatureTipOf = (feature: Feature) => string | null;
@@ -42,7 +42,7 @@ export function memoisedTipOf(store: Store, tipOf?: FeatureTipOf, baseHeldBy?: F
   };
 }
 
-export const EXCEPTION_CAUSES = ["task_failed", "review_failed", "review_stale", "outcomes_unmet", "outcomes_missing"] as const;
+export const EXCEPTION_CAUSES = ["task_failed", "review_failed", "review_stale", "outcomes_unmet", "outcomes_missing", "close_missed"] as const;
 export type ExceptionCause = (typeof EXCEPTION_CAUSES)[number];
 
 export type PendingException = {
@@ -53,7 +53,7 @@ export type PendingException = {
   cause: ExceptionCause;
   /** The commit sha or event id the condition rests on. */
   revision: string;
-  /** The tool that resolves it. */
+  /** What resolves it: a tool, or an edit of the work. */
   resolvedBy: string;
 };
 
@@ -63,8 +63,9 @@ const RESOLVED_BY: Record<ExceptionCause, string> = {
   task_failed: "task_start with reopen, or task_abandon",
   review_failed: "task_start for the fix, then feature_review",
   review_stale: "feature_review at the new tip",
-  outcomes_unmet: "issue_update to tick or strike out each outcome, or task_start for the work left",
-  outcomes_missing: "issue_update to list the required outcomes and tick each with its evidence, or close the issue by hand",
+  outcomes_unmet: "an edit of the issue's body that ticks each met outcome or strikes out each one the Human removed, or task_start for the work left",
+  outcomes_missing: "an edit of the issue's body that lists the required outcomes and ticks each with its evidence, or closing the issue by hand",
+  close_missed: "closing the issue by hand, on its remote when it has one",
 };
 
 const DESCRIBED: Record<ExceptionCause, string> = {
@@ -73,11 +74,14 @@ const DESCRIBED: Record<ExceptionCause, string> = {
   review_stale: "a passing review no longer covers the moved tip",
   outcomes_unmet: "the work is merged but required outcomes are unmet",
   outcomes_missing: "the work is merged but no required outcomes are listed",
+  close_missed: "the work is merged and its outcomes are settled but the issue is still open",
 };
 
 /** Every exception the record holds now, one per work, cause and revision, ordered by work id then cause; reads only. */
 export function pendingExceptions(store: Store, tips: FeatureTips = memoisedTipOf(store)): PendingException[] {
-  const found = [...failedTasks(store), ...featureReviews(store, tips), ...openOutcomes(store)];
+  // One read of the task list serves every cause: a read per issue costs seconds on a large record.
+  const tasks = store.listTasks();
+  const found = [...failedTasks(store, tasks), ...featureReviews(store, tips), ...openIssues(store, tasks)];
   const unique = new Map(found.map((entry) => [`${entry.workId}\u0000${entry.cause}\u0000${entry.revision}`, entry]));
   return [...unique.values()].sort((a, b) => (a.workId === b.workId ? EXCEPTION_CAUSES.indexOf(a.cause) - EXCEPTION_CAUSES.indexOf(b.cause) : a.workId < b.workId ? -1 : 1));
 }
@@ -96,8 +100,8 @@ function entry(workId: string, workName: string, cause: ExceptionCause, revision
 }
 
 /** Each failed task, at the event that failed it. */
-function failedTasks(store: Store): PendingException[] {
-  return store.listTasks("failed").map((task) => {
+function failedTasks(store: Store, tasks: Task[]): PendingException[] {
+  return tasks.filter((task) => task.state === "failed").map((task) => {
     const failedAt = store.history(task.id).findLast((event) => event.data.state === "failed")?.id;
     return entry(task.id, task.title, "task_failed", failedAt ?? task.commitSha ?? task.id);
   });
@@ -119,15 +123,36 @@ function featureReviews(store: Store, tips: FeatureTips): PendingException[] {
   });
 }
 
-/** Each open issue whose work is merged but whose required outcomes are unmet or not listed, at the issue's newest event. */
-function openOutcomes(store: Store): PendingException[] {
-  // Most issues have no task yet, and issueWorkDone reads every task: ask it only about those with one.
-  const worked = new Set(store.listTasks().map((task) => task.issueId));
+/**
+ * Each open issue whose work is merged, at the issue's newest event: its required outcomes are unmet or not listed, or
+ * they are settled and nothing closed it. One gone from its remote is left out, since nobody can act on it.
+ */
+function openIssues(store: Store, tasks: Task[]): PendingException[] {
+  const byIssue = Map.groupBy(tasks, (task) => task.issueId);
   return store.listIssues({ state: "open" }).flatMap((summary) => {
-    const issue = worked.has(summary.id) ? store.getIssue(summary.id) : null;
-    if (issue === null) return [];
+    const worked = byIssue.get(summary.id);
+    const issue = worked === undefined ? null : store.getIssue(summary.id);
+    if (worked === undefined || issue === null || issue.remoteGoneAt !== null) return [];
+    const mergedAt = tasksMergedAt(store, worked);
+    if (mergedAt === null) return [];
+    const history = store.history(issue.id);
     const { state } = outcomeState(issue.body);
-    if (state === "settled" || !issueWorkDone(store, issue.id)) return [];
-    return [entry(issue.id, issue.title, state === "unmet" ? "outcomes_unmet" : "outcomes_missing", store.history(issue.id).at(-1)?.id ?? issue.id)];
+    // Someone who reopens a merged issue means it to stay open.
+    if (state === "settled" && reopenedAfter(history, mergedAt)) return [];
+    const cause = state === "settled" ? "close_missed" : state === "unmet" ? "outcomes_unmet" : "outcomes_missing";
+    return [entry(issue.id, issue.title, cause, history.at(-1)?.id ?? issue.id)];
   });
+}
+
+/** Whether the newest change of state in `history` took the record from closed to open, after the event `since`. */
+function reopenedAfter(history: StoredEvent[], since: string): boolean {
+  let state: string | undefined;
+  let reopenedAt: string | undefined;
+  for (const event of history) {
+    const next = event.data.state;
+    if (typeof next !== "string" || next === state) continue;
+    reopenedAt = state === "closed" && next === "open" ? event.id : undefined;
+    state = next;
+  }
+  return reopenedAt !== undefined && reopenedAt > since;
 }
