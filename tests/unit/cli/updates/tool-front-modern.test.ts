@@ -1,5 +1,6 @@
 // A session whose host speaks MCP 2026-07-28 moves to the installed build at its next tool call
-// (docs/flows/1_INSTALL.md, "Hot update"). The engines are tmb's own tool server.
+// (docs/flows/1_INSTALL.md, "Hot update"). The engines are tmb's own tool server where a test needs
+// what it does, and quick stand-ins where only the front is judged.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -122,6 +123,10 @@ function session(installedEngine = [process.execPath, ENGINE, "", INSTALLED], ow
   return { seen, send, ask, listen, call, plainCall, initialize, refusedDiscover, end, failures, versions, entry, install: (version = INSTALLED) => (installed = version) };
 }
 
+const standIn = (version: string) => [process.execPath, STALL_ENGINE, version, "2026-07-28"];
+/** A session whose builds are both stand-ins, or whose installed one is `installedEngine`. */
+const standInSession = (installedEngine = standIn(INSTALLED)) => session(installedEngine, standIn(OWN));
+
 const methods = (seen: Message[], method: string) => seen.filter((message) => message.method === method);
 const text = (answer: Message) => answer.result!.content!.map((part) => part.text).join("\n");
 
@@ -198,12 +203,12 @@ describe("a session the front cannot move", () => {
     ["offers another protocol version", [STALL_ENGINE, INSTALLED, "2030-01-01"], "server/discover does not offer protocol version 2026-07-28"],
   ] as const) {
     test(`an installed engine that ${what} leaves the session, with the reason and how to reconnect`, async () => {
-      const { ask, call, end, install, failures } = session([process.execPath, ...engine]);
+      const { ask, call, end, install, failures } = standInSession([process.execPath, ...engine]);
       await ask(0, "server/discover");
       install();
       const kept = await call(2, "after the failed move");
       expect(kept.result!.isError).toBeFalsy();
-      expect((kept.result!._meta![SERVER_INFO_META_KEY] as { version: string }).version).toBe(OWN);
+      expect(kept.result!.content![0]!.text).toBe(OWN);
       expect(text(kept)).toContain(`this session stays on ${OWN}`);
       expect(failures).toHaveLength(1);
       expect(failures[0]).toContain(why);
@@ -215,7 +220,7 @@ describe("a session the front cannot move", () => {
   const NO_INITIALIZE = "the host sent no initialize, which a move needs for a call that names no protocol version; to move it, restart it";
 
   test("a call that names no protocol version, with no initialize, keeps its engine, with the reason and, on a refusal, how to reconnect", async () => {
-    const { plainCall, end, install, entry, versions } = session();
+    const { plainCall, end, install, entry, versions } = standInSession();
     install();
     const first = await plainCall(2, "no opening");
     expect(first.result!.isError).toBeFalsy();
@@ -229,7 +234,7 @@ describe("a session the front cannot move", () => {
   });
 
   test("a call without a protocol version after server/discover says why it cannot move", async () => {
-    const { ask, plainCall, end, install, entry } = session();
+    const { ask, plainCall, end, install, entry } = standInSession();
     await ask(0, "server/discover");
     install();
     await plainCall(2, "legacy call");
@@ -238,7 +243,7 @@ describe("a session the front cannot move", () => {
   });
 
   test("a call sent before initialize is answered records no reason", async () => {
-    const { initialize, plainCall, end, install, failures } = session();
+    const { initialize, plainCall, end, install, failures } = standInSession();
     install();
     const opened = initialize(0);
     const called = plainCall(2, "pipelined");
@@ -249,7 +254,7 @@ describe("a session the front cannot move", () => {
   });
 
   test("an installed build that does not say its version is why the session waits", async () => {
-    const { ask, call, end, install, entry } = session();
+    const { ask, call, end, install, entry } = standInSession();
     await ask(0, "server/discover");
     install(null as unknown as string);
     await call(2, "no version");
@@ -270,7 +275,7 @@ describe("after a failed move", () => {
     ["initialize", (host: ReturnType<typeof session>, id: number) => host.initialize(id)],
   ] as const) {
     test(`a second ${protocol} leaves the reason in the session's entry`, async () => {
-      const host = session(BROKEN);
+      const host = standInSession(BROKEN);
       await open(host, 0);
       host.install();
       await host.call(2, "the move fails");
@@ -284,7 +289,7 @@ describe("after a failed move", () => {
   }
 
   test("a refused call says how to reconnect, an accepted one does not", async () => {
-    const { ask, call, end, install } = session(BROKEN);
+    const { ask, call, end, install } = standInSession(BROKEN);
     await ask(0, "server/discover");
     install();
     await call(2, "the move fails");
@@ -296,7 +301,7 @@ describe("after a failed move", () => {
   });
 
   test("a refused call in a session that can move says nothing of reconnecting", async () => {
-    const { ask, call, end, failures } = session();
+    const { ask, call, end, failures } = standInSession();
     await ask(0, "server/discover");
     const refused = await call(2, "");
     expect(refused.result!.isError).toBe(true);

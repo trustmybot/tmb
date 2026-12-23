@@ -119,15 +119,15 @@ describe("the project", () => {
 
   test("a running session still on an older build is shown, with no task named as holding it", () => {
     mkdirSync(path.join(stateDir, "sessions"));
-    writeFileSync(path.join(stateDir, "sessions", "77.json"), JSON.stringify({ pid: 77, project, startedAt: "x", build: "1.1.0" }));
+    writeFileSync(path.join(stateDir, "sessions", "77.json"), JSON.stringify({ pid: 77, project, startedAt: "x", build: "1.1.0", front: "1.1.0" }));
     const findings = of(runChecks(env({ isRunning: (pid) => pid === 77 })), "program tie");
     expect(findings.some((finding) => finding.summary === "a running session (process 77) is still on tmb 1.1.0: it moves to this build at its next tool call")).toBe(true);
   });
 
   test("a running session that records why it waits shows that reason", () => {
     mkdirSync(path.join(stateDir, "sessions"));
-    const waitReason = "a call of its own is still running";
-    writeFileSync(path.join(stateDir, "sessions", "77.json"), JSON.stringify({ pid: 77, project, startedAt: "x", build: "1.1.0", waitReason }));
+    const waitReason = "the installed build did not say its version";
+    writeFileSync(path.join(stateDir, "sessions", "77.json"), JSON.stringify({ pid: 77, project, startedAt: "x", build: "1.1.0", front: "1.1.0", waitReason }));
     const findings = of(runChecks(env({ isRunning: (pid) => pid === 77 })), "program tie");
     expect(findings.some((finding) => finding.summary === `a running session (process 77) is still on tmb 1.1.0: ${waitReason}; it then moves to this build at its next tool call`)).toBe(true);
   });
@@ -135,9 +135,35 @@ describe("the project", () => {
   test("a running session that could not move shows why, and promises no move", () => {
     mkdirSync(path.join(stateDir, "sessions"));
     const moveError = "the host opened the connection with neither initialize nor server/discover, which a move needs; to move it, restart it";
-    writeFileSync(path.join(stateDir, "sessions", "77.json"), JSON.stringify({ pid: 77, project, startedAt: "x", build: "1.1.0", moveError, waitReason: "a call of its own is still running" }));
+    writeFileSync(path.join(stateDir, "sessions", "77.json"), JSON.stringify({ pid: 77, project, startedAt: "x", build: "1.1.0", moveError, waitReason: "the installed build did not say its version" }));
     const findings = of(runChecks(env({ isRunning: (pid) => pid === 77 })), "program tie");
     expect(findings.map((finding) => finding.summary)).toContain(`a running session (process 77) is still on tmb 1.1.0: it could not move: ${moveError}`);
+  });
+
+  /** The program tie's findings with one running session of these versions beside this build, 1.2.0. */
+  const withSession = (entry: Record<string, unknown>) => {
+    mkdirSync(path.join(stateDir, "sessions"));
+    writeFileSync(path.join(stateDir, "sessions", "77.json"), JSON.stringify({ pid: 77, project, startedAt: "x", ...entry }));
+    return of(runChecks(env({ isRunning: (pid) => pid === 77 })), "program tie").map((finding) => finding.summary).filter((summary) => summary.includes("process 77"));
+  };
+
+  test("a session whose front stays although its engine moved shows why and how to reconnect", () => {
+    const frontError = "this system cannot replace a running process; to move it, restart it";
+    expect(withSession({ build: "1.2.0", front: "1.1.0", frontError })).toEqual([`a running session (process 77) runs this build, but its front stays on tmb 1.1.0: it could not move: ${frontError}`]);
+  });
+
+  test("a front that has not found a quiet moment yet is shown to move by itself", () => {
+    expect(withSession({ build: "1.2.0", front: "1.1.0", frontError: null })).toEqual(["a running session (process 77) runs this build, but its front stays on tmb 1.1.0: it moves once no call is running"]);
+  });
+
+  test("an entry that records no front names no version for it, and how to reconnect", () => {
+    expect(withSession({ build: "1.1.0" })).toEqual(["a running session (process 77) is still on tmb 1.1.0: it moves to this build at its next tool call; its front stays on an older build even then: to move it, reconnect the tool server in its host, or restart the session"]);
+    rmSync(path.join(stateDir, "sessions"), { recursive: true });
+    expect(withSession({ build: "1.2.0" })).toEqual(["a running session (process 77) runs this build, but its front stays on an older build: it cannot move by itself; to move it, reconnect the tool server in its host, or restart the session"]);
+  });
+
+  test("a session whose engine and front run this build is not named", () => {
+    expect(withSession({ build: "1.2.0", front: "1.2.0" })).toEqual([]);
   });
 
   test("the branching strategy not set names the planner and the config file", () => {

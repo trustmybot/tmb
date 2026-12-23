@@ -219,6 +219,7 @@ export class TruestService {
         const checkRun = store.listCheckRuns(task.id).at(-1)?.id ?? null;
         this.reopenAndRefuse(task, `${error.message}\n${back} Rebase it onto ${tip} in its worktree and make the checks pass there.`, { cause: "rebase_checks_failed", causeRef: checkRun });
       }
+      undo();
       throw error;
     }
     const before = patchId(worktree, task.baseCommit!, reviewed);
@@ -230,9 +231,18 @@ export class TruestService {
         throw new HandlerError("refused", `task ${task.id} changed while tmb rebased it (it is ${now.state} at ${now.commitSha}), so nothing was recorded. ${back ?? ""}`.trim());
       }
     };
+    // A rebase the record does not take is undone, so the call can run again from the reviewed commit.
+    const recordRebase = (work: () => void): void => {
+      try {
+        store.transaction(work);
+      } catch (error) {
+        undo();
+        throw error;
+      }
+    };
     if (before === null || after === null || before !== after) {
       // The reviewed change is not what would be pushed, so the review does not carry over.
-      store.transaction(() => {
+      recordRebase(() => {
         stillReviewed();
         store.updateTask(actor, task.id, { commitSha: rebased, baseCommit: tip });
       });
@@ -241,7 +251,7 @@ export class TruestService {
         `rebasing task ${task.id} onto ${what} at ${tip} changed its patch, so the review of ${reviewed} does not carry over. The task stays in review at ${rebased}: start the reviewer again with the ${taskReviewLine(task.id)} line in its prompt.`,
       );
     }
-    store.transaction(() => {
+    recordRebase(() => {
       stillReviewed();
       // The review and the waiver of the reviewed commit carry to the rebased one, each as a row naming the one it carries (trustmybot/tmb#408).
       const carry = { from: reviewed, to: rebased, onto: tip };
