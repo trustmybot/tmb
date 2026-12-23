@@ -5,14 +5,12 @@ import path from "node:path";
 import { PROJECT_DIR_NAME } from "../../platform/index.ts";
 import { repoChecks, repoDirOf, repoOfRow } from "../../workspace/index.ts";
 import type { Store, Task } from "../../record/index.ts";
-import { docOf, IN_PROGRESS, type SpawnNamer, type TaskDoc, TRUEST } from "./common.ts";
+import { docOf, IN_PROGRESS, type SpawnNamer, type TaskDoc } from "./common.ts";
 
 export type { TaskDoc };
 import { HandlerError } from "../errors.ts";
 import { type PushOutcome } from "./fold.ts";
 import { runGit } from "../../platform/index.ts";
-import { type TruestReview, truestReviewOf } from "./truest-coverage.ts";
-import type { ReviewRange } from "./review-inputs.ts";
 
 export const WORKTREES_DIR = "worktrees";
 const SHORT_ID_LENGTH = 8;
@@ -41,8 +39,6 @@ export type TaskBrief = {
   baseCommit: string | null;
   /** The commit the task folded into its feature branch at close; null while it is open. */
   commitSha: string | null;
-  /** The review mode fixed at close; null while it is open. */
-  reviewMode: string | null;
   /** How the feature branch's backup push went at close; null while it is open. */
   push: PushOutcome | null;
   spec: TaskSpec;
@@ -52,10 +48,6 @@ export type TaskBrief = {
   startLine: string;
   /** The `task_name` to spawn the worker with, on a host that names a start by it; absent on any other. */
   spawnName?: string;
-  /** A truest task's review: its reviews, waivers and whether its commit is covered; absent in agile mode. */
-  review?: TruestReview;
-  /** What a review of a truest task judges: from where it leaves the base to its commit; absent in agile mode or before it has a commit. */
-  reviewRange?: ReviewRange;
   /** Why the task was abandoned; null unless it is. */
   abandonReason: string | null;
   /** The abandoned task this one replaces; null when it replaces none. */
@@ -170,17 +162,9 @@ function pushOf(task: Task): PushOutcome | null {
   return task.pushResult === null ? null : ({ result: task.pushResult, detail: task.pushDetail ?? "" } as PushOutcome);
 }
 
-/**
- * The brief with the host's spawn names: the worker's while the task is in progress, and a truest
- * task's reviewer's. Unchanged when the host names no start by a `task_name`.
- */
+/** The brief with the worker's spawn name while the task is in progress; unchanged when the host names no start by a `task_name`. */
 export function withSpawnNames(brief: TaskBrief, spawnName: SpawnNamer | undefined): TaskBrief {
-  if (spawnName === undefined) return brief;
-  return {
-    ...brief,
-    ...(brief.state === IN_PROGRESS ? { spawnName: spawnName("task", brief.id) } : {}),
-    ...(brief.review === undefined ? {} : { review: { ...brief.review, spawnName: spawnName("review_task", brief.id) } }),
-  };
+  return spawnName === undefined || brief.state !== IN_PROGRESS ? brief : { ...brief, spawnName: spawnName("task", brief.id) };
 }
 
 export function briefOf(store: Store, task: Task, projectDir: string | null): TaskBrief {
@@ -198,25 +182,16 @@ export function briefOf(store: Store, task: Task, projectDir: string | null): Ta
     kind: task.kind,
     baseCommit: task.baseCommit,
     commitSha: task.commitSha,
-    reviewMode: task.reviewMode,
     push: pushOf(task),
     spec,
     checks: [...repoChecks(store, task.repo), ...spec.checks],
     startLine: taskStartLine(task.id),
-    ...(task.reviewMode === TRUEST ? { review: truestReviewOf(store, task), ...truestRangeOf(task) } : {}),
     abandonReason: task.abandonReason,
     replaces: task.replaces,
     replacedBy: store.listTasks().filter((other) => other.replaces === task.id).map((other) => other.id),
     ...docOf(store, task),
     ...commitsSinceBaseOf(task),
   };
-}
-
-/** A truest task's review range once it has a commit: its own change, from the base it was cut from or rebased onto, in one first round. */
-function truestRangeOf(task: Task): { reviewRange?: ReviewRange } {
-  if (task.state === IN_PROGRESS || task.commitSha === null || task.baseCommit === null) return {};
-  const why = "A task on a branch of its own is reviewed as one change, from where it leaves the base branch to its commit.";
-  return { reviewRange: { from: task.baseCommit, to: task.commitSha, round: "first", why } };
 }
 
 /**

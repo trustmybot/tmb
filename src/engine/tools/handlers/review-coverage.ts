@@ -1,8 +1,8 @@
 // Which commits the record lets through: a pass or a waiver on a feature branch's exact commit,
-// and each truest task commit one covers. The push gate reads the same coverage.
+// and each commit an old task's own review or waiver covers. The push gate reads the same coverage.
 import type { Review, Store } from "../../record/index.ts";
 import type { Waiver } from "./review-inputs.ts";
-import { truestCoveredCommits } from "./truest-coverage.ts";
+import { oldTaskCoveredCommits } from "./old-tasks.ts";
 
 /** Every waiver of a feature branch's review, oldest first, with the feature branch id it names. */
 export function allWaivers(store: Store): (Waiver & { featureId: string })[] {
@@ -42,10 +42,10 @@ export function coveredThisRound(store: Store, featureId: string): boolean {
   return covers.some((cover) => store.history(cover.id)[0]!.id > reopened);
 }
 
-/** Every commit the record lets through the push gate: each feature branch commit a pass or a waiver covers, and each truest task commit one covers. */
+/** Every commit the record lets through the push gate: each feature branch commit a pass or a waiver covers, and each commit an old task's own review or waiver covers. */
 export function coveredCommits(store: Store): string[] {
   const waivers = allWaivers(store);
-  const commits = new Set([...waivers.map((waiver) => waiver.commit), ...truestCoveredCommits(store)]);
+  const commits = new Set([...waivers.map((waiver) => waiver.commit), ...oldTaskCoveredCommits(store)]);
   const byFeature = new Map<string, Review[]>();
   for (const review of store.listReviews()) {
     if (review.featureId === null || review.commitSha === null) continue;

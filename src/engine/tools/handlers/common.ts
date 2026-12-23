@@ -48,7 +48,7 @@ export type OperationContext = {
 };
 
 /** What a host that names a subagent's start by a plain `task_name` starts: a worker on a task, a reviewer on a task or on a feature branch. */
-export type SpawnNameKind = "task" | "review_task" | "feature";
+export type SpawnNameKind = "task" | "feature";
 
 /** The host's `task_name` for a start of `kind` on the record `id`. */
 export type SpawnNamer = (kind: SpawnNameKind, id: string) => string;

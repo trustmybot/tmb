@@ -11,7 +11,7 @@ import { runningName } from "../platform/index.ts";
 export type HumanOnlyStep = {
   /** The permission in the permission table. */
   permission: Permission;
-  /** The command, as `tmb task waive`; a message names the running program in its place. */
+  /** The command, as `tmb feature waive`; a message names the running program in its place. */
   command: string;
   /** What it does, in a few words: "waive a task's review". */
   what: string;
@@ -26,12 +26,11 @@ function step(permission: Permission, command: string): HumanOnlyStep {
 
 /**
  * The Human-only step `args` asks for, or null. `args` is what follows the program's name, as
- * `["task", "waive", "T-3", "--reason", "x"]`. `tmb update` is not one.
+ * `["feature", "waive", "feat/x", "--reason", "x"]`. `tmb update` is not one.
  */
 export function humanOnlyStep(args: readonly string[]): HumanOnlyStep | null {
   const [command, action] = args;
   if (command === "feature" && action === "waive") return step("feature.waive", "tmb feature waive");
-  if (command === "task" && action === "waive") return step("task.waive", "tmb task waive");
   if (command === "role" && (action === "grant" || action === "revoke")) return step("permissions.manage", `tmb role ${action}`);
   if (command === "skill" && (action === "install" || action === "remove")) return step(`extension.${action}`, `tmb skill ${action}`);
   if (command === "remove") return step("project.remove", "tmb remove");
@@ -41,7 +40,7 @@ export function humanOnlyStep(args: readonly string[]): HumanOnlyStep | null {
   return null;
 }
 
-/** The step's command as a message names it: under the running program's name, as `tmb-dev task waive`. */
+/** The step's command as a message names it: under the running program's name, as `tmb-dev feature waive`. */
 function spoken(step: HumanOnlyStep): string {
   return step.command.replace(/^tmb /, `${runningName()} `);
 }

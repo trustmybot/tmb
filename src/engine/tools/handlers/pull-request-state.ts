@@ -5,18 +5,18 @@
 // so a feature in pr_open counts as merged once the fetched copy of the base branch holds its
 // tip (deliveryBases: on a fork, the upstream's); a pull request closed without a merge cannot be seen then, and the feature stays pr_open. The
 // change is kept in the record like any other change of state. tmb never deletes the local branch of
-// a merged feature. In a repo with no remote there is no pull request: a ready feature or truest task
+// a merged feature. In a repo with no remote there is no pull request: a ready feature or old task
 // moves on once the local base branch holds its tip (trustmybot/tmb#183), or the work of it, after a
-// squash or a rebase merge by hand (trustmybot/tmb#214). A truest task stays in review while its pull
+// squash or a rebase merge by hand (trustmybot/tmb#214). An old task stays in review while its pull
 // request is open and is done when it merges: the syncer folds the merge, or, with issue sync off,
-// the fetched base branch holds the task's commit. A reviewed feature branch or truest task with no pull
+// the fetched base branch holds the task's commit. A reviewed feature branch or old task with no pull
 // request in the record still moves once the base branch holds its work. A task closed by a merge no pass or waiver
 // covered takes cause `merged_unreviewed`, the bypass (trustmybot/tmb#438); after each move that
 // can finish an issue's work, the issue closes itself once it is done (issue-close.ts).
 import path from "node:path";
 import { fetchedRefs, runGit } from "../../platform/index.ts";
 import { endTaskRuns, FINISHED } from "../../team/index.ts";
-import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, MERGED, TRUEST } from "./common.ts";
+import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, MERGED } from "./common.ts";
 import { baseRemotes, featureDir, fetchedBase } from "./feature-branches.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { moveIssues } from "./issue-status.ts";
@@ -25,7 +25,7 @@ import { branchRef, isAncestor } from "./fold.ts";
 import { trySendPendingMarks } from "./marks.ts";
 import { PR_OPEN } from "./review-inputs.ts";
 import { allWaivers, coverageAt } from "./review-coverage.ts";
-import { coveringRecordOf } from "./truest-coverage.ts";
+import { ownsBranch, taskCoveringRecord } from "./old-tasks.ts";
 import { issueRemoteOf, issueSyncOn, readSettings, repoOfRow } from "../../workspace/index.ts";
 import { type Actor, type Feature, sessionOfActor, type StoredEvent, type Store, type Task } from "../../record/index.ts";
 import { removeEndedReviewWorktrees } from "./review-brief.ts";
@@ -152,12 +152,12 @@ function featureCoveredCommits(store: Store, feature: Feature): string[] {
 }
 
 /**
- * Whether a pass or a waiver covers `task`'s commit: a truest task's own review or waiver, or, for
+ * Whether a pass or a waiver covers `task`'s commit: an old task's own review or waiver, or, for
  * a task folded into `feature`, one on a commit of the feature branch that holds it.
  */
 function commitCovered(store: Store, task: Task, feature: Feature | null, dir: string | null): boolean {
   if (task.commitSha === null) return false;
-  if (task.reviewMode === TRUEST) return coveringRecordOf(store, task) !== null;
+  if (ownsBranch(task)) return taskCoveringRecord(store, task) !== null;
   if (feature === null) return false;
   return featureCoveredCommits(store, feature).some((commit) => commit === task.commitSha || (dir !== null && isAncestor(dir, task.commitSha!, commit)));
 }
@@ -184,9 +184,9 @@ export function issuesOfFeature(store: Store, featureId: string): string[] {
   return store.listTasks().filter((task) => task.featureId === featureId).map((task) => task.issueId);
 }
 
-/** Whether `task` is a truest task in review whose current pull request is the one at `url`. */
+/** Whether `task` is an old task in review whose current pull request is the one at `url`. */
 function waitsOnPullRequest(task: Task, url: string | null): boolean {
-  return task.reviewMode === TRUEST && task.state === IN_REVIEW && task.prUrl !== null && (url === null || task.prUrl === url);
+  return ownsBranch(task) && task.state === IN_REVIEW && task.prUrl !== null && (url === null || task.prUrl === url);
 }
 
 /** The folder of the repo a task's worktree was cut from; null when git cannot tell, as when the worktree is gone. */
@@ -229,7 +229,7 @@ function removeMergedWorktree(store: Store, actor: Actor, task: Task): void {
 }
 
 /**
- * Closes the truest task `taskId` as `actor` when the pull request at `url` merged, while the task
+ * Closes the old task `taskId` as `actor` when the pull request at `url` merged, while the task
  * is in review and that pull request is its current one; the move has cause `merged` and rests on
  * the pull request's row. A pull request closed without a merge, or still open, leaves the task in
  * review. Returns whether it closed the task. Used by tmb's syncer, beside settleFeatureByPullRequest.
@@ -336,7 +336,7 @@ function deliveryBases(store: Store, dir: string, repo: string | null, baseBranc
 
 /**
  * Reviewed work with no pull request in the record: an open feature
- * branch whose tasks are all over, or a truest task in review with no pull request, moves once the
+ * branch whose tasks are all over, or an old task in review with no pull request, moves once the
  * base branch of its pull request's target (deliveryBases) holds it. Work no pass or waiver covers
  * stays. No pull request moved its issues to in_review, so this does before closing them. One
  * that cannot be read or written stays for the next read and does not stop the others.
@@ -364,7 +364,7 @@ function mergedElsewhere(store: Store, actor: Actor, projectDir: string): string
     }
   }
   for (const task of tasks) {
-    if (task.reviewMode !== TRUEST || task.state !== IN_REVIEW || task.prUrl !== null) continue;
+    if (!ownsBranch(task) || task.state !== IN_REVIEW || task.prUrl !== null) continue;
     try {
       if (!commitCovered(store, task, null, null)) continue;
       const repo = repoOfRow(store, projectDir, task);
@@ -424,8 +424,8 @@ function refHolds(dir: string, base: string, commit: string | null, from: string
 
 /**
  * In a repo with no remote (trustmybot/tmb#183) the Human merges a ready feature branch, or a ready
- * truest task, locally. Once the local base branch holds its work, a feature moves to merged and a
- * task to closed. A ready feature branch whose tip no pass or waiver covers is open again. With issue sync off, an in-review truest task with a pull request is done once
+ * old task, locally. Once the local base branch holds its work, a feature moves to merged and a
+ * task to closed. A ready feature branch whose tip no pass or waiver covers is open again. With issue sync off, an in-review old task with a pull request is done once
  * the fetched base branch holds its commit (trustmybot/tmb#458). Never throws; returns one line per
  * one it moved, and a note when git is too old to see a squash or a rebase merge while something is
  * still ready.
@@ -463,7 +463,7 @@ export function refreshLocalMerges(store: Store, actor: Actor, projectDir: strin
       void closeIssuesIfDone(store, lifecycleActor(actor), [task.issueId]);
       moved.push(`task ${task.id}: the base branch ${repo.baseBranch} holds the work of its commit ${task.commitSha}, so the task is ${DONE}`);
     }
-    // With issue sync off nothing reads GitHub, so a truest task's pull request counts as merged once the fetched base branch holds its commit.
+    // With issue sync off nothing reads GitHub, so an old task's pull request counts as merged once the fetched base branch holds its commit.
     if (!issueSyncOn(readSettings(store))) {
       for (const task of store.listTasks(IN_REVIEW)) {
         if (!waitsOnPullRequest(task, null)) continue;
@@ -522,7 +522,7 @@ function partialMergeLine(feature: Feature, data: Record<string, unknown>): stri
 /**
  * The pull request ends the record holds in `window`, read from the record and never from GitHub:
  * each feature that moved to merged or closed, each feature a merge at an older commit than its tip
- * kept open, with the commits not delivered, and each truest task that closed with cause `merged`
+ * kept open, with the commits not delivered, and each old task that closed with cause `merged`
  * or `merged_unreviewed`, as the syncer or a local merge recorded them. One line each, features first.
  */
 export function recordedPullRequestEnds(store: Store, window: PullRequestEndWindow): string[] {
@@ -544,7 +544,7 @@ export function recordedPullRequestEnds(store: Store, window: PullRequestEndWind
   }
   for (const task of store.listTasks(DONE)) {
     const event = movedTo(store, task.id, DONE);
-    if (task.reviewMode !== TRUEST) continue;
+    if (!ownsBranch(task)) continue;
     if (event === null || (event.data.cause !== "merged" && event.data.cause !== "merged_unreviewed") || !inWindow(event, window)) continue;
     lines.push(`task ${task.id} ${quotedLine(task.title)}: ${task.prUrl === null ? "its work" : `its pull request ${task.prUrl}`} merged, so the task is ${DONE}`);
   }
@@ -552,7 +552,7 @@ export function recordedPullRequestEnds(store: Store, window: PullRequestEndWind
 }
 
 /**
- * Each truest task in review whose current pull request the record holds as closed without a
+ * Each old task in review whose current pull request the record holds as closed without a
  * merge, with its URL and how to take it up: a new pull request while a pass or a waiver covers its
  * commit, else a reopen to rework it or an abandon. One line each; empty when there is none.
  */

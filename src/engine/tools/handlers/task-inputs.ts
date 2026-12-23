@@ -20,25 +20,15 @@ export type TaskSummary = {
   kind: string | null;
   branch: string | null;
   worktree: string | null;
-  /** The commit the task closed at, or a truest task waits for review at; null while it is open. */
+  /** The commit the task closed at; null while it is open. */
   commitSha: string | null;
   files: string[];
-  /** The pull request a truest task opened; null until then. */
+  /** The pull request an old task with a branch of its own opened; null for any other. */
   prUrl: string | null;
   /** Why the task was abandoned; null unless it is. */
   abandonReason: string | null;
   /** The abandoned task this one replaces; null when it replaces none. */
   replaces: string | null;
-  /**
-   * A truest task in review only: the files its commit changed since its base commit, repo-relative
-   * and sorted; empty when git could not tell.
-   */
-  changedFiles?: string[];
-  /**
-   * A truest task in review only: its review group, numbered from 1 by each group's oldest task.
-   * Tasks in review in one repo that share a changed file, directly or through another, share a group.
-   */
-  reviewGroup?: number;
 };
 
 // --- task_start ---------------------------------------------------------------------------
@@ -64,7 +54,7 @@ export const taskStartSchema: InputSchema = {
     },
     repo: {
       type: "string",
-      description: "In a workspace; agile takes the feature branch's.",
+      description: "In a workspace; the feature branch's.",
       pattern: NOT_BLANK,
     },
     intent: { type: "string", description: "What and why, in full.", pattern: NOT_BLANK },
@@ -141,7 +131,7 @@ export type TaskListState = (typeof TASK_LIST_STATES)[number];
 export const taskListSchema: InputSchema = {
   type: "object",
   properties: {
-    state: { type: "string", description: "Default in_progress; in_review: truest, awaiting review or pull request; approved: local merge.", enum: TASK_LIST_STATES },
+    state: { type: "string", description: "Default in_progress; in_review and approved: old tasks only.", enum: TASK_LIST_STATES },
     repo: { type: "string", description: "Only tasks cut in this repo, by its workspace name; left out, every repo's.", pattern: NOT_BLANK },
   },
   required: [],

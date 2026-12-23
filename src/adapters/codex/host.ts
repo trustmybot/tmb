@@ -109,11 +109,11 @@ export const SPAWN_AGENT_TOOLS: readonly string[] = ["collaborationspawn_agent",
 export const SPAWN_FIELDS = { role: "agent_type", prompt: "message", model: "model", name: "task_name" } as const;
 
 const RECORD_ID_PART = "[0-7][0-9a-hjkmnp-tv-z]{25}";
-const SPAWN_NAME = new RegExp(`^(task|review_task|feature)_(${RECORD_ID_PART})$`, "iu");
-const START_LINE_KEYS = { task: "task_id", review_task: "review_task", feature: "feature" } as const;
+const SPAWN_NAME = new RegExp(`^(task|feature)_(${RECORD_ID_PART})$`, "iu");
+const START_LINE_KEYS = { task: "task_id", feature: "feature" } as const;
 
 /**
- * The `task_name` a spawn carries for a start on the record `id`: `task_<id>` for a worker, `review_task_<id>`
+ * The `task_name` a spawn carries for a start on the record `id`: `task_<id>` for a worker,
  * or `feature_<id>` for a reviewer, the id in lowercase. The inverse of startLineOfSpawnName.
  */
 export function spawnNameOf(kind: SpawnNameKind, id: string): string {
@@ -122,7 +122,7 @@ export function spawnNameOf(kind: SpawnNameKind, id: string): string {
 
 /**
  * The engine's start line a spawn's `task_name` stands for: `task_<id>` a worker's `task_id=<ID>`,
- * `review_task_<id>` a reviewer's `review_task=<ID>`, `feature_<id>` a reviewer's `feature=<ID>`, a
+ * `feature_<id>` a reviewer's `feature=<ID>`, a
  * feature branch named by its record id since a name's `/` cannot be in task_name. Null for any other name.
  */
 export function startLineOfSpawnName(taskName: string): string | null {
@@ -134,9 +134,9 @@ export function startLineOfSpawnName(taskName: string): string | null {
 
 /** How a spawn names its task for tmb, shared by the planner's note and a denied start's reason. */
 const SPAWN_TASK_NAME =
-  "set `task_name` to `task_<task id in lowercase>` for a worker, and `review_task_<task id in lowercase>` or `feature_<feature id in lowercase>` for a reviewer, " +
+  "set `task_name` to `task_<task id in lowercase>` for a worker, and `feature_<feature id in lowercase>` for a reviewer, " +
   "because Codex encrypts the `message` before tmb's hook sees it, so tmb reads the task from `task_name`; " +
-  "the brief from task_start and feature_brief, and the review line of a task_close answer, carry the exact name as `spawnName`";
+  "the brief from task_start and feature_brief carry the exact name as `spawnName`";
 
 /** The agent Codex starts when a spawn names no `agent_type` (codex-rs/core/src/agent/role.rs, `DEFAULT_ROLE_NAME`, tag rust-v0.179.0). */
 export const DEFAULT_SUBAGENT = "default";

@@ -29,8 +29,6 @@ import * as task from "./tasks.ts";
 import * as taskInputs from "./task-inputs.ts";
 import * as trail from "./trail.ts";
 import * as dryRun from "./dry-run.ts";
-import * as truest from "./truest.ts";
-import * as truestSchemas from "./truest-schemas.ts";
 import * as branchingStrategyScan from "./branching-strategy-scan.ts";
 import * as rulesScan from "./rules-scan.ts";
 import * as paperReview from "./paper-review.ts";
@@ -231,35 +229,16 @@ const DEFINITIONS = {
     description:
       "A task's spec, worktree, branch, project folder and close checks. Use it when you start a task: a worker reads it before anything else and works only in that folder.",
     inputSchema: taskInputs.taskBriefSchema,
-    run: task.taskBriefOnGraph,
+    run: task.taskBrief,
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   task_close: {
     title: "Close a task",
     permission: "task.close",
     description:
-      "Close a committed task: tmb runs the checks on the commit, refusing on failure; a pass fast-forward merges it into the feature branch (rebased and rechecked if moved), drops the worktree, pushes, or puts it in review if a branch per task. With failed, fails a task in progress instead. Use it when the work is committed; workers close their own, the planner docs tasks.",
+      "Close a committed task: tmb runs the checks on the commit, refusing on failure; a pass fast-forward merges it into the feature branch (rebased and rechecked if moved), drops the worktree and pushes. With failed, fails a task in progress instead. Use it when the work is committed; workers close their own, the planner docs tasks.",
     inputSchema: taskInputs.taskCloseSchema,
     run: task.taskCloseOrFail,
-    annotations: { readOnlyHint: false, openWorldHint: true },
-  },
-  task_review: {
-    title: "Review a task",
-    permission: "review.record",
-    description:
-      "Record your verdict on a truest task at the commit its brief shows: pass when no finding blocks, fail with each blocking finding, which reopens the task. It counts only for that commit. Use it when you finish reviewing a task; for the reviewer.",
-    inputSchema: truestSchemas.taskReviewSchema,
-    run: truest.taskReview,
-    annotations: { readOnlyHint: false, openWorldHint: true },
-  },
-  task_waive: {
-    title: "Waive a task's review",
-    permission: "task.waive",
-    get description() {
-      return `Waive a truest task's review at its commit, with the reason, so its pull request may open unreviewed. Use it when the Human decides to skip review. Only the Human waives (\`${runningName()} task waive\`); agents are refused.`;
-    },
-    inputSchema: truestSchemas.taskWaiveSchema,
-    run: truest.taskWaive,
     annotations: { readOnlyHint: false, openWorldHint: true },
   },
   task_abandon: {

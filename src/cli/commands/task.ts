@@ -1,22 +1,20 @@
-// `tmb task`: list and brief tasks, and waive a review. The planner and the worker start, close,
-// abandon and open them, with their tools.
-import { markLine, type TaskBrief, type TaskCloseResult, type TaskDropResult, type TaskStartResult, type TaskSummary, type TaskWaiveResult } from "../../engine/index.ts";
+// `tmb task`: list and brief tasks. The planner and the worker start, close and abandon them,
+// with their tools.
+import { type TaskBrief, type TaskSummary } from "../../engine/index.ts";
 import { listed, only, parseWithJson, UsageError } from "../program/index.ts";
-import { JSON_NOTE, RecordCommand, type RecordRequest, reviewLines, who } from "./record.ts";
+import { JSON_NOTE, RecordCommand, type RecordRequest } from "./record.ts";
 
 export class TaskCommand extends RecordCommand {
   readonly name = "task";
-  readonly summary = "List tasks and waive a review";
+  readonly summary = "List and show tasks";
   readonly listing = listed("Work");
-  override readonly actions = ["list", "brief", "waive"] as const;
+  override readonly actions = ["list", "brief"] as const;
 
   usage(): string {
     return `  tmb task list [--state in_progress|in_review|approved|failed|done|abandoned|all] [--repo <name>]
                             List the tasks in progress, or those in review, approved,
                             failed, done, abandoned or all; --repo keeps those cut in one repo
   tmb task brief <id>       Show a task's spec, worktree, branch and checks
-  tmb task waive <id> --reason <text>
-                            Waive the review of a truest task at its commit (the Human only, on a terminal)
 ${JSON_NOTE}`;
   }
 
@@ -33,42 +31,12 @@ ${JSON_NOTE}`;
         const format = (brief: TaskBrief) => briefLines(brief).join("\n");
         return { operation: "task_brief", input: { id: only(positionals, "task id") }, json: values.json === true, format };
       }
-      case "waive": {
-        const { values, positionals } = parseWithJson(rest, { reason: { type: "string" } });
-        if (values.reason === undefined) throw new UsageError("task waive needs --reason <text>: why the review is waived");
-        const format = (waiver: TaskWaiveResult) =>
-          [`Waived the review of task ${waiver.task} at ${waiver.commit}.`, `Next: ${waiver.next}.`, ...(waiver.localMerge === null ? [] : [`Merge in ${waiver.localMerge.dir} with: ${waiver.localMerge.command}`]), markLine(waiver.mark)].filter((line) => line !== null).join("\n");
-        return { operation: "task_waive", input: { id: only(positionals, "task id"), reason: values.reason }, json: values.json === true, format };
-      }
       default:
         throw this.actionError(action);
     }
   }
 }
 
-
-
-
-/** A truest task's review: what to review, each verdict and waiver, and whether its pull request may open. */
-function truestReviewLines(brief: TaskBrief): string[] {
-  const review = brief.review!;
-  const cover =
-    review.to === null
-      ? "not in review: its work is not closed yet"
-      : review.coveredBy === null
-        ? "not yet: the reviewer has not passed this commit and no waiver holds it"
-        : `yes, by a ${review.coveredBy}`;
-  return [
-    ...(review.to === null ? [] : [`Review the diff: ${review.from ?? "?"}..${review.to}`]),
-    "Reviews:",
-    ...reviewLines(review.reviews),
-    ...review.waivers.map((waiver) => `Waived at ${waiver.commit.slice(0, 12)} by ${who(waiver.by)}: ${waiver.reason}`),
-    ...review.carries.map((carry) => `Review carried from ${carry.from.slice(0, 12)} to ${carry.to.slice(0, 12)} by a rebase that kept the patch`),
-    `Covered for its pull request: ${cover}`,
-    ...(review.prUrl ? [`Pull request: ${review.prUrl}`] : []),
-    `A reviewer's start prompt carries: ${review.reviewLine}`,
-  ];
-}
 
 function briefLines(brief: TaskBrief): string[] {
   const list = (items: string[]) => (items.length === 0 ? ["  (none)"] : items.map((item) => `  - ${item}`));
@@ -80,9 +48,7 @@ function briefLines(brief: TaskBrief): string[] {
     `Branch: ${brief.branch ?? "(none)"}`,
     `Worktree: ${brief.worktree ?? "(none)"}`,
     ...(brief.commitSha ? [`Done at commit: ${brief.commitSha}`] : []),
-    ...(brief.reviewMode ? [`Review mode: ${brief.reviewMode}`] : []),
     ...(brief.push ? [`Push: ${brief.push.result}, ${brief.push.detail}`] : []),
-    ...(brief.review ? truestReviewLines(brief) : []),
     ...(brief.abandonReason === null ? [] : [`Abandoned: ${brief.abandonReason}`]),
     ...(brief.replaces === null ? [] : [`Replaces task: ${brief.replaces}`]),
     ...(brief.replacedBy.length === 0 ? [] : [`Replaced by: ${brief.replacedBy.join(", ")}`]),

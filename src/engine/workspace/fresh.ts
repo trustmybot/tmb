@@ -159,7 +159,7 @@ async function bringForward(
   return { from: held?.commit_sha ?? "none", readerChanged: held !== null && held.extractor !== EXTRACTOR_VERSION, toolChanged, stats, newer: null };
 }
 
-/** A task's work is laid on the graph while it is in progress, or in review in truest mode, where the reviewer reads it. */
+/** A task's work is laid on the graph while it is unfinished: in progress, or an old task in review. */
 const LAYERED_STATES = new Set(["in_progress", "in_review"]);
 
 /** A feature branch keeps its layer until it is merged or closed. */

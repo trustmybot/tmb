@@ -11,4 +11,4 @@ export const TASK_NAMING_TOOL_NAMES = ["task_brief", TASK_CLOSE_TOOL_NAME] as co
  * The tools, beside the ones a worker names its task with, that need their caller's run open: a
  * resumed subagent's call of one reopens the run its earlier stop ended (trustmybot/tmb#736).
  */
-export const RUN_TOOL_NAMES = ["feature_brief", "feature_review", "task_review"] as const;
+export const RUN_TOOL_NAMES = ["feature_brief", "feature_review"] as const;

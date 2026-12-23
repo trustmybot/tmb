@@ -46,7 +46,7 @@ export type TaskCloseResult = {
   cleanupProblems: string[];
   /** What the cleanup dropped with the task's worktree: files git ignores, one line. */
   cleanedUp: string[];
-  /** In truest mode, what comes next: the task waits in review at its commit. */
+  /** What comes next, when the close moved an old task onto a feature branch of its own. */
   next?: string;
   /** Files the task's commit touched outside its declared files, from git; the spec stays as the planner wrote it. */
   outsideSpec: string[];

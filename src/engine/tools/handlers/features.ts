@@ -7,9 +7,9 @@ import { refreshLocalMerges, refreshPullRequestStates, sendArrivedMarks } from "
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { moveIssues } from "./issue-status.ts";
 import { resolveRepo } from "../../workspace/index.ts";
-import { issueRemoteOf, presetOf, readSettings, reviewModeOf } from "../../workspace/index.ts";
+import { issueRemoteOf, readSettings } from "../../workspace/index.ts";
 import { type Actor, type Feature, type Store } from "../../record/index.ts";
-import { ABANDONED, APPROVED, CLOSED_UNMERGED, FAILED, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, MERGED, type OperationContext, PR_OPEN, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
+import { ABANDONED, APPROVED, CLOSED_UNMERGED, FAILED, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, MERGED, type OperationContext, PR_OPEN, requireFirstCommit, TASK_BRANCH_PREFIX } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { branchRef, isAncestor, moveFeature } from "./fold.ts";
 import { validateInput } from "../input.ts";
@@ -65,12 +65,6 @@ export class FeatureService {
     const settings = readSettings(store);
     const baseBranch = repo.baseBranch;
     if (baseBranch === null) throw new HandlerError("refused", noBaseBranch(repo.name));
-    if (reviewModeOf(settings, repo.name) === TRUEST) {
-      throw new HandlerError(
-        "refused",
-        `${repo.name === null ? "the project follows" : `the repo ${repo.name} follows`} ${presetOf(settings, repo.name)?.id ?? "a branch per task"}, which has no feature branches: each task is cut from the base branch ${baseBranch}, reviewed on its own and opened as its own pull request. Start the task with task_start.`,
-      );
-    }
     const recorded = store.findFeature(name);
     if (recorded !== null) return this.reopen(recorded, repo.name, given);
     if (given !== undefined) this.requireKnownArea(repo.name, given);
