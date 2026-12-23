@@ -19,6 +19,9 @@ export const JSON_NOTE = "  Add --json for JSON output.";
 export type RecordContext = { readonly output: Output; cwd(): string };
 
 export abstract class RecordCommand extends ParsedCommand<RecordRequest> {
+  /** The exit code of a call the operation refuses. */
+  protected readonly refusedExit: number = 1;
+
   constructor(protected readonly context: RecordContext) {
     super();
   }
@@ -37,22 +40,34 @@ export abstract class RecordCommand extends ParsedCommand<RecordRequest> {
       return 1;
     }
     try {
-      const result = await runTool(request.operation, opened.store, HUMAN, request.input, { projectDir, remoteIssues: remoteIssueWriter(projectDir), readRemoteIssue: remoteIssueReader() });
-      output.out(request.json ? JSON.stringify(result, null, 2) : request.format(result as never));
+      const input = this.inputIn(opened.store, projectDir, cwd, request.input);
+      const result = await runTool(request.operation, opened.store, HUMAN, input, { projectDir, remoteIssues: remoteIssueWriter(projectDir), readRemoteIssue: remoteIssueReader() });
+      const code = this.report(opened.store, projectDir, request, result);
       this.afterRun(opened.store, projectDir, request, result);
-      return 0;
+      return code;
     } catch (error) {
       if (!(error instanceof HandlerError)) throw error;
       // The handlers name the tool's `repo` input; on the command line it is the --repo option.
       output.err(`tmb ${this.name}: ${error.message.replace(/ with repo$/, " with --repo")}`);
-      return 1;
+      return this.refusedExit;
     } finally {
       opened.store.close();
     }
   }
 
+  /** Prints the result, as JSON with --json; resolves to the exit code, 0 unless a command says otherwise. */
+  protected report(_store: Store, _projectDir: string, request: RecordRequest, result: unknown): number {
+    this.context.output.out(request.json ? JSON.stringify(result, null, 2) : request.format(result as never));
+    return 0;
+  }
+
   /** What a command does once its operation is recorded and its result printed; nothing unless a command adds to it. */
   protected afterRun(_store: Store, _projectDir: string, _request: RecordRequest, _result: unknown): void {}
+
+  /** The input as the operation gets it, once the record is open; as parsed unless a command adds to it. */
+  protected inputIn(_store: Store, _projectDir: string, _cwd: string, input: Record<string, unknown>): Record<string, unknown> {
+    return input;
+  }
 }
 
 /** Why the record cannot be used: none was made here, or it cannot be opened. */

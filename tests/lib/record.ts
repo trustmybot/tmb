@@ -21,6 +21,9 @@ import {
 } from "../../src/engine/index.ts";
 import { madeOnce } from "./made-once.ts";
 
+/** An agent's tool call, for a test that compares a command with its tool. */
+export { runTool } from "../../src/engine/index.ts";
+
 type SettingName = Parameters<typeof writeSetting>[2];
 
 export type TestRecord = {
