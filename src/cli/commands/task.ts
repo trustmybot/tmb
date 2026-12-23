@@ -37,7 +37,6 @@ ${JSON_NOTE}`;
   }
 }
 
-
 function briefLines(brief: TaskBrief): string[] {
   const list = (items: string[]) => (items.length === 0 ? ["  (none)"] : items.map((item) => `  - ${item}`));
   return [

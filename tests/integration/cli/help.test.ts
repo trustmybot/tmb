@@ -82,11 +82,11 @@ describe("tmb help", () => {
   });
 
   test("a sub-command answers --help with its own lines only", () => {
-    const result = run(["task", "show", "--help"]);
+    const result = run(["task", "brief", "--help"]);
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain("  tmb task show <id>");
+    expect(result.stdout).toContain("  tmb task brief <id>");
     expect(result.stdout).not.toContain("tmb task list");
-    expect(run(["help", "task", "show"]).stdout).toBe(result.stdout);
+    expect(run(["help", "task", "brief"]).stdout).toBe(result.stdout);
   });
 });
 
@@ -119,9 +119,9 @@ describe("an unknown command", () => {
   });
 
   test("one level down, the tip names that command's action", () => {
-    const result = run(["task", "shwo"]);
+    const result = run(["task", "breif"]);
     expect(result.status).toBe(2);
-    expect(result.stderr).toContain("tip: a similar command exists: 'show'");
+    expect(result.stderr).toContain("tip: a similar command exists: 'brief'");
     expect(result.stderr).toContain("Usage: tmb task <COMMAND>");
     expect(run(["help", "task", "wiave"]).status).toBe(2);
   });
