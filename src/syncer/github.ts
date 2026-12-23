@@ -185,6 +185,8 @@ export function toMilestone(raw: Json, remote: string): RemoteMilestone {
     number: Number(raw.number),
     title: text(raw.title),
     description: text(raw.description),
+    // GitHub keeps the day a person picked as an instant of that day, 00:00 to 08:00 UTC, so its first ten characters are the day.
+    dueOn: textOrNull(raw.due_on)?.slice(0, 10) ?? null,
     state: raw.state === "closed" ? "closed" : "open",
   };
 }

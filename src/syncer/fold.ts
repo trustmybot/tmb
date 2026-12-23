@@ -437,7 +437,7 @@ export class Folder {
     // A gone mirrored row is never adopted: localMilestoneTitled finds only rows with no remote id.
     const held = this.store.mirror.findMirrored("milestone", milestone.remoteId) ?? this.store.mirror.localMilestoneTitled(this.repo(), title);
     if (held === null || held.title !== title) this.moveGoneTitle(title, held?.id ?? null);
-    this.put("milestone", milestone, { title, description: milestone.description, state: milestone.state, ...remoteColumns(milestone) }, { repo_id: this.repo() }, null, held);
+    this.put("milestone", milestone, { title, description: milestone.description, due_on: milestone.dueOn, state: milestone.state, ...remoteColumns(milestone) }, { repo_id: this.repo() }, null, held);
   }
 
   /**
