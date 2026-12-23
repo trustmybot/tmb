@@ -224,13 +224,15 @@ function oldGraphFinding(env: DoctorEnv, projectDir: string, settings: Settings,
     const summary = `an old code graph, ${name}, ${why}; ${graph.left?.length === 0 ? "it declares nothing, and " : ""}it stays`;
     return finding("code graph", { status: "warn", summary, ...(graph.left === null ? {} : { details: graph.left.map(({ what }) => what) }) });
   }
-  if (graph.left?.length !== 0) {
-    const details = graph.left?.map(({ what, why }) => `${what}: ${why}`);
-    const say =
-      graph.left === null || graph.left.every(({ why }) => why === "not copied yet")
-        ? `the next lookup of the code graph copies it, or \`${env.program.name} index\``
-        : `write each again under the same name with the code_graph_*_set tools, a changed one as the old graph says it, or, to keep the shared graph's version of it, delete ${path.relative(projectDir, graph.file)} by hand`;
-    return finding("code graph", { status: "warn", summary: `an old code graph, ${name}, stays: what it declares is not all copied into ${target}`, details: details ?? [], fix: { say } });
+  if (graph.left?.length !== 0 || graph.gone.length > 0) {
+    const old = path.relative(projectDir, graph.file);
+    const says: string[] = [];
+    if (graph.left === null || (graph.left.length > 0 && graph.left.every(({ why }) => why === "not copied yet"))) says.push(`the next lookup of the code graph copies it, or \`${env.program.name} index\``);
+    else if (graph.left.length > 0) says.push(`write each again under the same name with the code_graph_*_set tools, a changed one as the old graph says it, or, to keep the shared graph's version of it, delete ${old} by hand`);
+    if (graph.gone.length > 0) says.push(`what was copied and is not there now was removed there since, or lost with an earlier state of that graph: where it was removed on purpose, delete ${old} by hand, else write it again with the code_graph_*_set tools`);
+    const details = [...(graph.left ?? []).map(({ what, why }) => `${what}: ${why}`), ...graph.gone.map((what) => `${what}: copied before, not there now`)];
+    const summary = graph.left?.length === 0 ? `what it declares was copied into ${target}, which no longer holds all of it` : `what it declares is not all copied into ${target}`;
+    return finding("code graph", { status: "warn", summary: `an old code graph, ${name}, stays: ${summary}`, details, fix: { say: says.join("; ") } });
   }
   const files = ["", "-wal", "-shm"].map((suffix) => shellWord(`${graph.file}${suffix}`)).join(" ");
   return finding("code graph", {

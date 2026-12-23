@@ -21,9 +21,10 @@ type Mark = { graph: string; said: Record<string, string>; left: Left[]; at: str
 /**
  * An old graph file and the bytes it and its side files take. `left` is what it declares that is not
  * carried over, or all it declares when it belongs to no repo of the project (`orphan`); null when
- * that is not known, as before its first copy.
+ * that is not known, as before its first copy. `gone` names what was carried over and the shared graph
+ * no longer holds.
  */
-export type OldGraph = { repo: string | null; file: string; bytes: number; orphan: boolean; left: Left[] | null };
+export type OldGraph = { repo: string | null; file: string; bytes: number; orphan: boolean; left: Left[] | null; gone: string[] };
 
 const CHANGED = "changed in the old graph after its copy";
 const filesOf = (file: string): string[] => [file, `${file}-wal`, `${file}-shm`];
@@ -143,6 +144,15 @@ function compare(old: readonly Said[], shared: Map<string, string>, mark: Mark):
   return { said, left };
 }
 
+/** What of `old` was carried over, so is not `left`, and `shared` holds no more: by name, and the misses, which have none, by their number. */
+function goneFrom(old: readonly Said[], shared: Map<string, string>, left: readonly Left[]): string[] {
+  const waiting = new Set(left.map(({ key }) => key));
+  const gone = old.filter(({ key }) => !shared.has(key) && !waiting.has(key));
+  const named = gone.filter(({ key }) => !key.startsWith("miss:")).map(({ what }) => what);
+  const misses = gone.length - named.length;
+  return misses === 0 ? named : [...named, `${misses} recorded ${misses === 1 ? "miss" : "misses"}`];
+}
+
 /** Writes into `db` what `old` declares and neither the mark nor `db` has, and reads each write back; throws when one differs. */
 function copyDeclarations(old: Database, db: Database, repoDir: string, commit: string, mark: Mark): Pick<Mark, "said" | "left"> {
   const theirs = declared(old);
@@ -211,16 +221,21 @@ export function copyOldGraph(projectDir: string, repo: Repo, db: Database): stri
 }
 
 /** Compares the old graph with the shared one as both are now; null when that cannot be told. */
-function leftIn(projectDir: string, repo: string | null, orphan: boolean): Left[] | null {
+function leftIn(projectDir: string, repo: string | null, orphan: boolean): Pick<OldGraph, "left" | "gone"> {
+  const unknown = { left: null, gone: [] };
   try {
-    if (!orphan && !existsSync(graphDbPath(projectDir, repo))) return null;
+    if (!orphan && !existsSync(graphDbPath(projectDir, repo))) return unknown;
     const old = openOldGraphDbReadOnly(projectDir, repo);
     try {
-      if (orphan) return declared(old).map(({ key, what, said }) => ({ key, what, said, why: "no repo to copy it to" }));
+      if (orphan) return { left: declared(old).map(({ key, what, said }) => ({ key, what, said, why: "no repo to copy it to" })), gone: [] };
       const shared = openGraphDbReadOnly(projectDir, repo);
       try {
         const mark = readMark(oldGraphDbPath(projectDir, repo), graphId(shared));
-        return mark === null ? null : compare(declared(old), saidBy(shared), mark).left;
+        if (mark === null) return unknown;
+        const theirs = declared(old);
+        const held = saidBy(shared);
+        const { left } = compare(theirs, held, mark);
+        return { left, gone: goneFrom(theirs, held, left) };
       } finally {
         shared.close();
       }
@@ -228,7 +243,7 @@ function leftIn(projectDir: string, repo: string | null, orphan: boolean): Left[
       old.close();
     }
   } catch {
-    return null;
+    return unknown;
   }
 }
 
@@ -241,6 +256,6 @@ export function oldGraphs(projectDir: string, repos: readonly string[] | null): 
     if (!existsSync(file)) return [];
     const bytes = filesOf(file).reduce((sum, part) => sum + (statSync(part, { throwIfNoEntry: false })?.size ?? 0), 0);
     const orphan = repos === null ? repo !== null : repo === null || !repos.includes(repo);
-    return [{ repo, file, bytes, orphan, left: leftIn(projectDir, repo, orphan) }];
+    return [{ repo, file, bytes, orphan, ...leftIn(projectDir, repo, orphan) }];
   });
 }
