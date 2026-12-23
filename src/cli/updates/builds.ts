@@ -61,17 +61,21 @@ export function sessionEntries(stateDir: string): SessionEntry[] {
   return entries;
 }
 
-/** How a session's front is named when its entry names no version, and what moves it: it never moves by itself. */
+/** How a session's front is named when its entry names no version. */
 const OLDER_FRONT = "an older build";
-const MOVE_OLDER_FRONT = "to move it, reconnect the tool server in its host, or restart the session";
+/** What a session whose front stays is told: it asks for nothing. */
+const KEEPS_WORKING = "the session keeps working, and gets the rest of the new build when the host is next restarted";
+/** How a front of an earlier build ended the reason it recorded: with advice to move it by hand. */
+const RECORDED_ADVICE = /; to move it, .*$/s;
 
 /** What is added to why a session's engine waits, when its front will not follow the engine. */
-export const OLDER_FRONT_STAYS = `; its front stays on ${OLDER_FRONT} even then: ${MOVE_OLDER_FRONT}`;
+export const OLDER_FRONT_STAYS = `; its front stays on ${OLDER_FRONT} even then: ${KEEPS_WORKING}`;
 
 /** The front of a session whose engine runs the installed build: what it runs, and why it does not run that build. */
 export function lateFront(entry: { front?: string | null; frontError?: string | null }): { front: string; reason: string } {
-  if (!entry.front) return { front: OLDER_FRONT, reason: `it cannot move by itself; ${MOVE_OLDER_FRONT}` };
-  return { front: entry.front, reason: entry.frontError ? `it could not move: ${entry.frontError}` : "it moves once no call is running" };
+  if (!entry.front) return { front: OLDER_FRONT, reason: KEEPS_WORKING };
+  if (!entry.frontError) return { front: entry.front, reason: "it moves once no call is running" };
+  return { front: entry.front, reason: `it could not move (${entry.frontError.replace(RECORDED_ADVICE, "")}); ${KEEPS_WORKING}` };
 }
 
 /** The size of a file or folder, in bytes; what cannot be read counts as nothing. */

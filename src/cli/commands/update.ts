@@ -159,9 +159,8 @@ export function waitingLines(waiting: Waiting[]): string[] {
       .replace(/\bit moves at its\b/, "they move at their")
       .replace(/\bit moves\b/, "they move")
       .replace(/^it could not move/, "they could not move")
-      .replace(/^it cannot move by itself/, "they cannot move by themselves")
       .replace(/\bits front stays\b/, "their fronts stay")
-      .replace(/\bto move it, reconnect the tool server in its host, or restart the session$/, "to move them, reconnect the tool server in each host, or restart each session");
+      .replace(/\bthe session keeps working, and gets\b/, "the sessions keep working, and get");
     const stay = front === undefined ? `stay on ${lease.build}` : `run ${lease.build}, but their fronts stay on ${front}`;
     return `${group.length} sessions in ${lease.project} ${stay}: ${plural}.`;
   });

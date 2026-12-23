@@ -16,8 +16,8 @@ const ENGINE_FLAG = "--engine";
 const PROJECT_FLAG = "--project";
 /** The signals that end a session's tool server. */
 const END_SIGNALS = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
-/** What a host is told to do when it names no way to reconnect its tool server. */
-const RECONNECT_FALLBACK = "restart this session";
+/** What a host is told to do when it names no way to restart it. */
+const RESTART_HOST_FALLBACK = "restart the host";
 
 /**
  * How long a server whose session ended waits for a build of the background install that is under way:
@@ -206,7 +206,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
         onVersion: (running) => updater.updateSession(pid, { build: running, moveError: null }),
         onWait: (reason) => updater.updateSession(pid, { waitReason: reason }),
         onMoveFailed: (reason) => updater.updateSession(pid, { moveError: reason }),
-        reconnect: adapter?.reconnectToolServer ?? RECONNECT_FALLBACK,
+        restartHost: adapter?.restartHost ?? RESTART_HOST_FALLBACK,
         program: updater.program.name,
         takeOver,
         replacement: replacementBy({

@@ -52,7 +52,7 @@ describe("tasks that name no repo once the project is a workspace", () => {
       id: "a",
       name: "Host A",
       command: "host-a",
-      reconnectToolServer: "restart Host A",
+      restartHost: "restart Host A",
       limits: { canDenyToolCall: true, modelPerRole: true, namesAgentOnToolCall: true, events: [] },
       detect: () => ({ installed: true }),
       setup: () => ["wired a"],

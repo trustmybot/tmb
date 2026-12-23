@@ -11,7 +11,7 @@ import { CodexConfigFile } from "./config-toml.ts";
 import { clearCreated, forgetWiringFiles, readCreated, recordCreated } from "./created-marker.ts";
 import { CODEX_EVENTS, CodexHookTranslator, sessionIdOfMeta } from "./hook.ts";
 import { CodexHooksFile, type HookName } from "./hooks-json.ts";
-import { CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, LISTENER_LEASE_MS, MARKERS, RECONNECT_TOOL_SERVER, spawnNameOf } from "./host.ts";
+import { CHECKSUM_LINE_PREFIX, CODEX_MODELS, FILES, posixPath, HOST_COMMAND, HOST_ID, HOST_NAME, LISTENER_LEASE_MS, MARKERS, RESTART_HOST, spawnNameOf } from "./host.ts";
 import { projectHooksAct } from "./project-hooks.ts";
 import { CodexRoleFiles } from "./role-files.ts";
 import { sandboxChange } from "./sandbox.ts";
@@ -59,7 +59,7 @@ export class CodexAdapter implements HostAdapter {
   readonly id = HOST_ID;
   readonly name = HOST_NAME;
   readonly command = HOST_COMMAND;
-  readonly reconnectToolServer = RECONNECT_TOOL_SERVER;
+  readonly restartHost = RESTART_HOST;
   readonly limits: HostLimits = {
     canDenyToolCall: true,
     modelPerRole: true,

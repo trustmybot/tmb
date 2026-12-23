@@ -69,7 +69,7 @@ function front(ownEngine: string[], installedEngine: string[] | null, installedV
     onVersion: (version) => versions.push(version),
     onWait: () => {},
     onMoveFailed: (reason) => failures.push(reason),
-    reconnect: "restart it",
+    restartHost: "restart it",
     program: "tmb",
     input,
     output,

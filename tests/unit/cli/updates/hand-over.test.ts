@@ -56,7 +56,7 @@ function session(options: { replacement?: FrontReplacement; takeOver?: HandOver;
     onVersion: () => {},
     onWait: () => {},
     onMoveFailed: () => {},
-    reconnect: "restart it",
+    restartHost: "restart it",
     program: "tmb",
     replacement: options.replacement,
     takeOver: options.takeOver,
@@ -191,7 +191,7 @@ describe("a front whose replacement fails", () => {
     host.install();
     await host.call(2);
     await until(() => reasons.length === 2);
-    expect(reasons).toEqual([null, "replacing its process failed: E2BIG; to move it, restart it"]);
+    expect(reasons).toEqual([null, "replacing its process failed: E2BIG"]);
     expect(handed).toHaveLength(1);
     expect(handed[0]).toMatchObject({ engineVersion: INSTALLED, initialize: { id: 1, params: INITIALIZE }, opening: { method: "initialize", params: INITIALIZE }, engineRequestCount: 0, unread: "" });
     expect(handed[0]!.subscriptions).toEqual([{ line: JSON.stringify(listen), acknowledged: true }]);
@@ -212,7 +212,7 @@ describe("a front whose replacement fails", () => {
     host.install();
     await host.call(2);
     await until(() => reasons.length === 2);
-    expect(reasons[1]).toBe("it cannot; to move it, restart it");
+    expect(reasons[1]).toBe("it cannot");
     expect(text(await host.call(3))).toBe(INSTALLED);
     expect(handed).toHaveLength(0);
     await host.close();
@@ -275,7 +275,7 @@ describe("a front that takes a session over", () => {
 
   test("ends with an error when its engine does not start", async () => {
     const host = session({ takeOver: handOver(), own: [process.execPath, "-e", "process.exit(0)"] });
-    await expect(host.front).rejects.toThrow("this session's tool server could not start again");
+    await expect(host.front).rejects.toThrow(/^this session's tool server could not start again: .*\. To go on, restart it\.$/s);
   });
 });
 

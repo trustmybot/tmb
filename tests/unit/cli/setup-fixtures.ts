@@ -21,7 +21,7 @@ export function fakeHost(id: string, installed: boolean): HostAdapter {
     id,
     name: `Host ${id.toUpperCase()}`,
     command: `host-${id}`,
-    reconnectToolServer: "restart the host",
+    restartHost: "restart the host",
     limits: { canDenyToolCall: true, modelPerRole: true, namesAgentOnToolCall: true, events: [] },
     detect: () => ({ installed }),
     setup(projectDir) {

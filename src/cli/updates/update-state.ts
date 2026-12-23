@@ -28,7 +28,7 @@ export type Lease = {
   moveError?: string | null;
   /** Why the session waits for the installed build instead of moving to it, as one short line; cleared once it moves. A lease from an older build names none. */
   waitReason?: string | null;
-  /** Why the front stays although its engine moved to the installed build, and how to move it. */
+  /** Why the front stays although its engine moved to the installed build. */
   frontError?: string | null;
 };
 

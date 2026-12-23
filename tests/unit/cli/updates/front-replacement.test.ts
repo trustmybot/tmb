@@ -243,7 +243,7 @@ for (const protocol of ["initialize", "server/discover"] as const) {
         host.write(host.call(2));
         expect(text(await host.answer(2))).toBe(INSTALLED);
         await until("the front knows it stays", () => host.entry().frontError !== null);
-        expect(host.entry()).toMatchObject({ build: INSTALLED, front: OWN, frontError: "the installed build did not say that it can take a running front over; to move it, restart this session" });
+        expect(host.entry()).toMatchObject({ build: INSTALLED, front: OWN, frontError: "the installed build did not say that it can take a running front over" });
         host.write(host.call(3));
         expect((await host.answer(3)).result!.content).toEqual([{ type: "text", text: INSTALLED } as never]);
         expect(host.exit()).toBeNull();
@@ -353,6 +353,7 @@ describe("a front started on a hand-over it cannot go on with", () => {
     const { code, stdout, stderr } = await takeOver('{"format":1,"engineVer');
     expect({ code, stdout }).toEqual({ code: 1, stdout: "" });
     expect(stderr).toContain("cannot go on with this session");
+    expect(stderr).toContain("To go on, restart the host.");
     expect(readdirSync(sessions)).toEqual([]);
   });
 

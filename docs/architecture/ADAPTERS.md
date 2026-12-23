@@ -51,7 +51,7 @@ The words host, engine, host adapter and gate are in [the glossary](README.md#gl
 | Recommend models | Names the host's models and efforts, the pair it recommends for each role, and how a start names another ([Each role runs on its own model](#each-role-runs-on-its-own-model)). |
 | Report limits | Says what the host cannot do, such as deny a tool call or set a model per role. The adapter states its limits. The engine reads one: how much text a session start may carry, and it cuts the project's state to fit. |
 | Session listener | Names the host's hooks that start, renew and stop the syncer's listener, and how long its lease lasts ([Session listener](#the-session-listener-follows-the-hosts-session)). The engine holds no default: a host whose adapter names none gets no listener. |
-| Reconnect | Says how a session picks up tmb's tools again after the tool server moved to a new build. |
+| Restart the host | Says how the Human restarts the host, for a session whose tool server cannot move to a new build by itself. |
 | Name the session | Says where the tool server finds the host's own id for the session that calls it ([The tool server learns its session the host's way](#the-tool-server-learns-its-session-the-hosts-way)). |
 | Last activity | Says when a subagent, or a whole session, last did something, or that it cannot tell ([When an agent last did something](#when-an-agent-last-did-something)). |
 | Remove | Undoes exactly what setup added. |

@@ -29,7 +29,7 @@ export const HOST: HostAdapter = {
   id: "a",
   name: "Host A",
   command: "host-a",
-  reconnectToolServer: "restart Host A",
+  restartHost: "restart Host A",
   limits: { canDenyToolCall: true, modelPerRole: true, namesAgentOnToolCall: true, events: TMB_EVENT_TYPES },
   detect: () => ({ installed: true }),
   setup(projectDir) {
