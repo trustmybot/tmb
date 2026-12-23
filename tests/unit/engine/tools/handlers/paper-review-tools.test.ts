@@ -5,11 +5,13 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { defaultPermissions, openProjectStore } from "../../../../../src/engine/index.ts";
+import { defaultPermissions } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { HandlerError, OPERATIONS, paperEvaluate, paperScan, toolsOutOfReach } from "../../../../../src/engine/tools/handlers/index.ts";
 import { writeSettings } from "../../../../lib/config.ts";
 import { git } from "../../../../lib/git.ts";
+import { gitRepo } from "../../../../lib/project.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -84,10 +86,8 @@ function commitFiles(files: Record<string, string>, message = "paper"): string {
 
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-paper-review-tool-")));
-  git(project, "init", "-q", "-b", "main");
-  writeFileSync(path.join(project, ".gitignore"), ".tmb/\n");
-  commitFiles({ [PAPER]: PAPER_TEXT, [REGISTRY]: registryText(), [DATA]: RATES, "docs/keys.md": VOCABULARY });
-  const opened = openProjectStore(project, { create: true });
+  gitRepo(project, { ".gitignore": ".tmb/\n", [PAPER]: PAPER_TEXT, [REGISTRY]: registryText(), [DATA]: RATES, "docs/keys.md": VOCABULARY });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSettings(project, { base_branch: "main" });

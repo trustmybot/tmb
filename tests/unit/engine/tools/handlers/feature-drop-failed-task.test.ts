@@ -3,13 +3,14 @@
 // The session-start line for a truest task whose pull request closed without a merge (finding 16)
 // names a new pull request while its commit is covered, else a reopen, rework or abandon.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { closedUnmergedTasks, featureDrop, featureStart, HandlerError, issueCreate, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
-import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
-import { git } from "../../../../lib/git.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
+import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
 
 setDefaultTimeout(30_000);
 
@@ -24,14 +25,8 @@ let issueId: string;
 
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-feature-drop-failed-")));
-  git(project, "init", "-q", "-b", "main");
-  git(project, "config", "user.name", "t");
-  git(project, "config", "user.email", "t@example.com");
-  writeFileSync(path.join(project, ".gitignore"), ".tmb/\n");
-  writeFileSync(path.join(project, "README.md"), "hello\n");
-  git(project, "add", ".");
-  git(project, "commit", "-q", "-m", "first");
-  const opened = openProjectStore(project, { create: true });
+  gitRepo(project, { ".gitignore": ".tmb/\n", "README.md": "hello\n" }, "main", OWN_IDENTITY);
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");

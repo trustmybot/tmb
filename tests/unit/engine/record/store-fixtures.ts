@@ -7,6 +7,7 @@ import path from "node:path";
 import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { type Actor, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { PROJECTION_TABLES } from "../../../../src/engine/record/schema.ts";
+import { copyEmptyRecord } from "../../../lib/record.ts";
 
 export const HUMAN: Actor = { kind: "human" };
 export const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };
@@ -31,8 +32,9 @@ export function useStoreFixture(closeStore: () => void): void {
   });
 }
 
-/** Opens or creates the test's database, throwing its error when it cannot. */
+/** Opens the test's database, a copy of the empty record when it has none yet, throwing its error when it cannot. */
 export function openTestStore(): Store {
+  copyEmptyRecord(dbPath);
   const result = openStore(dbPath, { create: true });
   if (!result.ok) throw result.error;
   return result.store;

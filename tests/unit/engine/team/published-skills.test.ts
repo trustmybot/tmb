@@ -23,6 +23,7 @@ import {
   type TeamFilesHost,
   vetPublishedSkill,
 } from "../../../../src/engine/team/index.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 const HUMAN = { kind: "human" } as const;
 
@@ -84,7 +85,7 @@ beforeEach(() => {
   project = path.join(root, "project");
   mkdirSync(project);
   git(project, "init", "-q");
-  const opened = openProjectStore(project, { create: true });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   writeSetting(opened.store, HUMAN, "host_roles", { ["fake-host"]: "planner" });
   opened.store.createRole(HUMAN, { name: "designer", purpose: "Designs pages", prompt: "You design pages." });
@@ -348,7 +349,7 @@ describe("a project in a subfolder of its git repository (Keep out of git)", () 
     const pkg = path.join(top, "pkg");
     mkdirSync(pkg, { recursive: true });
     git(top, "init", "-q");
-    const opened = openProjectStore(pkg, { create: true });
+    const opened = openCopiedProjectStore(pkg);
     if (!opened.ok) throw opened.error;
     opened.store.close();
     const inPkg = <T>(use: (store: Store) => T): T => {
@@ -380,7 +381,7 @@ describe("a project whose folder path holds gitignore pattern characters (Keep o
     const pkg = path.join(top, "pk[g]*?");
     mkdirSync(pkg, { recursive: true });
     git(top, "init", "-q");
-    const opened = openProjectStore(pkg, { create: true });
+    const opened = openCopiedProjectStore(pkg);
     if (!opened.ok) throw opened.error;
     opened.store.close();
     const inPkg = <T>(use: (store: Store) => T): T => {

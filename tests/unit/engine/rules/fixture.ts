@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { RecordEntry, RulesRecord, ToolCatalog } from "../../../../src/engine/rules/index.ts";
 import { git } from "../../../lib/git.ts";
+import { gitRepo } from "../../../lib/project.ts";
 
 export const VOCABULARY = ["| key | aliases | retired |", "|---|---|---|", "| listener | `cmd:sync`, the sync command | watcher |", "| ledger | book | |", ""].join("\n");
 
@@ -112,14 +113,7 @@ export function commitNoisePages(dir: string): void {
 /** Makes the fixture repo in a temp folder, committed on main, and returns its folder. */
 export function makeFixtureRepo(prefix: string): string {
   const dir = realpathSync(mkdtempSync(path.join(tmpdir(), prefix)));
-  git(dir, "init", "-q", "-b", "main");
-  const files = { ...PAGES, "docs/keys.md": VOCABULARY, "src/app.ts": "export {};\n" };
-  for (const [file, text] of Object.entries(files)) {
-    mkdirSync(path.join(dir, path.dirname(file)), { recursive: true });
-    writeFileSync(path.join(dir, file), text);
-  }
-  git(dir, "add", "-A");
-  git(dir, "commit", "-q", "-m", "docs");
+  gitRepo(dir, { ...PAGES, "docs/keys.md": VOCABULARY, "src/app.ts": "export {};\n" });
   return dir;
 }
 

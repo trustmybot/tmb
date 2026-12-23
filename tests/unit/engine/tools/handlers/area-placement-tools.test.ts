@@ -11,9 +11,11 @@ import { graphAreaRemove, graphAreas, graphAreaUpsert } from "../../../../../src
 import { graphFind, graphScope, graphSymbol } from "../code-graph-calls.ts";
 import { HandlerError } from "../../../../../src/engine/tools/errors.ts";
 import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
-import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
+import { gitRepo } from "../../../../lib/project.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -55,10 +57,8 @@ const FIXTURE: Record<string, string> = {
 
 beforeEach(async () => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-area-placement-tools-")));
-  git(project, "init", "-q", "-b", "main");
-  write(FIXTURE);
-  commit("first");
-  const opened = openProjectStore(project, { create: true });
+  gitRepo(project, FIXTURE);
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");

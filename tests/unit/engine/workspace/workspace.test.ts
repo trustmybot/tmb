@@ -5,10 +5,11 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
-import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
+import { writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor } from "../../../../src/engine/record/index.ts";
 import { SRC } from "../../../lib/paths.ts";
 import { gitRepo } from "../../../lib/project.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -30,7 +31,7 @@ describe("settings in a workspace", () => {
     const workspace = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-workspace-settings-")));
     for (const [repo, base] of [["a", "dev"], ["b", "main"]] as const) gitRepo(path.join(workspace, repo), { "main.ts": "export function hello() {}\n" }, base);
     mkdirSync(path.join(workspace, "notes"));
-    const opened = openProjectStore(workspace, { create: true });
+    const opened = openCopiedProjectStore(workspace);
     if (!opened.ok) throw opened.error;
     const store = opened.store;
     try {

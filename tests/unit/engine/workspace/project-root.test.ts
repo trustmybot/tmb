@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore, projectRootOf } from "../../../../src/engine/index.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -17,7 +18,7 @@ let testFlag: string | undefined;
 beforeEach(() => {
   testFlag = process.env.TMB_TEST;
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-project-root-")));
-  const opened = openProjectStore(project, { create: true });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   opened.store.close();
   sub = path.join(project, "a", "b");

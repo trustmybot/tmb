@@ -2,13 +2,15 @@
 // not, to the workflow branching_strategy_scan recommends (decision 01M8SGKZ6QY63BXTHAESYF7MB8); a
 // set mode only the Human changes, so an unattended run cannot. The record keeps which way it was chosen.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { featureStart, HandlerError, issueCreate, settingsSet, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
-import { chooseBranchingStrategy, openProjectStore, readSettings, branchingStrategyChosenVia, writeSetting } from "../../../../src/engine/index.ts";
+import { chooseBranchingStrategy, readSettings, branchingStrategyChosenVia, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
+import { gitRepo } from "../../../lib/project.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -23,11 +25,8 @@ let issueId: string;
 
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-review-mode-gate-")));
-  git(project, "init", "-q", "-b", "main");
-  writeFileSync(path.join(project, ".gitignore"), ".tmb/\n");
-  git(project, "add", ".");
-  git(project, "commit", "-q", "-m", "first");
-  const opened = openProjectStore(project, { create: true });
+  gitRepo(project, { ".gitignore": ".tmb/\n" });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   // Everything but the review mode, as the planner applies it at the first session.

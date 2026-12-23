@@ -6,10 +6,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { builtInBugForm, type FeedbackEnv, type FeedbackGithub } from "../../src/engine/feedback/index.ts";
 import { HandlerError } from "../../src/engine/tools/handlers/index.ts";
-import { openProjectStore } from "../../src/engine/index.ts";
 import type { Program } from "../../src/engine/platform/program.ts";
 import type { Actor, Store } from "../../src/engine/record/index.ts";
 import { REPO_ROOT } from "./paths.ts";
+import { openCopiedProjectStore } from "./record.ts";
 
 export { feedbackStatus, keepLastError, readFeedbackState } from "../../src/engine/feedback/index.ts";
 
@@ -83,7 +83,7 @@ export function fakeEnv(overrides: Partial<FeedbackEnv> = {}): FeedbackEnv & { g
 }
 
 export async function withStore<T>(use: (store: Store) => T | Promise<T>): Promise<T> {
-  const result = openProjectStore(project, { create: true });
+  const result = openCopiedProjectStore(project);
   if (!result.ok) throw result.error;
   try {
     return await use(result.store);

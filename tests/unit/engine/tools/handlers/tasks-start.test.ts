@@ -17,7 +17,7 @@ import {
 } from "../../../../../src/engine/tools/handlers/index.ts";
 import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import { newId } from "../../../../../src/engine/platform/ids.ts";
-import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
 import {
   HUMAN,
@@ -34,6 +34,7 @@ import {
   asyncRefusal, refusal,
   expectNothingWritten,
 } from "./tasks-fixtures.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -140,7 +141,7 @@ describe("task_start", () => {
   });
 
   test("refuses with no base branch set, saying tmb init has not run, and writes nothing", () => {
-    const opened = openProjectStore(mkdtempSync(path.join(project, "fresh-")), { create: true });
+    const opened = openCopiedProjectStore(mkdtempSync(path.join(project, "fresh-")));
     if (!opened.ok) throw opened.error;
     try {
       const id = issueCreate(opened.store, HUMAN, { title: "x" }).id;
@@ -220,7 +221,7 @@ describe("task_start", () => {
   });
 
   test("with no feature named, uses the only open one, and refuses none or several, naming the fix", () => {
-    const fresh = openProjectStore(mkdtempSync(path.join(project, "fresh-")), { create: true });
+    const fresh = openCopiedProjectStore(mkdtempSync(path.join(project, "fresh-")));
     if (!fresh.ok) throw fresh.error;
     try {
       writeSetting(fresh.store, HUMAN, "base_branch", "main");
@@ -336,7 +337,7 @@ describe("task_start in a repo with no commit (trustmybot/tmb#464)", () => {
       try {
         git(dir, "init", "-q", "-b", "main");
         writeFileSync(path.join(dir, "a.ts"), "export const a = 1;\n");
-        const opened = openProjectStore(dir, { create: true });
+        const opened = openCopiedProjectStore(dir);
         if (!opened.ok) throw opened.error;
         try {
           writeSetting(opened.store, HUMAN, "base_branch", "main");
@@ -370,7 +371,7 @@ describe("task_start in a repo with no commit (trustmybot/tmb#464)", () => {
       }
       git(path.join(dir, "api"), "add", ".");
       git(path.join(dir, "api"), "commit", "-q", "-m", "first");
-      const opened = openProjectStore(dir, { create: true });
+      const opened = openCopiedProjectStore(dir);
       if (!opened.ok) throw opened.error;
       try {
         writeSetting(opened.store, HUMAN, "repos", { api: { base_branch: "main", checks: [] }, web: { base_branch: "main", checks: [], branching_strategy: "github-flow" } });

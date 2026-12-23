@@ -1,12 +1,13 @@
 // Shared setup for the onboard test files, moved verbatim from the file they were split from.
 import { afterEach, beforeEach } from "bun:test";
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { HandlerError } from "../../../../src/engine/tools/handlers/index.ts";
-import { AnswerError, type Answers, foundSentence, type ModelAdvice, onboardQuestionnaire, openProjectStore, type Question, type QuestionUi, readSettings, type Settings } from "../../../../src/engine/index.ts";
+import { AnswerError, type Answers, foundSentence, type ModelAdvice, onboardQuestionnaire, type Question, type QuestionUi, readSettings, type Settings } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
+import { emptyRepo } from "../../../lib/project.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 export const PLANNER: Actor = { kind: "agent", role: "planner", host: "test" };
 export const WORKER: Actor = { kind: "agent", role: "worker", host: "test" };
@@ -82,9 +83,9 @@ export const ADVICE: ModelAdvice = {
 export function setUpEachTest(): void {
   beforeEach(() => {
     project = mkdtempSync(path.join(tmpdir(), "tmb-onboard-questions-"));
-    execFileSync("git", ["init", "-q", "-b", "trunk", project]);
+    emptyRepo(project, "trunk");
     writeFileSync(path.join(project, "Cargo.toml"), "");
-    const opened = openProjectStore(project, { create: true });
+    const opened = openCopiedProjectStore(project);
     if (!opened.ok) throw opened.error;
     store = opened.store;
   });

@@ -9,9 +9,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { HandlerError, issueFormList, NO_FORMS_NOTE, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import { builtInBugForm, parseForm, parseIssueForm } from "../../../../../src/engine/feedback/index.ts";
-import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
+import { gitRepo } from "../../../../lib/project.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "test" };
 const HUMAN: Actor = { kind: "human" };
@@ -80,9 +82,8 @@ function commitFiles(files: Record<string, string>): void {
 
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-issue-form-list-tool-")));
-  git(project, "init", "-q", "-b", "main");
-  commitFiles({ "README.md": "x" });
-  const opened = openProjectStore(project, { create: true });
+  gitRepo(project, { "README.md": "x" });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
@@ -193,7 +194,7 @@ describe("issue_form_list", () => {
 
   test("refuses when no base branch is set, naming settings_set", () => {
     const bare = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-issue-form-list-no-base-")));
-    const opened = openProjectStore(bare, { create: true });
+    const opened = openCopiedProjectStore(bare);
     if (!opened.ok) throw opened.error;
     try {
       expect(() => issueFormList(opened.store, PLANNER, {}, { projectDir: bare })).toThrow(/no base branch is set.*settings_set/);
