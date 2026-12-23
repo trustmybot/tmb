@@ -89,7 +89,7 @@ export class GraphReads {
         const db = this.openBuilt(repo, who);
         if (db === null) return this.unbuiltAnswer(repo, who, target);
         try {
-          if (baseLayerState(this.projectDir, this.store, repo, target)?.current !== true) this.builds.forRead(repo, target);
+          if (baseLayerState(this.projectDir, this.store, repo, target)?.current !== true) this.builds.forRead(repo, target, true);
           return db.transaction(() => {
             const body = handler(new CodeGraphView(db, BASE_LAYER), req);
             return body === null ? fail(404, "not_found", "no such path or function in the code graph") : json({ ...(body as Json), commit: layerRow(db, BASE_LAYER)!.commit_sha, baseBranch });
@@ -123,7 +123,7 @@ export class GraphReads {
 
   /** A read of a repo with no graph to answer from: the build it waits for, or why the last one left none. */
   private unbuiltAnswer(repo: Repo, who: string, target: string): Response {
-    const build = this.builds.forRead(repo, target);
+    const build = this.builds.forRead(repo, target, false);
     if (build !== null) return fail(409, "building" satisfies GraphProblem, `the code graph of ${who} is being built; the page shows it when the build ends`, { build });
     const last = this.builds.of(repoKey(repo));
     return fail(409, "not_indexed" satisfies GraphProblem, `the code graph of ${who} is not built yet${last?.state === "failed" ? `: ${last.reason}` : ""}`);

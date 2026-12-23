@@ -120,8 +120,12 @@ export class GraphBuilds {
   private building = false;
   private readonly waiting: { repo: Repo; queued: ActiveBuild }[] = [];
   private readonly builds = new Map<string, GraphBuild>();
-  /** The commit of each repo's last build that did not leave its graph current, by `repoKey` the repo: a read starts no second one there, or a page would build it again and again. */
-  private readonly unmet = new Map<string, string | null>();
+  /**
+   * Each repo's last build that did not leave its graph current, by `repoKey` the repo: the commit it was
+   * for, and whether it left a graph at all. A read starts no second one there, or a page would build it
+   * again and again, as when a language tool cannot be installed.
+   */
+  private readonly unmet = new Map<string, { target: string | null; leftGraph: boolean }>();
 
   constructor(
     private readonly projectDir: string,
@@ -160,15 +164,16 @@ export class GraphBuilds {
   }
 
   /**
-   * The build a page's read of `repo` waits for, its graph not being at `target`: the one queued or
-   * running, or one it starts. Null when the last build of that commit did not leave the graph
-   * current, which only the Human's request tries again.
+   * The build a page's read of `repo` waits for, its graph missing or not current at `target`: the one
+   * queued or running, or one it starts. Null when the last build of that commit left it so, which only
+   * the Human's request tries again; a graph gone since that build left one is built again.
    */
-  forRead(repo: Repo, target: string): ActiveBuild | null {
+  forRead(repo: Repo, target: string, hasGraph: boolean): ActiveBuild | null {
     const key = repoKey(repo);
     const held = this.builds.get(key);
     if (isActive(held)) return held;
-    return this.unmet.get(key) === target ? null : this.queue(repo, false);
+    const unmet = this.unmet.get(key);
+    return unmet !== undefined && unmet.target === target && unmet.leftGraph === hasGraph ? null : this.queue(repo, false);
   }
 
   private repos(): Repo[] {
@@ -233,16 +238,17 @@ export class GraphBuilds {
     } catch (error) {
       outcome = { ok: false, reason: `the build could not start: ${error instanceof Error ? error.message : String(error)}` };
     }
-    if (outcome.ok && this.isCurrent(repo, target)) this.unmet.delete(key);
-    else this.unmet.set(key, target);
+    const left = this.graphState(repo, target);
+    if (outcome.ok && left?.current === true) this.unmet.delete(key);
+    else this.unmet.set(key, { target, leftGraph: left !== null });
     this.builds.set(key, outcome.ok ? { repo: repo.name, state: "succeeded", endedAt: this.stamp() } : { repo: repo.name, state: "failed", endedAt: this.stamp(), reason: outcome.reason });
   }
 
-  private isCurrent(repo: Repo, commit: string | null): boolean {
+  private graphState(repo: Repo, commit: string | null): ReturnType<typeof baseLayerState> {
     try {
-      return baseLayerState(this.projectDir, this.store, repo, commit)?.current === true;
+      return baseLayerState(this.projectDir, this.store, repo, commit);
     } catch {
-      return false;
+      return null;
     }
   }
 

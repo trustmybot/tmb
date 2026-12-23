@@ -2,7 +2,7 @@
 // asks for its build and answers at once that it is being built; one of a repo whose graph is behind
 // answers from it and asks for the build; and no build of one repo holds up a read of another.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { commitFiles, gitRepo } from "../../lib/project.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
@@ -133,7 +133,7 @@ describe("a read of a repo with a graph", () => {
     expect(calls).toHaveLength(1);
   });
 
-  test("a build that ends and leaves the graph behind is not started again by the next read", async () => {
+  test("a build that ends and leaves the graph behind is not started again by the next read, unless the graph is gone since", async () => {
     buildAt("api", "c0ffee");
     const { runner, calls, nextStart } = heldRunner();
     const { get } = graphDashboard(record, runner);
@@ -145,6 +145,9 @@ describe("a read of a repo with a graph", () => {
     expect((await get(tree("api"))).status).toBe(200);
     await Bun.sleep(20);
     expect(calls).toHaveLength(1);
+    rmSync(path.dirname(record.graphFile("api")), { recursive: true });
+    expect(((await (await get(tree("api"))).json()) as Answer).error).toBe("building");
+    expect(calls).toHaveLength(2);
   });
 });
 
