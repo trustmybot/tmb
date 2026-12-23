@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ANSWER_CUT_FIELD, capAnswer, TOOL_ANSWER_CAP } from "../../../../src/engine/tools/answer-cap.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
-import { openProjectStore } from "../../../../src/engine/index.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -231,7 +231,7 @@ describe("capAnswer", () => {
 describe("the tool server's answers", () => {
   test("an answer over the cap reaches the agent cut, with its note; a small one is unchanged", async () => {
     const dir = mkdtempSync(join(tmpdir(), "tmb-answer-cap-"));
-    const opened = openProjectStore(dir, { create: true });
+    const opened = openCopiedProjectStore(dir);
     if (!opened.ok) throw new Error(opened.error.message);
     opened.store.close();
     const session = new ToolSession(dir, "test-host");
@@ -258,7 +258,7 @@ describe("the tool server's answers", () => {
 
   test("paging issue_list by nextOffset reaches every issue when the cap cuts its pages", async () => {
     const dir = mkdtempSync(join(tmpdir(), "tmb-answer-cap-"));
-    const opened = openProjectStore(dir, { create: true });
+    const opened = openCopiedProjectStore(dir);
     if (!opened.ok) throw new Error(opened.error.message);
     opened.store.close();
     const session = new ToolSession(dir, "test-host");
@@ -304,7 +304,7 @@ describe("the tool server's answers", () => {
 
   test("paging issue_list by nextOffset moves past an issue whose title alone passes the cap", async () => {
     const dir = mkdtempSync(join(tmpdir(), "tmb-answer-cap-"));
-    const opened = openProjectStore(dir, { create: true });
+    const opened = openCopiedProjectStore(dir);
     if (!opened.ok) throw new Error(opened.error.message);
     opened.store.close();
     const session = new ToolSession(dir, "test-host");

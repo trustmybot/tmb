@@ -3,9 +3,10 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { configFilePath, decide, openProjectStore, registerHostModels, SESSION_MODEL, writeSetting } from "../../../../src/engine/index.ts";
+import { configFilePath, decide, registerHostModels, SESSION_MODEL, writeSetting } from "../../../../src/engine/index.ts";
 import type { Run, Store } from "../../../../src/engine/record/index.ts";
 import { createRecord, event, project, useDecideProject } from "./decide-fixtures.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -16,7 +17,7 @@ const PLANNER = { kind: "agent", role: "planner", host: "host-a" } as const;
 const COST = [{ model: "m", inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 }];
 
 function withStore<T>(use: (store: Store) => T): T {
-  const opened = openProjectStore(project, { create: true });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   try {
     return use(opened.store);

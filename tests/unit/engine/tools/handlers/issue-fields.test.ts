@@ -8,10 +8,11 @@ import path from "node:path";
 import { HandlerError, history, issueCreate, issueGet, issueList, issueUpdate } from "../../../../../src/engine/tools/handlers/index.ts";
 import { graphAreaUpsert } from "../../../../../src/engine/tools/handlers/graph-areas.ts";
 import type { RemoteIssueWriter } from "../../../../../src/engine/tools/handlers/common.ts";
-import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { writeSetting } from "../../../../../src/engine/index.ts";
 import { indexProject } from "../../../../../src/engine/workspace/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -25,7 +26,7 @@ let store: Store;
 
 beforeEach(() => {
   project = mkdtempSync(path.join(tmpdir(), "tmb-issue-fields-"));
-  const opened = openProjectStore(project, { create: true });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
 });

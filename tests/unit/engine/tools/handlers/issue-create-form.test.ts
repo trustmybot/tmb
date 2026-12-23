@@ -9,9 +9,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { HandlerError, issueCreate, issueList, issueUpdate, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import { formIssueBody, parseIssueForm } from "../../../../../src/engine/feedback/index.ts";
-import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
+import { gitRepo } from "../../../../lib/project.ts";
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "test" };
 const HUMAN: Actor = { kind: "human" };
@@ -63,9 +65,8 @@ function commitFiles(files: Record<string, string>): void {
 
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-issue-create-form-")));
-  git(project, "init", "-q", "-b", "main");
-  commitFiles({ "README.md": "x", ".github/ISSUE_TEMPLATE/bug.yml": BUG_FORM, ".github/ISSUE_TEMPLATE/broken.yml": BROKEN_FORM, ".github/ISSUE_TEMPLATE/single.yml": SINGLE_FORM });
-  const opened = openProjectStore(project, { create: true });
+  gitRepo(project, { "README.md": "x", ".github/ISSUE_TEMPLATE/bug.yml": BUG_FORM, ".github/ISSUE_TEMPLATE/broken.yml": BROKEN_FORM, ".github/ISSUE_TEMPLATE/single.yml": SINGLE_FORM });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");

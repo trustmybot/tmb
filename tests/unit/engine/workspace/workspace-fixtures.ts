@@ -9,6 +9,7 @@ import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { TMB_COMMAND } from "../../../lib/paths.ts";
 import { git } from "../../../lib/git.ts";
 import { makeWorkspaceRepo } from "../../../lib/workspace.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 export const HUMAN: Actor = { kind: "human" };
 export const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };
@@ -65,7 +66,7 @@ export function setUpEachTest(): void {
     writeFileSync(path.join(workspace, "notes", "deep", "data.txt"), "data\n");
     // The record with each repo's settings, and git's push hook in each repo, which runs this checkout's
     // tmb, so a push in a test goes through the real gate.
-    const opened = openProjectStore(workspace, { create: true });
+    const opened = openCopiedProjectStore(workspace);
     if (!opened.ok) throw opened.error;
     // Each repo's own checks: a's leaves a mark in its worktree, b's fails, so a mixed-up close shows.
     const repos = {

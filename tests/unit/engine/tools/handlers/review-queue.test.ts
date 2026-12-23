@@ -8,10 +8,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { issueCreate, taskClose, taskDrop, taskList, taskReview, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { TaskService } from "../../../../../src/engine/tools/handlers/tasks.ts";
-import { decide, openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { decide, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import type { Git } from "../../../../../src/engine/platform/index.ts";
 import { git } from "../../../../lib/git.ts";
+import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -28,13 +30,8 @@ const context = () => ({ projectDir: project });
 
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-review-queue-")));
-  git(project, "init", "-q", "-b", "main");
-  git(project, "config", "user.name", "t");
-  git(project, "config", "user.email", "t@example.com");
-  writeFileSync(path.join(project, ".gitignore"), ".tmb/\n");
-  git(project, "add", ".gitignore");
-  git(project, "commit", "-q", "-m", "start");
-  const opened = openProjectStore(project, { create: true });
+  gitRepo(project, { ".gitignore": ".tmb/\n" }, "main", OWN_IDENTITY);
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");

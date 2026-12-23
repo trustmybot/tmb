@@ -8,8 +8,8 @@ import path from "node:path";
 import { HandlerError, history, issueCreate, issueGet, issueUpdate } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { RemoteIssueWriter } from "../../../../../src/engine/tools/handlers/common.ts";
 import { closeIssuesIfDone, issueWorkDone } from "../../../../../src/engine/tools/handlers/issue-close.ts";
-import { openProjectStore } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -23,7 +23,7 @@ let store: Store;
 
 beforeEach(() => {
   project = mkdtempSync(path.join(tmpdir(), "tmb-issue-close-"));
-  const opened = openProjectStore(project, { create: true });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
 });

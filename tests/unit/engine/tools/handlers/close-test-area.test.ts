@@ -11,13 +11,14 @@ import { featureStart, issueCreate, taskClose, taskStart } from "../../../../../
 import { projectInWorktree } from "../../../../../src/engine/tools/handlers/task-brief.ts";
 import { testFilesAtClose } from "../../../../../src/engine/tools/handlers/close-reports.ts";
 import { graphActor } from "../../../../../src/engine/tools/handlers/graph-view.ts";
-import { indexProject, openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { indexProject, writeSetting } from "../../../../../src/engine/index.ts";
 import { graphDbPath, openGraphDb, READ_ONLY_BUSY_TIMEOUT_MS, TESTS_AREA, upsertArea } from "../../../../../src/engine/graph/index.ts";
 import { repoOfRow } from "../../../../../src/engine/workspace/index.ts";
 import type { Store } from "../../../../../src/engine/record/index.ts";
 import { FEATURE, HUMAN, PLANNER, WORKER, context, project, spec, store, useTaskProject } from "./tasks-fixtures.ts";
 import { git } from "../../../../lib/git.ts";
 import { holdLocked } from "../../../../lib/locked-writer.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -265,7 +266,7 @@ describe("both close reports follow the tests area beyond a single repo at the p
       git(repoDir, "add", "-f", ".");
       git(repoDir, "commit", "-q", "-m", "seed");
     }
-    const opened = openProjectStore(scratch, { create: true });
+    const opened = openCopiedProjectStore(scratch);
     if (!opened.ok) throw opened.error;
     const own = opened.store;
     try {
@@ -298,7 +299,7 @@ describe("both close reports follow the tests area beyond a single repo at the p
     writeFileSync(path.join(projectDir, ".gitignore"), ".tmb/\n");
     git(scratch, "add", "-f", ".");
     git(scratch, "commit", "-q", "-m", "seed");
-    const opened = openProjectStore(projectDir, { create: true });
+    const opened = openCopiedProjectStore(projectDir);
     if (!opened.ok) throw opened.error;
     const own = opened.store;
     try {

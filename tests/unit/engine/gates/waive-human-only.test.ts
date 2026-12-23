@@ -8,8 +8,9 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { HandlerError, humanOnlyStep, isHumanStep, mayTake, OPERATIONS, openProjectStore, requirePermission, roleChangeRefusal } from "../../../../src/engine/index.ts";
+import { HandlerError, humanOnlyStep, isHumanStep, mayTake, OPERATIONS, requirePermission, roleChangeRefusal } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 const HUMAN: Actor = { kind: "human" };
 const agent = (role: string): Actor => ({ kind: "agent", role, host: "host-a" }) as Actor;
@@ -34,7 +35,7 @@ describe("only the Human waives a review", () => {
   let store: Store;
   beforeEach(() => {
     scratch = mkdtempSync(path.join(tmpdir(), "tmb-waive-"));
-    const opened = openProjectStore(scratch, { create: true });
+    const opened = openCopiedProjectStore(scratch);
     if (!opened.ok) throw opened.error;
     store = opened.store;
   });

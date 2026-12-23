@@ -1,13 +1,14 @@
 // Shared setup for the review-mode test files, moved verbatim from the file they were split from.
 import { afterEach, beforeEach } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { HandlerError } from "../../../../src/engine/tools/handlers/index.ts";
 import { installPushGates, openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { TMB_COMMAND } from "../../../lib/paths.ts";
-import { git } from "../../../lib/git.ts";
+import { makeWorkspaceRepo } from "../../../lib/workspace.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 /** The variables a test body assigns: each test file keeps them and binds them here, as an import cannot be assigned. */
 export type Shared = { workspace: string };
@@ -24,20 +25,7 @@ export let b: string;
 
 /** A repo in the workspace on `base`, with a bare origin that holds it and names it as its default. */
 export function makeRepo(name: string, base: string): string {
-  const dir = path.join(shared.workspace, name);
-  const origin = path.join(scratch, `${name}-origin.git`);
-  mkdirSync(dir, { recursive: true });
-  git(dir, "init", "-q", "-b", base);
-  git(dir, "config", "user.name", "t");
-  git(dir, "config", "user.email", "t@example.com");
-  writeFileSync(path.join(dir, "README.md"), `${name}\n`);
-  git(dir, "add", ".");
-  git(dir, "commit", "-q", "-m", `first in ${name}`);
-  git(scratch, "init", "-q", "--bare", "-b", base, origin);
-  git(dir, "remote", "add", "origin", origin);
-  git(dir, "push", "-q", "origin", base);
-  git(dir, "remote", "set-head", "origin", base);
-  return dir;
+  return makeWorkspaceRepo(scratch, shared.workspace, name, base, { "README.md": `${name}\n` });
 }
 
 export function withStore<T>(use: (store: Store) => T): T {
@@ -69,7 +57,7 @@ export function setUpEachTest(bindings: Shared): void {
     mkdirSync(shared.workspace);
     a = makeRepo("a", "dev");
     b = makeRepo("b", "main");
-    const opened = openProjectStore(shared.workspace, { create: true });
+    const opened = openCopiedProjectStore(shared.workspace);
     if (!opened.ok) throw opened.error;
     const repos = { a: { base_branch: "dev", checks: [] }, b: { base_branch: "main", checks: [], branching_strategy: "github-flow" as const } };
     writeSetting(opened.store, HUMAN, "branching_strategy", "feature-branch");

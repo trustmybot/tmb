@@ -9,6 +9,7 @@ import path from "node:path";
 import { type Actor, type Store } from "../../../../src/engine/record/index.ts";
 import { CONFIG_FILE_HEADER, configFileContents, configFilePath, defaultSettings, DEFAULT_LABEL_LIST, labelListInForce, openProjectStore, readProjectSettings, readSettings, registerHostModels, SETTING_NAMES, SettingError, type Settings, writeSetting } from "../../../../src/engine/workspace/index.ts";
 import { emitToml, type TomlTable, tomlKeyLines } from "../../../../src/engine/workspace/toml.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -22,7 +23,7 @@ let store: Store;
 beforeEach(() => {
   projectDir = mkdtempSync(path.join(tmpdir(), "tmb-config-file-"));
   tmbDir = path.join(projectDir, ".tmb");
-  const opened = openProjectStore(projectDir, { create: true });
+  const opened = openCopiedProjectStore(projectDir);
   if (!opened.ok) throw opened.error;
   store = opened.store;
 });

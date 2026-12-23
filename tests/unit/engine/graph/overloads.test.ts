@@ -5,8 +5,9 @@ import type { Database } from "bun:sqlite";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { openProjectStore, openView, type Store, writeSetting } from "../../../../src/engine/index.ts";
+import { openView, type Store, writeSetting } from "../../../../src/engine/index.ts";
 import { gitRepo, RECORD_IGNORE } from "../../../lib/project.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -34,7 +35,7 @@ let layer: string;
 beforeAll(async () => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-overloads-")));
   gitRepo(project, { ".gitignore": RECORD_IGNORE, "src/parse.ts": SOURCE });
-  const opened = openProjectStore(project, { create: true });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, { kind: "human" }, "base_branch", "main");

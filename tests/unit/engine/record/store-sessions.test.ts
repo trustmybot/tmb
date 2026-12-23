@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { decide, handleEvent, openProjectStore, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
+import { decide, handleEvent, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { version } from "../../../../src/engine/platform/index.ts";
 import { type Actor, ActorError, type Store, openStore } from "../../../../src/engine/record/index.ts";
@@ -14,6 +14,7 @@ import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { git } from "../../../lib/git.ts";
 import { HUMAN, PLANNER, atV31, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -225,7 +226,7 @@ describe("a host's events open, use and end the session (trustmybot/tmb#63)", ()
     rmSync(project, { recursive: true, force: true });
   });
   const withStore = <T>(read: (s: Store) => T): T => {
-    const opened = openProjectStore(project, { create: true });
+    const opened = openCopiedProjectStore(project);
     if (!opened.ok) throw opened.error;
     try {
       return read(opened.store);
@@ -311,7 +312,7 @@ describe("a tool call under a host's session id (trustmybot/tmb#63)", () => {
     writeFileSync(path.join(project, "README.md"), "hello\n");
     git(project, "add", ".");
     git(project, "commit", "-q", "-m", "first");
-    const opened = openProjectStore(project, { create: true });
+    const opened = openCopiedProjectStore(project);
     if (!opened.ok) throw opened.error;
     writeSetting(opened.store, HUMAN, "base_branch", "main");
     writeSetting(opened.store, HUMAN, "branching_strategy", "feature-branch");
