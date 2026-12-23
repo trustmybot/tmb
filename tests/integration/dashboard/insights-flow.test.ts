@@ -201,8 +201,11 @@ describe("the flow read", () => {
 
   test("a record that holds no status says which issues are open and which closed", () => {
     const held = new Database(path.join(scratch, ".tmb", "trajectory.db"), { readonly: true });
-    const copy = Database.deserialize(held.serialize());
+    // A serialized WAL-mode record cannot be opened on macOS, so the copy is a file.
+    const file = path.join(scratch, "no-status.db");
+    held.query("VACUUM INTO ?").run(file);
     held.close();
+    const copy = new Database(file);
     copy.exec("ALTER TABLE issues DROP COLUMN status");
     const read = new RecordQueries(copy).insightFlow(scratch, { period: { from: dayBack(6), to: dayBack(0) }, filters: { role: [], vendor: [], family: [], model: [], effort: [] }, tzOffset: 0 });
     expect(read.statusToday).toEqual({ held: false, open: 3, closed: 6 });
