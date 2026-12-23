@@ -250,19 +250,18 @@ describe("a graph that cannot be used", () => {
   });
 });
 
-test("graph map of a repo with only an empty commit says the graph holds no files yet", () => {
-  const result = tmb(project({}), "graph", "map");
-  expect(result.stderr).toBe("");
-  expect(result.stdout).toContain("The graph holds no files yet.");
+test("code_graph_map of a repo with only an empty commit answers with no directories", () => {
+  const dir = project({});
+  const call = path.resolve(import.meta.dir, "../../lib/call-tool.ts");
+  const result = run(dir, process.execPath, [call, CLI, dir, "code_graph_map", JSON.stringify({ role: "planner" })]);
+  const answer = JSON.parse(result.stdout) as { isError: boolean; text: string };
+  expect(answer.isError).toBe(false);
+  expect(JSON.parse(answer.text).dirs).toEqual([]);
 });
 
-test("tools names the languages of a shared tool on one line, and the graph's header says they are resolved by name", () => {
+test("tools names the languages of a shared tool on one line", () => {
   const dir = project({ "a.ts": "export function pick() {}\n", "b.js": "export function other() {}\n" });
   const tools = tmb(dir, "tools").stdout.trimEnd().split("\n");
   expect(tools).toHaveLength(1);
   expect(tools[0]).toStartWith("javascript and typescript: the TypeScript compiler is missing");
-  const map = tmb(dir, "graph", "map").stdout;
-  const header = map.split("\n").find((line) => line.startsWith("Code graph of "))!;
-  expect(header).toContain("Resolution: type-based, but typescript, tsx and javascript by name.");
-  expect(header).not.toContain("so name-based resolution");
 });

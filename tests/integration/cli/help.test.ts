@@ -56,29 +56,11 @@ describe("tmb help", () => {
   });
 
   test("every command answers --help with its own detail", () => {
-    for (const command of ["init", "config", "remove", "purge", "role", "issue", "feature", "task", "search", "history", "graph", "tools", "dashboard", "update", "help", "mcp", "hook", "pre-push", "place-code-graph"]) {
+    for (const command of ["init", "config", "remove", "purge", "role", "issue", "feature", "task", "search", "history", "tools", "dashboard", "update", "help", "mcp", "hook", "pre-push", "place-code-graph"]) {
       const result = run([command, "--help"]);
       expect(result.status).toBe(0);
       expect(result.stdout).toStartWith(`Usage:\n  tmb ${command}`);
       expect(run(["help", command]).stdout).toBe(result.stdout);
-    }
-  });
-
-  test("tmb graph's help lists its actions by group, and an action's help drops the group headings", () => {
-    const headings = ["Planning:", "Coding:", "Debugging and review:"];
-    const full = run(["graph", "--help"]).stdout;
-    expect(full).toStartWith("Usage:\n  tmb graph");
-    const at = (text: string) => full.split("\n").indexOf(text);
-    for (const heading of headings) expect(at(heading)).toBeGreaterThan(-1);
-    expect(at("Planning:")).toBeLessThan(at("Coding:"));
-    expect(at("Coding:")).toBeLessThan(at("Debugging and review:"));
-    for (const action of ["map", "find", "scope", "concepts", "areas", "stats", "impact", "tests-for", "symbol", "edges", "duplicates", "path", "unresolved", "dead"]) {
-      const result = run(["graph", action, "--help"]);
-      expect(result.status).toBe(0);
-      expect(result.stdout).toStartWith(`Usage:\n  tmb graph ${action}`);
-      const lines = result.stdout.split("\n");
-      for (const heading of headings) expect(lines).not.toContain(heading);
-      expect(result.stdout).toContain("Add --json for JSON output.");
     }
   });
 

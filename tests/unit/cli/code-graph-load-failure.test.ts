@@ -1,6 +1,6 @@
 // When code-graph cannot load (its native addon is missing, or could not be unpacked), a command, the
 // tool server and a hook each give one short message with the reason and the next step, not a stack
-// trace; `update`, `--version`, `--help` and `uninstall` still run. The failure is made with
+// trace; `update`, `--version`, `--help`, `uninstall` and the removed `graph` and `index` still run. The failure is made with
 // CODE_GRAPH_ADDON naming a file that is not there, as code-graph's own loader reports it.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
@@ -27,7 +27,7 @@ function expectOneShortMessage(stderr: string): void {
 describe("tmb when code-graph does not load", () => {
   test("a command that reads the graph says why and what to do, and exits 1", () => {
     const project = processes.newProject();
-    const result = processes.run(["graph", "find", "anything"], project);
+    const result = processes.run(["tools"], project);
     expect(result.status).toBe(1);
     expect(result.stdout).toBe("");
     expectOneShortMessage(result.stderr);
@@ -43,6 +43,16 @@ describe("tmb when code-graph does not load", () => {
     const result = processes.run(["hook", "session-start"], processes.newProject());
     expect(result.status).toBe(0);
     expectOneShortMessage(result.stderr);
+  });
+
+  test("the removed graph and index still say their one line", () => {
+    const project = processes.newProject();
+    for (const command of ["graph", "index"]) {
+      const result = processes.run([command, "find", "anything"], project);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toStartWith(`tmb ${command} is gone: `);
+      expect(result.stderr.trimEnd().split("\n")).toHaveLength(1);
+    }
   });
 
   test("--version, --help and the help of update and uninstall still run", () => {

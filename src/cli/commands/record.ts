@@ -1,12 +1,12 @@
 // The record commands: the Human's way into the record. Each one parses its call into one
 // operation, the same an agent's tool call runs, and runs it as the Human.
-import { type Actor, type CodeGraphToolName, HandlerError, type OperationName, openProjectStore, projectElsewhereLine, projectRootOf, runningName, runTool, type Store } from "../../engine/index.ts";
+import { type Actor, HandlerError, type OperationName, openProjectStore, projectElsewhereLine, projectRootOf, runningName, runTool, type Store } from "../../engine/index.ts";
 import { remoteIssueReader, remoteIssueWriter } from "../../syncer/index.ts";
 import { HUMAN, type Output, ParsedCommand } from "../program/index.ts";
 
-/** A parsed record call: the operation, or the code-graph tool tmb serves, its input, and how its result is printed. */
+/** A parsed record call: the operation, its input, and how its result is printed. */
 export type RecordRequest = {
-  readonly operation: OperationName | CodeGraphToolName;
+  readonly operation: OperationName;
   readonly input: Record<string, unknown>;
   readonly json: boolean;
   readonly format: (result: never) => string;
@@ -37,8 +37,7 @@ export abstract class RecordCommand extends ParsedCommand<RecordRequest> {
       return 1;
     }
     try {
-      const input = this.inputIn(opened.store, projectDir, cwd, request.input);
-      const result = await runTool(request.operation, opened.store, HUMAN, input, { projectDir, remoteIssues: remoteIssueWriter(projectDir), readRemoteIssue: remoteIssueReader() });
+      const result = await runTool(request.operation, opened.store, HUMAN, request.input, { projectDir, remoteIssues: remoteIssueWriter(projectDir), readRemoteIssue: remoteIssueReader() });
       output.out(request.json ? JSON.stringify(result, null, 2) : request.format(result as never));
       this.afterRun(opened.store, projectDir, request, result);
       return 0;
@@ -54,11 +53,6 @@ export abstract class RecordCommand extends ParsedCommand<RecordRequest> {
 
   /** What a command does once its operation is recorded and its result printed; nothing unless a command adds to it. */
   protected afterRun(_store: Store, _projectDir: string, _request: RecordRequest, _result: unknown): void {}
-
-  /** The input as the operation gets it, once the record is open; as parsed unless a command adds to it. */
-  protected inputIn(_store: Store, _projectDir: string, _cwd: string, input: Record<string, unknown>): Record<string, unknown> {
-    return input;
-  }
 }
 
 /** Why the record cannot be used: none was made here, or it cannot be opened. */
