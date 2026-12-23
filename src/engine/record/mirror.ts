@@ -278,6 +278,14 @@ export class MirrorRepository {
   }
 
   /**
+   * Renames a milestone, local or mirrored, whose title the remote's milestone is about to take. It
+   * is the one change the syncer makes to a row that stays local, and it writes the title alone.
+   */
+  retitleMilestone(actor: Actor, id: string, title: string): void {
+    this.log.transaction(() => this.log.update(actor, "milestone", id, { title }));
+  }
+
+  /**
    * Keeps the remote's newer time on a mirrored row whose columns otherwise already say what the
    * remote says, so the next poll does not take it for changed and ask for its details again. It is
    * one updated event carrying only `remote_updated_at`, so a rebuild from the events gives the time

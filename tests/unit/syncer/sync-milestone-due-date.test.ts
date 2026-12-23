@@ -57,13 +57,13 @@ test("the first poll after the upgrade to version 50 fills the dates of held mil
   }
   expect([held(1).due_on, held(2).due_on]).toEqual([null, null]);
 
-  // The other lists' full pass is recent, so this poll is no full pass.
-  expect((await poll(remote)).fullPass).toBe(false);
+  // The other lists' full pass is recent, but the upgrade forgot the milestones' own.
+  expect((await poll(remote)).fullPass).toBe(true);
   expect([held(1).due_on, held(2).due_on]).toEqual(["2027-01-18", "2027-03-01"]);
   withStore((store) => {
     expect(store.history(held(1).id as string).at(-1)!.data).toEqual({ due_on: "2027-01-18", remote_updated_at: "2026-11-01T00:00:00Z" });
     store.rebuildProjections();
   });
   expect(held(1).due_on).toBe("2027-01-18");
-  expect((await poll(remote)).count).toMatchObject({ created: 0, updated: 0 });
+  expect(await poll(remote)).toMatchObject({ fullPass: false, count: { created: 0, updated: 0 } });
 });
