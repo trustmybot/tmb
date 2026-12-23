@@ -1,12 +1,14 @@
 // Reads of the record's trail: agent runs, and one task's history from its start to its end, so an
 // agent answers "what ran" and "why did this task fail" with a tool and never with a query of its own.
-import type { Actor, CheckRun, ModelUsage, Run, RunState, StoredEvent, Store } from "../../record/index.ts";
-import { ABANDONED, APPROVED, DONE, RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_STATES, runCostOf } from "../../record/index.ts";
+import type { Actor, CandidateTask, CheckPass, CheckRun, FailedCheckEnding, FailedCheckWork, ModelUsage, Run, RunState, StoredEvent, Store, Task } from "../../record/index.ts";
+import { ABANDONED, APPROVED, DONE, failedChecksOfTask, pageFailedCheckWork, RUN_PAGE_DEFAULT, RUN_PAGE_MAX, RUN_STATES, runCostOf } from "../../record/index.ts";
 import { stalledAmong, type StallJudgment } from "../../session/index.ts";
 import { IN_REVIEW, type OperationContext } from "./common.ts";
+import { HandlerError } from "../errors.ts";
 import type { CheckCommandResult } from "../../gates/index.ts";
 import { type InputSchema, RECORD_ID, validateInput } from "../input.ts";
 import { requireTask } from "./task-brief.ts";
+import { readSettings } from "../../workspace/index.ts";
 
 // --- run_list -----------------------------------------------------------------------------
 
@@ -131,6 +133,120 @@ export function runList(store: Store, _actor: Actor, input: unknown, context?: O
   return { runs, total: page.total, more: `${page.total - next} more runs are not shown; list again with offset ${next} for the next ones.`, nextOffset: next };
 }
 
+// --- failed_check_list --------------------------------------------------------------------
+
+const FAILED_CHECKS_PAGE = 20;
+const FAILED_CHECKS_PAGE_MAX = 100;
+/** A candidate's title is cut here: a branch can hold dozens of tasks, each listed under each failure. */
+const CANDIDATE_TITLE_MAX = 80;
+/** The most other pull requests listed under one failure, the newest; `total` counts them all. */
+const REPEATS_MAX = 5;
+
+export const failedCheckListSchema: InputSchema = {
+  type: "object",
+  properties: {
+    pull_request: { type: "string", description: "Only this pull request's: its number, or its address.", pattern: "^(#?[0-9]+|https?://\\S+)$" },
+    id: { type: "string", description: "Only this failed check.", pattern: RECORD_ID },
+    escaped_review: { type: "boolean", description: "true: only those whose commit the branch's latest review of it before the failure had passed, with or without a task in fixedBy." },
+    limit: { type: "integer", description: `At most this many; ${FAILED_CHECKS_PAGE} when left out.`, minimum: 1, maximum: FAILED_CHECKS_PAGE_MAX },
+    offset: { type: "integer", description: "How many to skip, for the next page.", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+  },
+  required: [],
+  additionalProperties: false,
+};
+
+type RunRef = { id: string; outcome: string | null };
+/** `kind` tells a docs task, which the planner writes with no worker run, from a code task. */
+type TaskRef = { task: string; kind: string | null; title: string; workerRuns: RunRef[] };
+
+/** One failed check with the local work it belongs to; its candidates are where it may come from, never who is to blame. */
+export type FailedCheckView = {
+  id: string;
+  pullRequest: string;
+  name: string;
+  conclusion: string;
+  commit: string;
+  endedAt: string | null;
+  url: string | null;
+  /** What failed inside it: its failed tests, or a code scan's alert titles. Null: not read yet; empty: it names none, or can no longer be read. */
+  failures: string[] | null;
+  /** Whether tmb or the project's `account` opened the pull request; null when that is not known. Apart from `linked`. */
+  ours: boolean | null;
+  linked: boolean;
+  mayComeFrom: TaskRef[];
+  passedAt: string | null;
+  passedReviews: { id: string; at: string; reviewerRun: RunRef | null }[];
+  /** The tasks started or reopened with this failure as their cause. */
+  fixedBy: TaskRef[];
+  /** How it ended; null when its pull request ended and the syncer has not read it since. */
+  ending: FailedCheckEnding | null;
+  /** The first later pass of the same check on the pull request, and the last one before the failure. */
+  nextPass: CheckPass | null;
+  lastPass: CheckPass | null;
+  /** The other pull requests of the repo on which the same check failed on one of the same names, however it ended there; where either names none, those merged red or still red. Newest first. */
+  repeats: { total: number; pullRequests: { failedCheck: string; pullRequest: string; ending: FailedCheckEnding | null; endedAt: string | null; sharedFailures: string[] }[] };
+};
+
+export type FailedCheckList = { failedChecks: FailedCheckView[]; total: number; more?: string; nextOffset?: number };
+
+/** Whose a failure is: ours when tmb opened the pull request or its author is `account`; not known with no account set, or no author on the row. */
+function isOurs(linked: boolean, author: string | null, account: string | null): boolean | null {
+  if (linked) return true;
+  return account === null || author === null ? null : author.toLowerCase() === account.toLowerCase();
+}
+
+function failedCheckView({ check, pullRequestUrl, author, linked, mayComeFrom, passedAt, passedReviews, fixedBy, ending, repeats }: FailedCheckWork, account: string | null): FailedCheckView {
+  const runRef = (run: Run): RunRef => ({ id: run.id, outcome: run.outcome });
+  const clipped = (title: string): string => {
+    const chars = Array.from(title);
+    return chars.length <= CANDIDATE_TITLE_MAX ? title : `${chars.slice(0, CANDIDATE_TITLE_MAX - 1).join("")}…`;
+  };
+  const taskRef = ({ task, workerRuns }: CandidateTask): TaskRef => ({ task: task.id, kind: task.kind, title: clipped(task.title), workerRuns: workerRuns.map(runRef) });
+  return {
+    id: check.id,
+    pullRequest: pullRequestUrl,
+    name: check.name,
+    conclusion: check.conclusion,
+    commit: check.headCommit,
+    endedAt: check.endedAt,
+    url: check.url,
+    failures: check.failures,
+    ours: isOurs(linked, author, account),
+    linked,
+    mayComeFrom: mayComeFrom.map(taskRef),
+    passedAt,
+    passedReviews: passedReviews.map(({ id, at, run }) => ({ id, at, reviewerRun: run === null ? null : runRef(run) })),
+    fixedBy: fixedBy.map(taskRef),
+    ending,
+    nextPass: check.nextPass,
+    lastPass: check.lastPass,
+    repeats: {
+      total: repeats.length,
+      pullRequests: repeats.slice(0, REPEATS_MAX).map((each) => ({ failedCheck: each.id, pullRequest: each.pullRequestUrl, ending: each.ending, endedAt: each.endedAt, sharedFailures: each.sharedFailures })),
+    },
+  };
+}
+
+/** The pull requests an agent named by number, which several repos can share, or by address; refuses one the record does not hold. */
+function pullRequestsNamed(store: Store, named: string): string[] {
+  const address = named.startsWith("http");
+  const atAddress = address ? store.mirror.pullRequestAt(named.replace(/\/+$/, "")) : null;
+  const ids = address ? (atAddress === null ? [] : [atAddress.id]) : store.mirror.pullRequestsNumbered(Number(named.replace("#", "")));
+  if (ids.length === 0) throw new HandlerError("not_found", `the record holds no pull request ${named}; leave pull_request out to list the failed checks of all`);
+  return ids;
+}
+
+export function failedCheckList(store: Store, _actor: Actor, input: unknown): FailedCheckList {
+  const { pull_request, id, escaped_review, limit = FAILED_CHECKS_PAGE, offset = 0 } = validateInput<{ pull_request?: string; id?: string; escaped_review?: boolean; limit?: number; offset?: number }>("failed_check_list", failedCheckListSchema, input);
+  if (id !== undefined && store.getFailedCheck(id) === null) throw new HandlerError("not_found", `no failed check ${id} in the record; failed_check_list with no id lists them`);
+  const page = pageFailedCheckWork(store, { id, escapedReview: escaped_review, pullRequestIds: pull_request === undefined ? undefined : pullRequestsNamed(store, pull_request), limit, offset });
+  const account = readSettings(store).account ?? null;
+  const failedChecks = page.checks.map((work) => failedCheckView(work, account));
+  const next = offset + failedChecks.length;
+  if (next >= page.total) return { failedChecks, total: page.total };
+  return { failedChecks, total: page.total, more: `${page.total - next} more failed checks are not shown; list again with offset ${next} for the next ones.`, nextOffset: next };
+}
+
 // --- task_history -------------------------------------------------------------------------
 
 export const taskHistorySchema: InputSchema = {
@@ -179,7 +295,14 @@ export type TrailEntry =
   | { what: "gate_denial"; at: string; by: Actor; id: string; event: string; reason: string }
   | { what: "replaced_by"; at: string; by: Actor; task: string; title: string };
 
-export type TaskHistory = { id: string; title: string; state: string; trail: TrailEntry[] };
+/** The most failed checks each list of a task's history names, the newest. */
+const HISTORY_FAILED_CHECKS_MAX = 10;
+type FailedCheckRef = { id: string; pullRequest: string; name: string; conclusion: string; commit: string; failures: string[] | null };
+/** The failed checks of a task: those it was started or reopened to fix, and those it may have caused, a candidate and not blame. */
+export type TaskFailedChecks = { startedToFix: FailedCheckRef[]; mayHaveCaused: FailedCheckRef[]; more: string };
+
+/** `failedChecks` is left out when the task has none. */
+export type TaskHistory = { id: string; title: string; state: string; trail: TrailEntry[]; failedChecks?: TaskFailedChecks };
 
 const CLOSE_STATES: readonly string[] = [DONE, IN_REVIEW, APPROVED];
 
@@ -235,7 +358,21 @@ function checkRunEntry(check: CheckRun): TrailEntry {
   };
 }
 
-/** The task's whole trail, oldest first; refuses a task the record does not hold. */
+/** The task's failed checks in a few fields each, with how to read the rest; null when it has none. */
+function taskFailedChecks(store: Store, task: Task): TaskFailedChecks | null {
+  const { startedToFix, mayHaveCaused } = failedChecksOfTask(store, task);
+  if (startedToFix.length + mayHaveCaused.length === 0) return null;
+  const refs = (works: readonly FailedCheckWork[]): FailedCheckRef[] =>
+    works.slice(0, HISTORY_FAILED_CHECKS_MAX).map(({ check, pullRequestUrl }) => ({ id: check.id, pullRequest: pullRequestUrl, name: check.name, conclusion: check.conclusion, commit: check.headCommit, failures: check.failures }));
+  const left = [startedToFix, mayHaveCaused].reduce((sum, works) => sum + Math.max(0, works.length - HISTORY_FAILED_CHECKS_MAX), 0);
+  return {
+    startedToFix: refs(startedToFix),
+    mayHaveCaused: refs(mayHaveCaused),
+    more: `${left === 0 ? "" : `${left} older ones are not shown. `}failed_check_list with id gives one's link, tasks, runs and review; with pull_request, every failure of that pull request.`,
+  };
+}
+
+/** The task's whole trail, oldest first, and its failed checks; refuses a task the record does not hold. */
 export function taskHistory(store: Store, _actor: Actor, input: unknown): TaskHistory {
   const { id } = validateInput<{ id: string }>("task_history", taskHistorySchema, input);
   const task = requireTask(store, id);
@@ -256,5 +393,6 @@ export function taskHistory(store: Store, _actor: Actor, input: unknown): TaskHi
   ];
   // Stable: entries at the same moment keep the order above, the task's own event first.
   trail.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
-  return { id: task.id, title: task.title, state: task.state, trail };
+  const failedChecks = taskFailedChecks(store, task);
+  return { id: task.id, title: task.title, state: task.state, trail, ...(failedChecks === null ? {} : { failedChecks }) };
 }

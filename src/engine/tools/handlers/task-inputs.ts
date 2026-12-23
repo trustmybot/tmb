@@ -1,6 +1,7 @@
 // The task operations' input schemas and the results they return: task_start, task_brief,
 // task_list, task_close and task_abandon.
 import { DONE, ABANDONED, FAILED, FAILURE_CAUSES, IN_REVIEW, IN_PROGRESS, APPROVED } from "./common.ts";
+import { REWORK_CAUSES } from "../../record/index.ts";
 import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID } from "../input.ts";
 import type { SharedFile, TaskBrief } from "./task-brief.ts";
 
@@ -41,6 +42,9 @@ export type TaskSummary = {
 };
 
 // --- task_start ---------------------------------------------------------------------------
+
+/** Why a task is rework, as task_start names it. */
+export type ReworkCause = (typeof REWORK_CAUSES)[number];
 
 const TEXT_ITEM = { type: "string", pattern: NOT_BLANK } as const;
 
@@ -87,6 +91,8 @@ export const taskStartSchema: InputSchema = {
       pattern: RECORD_ID,
     },
     note: { type: "string", description: "Why.", pattern: NOT_BLANK },
+    cause: { type: "string", description: "Only for rework: what asked for it.", enum: REWORK_CAUSES },
+    cause_ref: { type: "string", description: "With cause: the id of the failed check, the pull request comment, or, for human_feedback, the pull request or issue comment.", pattern: RECORD_ID },
     doc: { type: "string", description: "The current design doc it implements.", pattern: RECORD_ID },
   },
   // issue_id, kind, intent, files and criteria are required unless the start reopens a task: TaskService checks them.

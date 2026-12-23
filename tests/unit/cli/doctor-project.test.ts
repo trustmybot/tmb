@@ -191,12 +191,12 @@ describe("the project", () => {
       const issue = store.createIssue(PLANNER, { title: "x" });
       store.appendTask(PLANNER, { issueId: issue, title: "never run", state: "in_progress" });
       store.appendRun(PLANNER, { role: "worker", startedAt: "2026-11-20T08:00:00.000Z" });
-      store.appendRun(PLANNER, { role: "reviewer", startedAt: "2026-11-20T09:45:00.000Z" });
+      store.appendRun(PLANNER, { role: "reviewer", startedAt: "2026-11-20T09:56:00.000Z" });
     });
     const [work] = of(runChecks(env()), "unfinished work");
     expect(work!.status).toBe("warn");
     expect(work!.details!.some((line) => line.includes('"never run" is in progress and no agent run is on it'))).toBe(true);
-    expect(work!.details!.some((line) => line.includes("(worker) has run 2 h, past 30 min") && line.includes("unknown"))).toBe(true);
+    expect(work!.details!.some((line) => line.includes("(worker) has run 2 h, past 15 min") && line.includes("unknown"))).toBe(true);
     // Under its threshold a run is running normally, so it is not named.
     expect(work!.details!.some((line) => line.includes("(reviewer)"))).toBe(false);
     expect(work!.fix!.apply).toBeUndefined();

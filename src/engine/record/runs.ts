@@ -55,7 +55,7 @@ export type Run = {
   tools: Record<string, ToolUse> | null;
   /** The model it ran on, exactly as its host reported it, such as the one its stop's transcript shows did most of its work; null until the host reports one (trustmybot/tmb#834). */
   model: string | null;
-  /** The model its host was asked to run it on, as its start named it, often an alias such as `sonnet`; null when the start named none, and on a run from before version 41. */
+  /** The model its host was asked to run it on, as its start named it, often an alias such as `sonnet`; null when the start named none, and on a run from before version 41 whose model was no short name the upgrade to version 48 moved here. */
   requestedModel: string | null;
   /** The name of the configured agent that ran it, as its host named it at its start; null when the host gave none (trustmybot/tmb#411). */
   runner: string | null;
@@ -526,7 +526,7 @@ export class RunRepository {
       )
       .all(role, FINISHED_OUTCOME, windowStart(now)) as { started_at: string; ended_at: string; reopened_at: string | null }[];
     // An end before its start is a broken measure, not a short run.
-    return usualDurationOf(rows.map((row) => Date.parse(row.ended_at) - Date.parse(row.reopened_at ?? row.started_at)).filter((ms) => ms >= 0));
+    return usualDurationOf(role, rows.map((row) => Date.parse(row.ended_at) - Date.parse(row.reopened_at ?? row.started_at)).filter((ms) => ms >= 0));
   }
 
   /**
