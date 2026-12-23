@@ -24,7 +24,7 @@ Everything before [Containment](#containment) is the design. Containment is deta
 | Host events, through the host adapter | The host, at a gate | The engine can refuse an action no agent asked it about. |
 | Git's pre-push hook | git | A push to the base branch is checked even when typed by hand. |
 | Command line | The Human | Every step the Human runs by hand, such as init and `tmb doctor`, the health check, and the Human-only steps the planner asks for, such as installing or removing a project skill or a published extension. The list is in the [reference](../reference/README.md). |
-| Dashboard | The Human | A local web page over the record, where the Human also records and changes issues: a new issue, on the project's issue form where the repo has one, a note, a decision, an edit, a close or a reopen. An issue's page also changes its assignees, labels, type and priority, and its links to a parent, an issue that blocks it or the one it duplicates. The Human also pins rows on its Issues, Tasks and Runs & Gates lists, at most three per list per repo, kept as setting changes ([TRAJECTORY.md](TRAJECTORY.md#the-seven-tables-for-single-kinds-of-entry)). It changes no task ([PERMISSIONS.md](PERMISSIONS.md)). Its Code Graph page also indexes the code graph, of one repo or of every repo: the run is `tmb index` as a separate process in the project folder, one at a time and never while a page read updates the same graph, so the dashboard keeps answering while it runs. A page's read brings the remote's changes in first ([TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs)). |
+| Dashboard | The Human | A local web page over the record, where the Human also records and changes issues: a new issue, on the project's issue form where the repo has one, a note, a decision, an edit, a close or a reopen. An issue's page also changes its assignees, labels, type and priority, and its links to a parent, an issue that blocks it or the one it duplicates. The Human also pins rows on its Issues, Tasks and Runs & Gates lists, at most three per list per repo, kept as setting changes ([TRAJECTORY.md](TRAJECTORY.md#the-seven-tables-for-single-kinds-of-entry)). It changes no task ([PERMISSIONS.md](PERMISSIONS.md)). Its Code Graph page also indexes the code graph, of one repo or of every repo: the run is a separate process of the same tmb in the project folder, one at a time and never while a page read updates the same graph, so the dashboard keeps answering while it runs. A page's read brings the remote's changes in first ([TRAJECTORY.md](TRAJECTORY.md#when-the-syncer-runs)). |
 | Desktop program | The Human | Planned (trustmybot/tmb#79), with the dashboard built in. |
 
 **In a folder with no tmb project, host events and the tool server act as if tmb were not installed.** A folder has a project when the project folder tmb resolves for it, from a subfolder, a linked worktree or a repo in a workspace too, holds a record file, or `.tmb/config.toml` without its database, or when its repo's project is in another folder. In any other folder each host event gets the host's own answer for nothing to say, and the tool server starts, lists no tool and sends no instructions. Neither writes a file or asks a remote.
@@ -135,7 +135,7 @@ Planned:
 
 ### A code graph that cannot be built
 
-**A repo whose code graph cannot be built stops its own work that rests on it.** The graph is a must-have, so when a repo's graph file is damaged, not writable or made by a newer tmb, or a build of its base branch fails, that repo's graph lookups, `task_start` and review briefs are refused with one line naming the repo, the reason and the fix, and `feature_brief` shows the planner that line as what blocks the branch. `index`, `tools`, `doctor` and the session start say that same line once for the repo (`doctor` as a failure, the two commands with a failing exit code), and go on with the others. Issues, notes, the close of work already under way and every other repo keep working. A language resolved by name, a layer a newer reader wrote and a repo with no commit refuse nothing here. A damaged graph file is never deleted by tmb: the line says to delete it, which also loses the areas, concepts and databases written into it.
+**A repo whose code graph cannot be built stops its own work that rests on it.** The graph is a must-have, so when a repo's graph file is damaged, not writable or made by a newer tmb, or a build of its base branch fails, that repo's graph lookups, `task_start` and review briefs are refused with one line naming the repo, the reason and the fix, and `feature_brief` shows the planner that line as what blocks the branch. A build from the dashboard, `tools`, `doctor` and the session start say that same line once for the repo (`doctor` as a failure, the build and `tools` with a failing exit code), and go on with the others. Issues, notes, the close of work already under way and every other repo keep working. A language resolved by name, a layer a newer reader wrote and a repo with no commit refuse nothing here. A damaged graph file is never deleted by tmb: the line says to delete it, which also loses the areas, concepts and databases written into it.
 
 ### One program, one build, one engine
 
@@ -194,13 +194,13 @@ flowchart TD
 |---|---|
 | The planner's session start | A section near the top, one line per missing tool, to tell the Human in the first answer |
 | Every graph answer | `freshness.warning`, ahead of the results; on the command line, the first line |
-| `tmb doctor` | A warning per repo. A language under 5% is listed as information. A tool installed since the graph was built leaves only `tmb index` |
-| `tmb init` and `tmb index` | Name the languages that count; `tmb tools` lists every language |
+| `tmb doctor` | A warning per repo. A language under 5% is listed as information. A tool installed since the graph was built leaves nothing to run: the next lookup rebuilds the graph |
+| `tmb init` | Names the languages that count; `tmb tools` lists every language |
 
-- **Example 1.** A TypeScript repo's compiler was never installed. Every answer opens with the warning until `tmb tools install` and `tmb index` have run.
+- **Example 1.** A TypeScript repo's compiler was never installed. Every answer opens with the warning until `tmb tools install` has run and a lookup has rebuilt the graph.
 - **Example 2.** Two Java files in a Rust repo, and no JDK: no warning anywhere; `tmb tools` and `tmb doctor` list it.
 - **Edge case 1.** A session start and a read judge from what the graph stores, and start no tool's process; only `tmb doctor` looks for the tools now.
-- **Edge case 2.** A graph a newer tmb wrote is left as it is, so the fix is to update or restart, never `tmb index`.
+- **Edge case 2.** A graph a newer tmb wrote is left as it is, so the fix is to update or restart, never a lookup or a build.
 - **Edge case 3.** `tmb tools install` ends with status 0 when all it left out is a language whose own toolchain is missing, and 1 when an install it tried failed or the language named cannot be installed.
 
 ### A missing tool is installed without a command

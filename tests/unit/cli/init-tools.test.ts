@@ -184,6 +184,6 @@ describe("tmb init and the tools a repo misses", () => {
     expect(lines).toHaveLength(2);
     expect(lines[0]).toContain("installs are off");
     expect(lines[1]).toContain("no `node` or `bun` on PATH to run the TypeScript compiler");
-    expect(lines[1]).toContain("Install Node.js or Bun, then run `tmb index`");
+    expect(lines[1]).toContain("Install Node.js or Bun; the next lookup of the code graph then rebuilds it");
   });
 });

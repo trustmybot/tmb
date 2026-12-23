@@ -1,7 +1,7 @@
-// Code graph builds the Human starts from the dashboard. Each runs `tmb index` in the project folder
-// as a child process of this dashboard's own executable, so the dashboard keeps answering while it
-// runs: one repo with --repo, or every repo in one run. The builds run one after another, and their
-// state lives in this process only.
+// Code graph builds the Human starts from the dashboard. Each runs `tmb dashboard --build-graph`, in
+// no help, in the project folder as a child process of this dashboard's own executable, so the
+// dashboard keeps answering while it runs: one repo with --repo, or every repo in one run. The builds
+// run one after another, and their state lives in this process only.
 import { baseBranchOf, baseCommit, HandlerError, isCompiledEntry, type Repo, resolveRepo, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import { HttpError, type Json } from "../http/index.ts";
 
@@ -31,8 +31,8 @@ export type RepoOutcome = { ok: true } | { ok: false; reason: string };
 
 /**
  * Indexes the one repo `repo` names, or, null, every repo of the project in one run, and tells each
- * repo's outcome by its name. The only place a build touches the code graph: today a child process
- * of `tmb index`, later a direct call of the engine's index, by swapping this one function.
+ * repo's outcome by its name. The only place a build touches the code graph: today a child process,
+ * later a direct call of the engine's index, by swapping this one function.
  */
 export type Indexer = (repo: string | null, rebuild: boolean) => Promise<(repo: string | null) => RepoOutcome>;
 
@@ -53,12 +53,12 @@ export function ownCommand(main: string = process.argv[1] ?? "", execPath: strin
 }
 
 /**
- * The `tmb index` command a build runs: for the one repo `repo` names, or, null, for the project's
- * repo or every repo of the workspace. Always with --json: a run that leaves a graph as it is exits 0,
- * and only the outcome tells that from a build.
+ * The command a build runs: for the one repo `repo` names, or, null, for the project's repo or every
+ * repo of the workspace. A run that leaves a graph as it is exits 0, and only the outcome it prints
+ * tells that from a build.
  */
 export function indexCommand(repo: string | null, rebuild: boolean, self: readonly string[] = ownCommand()): string[] {
-  return [...self, "index", ...(repo === null ? [] : ["--repo", repo]), "--json", ...(rebuild ? ["--rebuild"] : [])];
+  return [...self, "dashboard", "--build-graph", ...(repo === null ? [] : ["--repo", repo]), ...(rebuild ? ["--rebuild"] : [])];
 }
 
 /** The last `count` lines of `output` that hold text. */
@@ -71,15 +71,16 @@ export function lastLines(output: string, count: number = REASON_LINES): string 
 }
 
 export const runChild: BuildRunner = async (command, cwd) => {
-  const child = Bun.spawn([...command], { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  // Bun hands a child the environment tmb started with unless given the one it has now.
+  const child = Bun.spawn([...command], { cwd, env: process.env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
   const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
   return { exitCode, stdout, stderr };
 };
 
-/** One repo's outcome in `tmb index --json`'s answer: its stats, `skipped` with why, or `error`. */
+/** One repo's outcome in a build's answer: its stats, `skipped` with why, or `error`. */
 type IndexOutcome = { repo: string | null; error?: string; skipped?: string };
 
-/** `tmb index --json`'s answer as a list of outcomes, one object in a project of one repo; null when it is not that. */
+/** A build's answer as a list of outcomes, one object in a project of one repo; null when it is not that. */
 function outcomesOf(stdout: string): IndexOutcome[] | null {
   try {
     const parsed: unknown = JSON.parse(stdout);
@@ -91,18 +92,20 @@ function outcomesOf(stdout: string): IndexOutcome[] | null {
 }
 
 /**
- * The indexer that runs `tmb index` as a child process in `projectDir`, so the dashboard keeps
- * answering while it runs: with --repo for one repo, and with --json so each repo's outcome is told
- * apart. A run that exits non-zero with no outcome for a repo fails it with its last lines.
+ * The indexer that runs a build as a child process in `projectDir`, so the dashboard keeps
+ * answering while it runs: with --repo for one repo, and reading the answer so each repo's outcome is
+ * told apart. A run that gives no outcome for a repo fails it, whatever its exit code: with its last
+ * lines when it exits non-zero, else saying it gave no result.
  */
 export function childIndexer(projectDir: string, run: BuildRunner = runChild, self: () => readonly string[] = ownCommand): Indexer {
   return async (repo, rebuild) => {
     const { exitCode, stdout, stderr } = await run(indexCommand(repo, rebuild, self()), projectDir);
     const outcomes = outcomesOf(stdout);
-    const whole: RepoOutcome = exitCode === 0 ? { ok: true } : { ok: false, reason: lastLines(`${stdout}\n${stderr}`) || `the build exited ${exitCode} and printed nothing` };
+    const noOutcome = (name: string | null) =>
+      exitCode === 0 ? `the build gave no result for ${name ?? "the project's repo"}` : lastLines(`${stdout}\n${stderr}`) || `the build exited ${exitCode} and printed nothing`;
     return (name) => {
       const outcome = outcomes?.find((o) => o.repo === name);
-      if (outcome === undefined) return whole;
+      if (outcome === undefined) return { ok: false, reason: noOutcome(name) };
       if (outcome.error !== undefined) return { ok: false, reason: outcome.error };
       if (outcome.skipped !== undefined) return { ok: false, reason: `not built: ${outcome.skipped}` };
       return { ok: true };
@@ -175,7 +178,7 @@ export class GraphBuilds {
   }
 
   /**
-   * Every repo in one `tmb index` run in the project folder. A repo already queued or running, or
+   * Every repo in one build run in the project folder. A repo already queued or running, or
    * with nothing to build, is answered as it is; the run builds the others, and none starts when
    * there are none.
    */
@@ -208,7 +211,7 @@ export class GraphBuilds {
     this.builds.set(repoKey(repo), { repo: repo.name, state: "queued", since: this.stamp(), rebuild });
   }
 
-  /** Why `repo` cannot be built now, as `tmb index` would refuse or skip it; null when it can. */
+  /** Why `repo` cannot be built now, as a build would refuse or skip it; null when it can. */
   private unbuildable(repo: Repo): string | null {
     try {
       const branch = baseBranchOf(repo);

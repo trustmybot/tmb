@@ -314,7 +314,7 @@ describe("after a failed install", () => {
     await bring({ index: offline().index, now: () => Date.parse("2026-12-21T05:39:45Z") });
     expect(record()[""]).toMatchObject({ download: true });
     expect(projectGapLines(project, store)[0]).toContain(
-      "tmb's download of it failed on 2026-12-21 05:39 UTC; a session started after 2026-12-22 05:39 UTC tries again. Fix: run `tmb tools install`, then `tmb index`.",
+      "tmb's download of it failed on 2026-12-21 05:39 UTC; a session started after 2026-12-22 05:39 UTC tries again. Fix: run `tmb tools install`; the next lookup of the code graph rebuilds it.",
     );
     // With downloads turned off, no retry is promised.
     setEnv("TMB_NO_UPDATE", "1");

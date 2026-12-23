@@ -113,7 +113,7 @@ describe("a linked worktree beside a set-up repo", () => {
 });
 
 describe("the commands that open the record from a linked worktree", () => {
-  test("`index`, `config` and `tools` act on the main folder's project, and index the base branch, not the worktree", () => {
+  test("a build, `config` and `tools` act on the main folder's project, and index the base branch, not the worktree", () => {
     const repo = repoAt(path.join(scratch, "repo"));
     expect(tmb(repo, "init", "--host", "claude-code").status).toBe(0);
     const wt = worktreeOf(repo);
@@ -122,9 +122,9 @@ describe("the commands that open the record from a linked worktree", () => {
     run(wt, "git", "commit", "-q", "-m", "side");
     const base = run(repo, "git", "rev-parse", "main").stdout.trim();
 
-    const indexed = tmb(wt, "index");
+    const indexed = tmb(wt, "dashboard", "--build-graph");
     expect(indexed.stderr).toBe("");
-    expect(indexed.stdout).toContain(`main at ${base.slice(0, 12)}: 1 files`);
+    expect(JSON.parse(indexed.stdout)).toMatchObject({ baseBranch: "main", commit: base, files: 1 });
     expect(tmb(wt, "graph", "symbol", "onlyInWorktree").stdout).not.toContain("b.ts");
 
     const config = tmb(wt, "config");
@@ -163,7 +163,7 @@ describe("a linked worktree of a repo whose project is in a subfolder", () => {
     const found = tmb(inWt, "graph", "symbol", "packaged");
     expect(found.stderr).toBe("");
     expect(found.stdout).toContain("c.ts");
-    for (const command of ["index", "config", "tools"]) expect(tmb(inWt, command).status).toBe(0);
+    for (const args of [["dashboard", "--build-graph"], ["config"], ["tools"]]) expect(tmb(inWt, ...args).status).toBe(0);
     expect(tmb(inWt, "init").stdout).toBe(`This folder is a linked worktree of ${repo}, so it already uses the tmb project in ${app}; there is nothing to set up.\n`);
     expect(existsSync(path.join(inWt, ".tmb"))).toBe(false);
   });
@@ -196,7 +196,7 @@ test("a linked worktree of a project in a subfolder is told the folder to work f
   const wt = worktreeOf(repo);
   const elsewhere = `The tmb project of this repo is in ${path.join(repo, "app")}; work from ${path.join(wt, "app")}, its folder in this worktree.`;
   for (const dir of [wt, path.join(wt, "lib")]) {
-    for (const args of [["graph", "symbol", "pick"], ["config"], ["tools"], ["index"]]) {
+    for (const args of [["graph", "symbol", "pick"], ["config"], ["tools"], ["dashboard", "--build-graph"]]) {
       const result = tmb(dir, ...args);
       expect(result.status).toBe(1);
       expect(result.stderr).toContain(elsewhere);

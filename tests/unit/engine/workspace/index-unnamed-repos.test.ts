@@ -1,4 +1,4 @@
-// trustmybot/tmb#258: `tmb index` in a folder that is no git repo and holds repos the record does not name.
+// trustmybot/tmb#258: an index in a folder that is no git repo and holds repos the record does not name.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import path from "node:path";

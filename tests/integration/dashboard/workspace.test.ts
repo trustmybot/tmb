@@ -125,7 +125,7 @@ test("each indexed repo's card has its graph's files, symbols and files per lang
   const cards = await cardsNow();
   expect(cards.map((card) => card.repo)).toEqual(["api", "broken", "shop", "tools/lint"]);
   const api = cards.find((card) => card.repo === "api")!;
-  // Three files: two TypeScript, one Python. Symbols as the graph counts them and `tmb index` prints them:
+  // Three files: two TypeScript, one Python. Symbols as the graph counts them:
   // a module per file, three functions, the class and its method.
   expect(api).toMatchObject({ files: 3, symbols: 8, languages: [{ language: "TypeScript", files: 2 }, { language: "Python", files: 1 }] });
   const tree = (await (await get("graph/tree?path=.&repo=shop")).json()) as any;

@@ -100,13 +100,13 @@ describe("a workspace with one damaged graph", () => {
   const BROKEN = "The code graph of the repo one cannot be built: its graph file ";
   const FIX = "(file is not a database). To fix it, delete ";
 
-  test("index brings the other repo up to date and names the broken one with its fix", () => {
-    const result = tmb(workspace(), "index");
+  test("a build brings the other repo up to date and names the broken one with its fix", () => {
+    const result = tmb(workspace(), "dashboard", "--build-graph");
     expect(result.status).toBe(1);
-    expect(result.stdout).toContain("Indexed two from main");
-    expect(result.stdout).toContain("2 files");
-    expect(result.stderr).toStartWith(`tmb index: ${BROKEN}`);
-    expect(result.stderr).toContain(FIX);
+    const [one, two] = JSON.parse(result.stdout) as { repo: string; files?: number; error?: string }[];
+    expect(two).toMatchObject({ repo: "two", files: 2 });
+    expect(one!.error).toStartWith(BROKEN);
+    expect(one!.error).toContain(FIX);
   });
 
   test("tools lists the other repo and names the broken one with its fix", () => {
@@ -157,7 +157,7 @@ describe("a graph that cannot be used", () => {
     ["a read-only file", ".code-graph/graph.db", 0o444],
     ["a read-only folder", ".code-graph", 0o555],
   ] as const) {
-    test(`${name}: index, doctor and the session start say the lookups' line and fix`, () => {
+    test(`${name}: a build, doctor and the session start say the lookups' line and fix`, () => {
       const dir = project();
       // Held open, so the record keeps its side files and opens in a read-only folder on every system.
       const record = new Database(path.join(dir, ".tmb/trajectory.db"));
@@ -165,10 +165,10 @@ describe("a graph that cannot be used", () => {
       chmodSync(path.join(dir, target), mode);
       const line = `${PREFIX}${path.join(dir, target)} is not writable`;
       const fix = `\`chmod u+w ${path.join(dir, target)}\``;
-      const index = tmb(dir, "index");
-      expect(index.status).toBe(1);
-      expect(index.stderr).toStartWith(`tmb index: ${line}`);
-      expect(index.stderr).toContain(fix);
+      const build = tmb(dir, "dashboard", "--build-graph");
+      expect(build.status).toBe(1);
+      expect(build.stderr).toStartWith(line);
+      expect(build.stderr).toContain(fix);
       const doctor = tmb(dir, "doctor");
       expect(doctor.status).toBe(1);
       expect(count(doctor.stdout, line)).toBe(1);
@@ -188,7 +188,7 @@ describe("a graph that cannot be used", () => {
     const line = `${folder} is not writable (`;
     const fix = `\`chmod u+w ${folder}\``;
     const never = /not a readable|cannot be read|could not read|cannot read|[Mm]ove (it|the record)/;
-    for (const args of [["index"], ["tools"], ["tools", "install"], ["config"], ["issue", "list"]]) {
+    for (const args of [["dashboard", "--build-graph"], ["tools"], ["tools", "install"], ["config"], ["issue", "list"]]) {
       const result = tmb(dir, ...args);
       expect(result.status).toBe(1);
       expect(result.stderr).toStartWith(`tmb: cannot use the record: ${line}`);
@@ -243,7 +243,7 @@ describe("a graph that cannot be used", () => {
     const file = path.join(dir, ".code-graph/graph.db");
     damage(file);
     const line = `${PREFIX}its graph file ${file} is damaged (file is not a database). To fix it, delete `;
-    expect(tmb(dir, "index").stderr).toStartWith(`tmb index: ${line}`);
+    expect(tmb(dir, "dashboard", "--build-graph").stderr).toStartWith(line);
     expect(tmb(dir, "tools").stderr).toStartWith(`tmb tools: ${line}`);
     expect(tmb(dir, "doctor").stdout).toContain(line);
     expect(sessionStart(dir)).toContain(line);

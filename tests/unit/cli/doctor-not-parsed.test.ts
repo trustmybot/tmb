@@ -1,4 +1,4 @@
-// `tmb doctor`'s "files not parsed" warning counts only files a re-index could parse: a file over
+// `tmb doctor`'s "files not parsed" warning counts only files a rebuild could parse: a file over
 // the parse size limit is skipped on purpose, like a minified bundle, so it is not counted.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { runChecks } from "../../../src/cli/commands/doctor/index.ts";
@@ -37,5 +37,7 @@ describe("the code graph's files not parsed", () => {
     expect(finding!.status).toBe("warn");
     expect(finding!.summary).toContain("1 file not parsed");
     expect(finding!.details).toEqual(["a.ts"]);
+    // A lookup alone keeps a file's parse, so the fix names what parses it again.
+    expect(finding!.fix?.say).toBe("fix the files not parsed and commit, and the next lookup parses them again, or choose Rebuild from scratch on the Code Graph page (`tmb dashboard`)");
   });
 });

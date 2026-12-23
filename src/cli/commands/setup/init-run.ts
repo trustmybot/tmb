@@ -515,6 +515,6 @@ export class InitRun extends SetupRun {
       out(`${languageList(offer.languages)}: ${line}`);
     }
     const stuck = lackingRuntime(languages, places);
-    if (stuck.length > 0) out(`${languageList(stuck)}: no \`node\` or \`bun\` on PATH to run the TypeScript compiler; ${falls}. Install Node.js or Bun, then run ${this.code(`${this.programName()} index`)}.`);
+    if (stuck.length > 0) out(`${languageList(stuck)}: no \`node\` or \`bun\` on PATH to run the TypeScript compiler; ${falls}. Install Node.js or Bun; the next lookup of the code graph then rebuilds it.`);
   }
 }

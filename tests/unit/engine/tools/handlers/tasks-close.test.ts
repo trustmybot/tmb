@@ -360,7 +360,7 @@ describe("task_close reports the outside callers of the symbols the commit chang
     seedBase(LIBRARY);
     const closed = await closeWith({ "src/lib/price.ts": "export function price(n: number): number {\n  return n * 3;\n}\n" }, { files: ["src/lib"] });
     expect(closed.callers).toBeNull();
-    expect(closed.notes).toContainEqual(expect.stringMatching(/^The close could not tell which files outside the commit call the symbols it changed or removed: the code graph is not indexed yet; `.+ index` indexes it\.$/));
+    expect(closed.notes).toContainEqual(expect.stringMatching(/^The close could not tell which files outside the commit call the symbols it changed or removed: the code graph is not indexed yet; the next lookup of the code graph builds it\.$/));
   });
 
   test("a change in a language the graph does not read reports that it could not tell, naming the file and its language", async () => {

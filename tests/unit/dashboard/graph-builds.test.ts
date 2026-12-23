@@ -1,15 +1,16 @@
-// Code graph builds started from the Code Graph page: POST /api/graph/build runs `tmb index` in the
+// Code graph builds started from the Code Graph page: POST /api/graph/build runs a build of this tmb in the
 // project folder as a child process, one repo with --repo or every repo in one run, never two at
 // once; GET /api/graph/builds answers each repo's build; a read of a repo being built is refused, and
 // a read of a repo with no graph says why in words instead of a bare error.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { type BuildRunner, childIndexer, GraphBuilds, GraphReads, indexCommand, lastLines, ownCommand, REASON_LINES } from "../../../src/dashboard/graph/index.ts";
 import { HOST, RequestGuard } from "../../../src/dashboard/http/index.ts";
 import { DashboardRoutes } from "../../../src/dashboard/routes/routes.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { git } from "../../lib/git.ts";
+import { REPO_ROOT } from "../../lib/paths.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { handOpen, insertGraph } from "./graph-rows.ts";
@@ -65,6 +66,9 @@ function heldRunner() {
   return { runner, calls, nextStart };
 }
 
+/** The exit and answer of a run that built each of `repos`. */
+const built = (...repos: string[]) => ({ exitCode: 0, stdout: JSON.stringify(repos.map((repo) => ({ repo, files: 1 }))) });
+
 function dashboard(runner: BuildRunner, open: ConstructorParameters<typeof GraphReads>[3] = nothingToOpen) {
   const guard = new RequestGuard();
   guard.listenOn(PORT);
@@ -90,10 +94,10 @@ describe("the build's command", () => {
     expect(ownCommand("/src/tmb/src/cli/index.ts", "/usr/bin/bun")).toEqual(["/usr/bin/bun", "/src/tmb/src/cli/index.ts"]);
   });
 
-  test("indexes one repo with --repo, or every repo in one run, always with --json, and reparses all with --rebuild", () => {
-    expect(indexCommand("shop", false, SELF)).toEqual(["/bin/tmb", "index", "--repo", "shop", "--json"]);
-    expect(indexCommand("shop", true, SELF)).toEqual(["/bin/tmb", "index", "--repo", "shop", "--json", "--rebuild"]);
-    expect(indexCommand(null, false, SELF)).toEqual(["/bin/tmb", "index", "--json"]);
+  test("indexes one repo with --repo, or every repo in one run, and reparses all with --rebuild", () => {
+    expect(indexCommand("shop", false, SELF)).toEqual(["/bin/tmb", "dashboard", "--build-graph", "--repo", "shop"]);
+    expect(indexCommand("shop", true, SELF)).toEqual(["/bin/tmb", "dashboard", "--build-graph", "--repo", "shop", "--rebuild"]);
+    expect(indexCommand(null, false, SELF)).toEqual(["/bin/tmb", "dashboard", "--build-graph"]);
   });
 
   test("a failure's reason is its last lines that hold text", () => {
@@ -114,7 +118,7 @@ describe("POST /api/graph/build", () => {
     expect(first.status).toBe(200);
     expect(((await first.json()) as any).builds).toEqual([{ repo: "shop", started: true, state: "queued", message: "building the code graph of shop" }]);
     await started;
-    expect(calls.map((c) => [c.command, c.cwd])).toEqual([[["/bin/tmb", "index", "--repo", "shop", "--json"], scratch]]);
+    expect(calls.map((c) => [c.command, c.cwd])).toEqual([[["/bin/tmb", "dashboard", "--build-graph", "--repo", "shop"], scratch]]);
 
     const again = await post({ repo: "shop" });
     expect(((await again.json()) as any).builds).toEqual([{ repo: "shop", started: false, state: "running", message: "the code graph of shop is already being built" }]);
@@ -127,7 +131,7 @@ describe("POST /api/graph/build", () => {
     // Other reads answer while it runs.
     expect((await get("/api/graph/repo-cards")).status).toBe(200);
 
-    calls[0]!.end({ exitCode: 0 });
+    calls[0]!.end(built("shop"));
     await Bun.sleep(0);
     expect((await buildsNow()).find((b) => b.repo === "shop")).toMatchObject({ state: "succeeded", endedAt: expect.any(String) });
     expect(await (await get("/api/graph/status?repo=shop")).json()).toMatchObject({ rebuilding: false, since: null });
@@ -139,11 +143,11 @@ describe("POST /api/graph/build", () => {
     const started = nextStart();
     await post({ repo: "api", rebuild: true });
     await started;
-    expect(calls[0]!.command).toEqual(["/bin/tmb", "index", "--repo", "api", "--json", "--rebuild"]);
+    expect(calls[0]!.command).toEqual(["/bin/tmb", "dashboard", "--build-graph", "--repo", "api", "--rebuild"]);
     const read = await get("/api/graph/tree?repo=api");
     expect(read.status).toBe(409);
     expect(((await read.json()) as any).error).toBe("building");
-    calls[0]!.end({ exitCode: 0 });
+    calls[0]!.end(built("api"));
   });
 
   test("never two writers to one graph: a build waits for a read that may update it, and reads after its start are refused", async () => {
@@ -177,7 +181,7 @@ describe("POST /api/graph/build", () => {
     expect(refused.status).toBe(409);
     expect(((await refused.json()) as { error: string }).error).toBe("building");
     expect(await (await get("/api/graph/status?repo=shop")).json()).toMatchObject({ rebuilding: true, target: git(path.join(scratch, "shop"), "rev-parse", "main") });
-    calls[0]!.end({ exitCode: 0 });
+    calls[0]!.end(built("shop"));
     await Bun.sleep(0);
     expect(await (await get("/api/graph/status?repo=shop")).json()).toMatchObject({ rebuilding: false, since: null });
   });
@@ -192,10 +196,10 @@ describe("POST /api/graph/build", () => {
     expect(calls).toHaveLength(1);
     expect((await buildsNow()).find((b) => b.repo === "api")!.state).toBe("queued");
     const second = nextStart();
-    calls[0]!.end({ exitCode: 0 });
+    calls[0]!.end(built("shop"));
     await second;
     expect(calls.map((c) => c.command[c.command.indexOf("--repo") + 1])).toEqual(["shop", "api"]);
-    calls[1]!.end({ exitCode: 0 });
+    calls[1]!.end(built("api"));
   });
 
   test("a failed build keeps its last output lines as the reason", async () => {
@@ -204,9 +208,9 @@ describe("POST /api/graph/build", () => {
     const started = nextStart();
     await post({ repo: "broken" });
     await started;
-    calls[0]!.end({ exitCode: 1, stderr: "tmb index: broken: file is not a database\n" });
+    calls[0]!.end({ exitCode: 1, stderr: "broken: file is not a database\n" });
     await Bun.sleep(0);
-    expect((await buildsNow()).find((b) => b.repo === "broken")).toMatchObject({ state: "failed", reason: "tmb index: broken: file is not a database" });
+    expect((await buildsNow()).find((b) => b.repo === "broken")).toMatchObject({ state: "failed", reason: "broken: file is not a database" });
   });
 
   test("one repo's run that exits 0 and leaves its graph as it is fails with what the run said", async () => {
@@ -218,6 +222,28 @@ describe("POST /api/graph/build", () => {
     calls[0]!.end({ exitCode: 0, stdout: JSON.stringify([{ repo: "shop", skipped: "Left the code graph as it is." }]) });
     await Bun.sleep(0);
     expect((await buildsNow()).find((b) => b.repo === "shop")).toMatchObject({ state: "failed", reason: "not built: Left the code graph as it is." });
+  });
+
+  test.each([
+    ["nothing", ""],
+    ["an empty list", "[]"],
+    ["text that is not JSON", "done"],
+    ["only another repo", built("api").stdout],
+  ])("a run that exits 0 and answers %s fails the build of the repo asked for", async (_, stdout) => {
+    const { runner, calls, nextStart } = heldRunner();
+    const { post, buildsNow } = dashboard(runner);
+    const started = nextStart();
+    await post({ repo: "shop" });
+    await started;
+    calls[0]!.end({ exitCode: 0, stdout });
+    await Bun.sleep(0);
+    expect((await buildsNow()).find((b) => b.repo === "shop")).toMatchObject({ state: "failed", reason: "the build gave no result for shop" });
+  });
+
+  test("the project's one repo, named null on both sides, is built or has no result", async () => {
+    const outcomeOf = async (stdout: string) => (await childIndexer(scratch, async () => ({ exitCode: 0, stdout, stderr: "" }), () => SELF)(null, false))(null);
+    expect(await outcomeOf(JSON.stringify({ repo: null, files: 1 }))).toEqual({ ok: true });
+    expect(await outcomeOf("")).toEqual({ ok: false, reason: "the build gave no result for the project's repo" });
   });
 
   test("a build that cannot start fails with why", async () => {
@@ -257,7 +283,7 @@ describe("POST /api/graph/build", () => {
     ]);
     expect(answer.find((b: any) => b.repo === "empty").message).toContain("has no commit");
     await started;
-    expect(calls.map((c) => [c.command, c.cwd])).toEqual([[["/bin/tmb", "index", "--json"], scratch]]);
+    expect(calls.map((c) => [c.command, c.cwd])).toEqual([[["/bin/tmb", "dashboard", "--build-graph"], scratch]]);
     expect((await buildsNow()).map((b) => [b.repo, b.state])).toEqual([
       ["api", "running"],
       ["broken", "running"],
@@ -299,4 +325,25 @@ describe("a graph read with no graph to answer from", () => {
     expect(cards.find((c) => c.repo === "empty")).toEqual({ repo: "empty", state: "no_commit" });
     expect(cards.find((c) => c.repo === "broken")!.state).toBe("unreadable");
   });
+});
+
+test("the button's child process builds the repo it names and leaves the others untouched", async () => {
+  const fixture = openRecord();
+  try {
+    for (const repo of ["shop", "api"]) gitRepo(path.join(fixture.dir, repo), { "a.ts": "export function pick(): void {}\n" });
+    fixture.set("repos", { shop: { base_branch: "main" }, api: { base_branch: "main" } });
+    fixture.set("graph_resolution", "name-based");
+    const self = [process.execPath, `--config=${path.join(REPO_ROOT, "bunfig.toml")}`, path.join(REPO_ROOT, "src", "cli", "index.ts")];
+    const builds = new GraphBuilds(fixture.dir, fixture.store, childIndexer(fixture.dir, undefined, () => self));
+    builds.start({ repo: "shop" });
+    while (builds.busy("shop")) await Bun.sleep(50);
+    expect(builds.list().map((b) => [b.repo, b.state])).toEqual([
+      ["api", "idle"],
+      ["shop", "succeeded"],
+    ]);
+    expect(existsSync(fixture.graphFile("shop"))).toBe(true);
+    expect(existsSync(fixture.graphFile("api"))).toBe(false);
+  } finally {
+    fixture.close();
+  }
 });
