@@ -3,6 +3,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { isKeptGap, keptFile } from "../../../../src/adapters/index.ts";
 import { adapter, skillFiles } from "../../../../src/adapters/claude-code/index.ts";
 import { CHECKSUM_LINE_PREFIX, MARKERS } from "../../../../src/adapters/claude-code/host.ts";
 import { withTmbChecksum } from "../../../../src/adapters/claude-code/role-files.ts";
@@ -52,6 +53,19 @@ describe("skill files", () => {
     expect(skillFiles.write(project, [FIXTURE])).toEqual({ written: [], current: [], notOurs: ["tmb-fixture"], edited: [], removed: [], editedGone: [] });
     expect(skillFiles.remove(project)).toEqual([]);
     expect(readFileSync(file, "utf8")).toBe(human);
+  });
+
+  test("the setup line of a file kept as it is gives that file, and whether this version ships its skill; any other line gives none", () => {
+    skillFiles.write(project, [FIXTURE]);
+    const file = skillFiles.filePath(project, "tmb-fixture");
+    const shownFile = path.relative(project, file);
+    const kept = (skills: Skill[]) => skillFiles.setUp(project, skills).map(keptFile);
+    expect(kept([FIXTURE, OTHER])).toEqual([null, null]);
+    writeFileSync(file, `${readFileSync(file, "utf8")}Mine.\n`);
+    expect(kept([FIXTURE])[0]).toEqual({ file: shownFile, shipped: true });
+    expect(kept([])).toEqual([{ file: shownFile, shipped: false }]);
+    writeFileSync(file, "an unmarked copy\n");
+    expect(kept([FIXTURE])).toEqual([{ file: shownFile, shipped: true }]);
   });
 
   test("a skill this version no longer has loses its file of tmb's, and a skill of the Human's stays", () => {
@@ -313,7 +327,7 @@ describe("skill files", () => {
       `${path.join(".claude", "skills", "tmb-fixture", "SKILL.md")} differs from what tmb wrote, so it was kept as yours; delete it and run tmb init --host <host> to take tmb's tmb-fixture skill back.`,
     ]);
     expect(skillFiles.gaps(project, [newer])).toEqual([
-      `${path.join(".claude", "skills", "tmb-fixture", "SKILL.md")} differs from what tmb wrote and is kept as yours; delete it and run tmb init --host <host> to take tmb's back`,
+      `${path.join(".claude", "skills", "tmb-fixture", "SKILL.md")} differs from what tmb wrote and is kept as yours; tmb leaves it alone`,
     ]);
 
     // No longer shipped, it is still kept; tmb remove takes it with the reference files it names.
@@ -351,6 +365,15 @@ describe("skill files", () => {
       expect(skillFiles.conflicts(project, [FIXTURE])).toEqual([{ file: ".claude/skills/tmb-fixture/SKILL.md", shipped: true }]);
       rmSync(main);
     }
+  });
+
+  test("doctor's line for a SKILL.md that is not tmb's says tmb leaves it alone", () => {
+    const main = skillFiles.filePath(project, "tmb-fixture");
+    mkdirSync(path.dirname(main), { recursive: true });
+    writeFileSync(main, "Mine.\n");
+    const gaps = skillFiles.gaps(project, [FIXTURE]);
+    expect(gaps).toEqual([`${path.join(".claude", "skills", "tmb-fixture", "SKILL.md")} is not tmb's, so the tmb-fixture skill is not tmb's either; tmb leaves it alone`]);
+    expect(gaps.every(isKeptGap)).toBe(true);
   });
 
   test("refuse a skill name that is not a plain folder name", () => {

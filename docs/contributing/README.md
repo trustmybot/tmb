@@ -96,7 +96,23 @@ flowchart LR
 - **Example 1.** A docs pull request runs `test` on Linux, and merges once it is green.
 - **Example 2.** A change breaks macOS or Windows. The break shows up at the rc tag, not on the pull request. That is the trade-off taken for speed. `packaging-probe` can also be run by hand from the Actions tab.
 - **Edge case.** A pull request changes the install smoke test itself. `install-smoke` does not run on it; run it by hand from the Actions tab.
+- **On your machine.** The same limits hold: run `bun run test:changed <base ref>`, not the whole suite, and leave containers and other systems to the version tag. A check that passed on a commit is not run again on it.
 - **Before an rc.** An rc is tagged only after the whole chain passes on a maintainer's own machine. [RELEASE.md](RELEASE.md) holds the rule and the steps.
+
+## Reviews
+
+**Every feature branch is reviewed as a whole before its pull request opens, and the size of the review follows the risk of the change.**
+
+| Review | For | Who picks it |
+|---|---|---|
+| Standard | A bug fix, a docs change, an established pattern | The planner, without asking |
+| Deep | A long-lived feature branch, a risky change, or any change to tmb's workflow or core design, however small. It adds a doc review and a system review. | The planner, without asking |
+| Panel (planned, trustmybot/tmb#902) | A release candidate only: one reviewer from each model family | Only with the maintainer's approval |
+
+What each review reads, and the risks that call for a deep one, are in [the review strategy](../../prompts/skills/tmb-planning/references/review-strategy.md).
+
+- **Example.** A fix to one dashboard page gets a standard review. A reworded rule in a planner's skill gets a deep one, since it changes the workflow.
+- **Edge case.** A reviewer reads the test results recorded for the commit and does not run those tests again.
 
 ## Testing a branch on your machine
 

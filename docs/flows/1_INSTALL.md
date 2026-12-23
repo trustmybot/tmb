@@ -230,6 +230,7 @@ A front that stays passes messages on as before: the session has the new build's
 - **Example 2.** An older version refreshes as a newer one does, so the files match the program that runs.
 - **Example 3.** A Codex project an earlier tmb wired in its own `.codex/` files is refreshed there, in place. Only `tmb init` moves it to the shared entry ([ADAPTERS.md](../architecture/ADAPTERS.md#where-codex-finds-the-tool-server-and-the-hooks)).
 - **Example 4.** The record keeps each refresh as a change of the program tie: the program, from which version to which, and what changed.
+- **Example 5.** A role or skill file of tmb's was edited, or a file without tmb's mark is in its place. The refresh keeps it, does not count it as a change, and its line names the file with the step that takes tmb's version: move or delete it (for a skill, its whole folder), then run `init --host <host>`. From four files on, the line names three and points to `doctor` for the rest.
 - **Edge case 1.** A task is in progress, with a live run or not. The refresh does not wait for it (see "Hot update").
 - **Edge case 2.** The project's wiring calls another channel's program. The refresh does not run: moving a project stays the Human's `init`. For a project whose only host is Codex, that may be an init in another project on the shared entry: the wiring then calls the new program, so the refresh runs and its line names both programs. A refresh never changes the program that entry names ([ENGINE.md](../architecture/ENGINE.md#one-program-one-build-one-engine)).
 - **Edge case 3.** A refresh fails. It never stops the session: the line says what failed and names `init`.
@@ -245,9 +246,10 @@ A front that stays passes messages on as before: the session has the new build's
 
 **`tmb remove <project-name>` undoes what init added and leaves the Human's own settings alone.** It runs inside the project, takes the name of the project's home folder, and runs only on a terminal, after a typed yes. `tmb purge <project-name>` does the same, then deletes the record for good ([reference](../reference/README.md#remove)).
 
-After `tmb remove`, four things stay:
+After `tmb remove`, five things stay:
 
 - the record, which is the Human's data;
+- each repo's `.code-graph/`, which the `code-graph` command shares, with its areas and concepts ([where the graph lives](../architecture/ENGINE.md#where-a-repos-code-graph-lives));
 - the Codex entry all projects share, while another project uses it;
 - the `.tmb/` line in `.git/info/exclude`, while the record stays (remove takes out every other line init added there, and keeps yours);
 - the repo from `git init` in a folder that had none.

@@ -58,7 +58,8 @@ function records(text: string): { ok: true; records: string[][] } | { ok: false;
 
 /** Reads CSV text with a header record; a record with another field count than the header is an error. */
 export function readCsv(text: string): CsvRead {
-  const read = records(text);
+  // A byte order mark, as spreadsheet programs write, is not part of the first column's name.
+  const read = records(text.replace(/^\uFEFF/, ""));
   if (!read.ok) return read;
   const [header, ...rows] = read.records;
   if (!header) return { ok: false, reason: "the file is empty: it needs a header record" };

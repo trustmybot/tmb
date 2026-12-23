@@ -255,7 +255,7 @@ describe("folding a closed task into its feature branch", () => {
     expect(closed.cleanupProblems).toHaveLength(1);
     expect(closed.cleanupProblems[0]).toContain(`the worktree ${started.worktree} and the branch ${started.branch} were kept: it holds files git does not ignore`);
     expect(closed.cleanupProblems[0]).toContain("app.tsbuildinfo");
-    expect(closed.cleanupProblems[0]).toContain(`git worktree remove --force ${started.worktree} && git branch -D ${started.branch}`);
+    expect(closed.cleanupProblems[0]).toContain(`deletes those files for good, with: git -C ${project} worktree remove --force ${started.worktree} && git -C ${project} branch -D ${started.branch}`);
     expect(closed.cleanedUp).toEqual([]);
     expect(existsSync(path.join(started.worktree, "app.tsbuildinfo"))).toBe(true);
     expect(branches()).toContain(started.branch);
@@ -293,7 +293,7 @@ describe("folding a closed task into its feature branch", () => {
     const cleanup = removeTaskCheckout(store, task, project, started.worktree, started.branch);
     expect(cleanup.problems).toEqual([
       `the worktree ${started.worktree} and the branch ${started.branch} were kept: the branch holds 1 commit past the task's commit ${folded}, not folded into the feature branch. ` +
-        `Carry them into a task, or delete them with: git worktree remove --force ${started.worktree} && git branch -D ${started.branch}`,
+        `Carry them into a task, or delete them for good, with any uncommitted changes and files in the worktree: git -C ${project} worktree remove --force ${started.worktree} && git -C ${project} branch -D ${started.branch}`,
     ]);
     expect(retryKeptCheckouts(store, project, store.listTasks("done"))).toEqual([]);
     expect(branches()).toContain(started.branch);

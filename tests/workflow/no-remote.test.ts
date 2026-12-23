@@ -144,7 +144,7 @@ describe("a project with no remote ends with a local merge by the Human", () => 
 
       // The Human ends it with the reason saying where the work went; the branch is kept.
       const dropped = await callAnswer(client, "feature_abandon", { feature: "feat/limit", reason: "squashed onto main, then changed there" });
-      expect(JSON.stringify(dropped)).toContain("git branch -D feat/limit");
+      expect(JSON.stringify(dropped)).toContain("branch -D feat/limit");
       expect(await list()).toMatchObject({ state: "abandoned", abandonReason: "squashed onto main, then changed there" });
       expect(git(project, "rev-parse", "--verify", "feat/limit")).not.toBe("");
     } finally {

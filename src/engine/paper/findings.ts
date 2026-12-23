@@ -10,6 +10,8 @@ export const FINDING_TYPES = [
   "uncited_reference",
   "unused_caption",
   "dangling_cross_reference",
+  "latex_include",
+  "latex_unread",
   "unknown_claim_tag",
   "untagged_claim",
   "untagged_claim_sentence",
@@ -17,6 +19,12 @@ export const FINDING_TYPES = [
   "threshold_without_reason",
   "word_operator_mismatch",
   "number_mismatch",
+  "unbound_number",
+  "unlabelled_operand",
+  "sentence_mismatch",
+  "term_filter_mismatch",
+  "stale_snapshot",
+  "dead_data_key",
 ] as const;
 export type FindingType = (typeof FINDING_TYPES)[number];
 

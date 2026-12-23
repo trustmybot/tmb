@@ -27,6 +27,11 @@ describe("tmb's own skills", () => {
     }
   });
 
+  test("tmb-paper-review carries its references, by their paths and texts", () => {
+    const references = ["references/findings.md", "references/registry.md"].map((ref) => ({ path: ref, text: readFileSync(path.join(SKILLS_DIR, "tmb-paper-review", ref), "utf8") }));
+    expect(SKILLS.find((skill) => skill.name === "tmb-paper-review")?.references).toEqual(references);
+  });
+
   test("each skill the planner's role or a skill names is a listed skill, and the role names every skill no shipped subagent role preloads", () => {
     const role = readFileSync(path.join(REPO_ROOT, "prompts/roles/planner/ROLE.md"), "utf8");
     const namedIn = (text: string) => [...new Set(text.match(/\btmb-[a-z0-9-]+(?= skill)/g) ?? [])];

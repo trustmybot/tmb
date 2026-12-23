@@ -5,11 +5,11 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { HOST_ADAPTERS, SUPPORTED_HOST_IDS } from "../../../src/adapters/index.ts";
-import { AWAITING_REVIEW_HEADING, OPEN_WORK_HEADING, openProjectStore, projectDbPath, TMB_EVENT_TYPES } from "../../../src/engine/index.ts";
+import { AWAITING_REVIEW_HEADING, graphDbPath, OPEN_WORK_HEADING, openProjectStore, projectDbPath, TMB_EVENT_TYPES } from "../../../src/engine/index.ts";
 import type { Store } from "../../../src/engine/record/index.ts";
 import { antigravityHarness } from "./antigravity.ts";
 import { claudeCodeHarness } from "./claude-code.ts";
@@ -93,14 +93,14 @@ function newProject(): string {
   return project;
 }
 
-/** Every file in the project outside .git and the record's folder, with its bytes. */
+/** Every file in the project outside .git, the record's folder and the code graph's, with its bytes. */
 function snapshot(project: string): Record<string, string> {
   const files: Record<string, string> = {};
   const walk = (dir: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
       const relative = path.relative(project, full);
-      if (relative === ".git" || relative === ".tmb") continue;
+      if (relative === ".git" || relative === ".tmb" || relative === ".code-graph") continue;
       if (entry.isDirectory()) walk(full);
       else files[relative] = readFileSync(full, "base64");
     }
@@ -204,6 +204,8 @@ for (const harness of HARNESSES) {
       delete before[".git/info/exclude"];
       expect(afterRemove).toEqual(before);
       expect(readdirSync(path.dirname(projectDbPath(project)))).toContain(path.basename(projectDbPath(project)));
+      // The code-graph command shares the graph file, so remove keeps it.
+      expect(existsSync(graphDbPath(project))).toBe(true);
     });
 
     test("the session start the host raises is answered with the planner's role and the open work", () => {

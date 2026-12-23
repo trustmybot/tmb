@@ -4,16 +4,17 @@
 // folders under .tmb/worktrees that hold only the host's write marker (trustmybot/tmb#575).
 // Runs against real git repositories in a temporary folder.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { featureStart, taskClose } from "../../../../../src/engine/tools/handlers/index.ts";
 import { adoptWorktree } from "../../../../../src/engine/tools/handlers/adopt.ts";
 import { moveFeature } from "../../../../../src/engine/tools/handlers/fold.ts";
-import { removeTaskCheckout, sweepMarkerOnlyFolders } from "../../../../../src/engine/tools/handlers/fold-checkout-cleanup.ts";
+import { removeTaskCheckout, sweepMarkerOnlyFolders, taskCheckoutBlocker } from "../../../../../src/engine/tools/handlers/fold-checkout-cleanup.ts";
 import { sessionStartContext } from "../../../../../src/engine/hooks/session-start.ts";
 import { PLUGIN_IMPORT, writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
-import { HUMAN, PLANNER, WORKER, FEATURE, project, store, issueId, useFeatureProject, context, branches, startTask, commitFile, tip } from "./feature-branch-fixtures.ts";
+import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
+import { HUMAN, PLANNER, WORKER, FEATURE, scratch, project, store, issueId, useFeatureProject, context, branches, startTask, commitFile, tip } from "./feature-branch-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -103,6 +104,92 @@ describe("removeTaskCheckout, the one way tmb removes a task's checkout", () => 
     expect(removeTaskCheckout(store, other, project, worktree, other.branch)).toEqual({ problems: [], dropped: [] });
     expect(existsSync(worktree)).toBe(false);
     expect(branches()).not.toContain("tmb/by-hand");
+  });
+});
+
+describe("the forced removal tmb offers for a checkout it keeps", () => {
+  /** A done task in a repo of a workspace folder that is no git repo, both paths with characters a shell reads. */
+  function keptTask() {
+    const repo = path.join(scratch, "it's a repo");
+    gitRepo(repo, { "README.md": "hello\n" }, "main", OWN_IDENTITY);
+    const worktree = path.join(scratch, "a worktree");
+    git(repo, "worktree", "add", "-q", "-b", "tmb/kept", worktree);
+    const id = store.appendTask(PLANNER, { issueId, title: "Done", branch: "tmb/kept", worktree, state: "done", commitSha: git(worktree, "rev-parse", "HEAD") });
+    return { repo, worktree, task: store.getTask(id)! };
+  }
+
+  const cases: [string, (worktree: string) => void][] = [
+    ["uncommitted changes", (worktree) => writeFileSync(path.join(worktree, "README.md"), "changed\n")],
+    ["untracked files", (worktree) => writeFileSync(path.join(worktree, "notes.txt"), "wip\n")],
+    ["commits past the fold", (worktree) => void commitFile(worktree, "late.txt")],
+  ];
+  for (const [what, leave] of cases) {
+    test(`with ${what}, says the work is deleted for good, and its command removes both from a folder that is no git repo`, () => {
+      const { repo, worktree, task } = keptTask();
+      leave(worktree);
+      const { settle } = taskCheckoutBlocker(store, task, repo, worktree, task.branch)!;
+      expect(settle).toContain("for good");
+      expect(removeTaskCheckout(store, task, repo, worktree, task.branch).problems[0]).toContain("were kept");
+
+      const command = /git -C .* branch -D tmb\/kept/.exec(settle)![0];
+      const ran = Bun.spawnSync(["sh", "-c", command], { cwd: scratch });
+      expect(ran.stderr.toString()).not.toContain("fatal");
+      expect(ran.exitCode).toBe(0);
+      expect(existsSync(worktree)).toBe(false);
+      expect(git(repo, "branch", "--list", "tmb/kept")).toBe("");
+    });
+  }
+
+  /** Runs a printed command in the workspace folder, which is no git repo, and expects it to succeed. */
+  function runPrinted(command: string): void {
+    const ran = Bun.spawnSync(["sh", "-c", command], { cwd: scratch });
+    expect(ran.stderr.toString()).not.toContain("fatal");
+    expect(ran.exitCode).toBe(0);
+  }
+
+  test("with commits past the fold in a locked worktree, names the unlock first, and the commands in order remove both", () => {
+    const { repo, worktree, task } = keptTask();
+    commitFile(worktree, "late.txt");
+    git(repo, "worktree", "lock", worktree);
+    const { settle } = taskCheckoutBlocker(store, task, repo, worktree, task.branch)!;
+    expect(removeTaskCheckout(store, task, repo, worktree, task.branch).problems[0]).toContain("worktree unlock");
+
+    const [, unlock, remove] = /`(git -C .* worktree unlock .*)`, then .*?: (git -C .* branch -D tmb\/kept)$/.exec(settle)!;
+    runPrinted(unlock!);
+    runPrinted(remove!);
+    expect(existsSync(worktree)).toBe(false);
+    expect(git(repo, "branch", "--list", "tmb/kept")).toBe("");
+  });
+
+  for (const [what, late] of [["commits past the fold", true], ["no commit past the fold", false]] as const) {
+    test(`with ${what} and the main folder as the worktree, says to switch branch first, and only the branch goes`, () => {
+      const { repo, worktree, task: made } = keptTask();
+      git(repo, "worktree", "remove", worktree);
+      git(repo, "switch", "-q", "tmb/kept");
+      if (late) commitFile(repo, "late.txt");
+      const task = store.getTask(store.appendTask(PLANNER, { issueId, title: "In the main folder", branch: "tmb/kept", worktree: repo, state: "done", commitSha: made.commitSha }))!;
+      const { settle } = taskCheckoutBlocker(store, task, repo, repo, task.branch)!;
+      expect(settle).toContain(`switch the folder ${realpathSync(repo)} to another branch first, then delete`);
+      expect(settle).not.toContain("worktree remove");
+
+      git(repo, "switch", "-q", "main");
+      runPrinted(/git -C .* branch -D tmb\/kept$/.exec(settle)![0]);
+      expect(existsSync(repo)).toBe(true);
+      expect(git(repo, "branch", "--list", "tmb/kept")).toBe("");
+      expect(taskCheckoutBlocker(store, task, repo, repo, null)!.settle).not.toContain("switch the folder");
+    });
+  }
+
+  test("with the task's worktree gone and its branch checked out in the main folder, says to switch branch first", () => {
+    const { repo, worktree, task } = keptTask();
+    git(repo, "worktree", "remove", worktree);
+    git(repo, "switch", "-q", "tmb/kept");
+    commitFile(repo, "late.txt");
+    const { settle } = taskCheckoutBlocker(store, task, repo, worktree, task.branch)!;
+    expect(settle).toContain(`switch the folder ${realpathSync(repo)} to another branch first, then delete`);
+    git(repo, "switch", "-q", "main");
+    runPrinted(/git -C .* branch -D tmb\/kept$/.exec(settle)![0]);
+    expect(git(repo, "branch", "--list", "tmb/kept")).toBe("");
   });
 });
 

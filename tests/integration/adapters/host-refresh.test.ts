@@ -5,10 +5,11 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { adapter as claudeCode, roleFiles, settingsFile } from "../../../src/adapters/claude-code/index.ts";
+import { adapter as claudeCode, roleFiles, settingsFile, skillFiles } from "../../../src/adapters/claude-code/index.ts";
 import { roleFileText } from "../../../src/adapters/claude-code/role-files.ts";
 import { hookCommand } from "../../../src/adapters/claude-code/settings.ts";
 import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
+import { runInit } from "../../../src/cli/commands/setup.ts";
 import { refreshProject } from "../../../src/cli/updates/refresh.ts";
 import { installPushGate, openProjectStore, SUBAGENT_ROLES, tiedProgram, tieProgram, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
@@ -122,5 +123,23 @@ describe("refreshing a project's host files after an update", () => {
     expect(detail).toMatchObject({ program: "tmb", from: A, to: B, hosts: ["claude-code"] });
     expect(detail.changed.join("\n")).toContain("dropped-role");
     expect(withStore(old, tiedProgram)).toEqual({ program: "tmb", version: B, command: COMMAND });
+  });
+
+  test("a skill without tmb's mark is named with the step that takes tmb's, and following that step replaces its whole folder", async () => {
+    const dir = newProject("unmarked");
+    wire(dir, A);
+    const file = skillFiles.filePath(dir, "tmb-planning");
+    const shipped = readFileSync(file, "utf8");
+    writeFileSync(file, "an unmarked copy\n");
+
+    const line = refresh(dir)!;
+    expect(line).toContain(`: ${path.relative(dir, file)}. To take tmb's version, move or delete the file (for a skill, its whole folder), then run \`tmb init --host claude-code\`.`);
+    expect(refreshes(dir)[0]!.changed.join("\n")).not.toContain("tmb-planning");
+    expect(readFileSync(file, "utf8")).toBe("an unmarked copy\n");
+
+    rmSync(path.dirname(file), { recursive: true });
+    await runInit({ projectDir: dir, tmbCommand: COMMAND, program: { name: "tmb", version: B }, adapters: [claudeCode], supportedHostIds: ["claude-code"], flags: { host: "claude-code" }, out: () => {} });
+    expect(readFileSync(file, "utf8")).toBe(shipped);
+    expect(claudeCode.wiringGaps!(dir, COMMAND)).toEqual([]);
   });
 });

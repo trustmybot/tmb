@@ -184,6 +184,7 @@ The docs task that renames a thing adds the old name to the retired column in th
 | act:task.abandon | `task.abandon` | task.drop |
 | act:review.record | `review.record` |  |
 | act:checks.dry-run | `checks.dry-run` |  |
+| act:paper.review | `paper.review` |  |
 | act:code_graph.write |  | graph.write |
 | act:feedback.send | `feedback.send` |  |
 | act:skill.eval | `skill.eval` |  |

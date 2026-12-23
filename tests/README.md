@@ -87,7 +87,9 @@ Setup that more than one test needs lives once in [tests/lib](lib/), and a test 
 | A file of a module deleted or moved | All of that module's unit tests, with a line that says why |
 | A unit test file | That file |
 | A helper or fixture under `tests/unit` | The tests beside it |
-| `package.json`, `bun.lock`, `bunfig.toml`, a tsconfig, a file under `tests/lib`, or a file directly under `src` | All of `tests/unit`, with a line that says why |
+| A helper under `tests/lib` | The unit tests of any module that use it: they import it or name its file in a string, themselves or through other files under `tests/`. A line names it and counts them |
+| A file under `tests/lib` that `bunfig.toml`'s preload uses, one deleted or moved, or one that is not `.ts` or `.tsx` | All of `tests/unit`, with a line that says why |
+| `package.json`, `bun.lock`, `bunfig.toml`, a tsconfig, or a file directly under `src` | All of `tests/unit`, with a line that says why |
 
 - **Example.** A change in `src/engine` runs engine unit tests only, though the CLI imports the engine.
 - **Edge case.** A test that imports one file of its module and starts or reads another by path is not selected by a change to that other file.
