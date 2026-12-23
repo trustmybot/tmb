@@ -1,10 +1,8 @@
 // The attribution line on a post the syncer folds: stored apart from the text for the project's own
 // account only and read back by issue_get. On made-up answers.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { readSettings, type Store, takeOutsideChanges } from "../../../src/engine/index.ts";
-import { OPERATIONS } from "../../../src/engine/tools/handlers/index.ts";
-import { Folder } from "../../../src/syncer/index.ts";
-import type { Changes } from "../../../src/syncer/index.ts";
+import { OPERATIONS, readSettings, type Store, takeOutsideChanges } from "../../../src/engine/index.ts";
+import { type Changes, Folder } from "../../../src/syncer/index.ts";
 import { changes, eventCount, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
