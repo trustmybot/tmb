@@ -1,5 +1,5 @@
-// The dashboard's Theme button and menu: a column of setting tiles of which at most one is widened
-// into its row of choices, the background and font choices cached in localStorage with a fallback for
+// The dashboard's Theme button and menu: a column of setting tiles of which at most one has its
+// panel of choices open beside it, the background and font choices cached in localStorage with a fallback for
 // an unknown value, index.html applying them before first paint, and the digital rain's even brightness.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -121,13 +121,79 @@ describe("the Theme menu's layer", () => {
     expect(readFileSync(path.join(WEB, "ui", "SettingsMenu.tsx"), "utf8")).toMatch(/createPortal\([\s\S]*tmb-theme-layer[\s\S]*document\.body\s*,?\s*\)/);
   });
 
-  test("draws its tiles and their rows of choices on an opaque surface, so nothing behind reads through", () => {
+  test("draws its tiles and their panels of choices on an opaque surface, so nothing behind reads through", () => {
     const popover = /--tmb-popover:\s*light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)/i.exec(css);
     expect(popover).not.toBeNull();
     for (const selector of [".tmb-theme-tile", ".tmb-theme-face"]) {
       expect(rule(selector)).toMatch(/background:\s*var\(--tmb-popover\);/);
       expect(rule(selector)).not.toContain("backdrop-filter");
     }
+  });
+});
+
+describe("an opened setting's panel", () => {
+  const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
+  const rule = (selector: string) => [...css.matchAll(new RegExp(`\\n\\s*${escapeRegExp(selector)} \\{([^}]*)\\}`, "g"))].map((m) => m[1]).join("");
+  const group = (props: Record<string, unknown>, component: "ChoiceGroup" | "ChoicesGroup") =>
+    import(path.join(WEB, "ui", "index.ts")).then((ui) => renderToStaticMarkup(createElement(ui[component], props)));
+  const buttons = (html: string) => html.match(/<button[\s\S]*?<\/button>/g) ?? [];
+
+  test("lists its options one per line, top to bottom, scrolling inside the panel when they do not fit", () => {
+    const list = rule(".tmb-theme-face > .tmb-theme-choices");
+    expect(list).toMatch(/flex-direction:\s*column;/);
+    expect(list).not.toContain("flex-wrap");
+    expect(list).toMatch(/overflow-y:\s*auto;/);
+    expect(rule(".tmb-theme-choice")).toMatch(/width:\s*100%;/);
+  });
+
+  test("sets each count at the right edge in tabular figures", () => {
+    const count = rule(".tmb-theme-choice-count");
+    expect(count).toMatch(/margin-left:\s*auto;/);
+    expect(count).toMatch(/font-variant-numeric:\s*tabular-nums;/);
+  });
+
+  test("is as wide as its longest option within the skin's named bounds and the window", () => {
+    for (const bound of ["min", "max"]) {
+      expect(css).toMatch(new RegExp(`--tmb-setting-panel-${bound}: \\d+rem;`));
+      expect(rule(".tmb-theme-face")).toContain(`${bound}-width: min(var(--tmb-setting-panel-${bound}), var(--tmb-setting-panel-room));`);
+    }
+    expect(rule(".tmb-theme-stretch")).toMatch(/width:\s*max-content;/);
+  });
+
+  test("marks the chosen option by a check icon, whether one or several can hold", async () => {
+    const one = buttons(await group({ label: "Mode", choices: [{ value: "a", label: "A" }, { value: "b", label: "B" }], value: "b", onPick: () => {} }, "ChoiceGroup"));
+    const several = buttons(await group({ label: "Model", allLabel: "All", choices: [{ value: "a", label: "A", count: 3 }], chosen: ["a"], onChange: () => {} }, "ChoicesGroup"));
+    for (const [open, chosen] of [one, several]) {
+      expect(open).toContain('aria-pressed="false"');
+      expect(open).not.toContain("<svg");
+      expect(chosen).toContain('aria-pressed="true"');
+      expect(chosen).toContain("octicon-check");
+    }
+  });
+
+  describe("fills only the window", () => {
+    type Stretch = { top: number; height: number; lead: number };
+    const stretch = async (place: { tileTop: number; firstTileTop: number; bottom: number; least: number }): Promise<Stretch> =>
+      (await import(path.join(WEB, "ui", "SettingsMenu.tsx"))).panelStretch(place);
+
+    test("level with its tile, from under the control to the bottom edge", async () => {
+      expect(await stretch({ tileTop: 300, firstTileTop: 200, bottom: 900, least: 224 })).toEqual({ top: 200, height: 700, lead: 100 });
+    });
+
+    test("from the window's top edge when too little is left under the control", async () => {
+      expect(await stretch({ tileTop: 720, firstTileTop: 677, bottom: 900, least: 224 })).toEqual({ top: 8, height: 892, lead: 712 });
+      expect((await stretch({ tileTop: 676, firstTileTop: 676, bottom: 900, least: 224 })).top).toBe(676);
+    });
+
+    test("when its tile is scrolled above the window or below it", async () => {
+      expect(await stretch({ tileTop: -100, firstTileTop: -200, bottom: 900, least: 224 })).toEqual({ top: 8, height: 892, lead: 0 });
+      expect(await stretch({ tileTop: 1000, firstTileTop: 950, bottom: 900, least: 224 })).toEqual({ top: 8, height: 892, lead: 892 });
+    });
+
+    test("and gives up the space above it before its list scrolls", () => {
+      expect(rule(".tmb-theme-stretch::before")).toMatch(/flex:\s*0 9999 var\(--tmb-setting-panel-lead\);/);
+      expect(rule(".tmb-theme-reach")).toMatch(/flex:\s*0 1 auto;\s*min-height:\s*0;/);
+    });
   });
 });
 

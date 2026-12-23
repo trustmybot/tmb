@@ -1,10 +1,10 @@
 // A settings menu: one glass control that, on open, drops a column of glass tiles through a goo
-// filter, one tile per setting. Pointing at, focusing or tapping a tile widens that one tile into its
-// row of choices; the others stay tiles. The control shows its icon alone, or beside it a summary of
-// what is chosen.
+// filter, one tile per setting. Pointing at, focusing or tapping a tile opens a panel beside that one
+// tile, its choices listed top to bottom; the others stay tiles. The control shows its icon alone, or
+// beside it a summary of what is chosen.
 import { CheckIcon, type Icon, XIcon } from '@primer/octicons-react';
 import { motion } from 'motion/react';
-import { type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { Flash } from './Flash.tsx';
 import { REDUCED_MOTION_QUERY, useMediaQuery } from './PageNav.tsx';
@@ -45,6 +45,8 @@ const GOO_PAD = 14;
 const GOO_OPACITY = 0.85;
 const GAP_REM = 0.5;
 const EDGE = 8;
+/** The height a panel keeps under the control before it may rise beside the control as well. */
+const PANEL_LEAST_REM = 14;
 const FADE = { duration: 0.15 };
 const SWAP = { duration: 0.3, ease: [0.22, 1, 0.36, 1] as const };
 const FOCUSABLE = 'button:not([disabled])';
@@ -52,7 +54,19 @@ const CLOSE_S = 0.6;
 /** How long the menu stays in its closing state at most, should its close animation never report its end. */
 export const CLOSE_DEADLINE_MS = CLOSE_S * 1000 * 2;
 
-type Geometry = { top: number; left: number; size: number; gap: number; expandLeft: boolean; room: number };
+type Geometry = { top: number; left: number; size: number; gap: number; expandLeft: boolean; room: number; viewTop: number; viewHeight: number; panelLeast: number };
+
+/**
+ * The stretch of the window a setting's panel may fill, in the window's coordinates: from the first tile down to
+ * `bottom`, or from the window's top edge when less than `least` is left there. `lead` is how far down that stretch
+ * the panel starts to sit level with its tile, space the panel takes back when its list needs it.
+ */
+export function panelStretch({ tileTop, firstTileTop, bottom, least }: { tileTop: number; firstTileTop: number; bottom: number; least: number }): { top: number; height: number; lead: number } {
+  const underControl = Math.max(EDGE, firstTileTop);
+  const top = bottom - underControl < least ? EDGE : underControl;
+  const height = Math.max(0, bottom - top);
+  return { top, height, lead: Math.min(height, Math.max(0, tileTop - top)) };
+}
 
 /** Runs `place` on each resize, and again in the next frame, once what the page moves for the new width has moved. */
 function onWindowResize(place: () => void) {
@@ -69,35 +83,38 @@ function onWindowResize(place: () => void) {
   };
 }
 
-/** One setting's choices, the current one marked by aria-pressed, a border and a heavier name. */
+function Choice({ pressed, label, icon: ChoiceIcon, fontFamily, count, onClick }: { pressed: boolean; label: string; icon?: Icon; fontFamily?: string; count?: number; onClick: (event: ReactMouseEvent<HTMLButtonElement>) => void }) {
+  return (
+    <button type="button" aria-pressed={pressed} className="tmb-theme-choice" style={fontFamily ? { fontFamily } : undefined} onClick={onClick}>
+      <span className="tmb-theme-choice-check">{pressed && <CheckIcon size={14} aria-hidden="true" />}</span>
+      {ChoiceIcon && <ChoiceIcon size={14} aria-hidden="true" className="shrink-0" />}
+      <span className="tmb-theme-choice-name" title={label}>
+        {label}
+      </span>
+      {count !== undefined && <span className="tmb-theme-choice-count"> {count}</span>}
+    </button>
+  );
+}
+
+/** One setting's choices, the current one marked by a check, aria-pressed, a border and a heavier name. */
 export function ChoiceGroup<T extends string>({ label, choices, value, onPick }: { label: string; choices: readonly SettingChoice<T>[]; value: T | undefined; onPick: (value: T, event: ReactMouseEvent<HTMLButtonElement>) => void }) {
   return (
     <div role="group" aria-label={label} className="tmb-theme-choices">
-      {choices.map(({ value: v, label: text, icon: ChoiceIcon, fontFamily }) => (
-        <button key={v} type="button" aria-pressed={v === value} className="tmb-theme-choice" style={fontFamily ? { fontFamily } : undefined} onClick={(e) => onPick(v, e)}>
-          {ChoiceIcon && <ChoiceIcon size={14} aria-hidden="true" />}
-          <span className={ChoiceIcon ? 'tmb-theme-choice-text' : undefined}>{text}</span>
-        </button>
+      {choices.map(({ value: v, ...shown }) => (
+        <Choice key={v} {...shown} pressed={v === value} onClick={(e) => onPick(v, e)} />
       ))}
     </div>
   );
 }
 
-/** One setting's choices when several can hold at once: each chosen one is marked by a check, aria-pressed, a border and a heavier name, and `allLabel` clears them. */
+/** One setting's choices when several can hold at once, each chosen one marked as in ChoiceGroup; `allLabel` clears them. */
 export function ChoicesGroup({ label, allLabel, choices, chosen, onChange }: { label: string; allLabel: string; choices: readonly { value: string; label: string; count: number }[]; chosen: readonly string[]; onChange: (values: string[]) => void }) {
-  const choice = (key: string, pressed: boolean, text: string, onClick: () => void, count?: number) => (
-    <button key={key} type="button" aria-pressed={pressed} className="tmb-theme-choice" onClick={onClick}>
-      {pressed && <CheckIcon size={14} aria-hidden="true" />}
-      <span className="tmb-theme-choice-name">{text}</span>
-      {count !== undefined && <span className="tmb-theme-choice-count"> {count}</span>}
-    </button>
-  );
   return (
-    <div role="group" aria-label={label} className="tmb-theme-choices" data-several="">
-      {choice('', chosen.length === 0, allLabel, () => onChange([]))}
+    <div role="group" aria-label={label} className="tmb-theme-choices">
+      <Choice pressed={chosen.length === 0} label={allLabel} onClick={() => onChange([])} />
       {choices.map(({ value, label: text, count }) => {
         const pressed = chosen.includes(value);
-        return choice(`=${value}`, pressed, text, () => onChange(pressed ? chosen.filter((v) => v !== value) : [...chosen, value]), count);
+        return <Choice key={value} pressed={pressed} label={text} count={count} onClick={() => onChange(pressed ? chosen.filter((v) => v !== value) : [...chosen, value])} />;
       })}
     </div>
   );
@@ -111,6 +128,7 @@ function SettingRow({
   expanded,
   still,
   geometry,
+  overProblem,
   onExpand,
   onPoint,
 }: {
@@ -121,20 +139,37 @@ function SettingRow({
   expanded: boolean;
   still: boolean;
   geometry: Geometry;
+  overProblem: boolean;
   onExpand: (key: string) => void;
   onPoint: (key: string) => void;
 }) {
   const faceId = useId();
-  const { size, gap, expandLeft, room } = geometry;
+  const { size, gap, expandLeft, room, viewTop, viewHeight, panelLeast } = geometry;
   const back = count - 1 - index;
-  const hidden = expandLeft ? 'inset(0% 0% 0% 100%)' : 'inset(0% 100% 0% 0%)';
+  const hidden = expandLeft ? 'inset(0% 0% 100% 100%)' : 'inset(0% 100% 100% 0%)';
+  const side = expandLeft ? 'left' : 'right';
+  const top = (index + 1) * (size + gap);
+  const windowBottom = viewHeight - EDGE;
+  const stretch = panelStretch({
+    tileTop: viewTop + top,
+    firstTileTop: viewTop + size + gap,
+    bottom: overProblem ? Math.min(windowBottom, viewTop + (count + 1) * (size + gap) - gap) : windowBottom,
+    least: panelLeast,
+  });
+  const stretchStyle = {
+    top: stretch.top - viewTop - top,
+    height: stretch.height,
+    '--tmb-setting-panel-lead': `${stretch.lead}px`,
+    '--tmb-setting-panel-gap': `${gap}px`,
+    '--tmb-setting-panel-room': `${Math.max(0, room - size - gap)}px`,
+  } as CSSProperties;
   const RowIcon = row.icon;
   return (
     <div
       className="tmb-theme-row"
       data-setting={row.key}
       data-expanded={expanded || undefined}
-      style={{ top: (index + 1) * (size + gap) }}
+      style={{ top }}
       onPointerEnter={() => onPoint(row.key)}
       onFocus={() => onExpand(row.key)}
     >
@@ -144,7 +179,7 @@ function SettingRow({
         aria-label={`${row.label}: ${row.current}`}
         aria-expanded={expanded}
         aria-controls={expanded ? faceId : undefined}
-        data-side={expandLeft ? 'left' : 'right'}
+        data-side={side}
         initial={false}
         animate={still ? { opacity: open ? 1 : 0, scale: 1 } : open ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.86 }}
         transition={still ? FADE : open ? { delay: index * STAGGER_S + 0.24, duration: 0.14 } : { delay: back * 0.04, duration: 0.08 }}
@@ -153,21 +188,23 @@ function SettingRow({
         <RowIcon size={16} aria-hidden="true" />
       </motion.button>
       {expanded && (
-        <motion.div
-          id={faceId}
-          className="tmb-theme-face"
-          data-side={expandLeft ? 'left' : 'right'}
-          style={{ maxWidth: room }}
-          initial={still ? { opacity: 0 } : { opacity: 0, clipPath: hidden }}
-          animate={still ? { opacity: 1 } : { opacity: 1, clipPath: 'inset(0% 0% 0% 0%)' }}
-          transition={still ? FADE : { duration: 0.24, ease: [0.22, 1, 0.36, 1], opacity: { duration: 0.08 } }}
-        >
-          <span className="tmb-theme-label">
-            {row.label}
-            <small>{row.current}</small>
-          </span>
-          {row.choices}
-        </motion.div>
+        <div className="tmb-theme-stretch" data-side={side} style={stretchStyle}>
+          <div className="tmb-theme-reach">
+            <motion.div
+              id={faceId}
+              className="tmb-theme-face"
+              initial={still ? { opacity: 0 } : { opacity: 0, clipPath: hidden }}
+              animate={still ? { opacity: 1 } : { opacity: 1, clipPath: 'inset(0% 0% 0% 0%)' }}
+              transition={still ? FADE : { duration: 0.24, ease: [0.22, 1, 0.36, 1], opacity: { duration: 0.08 } }}
+            >
+              <span className="tmb-theme-label">
+                {row.label}
+                <small>{row.current}</small>
+              </span>
+              {row.choices}
+            </motion.div>
+          </div>
+        </div>
       )}
     </div>
   );
@@ -241,13 +278,22 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine =
       gap: Math.round(rem * GAP_REM),
       expandLeft,
       room: Math.max(size, (expandLeft ? box.left + size : window.innerWidth - box.left) - EDGE),
+      viewTop: box.bottom - size,
+      viewHeight: window.innerHeight,
+      panelLeast: rem * PANEL_LEAST_REM,
     };
     setGeometry((held) => (held && (Object.keys(next) as Array<keyof Geometry>).every((key) => held[key] === next[key]) ? held : next));
   }, []);
 
   useLayoutEffect(() => {
     measure();
-    return onWindowResize(measure);
+    const stopResize = onWindowResize(measure);
+    if (!open) return stopResize;
+    window.addEventListener('scroll', measure, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('scroll', measure, { capture: true });
+      stopResize();
+    };
   }, [measure, open, summary]);
 
   // A choice can move the control along its row, as when the page's words beside it change length.
@@ -361,13 +407,26 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine =
     setOpen(true);
   };
 
-  const onTileKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    if ((e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || e.target instanceof HTMLInputElement) return;
-    const tiles = [...(panel.current?.querySelectorAll<HTMLElement>('.tmb-theme-tile') ?? [])];
-    const at = tiles.findIndex((tile) => tile.closest('.tmb-theme-row')?.contains(document.activeElement));
-    if (at < 0) return;
+  /** Up and Down move among the tiles, or among the choices of the open panel; the arrow towards the panel enters it at the chosen choice, and the other one returns to its tile. */
+  const onArrowKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.target instanceof HTMLInputElement) return;
+    const active = document.activeElement;
+    const face = active?.closest('.tmb-theme-face');
+    const [inward, outward] = geometry?.expandLeft ? ['ArrowLeft', 'ArrowRight'] : ['ArrowRight', 'ArrowLeft'];
+    let target: HTMLElement | null | undefined;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const stops = [...(face?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? panel.current?.querySelectorAll<HTMLElement>('.tmb-theme-tile') ?? [])];
+      const at = stops.findIndex((stop) => stop === active);
+      if (at >= 0) target = stops[(at + (e.key === 'ArrowDown' ? 1 : stops.length - 1)) % stops.length];
+    } else if (e.key === inward && !face) {
+      const opened = active?.closest('.tmb-theme-row')?.querySelector('.tmb-theme-face');
+      target = opened?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? opened?.querySelector<HTMLElement>(FOCUSABLE);
+    } else if (e.key === outward && face) {
+      target = face.closest('.tmb-theme-row')?.querySelector<HTMLElement>('.tmb-theme-tile');
+    }
+    if (!target) return;
     e.preventDefault();
-    tiles[(at + (e.key === 'ArrowDown' ? 1 : tiles.length - 1)) % tiles.length]?.focus();
+    target.focus();
   };
 
   const onRowPointerEnter = (key: string) => {
@@ -437,7 +496,7 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine =
               initial={false}
               animate={{ opacity: still && !open ? 0 : 1 }}
               transition={FADE}
-              onKeyDown={onTileKey}
+              onKeyDown={onArrowKey}
               onPointerLeave={onPanelPointerLeave}
             >
               {rows.map((row, i) => (
@@ -450,6 +509,7 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine =
                   expanded={open && expanded === row.key}
                   still={still}
                   geometry={geometry}
+                  overProblem={Boolean(problem)}
                   onExpand={setExpanded}
                   onPoint={onRowPointerEnter}
                 />

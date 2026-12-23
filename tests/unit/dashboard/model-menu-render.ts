@@ -104,6 +104,12 @@ async function main(): Promise<void> {
   await run("Enter picks Anthropic", press("Enter"));
   await run("Tab to OpenAI", press("Tab"));
   await run("Enter picks OpenAI too", press("Enter"));
+  await run("ArrowDown to Unknown", press("ArrowDown"));
+  await run("ArrowDown wraps to All vendors", press("ArrowDown"));
+  await run("ArrowUp wraps to Unknown", press("ArrowUp"));
+  await run("ArrowLeft back to Vendor", press("ArrowLeft"));
+  await run("ArrowRight enters at the first chosen", press("ArrowRight"));
+  await run("ArrowLeft back to Vendor again", press("ArrowLeft"));
   await run("ArrowDown to Family", press("ArrowDown"));
   await run("ArrowDown to Model", press("ArrowDown"));
   await run("ArrowDown to Effort", press("ArrowDown"));

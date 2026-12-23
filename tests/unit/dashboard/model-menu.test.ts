@@ -39,7 +39,15 @@ describe("the Model menu by keyboard", () => {
     expect(step("Enter picks OpenAI too")).toMatchObject({ focus: "OpenAI 4", button: "Model: 2 vendors", filters: { vendor: ["Anthropic", "OpenAI"] } });
   });
 
-  test("the arrow keys move through the four settings, one open at a time, runs with no effort listed as No effort", () => {
+  test("the arrow keys move through the open setting's choices, and between them and their tile", () => {
+    expect(step("ArrowDown to Unknown").focus).toBe("Unknown 1");
+    expect(step("ArrowDown wraps to All vendors").focus).toBe("All vendors");
+    expect(step("ArrowUp wraps to Unknown")).toMatchObject({ focus: "Unknown 1", expanded: ["vendor"] });
+    expect(step("ArrowLeft back to Vendor")).toMatchObject({ focus: "Vendor: 2 vendors", expanded: ["vendor"] });
+    expect(step("ArrowRight enters at the first chosen").focus).toBe("Anthropic 7");
+  });
+
+  test("from a tile the arrow keys move through the four settings, one open at a time, runs with no effort listed as No effort", () => {
     const moves = ["ArrowDown to Family", "ArrowDown to Model", "ArrowDown to Effort", "ArrowDown wraps to Vendor"].map(step);
     expect(moves.map((s) => s.expanded)).toEqual([["family"], ["model"], ["effort"], ["vendor"]]);
     expect(moves[2]!.choices).toEqual(["[check] All efforts (pressed)", "high 2", "No effort 12"]);
