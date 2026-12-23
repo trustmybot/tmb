@@ -24,7 +24,7 @@ export { currentSection, scrollProgress, scrolls, SECTION_RAIL_SHOWN, SectionRai
 export { ChoiceGroup, ChoicesGroup, type MenuSetting, SettingsMenu, useThemeMenuOpen } from './SettingsMenu.tsx';
 export { SideDock, SideNav, SideTabRow } from './SideNav.tsx';
 export { SlidingNumber } from './SlidingNumber.tsx';
-export { DEFAULT_SPOT_TONE, SPOT_HOST, SPOT_ROW, SPOT_TONE, Spotlight, spotTarget, STATUS_TONE } from './Spotlight.tsx';
+export { DEFAULT_SPOT_TONE, SPOT_HOST, SPOT_ROW, SPOT_TONE, Spotlight, spotItem, spotTone, STATUS_TONE } from './Spotlight.tsx';
 export { TextShimmerWave } from './TextShimmerWave.tsx';
 export { BACKGROUND_CHOICES, COLOR_MODE_CHOICES, DOCKS_CHOICES, FONT_CHOICES, ThemeMenu, type ThemeSetting } from './ThemeMenu.tsx';
 export { TmbMark } from './TmbMark.tsx';
