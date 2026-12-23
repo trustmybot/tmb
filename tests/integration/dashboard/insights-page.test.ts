@@ -157,7 +157,7 @@ describe("the Insights page", () => {
     expect(steps[0]!.found[SECTION_LINKS]).toEqual(SECTIONS);
     expect(steps.map((s) => s.found[HEADING])).toEqual(SECTIONS.map((title) => [title]));
     expect(steps.map((s) => s.found[CURRENT_SECTION])).toEqual(SECTIONS.map((title) => [title]));
-    expect(steps.map((s) => s.found[CARDS]?.length ?? 0)).toEqual([1, 7, 13, 4, 4, 14, 9]);
+    expect(steps.map((s) => s.found[CARDS]?.length ?? 0)).toEqual([1, 7, 13, 4, 4, 15, 9]);
   });
 
   test("the period is one folded button that says the choice in words and shows no option until it opens", () => {
