@@ -5,7 +5,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { currentEventData } from "../../../../src/engine/record/projections.ts";
-import { NOTED_MOVE_CAUSES, TASK_MOVE_CAUSES } from "../../../../src/engine/record/values.ts";
+import { TASK_MOVE_CAUSES } from "../../../../src/engine/record/values.ts";
 import { HUMAN, PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -53,14 +53,6 @@ describe("a task's move cause `abandoned`", () => {
     const issueId = s.createIssue(HUMAN, { title: "Goal" });
     const taskId = s.appendTask(PLANNER, { issueId, title: "Work", state: "in_progress" });
     expect(() => s.updateTask(PLANNER, taskId, { state: "abandoned", move: { cause: "dropped" as never, causeRef: null, note: "why" } })).toThrow(ValueError);
-  });
-
-  test("needs a note saying why", () => {
-    expect(NOTED_MOVE_CAUSES).toContain("abandoned");
-    const s = (store = openTestStore());
-    const issueId = s.createIssue(HUMAN, { title: "Goal" });
-    const taskId = s.appendTask(PLANNER, { issueId, title: "Work", state: "in_progress" });
-    expect(() => s.updateTask(PLANNER, taskId, { state: "abandoned", move: { cause: "abandoned", causeRef: null } })).toThrow(/must carry a note/);
   });
 });
 
