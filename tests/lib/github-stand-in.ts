@@ -113,9 +113,10 @@ if (method === "POST" && endpoint === "graphql") {
       commits: { nodes: [{ commit: { statusCheckRollup: null } }] },
     };
   };
-  const nodes = (asked.variables?.ids ?? []).map(node);
+  // The ask for one pull request's failed checks names it by id, and no check fails on this remote.
+  const data = typeof asked.variables?.id === "string" ? { node: { commits: { pageInfo: { hasPreviousPage: false }, nodes: [] } } } : { nodes: (asked.variables?.ids ?? []).map(node) };
   if (include) process.stdout.write("HTTP/2.0 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n\r\n");
-  process.stdout.write(JSON.stringify({ data: { nodes } }));
+  process.stdout.write(JSON.stringify({ data }));
   process.exit(0);
 }
 `;

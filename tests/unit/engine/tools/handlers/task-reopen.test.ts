@@ -64,24 +64,14 @@ describe("task_start with reopen: the move", () => {
     return row.id;
   }
 
-  test("a truest task in review whose pull request is open moves with cause pull_request_fix, resting on the pull request's row, with its note", () => {
+  test("the record refuses a reopen without a note, with today's cause or the old pull_request_fix", () => {
     const started = taskStart(store, PLANNER, spec(), context());
     moveTo(started.id, "in_review");
-    const row = truestWithPullRequest(started.id, "https://github.com/o/r/pull/7", "open");
-
-    reopen(started.id);
-
-    expect(store.getTask(started.id)!.state).toBe("in_progress");
-    expect(newestMove(started.id)).toMatchObject({ state: "in_progress", cause: "pull_request_fix", cause_ref: row, note: "the check failed on its pull request" });
-  });
-
-  test("a pull_request_fix reopen still needs its note, and the record refuses that move without one", () => {
-    const started = taskStart(store, PLANNER, spec(), context());
-    moveTo(started.id, "in_review");
-    const row = truestWithPullRequest(started.id, "https://github.com/o/r/pull/7", "open");
 
     expect(refusal(() => taskStart(store, PLANNER, { reopen: started.id }, context())).message).toContain("a reopen needs note");
-    expect(() => store.updateTask(PLANNER, started.id, { state: "in_progress", move: { cause: "pull_request_fix", causeRef: row } })).toThrow("must carry a note");
+    for (const cause of ["reopened", "pull_request_fix"] as const) {
+      expect(() => store.updateTask(PLANNER, started.id, { state: "in_progress", move: { cause, causeRef: started.id } })).toThrow("must carry a note");
+    }
     expect(store.getTask(started.id)!.state).toBe("in_review");
   });
 
@@ -89,6 +79,7 @@ describe("task_start with reopen: the move", () => {
     ["in review whose pull request merged", "in_review", "merged"],
     ["in review whose pull request closed", "in_review", "closed"],
     ["failed with an open pull request", "failed", "open"],
+    ["in review whose pull request is open", "in_review", "open"],
   ] as const) {
     test(`a truest task ${what} moves with cause reopened, resting on the task`, () => {
       const started = taskStart(store, PLANNER, spec(), context());

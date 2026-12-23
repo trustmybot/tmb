@@ -423,6 +423,8 @@ What tmb does with a done task's worktree depends on what is left in it:
 
 **Reopening a task.** `task_start` with `reopen` set to a task in review, failed or in progress, and `note`, moves it to `in_progress` on its branch, or keeps a task in progress there, and records why. `intent`, `files`, `criteria` and `checks` are optional there; any given replace the task's, and the old ones stay in its events. `issue_id`, `kind`, `feature`, `repo`, `replaces` and `doc` are refused: the task keeps its own. A missing worktree is added again from the branch; when the branch is gone too, the reopen is refused ([3_TASKS.md](../flows/3_TASKS.md#reopening-a-task)).
 
+**A task that is rework.** `task_start` takes `cause` (`failed_check`, `review_comment` or `human_feedback`) with `cause_ref`, the id of the record that asked for it, for a new task and a reopen ([3_TASKS.md](../flows/3_TASKS.md#why-a-task-is-rework)). `failed_check_list` then names that task in the failure's `fixedBy`, and `escaped_review: true` lists the failures whose commit your review had passed, with or without such a task. `task_history` names a task's failed checks, with what failed inside each, in `failedChecks`.
+
 ### What a docs task may change
 
 A docs task's close is refused, naming each file, when its change touches a file whose type is not below. A type not listed counts as code, so a change to it goes in a code task.
@@ -502,6 +504,7 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 | `feature_` | `feature_start`, `feature_list`, `feature_brief`, `feature_abandon`, `feature_review`, `feature_waive` |
 | `task_` | `task_start`, `task_brief`, `task_list`, `task_close`, `task_abandon`, `task_review`, `task_waive`, `task_history` |
 | `run_` | `run_list` |
+| `failed_check_` | `failed_check_list` |
 | `check_` | `check_dry_run` |
 | `settings_` | `settings_get`, `settings_set`, `settings_questions`, `settings_answer` |
 | `branching_strategy_` | `branching_strategy_scan` |
@@ -516,6 +519,8 @@ The agents work through tmb's tool server, registered as `tmb`. Each call is gat
 **The design docs are one tool, `doc`.** Each doc says where a design lives (a path in the repo, a link outside it, or its text kept in the record) and what it is for. The planner and you add, update and retire them, through the action `doc.manage`; every role lists them, which is reading the record. `task_start` takes an optional `doc`, the id of a current doc the task implements, and the task's brief then shows that doc's id, title and location. Edge cases:
 - A retired doc keeps its row and its location, so a new doc cannot take that location; update the retired one instead.
 - `task_start` refuses a doc that is retired or not in the record.
+
+**`failed_check_list` says what became of each failed check.** Each failure of a pull request comes with `failures`, the names of its failed tests or of a code scan's alerts (null: not read yet; empty: none, or no longer readable), how it ended (`fixed`, `rerun`, `merged_red`, `closed` or `open`), the first later pass and the last one before it, the tasks it may come from, and `repeats`: the other pull requests of the repo on which the same check failed on one of the same names, given in `sharedFailures`, also when it was fixed there; where either names none, those on which it was merged red or is still red. TRAJECTORY.md holds the rules for [the names](../architecture/TRAJECTORY.md#what-failed-inside-a-failed-check) and [the rest](../architecture/TRAJECTORY.md#how-a-failed-check-ended).
 
 **The issue tools carry an issue's fields.** `issue_create` and `issue_update` set its priority, type, labels and assignees, checked against the project's labels; `issue_update` also sets its [status](../architecture/ISSUES.md#an-issues-status), adds and removes links between issues, and its `repo` takes only the repo the issue already names, since every issue names one from when it is made; on a mirrored issue an agent changes its links only ([why](../architecture/ISSUES.md#an-agent-writes-nothing-to-the-remote)); `issue_list` lists newest first or by priority, and its `repo`, `milestone` and `status` narrow the list to one repo's issues, one milestone's and one status's, as `repo` narrows `task_list` and `feature_list`. The rules are in [ISSUES.md](../architecture/ISSUES.md#how-fields-and-labels-are-applied). `issue_form_list` lists the project's GitHub issue forms with their fields, read from the base branch with git, and `issue_create` fills one in from its `form` and `fields`, in the repo `repo` names in a workspace of several repos, so the planner drafts an issue by the same fields a person's web form asks ([One board, two authors](../architecture/ISSUES.md#one-board-two-authors)).
 

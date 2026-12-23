@@ -1,10 +1,11 @@
 export { type Actor, ActorError, sessionOfActor, assertActor, HUMAN_ROLE, isRoleName, isShippedRole, MAIN_AGENT, ROLES, type Role, type RoleName, SHIPPED_ROLES, type ShippedRole, TMB_SOURCES, type TmbSource, UNNAMED_AGENT } from "./actor.ts";
-export { ABANDONED, APPROVED, CLOSED, DONE, DOC_STATES, FEATURE_STATES, IN_PROGRESS, TASK_STATES, type DocState, EXTENSION_KINDS, EXTENSION_STATES, type ExtensionKind, type ExtensionState, ISSUE_LINK_KINDS, ISSUE_LINK_STAGES, ISSUE_PRIORITIES, ISSUE_STATUSES, OPEN_ISSUE_STATUSES, CLOSED_ISSUE_STATUSES, type IssueStatus, type IssueLinkKind, type IssueLinkStage, UNCERTAIN_STAGE, type IssuePriority, MERGED, OPEN, RENAMED_STATES, STOP_CAUSES, type StopCause, TASK_MOVE_CAUSES, type TaskMoveCause, USAGE_SOURCES, type UsageSource, EFFORT_SOURCES, type EffortSource, ValueError } from "./values.ts";
+export { ABANDONED, APPROVED, CLOSED, DONE, DOC_STATES, FEATURE_STATES, IN_PROGRESS, TASK_STATES, type DocState, FAILED_CHECK_ENDINGS, type FailedCheckEnding, EXTENSION_KINDS, EXTENSION_STATES, type ExtensionKind, type ExtensionState, ISSUE_LINK_KINDS, ISSUE_LINK_STAGES, ISSUE_PRIORITIES, ISSUE_STATUSES, OPEN_ISSUE_STATUSES, CLOSED_ISSUE_STATUSES, type IssueStatus, type IssueLinkKind, type IssueLinkStage, UNCERTAIN_STAGE, type IssuePriority, MERGED, OPEN, RENAMED_STATES, REWORK_CAUSES, STOP_CAUSES, type StopCause, TASK_MOVE_CAUSES, type TaskMoveCause, USAGE_SOURCES, type UsageSource, EFFORT_SOURCES, type EffortSource, ValueError } from "./values.ts";
 export { type OpenResult, StoreOpenError, type StoreOpenFailure, currentWriter, openStore, peekOpenTask, unwritableRecord } from "./open.ts";
 export { NewerRecordError } from "./newer-record.ts";
 export { type RecordKind, recordSchemaNames, type StoredEvent } from "./projections.ts";
 export { SCHEMA_VERSION } from "./schema.ts";
 export { type FeatureDependency, featureDependencies, type FeaturePrerequisites, featurePrerequisites, OPEN_FEATURE_STATES, type UnverifiedPrerequisite, type UnverifiedWhy } from "./feature-dependencies.ts";
+export { type CandidateTask, type FailedCheckPage, type FailedCheckWork, failedChecksOfTask, pageFailedCheckWork } from "./failed-check-work.ts";
 export { type BaseHeldBy, type IntegrationEntry, type IntegrationGroup, integrationOrder, type TipOf } from "./integration-order.ts";
 export {
   type EntryDetail,
@@ -46,8 +47,13 @@ export {
   type NewExtensionInstall,
   type Comment,
   type CommentKind,
+  type CheckPass,
+  type FailedCheck,
+  type PassesAround,
+  type RepeatedFailure,
   type Feature,
   type FeatureChanges,
+  type NewFailedCheck,
   type NewFeature,
   type GateAnswer,
   type GateDecision,

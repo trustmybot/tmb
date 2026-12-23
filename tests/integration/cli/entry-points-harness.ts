@@ -55,6 +55,7 @@ export const TOOLS = [
   "task_waive",
   "task_history",
   "run_list",
+  "failed_check_list",
   "check_dry_run",
   "code_graph_map",
   "code_graph_find",

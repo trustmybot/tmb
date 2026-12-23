@@ -133,15 +133,15 @@ export function readListsThroughGh(repoDir: string, issueRemote: string | null, 
 
 /**
  * After a whole poll, reads the remote's lists where they are of use (listsReadDue) and keeps the
- * read, at most once in LISTS_EVERY_MS. No setting is written. A failed read changes nothing and never
- * fails the poll.
+ * read, at most once in LISTS_EVERY_MS. No setting is written. A failed read changes no list and never
+ * fails the poll; the wait the remote asked for is kept.
  */
 export async function followLists(store: Store, remote: string, repo: Repo, ask: Ask, now: Date): Promise<void> {
   try {
     if (!listsReadDue(store, path.dirname(store.folder), remote, now)) return;
     const answer = await readRemoteLists({ repo, ask, now });
     if (answer.ok) keepRemoteLists(store, remote, answer.lists, now);
-    else listsReadFailed(store, remote, now);
+    else listsReadFailed(store, remote, now, answer.waitUntil);
   } catch {
     // The record would not take it; the poll stands.
   }

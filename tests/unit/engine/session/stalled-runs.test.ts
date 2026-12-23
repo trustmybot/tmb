@@ -59,11 +59,13 @@ describe("a role's threshold", () => {
     expect(store.usualDuration("worker", now)).toEqual({ runs: 20, p50Ms: 10 * MINUTE, p75Ms: 15 * MINUTE, thresholdMs: 15 * MINUTE });
   });
 
-  test("is 30 minutes with 19 runs, and with none", () => {
+  test("is 15 minutes for the worker, 5 for the reviewer and 30 for any other role with 19 runs, and with none", () => {
     for (let count = 0; count < 19; count++) ended(5);
-    expect(thresholdMinutes()).toBe(30);
+    expect(thresholdMinutes()).toBe(15);
     expect(store.usualDuration("worker", now)).toMatchObject({ runs: 19, p50Ms: null, p75Ms: null });
-    expect(thresholdMinutes("reviewer")).toBe(30);
+    expect(thresholdMinutes("reviewer")).toBe(5);
+    expect(thresholdMinutes("planner")).toBe(30);
+    expect(thresholdMinutes("security-auditor")).toBe(30);
   });
 
   test("is not moved by stopped runs, another role's, runs older than 30 days, or an end before its start", () => {
@@ -93,8 +95,9 @@ describe("a role's threshold", () => {
 
 describe("the judgment of an open run", () => {
   test("a run at or under its threshold is none, whatever the probe says", () => {
-    open(30);
+    open(15);
     open(5, null);
+    open(5, "agent-2", "reviewer");
     expect(judged(activeAgo(600))).toEqual([]);
   });
 
@@ -150,7 +153,7 @@ describe("the judgment of an open run", () => {
   test("the line gives the figures and where the threshold comes from", () => {
     const run = open(200);
     expect(stalledRunLine(judged(activeAgo(95))[0]!)).toBe(
-      `run ${run} (worker) has run 3 h 20 min, past 30 min (the default, as its role has 0 finished runs); quiet, last active ${ago(95 * MINUTE)}`,
+      `run ${run} (worker) has run 3 h 20 min, past 15 min (the default, as its role has 0 finished runs); quiet, last active ${ago(95 * MINUTE)}`,
     );
     for (let minutes = 1; minutes <= 20; minutes++) ended(minutes);
     expect(stalledRunLine(judged()[0]!)).toContain("past 15 min (p75 of its role's 20 finished runs, p50 10 min); unknown: its host cannot tell when it was last active");

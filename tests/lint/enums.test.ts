@@ -20,6 +20,7 @@ import {
   DOC_STATES,
   EXTENSION_KINDS,
   EXTENSION_STATES,
+  FAILED_CHECK_ENDINGS,
   FEATURE_STATES,
   GATE_DECISIONS,
   ISSUE_LINK_KINDS,
@@ -38,6 +39,7 @@ import {
   USAGE_SOURCES,
   EFFORT_SOURCES,
 } from "../../src/engine/record/values.ts";
+import { FAILED_CONCLUSIONS } from "../../src/syncer/github.ts";
 import { STALL_JUDGMENTS } from "../../src/engine/session/index.ts";
 import { PUSH_RESULTS } from "../../src/engine/tools/handlers/fold.ts";
 import { GRAPH_LOOKUPS } from "../../src/engine/tools/handlers/graph.ts";
@@ -75,6 +77,8 @@ const SOURCES: ReadonlyArray<{ section: string; column?: string; source: Source 
   { section: "`comments.kind` — narrative kind in issue comments", source: COMMENT_KINDS },
   { section: "`milestones.state` — milestone lifecycle", source: MILESTONE_STATES },
   { section: "`pull_requests.state` — a pull request on the remote", source: PULL_REQUEST_STATES },
+  { section: "`failed_checks.conclusion` — how a failed check ended", source: FAILED_CONCLUSIONS },
+  { section: "A failed check's ending", source: FAILED_CHECK_ENDINGS },
   // task_list's filter is the states and `all`, which the section says is not a state.
   { section: "`tasks.state` — task lifecycle", source: TASK_LIST_STATES.filter((state) => state !== "all") },
   { section: "Task move causes", source: TASK_MOVE_CAUSES },

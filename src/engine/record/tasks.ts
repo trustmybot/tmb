@@ -13,6 +13,8 @@ export type NewTask = {
   /** An id made beforehand, when something outside the record, such as a branch, is named after the task first. */
   id?: string;
   issueId: string;
+  /** Why it starts, when it is rework; a task with none is new work, started on its issue. */
+  move?: TaskMove;
   title: string;
   spec?: string;
   state?: string;
@@ -203,9 +205,8 @@ export class TaskRepository {
         title: task.title,
         spec: task.spec ?? "",
         state: task.state ?? NEW_TASK_STATE,
-        // Every task starts on its issue (trustmybot/tmb#438).
-        cause: "started",
-        cause_ref: task.issueId,
+        // A task that is no rework starts on its issue (trustmybot/tmb#438).
+        ...moveData({ state: task.state ?? NEW_TASK_STATE, move: task.move ?? { cause: "started", causeRef: task.issueId } }),
         branch: task.branch ?? null,
         commit_sha: task.commitSha ?? null,
         worktree: task.worktree ?? null,
@@ -250,6 +251,16 @@ export class TaskRepository {
       };
       if (prUrl === null || Object.values(columns).some((value) => value !== undefined)) this.log.update(actor, "task", id, columns);
     });
+  }
+
+  /** The moves of tasks made for this cause, oldest first: each task with the id of the record its move rests on. */
+  movesFor(cause: TaskMoveCause): { taskId: string; causeRef: string }[] {
+    return this.log.db
+      .query(
+        `SELECT record_id AS taskId, json_extract(data, '$.cause_ref') AS causeRef FROM events
+         WHERE record_kind = 'task' AND json_extract(data, '$.cause') = ? AND json_extract(data, '$.cause_ref') IS NOT NULL ORDER BY id`,
+      )
+      .all(cause) as { taskId: string; causeRef: string }[];
   }
 
   getTask(id: string): Task | null {

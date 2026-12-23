@@ -30,6 +30,7 @@ export const RECORD_KINDS = [
   "issue_link",
   "doc",
   "extension",
+  "failed_check",
 ] as const;
 export type RecordKind = (typeof RECORD_KINDS)[number];
 
@@ -133,7 +134,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     columns: ["task_id", "role", "started_at", "ended_at", "outcome", "cost", "amount", "feature_id", "session_id", "tmb_version", "resumed_from", "host", "effort", "effort_source", "model", "requested_model", "runner", "extension_id"],
     // A stop's cause and its usage are set when the run ends, or when a late stop brings its usage (trustmybot/tmb#256);
     // the model it ran on is read from the stop's transcript (trustmybot/tmb#834), and so is its effort, which replaces the one the start asked for.
-    updatable: ["ended_at", "outcome", "cost", "amount", "feature_id", "stop_cause", "stop_detail", "usage_source", "tool_calls", "tools", "model", "effort", "effort_source"],
+    // The model asked for is set at the start: only the upgrade to version 48 set it later, on runs that held it in `model`.
+    updatable: ["ended_at", "outcome", "cost", "amount", "feature_id", "stop_cause", "stop_detail", "usage_source", "tool_calls", "tools", "model", "requested_model", "effort", "effort_source"],
     hasUpdatedAt: false,
     searchable: false,
     // A run's role may name a role the project created, so RunRepository.appendRun checks it against the record (trustmybot/tmb#437).
@@ -212,6 +214,15 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     hasUpdatedAt: true,
     searchable: false,
     lists: { state: PULL_REQUEST_STATES },
+  },
+  // One failed attempt of a check on a pull request (trustmybot/tmb#864). It changes to the pull request, of two that
+  // hold its commit, that ties it to local work, to the passes of the same check that say how it ended, and to the names of what failed inside it.
+  failed_check: {
+    table: "failed_checks",
+    columns: ["pull_request_id", "remote_id", "name", "head_commit", "conclusion", "ended_at", "url", "next_pass_commit", "next_pass_at", "last_pass_commit", "last_pass_at", "no_pass", "failures"],
+    updatable: ["pull_request_id", "next_pass_commit", "next_pass_at", "last_pass_commit", "last_pass_at", "no_pass", "failures"],
+    hasUpdatedAt: false,
+    searchable: false,
   },
   // One host session (trustmybot/tmb#63): it ends when the host says so, and a resume clears its end.
   session: {

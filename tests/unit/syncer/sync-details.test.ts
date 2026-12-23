@@ -6,7 +6,7 @@ import { emptySyncRow } from "../../../src/engine/index.ts";
 import { type Answer, type Ask, type Changes, Folder, keptOf, LISTS, readDetails, type Request, syncBriefly, syncProject } from "../../../src/syncer/index.ts";
 import type { DetailsWanted } from "../../../src/syncer/fold.ts";
 import { DETAILS_ROW } from "../../../src/syncer/sync.ts";
-import { changes, dir, eventCount, graphqlStandIn, issueNode, nothingChanged, pullRequestNode, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { batchedAsks, changes, dir, eventCount, graphqlStandIn, issueNode, listRows, nothingChanged, pullRequestNode, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -542,7 +542,7 @@ describe("one poll with the batched ask", () => {
   });
 
   test("a poll that changed nothing makes no batched ask", async () => {
-    await poll(remoteLists([raw.issue("open", "2026-11-27T00:00:00Z")], [raw.pull("open", "2026-11-27T00:00:00Z")], graphqlStandIn({ P2: pullRequestNode() }))).done;
+    await poll(remoteLists([raw.issue("open", "2026-11-27T00:00:00Z")], [raw.pull("open", "2026-11-27T00:00:00Z")], graphqlStandIn({ P2: pullRequestNode({ checks: "SUCCESS" }) }))).done;
     const before = eventCount();
     const again = poll(nothingChanged());
     expect((await again.done)[0]).toMatchObject({ ok: true, changed: false });
@@ -602,7 +602,7 @@ describe("one poll with the batched ask", () => {
     // Once the wait ends, the batched ask is made again and fills in what it missed.
     const after = poll([["graphql", graphqlStandIn({ I1: issueNode("alice"), P2: pullRequestNode({ closes: [1], reviewDecision: "APPROVED" }) })], ...nothingChanged()], "2026-11-30T00:11:00Z");
     expect((await after.done)[0]).toMatchObject({ ok: true });
-    expect(after.recorded.asked.filter((request) => request.path === "graphql")).toHaveLength(1);
+    expect(batchedAsks(after.recorded.asked)).toHaveLength(1);
     withStore((store) => {
       expect(store.mirror.findMirrored("pull_request", "P2")).toMatchObject({ closes: "[1]", review_decision: "approved" });
       const issue = store.mirror.findMirrored("issue", "I1")!;
@@ -625,8 +625,9 @@ describe("one poll with the batched ask", () => {
     expect((await first.done)[0]).toMatchObject({ ok: true });
     const paths = first.recorded.asked.map((request) => request.path);
     const firstGraphql = paths.indexOf("graphql");
-    expect(firstGraphql).toBe(paths.length - 1);
-    expect(paths.slice(0, firstGraphql).every((path) => path !== "graphql")).toBe(true);
+    expect(firstGraphql).toBeGreaterThan(0);
+    expect(paths.slice(firstGraphql).every((path) => path === "graphql")).toBe(true);
+    expect(batchedAsks(first.recorded.asked)).toHaveLength(1);
     // The new pull request's columns came in through settle after the fold.
     withStore((store) => expect(store.mirror.findMirrored("pull_request", "P2")).toMatchObject({ closes: "[1]", checks: "success" }));
   });
@@ -699,7 +700,7 @@ describe("one poll with the batched ask", () => {
     expect((await first)[0]).toMatchObject({ ok: true });
     // Once it ends, its claim is given back and its end stays as the floor.
     withStore((store) => {
-      for (const row of store.mirror.syncRows(REMOTE).filter((each) => each.list !== DETAILS_ROW)) {
+      for (const row of listRows(store)) {
         expect(row.claimedBy).toBeNull();
         expect(row.claimUntil).not.toBeNull();
       }

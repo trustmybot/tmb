@@ -95,6 +95,9 @@ export type ExtensionState = (typeof EXTENSION_STATES)[number];
 export const COMMENT_KINDS = ["note", "decision", "comment"] as const;
 /** A milestone on the remote is open or closed. */
 export const MILESTONE_STATES = ["open", "closed"] as const;
+/** How a failed check ended: the same check passed on another commit, or on the same one, or its pull request ended without a pass, or neither yet. */
+export const FAILED_CHECK_ENDINGS = ["fixed", "rerun", "merged_red", "closed", "open"] as const;
+export type FailedCheckEnding = (typeof FAILED_CHECK_ENDINGS)[number];
 /** A pull request on the remote: open, merged, or closed without a merge. */
 export const PULL_REQUEST_STATES = ["open", "merged", "closed"] as const;
 export type PullRequestState = (typeof PULL_REQUEST_STATES)[number];
@@ -111,8 +114,14 @@ export const MARK_STATES = ["success", "failure"] as const;
 export const STOP_CAUSES = ["failed", "max_turns", "canceled", "escalated", "stuck", "not_started"] as const;
 export type StopCause = (typeof STOP_CAUSES)[number];
 /**
+ * Why a task is rework (trustmybot/tmb#864), as task_start's caller names it: a failed check, a comment on
+ * its pull request, or the Human's feedback.
+ */
+export const REWORK_CAUSES = ["failed_check", "review_comment", "human_feedback"] as const;
+/**
  * Why a task moved to its new state (trustmybot/tmb#438). Each move names one, and the id of the
  * record it rests on, in the task event's data as `cause` and `cause_ref`; a move by hand adds `note`.
+ * `pull_request_fix` is only on events written before REWORK_CAUSES told its three reasons apart.
  */
 export const TASK_MOVE_CAUSES = [
   "started",
@@ -122,6 +131,7 @@ export const TASK_MOVE_CAUSES = [
   "rebase_conflict",
   "rebase_checks_failed",
   "pull_request_fix",
+  ...REWORK_CAUSES,
   "passed_no_remote",
   "merged",
   "merged_unreviewed",

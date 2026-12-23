@@ -193,6 +193,17 @@ export class ReviewRepository {
     return rows.map(toReview);
   }
 
+  /** Every review of one commit, whatever it judged, oldest first. */
+  listCommitReviews(commitSha: string): Review[] {
+    const rows = this.log.db.query("SELECT * FROM reviews WHERE commit_sha = ? ORDER BY id").all(commitSha) as ReviewRow[];
+    return rows.map(toReview);
+  }
+
+  getReview(id: string): Review | null {
+    const row = this.log.db.query("SELECT * FROM reviews WHERE id = ?").get(id) as ReviewRow | null;
+    return row === null ? null : toReview(row);
+  }
+
   /** Every review, oldest first. */
   listReviews(): Review[] {
     const rows = this.log.db.query("SELECT * FROM reviews ORDER BY id").all() as ReviewRow[];
