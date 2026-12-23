@@ -584,7 +584,7 @@ export class TaskService {
         .map((feature) => ({
           area,
           feature: feature.name,
-          message: `files of this task are in the area ${area}, which the feature branch ${feature.name} holds (${feature.state}): that work belongs on ${feature.name}, or split it into a task there; this task started anyway`,
+          message: `files of this task are in the area ${area}, which the feature branch ${feature.name} also works in (${feature.state})`,
         })),
     );
     return warnings.length === 0 ? {} : { areaWarnings: warnings };
