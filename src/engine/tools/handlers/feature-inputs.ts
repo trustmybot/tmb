@@ -43,15 +43,6 @@ export const featureStartSchema: InputSchema = {
   additionalProperties: false,
 };
 
-export const featureUpdateSchema: InputSchema = {
-  type: "object",
-  properties: {
-    feature: { type: "string", description: "As feature_list names it.", pattern: NOT_BLANK },
-  },
-  required: ["feature"],
-  additionalProperties: false,
-};
-
 export const featureListSchema: InputSchema = {
   type: "object",
   properties: {
@@ -74,21 +65,6 @@ export const featureDropSchema: InputSchema = {
   },
   required: ["feature", "reason"],
   additionalProperties: false,
-};
-
-export type FeatureUpdateResult = {
-  feature: string;
-  baseBranch: string;
-  /** The base branch's commit taken in: origin's, fetched first, unless the local one is ahead of it. */
-  base: string;
-  /** The feature branch's tip before the step. */
-  from: string;
-  /** Its tip after: a merge commit, the base itself when the branch had no commit of its own, or `from` when it held the base already. */
-  to: string;
-  /** `merged`, `fast_forward`, `moved_to_base` when a reopen moved a merged branch with no unmerged work to the base tip, or `none` when the branch held the base already. */
-  how: "merged" | "fast_forward" | "moved_to_base" | "none";
-  /** The backup push of the moved branch; null when nothing moved. */
-  push: PushOutcome | null;
 };
 
 export type FeatureDropResult = {

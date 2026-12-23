@@ -155,11 +155,11 @@ export { type DatabaseDiagram, databaseDiagram, type DatabaseOverview, databaseO
 export { baseBranchOf, baseLayerState, GraphUnusable, graphProblem, graphUnusable, indexProject, LeftToNewerReader, openView, resolveRepo } from "./workspace/index.ts";
 export { bringGraphTools, type GraphToolsOptions } from "./workspace/index.ts";
 export { countedLanguages, gapFix, gapState, gapText, installsTool, joinGaps, lackingRuntime, languageList, type LayerGaps, layerGaps, noteOfCounted, otherNote, TOOL_WARNING_SHARE, type ToolGap } from "./workspace/index.ts";
-export { endReadyLine, FIRST_COMMIT_EXAMPLE, type OperationContext, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter } from "./tools/handlers/index.ts";
+export { endReadyLine, FIRST_COMMIT_EXAMPLE, type OperationContext, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueLookup, type RemoteIssueReader, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter } from "./tools/handlers/index.ts";
 export { HandlerError } from "./tools/index.ts";
 export { type CheckoutBlocker, endedReviewWorktrees, keptCheckouts, removeTaskCheckout, reviewWorktreePath, reviewWorktreeRemoval, taskCheckoutBlocker, tasksToCleanUp } from "./tools/handlers/index.ts";
 export { type IntegrationEntry, type IntegrationGroup } from "./record/index.ts";
-export { type FeatureBrief, type FeatureDropResult, type FeaturePrResult, type FeatureSummary, type FeatureUpdateResult, type GraphAnswer, type IssueDetail, type IssueList, type IssueUpdateResult, markLine, markRequiredLine, type OperationName, type RoleChangeResult, type RoleView, type TaskBrief, type TaskCloseResult, type TaskDropResult, type TaskPrResult, type TaskStartResult, type TaskSummary, type TaskWaiveResult, type WaiveResult } from "./tools/handlers/index.ts";
+export { type FeatureBrief, type FeatureDropResult, type FeatureSummary, type GraphAnswer, type IssueDetail, type IssueList, type IssueUpdateResult, markLine, type OperationName, type RoleChangeResult, type RoleView, type TaskBrief, type TaskCloseResult, type TaskDropResult, type TaskStartResult, type TaskSummary, type TaskWaiveResult, type WaiveResult } from "./tools/handlers/index.ts";
 export { emptySettings, MARK_CONTEXT } from "./tools/handlers/index.ts";
 export { PERMISSIONS, type Permission, DEFAULT_ROLES, defaultPermissions, effectivePermissions, EVERY_ROLE, FIXED_HUMAN_PERMISSIONS, HUMAN_ROLE, isPermission, isHumanStep, mayTake, requirePermission, type RolePermissionChange, roleChangeRefusal, type RoleName } from "./gates/index.ts";
 export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerminalRefusal } from "./gates/index.ts";
@@ -168,6 +168,7 @@ export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, progr
 export { INIT_CONFLICTS_LOG_NAME, PROJECT_DIR_NAME } from "./platform/index.ts";
 export { configFileContents, configFilePath, configFileText, defaultSettings, isKnownKey, readProjectSettings, removeRetiredKey, restoreConfigFile, RETIRED_KEYS, type RetiredKey, retiredKey } from "./workspace/index.ts";
 export { closeIssuesIfDone, pendingIssueClose, featureStateAfterPullRequest, type PullRequestEnd, refreshPullRequestStates, settleFeatureByPullRequest, settleTaskByPullRequest } from "./tools/handlers/index.ts";
+export { moveIssues, trySendPendingMarks } from "./tools/handlers/index.ts";
 export { pushActorFrom } from "./gates/index.ts";
 export { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, pushGateOffLine } from "./gates/index.ts";
 export { NO_RECORD } from "./hooks/index.ts";
@@ -178,7 +179,7 @@ export { type IssueFields, type IssueTypes, REQUIRED_KEYS, type RequiredInForce,
 export { repoPolicyLine } from "./workspace/index.ts";
 export { validateRepoName } from "./workspace/index.ts";
 export { WORKSPACE_BRANCHING_STRATEGY, writeRepos } from "./workspace/index.ts";
-export { type Actor, type ClaimRefusal, type Comment, emptySyncRow, type CheckPass, type FailedCheck, type NewFailedCheck, type PassesAround, pageFailedCheckWork, type Issue, type IssueProgress, type IssueSummary, ISSUE_STATUSES, OPEN_ISSUE_STATUSES, CLOSED_ISSUE_STATUSES, type IssueStatus, type MirrorKind, type MirroredRow, type ExchangeDay, type ModelUsage, type PriceCopyState, type PriceRow, type PricesAdded, type PublishedPrice, type PublishedPrices, type Role, mainModelOf, runCostOf, type ToolUse, type UsagePart, type UsageSource, NewerRecordError, SCHEMA_VERSION, type SearchHit, SHAPE_WRITER_KEY, Store, type StoredEvent, type SyncRow, type Task, unwritableRecord, ValueError, type Amount, type AmountLine, type CostAmounts, type CostGap, type CostLine, type CostPeriod, type CostSource, type MissingAmount } from "./record/index.ts";
+export { type Actor, type ClaimRefusal, type Comment, emptySyncRow, type CheckPass, type FailedCheck, type NewFailedCheck, type PassesAround, pageFailedCheckWork, type Feature, type Issue, type IssueProgress, type IssueSummary, ISSUE_STATUSES, OPEN_ISSUE_STATUSES, CLOSED_ISSUE_STATUSES, type IssueStatus, type MirrorKind, type MirroredRow, type ExchangeDay, type ModelUsage, type PriceCopyState, type PriceRow, type PricesAdded, type PublishedPrice, type PublishedPrices, type Role, mainModelOf, runCostOf, type ToolUse, type UsagePart, type UsageSource, NewerRecordError, SCHEMA_VERSION, type SearchHit, SHAPE_WRITER_KEY, Store, type StoredEvent, type SyncRow, type Task, unwritableRecord, ValueError, type Amount, type AmountLine, type CostAmounts, type CostGap, type CostLine, type CostPeriod, type CostSource, type MissingAmount } from "./record/index.ts";
 export { giveTasksTheirRepos, PLUGIN_IMPORT, tasksWithNoRepo } from "./workspace/index.ts";
 export { DONE, RENAMED_STATES, STOP_CAUSES, type StopCause } from "./record/index.ts";
 export { FINISHED, STOPPED } from "./team/index.ts";

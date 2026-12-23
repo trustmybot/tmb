@@ -19,27 +19,24 @@ Use when: several calls in a set order.
 Holds: explicit order, what each step takes from the one before, a check at each stage, rollback on failure.
 
 ```markdown
-## Workflow: Open the topic's pull request
+## Workflow: Start the topic's first task
 
-### Step 1: Bring the base in
-Call MCP tool: `feature_update`
-Parameters: feature
-Wait for: the base brought in (how: merged, fast_forward or none), or a refusal naming the conflicting files
+### Step 1: Find the open branches
+Call MCP tool: `feature_list`
+Wait for: each open feature branch; one on the same topic takes the task
 
-### Step 2: Review the tip
-Call MCP tool: `feature_brief`
-Parameters: feature
-Then start the reviewer with the brief's feature line at the head of its prompt.
-Wait for: a pass recorded on the tip
+### Step 2: Start the branch
+Call MCP tool: `feature_start`
+Parameters: name
+Wait for: the branch, cut from the base branch
 
-### Step 3: Open the pull request
-tmb's way, which also records it:
-Call MCP tool: `feature_pr`
-Parameters: feature, title, body
-Wait for: the pull request's link
+### Step 3: Start the task
+Call MCP tool: `task_start`
+Parameters: issue_id, kind, feature, intent, files, criteria
+Wait for: the task id and its worktree
 ```
 
-Fails if: Step 3 runs before Step 2's pass. `feature_pr` refuses a tip with no pass or waiver; the skill's job is to run the review first, so that refusal never comes up.
+Fails if: Step 3 runs before Step 2 with no open branch. `task_start` refuses it; the skill's job is to start the branch first, so that refusal never comes up.
 
 ## 2. Multi-MCP coordination
 

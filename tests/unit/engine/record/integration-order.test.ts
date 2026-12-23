@@ -202,7 +202,7 @@ describe("integrationOrder", () => {
     const holds = (feature: Feature) => (feature.name === "feat/moved" ? false : feature.name === "feat/held" ? true : null);
     const [group] = integrationOrder(s, atTip, holds);
     expect(group!.entries.map(({ feature, ready, reasons }) => ({ feature, ready, reasons }))).toEqual([
-      { feature: "feat/moved", ready: false, reasons: ["base moved since the review: run feature_update"] },
+      { feature: "feat/moved", ready: false, reasons: ["base moved since the review: merge it into the branch"] },
       { feature: "feat/held", ready: true, reasons: [] },
       { feature: "feat/unread", ready: false, reasons: ["its base could not be read"] },
     ]);

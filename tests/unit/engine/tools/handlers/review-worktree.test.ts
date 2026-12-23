@@ -7,7 +7,7 @@ import path from "node:path";
 import { featureBrief, featureDrop, featureStart, refreshPullRequestStates, reviewRecord, reviewWorktreePath, taskClose } from "../../../../../src/engine/tools/handlers/index.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
-import { commitFile, context, FEATURE, HUMAN, PLANNER, project, refusal, REVIEWER, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
+import { asyncRefusal, commitFile, context, FEATURE, HUMAN, PLANNER, project, refusal, REVIEWER, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -26,9 +26,9 @@ function brief() {
   return featureBrief(store, REVIEWER, { feature: FEATURE }, context());
 }
 
-function pass(commit: string) {
+async function pass(commit: string) {
   store.appendRun(REVIEWER, { role: "reviewer" });
-  return reviewRecord(store, REVIEWER, { feature: FEATURE, commit, verdict: "pass" }, context());
+  return await reviewRecord(store, REVIEWER, { feature: FEATURE, commit, verdict: "pass" }, context());
 }
 
 function reviewWorktree(): string {
@@ -114,7 +114,7 @@ describe("the review worktree goes when the review is done", () => {
   test("recording a verdict removes it", async () => {
     await featureWithWork();
     const given = brief();
-    const result = pass(tip());
+    const result = await pass(tip());
     expect(result.covered).toBe(true);
     expect(result.cleanupProblem).toBeUndefined();
     expect(existsSync(given.worktree!)).toBe(false);
@@ -125,7 +125,7 @@ describe("the review worktree goes when the review is done", () => {
     await featureWithWork();
     const given = brief();
     writeFileSync(path.join(given.worktree!, "a.txt"), "edited by the reviewer\n");
-    const error = refusal(() => pass(tip()));
+    const error = await asyncRefusal(() => pass(tip()));
     expect(error.message).toContain(`the folder under review at ${given.worktree}`);
     expect(error.message).toContain("a.txt: put it back");
     expect(store.listFeatureReviews(store.findFeature(FEATURE)!.id)).toEqual([]);

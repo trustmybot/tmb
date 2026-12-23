@@ -42,7 +42,7 @@ flowchart LR
     H["Human: intent"] --> P["Planner: spec and design fit"]
     P --> W["Author: functionality<br/>gate: checks at close"]
     W --> R["Reviewer: the diff<br/>gate: the review"]
-    R --> G["Engine: the pull request<br/>gate: the merge"]
+    R --> G["Planner or Human: the pull request<br/>gate: the merge"]
     G --> CI["CI confirms, it does not discover"]
 ```
 
@@ -70,7 +70,7 @@ Product acceptance is the planner's (trustmybot/tmb#306, [PRINCIPLES.md](../arch
 
 ## 3.1 Task
 
-**Any change that touches code is a code task. The planner plans and judges, a worker implements, the reviewer reviews and the Human merges.** The engine does every branch, worktree, merge and push step; the author only commits ([ENGINE.md](../architecture/ENGINE.md#containment)).
+**Any change that touches code is a code task. The planner plans and judges, a worker implements, the reviewer reviews and the Human merges.** The engine cuts the branches and worktrees, fast-forward merges and pushes the backup; the author only commits ([ENGINE.md](../architecture/ENGINE.md#containment)).
 
 | Step | Owner | Method | What it guarantees and hands over |
 |---|---|---|---|
@@ -164,12 +164,12 @@ Product acceptance is the planner's (trustmybot/tmb#306, [PRINCIPLES.md](../arch
 | Gate | Rule | Every case |
 |---|---|---|
 | The review | The reviewer records a verdict on one exact commit: the feature branch's tip on a feature branch, the task's commit with one branch per task | [3_WORKFLOW.md](3_WORKFLOW.md) |
-| The merge gate | The engine opens the pull request only when a pass or a Human waiver covers that commit | [3_WORKFLOW.md](3_WORKFLOW.md#merge-gate) |
+| The merge gate | The planner or the Human opens the pull request once a pass or a Human waiver covers that commit | [3_WORKFLOW.md](3_WORKFLOW.md#merge-gate) |
 | The push gate | git's pre-push hook refuses a push to the base branch that brings a commit no pass or waiver covers. Every other push is a backup | [3_GIT.md](3_GIT.md#the-push-gate-at-gits-own-hook) |
 
-- **Example 1.** On a feature branch the reviewer passes the feature branch's tip. The engine opens the pull request for that commit.
+- **Example 1.** On a feature branch the reviewer passes the feature branch's tip. The planner opens the pull request for that commit, with any tool.
 - **Example 2.** With one branch per task the reviewer's verdict is on the task's own commit.
-- **Example 3.** The engine pushes a feature branch after a fast-forward merge. That is a backup, and no gate judges it.
+- **Example 3.** Before the first pass or waiver, the engine pushes a feature branch after a fast-forward merge. That is a backup, and no gate judges it.
 - **Edge case.** Someone pushes a commit that no pass or waiver covers straight to the base branch. git's pre-push hook refuses the push.
 
 ## Retry and escalation
@@ -200,12 +200,12 @@ Every failure and its path, in the order a task meets them:
 | Review fail, one branch per task | The review is recorded with its blocking findings and the task reopens in the same worktree. A worker reworks it and closes again for a new review |
 | Review fail, feature branch | The planner starts one fix task per root cause on the branch, naming each blocking finding it covers; the new tip is reviewed again |
 | Two review fails since the last pass, one branch per task | The worker gate denies the start, naming the count; the gate decision is recorded (trustmybot/tmb#400). No worker starts on the task until the planner records the root cause as a decision on its issue, newer than the latest fail |
-| Base branch moved under a feature branch | The planner brings it in with `feature_update` before the review. A review or a pull request on a tip that lacks the base is refused. A conflict changes nothing and is settled in a task |
+| Base branch moved under a feature branch | The planner merges it into the branch before the review. A pass on a tip that lacks the base is refused, and with `pr_tests` set a waiver too. A conflict is settled in a task |
 | Checks fail after a task branch's rebase | The rebase is undone and the task is in progress again; the worker fixes and closes again |
 | Rebased task commit whose change differs | The task stays in review: one new review of the rebased commit |
 | A push to the base branch carries a commit no pass or waiver covers | git refuses the push; the gate decision is recorded |
-| A check or a comment fails an open pull request | Either way the start names [its cause](#why-a-task-is-rework). Feature branch: the planner starts fix tasks on the branch. One branch per task: the planner reopens the same task on its branch ([Reopening a task](#reopening-a-task)), and `task_pr` updates the same pull request once the new commit is reviewed or waived. The syncer brings the comments in onto the pull request, and the session start names each new one with its feature branch for the planner to sort ([3.5](#35-pull-request-comment-triage)) |
-| Pull request closed without a merge | The branch is recorded as closed and named at session start; a new pull request or a rework task reopens it. One branch per task: the task stays in review and is named at every session start; a new `task_pr` while its commit is still covered by a pass or a waiver, otherwise a reopen, rework or abandoning it takes it up |
+| A check or a comment fails an open pull request | Either way the start names [its cause](#why-a-task-is-rework). Feature branch: the planner starts fix tasks on the branch. One branch per task: the planner reopens the same task on its branch ([Reopening a task](#reopening-a-task)), a move with [the cause given](#why-a-task-is-rework), else `reopened`, and pushing the new commit, once reviewed or waived, updates the same pull request. The syncer brings the comments in onto the pull request, and the session start names each new one with its feature branch for the planner to sort ([3.5](#35-pull-request-comment-triage)) |
+| Pull request closed without a merge | The branch is recorded as closed and named at session start; a new pull request or a rework task reopens it. One branch per task: the task stays in review and is named at every session start; a new pull request while its commit is still covered by a pass or a waiver, otherwise a reopen, rework or abandoning it takes it up |
 | Task branch's pull request merged during rework | The task was reopened, or its new commit never reached the pull request, when the pull request merged, so the merge does not make it done. A task on its own branch in progress, in review or failed whose merged pull request does not hold its current commit stays so and is named at every session start: carry its work into a new task, or abandon it with `task_abandon` |
 | Work merged outside the flow | The push gate refuses an uncovered push to the base branch. A merge the Human makes by hand on GitHub is the Human's own. When the syncer records the merge, or with issue sync off the fetched base branch holds the feature's tip, each task on the merged branch that is still in progress or in review and whose commit the merge holds goes done: with cause `merged_unreviewed`, the bypass, when no gate's pass or waiver covered that commit, and `merged` when one did. A reviewed feature branch or task merged by a pull request the record does not hold moves once the base branch holds its work ([Merge gate](3_WORKFLOW.md#merge-gate)). A task on its own branch whose merged pull request holds its current commit with no pass or waiver goes done `merged_unreviewed` too. A task the merge left in progress, in review, approved or failed stays so and is named at every session start under its merged feature branch: carry its work into a task on a new feature branch, or abandon it with `task_abandon` |
 | Design drift | The planner reopens the task with a new spec, and the old spec stays in the record ([Reopening a task](#reopening-a-task)), or abandons the task and replaces it |
@@ -301,8 +301,8 @@ A task on its own branch stays in review while its pull request is open, with it
 
 **A freeze stops the work until the Human lifts it** (trustmybot/tmb#64). The Human types `tmb freeze --reason <text>` on a terminal, and `tmb unfreeze` to lift it; no agent can freeze. Reads stay allowed.
 
-- **Refused while frozen:** every agent start whose role the host names (a worker's, a reviewer's, a created role's), at the gate as a recorded gate decision, and `task_start`, `task_close`, `task_pr` and `feature_pr`, before they change anything. Each refusal names who froze, when and why, and says the Human lifts it with `tmb unfreeze`.
-- **Allowed while frozen:** reads, issues and their notes and decisions, reviews, waivers, abandoning a task or a feature (`feature_abandon`), a `task_close` that marks a task failed, `feature_start` and `feature_update`. The syncer keeps polling.
+- **Refused while frozen:** every agent start whose role the host names (a worker's, a reviewer's, a created role's), at the gate as a recorded gate decision, and `task_start` and `task_close`, before they change anything. Each refusal names who froze, when and why, and says the Human lifts it with `tmb unfreeze`.
+- **Allowed while frozen:** reads, issues and their notes and decisions, reviews, waivers, abandoning a task or a feature (`feature_abandon`), a `task_close` that marks a task failed, and `feature_start`. The syncer keeps polling.
 - **One freeze is in force at a time**, and the session start names it.
 - **Edge case.** A `task_close` already running when the freeze lands is not interrupted.
 
@@ -310,7 +310,7 @@ A task on its own branch stays in review while its pull request is open, with it
 
 **The planner reopens a task in review, failed or in progress with `task_start` and `reopen` naming it, and a note saying why. It goes back to in_progress on the same branch, and any spec fields given replace the old ones, which stay in the record.**
 
-- **Example 1.** A check fails on a task branch's open pull request. The planner reopens the task; a worker fixes it and closes it; the new commit is reviewed or waived, and `task_pr` pushes it to the same pull request.
+- **Example 1.** A check fails on a task branch's open pull request. The planner reopens the task; a worker fixes it and closes it; the new commit is reviewed or waived, and its push goes to the same pull request.
 - **Example 2.** The worker marked a task failed on a contradictory spec. The planner reopens it with the corrected criteria, and the next worker reads the new spec.
 - **Example 3.** A task in progress drifted from its design. The planner reopens it with a new intent; the task stays in progress.
 - **Edge case 1.** The task's worktree is gone. The reopen adds it again at its path from the task's branch, which a task on its own branch always keeps ([3_GIT.md](3_GIT.md#closing-a-task)). When the branch is gone too, the reopen is refused and names it.
@@ -339,7 +339,7 @@ A task on its own branch stays in review while its pull request is open, with it
 
 - **Example 1.** A task is in progress and nothing works on it. `tmb doctor` lists runs past their role's usual time and code tasks in progress with no run. The planner resumes the task or abandons it.
 - **What the planner does with a run's judgment** ([how it is made](../architecture/TRAJECTORY.md#10-stuck-work-is-listed-never-ended)). `slow`: wait. `quiet`: read the task's trail, then close the task or start a worker again, with a reason. `unknown`: read the task's trail before deciding.
-- **Example 2.** The session start checks each task in progress, in review, approved or failed against its newest run, and gives one line per task where something changed: the base moved (the close rebases it; for a task on its own branch whose pull request is open, information only), the worktree or branch is gone (reopen it, or abandon it with `task_abandon`), or tmb's version or the branching strategy changed (information). `tmb doctor` gives the same lines. It changes no task. An approved task has no worktree by design, since `task_pr` removes it, so an approved task's missing worktree is no finding.
+- **Example 2.** The session start checks each task in progress, in review, approved or failed against its newest run, and gives one line per task where something changed: the base moved (the close rebases it; for a task on its own branch whose pull request is open, information only), the worktree or branch is gone (reopen it, or abandon it with `task_abandon`), or tmb's version or the branching strategy changed (information). `tmb doctor` gives the same lines. It changes no task. An approved task has no worktree by design, so an approved task's missing worktree is no finding.
 - **Example 3.** The task will not close. The refusal names the cause: a failing check, uncommitted work, a conflict with the feature branch, no checks set, a mechanical defect on a doc line the commit wrote, or, for a docs task, a file that is not a docs type.
 - **Edge case.** Every command stops. The record is unreadable or from a newer tmb. `tmb doctor` still runs and names the cause.
 
@@ -350,7 +350,6 @@ The other symptoms:
 | No task will start | The branching strategy is not set: the planner applies the preset it recommends, or the Human sets `branching_strategy` in `.tmb/config.toml`. Or the issue is closed |
 | The worker will not start | Its start prompt must carry the task's id line from the brief, and the task must be in progress with its worktree present. In a multi-repo workspace tmb reads the repo from the task, wherever the start comes from |
 | The reviewer's verdict is refused | No reviewer run is open, the commit is not the branch's current tip, or the task is not in review at that commit |
-| The pull request will not open | No pass or waiver covers the tip or the commit. The Human waives with `tmb feature waive` or `tmb task waive` |
 | The push is denied | It goes to the base branch and carries a commit no pass or waiver covers, or the record cannot be read. The hook's message names the cause |
 | The push gate is off | Another tool owns the pre-push hook: `tmb doctor --fix` or `tmb init --add-push-gate` |
 | A branch stays approved after a local merge | The base branch changed the same lines again; abandon it with a reason that says where the work went |

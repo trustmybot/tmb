@@ -8,7 +8,7 @@ export function repoNameById(log: EventLog, repoId: string): string | null {
   return row === null || row.path === PROJECT_FOLDER_PATH ? null : row.path;
 }
 
-/** An open pull request, with the title it came in with; a title is null on one tmb opened. */
+/** An open pull request, with the title it came in with; a title is null on one an older tmb opened. */
 export type OpenPullRequest = { id: string; title: string | null };
 
 /** Every pull request the record holds as open and not gone from the remote. */

@@ -172,7 +172,7 @@ describe("a host set up as the reviewer", () => {
     expect(before).toContain("No feature branch waits for a review now.");
 
     const tip = await featureWithWork();
-    reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip, verdict: "fail", blocking: ["src/a.ts:1 a is wrong"] }, context());
+    await reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip, verdict: "fail", blocking: ["src/a.ts:1 a is wrong"] }, context());
     const after = handleEvent({ type: "session-start", projectDir: project, unattended: false, host: REVIEWER_HOST }).context;
     expect(after).not.toContain(`feature=${FEATURE}`);
   });
@@ -184,7 +184,7 @@ describe("a host set up as the reviewer", () => {
 
     featureBrief(store, REVIEWER, { feature: FEATURE }, context());
     expect(openRunsOf(REVIEWER_HOST)).toEqual([run!]);
-    reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip, verdict: "pass" }, context());
+    await reviewRecord(store, REVIEWER, { feature: FEATURE, commit: tip, verdict: "pass" }, context());
     expect(openRunsOf(REVIEWER_HOST)).toHaveLength(0);
     expect(outcomeOf(run!.id)).toBe("finished");
     // The review names the run that wrote it, and the run names the branch it reviewed (trustmybot/tmb#135).
@@ -201,7 +201,7 @@ describe("a host set up as the reviewer", () => {
     decide({ type: "before-agent-start", projectDir: project, host: "host-a", role: "reviewer", action: "review the branch" });
     const [run] = openRunsOf("host-a");
     expect(run!.featureId).toBeNull();
-    reviewRecord(store, asSubagent, { feature: FEATURE, commit: tip, verdict: "pass" }, context());
+    await reviewRecord(store, asSubagent, { feature: FEATURE, commit: tip, verdict: "pass" }, context());
     const [review] = store.listRunReviews(run!.id);
     expect(review).toMatchObject({ runId: run!.id, verdict: "pass" });
     expect(store.getRun(run!.id)!.featureId).toBe(store.findFeature(FEATURE)!.id);
@@ -221,7 +221,7 @@ describe("a host set up as the reviewer", () => {
     const tip = await featureWithWork();
     handleEvent({ type: "session-start", projectDir: project, unattended: false, host: REVIEWER_HOST });
     const asReviewerOnHostA: Actor = { kind: "agent", role: "reviewer", host: "host-a" };
-    expect(() => reviewRecord(store, asReviewerOnHostA, { feature: FEATURE, commit: tip, verdict: "pass" }, context())).toThrow(/no reviewer run is open/);
+    await expect(reviewRecord(store, asReviewerOnHostA, { feature: FEATURE, commit: tip, verdict: "pass" }, context())).rejects.toThrow(/no reviewer run is open/);
 
     decide({ type: "before-agent-start", projectDir: project, host: "host-a", role: "reviewer", action: "review" });
     decide({ type: "after-agent-stop", projectDir: project, host: "host-a", role: "reviewer", action: "reviewer" });

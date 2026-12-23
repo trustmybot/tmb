@@ -1,8 +1,8 @@
-// The pull request's test gate (pr_tests): the project's full test suite, run on a feature branch's
-// tip and on the base commit the tip holds, compared per test from each run's JUnit XML report. A
-// test that fails on the tip and passed on the base, or did not exist there, is a regression, and a
-// regression keeps the pull request from opening. The base's outcomes are kept per base commit and
-// command, so the base suite runs once for every feature_pr against that commit.
+// The review's test gate (pr_tests): the project's full test suite, run on a feature branch's tip
+// and on the base commit the tip holds, compared per test from each run's JUnit XML report. A test
+// that fails on the tip and passed on the base, or did not exist there, is a regression, and a
+// regression keeps a pass or a waiver from being recorded. The outcomes are kept per commit and
+// command (the tip's when nothing regressed), so the base suite runs once for every tip held on it.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -199,15 +199,15 @@ export async function runTestSuite(prTests: PrTests, folder: string, timeoutMs: 
   }
 }
 
-/** The file that keeps the base's outcomes for one base commit and command, under `folder`, tmb's own folder. */
-function baseOutcomesFile(folder: string, base: string, command: string): string {
+/** The file that keeps the outcomes for one commit and command, under `folder`, tmb's own folder. */
+function outcomesFile(folder: string, base: string, command: string): string {
   const commandHash = createHash("sha256").update(command).digest("hex").slice(0, 16);
   return path.join(folder, "pr-tests", `${base}-${commandHash}.json`);
 }
 
-/** The base's outcomes kept for `base` and `command`, or null when none are kept or the file is unreadable. */
-export function keptBaseOutcomes(folder: string, base: string, command: string): TestReport | null {
-  const file = baseOutcomesFile(folder, base, command);
+/** The outcomes kept for the commit `base` and `command`, or null when none are kept or the file is unreadable. */
+export function keptOutcomes(folder: string, base: string, command: string): TestReport | null {
+  const file = outcomesFile(folder, base, command);
   if (!existsSync(file)) return null;
   try {
     const kept = JSON.parse(readFileSync(file, "utf8")) as { base?: unknown; command?: unknown; outcomes?: unknown; origins?: unknown };
@@ -220,9 +220,9 @@ export function keptBaseOutcomes(folder: string, base: string, command: string):
   }
 }
 
-/** Keeps the base's outcomes for `base` and `command`; written whole, through a temp file. */
-export function keepBaseOutcomes(folder: string, base: string, command: string, report: TestReport): void {
-  const file = baseOutcomesFile(folder, base, command);
+/** Keeps the outcomes for the commit `base` and `command`; written whole, through a temp file. */
+export function keepOutcomes(folder: string, base: string, command: string, report: TestReport): void {
+  const file = outcomesFile(folder, base, command);
   mkdirSync(path.dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.${Date.now()}.tmp`;
   writeFileSync(temp, JSON.stringify({ base, command, outcomes: report.outcomes, origins: report.origins ?? {} }));
@@ -235,19 +235,26 @@ export type PrTestsComparison = { regressions: string[]; missing: string[] } | {
 /**
  * Compares the suite at `tip` with the suite at `base`: `runAt` runs it at a commit. The base's
  * outcomes kept in `folder` for that commit and command are reused, else the base suite runs and
- * its outcomes are kept.
+ * its outcomes are kept. The tip's are kept too when nothing regressed, so asking again after a
+ * clean run runs nothing; a refused one is run again, as for a flaky test.
  */
 export async function comparePrTests(prTests: PrTests, tip: string, base: string, folder: string, runAt: (commit: string) => Promise<SuiteRun>, fileExistsAtTip?: (file: string) => boolean): Promise<PrTestsComparison> {
+  const compare = (atTip: TestReport, atBase: TestReport) => ({ regressions: testRegressions(atTip.outcomes, atBase.outcomes), missing: missingTests(atTip, atBase, fileExistsAtTip) });
+  const clean = (compared: { regressions: string[]; missing: string[] }) => compared.regressions.length === 0 && compared.missing.length === 0;
+  let baseReport = keptOutcomes(folder, base, prTests.command);
+  const kept = keptOutcomes(folder, tip, prTests.command);
+  if (kept !== null && baseReport !== null && clean(compare(kept, baseReport))) return compare(kept, baseReport);
   const atTip = await runAt(tip);
   if ("problem" in atTip) return { problem: atTip.problem, commit: tip };
-  let baseReport = keptBaseOutcomes(folder, base, prTests.command);
   if (baseReport === null) {
     const atBase = await runAt(base);
     if ("problem" in atBase) return { problem: atBase.problem, commit: base };
-    keepBaseOutcomes(folder, base, prTests.command, atBase);
+    keepOutcomes(folder, base, prTests.command, atBase);
     baseReport = atBase;
   }
-  return { regressions: testRegressions(atTip.outcomes, baseReport.outcomes), missing: missingTests(atTip, baseReport, fileExistsAtTip) };
+  const compared = compare(atTip, baseReport);
+  if (clean(compared)) keepOutcomes(folder, tip, prTests.command, atTip);
+  return compared;
 }
 
 /** The regressed tests as a refusal names them: up to REGRESSIONS_NAMED, then how many more. */

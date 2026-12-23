@@ -7,7 +7,7 @@ flowchart LR
     B["Engine cuts a branch from a fresh base"] --> W["Worker commits in the task's worktree"]
     W --> C["Close: the checks pass on the commit"]
     C --> R["Review: a pass, or the Human's waiver"]
-    R --> P["Engine opens the pull request on the covered commit"]
+    R --> P["Planner or Human opens the pull request on the covered commit"]
     P --> M["Human merges the pull request"]
 ```
 
@@ -16,7 +16,7 @@ flowchart LR
 **The local branch is the source of truth at every step. tmb sends work to origin only through a push the engine makes.**
 
 - **Example 1.** A worker commits in its task's worktree. Nothing leaves the machine, so the Human can inspect, rebase or drop anything before it reaches origin.
-- **Example 2.** No worker or reviewer pushes. The engine does every branch, worktree, merge and push step, so each one is recorded; the author only commits ([ENGINE.md](../architecture/ENGINE.md#containment)).
+- **Example 2.** No worker or reviewer pushes. The engine cuts the branches and worktrees, fast-forward merges and pushes the backup, so each is recorded; the author only commits ([ENGINE.md](../architecture/ENGINE.md#containment)).
 - **Edge case.** A project has no remote. Nothing is pushed, and the local branch is all there is ([3_WORKFLOW.md](3_WORKFLOW.md#a-project-with-no-remote)).
 
 ## tmb has no git guards
@@ -48,32 +48,35 @@ Feature branch, the recommended strategy:
 | **Feature branch** | cut from the base branch | unchanged | unchanged | moved to the task's commit | base branch merged in, then reviewed | kept; recorded as merged |
 | **Origin** | base branch | same | same | feature branch pushed as a backup | reviewed tip pushed; one pull request | base branch advanced |
 
-- **Example 1.** A feature-branch task closes. The feature branch moves to the task's commit, the engine pushes the feature branch as a backup, and the main folder has not moved.
-- **Example 2.** With one branch per task there is no feature branch. The task branch is cut from the base branch and waits in review at its commit, with its worktree kept. The engine pushes it only for its own pull request, after a pass or a waiver.
+- **Example 1.** A feature-branch task closes. The feature branch moves to the task's commit, the engine pushes the feature branch as a backup, until a pass or a waiver has covered a commit of it, and the main folder has not moved.
+- **Example 2.** With one branch per task there is no feature branch. The task branch is cut from the base branch and waits in review at its commit, with its worktree kept. The planner or the Human pushes it for its pull request, after a pass or a waiver.
 - **Edge case.** git lets a branch be checked out in only one worktree at a time. The task's worktree owns the task branch and the main folder stays where it is, so there is never a second checkout to reconcile.
 
 Every case of both modes is in [3_WORKFLOW.md](3_WORKFLOW.md).
 
 ## Keeping the base fresh
 
-**The engine fetches the base branch from origin before it cuts a branch from it, so new work starts from the newest base.**
+**A branch's base is the base branch of the repository its pull request opens on, and the engine fetches it before it cuts a branch from it, so new work starts from the newest base.**
+
+That repository is origin's. On a fork, where [`issue_remote`](../architecture/CONFIG.md) names another one, it is the upstream's: the git remote the setting names, or for an `owner/name` the remote with that host, owner and name. The same base is the one a branch takes in, is reviewed against, is compared with by `pr_tests` and is checked at by a dry run. The branch itself is still pushed to origin.
 
 | What is cut | Cut from |
 |---|---|
-| A feature branch | Origin's base branch, fetched first |
-| A feature branch, when there is no origin, or origin lacks the base branch | The local base branch |
-| A feature branch, when the fetch fails | What git already holds of origin's |
-| A task on its own branch | Fetched the same way; origin's base branch, the local one only with no origin |
+| A feature branch | The base, fetched first |
+| A feature branch, when there is no origin, or, with no fork, origin lacks the base branch | The local base branch |
+| A feature branch, when the fetch fails | What git last fetched of the base |
+| Any branch on a fork whose upstream has no git remote or no fetched base branch | Nothing: the engine refuses and names what is missing |
+| A task on its own branch | The same as a feature branch |
 | A feature-branch task | The feature branch's tip |
 
 - **Edge case 1.** A new branch never reuses a name. The engine refuses a feature branch whose name already exists.
-- **Edge case 3.** The local base branch holds commits origin's lacks, ahead of it or diverged from it. They are left out, since they would sit below the branch's base commit, outside every review, yet ride in its pull request. `feature_start` names how many there are, the first few short SHAs and subjects, and that the Human pushes them through a reviewed branch if they are meant to land.
+- **Edge case 3.** The local base branch holds commits the base lacks, ahead of it or diverged from it. They are left out, since they would sit below the branch's base commit, outside every review, yet ride in its pull request. `feature_start` names how many there are, the first few short SHAs and subjects, and that the Human pushes them through a reviewed branch if they are meant to land.
 
-**When the base branch moves later, an feature branch merges it in and a task on its own branch is rebased onto it.**
+**When the base branch moves later, a feature branch merges it in and a task on its own branch, with no remote, is rebased onto it.**
 
-- **Example 1.** Feature branch: on the planner's request the engine merges the base branch into the feature branch before the review. It is a merge commit, or a fast-forward when the branch has no commit of its own, and never a rebase, since the branch is already pushed.
-- **Example 2.** One branch per task: the engine rebases the reviewed task before its first push ([below](#rebasing-a-reviewed-task)).
-- **Edge case 2.** The merge conflicts. Nothing changes and the engine names the files. The planner settles it in a task on the branch, or raises it to the Human.
+- **Example 1.** Feature branch: the planner merges the base branch into the feature branch before the review, with any git tool, and never rebases, since the branch is already pushed.
+- **Example 2.** One branch per task, with no remote: the engine rebases the reviewed task before it approves it ([below](#rebasing-a-reviewed-task)).
+- **Edge case 2.** The merge conflicts. The planner aborts it and settles it in a task on the branch, or raises it to the Human.
 
 The code graph follows the branches; it comes from the [@trustmybot/code-graph](https://github.com/trustmybot/code-graph) package ([its design](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md)).
 
@@ -106,15 +109,15 @@ What stays after a task is done or abandoned:
 
 ## Rebasing a reviewed task
 
-**One branch per task only. The engine rebases a reviewed task onto the newest base before the first push, in the task's own worktree.**
+**One branch per task, in a repo with no remote. The engine rebases a reviewed task onto the local base branch before it approves it, in the task's own worktree.** With a remote, tmb rebases nothing: a base that moved needs no rebase unless it conflicts, and then the task reopens.
 
 ```mermaid
 flowchart TD
-    A["A pass or a waiver covers the task; the planner asks for its pull request"] --> B{"Base branch moved since the task was cut?"}
-    B -- no --> P["Engine pushes the task branch and opens its pull request"]
-    B -- yes --> R["Engine rebases the reviewed commit onto the newest base"]
+    A["A pass or a waiver covers the task"] --> B{"Base branch moved since the task was cut?"}
+    B -- no --> P["Task recorded approved, for the Human to merge"]
+    B -- yes --> R["Engine rebases the reviewed commit onto the base"]
     R -- conflict --> X["Rebase undone; the task reopens for its worker"]
-    R -- "the base already holds the change" --> N["Task closed with no pull request"]
+    R -- "the base already holds the change" --> N["Task closed: nothing to merge"]
     R --> C{"The checks pass on the rebased commit?"}
     C -- no --> X
     C -- yes --> S{"Same change as the reviewed one?"}
@@ -126,11 +129,11 @@ flowchart TD
 - **Example 1.** The base moved, and the rebased commit is the same change. It keeps its pass, the way Gerrit carries a vote across a trivial rebase.
 - **Example 2.** The rebased commit is a different change. Like any other new commit, it needs a fresh review.
 - **Example 3.** The rebase fails. The engine leaves the worktree as it was.
-- **Edge case.** The project has no remote. The engine rebases the task onto the local base branch the same way, then records it approved: its worktree goes, its branch stays, and the Human merges it locally ([3_WORKFLOW.md](3_WORKFLOW.md#a-project-with-no-remote)).
+- **Edge case.** The approved task's worktree goes and its branch stays ([3_WORKFLOW.md](3_WORKFLOW.md#a-project-with-no-remote)).
 
 ## The push gate at git's own hook
 
-**The push gate guards the base branch, and keeps feature branches from being rewritten. It refuses a push to the base branch that brings a commit no pass or Human waiver covers, and a push that does not fast-forward a feature branch the record holds ([below](#a-feature-branch-is-never-rewritten)). Every other push is a backup and goes freely, in both modes.** Review gates the merge, at [the pull request step](3_WORKFLOW.md#merge-gate).
+**The push gate guards the base branch, and keeps feature branches from being rewritten. It refuses a push to the base branch that brings a commit no pass or Human waiver covers, a squash of covered work aside ([below](#what-the-gate-counts)), and a push that does not fast-forward a feature branch the record holds ([below](#a-feature-branch-is-never-rewritten)). Every other push is a backup and goes freely, in both modes.** Review gates the merge, at [the pull request step](3_WORKFLOW.md#merge-gate).
 
 git runs the repo's pre-push hook on every push and hands it the exact refs and commits. The gate reads no command text, so no shell form can hide a push from it. The hook runs inside the repo being pushed, so the policy is that repo's.
 
@@ -148,7 +151,7 @@ flowchart TD
     G -- no --> F{"A ref rewrites, or deletes while open, a recorded feature branch?"}
     F -- "yes, and it is not tmb's lease push after a reopen" --> X3["Denied"]
     F -- no --> OK1["Allowed: a feature branch's fast-forward, a task branch or the Human's own branch is a backup"]
-    G -- yes --> I{"Every commit it brings is held by a covered tip?"}
+    G -- yes --> I{"Every commit it brings is held by a covered tip, or is a squash of one?"}
     I -- yes --> OK3["Allowed"]
     I -- no --> X2["Denied, naming the commits and the next step"]
 ```
@@ -173,6 +176,7 @@ flowchart TD
 **A commit is covered when a pass or a Human waiver sits on that exact commit.** That commit is a feature branch's tip on a feature branch, a task's commit with one branch per task, or a commit a pass was carried to by a rebase.
 
 - **Example 1.** A pushed range holds a merge commit. The gate leaves it out: a merge commit brings no change of its own.
+- **A squash by hand.** A commit whose tree is that of a clean merge of a covered commit into its parent brings only reviewed work, so it goes through. With any other change in it, or only part of the covered work, it is refused. It needs git 2.38 or later.
 - **Example 2.** A local ref holds commits that never reached the remote. The gate counts as already there only what the remote says it holds.
 - **Edge case.** No base branch is set. The gate judges no push.
 
@@ -208,7 +212,7 @@ flowchart TD
 - **Example 2.** The protection settings are the Human's. tmb says whether the base branch requires the mark and how to turn that on, and never changes the settings. The remote host is the last line of defence: tmb's hook does not replace the branch rules the Human sets there.
 - **Example 3.** tmb does not control what the Human does by hand. A pull request the Human opens, and the merge button, are the Human's own. The mark stops such a merge only when it is a required check.
 - **Example 4.** tmb sends the mark with the Human's own GitHub command line, and only when origin is a GitHub repo. The mark is a convention among people who can write to the repo, not proof.
-- **Edge case.** A mark could not be sent. tmb records that and sends it at the next review, waiver or pull request. It never fails the review.
+- **Edge case.** A mark could not be sent, as for a commit not pushed yet. tmb records that and sends it at the next review or waiver, or once the syncer reads a pull request whose head is that commit, or, with issue sync off, when `feature_list` runs after its push. It never fails the review.
 
 The health check counts the commits on each base branch that went around tmb. It also finds a gate that was skipped from what the sync with the remote recorded (trustmybot/tmb#70): a pull request merged into a repo's base branch whose head commit holds no passing review and no waiver in the record. The health check names each one with its address and head commit, and the session start names it once, among the pull requests that ended since the last session. It reads the record only: no new row and no call to the remote.
 
@@ -220,16 +224,15 @@ The health check counts the commits on each base branch that went around tmb. It
 flowchart TD
     A["The base moves while a pull request is open"] --> B{"Mode?"}
     B -- one per task --> C["The task branch is left alone"]
-    B -- feature branch --> D["Planner has the engine merge the base into the local feature branch"]
-    D -- conflict --> E["Nothing changes; settled in a task, or raised to the Human"]
-    D --> F["Not pushed while the pull request is open"]
+    B -- feature branch --> D["Planner merges the base into the local feature branch"]
+    D -- conflict --> E["Merge aborted; settled in a task, or raised to the Human"]
+    D --> F["Kept local"]
     F --> G["The new tip is reviewed or waived"]
-    G --> H["The pull request step pushes it to the same pull request"]
+    G --> H["The planner or the Human pushes it to the same pull request"]
 ```
 
 - **Example 1.** One branch per task: the task branch is left alone.
-- **Example 2.** Feature branch: the engine merges the base into the local feature branch and does not push it while the pull request is open. Once the new tip is reviewed or waived, the pull request step pushes it to the same pull request.
-- **Edge case.** tmb opens no second pull request, so the review thread and the history stay in one place.
+- **Example 2.** Feature branch: the planner merges the base into the local feature branch and does not push it yet. Once the new tip is reviewed or waived, pushing it updates the same pull request.
 
 ## Multi-repo workspaces
 

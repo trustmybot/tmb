@@ -46,7 +46,7 @@ export const rulesScanSchema: InputSchema = {
 /** The base branch's tip, the commit both tools read when none is named. */
 function baseTip(target: ReturnType<typeof resolveRepo>, cutting: string): string {
   if (target.baseBranch === null) throw new HandlerError("refused", noBaseBranch(target.name));
-  return knownBase(target.dir, target.baseBranch, cutting);
+  return knownBase(target.dir, null, target.baseBranch, cutting);
 }
 
 export function rulesScan(store: Store, _actor: Actor, input: unknown, context: OperationContext): RulesScanSummary {

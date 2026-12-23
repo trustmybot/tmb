@@ -31,7 +31,7 @@ describe("tool server", () => {
       }
       const served = new Map(tools.map((tool) => [tool.name, tool.annotations]));
       expect(served.get("task_brief")).toEqual({ readOnlyHint: true, openWorldHint: false });
-      expect(served.get("feature_pr")).toEqual({ readOnlyHint: false, openWorldHint: true });
+      expect(served.get("task_close")).toEqual({ readOnlyHint: false, openWorldHint: true });
 
       const byWorker = await call(client, "issue_create", { title: "Served issue", role: "worker" });
       expect(byWorker.isError).toBe(true);

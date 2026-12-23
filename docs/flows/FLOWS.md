@@ -163,7 +163,7 @@ A later change reopens only the conclusions it touches: a governing requirement,
 
 ```mermaid
 flowchart LR
-    A["Comments reach a pull request tmb opened"] --> B["Sync brings each into the record once"]
+    A["Comments reach an open pull request of tmb's work"] --> B["Sync brings each into the record once"]
     B --> C["Planner groups the task-worthy ones"]
     C --> D["A fix task per group, on the pull request's branch"]
     D --> E["New tip reviewed, then pushed to the same pull request"]
@@ -194,7 +194,7 @@ flowchart LR
     A["Engine cuts the task branch from the base branch"] --> B["Worker implements, or the planner writes docs"]
     B --> C["Checks pass; the task waits in review"]
     C --> D["Reviewer reviews the task's commit"]
-    D -- "pass, or Human waiver" --> E["Engine rebases if the base moved, pushes and opens the pull request"]
+    D -- "pass, or Human waiver" --> E["Planner or Human pushes and opens the pull request"]
     E --> F["Human merges; the task is done"]
     D -. fail .-> G["Task reopens; the worker reworks it"]
     G -.-> C

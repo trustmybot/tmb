@@ -170,7 +170,7 @@ export type FailedCheckView = {
   url: string | null;
   /** What failed inside it: its failed tests, or a code scan's alert titles. Null: not read yet; empty: it names none, or can no longer be read. */
   failures: string[] | null;
-  /** Whether tmb or the project's `account` opened the pull request; null when that is not known. Apart from `linked`. */
+  /** Whether the pull request is linked to a feature branch or a task, or the project's `account` opened it; null when that is not known. Apart from `linked`. */
   ours: boolean | null;
   linked: boolean;
   mayComeFrom: TaskRef[];
@@ -189,7 +189,7 @@ export type FailedCheckView = {
 
 export type FailedCheckList = { failedChecks: FailedCheckView[]; total: number; more?: string; nextOffset?: number };
 
-/** Whose a failure is: ours when tmb opened the pull request or its author is `account`; not known with no account set, or no author on the row. */
+/** Whose a failure is: ours when its pull request is linked to a feature branch or a task, or its author is `account`; not known with no account set, or no author on the row. */
 function isOurs(linked: boolean, author: string | null, account: string | null): boolean | null {
   if (linked) return true;
   return account === null || author === null ? null : author.toLowerCase() === account.toLowerCase();

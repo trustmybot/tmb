@@ -14,7 +14,7 @@ export type NewFeature = {
 };
 export type FeatureChanges = {
   state?: string;
-  /** The pull request tmb opened for the feature branch: recorded as its `pull_requests` row (trustmybot/tmb#405); null records none. */
+  /** The address of the feature branch's pull request: recorded as its `pull_requests` row (trustmybot/tmb#405); null records none. */
   prUrl?: string | null;
   /** The commit the pull request opened at, when known. */
   prHeadCommit?: string | null;
@@ -33,7 +33,7 @@ export type Feature = {
   baseBranch: string;
   baseCommit: string;
   state: string;
-  /** The pull request the engine opened for it, read from its linked `pull_requests` row; null until then. */
+  /** The feature branch's pull request, read from its linked `pull_requests` row; null until then. */
   prUrl: string | null;
   /** The repo the feature branch was cut in, by its name in the workspace; null for the project folder itself. */
   repo: string | null;
