@@ -123,9 +123,9 @@ describe("several periods", () => {
     expect(step("point at Period 1 on the calendar").dayPatterns).toEqual(step("add a third").dayPatterns);
   });
 
-  test("Period 4's outline is stroked in the numeral's colour on the days filled with its own, and in its own on the others", () => {
+  test("Period 4's outline is stroked in the numeral's colour, inside the fill, on the days filled with its own, and in its own along the head of the others", () => {
     const outlines = (name: string) => step(name).dayOutlines;
-    const [own, numeral] = ["var(--tmb-period-4)", "var(--tmb-period-numeral)"];
+    const [own, numeral] = ["var(--tmb-period-4) at 0.75", "var(--tmb-period-numeral) at 4"];
     expect(outlines("opens on an outlined period")).toEqual([`2026-12-10: ${numeral}`, `2026-12-11: ${own}`, `2026-12-12: ${numeral}`]);
     expect(outlines("opens on an outlined day")).toEqual([`2026-12-10: ${numeral}`]);
     expect(outlines("pick its last day")).toEqual([`2026-12-07: ${numeral}`, `2026-12-08: ${numeral}`]);

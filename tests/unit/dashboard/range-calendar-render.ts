@@ -18,7 +18,7 @@ export type CalendarStep = {
   rowPatterns: string[];
   /** The patterns drawn on each marked day, as "2026-12-03: hatch". */
   dayPatterns: string[];
-  /** The colour each marked day's outline is stroked in, as "2026-12-03: var(--colour)". */
+  /** The colour each marked day's outline is stroked in and how far down the day, as "2026-12-03: var(--colour) at 4". */
   dayOutlines: string[];
   fadedRows: string[];
   /** The words of the buttons under the list, left to right. */
@@ -147,7 +147,7 @@ async function main(): Promise<void> {
       rows: all("[data-period-row]").map((row) => Array.from(row.querySelectorAll("span"), (e) => e.textContent).filter(Boolean).join(" | ")),
       rowPatterns: all("[data-period-row]").map((row) => row.querySelector("[data-swatch]")!.dataset["swatch"]!),
       dayPatterns: days.filter(({ dataset }) => dataset["part"]).map((e) => `${e.dataset["day"]}: ${Array.from(e.querySelectorAll("[data-day-pattern]"), (p) => p.dataset["dayPattern"]).join("+")}`),
-      dayOutlines: days.flatMap((e) => Array.from(e.querySelectorAll('[data-day-pattern="outline"] rect'), (rect) => `${e.dataset["day"]}: ${/--series:\s*([^;]+)/.exec(rect.getAttribute("style") ?? "")?.[1]}`)),
+      dayOutlines: days.flatMap((e) => Array.from(e.querySelectorAll('[data-day-pattern="outline"] rect'), (rect) => `${e.dataset["day"]}: ${/--series:\s*([^;]+)/.exec(rect.getAttribute("style") ?? "")?.[1]} at ${rect.getAttribute("y")}`)),
       foot: all(".tmb-calendar-foot button").map((e) => e.textContent ?? ""),
       fadedRows: all("[data-period-row][data-faded]").map((row) => row.dataset["periodRow"]!),
       levels: all("[data-range-level]").map((e) => e.textContent ?? ""),

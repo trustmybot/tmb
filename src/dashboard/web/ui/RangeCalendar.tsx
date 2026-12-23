@@ -59,15 +59,20 @@ function noteOn({ slots, active, pivot }: Picking, max: number, fullReason: stri
   return max > 1 && slots.length >= max ? fullReason : null;
 }
 
+/** How far down a day a pattern's shape starts: half its stroke, so an outline runs along the band's head. */
+const BAND_HEAD = 0.75;
+/** The same on a day filled with the period's colour: the fill shows above the outline too, or a white line would pass for the popover behind it. */
+const END_HEAD = 4;
+
 /** A period's look on a day filled with its own colour, where only the numeral's colour shows. */
 const endLook = (slot: number): SeriesLook => ({ ...periodLook(slot), colour: 'var(--tmb-period-numeral)' });
 
 /**
  * The patterns of the periods on one day, over its band and clear of its number, `prefix` naming their fills and
- * `lookOf` giving the look those were made from, whose colour an outline is drawn in. Each
+ * `lookOf` giving the look those were made from, whose colour an outline is drawn in, `head` px down the day. Each
  * shape runs past the day's sides and foot, so an outlined period keeps the line along its head alone.
  */
-function DayPattern({ paint, prefix, lookOf }: { paint: readonly DayPaint[]; prefix: string; lookOf: (slot: number) => SeriesLook }) {
+function DayPattern({ paint, prefix, lookOf, head }: { paint: readonly DayPaint[]; prefix: string; lookOf: (slot: number) => SeriesLook; head: number }) {
   const share = 100 / paint.length;
   return (
     <svg className="tmb-day-pattern" aria-hidden="true">
@@ -76,7 +81,7 @@ function DayPattern({ paint, prefix, lookOf }: { paint: readonly DayPaint[]; pre
         if (look.pattern === 'solid') return null;
         return (
           <svg key={slot} data-day-pattern={look.pattern} y={`${i * share}%`} height={`${share}%`}>
-            <rect x="-10%" y={0.75} width="120%" height="200%" style={barStyle(prefix, slot, look)} />
+            <rect x="-10%" y={look.pattern === 'outline' ? head : BAND_HEAD} width="120%" height="200%" style={barStyle(prefix, slot, look)} />
           </svg>
         );
       })}
@@ -197,7 +202,7 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
         data-preview={(preview && partOn(day, preview)) ?? undefined}
         onClick={() => pick(day)}
       >
-        {first && <DayPattern paint={paint} {...(part === 'between' || first.faded ? { prefix: onBand, lookOf: periodLook } : { prefix: onEnd, lookOf: endLook })} />}
+        {first && <DayPattern paint={paint} {...(part === 'between' || first.faded ? { prefix: onBand, lookOf: periodLook, head: BAND_HEAD } : { prefix: onEnd, lookOf: endLook, head: END_HEAD })} />}
         <span className="tmb-day-number">{Number(day.slice(8, 10))}</span>
         <span className="tmb-day-period" aria-hidden="true">
           {numbered.join(' ')}
