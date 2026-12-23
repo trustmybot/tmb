@@ -86,7 +86,7 @@ describe("an upgrade from v24 (trustmybot/tmb#256)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 49 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 50 });
       const nulls = Object.fromEntries(MEASURES.map((column) => [column, null]));
       expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, ...nulls, model: null, runner: null, extension_id: null, requested_model: null, amount: null, effort_source: null, ...(row.ended_at === null ? {} : BACKFILLED_EFFORT) })));
       // No row changed, so no event was written before version 39.

@@ -15,6 +15,7 @@ const remoteV1 = (remoteId: string, number: number) => ({
   number,
   title: "v1",
   description: "the first release",
+  dueOn: null,
   state: "closed" as const,
 });
 

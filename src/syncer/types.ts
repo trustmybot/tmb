@@ -78,6 +78,8 @@ export type RemoteMilestone = RemoteItem & {
   number: number;
   title: string;
   description: string;
+  /** The day it is due, as YYYY-MM-DD; null for none. */
+  dueOn: string | null;
   state: "open" | "closed";
 };
 

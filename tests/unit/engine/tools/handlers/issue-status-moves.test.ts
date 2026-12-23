@@ -58,6 +58,9 @@ afterEach(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
+/** A body whose required outcomes are settled, so merged work closes its issue. */
+const SETTLED = "## Required outcomes\n- [x] it works";
+
 describe("the issue's status follows its tasks", () => {
   test("abandoning the only live task moves the issue back to backlog; another live task keeps it in_progress", async () => {
     const first = taskStart(store, PLANNER, spec(), context());
@@ -98,7 +101,7 @@ describe("a move on the remote", () => {
   const LIFECYCLE = { kind: "tmb", source: "lifecycle" } as const;
   const BEFORE = "2026-01-01T00:00:00Z";
 
-  const published = () => store.mirror.createMirrored(SYNCER, "issue", { title: "From the remote", body: "", state: "open", status: "in_progress", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1", remote_updated_at: BEFORE });
+  const published = () => store.mirror.createMirrored(SYNCER, "issue", { title: "From the remote", body: SETTLED, state: "open", status: "in_progress", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1", remote_updated_at: BEFORE });
 
   /**
    * A remote that holds one issue and, as GitHub's writer does, refuses a write made against another update
@@ -106,7 +109,7 @@ describe("a move on the remote", () => {
    * `change` is a change a person makes there.
    */
   function fakeRemote(meanwhile: () => void = () => {}) {
-    let held = { title: "From the remote", body: "", state: "open" as "open" | "closed", stateReason: null as string | null, status: "in_progress" as string | null, statusCategory: "started" as string | null, milestoneRemoteId: null, remoteUpdatedAt: BEFORE };
+    let held = { title: "From the remote", body: SETTLED, state: "open" as "open" | "closed", stateReason: null as string | null, status: "in_progress" as string | null, statusCategory: "started" as string | null, milestoneRemoteId: null, remoteUpdatedAt: BEFORE };
     let writes = 0;
     const change = (fields: Partial<typeof held>) => {
       const status = fields.status === undefined ? held.status : fields.status;
@@ -223,7 +226,7 @@ describe("a feature branch moves its issue", () => {
 
   // An unmet required outcome keeps the issue open, so the status the merge left it at shows; without one it closes as done.
   for (const how of ["by a pull request", "by hand, with no pull request"] as const) {
-    for (const [body, after] of [["## Required outcomes\n- [ ] the export works", { state: "open", status: "in_review" }], ["", { state: "closed", status: "done" }]] as const) {
+    for (const [body, after] of [["## Required outcomes\n- [ ] the export works", { state: "open", status: "in_review" }], [SETTLED, { state: "closed", status: "done" }]] as const) {
       test(`reviewed work merged ${how} leaves its issue ${after.state} and ${after.status}`, async () => {
         fx.store.updateIssue(fx.PLANNER, fx.issueId, { body });
         const id = await reviewedFeature();

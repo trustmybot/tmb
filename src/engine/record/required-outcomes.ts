@@ -3,7 +3,7 @@
 // out with ~~...~~ is removed, whatever its box. A section ends at the next heading of level one
 // or two. Every such section counts, so an item cannot drop out by sitting in a second one; more
 // than one is an ambiguity the body should fix (issue-progress.ts). Automatic closure waits until
-// no outcome is unmet (tools/handlers/issue-close.ts).
+// the outcomes are settled: at least one is listed and none is unmet (tools/handlers/issue-close.ts).
 
 /** `sections` is how many required-outcomes sections the body holds, outside fences. */
 export type RequiredOutcomes = { met: string[]; unmet: string[]; removed: string[]; sections: number };
@@ -49,4 +49,14 @@ export function requiredOutcomes(body: string): RequiredOutcomes | null {
     else outcomes.met.push(text);
   }
   return outcomes.sections === 0 ? null : outcomes;
+}
+
+/** What a body's required outcomes come to: none listed (no section, or no item), some unmet, or all met or removed. */
+export type OutcomeState = { state: "none_listed" | "unmet" | "settled"; unmet: number };
+
+export function outcomeState(body: string): OutcomeState {
+  const listed = requiredOutcomes(body);
+  const unmet = listed?.unmet.length ?? 0;
+  if (listed === null || listed.met.length + unmet + listed.removed.length === 0) return { state: "none_listed", unmet };
+  return { state: unmet > 0 ? "unmet" : "settled", unmet };
 }
