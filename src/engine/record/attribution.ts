@@ -3,6 +3,7 @@
 // so the record learns this from the post's own text, read by the syncer. This module owns the two
 // lines, their address, and reading and writing them. The text comes from the remote and is
 // untrusted: every pattern is anchored with bounded repeats, so matching stays linear.
+import { vendorAndFamilyOf } from "./model-names.ts";
 import { ValueError } from "./values.ts";
 
 export const DECIDED_BY = ["human", "planner"] as const;
@@ -75,6 +76,26 @@ export function writeAttribution(text: string, { decidedBy, family }: Attributio
   const line = decidedBy === "human" ? HUMAN_LINE : `Posted by ${family} via ${LINK}`;
   const body = (readAttribution(text)?.text ?? text).trimEnd();
   return body === "" ? line : `${body}\n\n${line}`;
+}
+
+/** The family a planner's line names for each vendor's models. */
+const FAMILY_BY_VENDOR: Readonly<Record<string, string>> = { Anthropic: "Claude", OpenAI: "Codex", Google: "Gemini" };
+
+/** A reseller's prefix on a model's name: a path such as `anthropic/`, or Bedrock's `us.anthropic.`. */
+const RESELLER_PREFIX = /^(?:.*\/|(?:[a-z-]{1,12}\.)?anthropic\.)/i;
+
+/** The family of the planner's model, else `hostFamily` when no model is named or its name tells no vendor. */
+function familyOf(model: string | undefined, hostFamily: string): string {
+  const { vendor } = vendorAndFamilyOf(model?.replace(RESELLER_PREFIX, "") ?? null);
+  return FAMILY_BY_VENDOR[vendor] ?? hostFamily;
+}
+
+/** The two lines a planner session posts with: the Human's, and its own naming the family of `model`. */
+export function attributionLines(model: string | undefined, hostFamily: string): { human: string; planner: string } {
+  return {
+    human: writeAttribution("", { decidedBy: "human", family: null }),
+    planner: writeAttribution("", { decidedBy: "planner", family: familyOf(model, hostFamily) }),
+  };
 }
 
 /** The two columns a row keeps of a post's line; NULL means no line was read. */

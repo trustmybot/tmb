@@ -293,3 +293,18 @@ describe("settings_set sync", () => {
     expect(refusal(() => settingsSet(store, PLANNER, { issue_sync: "all" }, context())).code).toBe("invalid_input");
   });
 });
+
+describe("settings_set: attribution (trustmybot/tmb#970)", () => {
+  test("unset, it reads as null and is on; settings_set turns it off and settings_get shows it", () => {
+    expect(settingsGet(store, PLANNER, {}, context()).settings.attribution).toBeNull();
+    expect(settingsSet(store, PLANNER, { attribution: false }, context()).changed).toEqual(["attribution"]);
+    expect(settingsGet(store, PLANNER, {}, context()).settings.attribution).toBe(false);
+  });
+
+  test("refuses a value that is not true or false as invalid_input, naming them, writing nothing", () => {
+    const error = refusal(() => settingsSet(store, PLANNER, { attribution: "off" }, context()));
+    expect(error.code).toBe("invalid_input");
+    expect(error.message).toContain("attribution must be true or false");
+    expect(readSettings(store).attribution).toBeNull();
+  });
+});

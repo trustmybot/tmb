@@ -54,6 +54,14 @@ describe("hook session-start", () => {
     return output.hookSpecificOutput.additionalContext as string;
   }
 
+  /** As `tmb init` wires it, the role goes out in its own hook, so the state keeps the whole budget (trustmybot/tmb#558). */
+  function wireRoleHook(): void {
+    createRecord();
+    mkdirSync(path.join(project, ".claude"), { recursive: true });
+    const roleHook = { type: "command", command: `"${process.execPath}" "/tmb/src/cli/index.ts" hook session-start-role` };
+    writeFileSync(path.join(project, ".claude", "settings.local.json"), JSON.stringify({ hooks: { SessionStart: [{ hooks: [roleHook] }] } }));
+  }
+
   test("says a run is unattended only when the run's flag says so", () => {
     createRecord();
     const attended = sessionStartContext(false);
@@ -62,16 +70,19 @@ describe("hook session-start", () => {
   });
 
   test("tells the planner how one Agent start names another model or effort", () => {
-    createRecord();
-    // As `tmb init` wires it, the role goes out in its own hook, so the state keeps the whole budget (trustmybot/tmb#558).
-    mkdirSync(path.join(project, ".claude"), { recursive: true });
-    const roleHook = { type: "command", command: `"${process.execPath}" "/tmb/src/cli/index.ts" hook session-start-role` };
-    writeFileSync(path.join(project, ".claude", "settings.local.json"), JSON.stringify({ hooks: { SessionStart: [{ hooks: [roleHook] }] } }));
+    wireRoleHook();
     const context = sessionStartContext(false);
     expect(context).toContain(`${HOST_NOTE_HEADING}\n\n${START_ON_ANOTHER_MODEL}`);
     expect(START_ON_ANOTHER_MODEL).toContain("`model`");
     expect(START_ON_ANOTHER_MODEL).toContain("`effort`");
     expect(START_ON_ANOTHER_MODEL).toContain("Agent tool call");
+  });
+
+  test("gives the two attribution lines, the planner's own naming Claude", () => {
+    wireRoleHook();
+    const context = sessionStartContext(false);
+    expect(context).toContain("\nPowered by [Trust My Bot](https://trustmy.bot)\n");
+    expect(context).toContain("\nPosted by Claude via [Trust My Bot](https://trustmy.bot)\n");
   });
 
   test("names no model on a session start without a record", () => {

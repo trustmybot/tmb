@@ -393,3 +393,15 @@ describe("what the command line reads from agy's input", () => {
     expect(() => adapter.answerHook("pre-tool-use", "{not json", RUN)).toThrow();
   });
 });
+
+describe("the session start's attribution lines", () => {
+  const given = (fields: Record<string, unknown>) =>
+    (JSON.parse(adapter.answerHook("session-start", payload("sessionStartMain", fields), RUN)) as { injectSteps: { systemMessage: { systemMessage: string } }[] }).injectSteps[0]!.systemMessage.systemMessage;
+
+  test("name the Human's and the family of the model agy names in modelName, else Gemini", () => {
+    expect(given({})).toContain("\nPowered by [Trust My Bot](https://trustmy.bot)\n");
+    expect(given({})).toContain("\nPosted by Gemini via [Trust My Bot](https://trustmy.bot)\n");
+    expect(given({ modelName: "claude-sonnet-5-5" })).toContain("\nPosted by Claude via [Trust My Bot](https://trustmy.bot)\n");
+    expect(given({ modelName: undefined })).toContain("\nPosted by Gemini via [Trust My Bot](https://trustmy.bot)\n");
+  });
+});

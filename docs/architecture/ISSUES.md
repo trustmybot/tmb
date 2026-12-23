@@ -127,6 +127,8 @@ A value tmb has not read or cannot read is never named: a column still NULL, fie
 
 On an issue, a comment or a pull request written by the [`account`](CONFIG.md#account), the record holds the text without the line; a pull request's row holds no body, so only the two values. The line counts only as the last line, or followed only by blank lines and a host's own attribution line, and never inside a code fence or a quote. On anyone else's post, or with no `account` set, it is plain text and nothing is stored: anyone may write those words on a public repository. An edit on the remote that adds, changes or drops the line changes the stored values, and an edit tmb writes to a mirrored issue's body carries the line again. The upgrade that added these columns rereads nothing: a row held before it gets its values when a later poll reads its post again. A post with neither line is normal: it is kept as written, with no values. issue_get gives a stored value as `author`.
 
+**The planner gets both lines from its session start**, each under what it is for: the Human's when the Human agreed the text or asked for it to be posted, the planner's own otherwise. Its own line names the family of the model the host names at that start, `Claude`, `Codex` (OpenAI's models) or `Gemini`, a reseller's prefix set aside, and else the host's own family. With [`attribution`](CONFIG.md#attribution) `false` the session start gives neither line; the syncer still reads a line it finds and stores the author.
+
 ## Fields before labels
 
 **tmb adds nothing a remote already has.** Where the remote has a field for a fact, the fact is that field, in the record and on the remote.

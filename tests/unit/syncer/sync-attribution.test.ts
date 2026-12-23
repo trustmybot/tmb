@@ -74,6 +74,16 @@ describe("a post by the project's account", () => {
     });
   });
 
+  test("is still stored without its line, with its author, while the attribution setting is off", () => {
+    set("account", "octocat");
+    set("attribution", false);
+    fold(posted(`Goal\n\n${HUMAN}`, `Note\n\n${PLANNER}`, ""));
+    withStore((store) => {
+      expect(held(store).issue).toMatchObject({ body: "Goal", decided_by: "human" });
+      expect(held(store).comment).toMatchObject({ body: "Note", decided_by: "planner", agent_family: "Claude" });
+    });
+  });
+
   test("a comment that is only its line is skipped, as a blank one is", () => {
     set("account", "octocat");
     fold(posted("Goal", PLANNER, ""));

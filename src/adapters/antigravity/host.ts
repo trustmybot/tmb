@@ -5,6 +5,8 @@ import path from "node:path";
 import { type Capability, PROJECT_DIR_NAME } from "../../engine/index.ts";
 
 export const HOST_ID = "antigravity";
+/** The model family the planner's attribution line names when the session start names no model. */
+export const MODEL_FAMILY = "Gemini";
 export const HOST_NAME = "Antigravity";
 /** The program the Human runs to start Antigravity's command line. */
 export const HOST_COMMAND = "agy";

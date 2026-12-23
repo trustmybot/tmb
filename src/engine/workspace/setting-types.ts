@@ -4,7 +4,7 @@ import type { ResolutionStrategy } from "../graph/index.ts";
 import type { Role } from "../record/index.ts";
 import type { ThemeValues } from "../../theme-settings.ts";
 
-export const SETTING_NAMES = ["host_roles", "base_branch", "checks", "shared_folders", "graph_resolution", "repos", "sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "dashboard"] as const;
+export const SETTING_NAMES = ["host_roles", "base_branch", "checks", "shared_folders", "graph_resolution", "repos", "sync", "role_models", "labels", "account", "attribution", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "dashboard"] as const;
 export type SettingName = (typeof SETTING_NAMES)[number];
 
 /**
@@ -69,6 +69,9 @@ export function withIssueSync(current: SyncSettings | null, mode: IssueSync): Sy
   }
   return next as SyncSettings;
 }
+
+/** Whether posts on the remote end with a line saying whose decision they carry; unset, they do. */
+export const DEFAULT_ATTRIBUTION = true;
 
 /**
  * Who merges a feature branch's pull request (trustmybot/tmb#570): the Human, by hand on GitHub, or
@@ -208,6 +211,8 @@ export type SettingValues = {
   labels: LabelList | FromRemote;
   /** The user's login on the remote; unset, every issue is the user's. */
   account: string;
+  /** Whether posts on the remote end with an attribution line; unset, true. */
+  attribution: boolean;
   /** Where issues come from: a remote's name or an owner/name; unset, from origin. */
   issue_remote: string;
   /** Who merges a feature branch's pull request; unset, the Human. */
