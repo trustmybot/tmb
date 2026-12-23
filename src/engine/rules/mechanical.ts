@@ -1,7 +1,7 @@
 // The defects a scan finds without judgment: one finding per defect, listing every site it is at.
 import path from "node:path";
 import type { LineFacts } from "./lines.ts";
-import { isPathLike, leadingCount } from "./lines.ts";
+import { isPathLike, TABLE_ROW, leadingCount } from "./lines.ts";
 
 export const FINDING_TYPES = ["retired_name", "missing_path", "unknown_tool", "planned_closed_issue", "count_mismatch"] as const;
 export type FindingType = (typeof FINDING_TYPES)[number];
@@ -86,7 +86,6 @@ function linkTarget(page: string, target: string): string | null {
   return path.posix.normalize(bare.startsWith("/") ? bare.slice(1) : path.posix.join(path.posix.dirname(page), bare)).replace(/\/$/, "");
 }
 
-const TABLE_ROW = /^\s*\|/;
 const TABLE_SEPARATOR = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
 const ENDS_WITH_COLON = /:[*_]*\s*$/;
 /** An item of the docs template's example list ("- **Example 1.** ..."), which illustrates the rule above it and enumerates nothing. */

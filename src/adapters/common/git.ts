@@ -27,14 +27,15 @@ export function keepHostOutOfGit(projectDir: string, hostName: string, targets: 
   return lines;
 }
 
-const GIT_TIMEOUT_MS = 10_000;
+/** Shorter than the engine's git timeout: hooks and init wait for this one read. */
+const CAT_FILE_TIMEOUT_MS = 10_000;
 
 /**
  * The bytes git holds for a file of the project, `/` between its parts, as a checkout would write
  * them: the one staged, which git status compares the file with. Null when git holds none.
  */
 export function gitVersionOf(projectDir: string, posixFile: string): Buffer | null {
-  const result = spawnSync("git", ["cat-file", "--filters", `:./${posixFile}`], { cwd: projectDir, timeout: GIT_TIMEOUT_MS, env: withoutHandOverVariables(process.env) });
+  const result = spawnSync("git", ["cat-file", "--filters", `:./${posixFile}`], { cwd: projectDir, timeout: CAT_FILE_TIMEOUT_MS, env: withoutHandOverVariables(process.env) });
   return result.error || result.status !== 0 ? null : result.stdout;
 }
 

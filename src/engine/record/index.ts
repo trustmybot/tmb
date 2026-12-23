@@ -117,3 +117,8 @@ export { issueWorkDone } from "./issue-work.ts";
 export { type RequiredOutcomes, requiredOutcomes } from "./required-outcomes.ts";
 export { type IssueDelivery, type IssueOutcome, type IssueProgress, issueProgress, NO_EVIDENCE, NO_OUTCOMES, OUTCOMES_RECORDED, type OutcomeStatus } from "./issue-progress.ts";
 export type { UngatedPullRequest } from "./pull-requests.ts";
+export { HUMAN, PLANNER_ROLE, REVIEWER, WORKER } from "./actor.ts";
+export { CHECKS_PASSED } from "./failed-check-work.ts";
+export { IN_REVIEW, ISSUE_STATES } from "./values.ts";
+export { SYNTHETIC_MODEL } from "./usage.ts";
+export { BUSY_TIMEOUT_MS } from "./open.ts";

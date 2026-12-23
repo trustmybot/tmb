@@ -2,8 +2,12 @@
 // reading of meaning. Fenced code and HTML comments are not prose; a comment of the form
 // <!-- claim: id, id --> is a claim tag on the sentence it ends. Every node keeps its 1-based line.
 import { type CrossReferenceKind, type NumberFormat, scanInline, splitSentences } from "./inline.ts";
+import { TABLE_ROW } from "../rules/index.ts";
 
 export type SentenceKind = "prose" | "heading" | "caption" | "table" | "reference";
+
+/** The sentence kinds that are the paper's own words: every one but a reference entry. */
+export const TEXT_KINDS: readonly SentenceKind[] = ["prose", "heading", "caption", "table"];
 
 export type Section = { level: number; title: string; line: number };
 /** A sentence, in the section at index `section` of the sections, or null before the first heading. */
@@ -62,7 +66,6 @@ const COMMENT_OPEN = "<!--";
 const COMMENT_CLOSE = "-->";
 const CLAIM_TAG = /^<!--\s*claim:([\s\S]*?)-->$/;
 const HEADING = /^\s{0,3}(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/;
-const TABLE_ROW = /^\s*\|/;
 const TABLE_SEPARATOR = /^\s*\|?(?:\s*:?-+:?\s*\|)+\s*:?-*:?\s*$/;
 const IMAGE_LINE = /^\s*!\[([^\]]*)\]\(([^)\s]*)[^)]*\)\s*$/;
 const CAPTION = /^\s*\*\*(Table|Figure)\s+(\d+)\.\*\*/;

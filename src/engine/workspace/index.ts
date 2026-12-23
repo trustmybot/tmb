@@ -24,3 +24,4 @@ export { appliedTmbFiles, configuredTmbFiles, markTmbFilesApplied, tmbFilesChang
 export { hostRole, hostsSetUp, issueRemoteOf, syncTakesMore, issueSyncAnswerOf, syncerRuns, syncOf, prMergerOf, prTestsOf, fieldsOf, requiredOf, typesOf, readSettings, sharedFoldersOf, themeOf, unsetSetting, writeSetting } from "./settings.ts";
 export { type LinkOutcome, SharedFolders, type StaleFolders, staleFoldersLine } from "./shared-folders.ts";
 export { giveTasksTheirRepos, PLUGIN_IMPORT, tasksWithNoRepo } from "./task-repos.ts";
+export { SETTING_LABELS } from "./setting-types.ts";

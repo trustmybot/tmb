@@ -4,9 +4,9 @@ import type { InsightSummary, IntervalValue, MeasureChange, SummaryValue, UsageA
 import { queryHref } from '../../shared/index.ts';
 import type { KpiTileProps, SparklineProps } from '../../ui/index.ts';
 import { periodLabel, valueWords } from './compare.ts';
-import { bucketCell, bucketName, bucketPhrase, durationWords, exactCount, intervalWords, percentWords, plural, shortCount } from './format.ts';
+import { bucketCell, bucketName, bucketPhrase, durationWords, exactCount, intervalWords, percentWords, plural, shortCount, NOT_MEASURED } from './format.ts';
 import { coverageWords, DEFAULT_MEASURE, medianAmountTip, medianTokensTip, type UsageMeasure } from './measure.ts';
-import { type CardModel, NOT_MEASURED, perWords } from './mappings.ts';
+import { type CardModel, perWords } from './mappings.ts';
 import { changeCell } from './models.ts';
 import { spanWords } from './period.ts';
 import { SECTION_PARAM } from './reads.ts';

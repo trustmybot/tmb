@@ -68,6 +68,8 @@ import {
   type TermMatch,
   type Verdict,
   withSourceFiles,
+  COMPARISON_FILE,
+  VERDICTS_FILE,
 } from "../../paper/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { type CommitTree, type Finding as MechanicalFinding, outFolderIn, readCommitTree, readFilesAt, repoFileIn, type RulesRecord, scanRules, type ToolCatalog } from "../../rules/index.ts";
@@ -76,6 +78,7 @@ import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
 import type { OperationContext } from "./common.ts";
 import { knownBase, noBaseBranch } from "./feature-branches.ts";
+import { GIT_TIMEOUT_MS } from "../../platform/index.ts";
 
 /** Code-point order, so the same input sorts the same on every machine and locale. */
 const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -83,7 +86,6 @@ const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 const ARGUMENT_GRAPH_FILE = "argument-graph.json";
 const FINDINGS_FILE = "findings.jsonl";
 const SUMMARY_FILE = "summary.json";
-const VERDICTS_FILE = "verdicts.json";
 const REPORT_FILE = "report.md";
 const SNAPSHOT_FILE = "snapshot.json";
 const DEFAULT_OUT = ".tmb/paper-review/<commit>/<paper's repo path>/<scan or evaluate>/";
@@ -495,7 +497,6 @@ function writePaperReview(dir: string, result: PaperReviewResult<PaperScanSummar
 
 // --- the snapshot ------------------------------------------------------------------------------
 
-const GIT_TIMEOUT_MS = 60_000;
 
 function gitLines(dir: string, args: readonly string[], input: string | undefined, failure: string): string[] {
   const result = spawnSync("git", args, { cwd: dir, input, timeout: GIT_TIMEOUT_MS });
@@ -689,7 +690,6 @@ function claimChanges(before: Readonly<Record<string, string>>, after: Readonly<
 
 // --- the comparison ----------------------------------------------------------------------------
 
-const COMPARISON_FILE = "comparison.json";
 const COMPARISON_REPORT_FILE = "comparison.md";
 const COMPARE_DEFAULT_OUT = ".tmb/paper-review/<commit>/<paper's repo path>/compare/<base commit>/";
 

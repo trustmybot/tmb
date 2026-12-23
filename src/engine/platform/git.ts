@@ -3,7 +3,9 @@
 // engine runs these itself so no agent has to follow a git procedure.
 import { spawnSync } from "node:child_process";
 
-const GIT_TIMEOUT_MS = 60_000;
+export const GIT_TIMEOUT_MS = 60_000;
+/** git asks no one for a password: a call that would, fails. */
+export const GIT_ENV = { GIT_TERMINAL_PROMPT: "0" };
 
 /** A git command's outcome: its trimmed output, and on failure what git said. */
 export type GitResult = { ok: boolean; stdout: string; stderr: string; /** git's exit code; null when it did not run or was stopped. */ status?: number | null };

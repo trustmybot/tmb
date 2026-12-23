@@ -4,7 +4,7 @@
 // record's events show them. The
 // planner is told at its session start and before its next turn, only when there is something new,
 // and each change once: the record keeps the newest event it was told of.
-import { ABANDONED, type Actor, type FailedCheck, type RecordKind, type StoredEvent, type Store } from "../record/index.ts";
+import { ABANDONED, type Actor, type FailedCheck, type RecordKind, type StoredEvent, type Store, CHECKS_PASSED } from "../record/index.ts";
 
 export const OUTSIDE_CHANGES_HEADING = "## Issues and pull requests changed outside this chat";
 /** The most changes listed one by one; the rest are counted. */
@@ -14,7 +14,6 @@ const TOLD_KINDS: readonly RecordKind[] = ["issue", "comment", "pull_request", "
 /** The remote's words for checks still running or not yet started; any other value is a finished run. */
 const UNFINISHED_CHECKS: readonly unknown[] = [null, undefined, "", "pending", "expected"];
 /** The remote's word for checks that all passed. */
-const CHECKS_PASSED = "success";
 const TEXT_MAX = 80;
 /** A link is quoted whole up to this length: cut short, it opens nothing. */
 const LINK_MAX = 300;

@@ -5,7 +5,7 @@
 export { analysisViolations, claimsLabelledWithoutAnalysis, type PlannedAnalysis, type PlanRead, readPlan } from "./analyses.ts";
 export { paperReleases, type ReleaseFacts } from "./artifacts.ts";
 export { structuralDefects } from "./checks.ts";
-export { comparePaperReviews, comparisonCounts, renderComparison } from "./compare.ts";
+export { COMPARISON_FILE, VERDICTS_FILE, comparePaperReviews, comparisonCounts, renderComparison } from "./compare.ts";
 export { checkComparisons, comparedOperands, type ComparisonCheck, type ComparisonDefect, COMPARISON_OPERATORS, type ComparisonReview, type FactorDifference, uncontrolledFactorId } from "./comparisons.ts";
 export { predicateOperands, registryCoverage } from "./coverage.ts";
 export { type CsvRead, type CsvTable, readCsv } from "./csv.ts";

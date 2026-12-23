@@ -8,11 +8,6 @@ import { Loading } from '../../shared/index.ts';
 import { ExpandingSearch } from '../../ui/index.ts';
 import { graphQuery, open } from './navigation.tsx';
 import { FILE_EDGE_KINDS, type FileEdgeKind, type FileGraph } from './types.ts';
-const NH = 28;
-const GAP = 4;
-const CPAD = 8;
-const CHEAD = 22;
-const CGAP = 12;
 const TOP = 44;
 const MAXSHOW = 4;
 const DUR = 520;
@@ -38,7 +33,7 @@ const LEGEND = [...new Set(FILE_EDGE_KINDS.map((k) => DASH[k]))].map((dash) => (
 }));
 const LANG: Record<string, string> = { tsx: 'ts', mjs: 'js', cjs: 'js' };
 
-import { ACCENT_BORDER, BORDER, BORDER2, EDGE, EDGE_DIMMED, EDGE_HI, edgeOpacity, FAINT, GRAPH_CARD, GRAPH_HEADER, GRAPH_VIEWPORT, HOVER, HOVER_BORDER, languageSwatch, MUTED, POPOVER, SEG, SEG_BTN, STAT_TILE, SURFACE } from './graphStyle.ts';
+import { ACCENT_BORDER, BORDER, BORDER2, EDGE, EDGE_DIMMED, EDGE_HI, edgeOpacity, FAINT, GRAPH_CARD, GRAPH_HEADER, GRAPH_VIEWPORT, HOVER, HOVER_BORDER, languageSwatch, MUTED, POPOVER, SEG, SEG_BTN, STAT_TILE, SURFACE, CGAP, CHEAD, CPAD, GAP, NH } from './graphStyle.ts';
 
 interface FileNode {
   i: number;

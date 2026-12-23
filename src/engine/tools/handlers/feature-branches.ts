@@ -4,7 +4,7 @@ import { runningName } from "../../platform/index.ts";
 import { fetchedRefs, gitFailure, runGit, upstreamRemotesOf } from "../../platform/index.ts";
 import { issueRemoteOf, readSettings, repoOfRow } from "../../workspace/index.ts";
 import type { BaseHeldBy, Feature, Store, TipOf } from "../../record/index.ts";
-import { CLOSED_UNMERGED, FEATURE_OPEN, PR_OPEN, APPROVED } from "./common.ts";
+import { CLOSED_UNMERGED, FEATURE_OPEN, PR_OPEN, APPROVED, ORIGIN } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { branchRef, isAncestor } from "./fold.ts";
 
@@ -24,7 +24,6 @@ export function baseBranchTip(projectDir: string, baseBranch: string, cutting: s
   return resolved.stdout;
 }
 
-const ORIGIN = "origin";
 
 /**
  * The remotes that hold the base of a branch in `projectDir` (upstreamRemotesOf): origin, or on a

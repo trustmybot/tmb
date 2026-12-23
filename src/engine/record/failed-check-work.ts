@@ -9,10 +9,10 @@ import type { Run } from "./runs.ts";
 import type { Store } from "./store.ts";
 import type { Task } from "./tasks.ts";
 import { DONE, type FailedCheckEnding, MERGED } from "./values.ts";
+import { WORKER } from "./actor.ts";
 
 /** The remote's word for checks that all passed. */
-const CHECKS_PASSED = "success";
-const WORKER = "worker";
+export const CHECKS_PASSED = "success";
 
 export type CandidateTask = { task: Task; workerRuns: Run[] };
 /** A passing review of the failing commit; `run` is the reviewer's, through the review a rebase carried, or null when the record names none. */

@@ -3,6 +3,9 @@
 // prose, so every line gets at least one kind.
 import type { VocabularyTerm } from "./vocabulary.ts";
 
+/** The start of a Markdown table row. */
+export const TABLE_ROW = /^\s*\|/;
+
 export const KINDS = ["absolute", "count", "planned", "issue", "edge", "row", "step", "routing", "link", "prose"] as const;
 export type Kind = (typeof KINDS)[number];
 

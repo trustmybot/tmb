@@ -1,9 +1,8 @@
 // Reads a repo at one commit through git, never the working tree: the commit's id and time, every
 // tracked path, and the text of the files asked for, in one `git cat-file --batch` call.
 import { spawnSync } from "node:child_process";
-import { HandlerError, withoutHandOverVariables } from "../platform/index.ts";
+import { HandlerError, withoutHandOverVariables, GIT_TIMEOUT_MS } from "../platform/index.ts";
 
-const GIT_TIMEOUT_MS = 60_000;
 /** Room for a large docs tree in one read; spawnSync's 1 MB default is too small for it. */
 const MAX_OUTPUT_BYTES = 512 * 1024 * 1024;
 /** The header `git cat-file --batch` writes before an object's content: its id, type and size. */

@@ -35,6 +35,14 @@ import {
   tasksOfBranchReviews,
   type ToolUse,
   type UsageSource,
+  DAY_MS,
+  IN_PROGRESS,
+  IN_REVIEW,
+  MINUTE_MS,
+  REVIEWER,
+  SYNTHETIC_MODEL,
+  TRIAGE_LABEL,
+  WORKER,
 } from "../../engine/index.ts";
 import { type HeldAmount, heldAmountOf, type ShownAmount, shownAmountOf, taskAmountOf, type TaskAmountTotal } from "./amounts.ts";
 import { type CostRun, COST_TOKENS, type CostTask, type MergedPullRequest, type ModelCost, modelCostsOf, type PullRequestCosts, pullRequestCostsOf, type ReworkCosts, reworkCostsOf, type RoleCosts, roleCostsOf, type TaskCosts, taskCostsOf, type TaskTurns } from "./cost.ts";
@@ -348,7 +356,6 @@ function tokensOf(cost: ModelUsage[] | null): Tokens | null {
 
 const NOT_MEASURED: UsageSource = "not_measured";
 /** The name a host's transcript gives messages no model wrote; its usage is all zeros. */
-const SYNTHETIC_MODEL = "<synthetic>";
 
 /** A run's or session's cost when its usage was measured, without the synthetic entry; null when no model's cost was recorded or its usage source says it was not measured. */
 function measuredCost(run: Row): ModelUsage[] | null {
@@ -497,8 +504,6 @@ function unaccountedUsage(cost: ModelUsage[], readings: ModelUsage[]): ModelUsag
     .filter((usage) => totalOf(usage) > 0);
 }
 
-const MINUTE_MS = 60_000;
-const DAY_MS = 24 * 60 * MINUTE_MS;
 /** The furthest a time zone sits from UTC, in minutes: UTC+14:00. */
 export const TZ_OFFSET_MAX = 14 * 60;
 
@@ -752,8 +757,6 @@ const figureChange = (measure: CompareMeasure, before: ComparedFigure, after: Co
   before.tally && after.tally ? amountChange({ ...before, tally: before.tally }, { ...after, tally: after.tally }) : clearChange(measure, before, after);
 
 /** A task being worked on, as the record names its state. */
-const IN_PROGRESS = "in_progress";
-const IN_REVIEW = "in_review";
 
 /** The task states an event sets when it closes a task: done, and the name an older event used for it. */
 const DONE_NAMES = [DONE, ...Object.entries(RENAMED_STATES.task).flatMap(([old, now]) => (now === DONE ? [old] : []))];
@@ -862,8 +865,6 @@ function toolUseOf(run: Row): Array<[tool: string, calls: number]> | null {
   return tools === null || typeof tools !== "object" ? null : Object.entries(tools).map(([tool, use]) => [tool, use.calls ?? 0]);
 }
 
-const REVIEWER = "reviewer";
-const WORKER = "worker";
 const VERDICT_PASS = "pass";
 const VERDICT_FAIL = "fail";
 const CHECK_PASSED = "passed";
@@ -924,7 +925,7 @@ function gateOf(event: string): string {
 const firstLine = (text: string) => text.trim().split("\n", 1)[0]!;
 
 /** The label the engine marks an issue that needs triage with; its unit test holds it to the engine's own. */
-export const TRIAGE_LABEL = "status/triage";
+export { TRIAGE_LABEL };
 /** The states of a feature branch with no pull request open: at work, or approved for a local merge. */
 const FEATURE_BEFORE_PULL_REQUEST = ["open", "approved"];
 /** The states a task's event sets when its work starts, by today's name or an older one. */

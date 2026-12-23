@@ -5,7 +5,7 @@
 // stands in place of the old, and an entry is gone once its condition stops holding: that is its
 // resolution. A run that never ended is no cause here: whether it stalled is a judgment that rests on no
 // commit or event, so the session start tells it apart (stalled-runs.ts).
-import { APPROVED, type Feature, OPEN, type Store, issueWorkDone, requiredOutcomes } from "../record/index.ts";
+import { APPROVED, type Feature, OPEN, type Store, issueWorkDone, requiredOutcomes, OPEN_FEATURE_STATES } from "../record/index.ts";
 
 /** The commit a feature branch is at now, or null when it cannot be read, as open work reads it. */
 export type FeatureTipOf = (feature: Feature) => string | null;
@@ -57,7 +57,6 @@ export type PendingException = {
   resolvedBy: string;
 };
 
-const OPEN_FEATURE_STATES = [OPEN, APPROVED, "pr_open"] as const;
 
 const RESOLVED_BY: Record<ExceptionCause, string> = {
   task_failed: "task_start with reopen, or task_abandon",

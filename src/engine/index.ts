@@ -187,3 +187,12 @@ export { briefly, RECORD_READ_WAIT_MS, type RecordReadListener, RERUN_KEY, SYNC_
 export { version, versionLine } from "./platform/index.ts";
 
 export { githubGuardsOf, type GithubGuards } from "./platform/index.ts";
+export { DAY_MS, MINUTE_MS } from "./platform/index.ts";
+export { GH_TIMEOUT_MS } from "./platform/index.ts";
+export { HUMAN, REVIEWER, WORKER } from "./record/index.ts";
+export { IN_PROGRESS, IN_REVIEW } from "./record/index.ts";
+export { TRIAGE_LABEL } from "./workspace/index.ts";
+export { SYNTHETIC_MODEL } from "./record/index.ts";
+export { BUSY_TIMEOUT_MS } from "./record/index.ts";
+export { SETTING_LABELS } from "./workspace/index.ts";
+export { COMPARISON_FILE, VERDICTS_FILE } from "./paper/index.ts";
