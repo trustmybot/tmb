@@ -40,6 +40,8 @@ beforeAll(() => {
   write("tests/unit/dashboard/d-render.ts", "export const render = 1;\n");
   stub("tests/unit/prompts/reader.test.ts", "prompt-reader", `const file = ["prompts", "greet", "hello.md"];`);
   stub("tests/unit/prompts/guide.test.ts", "doc-reader", `const file = "docs/guide/start.md";`);
+  stub("tests/unit/prompts/folder.test.ts", "folder-reader", `const all = () => path.join(ROOT, "docs");`);
+  stub("tests/unit/prompts/word.test.ts", "word-only", `const kinds = () => expect(x).toBe(y, "docs");`);
   stub("tests/integration/i.test.ts", "integration", `import { a } from "../../src/engine/a.ts";`, "a;");
   stub("tests/workflow/w.test.ts", "workflow", `import { a } from "../../src/engine/a.ts";`, "a;");
   git(repo, "init", "-q", "-b", "main");
@@ -64,7 +66,7 @@ function changed(change: () => void, base = "base"): { code: number | null; ran:
   return { code: run.status, ran: [...output.matchAll(/^RAN (\S+)$/gm)].map((match) => match[1]!).sort(), output };
 }
 
-const EVERY_UNIT = ["a", "b", "dashboard", "doc-reader", "lint", "prompt-reader"];
+const EVERY_UNIT = ["a", "b", "dashboard", "doc-reader", "folder-reader", "lint", "prompt-reader", "word-only"];
 
 describe("test:changed", () => {
   test("with no change, runs the lint tests only and says no unit test is selected", () => {
@@ -115,7 +117,7 @@ describe("test:changed", () => {
 
   test("a new doc runs the test that names its folder", () => {
     const run = changed(() => write("docs/guide/next.md", "next\n"));
-    expect(run.ran).toEqual(["doc-reader", "lint"]);
+    expect(run.ran).toEqual(["doc-reader", "folder-reader", "lint"]);
   });
 
   test.each(["package.json", "bun.lock", "bunfig.toml", "tsconfig.json", "src/dashboard/web/tsconfig.json", "tests/lib/helper.ts"])(

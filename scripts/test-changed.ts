@@ -66,8 +66,8 @@ function testFiles(folder: string, root: string): string[] {
 function namesOf(file: string): RegExp {
   const parts = file.split("/").map((part) => RegExp.escape(part));
   const quoted = (part: string) => `["'\`]${part}["'\`]`;
-  // The top folder alone is a common word, so it counts only as the last argument of a call.
-  const spellings = [`,\\s*${quoted(parts[0]!)}\\s*\\)`];
+  // The top folder alone is a common word, so it counts only as the last argument of a path.join.
+  const spellings = [`join\\([^()]*,\\s*${quoted(parts[0]!)}\\s*\\)`];
   for (let length = 2; length <= parts.length; length++) {
     const prefix = parts.slice(0, length);
     spellings.push(`["'\`/]${prefix.join("\\/")}(?![\\w-])`, prefix.map(quoted).join("\\s*,\\s*"));
