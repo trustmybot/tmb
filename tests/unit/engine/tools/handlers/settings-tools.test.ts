@@ -265,3 +265,31 @@ test("settings_set says when it leaves unchanged written lists out", () => {
   expect(settingsSet(store, PLANNER, { labels: list }, context()).lists_left_out).toBeUndefined();
   expect(settingsSet(store, PLANNER, { pr_merger: "planner" }, context()).lists_left_out).toBe("Written lists this call did not change are left out; settings_get has them.");
 });
+
+describe("settings_set sync", () => {
+  test("replaces the table of each kind given and keeps the others", () => {
+    settingsSet(store, PLANNER, { sync: { issues: { state: "all" }, labels: { enabled: false } } }, context());
+    const set = settingsSet(store, PLANNER, { sync: { issues: { enabled: false } } }, context());
+    expect(set.changed).toEqual(["sync"]);
+    expect(readSettings(store).sync).toEqual({ issues: { enabled: false }, labels: { enabled: false } });
+  });
+
+  test("refuses an unknown value or kind, naming what it takes, and writes nothing", () => {
+    for (const [sync, message] of [
+      [{ issues: { state: "some" } }, "open, closed or all"],
+      [{ comments: {} }, "issues, pull_requests, labels and milestones"],
+      [{ issues: { direction: "bidirectional" } }, "trustmybot/tmb#948"],
+      [{ issues: { filter: ["assigned"] } }, "needs the account setting"],
+    ] as const) {
+      const error = refusal(() => settingsSet(store, PLANNER, { sync }, context()));
+      expect(error.code).toBe("invalid_input");
+      expect(error.message).toContain(message);
+    }
+    expect(readSettings(store).sync).toBeNull();
+  });
+
+  test("takes account and a filter in one call, and no longer takes issue_sync", () => {
+    expect(settingsSet(store, PLANNER, { sync: { issues: { filter: ["assigned"] } }, account: "octo" }, context()).changed).toEqual(["account", "sync"]);
+    expect(refusal(() => settingsSet(store, PLANNER, { issue_sync: "all" }, context())).code).toBe("invalid_input");
+  });
+});

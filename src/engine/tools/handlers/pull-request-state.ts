@@ -1,14 +1,14 @@
 // A feature branch after its pull request (trustmybot/tmb#131): `merged` when the pull request
 // merged, `closed` when it was closed without a merge. Nothing here reads GitHub (trustmybot/tmb#458):
 // tmb's syncer is the one reader of a pull request's state, and it settles the feature or the old per-task
-// task as it folds the pull request's end into the record. With issue sync off nothing reads GitHub,
+// task as it folds the pull request's end into the record. With pull requests off nothing reads GitHub,
 // so a feature in pr_open counts as merged once the fetched copy of the base branch holds its
 // tip (deliveryBases: on a fork, the upstream's); a pull request closed without a merge cannot be seen then, and the feature stays pr_open. The
 // change is kept in the record like any other change of state. tmb never deletes the local branch of
 // a merged feature. In a repo with no remote there is no pull request: a ready feature or old task
 // moves on once the local base branch holds its tip (trustmybot/tmb#183), or the work of it, after a
 // squash or a rebase merge by hand (trustmybot/tmb#214). An old task stays in review while its pull
-// request is open and is done when it merges: the syncer folds the merge, or, with issue sync off,
+// request is open and is done when it merges: the syncer folds the merge, or, with pull requests off,
 // the fetched base branch holds the task's commit. A reviewed feature branch or old task with no pull
 // request in the record still moves once the base branch holds its work. A task closed by a merge no pass or waiver
 // covered takes cause `merged_unreviewed`, the bypass (trustmybot/tmb#438); after each move that
@@ -26,7 +26,7 @@ import { trySendPendingMarks } from "./marks.ts";
 import { PR_OPEN } from "./review-inputs.ts";
 import { allWaivers, coverageAt, taskCoveringRecord } from "./review-coverage.ts";
 import { ownsBranch } from "./old-tasks.ts";
-import { issueRemoteOf, issueSyncOn, readSettings, repoOfRow } from "../../workspace/index.ts";
+import { issueRemoteOf, syncOf, readSettings, repoOfRow } from "../../workspace/index.ts";
 import { type Actor, type Feature, sessionOfActor, type StoredEvent, type Store, type Task } from "../../record/index.ts";
 import { removeEndedReviewWorktrees } from "./review-brief.ts";
 
@@ -131,7 +131,7 @@ function undeliveredCommits(store: Store, feature: Feature, head: string): { dir
  * Whether the feature `featureId`'s current pull request belongs to a round before its newest reopen
  * (feature_start on a merged or closed branch). Until the new round's pull request is linked
  * the record still links the old one, the newest pull_requests row, and a syncer that folds that
- * pull request's end late (as after issue sync was off) would move the reopened feature back to
+ * pull request's end late (as after sync was off) would move the reopened feature back to
  * merged or closed. The record tells the rounds apart: only a pull request linked after the reopen moves
  * the feature to pr_open, so with none since then, the linked pull request ended the previous round.
  * A pull request linked again after the reopen, one the Human reopened on GitHub, counts.
@@ -243,16 +243,16 @@ export function settleTaskByPullRequest(store: Store, actor: Actor, taskId: stri
 }
 
 /**
- * What a read of the record moves at read time, as `actor`, without asking GitHub: with issue sync
- * off, each feature in pr_open whose tip the fetched copy of origin's base branch holds moves to
- * merged, then refreshLocalMerges runs. With issue sync on the syncer keeps the record true for the
+ * What a read of the record moves at read time, as `actor`, without asking GitHub: with pull requests
+ * not synced, each feature in pr_open whose tip the fetched copy of origin's base branch holds moves to
+ * merged, then refreshLocalMerges runs. With pull requests on the syncer keeps the record true for the
  * pull requests it linked. Either way mergedElsewhere settles reviewed work merged without one.
  * Never throws, and a fetch that fails changes nothing; returns one line per feature or task it moved.
  */
 export function refreshPullRequestStates(store: Store, actor: Actor, projectDir: string): string[] {
   const moved: string[] = [];
   try {
-    if (!issueSyncOn(readSettings(store))) moved.push(...fetchedMerges(store, actor, projectDir));
+    if (!syncOf(readSettings(store)).pull_requests.enabled) moved.push(...fetchedMerges(store, actor, projectDir));
   } catch {
     // A read or a write that fails leaves the feature as it was; the next read tries again.
   }
@@ -272,13 +272,13 @@ export function refreshPullRequestStates(store: Store, actor: Actor, projectDir:
 }
 
 /**
- * With issue sync off no syncer sends a waiting mark (marks.ts), so a tool call that refreshes the
+ * With pull requests off no syncer sends a waiting mark (marks.ts), so a tool call that refreshes the
  * branches does, for each commit a remote-tracking branch holds: asking git costs less than asking
  * GitHub about a commit nobody pushed. Never throws.
  */
 export function sendArrivedMarks(store: Store, actor: Actor, projectDir: string): void {
   try {
-    if (issueSyncOn(readSettings(store))) return;
+    if (syncOf(readSettings(store)).pull_requests.enabled) return;
     const newest = new Map(store.listReviewMarks().map((mark) => [mark.commitSha, mark]));
     const dirs = new Set(
       [...newest.values()]
@@ -294,7 +294,7 @@ export function sendArrivedMarks(store: Store, actor: Actor, projectDir: string)
 }
 
 /**
- * With issue sync off, moves each feature in pr_open to merged once the fetched copy of its pull
+ * With pull requests off, moves each feature in pr_open to merged once the fetched copy of its pull
  * request's base branch (deliveryBases) holds the work of its tip. A pull request closed without a merge is not seen, so its
  * feature stays pr_open. One line per feature it moved.
  */
@@ -425,7 +425,7 @@ function refHolds(dir: string, base: string, commit: string | null, from: string
 /**
  * In a repo with no remote (trustmybot/tmb#183) the Human merges a ready feature branch, or a ready
  * old task, locally. Once the local base branch holds its work, a feature moves to merged and a
- * task to closed. A ready feature branch whose tip no pass or waiver covers is open again. With issue sync off, an in-review old task with a pull request is done once
+ * task to closed. A ready feature branch whose tip no pass or waiver covers is open again. With pull requests off, an in-review old task with a pull request is done once
  * the fetched base branch holds its commit (trustmybot/tmb#458). Never throws; returns one line per
  * one it moved, and a note when git is too old to see a squash or a rebase merge while something is
  * still ready.
@@ -463,8 +463,8 @@ export function refreshLocalMerges(store: Store, actor: Actor, projectDir: strin
       void closeIssuesIfDone(store, lifecycleActor(actor), [task.issueId]);
       moved.push(`task ${task.id}: the base branch ${repo.baseBranch} holds the work of its commit ${task.commitSha}, so the task is ${DONE}`);
     }
-    // With issue sync off nothing reads GitHub, so an old task's pull request counts as merged once the fetched base branch holds its commit.
-    if (!issueSyncOn(readSettings(store))) {
+    // With pull requests off nothing reads GitHub, so an old task's pull request counts as merged once the fetched base branch holds its commit.
+    if (!syncOf(readSettings(store)).pull_requests.enabled) {
       for (const task of store.listTasks(IN_REVIEW)) {
         if (!waitsOnPullRequest(task, null)) continue;
         const repo = repoOfRow(store, projectDir, task);

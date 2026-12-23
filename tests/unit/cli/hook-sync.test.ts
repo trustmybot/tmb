@@ -167,7 +167,7 @@ test("a poll that read, was held, is off, met an origin not on GitHub or did not
   const outcomes: SyncOutcome[][] = [
     [{ repo: ".", remote: REMOTE, ok: true, changed: true, count: { created: 1, updated: 0, skipped: 0 }, incomplete: [], fullPass: false }],
     [{ repo: ".", remote: REMOTE, ok: false, cannot: "held", why: "claimed until later", until: "2026-11-30T00:02:00.000Z" }],
-    [{ repo: ".", remote: null, ok: false, cannot: "off", why: "issue sync is off" }],
+    [{ repo: ".", remote: null, ok: false, cannot: "off", why: "sync is off" }],
     [{ repo: ".", remote: null, ok: false, cannot: "not_github", why: "origin names no GitHub repository" }],
   ];
   for (const done of outcomes) expect((await hook("session-start", poll(true, () => undefined, done))).context).not.toContain(UNREAD);

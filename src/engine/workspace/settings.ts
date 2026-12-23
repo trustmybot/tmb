@@ -6,14 +6,14 @@ import { DEFAULT_RESOLUTION_STRATEGY, type ResolutionStrategy } from "../graph/i
 import type { Actor, Store } from "../record/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS, type ThemeValues } from "../../theme-settings.ts";
 import { configFilePath, configFileText, normalisedSettings, readConfigFile, restoreConfigFile, writeConfigFile } from "./config-file.ts";
-import { LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
-import { DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, type PrMerger, type PrTests, type HostRole, type IssueSync, type HostRoleModels, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingValues, type SettingName } from "./setting-types.ts";
-import { roleModelsRefusal, SettingError, validateRepoPolicies, validateSetting, withoutStalePairs } from "./setting-validation.ts";
+import { ISSUE_SYNC_BEFORE_TABLE, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
+import { DEFAULT_HOST_ROLE, DEFAULT_PR_MERGER, type PrMerger, type PrTests, type HostRole, type IssueSync, type HostRoleModels, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingValues, type SettingName, SYNC_DEFAULTS, type SyncInForce } from "./setting-types.ts";
+import { roleModelsRefusal, SettingError, validateRepoPolicies, validateSetting, validateSyncAccount, withoutStalePairs } from "./setting-validation.ts";
 
 /** Each setting's value in its newest row, as the record held them before the config file. */
 function settingsFromRows(store: Store): Settings {
   const stored: Record<string, unknown> = {};
-  for (const name of [...SETTING_NAMES, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME]) {
+  for (const name of [...SETTING_NAMES, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, ISSUE_SYNC_BEFORE_TABLE]) {
     const change = store.newestSettingChange(name, null, true);
     if (change !== null) stored[name] = JSON.parse(change.newValue!);
   }
@@ -70,6 +70,7 @@ export function writeSetting<N extends SettingName>(store: Store, actor: Actor, 
       const refusal = roleModelsRefusal(store, valid as HostRoleModels);
       if (refusal !== null) throw new SettingError(refusal);
     }
+    if (name === "sync") validateSyncAccount(valid as SettingValues["sync"], settings.account);
     const current = settings[name];
     if (current !== null && Bun.deepEquals(current, valid, true)) return false;
     replaceSetting(store, actor, settings, name, valid);
@@ -153,9 +154,40 @@ export function issueRemoteOf(settings: Settings, repo: string | null): string |
   return own ?? settings.issue_remote ?? null;
 }
 
-/** How much of the remote's issues the syncer brings in: the Human's choice, else open. */
-export function issueSyncOf(settings: Settings): IssueSync {
-  return settings.issue_sync ?? DEFAULT_ISSUE_SYNC;
+/** What comes in from the remote, every kind with its keys filled in: the Human's choices, else the defaults. */
+export function syncOf(settings: Settings): SyncInForce {
+  const { sync } = settings;
+  return {
+    issues: { ...SYNC_DEFAULTS.issues, ...sync?.issues },
+    pull_requests: { ...SYNC_DEFAULTS.pull_requests, ...sync?.pull_requests },
+    labels: { ...SYNC_DEFAULTS.labels, ...sync?.labels },
+    milestones: { ...SYNC_DEFAULTS.milestones, ...sync?.milestones },
+  };
+}
+
+/** Whether the syncer runs: unless every kind is disabled. */
+export function syncerRuns(settings: Settings): boolean {
+  return Object.values(syncOf(settings)).some((kind) => kind.enabled);
+}
+
+/** The card's answer the `sync` setting matches: null when it says nothing of issues or matches none. */
+export function issueSyncAnswerOf(settings: Settings): IssueSync | null {
+  if (settings.sync?.issues === undefined) return null;
+  const { issues, pull_requests } = syncOf(settings);
+  if (!issues.enabled && !pull_requests.enabled) return "off";
+  return issues.enabled && issues.state !== "closed" ? issues.state : null;
+}
+
+/** Whether `after` takes an issue or a pull request `before` did not: a kind enabled, a state that takes more, a filter loosened or emptied. */
+export function syncTakesMore(before: SyncInForce, after: SyncInForce): boolean {
+  return (["issues", "pull_requests"] as const).some((kind) => {
+    const was = before[kind];
+    const is = after[kind];
+    if (!is.enabled) return false;
+    if (!was.enabled) return true;
+    if (is.state !== was.state && was.state !== "all") return true;
+    return was.filter.length > 0 && (is.filter.length === 0 || is.filter.some((value) => !was.filter.includes(value)));
+  });
 }
 
 /** Who merges a feature branch's pull request: the setting, else the Human (trustmybot/tmb#570). */
@@ -167,11 +199,6 @@ export function prMergerOf(settings: Settings): PrMerger {
 export function themeOf(settings: Settings): ThemeValues {
   const defaults = Object.fromEntries(THEME_SETTING_NAMES.map((name) => [name, THEME_SETTINGS[name].fallback])) as ThemeValues;
   return { ...defaults, ...settings.dashboard };
-}
-
-/** Whether the syncer runs: unless the Human turned it off. */
-export function issueSyncOn(settings: Settings): boolean {
-  return issueSyncOf(settings) !== "off";
 }
 
 /** The role the host's main agent takes in the project: its role in the settings, else the planner. */

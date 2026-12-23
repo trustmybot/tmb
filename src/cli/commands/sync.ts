@@ -80,7 +80,7 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
   }
 }
 
-/** True when the poll read the remote, or rightly did not: held by a claim or the remote's wait, issue sync off, or an origin not on GitHub, which has nothing to sync. */
+/** True when the poll read the remote, or rightly did not: held by a claim or the remote's wait, sync off, or an origin not on GitHub, which has nothing to sync. */
 function polled(outcome: SyncOutcome): boolean {
   return outcome.ok || outcome.cannot === "held" || outcome.cannot === "off" || outcome.cannot === "not_github";
 }

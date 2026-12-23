@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Answer, type Ask, syncBriefly, syncTrigger } from "../../../src/syncer/index.ts";
 import { dir, everyList, listRows, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { SYNC_OFF } from "../../lib/values.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -93,7 +94,7 @@ describe("when the syncer runs", () => {
   });
 
   test("with issue sync off a short-lived process's poll asks nothing", async () => {
-    set("issue_sync", "off");
+    set("sync", SYNC_OFF);
     const asked = recordedAsk(everyList());
     const sync = await syncBriefly(dir, 5_000, { askFor: () => asked.ask });
     expect(sync.ended()).toBe(true);

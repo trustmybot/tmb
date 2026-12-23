@@ -1,4 +1,14 @@
 // Fixed values the tests share, kept in one place so no test spells its own copy.
 
+import type { SyncSettings } from "../../src/engine/workspace/setting-types.ts";
+
 /** The author of every commit a test makes. */
 export const TEST_AUTHOR = { name: "t", email: "t@example.com" } as const;
+
+/** The `sync` setting that turns sync off: every kind disabled, as labels and milestones follow their own switch. */
+export const SYNC_OFF = {
+  issues: { enabled: false },
+  pull_requests: { enabled: false },
+  labels: { enabled: false },
+  milestones: { enabled: false },
+} satisfies Required<SyncSettings>;

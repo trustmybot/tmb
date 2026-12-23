@@ -124,7 +124,7 @@ describe("lists no repo follows", () => {
   });
 
   test("kept before are read again each hour, and config.toml is not written", async () => {
-    set("issue_sync", "all");
+    set("sync", { issues: { state: "all" } });
     const before = readFileSync(config(), "utf8");
     keep(BEFORE);
     expect(await poll(lists(["x"]))).toBe(1);

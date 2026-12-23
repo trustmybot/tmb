@@ -1,7 +1,7 @@
 // A repo's labels, issue types, issue fields and whether it has an open milestone, read from its
 // remote with GraphQL queries alone (the engine keeps the last read of each remote). Nothing here writes to the remote, and nothing here throws on a remote's answer.
 import path from "node:path";
-import { keepRemoteLists, issueRepoOf, listsReadDue, listsReadFailed, type RemoteLists, type Store } from "../engine/index.ts";
+import { keepRemoteLists, keptRemoteLists, issueRepoOf, listsReadDue, listsReadFailed, type RemoteLists, type Store } from "../engine/index.ts";
 import { syncerActor } from "./fold.ts";
 import { GRAPHQL_PATH, type Repo } from "./github.ts";
 import { type Refusal, refusalOf } from "./reader.ts";
@@ -23,9 +23,11 @@ type Optional = keyof typeof OPTIONAL;
 /** What an error that names each part says: its field, or its type. */
 const NAMES: Record<Optional, RegExp> = { issueTypes: /issueTypes|IssueType\b/, issueFields: /issueFields|IssueField/, milestones: /milestones/i };
 
-const listsQuery = (parts: readonly Optional[]): string => `query($owner: String!, $name: String!, $after: String) {
+const LABELS = "labels(first: 100, after: $after) { nodes { name description } pageInfo { hasNextPage endCursor } }";
+
+const listsQuery = (parts: readonly Optional[], labels: boolean): string => `query($owner: String!, $name: String!${labels ? ", $after: String" : ""}) {
   repository(owner: $owner, name: $name) {
-    labels(first: 100, after: $after) { nodes { name description } pageInfo { hasNextPage endCursor } }
+    ${labels ? LABELS : "id"}
     ${parts.map((part) => OPTIONAL[part]).join("\n    ")}
   }
 }`;
@@ -73,14 +75,16 @@ const textOrNull = (value: unknown): string | null => (typeof value === "string"
 /**
  * Reads the repo's lists, one query and one more for each further page of labels. A query the
  * remote rejects for issue types or issue fields is asked again without them, and what was not
- * read is null. Without the labels the read fails, saying why.
+ * read is null. Without the labels the read fails, saying why, unless `labels` is false, which
+ * asks for none and gives an empty list.
  */
-export async function readRemoteLists(options: { repo: Repo | null; ask: Ask; now?: Date }): Promise<RemoteListsAnswer> {
+export async function readRemoteLists(options: { repo: Repo | null; ask: Ask; now?: Date; labels?: boolean }): Promise<RemoteListsAnswer> {
   const { repo, ask } = options;
   if (repo === null) return { ok: false, cannot: "not_github", why: "no GitHub repository is named", waitUntil: null };
   const now = options.now ?? new Date();
+  const withLabels = options.labels !== false;
   const page = async (parts: readonly Optional[], after: string | null): Promise<Page> =>
-    pageOf(await ask({ host: repo.host, path: GRAPHQL_PATH, graphql: { query: listsQuery(parts), variables: { owner: repo.owner, name: repo.name, after } } }), repo, now);
+    pageOf(await ask({ host: repo.host, path: GRAPHQL_PATH, graphql: { query: listsQuery(parts, withLabels), variables: { owner: repo.owner, name: repo.name, ...(withLabels ? { after } : {}) } } }), repo, now);
   try {
     let parts = Object.keys(OPTIONAL) as Optional[];
     let first = await page(parts, null);
@@ -95,7 +99,7 @@ export async function readRemoteLists(options: { repo: Repo | null; ask: Ask; no
 
     const labels: RemoteLists["labels"] = [];
     let current: Page = first;
-    for (let pages = 1; ; pages += 1) {
+    for (let pages = 1; withLabels; pages += 1) {
       if ("refusal" in current) return { ok: false, ...current.refusal };
       const found = current.repository.labels;
       const whole = Array.isArray(found?.nodes) && found.nodes.every((node: Raw) => typeof node?.name === "string") && !current.errors.some((error) => Array.isArray(error?.path) && error.path[1] === "labels");
@@ -134,13 +138,14 @@ export function readListsThroughGh(repoDir: string, issueRemote: string | null, 
 /**
  * After a whole poll, reads the remote's lists where they are of use (listsReadDue) and keeps the
  * read, at most once in LISTS_EVERY_MS. No setting is written. A failed read changes no list and never
- * fails the poll; the wait the remote asked for is kept.
+ * fails the poll; the wait the remote asked for is kept. With `labels` false the labels last kept stay.
  */
-export async function followLists(store: Store, remote: string, repo: Repo, ask: Ask, now: Date): Promise<void> {
+export async function followLists(store: Store, remote: string, repo: Repo, ask: Ask, now: Date, labels = true, labelsTurnedOn = false): Promise<void> {
   try {
-    if (!listsReadDue(store, path.dirname(store.folder), remote, now)) return;
-    const answer = await readRemoteLists({ repo, ask, now });
-    if (answer.ok) keepRemoteLists(store, remote, answer.lists, now);
+    // Labels turned on are read at once where lists are kept already.
+    if (!listsReadDue(store, path.dirname(store.folder), remote, now) && !(labelsTurnedOn && keptRemoteLists(store, remote) !== null)) return;
+    const answer = await readRemoteLists({ repo, ask, now, labels });
+    if (answer.ok) keepRemoteLists(store, remote, labels ? answer.lists : { ...answer.lists, labels: keptRemoteLists(store, remote)?.lists.labels ?? [] }, now);
     else listsReadFailed(store, remote, now, answer.waitUntil);
   } catch {
     // The record would not take it; the poll stands.
