@@ -70,7 +70,7 @@ export function baseBranchOf(repo: Repo): string {
 
 /**
  * A project folder that is no repo but holds repos the record does not name has no graph of its
- * own: the way on is init run again, which names them (trustmybot/tmb#258), never an index here.
+ * own: the way on is init run again, which names them (trustmybot/tmb#258), never a build here.
  */
 function refuseFolderOfRepos(repo: Repo): void {
   if (repo.name !== null || inGitWorkTree(repo.dir)) return;

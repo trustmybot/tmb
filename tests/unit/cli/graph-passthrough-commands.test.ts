@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { TOOLS, type ToolName } from "@trustmybot/code-graph/mcp";
 import { GraphCommand } from "../../../src/cli/commands/index.ts";
-import { IndexCommand } from "../../../src/cli/commands/index-code.ts";
+import { buildGraphs } from "../../../src/cli/commands/graph-build.ts";
 import { actionUsage, UsageError } from "../../../src/cli/program/index.ts";
 import { git } from "../../lib/git.ts";
 import { declareArea, startFeatureTask } from "../../lib/planned-work.ts";
@@ -254,7 +254,7 @@ describe("usage", () => {
 
 // A graph that cannot be used: the command prints the line a lookup is refused with.
 test("the graph commands print the lookups' line for a graph that cannot be built", async () => {
-  expect(await new IndexCommand({ output: { out: () => {}, err: () => {} }, cwd: () => project }).run([])).toBe(0);
+  expect(await buildGraphs({ output: { out: () => {}, err: () => {} }, cwd: () => project }, { rebuild: false, repo: undefined })).toBe(0);
   const file = record.graphFile();
   rmSync(`${file}-wal`, { force: true });
   rmSync(`${file}-shm`, { force: true });

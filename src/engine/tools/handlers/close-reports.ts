@@ -204,7 +204,7 @@ function spanTouched(symbol: SpanSymbol, touches: readonly Touch[]): boolean {
 /** Why the repo's graph cannot answer before any read: it was never indexed; null when it was. */
 function notIndexed(projectDir: string, repo: string | null): string | null {
   const label = repo === null ? "the code graph" : `the code graph of the repo ${repo}`;
-  const fix = `${label} is not indexed yet; \`${runningName()} index\` indexes it`;
+  const fix = `${label} is not indexed yet; the next lookup of the code graph builds it`;
   if (!existsSync(graphDbPath(projectDir, repo))) return fix;
   const db = openGraphDb(projectDir, repo);
   try {

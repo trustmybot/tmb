@@ -72,7 +72,7 @@ describe("a language whose tool is missing", () => {
     const view = await openView(project, store);
     view.db.close();
     const { warning, resolution } = view.freshness;
-    expect(warning).toContain("orchard: rust (30 files): its tool is missing, so its calls are resolved by name and callers may be missing. Fix: run `tmb tools install`, then `tmb index`.");
+    expect(warning).toContain("orchard: rust (30 files): its tool is missing, so its calls are resolved by name and callers may be missing. Fix: run `tmb tools install`; the next lookup of the code graph rebuilds it.");
     expect(warning).not.toContain("go (");
     expect(resolution.note).toContain("rust: ");
     expect(resolution.note).not.toContain("go: ");
@@ -116,12 +116,12 @@ describe("a language whose tool is missing", () => {
     const unnamed = "the checker cannot run (something new)";
     setNote(GO_NOTE, "rust: rust-analyzer failed (`rust-analyzer scip` exit 1), so name-based resolution", unnamed);
     const lines = projectGapLines(project, store);
-    expect(lines).toContain(`orchard: built without a language tool ("${unnamed}"), so calls are resolved by name and callers may be missing. Fix: run \`tmb doctor\`, act on what it says, then \`tmb index\`.`);
-    expect(lines).toContain("orchard: rust (30 files): its tool could not run, so its calls are resolved by name and callers may be missing. Fix: act on the reason `tmb doctor` shows, then run `tmb index`.");
+    expect(lines).toContain(`orchard: built without a language tool ("${unnamed}"), so calls are resolved by name and callers may be missing. Fix: run \`tmb doctor\`, act on what it says, then press Re-index on the Code Graph page (\`tmb dashboard\`).`);
+    expect(lines).toContain("orchard: rust (30 files): its tool could not run, so its calls are resolved by name and callers may be missing. Fix: act on the reason `tmb doctor` shows, then press Re-index on the Code Graph page (`tmb dashboard`).");
     commitFiles(project, Object.fromEntries(Array.from({ length: 5 }, (_, n) => [`cmd/c${n}.go`, "package main\n"])));
     await index();
     setNote(GO_NOTE);
-    expect(projectGapLines(project, store)[0]).toContain("go (6 files): its tool is missing, so its calls are resolved by name and callers may be missing. Fix: install go's own toolchain, then run `tmb index`.");
+    expect(projectGapLines(project, store)[0]).toContain("go (6 files): its tool is missing, so its calls are resolved by name and callers may be missing. Fix: install go's own toolchain; the next lookup of the code graph rebuilds it.");
   });
 });
 
@@ -179,10 +179,10 @@ describe("languages that share one tool", () => {
 
   test("with no runtime on the PATH, the fix is Node.js or Bun; once one is there, it is the rebuild", async () => {
     await addScripts(2, 1);
-    expect(projectGapLines(project, store)[0]).toContain("Fix: install Node.js or Bun, then run `tmb index`.");
+    expect(projectGapLines(project, store)[0]).toContain("Fix: install Node.js or Bun; the next lookup of the code graph rebuilds it.");
     expect(gaps().counted[0]!.installedSince).toBe(false);
     writeFileSync(path.join(bin, "node"), "#!/bin/sh\n", { mode: 0o755 });
-    expect(projectGapLines(project, store)[0]).toContain("its tool was missing when the graph was built, so its calls are resolved by name and callers may be missing. Fix: run `tmb index`.");
+    expect(projectGapLines(project, store)[0]).toContain("its tool was missing when the graph was built, so its calls are resolved by name and callers may be missing. Fix: nothing to run: the next lookup of the code graph rebuilds it.");
     expect(gaps().counted[0]!.installedSince).toBe(true);
   });
 });

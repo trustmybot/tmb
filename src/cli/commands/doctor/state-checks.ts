@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { activityProbeOf } from "../../../adapters/index.ts";
-import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, issueSyncOn, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, shellWord, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists } from "../../../engine/index.ts";
+import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, reindexStep, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, issueSyncOn, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, presetLabel, presetOf, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, shellWord, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists } from "../../../engine/index.ts";
 import type { LayerGaps } from "../../../engine/index.ts";
 import { LISTENER_ROW } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
@@ -202,12 +202,16 @@ export function reviewWorktreeChecks(env: DoctorEnv, projectDir: string, store: 
   return findings.length > 0 ? findings : [finding("review worktrees", { status: "ok", summary: "no ended feature branch left its review worktree on disk" })];
 }
 
-/** How a repo's graph is fixed: never by `index` when a newer reader wrote it, as index leaves it as it is. */
-function graphFix(program: string, projectDir: string, repo: string | null, gaps: LayerGaps, actionable: string | null): string {
+const LOOKUP_UPDATES = "the next lookup of the code graph brings it up to date";
+
+/** How a repo's graph is fixed: never by a lookup or a build when a newer reader wrote it, as both leave it as it is. */
+function graphFix(program: string, projectDir: string, repo: string | null, gaps: LayerGaps, actionable: string | null, unparsed: boolean): string {
   if (gaps.newer) return `this ${program} is older than the graph's writer: \`${program} update\`, or restart the session`;
-  // A note's cause lies outside the graph, such as packages not installed: a re-index alone keeps it.
-  const fixes = [...joinGaps(gaps.counted).map((gap) => gapState(projectDir, repo, gap, false).fix), ...(actionable === null ? [] : [`act on the note, then \`${program} index\``])];
-  return fixes.length === 0 ? `\`${program} index\`` : [...new Set(fixes)].join("; ");
+  // A note's cause lies outside the graph, such as packages not installed: a build alone keeps it.
+  const fixes = [...joinGaps(gaps.counted).map((gap) => gapState(projectDir, repo, gap, false).fix), ...(actionable === null ? [] : [`act on the note, then ${reindexStep()}`])];
+  // A lookup reuses a file's parse while its content is the same, so it alone never parses an unparsed file again.
+  if (unparsed) fixes.push(`fix the files not parsed and commit, and the next lookup parses them again, or choose Rebuild from scratch on the Code Graph page (\`${program} dashboard\`)`);
+  return fixes.length === 0 ? LOOKUP_UPDATES : [...new Set(fixes)].join("; ");
 }
 
 const sizeOf = (bytes: number): string => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.ceil(bytes / 1e3)} kB`);
@@ -228,7 +232,7 @@ function oldGraphFinding(env: DoctorEnv, projectDir: string, settings: Settings,
   const stays = `an old code graph, ${name}, stays:`;
   if (graph.problem !== null) return finding("code graph", { status: "warn", summary: `${stays} it ${graph.problem}` });
   if (graph.lacks === null) {
-    return finding("code graph", { status: "warn", summary: `${stays} what it declares is not copied into ${target} yet`, fix: { say: `the next lookup of the code graph copies it, or \`${env.program.name} index\`` } });
+    return finding("code graph", { status: "warn", summary: `${stays} what it declares is not copied into ${target} yet`, fix: { say: "the next lookup of the code graph copies it" } });
   }
   if (graph.lacks.length > 0) {
     const named = graph.lacks.filter(({ key }) => !key.startsWith("miss:"));
@@ -256,10 +260,10 @@ export function graphChecks(env: DoctorEnv, projectDir: string, settings: Settin
 }
 
 function currentGraphChecks(env: DoctorEnv, projectDir: string, settings: Settings): Finding[] {
-  // `tmb index` cannot build a graph of a folder that is no repo: init run again names its repos and builds theirs.
+  // No lookup can build a graph of a folder that is no repo: init run again names its repos and builds theirs.
   const unnamed = unnamedRepos(projectDir, settings.repos);
   if (unnamed.length > 0) return [finding("code graph", { status: "warn", summary: unnamedSummary("no code graph can be built here", unnamed), details: unnamed, fix: unnamedFix(env) })];
-  const index = { say: `\`${env.program.name} index\`` };
+  const index = { say: "the next lookup of the code graph builds it" };
   const repos: { name: string | null; dir: string; base: string | null }[] =
     settings.repos === null
       ? [{ name: null, dir: projectDir, base: settings.base_branch ?? detectBaseBranch(projectDir) }]
@@ -280,7 +284,7 @@ function currentGraphChecks(env: DoctorEnv, projectDir: string, settings: Settin
       // Doctor never migrates a graph, and a file of another schema may lack a column the layer query
       // names, so its version is checked before any layer is read.
       const { user_version: version } = db.query("PRAGMA user_version").get() as { user_version: number };
-      if (version < GRAPH_SCHEMA_VERSION) return finding("code graph", { status: "warn", summary: `${label}: built by an older indexer`, fix: index });
+      if (version < GRAPH_SCHEMA_VERSION) return finding("code graph", { status: "warn", summary: `${label}: built by an older indexer`, fix: { say: LOOKUP_UPDATES } });
       const layer = db.query("SELECT commit_sha, extractor, files, strategy, actionable_note FROM layers WHERE layer = ?").get(BASE_LAYER) as { commit_sha: string; extractor: number; files: number; strategy: string; actionable_note: string | null } | null;
       if (layer === null) return finding("code graph", { status: "warn", summary: `${label} is not indexed yet`, fix: index });
       const head = baseCommit(dir, base);
@@ -322,7 +326,7 @@ function currentGraphChecks(env: DoctorEnv, projectDir: string, settings: Settin
           status: "warn",
           summary: `${label}: ${problems.join("; ")}`,
           details: [...new Set(gaps.counted.map((gap) => gap.note).filter((note) => note !== "")), ...unparsed.slice(0, 20)],
-          fix: { say: graphFix(env.program.name, projectDir, name, gaps, actionable) },
+          fix: { say: graphFix(env.program.name, projectDir, name, gaps, actionable, unparsed.length > 0) },
         }),
         ...information,
       ];
