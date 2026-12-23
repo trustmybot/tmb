@@ -108,14 +108,14 @@ describe("refreshing a project's host files after an update", () => {
     expect(tie(dir)).toEqual({ program: "tmb", version: B, command: commandOf("tmb") });
   });
 
-  test("an edited file the host kept counts as no change, is written to the conflict log and fails nothing (trustmybot/tmb#461)", async () => {
+  test("an edited file the host kept counts as no change, is named with how to take tmb's, is written to the conflict log and fails nothing (trustmybot/tmb#461)", async () => {
     const dir = newProject();
     await wire(dir, A);
     next.lines = [".claude/agents/reviewer.md differs from what tmb wrote, so it was kept as yours; delete it and run tmb init."];
     next.conflicts = [{ file: ".claude/agents/reviewer.md", shipped: true }];
     const log = path.join(dir, ".tmb", "init-conflicts.log");
 
-    expect(refresh(dir)).toContain(`tmb refreshed this project's host files from tmb ${A} to ${B}: nothing in them needed to change.`);
+    expect(refresh(dir)).toContain(`tmb refreshed this project's host files from tmb ${A} to ${B}: nothing else in them needed to change.`);
     expect(refreshes(dir)[0]!.changed).toEqual([]);
     expect(readFileSync(log, "utf8")).toStartWith(".claude/agents/reviewer.md: this version still ships it; ");
 
@@ -123,6 +123,38 @@ describe("refreshing a project's host files after an update", () => {
     next = { lines: ["Wrote the host's file."], conflicts: [], fails: null };
     refresh(dir, "1.2.0");
     expect(existsSync(log)).toBe(false);
+  });
+
+  test("a file without tmb's mark is named with the step that takes tmb's, and is no change", async () => {
+    const dir = newProject();
+    await wire(dir, A);
+    const file = ".claude/skills/tmb-planning/SKILL.md";
+    next.lines = ["Wrote the host's file.", `${file} is not tmb's, so it was kept as it is and the tmb-planning skill was not written.`];
+
+    const line = refresh(dir)!;
+    expect(line).toContain(`to ${B}: 1 change, kept in the record.`);
+    expect(line).toEndWith(
+      `Not updated, as it is edited or not tmb's: ${file}. To take tmb's version, move or delete the file (for a skill, its whole folder), then run \`tmb init --host a\`.`,
+    );
+    expect(refreshes(dir)[0]!.changed).toEqual(["Wrote the host's file."]);
+  });
+
+  test("of more than three kept files, the line names three and points to doctor for the rest", async () => {
+    const dir = newProject();
+    await wire(dir, A);
+    const kept = (names: string[]) => names.map((name) => `${name}.md is not tmb's, so it was kept as it is and the ${name} role was not written.`);
+    next.lines = kept(["a", "b", "c"]);
+    expect(refresh(dir)).toContain("as they are edited or not tmb's: a.md, b.md and c.md. To take");
+    next.lines = kept(["a", "b", "c", "d", "e"]);
+    expect(refresh(dir, "1.2.0")).toContain("as they are edited or not tmb's: a.md, b.md, c.md and 2 more: `tmb doctor`. To take");
+  });
+
+  test("an edited file this version no longer ships is no change, and has no version of tmb's to take", async () => {
+    const dir = newProject();
+    await wire(dir, A);
+    next.lines = ["old.md differs from what tmb wrote, so it was kept as yours; this version no longer has that role, so delete the file once you no longer want it."];
+    expect(refresh(dir)).not.toContain("Not updated");
+    expect(refreshes(dir)[0]!.changed).toEqual([]);
   });
 
   test("a second session start with B changes nothing and records nothing", async () => {

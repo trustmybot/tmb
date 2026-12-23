@@ -245,12 +245,12 @@ For more information, try 'tmb --help'.
 | In this project | Fix |
 |---|---|
 | The record: readable, its shape's version, and which program wrote it | Repairs a damaged record on your yes, keeping the damaged file beside it; for a newer shape, the program to use |
-| The host files and git's pre-push hook match what this tmb wires | `tmb init` |
+| The host files and git's pre-push hook match what this tmb wires | `tmb init`, with `--host <host>` for a host's files. Init leaves alone a file that is not tmb's or that you edited: to use tmb's version, move or delete the file first, or for a skill its whole folder; to keep yours, do nothing |
 | Each host runs the program the project is tied to; Codex may not, as projects share its entry | `init` with the program you want, which sets Codex's for every project on that entry |
 | A project folder that is not a git repo and holds repos the record does not name: the push gate is off there, the repos are not set and no code graph can be built | `tmb init`, run again in the project folder |
 | The program the project is tied to, and any running session that keeps it on an older build | Shown only |
 | Empty settings | Ask the planner, or edit `.tmb/config.toml` |
-| Runs past their role's usual time, each with a judgment and its figures ([TRAJECTORY.md](../architecture/TRAJECTORY.md#10-stuck-work-is-listed-never-ended)), check runs with a start and no end, sessions with no end that their host does not show active, and open code tasks no agent run is on | Shown only: the planner decides |
+| Runs past their role's usual time, each with a judgment and its figures ([TRAJECTORY.md](../architecture/TRAJECTORY.md#10-stuck-work-is-listed-never-ended)), check runs with a start and no end, except a done or abandoned task's and one followed by a later check run of the task that ended ([the rule](../architecture/TRAJECTORY.md#10-stuck-work-is-listed-never-ended)), sessions with no end that their host does not show active, and open code tasks no agent run is on | Shown only: the planner decides |
 | Worktrees and branches of done and abandoned tasks still on disk | Removes each on your yes, by the same rules as closing a task: a worktree with work nobody committed stays |
 | The code graph behind its base branch, built by an older indexer, or with files not parsed | The next lookup brings it up to date; a file not parsed is parsed again when its content changes, or by Rebuild from scratch on the dashboard's Code Graph page. When a newer tmb wrote the graph, update or restart instead |
 | A [graph file an earlier tmb kept](../architecture/ENGINE.md#where-a-repos-code-graph-lives) under `.tmb/`, with its size: which of its areas, concepts, databases and misses the repo's graph lacks or holds with another text, or why it cannot be read | tmb never deletes it. When nothing is lacking or different, which is information and no warning, the line gives the command that deletes it and its side files |

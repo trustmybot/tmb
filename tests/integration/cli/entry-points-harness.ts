@@ -72,6 +72,7 @@ export const TOOLS = [
   // code-graph's read tools listed with no graph, served through to its GraphSession.
   "code_graph_impact",
   "code_graph_path",
+  "code_graph_edges",
   "code_graph_tests_for",
   "code_graph_dead",
   "code_graph_diff",

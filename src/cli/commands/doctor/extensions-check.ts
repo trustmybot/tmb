@@ -2,11 +2,13 @@
 // project skills whose skill file is gone, and skill folders or agent files the record does not
 // hold, which no work is routed to. It reads only and is a warning at most.
 import path from "node:path";
-import { extensionDrift, hostsSetUp, type ExtensionDiskHost, noDrift, PROJECT_SKILL_SOURCE, type Settings, shellWord, type Store } from "../../../engine/index.ts";
+import { extensionDrift, hostsSetUp, type ExtensionDiskHost, noDrift, PROJECT_SKILL_SOURCE, type Settings, shellWord, SKILLS, type Store } from "../../../engine/index.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { finding, plural } from "./use.ts";
 
 const CHECK = "extensions";
+
+const SHIPPED_SKILLS: ReadonlySet<string> = new Set(SKILLS.map((skill) => skill.name));
 
 /** The skill and agent folders of each host set up in the project whose adapter knows both. */
 function diskHostsOf(env: DoctorEnv, settings: Settings): ExtensionDiskHost[] {
@@ -42,7 +44,11 @@ function brokenSkillAdvice(tmb: string, store: Store, name: string): string {
 export function extensionsCheck(env: DoctorEnv, projectDir: string, store: Store, settings: Settings): Finding {
   const hosts = diskHostsOf(env, settings);
   // With no host that knows its folders, only the rows the record holds alone are checked.
-  const drifts = (hosts.length === 0 ? [null] : hosts).map((host) => extensionDrift(store, projectDir, host));
+  const drifts = (hosts.length === 0 ? [null] : hosts).map((host) => {
+    const drift = extensionDrift(store, projectDir, host);
+    // A folder named as a skill of tmb's own is a host file: that check names it and what settles it.
+    return { ...drift, untrackedSkills: drift.untrackedSkills.filter(({ name }) => !SHIPPED_SKILLS.has(name)) };
+  });
   if (drifts.every(noDrift)) return finding(CHECK, { status: "ok", summary: "the record's extensions and the files on disk agree" });
   const tmb = env.program.name;
   const shown = (file: string) => path.relative(projectDir, file);

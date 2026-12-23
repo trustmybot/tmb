@@ -180,15 +180,107 @@ describe("test:changed", () => {
     expect(run.ran).toEqual(["dashboard", "lint"]);
   });
 
-  test.each(["package.json", "bun.lock", "bunfig.toml", "tsconfig.json", "src/dashboard/web/tsconfig.json", "tests/lib/helper.ts"])(
+  test.each(["package.json", "bun.lock", "bunfig.toml", "tsconfig.json", "src/dashboard/web/tsconfig.json"])(
     "%s changed runs all unit tests and says why",
     (file) => {
-      const run = changed(() => write(file, file.endsWith(".toml") ? "[test]\n" : file.endsWith(".ts") ? "export const helper = 2;\n" : "{}\n\n"));
+      const run = changed(() => write(file, file.endsWith(".toml") ? "[test]\n" : "{}\n\n"));
       expect(run.code).toBe(0);
       expect(run.ran).toEqual(EVERY_UNIT);
       expect(run.output).toContain(`running all of tests/unit: ${file} changed`);
     },
   );
+
+  describe("a helper under tests/lib", () => {
+    // Helpers, a preload, and tests of several modules that use them in each way, or only seem to.
+    function helpers(): void {
+      write("bunfig.toml", `[test]\npreload = ["./tests/lib/preload.ts"]\n`);
+      write("tests/lib/preload.ts", `import { state } from "./state.ts";\nstate;\n`);
+      write("tests/lib/state.ts", "export const state = 1;\n");
+      write("tests/lib/base.ts", "export const base = 1;\n");
+      write("tests/lib/wraps.ts", `export { base } from "./base.ts";\n`);
+      write("tests/lib/spawned.ts", "export {};\n");
+      write("tests/lib/starts.ts", `export const starts = import.meta.dir + "/spawned.ts";\nexport const at = \`\${import.meta.dir}/spawned.ts\`;\n`);
+      write("tests/lib/table.json", "{}\n");
+      write("tests/unit/b/fixture.ts", `export { base } from "../../lib/wraps.ts";\n`);
+      stub("tests/unit/a/imports.test.ts", "imports", `import { base } from "../../lib/base.ts";`, "base;");
+      stub("tests/unit/b/through.test.ts", "through", `import { base } from "./fixture.ts";`, "base;");
+      stub("tests/unit/b/names.test.ts", "names", "", `Bun.file("tests/lib/base.ts");`);
+      stub("tests/unit/dashboard/joins.test.ts", "joins", `import path from "node:path";`, `path.join("tests", "lib", "spawned.ts");`);
+      stub("tests/unit/a/starter.test.ts", "starter", `import { starts } from "../../lib/starts.ts";`, "starts;");
+      stub("tests/unit/a/mentions.test.ts", "mentions", `// Not "tests/lib/base.ts", nor \`spawned.ts\`.`, `Bun.file("src/a/base.ts"); ({ spawned: { ts: 1 } }).spawned.ts;`);
+      stub("tests/unit/a/types.test.ts", "types", `import type { base } from "../../lib/base.ts";`);
+      git(repo, "add", "-A");
+      git(repo, "commit", "-qm", "helpers");
+    }
+    const since = (change: () => void) =>
+      changed(() => {
+        helpers();
+        change();
+      }, "HEAD");
+    const touch = (name: string) => write(`tests/lib/${name}.ts`, `${name === "base" ? "export const base = 2;" : "export {};"}\n// changed\n`);
+    const ALL = [...EVERY_UNIT, "imports", "joins", "mentions", "names", "starter", "through", "types"].sort();
+
+    test("runs the tests of any module that import it, directly or through another file under tests/, or name it", () => {
+      const run = since(() => touch("base"));
+      expect(run.code).toBe(0);
+      expect(run.ran).toEqual(["imports", "lint", "names", "through"]);
+      expect(run.output).toContain("tests/lib/base.ts changed, which 3 test files under tests/unit use");
+    });
+
+    test("is found where only its path is named, by a test or by a helper the test uses", () => {
+      const run = since(() => touch("spawned"));
+      expect(run.code).toBe(0);
+      expect(run.ran).toEqual(["joins", "lint", "starter"]);
+    });
+
+    test("runs each test once when a module and a test file change with it", () => {
+      const run = since(() => {
+        touch("base");
+        touch("spawned");
+        write("src/a/a.ts", "export const a = 2;\n");
+        write("src/b/b.ts", "export const b = 2;\n");
+        stub("tests/unit/a/imports.test.ts", "imports", `import { base } from "../../lib/base.ts";`, "base; void 0;");
+      });
+      expect(run.code).toBe(0);
+      // names, mentions, starter and types import no file of their module, so a change to it runs them too.
+      expect(run.ran).toEqual(["a", "b", "imports", "joins", "lint", "mentions", "names", "starter", "through", "types"]);
+      expect(run.output).toContain("tests/lib/base.ts, tests/lib/spawned.ts changed, which 5 test files");
+    });
+
+    test("that no unit test uses selects none, and a line says so", () => {
+      const run = since(() => write("tests/lib/helper.ts", "export const helper = 2;\n"));
+      expect(run.code).toBe(0);
+      expect(run.ran).toEqual(["lint"]);
+      expect(run.output).toContain("no unit test uses tests/lib/helper.ts, which selects none");
+    });
+
+    test.each(["preload", "state"])("%s.ts, which the preload loads, runs all unit tests and says why", (name) => {
+      const run = since(() => write(`tests/lib/${name}.ts`, `${name === "state" ? "export const state = 2;" : `import "./state.ts";`}\n`));
+      expect(run.code).toBe(0);
+      expect(run.ran).toEqual(ALL);
+      expect(run.output).toContain(`running all of tests/unit: tests/lib/${name}.ts changed, which bunfig.toml's preload loads`);
+    });
+
+    test("that was deleted runs all unit tests and says why", () => {
+      const run = since(() => rmSync(path.join(repo, "tests/lib/helper.ts")));
+      expect(run.code).toBe(0);
+      expect(run.ran).toEqual(ALL);
+      expect(run.output).toContain("running all of tests/unit: tests/lib/helper.ts was deleted or moved");
+    });
+
+    test("that was moved runs all unit tests and says why", () => {
+      const run = since(() => renameSync(path.join(repo, "tests/lib/helper.ts"), path.join(repo, "tests/lib/moved.ts")));
+      expect(run.ran).toEqual(ALL);
+      expect(run.output).toContain("tests/lib/helper.ts was deleted or moved");
+    });
+
+    test("that is not a .ts or .tsx file runs all unit tests and says why", () => {
+      const run = since(() => write("tests/lib/table.json", `{ "a": 1 }\n`));
+      expect(run.code).toBe(0);
+      expect(run.ran).toEqual(ALL);
+      expect(run.output).toContain("tests/lib/table.json changed, which is not a .ts or .tsx file");
+    });
+  });
 
   test("a moved source file runs all its module's tests and says why", () => {
     const run = changed(() => renameSync(path.join(repo, "src/a/other.ts"), path.join(repo, "src/a/moved.ts")));

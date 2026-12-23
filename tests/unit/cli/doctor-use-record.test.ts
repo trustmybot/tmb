@@ -70,6 +70,15 @@ describe("work that went around tmb", () => {
     expect(finding.summary).toEndWith("(git alone: GitHub could not be asked: no network)");
   });
 
+  test("a local branch named origin/<base> does not stand in for the remote-tracking branch", () => {
+    git(project, ["branch", "origin/main"]);
+    commit(project, "by hand", LATER);
+    git(project, ["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    const finding = workAround();
+    expect(finding.status).toBe("warn");
+    expect(finding.details).toEqual([`${path.basename(project)}: 1 of 1 commit on main`]);
+  });
+
   test("the planner's session start carries one line, and does not ask GitHub", () => {
     commit(project, "by hand", LATER);
     testHost().setup(project, COMMAND);

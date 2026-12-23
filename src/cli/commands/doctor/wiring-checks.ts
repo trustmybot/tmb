@@ -2,7 +2,7 @@
 // is tied to, which its wiring names (trustmybot/tmb#160). Each reads only; a fix runs only after the Human's yes.
 import path from "node:path";
 import { lateFront, OLDER_FRONT_STAYS, sessionEntries, wiredProgram } from "../../updates/index.ts";
-import type { HostAdapter } from "../../../adapters/index.ts";
+import { type HostAdapter, isKeptGap } from "../../../adapters/index.ts";
 import { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, hostsSetUp, programOfCommand, pushGateGaps, type ProgramTie, type Settings, sharedFoldersOf, type Store, tiedProgram, unnamedRepos, unnamedReposFix } from "../../../engine/index.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
@@ -48,6 +48,14 @@ export function unnamedFix(env: DoctorEnv): Finding["fix"] {
   return { say: unnamedReposFix(env.program.name) };
 }
 
+/** What settles a host's gaps: init mends them, but it leaves alone each file that is not tmb's or was edited, which only the Human can settle. */
+function hostFilesFix(init: string, gaps: readonly string[]): string {
+  const kept = gaps.filter(isKeptGap).length;
+  if (kept === 0) return `\`${init}\``;
+  if (kept === gaps.length) return `to use tmb's version, move or delete the file, or for a skill its whole folder, then run \`${init}\`; to keep yours, nothing to do`;
+  return `\`${init}\`, which changes no file a line says tmb leaves alone; to use tmb's version of such a file, move or delete it, or for a skill its whole folder, before you run that; to keep yours, nothing more to do`;
+}
+
 export function hostFilesChecks(env: DoctorEnv, projectDir: string, state: { store: Store; settings: Settings }): Finding[] {
   const { settings } = state;
   const command = wiredCommand(env, projectDir, settings);
@@ -69,7 +77,7 @@ export function hostFilesChecks(env: DoctorEnv, projectDir: string, state: { sto
     findings.push(
       gaps.length === 0
         ? finding("host files", { status: "ok", summary: `${adapter.name}'s files match what this tmb wires` })
-        : finding("host files", { status: "warn", summary: `${adapter.name}'s files differ from what this tmb wires`, details: gaps, fix: { say: `\`${init} --host ${id}\`` } }),
+        : finding("host files", { status: "warn", summary: `${adapter.name}'s files differ from what this tmb wires`, details: gaps, fix: { say: hostFilesFix(`${init} --host ${id}`, gaps) } }),
     );
   }
   findings.push(...otherProgramFindings(env, projectDir, settings));

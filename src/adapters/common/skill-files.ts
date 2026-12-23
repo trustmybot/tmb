@@ -7,7 +7,7 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Skill } from "../../engine/index.ts";
-import { MarkedFiles, type MarkedFilesResult } from "./marked-files.ts";
+import { KEPT_GAP_END, MarkedFiles, type MarkedFilesResult } from "./marked-files.ts";
 import type { TmbMark } from "./tmb-mark.ts";
 
 /** Where a host reads skills and how it knows tmb's: the skills folder from the project, the skill file's name, and tmb's mark. */
@@ -196,7 +196,7 @@ export class SkillFiles extends MarkedFiles<Skill> {
       for (const reference of skill.references ?? []) {
         const file = path.join(folder, reference.path);
         const relative = path.relative(projectDir, file);
-        if (!owned.has(reference.path)) gaps.push(`${relative} is not tmb's, so the ${skill.name} skill's reference file is not written; tmb leaves it alone`);
+        if (!owned.has(reference.path)) gaps.push(`${relative} is not tmb's, so the ${skill.name} skill's reference file is not written${KEPT_GAP_END}`);
         else if (!existsSync(file)) gaps.push(`${relative} is missing: the ${skill.name} skill's reference file is not written`);
         else if (readFileSync(file, "utf8") !== reference.text) gaps.push(`${relative} is not this version's reference file of the ${skill.name} skill`);
       }

@@ -65,7 +65,7 @@ describe("feature_abandon", () => {
   test("the planner drops an open feature branch with its reason; the branch is kept and named with how to delete it", () => {
     const dropped = featureDrop(store, PLANNER, { feature: FEATURE, reason: "  nobody will merge it  " }, context());
     expect(dropped.feature).toMatchObject({ name: FEATURE, state: "abandoned", abandonReason: "nobody will merge it" });
-    expect(dropped.keptBranch).toBe(`the branch ${FEATURE} was kept. Delete it once nothing there is needed: git branch -D ${FEATURE}`);
+    expect(dropped.keptBranch).toBe(`the branch ${FEATURE} was kept. Delete it once nothing there is needed: git -C ${project} branch -D ${FEATURE}`);
     expect(git(project, "branch", "--list", FEATURE)).toContain(FEATURE);
     const last = store.history(featureId).at(-1)!;
     expect(last.data).toEqual({ state: "abandoned", abandon_reason: "nobody will merge it" });
@@ -102,6 +102,15 @@ describe("feature_abandon", () => {
     const merged = featureStart(store, HUMAN, { name: "feat/merged" }, context()).id;
     store.updateFeature(HUMAN, merged, { state: "merged" });
     expect(refusal(() => featureDrop(store, PLANNER, { feature: "feat/merged", reason: "x" }, context())).message).toContain("is merged");
+  });
+
+  test("a kept branch checked out in a folder says to switch that folder first, and the command then deletes it", () => {
+    git(project, "switch", "-q", FEATURE);
+    const { keptBranch } = featureDrop(store, PLANNER, { feature: FEATURE, reason: "wrong" }, context());
+    const command = `git -C ${project} branch -D ${FEATURE}`;
+    expect(keptBranch).toEndWith(`needed: switch the folder ${project} to another branch first, then run: ${command}`);
+    git(project, "switch", "-q", "main");
+    expect(Bun.spawnSync(["sh", "-c", command]).exitCode).toBe(0);
   });
 
   test("a branch with an open task is refused; a dropped branch takes no task", async () => {

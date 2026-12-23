@@ -2,7 +2,7 @@
 // and is a warning at most.
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
-import { hostsSetUp, repoDirOf, reviewWorktreePath, runGit, type Settings, type Store } from "../../../engine/index.ts";
+import { hostsSetUp, repoDirOf, reviewWorktreePath, runGit, type Settings, shellWord, type Store } from "../../../engine/index.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { finding, plural, reposOf } from "./use.ts";
 
@@ -28,7 +28,7 @@ function worktreesOf(repoDir: string): string[] {
 
 /** The command that removes the worktree `dir` of the repo at `repoDir`. */
 function removeCommand(repoDir: string, dir: string): string {
-  return `git -C ${repoDir} worktree remove ${dir}`;
+  return `git -C ${shellWord(repoDir)} worktree remove ${shellWord(dir)}`;
 }
 
 /** How many unwired worktrees doctor lists by path; the rest are counted. */

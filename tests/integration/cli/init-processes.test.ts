@@ -4,8 +4,9 @@
 // of .tmb/config.toml. Init's ideal case is flow 1.1's test and the first session's is flow 2.1's
 // (tests/workflow).
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { readdirSync, readFileSync, statSync, writeFileSync, mkdtempSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync, mkdtempSync } from "node:fs";
 import path from "node:path";
+import { graphDbPath } from "../../../src/engine/index.ts";
 import { excludeLines } from "../../lib/git.ts";
 import { tmbProcesses } from "../../lib/tmb-processes.ts";
 import { installPinnedTools } from "../../lib/pinned-tools.ts";
@@ -78,7 +79,7 @@ describe("tmb init", () => {
 });
 
 describe("tmb remove", () => {
-  test("undoes what init added, keeping the record and its exclude line", () => {
+  test("undoes what init added, keeping the record, its exclude line and the code graph", () => {
     const project = newProject();
     const before = snapshot(project);
     tmb(["init"], project);
@@ -87,6 +88,9 @@ describe("tmb remove", () => {
     const after = snapshot(project);
     // The record is the Human's data; init and remove never edit .gitignore.
     for (const kept of Object.keys(after).filter((file) => file.startsWith(".tmb"))) delete after[kept];
+    // The code-graph command shares the graph file, so remove keeps it and its folder.
+    expect(existsSync(graphDbPath(project))).toBe(true);
+    for (const kept of Object.keys(after).filter((file) => file.startsWith(".code-graph/"))) delete after[kept];
     expect(excludeLines(project)).toEqual(["/.tmb/"]);
     delete after[".git/info/exclude"];
     delete before[".git/info/exclude"];
