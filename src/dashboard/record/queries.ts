@@ -997,14 +997,14 @@ const PINNED_ROW: Record<PagePinKind, { sql: string; row: (r: Row) => Row }> = {
   check: { sql: `${CHECK_RUN_SQL} WHERE c.id = ?`, row: checkRow },
 };
 
-/** A milestone as the Milestones pages show it: its repo by name, null for the project folder, whether it is mirrored from a remote, and its open and closed issues counted. */
-export type MilestoneRow = { id: string; title: string; description: string; state: string; updated_at: string; repo: string | null; mirrored: boolean; open_issues: number; closed_issues: number };
+/** A milestone as the Milestones pages show it: its due date as YYYY-MM-DD, null for none, its repo by name, null for the project folder, whether it is mirrored from a remote, and its open and closed issues counted. */
+export type MilestoneRow = { id: string; title: string; description: string; due_on: string | null; state: string; updated_at: string; repo: string | null; mirrored: boolean; open_issues: number; closed_issues: number };
 
 /** GET /api/milestones/:id: the milestone, and its issues as the Issues list reads them, open ones first, then newest first. */
 export type MilestoneDetail = { milestone: MilestoneRow; issues: Row[] };
 
 const MILESTONE_SQL = `
-SELECT m.id, m.title, m.description, m.state, m.updated_at, m.remote_id IS NOT NULL AS mirrored, nullif(p.path, '${PROJECT_FOLDER}') AS repo,
+SELECT m.id, m.title, m.description, m.due_on, m.state, m.updated_at, m.remote_id IS NOT NULL AS mirrored, nullif(p.path, '${PROJECT_FOLDER}') AS repo,
   COALESCE(n.open_issues, 0) AS open_issues, COALESCE(n.closed_issues, 0) AS closed_issues
 FROM milestones m JOIN repos p ON p.id = m.repo_id
 LEFT JOIN (

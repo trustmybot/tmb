@@ -44,8 +44,8 @@ const NEW_ISSUE_FIELDS = ["title", "body", "form", "fields", "repo", "milestone"
 const EDITED_ISSUE_FIELDS = ["title", "body", "milestone", "labels", "assignees", "type", "priority", "link", "unlink"];
 
 /** What the Milestones pages send for a new milestone, and for a change to one. */
-const NEW_MILESTONE_FIELDS = ["title", "description", "repo"];
-const EDITED_MILESTONE_FIELDS = ["title", "description"];
+const NEW_MILESTONE_FIELDS = ["title", "description", "due_on", "repo"];
+const EDITED_MILESTONE_FIELDS = ["title", "description", "due_on"];
 
 type Handler = (req: RouteRequest) => Response | Promise<Response>;
 

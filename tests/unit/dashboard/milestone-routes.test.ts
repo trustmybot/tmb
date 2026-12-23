@@ -77,6 +77,20 @@ test("the Human makes, edits, closes and reopens a milestone, each from the upda
   expect(store.history(id).map((event) => event.actor.kind)).toEqual(["human", "human", "human", "human"]);
 });
 
+test("a due date is given by the reads, and set, changed and cleared by the routes", async () => {
+  expect((await post("/api/milestones/new", "", { title: "v1", due_on: "2027-01-18" })).status).toBe(200);
+  const [made] = await list();
+  expect(made!.due_on).toBe("2027-01-18");
+  const { id } = made!;
+  const edit = async (due_on: string) => post("/api/milestones/:id/edit", id, { due_on, updated_at: (await detail(id)).updated_at });
+  expect((await edit("2027-02-01")).status).toBe(200);
+  expect((await detail(id)).due_on).toBe("2027-02-01");
+  expect(await edit("2027-02-30")).toMatchObject({ status: 400, body: { message: expect.stringContaining("YYYY-MM-DD") } });
+  expect((await detail(id)).due_on).toBe("2027-02-01");
+  expect((await edit("")).status).toBe(200);
+  expect((await detail(id)).due_on).toBeNull();
+});
+
 test("a change without the page's token, without updated_at or with an old one writes nothing", async () => {
   await post("/api/milestones/new", "", { title: "v1" });
   const { id, updated_at } = (await list())[0]!;

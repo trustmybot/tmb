@@ -1,7 +1,7 @@
-// Local milestones: make one, change its title and description, close it and reopen it, beside the
+// Local milestones: make one, change its title, description and due date, close it and reopen it, beside the
 // issue operations the dashboard calls. A milestone mirrored from a remote changes there and comes
 // in with the sync. They are no agent tool, so they are not in the operation table.
-import { type Actor, type Milestone, type MilestoneChanges, MILESTONE_STATES, type MilestoneState, type Store, ValueError } from "../../record/index.ts";
+import { type Actor, type Milestone, type MilestoneChanges, isDay, MILESTONE_STATES, type MilestoneState, type Store, ValueError } from "../../record/index.ts";
 import { resolveRepo } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, RECORD_ID, validateInput } from "../input.ts";
@@ -18,6 +18,7 @@ const createSchema: InputSchema = {
   properties: {
     title: TITLE,
     description: { type: "string", description: "What it is for." },
+    due_on: { type: "string", description: "The day it is due, as YYYY-MM-DD; \"\" is none." },
     repo: { type: "string", description: "The repo's name in the workspace; needed when it has several.", pattern: NOT_BLANK },
   },
   required: ["title"],
@@ -26,7 +27,12 @@ const createSchema: InputSchema = {
 
 const editSchema: InputSchema = {
   type: "object",
-  properties: { id: ID, title: TITLE, description: { type: "string", description: "What it is for; \"\" clears it." } },
+  properties: {
+    id: ID,
+    title: TITLE,
+    description: { type: "string", description: "What it is for; \"\" clears it." },
+    due_on: { type: "string", description: "The day it is due, as YYYY-MM-DD; \"\" clears it." },
+  },
   required: ["id"],
   additionalProperties: false,
 };
@@ -37,6 +43,14 @@ const stateSchema: InputSchema = {
   required: ["id", "state"],
   additionalProperties: false,
 };
+
+/** The due date to write: undefined when none was sent, null for "". A past day is taken, as on GitHub. */
+function dueOnOf(sent: string | undefined): string | null | undefined {
+  if (sent === undefined) return undefined;
+  if (sent === "") return null;
+  if (!isDay(sent)) throw new HandlerError("invalid_input", `due_on must be a calendar day as YYYY-MM-DD, such as 2027-01-18, or "" for none, got ${JSON.stringify(sent)}`);
+  return sent;
+}
 
 function asRefusal<T>(write: () => T): T {
   try {
@@ -64,21 +78,22 @@ function changeLocal(store: Store, actor: Actor, id: string, changes: MilestoneC
 
 /** Makes an open local milestone in the repo named, or the project's only one. */
 export function createMilestone(store: Store, actor: Actor, input: unknown, context: OperationContext): Milestone {
-  const { title, description, repo } = validateInput<{ title: string; description?: string; repo?: string }>("a new milestone", createSchema, input);
+  const { title, description, due_on, repo } = validateInput<{ title: string; description?: string; due_on?: string; repo?: string }>("a new milestone", createSchema, input);
+  const dueOn = dueOnOf(due_on);
   const { name } = resolveRepo(store, context.projectDir, repo);
   return asRefusal(() =>
     store.transaction(() => {
-      const id = store.milestones.createMilestone(actor, { title, description, repoId: store.registerRepo(actor, name) });
+      const id = store.milestones.createMilestone(actor, { title, description, dueOn, repoId: store.registerRepo(actor, name) });
       return store.milestones.getMilestone(id)!;
     }),
   );
 }
 
-/** Changes a local milestone's title, description or both; what it holds already writes no event. */
+/** Changes a local milestone's title, description, due date or several of them; what it holds already writes no event. */
 export function editMilestone(store: Store, actor: Actor, input: unknown): MilestoneChange {
-  const { id, ...changes } = validateInput<{ id: string; title?: string; description?: string }>("a milestone's edit", editSchema, input);
-  if (changes.title === undefined && changes.description === undefined) throw new HandlerError("invalid_input", "a milestone's edit needs at least one of title, description");
-  return changeLocal(store, actor, id, changes);
+  const { id, title, description, due_on } = validateInput<{ id: string; title?: string; description?: string; due_on?: string }>("a milestone's edit", editSchema, input);
+  if (title === undefined && description === undefined && due_on === undefined) throw new HandlerError("invalid_input", "a milestone's edit needs at least one of title, description, due_on");
+  return changeLocal(store, actor, id, { title, description, dueOn: dueOnOf(due_on) });
 }
 
 /** Closes or reopens a local milestone, leaving its issues as they are; the state it has writes no event. */

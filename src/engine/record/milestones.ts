@@ -7,11 +7,12 @@ import { ValueError } from "./values.ts";
 
 export type MilestoneState = "open" | "closed";
 
-/** A milestone: `description` is "" when it has none, `repo` its workspace name, null for the project folder. */
+/** A milestone: `description` is "" when it has none, `dueOn` a day as YYYY-MM-DD or null for none, `repo` its workspace name, null for the project folder. */
 export type Milestone = {
   id: string;
   title: string;
   description: string;
+  dueOn: string | null;
   state: MilestoneState;
   repoId: string;
   repo: string | null;
@@ -20,21 +21,24 @@ export type Milestone = {
   updatedAt: string;
 };
 
-export type NewMilestone = { title: string; description?: string; repoId: string };
+export type NewMilestone = { title: string; description?: string; dueOn?: string | null; repoId: string };
 
 /** What an update sets; a field left out stays as it is. */
-export type MilestoneChanges = { title?: string; description?: string; state?: MilestoneState };
+export type MilestoneChanges = { title?: string; description?: string; dueOn?: string | null; state?: MilestoneState };
 
-type MilestoneRow = { id: string; title: string; description: string; state: MilestoneState; repo_id: string; repo: string | null; created_by: string; created_at: string; updated_at: string };
+/** The column each change sets. */
+const CHANGED_COLUMNS = { title: "title", description: "description", dueOn: "due_on", state: "state" } as const satisfies Record<keyof MilestoneChanges, string>;
+
+type MilestoneRow = { id: string; title: string; description: string; due_on: string | null; state: MilestoneState; repo_id: string; repo: string | null; created_by: string; created_at: string; updated_at: string };
 
 export class MilestoneRepository {
   constructor(private readonly log: EventLog) {}
 
   /** Makes an open milestone with no remote; a title its repo's milestones already have is refused. */
-  createMilestone(actor: Actor, { title, description = "", repoId }: NewMilestone): string {
+  createMilestone(actor: Actor, { title, description = "", dueOn = null, repoId }: NewMilestone): string {
     return this.log.transaction(() => {
       this.assertTitleFree(repoId, title);
-      return this.log.create(actor, "milestone", { title, description, state: "open", repo_id: repoId });
+      return this.log.create(actor, "milestone", { title, description, due_on: dueOn, state: "open", repo_id: repoId });
     });
   }
 
@@ -43,10 +47,10 @@ export class MilestoneRepository {
     return this.log.transaction(() => {
       const held = this.getMilestone(id);
       if (held === null) throw new ValueError(`no milestone ${id} in the record`);
-      const changed = (["title", "description", "state"] as const).filter((field) => changes[field] !== undefined && changes[field] !== held[field]);
+      const changed = (["title", "description", "dueOn", "state"] as const).filter((field) => changes[field] !== undefined && changes[field] !== held[field]);
       if (changed.length === 0) return changed;
       if (changed.includes("title")) this.assertTitleFree(held.repoId, changes.title!);
-      this.log.update(actor, "milestone", id, Object.fromEntries(changed.map((field) => [field, changes[field]])));
+      this.log.update(actor, "milestone", id, Object.fromEntries(changed.map((field) => [CHANGED_COLUMNS[field], changes[field]])));
       return changed;
     });
   }
@@ -56,7 +60,7 @@ export class MilestoneRepository {
     const row = this.log.db.query(`${selectWithRepoName("milestones")} WHERE milestones.id = ? AND milestones.remote_gone_at IS NULL`).get(id) as MilestoneRow | null;
     if (row === null) return null;
     const { title, description, state, repo } = row;
-    return { id: row.id, title, description, state, repoId: row.repo_id, repo, createdBy: actorOf(row.created_by), createdAt: row.created_at, updatedAt: row.updated_at };
+    return { id: row.id, title, description, dueOn: row.due_on, state, repoId: row.repo_id, repo, createdBy: actorOf(row.created_by), createdAt: row.created_at, updatedAt: row.updated_at };
   }
 
   /** Refuses a blank title, and one a milestone of the repo has already: local, mirrored or gone from its remote. */
