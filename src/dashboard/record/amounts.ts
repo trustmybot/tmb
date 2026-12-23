@@ -1,7 +1,7 @@
 // What a stored amount shows on the pages: its total per currency, whether that leaves tokens out, and
 // the prices and the gaps behind it, with days and reasons in words. It adds stored amounts of one
 // currency and computes no price; amounts in two currencies are never added.
-import { type AmountLine, type MissingAmount, type PriceRow, storedAmountOf } from "../../engine/index.ts";
+import { type Amount, type AmountLine, type MissingAmount, type PriceRow, storedAmountOf } from "../../engine/index.ts";
 
 /** What one currency's lines add up to; `low` and `high` differ when more than one price may apply. */
 export type AmountTotal = { currency: string; low: number; high: number };
@@ -11,6 +11,8 @@ export type AmountPrice = { model: string; kind: string; conditions: string; amo
 export type AmountGap = { day: string | null; reason: string };
 /** An amount as the pages show it. No `totals` means nothing was priced; `partial` means some tokens were priced and some were not. */
 export type ShownAmount = { totals: AmountTotal[]; partial: boolean; prices: AmountPrice[]; gaps: AmountGap[] };
+/** What a sum or a statistic takes of an amount: its totals, none when nothing was priced, and whether it leaves tokens out. */
+export type HeldAmount = Pick<ShownAmount, "totals" | "partial">;
 /** The amount of a task's own runs, or of the branch reviews that covered it, `priced` of the `runs` with one; `partial` when a priced run leaves tokens out. */
 export type TaskAmountTotal = { totals: AmountTotal[]; partial: boolean; runs: number; priced: number };
 
@@ -37,9 +39,15 @@ function totalsOf(amounts: readonly AmountTotal[]): AmountTotal[] {
 }
 
 /** What runs with these amounts add up to, null for a run with none. */
-export function taskAmountOf(amounts: ReadonlyArray<ShownAmount | null>): TaskAmountTotal {
-  const priced = amounts.filter((amount) => amount !== null && amount.totals.length > 0) as ShownAmount[];
+export function taskAmountOf(amounts: ReadonlyArray<HeldAmount | null>): TaskAmountTotal {
+  const priced = amounts.filter((amount) => amount !== null && amount.totals.length > 0) as HeldAmount[];
   return { totals: totalsOf(priced.flatMap(({ totals }) => totals)), partial: priced.some(({ partial }) => partial), runs: amounts.length, priced: priced.length };
+}
+
+/** What the lines and gaps of an amount that `keeps` holds add up to, such as those of one model. */
+export function heldAmountOf(amount: Amount | null, keeps: (part: AmountLine | MissingAmount) => boolean = () => true): HeldAmount {
+  const lines = amount?.lines.filter(keeps) ?? [];
+  return { totals: totalsOf(lines), partial: lines.length > 0 && amount!.missing.some(keeps) };
 }
 
 function conditionsOf({ cacheTtl, tier, promptOver, promptUpTo, region }: PriceRow): string {
@@ -83,8 +91,7 @@ export function shownAmountOf(stored: string | null, pricesOfModel: PricesOfMode
   if (amount === null) return null;
   const { lines, missing } = amount;
   return {
-    totals: totalsOf(lines),
-    partial: lines.length > 0 && missing.length > 0,
+    ...heldAmountOf(amount),
     prices: pricesBehind(lines, pricesOfModel),
     gaps: missing.map((gap) => ({ day: gap.day === undefined ? null : dayWords(gap.day), reason: reasonOf(gap, pricesOfModel) })),
   };
