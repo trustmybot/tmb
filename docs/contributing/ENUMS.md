@@ -247,7 +247,7 @@ Owned by the code (`TASK_MOVE_CAUSES` in `src/engine/record/values.ts`; `REWORK_
 
 Owned by the code (`TASK_KINDS` in `src/engine/tools/handlers/task-inputs.ts`). NULL on a task started before kinds.
 
-### `tasks.review_mode` — the mode an old task followed
+### `tasks.review_mode` — the mode a task follows
 
 | Value | Meaning |
 |---|---|
