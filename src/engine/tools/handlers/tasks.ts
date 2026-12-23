@@ -33,7 +33,7 @@ export { type OperationContext, TASK_BRANCH_PREFIX } from "./common.ts";
 
 /** The review mode a close records when the project has none set: agile is the default. */
 const DEFAULT_REVIEW_MODE = "agile";
-/** The feature branch states that hold their area, as feature_start counts them. */
+/** The feature branch states in which task_start's areaWarnings counts a branch as holding its area. */
 const HOLDS_AREA: ReadonlySet<string> = new Set([FEATURE_OPEN, PR_OPEN, APPROVED]);
 /** The role whose close of a task needs a reason. */
 const PLANNER = "planner";
@@ -584,7 +584,7 @@ export class TaskService {
         .map((feature) => ({
           area,
           feature: feature.name,
-          message: `files of this task are in the area ${area}, which the feature branch ${feature.name} holds (${feature.state}): that work belongs on ${feature.name}, or split it into a task there; this task started anyway`,
+          message: `files of this task are in the area ${area}, which the feature branch ${feature.name} also works in (${feature.state})`,
         })),
     );
     return warnings.length === 0 ? {} : { areaWarnings: warnings };
