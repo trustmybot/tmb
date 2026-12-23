@@ -7,7 +7,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { BASE_LAYER, GRAPH_SCHEMA_VERSION, graphDbPath, layerRow, machinePlaces, newerGraphRefusal, openGraphDb, openGraphDbReadOnly, recordMiss } from "../../../../src/engine/graph/index.ts";
+import { BASE_LAYER, buildLayer, GRAPH_SCHEMA_VERSION, graphDbPath, layerRow, machinePlaces, newerGraphRefusal, openGraphDb, openGraphDbReadOnly, recordMiss } from "../../../../src/engine/graph/index.ts";
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import {
   featureStart,
@@ -371,6 +371,23 @@ describe("a feature branch", () => {
     expect(error.code).toBe("refused");
     await graphMap(store, PLANNER, {}, context());
     expect(layers()).toEqual(["base"]);
+  });
+
+  test("a layer of the code-graph command, which tmb did not make, is never dropped", async () => {
+    const featureId = await foldedTax();
+    await graphMap(store, PLANNER, { feature: "feat/tax" }, context());
+    const theirs = ["checkout:main", "checkout:s912", `diff:${git(project, "rev-parse", "main")}`];
+    const db = openGraphDb(project);
+    try {
+      for (const layer of theirs) await buildLayer(db, project, git(project, "rev-parse", "main"), layer);
+    } finally {
+      db.close();
+    }
+    // A read that ends a layer of tmb's own, then a rebuild: the two places tmb drops layers.
+    store.updateFeature(HUMAN, featureId, { state: "merged" });
+    await graphMap(store, PLANNER, {}, context());
+    await indexProject(project, store, { rebuild: true });
+    expect(layers()).toEqual(["base", ...theirs]);
   });
 
   test("a feature branch the record does not hold, or one named with a task, is refused", async () => {

@@ -3,7 +3,7 @@
 // bump. tmb adds what only it knows: the task, feature and repo a read is for, the role's permission,
 // the graph brought forward first, its freshness, the issues on each symbol card, and the misses.
 import { type Permission, requirePermission } from "../../gates/index.ts";
-import { GraphSession, graphDbPath, type JsonValue, PROGRAM_NAME, type Tool, type ToolName, TOOLS, UNTRUSTED_NOTE } from "../../graph/index.ts";
+import { BASE_LAYER, GraphSession, graphDbPath, type JsonValue, PROGRAM_NAME, type Tool, type ToolName, TOOLS, UNTRUSTED_NOTE } from "../../graph/index.ts";
 import { type Actor, isConsultant, type Store } from "../../record/index.ts";
 import type { GraphView } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
@@ -117,7 +117,7 @@ export function projectListing(projectDir: string): CodeGraphListing {
  * added to its input schema. `roleField` is the server's role field, which every tool carries.
  */
 export function codeGraphTools(listing: CodeGraphListing, roleField: object): Tool[] {
-  return new GraphSession(listing.repoDir, { db: listing.db })
+  return new GraphSession(listing.repoDir, { db: listing.db, layer: BASE_LAYER })
     .listTools()
     .filter((tool) => (tool.annotations?.readOnlyHint === true || Object.hasOwn(WRITING_CODE_GRAPH_TOOLS, tool.name)) && !Object.hasOwn(EXCLUDED_CODE_GRAPH_TOOLS, tool.name))
     .map((tool) => ({
