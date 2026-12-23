@@ -16,11 +16,6 @@ const COMPARE_ON = '1';
 
 export type InsightMode = 'single' | 'compare';
 
-export const MODE_CHOICES: readonly { value: InsightMode; label: string }[] = [
-  { value: 'single', label: 'Single Period' },
-  { value: 'compare', label: 'Compare Periods' },
-];
-
 /** The mode the address names: Compare Periods only with compare=1, else the single period. */
 export const modeOf = (params: URLSearchParams): InsightMode => (params.get(COMPARE_PARAM) === COMPARE_ON ? 'compare' : 'single');
 
@@ -31,11 +26,15 @@ export const modeChanges = (mode: InsightMode): Record<string, string | null> =>
 /** Period 1, the baseline, as the address names it; the 30 days before the last 30 when it names none. */
 export const baselineOf = (params: URLSearchParams, today: string): InsightPeriod => periodOf(params, today, BASELINE_NAMES, defaultBaseline(today));
 
-/** The address's changes that put Period 2 in Period 1's place and Period 1 in Period 2's. */
-export const swapChanges = (period1: InsightPeriod, period2: InsightPeriod): Record<string, string | null> => ({
-  ...periodChanges(period2, BASELINE_NAMES),
-  ...periodChanges(period1, PERIOD_NAMES),
-});
+/** The most periods the reads take: Period 1, the baseline, and Period 2. */
+export const MAX_PERIODS = 2;
+
+/** The address's changes for the periods saved on the calendar: one is the single period, two are Compare Periods with the first as the baseline. */
+export function savedChanges([first, second]: readonly InsightPeriod[]): Record<string, string | null> {
+  if (first === undefined) return {};
+  if (second === undefined) return { ...modeChanges('single'), ...periodChanges(first, PERIOD_NAMES) };
+  return { ...modeChanges('compare'), ...periodChanges(first, BASELINE_NAMES), ...periodChanges(second, PERIOD_NAMES) };
+}
 
 /** What the period button says while folded: "Last 30 days · by week", "Compare: last 30 days with the 30 before · by week"; no "by" until the granularity is known. */
 export function periodSummary(mode: InsightMode, period1: InsightPeriod, period2: InsightPeriod, today: string, by: Granularity | undefined): string {

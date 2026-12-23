@@ -33,6 +33,25 @@
   --tmb-ctl-h: 2.25rem;
   --tmb-setting-panel-min: 14rem;
   --tmb-setting-panel-max: 24rem;
+  --tmb-calendar-cell: 2.25rem;
+  --tmb-calendar-gap: 1.5rem;
+  --tmb-calendar-months: calc(14 * var(--tmb-calendar-cell) + var(--tmb-calendar-gap));
+  --tmb-calendar-panel: calc(var(--tmb-calendar-months) + 2.75rem);
+  --tmb-calendar-space: 0.75rem;
+  --tmb-calendar-space-small: 0.375rem;
+  --tmb-calendar-text: 0.8125rem;
+  --tmb-calendar-text-small: 0.75rem;
+  --tmb-calendar-day-inset: 1px;
+  --tmb-calendar-line: 1.5px;
+  --tmb-calendar-underline: 2px;
+  --tmb-calendar-chip: 0.9375rem;
+  --tmb-calendar-chip-offset: -0.1875rem;
+  --tmb-calendar-chip-text: 0.6875rem;
+  --tmb-calendar-swatch: 1.375rem;
+  --tmb-roll-width: 12.25rem;
+  --tmb-roll-height: 9.4rem;
+  --tmb-roll-item: 1.875rem;
+  --tmb-roll-year: 4.25rem;
   --tmb-rail-edge: 0.375rem;
   --tmb-rail-top: 5rem;
   --tmb-rail-bottom: var(--tmb-dock-clearance);
@@ -115,6 +134,23 @@
   --tmb-chart-axis: light-dark(rgb(12 60 54 / 0.32), rgb(255 255 255 / 0.26));
   --tmb-chart-label: light-dark(#4d6166, #94a3b3);
   --tmb-chart-marker: light-dark(#1f2328, #e6edf3);
+
+  /* The range calendar's periods: teal, amber, violet, pink, blue, grey, none the red of a failure. White reads
+     on each at 4.5:1 or more, so an end day's numeral does; the period's number, not the hue, tells two apart. */
+  --tmb-period-1: light-dark(#0f766e, #0d7d74);
+  --tmb-period-2: light-dark(#a85a00, #b06000);
+  --tmb-period-3: light-dark(#5a2ea6, #7f56e0);
+  --tmb-period-4: light-dark(#b8327f, #c43d8c);
+  --tmb-period-5: light-dark(#2a63c8, #2f6fd6);
+  --tmb-period-6: light-dark(#3d444d, #69727d);
+  --tmb-period-numeral: #ffffff;
+  --tmb-period-between: 0.24;
+  --tmb-period-faded: 0.1;
+  --tmb-period-fade: 160ms;
+  --tmb-calendar-glass: rgb(from var(--tmb-popover) r g b / 86%);
+  --tmb-calendar-blur: 18px;
+  --tmb-roll-band: rgb(from var(--tmb-teal) r g b / 16%);
+  --tmb-roll-band-line: rgb(from var(--tmb-teal) r g b / 55%);
 
   --tmb-font: "JetBrains Mono Variable", var(--fontStack-monospace);
   --tmb-backdrop-fill: var(--tmb-wash), var(--tmb-bg);
@@ -989,6 +1025,23 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-theme-face > button {
     align-self: flex-start;
   }
+  .tmb-theme-stretch[data-wide] {
+    --tmb-setting-panel-max: var(--tmb-calendar-panel);
+  }
+  .tmb-theme-stretch[data-wide] .tmb-theme-face {
+    width: min(var(--tmb-calendar-panel), var(--tmb-setting-panel-room));
+    gap: var(--tmb-calendar-space);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--tmb-calendar-space);
+    border-radius: var(--radius-card);
+    background: var(--tmb-calendar-glass);
+    -webkit-backdrop-filter: blur(var(--tmb-calendar-blur)) saturate(160%);
+    backdrop-filter: blur(var(--tmb-calendar-blur)) saturate(160%);
+  }
+  .tmb-theme-stretch[data-wide] .tmb-theme-label {
+    padding-inline: 0;
+  }
   .tmb-theme-problem {
     position: absolute;
     width: max-content;
@@ -1344,10 +1397,350 @@ html[data-tmb-reveal]::view-transition-new(root) {
     }
   }
 
+  [data-top="1"] {
+    --period: var(--tmb-period-1);
+  }
+  [data-top="2"] {
+    --period: var(--tmb-period-2);
+  }
+  [data-top="3"] {
+    --period: var(--tmb-period-3);
+  }
+  [data-top="4"] {
+    --period: var(--tmb-period-4);
+  }
+  [data-top="5"] {
+    --period: var(--tmb-period-5);
+  }
+  [data-top="6"] {
+    --period: var(--tmb-period-6);
+  }
+  [data-bottom="1"] {
+    --period-below: var(--tmb-period-1);
+  }
+  [data-bottom="2"] {
+    --period-below: var(--tmb-period-2);
+  }
+  [data-bottom="3"] {
+    --period-below: var(--tmb-period-3);
+  }
+  [data-bottom="4"] {
+    --period-below: var(--tmb-period-4);
+  }
+  [data-bottom="5"] {
+    --period-below: var(--tmb-period-5);
+  }
+  [data-bottom="6"] {
+    --period-below: var(--tmb-period-6);
+  }
+  .tmb-calendar {
+    display: flex;
+    flex-direction: column;
+    gap: var(--tmb-calendar-space);
+    color: var(--fgColor-default);
+    font-size: var(--tmb-calendar-text);
+  }
+  .tmb-calendar-fixed {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--tmb-calendar-space-small);
+  }
+  .tmb-calendar-months {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--tmb-calendar-space) var(--tmb-calendar-gap);
+  }
+  .tmb-calendar-month {
+    width: calc(7 * var(--tmb-calendar-cell));
+  }
+  .tmb-calendar-head {
+    display: grid;
+    grid-template-columns: var(--tmb-calendar-cell) 1fr var(--tmb-calendar-cell);
+    align-items: center;
+  }
+  .tmb-calendar-name {
+    position: relative;
+    display: flex;
+    grid-column: 2;
+    justify-content: center;
+  }
+  .tmb-calendar-month-button,
+  .tmb-calendar-step {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--tmb-calendar-space-small);
+    border: 1px solid transparent;
+    border-radius: var(--radius-inner);
+    color: var(--fgColor-default);
+    cursor: pointer;
+  }
+  .tmb-calendar-month-button {
+    height: var(--tmb-calendar-cell);
+    padding-inline: var(--tmb-calendar-space);
+    font-weight: 600;
+  }
+  .tmb-calendar-step {
+    width: var(--tmb-calendar-cell);
+    height: var(--tmb-calendar-cell);
+  }
+  .tmb-calendar-month-button:is(:hover, [aria-expanded="true"]),
+  .tmb-calendar-step:not([aria-disabled]):hover {
+    border-color: var(--tmb-line-strong);
+    background: var(--control-transparent-bgColor-hover);
+  }
+  .tmb-calendar-week {
+    display: grid;
+    grid-template-columns: repeat(7, var(--tmb-calendar-cell));
+  }
+  .tmb-calendar-weekday {
+    padding-block: var(--tmb-calendar-space-small);
+    color: var(--fgColor-muted);
+    font-size: var(--tmb-calendar-text-small);
+    text-align: center;
+  }
+
+  /* One day: its number, over a fill drawn by ::before in its period's colour, solid on an end day and light
+     between; a day two periods share is split, the first above. ::after is the preview's dashed outline. */
+  .tmb-day {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: var(--tmb-calendar-cell);
+    border-radius: var(--radius-inner);
+    color: var(--fgColor-default);
+    cursor: pointer;
+    transition: color var(--tmb-period-fade);
+  }
+  .tmb-day:hover {
+    background: var(--control-transparent-bgColor-active);
+  }
+  .tmb-day::before,
+  .tmb-day::after {
+    content: "";
+    position: absolute;
+    inset: var(--tmb-calendar-day-inset) 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+  .tmb-day::before {
+    background: linear-gradient(var(--period, transparent) 50%, var(--period-below, transparent) 50%);
+    opacity: 0;
+    transition: opacity var(--tmb-period-fade);
+  }
+  .tmb-day[data-part]::before {
+    opacity: 1;
+  }
+  .tmb-day[data-part="between"]::before {
+    border-radius: 0;
+    opacity: var(--tmb-period-between);
+  }
+  .tmb-day:is([data-part="start"], [data-preview="start"])::before,
+  .tmb-day[data-preview="start"]::after {
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
+  }
+  .tmb-day:is([data-part="end"], [data-preview="end"])::before,
+  .tmb-day[data-preview="end"]::after {
+    border-start-start-radius: 0;
+    border-end-start-radius: 0;
+  }
+  .tmb-day[data-faded]::before {
+    opacity: var(--tmb-period-faded);
+  }
+  .tmb-day[data-preview]::after {
+    border: var(--tmb-calendar-line) dashed var(--fgColor-muted);
+  }
+  .tmb-day[data-preview="start"]::after {
+    border-inline-end: 0;
+  }
+  .tmb-day[data-preview="end"]::after {
+    border-inline-start: 0;
+  }
+  .tmb-day[data-preview="between"]::after {
+    border-inline: 0;
+    border-radius: 0;
+  }
+  .tmb-day:is([data-part="start"], [data-part="end"], [data-part="single"]):not([data-faded]) {
+    color: var(--tmb-period-numeral);
+    font-weight: 700;
+  }
+  .tmb-day[data-faded] {
+    color: var(--fgColor-muted);
+  }
+  .tmb-day[aria-current="date"] .tmb-day-number {
+    text-decoration: underline;
+    text-decoration-thickness: var(--tmb-calendar-underline);
+    text-underline-offset: var(--tmb-calendar-underline);
+  }
+  .tmb-day:disabled {
+    background: none;
+    color: var(--fgColor-muted);
+    text-decoration: line-through;
+    cursor: not-allowed;
+  }
+  .tmb-day-period {
+    position: absolute;
+    top: var(--tmb-calendar-chip-offset);
+    left: var(--tmb-calendar-chip-offset);
+    min-width: var(--tmb-calendar-chip);
+    height: var(--tmb-calendar-chip);
+    border: 1px solid var(--period);
+    border-radius: calc(var(--radius-chip) * 0.6);
+    background: var(--tmb-popover);
+    color: var(--fgColor-default);
+    font-size: var(--tmb-calendar-chip-text);
+    font-weight: 700;
+    line-height: calc(var(--tmb-calendar-chip) - 2px);
+    text-align: center;
+  }
+  .tmb-day-period:empty {
+    display: none;
+  }
+  .tmb-day[data-faded] .tmb-day-period {
+    border-color: var(--tmb-line-strong);
+    color: var(--fgColor-muted);
+  }
+
+  .tmb-calendar-periods {
+    display: flex;
+    flex-direction: column;
+    gap: var(--tmb-calendar-space-small);
+    border-top: 1px solid var(--tmb-line);
+    padding-top: var(--tmb-calendar-space);
+  }
+  .tmb-calendar-period {
+    display: flex;
+    align-items: center;
+    gap: var(--tmb-calendar-space);
+    border-radius: var(--radius-inner);
+    transition: color var(--tmb-period-fade);
+  }
+  .tmb-period-swatch {
+    flex: none;
+    width: var(--tmb-calendar-swatch);
+    height: var(--tmb-calendar-swatch);
+    border: 1px solid var(--period);
+    border-radius: var(--radius-chip);
+    background: var(--period);
+    color: var(--tmb-period-numeral);
+    font-size: var(--tmb-calendar-text-small);
+    font-weight: 700;
+    line-height: calc(var(--tmb-calendar-swatch) - 2px);
+    text-align: center;
+    transition: color var(--tmb-period-fade), background-color var(--tmb-period-fade);
+  }
+  .tmb-period-name {
+    flex: none;
+    font-weight: 600;
+  }
+  .tmb-period-dates {
+    flex: 1;
+    min-width: 0;
+  }
+  .tmb-period-count {
+    color: var(--fgColor-muted);
+    white-space: nowrap;
+  }
+  .tmb-calendar-period[data-faded],
+  .tmb-calendar-period[data-faded] .tmb-period-swatch {
+    color: var(--fgColor-muted);
+  }
+  .tmb-calendar-period[data-faded] .tmb-period-swatch {
+    background: transparent;
+  }
+  .tmb-calendar-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--tmb-calendar-space);
+  }
+  .tmb-calendar-note {
+    flex: 1;
+    min-width: calc(5 * var(--tmb-calendar-cell));
+    color: var(--fgColor-muted);
+    font-size: var(--tmb-calendar-text-small);
+  }
+
+  .tmb-roll-window {
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: 1fr var(--tmb-roll-year);
+    width: var(--tmb-roll-width);
+    height: var(--tmb-roll-height);
+    overflow: hidden;
+    border: 1px solid var(--tmb-line-strong);
+    border-radius: var(--radius-control);
+    background: var(--tmb-popover);
+    box-shadow: var(--tmb-bar-shadow);
+    transform: translateX(-50%);
+  }
+  .tmb-roll-window::before {
+    content: "";
+    position: absolute;
+    inset: calc((100% - var(--tmb-roll-item)) / 2) var(--tmb-calendar-space-small);
+    border: 1px solid var(--tmb-roll-band-line);
+    border-radius: var(--radius-inner);
+    background: var(--tmb-roll-band);
+    pointer-events: none;
+  }
+  .tmb-roll {
+    position: relative;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-snap-type: y mandatory;
+    scrollbar-width: none;
+    padding-block: calc((var(--tmb-roll-height) - 2px - var(--tmb-roll-item)) / 2);
+    border-radius: var(--radius-control);
+  }
+  .tmb-roll::-webkit-scrollbar {
+    display: none;
+  }
+  .tmb-theme-panel .tmb-roll:focus-visible {
+    outline-offset: -3px;
+  }
+  .tmb-roll-item {
+    height: var(--tmb-roll-item);
+    line-height: var(--tmb-roll-item);
+    scroll-snap-align: center;
+    color: var(--fgColor-muted);
+    text-align: center;
+    cursor: pointer;
+  }
+  .tmb-roll-item[aria-selected="true"] {
+    color: var(--fgColor-default);
+    font-weight: 700;
+  }
+  .tmb-roll-item[aria-disabled="true"] {
+    text-decoration: line-through;
+  }
+
   .tmb-live-pulse {
     color: var(--tone-ok);
     animation: tmb-pulse 2s ease-in-out infinite;
   }
+}
+
+/* Outside the layers, since these states outrank the buttons' own utility classes. */
+.tmb-calendar-fixed [aria-pressed="true"] {
+  border-color: var(--tmb-teal);
+  background: var(--tmb-roll-band);
+  box-shadow: inset 0 0 0 1px var(--tmb-teal);
+}
+.tmb-calendar [aria-disabled="true"]:not([role="option"]) {
+  border-style: dashed;
+  border-color: var(--tmb-line-strong);
+  background: transparent;
+  box-shadow: none;
+  color: var(--fgColor-muted);
+  cursor: not-allowed;
 }
 
 @keyframes tmb-spot-wave {

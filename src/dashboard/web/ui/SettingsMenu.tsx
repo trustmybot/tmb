@@ -41,7 +41,8 @@ type Icon = Octicon | LucideIcon;
 
 export type SettingChoice<T extends string> = { value: T; label: string; icon?: Icon; fontFamily?: string };
 
-export type MenuSetting = { key: string; label: string; icon: Icon; current: string; choices: ReactNode };
+/** `choices` may take `close`, which shuts the menu and returns the focus to its control. `holdsDraft` marks a wide panel with unsaved work in it, which only a press, a key or closing the menu leaves, never the pointer passing by. */
+export type MenuSetting = { key: string; label: string; icon: Icon; current: string; choices: ReactNode | ((close: () => void) => ReactNode); holdsDraft?: boolean };
 
 const STAGGER_S = 0.07;
 const GOO_PAD = 14;
@@ -50,6 +51,7 @@ const GAP_REM = 0.5;
 const EDGE = 8;
 /** The height a panel keeps under the control before it may rise beside the control as well. */
 const PANEL_LEAST_REM = 14;
+const DRAFT_PANEL_LEAST_REM = 36;
 const FADE = { duration: 0.15 };
 const SWAP = { duration: 0.3, ease: [0.22, 1, 0.36, 1] as const };
 const FOCUSABLE = 'button:not([disabled])';
@@ -57,7 +59,7 @@ const CLOSE_S = 0.6;
 /** How long the menu stays in its closing state at most, should its close animation never report its end. */
 export const CLOSE_DEADLINE_MS = CLOSE_S * 1000 * 2;
 
-type Geometry = { top: number; left: number; size: number; gap: number; expandLeft: boolean; room: number; viewTop: number; viewHeight: number; panelLeast: number };
+type Geometry = { top: number; left: number; size: number; gap: number; expandLeft: boolean; room: number; viewTop: number; viewHeight: number; rem: number };
 
 /**
  * The stretch of the window a setting's panel may fill, in the window's coordinates: from the first tile down to
@@ -134,6 +136,7 @@ function SettingRow({
   overProblem,
   onExpand,
   onPoint,
+  onClose,
 }: {
   row: MenuSetting;
   index: number;
@@ -145,9 +148,10 @@ function SettingRow({
   overProblem: boolean;
   onExpand: (key: string) => void;
   onPoint: (key: string) => void;
+  onClose: () => void;
 }) {
   const faceId = useId();
-  const { size, gap, expandLeft, room, viewTop, viewHeight, panelLeast } = geometry;
+  const { size, gap, expandLeft, room, viewTop, viewHeight, rem } = geometry;
   const back = count - 1 - index;
   const hidden = expandLeft ? 'inset(0% 0% 100% 100%)' : 'inset(0% 100% 100% 0%)';
   const side = expandLeft ? 'left' : 'right';
@@ -157,7 +161,7 @@ function SettingRow({
     tileTop: viewTop + top,
     firstTileTop: viewTop + size + gap,
     bottom: overProblem ? Math.min(windowBottom, viewTop + (count + 1) * (size + gap) - gap) : windowBottom,
-    least: panelLeast,
+    least: rem * (row.holdsDraft ? DRAFT_PANEL_LEAST_REM : PANEL_LEAST_REM),
   });
   const stretchStyle = {
     top: stretch.top - viewTop - top,
@@ -191,7 +195,7 @@ function SettingRow({
         <RowIcon size={16} aria-hidden="true" />
       </motion.button>
       {expanded && (
-        <div className="tmb-theme-stretch" data-side={side} style={stretchStyle}>
+        <div className="tmb-theme-stretch" data-side={side} data-wide={row.holdsDraft || undefined} style={stretchStyle}>
           <div className="tmb-theme-reach">
             <motion.div
               id={faceId}
@@ -204,7 +208,7 @@ function SettingRow({
                 {row.label}
                 <small>{row.current}</small>
               </span>
-              {row.choices}
+              {typeof row.choices === 'function' ? row.choices(onClose) : row.choices}
             </motion.div>
           </div>
         </div>
@@ -253,8 +257,8 @@ function Goo({ open, geometry, count, onClosed }: { open: boolean; geometry: Geo
   );
 }
 
-/** `summaryOnOneLine` cuts a long summary with an ellipsis, its whole text staying in the control's name; `problem` is shown under the open menu's tiles; `disabledReason` keeps the menu shut and is the control's tooltip, the control still taking focus so that a screen reader reads it. */
-export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine = false, rows, problem, disabledReason }: { name: string; icon: Icon; summary?: string; summaryOnOneLine?: boolean; rows: readonly MenuSetting[]; problem?: string | null; disabledReason?: string }) {
+/** `summaryOnOneLine` cuts a long summary with an ellipsis, its whole text staying in the control's name; `problem` is shown under the open menu's tiles; `disabledReason` keeps the menu shut and is the control's tooltip, the control still taking focus so that a screen reader reads it; `opensAt` is the setting whose panel opens with the menu. */
+export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine = false, rows, problem, disabledReason, opensAt }: { name: string; icon: Icon; summary?: string; summaryOnOneLine?: boolean; rows: readonly MenuSetting[]; problem?: string | null; disabledReason?: string; opensAt?: string }) {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [geometry, setGeometry] = useState<Geometry | null>(null);
@@ -283,7 +287,7 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine =
       room: Math.max(size, (expandLeft ? box.left + size : window.innerWidth - box.left) - EDGE),
       viewTop: box.bottom - size,
       viewHeight: window.innerHeight,
-      panelLeast: rem * PANEL_LEAST_REM,
+      rem,
     };
     setGeometry((held) => (held && (Object.keys(next) as Array<keyof Geometry>).every((key) => held[key] === next[key]) ? held : next));
   }, []);
@@ -340,6 +344,7 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine =
     },
     [still],
   );
+  const closeToControl = useCallback(() => close(true), [close]);
   const closed = useCallback(() => setClosing(false), []);
   const gooShown = !still && played;
 
@@ -408,6 +413,7 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine =
     setPlayed(true);
     setClosing(false);
     setOpen(true);
+    setExpanded(opensAt ?? null);
   };
 
   /** Up and Down move among the tiles, or among the choices of the open panel; the arrow towards the panel enters it at the chosen choice, and the other one returns to its tile. */
@@ -432,12 +438,14 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine =
     target.focus();
   };
 
+  const holdingDraft = rows.some((row) => row.key === expanded && row.holdsDraft);
+
   const onRowPointerEnter = (key: string) => {
-    if (!panel.current?.querySelector('input:focus')) setExpanded(key);
+    if (!holdingDraft && !panel.current?.querySelector('input:focus')) setExpanded(key);
   };
 
   const onPanelPointerLeave = (e: ReactPointerEvent) => {
-    if (e.pointerType === 'touch') return;
+    if (e.pointerType === 'touch' || holdingDraft) return;
     const focusedRow = (document.activeElement?.closest('.tmb-theme-row') as HTMLElement | null)?.dataset['setting'];
     setExpanded(panel.current?.contains(document.activeElement) && focusedRow ? focusedRow : null);
   };
@@ -515,6 +523,7 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine =
                   overProblem={Boolean(problem)}
                   onExpand={setExpanded}
                   onPoint={onRowPointerEnter}
+                  onClose={closeToControl}
                 />
               ))}
               {open && problem && (
