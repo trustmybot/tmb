@@ -471,7 +471,8 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
         steps: [
           'Open [Quality] and look at [How work held up] for how often work passed at the first try.',
           'Look at [Why tasks were reopened] and [Why branch reviews fail] for the causes.',
-          'On [Failed remote checks], press [Passed our review] to see what our own review missed. The card lists each pull request that got past it.',
+          'On [Failed remote checks], the top figure is how many passed branch reviews had a check fail on the commit they reviewed.',
+          'On the same card, press [Passed our review] to see what our own review missed. The card lists each pull request that got past it.',
           'In [Tasks with the most runs], press a name to open the task.',
         ],
       },

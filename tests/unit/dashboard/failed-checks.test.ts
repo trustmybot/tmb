@@ -111,6 +111,7 @@ describe("the Quality section's failed remote checks", () => {
     store.failedChecks.recordPasses(SYNCER, escaped, { nextPass: { commit: "bbb", at: ended(2) }, lastPass: null, noPass: false });
     expect(queries.failedChecks(300).map((check) => [check.name, check.escaped_review])).toEqual([["build", false], ["test", false], ["lint", true]]);
     expect(quality(DAY, DAY).remoteFailures).toEqual({
+      branchReviews: { failed: { count: 3, total: 3, interval: { low: expect.any(Number), high: expect.any(Number) } }, branches: 1, branchesFailed: 1 },
       passedReview: { count: 1, total: 3, interval: { low: expect.any(Number), high: expect.any(Number) } },
       escapes: [{ url: url(1), name: "feat/1", verdict: "pass", reviewedAt: new Date(ended(0)).toISOString(), checks: [{ id: escaped, name: "lint", url: null }] }],
       endings: [{ ending: "open", failed: 2, passedReview: 0 }, { ending: "fixed", failed: 1, passedReview: 1 }],
@@ -125,6 +126,39 @@ describe("the Quality section's failed remote checks", () => {
     expect(quality(DAY, "2099-01-03", "shop").remoteFailures.passedReview.total).toBe(1);
     expect(quality(DAY, DAY, "shop").remoteFailures).toMatchObject({ passedReview: { count: 0, total: 0, interval: null }, endings: [] });
     expect(quality("2098-01-01", "2098-12-31").remoteFailures.endings).toEqual([]);
+  });
+
+  test("the headline counts the branch reviews that passed in the period and had a failed check on their commit, each once, as a separate count in SQL does", () => {
+    const [first, second, third] = [branch(1, ["aaa", "bbb"]), branch(2, ["ccc"], "shop"), branch(3, ["ddd"])];
+    const original = review(first.feature, "aaa", "pass", ended(1));
+    review(first.feature, "bbb", "pass", ended(2));
+    review(first.feature, "bbb", "fail", ended(2));
+    review(second.feature, "ccc", "pass", ended(1));
+    review(third.feature, "aaa", "pass", ended(1));
+    review(third.feature, "ddd", "pass", "2099-01-03T00:00:00Z");
+    store.backdated(ended(3), () => {
+      store.appendReview(REVIEWER, { featureId: first.feature, commitSha: "aaa", verdict: "pass", carriedFrom: original });
+      store.appendReview(REVIEWER, { taskId: first.tasks[0], commitSha: "aaa", verdict: "pass" });
+    });
+    fail(first.pullRequest, "lint", "aaa", ended(4));
+    fail(first.pullRequest, "test", "aaa", "2099-01-09T00:00:00Z");
+    fail(second.pullRequest, "build", "ccc", ended(4));
+    fail(third.pullRequest, "types", "ddd", "2099-01-04T00:00:00Z");
+
+    const { branchReviews } = quality(DAY, DAY).remoteFailures;
+    expect(branchReviews).toEqual({ failed: { count: 2, total: 4, interval: { low: expect.closeTo(0.15, 2), high: expect.closeTo(0.85, 2) } }, branches: 3, branchesFailed: 2 });
+    const counted = db
+      .query(
+        `SELECT count(DISTINCT r.id) AS total, count(DISTINCT CASE WHEN c.id IS NOT NULL THEN r.id END) AS failed, count(DISTINCT r.feature_id) AS branches, count(DISTINCT CASE WHEN c.id IS NOT NULL THEN r.feature_id END) AS branchesFailed
+        FROM reviews r LEFT JOIN pull_requests p ON p.feature_id = r.feature_id LEFT JOIN failed_checks c ON c.pull_request_id = p.id AND c.head_commit = r.commit_sha
+        WHERE r.feature_id IS NOT NULL AND r.carried_from IS NULL AND r.verdict = 'pass' AND r.created_at LIKE '2099-01-01%'`,
+      )
+      .get();
+    expect(counted).toEqual({ total: branchReviews.failed.total, failed: branchReviews.failed.count, branches: branchReviews.branches, branchesFailed: branchReviews.branchesFailed });
+
+    expect(quality(DAY, DAY, "shop").remoteFailures.branchReviews).toMatchObject({ failed: { count: 1, total: 1 }, branches: 1, branchesFailed: 1 });
+    expect(quality("2099-01-03", "2099-01-03").remoteFailures.branchReviews).toMatchObject({ failed: { count: 1, total: 1 } });
+    expect(quality("2098-01-01", "2098-12-31").remoteFailures.branchReviews).toEqual({ failed: { count: 0, total: 0, interval: null }, branches: 0, branchesFailed: 0 });
   });
 
   test("count the tasks whose own review passed in the period and then failed a remote check or went back for one", () => {

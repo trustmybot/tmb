@@ -597,10 +597,16 @@ export type Rework = { tasks: ReworkRates; branches: ReworkRates; causes: Array<
 /**
  * The remote checks that failed in the period, `passedReview` of them after our own review had passed
  * the commit, by how they ended, null while that is not known. The record holds failures alone, never
- * how many checks ran. `tasks` counts the tasks beside the checks. `escapes` are the pull requests of
+ * how many checks ran. `branchReviews` and `tasks` count the reviews and the tasks beside the checks. `escapes` are the pull requests of
  * the checks our review had passed first, the newest failure first.
  */
-export type RemoteFailures = { passedReview: ReworkRate; escapes: EscapedPullRequest[]; endings: Array<{ ending: FailedRemoteCheck["ending"]; failed: number; passedReview: number }>; tasks: TasksPastReview };
+export type RemoteFailures = { branchReviews: BranchReviewsPassed; passedReview: ReworkRate; escapes: EscapedPullRequest[]; endings: Array<{ ending: FailedRemoteCheck["ending"]; failed: number; passedReview: number }>; tasks: TasksPastReview };
+/**
+ * `failed` are, of the feature branch reviews that passed in the period, those with a failed remote check, at any time,
+ * on the commit they reviewed, on a pull request of their branch. The reviews are of `branches` feature branches, and
+ * the failed ones of `branchesFailed`. A review a rebase carried is its first review again, so it is in none of these.
+ */
+export type BranchReviewsPassed = { failed: ReworkRate; branches: number; branchesFailed: number };
 /** A pull request our own review had passed when a remote check failed on it: `name` is its feature branch's or task's, as the record holds no title of a pull request, and `reviewedAt` its newest such pass. */
 export type EscapedPullRequest = { url: string; name: string; verdict: typeof VERDICT_PASS; reviewedAt: string; checks: Array<{ id: string; name: string; url: string | null }> };
 /**
@@ -1749,11 +1755,28 @@ export class RecordQueries {
     const failed = checks.filter((check) => isInWindow(window, check.ended_at ?? check.recorded_at));
     const escaped = (checks: FailedRemoteCheck[]) => checks.filter((check) => check.escaped_review).length;
     return {
+      branchReviews: this.branchReviewsPassed(window, repo),
       passedReview: rateOf(escaped(failed), failed.length),
       endings: [...Map.groupBy(failed, (check) => check.ending)].map(([ending, held]) => ({ ending, failed: held.length, passedReview: escaped(held) })).sort((a, b) => b.failed - a.failed || String(a.ending).localeCompare(String(b.ending))),
       escapes: this.escapes(failed),
       tasks: this.tasksPastReview(window, repo, checks),
     };
+  }
+
+  private branchReviewsPassed(window: InsightWindow, repo: string | undefined): BranchReviewsPassed {
+    const reviews = this.inWindow(
+      window,
+      repo,
+      `SELECT v.created_at AS at, v.feature_id, EXISTS (
+        SELECT 1 FROM failed_checks c JOIN pull_requests p ON p.id = c.pull_request_id WHERE p.feature_id = v.feature_id AND c.head_commit = v.commit_sha
+      ) AS failed ${REVIEW_FROM}`,
+      REVIEW_IN_REPO,
+      "v.created_at",
+      ["v.feature_id IS NOT NULL", "v.carried_from IS NULL", `v.verdict = '${VERDICT_PASS}'`],
+    );
+    const failed = reviews.filter((review) => review.failed === 1);
+    const branchesOf = (held: Row[]) => new Set(held.map((review) => review.feature_id)).size;
+    return { failed: rateOf(failed.length, reviews.length), branches: branchesOf(reviews), branchesFailed: branchesOf(failed) };
   }
 
   private escapes(failed: FailedRemoteCheck[]): EscapedPullRequest[] {

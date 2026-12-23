@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { InsightQuality } from '../../api/index.ts';
 import { Badge, ENTITY_LINK } from '../../shared/index.ts';
-import { RateTile, StackedBar } from '../../ui/index.ts';
+import { RateTile, rateWords, StackedBar } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { IGNORED_FILTERS } from './filters.ts';
 import { InsightCard } from './InsightCard.tsx';
@@ -57,17 +57,35 @@ export function EscapesToCi({ escapes }: Pick<RemoteFailuresModel, 'escapes'>) {
   );
 }
 
+/** The headline rate, of passed branch reviews, and the task rate below it in small text. */
+export function RemoteFailureRates({ model }: { model: RemoteFailuresModel }) {
+  return (
+    <>
+      <div className="space-y-1.5" data-branch-reviews-passed="">
+        <RateTile {...model.branchReviews} />
+        {model.reviewedBranches && <p className="text-xs text-fg-muted">{model.reviewedBranches}.</p>}
+      </div>
+      <div role="group" aria-label={model.tasks.title} className="space-y-1.5 text-xs text-fg-muted" data-tasks-past-review="">
+        <p>
+          {model.tasks.title}
+          {model.tasksShare && <>: <span className="font-semibold text-fg tabular-nums">{model.tasksShare}</span></>}
+        </p>
+        <p>{rateWords(model.tasks)}</p>
+        {model.tasks.interval && <p data-interval="">{model.tasks.interval}</p>}
+        {model.tasksReviewed && <p>{model.tasksReviewed}.</p>}
+        {model.tasksLeftOut && <p>{model.tasksLeftOut}.</p>}
+      </div>
+    </>
+  );
+}
+
 export function RemoteFailuresCard({ scope }: { scope: InsightScope }) {
   const q = useInsight<InsightQuality>('quality', scope);
   return (
-    <InsightCard title="Failed remote checks" subtitle="Tasks and checks that failed on a pull request" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.remoteFailures} model={remoteFailures} footer={(m) => <Remarks remarks={m.remarks} />}>
+    <InsightCard title="Failed remote checks" subtitle="Passed reviews, tasks and checks that failed on a pull request" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.remoteFailures} model={remoteFailures} footer={(m) => <Remarks remarks={m.remarks} />}>
       {(m) => (
         <div className="space-y-3">
-          <div className="space-y-1.5" data-tasks-past-review="">
-            <RateTile {...m.tasks} />
-            {m.tasksReviewed && <p className="text-xs text-fg-muted">{m.tasksReviewed}.</p>}
-            {m.tasksLeftOut && <p className="text-xs text-fg-muted">{m.tasksLeftOut}.</p>}
-          </div>
+          <RemoteFailureRates model={m} />
           <RateTile {...m.passedReview} />
           <EscapesToCi escapes={m.escapes} />
           <RemoteFailureEndings model={m} />
