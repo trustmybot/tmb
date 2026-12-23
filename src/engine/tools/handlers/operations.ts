@@ -773,15 +773,17 @@ export class IssueService {
     const after: Record<string, unknown> = {};
     if (changes.title !== undefined) after.title = held.title;
     if (changes.body !== undefined) after.body = held.body;
-    if (changes.state !== undefined || changes.status !== undefined) Object.assign(after, { state: held.state, state_reason: held.stateReason, ...recordableStatus(held.status) });
+    if (changes.state !== undefined || changes.status !== undefined) Object.assign(after, { state: held.state, state_reason: held.stateReason, ...recordableStatus(held) });
     if (changes.milestone !== undefined) {
       after.milestone_id = held.milestoneRemoteId === null ? null : (this.store.mirror.findMirrored("milestone", held.milestoneRemoteId)?.id ?? null);
     }
     // Read again after the wait: a poll may have brought the same change in meanwhile.
     const now = this.store.mirror.rowOf("issue", id) ?? row;
     const data = Object.fromEntries(Object.entries(after).filter(([column, value]) => (now[column] ?? null) !== value));
+    // A status always goes with its category, in one event.
+    if (data.status !== undefined) data.status_category = after.status_category;
     if (Object.keys(data).length > 0) this.store.mirror.updateMirrored(this.actor, "issue", id, { ...data, remote_updated_at: held.remoteUpdatedAt });
-    if (wantedStatus !== undefined && recordableStatus(held.status).status !== wantedStatus) {
+    if (wantedStatus !== undefined && recordableStatus(held).status !== wantedStatus) {
       throw new HandlerError(
         "refused",
         `issue ${id} is mirrored from ${remote}, and the remote did not take the status ${wantedStatus}: it holds ${held.status ?? "none"}, which is recorded. Statuses may be unavailable in that repository, or need triage access.`,

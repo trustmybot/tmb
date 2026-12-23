@@ -80,6 +80,7 @@ const stateOf = (issue: ReturnType<typeof toIssue>): RemoteIssueState => ({
   state: issue.state,
   stateReason: issue.stateReason,
   status: issue.status,
+  statusCategory: issue.statusCategory,
   milestoneRemoteId: issue.milestoneRemoteId,
   remoteUpdatedAt: issue.remoteUpdatedAt,
 });

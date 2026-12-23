@@ -294,7 +294,7 @@ describe("a mirrored issue", () => {
     const remoteIssues = async () => {
       // While the remote write is awaited, the other issue comes to block this one.
       await update({ id: other.id, link: [{ kind: "blocked_by", target: id }] });
-      return { ok: true as const, issue: { title: "new", body: "", state: "open" as const, stateReason: null, status: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-12-01T00:00:00Z" } };
+      return { ok: true as const, issue: { title: "new", body: "", state: "open" as const, stateReason: null, status: null, statusCategory: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-12-01T00:00:00Z" } };
     };
     const error = await refused(issueUpdate(store, HUMAN, { id, title: "new", link: [{ kind: "blocked_by", target: other.id }] }, { projectDir: project, remoteIssues }));
     expect(error.code).toBe("invalid_input");
@@ -310,7 +310,7 @@ describe("a mirrored issue", () => {
     const sent: unknown[] = [];
     const writer: RemoteIssueWriter = async (_target, edit) => {
       sent.push(edit);
-      return { ok: true, issue: { title: edit.title ?? "From the remote", body: edit.body ?? "", state: "open", stateReason: null, status: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-02-01T00:00:00Z" } };
+      return { ok: true, issue: { title: edit.title ?? "From the remote", body: edit.body ?? "", state: "open", stateReason: null, status: null, statusCategory: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-02-01T00:00:00Z" } };
     };
     for (const change of [{ title: `Follows ${other}` }, { body: `See ${other.toLowerCase()} for the decision.` }]) {
       const error = await refused(issueUpdate(store, HUMAN, { id, ...change }, { projectDir: project, remoteIssues: writer }));
@@ -487,7 +487,7 @@ describe("the triage mark", () => {
     const id = mirroredIssue(["status/triage"]);
     const writer: RemoteIssueWriter = async (_target, edit) => ({
       ok: true,
-      issue: { title: edit.title ?? "From the remote", body: "", state: "open", stateReason: null, status: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-02-01T00:00:00Z" },
+      issue: { title: edit.title ?? "From the remote", body: "", state: "open", stateReason: null, status: null, statusCategory: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-02-01T00:00:00Z" },
     });
     const result = await issueUpdate(store, HUMAN, { id, title: "renamed" }, { projectDir: project, remoteIssues: writer });
     expect(result.changed).toEqual(["title"]);

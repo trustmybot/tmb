@@ -1,7 +1,7 @@
 // An issue's status in GitHub's words (version 43): a new issue is in the backlog, and any local change of
 // state or status leaves state, state_reason and status in agreement, in one event of only what changed.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type Store, ValueError } from "../../../../src/engine/record/index.ts";
+import { CATEGORY_OF_STATUS, type Store, ValueError } from "../../../../src/engine/record/index.ts";
 import { HUMAN, PLANNER, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -24,6 +24,9 @@ describe("an issue's status", () => {
     expect(columnsOf(s, id)).toEqual({ state: "open", state_reason: null, status: "backlog" });
     expect(s.getIssue(id)!.status).toBe("backlog");
     expect(s.listIssues()[0]!.status).toBe("backlog");
+    expect(s.getIssue(id)).toMatchObject({ statusCategory: "backlog", active: false });
+    expect(s.listIssues()[0]).toMatchObject({ statusCategory: "backlog", active: false });
+    expect(s.history(id)).toHaveLength(1);
   });
 
   test("a status sets the state by its group and the reason: completed, not_planned or duplicate, and none for an open one", () => {
@@ -42,6 +45,38 @@ describe("an issue's status", () => {
       s.updateIssue(PLANNER, id, { status });
       expect(columnsOf(s, id)).toEqual({ state, state_reason: reason, status });
     }
+  });
+
+  test("each status goes with GitHub's category for it, and a local issue is active exactly in in_progress and in_review", () => {
+    const s = (store = openTestStore());
+    const id = s.createIssue(PLANNER, { title: "Categories" });
+    const expected = {
+      todo: "planned", in_progress: "started", in_review: "started", done: "completed", not_planned: "not_planned", duplicate: "duplicate", draft: "backlog", backlog: "backlog",
+    } as const;
+    expect(CATEGORY_OF_STATUS).toEqual(expected);
+    for (const [status, category] of Object.entries(expected)) {
+      s.updateIssue(PLANNER, id, { status: status as keyof typeof expected });
+      expect(lastEvent(s, id)).toMatchObject({ status, status_category: category });
+      const read = { status, statusCategory: category, active: status === "in_progress" || status === "in_review" };
+      expect(s.getIssue(id)).toMatchObject(read);
+      expect(s.listIssues()[0]).toMatchObject(read);
+      expect(s.pageIssues({ limit: 1, offset: 0 }).issues[0]).toMatchObject(read);
+    }
+    s.updateIssue(PLANNER, id, { state: "closed" });
+    expect(s.getIssue(id)).toMatchObject({ status: "done", statusCategory: "completed", active: false });
+    s.updateIssue(PLANNER, id, { state: "open" });
+    expect(s.getIssue(id)).toMatchObject({ status: "backlog", statusCategory: "backlog", active: false });
+  });
+
+  test("an issue is active by its state and category alone: none without a status, a name off the list in started, never a closed one", () => {
+    const s = (store = openTestStore());
+    const id = s.mirror.createMirrored(SYNCER, "issue", { title: "Mirrored", body: "", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1" });
+    expect(s.getIssue(id)).toMatchObject({ status: null, statusCategory: null, active: false });
+    s.mirror.updateMirrored(SYNCER, "issue", id, { status: "Building", status_category: "started" });
+    expect(s.getIssue(id)).toMatchObject({ status: "Building", statusCategory: "started", active: true });
+    s.mirror.updateMirrored(SYNCER, "issue", id, { state: "closed" });
+    expect(s.getIssue(id)).toMatchObject({ statusCategory: "started", active: false });
+    expect(() => s.mirror.updateMirrored(SYNCER, "issue", id, { status_category: " " })).toThrow(/CHECK/);
   });
 
   test("only state closed on an open issue is done and completed; only state open on a closed one is backlog with no reason", () => {
@@ -74,17 +109,17 @@ describe("an issue's status", () => {
     const s = (store = openTestStore());
     const id = s.createIssue(PLANNER, { title: "Quiet" });
     s.updateIssue(PLANNER, id, { status: "todo" });
-    expect(lastEvent(s, id)).toEqual({ status: "todo" });
+    expect(lastEvent(s, id)).toEqual({ status: "todo", status_category: "planned" });
     s.updateIssue(PLANNER, id, { status: "done" });
-    expect(lastEvent(s, id)).toEqual({ state: "closed", state_reason: "completed", status: "done" });
+    expect(lastEvent(s, id)).toEqual({ state: "closed", state_reason: "completed", status: "done", status_category: "completed" });
     s.updateIssue(PLANNER, id, { status: "not_planned" });
-    expect(lastEvent(s, id)).toEqual({ state_reason: "not_planned", status: "not_planned" });
+    expect(lastEvent(s, id)).toEqual({ state_reason: "not_planned", status: "not_planned", status_category: "not_planned" });
     const events = s.history(id).length;
     s.updateIssue(PLANNER, id, { status: "not_planned" });
     s.updateIssue(PLANNER, id, { state: "closed" });
     expect(s.history(id)).toHaveLength(events);
     s.updateIssue(PLANNER, id, { state: "open", title: "Quiet again" });
-    expect(lastEvent(s, id)).toEqual({ title: "Quiet again", state: "open", state_reason: null, status: "backlog" });
+    expect(lastEvent(s, id)).toEqual({ title: "Quiet again", state: "open", state_reason: null, status: "backlog", status_category: "backlog" });
   });
 
   test("a rebuild from events gives the same rows", () => {
@@ -93,9 +128,9 @@ describe("an issue's status", () => {
     s.updateIssue(PLANNER, id, { status: "duplicate" });
     s.updateIssue(PLANNER, id, { state: "open" });
     s.updateIssue(PLANNER, id, { status: "in_review" });
-    const before = [columnsOf(s, id), peek(snapshot)];
+    const before = [s.getIssue(id), columnsOf(s, id), peek(snapshot)];
     s.rebuildProjections();
-    expect([columnsOf(s, id), peek(snapshot)]).toEqual(before);
+    expect([s.getIssue(id), columnsOf(s, id), peek(snapshot)]).toEqual(before);
   });
 
   test("the syncer's status is kept as GitHub wrote it, while tmb's own write of a name off the list is refused", () => {

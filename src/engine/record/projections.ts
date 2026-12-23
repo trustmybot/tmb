@@ -77,8 +77,8 @@ type RecordShape = {
 
 /** The columns every mirrored row keeps of its item on the remote (trustmybot/tmb#70); `remote` holds its `remotes.id` (trustmybot/tmb#467). */
 const REMOTE_COLUMNS = ["remote", "remote_id", "remote_updated_at", "remote_gone_at"] as const;
-/** What the syncer sets on an issue mirrored from the remote; a local issue leaves them empty, but for milestone_id, which the record sets from a milestone's title, and `status` and `state` with its `state_reason`, which the record sets with them. */
-const MIRRORED_ISSUE_COLUMNS = ["state", "state_reason", "status", "milestone_id", "type", "labels", "assignees", "fields", "remote_url", "remote_created_at", ...REMOTE_COLUMNS] as const;
+/** What the syncer sets on an issue mirrored from the remote; a local issue leaves them empty, but for milestone_id, which the record sets from a milestone's title, and `status` with its `status_category` and `state` with its `state_reason`, which the record sets with them. */
+const MIRRORED_ISSUE_COLUMNS = ["state", "state_reason", "status", "status_category", "milestone_id", "type", "labels", "assignees", "fields", "remote_url", "remote_created_at", ...REMOTE_COLUMNS] as const;
 
 const RECORDS: Record<RecordKind, RecordShape> = {
   issue: {
@@ -92,6 +92,7 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     hasUpdatedAt: true,
     searchable: true,
     lists: { state: ISSUE_STATES },
+    // status_category is on neither list: tmb's own record of a remote write keeps the category the remote gave.
     mirroredLists: { priority: ISSUE_PRIORITIES, status: ISSUE_STATUSES },
   },
   // A link from one issue to another (trustmybot/tmb#402): removing it sets removed_at, and adding it again clears it.

@@ -25,16 +25,16 @@ flowchart LR
 
 **An issue's status says where the work stands, in the words of [GitHub's issue statuses](https://docs.github.com/en/issues/tracking-your-work-with-issues/learning-about-issues/about-issue-statuses).** It is the issue's, not a task's: a task has its own states ([3_TASKS.md](../flows/3_TASKS.md)), and `in_progress` and `in_review` are words of both.
 
-| Status | The issue is | Who moves it there |
-|---|---|---|
-| `draft` | open | The Human or the planner, by hand |
-| `backlog` | open | Every new or reopened issue. tmb, when every task of an issue in progress or in review is abandoned |
-| `todo` | open | The Human or the planner, by hand |
-| `in_progress` | open | tmb, when a task on the issue starts or reopens |
-| `in_review` | open | tmb, when the syncer links the pull request of its work, or its work is approved for a local merge or found merged by hand after a review; GitHub, when a pull request is linked to it |
-| `done` | closed | The close, as completed |
-| `not_planned` | closed | The Human or the planner, by hand |
-| `duplicate` | closed | The Human or the planner, by hand, naming the issue it duplicates |
+| Status | The issue is | Category | Who moves it there |
+|---|---|---|---|
+| `draft` | open | `backlog` | The Human or the planner, by hand |
+| `backlog` | open | `backlog` | Every new or reopened issue. tmb, when every task of an issue in progress or in review is abandoned |
+| `todo` | open | `planned` | The Human or the planner, by hand |
+| `in_progress` | open | `started` | tmb, when a task on the issue starts or reopens |
+| `in_review` | open | `started` | tmb, when the syncer links the pull request of its work, or its work is approved for a local merge or found merged by hand after a review; GitHub, when a pull request is linked to it |
+| `done` | closed | `completed` | The close, as completed |
+| `not_planned` | closed | `not_planned` | The Human or the planner, by hand |
+| `duplicate` | closed | `duplicate` | The Human or the planner, by hand, naming the issue it duplicates |
 
 ```mermaid
 flowchart LR
@@ -44,6 +44,8 @@ flowchart LR
 ```
 
 - **Status and state agree.** A closed status closes the issue and an open one reopens it; a close with no status given is `done`.
+- **An issue is active when it is open and its status is in the category `started`.** An issue with no status is not active. An issue read gives `statusCategory` and `active`, so a reader needs no list of status names.
+- **The category is GitHub's.** GitHub puts each status in one [category](TRAJECTORY.md#issues), also a status an organization names itself. tmb records it with the status, and gives a status it sets on a local issue the category in the table.
 - **GitHub holds the truth for a mirrored issue.** The syncer reads its status, and a name tmb does not know is kept as GitHub wrote it. tmb's own move is written to GitHub first, by the status's name, and recorded as GitHub then holds it.
 - **Only forward.** tmb moves an issue only to a later status, but for the return to `backlog`. It reads a mirrored issue's status on GitHub right before it writes, so one set by hand stays.
 - **One way.** A status never starts, stops or reopens a task. A close does what a close did before ([3_TASKS.md](../flows/3_TASKS.md)).
@@ -53,6 +55,8 @@ flowchart LR
 - **Edge case 2.** The remote has no statuses, as an older GitHub Enterprise Server. A mirrored issue then has none, and its state says what there is.
 - **Edge case 3.** A pull request closes without a merge. GitHub moves a linked issue back to In progress; a local issue stays in `in_review` until its work ends or is abandoned.
 - **Edge case 4.** `duplicate` on a mirrored issue is set on GitHub, which needs the other issue there. On a local issue it needs a duplicate_of link.
+- **Edge case 5.** An organization names a status "Building" in the category `started`. An open issue in it is active, though tmb does not know the name.
+- **Edge case 6.** The remote names a status and no category. A status in the table takes the table's; any other has none, so its issue is not active.
 
 ## Closing an issue
 
