@@ -27,9 +27,9 @@ tmb.shown(["init", "--host", "claude-code"], `tmb init failed in ${project}`);
 // The project's branch is its base, as the Human would set it.
 writeSettings(project, { base_branch: git(project, "symbolic-ref", "--short", "HEAD") });
 
-// tmb reads the host init set up, and the base branch and review mode written to the config file.
+// tmb reads the host init set up, and the base branch written to the config file.
 const settings = tmb.text(["config"], `tmb config failed after the settings were written in ${project}`);
-for (const line of [/^host: \S/m, /^base branch: \S/m, /^review mode: agile$/m]) {
+for (const line of [/^host: \S/m, /^base branch: \S/m]) {
   if (!line.test(settings)) fail(`tmb config after the settings were written has no line matching '${line.source}'; it showed:\n${settings}`);
 }
 console.log(`tmb config after the settings were written:\n${settings.trimEnd()}`);

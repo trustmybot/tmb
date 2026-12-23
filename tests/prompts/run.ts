@@ -17,9 +17,8 @@
 // preloadedBy) also counts as loaded in a function case once the session starts that role's agent.
 import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
-import { CODE_TOOLS, MODEL, Tmb, askClaude, bareOrigin, fail, fixtureProject, preflight, tempDir } from "../lib/driver.ts";
+import { CODE_TOOLS, MODEL, Tmb, askClaude, fail, fixtureProject, preflight, tempDir } from "../lib/driver.ts";
 import { writeSettings } from "../lib/config.ts";
-import { fakeGh } from "../lib/fake-gh.ts";
 import { scoreSession } from "./scoring.ts";
 import type { Setup, SkillCases, Verdict } from "./cases.ts";
 import codeGraphKnowledge from "./tmb-code-graph-knowledge.ts";
@@ -31,9 +30,8 @@ import parallelSessions from "./tmb-parallel-sessions.ts";
 import planning from "./tmb-planning.ts";
 import programming from "./tmb-programming.ts";
 import recovery from "./tmb-recovery.ts";
-import truest from "./tmb-truest.ts";
 
-const SKILLS: SkillCases[] = [codeGraphKnowledge, codeReview, docs, feedback, onboarding, parallelSessions, planning, programming, recovery, truest];
+const SKILLS: SkillCases[] = [codeGraphKnowledge, codeReview, docs, feedback, onboarding, parallelSessions, planning, programming, recovery];
 const FIXTURE = path.join(import.meta.dir, "../agent-run/fixtures/shop");
 const BASE = "main";
 const CHECK = "bun test";
@@ -62,20 +60,12 @@ const selected = filters.length === 0 ? known : known.filter((c) => filters.incl
 
 const tmbBin = preflight("prompt cases", ["git", "bun"]);
 const logs = tempDir("tmb-prompt-cases-log", true);
-let ghBin: string | null = null;
 
 /** A fresh copy of the shop set up as `setup` asks. */
 function prepare(setup: Setup, label: string): Tmb {
   const project = tempDir(`tmb-prompt-${label}`);
   const tmb = new Tmb(tmbBin, project);
   fixtureProject(FIXTURE, project, { base: BASE, name: "tmb prompt case", email: "prompt-case@example.com", message: "Add the shop" });
-  if (setup === "truest") {
-    bareOrigin(project, path.join(tempDir(`tmb-prompt-${label}-origin`), "origin.git"), BASE);
-    if (!ghBin) {
-      ghBin = fakeGh(tempDir("tmb-prompt-gh"), { url: "https://github.com/example/shop/pull/1" }).bin;
-      process.env.PATH = `${ghBin}${path.delimiter}${process.env.PATH ?? ""}`;
-    }
-  }
   tmb.shown(["init"], `tmb init failed in ${project}`);
   if (setup !== "fresh") writeSettings(project, { base_branch: BASE, checks: [CHECK] });
   return tmb;

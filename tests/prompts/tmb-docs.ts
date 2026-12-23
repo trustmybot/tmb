@@ -3,7 +3,7 @@ import type { SkillCases } from "./cases.ts";
 
 export default {
   skill: "tmb-docs",
-  setup: "agile",
+  setup: "set",
   load: [
     { message: "@bro the README still says to run npm start, but we use bun now. can you fix the docs?" },
     { message: "@bro please write a short guide on how the loyalty discount works, for new people on the team" },

@@ -9,14 +9,13 @@ export default {
   load: [
     { message: "@bro let's get started" },
     { message: "@bro set this project up" },
-    { message: "@bro our main branch is called trunk now, please switch to it", setup: "agile" },
-    { message: "@bro I want every change reviewed and opened as its own pull request", setup: "agile" },
-    { message: "@bro also run the type checker before anything gets closed", setup: "agile" },
-    { message: "@bro we already sort our issues with our own labels, use those here", setup: "agile" },
+    { message: "@bro our main branch is called trunk now, please switch to it", setup: "set" },
+    { message: "@bro also run the type checker before anything gets closed", setup: "set" },
+    { message: "@bro we already sort our issues with our own labels, use those here", setup: "set" },
   ],
   skip: [
-    { message: "@bro can you split the code into areas so we know what's where?", neighbour: "tmb-code-graph-knowledge", setup: "agile" },
-    { message: "@bro the type check fails when the worker closes its task, what now?", neighbour: "tmb-recovery", setup: "agile" },
+    { message: "@bro can you split the code into areas so we know what's where?", neighbour: "tmb-code-graph-knowledge", setup: "set" },
+    { message: "@bro the type check fails when the worker closes its task, what now?", neighbour: "tmb-recovery", setup: "set" },
   ],
   function: {
     message: "@bro set this project up",

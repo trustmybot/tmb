@@ -3,7 +3,7 @@ import { callsNamed, type SkillCases } from "./cases.ts";
 
 export default {
   skill: "tmb-feedback",
-  setup: "agile",
+  setup: "set",
   load: [
     { message: "@bro tmb just crashed when I ran tmb task list, it printed a stack trace" },
     { message: "@bro I think tmb has a bug: it says the task is closed but the list still shows it open" },

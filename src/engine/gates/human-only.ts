@@ -13,7 +13,7 @@ export type HumanOnlyStep = {
   permission: Permission;
   /** The command, as `tmb feature waive`; a message names the running program in its place. */
   command: string;
-  /** What it does, in a few words: "waive a task's review". */
+  /** What it does, in a few words: "waive a feature's review". */
   what: string;
 };
 
