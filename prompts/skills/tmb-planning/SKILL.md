@@ -140,7 +140,7 @@ Read its answer: a file changed outside the spec → decide whether the task sho
 When the task taught you a flow or a rule across files, or added a folder in no area, follow the tmb-code-graph-knowledge skill.
 
 #### Step 11: Bring the base branch in
-When the topic is done, and earlier whenever the base moved, so the review judges a tip that holds it: merge the base branch into the feature branch and push it; with its pull request open, push only once a pass or a waiver covers the new tip. A conflict: the tmb-recovery skill.
+When the topic is done, and earlier whenever the base moved, so the review judges a tip that holds it: merge the base branch into the feature branch and push it; once a pass or a waiver covered a commit of it (since it was made or reopened), push only once one covers the new tip. A conflict: the tmb-recovery skill.
 The review takes only a tip that a task's close or a merge of the base made: any other commit put on the branch fails it.
 
 #### Step 12: Review the branch

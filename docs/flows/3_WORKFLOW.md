@@ -11,7 +11,7 @@ flowchart TD
     M -- "a task" --> T1["Waits in review at its commit"]
     T1 --> T2["One review of the task"]
     T2 --> T3["One pull request per task"]
-    A3 --> H["Human merges"]
+    A3 --> H["Human merges, or the planner when pr_merger is planner"]
     T3 --> H
 ```
 
@@ -121,7 +121,7 @@ flowchart TD
 - **One open feature branch per code graph area.** Each feature branch belongs to one area of its repo's code graph, by the area's name. In a Feature branch repo with areas, `feature_start` takes `area`: a new branch without one, or with an area the graph does not list, is refused, and the refusal lists the areas. It is refused while another branch of that area is open, its pull request open or approved; the refusal names that branch. A new name for an area whose newest branch merged or closed is refused too, pointing to reopening that branch with `feature_start <its name>`. A reopened branch keeps its area, and one with none must be given one. A repo with no code graph, or no areas yet, starts a branch with no area and a warning, so a project before onboarding is not blocked. A branch open with no area keeps working.
 - **`task_start` warns about another branch's area.** When the main area of a file in the task's `files` is held by another feature branch of the repo, open, its pull request open or approved, the answer's `areaWarnings` names the area and that branch: the work belongs on that branch, or should be split. The task still starts. The `tests` area never warns, and no code graph, or one that cannot be read, adds nothing.
 - **The base branch is brought in before the review.** The planner does it when the topic is done, and earlier whenever the base moved ([3_GIT.md](3_GIT.md#keeping-the-base-fresh)).
-- **How it ends.** Merged, closed or abandoned ([Merge gate](#merge-gate)). tmb never deletes the branch. `feature_start` on a merged or closed one reopens the same branch for a new round: it takes the base branch in, (a conflict refuses and names the files). A merged one whose tip is still its pull request's merged head holds no unmerged work, so it moves to the base tip instead of merging: after a squash merge the base holds that work as a new commit, and a merge would conflict. The next pull request is a new one; the old one no longer moves the branch. `feature_start` still refuses an abandoned branch (a new name is needed), one still open, with its pull request open or approved (its next task goes on it), and a name only git holds.
+- **How it ends.** Merged, closed or abandoned ([Merge gate](#merge-gate)). tmb never deletes the branch. `feature_start` on a merged or closed one reopens the same branch for a new round: it takes the base branch in (a conflict refuses and names the files). A merged one whose tip is still its pull request's merged head holds no unmerged work, so it moves to the base tip instead of merging: after a squash merge the base holds that work as a new commit, and a merge would conflict. The next pull request is a new one; the old one no longer moves the branch. `feature_start` still refuses an abandoned branch (a new name is needed), one still open, with its pull request open or approved (its next task goes on it), and a name only git holds.
 
 - **Example 1.** A task closes. Its branch was cut from the feature branch's tip and is fast-forward merged back into it, so the next task builds on the last.
 - **Example 2.** A request adds to an open branch's work. It becomes the next task on that branch. A new branch is only for separate work.
@@ -146,7 +146,7 @@ flowchart TD
 - **Example 1.** The feature branch has not moved since the task was cut. The branch moves to the task's commit, and the task's worktree and branch are removed. What keeps a worktree is in [3_GIT.md](3_GIT.md#closing-a-task).
 - **Example 2.** Another task was merged first. The later task is rebased onto the new tip and every check runs again, so a concurrent merge is never lost.
 - **Example 3.** The rebase hits a conflict, or a check fails after it. The close is refused, and the task stays in progress until the clash is settled.
-- **Edge case.** The backup push is never forced, and a failed push does not reopen the task. The one exception is a branch a reopen moved to the base tip: when origin still holds the previous round, the push replaces it with a lease on that old tip, so a commit someone pushed since is never overwritten. It is skipped when there is no remote, and while the branch's pull request is open.
+- **Edge case.** The backup push is never forced, and a failed push does not reopen the task. The one exception is a branch a reopen moved to the base tip: when origin still holds the previous round, the push replaces it with a lease on that old tip, so a commit someone pushed since is never overwritten. It is skipped when there is no remote, while the branch's pull request is open, and once a pass or a waiver covered a commit of the branch, since it was made or last reopened.
 
 ### Feature branch review
 
@@ -238,18 +238,18 @@ flowchart TD
 - **What tmb does not gate.** A pull request and its merge: tmb checks no review before either, so `pr_tests` ran only if a pass or a waiver was recorded. The commit's mark on GitHub stops a merge only when the Human makes it a required check ([3_GIT.md](3_GIT.md#beyond-the-local-hook)).
 - **Merged with no pull request in the record.** When the record next refreshes (a session start, `feature_list`, the dashboard), an open feature branch whose tasks are all done or abandoned, and whose tip a pass or a waiver covers, is `merged` once the base branch of the repository its pull request would target (on a fork, the upstream) holds its work: the commit itself, or its changes after a squash or a rebase. origin's base branch is fetched first when there is an origin; on a fork the upstream's is not fetched here but read as the clone last fetched it, and with no such ref nothing is settled. A task on its own branch in review with no pull request in the record is `done` the same way. This holds with issue sync on or off. Work no pass or waiver covers stays as it is.
 - **Merged is final.** No task or pull request goes on a merged branch; only `feature_start` reopens it for a new round ([Feature branch](#feature-branch)). The sync with the remote (trustmybot/tmb#70) reads the pull request's state and records its end. The session start, `feature_list`, `feature_abandon` and the dashboard report it from the record without calling GitHub. With issue sync off nothing reads GitHub: a merge counts once the fetched base branch of the pull request's target holds the commit, and a fetch that fails changes nothing. The session start names each pull request that ended since the previous planner session, and the local merges it records itself.
-- **Abandoned is final.** The planner or the Human abandons a branch nobody will merge, with a reason, through `feature_abandon`. It is refused while a task on the branch is in progress, since its worker may still be running, or in review, and while the branch's pull request is open. A failed task on the branch is abandoned with it, with the same reason, so the session start stops naming it. The branch is kept in git.
+- **Abandoned is final.** The planner or the Human abandons a branch nobody will merge, with a reason, through `feature_abandon`. It is refused while a task on the branch is in progress, since its worker may still be running, or in review, and while tmb knows the branch's pull request is open, which the syncer tells it. A failed task on the branch is abandoned with it, with the same reason, so the session start stops naming it. The branch is kept in git.
 
 - **Example 1.** A pass covers the tip and no pull request is open. The planner or the Human pushes the branch and opens one pull request, with any tool.
-- **Edge case.** The branch's pull request is open, so abandoning it is refused. The Human closes the pull request first.
+- **Edge case.** tmb knows the branch's pull request is open, so abandoning it is refused. The Human closes the pull request first.
 
 ### New work on a branch whose pull request is open
 
-**The branch takes more tasks. A close holds its backup push until the new tip is covered, so it moves the pull request only to a reviewed tip.** tmb knows of the pull request once the syncer read it, so with issue sync off it does not, and the close pushes.
+**The branch takes more tasks. Once a pass or a waiver covered a commit of it, since it was made or last reopened, a close holds its backup push, so a pull request moves only to a reviewed tip.**
 
 - **Example 1.** A check fails on the pull request, or a review comment asks for a fix. The fix is a task on the same branch.
 - **Example 2.** New work builds on what the branch holds. The base branch does not hold that work yet, so a new branch could not build on it. The planner does not stop to ask. It says in its reply that the pull request grows.
-- **Example 3.** The task is fast-forward merged, or the base is merged in. The new commits are not pushed, and the answer says so. They stay in the local branch until the new tip is passed or waived.
+- **Example 3.** After that first cover, a task is fast-forward merged, or the base is merged in. The new commits stay in the local branch until the new tip is passed or waived, and a close says why it did not push.
 - **Edge case.** The new tip is covered. The planner or the Human pushes it, which updates the same pull request.
 
 **Comments on an open pull request are brought into the record and sorted into tasks** ([3.5](3_TASKS.md#35-pull-request-comment-triage)). The session start names each new one with its feature branch; the planner sorts it.
@@ -297,7 +297,7 @@ flowchart TD
     R -- "conflict, or checks fail" --> F
     R -- "same change" --> L
     R -- "change differs" --> D
-    P --> H["Human merges; the task is done"]
+    P --> H["Human merges, or the planner when pr_merger is planner; the task is done"]
     P -- "a check or a comment asks for a fix" --> F
 ```
 

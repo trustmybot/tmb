@@ -172,7 +172,7 @@ export const settingsSetSchema: InputSchema = {
     },
     pr_merger: {
       type: "string",
-      description: "Only on the Human's word: who merges a feature branch's pull request. human (default): the Human, on GitHub; planner: the planner, once every check passed, at the reviewed commit. A rule the planner reads.",
+      description: "Only on the Human's word: who merges a pull request, a feature branch's or a task's. human (default): the Human, on GitHub; planner: the planner, once every check passed, at the reviewed commit. A rule the planner reads.",
       enum: PR_MERGERS,
     },
     tmb_files: {

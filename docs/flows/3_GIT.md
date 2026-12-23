@@ -48,7 +48,7 @@ Feature branch, the recommended strategy:
 | **Feature branch** | cut from the base branch | unchanged | unchanged | moved to the task's commit | base branch merged in, then reviewed | kept; recorded as merged |
 | **Origin** | base branch | same | same | feature branch pushed as a backup | reviewed tip pushed; one pull request | base branch advanced |
 
-- **Example 1.** A feature-branch task closes. The feature branch moves to the task's commit, the engine pushes the feature branch as a backup, and the main folder has not moved.
+- **Example 1.** A feature-branch task closes. The feature branch moves to the task's commit, the engine pushes the feature branch as a backup, until a pass or a waiver has covered a commit of it, and the main folder has not moved.
 - **Example 2.** With one branch per task there is no feature branch. The task branch is cut from the base branch and waits in review at its commit, with its worktree kept. The planner or the Human pushes it for its pull request, after a pass or a waiver.
 - **Edge case.** git lets a branch be checked out in only one worktree at a time. The task's worktree owns the task branch and the main folder stays where it is, so there is never a second checkout to reconcile.
 
@@ -226,13 +226,13 @@ flowchart TD
     B -- one per task --> C["The task branch is left alone"]
     B -- feature branch --> D["Planner merges the base into the local feature branch"]
     D -- conflict --> E["Merge aborted; settled in a task, or raised to the Human"]
-    D --> F["Not pushed while the pull request is open"]
+    D --> F["Kept local"]
     F --> G["The new tip is reviewed or waived"]
     G --> H["The planner or the Human pushes it to the same pull request"]
 ```
 
 - **Example 1.** One branch per task: the task branch is left alone.
-- **Example 2.** Feature branch: the planner merges the base into the local feature branch and does not push it while the pull request is open. Once the new tip is reviewed or waived, pushing it updates the same pull request.
+- **Example 2.** Feature branch: the planner merges the base into the local feature branch and does not push it yet. Once the new tip is reviewed or waived, pushing it updates the same pull request.
 
 ## Multi-repo workspaces
 

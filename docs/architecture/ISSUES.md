@@ -31,7 +31,7 @@ flowchart LR
 | `backlog` | open | Every new or reopened issue. tmb, when every task of an issue in progress or in review is abandoned |
 | `todo` | open | The Human or the planner, by hand |
 | `in_progress` | open | tmb, when a task on the issue starts or reopens |
-| `in_review` | open | tmb, when the pull request of its work opens, or its work is approved for a local merge or found merged by hand after a review; GitHub, when a pull request is linked to it |
+| `in_review` | open | tmb, when the syncer links the pull request of its work, or its work is approved for a local merge or found merged by hand after a review; GitHub, when a pull request is linked to it |
 | `done` | closed | The close, as completed |
 | `not_planned` | closed | The Human or the planner, by hand |
 | `duplicate` | closed | The Human or the planner, by hand, naming the issue it duplicates |
@@ -48,7 +48,7 @@ flowchart LR
 - **Only forward.** tmb moves an issue only to a later status, but for the return to `backlog`. It reads a mirrored issue's status on GitHub right before it writes, so one set by hand stays.
 - **One way.** A status never starts, stops or reopens a task. A close does what a close did before ([3_TASKS.md](../flows/3_TASKS.md)).
 - **By hand.** issue_update takes `status`, and issue_list's `status` narrows the list to one. An agent sets it on a local issue only ([An agent writes nothing to the remote](#an-agent-writes-nothing-to-the-remote)).
-- **Example.** An issue is in `todo`. Its first task starts, and it reads In progress on the board. The pull request opens and it reads In review; the merge closes it as Done.
+- **Example.** An issue is in `todo`. Its first task starts, and it reads In progress on the board. The syncer links the pull request and it reads In review; the merge closes it as Done.
 - **Edge case 1.** The network is down, or the account may not change the issue. The task starts or the pull request opens all the same, and the status stays as it was.
 - **Edge case 2.** The remote has no statuses, as an older GitHub Enterprise Server. A mirrored issue then has none, and its state says what there is.
 - **Edge case 3.** A pull request closes without a merge. GitHub moves a linked issue back to In progress; a local issue stays in `in_review` until its work ends or is abandoned.
