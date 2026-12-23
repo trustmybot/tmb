@@ -76,10 +76,22 @@ describe("DataTable", () => {
 
   test("DataTable shows a column only once its card is as wide as its hideBelow names", async () => {
     const { DataTable } = await import(DATA_TABLE);
-    for (const [width, hidden] of [["sm", "@max-[40rem]:hidden"], ["md", "@max-[48rem]:hidden"], ["lg", "@max-[70rem]:hidden"], ["xl", "@max-[80rem]:hidden"], ["2xl", "@max-[96rem]:hidden"], ["3xl", "@max-[120rem]:hidden"]] as const) {
+    for (const [width, hidden] of [["sm", "@max-[40rem]:hidden"], ["md", "@max-[48rem]:hidden"], ["lg", "@max-[70rem]:hidden"], ["xl", "@max-[80rem]:hidden"], ["laptop", "@max-[82rem]:hidden"], ["2xl", "@max-[96rem]:hidden"], ["monitor", "@max-[100rem]:hidden"], ["3xl", "@max-[120rem]:hidden"]] as const) {
       const html = renderToStaticMarkup(createElement(DataTable, { rows, columns: [columns[0], { ...columns[1], hideBelow: width }] }));
       expect(html.split(hidden).length - 1).toBe(1 + rows.length);
     }
+  });
+
+  test("a compact DataTable pads its header and cells less and keeps the main column's 40 characters", async () => {
+    const { DataTable } = await import(DATA_TABLE);
+    const withMain = [{ ...columns[0], main: true }, columns[1]];
+    const draw = (compact: boolean) => renderToStaticMarkup(createElement(DataTable, { rows, columns: withMain, compact }));
+    const cells = withMain.length * (1 + rows.length);
+    expect(draw(false).match(/(?<=[ "])px-4(?=[ "])/g)).toHaveLength(cells);
+    expect(draw(true).match(/(?<=[ "])px-2\.5(?=[ "])/g)).toHaveLength(cells);
+    expect(draw(true)).not.toMatch(/[ "]px-4[ "]/);
+    expect(draw(false)).toContain("min-w-[calc(40ch+2rem)]");
+    expect(draw(true)).toContain("min-w-[calc(40ch+1.25rem)]");
   });
 
   test("DataTable gives each row the tone its rowTone names, for the spotlight", async () => {

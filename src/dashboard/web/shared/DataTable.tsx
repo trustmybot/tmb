@@ -36,8 +36,8 @@ export interface Column {
   truncate?: boolean | 'fill';
   /** The table's main text column: it takes the room left and keeps 40 characters, so the table scrolls inside its card before it squeezes. */
   main?: boolean;
-  /** Shows the column only once the table's card is this wide (sm 40rem, md 48rem, lg 70rem, xl 80rem, 2xl 96rem, 3xl 120rem), so a narrow card drops it before squeezing the main column. */
-  hideBelow?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl';
+  /** Shows the column only once the table's card is this wide (sm 40rem, md 48rem, lg 70rem, xl 80rem, laptop 82rem, 2xl 96rem, monitor 100rem, 3xl 120rem), so a narrow card drops it before squeezing the main column. */
+  hideBelow?: 'sm' | 'md' | 'lg' | 'xl' | 'laptop' | '2xl' | 'monitor' | '3xl';
   /** What the column sorts by, when not the value it shows, such as a priority's rank. */
   sortValue?: (row: Row) => unknown;
   /** Orders two rows that both have a sort value, when it is not one text or number. */
@@ -53,7 +53,9 @@ const HIDE_BELOW = {
   md: '@max-[48rem]:hidden',
   lg: '@max-[70rem]:hidden',
   xl: '@max-[80rem]:hidden',
+  laptop: '@max-[82rem]:hidden',
   '2xl': '@max-[96rem]:hidden',
+  monitor: '@max-[100rem]:hidden',
   '3xl': '@max-[120rem]:hidden',
 } as const;
 const FOCUS_RING = 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
@@ -73,10 +75,16 @@ const features = tableFeatures({
 
 const cx = (...classes: Array<string | false | undefined>) => classes.filter(Boolean).join(' ');
 
-const cellWidth = (col?: Column) => {
-  if (col?.main) return cx('w-full min-w-72 max-w-0 @min-[48rem]:min-w-[calc(40ch+2rem)]', col.truncate ? 'truncate' : 'wrap-anywhere');
-  if (col?.truncate === 'fill') return 'w-full min-w-32 max-w-0 truncate whitespace-nowrap';
-  return cx('whitespace-nowrap', col?.truncate && 'max-w-[32rem] truncate');
+// Each density's cell padding, and the main column's 40 characters with that padding round them.
+const DENSITY = {
+  regular: { padding: 'px-4', mainWidth: '@min-[48rem]:min-w-[calc(40ch+2rem)]' },
+  compact: { padding: 'px-2.5', mainWidth: '@min-[48rem]:min-w-[calc(40ch+1.25rem)]' },
+} as const;
+
+const cellWidth = (col: Column, mainWidth: string) => {
+  if (col.main) return cx('w-full min-w-72 max-w-0', mainWidth, col.truncate ? 'truncate' : 'wrap-anywhere');
+  if (col.truncate === 'fill') return 'w-full min-w-32 max-w-0 truncate whitespace-nowrap';
+  return cx('whitespace-nowrap', col.truncate && 'max-w-[32rem] truncate');
 };
 
 const hideClass = (col?: Column) => col?.hideBelow && HIDE_BELOW[col.hideBelow];
@@ -159,6 +167,7 @@ export function DataTable({
   empty,
   rowTone,
   pins,
+  compact = false,
 }: {
   rows: Row[];
   columns: Column[];
@@ -174,7 +183,10 @@ export function DataTable({
   rowTone?: (row: Row) => Tone | undefined;
   /** Pinned rows drawn above the list whatever its filters and sort, and a pin button on each row. */
   pins?: TablePins;
+  /** Narrower cell padding, for a table of many columns. */
+  compact?: boolean;
 }) {
+  const density = DENSITY[compact ? 'compact' : 'regular'];
   const [ownSorting, setOwnSorting] = useState<SortingState>([]);
   const controlled = onSort !== undefined;
   const sorting: SortingState = controlled ? (sort ? [{ id: sort.key, desc: sort.desc }] : []) : ownSorting;
@@ -248,9 +260,10 @@ export function DataTable({
           <td
             key={col.key}
             className={cx(
-              'tmb-row-cell px-4 py-2 align-top transition-colors max-sm:px-2',
+              'tmb-row-cell py-2 align-top transition-colors max-sm:px-2',
+              density.padding,
               rowBorder(row, afterPins),
-              cellWidth(col),
+              cellWidth(col, density.mainWidth),
               col.align === 'end' && 'text-right',
               hideClass(col),
             )}
@@ -298,7 +311,8 @@ export function DataTable({
                         type="button"
                         data-sort-target=""
                         className={cx(
-                          `group flex h-(--tmb-table-head-h) w-full cursor-pointer items-center gap-1 border-b border-(--tmb-line) px-4 text-left font-semibold hover:text-fg focus-visible:text-fg max-sm:px-2 ${FOCUS_RING}`,
+                          `group flex h-(--tmb-table-head-h) w-full cursor-pointer items-center gap-1 border-b border-(--tmb-line) text-left font-semibold hover:text-fg focus-visible:text-fg max-sm:px-2 ${FOCUS_RING}`,
+                          density.padding,
                           byKey.get(h.column.id)?.align === 'end' && 'flex-row-reverse',
                           dir && 'text-fg',
                         )}

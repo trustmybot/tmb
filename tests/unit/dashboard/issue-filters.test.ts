@@ -205,11 +205,12 @@ describe("the Issues page in a browser", () => {
   // The card's width in rem at each window's width, as a browser lays it out; the columns fit it only without the ones named.
   test.each([
     ["1280 px", 80, ["Type", "Assignees", "Opened", "Updated"]],
-    ["1512 px", 88, ["Type", "Assignees", "Opened", "Updated"]],
-    ["1920 px", 85, ["Type", "Assignees", "Opened", "Updated"]],
+    ["1512 px", 88, ["Assignees", "Updated"]],
+    ["1920 px", 85, ["Assignees", "Updated"]],
+    ["2000 px", 83, ["Assignees", "Updated"]],
     ["2400 px", 96, ["Assignees", "Updated"]],
-    ["2560 px", 102, ["Assignees", "Updated"]],
-  ])("at a %s window the table keeps Milestone and hides Assignees before it", (_window, cardRem, hidden) => {
+    ["2560 px", 102, ["Updated"]],
+  ])("at a %s window the table hides only the columns that do not fit, Assignees before Type and Opened", (_window, cardRem, hidden) => {
     const below = step("loaded").headers.filter((h) => h.hiddenBelow !== null && parseInt(h.hiddenBelow) > cardRem);
     expect(below.map((h) => h.text)).toEqual(hidden);
   });

@@ -69,7 +69,7 @@ const chips = (values: string[]) =>
   values.length === 0 ? (
     muted(null)
   ) : (
-    <span className="flex max-w-40 items-center gap-1" title={values.join(', ')}>
+    <span className="flex max-w-32 items-center gap-1" title={values.join(', ')}>
       <span className="min-w-0 truncate">
         <Label>{values[0]}</Label>
       </span>
@@ -137,9 +137,9 @@ const COLUMNS: Column[] = [
     ),
   },
   { key: 'milestone', header: 'Milestone', cell: (r) => narrow(String(r['milestone'] ?? '')), hideBelow: 'xl' },
-  { key: 'type', header: 'Type', cell: (r) => muted(r['type']), hideBelow: '2xl' },
+  { key: 'type', header: 'Type', cell: (r) => muted(r['type']), hideBelow: 'laptop' },
   { key: 'labels', header: 'Labels', sortValue: (r) => listValues('labels')(r).join(', ') || undefined, cell: (r) => chips(listValues('labels')(r)), hideBelow: 'lg' },
-  { key: 'assignees', header: 'Assignees', sortValue: (r) => listValues('assignees')(r).join(', ') || undefined, cell: (r) => narrow(listValues('assignees')(r).join(', ')), hideBelow: '3xl' },
+  { key: 'assignees', header: 'Assignees', sortValue: (r) => listValues('assignees')(r).join(', ') || undefined, cell: (r) => narrow(listValues('assignees')(r).join(', ')), hideBelow: 'monitor' },
   {
     key: 'task_count',
     header: 'Tasks',
@@ -152,7 +152,7 @@ const COLUMNS: Column[] = [
       </span>
     ),
   },
-  { key: 'opened_at', header: 'Opened', cell: time('opened_at'), hideBelow: '2xl' },
+  { key: 'opened_at', header: 'Opened', cell: time('opened_at'), hideBelow: 'laptop' },
   { key: 'updated_at', header: 'Updated', cell: time('updated_at'), hideBelow: '3xl' },
 ];
 
@@ -185,6 +185,7 @@ export function IssueList({ rows, pins, action }: { rows: Row[]; pins?: TablePin
         sort={query.sort}
         onSort={query.setSort}
         pins={pins}
+        compact
         onRowClick={(r) => (window.location.hash = hrefFor('issue', r['id']))}
         empty={<FilteredEmpty list={query} noun={`${tab} issues`} />}
       />
