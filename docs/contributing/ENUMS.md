@@ -108,6 +108,19 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it on tmb's
 
 An issue's status in GitHub's words, lower case with `_` for a space; it is not a task's state (`tasks.state`). The first five are open, the last three closed, and tmb's own writes keep an issue's `state`, `state_reason` and status in agreement (`done` is `completed`), and the engine checks them. A mirrored issue holds what the remote last showed, so when the remote's answer to a close shows no status on the list, the status follows at the next sync. A name the syncer mirrors from the remote that is off the list is kept as GitHub wrote it; NULL on a mirrored issue until the syncer reads it.
 
+### `issues.status_category` — the category of an issue's status
+
+| Value | Source | Meaning |
+|---|---|---|
+| `backlog` | GitHub | Open, not picked yet: `draft` and `backlog` |
+| `planned` | GitHub | Open, picked for later: `todo` |
+| `started` | GitHub | Open, with work under way: `in_progress` and `in_review`. An open issue in it is active |
+| `completed` | GitHub | Closed as completed: `done` |
+| `not_planned` | GitHub | Closed, will not be done: `not_planned` |
+| `duplicate` | GitHub | Closed as a duplicate: `duplicate` |
+
+The keys of GitHub's status categories, as it answered them on 2026-12-22. Owned by the code (`src/engine/record/values.ts`), whose map gives each status tmb sets its category. A category the remote gives is kept as it wrote it, on this list or off it. NULL on an issue with no status, on one whose status is off tmb's list and whose category the remote does not name, and on a mirrored issue until the syncer reads it.
+
 ### `issue_links.kind` — how one issue links to another
 
 | Value | Source | Meaning |

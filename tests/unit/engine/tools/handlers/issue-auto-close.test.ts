@@ -172,7 +172,7 @@ describe("closeIssuesIfDone", () => {
       const asked: [RemoteIssueTarget, RemoteIssueEdit][] = [];
       const writer: RemoteIssueWriter = async (target, edit) => {
         asked.push([target, edit]);
-        return { ok: true, issue: { title: "mirrored", body: "", state: "closed", stateReason: "completed", status: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-02-01T00:00:00Z" } };
+        return { ok: true, issue: { title: "mirrored", body: "", state: "closed", stateReason: "completed", status: null, statusCategory: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-02-01T00:00:00Z" } };
       };
       const pending = closeIssuesIfDone(store, LIFECYCLE, [id], writer);
       expect(store.getIssue(id)!.state).toBe("open");
@@ -212,7 +212,7 @@ describe("closeIssuesIfDone", () => {
       const id = mirrored();
       const writer: RemoteIssueWriter = async () => {
         store.mirror.updateMirrored(SYNCER, "issue", id, { state: "closed", state_reason: "completed", remote_updated_at: "2026-02-01T00:00:00Z" });
-        return { ok: true, issue: { title: "mirrored", body: "", state: "closed", stateReason: "completed", status: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-02-01T00:00:00Z" } };
+        return { ok: true, issue: { title: "mirrored", body: "", state: "closed", stateReason: "completed", status: null, statusCategory: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-02-01T00:00:00Z" } };
       };
       await closeIssuesIfDone(store, LIFECYCLE, [id], writer);
       const closes = store.history(id).filter((event) => (event.data as { state?: string }).state === "closed");

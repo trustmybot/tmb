@@ -182,13 +182,14 @@ function changeLine(store: Store, event: StoredEvent): string {
 }
 
 /**
- * An updated event that only keeps the remote's newer time, moves an issue's status or reads its fields, as the syncer
+ * An updated event that only keeps the remote's newer time, moves an issue's status or reads its category or fields, as the syncer
  * writes when nothing else of an item moved: no change the planner needs told of. A close sets the state too, so it is
- * still told. Fields are read for the first time on every issue after the upgrade to version 45.
+ * still told. Fields are read for the first time on every issue after the upgrade to version 45, a status's category after
+ * the one to version 49.
  */
 function onlyRemoteTime(event: StoredEvent): boolean {
   const columns = Object.keys(event.data);
-  return event.type === "updated" && columns.length > 0 && columns.every((column) => column === "remote_updated_at" || column === "status" || column === "fields");
+  return event.type === "updated" && columns.length > 0 && columns.every((column) => column === "remote_updated_at" || column === "status" || column === "status_category" || column === "fields");
 }
 
 /**

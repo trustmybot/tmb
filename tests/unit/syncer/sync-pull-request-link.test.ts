@@ -110,7 +110,7 @@ describe("a pull request no row links", () => {
     await fold(pullRequest({ headCommit: goal.head }));
     expect(store.getFeature(goal.id)).toMatchObject({ state: "pr_open", prUrl: `https://${REMOTE}/pull/7` });
     expect(store.mirror.findMirrored("pull_request", "P7")).toMatchObject({ feature_id: goal.id, head_commit: goal.head });
-    expect(store.getIssue(goal.issueId)!.status).toBe("in_review");
+    expect(store.getIssue(goal.issueId)).toMatchObject({ status: "in_review", statusCategory: "started" });
   });
 
   test("merged later, moves the feature to merged and closes its issue", async () => {
@@ -192,7 +192,7 @@ describe("a pull request no row links", () => {
     store.updateTask(PLANNER, taskId, { reviewMode: "truest" });
     await fold(pullRequest());
     expect(store.getTask(taskId)!.prUrl).toBe(`https://${REMOTE}/pull/7`);
-    expect(store.getIssue(issueId)!.status).toBe("in_review");
+    expect(store.getIssue(issueId)).toMatchObject({ status: "in_review", statusCategory: "started" });
     await fold(pullRequest({ state: "merged" }));
     expect(store.getTask(taskId)!.state).toBe("done");
   });

@@ -128,6 +128,7 @@ export function changes(overrides: Partial<Changes> = {}): Changes {
         state: "open",
         stateReason: null,
         status: null,
+        statusCategory: null,
         type: "Feature",
         labels: ["type/feature"],
         assignees: ["octocat"],

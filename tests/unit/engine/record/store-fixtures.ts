@@ -63,9 +63,9 @@ export function peek<T>(read: (db: Database) => T): T {
   }
 }
 
-/** A WHERE condition that leaves out the events the upgrade to version 43 writes to give a local issue its status, which an older record never held. */
+/** A WHERE condition that leaves out the events the upgrades to versions 43 and 49 write to give a local issue its status and that status's category, which an older record never held. */
 export const NOT_STATUS_UPGRADE =
-  "NOT (record_kind = 'issue' AND type = 'updated' AND actor_source = 'upgrade' AND json_type(data, '$.status') IS NOT NULL AND (SELECT count(*) FROM json_each(data)) = 1)";
+  "NOT (record_kind = 'issue' AND type = 'updated' AND actor_source = 'upgrade' AND coalesce(json_type(data, '$.status'), json_type(data, '$.status_category')) IS NOT NULL AND (SELECT count(*) FROM json_each(data)) = 1)";
 /** A WHERE condition that leaves out the events the upgrade to version 46 writes to say where a run's effort came from, or to fill it. */
 const NOT_EFFORT_UPGRADE = "NOT (record_kind = 'run' AND type = 'updated' AND actor_source = 'upgrade' AND json_type(data, '$.effort_source') IS NOT NULL)";
 /** Every event but those NOT_STATUS_UPGRADE and NOT_EFFORT_UPGRADE leave out. */
@@ -79,9 +79,12 @@ export function snapshot(db: Database): Record<string, unknown[]> {
     // A record turned back into an older version has no table a later one adds.
     if (db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table) !== null) tables[table] = db.query(`SELECT * FROM ${table} ORDER BY id`).all();
   }
-  // An upgrade from before version 43 sets each local issue's status from its tasks as they are then, which a
+  // An upgrade from before version 43 sets each local issue's status, and so its category, from its tasks as they are then, which a
   // record built at the current version need not equal; store-issue-status-upgrade.test.ts compares it.
-  for (const row of tables.issues as Record<string, unknown>[]) delete row.status;
+  for (const row of tables.issues as Record<string, unknown>[]) {
+    delete row.status;
+    delete row.status_category;
+  }
   tables.search = db.query("SELECT * FROM search ORDER BY record_id").all();
   return tables;
 }
@@ -106,8 +109,21 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
   for (const trigger of triggers) db.run(trigger.sql);
 }
 
-/** Turns a current database back into what version 46 stored: no failed checks, in rows or in events. The caller sets the user_version. */
+/**
+ * Turns a current database back into what version 48 stored: an issue has no `status_category`, in its row or in the
+ * events that wrote it. The caller sets the user_version.
+ */
+export function downgradeIssueStatusCategoryToV48(db: Database): void {
+  db.run("ALTER TABLE issues DROP COLUMN status_category");
+  rewritingEvents(db, () => {
+    db.run("DELETE FROM events WHERE record_kind = 'issue' AND type = 'updated' AND json_type(data, '$.status_category') IS NOT NULL AND (SELECT count(*) FROM json_each(data)) = 1");
+    db.run("UPDATE events SET data = json_remove(data, '$.status_category') WHERE record_kind = 'issue'");
+  });
+}
+
+/** Turns a current database back into what version 46 stored: no failed checks, in rows or in events, and no issue status category. The caller sets the user_version. */
 export function downgradeFailedChecksToV46(db: Database): void {
+  downgradeIssueStatusCategoryToV48(db);
   db.run("DROP TABLE failed_checks");
   rewritingEvents(db, () => db.run("DELETE FROM events WHERE record_kind = 'failed_check'"));
 }

@@ -490,7 +490,7 @@ stateDiagram-v2
 - **A session ends** when the host reports it ended, once. The Human's resume makes it active again: its end is cleared.
 - **A tool call names its session too.** tmb's tool server reads the host's session id once, when the host starts it; Claude Code gives it as `CLAUDE_CODE_SESSION_ID`. A call that comes before any session start was seen opens the row with the host's role. A host that gives no id has nothing stamped.
 - **Edge case.** After a Claude Code `/clear`, the tool server started before it keeps the id it was started with, so its calls name the earlier session's row while the hooks name the new one.
-- **A session with a start and no end is a finding,** like a run: `tmb doctor` names it by its host session id, role, host and start (trustmybot/tmb#63).
+- **A session with a start and no end is a finding,** like a run, unless its host shows it active ([what is listed](#10-stuck-work-is-listed-never-ended)): `tmb doctor` names it by its host session id, role, host and start (trustmybot/tmb#63).
 - **A session's own tokens** are read from the main agent's transcript at prompt submission and reconciled at session end; on Antigravity, which has neither hook, at each end of the main agent's turn. Claude Code keeps its runs' tokens in separate transcripts. Each session updated event with new usage contains `usage_delta`, an array of positive per-model increments with available host time evidence, and `cost`, the cumulative replacement projected onto the session row, with its [`amount`](#an-amount-is-an-estimate-at-list-prices). The session's cost leaves out its runs, so the two amounts never count a token twice. Sum deltas for reporting; replay uses the replacement cost. The dashboard charts main session tokens separately from run tokens by role and model. It buckets deltas by observation day and places any legacy balance on the session start day. Repo and effort filters exclude sessions, which name neither. Run statistics count runs only. Existing cost is the baseline, and stale or repeated readings add nothing. For Codex, an untimed single model legacy balance with no recorded deltas can be redistributed when a multi model reading includes that model and covers every legacy counter in aggregate. Only usage above that balance becomes a delta; the redistributed balance remains on the session start day. Attribution is inferred from cumulative counts and cannot recover historical usage times. Readings that do not cover the balance retain the prior coverage. Usage can lag by a turn; a host without a readable transcript or end hook retains the last measured cost, if any. Events contain no transcript paths, prompts or message content.
 - **tmb starts no session and assigns no work between sessions.** [ROLES.md](ROLES.md#parallel-sessions) covers parallel sessions.
 
@@ -581,7 +581,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 48` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 49` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -706,6 +706,7 @@ Table constraint: a `human` actor has no role and no host; an `agent` actor has 
 | `state` | TEXT | NOT NULL | Default `'open'`. `open` or `closed` |  |
 | `state_reason` | TEXT | nullable | Why it closed, in the remote's words, such as completed, not planned or duplicate |  |
 | `status` | TEXT | nullable | CHECK non-blank when set. Its status in GitHub's words, lower case with `_` for a space: `draft`, `backlog`, `todo`, `in_progress`, `in_review`, `done`, `not_planned`, `duplicate` ([ENUMS.md](../contributing/ENUMS.md)). The record's own writes are bound to that list, and `state` and `state_reason` agree with it; a name the syncer mirrors that is off the list is kept as it is. A local issue has one from the version-43 upgrade on, by its state and tasks; a mirrored issue stays NULL until the next poll reads every issue again |  |
+| `status_category` | TEXT | nullable | CHECK non-blank when set. The category GitHub puts `status` in, by its key: `backlog`, `planned`, `started`, `completed`, `not_planned` or `duplicate` ([ENUMS.md](../contributing/ENUMS.md)). It is stored, not derived, as an organization can define status names tmb does not list. It is set in the same event as `status`: by tmb from its own map, by the syncer as the remote's answer gives it, with the map's for a listed status when the answer names none. A key off the list is kept as it is. NULL when `status` is NULL, and for a status off tmb's list whose category the remote does not name. The upgrade to version 49 set each local issue's from its status, by one `updated` event at the row's own last change; a mirrored issue stays NULL until the next poll reads every issue again |  |
 | `milestone_id` | TEXT | nullable | FK → `milestones.id`. On a local issue the record sets it: issue_create and issue_update name the milestone by title, take the `milestones` row of the issue's repo with that title, made with no remote when there is none (the project folder's repo when the issue names none), and `""` clears it. On a mirrored issue the syncer sets it, as does a milestone change the remote took. The upgrade to version 37 moved each older issue's milestone text into it, by the same rules |  |
 | `priority` | TEXT | nullable | `urgent`, `high`, `medium` or `low`, checked by the engine on tmb's own writes. A remote's value outside the list, written by the syncer, is kept as it is and ordered after `low`; no priority comes last. NULL on an issue from before version 26 |  |
 | `type` | TEXT | nullable | The kind of work, such as bug or feature. Set in the record or mirrored from the remote |  |
@@ -867,7 +868,7 @@ One row per failed attempt of a check on a pull request (trustmybot/tmb#864), wr
 |---|---|---|---|
 | `id` | TEXT | PK |  |
 | `pull_request_id` | TEXT | NOT NULL | FK → `pull_requests.id` |
-| `remote_id` | TEXT | NOT NULL | UNIQUE. The remote's own id for the attempt, so a second read of it writes nothing |
+| `remote_id` | TEXT | NOT NULL | UNIQUE. The remote's own id for the attempt, so a second read of it writes nothing. A [copied job](#failed_checks) has another id and no row |
 | `name` | TEXT | NOT NULL | The check's name, in the remote's words |
 | `head_commit` | TEXT | NOT NULL | The commit it ran on |
 | `conclusion` | TEXT | NOT NULL | The remote's word in lowercase ([ENUMS.md](../contributing/ENUMS.md#canonical-enum-tables)) |
@@ -880,7 +881,8 @@ One row per failed attempt of a check on a pull request (trustmybot/tmb#864), wr
 | `created_by`, `created_at` | TEXT | NOT NULL |  |
 
 - **Example.** `test` fails twice on one commit and passes the third time. There are two rows, with the same name and commit.
-- **Edge case.** Two pull requests hold the same commit. A failed attempt on it is one row, on the one whose feature branch or task has the commit, else on the one that has a feature branch or a task, else on the one read first. When the closer one is read second, an `updated` event moves the row to it.
+- **Edge case: a copied job.** When one job of a GitHub Actions run is run again, GitHub copies the run's other finished jobs into the new attempt, with new ids. A failure whose Actions run (the repo and the run number in its `url`), `name`, `head_commit` and `ended_at` are those of one already held, on whichever pull request, is that copy: it adds no row, and is treated as the held one read again. One with no end, or with no Actions run in its `url`, is told apart by its `remote_id` alone.
+- **Edge case.** Two pull requests hold the same commit. A failed attempt on it is one row, on the one whose feature branch or task has the commit, else on the one that has a feature branch or a task, else on the one read first. When the closer one is read second, also through a copied job, an `updated` event moves the row to it.
 
 #### `features`
 
@@ -1233,7 +1235,7 @@ One row per day of the published file's exchange rates, copied with the prices. 
 | Assignees | `issues.assignees` | On a shared repo the planner does not take work assigned to someone else |
 | Issue fields | `issues.fields` | A repo may require one, so tmb names the ones an issue lacks. A GitHub Enterprise Server too old to answer them leaves the column NULL |
 | Projects | Left out | A board is a view, and the dashboard is tmb's |
-| Status | `issues.status` | GitHub's words for where the issue stands ([ISSUES.md](ISSUES.md#an-issues-status)) |
+| Status and its category | `issues.status`, `issues.status_category` | GitHub's words for where the issue stands, and the group it puts them in ([ISSUES.md](ISSUES.md#an-issues-status)) |
 | Effort, start and target dates as tmb's own | Left out | Effort belongs to a run, and the record holds no schedule. As issue fields they are kept in `issues.fields` like any other |
 | "Relates to" | Left out | It changes no order of work |
 

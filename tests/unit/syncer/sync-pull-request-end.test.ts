@@ -293,7 +293,7 @@ for (const scenario of ["eligible", "unmet outcome", "reopened issue", "changed 
       const writer: Parameters<typeof first.closeSettledIssues>[0] = async (target) => {
         attempts.push(target.remoteUpdatedAt);
         if (attempts.length === 1) return { ok: false, why: "the issue changed on GitHub" };
-        return { ok: true, issue: { title: issue.title, body: issue.body, state: "closed", stateReason: null, status: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-01-03T00:00:00Z" } };
+        return { ok: true, issue: { title: issue.title, body: issue.body, state: "closed", stateReason: null, status: null, statusCategory: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-01-03T00:00:00Z" } };
       };
       await first.closeSettledIssues(writer);
       const unchanged = new Folder(store, ".");
