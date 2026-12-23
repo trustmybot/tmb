@@ -12,11 +12,12 @@ export const EXPECTATION_CHARS_SHOWN = 120;
 export const EXPECTATION_FILES_QUOTED = 5;
 export const EXPECTATION_FILES_NAMED = 20;
 /**
- * The most tmb reads of a test file, and of one line of it: the close is synchronous, so a file
- * past either is one tmb cannot read.
+ * The most tmb reads of one text of a test file, of one line of it, and of all the test files of a
+ * commit, both texts counted: the close is synchronous, so a file past any is one tmb cannot read.
  */
-export const FILE_BYTES_READ = 1_000_000;
-export const LINE_CHARS_READ = 10_000;
+export const FILE_BYTES_READ = 300_000;
+export const LINE_CHARS_READ = 2_000;
+export const COMMIT_BYTES_READ = 1_000_000;
 /** How many gone and added expectations of a file are paired by likeness, which compares each with each. */
 const LIKENESS_PAIRED_MOST = 100;
 
@@ -55,7 +56,10 @@ const SHELL_EXPECTATION = /^\s*\[\[?\s/;
 const NOT_AN_EXPECTATION = /^\s*(import|from|use|using|#include)\b|^\s*(export\s+)?(async\s+)?(function|def|fn|func)\b[^(]*([Aa]ssert|[Ee]xpect)/;
 /** A call that only fails the test: the `if` around it states what was expected, as Go tests do. */
 const FAILURE_CALL = /\bt\.(Error|Errorf|Fatal|Fatalf|Fail|FailNow)\s*\(/;
-const IF_LINE = /^\s*(\}\s*else\s+)?if\b.*\{\s*$/;
+/** An \`if\` that opens a block, matched with the blanks at its end trimmed. */
+const IF_LINE = /^\s*(\}\s*else\s+)?if\b.*\{$/;
+/** A condition that compares an error with nil: only then is the statement before it mere setup. */
+const ERROR_CHECK = /^\s*\w*(err|Err)\b\s*[!=]=\s*nil\b/;
 
 const SNAPSHOT_FILE = /(^|\/)__snapshots__\/|\.(snap|snapshot|golden|ambr)$|\.(approved|golden)\.\w+$/;
 const GO_FILE = /\.go$/;
@@ -101,6 +105,8 @@ function codeLines(file: string, lines: readonly string[]): string[] {
   let open: string | null = null;
   return lines.map((line) => {
     let code = "";
+    // The quotes that do not close on this line: a later one of their kind does not either.
+    const unclosed = new Set<string>();
     for (let i = 0; i < line.length; ) {
       let end = -1;
       if (open !== null) {
@@ -125,7 +131,8 @@ function codeLines(file: string, lines: readonly string[]): string[] {
         i += 1;
         continue;
       } else if (line[i] === '"' || (line[i] === "'" && (!rust || /^'(\\.|[^\\'])'/.test(line.slice(i))))) {
-        end = closingQuote(line, i);
+        end = unclosed.has(line[i]!) ? -1 : closingQuote(line, i);
+        if (end === -1) unclosed.add(line[i]!);
       } else if (line[i] === "/" && !hash) {
         end = closingSlash(line, i);
       }
@@ -166,7 +173,7 @@ function lastLine(code: readonly string[], start: number, column: number): numbe
     if (depth > 0) continue;
     let next = at + 1;
     while (next < code.length && code[next]!.trim() === "") next++;
-    const goesOn = /(\\|&&|\|\||==|=|\+|\.)\s*$/.test(code[at]!) || /^\s*(\.(?!\.)|&&|\|\||\?|:)/.test(code[next] ?? "");
+    const goesOn = /(\\|&&|\|\||==|=|\+|\.)$/.test(code[at]!.trimEnd()) || /^\s*(\.(?!\.)|&&|\|\||\?|:)/.test(code[next] ?? "");
     if (!goesOn || next >= code.length) return at;
     at = next - 1;
   }
@@ -180,7 +187,7 @@ function failingIfs(code: readonly string[]): Set<number> {
   const open: number[] = [];
   code.forEach((line, at) => {
     const around = open.at(-1);
-    if (around !== undefined && FAILURE_CALL.test(line) && IF_LINE.test(code[around]!)) found.add(around);
+    if (around !== undefined && FAILURE_CALL.test(line) && IF_LINE.test(code[around]!.trimEnd())) found.add(around);
     for (const char of line) {
       if (char === "{") open.push(at);
       else if (char === "}") open.pop();
@@ -205,9 +212,11 @@ export function expectationsIn(file: string, text: string): string[] | null {
     at = lastLine(code, start, column);
     if (at === -1) return null;
     const statement = lines.slice(start, at + 1);
-    // Of Go's `if setup; condition {` only the condition states what is expected.
+    // An error check's setup states nothing expected; another statement before a condition may hold the value.
     const semicolon = GO_FILE.test(file) && ifs.has(start) ? code[start]!.lastIndexOf(";") : -1;
-    if (semicolon !== -1) statement[0] = `${IF_LINE.exec(code[start]!)![1] ?? ""}if ${raw[start]!.slice(semicolon + 1).trim()}`;
+    if (semicolon !== -1 && ERROR_CHECK.test(code[start]!.slice(semicolon + 1))) {
+      statement[0] = `${IF_LINE.exec(code[start]!.trimEnd())![1] ?? ""}if ${raw[start]!.slice(semicolon + 1).trim()}`;
+    }
     found.push(statement.filter((line) => line !== "").join("\n"));
   }
   return found;
@@ -217,12 +226,15 @@ export function expectationsIn(file: string, text: string): string[] | null {
 const COMPARISON = /===|!==|==|!=|<=|>=|(?<=\s)([<>]|-(eq|ne|lt|le|gt|ge)|is( not)?)(?=\s)/g;
 /** A shell test compares strings with a single `=`. */
 const SHELL_COMPARISON = /==|!=|(?<=\s)(=|-(eq|ne|lt|le|gt|ge))(?=\s)/g;
-/** A matcher called on what a call returned, up to its opening parenthesis: `).toBe(`, `).to.equal(`, `).to eq(`. */
-const MATCHER = /(\)|\bis_expected)\s*(\.\s*\w+\s*)+(\s\w+)?\(/g;
-/** An argument that is only a value, strings being blanked. */
-const LITERAL = /^\s*(-?\d[\w.]*|true|false|null|nil|None|True|False)?\s*$/;
+/**
+ * A matcher called on what a call returned, up to its opening parenthesis: `).toBe(`, `).to.equal(`, `).to eq(`.
+ * An `is_expected` after a dot starts none, so a long chain of them is not read again from each.
+ */
+const MATCHER = /(\)|\bis_expected(?<!\.\s*is_expected))\s*(\.\s*\w+\s*)+(\s\w+)?\(/g;
+/** An argument that is only a value, trimmed, strings being blanked. */
+const LITERAL = /^(-?\d[\w.]*|true|false|null|nil|None|True|False)?$/;
 /** The name of a call that compares its two arguments for equality: `assertEquals`, `EXPECT_EQ`, `s.Equal`. */
-const EQUALITY_CALL = /(equals?|eq|same|exactly)!?\s*$/i;
+const EQUALITY_CALL = /(equals?|eq|same|exactly)!?$/i;
 
 /**
  * Where the expected answer starts in a statement read from `from`: past its comparison or matcher,
@@ -240,8 +252,8 @@ function answerStart(file: string, code: string, from: number): number {
     if (char === "(" || char === "[" || char === "{") open.push({ char, at });
     const call = open.length === 1 && open[0]!.char === "(" ? open[0]!.at : -1;
     if (char !== "," || comma !== null || call === -1) continue;
-    if (!LITERAL.test(code.slice(call + 1, at))) comma = at + 1;
-    else comma = EQUALITY_CALL.test(code.slice(0, call)) ? call + 1 : -1;
+    if (!LITERAL.test(code.slice(call + 1, at).trim())) comma = at + 1;
+    else comma = EQUALITY_CALL.test(code.slice(0, call).trimEnd()) ? call + 1 : -1;
   }
   const shell = SHELL_FILE.test(file);
   const endOf = (pattern: RegExp, fits: (at: number) => boolean) => {
@@ -305,11 +317,11 @@ function kindOf(file: string, { before, after }: ChangedExpectation): (typeof KI
   return expectsAnotherAnswer(file, before, after) ? "answer" : "other";
 }
 
-/**
- * A test file the commit changed: its text at the base and at the head, null where it did not exist.
- * `oversize` says a text is over FILE_BYTES_READ and was not read.
- */
-export type TestFileChange = { file: string; base: string | null; head: string | null; lostLines: boolean; oversize?: boolean };
+/** One text of a file, its size known before it is read. */
+export type FileText = { bytes: number; read: () => string };
+
+/** A test file the commit changed: its text at the base and at the head, null where it did not exist. */
+export type TestFileChange = { file: string; base: FileText | null; head: FileText | null; lostLines: boolean };
 
 /** An expectation the base had and the head has no longer, with the one now in its place, or null when none is. */
 export type ChangedExpectation = { before: string; after: string | null };
@@ -384,16 +396,33 @@ function paired(file: string, gone: readonly string[], added: readonly string[])
   return changes;
 }
 
-/** Why tmb cannot read the file's expectations, or else those of its two texts. */
-function readChange({ file, base, head, oversize }: TestFileChange): { before: string[]; after: string[]; why?: string } {
-  const none = { before: [], after: [] };
-  const tooLarge = (text: string) => Buffer.byteLength(text) > FILE_BYTES_READ || text.split("\n").some((line) => line.length > LINE_CHARS_READ);
-  if (oversize || tooLarge(base ?? "") || tooLarge(head ?? "")) {
-    return { ...none, why: `it is over ${FILE_BYTES_READ} bytes, or a line of it over ${LINE_CHARS_READ} characters, more than tmb reads` };
+/** A file's expectations at the base and the head, or why tmb cannot read them. */
+type Read = { before: string[]; after: string[]; why?: string };
+
+function unread(why: string): Read {
+  return { before: [], after: [], why };
+}
+
+/** The expectations of a file's two texts, none of them over FILE_BYTES_READ. */
+function readTexts({ file, base, head }: TestFileChange): Read {
+  const texts = [base?.read() ?? "", head?.read() ?? ""] as const;
+  if (texts.some((text) => text.split("\n").some((line) => line.length > LINE_CHARS_READ))) {
+    return unread(`a line of it is over ${LINE_CHARS_READ} characters, more than tmb reads`);
   }
-  const before = expectationsIn(file, base ?? "");
-  const after = expectationsIn(file, head ?? "");
-  return before === null || after === null ? { ...none, why: "tmb cannot find where a multi-line expectation in it ends" } : { before, after };
+  const [before, after] = texts.map((text) => expectationsIn(file, text));
+  return before && after ? { before, after } : unread("tmb cannot find where a multi-line expectation in it ends");
+}
+
+/** Reads each file that fits the limits, taking them in the order given until the commit's budget is spent. */
+function readWithin(files: readonly TestFileChange[]): Read[] {
+  let left = COMMIT_BYTES_READ;
+  return files.map((change) => {
+    const sizes = [change.base?.bytes ?? 0, change.head?.bytes ?? 0] as const;
+    if (Math.max(...sizes) > FILE_BYTES_READ) return unread(`it is over ${FILE_BYTES_READ} bytes, more than tmb reads`);
+    if (sizes[0] + sizes[1] > left) return unread(`the commit's test files hold over ${COMMIT_BYTES_READ} bytes, more than tmb reads`);
+    left -= sizes[0] + sizes[1];
+    return readTexts(change);
+  });
 }
 
 /**
@@ -401,14 +430,20 @@ function readChange({ file, base, head, oversize }: TestFileChange): { before: s
  * those tmb cannot tell about that lost or changed a line. An expectation that moved, within its file
  * or to another of `files`, is not a change; one only added is not reported. A file of marked-up prose,
  * such as Markdown, holds no expectation, unless it is a snapshot. Each file's changes come in the
- * order of KINDS, and the files where a check expects another answer come first.
+ * order of KINDS, and the files where a check expects another answer come first. The files are read
+ * in the order of their names, so the same commit always gives the same report.
  */
 export function changedExpectations(files: readonly TestFileChange[]): ExpectationReport[] {
-  const tests = files.filter((change) => isSnapshotFile(change.file) || !isMarkupFile(change.file));
-  const read = tests.map((change) => {
-    const { before, after, why } = readChange(change);
-    return { change, why, before, gone: surplus(before, after), added: surplus(after, before) };
-  });
+  const tests = files
+    .filter((change) => isSnapshotFile(change.file) || !isMarkupFile(change.file))
+    .sort((a, b) => (a.file < b.file ? -1 : 1));
+  const read = readWithin(tests).map(({ before, after, why }, index) => ({
+    change: tests[index]!,
+    why,
+    before,
+    gone: surplus(before, after),
+    added: surplus(after, before),
+  }));
   // What the commit added anywhere among the test files can account for one gone from another.
   const arrived = countsOf(read.flatMap((file) => file.added));
   const movedOut = read.map((file) => file.gone.filter((text) => !take(arrived, text)));

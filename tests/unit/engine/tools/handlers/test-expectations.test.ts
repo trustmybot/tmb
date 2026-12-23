@@ -2,6 +2,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   changedExpectations,
+  COMMIT_BYTES_READ,
   EXPECTATION_CHARS_SHOWN,
   EXPECTATION_FILES_NAMED,
   EXPECTATION_FILES_QUOTED,
@@ -19,8 +20,13 @@ setDefaultTimeout(30_000);
 
 const lines = (...text: string[]) => `${text.join("\n")}\n`;
 
+const textOf = (text: string | null) => (text === null ? null : { bytes: Buffer.byteLength(text), read: () => text });
+
+/** A file the commit changed, from its two texts. */
+const change = (file: string, base: string | null, head: string | null, lostLines = true) => ({ file, base: textOf(base), head: textOf(head), lostLines });
+
 /** The report for one file that lost lines. */
-const of = (file: string, base: string, head: string | null) => changedExpectations([{ file, base, head, lostLines: true }]);
+const of = (file: string, base: string, head: string | null) => changedExpectations([change(file, base, head)]);
 
 const JS = lines(
   'import { price } from "../src/price.ts";',
@@ -45,7 +51,7 @@ describe("a changed or removed expectation is named with its lines before and af
     const [changed] = of("a.test.ts", JS, JS.replace("amount: 90,", "amount: 95,"))[0]!.changed!;
     expect(changed).toEqual({ before: 'expect(price(input)).toEqual({\namount: 90,\ncurrency: "USD",\n});', after: 'expect(price(input)).toEqual({\namount: 95,\ncurrency: "USD",\n});' });
     const added = JS.replace('"USD",', '"USD",\n    tax: 0,');
-    expect(changedExpectations([{ file: "a.test.ts", base: JS, head: added, lostLines: false }])[0]!.changed).toHaveLength(1);
+    expect(changedExpectations([change("a.test.ts", JS, added, false)])[0]!.changed).toHaveLength(1);
   });
 
   test("a removed test and a deleted file", () => {
@@ -70,7 +76,7 @@ describe("a changed or removed expectation is named with its lines before and af
   test("a Go test, whose expected value stands in the if around the failure", () => {
     const base = lines("func TestPrice(t *testing.T) {", "\tif got := Price(100); got != 90 {", '\t\tt.Errorf("got %d", got)', "\t}", "}");
     expect(of("price_test.go", base, base.replace("90", "95"))[0]!.changed).toEqual([
-      { before: 'if got != 90 {\nt.Errorf("got %d", got)\n}', after: 'if got != 95 {\nt.Errorf("got %d", got)\n}' },
+      { before: 'if got := Price(100); got != 90 {\nt.Errorf("got %d", got)\n}', after: 'if got := Price(100); got != 95 {\nt.Errorf("got %d", got)\n}' },
     ]);
   });
 
@@ -103,8 +109,8 @@ describe("what leaves the expected values as they were is not named", () => {
     expect(of("a.test.ts", JS, moved)).toEqual([]);
     expect(
       changedExpectations([
-        { file: "a.test.ts", base: JS, head: null, lostLines: true },
-        { file: "b.test.ts", base: null, head: JS, lostLines: false },
+        change("a.test.ts", JS, null),
+        change("b.test.ts", null, JS, false),
       ]),
     ).toEqual([]);
   });
@@ -125,8 +131,8 @@ describe("a test file tmb reads no expectation in", () => {
   });
 
   test("is not named when lines were only added, nor is a new file", () => {
-    expect(changedExpectations([{ file: "tests/fixtures.ts", base: helper, head: `${helper}// more\n`, lostLines: false }])).toEqual([]);
-    expect(changedExpectations([{ file: "tests/new.ts", base: null, head: helper, lostLines: false }])).toEqual([]);
+    expect(changedExpectations([change("tests/fixtures.ts", helper, `${helper}// more\n`, false)])).toEqual([]);
+    expect(changedExpectations([change("tests/new.ts", null, helper, false)])).toEqual([]);
   });
 });
 
@@ -190,8 +196,8 @@ describe("a check that stays and expects another answer", () => {
 
   test("is quoted before the gone and the otherwise changed, past the cap too, its file first", () => {
     const reports = changedExpectations([
-      { file: "b.test.ts", base: lines("expect(b).toBe(1);"), head: "", lostLines: true },
-      { file: "a.test.ts", base, head, lostLines: true },
+      change("b.test.ts", lines("expect(b).toBe(1);"), ""),
+      change("a.test.ts", base, head),
     ]);
     expect(reports.map((report) => report.file)).toEqual(["a.test.ts", "b.test.ts"]);
     const notes = expectationNotes(reports);
@@ -246,6 +252,15 @@ describe("the common forms of an expectation", () => {
     expect(of("a_test.go", base, base.replace("err != nil", "err == nil"))[0]!.changed).toHaveLength(1);
   });
 
+  test.each([
+    'if diff := cmp.Diff("want 90", got); diff != "" {',
+    "if want := 90; got != want {",
+    "if want, err := 90, run(); got != want {",
+  ])("Go's value set before another condition is part of the expectation: %s", (condition) => {
+    const base = go(`\t${condition}`, "\t\tt.Fatal(got)", "\t}");
+    expect(of("a_test.go", base, base.replace("90", "95"))[0]!.changed).toHaveLength(1);
+  });
+
   test("an if is not read for the failure of a block inside it", () => {
     const base = go("\tif runtime.GOOS == host(1) {", "\t\tif got != 90 {", "\t\t\tt.Fatal(got)", "\t\t}", "\t}");
     expect(of("a_test.go", base, base.replace("host(1)", "host(2)"))).toEqual([]);
@@ -282,14 +297,33 @@ describe("a file tmb cannot read", () => {
     }
   });
 
-  test("so is one the close did not read for its size", () => {
-    const reports = changedExpectations([{ file: "a.test.ts", base: "", head: "", lostLines: true, oversize: true }]);
-    expect(reports[0]!.why).toContain("more than tmb reads");
+  test("one over the size is never read", () => {
+    const huge = {
+      bytes: FILE_BYTES_READ + 1,
+      read: (): string => {
+        throw new Error("read");
+      },
+    };
+    const reports = changedExpectations([{ file: "a.test.ts", base: huge, head: huge, lostLines: true }]);
+    expect(reports[0]!.why).toContain(`over ${FILE_BYTES_READ} bytes`);
+  });
+
+  test("the files past the commit's budget are, taken in the order of their names", () => {
+    const filler = `${"const filler = 1;\n".repeat(FILE_BYTES_READ / 40)}`;
+    const size = Buffer.byteLength(filler);
+    const count = Math.ceil(COMMIT_BYTES_READ / (2 * size)) + 2;
+    const files = Array.from({ length: count }, (_, i) => change(`t${100 + i}.test.ts`, `expect(a).toBe(1);\n${filler}`, `expect(a).toBe(2);\n${filler}`));
+    const reports = changedExpectations(files);
+    const past = reports.filter((report) => report.why?.includes(`over ${COMMIT_BYTES_READ} bytes`));
+    expect(past.length).toBeGreaterThanOrEqual(2);
+    expect(past.at(-1)!.file).toBe(`t${99 + count}.test.ts`);
+    expect(reports.find((report) => report.file === "t100.test.ts")!.changed).toHaveLength(1);
+    expect(changedExpectations([...files].reverse())).toEqual(reports);
   });
 });
 
-// Far above the time the work takes, so a busy machine passes: the unbounded work took about 20 s for each.
-const SLOW_MS = 5_000;
+// Far above the second or so the work takes, so a busy machine passes: unbounded it took over 10 s.
+const SLOW_MS = 8_000;
 
 describe("the close's report is bounded", () => {
   const took = (work: () => unknown) => {
@@ -297,34 +331,56 @@ describe("the close's report is bounded", () => {
     work();
     return performance.now() - start;
   };
+  /** Both texts of a file whose one expectation changes, the report and its notes, in ms. */
+  const timed = (file: string, text: (value: number) => string) => took(() => expectationNotes(of(file, text(1), text(2))));
+  /** As many of \`line\` as the file limit holds. */
+  const filled = (line: (n: number) => string) => {
+    const all: string[] = [];
+    for (let n = 0, bytes = 0; (bytes += line(n).length + 1) < FILE_BYTES_READ - 100; n++) all.push(line(n));
+    return all.join("\n");
+  };
+  const longest = (unit: string) => unit.repeat(Math.floor((LINE_CHARS_READ - 100) / unit.length));
 
-  test("in time for a snapshot with thousands of changed lines", () => {
-    const snapshot = (mark: string) => Array.from({ length: 8_000 }, (_, n) => `line ${n} ${mark}`).join("\n");
-    expect(took(() => expectationNotes(of("a.snap", snapshot("old"), snapshot("new"))))).toBeLessThan(SLOW_MS);
+  test.each([
+    ["a Java text block", "ATest.java", '"""'],
+    ["a JavaScript template", "a.test.js", "`"],
+  ])("in time for %s as the first argument", (_, file, quote) => {
+    const block = filled(() => "x".repeat(100)).slice(0, FILE_BYTES_READ - 200);
+    expect(timed(file, (value) => `assertEquals(${quote}\n${block}\n${quote}.strip(), render(${value}));`)).toBeLessThan(SLOW_MS);
   });
 
-  test("in time for a very long line", () => {
-    const line = (value: number) => `expect(a).toBe(${value});${"a=/b/;".repeat(53_000)}`;
-    expect(took(() => of("a.test.js", line(1), line(2)))).toBeLessThan(SLOW_MS);
+  test.each(["(/[", "assert.assert.", "is_expected.", ").a", " #", '\\"', "XCTAssert", "same ", "= "])("in time for lines of %s just under the line limit", (unit) => {
+    const text = filled(() => longest(unit));
+    expect(timed("a.test.js", (value) => `expect(a).toBe(${value});\n${text}`)).toBeLessThan(SLOW_MS);
   });
 
-  test("in time for slashes on the longest line it reads, and for thousands of changes", () => {
-    const code = (mark: string) => Array.from({ length: 3_000 }, (_, n) => `expect(a${n}${mark}).toBe(/b/);`).join("\n");
-    expect(took(() => expectationNotes(of("a.test.js", code("x"), code("y"))))).toBeLessThan(SLOW_MS);
-    const slashes = `expect(1).toBe(1); ${"x = /y/; ".repeat(1_000)}`;
-    expect(took(() => of("a.test.js", slashes, ""))).toBeLessThan(SLOW_MS);
+  test("in time for one long statement of chains and comments", () => {
+    for (const unit of ["is_expected.", " #", ")\n.a", "eq "]) {
+      const body = filled(() => longest(unit));
+      expect(timed("a.test.js", (value) => `expect(a == \`\n${body}\n\`).toBe(${value});`)).toBeLessThan(SLOW_MS);
+      expect(timed("a.test.js", (value) => `assert(${value},\n${body}\n)`)).toBeLessThan(SLOW_MS);
+    }
+  });
+
+  test("in time for a file of ordinary expect lines, all changed, and a commit of many", () => {
+    const text = (value: number) => filled((n) => `expect(price(order${n})).toBe(${value});`);
+    expect(timed("a.test.ts", text)).toBeLessThan(SLOW_MS);
+    const files = Array.from({ length: 20 }, (_, i) => change(`t${i}.test.ts`, text(1), text(2)));
+    expect(took(() => expectationNotes(changedExpectations(files)))).toBeLessThan(SLOW_MS);
+  });
+
+  test("in time for a snapshot with every line changed", () => {
+    const snapshot = (mark: number) => filled((n) => `line ${n} ${mark}`);
+    expect(timed("a.snap", snapshot)).toBeLessThan(SLOW_MS);
   });
 
   test("in the files it quotes and names", () => {
     const count = EXPECTATION_FILES_NAMED + 20;
-    const files = Array.from({ length: count }, (_, i) => ({
-      file: `tests/f${i}.test.ts`,
-      base: Array.from({ length: 8 }, (_, n) => `expect(computeTheTotalPrice(order${i}, ${n})).toBe(${n});`).join("\n"),
-      head: Array.from({ length: 8 }, (_, n) => `expect(computeTheTotalPrice(order${i}, ${n})).toBe(${n + 100});`).join("\n"),
-      lostLines: true,
-    }));
+    const checks = (i: number, plus: number) => Array.from({ length: 8 }, (_, n) => `expect(computeTheTotalPrice(order${i}, ${n})).toBe(${n + plus});`).join("\n");
+    // Numbered to one width, so the order of their names is the order of their numbers.
+    const files = Array.from({ length: count }, (_, i) => change(`tests/f${100 + i}.test.ts`, checks(i, 0), checks(i, 100)));
     const notes = expectationNotes(changedExpectations(files));
-    expect(notes[0]).toContain(`tests/f${EXPECTATION_FILES_NAMED - 1}.test.ts and 20 more.`);
+    expect(notes[0]).toContain(`tests/f${99 + EXPECTATION_FILES_NAMED}.test.ts and 20 more.`);
     expect(notes).toHaveLength(1 + EXPECTATION_FILES_QUOTED * (EXPECTATIONS_SHOWN + 2) + 1);
     expect(notes.at(-1)).toBe(`${count - EXPECTATION_FILES_QUOTED} more test files are not quoted; testsChanged lists them all.`);
     // The close's other notes and testsChanged keep their room in the answer.
