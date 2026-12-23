@@ -5,7 +5,7 @@ import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, t
 import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { BASELINE_PARAMS, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, parseBaselinePeriod, parseFilters, parseGranularity, parsePeriod, parseRunFilters, type Period, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
+import { BASELINE_PARAMS, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, parseBaselinePeriod, parseFilters, parseGranularity, parsePeriod, parseRunFilters, parseRunSort, type Period, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
 import { issueOptions } from "./issue-options.ts";
 import { labelsInForce, saveLabels } from "./labels.ts";
 import { fieldsChangedOnRemote } from "./remote-fields.ts";
@@ -27,6 +27,14 @@ function tzOffsetOf(req: Request): number {
 
 /** The runs the Runs & Gates reads keep, from the parameters the page's own address names its filters and search by. */
 const runFiltersOf = (req: Request): RunFilters => parseRunFilters(new URL(req.url).searchParams);
+
+/** How many rows of the list the page already shows, 0 when it sends none. */
+function offsetOf(req: Request): number {
+  const raw = param(req, "offset") || "0";
+  const offset = Number(raw);
+  if (!Number.isSafeInteger(offset) || offset < 0) throw new HttpError(400, "invalid_input", `offset must be a whole number, 0 or above, got ${JSON.stringify(raw)}`);
+  return offset;
+}
 
 /** What the New issue form sends to issue_create. */
 const NEW_ISSUE_FIELDS = ["title", "body", "form", "fields", "repo", "milestone", "priority", "type", "labels"];
@@ -109,6 +117,7 @@ export class DashboardRoutes {
       "/api/tasks/:id": this.read((req) => refreshed(() => q.taskDetail(req.params.id!))),
       "/api/features": this.read((req) => refreshed(() => q.features(this.repoOf(req)))),
       "/api/runs": this.read((req) => q.runs(limit(req), this.repoOf(req), runFiltersOf(req))),
+      "/api/run-list": this.read((req) => q.runList({ filters: runFiltersOf(req), sort: parseRunSort(new URL(req.url).searchParams), offset: offsetOf(req) }, this.repoOf(req))),
       "/api/run-totals": this.read((req) => q.runTotals(tzOffsetOf(req), this.repoOf(req), runFiltersOf(req))),
       "/api/needs-attention": this.read((req) => q.needsAttention(this.context.projectDir, this.repoOf(req))),
       "/api/live-activity": this.read((req) => q.liveActivity(this.repoOf(req))),

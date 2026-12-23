@@ -286,7 +286,7 @@ describe("Runs & Gates under the same filters", () => {
     ]);
     expect(opened!.found['[data-setting="model"] .tmb-theme-choice']).toEqual(["All models", "haiku 1", "opus 6", "No model recorded 3"]);
     expect(old!.found["[data-filter-chip]"]).toEqual(["Model: haiku"]);
-    for (const route of ["runs?limit=1000&model=haiku", "run-measures/sessions?limit=1000&model=haiku"]) expect(old!.reads.some((read) => read.includes(route))).toBe(true);
+    for (const route of ["run-list?sort=started_at&order=desc&model=haiku", "run-measures/sessions?limit=1000&model=haiku"]) expect(old!.reads.some((read) => read.includes(route))).toBe(true);
     expect(excluded!.hash).toBe("#/runs?vendor=OpenAI");
   });
 });

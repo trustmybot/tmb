@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { keepPreviousData, type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, type QueryClient, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ThemeSettingName, ThemeValues } from '../../../theme-settings.ts';
 
 export type Row = Record<string, unknown>;
@@ -184,6 +184,16 @@ export interface FailedRemoteCheck {
   may_come_from: LinkedTask[];
   /** The tasks started or reopened to fix it. */
   fixed_by: LinkedTask[];
+}
+
+/** GET /api/run-list: one page of the agent runs, check runs and failed remote checks the filters keep, sorted over the whole record. */
+export interface RunListPage {
+  rows: Array<{ kind: 'run' | 'check'; row: Row } | { kind: 'remote_check'; row: FailedRemoteCheck }>;
+  /** How many rows the filters keep, over every page, and how many there are without a filter. */
+  matching: number;
+  total: number;
+  /** What the menus count: how many of the rows the search and the Model menu leave hold these values together. */
+  offered: Array<{ kind: string; role: string | null; status: string; ending: string | null; host: string | null; count: number }>;
 }
 
 export interface TaskDetail {
@@ -905,6 +915,22 @@ export function useApi<T>(path: string, opts: { keepPrevious?: boolean; enabled?
     retry: retryRead,
     enabled: opts.enabled ?? true,
     ...(opts.keepPrevious ? { placeholderData: keepPreviousData } : {}),
+  });
+}
+
+/** A list the server cuts into pages, each read from the row after those shown until every matching row is; the last answer stays while another list's first page loads. */
+export function useApiPages<T extends { rows: unknown[]; matching: number }>(path: string, opts: { enabled: boolean }) {
+  return useInfiniteQuery({
+    queryKey: [path, 'pages'],
+    queryFn: ({ pageParam }) => getJson<T>(`${path}${path.includes('?') ? '&' : '?'}offset=${pageParam}`),
+    initialPageParam: 0,
+    getNextPageParam: (last: T, pages: T[]) => {
+      const shown = pages.reduce((sum, page) => sum + page.rows.length, 0);
+      return last.rows.length > 0 && shown < last.matching ? shown : undefined;
+    },
+    retry: retryRead,
+    enabled: opts.enabled,
+    placeholderData: keepPreviousData,
   });
 }
 

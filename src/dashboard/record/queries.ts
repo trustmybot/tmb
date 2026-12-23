@@ -138,7 +138,7 @@ import {
   workMixOf,
   type WorkRun,
 } from "./insights.ts";
-import { type FilteredRun, hasRunFilters, NO_RUN_FILTERS, passesRunFilters, type RunFilters } from "./run-filters.ts";
+import { hasRunFilters, type ListedRun, NO_RUN_FILTERS, type OfferedRuns, pageOfRuns, passesRunFilters, type RunFilters, type RunSort } from "./run-filters.ts";
 
 export type Row = Record<string, unknown>;
 
@@ -149,6 +149,8 @@ export const TIP_CACHE_MS = 1500;
 export const LIVE_ACTIVITY_ROWS = 8;
 /** GET /api/run-totals. */
 export type RunTotals = { runs: number; sessions: number; days: number; checks: number; failedChecks: number; gateDecisions: number };
+/** GET /api/run-list: one page of the agent runs, check runs and failed remote checks the filters keep, `matching` of the `total`. */
+export type RunList = { rows: Array<{ kind: "run" | "check"; row: Row } | { kind: "remote_check"; row: FailedRemoteCheck }>; matching: number; total: number; offered: OfferedRuns[] };
 export const LIST_LIMIT_MAX = 1000;
 const LIST_LIMIT_DEFAULT = 300;
 
@@ -772,14 +774,66 @@ const dimensionValues = (row: Row): DimensionValues => {
 /** The values of a JSON list given as a parameter. */
 const LISTED = "(SELECT value FROM json_each(?))";
 const RUN_FILTER_SQL = `
-SELECT r.id, ${dimensionColumns("r")}, r.requested_model, r.runner, r.stop_cause, r.ended_at, r.outcome, t.title AS task_title, f.name AS feature_name,
+SELECT r.id, ${dimensionColumns("r")}, r.requested_model, r.runner, r.stop_cause, r.started_at, r.ended_at, r.outcome, r.cost, r.usage_source, r.amount, t.title AS task_title, f.name AS feature_name,
   NULLIF(COALESCE(r.host, json_extract(r.created_by, '$.host')), '') AS host${RUN_FROM}`;
 /** A run as the Runs & Gates list shows it: running until it ends, on its own host or else its creator's, its id after its kind. */
-const filteredRunOf = (run: Row): FilteredRun => ({
+const listedRunOf = (run: Row): ListedRun => ({
+  kind: "run",
+  id: String(run.id),
+  title: run.task_title as string | null,
+  feature: run.feature_name as string | null,
   dimensions: dimensionValues(run),
   outcome: run.ended_at ? String(run.outcome ?? "ended") : "running",
+  ending: null,
   host: run.host as string | null,
+  startedAt: run.started_at as string,
+  durationMs: durationMs(run.started_at, run.ended_at),
+  tokens: () => usageOf(run)?.total ?? null,
+  amount: () => runAmount(run).totals,
   texts: [`run:${String(run.id)}`, run.task_title, run.feature_name, run.run_model, run.requested_model, run.run_role, run.host, run.runner, run.stop_cause],
+});
+
+const NO_MODEL = { vendor: null, family: null, model: null, effort: null };
+const NO_USAGE = { tokens: () => null, amount: () => [] };
+
+const LISTED_CHECK_SQL = `
+SELECT c.id, t.title AS task_title, f.name AS feature_name, c.commit_sha, c.started_at, c.ended_at, c.result, c.created_by
+FROM check_runs c JOIN tasks t ON t.id = c.task_id LEFT JOIN features f ON f.id = t.feature_id`;
+/** A check run as the list shows it, under the role and the host of whoever ran it. */
+function listedCheckOf(check: Row): ListedRun {
+  const actor = parseJson(check.created_by, null) as Actor | null;
+  const role = actor === null ? null : actor.kind === "agent" ? actor.role : actor.kind;
+  const host = actor?.kind === "agent" ? actor.host : null;
+  return {
+    kind: "check",
+    id: String(check.id),
+    title: check.task_title as string,
+    feature: check.feature_name as string | null,
+    dimensions: { role, ...NO_MODEL },
+    outcome: check.ended_at ? String(check.result ?? "ended") : "running",
+    ending: null,
+    host,
+    startedAt: check.started_at as string,
+    durationMs: durationMs(check.started_at, check.ended_at),
+    ...NO_USAGE,
+    texts: [`check:${String(check.id)}`, check.task_title, check.feature_name, role, host, check.commit_sha],
+  };
+}
+
+/** A failed remote check as the list shows it: placed by its end, with nothing of a run. */
+const listedRemoteCheckOf = (check: FailedRemoteCheck): ListedRun => ({
+  kind: "remote_check",
+  id: check.id,
+  title: check.name,
+  feature: null,
+  dimensions: { role: null, ...NO_MODEL },
+  outcome: `check_${check.ending ?? "not_known"}`,
+  ending: check.ending,
+  host: null,
+  startedAt: check.ended_at,
+  durationMs: null,
+  ...NO_USAGE,
+  texts: [`remote_check:${check.id}`, check.name, check.pull_request_url],
 });
 
 /** One value a filter offers, null for "names none", and how many of the period's runs and main sessions hold it under the other filters. */
@@ -1151,13 +1205,31 @@ export class RecordQueries {
     return this.withAmounts(this.allIn(repo, RUN_SQL, RUN_IN_REPO, kept.conditions, "ORDER BY r.id DESC LIMIT ?", ...kept.params, limit).map(runRow));
   }
 
+  /** The page of Runs & Gates' list from row `offset` on: its rows are filtered, searched and sorted over the whole record before the page is cut. */
+  runList(ask: { filters: RunFilters; sort: RunSort; offset: number }, repo?: string): RunList {
+    const remoteChecks = this.failedChecks(Number.MAX_SAFE_INTEGER, repo);
+    const listed = [
+      ...this.allIn(repo, RUN_FILTER_SQL, RUN_IN_REPO, [], "").map(listedRunOf),
+      ...this.allIn(repo, LISTED_CHECK_SQL, TASK_IN_REPO, [], "").map(listedCheckOf),
+      ...remoteChecks.map(listedRemoteCheckOf),
+    ];
+    const { page, ...counts } = pageOfRuns(listed, ask);
+    const idsOf = (kind: ListedRun["kind"]) => JSON.stringify(page.filter((row) => row.kind === kind).map((row) => row.id));
+    const byId = <T extends { id?: unknown }>(rows: T[]) => new Map(rows.map((row) => [row.id, row]));
+    const runs = byId(this.withAmounts(this.all(`${RUN_SQL} WHERE r.id IN ${LISTED}`, idsOf("run")).map(runRow)));
+    const checks = byId(this.all(`${CHECK_RUN_SQL} WHERE c.id IN ${LISTED}`, idsOf("check")).map(checkRow));
+    const remote = byId(remoteChecks);
+    const rows = page.map(({ kind, id }) => (kind === "remote_check" ? { kind, row: remote.get(id)! } : { kind, row: (kind === "run" ? runs : checks).get(id)! }));
+    return { rows, ...counts };
+  }
+
   /**
    * The condition on a run `r`, and its parameters, that keeps what the filters keep; none without a
    * filter. The Runs & Gates list, Per Session and Per Day all read through it, so they count the same runs.
    */
   private keptRuns(filters: RunFilters): { conditions: string[]; params: string[] } {
     if (!hasRunFilters(filters)) return { conditions: [], params: [] };
-    const kept = this.all(RUN_FILTER_SQL).filter((run) => passesRunFilters(filteredRunOf(run), filters));
+    const kept = this.all(RUN_FILTER_SQL).filter((run) => passesRunFilters(listedRunOf(run), filters));
     return { conditions: [`r.id IN ${LISTED}`], params: [JSON.stringify(kept.map((run) => run.id))] };
   }
 

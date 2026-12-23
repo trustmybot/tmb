@@ -6,6 +6,7 @@ import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RecordQueries } from "../../../src/dashboard/record/index.ts";
+import { NO_RUN_FILTERS } from "../../../src/dashboard/record/run-filters.ts";
 import type { Actor, Store } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
@@ -175,7 +176,7 @@ describe("one run's total", () => {
     const runId = work(id, [used(1_000, 200, 30_000, 4_000)]);
     const runs = queries.runs(10);
     expect(runs.map((run) => run.id)).toEqual([runId]);
-    const list = renderToStaticMarkup(createElement(RunList, { runs, checks: [] }));
+    const list = renderToStaticMarkup(createElement(RunList, { pages: [queries.runList({ filters: NO_RUN_FILTERS, sort: { key: "tokens", desc: true }, offset: 0 })] }));
     const page = renderToStaticMarkup(createElement(TaskPage, { detail: { ...detailOf(id), check_runs: [] } }));
     const timeline = /<li[^>]*data-timeline="work".*?<\/summary>/s.exec(page)![0];
     expect(figureOf(list)).toEqual(["35,200", "35k"]);

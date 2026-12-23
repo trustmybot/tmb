@@ -331,6 +331,7 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
         name: 'Find a run',
         steps: [
           'Press [Search] and type part of a task, a branch, a model or a role.',
+          'Press [Show more] under the list to see the next runs. The line above the list says how many there are.',
           'Read [Outcome] to see how the run ended.',
           'Press the name under [Task] to open the task it was for.',
         ],

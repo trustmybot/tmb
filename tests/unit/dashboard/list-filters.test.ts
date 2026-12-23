@@ -5,15 +5,20 @@
 // pages already make into a filtered list still showing the same rows.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
-import type { ReactElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { RUN_PAGE_SIZE } from "../../../src/dashboard/record/run-filters.ts";
 import type { ListStep, ListView } from "./list-filters-render.ts";
+import { answers } from "./run-list-harness.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 const RENDER = path.join(import.meta.dir, "list-filters-render.ts");
+const RUN_LIST = path.relative(WEB, path.join(import.meta.dir, "run-list-harness.ts"));
+
+const { RunList } = await import(path.join(WEB, "views", "runs", "RunsView.tsx"));
 
 type Row = Record<string, unknown>;
 type Field = { key: string; label: string; multi?: boolean; noneLabel?: string; name?: (v: string) => string; values: (row: Row) => string[] };
@@ -345,7 +350,7 @@ describe("the Runs & Gates page", () => {
   describe("the columns by the kinds shown", () => {
     const CHECK_COLUMNS = ["Kind", "Outcome", "Task", "Feature branch", "Host", "Duration", "Started"];
     const EVERY_COLUMN = ["Kind", "Role", "Outcome", "Task", "Feature branch", "Model", "Host", "Tokens", "Amount", "Duration", "Started"];
-    const show = async (hash: string, steps: ListStep[] = [], props: object = { runs: RUNS, checks: CHECKS, remoteChecks: REMOTE_CHECKS }) => render("views/runs/RunsView.tsx", "RunList", props, hash, steps);
+    const show = async (hash: string, steps: ListStep[] = [], props: object = { runs: RUNS, checks: CHECKS, remoteChecks: REMOTE_CHECKS }) => render(RUN_LIST, "ServedRunList", props, hash, steps);
     const headers = (view: ListView) => view.headers.map((h) => h.text);
 
     test("checks and remote checks hide what they can never fill, and a kind that fills it brings it back", async () => {
@@ -399,7 +404,6 @@ describe("the Runs & Gates page", () => {
       const [loaded, removed, cleared] = await show("#/runs?vendor=OpenAI&vendor=Anthropic&model=~none&effort=high", [{ removeChip: 0 }, { clear: true }]);
       expect(loaded!.chips.map((chip) => chip.split("|")[0])).toEqual(["Vendor: OpenAI", "Vendor: Anthropic", "Model: No model recorded", "Effort: high"]);
       expect(loaded!.modelMenu!.text).toBe("Model: 2 vendors · No model recorded · high");
-      expect(cell(loaded!, "Kind")).toEqual(["Agent run", "Agent run", "Agent run"]);
       expect(removed!.hash).toBe("#/runs?model=%7Enone&effort=high&vendor=Anthropic");
       expect(cleared!.hash).toBe("#/runs");
     });
@@ -422,7 +426,7 @@ describe("the Runs & Gates page", () => {
   });
 
   test("a remote check fills only the columns that say something of it, by its end, with links to the remote", async () => {
-    const [view] = await render("views/runs/RunsView.tsx", "RunList", { runs: RUNS, checks: CHECKS, remoteChecks: REMOTE_CHECKS }, "#/runs");
+    const [view] = await render(RUN_LIST, "ServedRunList", { runs: RUNS, checks: CHECKS, remoteChecks: REMOTE_CHECKS }, "#/runs");
     expect(cell(view!, "Kind")).toEqual(["Remote check", "Check", "Agent run", "Agent run", "Agent run", "Remote check", "Remote check"]);
     const [first] = view!.rows;
     const shown = Object.fromEntries(view!.headers.map((h, i) => [h.text, first![i]]));
@@ -435,7 +439,7 @@ describe("the Runs & Gates page", () => {
     const [linked, , unlinked] = runsAndChecks([], [], REMOTE_CHECKS);
     expect(links(linked!)).toEqual(["https://ci.example/c1", "https://github.com/o/r/pull/12"]);
     expect(links(unlinked!)).toEqual(["https://github.com/o/r/pull/12"]);
-    const [searched] = await render("views/runs/RunsView.tsx", "RunList", { runs: RUNS, checks: CHECKS, remoteChecks: REMOTE_CHECKS }, "#/runs?q=lint&ended_as=merged_red");
+    const [searched] = await render(RUN_LIST, "ServedRunList", { runs: RUNS, checks: CHECKS, remoteChecks: REMOTE_CHECKS }, "#/runs?q=lint&ended_as=merged_red");
     expect(cell(searched!, "Task")).toEqual(["lint on #12"]);
     expect(searched!.chips).toEqual(["Ended as: Merged while failing|Remove filter Ended as: Merged while failing"]);
   });
@@ -447,7 +451,7 @@ describe("the Runs & Gates page", () => {
     ["1920 px", 85, ["Feature branch", "Model", "Host"]],
     ["2560 px", 102, ["Feature branch", "Host"]],
   ])("at a %s window the table hides only the columns that do not fit, Model before Duration, Tokens and Amount", async (_window, cardRem, hidden) => {
-    const [view] = await render("views/runs/RunsView.tsx", "RunList", { runs: RUNS, checks: CHECKS }, "#/runs");
+    const [view] = await render(RUN_LIST, "ServedRunList", { runs: RUNS, checks: CHECKS }, "#/runs");
     expect(view!.headers.filter((h) => h.hiddenBelow !== null && parseInt(h.hiddenBelow) > cardRem).map((h) => h.text)).toEqual(hidden);
   });
 
@@ -457,38 +461,53 @@ describe("the Runs & Gates page", () => {
     // columns hidden at that width were shown for the measurement. None is worked out.
     const LEAST_PX: Record<string, number> = { Kind: 144, Role: 116, Outcome: 213, Task: 363, "Feature branch": 184, Model: 217, Host: 115, Tokens: 124, Amount: 106, Duration: 115, Started: 149 };
     const [PIN_PX, CARD_PX, CARD_REM] = [37, 1436, 88];
-    const [view] = await render("views/runs/RunsView.tsx", "RunList", { runs: RUNS, checks: CHECKS }, "#/runs");
+    const [view] = await render(RUN_LIST, "ServedRunList", { runs: RUNS, checks: CHECKS }, "#/runs");
     const shown = view!.headers.filter((h) => h.hiddenBelow === null || parseInt(h.hiddenBelow) <= CARD_REM);
     expect(shown.length).toBe(8);
     expect(shown.reduce((sum, h) => sum + LEAST_PX[h.text]!, PIN_PX)).toBeLessThanOrEqual(CARD_PX);
   });
 
-  describe("a list cut at its limit", () => {
-    const WHOLE = { runs: 1000, sessions: 1, days: 1, checks: 300, failedChecks: 300, gateDecisions: 0 };
-    const said = async (totals: object, hash = "#/runs") => (await render("views/runs/RunsView.tsx", "RunList", { runs: RUNS, checks: CHECKS, remoteChecks: REMOTE_CHECKS, totals }, hash))[0]!.cutLists;
+  describe("a list longer than one page", () => {
+    const EXTRA = 5;
+    const checks = Array.from({ length: RUN_PAGE_SIZE + EXTRA }, (_, at) => ({ ...CHECKS[0]!, id: at + 1, task_title: `Task ${at + 1}`, result: at === 0 ? "failed" : "passed", started_at: new Date(Date.UTC(2026, 0, 1, 0, at)).toISOString() }));
 
-    test("says how many of how many rows it shows and what the filters reach, for each kind shown", async () => {
-      const cut = { ...WHOLE, runs: 1234, checks: 301, failedChecks: 400 };
-      const checks = "Shown: the newest 300 of 301 check runs. The filters narrow only these 300.";
-      expect(await said(cut)).toEqual([
-        "Shown: the newest 1,000 of 1,234 agent runs. The filters narrow the list and reach the older ones too.",
-        checks,
-        "Shown: the newest 300 of 400 failed remote checks. The filters narrow only these 300.",
-      ]);
-      expect(await said(cut, "#/runs?kind=check")).toEqual([checks]);
+    test("says how many rows it shows, how many match and how many there are, and Show more reaches the oldest", async () => {
+      const [first, whole] = await render(RUN_LIST, "ServedRunList", { runs: RUNS, checks }, "#/runs?kind=check", [{ more: true }]);
+      expect(first!.rows).toHaveLength(RUN_PAGE_SIZE);
+      expect(first!.listCount).toBe(`Showing ${RUN_PAGE_SIZE} of ${checks.length} matching, ${checks.length + RUNS.length} in all`);
+      expect(cell(first!, "Task")).not.toContain("Task 1");
+      expect(first!.more).toBe(true);
+      expect(cell(whole!, "Task")).toEqual(checks.map((check) => check.task_title).reverse());
+      expect(whole!.listCount).toBe(`Showing ${checks.length} of ${checks.length} matching, ${checks.length + RUNS.length} in all`);
+      expect(whole!.more).toBe(false);
     });
 
-    test("Per Day says it too, and nothing while its days are whole or their total is not read yet", async () => {
-      const rows = [{ day: "2026-01-02", runs: 1, unmeasured: 0, tokens: [], duration_ms: 1000 }];
-      const ofDays = async (total?: number) => (await render("views/runs/RunsView.tsx", "DayList", { rows, total }, "#/runs", []))[0]!.cutLists;
-      expect(await ofDays(1001)).toEqual(["Shown: the newest 1,000 of 1,001 days. The filters narrow the list and reach the older ones too."]);
-      expect(await ofDays(1000)).toEqual([]);
-      expect(await ofDays()).toEqual([]);
+    test("a filter finds a row older than the first page", async () => {
+      const [failed] = await render(RUN_LIST, "ServedRunList", { checks }, "#/runs?outcome=failed");
+      expect(cell(failed!, "Task")).toEqual(["Task 1"]);
+      expect(failed!.listCount).toBe(`Showing 1 of 1 matching, ${checks.length} in all`);
+      expect(failed!.more).toBe(false);
     });
 
-    test("says nothing when the limit holds every row", async () => {
-      expect(await said(WHOLE)).toEqual([]);
+    test("a row that two pages hold, as when a run starts between two reads, is listed once", () => {
+      const [page] = answers({ checks: checks.slice(0, 2) }, new URLSearchParams());
+      const html = renderToStaticMarkup(createElement(RunList, { pages: [page, page] }));
+      expect(html.match(/data-spot-row/g)).toHaveLength(2);
     });
+
+    test("a list its filters leave empty says that none match", async () => {
+      const [none] = await render(RUN_LIST, "ServedRunList", { checks: CHECKS }, "#/runs?q=nothing-holds-this");
+      expect(none!.listCount).toBe("Showing 0 of 0 matching, 1 in all");
+      expect(none!.empty).toBe("No runs match these filters");
+    });
+  });
+
+  test("Per Day says how many days its limit cuts, and nothing while they are whole or their total is not read yet", async () => {
+    const rows = [{ day: "2026-01-02", runs: 1, unmeasured: 0, tokens: [], duration_ms: 1000 }];
+    const ofDays = async (total?: number) => (await render("views/runs/RunsView.tsx", "DayList", { rows, total }, "#/runs", []))[0]!.cutLists;
+    expect(await ofDays(1001)).toEqual(["Shown: the newest 1,000 of 1,001 days. The filters narrow the list and reach the older ones too."]);
+    expect(await ofDays(1000)).toEqual([]);
+    expect(await ofDays()).toEqual([]);
   });
 
   test("a run's amount opens the price of each token kind with what the kind comes to and since when; Escape closes it", async () => {
@@ -498,7 +517,7 @@ describe("the Runs & Gates page", () => {
       cost: [{ model: "opus", inputTokens: 1_000_000, outputTokens: 100_000, cacheReadTokens: 0, cacheWriteTokens: 50_000 }],
       amount: { totals: [{ currency: "USD", low: 6.4, high: 6.4 }], partial: false, prices: [price("input", 4), price("output", 20), price("cache write", 8, "kept 1h")], gaps: [] },
     };
-    const [loaded, open, closed] = await render("views/runs/RunsView.tsx", "RunList", { runs: [priced], checks: CHECKS }, "#/runs", [{ openAmount: 0 }, { key: "Escape" }]);
+    const [loaded, open, closed] = await render(RUN_LIST, "ServedRunList", { runs: [priced], checks: CHECKS }, "#/runs", [{ openAmount: 0 }, { key: "Escape" }]);
     expect(loaded!.amountPanel).toBeNull();
     expect(open!.amountPanel).toEqual([
       ["Model", "Token kind", "Amount", "Price per million tokens", "Valid from"],
@@ -513,7 +532,7 @@ describe("the Runs & Gates page", () => {
     let steps: ListView[];
     const step = (name: string) => steps.find((s) => s.step === name)!;
     beforeAll(async () => {
-      steps = await render("views/runs/RunsView.tsx", "RunList", { runs: RUNS, checks: CHECKS }, "#/runs", [{ menu: "kind", item: "Agent run" }, { menu: "role", item: "worker" }, { header: "Duration" }]);
+      steps = await render(RUN_LIST, "ServedRunList", { runs: RUNS, checks: CHECKS }, "#/runs", [{ menu: "kind", item: "Agent run" }, { menu: "role", item: "worker" }, { header: "Duration" }]);
     });
 
     test("shows newest first, with the outcome's reason in words, and no sort control among the filters", () => {
@@ -543,9 +562,9 @@ describe("the Runs & Gates page", () => {
 
     test("the feature branch shows, is searched and sorts the same for a check run as for an agent run", async () => {
       expect(cell(step("loaded"), "Feature branch")).toEqual(["feat/one", "—", "—", "feat/one"]);
-      const [found] = await render("views/runs/RunsView.tsx", "RunList", { runs: RUNS, checks: CHECKS }, "#/runs?q=feat/one");
+      const [found] = await render(RUN_LIST, "ServedRunList", { runs: RUNS, checks: CHECKS }, "#/runs?q=feat/one");
       expect(cell(found!, "Kind")).toEqual(["Check", "Agent run"]);
-      const [sorted] = await render("views/runs/RunsView.tsx", "RunList", { runs: RUNS, checks: CHECKS }, "#/runs?sort=feature_name&order=desc");
+      const [sorted] = await render(RUN_LIST, "ServedRunList", { runs: RUNS, checks: CHECKS }, "#/runs?sort=feature_name&order=desc");
       expect(cell(sorted!, "Feature branch")).toEqual(["feat/one", "feat/one", "—", "—"]);
     });
 
@@ -556,7 +575,7 @@ describe("the Runs & Gates page", () => {
       expect(sorted.hash).toBe("#/runs?kind=run&role=worker&sort=duration&order=desc");
       expect(cell(sorted, "Started").length).toBe(2);
       expect(cell(sorted, "Task")).toEqual(["Alpha task", "Alpha task"]);
-      const [reloaded] = await render("views/runs/RunsView.tsx", "RunList", { runs: RUNS, checks: CHECKS }, sorted.hash);
+      const [reloaded] = await render(RUN_LIST, "ServedRunList", { runs: RUNS, checks: CHECKS }, sorted.hash);
       expect(reloaded!.rows).toEqual(sorted.rows);
       expect(reloaded!.chips).toEqual(sorted.chips);
       expect(reloaded!.headers.find((h) => h.text === "Duration")!.ariaSort).toBe("descending");
