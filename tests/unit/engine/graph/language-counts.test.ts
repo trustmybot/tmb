@@ -1,12 +1,11 @@
 // Each file of the graph stores its language as Linguist names it and that language's type, and an
-// index prints the files per language (trustmybot/tmb#389; CODE_GRAPH.md, "What is not read, and a
+// index counts the files per language (trustmybot/tmb#389; CODE_GRAPH.md, "What is not read, and a
 // file's language"). A graph of the schema before opens, keeps its rows and fills both at the next
 // read. Runs against real git repositories.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { IndexCommand, languageCountsLine } from "../../../../src/cli/commands/index-code.ts";
 import { BASE_LAYER, GRAPH_SCHEMA_VERSION, openGraphDb } from "../../../../src/engine/graph/index.ts";
 import { languageCounts } from "../../../../src/engine/graph/index.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
@@ -140,28 +139,5 @@ describe("the files per language", () => {
     } finally {
       db.close();
     }
-  });
-
-  test("`tmb index` prints the counts as one line", async () => {
-    store.close();
-    const lines: string[] = [];
-    const output = { out: (text: string) => lines.push(text), err: (text: string) => lines.push(`err: ${text}`) };
-    const code = await new IndexCommand({ output, cwd: () => project }).run([]);
-    const reopened = openProjectStore(project, { create: false });
-    if (!reopened.ok) throw reopened.error;
-    store = reopened.store;
-    expect(code).toBe(0);
-    // The layer's note, when the machine's language tools leave one, has its own line after the headline.
-    const counted = lines.filter((line) => !line.startsWith("Note: "));
-    expect(counted).toHaveLength(2);
-    expect(counted[0]).toStartWith("Indexed main at ");
-    expect(counted[1]).toBe("TypeScript 3, JSON 2, Markdown 2, Ignore List 1, Shell 1, no language 2");
-  });
-
-  test("the line names the files with no language as such, and is empty with no files", () => {
-    expect(languageCountsLine([{ language: "TypeScript", files: 412 }, { language: "Markdown", files: 96 }, { language: null, files: 4 }])).toBe(
-      "TypeScript 412, Markdown 96, no language 4",
-    );
-    expect(languageCountsLine([])).toBe("");
   });
 });

@@ -9,6 +9,7 @@ import {
   defaultAnswer,
   onboardAnswers,
   onboardQuestionnaire,
+  type ModelAdvice,
   onboardRecommended,
   type Question,
   readSettings,
@@ -17,14 +18,25 @@ import {
   type Settings,
   writeSetting,
 } from "../../../../src/engine/index.ts";
-import { claudeCodeModels } from "../../../../src/adapters/claude-code/models.ts";
 import { byId, HUMAN, project, questions, setUpEachTest, shown, store } from "./onboard-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 
-const cards = (settings: Settings = readSettings(store)) => onboardQuestionnaire(project, settings, { models: claudeCodeModels });
+/** A host's offers of models for the roles, as an adapter gives them. */
+const MODELS: ModelAdvice = {
+  choices: (role) =>
+    role === "worker" || role === "reviewer"
+      ? [
+          { model: "model-a", effort: "mid", label: "Model A, mid effort", detail: "Careful work for a fair number of tokens", reason: "it suits this work" },
+          { model: "model-b", label: "Model B", detail: "Fewest tokens, may miss more on hard work" },
+        ]
+      : [],
+  startOn: "Name the model on that one start.",
+};
+
+const cards = (settings: Settings = readSettings(store)) => onboardQuestionnaire(project, settings, { models: MODELS });
 const card = (id: string, settings?: Settings) => cards(settings).questions.find((question) => question.id === id)!;
 const workspace = (apiStrategy?: "github-flow"): Settings => ({ ...readSettings(store), repos: { api: { base_branch: "dev", ...(apiStrategy === undefined ? {} : { branching_strategy: apiStrategy }) }, web: { base_branch: "main" } } });
 

@@ -10,7 +10,7 @@ import { MARKERS } from "../../../src/adapters/claude-code/host.ts";
 import { SkillCommand } from "../../../src/cli/commands/skill.ts";
 import { HumanGate } from "../../../src/cli/dispatch/human-gate.ts";
 import { HUMAN, type Runtime, UsageError } from "../../../src/cli/program/index.ts";
-import { openProjectStore, type Store, writeSetting } from "../../../src/engine/index.ts";
+import { openProjectStore, type Store, subagentRolesOf, writeSetting } from "../../../src/engine/index.ts";
 
 setDefaultTimeout(30_000);
 
@@ -164,6 +164,35 @@ describe("tmb skill remove", () => {
     await skill(["install", "tidy-css", "--role", "worker"]);
     await skill(["remove", "tidy-css"]);
     expect((await skill(["remove", "tidy-css"])).code).toBe(1);
+  });
+});
+
+describe("tmb skill install and remove write the agent files again", () => {
+  test("install adds the skill to its roles' files, remove takes it out of every file", async () => {
+    const { adapter } = await import("../../../src/adapters/claude-code/index.ts");
+    withStore((store) => writeSetting(store, HUMAN, "host_roles", { ["claude-code"]: "planner" }));
+    const own = withStore((store) => subagentRolesOf(store, "host-a").find((role) => role.name === "worker")!.skills ?? []);
+    const source = adapter.projectSkills.skillFile(project, "tidy-css");
+    mkdirSync(path.dirname(source), { recursive: true });
+    writeFileSync(source, "---\nname: tidy-css\ndescription: A project skill\n---\n\nDo it well.\n");
+    const agentFile = (role: string) => readFileSync(path.join(project, ".claude", "agents", `${role}.md`), "utf8");
+    const skillsLine = (role: string) => agentFile(role).match(/^skills: (.*)$/m)?.[1] ?? null;
+
+    const installed = await skill(["install", "tidy-css", "--role", "worker", "--role", "designer"], [adapter]);
+    expect(installed.code).toBe(0);
+    expect(skillsLine("worker")).toBe(JSON.stringify([...own, "tidy-css"]));
+    expect(skillsLine("designer")).toBe(JSON.stringify(["tidy-css"]));
+
+    const moved = await skill(["install", "tidy-css", "--role", "reviewer"], [adapter]);
+    expect(moved.code).toBe(0);
+    expect(skillsLine("reviewer")).toContain("tidy-css");
+    expect(skillsLine("designer")).toBeNull();
+
+    const removed = await skill(["remove", "tidy-css"], [adapter]);
+    expect(removed.code).toBe(0);
+    for (const role of ["worker", "reviewer", "designer"]) expect(agentFile(role)).not.toContain("tidy-css");
+    expect(skillsLine("worker")).toBe(JSON.stringify(own));
+    expect(existsSync(path.dirname(source))).toBe(false);
   });
 });
 

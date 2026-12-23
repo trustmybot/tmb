@@ -10,7 +10,6 @@ import { GRAPH_SCHEMA_VERSION, openGraphDb } from "../../../../src/engine/graph/
 import { indexProject } from "../../../../src/engine/workspace/fresh.ts";
 import { graphConcepts, graphConceptUpsert, HandlerError } from "../../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
-import { formatConcepts } from "../../../../src/cli/commands/graph.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
 
@@ -83,7 +82,7 @@ const concept = (name: string, designPage?: string) => ({
 const read = async (name: string) => (await graphConcepts(store, PLANNER, { name }, context())).concepts[0]!;
 
 describe("writing a concept with a design page", () => {
-  test("a page on the base branch, with or without a #heading, is stored and read back by the tool and the command line", async () => {
+  test("a page on the base branch, with or without a #heading, is stored and read back by the tool", async () => {
     const whole = await graphConceptUpsert(store, PLANNER, concept("Checkout", "docs/design/checkout.md"), context());
     expect(whole.concept).toMatchObject({ name: "Checkout", status: "verified", designPage: "docs/design/checkout.md" });
     const headed = await graphConceptUpsert(store, PLANNER, concept("Checkout steps", "./docs/design/checkout.md#Order-of-steps"), context());
@@ -91,15 +90,11 @@ describe("writing a concept with a design page", () => {
 
     expect((await read("Checkout")).designPage).toBe("docs/design/checkout.md");
     expect((await read("Checkout steps")).designPage).toBe("docs/design/checkout.md#order-of-steps");
-    const listed = formatConcepts(await graphConcepts(store, PLANNER, {}, context()));
-    expect(listed).toContain("design page: docs/design/checkout.md\n");
-    expect(listed).toContain("design page: docs/design/checkout.md#order-of-steps");
   });
 
-  test("a concept with no page reads back with none, and the command line shows no page line", async () => {
+  test("a concept with no page reads back with none", async () => {
     await graphConceptUpsert(store, PLANNER, concept("Checkout"), context());
     expect((await read("Checkout")).designPage).toBeNull();
-    expect(formatConcepts(await graphConcepts(store, PLANNER, {}, context()))).not.toContain("design page");
   });
 
   test("rewriting a concept without its page drops the page", async () => {

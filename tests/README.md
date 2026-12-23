@@ -41,6 +41,8 @@ One more folder runs beside the layers:
 - **Edge case 1.** The Workflow simulation layer is not split by component: each of its tests walks one flow through every component. Each built flow's scenario test there is named by its flow number, such as [workflow/flow-3.1-task.test.ts](workflow/flow-3.1-task.test.ts) ([flows](workflow/README.md#flows)).
 - **Edge case 2.** A test of another test's fixture tests no component, so it sits at its layer's root: [integration/worker-fixture.test.ts](integration/worker-fixture.test.ts).
 
+**A unit test imports the source of its own module only,** type imports aside, as a pull request runs the unit tests of the modules it changes alone ([below](#what-a-change-runs)). The `unit-tests-of-<module>` rules of [.dependency-cruiser.json](../.dependency-cruiser.json) hold it (`bun run lint:boundaries`). Move a test to the module it tests, or take its setup from `tests/lib`. The files that broke a rule when it came are listed in it as exceptions, and [lint/test-boundaries.test.ts](lint/test-boundaries.test.ts) fails on one that no longer needs its exception.
+
 Setup that more than one test needs lives once in [tests/lib](lib/), and a test imports it rather than keeping a copy:
 
 | Module | Gives |
@@ -49,6 +51,8 @@ Setup that more than one test needs lives once in [tests/lib](lib/), and a test 
 | [values.ts](lib/values.ts) | Fixed values, such as the author of every test commit |
 | [git.ts](lib/git.ts) | git run in a folder as that author |
 | [project.ts](lib/project.ts) | Files written and committed, and a new repo with its first commit |
+| [record.ts](lib/record.ts) | An open record in a fresh folder with given settings, for a test of a module above the engine |
+| [feedback.ts](lib/feedback.ts), [workspace.ts](lib/workspace.ts) | The feedback tests' fake environment and `gh`, and a workspace's repos and fake host |
 | [config.ts](lib/config.ts) | A project's settings written to `.tmb/config.toml` by tmb's own writer, as the Human sets them |
 | [env.ts](lib/env.ts) | An environment variable set for one test and put back after it |
 | [tmb-processes.ts](lib/tmb-processes.ts) | tmb, its tool server and its hooks run as separate processes on a prepared project |
