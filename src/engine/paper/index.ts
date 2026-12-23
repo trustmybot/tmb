@@ -29,6 +29,7 @@ export {
   type SentenceKind,
   type SourceFile,
   type Table,
+  TABLE_ROW,
 } from "./document.ts";
 export { parseLatex, sourceLineOf, withSourceFiles } from "./latex.ts";
 export { type LatexFileReader } from "./latex-source.ts";

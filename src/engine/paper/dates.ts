@@ -1,9 +1,9 @@
 // Dates as evidence (PAPER_REVIEW.md section 10.8): an ISO date or date-time in the data, compared by
 // the instant it names, and a date written in the prose, compared at the precision it is written to.
 // A date-time without a zone, and a date alone, are read in UTC, so a run gives the same answer anywhere.
-import { DAY_MS } from "../platform/index.ts";
 
 const ISO_DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+const DAY_MS = 86_400_000;
 
 /** The instant an ISO date or date-time names, in milliseconds since the epoch; null when the text is not one or names no real day. */
 export function dateInstant(text: string): number | null {

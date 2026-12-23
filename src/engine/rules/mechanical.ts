@@ -1,7 +1,8 @@
 // The defects a scan finds without judgment: one finding per defect, listing every site it is at.
 import path from "node:path";
+import { TABLE_ROW } from "../paper/index.ts";
 import type { LineFacts } from "./lines.ts";
-import { isPathLike, TABLE_ROW, leadingCount } from "./lines.ts";
+import { isPathLike, leadingCount } from "./lines.ts";
 
 export const FINDING_TYPES = ["retired_name", "missing_path", "unknown_tool", "planned_closed_issue", "count_mismatch"] as const;
 export type FindingType = (typeof FINDING_TYPES)[number];

@@ -15,6 +15,11 @@ setDefaultTimeout(30_000);
 /** The names that may be defined twice, each with the files that define it and why. Sorted. */
 const EXCEPTIONS: (Copy & { reason: string })[] = [
   {
+    name: "DAY_MS",
+    files: ["src/engine/paper/dates.ts", "src/engine/platform/time.ts"],
+    reason: "src/engine/paper/ imports nothing outside its own folder (tests/unit/engine/paper/semantic.test.ts)",
+  },
+  {
     name: "FETCH_TIMEOUT_MS",
     files: ["src/cli/updates/release-channel.ts", "src/syncer/sync.ts"],
     reason: "two meanings: how long the download of a release may run, and how long the syncer's git fetch may",
