@@ -368,5 +368,6 @@ An old `branching_strategy` line is ignored; a write keeps a string value. <!-- 
 | `TMB_STATE_DIR` | Names the program's machine-wide state folder. |
 | `TMB_TEST=1` | Marks a test run: the record is looked for only in the folder given, never in its parents. Only `1` counts. Set by the test preload. |
 | `TMB_RELEASES_URL`, `TMB_RELEASES_API` | Name another release repo for the installer and the updater. |
+| `TMB_CODE_GRAPH_RELEASES_URL` | Names another code-graph release repo to download code-graph from. |
 | `TMB_CHANNEL`, `TMB_INSTALL_VERSION` | Read by the installer: the channel to install, or one exact release. |
 | `TMB_NO_MODIFY_PATH` | Read by the installer: leave the shell's PATH setup alone. |

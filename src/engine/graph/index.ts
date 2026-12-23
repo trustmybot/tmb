@@ -1,12 +1,12 @@
-// The entry point to the code graph: code-graph, the version tmb is built with, bound to the running
-// program's name (tmb or tmb-dev) and tmb's machine places. A repo's graph is the file the `code-graph`
+// The entry point to the code graph: code-graph bound to the running program's name (tmb or tmb-dev) and
+// tmb's machine places. A compiled tmb loads the code-graph it downloaded (copy.ts), a run from source
+// the package in node_modules; nothing else differs. A repo's graph is the file the `code-graph`
 // command uses, the repo's own .code-graph/graph.db. Other engine
 // folders import the graph only through this file, code-graph's MCP layer included.
 //
-// code-graph loads its native addon when it is imported, and the import can fail (no addon for this
-// machine, or one that cannot be unpacked on a full disk). The failure is kept in codeGraphLoadFailure
-// and the program's entry reports it (cli/index.ts), so `tmb update`, `--version`, `--help` and
-// `uninstall` still run; every other call stops there, so nothing below runs without code-graph.
+// There may be none to load, or loading it can fail, as with no addon for this machine. The failure is
+// kept in codeGraphLoadFailure for the program's entry (cli/index.ts), which brings one first for a call
+// that needs it, so nothing below runs without code-graph.
 //
 // Top-level await, not a lazy accessor: importers keep plain named imports, and nothing in tmb imports
 // this file with require() or in a cycle that a top-level await would stall.
@@ -14,12 +14,12 @@ import { Database } from "bun:sqlite";
 import path from "node:path";
 import type * as CodeGraph from "@trustmybot/code-graph";
 import type * as CodeGraphMcp from "@trustmybot/code-graph/mcp";
-import { PROJECT_DIR_NAME, programStateDir, runningName } from "../platform/index.ts";
+import { isCompiledEntry, PROJECT_DIR_NAME, programStateDir, runningName } from "../platform/index.ts";
+import { loadCodeGraphInUse } from "./copy.ts";
 import { withBuiltinRuntime } from "./typescript-runtime.ts";
-import { provideTypescriptScript } from "./typescript-script.ts";
 
 export { checkCodeGraph, makeCodeGraphSample } from "./check-copy.ts";
-export { CODE_GRAPH_RANGE, codeGraphAddonFile, codeGraphDir, codeGraphInUse, type CodeGraphInUse, codeGraphRangeOf, codeGraphTarget, putCodeGraphInUse } from "./copy.ts";
+export { CODE_GRAPH_RANGE, codeGraphAddonFile, codeGraphBinaryFile, codeGraphDir, codeGraphInUse, type CodeGraphInUse, codeGraphRangeOf, codeGraphTarget, damagedCodeGraphFiles, putCodeGraphInUse, whyNotLoaded } from "./copy.ts";
 export { hasJsRuntime } from "./typescript-runtime.ts";
 export type * from "@trustmybot/code-graph";
 export type { JsonValue, Tool, ToolGroup, ToolName } from "@trustmybot/code-graph/mcp";
@@ -30,8 +30,11 @@ export let codeGraphLoadFailure: Error | null = null;
 let cg = {} as typeof CodeGraph;
 let mcp = { TOOLS: {} } as typeof CodeGraphMcp;
 try {
-  cg = await import("@trustmybot/code-graph");
-  mcp = await import("@trustmybot/code-graph/mcp");
+  if (isCompiledEntry(Bun.main)) ({ cg, mcp } = await loadCodeGraphInUse());
+  else {
+    cg = await import("@trustmybot/code-graph");
+    mcp = await import("@trustmybot/code-graph/mcp");
+  }
 } catch (error) {
   codeGraphLoadFailure = error instanceof Error ? error : new Error(String(error));
 }
@@ -156,10 +159,6 @@ export function openOldGraphDb(projectDir: string, repo: string | null): Databas
 }
 export const newerGraphRefusal = (file: string, version: number): string => cg.newerGraphRefusal(file, version, runningName());
 export async function buildLayer(db: Database, repoDir: string, commit: string, layer: string, options: CodeGraph.BuildOptions = {}): Promise<CodeGraph.BuildStats> {
-  // A compiled tmb has no platform package folder to find code-graph's TypeScript script in. Extracted
-  // here, at a build, so loading code-graph (--version, update) writes no state; code-graph reads the
-  // variable at each build.
-  await provideTypescriptScript();
   return cg.buildLayer(db, repoDir, commit, layer, { ...options, places: withBuiltinRuntime(options.places ?? machinePlaces()) });
 }
 export const stillBuiltWith = (repoDir: string, recorded: string | null, places: CodeGraph.CopyPlaces = machinePlaces()): boolean => cg.stillBuiltWith(repoDir, recorded, places);

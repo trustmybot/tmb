@@ -75,6 +75,11 @@ export const isRunning = isProcessRunning;
 /** How long a lock that names no process yet is taken for one just made. */
 const LOCK_WRITE_MS = 5_000;
 
+/** Whether a live process holds the lock `file`. */
+export function isLocked(file: string): boolean {
+  return isRunning(Number.parseInt(readFileSafe(file), 10));
+}
+
 /**
  * Takes the lock `file`, which names this process while it is held; returns what lets it go, or null
  * while another live process holds it. A lock left by an ended process is taken over.

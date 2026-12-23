@@ -6,6 +6,7 @@ import { Database } from "bun:sqlite";
 import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { projectDbPath } from "../../src/engine/workspace/project.ts";
+import { CodeGraphReleases } from "../lib/code-graph-release.ts";
 import { writeSettings } from "../lib/config.ts";
 import { git, pathOf, tempDir } from "../lib/driver.ts";
 import { WorldProcesses } from "./hot-update-processes.ts";
@@ -18,6 +19,8 @@ const END_TIMEOUT_MS = 8_000;
 const PASSED_VARIABLES = ["LANG", "LC_ALL", "USER", "LOGNAME", "SHELL", "TERM"];
 /** Nothing listens on the discard port, so no update is looked up or downloaded. */
 const NO_SERVER = "http://127.0.0.1:9";
+/** Where each scenario's tmb downloads its code-graph. */
+const codeGraph = CodeGraphReleases.installed();
 
 /** A session's entry in tmb's state folder; `front` is absent from builds whose front never moves. */
 export type SessionEntry = { pid: number; build?: string; front?: string; waitReason?: string; moveError?: string };
@@ -65,6 +68,7 @@ export async function world(name: string, bin: string, claude: string): Promise<
     TMB_STATE_DIR: state,
     TMB_RELEASES_URL: NO_SERVER,
     TMB_RELEASES_API: NO_SERVER,
+    ...codeGraph.env(),
     TMB_NO_FEEDBACK: "1",
   };
   for (const variable of PASSED_VARIABLES) if (process.env[variable] !== undefined) env[variable] = process.env[variable];

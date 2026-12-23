@@ -3,17 +3,17 @@
 // its own; the one link beside them leads to the newest. A code-graph that is not tmb's is never touched.
 import { rmSync } from "node:fs";
 import path from "node:path";
-import { codeGraphInUse, type CodeGraphInUse } from "../../engine/index.ts";
+import { codeGraphBinaryFile, codeGraphInUse, type CodeGraphInUse } from "../../engine/index.ts";
 import { BUILDS_DIR, compareVersions, type PlacedCodeGraph } from "../updates/index.ts";
-import { bringCopy, type CodeGraphPorts, type Flaw, flawOf, type Install, programNameOf, removeOldCopies, whileAlone } from "./bring.ts";
-import { binaryName, type Link, linkFile, LOCAL_PROGRAM, newestOther, partsBelow, readLink, type Site, siteOf, writeLink } from "./link.ts";
+import { bringCopy, type CodeGraphPorts, type Flaw, flawOf, type Install, keepingFailure, programNameOf, recentFailure, removeOldCopies, whileAlone } from "./bring.ts";
+import { type Link, linkFile, LOCAL_PROGRAM, newestOther, partsBelow, readLink, type Site, siteOf, writeLink } from "./link.ts";
 
 export type CodeGraphState =
-  /** This tmb installs no code-graph: it runs from source, or is tmb-local. */
+  /** This tmb puts no command in place: it runs from source, is a kept build, or is tmb-local, whose own copy is whole. */
   | { state: "not-installed-by-this-tmb"; reason: string }
   | { state: "whole"; link: string; version: string }
-  /** `placeCodeGraph` puts each right; `detail` says what is wrong. `version` is the one in use, null when there is none. */
-  | { state: "missing" | "damaged" | "unusable"; link: string; version: string | null; detail: string }
+  /** `placeCodeGraph` puts each right; `detail` says what is wrong. `version` is the one in use, null when there is none; `link` is null for tmb-local, which has no link. */
+  | { state: "missing" | "damaged" | "unusable"; link: string | null; version: string | null; detail: string }
   /** The link leads to another program's code-graph, no older than this one's; null when it is not known whose. */
   | { state: "another-tmbs"; link: string; version: string; program: string | null }
   /** `inUse` is the version this tmb itself uses. */
@@ -25,7 +25,6 @@ type Look = { site: Site; link: Link } & ({ flaw: Flaw; copy: CodeGraphInUse | n
 
 /** What is on disk, from file sizes and modes and small files alone: cheap enough for every session start. A string says why this tmb installs none. */
 function look(install: Install, ports: CodeGraphPorts): Look | string {
-  if (isLocal(install)) return `${LOCAL_PROGRAM} leaves the code-graph command to the installed tmb programs`;
   if (install.handedOver || isKeptBuild(install)) return "a kept build leaves the code-graph command to the installed tmb";
   if (install.target === null) return FROM_SOURCE;
   const platform = ports.platform ?? process.platform;
@@ -52,18 +51,27 @@ function takesLink(link: Link, version: string): boolean {
 
 /**
  * Makes sure a usable code-graph is in use, downloading one when it is not, and links its command
- * beside the program; with `newest`, looks for a newer one too. `done` says what it did in one line,
+ * beside the program, but for tmb-local, which leaves the link to the others. With `newest`, looks for a
+ * newer one too; with `heedFailure`, a try that failed within the last minute stands for this one. `done` says what it did in one line,
  * null when all was in place; `problem`, what failed while the one in use stays. Throws, saying what
  * failed, when no usable one is in place or the link cannot be written.
  */
-export async function placeCodeGraph(install: Install, ports: CodeGraphPorts = {}, options: { newest?: boolean } = {}): Promise<PlacedCodeGraph> {
+export async function placeCodeGraph(install: Install, ports: CodeGraphPorts = {}, options: { newest?: boolean; heedFailure?: boolean } = {}): Promise<PlacedCodeGraph> {
   const found = look(install, ports);
   if (typeof found === "string") return { done: found === FROM_SOURCE ? FROM_SOURCE : null, problem: null };
   const newest = options.newest === true;
-  if (found.flaw === null && !newest) return { done: linkTo(found.site, found.copy), problem: null };
+  const link = (copy: CodeGraphInUse) => (isLocal(install) ? null : linkTo(found.site, copy));
+  if (found.flaw === null && !newest) return { done: link(found.copy), problem: null };
+  const heedFailure = () => {
+    const failure = options.heedFailure === true ? recentFailure(install) : null;
+    if (failure !== null) throw new Error(failure);
+  };
+  heedFailure();
   return whileAlone(install, async () => {
-    const { done, problem } = await bringCopy(install, ports, newest);
-    const linked = linkTo(found.site, codeGraphInUse(install.stateDir)!);
+    // The process this one waited for may have failed.
+    heedFailure();
+    const { done, problem } = await keepingFailure(install, () => bringCopy(install, ports, newest));
+    const linked = link(codeGraphInUse(install.stateDir)!);
     // Only now does the link lead to no copy that goes.
     removeOldCopies(install);
     return { done: [done, linked].filter((line) => line !== null).join("; ") || null, problem };
@@ -73,7 +81,7 @@ export async function placeCodeGraph(install: Install, ports: CodeGraphPorts = {
 /** Links the command to `copy` when this program takes the link; what it did, or null. */
 function linkTo(site: Site, copy: CodeGraphInUse): string | null {
   if (!takesLink(readLink(site), copy.version)) return null;
-  writeLink(site, path.join(copy.dir, binaryName(site.platform)));
+  writeLink(site, path.join(copy.dir, codeGraphBinaryFile(site.platform)));
   return `${linkFile(site)} now runs code-graph ${copy.version}`;
 }
 
@@ -83,8 +91,9 @@ export function codeGraphState(install: Install, ports: CodeGraphPorts = {}): Co
   if (typeof found === "string") return { state: "not-installed-by-this-tmb", reason: found };
   const { site, link } = found;
   const at = linkFile(site);
-  if (found.flaw !== null) return { state: found.flaw.state, link: at, version: found.copy?.version ?? null, detail: found.flaw.detail };
+  if (found.flaw !== null) return { state: found.flaw.state, link: isLocal(install) ? null : at, version: found.copy?.version ?? null, detail: found.flaw.detail };
   const { version } = found.copy;
+  if (isLocal(install)) return { state: "not-installed-by-this-tmb", reason: `${LOCAL_PROGRAM} uses code-graph ${version} and leaves the code-graph command to the installed tmb programs` };
   if (link.kind === "users") return { state: "users", link: at, leadsTo: link.leadsTo, version: link.version, inUse: version };
   if (link.kind === "none") return { state: "missing", link: at, version, detail: `${at} is not there` };
   if (takesLink(link, version)) return { state: "missing", link: at, version, detail: `${at} leads to ${link.broken ? "a missing file" : `code-graph ${link.version}`}` };

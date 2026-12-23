@@ -2,9 +2,12 @@
 // and beside them in-use.json, which names the one in use. A folder holds the main package's
 // package.json and dist/, and this machine's platform package's binary, addon, typescript-process.js
 // and *.wasm. src/cli/code-graph-command puts them there; reading which one is in use reads one file.
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, type Stats, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { type Program, programName, programStateDir, runningName } from "../platform/index.ts";
+import { pathToFileURL } from "node:url";
+import type * as CodeGraph from "@trustmybot/code-graph";
+import type * as CodeGraphMcp from "@trustmybot/code-graph/mcp";
+import { keepFromChildren, type Program, programName, programStateDir, runningName, version as tmbVersion } from "../platform/index.ts";
 
 /**
  * The code-graph versions a tmb that is no dev build takes, checked with Bun.semver. As in npm, a
@@ -48,7 +51,14 @@ export function codeGraphInUse(stateDir: string = programStateDir(runningName())
   }
 }
 
-/** Makes a code-graph the one in use, in one rename. */
+let notLoading: { dir: string; reason: string } | null = null;
+
+/** Why this process could not load the code-graph in the folder `dir`, though it was whole and had passed the check; null otherwise. */
+export function whyNotLoaded(dir: string): string | null {
+  return notLoading?.dir === dir ? notLoading.reason : null;
+}
+
+/** Makes a code-graph that passed the check the one in use, in one rename. */
 export function putCodeGraphInUse(stateDir: string, copy: Omit<CodeGraphInUse, "dir">): void {
   const file = inUseFile(stateDir);
   mkdirSync(path.dirname(file), { recursive: true });
@@ -56,6 +66,7 @@ export function putCodeGraphInUse(stateDir: string, copy: Omit<CodeGraphInUse, "
   const { version, previous, checkedBy, files } = copy;
   writeFileSync(partial, `${JSON.stringify({ version, previous, checkedBy, files }, null, 2)}\n`);
   renameSync(partial, file);
+  notLoading = null;
 }
 
 /**
@@ -85,4 +96,60 @@ export function codeGraphTarget(platform: string = process.platform, arch: strin
 /** The file name of a target's addon. */
 export function codeGraphAddonFile(target: string = codeGraphTarget()): string {
   return `code-graph.${target}.node`;
+}
+
+/** The file name of the `code-graph` command. */
+export function codeGraphBinaryFile(platform: NodeJS.Platform = process.platform): string {
+  return platform === "win32" ? "code-graph.exe" : "code-graph";
+}
+
+function statOf(file: string): Stats | null {
+  try {
+    return statSync(file);
+  } catch {
+    // Nothing can be read there; writing then says why.
+    return null;
+  }
+}
+
+/** The files of the copy in `dir` that are not there, cut short, or a command that cannot be run. */
+export function damagedCodeGraphFiles(dir: string, files: Readonly<Record<string, number>>, platform: NodeJS.Platform = process.platform): string[] {
+  const runs = (name: string, stat: Stats) => name !== codeGraphBinaryFile(platform) || process.platform === "win32" || (stat.mode & 0o111) !== 0;
+  return Object.entries(files).filter(([name, size]) => {
+    const stat = statOf(path.join(dir, name));
+    return stat === null || !stat.isFile() || stat.size !== size || !runs(name, stat);
+  }).map(([name]) => name);
+}
+
+export type CodeGraphModules = { cg: typeof CodeGraph; mcp: typeof CodeGraphMcp };
+
+/**
+ * Loads the code-graph in the folder `dir`. CODE_GRAPH_ADDON names its addon, whatever it named
+ * before: the addon and the code around it are of one version. The programs tmb starts do not inherit
+ * it, so each loads its own.
+ */
+export async function loadCodeGraphIn(dir: string): Promise<CodeGraphModules> {
+  const addon = path.join(dir, codeGraphAddonFile());
+  process.env.CODE_GRAPH_ADDON = addon;
+  keepFromChildren("CODE_GRAPH_ADDON", addon);
+  const load = (...file: string[]): Promise<unknown> => import(pathToFileURL(path.join(dir, "dist", ...file)).href);
+  return { cg: (await load("index.js")) as typeof CodeGraph, mcp: (await load("mcp", "index.js")) as typeof CodeGraphMcp };
+}
+
+/**
+ * Loads the code-graph in use, when it is whole and passed this very tmb's check: another could end the
+ * process as it loads. Throws, saying what is wrong, when there is none to load.
+ */
+export async function loadCodeGraphInUse(): Promise<CodeGraphModules> {
+  const copy = codeGraphInUse();
+  if (copy === null) throw new Error(`${codeGraphDir(programStateDir(runningName()))} holds none`);
+  const damaged = damagedCodeGraphFiles(copy.dir, copy.files);
+  if (damaged.length > 0) throw new Error(`in ${copy.dir}, ${damaged.join(", ")} is missing or damaged`);
+  if (copy.checkedBy !== tmbVersion) throw new Error(`${runningName()} ${tmbVersion} has not checked code-graph ${copy.version} yet`);
+  try {
+    return await loadCodeGraphIn(copy.dir);
+  } catch (error) {
+    notLoading = { dir: copy.dir, reason: error instanceof Error ? error.message : String(error) };
+    throw error;
+  }
 }

@@ -22,7 +22,7 @@ The script:
 
 - Downloads the file for your platform, checks it against the published checksums and refuses to install on a mismatch.
 - Puts the program in `~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`), the folder Claude Code also installs to, under its channel's name ([Channels and updates](#channels-and-updates)).
-- Has the program put the `code-graph` command it carries beside itself; a `code-graph` you installed is left alone ([1_INSTALL.md](../flows/1_INSTALL.md#the-code-graph-command)).
+- Has the program download code-graph, which it needs, and put its command beside itself; a `code-graph` you installed is left alone. When that fails, it says why and which command completes the install ([1_INSTALL.md](../flows/1_INSTALL.md#the-code-graph-command)).
 - Adds that folder to your shell profile (Windows: your user PATH) when it is not on your PATH, and says where; open a new terminal afterwards. With `TMB_NO_MODIFY_PATH=1` it prints the line to add instead.
 - Removes a copy it finds in `~/.tmb/bin` (Windows: `%LOCALAPPDATA%\tmb\bin`), and names the program to run `init` with again, such as `tmb-dev`, in any project set up with that copy.
 
@@ -49,7 +49,7 @@ The examples on this page say `tmb`; use the name of the program you installed.
 
 | Command | Does |
 |---|---|
-| `tmb update` | Look for a newer build now and install it at once. It names each session still on an old build by its folder, title and start time, and why. The `code-graph` command changes with it, and is put back when it is missing or damaged ([1_INSTALL.md](../flows/1_INSTALL.md#the-code-graph-command)) |
+| `tmb update` | Look for a newer build now and install it at once. It names each session still on an old build by its folder, title and start time, and why. It also brings the newest code-graph this program takes, and puts the `code-graph` command back when it is missing or damaged ([1_INSTALL.md](../flows/1_INSTALL.md#the-code-graph-command)) |
 | `tmb update --check` | Download and verify a newer build and keep it for the next run, without installing it |
 | `tmb --version` | Print the program's name, its version, the source commit it was built from and the channel it follows. A dev build's version is `X.Y.Z-dev.<n>.gh<PR>`: `<n>` counts the commits since the last stable release and `<PR>` is the pull request that brought in the build's commit |
 
@@ -239,7 +239,7 @@ For more information, try 'tmb --help'.
 | Entries of sessions whose process ended | Removes them, on your yes |
 | Files an update left when it stopped half-way | Removes them, on your yes |
 | Other channels' programs installed side by side, each with its version | Shown only |
-| The [`code-graph` command](../flows/1_INSTALL.md#the-code-graph-command) that comes with tmb: in place, missing or damaged, or another tmb program's or your own; and a different one your PATH finds first, with its version when its path names one | Puts back a missing or damaged one. Another program's or your own is shown only |
+| The [`code-graph` command](../flows/1_INSTALL.md#the-code-graph-command) tmb brings: in place, missing or damaged, or another tmb program's or your own; and a different one your PATH finds first, with its version when its path names one | Puts back a missing or damaged one. Another program's or your own is shown only |
 | The state folder can be read and written | The step that gives you access |
 
 | In this project | Fix |

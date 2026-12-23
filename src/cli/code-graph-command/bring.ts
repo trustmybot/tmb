@@ -1,12 +1,12 @@
 // Brings a code-graph this tmb can use into its state folder and makes it the one in use: the newest
 // release the program takes that passes the check. The one in use stays until another has passed. One
 // process at a time does this for a state folder.
-import { mkdirSync, renameSync, type Stats, statSync } from "node:fs";
+import { existsSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
-import { codeGraphDir, codeGraphInUse, type CodeGraphInUse, codeGraphRangeOf, putCodeGraphInUse, runningProgramOf } from "../../engine/index.ts";
-import { compareVersions, PLACE_TIMEOUT_MS, type PlacedCodeGraph, readJson, takeLock, type UpdaterOptions, writeJson } from "../updates/index.ts";
+import { codeGraphDir, codeGraphInUse, type CodeGraphInUse, codeGraphRangeOf, damagedCodeGraphFiles, putCodeGraphInUse, runningProgramOf, whyNotLoaded } from "../../engine/index.ts";
+import { compareVersions, isLocked, PLACE_TIMEOUT_MS, type PlacedCodeGraph, readJson, takeLock, type UpdaterOptions, writeJson } from "../updates/index.ts";
 import { checkInOwnProcess } from "./check.ts";
-import { binaryName, discard, namesIn } from "./link.ts";
+import { discard, namesIn } from "./link.ts";
 import { codeGraphUrl, download, type Files, taggedVersions } from "./releases.ts";
 
 /** Which install, as `updaterOptions` answers it. */
@@ -26,6 +26,9 @@ type Refusal = { version: string; reason: string; tmb: string };
 
 const LOCK_FILE = "bring.lock";
 const REFUSED_FILE = "refused.json";
+const FAILED_FILE = "failed.json";
+/** How long a failed try stands for the calls after it, so a machine with no network is not held up at each hook. */
+const FAILURE_STANDS_MS = 60_000;
 const LOCK_POLL_MS = 200;
 /** How many releases one call downloads that then fail the check, before it gives up on finding an older one that works. */
 const MOST_REFUSED = 3;
@@ -56,34 +59,43 @@ function refuse(install: Install, version: string, reason: string): void {
   writeJson(refusedFile(install), [...refusals(install).filter((refusal) => refusal.version !== version), { version, reason, tmb: install.version }]);
 }
 
-/** Null when nothing can be read there; writing then says why. */
-function statOf(file: string): Stats | null {
+/** The last try that left this tmb with no usable code-graph. */
+type Failure = { at: string; problem: string; tmb: string };
+
+const failureFile = (install: Install): string => path.join(codeGraphDir(install.stateDir), FAILED_FILE);
+
+function keepFailure(install: Install, problem: string): void {
   try {
-    return statSync(file);
+    writeJson(failureFile(install), { at: new Date().toISOString(), problem, tmb: install.version } satisfies Failure);
   } catch {
-    return null;
+    // A folder that cannot be written is the failure itself, and its caller says so.
   }
 }
 
-/** The files of a copy that are not there, cut short, or a command that cannot be run. */
-function badFiles(dir: string, files: Files, platform: NodeJS.Platform): string[] {
-  const runs = (name: string, stat: Stats) => name !== binaryName(platform) || process.platform === "win32" || (stat.mode & 0o111) !== 0;
-  return Object.entries(files).filter(([name, size]) => {
-    const stat = statOf(path.join(dir, name));
-    return stat === null || !stat.isFile() || stat.size !== size || !runs(name, stat);
-  }).map(([name]) => name);
+/** Why the last try of this very tmb failed, while it is under a minute old; null otherwise. */
+export function recentFailure(install: Install): string | null {
+  const failure = readJson<Failure>(failureFile(install));
+  if (failure === null || failure.tmb !== install.version) return null;
+  return Math.abs(Date.now() - Date.parse(failure.at)) < FAILURE_STANDS_MS ? failure.problem : null;
+}
+
+/** Whether a process is bringing a code-graph into this state folder now. */
+export function isBringing(install: Install): boolean {
+  return isLocked(path.join(codeGraphDir(install.stateDir), LOCK_FILE));
 }
 
 /** What is wrong with `copy`, the code-graph in use, for this install; null when it is usable. Reads file sizes and two small files: cheap enough for every session start. */
 export function flawOf(install: Install, copy: CodeGraphInUse | null, platform: NodeJS.Platform): Flaw | null {
   if (copy === null) return { state: "missing", detail: `${codeGraphDir(install.stateDir)} holds none` };
-  const bad = badFiles(copy.dir, copy.files, platform);
-  if (bad.length > 0) return statOf(copy.dir) === null ? { state: "missing", detail: `${copy.dir} is not there` } : { state: "damaged", detail: `in ${copy.dir}, ${bad.join(", ")} is missing or damaged` };
+  const bad = damagedCodeGraphFiles(copy.dir, copy.files, platform);
+  if (bad.length > 0) return !existsSync(copy.dir) ? { state: "missing", detail: `${copy.dir} is not there` } : { state: "damaged", detail: `in ${copy.dir}, ${bad.join(", ")} is missing or damaged` };
   if (!takes(install, copy.version)) return { state: "unusable", detail: `it is outside ${rangeOf(install)}, the versions ${programNameOf(install)} takes` };
   const refusal = refusals(install).find(({ version }) => version === copy.version);
   if (refusal !== undefined) return { state: "unusable", detail: `it does not work with ${programNameOf(install)} ${install.version}: ${refusal.reason}` };
   if (copy.checkedBy !== install.version) return { state: "unusable", detail: `${programNameOf(install)} ${install.version} has not checked it yet`, unchecked: true };
-  return null;
+  // The check loaded it and this process could not: a file changed since, though not in size.
+  const reason = whyNotLoaded(copy.dir);
+  return reason === null ? null : { state: "damaged", detail: `it did not load: ${reason}` };
 }
 
 /** Runs `work` alone among the processes that bring a code-graph into this state folder, waiting for the one at it. */
@@ -109,6 +121,18 @@ function writing<T>(file: string, write: () => T): T {
     return write();
   } catch (error) {
     throw new Error(`could not write ${file} (${(error as Error).message}); check the disk's free space and the folder's permissions, then try again`);
+  }
+}
+
+/** Runs `bring`, and keeps why it failed for the calls right after it, until one works. */
+export async function keepingFailure<T>(install: Install, bring: () => Promise<T>): Promise<T> {
+  try {
+    const brought = await bring();
+    rmSync(failureFile(install), { force: true });
+    return brought;
+  } catch (error) {
+    keepFailure(install, error instanceof Error ? error.message : String(error));
+    throw error;
   }
 }
 
@@ -147,7 +171,7 @@ export async function bringCopy(install: Install, ports: CodeGraphPorts, newest:
         if (stays === null) refused.push(`${version}: ${before.reason}`);
         continue;
       }
-      const files = await bringVersion(install, url, version, platform);
+      const files = await bringVersion(install, url, version, platform, flaw?.state === "damaged" && version === current?.version);
       if (files === null) continue;
       const dir = path.join(codeGraphDir(install.stateDir), version);
       const reason = await check(dir);
@@ -174,14 +198,14 @@ export async function bringCopy(install: Install, ports: CodeGraphPorts, newest:
   return { done, problem: refused.length === 0 ? null : `a newer code-graph does not work with ${programNameOf(install)} ${install.version}, so ${inUse} is in use (${refused.join("; ")})` };
 }
 
-/** Downloads `version` beside the others and renames it into place whole; null when its release has no files for this machine. */
-async function bringVersion(install: Install, url: string, version: string, platform: NodeJS.Platform): Promise<Files | null> {
+/** Downloads `version` beside the others and renames it into place whole, over one that is `damaged`; null when its release has no files for this machine. */
+async function bringVersion(install: Install, url: string, version: string, platform: NodeJS.Platform, damaged: boolean): Promise<Files | null> {
   const dir = path.join(codeGraphDir(install.stateDir), version);
   const partial = path.join(codeGraphDir(install.stateDir), `.${version}.${process.pid}.tmp`);
   try {
     const files = await download(url, version, partial, platform);
     // A whole one that is there already may be in use by a session, and stays.
-    if (files === null || badFiles(dir, files, platform).length === 0) return files;
+    if (files === null || (!damaged && damagedCodeGraphFiles(dir, files, platform).length === 0)) return files;
     discard(dir);
     writing(dir, () => renameSync(partial, dir));
     return files;

@@ -6,6 +6,7 @@
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { withoutHandOverVariables } from "../../engine/index.ts";
 import { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, stampOf } from "./updater-options.ts";
 
 /** The shape of `HandOver`. A change to it takes the next number, so no front reads one it does not know. */
@@ -64,7 +65,7 @@ function askTakesOver(file: string): Promise<string | null> {
   return new Promise((resolve) => {
     // Asked as a handed-over call, as for its version, so the installed tmb answers for itself.
     const child = spawn(file, ["mcp", `--${TAKES_OVER_FLAG}`, String(HAND_OVER_FORMAT)], {
-      env: { ...process.env, [HANDED_OVER_VARIABLE]: "1", [INSTALLED_FILE_VARIABLE]: file },
+      env: { ...withoutHandOverVariables(process.env), [HANDED_OVER_VARIABLE]: "1", [INSTALLED_FILE_VARIABLE]: file },
       stdio: ["ignore", "pipe", "ignore"],
       timeout: ASK_TIMEOUT_MS,
       killSignal: "SIGKILL",

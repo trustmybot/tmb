@@ -5,9 +5,8 @@ import { execFile } from "node:child_process";
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
-import { codeGraphAddonFile, codeGraphTarget, withoutHandOverVariables } from "../../engine/index.ts";
+import { codeGraphAddonFile, codeGraphBinaryFile, codeGraphTarget, withoutHandOverVariables } from "../../engine/index.ts";
 import { AnswerError, checksumOf, compareVersions, fetchBuild, fetchText, parseVersion, streamToFile } from "../updates/index.ts";
-import { binaryName } from "./link.ts";
 
 const DEFAULT_CODE_GRAPH_URL = "https://github.com/trustmybot/code-graph";
 const TAGS_TIMEOUT_MS = 30_000;
@@ -52,7 +51,7 @@ export async function download(url: string, version: string, dir: string, platfo
     if (error instanceof AnswerError && error.status === 404) return null;
     throw error;
   }
-  const binary = binaryName(platform);
+  const binary = codeGraphBinaryFile(platform);
   const addon = codeGraphAddonFile(target);
   const files: Files = {
     ...(await unpack(path.join(dir, main), dir, (name) => name === "package.json" || name.startsWith("dist/"))),

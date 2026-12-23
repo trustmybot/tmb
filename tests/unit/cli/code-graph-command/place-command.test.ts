@@ -77,7 +77,7 @@ test.each<[string, string, Parameters<typeof place>[1]]>([
   ["a run from source", "tmb", { installed: false }],
   ["a kept build", "tmb", { env: { TMB_HANDED_OVER: "1", TMB_INSTALLED_FILE: "/x/tmb" } }],
   ["tmb-local", "tmb-local", {}],
-])("%s places none and exits 0", async (_, name, options) => {
+])("%s links none and exits 0", async (_, name, options) => {
   expect((await place(name, options)).status).toBe(0);
   expect(existsSync(link())).toBe(false);
 });

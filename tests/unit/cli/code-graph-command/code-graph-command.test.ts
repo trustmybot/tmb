@@ -244,17 +244,24 @@ describe.skipIf(process.platform === "win32")("on macOS and Linux", () => {
     });
   });
 
-  test("tmb-local, a kept build and a source run write nothing; the source run says why", async () => {
+  test("tmb-local brings its own copy and leaves the link to the installed programs", async () => {
+    const ports = built("0.1.2");
+    expect(codeGraphState(install("tmb-local"), ports)).toMatchObject({ state: "missing", link: null });
+    expect(await place(install("tmb-local"), ports)).toBe(`installed code-graph 0.1.2 in ${copy("tmb-local", "0.1.2")}`);
+    expect(codeGraphState(install("tmb-local"), ports)).toMatchObject({ state: "not-installed-by-this-tmb", reason: expect.stringContaining("uses code-graph 0.1.2") });
+    expect(readdirSync(bin)).toEqual([]);
+    await place(install("tmb"), ports);
+    expect(releaseCodeGraph(install("tmb-local"), ports)).toBeNull();
+    expect(existsSync(link())).toBe(true);
+  });
+
+  test("a kept build and a source run write nothing; the source run says why", async () => {
     const ports = built("0.1.2");
     const before = snapshot();
-    expect(await place(install("tmb-local"), ports)).toBeNull();
     expect(await place({ ...install("tmb"), handedOver: true }, ports)).toBeNull();
     expect(await place({ ...install("tmb"), target: null }, ports)).toContain("runs from source");
     expect(codeGraphState({ ...install("tmb"), target: null }, ports)).toMatchObject({ state: "not-installed-by-this-tmb" });
     expect(snapshot()).toEqual(before);
-    await place(install("tmb"), ports);
-    expect(releaseCodeGraph(install("tmb-local"), ports)).toBeNull();
-    expect(existsSync(link())).toBe(true);
   });
 });
 

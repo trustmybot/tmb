@@ -25,10 +25,10 @@ An unattended first contact stores the base branch, the checks and the shared fo
 
 **tmb is one compiled program per platform, installed by the installer script.** It is not a plugin of Claude Code, and the script is the only supported way to install it.
 
-- **Example 1.** The program holds the engine, the command line, the tool server, the dashboard's pages and the host adapters. Nothing else is installed first: no Node, no package install.
+- **Example 1.** The program holds the engine, the command line, the tool server, the dashboard's pages and the host adapters, and downloads [code-graph](#the-code-graph-command) itself. Nothing else is installed first: no Node, no package install.
 - **Example 2.** The script needs no login. It checks the download against the published checksums and refuses on a mismatch.
 - **Example 3.** One program serves the whole machine. Only the project's data (the record, its code graphs, the task worktrees and its config) and the host wiring are per project, except [the one entry Codex projects share](../architecture/ENGINE.md#one-program-one-build-one-engine).
-- **Edge case 1.** The packaging test comes first: one compiled file must run on all three platforms with no network, open the record, parse code and answer a tool call from Claude Code.
+- **Edge case 1.** The packaging test comes first: one compiled file must run on all three platforms, with no network once its code-graph is there, open the record, parse code and answer a tool call from Claude Code.
 
 **Each channel is its own program.** A program updates only from its own channel and keeps its machine-wide state in a folder of its own name. Channels live side by side, and one never swaps another.
 
@@ -56,22 +56,25 @@ An unattended first contact stores the base branch, the checks and the shared fo
 
 ## The code-graph command
 
-**tmb carries the `code-graph` command inside its own program and puts it beside itself,** so the command is always the version tmb is built with, and nothing more is downloaded. The files go in the program's state folder. The link `code-graph` beside the program leads to them; on Windows it is a small `code-graph.cmd`.
+**tmb downloads code-graph, which it cannot run without, and puts its `code-graph` command beside itself.** The agents' tools and the command run the same copy, from the program's state folder. The link `code-graph` beside the program leads to it; on Windows it is a small `code-graph.cmd`. A copy comes from [code-graph's releases](https://github.com/trustmybot/code-graph/releases), is checked against their checksums, and is used only after it built and answered from a small graph of its own.
 
 | When | What happens |
 |---|---|
-| Install, a downgrade by a reinstall included | The program just installed puts its command in place. |
-| An update | The program just installed does so, as only it carries the matching version. |
-| `tmb update` finds nothing newer | A missing or damaged command is put back; `--check` changes nothing. |
-| Session start | A command that is not in place is put there in a process of its own, so the host's answers never wait for it. This covers the first update from a build that did not come with the command. |
+| Install, a downgrade by a reinstall included | The program just installed brings its code-graph. |
+| `tmb update` | The installed program brings the newest code-graph it takes, also when tmb itself has nothing newer; `--check` changes nothing. |
+| An update at a session's end | The same, in the background: the session's end never waits for a download. |
+| Session start | A missing or damaged command is put back in a process of its own, so the host's answers never wait for it. |
+| A command that needs code-graph finds none it can use | It brings one first, then runs. This covers the first start after an update from a build that held code-graph inside its program. |
 | `tmb doctor` | It names a missing or damaged command, and `--fix` puts it back. |
 | Uninstall | See [Uninstall](#uninstall). |
 
 - **Whose command wins.** The programs share the one link, and one graph file per repo, so the newest code-graph has the link. A program takes the link when there is none, when it is broken, when it is its own, or when it leads to another tmb program's older copy.
-- **Example.** `tmb` and `tmb-dev` are both installed, and `tmb-dev` carries the newer code-graph. The link leads to `tmb-dev`'s copy, and an update of `tmb` leaves it there until `tmb` carries a newer one.
+- **Example.** `tmb` and `tmb-dev` are both installed, and `tmb-dev` uses the newer code-graph. The link leads to `tmb-dev`'s copy, and an update of `tmb` leaves it there until `tmb` uses a newer one.
 - **Edge case 1.** A `code-graph` you installed yourself is never replaced or removed. `tmb doctor` names it, also when it only comes earlier on the PATH, with its version when its path names one.
-- **Edge case 2.** The command cannot be put in place, as on a full disk. The install or the update stands, and says so with the fix, `tmb doctor --fix`.
-- **Edge case 3.** A tmb run from source, `tmb-local` and a build kept for running sessions put none in place.
+- **Edge case 2.** Code-graph cannot be brought, as with no network or on a full disk. The program stays installed. The installer says that the install is not complete, why, and that `tmb update` completes it.
+- **Edge case 3.** Until then, a command that needs code-graph says why there is none and names `tmb update`; a host event says the same and never blocks the host. For a minute after a failure the next calls say so at once and do not try again. `--version`, `--help`, `update` and `uninstall` run without it.
+- **Edge case 4.** A session's front asks a build with no code-graph for its version. The build refuses and starts bringing one in the background, so the session stays on its old build for now and [moves](#hot-update) at a tool call once the copy is there.
+- **Edge case 5.** `tmb-local` brings a copy of its own and leaves the link to the installed programs. A tmb run from source uses the package of its checkout, and a build kept for running sessions brings none.
 
 ## Operating systems
 
@@ -83,7 +86,7 @@ An unattended first contact stores the base branch, the checks and the shared fo
 | Linux | x64, arm64 | `install.sh` | |
 | Windows | x64, native | `install.ps1` | git's hooks run under Git for Windows' own sh |
 
-- **Example.** Offline, the engine, the record, the code graph and the dashboard still work. Whether the agents run offline depends on the host and its models.
+- **Example.** Offline, once the install is complete, the engine, the record, the code graph and the dashboard still work. Whether the agents run offline depends on the host and its models.
 - **Edge case: macOS signing.** Homebrew marks its downloads as quarantined, and macOS refuses to run a quarantined program that is only signed ad hoc. So a Homebrew install on macOS installs, then does not run. The installer script works because curl does not quarantine. It is the only route on macOS.
 - **Planned (trustmybot/tmb#91).** The release workflow signs the macOS files with a Developer ID and has Apple notarize them.
 
@@ -181,7 +184,7 @@ flowchart TD
     D -- ok --> E{"Called with --check?"}
     E -- yes --> X3["Ready, not installed; kept for the next run"]
     E -- no --> F["Installing…: no second hash"]
-    F --> G["Updated &lt;program&gt; to &lt;version&gt;; the new program puts its code-graph command in place"]
+    F --> G["Updated &lt;program&gt; to &lt;version&gt;; the new program brings the newest code-graph it takes"]
     G --> H["The waiting sessions and the old builds"]
 ```
 
@@ -208,7 +211,7 @@ A front that stays passes messages on as before: the session has the new build's
 - **Example 3.** The Human quits every session and starts one again. A task is still in progress and its worker run has no end. The new session's tool server starts on the installed build, as does every call. tmb leaves the task and its run as they are.
 - **Example 4.** A session's tool call runs git, as `task_close` does when it pushes. git's pre-push hook calls the installed build.
 - **Example 5.** A subagent's `task_close` is running its checks when the update lands. The session's other calls move to the new build at once and write.
-- **Edge case 1.** The installed build cannot be started, does not answer its opening exchange or does not say its version. The old engine keeps serving, and when a move failed the session says why and to restart the host, in the host's own words.
+- **Edge case 1.** The installed build cannot be started, does not answer its opening exchange or does not say its version, as while it still lacks [its code-graph](#the-code-graph-command). The old engine keeps serving, and when a move failed the session says why and to restart the host, in the host's own words.
 - **Edge case 2.** Several sessions run in one project. Each moves at its own next tool call.
 - **Edge case 3.** A newer build reshapes the record while an old engine still runs a call. Every write checks the record's schema version under the write lock, in its own transaction, so the old engine writes nothing. The front runs that call once more on the new build by itself, and the host sees one answer, which says that it ran twice: a `task_close` runs its checks again. A call that had already changed something outside the record that a second run would repeat, such as a feedback report it sent, is not run again: its refusal says so. The session's listener ends at its next check, without looping.
 - **Edge case 4.** The host speaks MCP 2026-07-28: it opens with `server/discover`, not `initialize`. The session moves the same way, also after the engine refused its `server/discover`: the front then asks the engine for its version itself. An open `subscriptions/listen` holds neither move: the new engine takes it over, and the host is told there that the tool list changed.

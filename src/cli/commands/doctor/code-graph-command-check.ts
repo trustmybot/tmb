@@ -41,7 +41,7 @@ function versionNote(version: string | null): string {
 /** The line for a `code-graph` the PATH finds before the one at tmb's link; null when it is that one, or none is found. */
 function otherOnPath(env: DoctorEnv, found: Installed): string | null {
   const first = whichOn("code-graph", env.path, env.platform, [".exe", ".cmd"]);
-  if (first === null || real(first) === real(found.link)) return null;
+  if (first === null || found.link === null || real(first) === real(found.link)) return null;
   const tmbs = (found.state === "users" ? found.inUse : found.version) ?? "missing";
   return `the code-graph on the PATH is another one, ${first}${versionNote(whereItLeads(first).version)}; tmb's is ${tmbs}. tmb leaves it alone`;
 }

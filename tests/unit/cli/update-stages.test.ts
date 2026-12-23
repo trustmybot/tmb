@@ -246,16 +246,14 @@ describe.skipIf(process.platform === "win32")("an update and the code-graph comm
     expect(run.stderr).toEndWith("Installing…\n");
   });
 
-  test("a session's end does the same, and its failure is one more line on the host's log", async () => {
+  test("a session's end starts the same and never waits for it; a program that cannot start one leaves the update as it is", async () => {
     // Too short for its own shebang line, so the system cannot run it.
     serveRelease({ version: NEXT.dev, build: new Uint8Array([0, 1, 2, 3]) });
     const tmb = updater();
     await tmb.check({ force: true });
     const lines: string[] = [];
     applyAtSessionEnd(tmb, process.env, (line) => lines.push(line));
-    expect(lines).toHaveLength(2);
-    expect(lines[0]).toBe(`tmb: updated to ${NEXT.dev}; the next session runs it`);
-    expect(lines[1]).toMatch(/^tmb: the code-graph command was not put in place: .+\. Run `tmb-dev doctor --fix` to try again$/);
+    expect(lines).toEqual([`tmb: updated to ${NEXT.dev}; the next session runs it`]);
   });
 
   test("a session's end hands the program just installed the environment it was given", async () => {
@@ -263,6 +261,8 @@ describe.skipIf(process.platform === "win32")("an update and the code-graph comm
     const tmb = updater();
     await tmb.check({ force: true });
     applyAtSessionEnd(tmb, { PATH: process.env.PATH, PLACE_LOG: log() }, () => {});
+    // It runs on its own.
+    for (const stop = Date.now() + 10_000; !existsSync(log()) && Date.now() < stop; ) await Bun.sleep(20);
     expect(readFileSync(log(), "utf8")).toBe("place-code-graph --newest own\n");
   });
 

@@ -5,10 +5,10 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { activityProbeOf, applyTmbFiles, HOST_ADAPTERS } from "../../adapters/index.ts";
 import { readListsThroughGh, remoteIssueReader, remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
-import { bringGraphTools, type GraphToolsOptions, hasProject, openProjectStore, projectRootOf, recordProgramMove, runningProgram, SCHEMA_VERSION, serveNoTools, serveTools, type SubagentRole } from "../../engine/index.ts";
+import { bringGraphTools, type GraphToolsOptions, hasProject, openProjectStore, projectRootOf, recordProgramMove, runningProgram, SCHEMA_VERSION, serveNoTools, serveTools, type SubagentRole, withoutHandOverVariables } from "../../engine/index.ts";
 import { type CodeGraphPorts, codeGraphState } from "../code-graph-command/index.ts";
 import { HIDDEN, HUMAN, ParsedCommand, type Runtime } from "../program/index.ts";
-import { applyUpdate, type HandOver, HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedVersionOf, readHandOver, replacementBy, runFront, startPlacing, TAKE_OVER_FLAG, TAKES_OVER_FLAG, takesOverAnswer, type Updater } from "../updates/index.ts";
+import { type HandOver, HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedVersionOf, readHandOver, replacementBy, runFront, startPlacing, startPlacingAlone, TAKE_OVER_FLAG, TAKES_OVER_FLAG, takesOverAnswer, type Updater } from "../updates/index.ts";
 
 /** Set by a front for the engine it starts in place of an older build's: the version it moved from. */
 const MOVED_FROM_VARIABLE = "TMB_MOVED_FROM";
@@ -39,12 +39,12 @@ function codeGraphFailure(problem: string, program: string): string {
   return `tmb: the code-graph command was not put in place: ${problem}. Run \`${program} doctor --fix\` to try again`;
 }
 
-/** A session end's update: applied with no progress hook; its outcome is one line on the host's log, none when nothing is kept, and one more when the code-graph command failed. */
+/** A session end's update: applied with no progress hook; its outcome is one line on the host's log, none when nothing is kept. The program just installed brings the newest code-graph it takes on its own time: a host waits a few seconds at most for its server to end. */
 export function applyAtSessionEnd(updater: Updater, env: NodeJS.ProcessEnv, err: (line: string) => void): void {
-  const applied = applyUpdate(updater, {}, env);
+  const applied = updater.apply();
   if (applied.outcome === "applied") {
     err(`tmb: updated to ${applied.version}; the next session runs it`);
-    if (applied.codeGraph.problem !== null) err(codeGraphFailure(applied.codeGraph.problem, updater.program.name));
+    startPlacingAlone(updater.options.target!, env, { newest: true });
   }
   // A kept build that stays kept says why, so a host's log shows what holds the update back.
   else if (applied.outcome === "waiting") err(`tmb: the update to ${applied.version} waits: ${applied.reason}`);
@@ -224,13 +224,15 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
     for (const signal of END_SIGNALS) runtime.ports.once(signal, onSignal);
     const engineArgs = [this.name, ENGINE_FLAG, "--host", host, PROJECT_FLAG, projectDir];
     const installed = updater.options.target!;
+    // What this process set for itself, such as its own code-graph's addon, is no other build's.
+    const env = withoutHandOverVariables(runtime.env);
     try {
       // The engines know they are behind a front, so none hands the call over again.
       return await runFront({
         ownEngine: [...runtime.ownCommand(), ...engineArgs],
         installedEngine: [installed, ...engineArgs],
         installedVersion: () => installedVersionOf(installed),
-        env: { ...runtime.env, [HANDED_OVER_VARIABLE]: "1", [INSTALLED_FILE_VARIABLE]: installed },
+        env: { ...env, [HANDED_OVER_VARIABLE]: "1", [INSTALLED_FILE_VARIABLE]: installed },
         onVersion: (running) => updater.updateSession(pid, { build: running, moveError: null }),
         onWait: (reason) => updater.updateSession(pid, { waitReason: reason }),
         onMoveFailed: (reason) => updater.updateSession(pid, { moveError: reason }),
@@ -240,7 +242,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
         replacement: replacementBy({
           file: installed,
           args: [this.name, "--host", host, PROJECT_FLAG, projectDir],
-          env: runtime.env,
+          env,
           handOverFile: updater.handOverFile(pid),
           ready: checking,
           onStays: (reason) => updater.updateSession(pid, { frontError: reason }),

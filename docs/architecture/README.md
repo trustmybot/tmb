@@ -32,7 +32,7 @@ tmb harnesses the agents a host runs. It is one compiled program per platform, n
 | **Engine** | Holds the three parts below. |
 | Harness | The workflow and the gate that enforces it. It briefs the agents and gates the outcome. |
 | Record | Records what the agents do. |
-| Code graph | Maps the code. It comes from the [@trustmybot/code-graph](https://github.com/trustmybot/code-graph) package, whose [design](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md) says how, the version tmb is built with, which it cannot run without ([RELEASE.md](../contributing/RELEASE.md#9-tmb-pins-one-code-graph-release)). |
+| Code graph | Maps the code. It comes from the [@trustmybot/code-graph](https://github.com/trustmybot/code-graph) package, whose [design](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md) says how. tmb cannot run without it and downloads it ([1_INSTALL.md](../flows/1_INSTALL.md#the-code-graph-command)). |
 
 ## Three layers of knowledge
 

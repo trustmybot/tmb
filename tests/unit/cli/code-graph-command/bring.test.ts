@@ -10,6 +10,7 @@ import type { CodeGraphPorts, Install } from "../../../../src/cli/code-graph-com
 import { checkInOwnProcess } from "../../../../src/cli/code-graph-command/check.ts";
 import { codeGraphState, placeCodeGraph } from "../../../../src/cli/code-graph-command/command.ts";
 import { codeGraphInUse, CodeGraphReleases, installedCodeGraph, installedCodeGraphVersion, layOutCodeGraphOffering, layOutInstalledCodeGraph, madeUpCodeGraph } from "../../../lib/code-graph-release.ts";
+import { NO_CODE_GRAPH_RELEASES } from "../../../lib/values.ts";
 
 setDefaultTimeout(30_000);
 
@@ -96,7 +97,7 @@ describe("a download", () => {
     releases.versions = ["0.1.1"];
     releases.wrongSums.add("0.1.1");
     await expect(placeCodeGraph(install(), ports())).rejects.toThrow(/checksum mismatch for .*0\.1\.1\.tgz/);
-    expect(readdirSync(copies())).toEqual([]);
+    expect(kept()).toEqual([]);
     expect(existsSync(link())).toBe(false);
   });
 
@@ -104,7 +105,7 @@ describe("a download", () => {
     releases.versions = ["0.1.1"];
     releases.files.set("0.1.1", madeUpCodeGraph("0.1.1", undefined, { main: { "../evil": "x" } }));
     await expect(placeCodeGraph(install(), ports())).rejects.toThrow(/its entry "\.\.\/evil" is no plain path/);
-    expect(readdirSync(copies())).toEqual([]);
+    expect(kept()).toEqual([]);
   });
 
   test("a release that lacks a file tmb needs is an error that names it", async () => {
@@ -147,6 +148,37 @@ describe("a download", () => {
       await placeCodeGraph(install(), ports(), { newest: true });
     }
     expect(kept()).toEqual(["0.1.2", "0.1.3"]);
+  });
+});
+
+describe("a failed try", () => {
+  test("stands for a call that heeds it, for a minute, for that tmb version only", async () => {
+    await expect(placeCodeGraph(install(), { ...ports(), env: { HOME: root, TMB_CODE_GRAPH_RELEASES_URL: NO_CODE_GRAPH_RELEASES } })).rejects.toThrow("could not read the versions");
+    releases.versions = ["0.1.1"];
+    const heed = (tmb: Install) => placeCodeGraph(tmb, ports(), { heedFailure: true });
+    await expect(heed(install())).rejects.toThrow("could not read the versions");
+    expect(releases.requests).toEqual([]);
+    const file = path.join(copies(), "failed.json");
+    const failure = JSON.parse(readFileSync(file, "utf8")) as { at: string };
+    writeFileSync(file, JSON.stringify({ ...failure, at: new Date(Date.now() - 61_000).toISOString() }));
+    await heed(install());
+    expect(inUse()).toBe("0.1.1");
+    expect(existsSync(file)).toBe(false);
+  });
+
+  test("of another tmb version does not stand", async () => {
+    await expect(placeCodeGraph(install(), ports())).rejects.toThrow("no code-graph release");
+    releases.versions = ["0.1.1"];
+    await placeCodeGraph(install("tmb-dev", "1.0.1"), ports(), { heedFailure: true });
+    expect(inUse()).toBe("0.1.1");
+  });
+
+  test("a check the machine ended refuses nothing: the next try checks the same one again", async () => {
+    releases.versions = ["0.1.1"];
+    const full = { ...ports(), check: () => Promise.reject(new Error("no space left on device")) };
+    await expect(placeCodeGraph(install(), full)).rejects.toThrow("no space left");
+    await placeCodeGraph(install(), ports());
+    expect(inUse()).toBe("0.1.1");
   });
 });
 
@@ -214,8 +246,15 @@ describe("the check, in a process of its own", () => {
     expect(await checkInOwnProcess(TMB, make())).toMatch(reason);
   });
 
-  test("refuses one that hangs, at its time limit", async () => {
-    expect(await checkInOwnProcess(TMB, offering("while (true) {}"), 3_000)).toBe("its check did not end within 3 seconds");
+  // What the machine or a person ended says nothing of the code-graph, so it is no refusal.
+  test.each<[string, string, RegExp]>([
+    ["does not end in time", "while (true) {}", /did not end within 5 seconds/],
+    ["finds the disk full", `throw Object.assign(new Error("write failed"), { code: "ENOSPC" });`, /could not check .*write failed/],
+    ["finds the disk full in SQLite", `throw new Error("database or disk is full");`, /could not check .*disk is full/],
+    ["is stopped from outside", "process.kill(process.pid, 'SIGTERM'); while (true) {}", /could not check .*SIGTERM/],
+  ])("a check that %s is an error, not a refusal", async (_, body, reason) => {
+    if (process.platform === "win32" && body.includes("SIGTERM")) return;
+    await expect(checkInOwnProcess(TMB, offering(body), 5_000)).rejects.toThrow(reason);
   });
 
   test("a check that cannot be started is an error, not a refusal", async () => {

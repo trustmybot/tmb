@@ -39,6 +39,8 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
     const name = updater.program.name;
     if (!updater.active) {
       out(this.inactiveLine(updater));
+      // Its code-graph comes on its own: with updates off, one is still brought when there is none.
+      if (!checkOnly && updater.options.target !== null) await this.updateCodeGraph(updater, updater.options.enabled);
       return 0;
     }
     updater.tidy();
@@ -52,7 +54,7 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
     const staged = checked.outcome === "current" ? null : updater.staged();
     if (!staged) {
       out(`${name} ${version} is the newest on the ${updater.channel} channel.`);
-      if (!checkOnly) await this.updateCodeGraph(updater);
+      if (!checkOnly) await this.updateCodeGraph(updater, true);
       return 0;
     }
     if (checkOnly) {
@@ -78,10 +80,10 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
     return 1;
   }
 
-  /** Brings the newest code-graph this program takes, and puts its command back when it is not in place. */
-  private async updateCodeGraph(updater: Updater): Promise<void> {
+  /** Brings the newest code-graph this program takes, or without `newest` one only when it has none it can use, and puts its command back when it is not in place. */
+  private async updateCodeGraph(updater: Updater, newest: boolean): Promise<void> {
     try {
-      const { done, problem } = await placeCodeGraph(updater.options, { ...this.runtime.codeGraphPorts(), ...this.codeGraph }, { newest: true });
+      const { done, problem } = await placeCodeGraph(updater.options, { ...this.runtime.codeGraphPorts(), ...this.codeGraph }, { newest });
       if (done !== null) this.runtime.out(done);
       if (problem !== null) this.runtime.err(`${updater.program.name} update: ${problem}`);
     } catch (error) {

@@ -28,12 +28,23 @@ function placedBy({ status, stdout, stderr, error }: Ended): PlacedCodeGraph {
 
 type ApplyOptions = NonNullable<Parameters<Updater["apply"]>[0]>;
 
-/** Swaps the kept build in, and has the program just installed bring the newest code-graph it takes. A failure of that never undoes or fails the update. */
+/** For `tmb update`: swaps the kept build in, and has the program just installed bring the newest code-graph it takes. A failure of that never undoes or fails the update. */
 export function applyUpdate(updater: Updater, options: ApplyOptions = {}, env: NodeJS.ProcessEnv = process.env): ReturnType<Updater["apply"]> & { codeGraph: PlacedCodeGraph } {
   const applied = updater.apply(options);
   if (applied.outcome !== "applied") return { ...applied, codeGraph: { done: null, problem: null } };
   const ended = spawnSync(updater.options.target!, [PLACE_CODE_GRAPH, "--newest"], { encoding: "utf8", timeout: PLACE_TIMEOUT_MS, env: withoutHandOverVariables(env), windowsHide: true });
   return { ...applied, codeGraph: placedBy({ ...ended, stdout: ended.stdout ?? "", stderr: ended.stderr ?? "" }) };
+}
+
+/** Has the program installed at `file` put its code-graph in place, the newest it takes with `newest`, in a process that outlives this one and that nobody waits for. */
+export function startPlacingAlone(file: string, env: NodeJS.ProcessEnv, options: { newest: boolean }): void {
+  try {
+    const child = spawn(file, [PLACE_CODE_GRAPH, ...(options.newest ? ["--newest"] : [])], { stdio: "ignore", detached: true, env: withoutHandOverVariables(env), windowsHide: true });
+    child.once("error", () => {});
+    child.unref();
+  } catch {
+    // Bun throws some of the errors Node emits. Either way, the program's next call that needs one brings it, or says why it cannot.
+  }
 }
 
 /** Has the program installed at `file` put its code-graph in place, without waiting: neither the caller nor its exit does. `onProblem` hears why it failed. */

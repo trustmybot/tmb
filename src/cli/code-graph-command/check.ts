@@ -11,6 +11,21 @@ import { discard } from "./link.ts";
 /** place-code-graph's hidden flag: check the code-graph in the folder it names, on the sample repo the argument after it names. */
 export const CHECK_FLAG = "check";
 
+/** The exit code of a check the machine ended, not the code-graph: a full disk, too little memory. */
+export const NOT_CHECKED_EXIT = 3;
+
+/** What an error of the machine names, in its code or its text: Node's and SQLite's codes, and the system's words. */
+const MACHINE_ERROR = /\b(?:ENOSPC|EDQUOT|ENOMEM|EMFILE|ENFILE|EROFS|EIO|SQLITE_FULL|SQLITE_NOMEM|SQLITE_IOERR\w*)\b|no space left|disk is full|quota exceeded|out of memory|cannot allocate memory|too many open files|not enough space on the disk/i;
+
+/** Whether `error`, thrown by a check, is the machine's and says nothing of the code-graph. */
+export function isMachineError(error: unknown): boolean {
+  const { code, message } = error as { code?: unknown; message?: unknown };
+  return MACHINE_ERROR.test(`${String(code)} ${String(message)}`);
+}
+
+/** Signals someone outside sends to end a program, as Ctrl+C does; a crash ends with others. */
+const STOP_SIGNALS: readonly (NodeJS.Signals | null)[] = ["SIGTERM", "SIGINT", "SIGHUP"];
+
 /** The check takes about a second; macOS may first scan files it has not run before. */
 const CHECK_TIMEOUT_MS = 60_000;
 
@@ -31,6 +46,7 @@ export async function checkInOwnProcess(command: readonly string[], copy: string
     // A file, not a pipe: a program the addon started could hold a pipe open past the check's end.
     const said = path.join(scratch, "said");
     const output = openSync(said, "w");
+    const started = performance.now();
     let ended: { status: number | null; signal: NodeJS.Signals | null };
     try {
       ended = await new Promise((resolve, reject) => {
@@ -44,7 +60,9 @@ export async function checkInOwnProcess(command: readonly string[], copy: string
     if (ended.status === 0) return null;
     // A crash may print a long report; what went wrong comes last.
     const reason = readFileSync(said, "utf8").replace(/\s+/g, " ").trim().slice(-500);
-    return reason || (ended.signal === "SIGKILL" ? `its check did not end within ${timeoutMs / 1000} seconds` : `its check ended with ${ended.signal ?? `exit code ${ended.status}`}`);
+    if (ended.signal === "SIGKILL" && performance.now() - started >= timeoutMs) throw new Error(`the check of ${copy} did not end within ${timeoutMs / 1000} seconds`);
+    if (ended.status === NOT_CHECKED_EXIT || STOP_SIGNALS.includes(ended.signal)) throw new Error(`could not check ${copy}: ${reason || `the check ended with ${ended.signal ?? "no reason"}`}`);
+    return reason || `its check ended with ${ended.signal ?? `exit code ${ended.status}`}`;
   } finally {
     discard(scratch);
   }

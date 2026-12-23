@@ -26,8 +26,8 @@ const processOnlyVariables = new Map<string, string>();
 
 /**
  * Marks `name`, which this process set to `value` in its own environment, as one no program the
- * engine starts inherits: CODE_GRAPH_TYPESCRIPT_SCRIPT, which code-graph reads at each build, would
- * make a child tmb of another build run this build's extracted script.
+ * engine starts inherits: CODE_GRAPH_ADDON, which code-graph reads as it loads, would make a child tmb
+ * of another build load this build's addon.
  */
 export function keepFromChildren(name: string, value: string): void {
   processOnlyVariables.set(name, value);

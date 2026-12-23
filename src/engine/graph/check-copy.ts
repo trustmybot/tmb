@@ -4,11 +4,8 @@
 // a git that fails is then no fault of code-graph's. No project's graph is opened.
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
-import type * as CodeGraph from "@trustmybot/code-graph";
-import type * as CodeGraphMcp from "@trustmybot/code-graph/mcp";
 import { gitFailure, runGit, runningName } from "../platform/index.ts";
-import { codeGraphAddonFile } from "./copy.ts";
+import { loadCodeGraphIn } from "./copy.ts";
 import { CODE_GRAPH_MCP_NAMES, CODE_GRAPH_NAMES } from "./names.ts";
 
 const SAMPLE_SYMBOL = "greeting";
@@ -28,10 +25,7 @@ export function makeCodeGraphSample(dir: string): void {
 
 /** Checks the code-graph in the folder `copy` on the sample repo at `sample`, which it changes. Throws, saying what does not work. */
 export async function checkCodeGraph(copy: string, sample: string): Promise<void> {
-  process.env.CODE_GRAPH_ADDON = path.join(copy, codeGraphAddonFile());
-  const load = (...file: string[]): Promise<unknown> => import(pathToFileURL(path.join(copy, "dist", ...file)).href);
-  const cg = (await load("index.js")) as typeof CodeGraph;
-  const mcp = (await load("mcp", "index.js")) as typeof CodeGraphMcp;
+  const { cg, mcp } = await loadCodeGraphIn(copy);
   const missing = [...CODE_GRAPH_NAMES.filter((name) => cg[name] === undefined), ...CODE_GRAPH_MCP_NAMES.filter((name) => mcp[name] === undefined)];
   if (missing.length > 0) throw new Error(`it lacks ${missing.join(", ")}, which tmb uses`);
 

@@ -35,6 +35,15 @@ export async function buildTmb(version: string, outfile: string, target: string 
   await compileTmb(chainCompileSpec(version, outfile, target));
 }
 
+/** Below a release folder, and the server on it: code-graph's own releases, which the installed tmb downloads from. */
+export const CODE_GRAPH_RELEASES = "code-graph";
+
+/** Lays code-graph's releases out in `dir` for a tmb built for `target` (this machine when null). Runs only where the checkout's packages are installed. */
+export async function layOutCodeGraph(dir: string, target: string | null): Promise<void> {
+  const { codeGraphTarget, publishInstalledCodeGraph } = await import("../lib/code-graph-release.ts");
+  await publishInstalledCodeGraph(dir, target === null ? codeGraphTarget() : `${target}${target.startsWith("linux") ? "-gnu" : ""}`);
+}
+
 /** Lays `binary` out as the dev channel's release in `releaseDir`, with the install script beside it. */
 export function publishDev(releaseDir: string, binary: string, version: string, asset: string): void {
   const dev = path.join(releaseDir, "releases", "download", "dev");

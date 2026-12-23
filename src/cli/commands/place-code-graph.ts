@@ -3,7 +3,7 @@
 // update just installed. With --check, the process of its own that a download is checked in.
 import { parseArgs } from "node:util";
 import { checkCodeGraph } from "../../engine/index.ts";
-import { CHECK_FLAG, type CodeGraphPorts, placeCodeGraph } from "../code-graph-command/index.ts";
+import { CHECK_FLAG, type CodeGraphPorts, isMachineError, NOT_CHECKED_EXIT, placeCodeGraph } from "../code-graph-command/index.ts";
 import { HIDDEN, ParsedCommand, type Runtime } from "../program/index.ts";
 import { PLACE_CODE_GRAPH } from "../updates/index.ts";
 
@@ -51,7 +51,7 @@ export class PlaceCodeGraphCommand extends ParsedCommand<PlaceOptions> {
       return 0;
     } catch (error) {
       runtime.err(error instanceof Error ? error.message : String(error));
-      return 1;
+      return "copy" in options && isMachineError(error) ? NOT_CHECKED_EXIT : 1;
     }
   }
 }

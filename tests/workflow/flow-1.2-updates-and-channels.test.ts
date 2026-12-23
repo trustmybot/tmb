@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { programOf } from "../../src/engine/platform/program.ts";
@@ -15,7 +15,11 @@ import { assetName, channelOf, compareVersions, isCompiledEntry } from "../../sr
 import { Updater } from "../../src/cli/updates/updater.ts";
 import { updaterOptions } from "../../src/cli/updates/updater-options.ts";
 import { fakeClaudeFolder, privateTmbEntry } from "../lib/fake-host.ts";
-import { buildTmb, cleanup, installedVersion, openTask, prepareInstall, runUpdate, type Scenario, updatesItself } from "../install/update-scenario.ts";
+import { CodeGraphReleases, installedCodeGraphVersion } from "../lib/code-graph-release.ts";
+import { writeSettings } from "../lib/config.ts";
+import { installPinnedTools } from "../lib/pinned-tools.ts";
+import { gitRepo } from "../lib/project.ts";
+import { buildTmb, cleanup, installedVersion, movesOnceCodeGraphIsThere, openTask, prepareInstall, runUpdate, type Scenario, startSession, updatesItself } from "../install/update-scenario.ts";
 import { projectDbPath } from "../../src/engine/workspace/project.ts";
 import { SCHEMA_VERSION } from "../../src/engine/record/index.ts";
 
@@ -38,6 +42,8 @@ function install(version: string, env: Record<string, string>): Scenario {
   return scenario;
 }
 let server: ReturnType<typeof Bun.serve>;
+/** code-graph's releases, which every compiled tmb here downloads its code-graph from. */
+let codeGraph: CodeGraphReleases;
 const builds = new Map<string, string>();
 
 /** A release as the release repo serves it: the platform file, its checksums and the version. */
@@ -62,6 +68,7 @@ beforeAll(async () => {
       builds.set(version, file);
     }
   }
+  codeGraph = CodeGraphReleases.installed();
   server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -93,12 +100,13 @@ beforeAll(async () => {
 
 afterAll(async () => {
   server?.stop(true);
+  codeGraph?.stop();
   for (const scenario of scenarios) await cleanup(scenario);
   rmSync(scratch, { recursive: true, force: true });
 });
 
 function releaseEnv(): Record<string, string> {
-  return { TMB_RELEASES_URL: `http://127.0.0.1:${server.port}`, TMB_RELEASES_API: `http://127.0.0.1:${server.port}/api` };
+  return { TMB_RELEASES_URL: `http://127.0.0.1:${server.port}`, TMB_RELEASES_API: `http://127.0.0.1:${server.port}/api`, ...codeGraph.env() };
 }
 
 describe("an install updates itself", () => {
@@ -113,6 +121,120 @@ describe("an install updates itself", () => {
       }
     }, 120_000);
   }
+});
+
+/** Runs the installed tmb in the scenario's project; asynchronous, since it downloads from this process. */
+async function runInstalled(scenario: Scenario, args: string[], options: { env?: Record<string, string>; stdin?: string } = {}) {
+  const child = Bun.spawn([scenario.installed, ...args], { cwd: scenario.project, env: { ...scenario.env, ...options.env }, stdin: new Blob([options.stdin ?? ""]), stdout: "pipe", stderr: "pipe", timeout: 120_000 });
+  const [stdout, stderr, status] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+  return { status, stdout, stderr };
+}
+
+describe("an install with no code-graph (trustmybot/tmb#959)", () => {
+  const VERSION = installedCodeGraphVersion();
+  /** Nothing listens there. */
+  const UNREACHABLE = { TMB_CODE_GRAPH_RELEASES_URL: "http://127.0.0.1:9" };
+  const failures = (scenario: Scenario) => JSON.parse(readFileSync(path.join(scenario.stateDir, "code-graph", "failed.json"), "utf8")) as { at: string };
+
+  test("a session on an older build moves once the newer one's code-graph is there, and until then the older one answers", async () => {
+    const steps: string[] = [];
+    await movesOnceCodeGraphIsThere(install(CHANNELS.dev.old, releaseEnv()), builds.get(CHANNELS.dev.next)!, CHANNELS.dev.next, codeGraph, (line) => steps.push(line));
+    expect(steps).toHaveLength(4);
+  }, 180_000);
+
+  test("the first command that needs one brings it and then succeeds; the tools and the code-graph command run that one", async () => {
+    await installPinnedTools();
+    const scenario = install(CHANNELS.dev.old, { ...releaseEnv(), TMB_NO_UPDATE: "1" });
+    cpSync(path.join(process.env.TMB_STATE_DIR!, "tools"), path.join(scenario.stateDir, "tools"), { recursive: true, verbatimSymlinks: true });
+    // Only its type says which class `c` is of.
+    gitRepo(scenario.project, {
+      ".gitignore": ".tmb/\n",
+      "src/cart.ts": "export class Cart {\n  total(): number {\n    return 1;\n  }\n}\nexport class Order {\n  total(): number {\n    return 2;\n  }\n}\nexport function makeCart(): Cart {\n  return new Cart();\n}\n",
+      "src/use.ts": 'import { makeCart } from "./cart";\nexport function checkout(): number {\n  const c = makeCart();\n  return c.total();\n}\n',
+    });
+    writeSettings(scenario.project, { base_branch: "main" });
+    const before = codeGraph.downloaded.length;
+
+    const listed = await runInstalled(scenario, ["issue", "list"]);
+    expect(listed.stderr).toContain("bringing code-graph, which it needs, first");
+    expect(listed).toMatchObject({ status: 0, stdout: expect.stringContaining("o issues") });
+    expect(codeGraph.downloaded.slice(before)).toEqual([VERSION]);
+
+    const session = await startSession(scenario);
+    const card = await session.call("code_graph_symbol", { name: "Cart.total" });
+    expect(card).toContain("checkout");
+    expect(card).toContain("type-based");
+    await session.end();
+
+    const dir = path.join(scenario.stateDir, "code-graph", VERSION);
+    expect(readdirSync(path.join(scenario.stateDir, "code-graph")).sort()).toEqual([VERSION, "in-use.json"]);
+    if (process.platform !== "win32") expect(realpathSync(path.join(path.dirname(scenario.installed), "code-graph"))).toBe(realpathSync(path.join(dir, "code-graph")));
+    // The tools load that folder, and nothing else: without it, the next command brings it again.
+    rmSync(dir, { recursive: true });
+    expect((await runInstalled(scenario, ["issue", "list"])).status).toBe(0);
+    expect(codeGraph.downloaded.slice(before)).toEqual([VERSION, VERSION]);
+  }, 180_000);
+
+  test("a command that runs again gets its stdin, and exits as that run does", async () => {
+    const scenario = install(CHANNELS.dev.old, { ...releaseEnv(), TMB_NO_UPDATE: "1" });
+    const initialize = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } });
+    const engine = await runInstalled(scenario, ["mcp", "--host", "test", "--engine"], { stdin: `${initialize}\n` });
+    expect(JSON.parse(engine.stdout.split("\n")[0]!)).toMatchObject({ id: 1, result: { serverInfo: {} } });
+    expect(engine.status).toBe(0);
+    rmSync(path.join(scenario.stateDir, "code-graph"), { recursive: true });
+    const refused = await runInstalled(scenario, ["issue", "show", "no-such-issue"]);
+    expect(refused).toMatchObject({ status: 1, stderr: expect.stringContaining("no-such-issue") });
+  }, 120_000);
+
+  test("when none can be brought, says why and what to run; within a minute it does not try again, and a hook never blocks", async () => {
+    const scenario = install(CHANNELS.dev.old, { ...releaseEnv(), ...UNREACHABLE });
+    const first = await runInstalled(scenario, ["issue", "list"]);
+    expect(first).toMatchObject({ status: 1, stdout: "" });
+    expect(first.stderr).toContain("could not read the versions at http://127.0.0.1:9");
+    expect(first.stderr).toContain("Run `tmb update` to try again.");
+    const { at } = failures(scenario);
+
+    // The releases can be reached now, and are not asked.
+    const asked = codeGraph.requests.length;
+    const second = await runInstalled(scenario, ["issue", "list"], { env: codeGraph.env() });
+    expect(second.status).toBe(1);
+    expect(second.stderr).toContain("could not read the versions at http://127.0.0.1:9");
+    expect(second.stderr).not.toContain("bringing code-graph");
+    const hook = await runInstalled(scenario, ["hook", "session-start"], { env: codeGraph.env(), stdin: "{}" });
+    expect(hook).toMatchObject({ status: 0, stdout: "" });
+    expect(hook.stderr).toContain("Run `tmb update`");
+    expect(hook.stderr.trimEnd().split("\n")).toHaveLength(1);
+    expect(codeGraph.requests.length).toBe(asked);
+    expect(failures(scenario).at).toBe(at);
+
+    // What the message names does try, and puts it right.
+    expect((await runInstalled(scenario, ["place-code-graph"], { env: codeGraph.env() })).status).toBe(0);
+    expect((await runInstalled(scenario, ["issue", "list"])).status).toBe(0);
+  }, 120_000);
+
+  test("says its version, but not to a session's front that would move to it", async () => {
+    const scenario = install(CHANNELS.dev.old, { ...releaseEnv(), ...UNREACHABLE });
+    expect(await runInstalled(scenario, ["--version"])).toMatchObject({ status: 0, stdout: expect.stringContaining(CHANNELS.dev.old), stderr: "" });
+    expect(existsSync(path.join(scenario.stateDir, "code-graph"))).toBe(false);
+    const asked = await runInstalled(scenario, ["--version"], { env: { TMB_HANDED_OVER: "1", TMB_INSTALLED_FILE: scenario.installed } });
+    expect(asked).toMatchObject({ status: 1, stdout: "" });
+    expect(asked.stderr.trimEnd().split("\n")).toHaveLength(1);
+    // It started bringing one in the background.
+    const failed = path.join(scenario.stateDir, "code-graph", "failed.json");
+    for (let tries = 0; !existsSync(failed) && tries < 300; tries++) await Bun.sleep(100);
+    expect(existsSync(failed)).toBe(true);
+  }, 120_000);
+
+  test("a code-graph in use that is broken is checked and replaced", async () => {
+    const scenario = install(CHANNELS.dev.old, { ...releaseEnv(), TMB_NO_UPDATE: "1" });
+    expect((await runInstalled(scenario, ["issue", "list"])).status).toBe(0);
+    // Broken, though of the same size: only loading it tells.
+    const file = path.join(scenario.stateDir, "code-graph", VERSION, "dist", "index.js");
+    const whole = readFileSync(file);
+    writeFileSync(file, "(".repeat(whole.length));
+    expect((await runInstalled(scenario, ["issue", "list"])).status).toBe(0);
+    expect(readFileSync(file).equals(whole)).toBe(true);
+  }, 120_000);
 });
 
 describe("versions and channels", () => {
@@ -296,7 +418,7 @@ describe("programs side by side (trustmybot/tmb#89)", () => {
   }, 240_000);
 
   test("a project initialised by one program is called through that name, and moves only by another's init", async () => {
-    const side = sideBySide({ tmb: CHANNELS.stable.old, "tmb-dev": CHANNELS.dev.old }, { TMB_NO_UPDATE: "1" });
+    const side = sideBySide({ tmb: CHANNELS.stable.old, "tmb-dev": CHANNELS.dev.old }, { TMB_NO_UPDATE: "1", ...codeGraph.env() });
     // init needs an installed host, and a clean machine has none: the fake claude stands in.
     const fakeHost = fakeClaudeFolder(side.root);
     side.env.CLAUDE_CONFIG_DIR = path.join(side.root, "claude-config");
@@ -306,9 +428,14 @@ describe("programs side by side (trustmybot/tmb#89)", () => {
     const project = path.join(side.root, "project");
     mkdirSync(project, { recursive: true });
     expect(spawnSync("git", ["init", "-q"], { cwd: project }).status).toBe(0);
-    const init = (name: string) => spawnSync(side.files[name]!, ["init", "--host", "claude-code"], { cwd: project, env: side.env, encoding: "utf8", timeout: 120_000 });
+    // Not spawnSync: the program downloads its code-graph from this very process.
+    const init = async (name: string) => {
+      const child = Bun.spawn([side.files[name]!, "init", "--host", "claude-code"], { cwd: project, env: side.env, stdout: "pipe", stderr: "pipe", timeout: 120_000 });
+      const [stdout, , status] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+      return { status, stdout };
+    };
 
-    const first = init("tmb-dev");
+    const first = await init("tmb-dev");
     expect(first.status).toBe(0);
     expect(first.stdout).toContain(`This project runs tmb-dev: its hooks and tool server call ${side.files["tmb-dev"]}`);
     expect(privateTmbEntry(project, side.env.CLAUDE_CONFIG_DIR)?.command).toBe(side.files["tmb-dev"]);
@@ -317,9 +444,9 @@ describe("programs side by side (trustmybot/tmb#89)", () => {
     expect(readFileSync(path.join(project, ".git", "hooks", "pre-push"), "utf8")).toContain(`tmb-dev${EXE}`);
 
     // Running the same program's init again neither moves nor re-records the tie.
-    expect(init("tmb-dev").stdout).not.toContain("This project runs");
+    expect((await init("tmb-dev")).stdout).not.toContain("This project runs");
 
-    const moved = init("tmb");
+    const moved = await init("tmb");
     expect(moved.status).toBe(0);
     expect(moved.stdout).toContain(`Moved this project from tmb-dev ${CHANNELS.dev.old} to tmb ${CHANNELS.stable.old}.`);
     expect(privateTmbEntry(project, side.env.CLAUDE_CONFIG_DIR)?.command).toBe(side.files.tmb);
