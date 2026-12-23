@@ -1,4 +1,4 @@
-// Drives the Insights Model menu by keyboard in a DOM of its own process, as theme-menu-render.ts
+// Drives the Model menu that Insights and Runs & Gates share by keyboard in a DOM of its own process, as theme-menu-render.ts
 // does, and prints as JSON what a user would see after each step.
 //
 // Usage: bun model-menu-render.ts
@@ -41,10 +41,10 @@ async function main(): Promise<void> {
   // happy-dom's Web Animations cannot run motion's animations; motion then jumps each one to its end.
   const { MotionGlobalConfig } = await import("motion/react");
   MotionGlobalConfig.skipAnimations = true;
-  const insights = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "insights");
+  const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
   const [{ ModelMenu }, { NO_FILTERS }, { createRoot }, { act, createElement, useState }] = await Promise.all([
-    import(path.join(insights, "ModelMenu.tsx")),
-    import(path.join(insights, "filters.ts")),
+    import(path.join(web, "shared", "filters", "ModelMenu.tsx")),
+    import(path.join(web, "views", "insights", "filters.ts")),
     import("react-dom/client"),
     import("react"),
   ]);

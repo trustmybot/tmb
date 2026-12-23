@@ -5,7 +5,7 @@ import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, t
 import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { BASELINE_PARAMS, type PullRequestRefresher, clampLimit, type InsightScope, PAGE_PIN_LISTS, type PagePinList, parseBaselinePeriod, parseFilters, parseGranularity, parsePeriod, type Period, PeriodError, type RecordQueries, TZ_OFFSET_MAX } from "../record/index.ts";
+import { BASELINE_PARAMS, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, parseBaselinePeriod, parseFilters, parseGranularity, parsePeriod, type Period, PeriodError, type RecordQueries, TZ_OFFSET_MAX } from "../record/index.ts";
 import { issueOptions } from "./issue-options.ts";
 import { labelsInForce, saveLabels } from "./labels.ts";
 import { saveTheme, themeInForce } from "./theme.ts";
@@ -95,10 +95,10 @@ export class DashboardRoutes {
       "/api/tasks": this.read((req) => refreshed(() => q.tasks(this.repoOf(req)))),
       "/api/tasks/:id": this.read((req) => refreshed(() => q.taskDetail(req.params.id!))),
       "/api/features": this.read((req) => refreshed(() => q.features(this.repoOf(req)))),
-      "/api/runs": this.read((req) => q.runs(limit(req), this.repoOf(req))),
+      "/api/runs": this.read((req) => q.runs(limit(req), this.repoOf(req), this.filtersOf(req))),
       "/api/needs-attention": this.read((req) => q.needsAttention(this.context.projectDir, this.repoOf(req))),
       "/api/live-activity": this.read((req) => q.liveActivity(this.repoOf(req))),
-      "/api/run-measures/sessions": this.read((req) => q.sessionMeasures(limit(req), this.repoOf(req))),
+      "/api/run-measures/sessions": this.read((req) => q.sessionMeasures(limit(req), this.repoOf(req), this.filtersOf(req))),
       "/api/run-measures/days": this.read((req) => q.dayMeasures(tzOffsetOf(req), limit(req), this.repoOf(req))),
       "/api/insights/tokens": this.read((req) => q.insightTokens(this.insightScopeOf(req))),
       "/api/insights/time": this.read((req) => q.insightTime(this.insightScopeOf(req))),
@@ -178,11 +178,17 @@ export class DashboardRoutes {
     const params = new URL(req.url).searchParams;
     try {
       const period = parsePeriod({ days: params.get("days"), from: params.get("from"), to: params.get("to") }, this.queries.today(tzOffset));
-      return { period, filters: parseFilters((name) => params.getAll(name)), tzOffset, repo: this.repoOf(req), granularity: parseGranularity(params.get("by")) };
+      return { period, filters: this.filtersOf(req), tzOffset, repo: this.repoOf(req), granularity: parseGranularity(params.get("by")) };
     } catch (error) {
       if (error instanceof PeriodError) throw new HttpError(400, "invalid_input", error.message);
       throw error;
     }
+  }
+
+  /** The runs a read keeps, from `role`, `vendor`, `family`, `model` and `effort`, each repeated, `~none` for runs that name none. */
+  private filtersOf(req: Request): InsightFilters {
+    const params = new URL(req.url).searchParams;
+    return parseFilters((name) => params.getAll(name));
   }
 
   /**

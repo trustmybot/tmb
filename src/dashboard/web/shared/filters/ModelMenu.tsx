@@ -3,11 +3,19 @@
 // the choices above it, with how many runs and main sessions hold each.
 import { CpuIcon } from '@primer/octicons-react';
 import type { InsightFilterOptions } from '../../api/index.ts';
-import type { FilterChoice, FilterField } from '../../shared/index.ts';
 import { ChoicesGroup, type MenuSetting, SettingsMenu } from '../../ui/index.ts';
-import { MODEL_FIELDS, modelSummary, optionsOf, settingWords } from './filters.ts';
+import type { FilterChoice, FilterField } from './facets.ts';
+import { MODEL_FIELDS, modelSummary, optionsOf, settingWords } from './modelFilters.ts';
 
-export function ModelMenu({ filters, options, onChange }: { filters: FilterChoice; options: InsightFilterOptions | undefined; onChange: (field: FilterField, values: string[]) => void }) {
+export interface ModelMenuProps {
+  filters: FilterChoice;
+  options: InsightFilterOptions | undefined;
+  onChange: (field: FilterField, values: string[]) => void;
+  /** Why the menu cannot be opened, in words, shown as its tooltip; it opens when left out. */
+  disabledReason?: string;
+}
+
+export function ModelMenu({ filters, options, onChange, disabledReason }: ModelMenuProps) {
   const rows = MODEL_FIELDS.map(
     (field): MenuSetting => ({
       key: field.key,
@@ -25,5 +33,5 @@ export function ModelMenu({ filters, options, onChange }: { filters: FilterChoic
       ),
     }),
   );
-  return <SettingsMenu name="Model" icon={CpuIcon} summary={modelSummary(filters)} summaryOnOneLine rows={rows} />;
+  return <SettingsMenu name="Model" icon={CpuIcon} summary={modelSummary(filters)} summaryOnOneLine rows={rows} disabledReason={disabledReason} />;
 }

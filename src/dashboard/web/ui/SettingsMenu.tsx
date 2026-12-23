@@ -213,8 +213,8 @@ function Goo({ open, geometry, count, onClosed }: { open: boolean; geometry: Geo
   );
 }
 
-/** `summaryOnOneLine` cuts a long summary with an ellipsis, its whole text staying in the control's name; `problem` is shown under the open menu's tiles. */
-export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine = false, rows, problem }: { name: string; icon: Icon; summary?: string; summaryOnOneLine?: boolean; rows: readonly MenuSetting[]; problem?: string | null }) {
+/** `summaryOnOneLine` cuts a long summary with an ellipsis, its whole text staying in the control's name; `problem` is shown under the open menu's tiles; `disabledReason` keeps the menu shut and is the control's tooltip, the control still taking focus so that a screen reader reads it. */
+export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine = false, rows, problem, disabledReason }: { name: string; icon: Icon; summary?: string; summaryOnOneLine?: boolean; rows: readonly MenuSetting[]; problem?: string | null; disabledReason?: string }) {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [geometry, setGeometry] = useState<Geometry | null>(null);
@@ -354,6 +354,7 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine =
   }, [open, close]);
 
   const toggle = () => {
+    if (disabledReason !== undefined) return;
     if (open) return close(true);
     setPlayed(true);
     setClosing(false);
@@ -387,7 +388,8 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine =
         className="tmb-theme-button tmb-control tmb-glass"
         data-summary={summary === undefined ? undefined : ''}
         aria-label={summary === undefined ? `${name} settings` : undefined}
-        title={summary === undefined ? name : undefined}
+        title={disabledReason ?? (summary === undefined ? name : undefined)}
+        aria-disabled={disabledReason === undefined ? undefined : true}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={panelId}

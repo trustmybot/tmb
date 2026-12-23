@@ -5,7 +5,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
-export type ListStep = { menu: string; item: string } | { header: string } | { removeChip: number } | { type: string; text: string } | { clear: true };
+export type ListStep = { menu: string; item: string } | { header: string } | { removeChip: number } | { modelMenu: true } | { type: string; text: string } | { clear: true };
 
 export type ListView = {
   step: string;
@@ -18,6 +18,8 @@ export type ListView = {
   sortWords: boolean;
   headers: Array<{ text: string; ariaSort: string | null; button: boolean }>;
   menus: Record<string, { trigger: string; items: Array<{ name: string; role: string | null; checked: string | null; checkShown: boolean }> }>;
+  /** The folded Model menu's button, null on a page without one. */
+  modelMenu: { text: string; disabled: string | null; tooltip: string | null; open: string | null } | null;
   numbers: Record<string, { label: string; text: string; invalid: string | null; refusal: string | null; described: boolean }>;
   spotTones: Array<string | null>;
   empty: string | null;
@@ -63,6 +65,7 @@ async function main(): Promise<void> {
     for (const hidden of all(copy, ".sr-only")) hidden.remove();
     return copy.textContent ?? "";
   };
+  const modelMenuOf = (button: El | null) => button && { text: button.textContent ?? "", disabled: button.getAttribute("aria-disabled"), tooltip: button.getAttribute("title"), open: button.getAttribute("aria-expanded") };
   const view = (step: string): ListView => ({
     step,
     hash: dom.location.hash,
@@ -86,6 +89,7 @@ async function main(): Promise<void> {
         },
       ]),
     ),
+    modelMenu: modelMenuOf(root.querySelector("[data-filter-bar] .tmb-theme-button")),
     numbers: Object.fromEntries(
       all(root, "[data-number-filter]").map((n) => {
         const input = n.querySelector("input")!;
@@ -123,6 +127,9 @@ async function main(): Promise<void> {
     } else if ("header" in step) {
       await click(all(root, "th").find((th) => th.textContent === step.header)?.querySelector("button"), `${step.header} header`);
       out.push(view(`header ${step.header}`));
+    } else if ("modelMenu" in step) {
+      await click(root.querySelector("[data-filter-bar] .tmb-theme-button"), "the Model menu");
+      out.push(view("press Model"));
     } else if ("type" in step) {
       const input = root.querySelector(`[data-number-filter="${step.type}"] input`);
       if (!input) throw new Error(`no number filter: ${step.type}`);

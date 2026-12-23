@@ -20,6 +20,8 @@ export interface FilterField {
   noneLabel?: string;
   /** Whether the field applies to a row, every row when left out. A row it does not apply to is counted under no option, not even `noneLabel`. */
   appliesTo?: (row: Row) => boolean;
+  /** The page's read already keeps only the rows that hold a chosen value, so here a choice leaves out only the rows the field does not apply to. */
+  filteredByRead?: boolean;
   /** The order its values are listed in; most rows first when left out. */
   order?: readonly string[];
   /** Chosen while the address names none of this field's values. */
@@ -122,6 +124,7 @@ function holds(row: Row, field: ListField, chosen: readonly string[]): boolean {
     return n !== null && n > Number(chosen[0]);
   }
   if (!applies(field, row)) return false;
+  if (field.filteredByRead) return true;
   const values = field.values(row);
   const has = (v: string) => (v === NO_VALUE ? values.length === 0 : values.includes(v));
   return field.multi ? chosen.every(has) : chosen.some(has);

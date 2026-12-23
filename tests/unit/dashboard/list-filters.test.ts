@@ -285,31 +285,79 @@ describe("the Runs & Gates page", () => {
     ]);
   });
 
-  test("a run's Model cell names an unreported model as asked for, and the Model filter keeps it under no model", () => {
+  test("a run's Model cell names an unreported model as asked for", () => {
     const cell = columns.find((c) => c.key === "model")!.cell!;
     const unresolved = { ...rows[2]!, requested_model: "sonnet" };
     expect(renderToStaticMarkup(cell(unresolved) as ReactElement)).toContain(">asked: sonnet<");
     expect(renderToStaticMarkup(cell(rows[2]!) as ReactElement)).toContain("—");
-    expect(facets.applyFilters([unresolved], fields, { model: [facets.NO_VALUE] })).toHaveLength(1);
-    expect(facets.applyFilters([unresolved], fields, { model: ["sonnet"] })).toHaveLength(0);
   });
 
-  test("filters by kind, role, outcome, model and host, alone and combined", () => {
-    expect(fields.map((f) => f.key)).toEqual(["kind", "role", "outcome", "ended_as", "model", "host"]);
+  test("filters by kind, role, outcome and host, alone and combined", () => {
+    expect(fields.map((f) => f.key)).toEqual(["kind", "role", "outcome", "ended_as", "vendor", "family", "model", "effort", "host"]);
     expect(filtered({ kind: ["check"] })).toEqual(["check:1"]);
     expect(filtered({ role: ["reviewer"] })).toEqual(["run:2"]);
     expect(filtered({ outcome: ["running"] })).toEqual(["run:2"]);
-    expect(filtered({ model: [facets.NO_VALUE] })).toEqual(["run:3"]);
     expect(filtered({ host: ["claude-code"] })).toEqual(["run:1", "run:3", "check:1"]);
     expect(filtered({ kind: ["run"], role: ["worker"], outcome: ["stopped"] })).toEqual(["run:3"]);
     expect(filtered({ kind: ["check"], host: ["codex"] })).toEqual([]);
   });
 
-  test("the Model filter counts an agent run with no model recorded, and never a check run", () => {
-    const model = fields.find((f) => f.key === "model")!;
-    const counts = (choice: Record<string, string[]>) => facets.facetOptions(rows, fields, choice, model).map((o) => [o.name, o.count]);
-    expect(counts({})).toEqual([["gpt", 1], ["opus", 1], ["No model", 1]]);
-    expect(counts({ kind: ["check"] })).toEqual([["gpt", 0], ["opus", 0], ["No model", 0]]);
+  test("a vendor, family, model or effort keeps every run its read answered and leaves out the checks, which have no model", () => {
+    const all = runsAndChecks(RUNS, CHECKS, REMOTE_CHECKS);
+    for (const key of ["vendor", "family", "model", "effort"]) {
+      expect(ids(facets.applyFilters(all, fields, { [key]: ["one", "two"] }))).toEqual(["run:1", "run:2", "run:3"]);
+      expect(facets.applyFilters(all, fields, { [key]: [facets.NO_VALUE], kind: ["check"] })).toEqual([]);
+    }
+  });
+
+  describe("the columns by the kinds shown", () => {
+    const CHECK_COLUMNS = ["Kind", "Outcome", "Task", "Feature branch", "Host", "Duration", "Started"];
+    const EVERY_COLUMN = ["Kind", "Role", "Outcome", "Task", "Feature branch", "Model", "Host", "Tokens", "Amount", "Duration", "Started"];
+    const show = async (hash: string, steps: ListStep[] = [], props: object = { runs: RUNS, checks: CHECKS, remoteChecks: REMOTE_CHECKS }) => render("views/runs/RunsView.tsx", "RunList", props, hash, steps);
+    const headers = (view: ListView) => view.headers.map((h) => h.text);
+
+    test("checks and remote checks hide what they can never fill, and a kind that fills it brings it back", async () => {
+      const [loaded, checks, remote, runs] = await show("#/runs", [{ menu: "kind", item: "Check" }, { menu: "kind", item: "Remote check" }, { menu: "kind", item: "Agent run" }]);
+      expect(headers(loaded!)).toEqual(EVERY_COLUMN);
+      expect(headers(checks!)).toEqual(CHECK_COLUMNS);
+      expect(headers(remote!)).toEqual(["Kind", "Outcome", "Task", "Started"]);
+      expect(headers(runs!)).toEqual(EVERY_COLUMN);
+      expect(headers((await show("#/runs?kind=check&kind=remote_check"))[0]!)).toEqual(CHECK_COLUMNS);
+      expect(headers((await show("#/runs?kind=check&kind=run"))[0]!)).toEqual(EVERY_COLUMN);
+    });
+
+    test("the rows never decide them: an empty search or an empty list keeps the columns of its kinds", async () => {
+      expect(headers((await show("#/runs?q=nothing-holds-this"))[0]!)).toEqual(EVERY_COLUMN);
+      expect(headers((await show("#/runs?kind=run", [], { runs: [], checks: CHECKS }))[0]!)).toEqual(EVERY_COLUMN);
+      expect(headers((await show("#/runs", [], { runs: [], checks: CHECKS }))[0]!)).toEqual(EVERY_COLUMN);
+    });
+
+    test("a sort on a column that is hidden falls back to newest first", async () => {
+      const [byTokens, checks] = await show("#/runs?sort=tokens&order=asc", [{ menu: "kind", item: "Remote check" }]);
+      expect(byTokens!.headers.find((h) => h.text === "Tokens")!.ariaSort).toBe("ascending");
+      expect(checks!.headers.find((h) => h.text === "Started")!.ariaSort).toBe("descending");
+      expect(cell(checks!, "Task")).toEqual(["test on #12", "lint on #12", "build on #12"]);
+    });
+
+    test("the Model menu is off, with the reason as its tooltip, only while no kind shown has a model", async () => {
+      const [loaded, checks, pressed, remote] = await show("#/runs", [{ menu: "kind", item: "Check" }, { modelMenu: true }, { menu: "kind", item: "Remote check" }]);
+      expect(loaded!.modelMenu).toEqual({ text: "Model: All models", disabled: null, tooltip: null, open: "false" });
+      expect(checks!.modelMenu).toMatchObject({ disabled: "true", tooltip: "Check runs have no model" });
+      expect(pressed!.modelMenu!.open).toBe("false");
+      expect(remote!.modelMenu!.tooltip).toBe("Remote checks have no model");
+      const [both, open] = await show("#/runs?kind=check&kind=remote_check").then(async ([first]) => [first, (await show("#/runs", [{ modelMenu: true }]))[1]]);
+      expect(both!.modelMenu!.tooltip).toBe("Check runs and remote checks have no model");
+      expect(open!.modelMenu!.open).toBe("true");
+    });
+
+    test("each value chosen in the Model menu has a chip that removes it alone, and Clear filters drops them all", async () => {
+      const [loaded, removed, cleared] = await show("#/runs?vendor=OpenAI&vendor=Anthropic&model=~none&effort=high", [{ removeChip: 0 }, { clear: true }]);
+      expect(loaded!.chips.map((chip) => chip.split("|")[0])).toEqual(["Vendor: OpenAI", "Vendor: Anthropic", "Model: No model recorded", "Effort: high"]);
+      expect(loaded!.modelMenu!.text).toBe("Model: 2 vendors · No model recorded · high");
+      expect(cell(loaded!, "Kind")).toEqual(["Agent run", "Agent run", "Agent run"]);
+      expect(removed!.hash).toBe("#/runs?model=%7Enone&effort=high&vendor=Anthropic");
+      expect(cleared!.hash).toBe("#/runs");
+    });
   });
 
   test("Ended as offers each ending in words and keeps only remote checks, which the run filters never count", () => {
@@ -320,7 +368,6 @@ describe("the Runs & Gates page", () => {
     expect(options("ended_as")).toEqual([["Merged while failing", 1], ["Fixed", 1], ["Not known yet", 1]]);
     expect(options("role").map(([name]) => name)).not.toContain("No role");
     expect(options("host").map(([name]) => name)).not.toContain("No host");
-    expect(options("model")).toContainEqual(["No model", 1]);
     expect(options("outcome").map(([name]) => name)).not.toContain("Fixed");
     expect(kept({ kind: ["remote_check"] })).toEqual(["remote_check:c1", "remote_check:c2", "remote_check:c3"]);
     expect(kept({ ended_as: ["merged_red"] })).toEqual(["remote_check:c2"]);
@@ -359,7 +406,8 @@ describe("the Runs & Gates page", () => {
       const loaded = step("loaded");
       expect(cell(loaded, "Kind")).toEqual(["Check", "Agent run", "Agent run", "Agent run"]);
       expect(cell(loaded, "Outcome").map((o) => o!.replace("runningrunning", "running"))).toEqual(["failed1 of 2 failed", "running", "stoppedmax turns", "finished"]);
-      expect(Object.keys(loaded.menus)).toEqual(["kind", "role", "outcome", "ended_as", "model", "host"]);
+      expect(Object.keys(loaded.menus)).toEqual(["kind", "role", "outcome", "ended_as", "host"]);
+      expect(loaded.modelMenu!.text).toBe("Model: All models");
       expect(loaded.selects).toBe(0);
       expect(loaded.sortWords).toBe(false);
       expect(loaded.headers.every((h) => h.button)).toBe(true);

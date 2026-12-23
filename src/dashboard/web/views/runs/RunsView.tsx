@@ -1,6 +1,6 @@
-import { ChecklistIcon, CloudIcon, CpuIcon, IterationsIcon, PersonIcon, PlayIcon, ServerIcon, StackIcon, VerifiedIcon, type Icon } from '@primer/octicons-react';
+import { ChecklistIcon, CloudIcon, FilterIcon, IterationsIcon, PersonIcon, PlayIcon, ServerIcon, StackIcon, VerifiedIcon, type Icon } from '@primer/octicons-react';
 import { useMemo } from 'react';
-import type { Actor, FailedRemoteCheck, Row } from '../../api/index.ts';
+import type { Actor, FailedRemoteCheck, InsightFilterOptions, Row } from '../../api/index.ts';
 import {
   amountColumn,
   applyFilters,
@@ -14,12 +14,17 @@ import {
   endingStatus,
   endingWord,
   entityLink,
+  fieldParams,
   FilterBar,
+  type FilterChoice,
   FilteredEmpty,
   type FilterField,
   matchesSearch,
+  MODEL_FIELDS,
+  ModelMenu,
   modelTokensCell,
   pullRequestName,
+  readChoice,
   RemoteLink,
   runAmountCell,
   runDurationCell,
@@ -33,12 +38,17 @@ import {
   Loading,
   Subhead,
   unpinned,
+  useChosenRepo,
+  useDropExcluded,
+  useListParams,
   useListPins,
   type PinShape,
   type TablePins,
   useListQuery,
   useRepoRead,
+  valueName,
 } from '../../shared/index.ts';
+import { Blankslate } from '../../ui/index.ts';
 
 export const GATE_DECISION_COLUMNS: Column[] = [
   { key: 'created_at', header: 'At', cell: time('created_at') },
@@ -70,6 +80,33 @@ export const DAY_MEASURE_COLUMNS: Column[] = [
 export type RunKind = 'run' | 'check' | 'remote_check';
 
 const KIND_NAME: Record<RunKind, string> = { run: 'Agent run', check: 'Check', remote_check: 'Remote check' };
+
+const KIND_PLURAL: Record<RunKind, string> = { run: 'agent runs', check: 'check runs', remote_check: 'remote checks' };
+
+const KINDS = Object.keys(KIND_NAME) as RunKind[];
+
+/** The columns each kind of row can fill; a column shows while the Kind filter leaves a kind that fills it. */
+export const KIND_COLUMNS: Record<RunKind, readonly string[]> = {
+  run: ['kind', 'role', 'status', 'task_title', 'feature_name', 'model', 'host', 'tokens', 'amount', 'duration', 'started_at'],
+  check: ['kind', 'status', 'task_title', 'feature_name', 'host', 'duration', 'started_at'],
+  remote_check: ['kind', 'status', 'task_title', 'started_at'],
+};
+
+/** The kinds the Kind filter leaves: every kind when it names none this page knows. */
+export function kindsShown(choice: FilterChoice): RunKind[] {
+  const chosen = KINDS.filter((kind) => choice['kind']?.includes(kind));
+  return chosen.length === 0 ? KINDS : chosen;
+}
+
+const fillsAny = (kinds: readonly RunKind[], column: string) => kinds.some((kind) => KIND_COLUMNS[kind].includes(column));
+
+export const columnsFor = (kinds: readonly RunKind[]): Column[] => RUN_LIST_COLUMNS.filter((column) => fillsAny(kinds, column.key));
+
+/** Why the Model menu is off, in words: the kinds shown have no model; undefined when one has. */
+function noModelReason(kinds: readonly RunKind[]): string | undefined {
+  if (fillsAny(kinds, 'model')) return undefined;
+  return `${capitalized(kinds.map((kind) => KIND_PLURAL[kind]).join(' and '))} have no model`;
+}
 
 const actorOf = (r: Row) => (r['created_by'] ?? null) as Actor | null;
 const roleOf = (actor: Actor | null) => (actor === null ? null : actor.kind === 'agent' ? actor.role : actor.kind);
@@ -109,12 +146,15 @@ const capitalized = (v: string) => {
 
 const ENDINGS = ['open', 'merged_red', 'closed', 'fixed', 'rerun'];
 
+/** The Model menu's fields, whose choice the runs' read has already applied: a choice here leaves out the checks, which have no model. */
+const RUN_MODEL_FIELDS: readonly FilterField[] = MODEL_FIELDS.map((field) => ({ ...field, filteredByRead: true, appliesTo: (r) => !isCheck(r) && isLocal(r) }));
+
 export const RUN_FILTERS: readonly FilterField[] = [
   { key: 'kind', label: 'Kind', icon: StackIcon, values: textValues('kind'), name: (v) => KIND_NAME[v as RunKind] ?? v, order: ['run', 'check', 'remote_check'] },
   { key: 'role', label: 'Role', icon: PersonIcon, values: textValues('role'), noneLabel: 'No role', appliesTo: isLocal },
   { key: 'outcome', label: 'Outcome', icon: VerifiedIcon, values: textValues('status'), name: capitalized, appliesTo: isLocal },
   { key: 'ended_as', label: 'Ended as', icon: IterationsIcon, values: textValues('ending'), name: (v) => capitalized(endingWord(v)), noneLabel: capitalized(endingWord(null)), order: ENDINGS, appliesTo: isRemoteCheck },
-  { key: 'model', label: 'Model', icon: CpuIcon, values: textValues('model'), noneLabel: 'No model', appliesTo: (r) => !isCheck(r) && isLocal(r) },
+  ...RUN_MODEL_FIELDS,
   { key: 'host', label: 'Host', icon: ServerIcon, values: textValues('host'), noneLabel: 'No host', appliesTo: isLocal },
 ];
 
@@ -223,28 +263,52 @@ const RUN_PINS: PinShape = {
   nameOf: (r) => `${KIND_NAME[r['kind'] as RunKind] ?? String(r['kind'])} of ${String(r['task_title'] || r['role'] || 'no task')}, started ${String(r['started_at'] ?? 'at no time')}`,
 };
 
-export function RunList({ runs, checks, remoteChecks, pins }: { runs: Row[]; checks: Row[]; remoteChecks?: FailedRemoteCheck[]; pins?: TablePins }) {
+/** The runs, check runs and failed remote checks in one list. `runs` are those the Model menu's choice keeps, and `modelOptions` what that menu offers. */
+export function RunList({ runs, checks, remoteChecks, pins, modelOptions }: { runs: Row[]; checks: Row[]; remoteChecks?: FailedRemoteCheck[]; pins?: TablePins; modelOptions?: InsightFilterOptions }) {
   const rows = useMemo(() => runsAndChecks(runs, checks, remoteChecks), [runs, checks, remoteChecks]);
   const query = useListQuery(RUN_FILTERS, RUN_DEFAULT_SORT);
   const searched = rows.filter((r) => matches(r, query.needle));
   const shown = applyFilters(searched, RUN_FILTERS, query.choice);
   const counted = unpinned(shown, pins).length;
+  const kinds = kindsShown(query.choice);
+  const columns = columnsFor(kinds);
+  const sort = columns.some((column) => column.key === query.sort.key) ? query.sort : RUN_DEFAULT_SORT;
+  const modelMenu = <ModelMenu filters={query.choice} options={modelOptions} onChange={query.setValues} disabledReason={noModelReason(kinds)} />;
   return (
     <div className="space-y-4">
-      <FilterBar list={query} rows={searched} searchLabel="Search runs" searchPlaceholder="Search by task, feature branch, remote check, pull request, model, role or host" />
+      <FilterBar list={query} rows={searched} searchLabel="Search runs" searchPlaceholder="Search by task, feature branch, remote check, pull request, model, role or host" folded={{ fields: RUN_MODEL_FIELDS, menu: modelMenu }} />
       <p className="sr-only" aria-live="polite">
         {counted} {counted === 1 ? 'run' : 'runs'}
       </p>
-      <DataTable rows={shown} columns={RUN_LIST_COLUMNS} filter={false} sort={query.sort} onSort={query.setSort} pins={pins} empty={<FilteredEmpty list={query} noun="runs" />} />
+      <DataTable rows={shown} columns={columns} filter={false} sort={sort} onSort={query.setSort} pins={pins} empty={<FilteredEmpty list={query} noun="runs" />} />
     </div>
   );
 }
 
+const withParams = (path: string, params: Array<[string, string]>) => (params.length === 0 ? path : `${path}&${new URLSearchParams(params)}`);
+
+/** Said in place of the sessions when the Model menu's choice leaves none. */
+function NoSessions({ filters }: { filters: FilterChoice }) {
+  const named = MODEL_FIELDS.flatMap((field) => (filters[field.key] ?? []).map((value) => `${field.label}: ${valueName(field, value)}`));
+  return <Blankslate icon={FilterIcon} heading="No sessions match these filters" description={`Filters in force: ${named.join(', ')}.`} />;
+}
+
+/** Mounted afresh for each repo, so that the rows kept while a filter's read loads are never another repo's. */
 export function RunsView() {
-  const runs = useRepoRead<Row[]>('runs?limit=300');
-  const sessions = useRepoRead<Row[]>('run-measures/sessions?limit=300');
-  // The day each run falls on in the browser's time zone, as minutes east of UTC.
-  const days = useRepoRead<Row[]>(`run-measures/days?tz_offset=${-new Date().getTimezoneOffset()}&limit=300`);
+  return <RunsPage key={useChosenRepo()} />;
+}
+
+function RunsPage() {
+  const params = useListParams();
+  const filters = useMemo(() => readChoice(params, MODEL_FIELDS), [params]);
+  const chosen = fieldParams(MODEL_FIELDS, filters);
+  // The browser's time zone, as minutes east of UTC.
+  const tzOffset = -new Date().getTimezoneOffset();
+  const options = useRepoRead<InsightFilterOptions>(withParams(`insights/filters?days=all&tz_offset=${tzOffset}`, [...params.getAll('role').map((role): [string, string] => ['role', role]), ...chosen]), { keepPrevious: true });
+  useDropExcluded(filters, options);
+  const runs = useRepoRead<Row[]>(withParams('runs?limit=300', chosen), { keepPrevious: true });
+  const sessions = useRepoRead<Row[]>(withParams('run-measures/sessions?limit=300', chosen), { keepPrevious: true });
+  const days = useRepoRead<Row[]>(`run-measures/days?tz_offset=${tzOffset}&limit=300`);
   const checks = useRepoRead<Row[]>('checks?limit=300');
   const remoteChecks = useRepoRead<FailedRemoteCheck[]>('failed-checks?limit=300');
   const guards = useRepoRead<Row[]>('gate-decisions?limit=300');
@@ -256,14 +320,14 @@ export function RunsView() {
         <Loading q={runs}>
           {(runRows) => (
             <Loading q={checks}>
-              {(checkRows) => <Loading q={remoteChecks}>{(remoteRows) => <RunList runs={runRows} checks={checkRows} remoteChecks={remoteRows} pins={pins} />}</Loading>}
+              {(checkRows) => <Loading q={remoteChecks}>{(remoteRows) => <RunList runs={runRows} checks={checkRows} remoteChecks={remoteRows} pins={pins} modelOptions={options.data} />}</Loading>}
             </Loading>
           )}
         </Loading>
       </section>
       <section>
         <Subhead>Per Session</Subhead>
-        <Loading q={sessions}>{(rows) => <DataTable rows={rows} columns={SESSION_MEASURE_COLUMNS} />}</Loading>
+        <Loading q={sessions}>{(rows) => <DataTable rows={rows} columns={SESSION_MEASURE_COLUMNS} empty={rows.length === 0 && chosen.length > 0 ? <NoSessions filters={filters} /> : undefined} />}</Loading>
       </section>
       <section>
         <Subhead>Per Day</Subhead>

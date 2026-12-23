@@ -8,7 +8,7 @@ import { Database } from "bun:sqlite";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Actor, openProjectStore, projectDbPath, writeSetting } from "../../../src/engine/index.ts";
-import type { ComparedMeasure, InsightCompare, InsightFilterOptions, InsightOutcomes, InsightTime, InsightTokens, InsightTools } from "../../../src/dashboard/web/api/index.ts";
+import type { ComparedMeasure, InsightCompare, InsightFilterOptions, InsightOutcomes, InsightTime, InsightTokens, InsightTools, Row } from "../../../src/dashboard/web/api/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { gitRepo } from "../../lib/project.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
@@ -249,5 +249,44 @@ describe("the page", () => {
   test("with an effort chosen, each token card says main sessions are left out", () => {
     const [page] = render([{ hash: "#/insights/models?days=7&effort=high", texts: ["Output tokens per run or session", "a session records no effort"], selectors: [LEFT_OUT] }]);
     expect(page!.found[LEFT_OUT]).toHaveLength(7);
+  });
+});
+
+describe("Runs & Gates under the same filters", () => {
+  const list = async (route: string) => {
+    const res = await fetch(new URL(`api/${route}`, dashboard.url));
+    expect(res.status).toBe(200);
+    return (await res.json()) as Row[];
+  };
+  const shown = (rows: Row[]) => rows.map((s) => ({ runs: s["runs"], unmeasured: s["unmeasured"], tokens: (s["tokens"] as Row[]).map((t) => [t["model"], t["output"]]) }));
+
+  test("the runs read keeps the runs of the chosen vendor, family, model and effort, before it takes the newest", async () => {
+    expect(await list("runs?vendor=Anthropic&family=Claude%20Opus&model=opus&effort=high")).toHaveLength(3);
+    expect(await list("runs?vendor=OpenAI&vendor=Anthropic")).toHaveLength(3);
+    for (const none of ["vendor=OpenAI", "family=GPT", "model=haiku", "model=~none", "effort=~none", "model=opus&effort=low"]) expect(await list(`runs?${none}`)).toEqual([]);
+    expect((await list("runs?limit=1"))[0]).toMatchObject({ role: "worker" });
+    expect((await list("runs?limit=1&role=reviewer"))[0]).toMatchObject({ role: "reviewer" });
+    expect([(await list("runs?repo=shop&model=opus")).length, (await list("runs?repo=lint&model=opus")).length]).toEqual([3, 0]);
+  });
+
+  test("the sessions read keeps a session by its own models or its runs', with only the tokens and runs kept", async () => {
+    expect(await list("run-measures/sessions")).toHaveLength(6);
+    expect(shown(await list("run-measures/sessions?model=haiku&limit=1"))).toEqual([{ runs: 0, unmeasured: 0, tokens: [["haiku", 7]] }]);
+    expect(shown(await list("run-measures/sessions?effort=high"))).toEqual([{ runs: 3, unmeasured: 1, tokens: [["opus", 50], ["sonnet", 4]] }]);
+    expect(shown(await list("run-measures/sessions?model=~none"))).toEqual(Array.from({ length: 3 }, () => ({ runs: 0, unmeasured: 0, tokens: [] })));
+    expect(shown(await list("run-measures/sessions?model=opus&repo=shop"))).toEqual([{ runs: 3, unmeasured: 1, tokens: [["opus", 50], ["sonnet", 4]] }]);
+    expect(await list("run-measures/sessions?vendor=OpenAI")).toEqual([]);
+  });
+
+  test("the page offers the values Insights' read answers, filters both tables from the address, and drops a value a higher choice excludes", () => {
+    const [opened, old, excluded] = render([
+      { hash: "#/runs", texts: ["Per Session", "All models"], press: [".tmb-theme-button[data-summary]", '[data-setting="model"] .tmb-theme-tile'], selectors: ['[data-setting="model"] .tmb-theme-choice'] },
+      { hash: "#/runs?model=haiku", texts: ["No runs match these filters", "Model: haiku"], selectors: ["[data-filter-chip]"] },
+      { hash: "#/runs?vendor=OpenAI&model=haiku", texts: ["No sessions match these filters"] },
+    ]);
+    expect(opened!.found['[data-setting="model"] .tmb-theme-choice']).toEqual(["All models", "haiku 1", "opus 6", "No model recorded 3"]);
+    expect(old!.found["[data-filter-chip]"]).toEqual(["Model: haiku"]);
+    for (const route of ["runs?limit=300&model=haiku", "run-measures/sessions?limit=300&model=haiku"]) expect(old!.reads.some((read) => read.includes(route))).toBe(true);
+    expect(excluded!.hash).toBe("#/runs?vendor=OpenAI");
   });
 });

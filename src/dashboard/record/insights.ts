@@ -450,6 +450,9 @@ export type InsightFilters = Record<InsightDimension, Array<string | null>>;
 
 export const NO_FILTERS: InsightFilters = { role: [], vendor: [], family: [], model: [], effort: [] };
 
+/** Whether any dimension has a value chosen. */
+export const hasFilters = (filters: InsightFilters): boolean => INSIGHT_DIMENSIONS.some((d) => filters[d].length > 0);
+
 /** The filters the parameters name: each dimension's values, repeated, FILTER_NONE for none. */
 export function parseFilters(valuesOf: (name: InsightDimension) => readonly string[]): InsightFilters {
   const chosen = (name: InsightDimension) => [...new Set(valuesOf(name).filter((v) => v !== ""))].map((v) => (v === FILTER_NONE ? null : v));

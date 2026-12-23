@@ -1,4 +1,4 @@
-// The Insights Model menu worked by keyboard alone: its four settings one at a time, several values
+// The Model menu that Insights and Runs & Gates share, worked by keyboard alone: its four settings one at a time, several values
 // chosen in one, each marked by a check, cleared by the setting's own All choice, and focus kept in
 // the menu throughout and returned to the button on Escape.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";

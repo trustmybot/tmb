@@ -2,10 +2,8 @@
 // effort, how many filters are in force, a named chip per chosen value with its own remove button, and
 // Clear filters. A chosen value that a higher choice excludes is dropped from the address.
 import { XIcon } from '@primer/octicons-react';
-import { useEffect } from 'react';
-import { type FilterField, FilterMenu, goQuery, paramValues, queryHref, valueName } from '../../shared/index.ts';
-import { activeFilterCount, clearFilterChanges, excludedChanges, FILTER_FIELDS, optionsOf, ROLE_FIELD } from './filters.ts';
-import { ModelMenu } from './ModelMenu.tsx';
+import { type FilterField, FilterMenu, goQuery, ModelMenu, optionsOf, paramValues, queryHref, useDropExcluded, valueName } from '../../shared/index.ts';
+import { activeFilterCount, clearFilterChanges, FILTER_FIELDS, ROLE_FIELD } from './filters.ts';
 import { type InsightScope, useFilterOptions } from './reads.ts';
 
 const CHIP = 'inline-flex max-w-full items-center gap-1 rounded-chip border border-(--tmb-line) bg-(--tmb-field) py-0.5 pr-1 pl-2 text-xs text-fg';
@@ -18,11 +16,7 @@ export function InsightFilters({ scope }: { scope: InsightScope }) {
   const q = useFilterOptions(scope);
   const count = activeFilterCount(scope.filters);
   const setValues = (field: FilterField, values: string[]) => goQuery({ [field.key]: paramValues(field, values) });
-  const current = q.isPlaceholderData ? undefined : q.data;
-  useEffect(() => {
-    const changes = current && excludedChanges(scope.filters, current);
-    if (changes) window.location.replace(queryHref(changes));
-  }, [current, scope.filters]);
+  useDropExcluded(scope.filters, q);
   const chips = FILTER_FIELDS.flatMap((f) => (scope.filters[f.key] ?? []).map((value) => ({ field: f, value, words: `${f.label}: ${valueName(f, value)}` })));
   return (
     <div className="min-w-0 space-y-2" data-filter-bar="">

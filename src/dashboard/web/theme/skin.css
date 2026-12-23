@@ -768,6 +768,11 @@ html[data-tmb-reveal]::view-transition-new(root) {
     color: var(--fgColor-default);
     border-color: var(--tmb-line-strong);
   }
+  .tmb-theme-button[aria-disabled="true"] {
+    border-color: var(--tmb-line);
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
   .tmb-theme-mark {
     display: grid;
     place-items: center;
