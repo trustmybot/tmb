@@ -9,7 +9,7 @@ import { graphFault, type Repo, resolveRepo, repoOfRow, workingRepos } from "../
 import { issueRemoteOf, readSettings, sharedFoldersOf } from "../../workspace/index.ts";
 import { SharedFolders, type StaleFolders, staleFoldersLine } from "../../workspace/index.ts";
 import { type Actor, type Feature, OPEN as ISSUE_OPEN, type Role, type Store, type Task, clip } from "../../record/index.ts";
-import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, FAILED, type FailureCause, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, type OperationContext, PR_OPEN, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
+import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, FAILED, type FailureCause, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, type OperationContext, PR_OPEN, type ReviewPick, requireFirstCommit, TASK_BRANCH_PREFIX, TRUEST } from "./common.ts";
 import { endTaskRuns, FINISHED, STOPPED } from "../../team/index.ts";
 import { HandlerError } from "../errors.ts";
 import { graphDbPath, mainAreasOfPaths, openGraphDb, TESTS_AREA } from "../../graph/index.ts";
@@ -27,7 +27,7 @@ import { moveOntoFeatureBranch, ownsBranch } from "./old-tasks.ts";
 import { briefOf, featureName, normalizeSpecPath, pathsOverlap, requireTask, type SharedFile, shortTaskId, specOf, taskDir, type TaskBrief, type TaskSpec, taskWorktreePath, withSpawnNames, worktreeReady } from "./task-brief.ts";
 import { type CheckRunOutcome, checkCommit, closeChecks, closeFindings, type CloseFindings, closeResult, committedHead, recordFindings, requireHeadAt, type TaskCloseResult, undoRebaseAndRethrow } from "./task-close.ts";
 import { reworkMove } from "./rework-cause.ts";
-import { type AreaWarning, type TaskDropResult, type TaskFailResult, type TaskKind, type TaskListState, type TaskStartResult, type TaskSummary, NEW_TASK_FIELDS, NOT_ON_REOPEN, type ReworkCause, taskBriefSchema, taskCloseSchema, taskDropSchema, taskListSchema, taskStartSchema } from "./task-inputs.ts";
+import { type AreaWarning, type TaskDropResult, type TaskFailResult, type ReviewStrategy, type TaskKind, type TaskListState, type TaskStartResult, type TaskSummary, NEW_TASK_FIELDS, NOT_ON_REOPEN, type ReworkCause, taskBriefSchema, taskCloseSchema, taskDropSchema, taskListSchema, taskStartSchema } from "./task-inputs.ts";
 
 export { type OperationContext, TASK_BRANCH_PREFIX } from "./common.ts";
 
@@ -86,11 +86,21 @@ type TaskStartRequest = {
   note?: string;
   cause?: ReworkCause;
   cause_ref?: string;
+  review?: ReviewStrategy;
+  review_reason?: string;
 };
 type NewTaskRequest = TaskStartRequest & { issue_id: string; kind: TaskKind; intent: string; files: string[]; criteria: string[] };
 
 function isNewTaskRequest(request: TaskStartRequest): request is NewTaskRequest {
   return NEW_TASK_FIELDS.every((field) => request[field] !== undefined);
+}
+
+/** The review a task_start call picks, undefined when it names none; the value and its reason go together. */
+function reviewPickOf({ review, review_reason: reason }: TaskStartRequest): ReviewPick | undefined {
+  if (review === undefined && reason === undefined) return undefined;
+  if (review === undefined) throw new HandlerError("invalid_input", "review_reason needs review: pass review too, or leave both out");
+  if (reason === undefined) throw new HandlerError("invalid_input", "review needs review_reason: say why you picked it, or leave both out");
+  return { value: review, reason };
 }
 
 /**
@@ -100,6 +110,7 @@ function isNewTaskRequest(request: TaskStartRequest): request is NewTaskRequest 
 export function startedIssueOf(store: Store, input: unknown): string | null {
   const request = validateInput<TaskStartRequest>("task_start", taskStartSchema, input);
   requireNotFrozen(store, "task_start");
+  reviewPickOf(request);
   return request.reopen === undefined && request.note === undefined && isNewTaskRequest(request) ? request.issue_id : null;
 }
 
@@ -126,6 +137,7 @@ export class TaskService {
     const request: TaskStartRequest = named.issue_id === undefined ? named : { ...named, issue_id: resolveIssueRef(store, named.issue_id) };
     // Before the reopen branch, so a reopen is refused while frozen too (trustmybot/tmb#64).
     requireNotFrozen(store, "task_start");
+    const review = reviewPickOf(request);
     if (request.reopen !== undefined) return this.reopen(request, request.reopen);
     if (request.note !== undefined) throw new HandlerError("invalid_input", "note says why a task is reopened: pass it with reopen, or leave it out to start a new task");
     if (!isNewTaskRequest(request)) {
@@ -137,6 +149,7 @@ export class TaskService {
       files: [...new Set(request.files.map(normalizeSpecPath))],
       checks: (request.checks ?? []).map((check) => check.trim()),
       criteria: request.criteria,
+      ...(review === undefined ? {} : { review }),
     };
     this.requireOpenIssue(request.issue_id);
     if (request.replaces !== undefined) this.requireDropped(request.replaces);
@@ -222,13 +235,15 @@ export class TaskService {
     const move = reworkMove(store, request, { taskId: id, featureId: task.featureId, issueId: task.issueId }) ?? { cause: "reopened" as const, causeRef: id };
     const branch = task.branch;
     const old = specOf(task);
+    const review = reviewPickOf(request);
     const spec: TaskSpec = {
       intent: request.intent ?? old.intent,
       files: request.files === undefined ? old.files : [...new Set(request.files.map(normalizeSpecPath))],
       checks: request.checks === undefined ? old.checks : request.checks.map((check) => check.trim()),
       criteria: request.criteria ?? old.criteria,
+      ...(review === undefined ? (old.review === undefined ? {} : { review: old.review }) : { review }),
     };
-    const amended = request.intent !== undefined || request.files !== undefined || request.checks !== undefined || request.criteria !== undefined;
+    const amended = request.intent !== undefined || request.files !== undefined || request.checks !== undefined || request.criteria !== undefined || review !== undefined;
     const dir = taskDir(store, projectDir, task);
     const worktree = task.worktree ?? taskWorktreePath(projectDir, id);
     const readded = !existsSync(worktree);

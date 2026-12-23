@@ -2,8 +2,9 @@
 // which turns a recorded review into the summary a result shows.
 import type { Actor, FeatureDependency, Review } from "../../record/index.ts";
 import type { Finding as DocFinding } from "../../rules/index.ts";
-import { type LocalMerge, PR_OPEN, type TaskDoc } from "./common.ts";
+import { type LocalMerge, PR_OPEN, type ReviewPick, type TaskDoc } from "./common.ts";
 import type { MarkResult } from "./marks.ts";
+import type { CheckCommandResult } from "../../gates/index.ts";
 import { type InputSchema, NOT_BLANK } from "../input.ts";
 
 export const VERDICTS = ["pass", "fail"] as const;
@@ -60,6 +61,15 @@ export type FeatureBrief = {
   /** The base branch's commit as tmb last fetched it (the local one when that is ahead), and whether the tip holds it; a merge of the base branch brings it in. */
   base: string | null;
   holdsBase: boolean;
+  /**
+   * The strictest review picked for any task of the branch that is not abandoned, standard when none
+   * names one, and each pick with its reason.
+   */
+  review: { value: string; tasks: ({ task: string } & ReviewPick)[] };
+  /** The newest ended check run of each closed task on the branch. */
+  checkRuns: BriefCheckRun[];
+  /** Says that the commit under review is not a checked one; absent when a run of checkRuns is at the tip. */
+  uncheckedTip?: string;
   /** Each closed task's commits on the branch, in the order they landed. */
   groups: ReviewGroup[];
   reviews: ReviewSummary[];
@@ -99,6 +109,17 @@ export type FeatureBrief = {
   projectFolder?: string | null;
   /** One line naming the shared folders left unlinked in the review worktree because a lockfile differs; absent when none. */
   notLinkedStale?: string;
+};
+
+/** A check run as the brief shows it: its commands' results, never their output. */
+export type BriefCheckRun = {
+  task: string;
+  commit: string;
+  result: string | null;
+  endedAt: string;
+  commands: { command: string; result: CheckCommandResult["status"] }[];
+  /** Whether the run's commit is the branch's tip. */
+  atTip: boolean;
 };
 
 export type ReviewRecordResult = {

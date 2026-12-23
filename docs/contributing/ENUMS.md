@@ -247,6 +247,17 @@ Owned by the code (`TASK_MOVE_CAUSES` in `src/engine/record/values.ts`; `REWORK_
 
 Owned by the code (`TASK_KINDS` in `src/engine/tools/handlers/task-inputs.ts`). NULL on a task started before kinds.
 
+### `tasks.spec` `review.value` — how the change is reviewed
+
+The planner's pick at `task_start`, inside the task's stored spec. In order of strictness: a pull request gets the strictest pick of its tasks.
+
+| Value | Meaning |
+|---|---|
+| `standard` | The diff and its direct callers; a task that names no review counts as this |
+| `deep` | The whole branch, callers at any depth, with a system review |
+
+Owned by the code (`REVIEW_STRATEGIES` in `src/engine/tools/handlers/task-inputs.ts`). Absent on a task that names none.
+
 ### `tasks.review_mode` — the mode a task follows
 
 | Value | Meaning |

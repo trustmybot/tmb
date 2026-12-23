@@ -8,14 +8,16 @@ import { type Feature, type Review, type Store, featureDependencies } from "../.
 import { keepOnChangedLines, reviewChange } from "../../rules/index.ts";
 import { issueRemoteOf, readSettings, sharedFoldersOf } from "../../workspace/index.ts";
 import { holdsPush } from "./fold.ts";
-import { APPROVED, docOf, FEATURE_OPEN, type OperationContext, PR_OPEN } from "./common.ts";
+import { ABANDONED, APPROVED, docOf, FEATURE_OPEN, type OperationContext, PR_OPEN } from "./common.ts";
 import { SharedFolders } from "../../workspace/index.ts";
 import { addDetachedWorktree, cleanDetachedWorktreeAt, type DetachedWorktree, removeDetachedWorktree } from "./detached-worktree.ts";
-import { shortTaskId, WORKTREES_DIR } from "./task-brief.ts";
+import { shortTaskId, specOf, WORKTREES_DIR } from "./task-brief.ts";
+import { REVIEW_STRATEGIES } from "./task-inputs.ts";
+import type { CheckCommandResult } from "../../gates/index.ts";
 import { HandlerError } from "../errors.ts";
 import { featureDir, featureTip, knownBase } from "./feature-branches.ts";
 import { isAncestor } from "./fold.ts";
-import { type BaseMerge, type FeatureBrief, type FeatureReviewRange, type ReviewGroup, summaryOf } from "./review-inputs.ts";
+import { type BaseMerge, type BriefCheckRun, type FeatureBrief, type FeatureReviewRange, type ReviewGroup, summaryOf } from "./review-inputs.ts";
 import { rulesRecordOf, toolCatalogOf } from "./rules-record.ts";
 import { allWaivers, coverageAt } from "./review-coverage.ts";
 
@@ -62,6 +64,34 @@ function groupsOf(store: Store, projectDir: string, feature: Feature, mergeBase:
     }
   }
   return groups;
+}
+
+/** The strictest review the branch's tasks pick, and each pick; an abandoned task's counts for nothing. */
+function reviewPicksOf(store: Store, feature: Feature): FeatureBrief["review"] {
+  const tasks = store
+    .listFeatureTasks(feature.id)
+    .filter((task) => task.state !== ABANDONED)
+    .flatMap((task) => {
+      const { review } = specOf(task);
+      return review === undefined ? [] : [{ task: task.id, ...review }];
+    });
+  const strictest = Math.max(0, ...tasks.map((pick) => (REVIEW_STRATEGIES as readonly string[]).indexOf(pick.value)));
+  return { value: REVIEW_STRATEGIES[strictest]!, tasks };
+}
+
+/** Each closed task's newest ended check run, and the line for a tip none of them ran on. */
+function checkRunsOf(store: Store, feature: Feature, tip: string): Pick<FeatureBrief, "checkRuns" | "uncheckedTip"> {
+  const checkRuns = store
+    .listFeatureTasks(feature.id)
+    .filter((task) => task.commitSha !== null && task.state !== ABANDONED)
+    .flatMap((task): BriefCheckRun[] => {
+      const run = store.listCheckRuns(task.id).findLast((one) => one.endedAt !== null);
+      if (run === undefined) return [];
+      const commands = (run.commands as CheckCommandResult[]).map(({ command, status }) => ({ command, result: status }));
+      return [{ task: task.id, commit: run.commitSha, result: run.result, endedAt: run.endedAt!, commands, atTip: run.commitSha === tip }];
+    });
+  if (checkRuns.some((run) => run.atTip)) return { checkRuns };
+  return { checkRuns, uncheckedTip: `The commit under review, ${tip}, is not a checked one: no check run listed here ran on it.` };
 }
 
 /** The tip of the feature's base branch (knownBase), without fetching. */
@@ -205,6 +235,8 @@ export function featureBriefOf(store: Store, projectDir: string, feature: Featur
     tip,
     base,
     holdsBase: base !== null && isAncestor(dir, base, tip),
+    review: reviewPicksOf(store, feature),
+    ...checkRunsOf(store, feature, tip),
     groups: groupsOf(store, dir, feature, mergeBase, tip),
     reviews: reviews.map(summaryOf),
     waivers: waivers.map(({ featureId: _, ...waiver }) => waiver),
