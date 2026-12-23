@@ -44,7 +44,7 @@ type El = {
   classList: { contains(name: string): boolean };
   closest(selector: string): El | null;
 };
-type EventInit = { bubbles: boolean; key?: string; pointerType?: string };
+type EventInit = { bubbles: boolean; cancelable?: boolean; key?: string; pointerType?: string };
 type Dom = {
   document: El & { body: El & { appendChild(child: El): void }; documentElement: El; activeElement: El | null; createElement(tag: string): El };
   localStorage: { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void };
