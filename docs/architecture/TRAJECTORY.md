@@ -881,8 +881,8 @@ One row per failed attempt of a check on a pull request (trustmybot/tmb#864), wr
 | `created_by`, `created_at` | TEXT | NOT NULL |  |
 
 - **Example.** `test` fails twice on one commit and passes the third time. There are two rows, with the same name and commit.
-- **Edge case: a copied job.** When one job of a GitHub Actions run is run again, GitHub copies the run's other finished jobs into the new attempt, with new ids. A failure whose Actions run (the number in its `url`), `name`, `head_commit` and `ended_at` are those of one already held on the same pull request is that copy, and adds no row. One with no end, or with no Actions run in its `url`, is told apart by its `remote_id` alone.
-- **Edge case.** Two pull requests hold the same commit. A failed attempt on it is one row, on the one whose feature branch or task has the commit, else on the one that has a feature branch or a task, else on the one read first. When the closer one is read second, an `updated` event moves the row to it.
+- **Edge case: a copied job.** When one job of a GitHub Actions run is run again, GitHub copies the run's other finished jobs into the new attempt, with new ids. A failure whose Actions run (the repo and the run number in its `url`), `name`, `head_commit` and `ended_at` are those of one already held, on whichever pull request, is that copy: it adds no row, and is treated as the held one read again. One with no end, or with no Actions run in its `url`, is told apart by its `remote_id` alone.
+- **Edge case.** Two pull requests hold the same commit. A failed attempt on it is one row, on the one whose feature branch or task has the commit, else on the one that has a feature branch or a task, else on the one read first. When the closer one is read second, also through a copied job, an `updated` event moves the row to it.
 
 #### `features`
 

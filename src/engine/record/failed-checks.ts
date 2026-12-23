@@ -94,30 +94,32 @@ const toFailedCheck = (row: FailedCheckRow): FailedCheck => ({
   createdAt: row.created_at,
 });
 
-/** The GitHub Actions run a check's page belongs to; null when it names none. */
-const actionsRunOf = (url: string | null): string | null => /\/actions\/runs\/(\d+)(?![^/?#])/.exec(url ?? "")?.[1] ?? null;
+/** The GitHub Actions run a check's page belongs to, as its repo's address and the run's number, which is unique only within the repo; null when it names none. */
+const actionsRunOf = (url: string | null): string | null =>
+  /^https?:\/\/([^/?#]+\/[^/?#]+\/[^/?#]+\/actions\/runs\/\d+)(?![^/?#])/i.exec(url ?? "")?.[1]?.toLowerCase() ?? null;
+
+type HeldCheck = Pick<FailedCheckRow, "id" | "pull_request_id">;
 
 export class FailedCheckRepository {
   constructor(private readonly log: EventLog) {}
 
   /**
-   * Adds the failed attempts the record does not hold yet, found by their remote id, and returns how many;
-   * one it holds writes nothing. Two pull requests can hold one commit, and its attempt is one row: it moves
-   * to this pull request only when this one is tied closer to the commit's local work. A copy of a failure
-   * held on this pull request (isCopy) is not added either.
+   * Adds the failed attempts the record does not hold yet, found by their remote id or as a copy of one it
+   * holds (copiedFrom), and returns how many; one it holds writes nothing. Two pull requests can hold one
+   * commit, and its attempt is one row: it moves to this pull request only when this one is tied closer to
+   * the commit's local work.
    */
   recordFailedChecks(actor: Actor, pullRequestId: string, checks: readonly NewFailedCheck[]): number {
     return this.log.transaction(() => {
       let added = 0;
       for (const check of checks) {
-        const held = this.log.db.query("SELECT id, pull_request_id FROM failed_checks WHERE remote_id = ?").get(check.remoteId) as Pick<FailedCheckRow, "id" | "pull_request_id"> | null;
+        const held = (this.log.db.query("SELECT id, pull_request_id FROM failed_checks WHERE remote_id = ?").get(check.remoteId) as HeldCheck | null) ?? this.copiedFrom(check);
         if (held !== null) {
           if (held.pull_request_id !== pullRequestId && this.tieOf(pullRequestId, check.headCommit) > this.tieOf(held.pull_request_id, check.headCommit)) {
             this.log.update(actor, "failed_check", held.id, { pull_request_id: pullRequestId });
           }
           continue;
         }
-        if (this.isCopy(pullRequestId, check)) continue;
         const id = this.log.create(actor, "failed_check", {
           pull_request_id: pullRequestId,
           remote_id: check.remoteId,
@@ -136,17 +138,17 @@ export class FailedCheckRepository {
   }
 
   /**
-   * Whether a check is a failure this pull request already holds, under a new remote id: when one job of an
+   * The failure a check is a copy of, held under another remote id on any pull request, or null: when one job of an
    * Actions run is run again, GitHub copies the run's other finished jobs into the new attempt. A copy keeps its
    * run, name, commit and end; a job that ran again has a later end.
    */
-  private isCopy(pullRequestId: string, check: NewFailedCheck): boolean {
+  private copiedFrom(check: NewFailedCheck): HeldCheck | null {
     const run = actionsRunOf(check.url);
-    if (run === null || check.endedAt === null) return false;
+    if (run === null || check.endedAt === null) return null;
     const alike = this.log.db
-      .query("SELECT url FROM failed_checks WHERE pull_request_id = ? AND name = ? AND head_commit = ? AND ended_at = ?")
-      .all(pullRequestId, check.name, check.headCommit, check.endedAt) as Pick<FailedCheckRow, "url">[];
-    return alike.some((held) => actionsRunOf(held.url) === run);
+      .query("SELECT id, pull_request_id, url FROM failed_checks WHERE name = ? AND head_commit = ? AND ended_at = ? ORDER BY id")
+      .all(check.name, check.headCommit, check.endedAt) as (HeldCheck & Pick<FailedCheckRow, "url">)[];
+    return alike.find((held) => actionsRunOf(held.url) === run) ?? null;
   }
 
   /** The failed checks of a pull request whose passes are still to be read: no later pass is known, and it is open or was not read since it ended. */

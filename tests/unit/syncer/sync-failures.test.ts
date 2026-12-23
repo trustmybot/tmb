@@ -155,7 +155,7 @@ describe("what is asked and kept", () => {
 
   test("the newest are asked first, at most ten a poll; a listener's event asks for its own pull request's alone", async () => {
     failed(jobs(...Array.from({ length: FAILURES_ASKS_MAX + 2 }, (_, index) => index + 1)));
-    failed(jobs(90), 3);
+    failed(jobs(90).map((each) => ({ ...each, headCommit: "bbb2222" })), 3);
     expect(await run(() => log(RUST_LOG), { pullRequest: "P3" })).toEqual(["90"]);
     expect(await run(() => log(RUST_LOG))).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
     expect(await run(() => log(RUST_LOG))).toEqual(["11", "12"]);

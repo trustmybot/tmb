@@ -62,7 +62,7 @@ describe("failed checks", () => {
     expect(s.failedChecks.unreadFailures("github.com/o/r").map((each) => each.remoteId)).toEqual(["CR1"]);
   });
 
-  test("a failure that differs from a held one in its run, name, commit, end or pull request, or that names no end or no run, is a row of its own", () => {
+  test("a failure that differs from a held one in its run, name, commit or end, or that names no end or no run, is a row of its own", () => {
     const s = (store = openTestStore());
     const id = pullRequest(s, 1);
     const url = (job: number) => jobUrl(7, job);
@@ -81,7 +81,13 @@ describe("failed checks", () => {
     ];
     expect(s.recordFailedChecks(SYNCER, id, checks)).toBe(checks.length);
     expect(s.listFailedChecks(id).map((each) => each.remoteId)).toEqual(checks.map((each) => each.remoteId));
-    expect(s.recordFailedChecks(SYNCER, pullRequest(s, 2), [check("CR12", { url: url(12) })])).toBe(1);
+  });
+
+  test("the same run number, name, commit and end in another repo is a row of its own", () => {
+    const s = (store = openTestStore());
+    const urls = [jobUrl(7, 1), "https://github.com/o/fork/actions/runs/7/job/2", "https://github.com/other/r/actions/runs/7/job/3"];
+    const added = urls.map((url, index) => s.recordFailedChecks(SYNCER, pullRequest(s, index + 1), [check(`CR${index + 1}`, { url })]));
+    expect(added).toEqual([1, 1, 1]);
   });
 
   test("an attempt on a commit two pull requests hold is one row, on the one tied closest to local work, whichever is read first", () => {
@@ -113,6 +119,18 @@ describe("failed checks", () => {
     const before = peek(snapshot);
     s.rebuildProjections();
     expect(peek(snapshot)).toEqual(before);
+
+    // A copy of a failed job, under an id not held, is that same failure whichever pull request it is read through.
+    const job = (remoteId: string, n: number) => check(remoteId, { name: "copied", url: jobUrl(50, n) });
+    const copied = () => [other, upper, lower].map((each) => s.listFailedChecks(each).filter((held) => held.name === "copied").map((held) => held.remoteId));
+    expect(s.recordFailedChecks(SYNCER, other, [job("CR50", 1)])).toBe(1);
+    expect(s.recordFailedChecks(SYNCER, upper, [job("CR51", 2)])).toBe(0);
+    expect(copied()).toEqual([[], ["CR50"], []]);
+    expect(s.recordFailedChecks(SYNCER, lower, [job("CR52", 3)])).toBe(0);
+    expect(copied()).toEqual([[], [], ["CR50"]]);
+    const settled = s.newestEventId();
+    for (const each of [other, upper, lower]) expect(s.recordFailedChecks(SYNCER, each, [job("CR53", 4)])).toBe(0);
+    expect(s.newestEventId()).toBe(settled);
   });
 
   test("the passes around a failure are kept, written once, never taken back, and a rebuild gives them back", () => {
