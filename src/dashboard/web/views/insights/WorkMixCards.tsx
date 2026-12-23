@@ -4,8 +4,8 @@ import type { InsightTokens, InsightWorkMix } from '../../api/index.ts';
 import { goQuery } from '../../shared/index.ts';
 import { BarList, Button, ColumnChart, Heatmap, Treemap } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
-import { exactCount, shortCount } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
+import { byMeasure } from './measure.ts';
 import { type InsightScope, LABEL_GROUP_PARAM, useInsight } from './reads.ts';
 import { Remarks } from './Section.tsx';
 import { areaByType, labelGroupName, labelTokens, type LabelTokensModel, roleTokens, topIssues, typeTokens } from './workMix.ts';
@@ -21,7 +21,7 @@ function LabelGroupControl({ scope }: { scope: InsightScope }) {
   const groups = [...new Set([...read.labelGroups, chosen])];
   return (
     <div className="max-w-full overflow-x-auto p-1">
-      <SegmentedControl label="Tokens by label group" segments={groups.map((group) => ({ value: group, label: labelGroupName(group) }))} value={chosen} onChange={(group) => goQuery({ [LABEL_GROUP_PARAM]: group === read.labelGroup ? null : group })} />
+      <SegmentedControl label={byMeasure(scope.measure, { tokens: 'Tokens by label group', amount: 'Amount by label group' })} segments={groups.map((group) => ({ value: group, label: labelGroupName(group) }))} value={chosen} onChange={(group) => goQuery({ [LABEL_GROUP_PARAM]: group === read.labelGroup ? null : group })} />
     </div>
   );
 }
@@ -39,7 +39,7 @@ export function LabelTiles({ model }: { model: LabelTokensModel }) {
           </Button>
           <span>Issues of {opened.name}; each tile opens its issue.</span>
         </div>
-        <Treemap label={`Output tokens of the issues of ${opened.name}`} tiles={opened.tiles} format={shortCount} tipFormat={exactCount} />
+        <Treemap label={`${model.view.title} of the issues of ${opened.name}`} tiles={opened.tiles} format={model.view.format} tipFormat={model.view.exact} />
       </div>
     );
   }
@@ -47,7 +47,7 @@ export function LabelTiles({ model }: { model: LabelTokensModel }) {
   return (
     <div className="space-y-2">
       <p className="text-xs text-fg-muted">Press a tile to see its issues.</p>
-      <Treemap label={model.label} tiles={tiles} apartLabel={model.apartLabel} format={shortCount} tipFormat={exactCount} />
+      <Treemap label={model.label} tiles={tiles} apartLabel={model.apartLabel} format={model.view.format} tipFormat={model.view.exact} />
     </div>
   );
 }
@@ -57,7 +57,7 @@ export function LabelTokensCard({ scope }: { scope: InsightScope }) {
   return (
     <div className="min-w-0 space-y-2 md:col-span-2">
       <LabelGroupControl scope={scope} />
-      <InsightCard title="Output tokens by label" subtitle="Agent runs by the labels their issue has now" q={q} scope={scope} model={labelTokens} footer={(m) => <Remarks remarks={m.remarks} />}>
+      <InsightCard title={byMeasure(scope.measure, { tokens: 'Output tokens by label', amount: 'Amount by label' })} subtitle="Agent runs by the labels their issue has now" q={q} scope={scope} model={(read) => labelTokens(read, scope.measure)} footer={(m) => <Remarks remarks={m.remarks} />}>
         {(m) => <LabelTiles key={m.group} model={m} />}
       </InsightCard>
     </div>
@@ -66,8 +66,8 @@ export function LabelTokensCard({ scope }: { scope: InsightScope }) {
 
 export function TypeTokensCard({ scope }: { scope: InsightScope }) {
   return (
-    <InsightCard title="Output tokens by issue type" subtitle="Agent runs by their issue's type now, most first" q={useWorkMix(scope)} scope={scope} model={typeTokens} footer={(m) => <Remarks remarks={m.remarks} />}>
-      {(m) => <BarList label={m.label} items={m.items} series={{ key: 'tokens', label: 'output tokens' }} format={shortCount} tipFormat={exactCount} />}
+    <InsightCard title={byMeasure(scope.measure, { tokens: 'Output tokens by issue type', amount: 'Amount by issue type' })} subtitle={byMeasure(scope.measure, { tokens: "Agent runs by their issue's type now, most first", amount: "Agent runs by their issue's type now, the largest amount first" })} q={useWorkMix(scope)} scope={scope} model={(read) => typeTokens(read, scope.measure)} footer={(m) => <Remarks remarks={m.remarks} />}>
+      {(m) => <BarList label={m.label} items={m.items} series={{ key: m.view.key, label: m.view.noun }} format={m.view.format} tipFormat={m.view.exact} />}
     </InsightCard>
   );
 }
@@ -75,24 +75,24 @@ export function TypeTokensCard({ scope }: { scope: InsightScope }) {
 export function RoleTokensCard({ scope }: { scope: InsightScope }) {
   const q = useInsight<InsightTokens>('tokens', scope);
   return (
-    <InsightCard title="Tokens by role over time" subtitle="Output tokens over time, stacked by role" q={q} scope={scope} model={(read) => roleTokens(read, scope.period)}>
-      {(m) => <ColumnChart label={m.label} series={m.series} categories={m.categories} format={shortCount} tipFormat={exactCount} />}
+    <InsightCard title={byMeasure(scope.measure, { tokens: 'Tokens by role over time', amount: 'Amount by role over time' })} subtitle={byMeasure(scope.measure, { tokens: 'Output tokens over time, stacked by role', amount: 'Amount over time, stacked by role' })} q={q} scope={scope} model={(read) => roleTokens(read, scope.period, scope.measure)}>
+      {(m) => <ColumnChart label={m.label} series={m.series} categories={m.categories} format={m.view.format} tipFormat={m.view.exact} />}
     </InsightCard>
   );
 }
 
 export function AreaByTypeCard({ scope }: { scope: InsightScope }) {
   return (
-    <InsightCard title="Output tokens by area and type" subtitle="Each cell prints its tokens and runs; a stronger shade is more tokens" q={useWorkMix(scope)} scope={scope} model={areaByType} footer={(m) => <Remarks remarks={m.remarks} />}>
-      {(m) => <Heatmap label={m.label} rows={m.rows} columns={m.columns} cells={m.cells} stepLabels={m.stepLabels} fewLabel="hatched edge: few runs" />}
+    <InsightCard title={byMeasure(scope.measure, { tokens: 'Output tokens by area and type', amount: 'Amount by area and type' })} subtitle={byMeasure(scope.measure, { tokens: 'Each cell prints its tokens and runs; a stronger shade is more tokens', amount: 'Each cell prints its amount and how many runs are priced; a stronger shade is a larger amount' })} q={useWorkMix(scope)} scope={scope} model={(read) => areaByType(read, scope.measure)} footer={(m) => <Remarks remarks={m.remarks} />}>
+      {(m) => <Heatmap label={m.label} rows={m.rows} columns={m.columns} cells={m.cells} stepLabels={m.stepLabels} fewLabel={byMeasure(scope.measure, { tokens: 'hatched edge: few runs', amount: 'hatched edge: few priced runs' })} />}
     </InsightCard>
   );
 }
 
 export function TopIssuesCard({ scope }: { scope: InsightScope }) {
   return (
-    <InsightCard title="Issues that used the most" subtitle="Output tokens of each issue's agent runs, with its share" q={useWorkMix(scope)} scope={scope} model={topIssues} footer={(m) => <Remarks remarks={m.remarks} />}>
-      {(m) => <BarList label={m.label} items={m.items} series={{ key: 'tokens', label: 'output tokens' }} format={shortCount} tipFormat={exactCount} />}
+    <InsightCard title={byMeasure(scope.measure, { tokens: 'Issues that used the most', amount: 'Issues that cost the most' })} subtitle={byMeasure(scope.measure, { tokens: "Output tokens of each issue's agent runs, with its share", amount: "Amount of each issue's agent runs, with its share" })} q={useWorkMix(scope)} scope={scope} model={(read) => topIssues(read, scope.measure)} footer={(m) => <Remarks remarks={m.remarks} />}>
+      {(m) => <BarList label={m.label} items={m.items} series={{ key: m.view.key, label: m.view.noun }} format={m.view.format} tipFormat={m.view.exact} />}
     </InsightCard>
   );
 }

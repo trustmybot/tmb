@@ -52,7 +52,6 @@ import {
   canStandUnder,
   clearChange,
   COMPARE_MEASURES,
-  type ComparedValue,
   type CompareMeasure,
   type CompareMeasureKey,
   daysBetween,
@@ -714,7 +713,7 @@ export type InsightOutcomes = Timed & { causes: ReadonlyArray<{ cause: StopCause
 /** GET /api/insights/work-mix: where the period's run tokens and time went, by one label group, by issue type, by area and type, and by issue. */
 export type InsightWorkMix = Sampled & WorkMix;
 /** GET /api/insights/models: what the period's runs, each role and host apart, ran on and used, and the main sessions apart from them; with a baseline period, each model's change in median output tokens per run from it. */
-export type InsightModels = Sampled & WithSessions & ModelsMix & { sessionsMeasured: number; sessionsNotMeasured: number; baseline: { from: string; to: string; changes: ModelChange[] } | null };
+export type InsightModels = Sampled & WithSessions & ModelsMix & { sessionsMeasured: number; sessionsNotMeasured: number; baseline: { from: string; to: string; amount: UsageAmount; changes: ModelChange[] } | null };
 /** GET /api/insights/hosts: the period's runs, each role apart, by the host they ran on, and the first check runs of tasks by the host of the worker run they judged; notChecked tasks have a first check run with no result, and withoutWorker ones no worker run before it. */
 export type InsightHosts = Sampled & HostsMix & { notChecked: number; withoutWorker: number };
 /** GET /api/insights/checks: per command, slowest median first, over its runs with both times. */
@@ -2222,7 +2221,8 @@ export class RecordQueries {
     const mix = modelsMixOf(runs, used, recorded);
     const compared = (period: Period) => {
       const before = this.insightWindow({ ...scope, period });
-      return { from: before.buckets[0]!.from, to: before.buckets.at(-1)!.to, changes: modelChangesOf(this.modelRuns(before, scope.repo), runs, recorded) };
+      const was = this.modelRuns(before, scope.repo);
+      return { from: before.buckets[0]!.from, to: before.buckets.at(-1)!.to, amount: usageAmountOf(was.map((run) => useOfRun(run.amount))), changes: modelChangesOf(was, runs, recorded) };
     };
     return {
       minSample: MIN_SAMPLE,

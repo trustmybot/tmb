@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import { type Granularity, type InsightFilterOptions, useApi } from '../../api/index.ts';
 import { type FilterChoice, repoRead, useListParams, useRepoFilter } from '../../shared/index.ts';
 import { activeFilterCount, filterParams, filtersOf, NO_FILTERS } from './filters.ts';
+import { DEFAULT_MEASURE, measureOf, type UsageMeasure } from './measure.ts';
 import { BASELINE_NAMES, DEFAULT_PERIOD, type InsightPeriod, localToday, periodOf, periodParams } from './period.ts';
 
 /** The address's name for the card to scroll to: a card's key, or in an older link the key of the section that held it. */
@@ -40,12 +41,14 @@ export interface InsightScope {
   labelGroup: string | null;
   /** The milestone chosen for the burn-up, null for the read's own default. */
   milestone: string | null;
+  /** What the page draws its usage in; every read answers in both, so it is in no read's address. */
+  measure: UsageMeasure;
   /** Compare Periods' Period 1, for the reads that measure a change from it; null in Single Period. */
   baseline: InsightPeriod | null;
 }
 
-/** The Overview's scope: the default period and no filters. */
-export const defaultScope = (): InsightScope => ({ period: DEFAULT_PERIOD, filters: NO_FILTERS, today: localToday(), by: null, labelGroup: null, milestone: null, baseline: null });
+/** The Overview's scope: the default period, no filters, and tokens. */
+export const defaultScope = (): InsightScope => ({ period: DEFAULT_PERIOD, filters: NO_FILTERS, today: localToday(), by: null, labelGroup: null, milestone: null, measure: DEFAULT_MEASURE, baseline: null });
 
 export const filtersActive = (scope: InsightScope) => activeFilterCount(scope.filters) > 0;
 
@@ -59,7 +62,7 @@ export const granularityParams = (by: Granularity | null): Array<[string, string
 export function useInsightScope(): InsightScope {
   const params = useListParams();
   const today = localToday();
-  return useMemo(() => ({ period: periodOf(params, today), filters: filtersOf(params), today, by: granularityOf(params), labelGroup: params.get(LABEL_GROUP_PARAM) || null, milestone: params.get(MILESTONE_PARAM) || null, baseline: null }), [params, today]);
+  return useMemo(() => ({ period: periodOf(params, today), filters: filtersOf(params), today, by: granularityOf(params), labelGroup: params.get(LABEL_GROUP_PARAM) || null, milestone: params.get(MILESTONE_PARAM) || null, measure: measureOf(params), baseline: null }), [params, today]);
 }
 
 /** The browser's offset from UTC in minutes east, as the reads take it. */

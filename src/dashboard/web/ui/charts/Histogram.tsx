@@ -19,6 +19,8 @@ export interface HistogramBucket {
   from: number;
   to: number;
   count: number;
+  /** What else the bucket's tooltip and label say, after its count. */
+  tip?: string;
 }
 
 export interface HistogramProps {
@@ -97,7 +99,7 @@ function Plot({ label, buckets, markers: marked, series = { key: 'count', label:
         <line x1={0} x2={width} y1={y(0)} y2={y(0)} className="stroke-(--tmb-chart-axis)" />
         {buckets.map((b, i) => {
           const range = `${format(b.from)} to ${format(b.to)}`;
-          const text = `${range}: ${b.count.toLocaleString('en-US')} ${noun(b.count)}`;
+          const text = `${range}: ${b.count.toLocaleString('en-US')} ${noun(b.count)}${b.tip ? `, ${b.tip}` : ''}`;
           return (
             <g key={`${b.from}-${b.to}`}>
               <Bar

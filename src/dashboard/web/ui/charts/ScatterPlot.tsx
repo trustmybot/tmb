@@ -56,6 +56,8 @@ export interface ScatterPlotProps {
   yLabel: string;
   xFormat?: (value: number) => string;
   yFormat?: (value: number) => string;
+  /** The least value the y axis can start at, where a smaller one is drawn: 1 when left out. */
+  yLeast?: number;
 }
 
 /** Where each point of one column stands beside its count: the nearest place to the middle that no point near its height holds, within `spread`. */
@@ -79,11 +81,11 @@ function spaced(ticks: readonly number[], at: (tick: number) => number, room: (t
   return kept;
 }
 
-function Plot({ label, points, groups, xLabel, yLabel, xFormat = defaultFormat, yFormat = defaultFormat, width }: ScatterPlotProps & { width: number }) {
+function Plot({ label, points, groups, xLabel, yLabel, xFormat = defaultFormat, yFormat = defaultFormat, yLeast = 1, width }: ScatterPlotProps & { width: number }) {
   const { tip, show, hide } = useTip();
   const { marks, current, reach, onKeyDown } = useArrowKeys(points.length);
-  // A log axis has no zero: a value under 1 is drawn at the axis's start, its own figure in the words.
-  const [xs, ys] = [points.map((p) => Math.max(p.x, 1)), points.map((p) => Math.max(p.y, 1))];
+  // A log axis has no zero: a value under its axis's least is drawn at the axis's start, its own figure in the words.
+  const [xs, ys] = [points.map((p) => Math.max(p.x, 1)), points.map((p) => Math.max(p.y, yLeast))];
   const xTicks = logTicks(Math.min(...xs), Math.max(...xs, 2)).filter(Number.isInteger);
   const yTicks = logTicks(Math.min(...ys), Math.max(...ys));
   const left = Math.max(...yTicks.map((tick) => textWidth(yFormat(tick)))) + LABEL_GAP;

@@ -5,7 +5,8 @@ import type { InsightQuality, ReworkRates, TaskOutcome } from '../../api/index.t
 import { hrefFor } from '../../shared/index.ts';
 import type { BarListItem, ScatterGroup, ScatterPoint } from '../../ui/index.ts';
 import { exactCount, intervalWords, measuredWords, percentWords, plural, sampleWords } from './format.ts';
-import { type BarListModel, type CardModel, intervalCell, type ListedModel, moreWords, notMeasuredNote, TOO_FEW } from './mappings.ts';
+import { AMOUNT_COLUMNS, amountCells, DEFAULT_MEASURE, type UsageMeasure, usageView, type Viewed } from './measure.ts';
+import { joined, type BarListModel, type CardModel, intervalCell, type ListedModel, moreWords, notMeasuredNote, TOO_FEW } from './mappings.ts';
 
 const TASKS = { one: 'task', many: 'tasks', few: 'few tasks' };
 const BRANCHES = { one: 'feature branch', many: 'feature branches', few: 'few branches' };
@@ -101,25 +102,39 @@ export interface TaskRunsModel extends CardModel {
   points: ScatterPoint[];
 }
 
-export function taskRuns(read: InsightQuality): TaskRunsModel {
-  const { tasks, notMeasured } = read.taskRuns;
+/** A task's amount is drawn only when each of its runs has a price. */
+const whollyPriced = ({ amount }: InsightQuality['taskRuns']['tasks'][number]) => amount.priced === amount.runs && amount.totals.length > 0;
+
+export function taskRuns(read: InsightQuality, measure: UsageMeasure = DEFAULT_MEASURE): TaskRunsModel & Viewed {
+  const { tasks: all, notMeasured, amount } = read.taskRuns;
+  const view = usageView(measure, amount);
+  const inTokens = measure === 'tokens';
+  const tasks = inTokens ? all : all.filter(whollyPriced);
+  const partly = all.length - tasks.length;
   const several = tasks.filter((task) => task.runs > 1).length;
+  const drawn = (task: (typeof all)[number]) => (inTokens ? `${exactCount(task.outputTokens)} output tokens` : view.exact(view.valueOf(task)!));
+  const state = tasks.length === 0 && view.state.empty === undefined ? { emptyText: 'No task in this period has a price for each of its runs' } : {};
   return {
-    points: tasks.map((task) => ({
-      key: task.id,
-      label: task.title,
-      x: task.runs,
-      y: task.outputTokens,
-      group: task.outcome,
-      href: hrefFor('task', task.id),
-      words: `${plural(task.runs, 'run')}, ${exactCount(task.outputTokens)} output tokens, ${OUTCOME_WORDS[task.outcome]}`,
-    })),
+    view,
+    points: view.state.empty
+      ? []
+      : tasks.map((task) => ({
+          key: task.id,
+          label: task.title,
+          x: task.runs,
+          y: view.valueOf(task)!,
+          group: task.outcome,
+          href: hrefFor('task', task.id),
+          words: `${plural(task.runs, 'run')}, ${drawn(task)}, ${OUTCOME_WORDS[task.outcome]}, ${view.other(task)}`,
+        })),
     empty: tasks.length === 0,
     emptyText: notMeasured > 0 ? 'No task in this period has all its tokens measured' : undefined,
     label: `${exactCount(several)} of ${plural(tasks.length, 'task')} took more than one run.`,
-    table: { columns: ['Task', 'Runs', 'Output tokens', 'Outcome'], rows: tasks.map((task) => [task.title, task.runs, task.outputTokens, OUTCOME_WORDS[task.outcome]]) },
+    table: { columns: ['Task', 'Runs', 'Output tokens', 'Outcome', ...AMOUNT_COLUMNS], rows: tasks.map((task) => [task.title, task.runs, task.outputTokens, OUTCOME_WORDS[task.outcome], ...amountCells(task.amount)]) },
+    ...(inTokens ? {} : state),
+    ...view.state,
     basis: sampleWords(tasks.length, TASKS, read.minSample),
-    note: notMeasuredNote(notMeasured, 'task'),
+    note: joined(notMeasuredNote(notMeasured, 'task'), !inTokens && partly > 0 ? `${plural(partly, 'task')} with a run that has no price left out` : undefined),
   };
 }
 

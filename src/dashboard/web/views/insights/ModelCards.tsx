@@ -3,9 +3,10 @@ import type { InsightModels } from '../../api/index.ts';
 import { goQuery, useListParams } from '../../shared/index.ts';
 import { BarList, BoxPlot, Donut } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
-import { durationWords, exactCount, plural, shortCount } from './format.ts';
+import { exactCount, plural } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
-import { type AverageCell, type AverageRow, modelAverages, modelBoxes, modelChanges, modelShares, type ModelSection, type RoleShareModel, type RunMeasure, SHARE_BY_CHOICES, shareByChange, shareByOf } from './models.ts';
+import { byMeasure, LEAST_AMOUNT } from './measure.ts';
+import { type AverageCell, type AverageRow, modelAverages, modelBoxes, modelChanges, modelShares, type ModelSection, type RoleShareModel, type RunMeasure, SHARE_BY_CHOICES, shareByChange, shareByOf, usageOfRun } from './models.ts';
 import { type InsightScope, useInsight } from './reads.ts';
 import { Remarks } from './Section.tsx';
 
@@ -60,14 +61,16 @@ export function ModelShareCard({ scope }: { scope: InsightScope }) {
   );
 }
 
-/** How a box plot of each measure writes its values and marks its axis. */
-export const BOX_CHARTS: Record<RunMeasure, { format: (value: number) => string; tipFormat: (value: number) => string; ticks?: readonly number[] }> = {
-  outputTokens: { format: shortCount, tipFormat: (value) => exactCount(Math.round(value)) },
-  durationMs: { format: durationWords, tipFormat: durationWords, ticks: DURATION_TICKS },
+/** How a box plot of each measure marks its axis, and the least value it draws. */
+export const BOX_AXES: Record<RunMeasure, { ticks?: readonly number[]; least?: number }> = {
+  outputTokens: {},
+  amount: { least: LEAST_AMOUNT },
+  durationMs: { ticks: DURATION_TICKS },
 };
 
 const BOX_CARDS: Record<RunMeasure, { title: string; subtitle: string }> = {
   outputTokens: { title: 'Output tokens per run by model', subtitle: 'How output tokens per run spread, on a log axis' },
+  amount: { title: 'Amount per run by model', subtitle: 'How the amount per run spreads, on a log axis' },
   durationMs: { title: 'Run time by model', subtitle: 'How long runs took, on a log axis' },
 };
 
@@ -75,23 +78,23 @@ export function ModelBoxCard({ scope, measure }: { scope: InsightScope; measure:
   const { title, subtitle } = BOX_CARDS[measure];
   return (
     <InsightCard title={title} subtitle={subtitle} q={useModels(scope)} scope={scope} model={(read) => modelBoxes(read, measure)}>
-      {(m) => <Sections sections={m.sections}>{(section) => <BoxPlot label={`${title}, ${section.title}. ${m.label}`} rows={section.rows} fewLabel="few runs" {...BOX_CHARTS[measure]} />}</Sections>}
+      {(m) => <Sections sections={m.sections}>{(section) => <BoxPlot label={`${title}, ${section.title}. ${m.label}`} rows={section.rows} fewLabel="few runs" format={m.format} tipFormat={m.exact} {...BOX_AXES[measure]} />}</Sections>}
     </InsightCard>
   );
 }
 
 const CELL = 'whitespace-nowrap px-2 py-1.5 text-right';
-const FIGURES = ['Average tokens', 'Median tokens', 'Average time', 'Median time'];
+const FIGURES = { tokens: ['Average tokens', 'Median tokens', 'Average time', 'Median time'], amount: ['Average amount', 'Median amount', 'Average time', 'Median time'] };
 
 const Figures = ({ cells }: { cells: readonly AverageCell[] }) =>
-  cells.map(({ text, few }, i) => (
-    <td key={i} className={`${CELL} text-fg`}>
+  cells.map(({ text, few, tip }, i) => (
+    <td key={i} className={`${CELL} text-fg`} title={tip}>
       {text}
       {few && <span className="block text-xs text-fg-muted">{few}</span>}
     </td>
   ));
 
-function AveragesTable({ title, rows }: { title: string; rows: readonly AverageRow[] }) {
+function AveragesTable({ title, figures, rows }: { title: string; figures: readonly string[]; rows: readonly AverageRow[] }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm tabular-nums" aria-label={title}>
@@ -108,7 +111,7 @@ function AveragesTable({ title, rows }: { title: string; rows: readonly AverageR
             </th>
           </tr>
           <tr className="border-b border-(--tmb-line-strong)">
-            {['Runs', ...FIGURES, 'Tasks', ...FIGURES].map((name, i) => (
+            {['Runs', ...figures, 'Tasks', ...figures].map((name, i) => (
               <th key={i} scope="col" className={`${CELL} font-semibold ${name === 'Tasks' ? 'border-l border-(--tmb-line)' : ''}`}>
                 {name}
               </th>
@@ -136,8 +139,8 @@ function AveragesTable({ title, rows }: { title: string; rows: readonly AverageR
 export function ModelAveragesCard({ scope }: { scope: InsightScope }) {
   return (
     <Wide>
-      <InsightCard title="Average and median by model" subtitle="Output tokens and time, per run and per task" q={useModels(scope)} scope={scope} model={modelAverages} footer={(m) => <Remarks remarks={m.remarks} />}>
-        {(m) => <Sections sections={m.sections}>{(section) => <AveragesTable title={section.title} rows={section.rows} />}</Sections>}
+      <InsightCard title="Average and median by model" subtitle={byMeasure(scope.measure, { tokens: 'Output tokens and time, per run and per task', amount: 'Amount and time, per run and per task' })} q={useModels(scope)} scope={scope} model={(read) => modelAverages(read, scope.measure)} footer={(m) => <Remarks remarks={m.remarks} />}>
+        {(m) => <Sections sections={m.sections}>{(section) => <AveragesTable title={section.title} figures={byMeasure(scope.measure, FIGURES)} rows={section.rows} />}</Sections>}
       </InsightCard>
     </Wide>
   );
@@ -147,9 +150,12 @@ export function ModelAveragesCard({ scope }: { scope: InsightScope }) {
 export function ModelChangesCard({ scope }: { scope: InsightScope }) {
   return (
     <Wide>
-      <InsightCard title="Change in tokens per run by model" subtitle="Median output tokens per run in Period 2 against Period 1" q={useModels(scope)} scope={scope} model={modelChanges} footer={(m) => <Remarks remarks={m.remarks} />}>
+      <InsightCard title={byMeasure(scope.measure, { tokens: 'Change in tokens per run by model', amount: 'Change in amount per run by model' })} subtitle={byMeasure(scope.measure, { tokens: 'Median output tokens per run in Period 2 against Period 1', amount: 'Median amount per run in Period 2 against Period 1' })} q={useModels(scope)} scope={scope} model={(read) => modelChanges(read, scope.measure)} footer={(m) => <Remarks remarks={m.remarks} />}>
         {(m) => <Sections sections={m.sections}>{(section) => <BarList diverging reach={m.reach} label={`${section.title}. ${m.label}`} items={section.rows} series={{ key: 'change', label: 'change' }} />}</Sections>}
       </InsightCard>
     </Wide>
   );
 }
+
+/** The spread of what a run used, in the measure drawn. */
+export const ModelUsageCard = ({ scope }: { scope: InsightScope }) => <ModelBoxCard scope={scope} measure={usageOfRun(scope.measure)} />;

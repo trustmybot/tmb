@@ -1,8 +1,9 @@
 import type { InsightQuality } from '../../api/index.ts';
 import { ENTITY_LINK, hrefFor, pageHref } from '../../shared/index.ts';
 import { BarList, RateTile, StackedBar } from '../../ui/index.ts';
-import { exactCount, plural, shortCount } from './format.ts';
+import { plural } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
+import { byMeasure } from './measure.ts';
 import {
   expensiveTasks,
   failingChecks,
@@ -134,8 +135,8 @@ export function FailingChecksCard({ scope }: { scope: InsightScope }) {
 export function ExpensiveTasksCard({ scope }: { scope: InsightScope }) {
   const q = useInsight<InsightQuality>('quality', scope);
   return (
-    <InsightCard title="Most expensive tasks" subtitle="Output tokens of each task's agent runs" q={q} scope={scope} model={expensiveTasks} footer={(m) => <More words={m.more} />}>
-      {(m) => <BarList label={m.label} items={m.items} series={{ key: 'outputTokens', label: 'output tokens' }} format={shortCount} tipFormat={exactCount} />}
+    <InsightCard title="Most expensive tasks" subtitle={byMeasure(scope.measure, { tokens: "Output tokens of each task's agent runs", amount: "Amount of each task's priced agent runs" })} q={q} scope={scope} model={(read) => expensiveTasks(read, scope.measure)} footer={(m) => <More words={m.more} />}>
+      {(m) => <BarList label={m.label} items={m.items} series={{ key: m.view.key, label: m.view.noun }} format={m.view.format} tipFormat={m.view.exact} />}
     </InsightCard>
   );
 }

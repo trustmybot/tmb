@@ -24,6 +24,8 @@ export interface ColumnCategory {
   axis?: { text: string; note?: string };
   /** What the column rests on, added to its tooltips, such as "on 12 runs". */
   basis?: string;
+  /** What else a series' tooltip says after its value, by the key of the series as given: one folded into "other" says nothing more. */
+  tips?: Readonly<Record<string, string>>;
 }
 
 export interface ColumnChartProps {
@@ -60,7 +62,7 @@ function Plot({ label, series: givenSeries, categories: givenCategories, format 
   const { tip, show, hide } = useTip();
   const looks = seriesLooks(series);
   const totals = categories.map((c) => (c.notMeasured ? 0 : grouped ? Math.max(0, ...series.map((s) => c.values[s.key] ?? 0)) : series.reduce((sum, s) => sum + (c.values[s.key] ?? 0), 0)));
-  const yMax = Math.max(1, ...totals);
+  const yMax = Math.max(0, ...totals) || 1;
   const y = scaleLinear<number>({ domain: [0, yMax], range: [HEIGHT - MARGIN.bottom, MARGIN.top], nice: Y_TICKS });
   const ticks = y.ticks(Y_TICKS);
   const left = Math.max(...ticks.map((t) => textWidth(format(t)))) + 8;
@@ -99,7 +101,7 @@ function Plot({ label, series: givenSeries, categories: givenCategories, format 
                   const barWidth = grouped ? inner.bandwidth() : x.bandwidth();
                   base = grouped ? y(value) : base - barHeight;
                   const name = stacked ? `${c.label}, ${looks[si]!.label}` : c.label;
-                  const text = `${name}: ${tipFormat(value)}${c.basis ? `, ${c.basis}` : ''}`;
+                  const text = `${name}: ${tipFormat(value)}${c.tips?.[s.key] ? `, ${c.tips[s.key]}` : ''}${c.basis ? `, ${c.basis}` : ''}`;
                   return (
                     <Bar
                       key={s.key}

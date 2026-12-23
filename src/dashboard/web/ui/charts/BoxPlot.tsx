@@ -42,6 +42,8 @@ export interface BoxPlotRow {
   values: readonly number[] | null;
   /** What the row rests on, such as "40 runs". */
   basis: string;
+  /** What else the row's tooltip and label say, after `basis`. */
+  tip?: string;
 }
 
 export interface BoxPlotProps {
@@ -55,6 +57,8 @@ export interface BoxPlotProps {
   tipFormat?: (value: number) => string;
   /** The values the axis may mark, smallest first; 1, 2 and 5 of each power of ten when left out. */
   ticks?: readonly number[];
+  /** The least value the axis can start at, where a smaller one is drawn: 1 when left out. */
+  least?: number;
 }
 
 /** 1, 2 and 5 of each power of ten, from the one at or below `low` to the one at or above `high`. */
@@ -137,15 +141,15 @@ function Key({ rows, fewLabel }: { rows: readonly BoxPlotRow[]; fewLabel: string
   );
 }
 
-function Plot({ label, rows, fewLabel, format = defaultFormat, tipFormat = format, ticks: marks, width }: BoxPlotProps & { width: number }) {
+function Plot({ label, rows, fewLabel, format = defaultFormat, tipFormat = format, ticks: marks, least = 1, width }: BoxPlotProps & { width: number }) {
   const grow = useGrowOnce();
   const { tip, show, hide } = useTip();
-  // A log axis has no zero: a value under 1 is drawn at the axis's start, its own figure in the words.
-  const values = rows.flatMap(drawnValues).map((value) => Math.max(value, 1));
-  const [low, high] = values.length === 0 ? [1, 10] : [Math.min(...values), Math.max(...values)];
+  // A log axis has no zero: a value under `least` is drawn at the axis's start, its own figure in the words.
+  const values = rows.flatMap(drawnValues).map((value) => Math.max(value, least));
+  const [low, high] = values.length === 0 ? [least, 10 * least] : [Math.min(...values), Math.max(...values)];
   const ticks = marks === undefined ? logTicks(low, high) : within(marks, low, high);
   const x = scaleLog<number>({ domain: [ticks[0]!, ticks.at(-1)!], range: [EDGE, width - EDGE], clamp: true });
-  const at = (value: number) => x(Math.max(value, 1));
+  const at = (value: number) => x(Math.max(value, least));
   const labelled = labelledTicks(ticks, at, format, width);
   const height = rows.length * ROW + AXIS_HEIGHT;
 
@@ -170,7 +174,7 @@ function Plot({ label, rows, fewLabel, format = defaultFormat, tipFormat = forma
                 {labelled.map(({ tick }) => (
                   <line key={tick} x1={at(tick)} x2={at(tick)} y1={band} y2={band + BAND} className="stroke-(--tmb-chart-grid)" />
                 ))}
-                <Mark words={`${row.label}: ${rowWords(row, tipFormat, fewLabel)}, on ${row.basis}`} tip={{ x: Math.min(Math.max(at(row.median ?? 1), width / 3), (2 * width) / 3), y: band }} onShow={show} onHide={hide}>
+                <Mark words={`${row.label}: ${rowWords(row, tipFormat, fewLabel)}, on ${row.basis}${row.tip ? `, ${row.tip}` : ''}`} tip={{ x: Math.min(Math.max(at(row.median ?? least), width / 3), (2 * width) / 3), y: band }} onShow={show} onHide={hide}>
                   <rect x={1} y={band - 2} width={Math.max(width - 2, 0)} height={BAND + 4} rx={CHIP_RADIUS} style={{ fill: 'transparent' }} />
                   <motion.g className="pointer-events-none" initial={grow ? { scale: SMALL } : false} animate={{ scale: 1 }} transition={{ duration: BAR_GROW_MS / 1000, delay: (i * BAR_STAGGER_MS) / 1000, ease: 'easeOut' }}>
                     {few ? (

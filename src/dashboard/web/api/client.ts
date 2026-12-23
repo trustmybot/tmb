@@ -732,7 +732,7 @@ export interface InsightModels extends Sampled, WithSessions {
   sessions: SessionGroup[];
   sessionsMeasured: number;
   sessionsNotMeasured: number;
-  baseline: { from: string; to: string; changes: ModelChange[] } | null;
+  baseline: { from: string; to: string; amount: UsageAmount; changes: ModelChange[] } | null;
 }
 
 /** One host's runs of one role, null for runs that name no host. */

@@ -45,7 +45,13 @@ export function RunAmount({ amount, stacked = false }: { amount: ShownAmount; st
 const gapNotes = ({ partial, runs, priced }: TaskAmountTotal) => [...(priced < runs ? [`${priced} of ${runs} runs have an amount`] : []), ...(partial ? ['Some runs have tokens with no price'] : [])];
 
 /** The amount of several runs together on one line, to the cent: "USD 4.85". */
-export const amountWords = ({ totals }: TaskAmountTotal) => totals.map((total) => moneyText(total, shortFigure)).join(', ');
+export const amountWords = ({ totals }: Pick<TaskAmountTotal, 'totals'>) => totals.map((total) => moneyText(total, shortFigure)).join(', ');
+
+/** The same with every digit the record holds. */
+export const exactAmountWords = ({ totals }: Pick<TaskAmountTotal, 'totals'>) => totals.map((total) => moneyText(total, exactFigure)).join(', ');
+
+/** How a chart writes values in one currency, to the cent: "USD 4.85". */
+export const moneyFormat = (currency: string) => (value: number) => moneyText({ currency, low: value, high: value }, shortFigure);
 
 /** That amount with every digit the record holds, and what it leaves out. */
 export const taskAmountTitle = (amount: TaskAmountTotal) => amountTitle(amount.totals, gapNotes(amount));

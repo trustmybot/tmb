@@ -1,11 +1,12 @@
 // The models read's answer as the props its cards draw: the share of runs by vendor or family, tokens
 // and time per run by model, their averages per run and per task, and each model's change from the
 // baseline. The read computes every median, quartile, share and change; these only pick and name.
-import type { BasisWords, InsightModels, MeasureSummary, ModelChange, ModelGroup, RunShare } from '../../api/index.ts';
+import type { BasisWords, InsightModels, MeasureSummary, ModelChange, ModelGroup, RunShare, UsageAmount, WithTally } from '../../api/index.ts';
 import { type BarListItem, type BoxPlotRow, changeWords, type DonutSlice, foldValues, MAX_SLICES } from '../../ui/index.ts';
 import { changeLook, NO_CLEAR_DIFFERENCE, PERIOD_1, PERIOD_2 } from './compare.ts';
 import { sessionsLeftOutWords } from './filters.ts';
 import { durationWords, exactCount, NO_INTERVAL, percentWords, plural, sampleWords, shortCount } from './format.ts';
+import { AMOUNT_COLUMNS, amountFigure, coverageWords, DEFAULT_MEASURE, medianAmountTip, medianTokensTip, periodsState, type UsageMeasure, usageView } from './measure.ts';
 import { type CardModel, notMeasuredNote, unitsNotMeasuredNote } from './mappings.ts';
 import { spanWords } from './period.ts';
 
@@ -115,14 +116,48 @@ export function modelShares(read: InsightModels, by: ShareBy): ShareModel {
   };
 }
 
-export type RunMeasure = 'outputTokens' | 'durationMs';
+export type RunMeasure = 'outputTokens' | 'amount' | 'durationMs';
+/** The measure of a run a card of tokens draws. */
+export const usageOfRun = (measure: UsageMeasure): RunMeasure => (measure === 'amount' ? 'amount' : 'outputTokens');
 
-export const MEASURES: Record<RunMeasure, { words: string; missing: string; format: (value: number) => string; exact: (value: number) => string }> = {
+interface RunMeasureWords {
+  words: string;
+  missing: string;
+  format: (value: number) => string;
+  exact: (value: number) => string;
+}
+
+const MEASURES: Record<Exclude<RunMeasure, 'amount'>, RunMeasureWords> = {
   outputTokens: { words: 'output tokens', missing: 'its tokens measured', format: shortCount, exact: (value) => exactCount(Math.round(value)) },
   durationMs: { words: 'run time', missing: 'ended', format: durationWords, exact: durationWords },
 };
 
-export interface BoxModel extends CardModel {
+/** How a card over the runs of `whole` writes a measure, an amount in its currency. */
+export function runMeasure(measure: RunMeasure, whole: UsageAmount): RunMeasureWords {
+  if (measure !== 'amount') return MEASURES[measure];
+  const { format, exact } = usageView('amount', whole);
+  return { words: 'amount', missing: 'a price', format, exact };
+}
+
+/** The spreads of a group's runs. */
+type RunSpreads = { outputTokens: MeasureSummary; durationMs: MeasureSummary; amount: WithTally<MeasureSummary> };
+
+/** A group's row of a box plot: what it rests on, an amount by how many runs are priced, and, for usage, the measure not drawn. */
+export function boxRow(name: string, spreads: RunSpreads, measure: RunMeasure, basis: string): BoxPlotRow {
+  const { median, mean, q1, q3, p10, p90, values } = spreads[measure];
+  const usage = measure === 'outputTokens' ? medianAmountTip(spreads.amount) : measure === 'amount' ? medianTokensTip(spreads.outputTokens.median) : undefined;
+  return { key: name, label: name, median, mean, q1, q3, p10, p90, values, basis: measure === 'amount' ? coverageWords(spreads.amount.tally) : basis, ...(usage === undefined ? {} : { tip: usage }) };
+}
+
+/** The table columns that say, beside a usage measure's figures, the other measure. */
+export const otherUsageColumns = (measure: RunMeasure) => (measure === 'durationMs' ? [] : [measure === 'amount' ? 'Median output tokens' : 'Median amount', AMOUNT_COLUMNS[1]!]);
+export const otherUsageCells = ({ outputTokens, amount }: RunSpreads, measure: RunMeasure) =>
+  measure === 'durationMs' ? [] : [measure === 'amount' ? figureCell(outputTokens, outputTokens.median, MEASURES.outputTokens.exact) : amountFigure(amount.median, amount.tally), coverageWords(amount.tally)];
+
+/** What an amount's finding rests on beside its runs. */
+export const coveredBy = ({ amount }: RunSpreads, measure: RunMeasure) => (measure === 'amount' ? `, ${coverageWords(amount.tally)}` : '');
+
+export interface BoxModel extends CardModel, Pick<RunMeasureWords, 'format' | 'exact'> {
   sections: ModelSection<BoxPlotRow>[];
 }
 
@@ -130,24 +165,25 @@ export const FIGURES = ['median', 'mean', 'q1', 'q3', 'p10', 'p90'] as const;
 export const FIGURE_NAMES = ['Median', 'Average', 'First quartile', 'Third quartile', '10th percentile', '90th percentile'];
 
 /** A table's cell for a figure: words where there is none, for want of values or of enough of them. */
-export const figureCell = (summary: MeasureSummary, value: number | null, format: (value: number) => string) => (value !== null ? format(value) : summary.count === 0 ? NOT_MEASURED : FEW_RUNS);
+export const figureCell = (summary: MeasureSummary, value: number | null, format: (value: number) => string, missing: string = NOT_MEASURED) => (value !== null ? format(value) : summary.count === 0 ? missing : FEW_RUNS);
+export const NOT_PRICED = 'not priced';
+export const sampleColumns = (measure: RunMeasure) => (measure === 'amount' ? ['Runs priced', 'Runs not priced'] : ['Runs measured', 'Runs not measured']);
 
 /** The spread of one measure per run, a row per model that has it, each role and host a chart of its own. */
 export function modelBoxes(read: InsightModels, measure: RunMeasure): BoxModel {
-  const { words, missing, format, exact } = MEASURES[measure];
+  const { words, missing, format, exact } = runMeasure(measure, read.amount);
   const measured = read.models.filter((group) => group.perRun[measure].count > 0);
   const top = measured.filter((group) => group.perRun[measure].count >= read.minSample).sort((a, b) => b.perRun[measure].median! - a.perRun[measure].median!)[0];
   const tokens = measure === 'outputTokens';
   return {
-    sections: sectionsOf(measured, (group) => {
-      const { count, notMeasured: _, ...figures } = group.perRun[measure];
-      return { key: modelName(group.name), label: modelName(group.name), ...figures, basis: plural(count, 'run') };
-    }),
+    format,
+    exact,
+    sections: sectionsOf(measured, (group) => boxRow(modelName(group.name), group.perRun, measure, plural(group.perRun[measure].count, 'run'))),
     empty: measured.length === 0,
     emptyText: nothingMeasured(read, missing),
-    label: top === undefined ? `No model has enough runs to compare its ${words}.` : `${sectionTitle(top)}: ${modelName(top.name)} has the highest median ${words} per run, ${format(top.perRun[measure].median!)}, over ${plural(top.perRun[measure].count, 'run')}.`,
+    label: top === undefined ? `No model has enough runs to compare its ${words}.` : `${sectionTitle(top)}: ${modelName(top.name)} has the highest median ${words} per run, ${format(top.perRun[measure].median!)}, over ${plural(top.perRun[measure].count, 'run')}${coveredBy(top.perRun, measure)}.`,
     table: {
-      columns: ['Role', 'Host', 'Model', 'Runs measured', 'Runs not measured', ...FIGURE_NAMES, ...(tokens ? ['Median total tokens', 'Average total tokens'] : [])],
+      columns: ['Role', 'Host', 'Model', ...sampleColumns(measure), ...FIGURE_NAMES, ...(tokens ? ['Median total tokens', 'Average total tokens'] : []), ...otherUsageColumns(measure)],
       rows: read.models.map((group) => {
         const summary = group.perRun[measure];
         const total = group.perRun.totalTokens;
@@ -157,13 +193,15 @@ export function modelBoxes(read: InsightModels, measure: RunMeasure): BoxModel {
           modelName(group.name),
           summary.count,
           summary.notMeasured,
-          ...FIGURES.map((figure) => figureCell(summary, summary[figure], exact)),
+          ...FIGURES.map((figure) => figureCell(summary, summary[figure], exact, measure === 'amount' ? NOT_PRICED : NOT_MEASURED)),
           ...(tokens ? [figureCell(total, total.median, exact), figureCell(total, total.mean, exact)] : []),
+          ...otherUsageCells(group.perRun, measure),
         ];
       }),
     },
     basis: sampleWords(measured.reduce((sum, group) => sum + group.perRun[measure].count, 0), tokens ? MEASURED_RUNS : { one: 'ended run', many: 'ended runs', few: FEW_RUNS }, read.minSample),
     note: notMeasuredNote(tokens ? read.notMeasured : read.notEnded),
+    ...(measure === 'amount' ? usageView('amount', read.amount).state : {}),
   };
 }
 
@@ -171,6 +209,8 @@ export interface AverageCell {
   text: string;
   /** What few values the figure rests on, such as "few runs". */
   few?: string;
+  /** A usage figure in both measures. */
+  tip?: string;
 }
 
 export interface AverageRow {
@@ -178,7 +218,7 @@ export interface AverageRow {
   name: string;
   runs: number;
   tasks: number;
-  /** Average and median output tokens, then average and median time. */
+  /** Average and median output tokens, or amount, then average and median time. */
   perRun: AverageCell[];
   perTask: AverageCell[];
 }
@@ -194,27 +234,38 @@ const TABLE_MEASURES = [
   { measure: 'durationMs', name: 'time', format: durationWords },
 ] as const;
 
-export function modelAverages(read: InsightModels): AveragesModel {
+const TABLE_FIGURES = ['mean', 'median'] as const;
+const AVERAGE_NAMES = { mean: 'average', median: 'median' };
+
+export function modelAverages(read: InsightModels, usage: UsageMeasure = DEFAULT_MEASURE): AveragesModel {
   const { minSample } = read;
-  const cells = (measures: ModelGroup['perRun'], few: string): AverageCell[] =>
-    (['outputTokens', 'durationMs'] as const).flatMap((measure) => {
-      const summary = measures[measure];
-      const isFew = summary.count > 0 && summary.count < minSample;
-      return [summary.mean, summary.median].map((value) => ({ text: value === null ? NOT_MEASURED : MEASURES[measure].format(value), ...(isFew ? { few } : {}) }));
-    });
+  const inTokens = usage === 'tokens';
+  const cells = (measures: ModelGroup['perRun'], few: string): AverageCell[] => {
+    const { outputTokens, amount, durationMs } = measures;
+    const fewOf = ({ count }: MeasureSummary) => (count > 0 && count < minSample ? { few } : {});
+    const tokensText = (value: number | null) => (value === null ? NOT_MEASURED : MEASURES.outputTokens.exact(value));
+    return [
+      ...TABLE_FIGURES.map((figure) => {
+        const [tokens, money] = [tokensText(outputTokens[figure]), amountFigure(amount[figure], amount.tally)];
+        const tip = `${AVERAGE_NAMES[figure]} ${tokens}${outputTokens[figure] === null ? '' : ' output tokens'}, ${money}, ${coverageWords(amount.tally)}`;
+        return inTokens ? { text: outputTokens[figure] === null ? NOT_MEASURED : MEASURES.outputTokens.format(outputTokens[figure]!), tip, ...fewOf(outputTokens) } : { text: money, tip, ...fewOf(amount) };
+      }),
+      ...TABLE_FIGURES.map((figure) => ({ text: durationMs[figure] === null ? NOT_MEASURED : durationWords(durationMs[figure]!), ...fewOf(durationMs) })),
+    ];
+  };
   const levels = [
     { level: 'Model', groups: read.models as ModelGroup[] },
     { level: 'Family', groups: read.families },
     { level: 'Vendor', groups: read.vendors },
   ];
   const withoutTask = read.models.reduce((sum, group) => sum + group.withoutTask, 0);
-  const partTasks = read.models.reduce((sum, group) => sum + group.perTask.outputTokens.notMeasured, 0);
+  const partTasks = read.models.reduce((sum, group) => sum + group.perTask[inTokens ? 'outputTokens' : 'amount'].notMeasured, 0);
   return {
     sections: sectionsOf(read.models, (group) => ({ key: modelName(group.name), name: modelName(group.name), runs: group.runs, tasks: group.tasks, perRun: cells(group.perRun, FEW_RUNS), perTask: cells(group.perTask, 'few tasks') })),
     empty: read.runs === 0 && read.sessions.length === 0,
-    label: 'Average and median output tokens and time by model, per run and per task',
+    label: `Average and median ${inTokens ? 'output tokens' : 'amount'} and time by model, per run and per task`,
     table: {
-      columns: ['Level', 'Name', 'Role', 'Host', 'Runs', 'Tasks', ...(['run', 'task'] as const).flatMap((per) => TABLE_MEASURES.flatMap(({ name }) => [`Average ${name} per ${per}`, `Median ${name} per ${per}`, `${per === 'run' ? 'Runs' : 'Tasks'} behind ${name} per ${per}`]))],
+      columns: ['Level', 'Name', 'Role', 'Host', 'Runs', 'Tasks', ...(['run', 'task'] as const).flatMap((per) => TABLE_MEASURES.flatMap(({ name }) => [`Average ${name} per ${per}`, `Median ${name} per ${per}`, `${per === 'run' ? 'Runs' : 'Tasks'} behind ${name} per ${per}`]).concat([`Average amount per ${per}`, `Median amount per ${per}`, `${per === 'run' ? 'Runs' : 'Tasks'} behind amount per ${per}`, `Amount per ${per} covers`]))],
       rows: levels.flatMap(({ level, groups }) =>
         groups.map((group) => [
           level,
@@ -223,20 +274,26 @@ export function modelAverages(read: InsightModels): AveragesModel {
           hostName(group.host),
           group.runs,
           group.tasks,
-          ...[group.perRun, group.perTask].flatMap((measures) => TABLE_MEASURES.flatMap(({ measure, format }) => [...[measures[measure].mean, measures[measure].median].map((value) => (value === null ? NOT_MEASURED : format(value))), measures[measure].count])),
+          ...[group.perRun, group.perTask].flatMap((measures) => [
+            ...TABLE_MEASURES.flatMap(({ measure, format }) => [...TABLE_FIGURES.map((figure) => measures[measure][figure]).map((value) => (value === null ? NOT_MEASURED : format(value))), measures[measure].count]),
+            ...TABLE_FIGURES.map((figure) => amountFigure(measures.amount[figure], measures.amount.tally)),
+            measures.amount.count,
+            coverageWords(measures.amount.tally),
+          ]),
         ]),
       ),
     },
     basis: sampleWords(read.runs, RUNS, minSample),
+    ...(inTokens ? {} : { coverage: coverageWords(read.amount) }),
     note: unitsNotMeasuredNote({ runs: read.notMeasured, sessions: read.sessionsNotMeasured }),
     leftOut: sessionsLeftOutWords(read.sessionsLeftOut),
     remarks: [
       'A task’s figure sums the runs of one role by one model on it in the period.',
       ...(withoutTask > 0 ? [`${plural(withoutTask, 'run')} with no task, such as a review of a whole branch, ${withoutTask === 1 ? 'is' : 'are'} in the figures per run alone.`] : []),
-      ...(partTasks > 0 ? [`${plural(partTasks, 'task')} with a run not measured ${partTasks === 1 ? 'is' : 'are'} left out of the tokens per task.`] : []),
+      ...(partTasks > 0 ? [`${plural(partTasks, 'task')} with a run ${inTokens ? 'not measured' : 'that has no price'} ${partTasks === 1 ? 'is' : 'are'} left out of the ${inTokens ? 'tokens' : 'amount'} per task.`] : []),
       ...read.sessions.map(
-        ({ role, host, name, sessions, outputTokens }) =>
-          `Main sessions, apart from every run: ${role} on ${hostName(host)} with ${name}, ${plural(sessions, 'session')}${sessions < minSample ? ', few sessions' : ''}, average ${shortCount(outputTokens.mean!)} and median ${shortCount(outputTokens.median!)} output tokens per session.`,
+        ({ role, host, name, sessions, outputTokens, amount }) =>
+          `Main sessions, apart from every run: ${role} on ${hostName(host)} with ${name}, ${plural(sessions, 'session')}${sessions < minSample ? ', few sessions' : ''}, average ${shortCount(outputTokens.mean!)} and median ${shortCount(outputTokens.median!)} output tokens per session, ${medianAmountTip(amount)}.`,
       ),
     ],
   };
@@ -249,37 +306,66 @@ export interface ModelChangesModel extends CardModel {
   remarks: string[];
 }
 
-function changeItem({ name, before, after, change }: ModelChange, minSample: number): BarListItem {
-  const counts = `${exactCount(before.basis)} and ${plural(after.basis, MEASURED_RUNS.one, MEASURED_RUNS.many)}${Math.min(before.basis, after.basis) < minSample ? `, ${FEW_RUNS}` : ''}`;
-  const item = { key: modelName(name), label: modelName(name), value: change.kind === 'change' ? change.amount : 0 };
-  if (change.kind === 'too_few') return { ...item, verdict: NO_CLEAR_DIFFERENCE, basis: counts };
-  const basis = `median ${shortCount(before.value!)} to ${shortCount(after.value!)} · ${counts}`;
-  if (change.kind === 'no_clear_difference') return { ...item, verdict: NO_CLEAR_DIFFERENCE, basis };
-  const { amount, word } = changeLook(change);
-  return change.kind === 'change' && (word === 'more' || word === 'fewer') ? { ...item, basis } : { ...item, verdict: [amount, word].filter(Boolean).join(', '), basis };
+const PRICED_RUNS: BasisWords = { one: 'priced run', many: 'priced runs', few: FEW_RUNS };
+
+/** A model's change in the measure drawn: its two values as their words, their basis, and what else the bar's tooltip says. */
+function changeOf(held: ModelChange, usage: UsageMeasure) {
+  const { amount } = held;
+  const tokensOf = ({ value }: ModelChange['before'], format: (value: number) => string) => (value === null ? NOT_MEASURED : format(value));
+  const amountsOf = ({ value, tally }: ModelChange['amount']['before']) => amountFigure(value, tally);
+  const covers = `Period 1 ${coverageWords(amount.before.tally)}, Period 2 ${coverageWords(amount.after.tally)}`;
+  return usage === 'tokens'
+    ? { ...held, words: MEASURED_RUNS, shown: [tokensOf(held.before, shortCount), tokensOf(held.after, shortCount)], tip: `median amount ${amountsOf(amount.before)} to ${amountsOf(amount.after)}, ${covers}` }
+    : { ...amount, words: PRICED_RUNS, shown: [amountsOf(amount.before), amountsOf(amount.after)], tip: `${covers}, median ${tokensOf(held.before, exactCount)} to ${tokensOf(held.after, exactCount)} output tokens` };
 }
 
-/** Each model's change in median output tokens per run from Period 1 to Period 2. */
-export function modelChanges(read: InsightModels): ModelChangesModel {
+function changeItem(held: ModelChange, usage: UsageMeasure, minSample: number): BarListItem {
+  const { before, after, change, words, shown, tip } = changeOf(held, usage);
+  const counts = `${exactCount(before.basis)} and ${plural(after.basis, words.one, words.many)}${Math.min(before.basis, after.basis) < minSample ? `, ${FEW_RUNS}` : ''}`;
+  const item = { key: modelName(held.name), label: modelName(held.name), value: change.kind === 'change' ? change.amount : 0, tip };
+  if (change.kind === 'too_few') return { ...item, verdict: NO_CLEAR_DIFFERENCE, basis: counts };
+  const basis = `median ${shown[0]} to ${shown[1]} · ${counts}`;
+  if (change.kind === 'no_clear_difference') return { ...item, verdict: NO_CLEAR_DIFFERENCE, basis };
+  const { amount, word } = changeLook(change);
+  return change.kind === 'change' && (word === 'more' || word === 'fewer') ? { ...item, basis } : { ...item, verdict: [amount, word].filter(Boolean).join(change.kind === 'change' && word === 'less' ? ' ' : ', '), basis };
+}
+
+/** Each model's change in median output tokens, or amount, per run from Period 1 to Period 2. */
+export function modelChanges(read: InsightModels, usage: UsageMeasure = DEFAULT_MEASURE): ModelChangesModel {
+  const inTokens = usage === 'tokens';
   const changes = read.baseline?.changes ?? [];
-  const clear = changes.flatMap((held) => (held.change.kind === 'change' && held.change.word !== 'about the same' ? [{ ...held, amount: held.change.amount }] : []));
-  const top = clear.sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount))[0];
+  const drawn = changes.map((held) => ({ ...held, change: changeOf(held, usage).change }));
+  const clear = drawn.flatMap((held) => (held.change.kind === 'change' && held.change.word !== 'about the same' ? [{ ...held, by: held.change.amount, look: changeLook(held.change) }] : []));
+  const top = clear.sort((a, b) => Math.abs(b.by) - Math.abs(a.by))[0];
+  const noun = inTokens ? 'output tokens' : 'amount';
   return {
-    sections: sectionsOf(changes, (held) => changeItem(held, read.minSample)),
-    reach: Math.max(0, ...changes.map(({ change }) => (change.kind === 'change' ? Math.abs(change.amount) : 0))),
+    sections: sectionsOf(changes, (held) => changeItem(held, usage, read.minSample)),
+    reach: Math.max(0, ...drawn.map(({ change }) => (change.kind === 'change' ? Math.abs(change.amount) : 0))),
     empty: changes.length === 0,
-    label: top === undefined ? 'No model used clearly more or fewer output tokens per run than in Period 1.' : `${sectionTitle(top)}: ${modelName(top.name)} changed most, ${changeWords(top.amount)} output tokens per run than in Period 1.`,
-    ...(read.baseline === null ? {} : { subtitle: `Median output tokens per run in Period 2 against Period 1, ${spanWords(read.baseline.from, read.baseline.to)}` }),
+    label:
+      top === undefined
+        ? `No model ${inTokens ? 'used clearly more or fewer output tokens' : 'cost clearly more or less'} per run than in Period 1.`
+        : `${sectionTitle(top)}: ${modelName(top.name)} changed most, ${inTokens ? `${changeWords(top.by)} output tokens` : `${top.look.amount} ${top.look.word}`} per run than in Period 1.`,
+    ...(read.baseline === null ? {} : { subtitle: `Median ${noun} per run in Period 2 against Period 1, ${spanWords(read.baseline.from, read.baseline.to)}` }),
     table: {
-      columns: ['Role', 'Host', 'Model', ...[PERIOD_1, PERIOD_2].flatMap((period) => [`${period} median`, `${period} 95% interval`, `${period} measured runs`]), 'Change'],
+      columns: [
+        'Role', 'Host', 'Model',
+        ...[PERIOD_1, PERIOD_2].flatMap((period) => [`${period} median`, `${period} 95% interval`, `${period} measured runs`]), 'Change',
+        ...[PERIOD_1, PERIOD_2].flatMap((period) => [`${period} median amount`, `${period} amount 95% interval`, `${period} amount covers`]), 'Change in amount',
+      ],
       rows: changes.map((held) => {
-        const { amount, word } = changeLook(held.change);
         const cell = (value: number | null) => (value === null ? NOT_MEASURED : exactCount(value));
         const cells = ({ value, interval, basis }: ModelChange['before']) => [cell(value), interval === null ? NO_INTERVAL : `${exactCount(interval.low)} to ${exactCount(interval.high)}`, basis];
-        return [held.role, hostName(held.host), modelName(held.name), ...cells(held.before), ...cells(held.after), held.change.kind === 'too_few' ? NO_CLEAR_DIFFERENCE : [amount, word].filter(Boolean).join(' ')];
+        const amountCells = ({ value, interval, tally }: ModelChange['amount']['before']) => [amountFigure(value, tally), interval === null ? NO_INTERVAL : `${amountFigure(interval.low, tally)} to ${amountFigure(interval.high, tally)}`, coverageWords(tally)];
+        const changeCell = (change: ModelChange['change']) => {
+          const { amount, word } = changeLook(change);
+          return change.kind === 'too_few' ? NO_CLEAR_DIFFERENCE : [amount, word].filter(Boolean).join(' ');
+        };
+        return [held.role, hostName(held.host), modelName(held.name), ...cells(held.before), ...cells(held.after), changeCell(held.change), ...amountCells(held.amount.before), ...amountCells(held.amount.after), changeCell(held.amount.change)];
       }),
     },
-    remarks: [`A model with fewer than ${read.minSample} measured runs in either period, or whose 95% intervals of the median overlap, shows ${NO_CLEAR_DIFFERENCE}. An interval needs runs of two issues or more. More or fewer tokens is neither better nor worse.`],
+    remarks: [`A model with fewer than ${read.minSample} ${inTokens ? 'measured' : 'priced'} runs in either period, or whose 95% intervals of the median overlap, shows ${NO_CLEAR_DIFFERENCE}. An interval needs runs of two issues or more. ${inTokens ? 'More or fewer tokens' : 'A larger or smaller amount'} is neither better nor worse.`],
     note: notMeasuredNote(read.notMeasured, 'run of Period 2', 'runs of Period 2'),
+    ...(inTokens || read.baseline === null ? {} : periodsState(read.baseline.amount, read.amount)),
   };
 }

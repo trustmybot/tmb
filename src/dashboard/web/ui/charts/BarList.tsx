@@ -26,6 +26,8 @@ export interface BarListItem {
   interval?: { low: number; high: number } | null;
   /** What the value rests on, written under its bar, such as "on 12 runs". */
   basis?: string;
+  /** What else the bar's tooltip and label say, after `basis`. */
+  tip?: string;
   /** In the diverging form, words in place of the change, such as "no clear difference". */
   verdict?: string;
 }
@@ -69,12 +71,14 @@ const DEFAULT_SERIES: LoneSeries = { key: 'value', label: 'Value' };
 export const rowText = (item: BarListItem, format: (value: number) => string, valueLabel?: string) =>
   [valueLabel ? `${valueLabel} ${format(item.value)}` : format(item.value), item.marker ? `${item.marker.label} ${format(item.marker.value)}` : null].filter(Boolean).join(' · ');
 
+const tipEnd = ({ basis, tip }: BarListItem) => [basis, tip].map((words) => (words ? `, ${words}` : '')).join('');
+
 function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defaultFormat, tipFormat = format, mono = false, max: end, width }: BarListProps & { width: number }) {
   const prefix = svgId(useId());
   const grow = useGrowOnce();
   const { tip, show, hide } = useTip();
   const look = loneLook(series);
-  const max = end ?? Math.max(1, ...items.map((i) => Math.max(i.value, i.marker?.value ?? 0, i.interval?.high ?? 0)));
+  const max = end ?? (Math.max(0, ...items.map((i) => Math.max(i.value, i.marker?.value ?? 0, i.interval?.high ?? 0))) || 1);
   const x = scaleLinear<number>({ domain: [0, max], range: [0, width - 1] });
   const whiskerLine = items.some((i) => i.interval) ? WHISKER_LINE : 0;
   const row = (items.some((i) => i.basis) ? ROW + BASIS_LINE : ROW) + whiskerLine;
@@ -87,7 +91,7 @@ function Plot({ label, items, series = DEFAULT_SERIES, valueLabel, format = defa
         {items.map((item, i) => {
           const top = i * row;
           const text = rowText(item, format, valueLabel);
-          const tipText = `${item.label}: ${rowText(item, tipFormat, valueLabel)}${item.basis ? `, ${item.basis}` : ''}`;
+          const tipText = `${item.label}: ${rowText(item, tipFormat, valueLabel)}${tipEnd(item)}`;
           const shown = fitText(item.label, width - textWidth(text) - LABEL_GAP);
           const whiskerY = top + BAR_TOP + BAR_HEIGHT + WHISKER_LINE / 2;
           const name = (
@@ -179,7 +183,7 @@ function DivergingPlot({ label, items, series = DEFAULT_SERIES, mono = false, re
         {items.map((item, i) => {
           const top = i * row;
           const words = item.verdict ?? changeWords(item.value);
-          const tipText = `${item.label}: ${words}${item.basis ? `, ${item.basis}` : ''}`;
+          const tipText = `${item.label}: ${words}${tipEnd(item)}`;
           const shown = fitText(item.label, width - textWidth(words) - LABEL_GAP);
           const up = item.value > 0;
           const left = up ? zero : x(item.value);

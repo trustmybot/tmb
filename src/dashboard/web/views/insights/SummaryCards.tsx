@@ -24,7 +24,7 @@ export const SummaryTiles = ({ tiles }: Pick<SummaryModel, 'tiles'>) => (
 export function HeadlinesCard({ scope }: { scope: InsightScope }) {
   const q = useInsight<InsightSummary>('summary', scope);
   return (
-    <InsightCard title="Headline measures" subtitle="What the period came to" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.summary} model={summaryTiles}>
+    <InsightCard title="Headline measures" subtitle="What the period came to" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.summary} model={(read) => summaryTiles(read, scope.measure)}>
       {(m) => <SummaryTiles tiles={m.tiles} />}
     </InsightCard>
   );

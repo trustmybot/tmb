@@ -5,11 +5,13 @@ import { SlowestChecksCard } from './ChecksCard.tsx';
 import { baselineOf, type InsightMode, modeChanges, modeOf } from './compare.ts';
 import { CompareResults } from './ComparePeriods.tsx';
 import { BacklogCard, BurnUpCard, ClosesPerDayCard, IssueTokensCard, LeadTimeCard, RunHoursCard, StatusTodayCard, WaitingCard } from './FlowCards.tsx';
-import { HostBoxCard, HostPassRateCard, HostShareCard } from './HostCards.tsx';
+import { HostBoxCard, HostPassRateCard, HostShareCard, HostUsageCard } from './HostCards.tsx';
 import { InsightFilters } from './InsightFilters.tsx';
 import { InsightSectionNav } from './InsightSectionNav.tsx';
 import { RunOutcomesCard, StopCausesCard } from './OutcomeCards.tsx';
-import { ModelAveragesCard, ModelBoxCard, ModelChangesCard, ModelShareCard } from './ModelCards.tsx';
+import { byMeasure } from './measure.ts';
+import { MeasureMenu } from './MeasureMenu.tsx';
+import { ModelAveragesCard, ModelBoxCard, ModelChangesCard, ModelShareCard, ModelUsageCard } from './ModelCards.tsx';
 import { type InsightPeriod, periodWords } from './period.ts';
 import { PeriodMenu } from './PeriodMenu.tsx';
 import { PromptCard, PromptsIntro } from './PromptCards.tsx';
@@ -18,10 +20,10 @@ import { RemoteFailuresCard } from './RemoteFailuresCard.tsx';
 import { ReopenCausesCard, RerunTasksCard, ReviewFailuresCard, ReworkRatesCard, TaskRunsCard } from './ReworkCards.tsx';
 import { type InsightScope, SECTION_PARAM, useInsightScope } from './reads.ts';
 import { CardAnchor, CardGrid, scrollToCard, Section } from './Section.tsx';
-import { COMPARE_CARDS, type InsightCardKey, type InsightSection, linkedCard, openSection, sectionOfCard } from './sections.ts';
+import { COMPARE_CARDS, type InsightCardKey, type InsightSection, linkedCard, openSection, sectionOfCard, TOKEN_KIND_CARDS } from './sections.ts';
 import { HeadlinesCard } from './SummaryCards.tsx';
 import { ThroughputCard } from './ThroughputCard.tsx';
-import { RoleMeasureCard, RunDurationCards } from './TimeCards.tsx';
+import { RoleMeasureCard, RoleUsageCard, RunDurationCards } from './TimeCards.tsx';
 import { TokensCard } from './TokensCard.tsx';
 import { ToolsCard } from './ToolsCard.tsx';
 import { AreaByTypeCard, LabelTokensCard, RoleTokensCard, TopIssuesCard, TypeTokensCard } from './WorkMixCards.tsx';
@@ -38,7 +40,7 @@ const CARDS: Readonly<Record<Exclude<InsightCardKey, 'headline-measures' | 'comp
   'issue-tokens': IssueTokensCard,
   'model-share': ModelShareCard,
   'model-changes': ModelChangesCard,
-  'model-tokens': ({ scope }) => <ModelBoxCard scope={scope} measure="outputTokens" />,
+  'model-tokens': ModelUsageCard,
   'model-durations': ({ scope }) => <ModelBoxCard scope={scope} measure="durationMs" />,
   'model-averages': ModelAveragesCard,
   'output-tokens': ({ scope }) => <TokensCard scope={scope} measure="output" />,
@@ -47,15 +49,15 @@ const CARDS: Readonly<Record<Exclude<InsightCardKey, 'headline-measures' | 'comp
   'cache-write-tokens': ({ scope }) => <TokensCard scope={scope} measure="cacheWrite" />,
   'run-duration': RunDurationCards,
   'tool-calls-per-run': ({ scope }) => <RoleMeasureCard scope={scope} measure="toolCalls" />,
-  'output-tokens-per-run': ({ scope }) => <RoleMeasureCard scope={scope} measure="outputTokens" />,
+  'output-tokens-per-run': RoleUsageCard,
   'cache-hit-share': ({ scope }) => <RoleMeasureCard scope={scope} measure="cacheHitShare" />,
   'calls-per-tool': ToolsCard,
   'host-share': HostShareCard,
-  'host-tokens': ({ scope }) => <HostBoxCard scope={scope} measure="outputTokens" />,
+  'host-tokens': HostUsageCard,
   'host-durations': ({ scope }) => <HostBoxCard scope={scope} measure="durationMs" />,
   'host-pass-rate': HostPassRateCard,
   'prompt-pass-rate': ({ scope }) => <PromptCard scope={scope} measure="firstPassRate" />,
-  'prompt-tokens': ({ scope }) => <PromptCard scope={scope} measure="outputTokens" />,
+  'prompt-tokens': ({ scope }) => <PromptCard scope={scope} measure={byMeasure(scope.measure, { tokens: 'outputTokens', amount: 'amount' })} />,
   'prompt-durations': ({ scope }) => <PromptCard scope={scope} measure="durationMs" />,
   'prompt-reviews': ({ scope }) => <PromptCard scope={scope} measure="reviews" />,
   'first-checks': FirstChecksCard,
@@ -110,10 +112,11 @@ export function InsightsView({ section }: { section?: string }) {
       <div className="space-y-3">
         <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
           <PeriodMenu scope={scope} mode={mode} period1={period1} />
+          <MeasureMenu measure={scope.measure} />
           <InsightFilters scope={scope} />
         </div>
         <p className="text-sm text-fg-muted" data-period-line="">
-          {mode === 'compare' ? `Summary compares the two periods, and Models each model's tokens per run in them; every other chart shows Period 2: ${period.replace(/^\w/, (c) => c.toLowerCase())}` : period}, days in your time zone and weeks from Monday.
+          {mode === 'compare' ? `Summary compares the two periods, and Models each model's ${byMeasure(scope.measure, { tokens: 'tokens', amount: 'amount' })} per run in them; every other chart shows Period 2: ${period.replace(/^\w/, (c) => c.toLowerCase())}` : period}, days in your time zone and weeks from Monday.
         </p>
       </div>
       <InsightSectionNav current={open.key} />
@@ -142,7 +145,7 @@ function SectionBody({ section, scope, mode, period1 }: { section: InsightSectio
       </div>
     );
   }
-  const cards = section.cards.filter((card) => mode === 'compare' || !COMPARE_CARDS.has(card));
+  const cards = section.cards.filter((card) => (mode === 'compare' || !COMPARE_CARDS.has(card)) && (scope.measure === 'tokens' || !TOKEN_KIND_CARDS.has(card)));
   return (
     <>
       {section.key === 'prompts' && <PromptsIntro scope={scope} />}

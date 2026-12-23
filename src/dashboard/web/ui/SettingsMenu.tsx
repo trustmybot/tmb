@@ -2,7 +2,8 @@
 // filter, one tile per setting. Pointing at, focusing or tapping a tile opens a panel beside that one
 // tile, its choices listed top to bottom; the others stay tiles. The control shows its icon alone, or
 // beside it a summary of what is chosen.
-import { CheckIcon, type Icon, XIcon } from '@primer/octicons-react';
+import { CheckIcon, type Icon as Octicon, XIcon } from '@primer/octicons-react';
+import type { LucideIcon } from 'lucide-react';
 import { motion } from 'motion/react';
 import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
@@ -35,6 +36,8 @@ function subscribeMenuOpen(listener: () => void) {
 export function useThemeMenuOpen(): boolean {
   return useSyncExternalStore(subscribeMenuOpen, () => openMenus > 0, () => false);
 }
+
+type Icon = Octicon | LucideIcon;
 
 export type SettingChoice<T extends string> = { value: T; label: string; icon?: Icon; fontFamily?: string };
 

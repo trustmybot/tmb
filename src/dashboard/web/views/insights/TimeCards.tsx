@@ -5,15 +5,18 @@ import { durationWords, exactCount, percentWords, plural, shortCount } from './f
 import { InsightCard } from './InsightCard.tsx';
 import { type DurationModel, durationHistogram, noRoleDurations, type RoleMeasure, roleMeasureBars } from './mappings.ts';
 import { dayWords, localToday } from './period.ts';
+import { byMeasure, usageView } from './measure.ts';
 import { type InsightScope, useInsight } from './reads.ts';
 
 const runNoun = (count: number) => (count === 1 ? 'run' : 'runs');
 
-const MEASURES: Record<RoleMeasure, { title: string; subtitle: string; format: (value: number) => string; tipFormat?: (value: number) => string }> = {
+const MEASURES: Record<Exclude<RoleMeasure, 'amount'>, { title: string; subtitle: string; format: (value: number) => string; tipFormat?: (value: number) => string }> = {
   toolCalls: { title: 'Tool calls per run', subtitle: 'Tool calls per run by role: the median, with the p95 marked where enough give one', format: exactCount },
   outputTokens: { title: 'Output tokens per run or session', subtitle: 'Output tokens per run, or per main session, by role: the median, with the p95 marked where enough give one', format: shortCount, tipFormat: exactCount },
   cacheHitShare: { title: 'Cache-hit share per run or session', subtitle: 'Share of prompt tokens read from cache per run, or per main session, by role: the median, with the p95 marked where enough give one', format: percentWords },
 };
+
+const AMOUNT_PER_RUN = { title: 'Amount per run or session', subtitle: 'Amount per priced run, or per priced main session, by role: the median, with the p95 marked where enough give one' };
 
 /** The runs above the far fence, longest first, each linking to its task, or to itself on Runs & Gates when it has none. */
 export function OutlierRuns({ role, apart }: { role: string; apart: NonNullable<DurationModel['apart']> }) {
@@ -63,10 +66,27 @@ export function RunDurationCards({ scope }: { scope: InsightScope }) {
 /** One measure of a run, a bar per role. */
 export function RoleMeasureCard({ scope, measure }: { scope: InsightScope; measure: RoleMeasure }) {
   const q = useInsight<InsightTime>('time', scope);
-  const { title, subtitle, format, tipFormat } = MEASURES[measure];
+  const inAmount = measure === 'amount';
+  const { title, subtitle } = inAmount ? AMOUNT_PER_RUN : MEASURES[measure];
+  const writes = (data: InsightTime) => {
+    const { format, exact } = usageView('amount', data.amount);
+    return inAmount ? { format, tipFormat: exact } : MEASURES[measure];
+  };
   return (
-    <InsightCard title={title} subtitle={subtitle} q={q} scope={scope} model={(data) => roleMeasureBars(data, measure, format)}>
-      {(m) => <BarList label={m.label} items={m.items} series={{ key: measure, label: title }} valueLabel="median" format={format} tipFormat={tipFormat} />}
+    <InsightCard
+      title={title}
+      subtitle={subtitle}
+      q={q}
+      scope={scope}
+      model={(data) => {
+        const { format, tipFormat } = writes(data);
+        return { ...roleMeasureBars(data, measure, format), format, tipFormat };
+      }}
+    >
+      {(m) => <BarList label={m.label} items={m.items} series={{ key: measure, label: title }} valueLabel="median" format={m.format} tipFormat={m.tipFormat} />}
     </InsightCard>
   );
 }
+
+/** What a run or main session used, by role, in the measure drawn. */
+export const RoleUsageCard = ({ scope }: { scope: InsightScope }) => <RoleMeasureCard scope={scope} measure={byMeasure(scope.measure, { tokens: 'outputTokens', amount: 'amount' } as const)} />;

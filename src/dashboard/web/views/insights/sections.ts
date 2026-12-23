@@ -23,6 +23,9 @@ export const INSIGHT_SECTIONS = [
 /** The cards only Compare Periods shows. */
 export const COMPARE_CARDS: ReadonlySet<string> = new Set(['compare-periods', 'model-changes']);
 
+/** The cards of one kind of token, which an amount has no part for: in amounts the output tokens card stands for them all. */
+export const TOKEN_KIND_CARDS: ReadonlySet<string> = new Set(['input-tokens', 'cache-read-tokens', 'cache-write-tokens']);
+
 export type InsightSection = (typeof INSIGHT_SECTIONS)[number];
 export type InsightSectionKey = InsightSection['key'];
 export type InsightCardKey = InsightSection['cards'][number];

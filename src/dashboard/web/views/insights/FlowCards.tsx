@@ -3,8 +3,9 @@ import { ENTITY_LINK, goQuery } from '../../shared/index.ts';
 import { BarList, CalendarStrip, ChoiceMenu, ColumnChart, Heatmap, Histogram, LineChart, StackedBar } from '../../ui/index.ts';
 import { IGNORED_FILTERS } from './filters.ts';
 import { burnUp, closesPerDay, milestoneChoices, runHours, statusToday } from './flow.ts';
-import { durationWords, exactCount, shortCount } from './format.ts';
+import { durationWords, exactCount } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
+import { byMeasure } from './measure.ts';
 import { backlogTrend, issueTokens, type LeadTimeModel, leadTimes, waitingOnHuman, type WaitingModel } from './mappings.ts';
 import { dayWords, localToday } from './period.ts';
 import { type InsightScope, MILESTONE_PARAM, useInsight } from './reads.ts';
@@ -105,8 +106,8 @@ export function BacklogCard({ scope }: { scope: InsightScope }) {
 export function IssueTokensCard({ scope }: { scope: InsightScope }) {
   const q = useFlow(scope);
   return (
-    <InsightCard title="Output tokens per closed issue" subtitle="Output tokens of the agent runs of each closed issue's tasks, the median marked" q={q} scope={scope} model={issueTokens}>
-      {(m) => <Histogram label={m.label} buckets={m.buckets} markers={m.markers} series={{ key: 'issues', label: 'issues' }} noun={issueNoun} format={shortCount} />}
+    <InsightCard title={byMeasure(scope.measure, { tokens: 'Output tokens per closed issue', amount: 'Amount per closed issue' })} subtitle={byMeasure(scope.measure, { tokens: "Output tokens of the agent runs of each closed issue's tasks, the median marked", amount: "Amount of the priced agent runs of each closed issue's tasks, the median marked" })} q={q} scope={scope} model={(read) => issueTokens(read, scope.measure)}>
+      {(m) => <Histogram label={m.label} buckets={m.buckets} markers={m.markers} series={{ key: 'issues', label: 'issues' }} noun={issueNoun} format={m.view.format} />}
     </InsightCard>
   );
 }

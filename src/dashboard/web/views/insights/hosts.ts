@@ -2,8 +2,9 @@
 // the first-time pass rate by host. The read computes every share, median, quartile and interval; these only pick and name.
 import type { BasisWords, InsightHosts } from '../../api/index.ts';
 import { measuredWords, percentWords, plural, sampleWords } from './format.ts';
+import { usageView } from './measure.ts';
 import { type CardModel, intervalCell, joined, NOT_MEASURED, notMeasuredNote, tileInterval, type TileRate, TOO_FEW } from './mappings.ts';
-import { type BoxModel, FIGURE_NAMES, figureCell, FIGURES, MEASURED_RUNS, MEASURES, nothingMeasured, roleShare, type RoleShareModel, type RunMeasure, RUNS } from './models.ts';
+import { type BoxModel, FIGURE_NAMES, figureCell, FIGURES, boxRow, coveredBy, MEASURED_RUNS, NOT_PRICED, nothingMeasured, otherUsageCells, otherUsageColumns, roleShare, type RoleShareModel, type RunMeasure, runMeasure, RUNS, sampleColumns } from './models.ts';
 
 const NO_HOST = 'No host';
 const nameOf = (host: string | null) => host ?? NO_HOST;
@@ -27,32 +28,32 @@ export function hostShares(read: InsightHosts): HostShareModel {
 
 /** The spread of one measure per run, a row per host that has it, each role a chart of its own. */
 export function hostBoxes(read: InsightHosts, measure: RunMeasure): BoxModel {
-  const { words, missing, format, exact } = MEASURES[measure];
+  const { words, missing, format, exact } = runMeasure(measure, read.amount);
   const tokens = measure === 'outputTokens';
-  const basis = tokens ? MEASURED_RUNS : ENDED_RUNS;
+  const basis = measure === 'durationMs' ? ENDED_RUNS : MEASURED_RUNS;
   const roles = read.roles.map(({ role, hosts }) => ({ role, hosts: hosts.filter((group) => group[measure].count > 0) })).filter(({ hosts }) => hosts.length > 0);
   const finding = ({ role, hosts }: (typeof roles)[number]) => {
     const top = hosts.filter((group) => group[measure].count >= read.minSample).sort((a, b) => b[measure].median! - a[measure].median!)[0];
-    return top === undefined ? `${role}: no host has enough runs to compare its ${words}.` : `${role}: ${nameOf(top.host)} has the highest median ${words} per run, ${format(top[measure].median!)}, over ${plural(top[measure].count, basis.one, basis.many)}.`;
+    return top === undefined ? `${role}: no host has enough runs to compare its ${words}.` : `${role}: ${nameOf(top.host)} has the highest median ${words} per run, ${format(top[measure].median!)}, over ${plural(top[measure].count, measure === 'amount' ? 'run' : basis.one, measure === 'amount' ? 'runs' : basis.many)}${coveredBy(top, measure)}.`;
   };
   return {
+    format,
+    exact,
     sections: roles.map(({ role, hosts }) => ({
       key: role,
       title: `${role} runs`,
-      rows: hosts.map((group) => {
-        const { count, notMeasured: _, ...figures } = group[measure];
-        return { key: nameOf(group.host), label: nameOf(group.host), ...figures, basis: plural(count, basis.one, basis.many) };
-      }),
+      rows: hosts.map((group) => boxRow(nameOf(group.host), group, measure, plural(group[measure].count, basis.one, basis.many))),
     })),
     empty: roles.length === 0,
     emptyText: nothingMeasured(read, missing),
     label: roles.map(finding).join(' '),
     table: {
-      columns: ['Role', 'Host', 'Runs measured', 'Runs not measured', ...FIGURE_NAMES],
-      rows: read.roles.flatMap(({ role, hosts }) => hosts.map((group) => [role, nameOf(group.host), group[measure].count, group[measure].notMeasured, ...FIGURES.map((figure) => figureCell(group[measure], group[measure][figure], exact))])),
+      columns: ['Role', 'Host', ...sampleColumns(measure), ...FIGURE_NAMES, ...otherUsageColumns(measure)],
+      rows: read.roles.flatMap(({ role, hosts }) => hosts.map((group) => [role, nameOf(group.host), group[measure].count, group[measure].notMeasured, ...FIGURES.map((figure) => figureCell(group[measure], group[measure][figure], exact, measure === 'amount' ? NOT_PRICED : NOT_MEASURED)), ...otherUsageCells(group, measure)])),
     },
     basis: measuredWords(read.runs - (tokens ? read.notMeasured : read.notEnded), basis, read.minSample),
     note: notMeasuredNote(tokens ? read.notMeasured : read.notEnded),
+    ...(measure === 'amount' ? usageView('amount', read.amount).state : {}),
   };
 }
 

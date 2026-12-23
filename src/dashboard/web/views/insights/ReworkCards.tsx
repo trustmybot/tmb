@@ -1,8 +1,9 @@
 import type { InsightQuality } from '../../api/index.ts';
 import { BarList, ScatterPlot } from '../../ui/index.ts';
 import { IGNORED_FILTERS } from './filters.ts';
-import { exactCount, percentWords, plural, shortCount } from './format.ts';
+import { exactCount, percentWords, plural } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
+import { byMeasure, LEAST_AMOUNT } from './measure.ts';
 import { type InsightScope, useInsight } from './reads.ts';
 import { reopenCauses, rerunTasks, reviewFailures, reworkRates, TASK_OUTCOMES, taskRuns } from './rework.ts';
 import { More, Remarks } from './Section.tsx';
@@ -36,8 +37,8 @@ export function ReopenCausesCard({ scope }: { scope: InsightScope }) {
 
 export function TaskRunsCard({ scope }: { scope: InsightScope }) {
   return (
-    <InsightCard title="Runs and tokens per task" subtitle="Each point a task, on log axes; press one to open it" q={useQuality(scope)} scope={scope} model={taskRuns}>
-      {(m) => <ScatterPlot label={m.label} points={m.points} groups={TASK_OUTCOMES} xLabel="agent runs per task" yLabel="output tokens per task" xFormat={exactCount} yFormat={shortCount} />}
+    <InsightCard title={byMeasure(scope.measure, { tokens: 'Runs and tokens per task', amount: 'Runs and amount per task' })} subtitle="Each point a task, on log axes; press one to open it" q={useQuality(scope)} scope={scope} model={(read) => taskRuns(read, scope.measure)}>
+      {(m) => <ScatterPlot label={m.label} points={m.points} groups={TASK_OUTCOMES} xLabel="agent runs per task" yLabel={`${m.view.noun} per task`} xFormat={exactCount} yFormat={m.view.format} yLeast={byMeasure(scope.measure, { tokens: undefined, amount: LEAST_AMOUNT })} />}
     </InsightCard>
   );
 }
