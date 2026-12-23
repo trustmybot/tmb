@@ -102,6 +102,18 @@ export async function stopServer(): Promise<void> {
   rmSync(scratch, { recursive: true, force: true });
 }
 
+/** How often a test asks again whether a graph is built. */
+const GRAPH_POLL_MS = 100;
+
+/** Reads a graph route, `get`, until it answers other than that the repo's graph is being built, as the page does when the build ends. */
+export async function onceBuilt(get: () => Promise<Response>): Promise<Response> {
+  for (;;) {
+    const res = await get();
+    if (res.status !== 409 || ((await res.clone().json()) as ApiFailure).error !== "building") return res;
+    await Bun.sleep(GRAPH_POLL_MS);
+  }
+}
+
 /** A read of the code graph as its route answers it: the read, with the commit and base branch it was read at. */
 export type GraphRead<T> = T & { commit: string | null; baseBranch: string };
 

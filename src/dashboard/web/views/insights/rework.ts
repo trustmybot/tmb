@@ -4,12 +4,12 @@
 import type { InsightQuality, ReworkRates, TaskOutcome } from '../../api/index.ts';
 import { hrefFor } from '../../shared/index.ts';
 import type { BarListItem, ScatterGroup, ScatterPoint } from '../../ui/index.ts';
-import { exactCount, intervalWords, measuredWords, percentWords, plural, sampleWords, withoutFullStop } from './format.ts';
+import { exactCount, intervalWords, measuredWords, percentWords, plural, sampleWords, TOO_FEW, withoutFullStop } from './format.ts';
 import { AMOUNT_COLUMNS, amountCells, DEFAULT_MEASURE, type UsageMeasure, usageView, type Viewed } from './measure.ts';
-import { joined, type BarListModel, type CardModel, intervalCell, type ListedModel, moreWords, notMeasuredNote, TOO_FEW } from './mappings.ts';
+import { joined, type BarListModel, type CardModel, intervalCell, type ListedModel, moreWords, notMeasuredNote } from './mappings.ts';
 
-const TASKS = { one: 'task', many: 'tasks', few: 'few tasks' };
-const BRANCHES = { one: 'feature branch', many: 'feature branches', few: 'few branches' };
+const TASKS = { one: 'task', many: 'tasks', few: TOO_FEW };
+const BRANCHES = { one: 'feature branch', many: 'feature branches', few: TOO_FEW };
 
 type RateKey = keyof ReworkRates;
 const RATE_NAMES: Record<RateKey, string> = { passedFirst: 'passed first time', reopened: 'reopened' };
@@ -107,7 +107,7 @@ const whollyPriced = ({ amount }: InsightQuality['taskRuns']['tasks'][number]) =
 
 export function taskRuns(read: InsightQuality, measure: UsageMeasure = DEFAULT_MEASURE): TaskRunsModel & Viewed {
   const { tasks: all, notMeasured, amount } = read.taskRuns;
-  const view = usageView(measure, amount);
+  const view = usageView(measure, amount, read.minSample);
   const inTokens = measure === 'tokens';
   const tasks = inTokens ? all : all.filter(whollyPriced);
   const partly = all.length - tasks.length;

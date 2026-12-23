@@ -5,7 +5,7 @@ import { hrefFor } from '../../shared/index.ts';
 import { foldSeries, foldValues, type HeatmapAxisItem, type HeatmapCell, type TreemapTile } from '../../ui/index.ts';
 import { sessionsLeftOutWords } from './filters.ts';
 import { AMOUNT_COLUMNS, amountCells, coverageWords as pricedWords, DEFAULT_MEASURE, grouped, mostFirst, stackedTip, type UsageMeasure, type UsageView, usageView, type Viewed } from './measure.ts';
-import { bucketCell, countWithExact, durationWords, exactCount, GRANULARITY_NAME, measuredUnitWords, percentWords, plural, sampleWords } from './format.ts';
+import { bucketCell, countWithExact, durationWords, exactCount, GRANULARITY_NAME, measuredUnitWords, percentWords, plural, sampleWords, TOO_FEW } from './format.ts';
 import { type BarListModel, bucketColumn, type CardModel, type ColumnModel, columnRests, notMeasuredNote, perWords, unitsNotMeasuredNote } from './mappings.ts';
 import { type InsightPeriod, periodPhrase } from './period.ts';
 
@@ -13,8 +13,7 @@ const NOT_MEASURED = 'not measured';
 const UNMEASURED_SHORT = 'n/m';
 const NOT_PRICED = 'not priced';
 const UNPRICED_SHORT = 'n/p';
-const FEW_RUNS = 'few runs';
-const RUNS: BasisWords = { one: 'run', many: 'runs', few: FEW_RUNS };
+const RUNS: BasisWords = { one: 'run', many: 'runs', few: TOO_FEW };
 const BRANCH_REVIEW = 'branch review';
 const NO_ISSUE = 'no issue';
 const NO_TYPE = 'no type';
@@ -31,8 +30,8 @@ const markName = (label: string | null, group: string) => (label === null ? `no 
 const keyOf = (name: string | null) => name ?? UNNAMED;
 const isAre = (count: number) => (count === 1 ? 'is' : 'are');
 
-/** What a group's figures rest on: "12 runs on 4 issues", with the few words under the sample size. */
-const restsOn = (tally: WorkTally, minSample: number) => `${plural(tally.runs, 'run')} on ${plural(tally.issues, 'issue')}${tally.runs < minSample ? `, ${FEW_RUNS}` : ''}`;
+/** What a group's figures rest on: "12 runs on 4 issues", with TOO_FEW under the sample size. */
+const restsOn = (tally: WorkTally, minSample: number) => `${plural(tally.runs, 'run')} on ${plural(tally.issues, 'issue')}${tally.runs < minSample ? `, ${TOO_FEW}` : ''}`;
 const unmeasuredWords = (tally: WorkTally) => (tally.notMeasured > 0 ? `, ${plural(tally.notMeasured, 'run')} ${NOT_MEASURED}` : '');
 const timeWords = (tally: WorkTally) => (tally.durationMs === null ? '' : `, ${durationWords(tally.durationMs)} of run time`);
 const shareWords = (view: UsageView, tally: WorkTally) => {
@@ -126,7 +125,7 @@ const mostWords = ({ measure }: UsageView) => (measure === 'tokens' ? 'used the 
 
 export function labelTokens(read: InsightWorkMix, measure: UsageMeasure = DEFAULT_MEASURE): LabelTokensModel {
   const { labelGroup: group, minSample } = read;
-  const view = usageView(measure, read.amount);
+  const view = usageView(measure, read.amount, read.minSample);
   const labels = mostFirst(view, read.labels);
   const top = leader(view, labels, minSample);
   const rows = [...labels.map((label) => ({ key: `label:${keyOf(label.name)}`, name: labelName(label.name, group), mark: markName(label.name, group), apart: label.name === null, tally: label as WorkTally })), ...apartGroups(read).map((apart) => ({ ...apart, mark: apart.name, apart: true }))];
@@ -161,13 +160,13 @@ const PER_ISSUE = ['median', 'q1', 'q3', 'mean'] as const satisfies readonly (ke
 
 export function typeTokens(read: InsightWorkMix, measure: UsageMeasure = DEFAULT_MEASURE): TypeTokensModel {
   const { minSample } = read;
-  const view = usageView(measure, read.amount);
+  const view = usageView(measure, read.amount, read.minSample);
   const inTokens = measure === 'tokens';
   const types = mostFirst(view, read.types);
   const measured = types.filter((type) => view.valueOf(type) !== null);
   const top = leader(view, types, minSample);
   const perIssueOf = (type: InsightWorkMix['types'][number]) => (inTokens ? type.perIssue : type.perIssueAmount);
-  const figure = (value: number | null) => (value === null ? FEW_RUNS : inTokens ? Math.round(value) : view.exact(value));
+  const figure = (value: number | null) => (value === null ? TOO_FEW : inTokens ? Math.round(value) : view.exact(value));
   const restsWords = (type: InsightWorkMix['types'][number]) => {
     const { median } = perIssueOf(type);
     if (median === null) return restsOn(type, minSample);
@@ -211,7 +210,7 @@ const AREA = 'area';
 
 export function areaByType(read: InsightWorkMix, measure: UsageMeasure = DEFAULT_MEASURE): AreaTypeModel {
   const { minSample } = read;
-  const view = usageView(measure, read.amount);
+  const view = usageView(measure, read.amount, read.minSample);
   const inTokens = measure === 'tokens';
   const { areas, types, cells } = read.areaByType;
   const steps = inTokens ? read.areaByType.steps : read.areaByType.amountSteps;
@@ -252,7 +251,7 @@ export function areaByType(read: InsightWorkMix, measure: UsageMeasure = DEFAULT
 export interface TopIssuesModel extends BarListModel, WorkMixModel {}
 
 export function topIssues(read: InsightWorkMix, measure: UsageMeasure = DEFAULT_MEASURE): TopIssuesModel {
-  const view = usageView(measure, read.amount);
+  const view = usageView(measure, read.amount, read.minSample);
   const inTokens = measure === 'tokens';
   const { count, share } = inTokens ? read.topIssues : read.topIssuesByAmount;
   const issues = mostFirst(view, read.issues);
@@ -282,7 +281,7 @@ export function topIssues(read: InsightWorkMix, measure: UsageMeasure = DEFAULT_
 
 /** Output tokens, or the amount, over time, stacked by role, the one that used the most at the bottom: the runs' and the main sessions', which hold most planning. */
 export function roleTokens(read: InsightTokens, period: InsightPeriod, measure: UsageMeasure = DEFAULT_MEASURE): ColumnModel & Viewed {
-  const view = usageView(measure, read.amount);
+  const view = usageView(measure, read.amount, read.minSample);
   const inTokens = measure === 'tokens';
   const roles = mostFirst(view, read.roles).filter((held) => view.valueOf(held) !== null);
   const values = roles.map((held) => ({ series: { key: held.role, label: held.role, slot: held.slot }, value: view.valueOf(held) ?? 0 }));

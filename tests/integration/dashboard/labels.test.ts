@@ -232,6 +232,51 @@ describe("the page", () => {
   });
 });
 
+describe("back to tmb's defaults", () => {
+  const RESET = "Back to tmb's defaults";
+  const REMOVE = "Remove the project's own list";
+
+  test("takes the project's own list out of its settings after a yes that names its labels", async () => {
+    inStore((store) => writeSetting(store, HUMAN, "labels", { ...OWN, other: { "needs design": "Waits for a design." } }));
+    const views = await page([{ wait: "kind/chore" }, { click: RESET }, { click: "Keep the list" }, { click: RESET }, { click: REMOVE }, { wait: "The project's own list of labels was removed." }]);
+    expect(views[1]!.text).toContain("This removes the project's own list of 3 labels from its settings: kind/chore, kind/spike, needs design.");
+    expect(views[2]!.buttons).not.toContain(REMOVE);
+    expect(views.at(-1)!.text).toContain("This is tmb's default list.");
+    expect(await read()).toMatchObject({ list: DEFAULT_LABEL_LIST, default: true, problem: null });
+    expect(readFileSync(configFile(), "utf8")).not.toMatch(/^labels/m);
+    expect(inStore((store) => store.newestSettingChange("labels", null))).toMatchObject({ createdBy: HUMAN, newValue: null });
+  });
+
+  test("is off with the reason while the defaults are in force, and while there are unsaved changes", async () => {
+    const [defaults] = await page([{ wait: "The project already uses tmb's defaults for its labels." }]);
+    expect(defaults!.disabled).toContain(RESET);
+    inStore((store) => writeSetting(store, HUMAN, "labels", OWN));
+    const edited = await page([{ wait: "kind/chore" }, { click: "Remove kind/chore" }]);
+    expect(edited[0]!.disabled).not.toContain(RESET);
+    expect(edited[1]!.disabled).toContain(RESET);
+    expect(edited[1]!.text).toContain("Save or discard your changes first.");
+  });
+
+  test("removes a list that breaks a rule, though the defaults are in force meanwhile", async () => {
+    writeFileSync(configFile(), `${readFileSync(configFile(), "utf8")}\nlabels.groups.theme.labels."theme/x" = ""\n`);
+    const views = await page([{ click: RESET }, { click: REMOVE }, { wait: "The project's own list of labels was removed." }]);
+    expect(views[0]!.text).toContain("the one that breaks a rule");
+    expect((await read()).problem).toBeNull();
+    expect(readFileSync(configFile(), "utf8")).not.toContain("theme/x");
+  });
+
+  test("the route refuses it for a list changed since it was read, and for one that follows the remote", async () => {
+    inStore((store) => writeSetting(store, HUMAN, "labels", OWN));
+    expect((await post({ list: null, read: DEFAULT_LABEL_LIST })).status).toBe(409);
+    expect((await read()).list).toEqual(OWN);
+    expect(await post({ list: null, read: OWN })).toEqual({ status: 200, body: { changed: true } });
+    expect(await post({ list: null, read: DEFAULT_LABEL_LIST })).toEqual({ status: 200, body: { changed: false } });
+    inStore((store) => writeSetting(store, HUMAN, "labels", "remote"));
+    expect((await post({ list: null, read: DEFAULT_LABEL_LIST })).status).toBe(409);
+    expect(readFileSync(configFile(), "utf8")).toContain('labels = "remote"');
+  });
+});
+
 test("the Issues page links to Labels, Types and Milestones, and Milestones links back", async () => {
   // The page help holds "New issue" too; only the loaded page has the buttons side by side.
   const [issues] = await page([{ wait: "LabelsTypesMilestonesNew issue" }], "#/issues");

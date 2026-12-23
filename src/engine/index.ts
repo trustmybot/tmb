@@ -136,7 +136,7 @@ export { type RemoteLists, type RemoteListsReader, type RemoteSettings, type Rep
 export { DEFAULT_HOST_ROLE, HOST_ROLES, type HostRole, type HostRoles, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, DEFAULT_ISSUE_SYNC, type IssueSync, type SyncInForce, type HostRoleModels, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./workspace/index.ts";
 export { validateHostRole, SettingError, validateSetting } from "./workspace/index.ts";
 export { appliedTmbFiles, configuredTmbFiles, markTmbFilesApplied, tmbFilesChanged, tmbFilesOf, type TmbFiles } from "./workspace/index.ts";
-export { hostRole, hostsSetUp, issueRemoteOf, syncTakesMore, issueSyncAnswerOf, syncerRuns, syncOf, prMergerOf, prTestsOf, fieldsOf, requiredOf, typesOf, readSettings, sharedFoldersOf, themeOf, writeSetting } from "./workspace/index.ts";
+export { hostRole, hostsSetUp, issueRemoteOf, syncTakesMore, issueSyncAnswerOf, syncerRuns, syncOf, prMergerOf, prTestsOf, fieldsOf, requiredOf, typesOf, readSettings, sharedFoldersOf, themeOf, unsetSetting, writeSetting } from "./workspace/index.ts";
 export { detectBaseBranchWithEvidence } from "./workspace/index.ts";
 export { type Answer, AnswerError, type Answers, checkAnswer, defaultAnswer, foundSentence, NO, optionMark, type Question, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, unansweredAnswer, YES } from "./session/index.ts";
 export { type OnboardInputs, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, sessionQuestions } from "./session/index.ts";

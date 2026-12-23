@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react';
 import type { InsightModels } from '../../api/index.ts';
 import { goQuery, useListParams } from '../../shared/index.ts';
-import { BarList, BoxPlot, Donut } from '../../ui/index.ts';
+import { BarList, type BarListProps, BoxPlot, Donut } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
-import { exactCount, plural } from './format.ts';
+import { exactCount, plural, shortCount, TOO_FEW } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
 import { byMeasure, LEAST_AMOUNT } from './measure.ts';
-import { type AverageCell, type AverageRow, modelAverages, modelBoxes, modelChanges, modelShares, type ModelSection, type RoleShareModel, type RunMeasure, SHARE_BY_CHOICES, shareByChange, shareByOf, usageOfRun } from './models.ts';
+import { type AverageCell, type AverageRow, modelAverages, modelBoxes, modelChanges, modelShares, type ModelSection, type RoleShareModel, type RunMeasure, SHARE_BY_CHOICES, SHARE_OF_CHOICES, SHARE_OF_WORDS, shareByChange, shareByOf, type ShareOf, shareOfChange, shareOfOf, usageOfRun } from './models.ts';
 import { type InsightScope, useInsight } from './reads.ts';
 import { Remarks } from './Section.tsx';
 
@@ -34,6 +34,11 @@ export function Sections<T>({ sections, children }: { sections: readonly ModelSe
   );
 }
 
+const SHARE_FORMATS: Record<ShareOf, Pick<BarListProps, 'format' | 'tipFormat'>> = {
+  runs: { format: (value) => plural(value, 'run') },
+  tokens: { format: shortCount, tipFormat: (value) => plural(value, 'output token') },
+};
+
 /** One ring with its bars per role. */
 export const RoleShares = ({ roles }: { roles: readonly RoleShareModel[] }) => (
   <div className="space-y-4">
@@ -41,8 +46,8 @@ export const RoleShares = ({ roles }: { roles: readonly RoleShareModel[] }) => (
       <section key={role.role} data-share-role={role.role} className="min-w-0 space-y-2">
         <h4 className="text-xs font-semibold text-fg">{role.title}</h4>
         <div className="grid min-w-0 items-center gap-4 md:grid-cols-2">
-          <Donut label={role.label} slices={role.slices} unit="runs" format={exactCount} />
-          <BarList label={role.label} items={role.items} series={{ key: 'runs', label: 'runs' }} format={(value) => plural(value, 'run')} />
+          <Donut label={role.label} slices={role.slices} unit={SHARE_OF_WORDS[role.of]} format={role.of === 'runs' ? exactCount : shortCount} />
+          <BarList label={role.label} items={role.items} series={{ key: role.of, label: SHARE_OF_WORDS[role.of] }} {...SHARE_FORMATS[role.of]} />
         </div>
       </section>
     ))}
@@ -50,11 +55,16 @@ export const RoleShares = ({ roles }: { roles: readonly RoleShareModel[] }) => (
 );
 
 export function ModelShareCard({ scope }: { scope: InsightScope }) {
-  const by = shareByOf(useListParams());
+  const params = useListParams();
+  const [by, of] = [shareByOf(params), shareOfOf(params)];
+  const title = `Share of ${SHARE_OF_WORDS[of]} by ${by}`;
   return (
     <Wide>
-      <SegmentedControl label="Share of runs by" segments={SHARE_BY_CHOICES} value={by} onChange={(next) => goQuery(shareByChange(next))} />
-      <InsightCard title={`Share of runs by ${by}`} subtitle="Which models the agent runs used, each role apart" q={useModels(scope)} scope={scope} model={(read) => modelShares(read, by)} footer={(m) => <Remarks remarks={m.remarks} />}>
+      <div className="flex flex-wrap gap-2">
+        <SegmentedControl label="Share by" segments={SHARE_BY_CHOICES} value={by} onChange={(next) => goQuery(shareByChange(next))} />
+        <SegmentedControl label="Share of" segments={SHARE_OF_CHOICES} value={of} onChange={(next) => goQuery(shareOfChange(next))} />
+      </div>
+      <InsightCard title={title} subtitle="Which models the agent runs used, each role apart" q={useModels(scope)} scope={scope} model={(read) => modelShares(read, by, of)} footer={(m) => <Remarks remarks={m.remarks} />}>
         {(m) => <RoleShares roles={m.roles} />}
       </InsightCard>
     </Wide>
@@ -78,7 +88,7 @@ export function ModelBoxCard({ scope, measure }: { scope: InsightScope; measure:
   const { title, subtitle } = BOX_CARDS[measure];
   return (
     <InsightCard title={title} subtitle={subtitle} q={useModels(scope)} scope={scope} model={(read) => modelBoxes(read, measure)}>
-      {(m) => <Sections sections={m.sections}>{(section) => <BoxPlot label={`${title}, ${section.title}. ${m.label}`} rows={section.rows} fewLabel="few runs" format={m.format} tipFormat={m.exact} {...BOX_AXES[measure]} />}</Sections>}
+      {(m) => <Sections sections={m.sections}>{(section) => <BoxPlot label={`${title}, ${section.title}. ${m.label}`} rows={section.rows} fewLabel={TOO_FEW} format={m.format} tipFormat={m.exact} {...BOX_AXES[measure]} />}</Sections>}
     </InsightCard>
   );
 }
@@ -150,7 +160,7 @@ export function ModelAveragesCard({ scope }: { scope: InsightScope }) {
 export function ModelChangesCard({ scope }: { scope: InsightScope }) {
   return (
     <Wide>
-      <InsightCard title={byMeasure(scope.measure, { tokens: 'Change in tokens per run by model', amount: 'Change in amount per run by model' })} subtitle={byMeasure(scope.measure, { tokens: 'Median output tokens per run in Period 2 against Period 1', amount: 'Median amount per run in Period 2 against Period 1' })} q={useModels(scope)} scope={scope} model={(read) => modelChanges(read, scope.measure)} footer={(m) => <Remarks remarks={m.remarks} />}>
+      <InsightCard title={byMeasure(scope.measure, { tokens: 'Change in tokens per run by model', amount: 'Change in amount per run by model' })} subtitle={byMeasure(scope.measure, { tokens: 'Median output tokens per run against Period 1', amount: 'Median amount per run against Period 1' })} q={useModels(scope)} scope={scope} model={(read) => modelChanges(read, scope.measure)} footer={(m) => <Remarks remarks={m.remarks} />}>
         {(m) => <Sections sections={m.sections}>{(section) => <BarList diverging reach={m.reach} label={`${section.title}. ${m.label}`} items={section.rows} series={{ key: 'change', label: 'change' }} />}</Sections>}
       </InsightCard>
     </Wide>

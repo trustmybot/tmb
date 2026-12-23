@@ -80,6 +80,16 @@ describe("several periods", () => {
     expect(step("one period only").addDisabled).toBeNull();
   });
 
+  test("six periods can be picked and saved, each with a number, a pattern and a colour of its own on the calendar and in the list", () => {
+    const six = step("pick its last day");
+    expect(step("add a seventh").rows).toEqual(six.rows);
+    expect(step("add a seventh")).toMatchObject({ addDisabled: true, note: "Two at most." });
+    expect(six.rowPatterns).toEqual(["solid", "hatch", "dots", "outline", "crosshatch", "vertical"]);
+    expect(six.patterns.map((mark) => mark.split(": ")[1]!)).toEqual(six.rowPatterns.flatMap((pattern) => [pattern, pattern]));
+    expect(six.numbers).toEqual([1, 3, 5, 7, 9, 11].map((from, i) => `2026-12-${String(from).padStart(2, "0")}: ${i + 1}`));
+    expect((step("save the six").saved.at(-1) as unknown[]).length).toBe(6);
+  });
+
   test("pointing at a period, on the calendar, in the list or by keyboard focus, fades every other one", () => {
     const faded = (name: string) => [...new Set(step(name).days.filter((d) => d.endsWith("faded")).map((d) => d.match(/: \w+ (\d)/)![1]))];
     expect([faded("point at Period 1 on the calendar"), step("point at Period 1 on the calendar").fadedRows]).toEqual([["2"], ["2"]]);

@@ -73,13 +73,32 @@ export function writeSetting<N extends SettingName>(store: Store, actor: Actor, 
     if (name === "sync") validateSyncAccount(valid as SettingValues["sync"], settings.account);
     const current = settings[name];
     if (current !== null && Bun.deepEquals(current, valid, true)) return false;
-    store.recordSettingChange(actor, { key: name, oldValue: current === null ? null : JSON.stringify(current), newValue: JSON.stringify(valid) });
-    const before = configFileText(store.folder);
-    writeConfigFile(store.folder, { ...settings, [name]: valid });
-    store.onRollback(() => restoreConfigFile(store.folder, before));
-    store.markConfigFileWritten();
+    replaceSetting(store, actor, settings, name, valid);
     return true;
   });
+}
+
+/**
+ * Removes one setting from the config file, so its default is in force again, and records the change
+ * by `actor`, as history, with no new value. Returns whether it was set.
+ */
+export function unsetSetting(store: Store, actor: Actor, name: SettingName): boolean {
+  return store.transaction(() => {
+    const settings = readSettings(store);
+    if (settings[name] === null) return false;
+    replaceSetting(store, actor, settings, name, null);
+    return true;
+  });
+}
+
+/** Records the change of one setting and writes the file with it; null leaves the setting out. */
+function replaceSetting<N extends SettingName>(store: Store, actor: Actor, settings: Settings, name: N, value: SettingValues[N] | null): void {
+  const stored = (of: unknown) => (of === null ? null : JSON.stringify(of));
+  store.recordSettingChange(actor, { key: name, oldValue: stored(settings[name]), newValue: stored(value) });
+  const before = configFileText(store.folder);
+  writeConfigFile(store.folder, { ...settings, [name]: value });
+  store.onRollback(() => restoreConfigFile(store.folder, before));
+  store.markConfigFileWritten();
 }
 
 /**

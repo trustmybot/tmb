@@ -45,7 +45,7 @@ The planner reads them with `settings_get`. Hooks only read them. Every key is s
 - **Example 1.** The record cannot be read. tmb still reads the base branch and the checks from the file: `readProjectSettings` takes the project folder alone. Planned: a caller that falls back to it when the record cannot be opened, such as the session start or a hook.
 - **Example 2.** The planner sets `base_branch` to the value already in force. Nothing is written or recorded.
 - **Example 3.** A write names an unknown key, a blank text or a value of the wrong shape. tmb refuses it.
-- **Example 4.** Every write goes through tmb, which also records it as a setting change. That history says who changed what. No reader takes a value from it.
+- **Example 4.** Every write goes through tmb, which also records it as a setting change. That history says who changed what. No reader takes a setting's value from it. The dashboard's pins are not a setting in this file: they are kept as setting changes in the record, and read from there ([TRAJECTORY.md](TRAJECTORY.md)).
 - **Example 5.** The file is local. git ignores tmb's folder, so the file is never committed.
 - **Example 6.** The file's first line is a comment that says who may edit it: the Human, or an agent with the Human's approval. That line is the whole fence. No guard watches the file.
 - **Example 7.** A project made before the file holds its settings in the record. The first read writes the file once from the newest setting changes, and records nothing, since no value changes. After that no read takes a value from the record.
@@ -267,7 +267,7 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 
 - **Type:** object: `{"groups": {"<group>": {"at_most"?: integer, "labels": {"<group>/<value>": description}}}, "other"?: {"<label>": description}, "mapping"?: {"<project's label>": "<label in the list>"}}`, or `"remote"`: the list [last read from the repo's issue remote](TRAJECTORY.md#the-read-of-a-remotes-lists), its triage label mapped
 - **Default:** unset: tmb's default list, defined in code and never in the record ([The labels list](#the-labels-list))
-- **Set by:** the Human, by hand or on the dashboard's Labels page, which edits this list and no repo's own; it shows a followed list, or a chosen repo's own, read only; the planner via `settings_set` on the Human's word; `settings_answer`, with the Human's pick of [the remote's lists or tmb's](../flows/2_ONBOARD.md#the-issue-lists-are-one-question), which also writes `types` and `fields`. The syncer writes none of the three
+- **Set by:** the Human, by hand or on the dashboard's Labels page, which edits this list and no repo's own, and whose Back to tmb's defaults takes the key out of the file; it shows a followed list, or a chosen repo's own, read only; the planner via `settings_set` on the Human's word; `settings_answer`, with the Human's pick of [the remote's lists or tmb's](../flows/2_ONBOARD.md#the-issue-lists-are-one-question), which also writes `types` and `fields`. The syncer writes none of the three
 - **Effect:** The project's issue labels ([ISSUES.md](ISSUES.md#the-list-is-a-setting)). A repo of a workspace may name its own in `repos`, which replaces this one whole. Each write is checked against the rules; a hand-edited list that fails them reads as the default, and `tmb doctor` names it.
 
 ### The labels list
@@ -292,7 +292,7 @@ labels.mapping."Billing Bug" = "area/billing"
 
 - **Type:** object: `{"<issue type>": "what it means"}`, each name as GitHub has it, capitals and spaces allowed; or `"remote"`, as for `labels`
 - **Default:** unset: tmb has no list of types and checks nothing
-- **Set by:** the planner via `settings_set` on the Human's word
+- **Set by:** the Human, by hand or on the dashboard's Types page, which works as the Labels page does for `labels`; the planner via `settings_set` on the Human's word
 - **Effect:** The issue types the project uses. A blank name or meaning is refused. A repo's own `types` in `repos` replaces this list whole.
 
 ### `fields`

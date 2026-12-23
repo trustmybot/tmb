@@ -1,7 +1,7 @@
 import { ChecklistIcon, CloudIcon, type Icon } from '@primer/octicons-react';
 import type { ComponentProps, ReactNode } from 'react';
 import type { Actor, CheckCommand, FailedRemoteCheck, ReviewFinding, Row, TaskDetail, TaskReview } from '../../api/index.ts';
-import { AmountBreakdown, amountOf, Avatar, Badge, durationText, endingStatus, pageHref, RUN_COLUMNS, RunAmount, runModelText, runTokenTotal, runUsage, Sha, sharedWithText, statusText, TokenFigure, UsageBreakdown } from '../../shared/index.ts';
+import { AmountBreakdown, amountOf, Avatar, Badge, durationText, endingStatus, pageHref, RUN_COLUMNS, RunAmount, runModelText, runTokenTotal, runUsage, Sha, statusText, TokenFigure, UsageBreakdown } from '../../shared/index.ts';
 import { CodeBlock, DescriptionList, Disclosure, Label, Markdown, RelativeTime } from '../../ui/index.ts';
 import { RemoteCheckDetails } from './RemoteChecks.tsx';
 import { InlineCode, Meta, Muted, Section } from './Section.tsx';
@@ -93,7 +93,7 @@ function findingsText(findings: ReviewFinding[]): string {
   return `${counted(findings.length, 'finding')}${blocking > 0 ? `, ${blocking} blocking` : ''}`;
 }
 
-function drawnReview(number: number, review: TaskReview): Drawn {
+function drawnReview(number: number, review: TaskReview, usageIn: string | null): Drawn {
   const verdict = String(review['verdict']);
   return {
     marker: <Avatar author="reviewer" size={MARKER.avatar} />,
@@ -101,11 +101,11 @@ function drawnReview(number: number, review: TaskReview): Drawn {
       <>
         <span className="font-semibold">Review {number}</span>
         <Badge value={VERDICT_STATUS[verdict] ?? verdict} />
-        {review.shared_with === null ? null : <span>branch review, {sharedWithText(review.shared_with)}</span>}
+        {review.shared_with === null ? null : <span>branch review, shared with {review.shared_with} {review.shared_with === 1 ? 'task' : 'tasks'}</span>}
       </>
     ),
-    facts: [findingsText(review.findings), review['carried_from'] ? 'carried over from an earlier review by a rebase' : null, ...(review.run ? hostAndModel(review.run) : [])],
-    run: review.run,
+    facts: [findingsText(review.findings), review['carried_from'] ? 'carried over from an earlier review by a rebase' : null, ...(review.run ? hostAndModel(review.run) : []), usageIn && `same run as ${usageIn}, its tokens counted there`],
+    run: usageIn === null ? review.run : null,
     details: <ReviewDetails review={review} />,
   };
 }
@@ -194,7 +194,7 @@ function drawn(entry: TimelineEntry, taskId: string): Drawn {
     case 'work':
       return drawnRun(`Work ${entry.number}`, <Avatar author="worker" size={MARKER.avatar} />, entry.run);
     case 'review':
-      return drawnReview(entry.number, entry.review);
+      return drawnReview(entry.number, entry.review, entry.usageIn);
     case 'check':
       return drawnCheck(entry.check);
     case 'remote_check':

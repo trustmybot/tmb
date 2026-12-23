@@ -1,3 +1,6 @@
+import { MAX_PERIODS } from '../../../compare-periods.ts';
+
+
 export type HelpKey = 'overview' | 'issues' | 'milestones' | 'labels' | 'types' | 'tasks' | 'runs' | 'insights' | 'code' | 'issue' | 'task';
 
 /** How to do one thing on a page: its steps in order. A name in square brackets is a control's, in the words the page shows on it. */
@@ -73,7 +76,8 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
       {
         name: 'Find an issue',
         steps: [
-          'Press the [Open] or the [Closed] tab above the list. The number on each tab is how many issues it holds.',
+          'Press the [Open], [Active] or [Closed] tab above the list. The number on each tab is how many issues it holds.',
+          'Look under [Active] for the open issues someone is working on now, in progress or in review.',
           'Press [Search] and type part of a title, a label, a milestone or an id. The list shortens as you type.',
         ],
       },
@@ -178,7 +182,7 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
       },
       {
         name: 'Find an issue in a milestone',
-        steps: ['Press the name of a milestone.', 'Press a column name, such as [Priority] or [State], to sort the issues.', 'Press a row to open the issue.'],
+        steps: ['Press the name of a milestone.', 'Press a column name, such as [Priority] or [Status], to sort the issues.', 'Press a row to open the issue.'],
       },
       {
         name: 'Make a new milestone',
@@ -212,6 +216,10 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
         steps: ['Press [Discard] at the bottom of the page. It shows only while you have unsaved changes.'],
       },
       {
+        name: "Go back to tmb's defaults",
+        steps: ["Press [Back to tmb's defaults] at the bottom of the page.", 'Read which labels the list being removed holds.', "Press [Remove the project's own list]. Issues that already have a label keep it."],
+      },
+      {
         name: 'When there are no buttons',
         steps: [
           'Read the line at the top of the page. It says when the list comes from somewhere else and is read only here.',
@@ -240,6 +248,10 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
       {
         name: 'Drop all your changes',
         steps: ['Press [Discard] at the bottom of the page. It shows only while you have unsaved changes.'],
+      },
+      {
+        name: "Go back to tmb's defaults",
+        steps: ["Press [Back to tmb's defaults] at the bottom of the page.", 'Read which types the list being removed holds.', "Press [Remove the project's own list]. Issues that already have a type keep it."],
       },
       {
         name: 'When there are no buttons',
@@ -275,7 +287,8 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
         name: 'See what a task used',
         steps: [
           'Look under [Tokens] for how much the agents read and wrote, and under [Amount] for what that cost.',
-          'Point at a second line that starts with a plus sign. It is for reviews this task shares with others, so it is not added in.',
+          'Both add up the work on the task, its reviews and the reviews of its whole feature branch.',
+          'A branch review is counted in each task of its branch, so adding up the tasks of a branch gives more than the branch used.',
         ],
       },
       pinGuide('a task'),
@@ -303,7 +316,8 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
       {
         name: 'See what it used',
         steps: [
-          'Read the tokens and the amount under the title. They add up the runs and reviews of this task alone.',
+          'Read the tokens and the amount under the title. They add up the work on this task, its reviews and the reviews of its whole feature branch.',
+          'A branch review is counted in each task of its branch, so adding up the tasks of a branch gives more than the branch used.',
           'Press a line under [Timeline] to see the tokens and the cost of that run.',
         ],
       },
@@ -320,6 +334,7 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
         name: 'Find a run',
         steps: [
           'Press [Search] and type part of a task, a branch, a model or a role.',
+          'Press [Show more] under the list to see the next runs. The line above the list says how many there are.',
           'Read [Outcome] to see how the run ended.',
           'Press the name under [Task] to open the task it was for.',
         ],
@@ -378,15 +393,15 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
         ],
       },
       {
-        name: 'Compare two periods',
+        name: 'Compare periods',
         steps: [
           'Open [Summary] and press [Compare Periods] under the figures.',
           'To choose the periods yourself, press the period button. The calendar lists each period with its number and its days.',
-          'If it lists only one, press [Add a period]. Two is the most.',
+          `Press [Add a period] for each one more you want. ${MAX_PERIODS} is the most.`,
           'Press a fixed range, such as [Last month], or a first and a last day. This sets the last period in the list.',
-          'To replace the other one, press the cross at the end of its row. Then press [Add a period] and pick its days.',
-          'Press [Save]. Period 2 is measured against Period 1, the first in the list.',
-          'Read [Change] in the table. An arrow and a word say what went up or down. No clear difference means it is too close or too little to tell.',
+          'To drop a period, press the cross at the end of its row. The numbers close up.',
+          'Press [Save]. Every other period is measured against Period 1, the first in the list.',
+          'Read each change in the table. An arrow and a word say what went up or down. No clear difference means it is too close or too little to tell.',
         ],
       },
       {
@@ -398,6 +413,7 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
         steps: [
           'Press [Role] and tick the kinds of agent you want.',
           'To choose a model, press the button that says [All models], then point at one of its icons and pick from the list.',
+          'In the list of models, [No model recorded] counts the runs and main sessions whose record names no model. The number beside it is how many. Point at it to see how many of each.',
           'Press [Clear filters] to go back to everything.',
         ],
       },
@@ -407,7 +423,7 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
       },
       {
         name: 'Summary: how did it go?',
-        steps: ['Open [Summary] and read the figure on each tile.', 'Read the line under a figure for how much it rests on. If it says few, do not lean on it.', 'Press the name of a tile to open the chart behind it.'],
+        steps: ['Open [Summary] and read the figure on each tile.', 'Read the line under a figure for how much it rests on. If it says too few to compare, do not lean on it.', 'Press the name of a tile to open the chart behind it.'],
       },
       {
         name: 'Work mix: what used the most?',
@@ -421,6 +437,7 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
         name: 'Models: which model does what?',
         steps: [
           'Open [Models] and press [Family] or [Vendor] to choose how the first chart groups models.',
+          'Press [Runs] or [Output tokens] beside it to choose what the shares are of.',
           'Look at [Output tokens per run by model] and [Run time by model]. The line in each box is the middle run.',
           'Look at [Average and median by model] for the same as numbers.',
         ],
@@ -454,7 +471,7 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
         steps: [
           'Open [Quality] and look at [How work held up] for how often work passed at the first try.',
           'Look at [Why tasks were reopened] and [Why branch reviews fail] for the causes.',
-          'On [Failed remote checks], press [Passed our review] to see what our own review missed.',
+          'On [Failed remote checks], press [Passed our review] to see what our own review missed. The card lists each pull request that got past it.',
           'In [Tasks with the most runs], press a name to open the task.',
         ],
       },
@@ -462,7 +479,7 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
         name: 'Flow: how fast does work move?',
         steps: [
           'Open [Flow] and look at [Waiting on the Human] for what waits on you now.',
-          'Look at [Backlog trend] to see whether issues are closed as fast as they are opened.',
+          'Look at [Backlog trend] to see whether issues are closed as fast as they are opened. Press [By milestone] to see each milestone apart.',
           'Pick a [Milestone] above [Milestone burn-up] to see how close it is to done.',
         ],
       },

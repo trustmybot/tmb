@@ -1,8 +1,7 @@
 import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { type ComponentType, useEffect, useRef } from 'react';
-import { queryHref, useHashParam, useListParams } from '../../shared/index.ts';
+import { queryHref, useHashParam } from '../../shared/index.ts';
 import { SlowestChecksCard } from './ChecksCard.tsx';
-import { baselineOf, type InsightMode, modeChanges, modeOf } from './compare.ts';
 import { CompareResults } from './ComparePeriods.tsx';
 import { BacklogCard, BurnUpCard, ClosesPerDayCard, IssueTokensCard, LeadTimeCard, RunHoursCard, StatusTodayCard, WaitingCard } from './FlowCards.tsx';
 import { CostPerMillionCard, PullRequestAmountCard, ReworkAmountCard, RoleAmountCard, TaskAmountCard, TaskTokensAmountCard, UsageOverTimeCard } from './CostCards.tsx';
@@ -13,7 +12,7 @@ import { RunOutcomesCard, StopCausesCard } from './OutcomeCards.tsx';
 import { byMeasure } from './measure.ts';
 import { MeasureMenu } from './MeasureMenu.tsx';
 import { ModelAveragesCard, ModelBoxCard, ModelChangesCard, ModelShareCard, ModelUsageCard } from './ModelCards.tsx';
-import { type InsightPeriod, periodWords } from './period.ts';
+import { MAX_PERIODS, modeChanges, periodWords } from './period.ts';
 import { PeriodMenu } from './PeriodMenu.tsx';
 import { PromptCard, PromptsIntro } from './PromptCards.tsx';
 import { ExpensiveTasksCard, FailingChecksCard, FirstChecksCard, GateRefusalsCard, PassRatesCard, ReviewAttemptsCard, ReviewsPassedCard, StoppedRunsCard } from './QualityCards.tsx';
@@ -108,9 +107,6 @@ function useScrollToCard(card: InsightCardKey | null, open: InsightSection) {
 
 export function InsightsView({ section }: { section?: string }) {
   const scope = useInsightScope();
-  const params = useListParams();
-  const mode = modeOf(params);
-  const period1 = baselineOf(params, scope.today);
   const card = linkedCard(useHashParam(SECTION_PARAM));
   const open = openSection(section, card);
   useScrollToCard(card, open);
@@ -119,33 +115,33 @@ export function InsightsView({ section }: { section?: string }) {
     <div className="tmb-beside-side-dock min-w-0 space-y-6">
       <div className="space-y-3">
         <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
-          <PeriodMenu scope={scope} mode={mode} period1={period1} />
+          <PeriodMenu scope={scope} />
           <MeasureMenu measure={scope.measure} />
           <InsightFilters scope={scope} />
         </div>
         <p className="text-sm text-fg-muted" data-period-line="">
-          {mode === 'compare' ? `Summary compares the two periods, and Models each model's ${byMeasure(scope.measure, { tokens: 'tokens', amount: 'amount' })} per run in them; every other chart shows Period 2: ${period.replace(/^\w/, (c) => c.toLowerCase())}` : period}, days in your time zone and weeks from Monday.
+          {scope.compared.length > 0 ? `Summary compares the ${scope.compared.length === 2 ? 'two' : scope.compared.length} periods, and Models each model's ${byMeasure(scope.measure, { tokens: 'tokens', amount: 'amount' })} per run in them; every other chart shows Period 2: ${period.replace(/^\w/, (c) => c.toLowerCase())}` : period}, days in your time zone and weeks from Monday.
         </p>
       </div>
       <InsightSectionNav current={open.key} />
       <Section id={open.key} title={open.title}>
-        <SectionBody section={open} scope={scope} mode={mode} period1={period1} />
+        <SectionBody section={open} scope={scope} />
       </Section>
     </div>
   );
 }
 
-function SectionBody({ section, scope, mode, period1 }: { section: InsightSection; scope: InsightScope; mode: InsightMode; period1: InsightPeriod }) {
-  const compared = mode === 'compare' ? { ...scope, baseline: period1 } : scope;
+function SectionBody({ section, scope }: { section: InsightSection; scope: InsightScope }) {
+  const comparing = scope.compared.length > 0;
   if (section.key === 'summary') {
     return (
       <div className="grid min-w-0 grid-cols-1 gap-6">
         <CardAnchor card="headline-measures">
-          <HeadlinesCard scope={compared} />
+          <HeadlinesCard scope={scope} />
         </CardAnchor>
-        {mode === 'compare' ? (
+        {comparing ? (
           <CardAnchor card="compare-periods">
-            <CompareResults scope={scope} period1={period1} />
+            <CompareResults scope={scope} />
           </CardAnchor>
         ) : (
           <CompareInvite />
@@ -153,7 +149,7 @@ function SectionBody({ section, scope, mode, period1 }: { section: InsightSectio
       </div>
     );
   }
-  const cards = section.cards.filter((card) => (mode === 'compare' || !COMPARE_CARDS.has(card)) && (scope.measure === 'tokens' || !TOKEN_KIND_CARDS.has(card)));
+  const cards = section.cards.filter((card) => (comparing || !COMPARE_CARDS.has(card)) && (scope.measure === 'tokens' || !TOKEN_KIND_CARDS.has(card)));
   return (
     <>
       {section.key === 'prompts' && <PromptsIntro scope={scope} />}
@@ -162,7 +158,7 @@ function SectionBody({ section, scope, mode, period1 }: { section: InsightSectio
           const Card = CARDS[card];
           return (
             <CardAnchor key={card} card={card}>
-              <Card scope={compared} />
+              <Card scope={scope} />
             </CardAnchor>
           );
         })}
@@ -173,7 +169,7 @@ function SectionBody({ section, scope, mode, period1 }: { section: InsightSectio
 
 const CompareInvite = () => (
   <p className="text-sm text-fg-muted">
-    Summary shows two periods side by side.{' '}
+    Summary shows up to {MAX_PERIODS} periods side by side.{' '}
     <a href={queryHref(modeChanges('compare'))} className="tmb-link">
       Compare Periods
     </a>

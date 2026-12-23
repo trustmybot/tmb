@@ -2,6 +2,7 @@ import type { InsightHosts } from '../../api/index.ts';
 import { BoxPlot, RateTile } from '../../ui/index.ts';
 import { IGNORED_FILTERS } from './filters.ts';
 import { hostBoxes, hostPassRates, hostShares } from './hosts.ts';
+import { TOO_FEW } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
 import { FIRST_CHECK_WORDS } from './mappings.ts';
 import { BOX_AXES, RoleShares, Sections, Wide } from './ModelCards.tsx';
@@ -31,7 +32,7 @@ export function HostBoxCard({ scope, measure }: { scope: InsightScope; measure: 
   const { title, subtitle } = BOX_CARDS[measure];
   return (
     <InsightCard title={title} subtitle={subtitle} q={useHosts(scope)} scope={scope} model={(read) => hostBoxes(read, measure)}>
-      {(m) => <Sections sections={m.sections}>{(section) => <BoxPlot label={`${title}, ${section.title}. ${m.label}`} rows={section.rows} fewLabel="few runs" format={m.format} tipFormat={m.exact} {...BOX_AXES[measure]} />}</Sections>}
+      {(m) => <Sections sections={m.sections}>{(section) => <BoxPlot label={`${title}, ${section.title}. ${m.label}`} rows={section.rows} fewLabel={TOO_FEW} format={m.format} tipFormat={m.exact} {...BOX_AXES[measure]} />}</Sections>}
     </InsightCard>
   );
 }

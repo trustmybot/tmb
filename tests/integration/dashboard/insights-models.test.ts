@@ -101,11 +101,22 @@ describe("the read", () => {
   });
 
   test("a baseline gives each model's change under the same filters with its intervals, and too few in either period no change", async () => {
-    const { baseline } = await read(`?${BASELINE}`);
-    const changeOf = (name: string) => baseline!.changes.find((held) => held.name === name)!;
+    const { compared } = await read(`?${BASELINE}`);
+    const changeOf = (name: string) => compared[0]!.changes.find((held) => held.name === name)!;
     expect(changeOf(OPUS)).toMatchObject({ before: { value: 2000, basis: 60, interval: { low: 2000 } }, after: { value: 10_000, basis: 20, interval: { high: expect.any(Number) } }, change: { kind: "change", amount: 400, word: "more" } });
     expect(changeOf("gpt-6").change.kind).toBe("too_few");
-    expect((await read(`?${BASELINE}&role=reviewer`)).baseline!.changes.map(({ name }) => name)).toEqual(["gpt-6"]);
+    expect((await read(`?${BASELINE}&role=reviewer`)).compared[0]!.changes.map(({ name }) => name)).toEqual(["gpt-6"]);
+  });
+
+  test("each later period has its own days and every model's change from the same baseline, in one order of models", async () => {
+    const [two, three] = [await read(`?${BASELINE}`), await read(`?${BASELINE}&p3_days=90&p4_days=7`)];
+    expect(three.compared).toHaveLength(3);
+    expect(three.compared[0]!.changes).toEqual(two.compared[0]!.changes);
+    for (const { changes } of three.compared) expect(changes.map(({ role, host, name }) => [role, host, name])).toEqual(three.compared[0]!.changes.map(({ role, host, name }) => [role, host, name]));
+    const same = three.compared[1]!.changes.find(({ name }) => name === OPUS)!;
+    expect(same.after).toEqual(same.before);
+    expect(same.change).toEqual({ kind: "no_clear_difference" });
+    expect([three.compared[1]!.from, three.compared[1]!.to]).toEqual([three.baseline!.from, three.baseline!.to]);
   });
 });
 
@@ -116,18 +127,24 @@ function render(steps: RenderStep[]): RenderedStep[] {
 }
 
 test("the tab: shares with a bar list, spreads with points for few runs, and averages; the address picks the vendor; the change only in Compare Periods", () => {
-  const CHOSEN = '[aria-label="Share of runs by"] [aria-checked="true"]';
+  const CHOSEN = '[aria-label="Share by"] [aria-checked="true"]';
+  const SHARE_OF = '[aria-label="Share of"] [aria-checked="true"]';
   const SECTIONS = '[data-insights-card="model-tokens"] [data-model-section]';
   const CHANGE = '[data-insights-card="model-changes"]';
-  const [family, compared] = render([
-    { hash: "#/insights/models", texts: ["Average and median by model", "worker: 23 runs", "Main sessions, apart from every run"], selectors: [CHOSEN, SECTIONS, CHANGE] },
+  const [family, compared, tokens] = render([
+    { hash: "#/insights/models", texts: ["Average and median by model", "worker: 23 runs", "Main sessions, apart from every run"], selectors: [CHOSEN, SHARE_OF, SECTIONS, CHANGE] },
     { hash: `#/insights/models?compare=1&${BASELINE}&share_by=vendor`, texts: ["Change in tokens per run by model", "400% more", "no clear difference", "worker: 23 runs"], selectors: [CHOSEN, CHANGE] },
+    { hash: "#/insights/models?share_by=vendor&share_of=tokens", texts: ["Share of output tokens by vendor", "measured runs"], selectors: [CHOSEN, SHARE_OF] },
   ]);
   expect(family!.found[CHOSEN]).toEqual(["Family"]);
+  expect(family!.found[SHARE_OF]).toEqual(["Runs"]);
+  expect(tokens!.found[CHOSEN]).toEqual(["Vendor"]);
+  expect(tokens!.found[SHARE_OF]).toEqual(["Output tokens"]);
+  expect(tokens!.labels.join("\n")).toMatch(/Anthropic used \d+% of the output tokens of the worker role, on \d+ measured runs/);
   expect(family!.found[SECTIONS]).toHaveLength(2);
   expect(family!.found[CHANGE] ?? []).toEqual([]);
   const labels = family!.labels.join("\n");
-  for (const words of ["Claude Opus: 20 of 23 runs, 87%", `${OPUS}: median 10,000, average 10,500, middle half 5,000 to 15,000, 10th to 90th percentile 2,000 to 18,000, on 20 runs`, "gpt-6: few runs, each a point: 300, on 1 run"]) expect(labels).toContain(words);
+  for (const words of ["Claude Opus: 20 of 23 runs, 87%", `${OPUS}: median 10,000, average 10,500, middle half 5,000 to 15,000, 10th to 90th percentile 2,000 to 18,000, on 20 runs`, "gpt-6: too few to compare, each a point: 300, on 1 run"]) expect(labels).toContain(words);
   expect(compared!.found[CHOSEN]).toEqual(["Vendor"]);
   expect(compared!.labels.join("\n")).toContain("Anthropic: 22 of 23 runs");
   expect(compared!.found[CHANGE]).toHaveLength(1);

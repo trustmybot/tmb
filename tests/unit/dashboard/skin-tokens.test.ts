@@ -425,6 +425,76 @@ describe("a card over the aurora by night", () => {
   });
 });
 
+describe("text outside a card, set directly on the background", async () => {
+  const { RAIN_PALETTE } = (await import(path.join(WEB, "theme", "palette.ts"))) as { RAIN_PALETTE: Record<"day" | "night", Record<"teal" | "green", string>> };
+  type Mode = "day" | "night";
+  const MODES = ["day", "night"] as const;
+  const BACKGROUNDS = ["static", "rain", "aurora", "stars"] as const;
+  const WHITE = [255, 255, 255];
+  /** The pixel furthest from the page's own colour in each moving scene, sampled on the rendered page over 30 seconds. */
+  const SAMPLED = { aurora: { day: [162, 207, 249], night: [143, 145, 147] }, stars: { day: [125, 150, 171], night: [94, 101, 102] } };
+  /** The strongest share the wash's teal reaches, at the centre of its top left glow. */
+  const WASH = { day: 0.36, night: 0.24 };
+  const page = (mode: Mode) => rgba(tokens().get("--tmb-bg")![mode])[0];
+  const opacity = (token: string, mode: Mode = "night") => Number(new RegExp(`${mode === "day" ? ":root" : '\\[data-color-mode="dark"\\]'} \\{[^}]*?${token}: ([\\d.]+);`).exec(SKIN)![1]);
+
+  /** The background's extremes. The rain's, and the brightest that night's painting or aurora can show, follow from their opacity and scrim tokens, so weakening one fails here too. */
+  function extremes(background: (typeof BACKGROUNDS)[number], mode: Mode): number[][] {
+    const bare = page(mode);
+    const washed = over(hex("#2dd4bf"), WASH[mode], bare);
+    if (background === "static") return [bare, washed];
+    if (background === "rain") return [bare, ...Object.values(RAIN_PALETTE[mode]).map((glyph) => over(hex(glyph), opacity("--tmb-rain-opacity", mode), washed))];
+    const brightest = mode === "day" ? [] : background === "stars" ? [over(bare, share("--tmb-painting-scrim"), WHITE)] : background === "aurora" ? [over(WHITE, opacity("--tmb-aurora-opacity"), bare)] : [];
+    return [bare, SAMPLED[background][mode], ...brightest];
+  }
+  const pane = (mode: Mode, under: number[]) => {
+    const [surface, alpha] = rgba(tokens().get("--tmb-surface")![mode]);
+    return over(surface, alpha, over(page(mode), share("--tmb-aurora-card-fill"), under));
+  };
+  const onPane = (background: string, mode: Mode) => background === "aurora" && mode === "night";
+  function mutedInk(background: string, mode: Mode): number[] {
+    const rules = background === "static" ? [...SKIN.matchAll(/:root \{[^]*?\n\}/g)] : [...SKIN.matchAll(new RegExp(`:root\\[data-background="${background}"\\] \\{[^}]*\\}`, "g"))];
+    const pair = rules.map((r) => /--tmb-page-muted: light-dark\((#[0-9a-f]{6}), (#[0-9a-f]{6})\);/.exec(r[0])).find(Boolean);
+    return hex(pair![mode === "day" ? 1 : 2]!);
+  }
+
+  test.each(BACKGROUNDS.flatMap((background) => MODES.map((mode) => [background, mode] as const)))("muted and plain text keep 4.5:1 on the darkest and the lightest part: %s by %s", (background, mode) => {
+    const inks = { muted: mutedInk(background, mode), plain: primerText("--fgColor-default", mode === "day" ? "light" : "dark") };
+    for (const extreme of extremes(background, mode)) {
+      const under = onPane(background, mode) ? pane(mode, extreme) : extreme;
+      for (const [ink, colour] of Object.entries(inks)) expect({ ink, under, readable: contrast(colour, under) >= 4.5 }).toEqual({ ink, under, readable: true });
+    }
+  });
+
+  test("the page takes its background's muted ink, and a card keeps its own", () => {
+    expect(/\.tmb-column \{[^}]*\}/.exec(SKIN)?.[0]).toContain("--fgColor-muted: var(--tmb-page-muted);");
+    expect(/\.tmb-card \{[^}]*\}/.exec(SKIN)?.[0]).toContain("--fgColor-muted: var(--tmb-card-muted);");
+    expect(SKIN).toContain("--tmb-card-muted: var(--fgColor-muted);");
+  });
+
+  test("the issue page and the task page lie on the cards' glass over the night aurora, and only there", () => {
+    for (const file of ["views/issues/IssuePage.tsx", "views/tasks/TaskPage.tsx"]) expect(readFileSync(path.join(WEB, file), "utf8")).toMatch(/return \(\s*<div className="tmb-pane /);
+    expect(/\.tmb-pane::before \{[^}]*\}/.exec(SKIN)?.[0]).toContain("background: var(--tmb-pane-fill);");
+    const fills = [...SKIN.matchAll(/([^{}]*)\{[^{}]*--tmb-pane-fill: linear-gradient\(var\(--tmb-surface\), var\(--tmb-surface\)\), var\(--tmb-aurora-veil\);/g)].map((m) => m[1]!.trim());
+    expect(fills).toEqual(['[data-color-mode="dark"][data-background="aurora"]', '[data-color-mode="auto"][data-background="aurora"]']);
+  });
+
+  test("a running badge's word keeps 4.5:1 on its chip over every background's extremes", () => {
+    const rule = /\[data-status-tone\]:not\(\.tmb-card \*\) \{\s*background-color: rgb\(from color-mix\(in srgb, var\(--tone\) (\d+)%, var\(--tmb-bg\)\) r g b \/ var\(--tmb-chip-fill\)\);/.exec(SKIN);
+    expect(rule).not.toBeNull();
+    const t = tokens();
+    for (const mode of MODES) {
+      const chip = over(rgba(t.get("--tone-run")![mode])[0], Number(rule![1]) / 100, page(mode));
+      for (const background of ["rain", "aurora", "stars"] as const) {
+        for (const extreme of extremes(background, mode)) {
+          const under = over(chip, share("--tmb-chip-fill"), extreme);
+          for (const name of ["--tone-run-text", "--tone-run-shine"]) expect({ background, mode, name, readable: contrast(rgba(t.get(name)![mode])[0], under) >= 4.5 }).toEqual({ background, mode, name, readable: true });
+        }
+      }
+    }
+  });
+});
+
 describe("the skin's reported defects stay fixed", () => {
   test("the running badge's word keeps 4.5:1 against the badge's fill at the shimmer's trough and peak, by day and by night", () => {
     const t = tokens();

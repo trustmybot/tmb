@@ -13,7 +13,7 @@ export type AmountGap = { day: string | null; reason: string };
 export type ShownAmount = { totals: AmountTotal[]; partial: boolean; prices: AmountPrice[]; gaps: AmountGap[] };
 /** What a sum or a statistic takes of an amount: its totals, none when nothing was priced, and whether it leaves tokens out. */
 export type HeldAmount = Pick<ShownAmount, "totals" | "partial">;
-/** The amount of a task's own runs, or of the branch reviews that covered it, `priced` of the `runs` with one; `partial` when a priced run leaves tokens out. */
+/** The amount of a task's runs, `priced` of the `runs` with one; `partial` when a priced run leaves tokens out. */
 export type TaskAmountTotal = { totals: AmountTotal[]; partial: boolean; runs: number; priced: number };
 
 /** The price rows of one model, by id. */

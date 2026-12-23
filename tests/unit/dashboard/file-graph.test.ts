@@ -4,12 +4,13 @@ import { CALL_EDGES } from "@trustmybot/code-graph";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Database } from "bun:sqlite";
 import path from "node:path";
-import { CodeGraphView, GraphReads } from "../../../src/dashboard/graph/index.ts";
+import { CodeGraphView, GraphBuilds, GraphReads } from "../../../src/dashboard/graph/index.ts";
 import type { FileEdgeKind } from "../../../src/dashboard/graph/code-graph-types.ts";
 import { HOST, RequestGuard } from "../../../src/dashboard/http/index.ts";
 import { DashboardRoutes } from "../../../src/dashboard/routes/routes.ts";
+import { gitRepo } from "../../lib/project.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
-import { type HandGraph, handOpen, insertGraph, LAYER } from "./graph-rows.ts";
+import { type HandGraph, insertGraph, LAYER } from "./graph-rows.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -48,9 +49,12 @@ type FilesBody = { files: { path: string; purpose: string }[]; edges: Edge[]; co
 describe("the file graph of a small project", () => {
   let record: TestRecord;
   let db: Database;
+  let commit: string;
 
   beforeAll(() => {
-    record = openRecord();
+    record = openRecord({ base_branch: "main" });
+    commit = gitRepo(record.dir, { "a.txt": "a\n" });
+    record.builtAt(commit);
     db = record.openGraph();
     insertGraph(db, SHOP);
     db.run(`INSERT INTO areas (id, name, purpose, include, exclude, status, created_by, updated_by, created_at, updated_at)
@@ -83,7 +87,7 @@ describe("the file graph of a small project", () => {
   test("GET /api/graph/files answers the same graph, with the commit it was read at", async () => {
     const guard = new RequestGuard();
     guard.listenOn(PORT);
-    const reads = new GraphReads(record.dir, record.store, guard, handOpen(() => record.openGraph()));
+    const reads = new GraphReads(record.dir, record.store, guard, new GraphBuilds(record.dir, record.store, async () => ({ ok: true })));
     const routes = new DashboardRoutes(record.store, { kind: "human" }, {} as never, guard, reads, {} as never, {} as never).table(null);
     const req = Object.assign(new Request(`http://${HOST}:${PORT}/api/graph/files`, { headers: { host: `${HOST}:${PORT}` } }), { params: {} });
     const res = await routes["/api/graph/files"](req);
@@ -92,7 +96,7 @@ describe("the file graph of a small project", () => {
     const direct = new CodeGraphView(db, LAYER).files();
     expect(body.files).toEqual(direct.files);
     expect(named(body)).toEqual(named(direct));
-    expect(body.commit).toBe("c0ffee");
+    expect(body.commit).toBe(commit);
   });
 });
 

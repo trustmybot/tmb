@@ -104,7 +104,7 @@ describe("the summary read", () => {
 
   test("what waits on the Human is the present whatever the period, with no series and no baseline", async () => {
     const { by } = await summary(`${PERIOD}&${BASELINE}`);
-    expect(by.waitingOnHuman).toMatchObject({ period: { value: 1, interval: null }, series: null, baseline: null, change: { kind: "no_baseline" } });
+    expect(by.waitingOnHuman).toMatchObject({ period: { value: 2, interval: null }, series: null, baseline: null, change: { kind: "no_baseline" } });
     expect((await summary(`${PERIOD}&repo=lint`)).by.waitingOnHuman.period.value).toBe(0);
   });
 
@@ -128,14 +128,25 @@ describe("the summary read", () => {
     expect((await summary(`${PERIOD}&${BASELINE}&repo=lint`)).by.firstCheckRate.change).toEqual({ kind: "too_few", before: 0, after: 1 });
   });
 
+  test("Periods 3 and on each have their days, and each measure's value and change from the same Period 1", async () => {
+    const read = await summary(`${PERIOD}&${BASELINE}&p3_from=${dayBack(3)}&p3_to=${dayBack(3)}&p4_from=${dayBack(1)}&p4_to=${dayBack(0)}&repo=shop&role=worker`);
+    expect(read.later).toEqual([{ from: dayBack(3), to: dayBack(3) }, { from: dayBack(1), to: dayBack(0) }]);
+    const { firstCheckRate, tokensPerClosedIssue, waitingOnHuman } = read.by;
+    expect(firstCheckRate.later).toMatchObject([{ value: 1, basis: TASKS, change: { kind: "change", amount: 100, word: "better" } }, { value: null, basis: 0, change: { kind: "too_few", before: TASKS, after: 0 } }]);
+    expect(tokensPerClosedIssue.later[0]).toMatchObject({ value: 1000, change: { kind: "change", word: "more" } });
+    expect(tokensPerClosedIssue.amount!.later).toMatchObject([{ value: null, tally: { totals: [] } }, { value: null }]);
+    expect(waitingOnHuman.later).toEqual([]);
+    expect((await summary(`${PERIOD}&repo=shop`)).later).toEqual([]);
+  });
+
   test("a baseline from before the record began is no baseline, and its days no zero", async () => {
     const early = await summary(`${PERIOD}&p1_from=${dayBack(90)}&p1_to=${dayBack(80)}`);
     expect(early.measures.every((m) => m.change?.kind === "no_baseline")).toBe(true);
     const { by } = await summary(`from=${dayBack(40)}&to=${dayBack(29)}&by=day`);
     expect(by.closedTasks.series!.at(0)!.value).toBeNull();
     expect(by.closedTasks.series!.at(-1)!.value).toBe(0);
-    const compared = (await (await fetch(new URL(`api/insights/compare?${PERIOD}&p1_from=${dayBack(90)}&p1_to=${dayBack(80)}`, dashboard.url))).json()) as { measures: Array<{ change: { kind: string } }> };
-    expect(compared.measures.every((m) => m.change.kind === "no_baseline")).toBe(true);
+    const compared = (await (await fetch(new URL(`api/insights/compare?${PERIOD}&p1_from=${dayBack(90)}&p1_to=${dayBack(80)}`, dashboard.url))).json()) as { measures: Array<{ periods: Array<{ change: { kind: string } | null }> }> };
+    expect(compared.measures.every((m) => m.periods[1]!.change!.kind === "no_baseline")).toBe(true);
   });
 
   test("a bad period is refused, the baseline's by its own name", async () => {
@@ -171,7 +182,7 @@ describe("the Summary tab", () => {
     ]);
     expect(single!.found[TILE]).toHaveLength(7);
     expect(single!.found[TILE]![0]).toContain("on 12 tasks with a check run");
-    expect(single!.found[TILE]!.find((t) => t.startsWith("Median lead time"))).toContain("few feature branches");
+    expect(single!.found[TILE]!.find((t) => t.startsWith("Median lead time"))).toContain("too few to compare");
     expect(single!.found[`${TILE} [data-sparkline]`]).toHaveLength(5);
     expect(single!.found["[data-compare]"] ?? []).toHaveLength(0);
     expect(compared!.found[TILE]).toHaveLength(7);

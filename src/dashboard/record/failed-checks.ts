@@ -17,6 +17,8 @@ export type FailedRemoteCheck = {
   ending: FailedCheckEnding | null;
   /** Our own review had passed the failing commit before the check failed, as the engine reads it. */
   escaped_review: boolean;
+  /** When that review passed the commit; null when none had. */
+  passed_review_at: string | null;
   /** Candidates, never the cause. */
   may_come_from: LinkedTask[];
   fixed_by: LinkedTask[];
@@ -37,6 +39,7 @@ export function failedRemoteChecks(store: Store, { pullRequestIds, limit = Numbe
     recorded_at: check.createdAt,
     ending,
     escaped_review: passedReviews.length > 0,
+    passed_review_at: passedReviews[0]?.at ?? null,
     may_come_from: mayComeFrom.map(linked),
     fixed_by: fixedBy.map(linked),
   }));

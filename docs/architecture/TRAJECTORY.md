@@ -1080,7 +1080,7 @@ Named `guard_decisions` before version 32, its indexes too; an older event names
 - **Edge case 3.** tmb moved to a new program. Its row is history. The tie in force is the project's wiring itself, which tmb never reads from the record.
 - **Edge case 4.** An old review mark names a commit that no review and no waiver covers, so its parent cannot be found. It gets no row; its old event stays in `events`.
 - **Edge case 5.** An old entry holds a detail that has no column, such as a feedback report's title. The new event's data keeps it; the row takes only its columns.
-- **Edge case 6.** A `setting_changes` row is history only. The value in force is in the config file ([CONFIG.md](CONFIG.md#project-settings-live-in-a-config-file)).
+- **Edge case 6.** A `setting_changes` row is history only, with one exception: the dashboard's pins (edge case 7). For every other key the value in force is in the config file ([CONFIG.md](CONFIG.md#project-settings-live-in-a-config-file)).
 - **Edge case 7.** The dashboard's pins are in no config file. The Human's pin or unpin of a row is a setting change by the Human, keyed `pins.issues`, `pins.tasks` or `pins.runs` and naming the row's repo, and the newest one for a list and repo holds its pins in force: a JSON array of `{kind, id, at}`, newest first, at most three. A pin whose row is gone is left out of reads. A `pins.audit` change, from when the dashboard had an Audit page, stays in the record and the dashboard does not read it. Pins are never sent to GitHub.
 
 | An entry for | Is |
@@ -1343,7 +1343,7 @@ It covers issues, comments, and a task's title and spec, with the task's issue i
 - A comment belongs to one issue or to one pull request, exactly one (trustmybot/tmb#411).
 - A run links to what it worked on: a task, or a feature branch for a branch review. A review names the commit it judged, the run that wrote it, and its feature branch or its task.
 - A feature branch and a task name the `repos` row of the repo they were cut in. Every record that belongs to a repo names its `repos` row (trustmybot/tmb#466), so an issue, a milestone, a pull request, a task and a document of one repo join on it.
-- Settings are not in the record. The values are in the config file ([`CONFIG.md`](CONFIG.md#project-settings-live-in-a-config-file)), and a `setting_changes` row is only the history of who changed one.
+- Settings are not in the record. The values are in the config file ([`CONFIG.md`](CONFIG.md#project-settings-live-in-a-config-file)), and a `setting_changes` row is only the history of who changed one. The dashboard's pins are the one exception: they are no setting in the config file, and their newest setting change holds them in force (edge case 7 of the setting changes above).
 - A few references are soft: `tasks.branch`, every commit column and every remote account hold a name or a SHA with no declared foreign key.
 
 ### Rules the data keeps

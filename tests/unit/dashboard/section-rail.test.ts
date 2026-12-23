@@ -12,7 +12,7 @@ setDefaultTimeout(30_000);
 const RENDER = path.join(import.meta.dir, "section-rail-render.ts");
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 const SKIN = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
-const { currentSection, scrollProgress, scrolls } = await import(path.join(WEB, "ui", "index.ts"));
+const { currentSection, scrollProgress, scrolls, stopRows } = await import(path.join(WEB, "ui", "index.ts"));
 
 const rule = (selector: string) => {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -73,6 +73,48 @@ describe("the section rail on a page of several sections", () => {
   test("stands in for the scrollbar, which hides only while the rail shows on a wide screen", () => {
     expect(report.scrolled.rootMarked).toBe(true);
     expect(SKIN).toMatch(/@media \(min-width: 768px\) \{\s*:root\[data-section-rail\] \{\s*scrollbar-width: none;/);
+  });
+});
+
+describe("the rail on a long list, which has no sections", () => {
+  test("has ticks at even stops down the rows, pinned ones left out, each named for its place", () => {
+    expect(report.list.nav).toBe("Places in this list");
+    expect(report.list.ticks.map((t) => t.name)).toEqual(["Issue 1 of 30", "Issue 6 of 30", "Issue 11 of 30", "Issue 16 of 30", "Issue 21 of 30", "Issue 26 of 30"]);
+    expect(report.list.rootMarked).toBe(true);
+  });
+
+  test("marks the stop in view and jumps to a clicked one", () => {
+    expect(report.list.ticks.filter((t) => t.current === "location").map((t) => t.name)).toEqual(["Issue 11 of 30"]);
+    expect(report.listJump).toEqual({ top: 2100, behavior: "smooth" });
+  });
+
+  test("keeps to twelve ticks at round steps, and has none for an empty list", () => {
+    expect(stopRows(0)).toEqual([]);
+    expect(stopRows(3)).toEqual([0, 1, 2]);
+    expect(stopRows(12)).toHaveLength(12);
+    expect(stopRows(13)).toEqual([0, 2, 4, 6, 8, 10, 12]);
+    expect(stopRows(951)).toEqual([0, 100, 200, 300, 400, 500, 600, 700, 800, 900]);
+    for (let total = 1; total <= 3000; total += 1) expect(stopRows(total).length).toBeLessThanOrEqual(12);
+  });
+
+  test("is on the Issues and the Tasks lists", async () => {
+    const [{ IssueList }, { TaskList }, { createElement }, { renderToStaticMarkup }, { QueryClient, QueryClientProvider }] = await Promise.all([
+      import(path.join(WEB, "views", "issues", "IssueList.tsx")),
+      import(path.join(WEB, "views", "tasks", "TasksView.tsx")),
+      import("react"),
+      import("react-dom/server"),
+      import("@tanstack/react-query"),
+    ]);
+    const held = globalThis as { window?: unknown };
+    const before = held.window;
+    held.window = { location: { hash: "#/issues" }, addEventListener() {}, removeEventListener() {} };
+    try {
+      const markup = (list: unknown) => renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(list as never, { rows: [{ id: "a", title: "A", state: "open" }] } as never)));
+      expect(markup(IssueList)).toMatch(/^<div[^>]*data-rail-stops="Issue"/);
+      expect(markup(TaskList)).toMatch(/^<div[^>]*data-rail-stops="Task"/);
+    } finally {
+      held.window = before;
+    }
   });
 });
 

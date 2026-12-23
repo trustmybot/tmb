@@ -26,7 +26,7 @@ export function ModelMenu({ filters, options, onChange, disabledReason }: ModelM
         <ChoicesGroup
           label={field.label}
           allLabel={`All ${field.plural}`}
-          choices={optionsOf(field, options).map(({ value, name, count }) => ({ value, label: name, count }))}
+          choices={optionsOf(field, options).map(({ value, name, count, title }) => ({ value, label: name, count, title }))}
           chosen={filters[field.key] ?? []}
           onChange={(values) => onChange(field, values)}
         />

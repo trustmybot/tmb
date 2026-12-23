@@ -23,23 +23,24 @@ const CARDS = [
   { repo: "broken", state: "unreadable", reason: "file is not a database" },
   { repo: "docs", state: "not_indexed" },
   { repo: "empty", state: "no_commit" },
+  { repo: "old", state: "old_place", file: ".tmb/graphs/old.db" },
   SHOP,
 ];
 const IDLE_STATUS = { commit: null, rebuilding: false, since: null, target: "1", due: true };
 
-function client(builds: unknown[]): QueryClient {
+function client(builds: unknown[], statuses: Record<string, unknown> = {}): QueryClient {
   const c = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, enabled: false } } });
   c.setQueryData(["graph/repos"], { repos: CARDS.map((card) => card.repo) });
   c.setQueryData(["graph/repo-cards"], { repos: CARDS });
   c.setQueryData(["graph/builds"], { builds });
-  for (const card of CARDS) c.setQueryData([`graph/status?repo=${card.repo}`], IDLE_STATUS);
+  for (const card of CARDS) c.setQueryData([`graph/status?repo=${card.repo}`], statuses[card.repo] ?? IDLE_STATUS);
   return c;
 }
 
-async function home(builds: unknown[] = CARDS.map((card) => ({ repo: card.repo, state: "idle" }))): Promise<string> {
+async function home(builds: unknown[] = CARDS.map((card) => ({ repo: card.repo, state: "idle" })), statuses: Record<string, unknown> = {}): Promise<string> {
   global.window = { location: { hash: "#/code" }, addEventListener() {}, removeEventListener() {} };
   const { CodeView } = await import(path.join(CODE, "CodeView.tsx"));
-  return renderToStaticMarkup(createElement(QueryClientProvider, { client: client(builds) }, createElement(CodeView, {})));
+  return renderToStaticMarkup(createElement(QueryClientProvider, { client: client(builds, statuses) }, createElement(CodeView, {})));
 }
 
 const cardOf = (html: string, repo: string) => html.split('data-repo-card="').find((part) => part.startsWith(`${repo}"`)) ?? "";
@@ -80,7 +81,7 @@ describe("the Code Graph home page", () => {
 
   test("while a build runs, its buttons are disabled and the card shows the running badge's icon and word", async () => {
     const since = new Date(Date.now() - 65_000).toISOString();
-    const html = await home([{ repo: "docs", state: "running", since, rebuild: false }, { repo: "shop", state: "queued", since, rebuild: true }]);
+    const html = await home([{ repo: "docs", state: "running", since, rebuild: false, target: null }, { repo: "shop", state: "queued", since, rebuild: true }]);
     expect(buttonOf(html, "*")).toContain('disabled=""');
     expect(buttonOf(cardOf(html, "docs"), "docs")).toContain('disabled=""');
     expect(buttonOf(cardOf(html, "shop"), "shop")).toContain('disabled=""');
@@ -89,6 +90,41 @@ describe("the Code Graph home page", () => {
     expect(shop).toContain('data-build-state="queued"');
     expect(text(shop)).toContain("queued");
     expect(shop).toMatch(/data-status-tone="warn"[^]*?<svg/);
+  });
+
+  test("a card with no numbers says why with an icon and words: not indexed, an older graph and what to do, no commit, unreadable", async () => {
+    const html = await home();
+    for (const [repo, title] of [["docs", "Not indexed"], ["old", "Older graph found"], ["empty", "Nothing to index"], ["broken", "Unreadable graph"]] as const) {
+      expect(cardOf(html, repo)).toMatch(new RegExp(`data-no-graph="[^"]+"[^>]*><span[^>]*><svg[^]*?</svg>${title}<`));
+    }
+    const old = text(cardOf(html, "old"));
+    expect(old).toContain(".tmb/graphs/old.db");
+    expect(old).toContain("Index this repo to build a new one");
+    expect(old).not.toContain("No graph yet");
+    expect(text(cardOf(html, "docs"))).not.toContain("older");
+    expect(text(buttonOf(cardOf(html, "old"), "old"))).toContain("Index");
+  });
+
+  test("a repo built before is shown running while its next build runs, by either poll, and never by its last outcome", async () => {
+    const since = new Date(Date.now() - 65_000).toISOString();
+    const last = { repo: "shop", state: "succeeded", endedAt: "2026-12-21T09:00:00.000Z" };
+    const running = { commit: SHOP.commit, rebuilding: true, since, target: "fedcba9876543210", due: true };
+    for (const html of [await home([last], { shop: running }), await home([{ repo: "shop", state: "running", since, rebuild: false, target: running.target }])]) {
+      const shop = cardOf(html, "shop");
+      expect(shop).toContain("data-rebuild-badge");
+      expect(shop).toContain("running for 1 minute<");
+      expect(shop).toContain("fedcba9");
+      expect(shop).not.toContain("data-build-state");
+      expect(buttonOf(shop, "shop")).toContain('disabled=""');
+    }
+  });
+
+  test("a repo with no graph whose build is under way does not offer to index it", async () => {
+    const html = await home([{ repo: "docs", state: "queued", since: new Date().toISOString(), rebuild: false }]);
+    const docs = text(cardOf(html, "docs"));
+    expect(docs).toContain("queued");
+    expect(docs).toContain("Its files and symbols show here once its build is done.");
+    expect(docs).not.toContain("index it here");
   });
 
   test("done and failed each show an icon and a word; a failure shows its reason and a retry", async () => {
@@ -132,9 +168,33 @@ describe("a repo's page with no graph to show", () => {
   });
 
   test("while its build runs, the page shows the running badge, not a button", async () => {
-    const html = await panel("building", { repo: "shop", state: "running", since: new Date().toISOString(), rebuild: false });
+    const html = await panel("building", { repo: "shop", state: "running", since: new Date().toISOString(), rebuild: false, target: null });
     expect(html).toContain("data-rebuild-badge");
     expect(html).not.toContain("data-build-button");
+  });
+
+  async function loading(error: unknown, part: { build?: unknown; underWay: boolean }): Promise<string> {
+    const { GraphLoading, PartBuild } = await import(path.join(CODE, "GraphBuild.tsx"));
+    const read = createElement(GraphLoading, { q: { data: undefined, error }, children: () => "the graph" });
+    return renderToStaticMarkup(createElement(QueryClientProvider, { client: client([]) }, createElement(PartBuild.Provider, { value: { repo: "shop", build: undefined, ...part } }, read)));
+  }
+
+  test("a read answered building shows the build it waits for with its clock at once, and nothing twice once the page's notice says so", async () => {
+    const { ApiError } = await import(path.join(WEB, "api", "index.ts"));
+    const since = new Date(Date.now() - 65_000).toISOString();
+    const building = new ApiError(409, { error: "building", message: "m", build: { repo: "shop", state: "running", since, rebuild: false, target: null } });
+    const html = await loading(building, { build: { repo: "shop", state: "idle" }, underWay: false });
+    expect(text(html)).toContain("The code graph of this repo is being built.");
+    expect(html).toContain("running for 1 minute<");
+    expect(await loading(building, { underWay: true })).toBe("");
+  });
+
+  test("the only repo's build is found with no repo named, by the name a workspace of one repo gives it", async () => {
+    const { buildOf } = await import(path.join(CODE, "GraphBuild.tsx"));
+    const shop = { repo: "shop", state: "idle" };
+    expect(buildOf([shop], null)).toBe(shop);
+    expect(buildOf([shop, { repo: "api", state: "idle" }], null)).toBeUndefined();
+    expect(buildOf(undefined, null)).toBeUndefined();
   });
 
   test("the problem is read from the failed answer's error code; any other failure is none", async () => {
@@ -162,5 +222,15 @@ describe("the page's reads", () => {
     expect(endedBuilds(null, running)).toEqual([]);
     expect(endedBuilds(running, [{ repo: "shop", state: "succeeded", endedAt: "t" }, { repo: "api", state: "running", since: "t", rebuild: false }])).toEqual(["shop"]);
     expect(endedBuilds(running, [{ repo: "shop", state: "failed", endedAt: "t", reason: "r" }, { repo: "api", state: "succeeded", endedAt: "t" }])).toEqual(["shop", "api"]);
+  });
+
+  test("a build that began and ended between two polls has ended too; one seen ended before has not again", async () => {
+    const { endedBuilds } = await import(path.join(WEB, "api", "index.ts"));
+    const idle = [{ repo: "shop", state: "idle" }];
+    const done = (endedAt: string) => [{ repo: "shop", state: "succeeded", endedAt }];
+    expect(endedBuilds(idle, done("t1"))).toEqual(["shop"]);
+    expect(endedBuilds(done("t1"), done("t2"))).toEqual(["shop"]);
+    expect(endedBuilds(done("t1"), done("t1"))).toEqual([]);
+    expect(endedBuilds(idle, idle)).toEqual([]);
   });
 });

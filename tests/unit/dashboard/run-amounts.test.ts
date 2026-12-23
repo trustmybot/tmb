@@ -131,17 +131,16 @@ describe("a stored amount as the reads answer it", () => {
 });
 
 describe("a task's amount", () => {
-  test("adds its own runs and its own reviews per currency, over the runs its tokens count, with its branch's reviews apart", () => {
+  test("adds its own runs, its own reviews and its branch's reviews per currency, over the runs its tokens count", () => {
     const branch = feature("feat/one");
     const id = task(branch);
     run(whole(line(1)), id);
     run(whole(line(2, { high: 3 }), line(5, { currency: "CNY" })), id);
     review({ taskId: id }, run(whole(line(10)), undefined, REVIEWER));
     review({ featureId: branch }, run(whole(line(1000)), undefined, REVIEWER));
-    expect(listed(id)).toEqual({ totals: [{ currency: "CNY", low: 5, high: 5 }, { currency: "USD", low: 13, high: 14 }], partial: false, runs: 3, priced: 3 });
+    expect(listed(id)).toEqual({ totals: [{ currency: "CNY", low: 5, high: 5 }, { currency: "USD", low: 1013, high: 1014 }], partial: false, runs: 4, priced: 4 });
     const row = queries.tasks().find((each) => each.id === id)!;
-    expect(row.tokens).toMatchObject({ runs: 3 });
-    expect(row.branch_reviews).toMatchObject({ tasks: 1, amount: { totals: [{ currency: "USD", low: 1000, high: 1000 }], partial: false, runs: 1, priced: 1 } });
+    expect(row.tokens).toMatchObject({ runs: 4 });
   });
 
   test("counts the runs with a priced line, and is the same on the task's page and its pinned row", () => {
@@ -168,55 +167,50 @@ describe("a task's amount", () => {
   });
 });
 
-describe("the branch reviews that covered a task", () => {
+describe("the reviews of a task's feature branch", () => {
   const measured = (runId: string, input: number) =>
     db.query("UPDATE runs SET cost = ? WHERE id = ?").run(JSON.stringify([{ model: "opus", inputTokens: input, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }]), runId);
-  /** Two tasks one branch review of 9M tokens and USD 90 covers, the second the larger, and one on no branch between them. */
+  /** Two tasks of one branch, whose review used 9M tokens and USD 90, and a task on no branch that used more than either alone. */
   const seed = () => {
     const branch = feature("feat/one");
     const [small, large, alone] = [task(branch), task(branch), task()] as const;
-    measured(run(whole(line(1)), small), 1_000);
-    measured(run(whole(line(3)), large), 3_000);
-    measured(run(whole(line(2)), alone), 2_000);
+    measured(run(whole(line(1)), small), 1_000_000);
+    measured(run(whole(line(3)), large), 3_000_000);
+    measured(run(whole(line(5)), alone), 5_000_000);
     const reviewer = run(whole(line(90)), undefined, REVIEWER);
     measured(reviewer, 9_000_000);
     review({ featureId: branch }, reviewer);
-    return { small, large, alone };
+    return { small, alone };
   };
-  test("stand on one second line of the Tokens and Amount cells that never wraps, the full sentence in its tooltip; the cells sort by the task's own figure, and a task with none has no such line", () => {
+
+  test("are in the one figure of the Tokens and Amount cells, which the columns sort by", () => {
     seed();
     const cells = (key: string, desc: boolean) => columnCells(queries.tasks(), TASK_COLUMNS, key, desc);
-    const tokens = ["1k + 9M branch reviews", "2k", "3k + 9M branch reviews"];
-    const amounts = ["USD 1.00 + USD 90.00 branch reviews", "USD 2.00", "USD 3.00 + USD 90.00 branch reviews"];
+    const tokens = ["5M", "10M", "12M"];
+    const amounts = ["USD 5.00", "USD 91.00", "USD 93.00"];
     expect(cells("tokens", false)).toEqual(tokens);
     expect(cells("tokens", true)).toEqual(tokens.toReversed());
     expect(cells("amount", false)).toEqual(amounts);
     expect(cells("amount", true)).toEqual(amounts.toReversed());
-    const row = queries.tasks().find((each) => each.branch_reviews !== null)!;
-    for (const [key, exact] of [["tokens", "9,000,000 tokens"], ["amount", "USD 90.00"]] as const) {
-      const line = /<span data-branch-reviews[^>]*>/.exec(renderToStaticMarkup(TASK_COLUMNS.find((column: { key: string }) => column.key === key).cell(row)))![0];
-      expect(line).toContain("whitespace-nowrap");
-      expect(line).toContain(`title="${exact}\nPlus branch reviews, shared with 2 tasks: the tasks of the feature branch they covered, this one included.`);
-    }
   });
 
-  test("have one labelled line under the totals of the task's page, and none on a task without them", () => {
+  test("are in the totals under the task's title, and stay an entry of their own on its timeline", () => {
     const { small, alone } = seed();
     const page = pageOf(small);
     const top = textOf(page.slice(0, page.indexOf("Tasks are written by the planner")));
-    expect(top).toContain("1k tokens USD 1.00 plus branch reviews, shared with 2 tasks: 9M tokens · USD 90.00");
+    expect(top).toEndWith("10M tokens USD 91.00");
     expect(textOf(/<li[^>]*data-timeline="review".*?<\/summary>/s.exec(page)![0])).toMatch(/branch review, shared with 2 tasks.*9M tokens · USD 90\.00/);
     expect(pageOf(alone)).not.toContain("branch review");
   });
 
-  test("show no second line for a figure the record does not hold", () => {
+  test("say in words when they are not measured or not priced", () => {
     const branch = feature("feat/one");
     const id = task(branch);
     run(whole(line(1)), id);
     review({ featureId: branch }, run(null, undefined, REVIEWER));
-    expect(amountCells(queries.tasks(), TASK_COLUMNS)).toEqual(["USD 1.00"]);
-    expect(columnCells(queries.tasks(), TASK_COLUMNS, "tokens")).toEqual(["not measured"]);
-    expect(pageOf(id)).not.toContain("data-branch-reviews");
+    expect(amountCells(queries.tasks(), TASK_COLUMNS)).toEqual(["USD 1.00 1 of 2 runs, 1 not priced"]);
+    expect(columnCells(queries.tasks(), TASK_COLUMNS, "tokens")).toEqual(["2 of 2 runs not measured"]);
+    expect(pageOf(id)).toContain("tokens not measured");
   });
 });
 

@@ -1,6 +1,6 @@
 // A slim rail at the page's right edge, after ChatGPT desktop's conversation rail: one tick per section
 // heading, the one in view longer and marked current, a fill for how far the page is scrolled, and the
-// section's name on hover or focus.
+// section's name on hover or focus. A long list, which has no sections, has ticks at even stops down its rows.
 import { type CSSProperties, type MouseEvent, type RefObject, useEffect, useState } from 'react';
 import { REDUCED_MOTION_QUERY, useMediaQuery } from './PageNav.tsx';
 
@@ -9,14 +9,21 @@ const SECTION_RAIL_SKIP = 'data-section-rail-skip';
 /** Set on the document root while the rail stands in for the scrollbar. */
 export const SECTION_RAIL_SHOWN = 'data-section-rail';
 
+/** Set on a list page to what one row is, such as Issue. */
+const RAIL_STOPS = 'data-rail-stops';
+
 const ANCHOR_SELECTOR = 'h2';
+const ROW_SELECTOR = 'tbody:not([data-pinned-rows]) > tr[data-spot-row]';
+const MOST_STOPS = 12;
 const MIN_ANCHORS = 2;
 /** A section is current once its heading rises above this share of the viewport's height. */
 export const CURRENT_LINE = 0.35;
 const END_SLACK_PX = 2;
-const RAIL_LABEL = 'Sections of this page';
+const SECTIONS_LABEL = 'Sections of this page';
+const STOPS_LABEL = 'Places in this list';
 
 export type SectionAnchor = { element: HTMLElement; name: string };
+export type RailAnchors = { label: string; anchors: readonly SectionAnchor[] };
 export type ScrollFrame = { scrollY: number; scrollHeight: number; viewportHeight: number };
 
 export function scrolls({ scrollHeight, viewportHeight }: ScrollFrame): boolean {
@@ -45,11 +52,33 @@ function visible(el: HTMLElement): boolean {
   return typeof el.checkVisibility === 'function' ? el.checkVisibility({ visibilityProperty: true }) : !el.closest('[hidden]');
 }
 
-function readAnchors(root: HTMLElement): SectionAnchor[] {
+/** What a list page puts on the element round its table, so the rail has stops down its rows; `noun` is what one row is. */
+export const railStops = (noun: string) => ({ [RAIL_STOPS]: noun });
+
+/** The rows a list's ticks stand at: the first, then every so many, by a round number that keeps the ticks to MOST_STOPS. */
+export function stopRows(total: number): number[] {
+  let step = 1;
+  while (Math.ceil(total / step) > MOST_STOPS) step = [1, 2, 5].map((n) => n * 10 ** Math.floor(Math.log10(step))).find((n) => n > step) ?? 10 ** (Math.floor(Math.log10(step)) + 1);
+  return Array.from({ length: Math.ceil(total / step) }, (_, i) => i * step);
+}
+
+function readStops(root: HTMLElement): SectionAnchor[] {
+  const list = root.querySelector<HTMLElement>(`[${RAIL_STOPS}]`);
+  if (!list) return [];
+  const rows = list.querySelectorAll<HTMLElement>(ROW_SELECTOR);
+  return stopRows(rows.length).map((at) => ({ element: rows[at]!, name: `${list.getAttribute(RAIL_STOPS)} ${at + 1} of ${rows.length}` }));
+}
+
+function readSections(root: HTMLElement): SectionAnchor[] {
   return Array.from(root.querySelectorAll<HTMLElement>(ANCHOR_SELECTOR))
     .filter((el) => !el.closest(`[${SECTION_RAIL_SKIP}]`) && visible(el))
     .map((element) => ({ element, name: (element.textContent ?? '').replace(/\s+/g, ' ').trim() }))
     .filter((anchor) => anchor.name !== '');
+}
+
+function readAnchors(root: HTMLElement): RailAnchors {
+  const sections = readSections(root);
+  return sections.length >= MIN_ANCHORS ? { label: SECTIONS_LABEL, anchors: sections } : { label: STOPS_LABEL, anchors: readStops(root) };
 }
 
 const sameAnchors = (a: readonly SectionAnchor[], b: readonly SectionAnchor[]) =>
@@ -61,9 +90,9 @@ const readFrame = (): ScrollFrame => ({
   viewportHeight: window.innerHeight,
 });
 
-/** The page's section headings inside `root`, read again whenever its content changes. */
-export function useSectionAnchors(root: RefObject<HTMLElement | null>, page: string): SectionAnchor[] {
-  const [anchors, setAnchors] = useState<SectionAnchor[]>([]);
+/** The page's section headings inside `root`, else its list's stops, read again whenever its content changes. */
+export function useSectionAnchors(root: RefObject<HTMLElement | null>, page: string): RailAnchors {
+  const [found, setFound] = useState<RailAnchors>({ label: SECTIONS_LABEL, anchors: [] });
   useEffect(() => {
     const el = root.current;
     if (!el) return;
@@ -71,7 +100,7 @@ export function useSectionAnchors(root: RefObject<HTMLElement | null>, page: str
     const read = () => {
       frame = 0;
       const next = readAnchors(el);
-      setAnchors((prev) => (sameAnchors(prev, next) ? prev : next));
+      setFound((prev) => (prev.label === next.label && sameAnchors(prev.anchors, next.anchors) ? prev : next));
     };
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(read);
@@ -84,7 +113,7 @@ export function useSectionAnchors(root: RefObject<HTMLElement | null>, page: str
       if (frame) cancelAnimationFrame(frame);
     };
   }, [root, page]);
-  return anchors;
+  return found;
 }
 
 type RailState = { shown: boolean; current: number; progress: number };
@@ -126,9 +155,9 @@ function scrollOffset(): number {
   return Number.isFinite(value) ? value * rem : 0;
 }
 
-/** The rail for the sections found in `root`; `page` names the route, so that a new page reads its headings afresh. */
+/** The rail for the sections or list stops found in `root`; `page` names the route, so that a new page reads its headings afresh. */
 export function SectionRail({ root, page }: { root: RefObject<HTMLElement | null>; page: string }) {
-  const anchors = useSectionAnchors(root, page);
+  const { label, anchors } = useSectionAnchors(root, page);
   const { shown, current, progress } = useRailState(anchors);
   const calm = useMediaQuery(REDUCED_MOTION_QUERY);
 
@@ -147,7 +176,7 @@ export function SectionRail({ root, page }: { root: RefObject<HTMLElement | null
   };
 
   return (
-    <nav aria-label={RAIL_LABEL} className="tmb-rail" style={{ '--tmb-rail-progress': progress } as CSSProperties}>
+    <nav aria-label={label} className="tmb-rail" style={{ '--tmb-rail-progress': progress } as CSSProperties}>
       <div className="tmb-rail-body">
         <ol className="tmb-rail-ticks">
           {anchors.map((anchor, i) => (

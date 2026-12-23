@@ -88,12 +88,12 @@ function onWindowResize(place: () => void) {
   };
 }
 
-function Choice({ pressed, label, icon: ChoiceIcon, fontFamily, count, onClick }: { pressed: boolean; label: string; icon?: Icon; fontFamily?: string; count?: number; onClick: (event: ReactMouseEvent<HTMLButtonElement>) => void }) {
+function Choice({ pressed, label, title, icon: ChoiceIcon, fontFamily, count, onClick }: { pressed: boolean; label: string; title?: string; icon?: Icon; fontFamily?: string; count?: number; onClick: (event: ReactMouseEvent<HTMLButtonElement>) => void }) {
   return (
-    <button type="button" aria-pressed={pressed} className="tmb-theme-choice" style={fontFamily ? { fontFamily } : undefined} onClick={onClick}>
+    <button type="button" aria-pressed={pressed} title={title} className="tmb-theme-choice" style={fontFamily ? { fontFamily } : undefined} onClick={onClick}>
       <span className="tmb-theme-choice-check">{pressed && <CheckIcon size={14} aria-hidden="true" />}</span>
       {ChoiceIcon && <ChoiceIcon size={14} aria-hidden="true" className="shrink-0" />}
-      <span className="tmb-theme-choice-name" title={label}>
+      <span className="tmb-theme-choice-name" title={title ?? label}>
         {label}
       </span>
       {count !== undefined && <span className="tmb-theme-choice-count"> {count}</span>}
@@ -113,13 +113,13 @@ export function ChoiceGroup<T extends string>({ label, choices, value, onPick }:
 }
 
 /** One setting's choices when several can hold at once, each chosen one marked as in ChoiceGroup; `allLabel` clears them. */
-export function ChoicesGroup({ label, allLabel, choices, chosen, onChange }: { label: string; allLabel: string; choices: readonly { value: string; label: string; count: number }[]; chosen: readonly string[]; onChange: (values: string[]) => void }) {
+export function ChoicesGroup({ label, allLabel, choices, chosen, onChange }: { label: string; allLabel: string; choices: readonly { value: string; label: string; count: number; title?: string }[]; chosen: readonly string[]; onChange: (values: string[]) => void }) {
   return (
     <div role="group" aria-label={label} className="tmb-theme-choices">
       <Choice pressed={chosen.length === 0} label={allLabel} onClick={() => onChange([])} />
-      {choices.map(({ value, label: text, count }) => {
+      {choices.map(({ value, label: text, count, title }) => {
         const pressed = chosen.includes(value);
-        return <Choice key={value} pressed={pressed} label={text} count={count} onClick={() => onChange(pressed ? chosen.filter((v) => v !== value) : [...chosen, value])} />;
+        return <Choice key={value} pressed={pressed} label={text} title={title} count={count} onClick={() => onChange(pressed ? chosen.filter((v) => v !== value) : [...chosen, value])} />;
       })}
     </div>
   );

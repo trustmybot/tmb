@@ -15,7 +15,8 @@ export type TimelineEntry = Timed &
     | { kind: 'check'; check: TaskDetail['check_runs'][number] }
     | { kind: 'remote_check'; check: FailedRemoteCheck }
     | { kind: 'run'; run: Row }
-    | { kind: 'review'; number: number; review: TaskReview }
+    /** `usageIn` names the earlier entry that already shows the usage of the run that wrote the review, null when this one does. */
+    | { kind: 'review'; number: number; review: TaskReview; usageIn: string | null }
   );
 
 const WORKER = 'worker';
@@ -38,9 +39,17 @@ export function taskTimeline({ runs, reviews, check_runs, failed_checks }: Pick<
   const reviewRuns = new Set(reviews.map((review) => review.run?.['id']));
   const work = runs.filter((run) => run['role'] === WORKER);
   const others = runs.filter((run) => run['role'] !== WORKER && !reviewRuns.has(run['id']));
+  const numberedWork = work.map((run) => ({ ...timed(run), run })).sort(oldestFirst).map((entry, i) => ({ ...entry, kind: 'work' as const, number: i + 1 }));
+  const shownIn = new Map(numberedWork.map(({ run, number }) => [run['id'], `Work ${number}`]));
+  const numberedReviews = reviews.map((review) => ({ ...reviewTimes(review), review })).sort(oldestFirst).map((entry, i) => {
+    const runId = entry.review.run?.['id'];
+    const usageIn = shownIn.get(runId) ?? null;
+    if (runId !== undefined && usageIn === null) shownIn.set(runId, `Review ${i + 1}`);
+    return { ...entry, kind: 'review' as const, number: i + 1, usageIn };
+  });
   return [
-    ...work.map((run) => ({ ...timed(run), run })).sort(oldestFirst).map((entry, i) => ({ ...entry, kind: 'work' as const, number: i + 1 })),
-    ...reviews.map((review) => ({ ...reviewTimes(review), review })).sort(oldestFirst).map((entry, i) => ({ ...entry, kind: 'review' as const, number: i + 1 })),
+    ...numberedWork,
+    ...numberedReviews,
     ...check_runs.map((check) => ({ ...timed(check), kind: 'check' as const, check })),
     ...failed_checks.map((check) => ({ id: check.id, startedAt: check.ended_at ?? check.recorded_at, endedAt: null, kind: 'remote_check' as const, check })),
     ...others.map((run) => ({ ...timed(run), kind: 'run' as const, run })),

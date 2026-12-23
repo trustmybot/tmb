@@ -1,11 +1,12 @@
 // A task's tokens as the reads answer them: the list, the task's page and a pinned row give one
-// total over its own runs, with the branch reviews that covered it apart, and each run gives the kinds its record holds.
+// total over its own runs and the reviews of its whole feature branch, and each run gives the kinds its record holds.
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RecordQueries } from "../../../src/dashboard/record/index.ts";
+import { NO_RUN_FILTERS } from "../../../src/dashboard/record/run-filters.ts";
 import type { Actor, Store } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
@@ -63,11 +64,10 @@ const reviewRun = (cost: unknown) => {
   return id;
 };
 const listed = (id: string) => queries.tasks().find((row) => row.id === id)!.tokens;
-const shared = (id: string) => queries.tasks().find((row) => row.id === id)!.branch_reviews;
 const detailOf = (id: string) => queries.taskDetail(id)! as { task: Row; runs: Row[]; reviews: Array<Row & { run: Row | null }> };
 
 describe("a task's total", () => {
-  test("sums every kind of its own runs, and holds the branch reviews that covered it apart with how many tasks share them", () => {
+  test("sums every kind of its own runs and of the reviews of its feature branch, each counted in every task of the branch", () => {
     const branch = feature("feat/one");
     const [first, second, elsewhere] = [task(branch), task(branch), task(feature("feat/other"))];
     work(first, [used(1, 2, 3, 4), used(10, 0, 0, 0, "haiku")]);
@@ -76,14 +76,13 @@ describe("a task's total", () => {
     work(elsewhere, [used(7)]);
     reviewed({ featureId: branch }, reviewRun([used(1000)]));
     const unstarted = task(branch);
-    expect(listed(first)).toEqual({ total: 120, runs: 2, notMeasured: 0 });
-    expect(listed(second)).toEqual({ total: 5, runs: 1, notMeasured: 0 });
+    expect(listed(first)).toEqual({ total: 1120, runs: 3, notMeasured: 0 });
+    expect(listed(second)).toEqual({ total: 1005, runs: 2, notMeasured: 0 });
+    expect(listed(unstarted)).toEqual({ total: 1000, runs: 1, notMeasured: 0 });
     expect(listed(elsewhere)).toEqual({ total: 7, runs: 1, notMeasured: 0 });
-    for (const id of [first, second]) expect(shared(id)).toMatchObject({ tasks: 2, tokens: { total: 1000, runs: 1, notMeasured: 0 } });
-    for (const id of [elsewhere, unstarted]) expect(shared(id)).toBeNull();
   });
 
-  test("counts a run once however many reviews it wrote, and a review of the task itself", () => {
+  test("counts a run once however many reviews it wrote, one on the task that reviewed its branch too, and a review of the task itself", () => {
     const branch = feature("feat/one");
     const id = task(branch);
     work(id, [used(1)]);
@@ -92,25 +91,49 @@ describe("a task's total", () => {
     reviewed({ featureId: branch }, twice);
     reviewed({ taskId: id }, reviewRun([used(200)]));
     reviewed({ taskId: id }, null);
-    expect(listed(id)).toEqual({ total: 201, runs: 2, notMeasured: 0 });
-    expect(shared(id)).toMatchObject({ tasks: 1, tokens: { total: 10, runs: 1, notMeasured: 0 } });
+    reviewed({ featureId: branch }, work(id, [used(3000)]));
+    expect(listed(id)).toEqual({ total: 3211, runs: 4, notMeasured: 0 });
   });
 
-  test("never holds one run on both sides: a run on the task that wrote a branch review of it is shared", () => {
-    const branch = feature("feat/one");
-    const id = task(branch);
-    reviewed({ featureId: branch }, work(id, [used(30)]));
-    expect(listed(id)).toEqual({ total: null, runs: 0, notMeasured: 0 });
-    expect(shared(id)).toMatchObject({ tasks: 1, tokens: { total: 30, runs: 1 } });
-  });
-
-  test("leaves out a branch review made before the task's first run, as the timeline does", () => {
+  test("counts a branch review made before the task's first run, which its timeline lists too", () => {
     const branch = feature("feat/one");
     const id = task(branch);
     work(id, [used(5)]);
     store.backdated("2026-01-01T09:00:00.000Z", () => reviewed({ featureId: branch }, reviewRun([used(1000)])));
-    expect(shared(id)).toBeNull();
-    expect(detailOf(id).reviews).toEqual([]);
+    expect(listed(id)).toEqual({ total: 1005, runs: 2, notMeasured: 0 });
+    expect(detailOf(id).reviews).toHaveLength(1);
+  });
+
+  test("is what the entries of its timeline add up to, for every task, each run's tokens shown once", () => {
+    const branch = feature("feat/one");
+    const [first, second, unstarted] = [task(branch), task(branch), task(branch)];
+    store.backdated("2026-01-01T09:00:00.000Z", () => reviewed({ featureId: branch }, reviewRun([used(1000)])));
+    const builder = work(first, [used(1)]);
+    work(second, [used(20)]);
+    const twice = reviewRun([used(300)]);
+    reviewed({ featureId: branch }, twice);
+    reviewed({ featureId: branch }, twice);
+    reviewed({ featureId: branch }, builder);
+    reviewed({ taskId: first }, reviewRun([used(40_000)]));
+    reviewed({ featureId: feature("feat/other") }, reviewRun([used(500_000)]));
+    const shownTokens = (id: string) => {
+      const page = renderToStaticMarkup(createElement(TaskPage, { detail: detailOf(id) }));
+      const summaries = page.match(/<li[^>]*data-timeline=.*?<\/summary>/gs)!;
+      return summaries.flatMap((summary) => [...summary.matchAll(/title="([\d,]+) tokens"/g)]).reduce((sum, [, tokens]) => sum + Number(tokens!.replaceAll(",", "")), 0);
+    };
+    expect([first, second, unstarted].map(shownTokens)).toEqual([41_301, 1321, 1301]);
+    for (const id of [first, second, unstarted]) {
+      expect(listed(id)).toMatchObject({ total: shownTokens(id) });
+      expect(detailOf(id).reviews.filter((review) => review.feature_id === branch).map((review) => review.shared_with)).toEqual([3, 3, 3, 3]);
+    }
+  });
+
+  test("counts an unmeasured branch review among the runs left out", () => {
+    const branch = feature("feat/one");
+    const id = task(branch);
+    work(id, [used(5)]);
+    reviewed({ featureId: branch }, reviewRun(null));
+    expect(listed(id)).toEqual({ total: 5, runs: 2, notMeasured: 1 });
   });
 
   test("counts the runs left out, is null when none was measured, and rests on no run for a task with none", () => {
@@ -126,17 +149,19 @@ describe("a task's total", () => {
   });
 
   test("is the same on the task's page and on its pinned row", () => {
-    const id = task();
-    work(id, [used(48_000, 563)]);
+    const branch = feature("feat/one");
+    const id = task(branch);
+    work(id, [used(8_000, 563)]);
+    reviewed({ featureId: branch }, reviewRun([used(40_000)]));
     work(id, null);
     store.recordSettingChange({ kind: "human" }, { key: "pins.tasks", repo: null, oldValue: null, newValue: JSON.stringify([{ kind: "task", id, at: STARTED }]) });
     expect(detailOf(id).task.tokens).toEqual(listed(id));
     expect(queries.pins("tasks").pins.map((pin) => pin.row.tokens)).toEqual([listed(id)]);
     const page = renderToStaticMarkup(createElement(TaskPage, { detail: { ...detailOf(id), check_runs: [] } }));
     const header = /data-task-tokens[^>]*>(.*?)<\/div>/s.exec(page)![1]!;
-    expect(header).toContain('title="48,563 tokens, 1 of 2 runs not measured"');
+    expect(header).toContain('title="48,563 tokens, 1 of 3 runs not measured"');
     expect(header).toContain(">49k tokens<");
-    expect(header).toContain("not all measured");
+    expect(header).toContain(">1 of 3 runs not measured<");
   });
 });
 
@@ -175,7 +200,7 @@ describe("one run's total", () => {
     const runId = work(id, [used(1_000, 200, 30_000, 4_000)]);
     const runs = queries.runs(10);
     expect(runs.map((run) => run.id)).toEqual([runId]);
-    const list = renderToStaticMarkup(createElement(RunList, { runs, checks: [] }));
+    const list = renderToStaticMarkup(createElement(RunList, { pages: [queries.runList({ filters: NO_RUN_FILTERS, sort: { key: "tokens", desc: true }, offset: 0 })] }));
     const page = renderToStaticMarkup(createElement(TaskPage, { detail: { ...detailOf(id), check_runs: [] } }));
     const timeline = /<li[^>]*data-timeline="work".*?<\/summary>/s.exec(page)![0];
     expect(figureOf(list)).toEqual(["35,200", "35k"]);

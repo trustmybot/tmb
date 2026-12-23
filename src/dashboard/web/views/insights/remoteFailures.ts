@@ -3,8 +3,8 @@
 import type { FailedRemoteCheck, InsightQuality } from '../../api/index.ts';
 import { endingStatus, endingWord } from '../../shared/index.ts';
 import type { RateTileProps, StackedSegment } from '../../ui/index.ts';
-import { exactCount, plural, sampleWords } from './format.ts';
-import { type CardModel, statusSeries, tileInterval, TOO_FEW } from './mappings.ts';
+import { exactCount, plural, sampleWords, TOO_FEW } from './format.ts';
+import { type CardModel, pullRequestName, statusSeries, tileInterval } from './mappings.ts';
 
 export type RemoteFailureChoice = 'all' | 'passed_review';
 export const REMOTE_FAILURE_CHOICES: readonly { value: RemoteFailureChoice; label: string }[] = [
@@ -33,11 +33,13 @@ export interface RemoteFailuresModel extends CardModel {
   tasksLeftOut?: string;
   passedReview: RateTileProps;
   endings: Record<RemoteFailureChoice, Endings>;
+  /** The pull requests our review had passed first, each with the checks that then failed on it. */
+  escapes: { title: string; pullRequests: Array<InsightQuality['remoteFailures']['escapes'][number] & { title: string }> };
   remarks: string[];
 }
 
 export function remoteFailures(read: InsightQuality): RemoteFailuresModel {
-  const { passedReview, endings, tasks } = read.remoteFailures;
+  const { passedReview, escapes, endings, tasks } = read.remoteFailures;
   const { count, total, interval } = passedReview;
   const held = ENDINGS.flatMap((ending, slot) => {
     const found = endings.find((each) => each.ending === ending);
@@ -79,8 +81,9 @@ export function remoteFailures(read: InsightQuality): RemoteFailuresModel {
     },
     endings: {
       all: endingsOf(total === 0 ? 'No remote check failed' : plural(total, FAILED_CHECKS.one), (each) => each.failed),
-      passed_review: endingsOf(count === 0 ? 'No failed remote check had passed our review' : `${plural(count, FAILED_CHECKS.one)} our review had passed`, (each) => each.passedReview),
+      passed_review: endingsOf(count === 0 ? 'No failed remote check had passed our review' : sampleWords(count, { ...FAILED_CHECKS, one: `${FAILED_CHECKS.one} our review had passed`, many: `${FAILED_CHECKS.many} our review had passed` }, read.minSample), (each) => each.passedReview),
     },
+    escapes: { title: `Escapes to CI: ${plural(escapes.length, 'pull request')}`, pullRequests: escapes.map((pull) => ({ ...pull, title: pullRequestName(pull.name, pull.url) })) },
     empty,
     ...(empty && tasksLeftOut !== undefined ? { note: tasksLeftOut } : {}),
     label: `${plural(total, FAILED_CHECKS.one)}, ${exactCount(count)} of them passed by our review first; ${exactCount(reviewed.count)} of ${plural(reviewed.total, 'reviewed task')} then failed one`,

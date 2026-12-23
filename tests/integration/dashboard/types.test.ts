@@ -151,6 +151,17 @@ describe("the page", () => {
     expect((await read()).list).toEqual(OWN);
   });
 
+  test("goes back to tmb's defaults after a yes that names the types, and is off while there is no list", async () => {
+    const reset = "Back to tmb's defaults";
+    setTypes(OWN);
+    const views = await page([{ wait: "It is broken." }, { click: reset }, { click: "Remove the project's own list" }, { wait: "The project's own list of types was removed." }]);
+    expect(views[1]!.text).toContain("This removes the project's own list of 2 types from its settings: Bug, New feature.");
+    expect(views.at(-1)!.text).toContain("The project already uses tmb's defaults for its types.");
+    expect(views.at(-1)!.disabled).toContain(reset);
+    expect(await read()).toMatchObject({ list: {}, unset: true });
+    expect(configFile()).not.toMatch(/^types/m);
+  });
+
   test("is read only with the reason where the list follows the remote, and a save leaves the word in the file", async () => {
     Bun.spawnSync(["git", "-C", dir, "remote", "add", "origin", "https://github.com/o/r.git"]);
     setTypes("remote");

@@ -14,11 +14,12 @@ setDefaultTimeout(30_000);
 const CODE_VIEW = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "code", "CodeView.tsx");
 
 /** The Code page's top folder, with the graph's status as `status` and the folder not read yet. */
-async function codePage(status: { commit: string | null; rebuilding: boolean; since: string | null; target: string | null }): Promise<string> {
+async function codePage(status: { commit: string | null; rebuilding: boolean; since: string | null; target: string | null }, builds: unknown[] = []): Promise<string> {
   const { CodeView } = await import(CODE_VIEW);
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, enabled: false } } });
   client.setQueryData(["graph/repos"], { repos: [] });
   client.setQueryData(["graph/status?"], status);
+  client.setQueryData(["graph/builds"], { builds });
   return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(CodeView, {})));
 }
 
@@ -48,6 +49,13 @@ describe("the Code page while the graph rebuilds", () => {
       expect(html).toContain(`running for ${words}<`);
       expect(html.match(/w-\[1ch\]/g)?.length).toBe(digits);
     }
+  });
+
+  test("while the repo's build waits behind another, the page says so with an icon and words", async () => {
+    const html = await codePage({ commit: null, rebuilding: false, since: null, target: "2222222bbbbcccc" }, [{ repo: null, state: "queued", since: new Date().toISOString(), rebuild: false }]);
+    expect(html).toMatch(/data-build-state="queued"[^]*?<svg[^]*?queued/);
+    expect(html).toContain("waits its turn");
+    expect(html).not.toContain("Loading…");
   });
 
   test("with no rebuild running, the page waits for its read as before", async () => {
