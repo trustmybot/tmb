@@ -3,7 +3,7 @@
 // first in it, and remove takes the line out again.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { writeSettings } from "../../lib/config.ts";
 import { signedOutGh } from "../../lib/fake-gh.ts";
@@ -28,6 +28,17 @@ describe("a repo whose pre-push hook is another tool's (trustmybot/tmb#184)", ()
     const result = spawnSync("git", ["push", ...args], { cwd: project, env: pathEnv, encoding: "utf8", timeout: 60_000 });
     return { status: result.status, stderr: result.stderr };
   };
+  // A folder that holds a tmb may hold git or the shell too, so a copy of it, all but tmb, stands in for it.
+  const withoutTmb = (searchPath: string) =>
+    searchPath
+      .split(path.delimiter)
+      .map((dir) => {
+        if (!existsSync(path.join(dir, "tmb"))) return dir;
+        const copy = mkdtempSync(path.join(scratch, "no-tmb-"));
+        for (const name of readdirSync(dir)) if (name !== "tmb") symlinkSync(path.resolve(dir, name), path.join(copy, name));
+        return copy;
+      })
+      .join(path.delimiter);
   // The other tool reads git's ref lines too, as lefthook and husky's scripts can.
   const FOREIGN = '#!/bin/sh\ncat > "$(git rev-parse --git-dir)/other-tool-saw"\n';
   const otherToolSaw = (project: string) => readFileSync(path.join(project, ".git", "other-tool-saw"), "utf8");
@@ -106,7 +117,7 @@ describe("a repo whose pre-push hook is another tool's (trustmybot/tmb#184)", ()
     expect(otherToolSaw(project)).toContain(`refs/heads/elsewhere`);
     expect(otherToolSaw(project)).toContain(reviewedElsewhere);
     // Where tmb is not installed, the line does nothing and the other tool's hook goes on.
-    expect(pushWith(project, env, "-q", "origin", "HEAD:refs/heads/other").status).toBe(0);
+    expect(pushWith(project, { ...env, PATH: withoutTmb(env.PATH!) }, "-q", "origin", "HEAD:refs/heads/other").status).toBe(0);
     expect(otherToolSaw(project)).toContain("refs/heads/other");
 
     expect(human(["remove", path.basename(project)], project)).toContain("Took tmb's line out of git's pre-push hook");
