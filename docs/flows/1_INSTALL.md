@@ -54,6 +54,25 @@ An unattended first contact stores the base branch, the checks, the shared folde
 
 - **Example.** The source repo's README offers stable only. It links to the release repo for rc and dev.
 
+## The code-graph command
+
+**tmb carries the `code-graph` command inside its own program and puts it beside itself,** so the command is always the version tmb is built with, and nothing more is downloaded. The files go in the program's state folder. The link `code-graph` beside the program leads to them; on Windows it is a small `code-graph.cmd`.
+
+| When | What happens |
+|---|---|
+| Install, a downgrade by a reinstall included | The program just installed puts its command in place. |
+| An update | The program just installed does so, as only it carries the matching version. |
+| `tmb update` finds nothing newer | A missing or damaged command is put back; `--check` changes nothing. |
+| Session start | A command that is not in place is put there in a process of its own, so the host's answers never wait for it. This covers the first update from a build that did not come with the command. |
+| `tmb doctor` | It names a missing or damaged command, and `--fix` puts it back. |
+| Uninstall | See [Uninstall](#uninstall). |
+
+- **Whose command wins.** The programs share the one link, and one graph file per repo, so the newest code-graph has the link. A program takes the link when there is none, when it is broken, when it is its own, or when it leads to another tmb program's older copy.
+- **Example.** `tmb` and `tmb-dev` are both installed, and `tmb-dev` carries the newer code-graph. The link leads to `tmb-dev`'s copy, and an update of `tmb` leaves it there until `tmb` carries a newer one.
+- **Edge case 1.** A `code-graph` you installed yourself is never replaced or removed. `tmb doctor` names it, also when it only comes earlier on the PATH, with its version when its path names one.
+- **Edge case 2.** The command cannot be put in place, as on a full disk. The install or the update stands, and says so with the fix, `tmb doctor --fix`.
+- **Edge case 3.** A tmb run from source, `tmb-local` and a build kept for running sessions put none in place.
+
 ## Operating systems
 
 **tmb runs on macOS, Linux and Windows.** After each rc or stable release, CI runs the published installer on all three.
@@ -162,7 +181,7 @@ flowchart TD
     D -- ok --> E{"Called with --check?"}
     E -- yes --> X3["Ready, not installed; kept for the next run"]
     E -- no --> F["Installing…: no second hash"]
-    F --> G["Updated &lt;program&gt; to &lt;version&gt;"]
+    F --> G["Updated &lt;program&gt; to &lt;version&gt;; the new program puts its code-graph command in place"]
     G --> H["The waiting sessions and the old builds"]
 ```
 
@@ -233,9 +252,10 @@ After `tmb remove`, four things stay:
 - the `.tmb/` line in `.git/info/exclude`, while the record stays (remove takes out every other line init added there, and keeps yours);
 - the repo from `git init` in a folder that had none.
 
-**`tmb uninstall` removes the program itself from the machine:** the program it runs as, from `~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`), that program's state folder with its kept builds, and the Codex entry all projects share when it runs that program. It runs only on a terminal, after a typed yes, and lists each path it deletes before it asks ([reference](../reference/README.md#remove-tmb-from-the-machine)).
+**`tmb uninstall` removes the program itself from the machine:** the program it runs as, from `~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`), that program's state folder with its kept builds, [the `code-graph` command](#the-code-graph-command) it installed, and the Codex entry all projects share when it runs that program. It runs only on a terminal, after a typed yes, and lists each path it deletes before it asks ([reference](../reference/README.md#remove-tmb-from-the-machine)).
 
-- **Example.** Each project keeps tmb's files in it and its record, so run `tmb remove <project-name>` in each before you uninstall.
+- **Example 1.** Each project keeps tmb's files in it and its record, so run `tmb remove <project-name>` in each before you uninstall.
+- **Example 2.** `tmb` is uninstalled while `tmb-dev` is installed. The `code-graph` link, if it is `tmb`'s, is handed to the newest copy another tmb program holds, and the list says to which; with none left, the link is deleted.
 - **Edge case 1.** Run from source, there is no installed program: it refuses and deletes nothing.
 - **Edge case 2.** Windows cannot delete a running program. It is renamed aside, and a hidden PowerShell deletes it once tmb exits.
 
