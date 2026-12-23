@@ -66,6 +66,9 @@ function heldRunner() {
   return { runner, calls, nextStart };
 }
 
+/** The exit and answer of a run that built each of `repos`. */
+const built = (...repos: string[]) => ({ exitCode: 0, stdout: JSON.stringify(repos.map((repo) => ({ repo, files: 1 }))) });
+
 function dashboard(runner: BuildRunner, open: ConstructorParameters<typeof GraphReads>[3] = nothingToOpen) {
   const guard = new RequestGuard();
   guard.listenOn(PORT);
@@ -128,7 +131,7 @@ describe("POST /api/graph/build", () => {
     // Other reads answer while it runs.
     expect((await get("/api/graph/repo-cards")).status).toBe(200);
 
-    calls[0]!.end({ exitCode: 0 });
+    calls[0]!.end(built("shop"));
     await Bun.sleep(0);
     expect((await buildsNow()).find((b) => b.repo === "shop")).toMatchObject({ state: "succeeded", endedAt: expect.any(String) });
     expect(await (await get("/api/graph/status?repo=shop")).json()).toMatchObject({ rebuilding: false, since: null });
@@ -144,7 +147,7 @@ describe("POST /api/graph/build", () => {
     const read = await get("/api/graph/tree?repo=api");
     expect(read.status).toBe(409);
     expect(((await read.json()) as any).error).toBe("building");
-    calls[0]!.end({ exitCode: 0 });
+    calls[0]!.end(built("api"));
   });
 
   test("never two writers to one graph: a build waits for a read that may update it, and reads after its start are refused", async () => {
@@ -178,7 +181,7 @@ describe("POST /api/graph/build", () => {
     expect(refused.status).toBe(409);
     expect(((await refused.json()) as { error: string }).error).toBe("building");
     expect(await (await get("/api/graph/status?repo=shop")).json()).toMatchObject({ rebuilding: true, target: git(path.join(scratch, "shop"), "rev-parse", "main") });
-    calls[0]!.end({ exitCode: 0 });
+    calls[0]!.end(built("shop"));
     await Bun.sleep(0);
     expect(await (await get("/api/graph/status?repo=shop")).json()).toMatchObject({ rebuilding: false, since: null });
   });
@@ -193,10 +196,10 @@ describe("POST /api/graph/build", () => {
     expect(calls).toHaveLength(1);
     expect((await buildsNow()).find((b) => b.repo === "api")!.state).toBe("queued");
     const second = nextStart();
-    calls[0]!.end({ exitCode: 0 });
+    calls[0]!.end(built("shop"));
     await second;
     expect(calls.map((c) => c.command[c.command.indexOf("--repo") + 1])).toEqual(["shop", "api"]);
-    calls[1]!.end({ exitCode: 0 });
+    calls[1]!.end(built("api"));
   });
 
   test("a failed build keeps its last output lines as the reason", async () => {
@@ -219,6 +222,28 @@ describe("POST /api/graph/build", () => {
     calls[0]!.end({ exitCode: 0, stdout: JSON.stringify([{ repo: "shop", skipped: "Left the code graph as it is." }]) });
     await Bun.sleep(0);
     expect((await buildsNow()).find((b) => b.repo === "shop")).toMatchObject({ state: "failed", reason: "not built: Left the code graph as it is." });
+  });
+
+  test.each([
+    ["nothing", ""],
+    ["an empty list", "[]"],
+    ["text that is not JSON", "done"],
+    ["only another repo", built("api").stdout],
+  ])("a run that exits 0 and answers %s fails the build of the repo asked for", async (_, stdout) => {
+    const { runner, calls, nextStart } = heldRunner();
+    const { post, buildsNow } = dashboard(runner);
+    const started = nextStart();
+    await post({ repo: "shop" });
+    await started;
+    calls[0]!.end({ exitCode: 0, stdout });
+    await Bun.sleep(0);
+    expect((await buildsNow()).find((b) => b.repo === "shop")).toMatchObject({ state: "failed", reason: "the build gave no result for shop" });
+  });
+
+  test("the project's one repo, named null on both sides, is built or has no result", async () => {
+    const outcomeOf = async (stdout: string) => (await childIndexer(scratch, async () => ({ exitCode: 0, stdout, stderr: "" }), () => SELF)(null, false))(null);
+    expect(await outcomeOf(JSON.stringify({ repo: null, files: 1 }))).toEqual({ ok: true });
+    expect(await outcomeOf("")).toEqual({ ok: false, reason: "the build gave no result for the project's repo" });
   });
 
   test("a build that cannot start fails with why", async () => {

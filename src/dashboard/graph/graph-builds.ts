@@ -94,16 +94,18 @@ function outcomesOf(stdout: string): IndexOutcome[] | null {
 /**
  * The indexer that runs a build as a child process in `projectDir`, so the dashboard keeps
  * answering while it runs: with --repo for one repo, and reading the answer so each repo's outcome is
- * told apart. A run that exits non-zero with no outcome for a repo fails it with its last lines.
+ * told apart. A run that gives no outcome for a repo fails it, whatever its exit code: with its last
+ * lines when it exits non-zero, else saying it gave no result.
  */
 export function childIndexer(projectDir: string, run: BuildRunner = runChild, self: () => readonly string[] = ownCommand): Indexer {
   return async (repo, rebuild) => {
     const { exitCode, stdout, stderr } = await run(indexCommand(repo, rebuild, self()), projectDir);
     const outcomes = outcomesOf(stdout);
-    const whole: RepoOutcome = exitCode === 0 ? { ok: true } : { ok: false, reason: lastLines(`${stdout}\n${stderr}`) || `the build exited ${exitCode} and printed nothing` };
+    const noOutcome = (name: string | null) =>
+      exitCode === 0 ? `the build gave no result for ${name ?? "the project's repo"}` : lastLines(`${stdout}\n${stderr}`) || `the build exited ${exitCode} and printed nothing`;
     return (name) => {
       const outcome = outcomes?.find((o) => o.repo === name);
-      if (outcome === undefined) return whole;
+      if (outcome === undefined) return { ok: false, reason: noOutcome(name) };
       if (outcome.error !== undefined) return { ok: false, reason: outcome.error };
       if (outcome.skipped !== undefined) return { ok: false, reason: `not built: ${outcome.skipped}` };
       return { ok: true };

@@ -122,7 +122,7 @@ describe("tmb index", () => {
       expect(result.status).toBe(1);
       expect(result.stdout).toBe("");
       expect(result.stderr).toBe(
-        "tmb index is gone: the next lookup of the code graph brings it up to date, and the Code Graph page of `tmb dashboard` has the Index and Rebuild from scratch buttons.\n",
+        "tmb index is gone: the next lookup of the code graph brings it up to date, and the Code Graph page of `tmb dashboard` has the Index and Rebuild from scratch buttons; a dashboard started before the update must be started again.\n",
       );
     }
     expect(existsSync(path.join(dir, ".code-graph"))).toBe(false);
