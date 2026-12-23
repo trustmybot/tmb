@@ -111,7 +111,7 @@ flowchart TD
     F --> T["The Human tries the feature branch in a separate worktree"]
     F --> M["Topic done: the base branch is brought in, then the branch is reviewed"]
     M --> P["One pull request into the base branch"]
-    P --> Z["Human merges; tmb records the branch as merged"]
+    P --> Z["Human merges, or the planner when pr_merger is planner; tmb records the branch as merged"]
 ```
 
 - **No approval.** The planner names the branch and starts it without asking.

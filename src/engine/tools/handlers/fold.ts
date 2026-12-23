@@ -122,7 +122,7 @@ export function holdsPush(store: Store, feature: Feature): boolean {
  */
 export function backupPush(store: Store, projectDir: string, featureName: string, actor: Actor): PushOutcome {
   const feature = store.findFeature(featureName);
-  if (feature !== null && holdsPush(store, feature)) {
+  if (feature !== null && hasOrigin(projectDir) && holdsPush(store, feature)) {
     const why = feature.state === PR_OPEN ? `the pull request of ${featureName} is open` : `a pass or a waiver covered ${featureName}, so a pull request may hold it`;
     return { result: "skipped", detail: `${why}: push its new tip once it is reviewed or waived` };
   }

@@ -212,7 +212,7 @@ flowchart TD
 - **Example 2.** The protection settings are the Human's. tmb says whether the base branch requires the mark and how to turn that on, and never changes the settings. The remote host is the last line of defence: tmb's hook does not replace the branch rules the Human sets there.
 - **Example 3.** tmb does not control what the Human does by hand. A pull request the Human opens, and the merge button, are the Human's own. The mark stops such a merge only when it is a required check.
 - **Example 4.** tmb sends the mark with the Human's own GitHub command line, and only when origin is a GitHub repo. The mark is a convention among people who can write to the repo, not proof.
-- **Edge case.** A mark could not be sent, as for a commit not pushed yet. tmb records that and sends it at the next review or waiver, or once the syncer reads a pull request whose head is that commit. It never fails the review.
+- **Edge case.** A mark could not be sent, as for a commit not pushed yet. tmb records that and sends it at the next review or waiver, or once the syncer reads a pull request whose head is that commit, or, with issue sync off, when `feature_list` runs after its push. It never fails the review.
 
 The health check counts the commits on each base branch that went around tmb. It also finds a gate that was skipped from what the sync with the remote recorded (trustmybot/tmb#70): a pull request merged into a repo's base branch whose head commit holds no passing review and no waiver in the record. The health check names each one with its address and head commit, and the session start names it once, among the pull requests that ended since the last session. It reads the record only: no new row and no call to the remote.
 

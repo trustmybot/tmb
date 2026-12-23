@@ -398,7 +398,7 @@ A task's close goes through these steps, whoever closes it, and a refusal at any
 | The commit | The worktree has uncommitted changes, or no commit past the point it was cut from | |
 | The checks: the project's, then the task's own, one after another in the worktree, 10 minutes each | A check fails, or the task has no checks at all | The command, and the end of its output |
 | The fast-forward merge: the feature branch moves to the task's commit. If another task was merged first, tmb rebases the task onto the new tip and runs every check again on the rebased commit | The rebase conflicts, a check fails, or a checkout of the feature branch has uncommitted changes | The conflicting paths, or the failing command |
-| The backup push to `origin`, with a [lease exception after a squash merge](../flows/3_GIT.md#a-feature-branch-is-never-rewritten) | Never: a failed push does not reopen the task | Whether the push went through, failed with git's message, or was skipped because a pull request is open or there is no `origin` |
+| The backup push to `origin`, with a [lease exception after a squash merge](../flows/3_GIT.md#a-feature-branch-is-never-rewritten) | Never: a failed push does not reopen the task | Whether the push went through, failed with git's message, or was skipped because a pull request is open, a pass or a waiver already covered the branch, or there is no `origin` |
 
 - Every check run is recorded with its start, its end, each command's exit code and the end of its output.
 - If the feature branch is checked out somewhere, tmb moves it there too.

@@ -107,6 +107,6 @@ export function trySendPendingMarks(store: Store, actor: Actor, projectDir: stri
 export function markLine(mark: MarkResult): string | null {
   if ("skipped" in mark) return mark.skipped === NOT_GITHUB ? null : `No mark was set on GitHub: ${mark.skipped}.`;
   if (mark.sent) return `Marked ${MARK_CONTEXT} ${mark.state} on ${mark.commit.slice(0, 12)} on GitHub.`;
-  if (commitNotOnGithub(mark.why ?? "")) return `GitHub does not have ${mark.commit.slice(0, 12)} yet; tmb sends its mark ${MARK_CONTEXT} ${mark.state} once it reads a pull request at that commit.`;
-  return `The mark on GitHub was not sent (${mark.why ?? "no reason given"}); tmb sends it on the next review or waiver, or once it reads a pull request at that commit.`;
+  if (commitNotOnGithub(mark.why ?? "")) return `GitHub does not have ${mark.commit.slice(0, 12)} yet; tmb sends its mark ${MARK_CONTEXT} ${mark.state} once it reads a pull request at that commit, or, with issue sync off, when feature_list runs after the push.`;
+  return `The mark on GitHub was not sent (${mark.why ?? "no reason given"}); tmb sends it on the next review or waiver, once it reads a pull request at that commit, or, with issue sync off, when feature_list runs after the push.`;
 }

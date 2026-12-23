@@ -73,7 +73,7 @@ describe("the mark on GitHub, in truest mode", () => {
       // The waiver is that occasion; its own commit is not on GitHub yet, so the command line says when it goes.
       const waived = await closedTask(client, issue, "waive.txt");
       expect(human(["task", "waive", waived.id, "--reason", "A file the Human read"], project)).toContain(
-        `GitHub does not have ${waived.sha.slice(0, 12)} yet; tmb sends its mark tmb/review success once it reads a pull request at that commit.`,
+        `GitHub does not have ${waived.sha.slice(0, 12)} yet; tmb sends its mark tmb/review success once it reads a pull request at that commit, or, with issue sync off, when feature_list runs after the push.`,
       );
       expect(github.statuses(failed.sha)).toEqual([{ state: "failure", context: "tmb/review", description: "Failed tmb's review: 1 blocking finding" }]);
       onOrigin(bare, project, waived.branch);
@@ -116,7 +116,7 @@ describe("the mark on GitHub, in truest mode", () => {
       const third = await closedTask(client, issue, "third.txt");
       const said = human(["task", "waive", third.id, "--reason", "small too"], project);
       expect(said).toContain("The mark on GitHub was not sent (");
-      expect(said).toContain("tmb sends it on the next review or waiver, or once it reads a pull request at that commit.");
+      expect(said).toContain("tmb sends it on the next review or waiver, once it reads a pull request at that commit, or, with issue sync off, when feature_list runs after the push.");
       github.down(false);
       onOrigin(bare, project, third.branch);
       const fourth = await closedTask(client, issue, "fourth.txt");

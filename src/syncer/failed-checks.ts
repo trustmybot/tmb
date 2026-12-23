@@ -21,7 +21,7 @@ export const FAILED_CHECKS_ROW = "failed_checks";
 /** The sync_state row of the open pull requests read again at each poll; `resume` holds the remote ids whose turn comes next. */
 export const OPEN_FAILED_CHECKS_ROW = "failed_checks_open";
 /**
- * The sync_state row of the past: `fullPassAt` is when the pull requests tmb had opened were listed, once, and
+ * The sync_state row of the past: `fullPassAt` is when the pull requests linked to a feature branch or a task were listed, once, and
  * `resume` holds the remote ids still to ask, newest first.
  */
 export const PAST_FAILED_CHECKS_ROW = "failed_checks_past";
@@ -241,8 +241,8 @@ export function openToReadAgain(store: Store, remote: string, wanted: readonly s
 }
 
 /**
- * Of the pull requests wanted, those the record holds, the newest opened first. One that tmb did not open and
- * that had ended before failed checks were first read, at `firstReadAt`, is left out: a first sync brings
+ * Of the pull requests wanted, those the record holds, the newest opened first. One linked to no feature branch
+ * or task that had ended before failed checks were first read, at `firstReadAt`, is left out: a first sync brings
  * in every pull request of the repo, and those of others are read only from then on.
  */
 function heldOf(store: Store, wanted: readonly string[], firstReadAt: string | null): string[] {

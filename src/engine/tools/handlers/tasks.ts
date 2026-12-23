@@ -434,7 +434,7 @@ export class TaskService {
       store.transaction(() => {
         if (requireTask(store, id).state !== IN_PROGRESS) throw new HandlerError("refused", `task ${id} was closed while its checks ran`);
         requireHeadAt(worktree, folded);
-        store.updateTask(actor, id, { state: DONE, move: { cause: "folded", causeRef: runs.at(-1)!.id }, commitSha: folded, reviewMode });
+        store.updateTask(actor, id, { state: DONE, move: { cause: "folded", causeRef: runs.at(-1)!.id }, commitSha: folded, foldedFrom: from, reviewMode });
         endTaskRuns(store, actor, id, FINISHED);
         // Last, so a refused move rolls the close back; undone below if the close cannot be written.
         moved.undo = moveFeature(dir, feature.name, from, folded, `tmb: fold task ${id} into ${feature.name}`);

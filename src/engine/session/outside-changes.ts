@@ -76,8 +76,7 @@ function pullRequestNumber(url: string): number | null {
 
 /**
  * The feature branch a pull request was opened for, by its name: the one linked to it, or the
- * feature branch of the task linked to it; null when the record links it to none, as for a pull
- * request tmb did not open.
+ * feature branch of the task linked to it; null when the record links it to none.
  */
 function featureBranchOf(store: Store, pullRequest: Record<string, unknown>): string | null {
   const taskFeature = typeof pullRequest.task_id === "string" ? store.getTask(pullRequest.task_id)?.featureId : null;

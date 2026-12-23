@@ -105,6 +105,16 @@ describe("a close holds its push once a commit of the round was covered", () => 
   });
 });
 
+describe("a close with no remote", () => {
+  test("says nothing about pushing, also after a pass", async () => {
+    const goal = await featureWithWork();
+    await passFeature(goal.tip);
+    const started = startTask(["fix.txt"], { feature: FEATURE });
+    commitFile(started.worktree, "fix.txt");
+    expect((await taskClose(store, WORKER, { id: started.id }, context())).push).toEqual({ result: "skipped", detail: "the repository has no remote named origin" });
+  });
+});
+
 describe("no review unless the tip holds the base", () => {
   test("feature_review refuses a tip that does not hold the local base, and says to bring the base in", async () => {
     const goal = await featureWithWork();

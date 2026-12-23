@@ -79,6 +79,8 @@ type TaskFields = {
   title?: string;
   commitSha?: string | null;
   reviewMode?: string | null;
+  /** The feature branch's tip a fold was put on: kept in the event only, as `from`, to order the branch's commits. */
+  foldedFrom?: string;
   pushResult?: string | null;
   pushDetail?: string | null;
   /** The address of the task's pull request: recorded as its `pull_requests` row (trustmybot/tmb#405); null records none. */
@@ -237,6 +239,7 @@ export class TaskRepository {
       }
       const columns = {
         ...move,
+        from: changes.foldedFrom,
         state: changes.state,
         title: changes.title,
         spec: changes.spec,
