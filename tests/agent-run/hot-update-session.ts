@@ -8,6 +8,7 @@ import path from "node:path";
 import { projectDbPath } from "../../src/engine/workspace/project.ts";
 import { writeSettings } from "../lib/config.ts";
 import { git, pathOf, tempDir } from "../lib/driver.ts";
+import { WorldProcesses } from "./hot-update-processes.ts";
 import { script, scriptedModel, type ToolCall } from "./hot-update-model.ts";
 
 /** Longer than any step of a scenario takes on a busy machine; a step that takes longer hangs. */
@@ -28,6 +29,8 @@ export type World = {
   installed: string;
   env: Record<string, string>;
   mcpConfig: string;
+  /** Every process started in this world, and theirs. */
+  processes: WorldProcesses;
   /** Runs a command in the project to its end; throws with its output when it fails. */
   typed(command: string, ...args: string[]): Promise<string>;
   /** Puts `bin` in place of the installed tmb, as an update does. */
@@ -44,6 +47,7 @@ export type World = {
 export async function world(name: string, bin: string, claude: string): Promise<World> {
   const root = tempDir(`tmb-hot-update-${name}`);
   const at = (...parts: string[]) => path.join(root, ...parts);
+  const processes = new WorldProcesses(root);
   const [home, project, state, installed] = [at("home"), at("project"), at("state"), at("home", ".local", "bin", "tmb-dev")];
   for (const folder of [path.dirname(installed), project, state, at("bin"), at("tmp")]) mkdirSync(folder, { recursive: true });
   symlinkSync(path.resolve(claude), at("bin", "claude"));
@@ -71,6 +75,7 @@ export async function world(name: string, bin: string, claude: string): Promise<
   };
   const typed = async (command: string, ...args: string[]) => {
     const child = Bun.spawn([command, ...args], { cwd: project, env, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: STEP_TIMEOUT_MS });
+    processes.started(child.pid);
     const [stdout, stderr, status] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
     if (status !== 0) throw new Error(`${path.basename(command)} ${args.join(" ")} exited ${status}: ${stdout}${stderr}`);
     return stdout.trim();
@@ -107,7 +112,7 @@ export async function world(name: string, bin: string, claude: string): Promise<
 
   const mcpConfig = at("mcp.json");
   writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { tmb: { command: installed, args: ["mcp", "--host", "claude-code"], env } } }));
-  return { root, project, installed, env, mcpConfig, typed, install, entry, schema, evidence };
+  return { root, project, installed, env, mcpConfig, processes, typed, install, entry, schema, evidence };
 }
 
 export type Answer = { error: boolean; text: string };
@@ -124,7 +129,7 @@ export class Session {
   private readonly listeners = new Set<(message: StreamMessage) => void>();
   private stderr = "";
 
-  constructor(private readonly at: World) {
+  constructor(at: World) {
     const args = ["-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json", "--model", "haiku", "--no-session-persistence"];
     args.push("--setting-sources", "project,local", "--mcp-config", at.mcpConfig, "--strict-mcp-config", "--allowedTools", "mcp__tmb__*,Agent");
     this.child = Bun.spawn([path.join(at.root, "bin", "claude"), ...args], {
@@ -135,7 +140,7 @@ export class Session {
       stdout: "pipe",
       stderr: "pipe",
     });
-    process.on("exit", () => this.child.kill());
+    at.processes.started(this.child.pid);
     void this.read();
     void new Response(this.child.stderr).text().then((text) => (this.stderr = text));
   }
@@ -226,19 +231,12 @@ export class Session {
     return made;
   }
 
-  /** Closes the session, and ends its processes that do not end by themselves. */
+  /** Closes the session as its host does; its tool server's processes have to end by themselves. */
   async end(): Promise<void> {
-    const front = this.at.entry()?.pid;
     void this.child.stdin.end();
     const timer = setTimeout(() => this.child.kill(), END_TIMEOUT_MS);
     await this.child.exited;
     clearTimeout(timer);
     this.model.stop();
-    if (front === undefined) return;
-    try {
-      process.kill(front);
-    } catch {
-      // The tool server ended with its session.
-    }
   }
 }

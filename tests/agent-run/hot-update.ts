@@ -22,6 +22,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { cannotRun, git, IS_WINDOWS, tempDir } from "../lib/driver.ts";
 import { buildPair } from "./hot-update-builds.ts";
+import { canListProcesses, endProcesses, processesLeft } from "./hot-update-processes.ts";
 import { type Answer, Session, world, type World } from "./hot-update-session.ts";
 
 const LABEL = "hot-update run";
@@ -190,21 +191,35 @@ async function runScenario(scenario: Scenario, from: Build, claude: string): Pro
     skip: (what) => void lines.push(`SKIP ${what}`),
   };
   let session: Session | undefined;
+  let at: World | undefined;
   try {
-    const at = await world(scenario.name.slice(0, 1), from.bin, claude);
+    at = await world(scenario.name.slice(0, 1), from.bin, claude);
     session = new Session(at);
     await scenario.run(at, session, report);
   } catch (error) {
     report.check(false, "the scenario runs to its end", error instanceof Error ? error.message : String(error));
   } finally {
     await session?.end();
+    if (at !== undefined) {
+      const left = await processesLeft([at.processes]);
+      report.check(left.length === 0, "every process ends with the session", left.join("\n     ") || "none left");
+      // One that did not is reported, and ended here so it uses nothing while the others run.
+      endProcesses([at.processes]);
+    }
   }
   console.log(`\n${scenario.name}\n${lines.join("\n")}`);
   return passed;
 }
 
 if (IS_WINDOWS) cannotRun(LABEL, "it replaces a running tmb, which Windows does not allow.");
-for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => process.exit(2));
+if (!canListProcesses()) cannotRun(LABEL, "ps cannot list the processes, so it could not tell which it leaves behind; a sandbox may forbid it.");
+/** Ends every process the run started, then the run; exits 1 when one cannot be ended. */
+function leave(code: number): never {
+  const left = endProcesses();
+  if (left.length > 0) console.log(`FAIL processes of this run are still there\n     ${left.join("\n     ")}`);
+  process.exit(left.length > 0 ? 1 : code);
+}
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => leave(2));
 if (!Bun.which("git")) cannotRun(LABEL, "git is not on PATH; install it, then run this again.");
 const claude = Bun.which(process.env.TMB_CLAUDE_BIN || "claude");
 if (!claude) cannotRun(LABEL, `claude (Claude Code) not found at '${process.env.TMB_CLAUDE_BIN || "claude"}'; install it or set TMB_CLAUDE_BIN.`);
@@ -219,7 +234,8 @@ try {
   const pair = await buildPair(tempDir("tmb-hot-update-builds"), given);
   builds = await Promise.all([describeBuild("older", pair.old, claude), describeBuild("newer", pair.new, claude)]);
 } catch (error) {
-  cannotRun(LABEL, `the two builds are not ready: ${error instanceof Error ? error.message : String(error)}`);
+  console.error(`${LABEL}: the two builds are not ready: ${error instanceof Error ? error.message : String(error)}`);
+  leave(2);
 }
 const [older, newer] = builds;
 for (const [name, build] of [["older", older], ["newer", newer]] as const) console.log(`${name}: ${build.version}, schema ${build.schema}, ${build.tools.length} tools`);
@@ -227,5 +243,9 @@ if (older.version === newer.version || older.schema >= newer.schema) cannotRun(L
 
 const results = await Promise.all(scenarios(older, newer).map((scenario) => runScenario(scenario, older, claude)));
 const failed = results.filter((passed) => !passed).length;
-console.log(`\n${failed === 0 ? "PASS" : "FAIL"} ${results.length - failed} of ${results.length} scenarios passed in ${Math.round((Date.now() - began) / 1000)} s`);
-process.exit(failed === 0 ? 0 : 1);
+// The builds' own worlds, and what appeared after a scenario's check, count too.
+const left = await processesLeft();
+if (left.length > 0) console.log(`\nFAIL the run leaves processes behind\n     ${left.join("\n     ")}`);
+const passed = failed === 0 && left.length === 0;
+console.log(`\n${passed ? "PASS" : "FAIL"} ${results.length - failed} of ${results.length} scenarios passed in ${Math.round((Date.now() - began) / 1000)} s`);
+leave(passed ? 0 : 1);
