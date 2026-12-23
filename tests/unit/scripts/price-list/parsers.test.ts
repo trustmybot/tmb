@@ -6,7 +6,7 @@ import { perMillion } from "../../../../scripts/price-list/amounts.ts";
 import { parseOpenAI } from "../../../../scripts/price-list/openai.ts";
 import { parseOpenRouter } from "../../../../scripts/price-list/openrouter.ts";
 import type { Key, ParsedVendor, Step } from "../../../../scripts/price-list/types.ts";
-import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_PRICING, ECB_FEED, GOOGLE_PRICING, OPENAI_PRICING, OPENROUTER_MODELS, googleTable, openRouterModels } from "./fixtures.ts";
+import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_DEPRECATIONS_NOVEMBER, ANTHROPIC_PRICING, ANTHROPIC_PRICING_NOVEMBER, ECB_FEED, GOOGLE_PRICING, OPENAI_PRICING, OPENROUTER_MODELS, googleTable, openRouterModels } from "./fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -53,6 +53,22 @@ describe("anthropic", () => {
 
   test("a model with no id on the deprecations page throws", () => {
     expect(() => parseAnthropic(ANTHROPIC_PRICING, ANTHROPIC_DEPRECATIONS.replace("claude-opus-5-6", "claude-opus-9"))).toThrow(/Claude Opus 5.6.*0 ids/);
+  });
+
+  test("a row that names several models gives each of them its prices", () => {
+    const november = parseAnthropic(ANTHROPIC_PRICING_NOVEMBER, ANTHROPIC_DEPRECATIONS_NOVEMBER);
+    for (const model of ["claude-opus-5", "claude-opus-4-8"]) {
+      expect(amount(november, { model, kind: "input", tier: "fast" })).toBe(10);
+      expect(amount(november, { model, kind: "output", tier: "fast" })).toBe(50);
+      expect(amount(november, { model, kind: "cache_read", tier: "fast", region: "us" })).toBe(1.1);
+    }
+  });
+
+  test("a row that names a model we cannot resolve beside a known one, or a prompt size for only some of them, throws", () => {
+    const withRow = (names: string) => () => parseAnthropic(ANTHROPIC_PRICING_NOVEMBER.replace("Claude Opus 5 / Claude Opus 4.8", names), ANTHROPIC_DEPRECATIONS_NOVEMBER);
+    expect(withRow("Claude Opus 5 / Claude Opus 4.9")).toThrow(/Claude Opus 4.9.*0 ids/);
+    expect(withRow("Claude Opus 5 / 4.8")).toThrow(/is not "Claude <family> <version>"/);
+    expect(withRow("Claude Opus 5 / Claude Opus 4.8 (for prompts over 100,000 tokens)")).toThrow(/cannot tell which models/);
   });
 
   test("a missing table, an unknown column and a lost residency sentence throw", () => {

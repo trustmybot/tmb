@@ -36,6 +36,11 @@ const USAGE_COUNTS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWr
 /** The flat cost the plugin migration wrote, by the ModelUsage count each key holds. */
 const FLAT_COUNTS = { tokens_in: "inputTokens", tokens_out: "outputTokens", cache_read_tokens: "cacheReadTokens", cache_creation_tokens: "cacheWriteTokens" } as const;
 
+/** Whether the model used any token: one that used none has nothing to split or to price. */
+export const hasTokens = (usage: ModelUsage): boolean => USAGE_COUNTS.some((key) => usage[key] !== 0);
+/** Whether some of a cost's tokens are not split into parts. */
+export const lacksSplit = (cost: readonly ModelUsage[]): boolean => cost.some((usage) => hasTokens(usage) && usage.parts === undefined);
+
 const isCount = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 
 function usageTimes(value: Record<string, unknown>): { firstUsedAt?: string; lastUsedAt?: string } {
@@ -78,7 +83,7 @@ function usagePartsOf(entry: Record<string, unknown>): { parts?: UsagePart[] } {
 /**
  * A stored run or session cost, as its JSON text or parsed, read as tokens per model: the v25 shape,
  * one ModelUsage per model, or the flat shape the plugin migration wrote, `{tokens_in, tokens_out,
- * cache_read_tokens, cache_creation_tokens, model?}`, as one model's usage with a missing count as 0.
+ * cache_read_tokens, cache_creation_tokens, model?, parts?}`, as one model's usage with a missing count as 0.
  * Null for null, for a flat cost with no token count, and for any other shape.
  */
 export function runCostOf(value: unknown): ModelUsage[] | null {
@@ -102,5 +107,22 @@ export function runCostOf(value: unknown): ModelUsage[] | null {
     const held = flat[key];
     if (isCount(held)) usage[count] = held;
   }
-  return [usage];
+  return [{ ...usage, ...usagePartsOf({ ...usage, parts: flat.parts }) }];
+}
+
+/**
+ * A stored cost's text with the parts of `split` on each model that has none, every other field as it
+ * was, the flat shape's own included. Null when some tokens are still not split: `split` leaves a model
+ * out, or its parts do not add up to the stored totals.
+ */
+export function withParts(stored: string, split: readonly ModelUsage[]): ModelUsage[] | Record<string, unknown> | null {
+  const models = runCostOf(stored);
+  if (models === null) return null;
+  const partsOf = ({ model, parts }: ModelUsage): { parts?: UsagePart[] } => {
+    const found = parts === undefined ? split.find((usage) => usage.model === model)?.parts : undefined;
+    return found === undefined ? {} : { parts: found };
+  };
+  const held = JSON.parse(stored) as ModelUsage[] | Record<string, unknown>;
+  const completed = Array.isArray(held) ? held.map((entry, i) => ({ ...entry, ...partsOf(models[i]!) })) : { ...held, ...partsOf(models[0]!) };
+  return lacksSplit(runCostOf(completed) ?? models) ? null : completed;
 }

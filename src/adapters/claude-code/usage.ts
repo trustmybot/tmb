@@ -75,10 +75,13 @@ function requestOf(usage: Record<string, unknown>): Omit<RequestUsage, "firstUse
   };
 }
 
-/** The tokens per model in a transcript's text, or null when it holds no usage tmb can read. */
-export function usageOfTranscript(text: string): ModelUsage[] | null {
+/** One message a model answered: its tokens, and the times of its first and last line. */
+export type ModelRequest = { id: string; model: string; request: RequestUsage; last: string | null };
+
+/** The requests a transcript's text holds, each once; none when it holds no usage tmb can read. */
+function requestsOf(text: string): ModelRequest[] {
   // The last line of a message carries its final usage, so a later line replaces an earlier one.
-  const messages = new Map<string, { model: string; request: RequestUsage; last: string | null }>();
+  const messages = new Map<string, ModelRequest>();
   for (const entry of entriesOf(text)) {
     const { message } = entry;
     if (entry.type !== undefined && entry.type !== "assistant") continue;
@@ -89,15 +92,21 @@ export function usageOfTranscript(text: string): ModelUsage[] | null {
     const first = previous?.request.firstUsedAt ?? null;
     const last = previous?.last ?? null;
     messages.set(id, {
+      id,
       model,
       last: at === null ? last : last === null || at > last ? at : last,
       request: { ...requestOf(usage), firstUsedAt: at === null ? first : first === null || at < first ? at : first },
     });
   }
-  if (messages.size === 0) return null;
+  return [...messages.values()];
+}
+
+/** The tokens per model of these requests; null when there are none. */
+export function usageOf(answered: readonly ModelRequest[]): ModelUsage[] | null {
+  if (answered.length === 0) return null;
   const perModel = new Map<string, ModelUsage>();
   const requests = new Map<string, RequestUsage[]>();
-  for (const { model, request, last } of messages.values()) {
+  for (const { model, request, last } of answered) {
     const first = request.firstUsedAt;
     const sum = perModel.get(model) ?? { model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
     sum.inputTokens += request.inputTokens;
@@ -116,6 +125,20 @@ export function usageOfTranscript(text: string): ModelUsage[] | null {
     if (parts !== undefined) sum.parts = parts;
   }
   return [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model));
+}
+
+/** The tokens per model in a transcript's text, or null when it holds no usage tmb can read. */
+export function usageOfTranscript(text: string): ModelUsage[] | null {
+  return usageOf(requestsOf(text));
+}
+
+/** The requests in the transcript at `file`; none when it cannot be read. */
+export function requestsOfTranscriptFile(file: string): ModelRequest[] {
+  try {
+    return requestsOf(readFileSync(file, "utf8"));
+  } catch {
+    return [];
+  }
 }
 
 /** The effort a transcript's text says its agent ran at: that of the last assistant line that names one; null when none does. */

@@ -1,7 +1,7 @@
 // The price copy (docs/architecture/TRAJECTORY.md "Prices are copied once a day"): what is new in the
 // published price file goes into the record, in a process of its own that no session waits for.
 import path from "node:path";
-import { openProjectStore, type PriceCopyState, type PricesAdded, PROJECT_DIR_NAME, type Store } from "../engine/index.ts";
+import { openProjectStore, type PriceCopyState, type PricesAdded, PROJECT_DIR_NAME, type SplitReader, type Store } from "../engine/index.ts";
 import { type SpawnListener, spawnDetached } from "./listener.ts";
 import { readPriceFile, type ReadPriceFileOptions } from "./price-file.ts";
 
@@ -12,14 +12,45 @@ const RETRY_AFTER_MS = 60 * 60_000;
 /** The copy's log, in the project's .tmb folder: its stdout and stderr, so the session start holds neither. */
 const PRICE_COPY_LOG = "price-copy.log";
 
-export type CopyPricesOptions = ReadPriceFileOptions & { now?: () => Date };
-export type PriceCopy = { ok: true; added: PricesAdded } | { ok: false; why: string };
+/** How many searched runs and sessions one transaction writes, so no other writer waits long. */
+const SPLITS_PER_WRITE = 50;
+
+export type CopyPricesOptions = ReadPriceFileOptions & {
+  now?: () => Date;
+  /** Finds the split of usage stored as totals only; without it none is searched for, and each run and session still waits. */
+  splitsOf?: SplitReader;
+};
+/** `split` is how many runs and sessions stored as totals only got their parts. */
+export type PriceCopy = { ok: true; added: PricesAdded; split: number } | { ok: false; why: string };
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ");
 
-/** Reads the file, then stores what is new with the time in one transaction; a failed read notes only why. */
-async function copyInto(store: Store, { now = () => new Date(), ...read }: CopyPricesOptions): Promise<PriceCopy> {
+/**
+ * Gives the runs and sessions stored as totals only the split their host still shows; returns how many
+ * got one. Each is searched for once per number of the search. No transaction is open while the transcripts are read.
+ */
+function fillSplits(store: Store, splitsOf: SplitReader): number {
+  const waiting = store.prices.unsplitUsages();
+  const found = waiting.length === 0 ? new Map() : splitsOf(waiting, store.prices.splitUsages());
+  let split = 0;
+  for (let at = 0; at < waiting.length; at += SPLITS_PER_WRITE) split += store.prices.settleSplits(waiting.slice(at, at + SPLITS_PER_WRITE), found);
+  // Last, so a search cut short is made again.
+  store.prices.noteSplitSearch();
+  return split;
+}
+
+/** Fills in the missing splits, reads the file, then stores what is new with the time in one transaction; a failed read notes only why. */
+async function copyInto(store: Store, { now = () => new Date(), splitsOf, ...read }: CopyPricesOptions): Promise<PriceCopy> {
   const at = now().toISOString();
+  let split = 0;
+  try {
+    // First, since only the prices of models used with parts are copied.
+    if (splitsOf !== undefined) split = fillSplits(store, splitsOf);
+  } catch (error) {
+    const why = `could not split the older usage: ${messageOf(error)}`;
+    noteFailure(store, at, why);
+    return { ok: false, why };
+  }
   // No transaction is open here, so the record is free for other writers while the network answers.
   const answer = await readPriceFile(read);
   if (!answer.ok) {
@@ -30,7 +61,7 @@ async function copyInto(store: Store, { now = () => new Date(), ...read }: CopyP
     return store.transaction((): PriceCopy => {
       const added = store.prices.addPrices(answer.file);
       store.prices.setCopyState({ readAt: at, triedAt: at, failure: null });
-      return { ok: true, added };
+      return { ok: true, added, split };
     });
   } catch (error) {
     const why = `could not store the prices: ${messageOf(error)}`;
@@ -70,8 +101,8 @@ export type StartPriceCopyOptions = {
 };
 
 /**
- * Starts `tmb sync prices` detached when a copy is due and a model the record used can be priced;
- * returns whether it did. Never throws, and never waits for the copy.
+ * Starts `tmb sync prices` detached when a copy is due and a model the record used can be priced, or may
+ * be once its usage is split; returns whether it did. Never throws, and never waits for the copy.
  */
 export function startPriceCopy(projectDir: string, { command, now = () => new Date(), spawn = spawnDetached }: StartPriceCopyOptions): boolean {
   try {
@@ -81,7 +112,7 @@ export function startPriceCopy(projectDir: string, { command, now = () => new Da
     try {
       const at = now();
       // Read first without the write lock, which most session starts then never take.
-      if (!isDue(store.prices.copyState(), at) || store.prices.usedModels().length === 0) return false;
+      if (!isDue(store.prices.copyState(), at) || (store.prices.usedModels().length === 0 && store.prices.unsplitUsages().length === 0)) return false;
       // The try is noted under the write lock before the start, so sessions starting together start one copy.
       const claimed = store.transaction(() => {
         const state = store.prices.copyState();
