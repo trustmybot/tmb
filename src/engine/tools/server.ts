@@ -34,9 +34,8 @@ export const ALWAYS_LOAD_KEY = "anthropic/alwaysLoad";
 export const RERUN_KEY = "trustmybot/rerun";
 
 /**
- * tmb's operations, then code-graph's read tools tmb serves, as the graph `listing` names lists them
- * now: a tool for a part the graph does not hold yet, such as its areas, is listed once it does.
- * With no listing, the tools for every graph.
+ * tmb's operations, then code-graph's read tools tmb serves, as code-graph lists them for the graph
+ * `listing` names. With no listing, the tools for every graph; no tool tmb serves is hidden for any.
  */
 export function listTools(listing?: CodeGraphListing): Tool[] {
   const own: Tool[] = Object.entries(OPERATIONS).map(([name, operation]) => {
@@ -330,8 +329,8 @@ export class ToolSession {
 
 /** An MCP server answering tools/list and tools/call from `session`. */
 export function toolServer(session: ToolSession, version: string): Server {
-  // The low-level Server, not McpServer: the code-graph tools listed change with the project's graph,
-  // and each tool keeps its own JSON Schema and its own refusals, which McpServer would validate first.
+  // The low-level Server, not McpServer: each tool keeps its own JSON Schema and its own refusals,
+  // which McpServer would validate first.
   const server = new Server({ name: SERVER_NAME, version }, {
     capabilities: { tools: {} },
     ...(SERVER_INSTRUCTIONS === undefined ? {} : { instructions: SERVER_INSTRUCTIONS }),
