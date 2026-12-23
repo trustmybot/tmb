@@ -108,7 +108,7 @@ describe("the page", () => {
     expect(first).not.toBe(second);
     await browser(first, [
       { pick: "background", choice: "Digital rain" },
-      { pick: "colorMode", choice: "Night" },
+      { pick: "colorMode", choice: "Dark" },
       { pick: "docks", choice: "Always shown" },
       { pick: "font", choice: "Geist" },
       { wait: { "color-mode": "dark", docks: "shown", font: "geist" } },
@@ -132,6 +132,28 @@ describe("the page", () => {
     expect(await block()).toEqual({ color_mode: "dark", background: "rain", font: "geist", docks: "hide" });
     const [first] = await browser(url, []);
     expect(first).toMatchObject({ attributes: { "color-mode": "dark", background: "rain", font: "geist", docks: "hide" }, stored: { background: null } });
+  });
+
+  test("a config.toml from before the menu's Light, Dark and Automatically hide reads the same, and those choices write the same keys and values", async () => {
+    writeFileSync(configFile(), `${configText()}\n[dashboard]\ncolor_mode = "dark"\ndocks = "shown"\n`);
+    const url = await launch();
+    expect(await read(url)).toEqual({ ...DEFAULTS, color_mode: "dark", docks: "shown" });
+    const views = await browser(url, [
+      { wait: { "color-mode": "dark", docks: "shown" } },
+      { pick: "colorMode", choice: "Light" },
+      { pick: "docks", choice: "Automatically hide" },
+      { saved: { ...DEFAULTS, color_mode: "light", docks: "hide" } },
+    ]);
+    expect(views[0]!.attributes).toMatchObject({ "color-mode": "dark", docks: "shown" });
+    expect(Bun.TOML.parse(configText())).toMatchObject({ dashboard: { color_mode: "light", docks: "hide" } });
+    expect(await browser(url, [{ pick: "colorMode", choice: "System" }, { saved: { ...DEFAULTS, docks: "hide" } }])).toHaveLength(3);
+    expect(Bun.TOML.parse(configText())).toMatchObject({ dashboard: { color_mode: "auto", docks: "hide" } });
+  });
+
+  test("a save of the Appearance that is refused names it so", async () => {
+    const url = await launch();
+    const views = await browser(url, [{ write: configFile(), text: 'base_branch = ""\n' }, { pick: "colorMode", choice: "Dark" }, { waitText: "Appearance was not saved" }]);
+    expect(views.at(-1)!.alert).toStartWith("Appearance was not saved: ");
   });
 
   test("the page is served whole through a proxy setting that leads nowhere, with its styles and script", async () => {

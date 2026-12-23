@@ -35,7 +35,7 @@ async function main(): Promise<void> {
   const view = (): ThemeView => ({
     attributes: Object.fromEntries(NAMES.map((name) => [name, html.getAttribute(`data-${name}`)])),
     stored: Object.fromEntries(NAMES.map((name) => [name, localStorage.getItem(`tmb-${name}`)])),
-    alert: document.querySelector('.tmb-theme-panel [role="alert"]')?.textContent ?? null,
+    alert: document.querySelector('.tmb-settings-menu-panel [role="alert"]')?.textContent ?? null,
   });
   const served = await (await fetch(base)).text();
   document.head.innerHTML = /<head>([\s\S]*?)<\/head>/.exec(served)![1]!.replace(/<(?:link|script)\b[^>]*\b(?:href|src)=[^>]*>/g, "");
@@ -58,10 +58,10 @@ async function main(): Promise<void> {
   };
   for (const action of actions) {
     if ("pick" in action) {
-      const button = await until("the Theme button", () => document.querySelector(".tmb-theme-button"));
+      const button = await until("the Theme button", () => document.querySelector(".tmb-settings-menu-trigger"));
       if (button.getAttribute("aria-expanded") !== "true") button.click();
-      (await until(`the ${action.pick} tile`, () => document.querySelector(`.tmb-theme-row[data-setting="${action.pick}"] .tmb-theme-tile`))).click();
-      const choice = await until(`the choice ${action.choice}`, () => Array.from(document.querySelector(`.tmb-theme-row[data-setting="${action.pick}"]`)!.querySelectorAll(".tmb-theme-choice")).find((el) => el.textContent === action.choice));
+      (await until(`the ${action.pick} tile`, () => document.querySelector(`.tmb-settings-menu-row[data-setting="${action.pick}"] .tmb-settings-menu-sub-trigger`))).click();
+      const choice = await until(`the choice ${action.choice}`, () => Array.from(document.querySelector(`.tmb-settings-menu-row[data-setting="${action.pick}"]`)!.querySelectorAll(".tmb-settings-menu-item")).find((el) => el.textContent === action.choice));
       choice.click();
     } else if ("wait" in action) await until(JSON.stringify(action.wait), () => Object.entries(action.wait).every(([name, value]) => html.getAttribute(`data-${name}`) === value));
     else if ("waitText" in action) await until(action.waitText, () => document.body.textContent?.includes(action.waitText));
@@ -72,7 +72,7 @@ async function main(): Promise<void> {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
     } else if ("write" in action) await Bun.write(action.write, action.text);
-    else if ("open" in action) (await until("the Theme button", () => document.querySelector(".tmb-theme-button"))).click();
+    else if ("open" in action) (await until("the Theme button", () => document.querySelector(".tmb-settings-menu-trigger"))).click();
     else if ("restart" in action) {
       const token = async () => ((await (await fetch("/api/token")).json()) as { token: string }).token;
       const before = await token();

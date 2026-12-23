@@ -838,8 +838,8 @@ html[data-tmb-reveal]::view-transition-new(root) {
     backdrop-filter: blur(18px) saturate(160%);
   }
 
-  .tmb-theme-button,
-  .tmb-theme-tile {
+  .tmb-settings-menu-trigger,
+  .tmb-settings-menu-sub-trigger {
     position: relative;
     display: grid;
     place-items: center;
@@ -851,26 +851,26 @@ html[data-tmb-reveal]::view-transition-new(root) {
     cursor: pointer;
     transition: color 0.2s, border-color 0.2s;
   }
-  .tmb-theme-button:hover,
-  .tmb-theme-tile:hover,
-  .tmb-theme-tile[aria-expanded="true"] {
+  .tmb-settings-menu-trigger:hover,
+  .tmb-settings-menu-sub-trigger:hover,
+  .tmb-settings-menu-sub-trigger[aria-expanded="true"] {
     color: var(--fgColor-default);
     border-color: var(--tmb-line-strong);
   }
-  .tmb-theme-button[aria-disabled="true"] {
+  .tmb-settings-menu-trigger[aria-disabled="true"] {
     border-color: var(--tmb-line);
     cursor: not-allowed;
     opacity: 0.5;
   }
-  .tmb-theme-mark {
+  .tmb-settings-menu-icon {
     display: grid;
     place-items: center;
   }
-  .tmb-theme-mark > span {
+  .tmb-settings-menu-icon > span {
     grid-area: 1 / 1;
     display: grid;
   }
-  .tmb-theme-button[data-summary] {
+  .tmb-settings-menu-trigger[data-summary] {
     display: inline-flex;
     align-items: center;
     width: auto;
@@ -884,39 +884,39 @@ html[data-tmb-reveal]::view-transition-new(root) {
     font-size: 0.8125rem;
     text-align: left;
   }
-  .tmb-theme-button[data-summary] .tmb-theme-mark {
+  .tmb-settings-menu-trigger[data-summary] .tmb-settings-menu-icon {
     flex: none;
     width: calc(var(--tmb-ctl-h) - 2px);
     color: var(--fgColor-muted);
   }
-  .tmb-theme-summary {
+  .tmb-settings-menu-summary {
     min-width: 0;
     padding-block: 0.25rem;
     line-height: 1.3;
   }
-  .tmb-theme-summary[data-one-line] {
+  .tmb-settings-menu-summary[data-one-line] {
     max-width: 24rem;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .tmb-theme-button:focus-visible,
-  .tmb-theme-panel :focus-visible {
+  .tmb-settings-menu-trigger:focus-visible,
+  .tmb-settings-menu-panel :focus-visible {
     outline: 2px solid var(--tmb-teal);
     outline-offset: 2px;
   }
 
-  .tmb-theme-layer {
+  .tmb-settings-menu-layer {
     position: absolute;
     z-index: 45;
     pointer-events: none;
   }
-  .tmb-theme-panel {
+  .tmb-settings-menu-panel {
     position: absolute;
     inset: 0;
     outline: none;
   }
-  .tmb-theme-scrim {
+  .tmb-settings-menu-scrim {
     position: fixed;
     inset: 0;
     background: var(--tmb-scrim);
@@ -940,11 +940,11 @@ html[data-tmb-reveal]::view-transition-new(root) {
     );
   }
   /* The round hole suits a square button; a wide one keeps the clip's rectangle alone. */
-  .tmb-theme-scrim[data-summary] {
+  .tmb-settings-menu-scrim[data-summary] {
     -webkit-mask-image: none;
     mask-image: none;
   }
-  .tmb-theme-scrim[data-open] {
+  .tmb-settings-menu-scrim[data-open] {
     pointer-events: auto;
   }
 
@@ -1006,16 +1006,16 @@ html[data-tmb-reveal]::view-transition-new(root) {
     font-weight: 600;
   }
 
-  .tmb-theme-panel:not([inert]) .tmb-theme-row {
+  .tmb-settings-menu-panel:not([inert]) .tmb-settings-menu-row {
     pointer-events: auto;
   }
-  .tmb-theme-row {
+  .tmb-settings-menu-row {
     position: absolute;
     left: 0;
     width: var(--tmb-ctl-h);
     height: var(--tmb-ctl-h);
   }
-  .tmb-theme-tile {
+  .tmb-settings-menu-sub-trigger {
     position: absolute;
     top: 0;
     left: 0;
@@ -1024,38 +1024,38 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
   /* The lead above the panel gives way before the panel's list does, so a panel near the window's
      bottom edge first moves up and only then scrolls. */
-  .tmb-theme-stretch {
+  .tmb-settings-menu-positioner {
     position: absolute;
     display: flex;
     flex-direction: column;
     width: max-content;
     pointer-events: none;
   }
-  .tmb-theme-stretch::before {
+  .tmb-settings-menu-positioner::before {
     content: "";
     flex: 0 9999 var(--tmb-setting-panel-lead);
   }
-  .tmb-theme-stretch[data-side="left"] {
+  .tmb-settings-menu-positioner[data-side="left"] {
     right: 100%;
   }
-  .tmb-theme-stretch[data-side="right"] {
+  .tmb-settings-menu-positioner[data-side="right"] {
     left: 100%;
   }
   /* Takes the pointer across the gap between the tile and its panel, so the panel stays open on the way. */
-  .tmb-theme-reach {
+  .tmb-settings-menu-hover-bridge {
     display: flex;
     flex-direction: column;
     flex: 0 1 auto;
     min-height: 0;
     pointer-events: auto;
   }
-  .tmb-theme-stretch[data-side="left"] .tmb-theme-reach {
+  .tmb-settings-menu-positioner[data-side="left"] .tmb-settings-menu-hover-bridge {
     padding-right: var(--tmb-setting-panel-gap);
   }
-  .tmb-theme-stretch[data-side="right"] .tmb-theme-reach {
+  .tmb-settings-menu-positioner[data-side="right"] .tmb-settings-menu-hover-bridge {
     padding-left: var(--tmb-setting-panel-gap);
   }
-  .tmb-theme-face {
+  .tmb-settings-menu-sub-panel {
     display: flex;
     flex-direction: column;
     gap: 0.4rem;
@@ -1070,16 +1070,16 @@ html[data-tmb-reveal]::view-transition-new(root) {
     color: var(--fgColor-default);
     font-size: 0.8125rem;
   }
-  .tmb-theme-face > * {
+  .tmb-settings-menu-sub-panel > * {
     flex: none;
   }
-  .tmb-theme-face > button {
+  .tmb-settings-menu-sub-panel > button {
     align-self: flex-start;
   }
-  .tmb-theme-stretch[data-wide] {
+  .tmb-settings-menu-positioner[data-wide] {
     --tmb-setting-panel-max: var(--tmb-calendar-panel);
   }
-  .tmb-theme-stretch[data-wide] .tmb-theme-face {
+  .tmb-settings-menu-positioner[data-wide] .tmb-settings-menu-sub-panel {
     width: min(var(--tmb-calendar-panel), var(--tmb-setting-panel-room));
     gap: var(--tmb-calendar-space);
     overflow-y: auto;
@@ -1092,7 +1092,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     -webkit-backdrop-filter: blur(var(--tmb-calendar-blur)) saturate(160%);
     backdrop-filter: blur(var(--tmb-calendar-blur)) saturate(160%);
   }
-  .tmb-theme-problem {
+  .tmb-settings-menu-problem {
     position: absolute;
     width: max-content;
     border-radius: var(--radius-control);
@@ -1100,20 +1100,20 @@ html[data-tmb-reveal]::view-transition-new(root) {
     box-shadow: var(--tmb-bar-shadow);
     pointer-events: auto;
   }
-  .tmb-theme-problem[data-side="left"] {
+  .tmb-settings-menu-problem[data-side="left"] {
     right: 0;
   }
-  .tmb-theme-problem[data-side="right"] {
+  .tmb-settings-menu-problem[data-side="right"] {
     left: 0;
   }
-  .tmb-theme-label {
+  .tmb-settings-menu-label {
     display: flex;
     flex-direction: column;
     padding: 0.1rem 0.5rem 0;
     font-weight: 600;
     line-height: 1.2;
   }
-  .tmb-theme-label small {
+  .tmb-settings-menu-label small {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1121,7 +1121,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     font-weight: 400;
     color: var(--fgColor-muted);
   }
-  .tmb-theme-face > .tmb-theme-choices {
+  .tmb-settings-menu-sub-panel > .tmb-settings-menu-group {
     display: flex;
     flex: 0 1 auto;
     flex-direction: column;
@@ -1131,7 +1131,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
   }
-  .tmb-theme-choice {
+  .tmb-settings-menu-item {
     display: flex;
     flex: none;
     align-items: center;
@@ -1147,20 +1147,20 @@ html[data-tmb-reveal]::view-transition-new(root) {
     cursor: pointer;
     transition: color 0.2s, background-color 0.2s, border-color 0.2s;
   }
-  .tmb-theme-choices .tmb-theme-choice:focus-visible {
+  .tmb-settings-menu-group .tmb-settings-menu-item:focus-visible {
     outline-offset: -2px;
   }
-  .tmb-theme-choice-check {
+  .tmb-settings-menu-item-indicator {
     display: grid;
     flex: none;
     width: 14px;
   }
-  .tmb-theme-choice-name {
+  .tmb-settings-menu-item-name {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .tmb-theme-choice-count {
+  .tmb-settings-menu-item-count {
     flex: none;
     margin-left: auto;
     padding-left: 0.75rem;
@@ -1170,11 +1170,11 @@ html[data-tmb-reveal]::view-transition-new(root) {
     text-align: right;
     color: var(--fgColor-muted);
   }
-  .tmb-theme-choice:hover {
+  .tmb-settings-menu-item:hover {
     color: var(--fgColor-default);
     background-color: rgb(from var(--fgColor-default) r g b / 7%);
   }
-  .tmb-theme-choice[aria-pressed="true"] {
+  .tmb-settings-menu-item[aria-pressed="true"] {
     color: var(--fgColor-default);
     font-weight: 600;
     border-color: rgb(from var(--fgColor-default) r g b / 45%);
@@ -1845,7 +1845,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-wheel-picker::-webkit-scrollbar {
     display: none;
   }
-  .tmb-theme-panel .tmb-wheel-picker:focus-visible {
+  .tmb-settings-menu-panel .tmb-wheel-picker:focus-visible {
     outline-offset: -3px;
   }
   .tmb-wheel-picker-item {

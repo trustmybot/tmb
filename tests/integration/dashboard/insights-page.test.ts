@@ -23,12 +23,12 @@ const REVIEWER: Actor = { kind: "agent", role: "reviewer", host: "claude-code" }
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const DAY_MS = 86_400_000;
 const COMPARED = "[data-compare] [data-change]";
-const PERIOD_BUTTON = ".tmb-theme-button[data-summary]:has(+ .tmb-theme-button)";
-const MEASURE_BUTTON = ".tmb-theme-button[data-summary]:has(+ [data-filter-bar])";
-const MODEL_BUTTON = "[data-filter-bar] .tmb-theme-button";
-const tile = (setting: string) => `[data-setting="${setting}"] .tmb-theme-tile`;
+const PERIOD_BUTTON = ".tmb-settings-menu-trigger[data-summary]:has(+ .tmb-settings-menu-trigger)";
+const MEASURE_BUTTON = ".tmb-settings-menu-trigger[data-summary]:has(+ [data-filter-bar])";
+const MODEL_BUTTON = "[data-filter-bar] .tmb-settings-menu-trigger";
+const tile = (setting: string) => `[data-setting="${setting}"] .tmb-settings-menu-sub-trigger`;
 /** What the open menu shows of the one setting it has widened: its choices, and the one marked. */
-const CHOICES = ".tmb-theme-face .tmb-theme-choice";
+const CHOICES = ".tmb-settings-menu-sub-panel .tmb-settings-menu-item";
 const MARKED = `${CHOICES}[aria-pressed="true"]`;
 const day = (date: string) => `[data-day="${date}"]`;
 const presetGroup = (name: string) => `[data-preset-group="${name}"]`;
@@ -42,7 +42,7 @@ const SAVE = "[data-calendar-save]";
 const START_NEXT = [...Array(4).fill('[aria-label="Previous month"]'), "[data-day]:not(:disabled)"];
 const PERIOD_ROWS = "[data-period-row]";
 const PRESSED_RANGE = '[data-preset-group][aria-pressed="true"]';
-const choice = (setting: string, nth: number) => `[data-setting="${setting}"] .tmb-theme-choice:nth-of-type(${nth})`;
+const choice = (setting: string, nth: number) => `[data-setting="${setting}"] .tmb-settings-menu-item:nth-of-type(${nth})`;
 const READS = ["tokens", "time", "quality", "throughput", "tools", "outcomes", "checks"];
 const SECTIONS = ["Summary", "Work mix", "Models", "Cost", "Hosts", "Prompts", "Quality", "Flow"];
 const SECTION_KEYS = ["summary", "work-mix", "models", "cost", "hosts", "prompts", "quality", "flow"];

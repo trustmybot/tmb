@@ -90,13 +90,13 @@ function onWindowResize(place: () => void) {
 
 function Choice({ pressed, label, title, icon: ChoiceIcon, fontFamily, count, onClick }: { pressed: boolean; label: string; title?: string; icon?: Icon; fontFamily?: string; count?: number; onClick: (event: ReactMouseEvent<HTMLButtonElement>) => void }) {
   return (
-    <button type="button" aria-pressed={pressed} title={title} className="tmb-theme-choice" style={fontFamily ? { fontFamily } : undefined} onClick={onClick}>
-      <span className="tmb-theme-choice-check">{pressed && <CheckIcon size={14} aria-hidden="true" />}</span>
+    <button type="button" aria-pressed={pressed} title={title} className="tmb-settings-menu-item" style={fontFamily ? { fontFamily } : undefined} onClick={onClick}>
+      <span className="tmb-settings-menu-item-indicator">{pressed && <CheckIcon size={14} aria-hidden="true" />}</span>
       {ChoiceIcon && <ChoiceIcon size={14} aria-hidden="true" className="shrink-0" />}
-      <span className="tmb-theme-choice-name" title={title ?? label}>
+      <span className="tmb-settings-menu-item-name" title={title ?? label}>
         {label}
       </span>
-      {count !== undefined && <span className="tmb-theme-choice-count"> {count}</span>}
+      {count !== undefined && <span className="tmb-settings-menu-item-count"> {count}</span>}
     </button>
   );
 }
@@ -104,7 +104,7 @@ function Choice({ pressed, label, title, icon: ChoiceIcon, fontFamily, count, on
 /** One setting's choices, the current one marked by a check, aria-pressed, a border and a heavier name. */
 export function ChoiceGroup<T extends string>({ label, choices, value, onPick }: { label: string; choices: readonly SettingChoice<T>[]; value: T | undefined; onPick: (value: T, event: ReactMouseEvent<HTMLButtonElement>) => void }) {
   return (
-    <div role="group" aria-label={label} className="tmb-theme-choices">
+    <div role="group" aria-label={label} className="tmb-settings-menu-group">
       {choices.map(({ value: v, ...shown }) => (
         <Choice key={v} {...shown} pressed={v === value} onClick={(e) => onPick(v, e)} />
       ))}
@@ -115,7 +115,7 @@ export function ChoiceGroup<T extends string>({ label, choices, value, onPick }:
 /** One setting's choices when several can hold at once, each chosen one marked as in ChoiceGroup; `allLabel` clears them. */
 export function ChoicesGroup({ label, allLabel, choices, chosen, onChange }: { label: string; allLabel: string; choices: readonly { value: string; label: string; count: number; title?: string }[]; chosen: readonly string[]; onChange: (values: string[]) => void }) {
   return (
-    <div role="group" aria-label={label} className="tmb-theme-choices">
+    <div role="group" aria-label={label} className="tmb-settings-menu-group">
       <Choice pressed={chosen.length === 0} label={allLabel} onClick={() => onChange([])} />
       {choices.map(({ value, label: text, count, title }) => {
         const pressed = chosen.includes(value);
@@ -173,7 +173,7 @@ function SettingRow({
   const RowIcon = row.icon;
   return (
     <div
-      className="tmb-theme-row"
+      className="tmb-settings-menu-row"
       data-setting={row.key}
       data-expanded={expanded || undefined}
       style={{ top }}
@@ -182,7 +182,7 @@ function SettingRow({
     >
       <motion.button
         type="button"
-        className="tmb-theme-tile tmb-control tmb-glass"
+        className="tmb-settings-menu-sub-trigger tmb-control tmb-glass"
         aria-label={`${row.label}: ${row.current}`}
         aria-expanded={expanded}
         aria-controls={expanded ? faceId : undefined}
@@ -195,17 +195,17 @@ function SettingRow({
         <RowIcon size={16} aria-hidden="true" />
       </motion.button>
       {expanded && (
-        <div className="tmb-theme-stretch" data-side={side} data-wide={row.holdsDraft || undefined} style={stretchStyle}>
-          <div className="tmb-theme-reach">
+        <div className="tmb-settings-menu-positioner" data-side={side} data-wide={row.holdsDraft || undefined} style={stretchStyle}>
+          <div className="tmb-settings-menu-hover-bridge">
             <motion.div
               id={faceId}
-              className="tmb-theme-face"
+              className="tmb-settings-menu-sub-panel"
               initial={still ? { opacity: 0 } : { opacity: 0, clipPath: hidden }}
               animate={still ? { opacity: 1 } : { opacity: 1, clipPath: 'inset(0% 0% 0% 0%)', transitionEnd: { clipPath: 'none' } }}
               transition={still ? FADE : { duration: 0.24, ease: [0.22, 1, 0.36, 1], opacity: { duration: 0.08 } }}
             >
               {!row.holdsDraft && (
-                <span className="tmb-theme-label">
+                <span className="tmb-settings-menu-label">
                   {row.label}
                   <small>{row.current}</small>
                 </span>
@@ -422,18 +422,18 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine =
   const onArrowKey = (e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (e.target instanceof HTMLInputElement) return;
     const active = document.activeElement;
-    const face = active?.closest('.tmb-theme-face');
+    const face = active?.closest('.tmb-settings-menu-sub-panel');
     const [inward, outward] = geometry?.expandLeft ? ['ArrowLeft', 'ArrowRight'] : ['ArrowRight', 'ArrowLeft'];
     let target: HTMLElement | null | undefined;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      const stops = [...(face?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? panel.current?.querySelectorAll<HTMLElement>('.tmb-theme-tile') ?? [])];
+      const stops = [...(face?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? panel.current?.querySelectorAll<HTMLElement>('.tmb-settings-menu-sub-trigger') ?? [])];
       const at = stops.findIndex((stop) => stop === active);
       if (at >= 0) target = stops[(at + (e.key === 'ArrowDown' ? 1 : stops.length - 1)) % stops.length];
     } else if (e.key === inward && !face) {
-      const opened = active?.closest('.tmb-theme-row')?.querySelector('.tmb-theme-face');
+      const opened = active?.closest('.tmb-settings-menu-row')?.querySelector('.tmb-settings-menu-sub-panel');
       target = opened?.querySelector<HTMLElement>('[aria-pressed="true"]') ?? opened?.querySelector<HTMLElement>(FOCUSABLE);
     } else if (e.key === outward && face) {
-      target = face.closest('.tmb-theme-row')?.querySelector<HTMLElement>('.tmb-theme-tile');
+      target = face.closest('.tmb-settings-menu-row')?.querySelector<HTMLElement>('.tmb-settings-menu-sub-trigger');
     }
     if (!target) return;
     e.preventDefault();
@@ -448,7 +448,7 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine =
 
   const onPanelPointerLeave = (e: ReactPointerEvent) => {
     if (e.pointerType === 'touch' || holdingDraft) return;
-    const focusedRow = (document.activeElement?.closest('.tmb-theme-row') as HTMLElement | null)?.dataset['setting'];
+    const focusedRow = (document.activeElement?.closest('.tmb-settings-menu-row') as HTMLElement | null)?.dataset['setting'];
     setExpanded(panel.current?.contains(document.activeElement) && focusedRow ? focusedRow : null);
   };
 
@@ -457,7 +457,7 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine =
       <button
         ref={button}
         type="button"
-        className="tmb-theme-button tmb-control tmb-glass"
+        className="tmb-settings-menu-trigger tmb-control tmb-glass"
         data-summary={summary === undefined ? undefined : ''}
         aria-label={summary === undefined ? `${name} settings` : undefined}
         title={disabledReason ?? (summary === undefined ? name : undefined)}
@@ -467,7 +467,7 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine =
         aria-controls={panelId}
         onClick={toggle}
       >
-        <span className="tmb-theme-mark">
+        <span className="tmb-settings-menu-icon">
           <motion.span initial={false} animate={{ rotate: open && !still ? 90 : 0, opacity: open ? 0 : 1, scale: open && !still ? 0.6 : 1 }} transition={still ? FADE : SWAP}>
             <MenuIcon size={16} aria-hidden="true" />
           </motion.span>
@@ -476,7 +476,7 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine =
           </motion.span>
         </span>
         {summary !== undefined && (
-          <span className="tmb-theme-summary" data-one-line={summaryOnOneLine || undefined}>
+          <span className="tmb-settings-menu-summary" data-one-line={summaryOnOneLine || undefined}>
             <span className="sr-only">{name}: </span>
             {summary}
           </span>
@@ -484,11 +484,11 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine =
       </button>
       {geometry &&
         createPortal(
-          <div className="tmb-theme-layer" style={{ top: geometry.top, left: geometry.left, width: geometry.size, height: geometry.size }}>
+          <div className="tmb-settings-menu-layer" style={{ top: geometry.top, left: geometry.left, width: geometry.size, height: geometry.size }}>
             {shown && (
               <motion.div
                 ref={scrim}
-                className="tmb-theme-scrim"
+                className="tmb-settings-menu-scrim"
                 aria-hidden="true"
                 data-open={open || undefined}
                 data-summary={summary === undefined ? undefined : ''}
@@ -505,7 +505,7 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine =
               aria-label={`${name} settings`}
               tabIndex={-1}
               inert={!open}
-              className="tmb-theme-panel"
+              className="tmb-settings-menu-panel"
               initial={false}
               animate={{ opacity: still && !open ? 0 : 1 }}
               transition={FADE}
@@ -530,7 +530,7 @@ export function SettingsMenu({ name, icon: MenuIcon, summary, summaryOnOneLine =
               ))}
               {open && problem && (
                 <div
-                  className="tmb-theme-problem"
+                  className="tmb-settings-menu-problem"
                   data-side={geometry.expandLeft ? 'left' : 'right'}
                   style={{ top: (rows.length + 1) * (geometry.size + geometry.gap), maxWidth: `min(${geometry.room}px, 26rem)` }}
                 >

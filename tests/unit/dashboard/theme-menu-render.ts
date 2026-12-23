@@ -113,42 +113,42 @@ async function main(): Promise<void> {
   });
   await act(() => settle());
 
-  const button = () => document.querySelector(".tmb-theme-button")!;
+  const button = () => document.querySelector(".tmb-settings-menu-trigger")!;
   const buttonBox = { left: 960, top: 12, right: 992, bottom: 44, width: 32, height: 32, x: 960, y: 12 };
   button().getBoundingClientRect = () => buttonBox;
   let scrimHole: ScrimHole | null = null;
 
   const helpTrigger = () => document.querySelector(".tmb-page-help button")!;
-  const row = (key: string) => document.querySelector(`.tmb-theme-row[data-setting="${key}"]`)!;
-  const tile = (key: string) => row(key).querySelector(".tmb-theme-tile")!;
+  const row = (key: string) => document.querySelector(`.tmb-settings-menu-row[data-setting="${key}"]`)!;
+  const tile = (key: string) => row(key).querySelector(".tmb-settings-menu-sub-trigger")!;
   const describe = (el: El | null) => {
     if (!el || el === document.body) return "body";
-    if (el.classList.contains("tmb-theme-button")) return "button";
-    if (el.classList.contains("tmb-theme-panel")) return "panel";
+    if (el.classList.contains("tmb-settings-menu-trigger")) return "button";
+    if (el.classList.contains("tmb-settings-menu-panel")) return "panel";
     if (el.closest(".tmb-page-help")) return "page help";
-    if (el.classList.contains("tmb-theme-tile")) return `tile:${el.closest(".tmb-theme-row")?.dataset["setting"]}`;
+    if (el.classList.contains("tmb-settings-menu-sub-trigger")) return `tile:${el.closest(".tmb-settings-menu-row")?.dataset["setting"]}`;
     return el.tagName.toLowerCase();
   };
   const scrimState = (): ScrimState => {
-    const scrim = document.querySelector(".tmb-theme-scrim");
-    const panel = document.querySelector(".tmb-theme-panel");
+    const scrim = document.querySelector(".tmb-settings-menu-scrim");
+    const panel = document.querySelector(".tmb-settings-menu-panel");
     let later = scrim?.nextElementSibling ?? null;
     while (later && later !== panel) later = later.nextElementSibling;
-    return { present: scrim !== null, takesPointer: scrim?.hasAttribute("data-open") ?? false, underPanel: scrim !== null && later === panel && scrim.parentElement?.classList.contains("tmb-theme-layer") === true };
+    return { present: scrim !== null, takesPointer: scrim?.hasAttribute("data-open") ?? false, underPanel: scrim !== null && later === panel && scrim.parentElement?.classList.contains("tmb-settings-menu-layer") === true };
   };
   const steps: MenuStep[] = [];
   const record = (step: string) =>
     steps.push({
       step,
       open: button().getAttribute("aria-expanded"),
-      expanded: Array.from(document.querySelectorAll(".tmb-theme-row[data-expanded]"), (r) => r.dataset["setting"] ?? ""),
-      groups: Array.from(document.querySelectorAll('.tmb-theme-face [role="group"]'), (g) => {
+      expanded: Array.from(document.querySelectorAll(".tmb-settings-menu-row[data-expanded]"), (r) => r.dataset["setting"] ?? ""),
+      groups: Array.from(document.querySelectorAll('.tmb-settings-menu-sub-panel [role="group"]'), (g) => {
         const choices = Array.from(g.querySelectorAll("button"), (b) => `${b.textContent}${b.getAttribute("aria-pressed") === "true" ? "*" : ""}`);
         return `${g.getAttribute("aria-label")}: ${choices.join(", ")}`;
       }),
       focus: describe(document.activeElement),
       colorMode: html.getAttribute("data-color-mode"),
-      tabOrder: Array.from(document.querySelectorAll(".tmb-theme-panel button"), (b) => b.getAttribute("aria-label") ?? b.textContent ?? ""),
+      tabOrder: Array.from(document.querySelectorAll(".tmb-settings-menu-panel button"), (b) => b.getAttribute("aria-label") ?? b.textContent ?? ""),
       scrim: scrimState(),
       pageHelp: {
         inert: document.querySelector(".tmb-page-help")!.hasAttribute("inert"),
@@ -178,9 +178,9 @@ async function main(): Promise<void> {
   });
   await run("pointer leaves the menu", () => {
     pointer("pointerout", tile("background"));
-    pointer("pointerleave", document.querySelector(".tmb-theme-panel")!);
+    pointer("pointerleave", document.querySelector(".tmb-settings-menu-panel")!);
   });
-  await run("focus Day/Night", () => tile("colorMode").focus());
+  await run("focus Appearance", () => tile("colorMode").focus());
   await run("arrow up to Font", () => tile("colorMode").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true })));
   await run("tap Background", () => {
     pointer("pointerover", tile("background"), "touch");
@@ -188,8 +188,8 @@ async function main(): Promise<void> {
   });
   await run("point at Font again", () => pointer("pointerover", tile("font")));
   await run("pick Geist", () => row("font").querySelectorAll('[role="group"] button')[1]!.click());
-  await run("point at Day/Night", () => pointer("pointerover", tile("colorMode")));
-  await run("pick Night", () => row("colorMode").querySelectorAll('[role="group"] button')[1]!.click());
+  await run("point at Appearance", () => pointer("pointerover", tile("colorMode")));
+  await run("pick Dark", () => row("colorMode").querySelectorAll('[role="group"] button')[1]!.click());
   await run("Escape", () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
   await run("open again", () => button().click());
   await run("focus the page help under the menu", () => helpTrigger().focus());
@@ -198,13 +198,13 @@ async function main(): Promise<void> {
   scrimHole = {
     button: { left: buttonBox.left, top: buttonBox.top, right: buttonBox.right, bottom: buttonBox.bottom },
     hole: Object.fromEntries(
-      (["left", "top", "right", "bottom"] as const).map((side) => [side, document.querySelector(".tmb-theme-scrim")!.style.getPropertyValue(`--tmb-scrim-hole-${side}`) || null]),
+      (["left", "top", "right", "bottom"] as const).map((side) => [side, document.querySelector(".tmb-settings-menu-scrim")!.style.getPropertyValue(`--tmb-scrim-hole-${side}`) || null]),
     ) as ScrimHole["hole"],
     viewport: { width: innerWidth, height: innerHeight },
   };
   await run("click the scrim", () => {
-    pointer("pointerdown", document.querySelector(".tmb-theme-scrim")!);
-    document.querySelector(".tmb-theme-scrim")!.click();
+    pointer("pointerdown", document.querySelector(".tmb-settings-menu-scrim")!);
+    document.querySelector(".tmb-settings-menu-scrim")!.click();
   });
   await run("open for the button", () => button().click());
   const expandedChanges: string[] = [];
@@ -265,15 +265,15 @@ async function closing(variant: ClosingVariant): Promise<void> {
   document.body.appendChild(root);
   await act(async () => createRoot(root).render(react.createElement("div", null, react.createElement(ThemeMenu), react.createElement(PageHelp, { page: "Overview", help: HELP.overview }))));
   const sample = (): ClosingSample => ({
-    open: document.querySelector(".tmb-theme-button")!.getAttribute("aria-expanded"),
+    open: document.querySelector(".tmb-settings-menu-trigger")!.getAttribute("aria-expanded"),
     rootMarked: document.documentElement.hasAttribute(THEME_MENU_OPEN_ATTRIBUTE),
     helpInert: document.querySelector(".tmb-page-help")!.hasAttribute("inert"),
-    scrimPresent: document.querySelector(".tmb-theme-scrim") !== null,
-    scrimTakesPointer: document.querySelector(".tmb-theme-scrim")?.hasAttribute("data-open") ?? false,
+    scrimPresent: document.querySelector(".tmb-settings-menu-scrim") !== null,
+    scrimTakesPointer: document.querySelector(".tmb-settings-menu-scrim")?.hasAttribute("data-open") ?? false,
     gooOpacity: document.querySelector(".tmb-goo")?.style.opacity ?? null,
-    tileOpacities: Array.from(document.querySelectorAll(".tmb-theme-tile"), (tile) => tile.style.opacity),
+    tileOpacities: Array.from(document.querySelectorAll(".tmb-settings-menu-sub-trigger"), (tile) => tile.style.opacity),
   });
-  await act(async () => document.querySelector(".tmb-theme-button")!.click());
+  await act(async () => document.querySelector(".tmb-settings-menu-trigger")!.click());
   await act(() => settle(1200));
   const opened = sample();
   framesStalled = variant === "closing-stalled";

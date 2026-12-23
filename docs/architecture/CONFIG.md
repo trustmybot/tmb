@@ -224,7 +224,7 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 - **Type:** object: `{"color_mode"?: "auto" | "light" | "dark", "background"?: "static" | "rain" | "aurora" | "stars", "font"?: "jetbrains-mono" | "geist" | "system", "docks"?: "hide" | "shown"}`, in the file one `[dashboard]` table
 - **Default:** unset. A key left out reads as its own default: `auto`, `static`, `jetbrains-mono` and `hide`
 - **Set by:** the Human, in the dashboard's Theme menu or by hand; the planner via `settings_set` on the Human's word, which changes the keys it names and leaves the others
-- **Effect:** How the dashboard looks in this project, in every browser and on every port. `color_mode` is the menu's Day/Night, where `auto` follows the system; `docks` says whether the floating docks hide while not in use. The keys and their values are defined once, in `src/theme-settings.ts`, for the engine and the page.
+- **Effect:** How the dashboard looks in this project, in every browser and on every port. `color_mode` is the menu's Appearance: `light` is Light, `dark` is Dark, and `auto` is System, which follows the operating system. `docks` says whether the floating docks hide while not in use (`hide`, Automatically hide) or stay (`shown`, Always shown). The keys and their values are defined once, in `src/theme-settings.ts`, for the engine and the page.
 
 ### The project's Theme settings win
 

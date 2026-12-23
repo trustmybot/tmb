@@ -383,7 +383,7 @@ describe("the calendar's text over the page behind its glass", () => {
   });
 
   test("the skin and the buttons paint those texts and surfaces", () => {
-    expect(rule(".tmb-theme-stretch[data-wide] .tmb-theme-face")).toContain("background: var(--tmb-calendar-glass);");
+    expect(rule(".tmb-settings-menu-positioner[data-wide] .tmb-settings-menu-sub-panel")).toContain("background: var(--tmb-calendar-glass);");
     expect(rule(".tmb-calendar")).toContain("color: var(--fgColor-default);");
     expect(rule(".tmb-day")).toContain("color: var(--fgColor-default);");
     expect(rule(".tmb-day:hover")).toContain("background: var(--control-transparent-bgColor-active);");
@@ -404,7 +404,7 @@ describe("the calendar's text over the page behind its glass", () => {
     const months = 0.75 + 1.75 + 0.75;
     expect((height! * fade!) / 100).toBeLessThan(months);
     expect((width! * fade!) / 100).toBeLessThan(35.75 / 2);
-    const panel = rule(".tmb-theme-stretch[data-wide] .tmb-theme-face");
+    const panel = rule(".tmb-settings-menu-positioner[data-wide] .tmb-settings-menu-sub-panel");
     expect(panel).toContain("background-image: var(--tmb-calendar-aurora);");
     expect(panel).toContain("background-attachment: local;");
     for (const mode of ["day", "night"] as const) {

@@ -154,7 +154,7 @@ async function main(): Promise<void> {
       groups: all("[data-preset-group]").map((e) => e.textContent ?? ""),
       pressed: all('[data-calendar] [aria-pressed="true"]').map((e) => e.textContent ?? ""),
       note: document.querySelector("[data-calendar-note]")?.textContent ?? "",
-      heading: all(".tmb-theme-face .tmb-theme-label").map((e) => e.textContent ?? ""),
+      heading: all(".tmb-settings-menu-sub-panel .tmb-settings-menu-label").map((e) => e.textContent ?? ""),
       saveDisabled: document.querySelector("[data-calendar-save]")?.getAttribute("aria-disabled") === "true",
       wheelPicker: document.querySelector(".tmb-wheel-picker-window") && all('.tmb-wheel-picker [aria-selected="true"]').map((e) => e.textContent ?? ""),
       wheelPickerItems: all(".tmb-wheel-picker").map((wheelPicker) => Array.from(wheelPicker.querySelectorAll('[role="option"]'), (e) => e.textContent ?? "")),
@@ -191,7 +191,7 @@ async function main(): Promise<void> {
     if (!found) throw new Error(`no item "${label}"`);
     found.click();
   };
-  const menu = ".tmb-theme-button";
+  const menu = ".tmb-settings-menu-trigger";
 
   await run("opens", click(menu));
   await run("click the last day of the range in force", click(day(TODAY)));
@@ -224,7 +224,7 @@ async function main(): Promise<void> {
     byKeyboard = true;
     get(day("2026-12-15")).focus();
   });
-  await run("pass over Group by", over('[data-setting="by"] .tmb-theme-tile'));
+  await run("pass over Group by", over('[data-setting="by"] .tmb-settings-menu-sub-trigger'));
   await run("remove Period 1", click('[aria-label="Remove Period 1"]'));
   await run("Escape closes unsaved", press("Escape"), 60);
   await run("opens again", click(menu));
@@ -259,7 +259,7 @@ async function main(): Promise<void> {
   await run("Escape", press("Escape"), 60);
   await act(async () => root.render(createElement(Page, { max: 1 })));
   await run("one period only", click(menu));
-  await run("point at Group by's tile", click('[data-setting="by"] .tmb-theme-tile'));
+  await run("point at Group by's tile", click('[data-setting="by"] .tmb-settings-menu-sub-trigger'));
   await run("closes", click(menu), 60);
   await act(async () => root.render(createElement(Page, { max: 1, today: "2026-10-07", periods: [{ from: "2026-09-01", to: "2026-10-07" }] })));
   await run("opens in October", click(menu));

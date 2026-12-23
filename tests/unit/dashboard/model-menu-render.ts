@@ -61,7 +61,7 @@ async function main(): Promise<void> {
   document.body.appendChild(root);
   await act(async () => createRoot(root as never).render(createElement(Page)));
 
-  const button = () => document.querySelector(".tmb-theme-button")!;
+  const button = () => document.querySelector(".tmb-settings-menu-trigger")!;
   let left = 300;
   button().getBoundingClientRect = () => ({ left, top: 80, right: left + 120, bottom: 112, width: 120, height: 32 });
   const all = (selector: string) => Array.from(document.querySelectorAll(selector));
@@ -76,11 +76,11 @@ async function main(): Promise<void> {
       step,
       button: button().textContent ?? "",
       open: button().getAttribute("aria-expanded"),
-      expanded: all(".tmb-theme-row[data-expanded]").map((row) => row.dataset["setting"] ?? ""),
-      choices: all(".tmb-theme-choice").map((c) => `${c.querySelector("svg") ? "[check] " : ""}${c.textContent}${c.getAttribute("aria-pressed") === "true" ? " (pressed)" : ""}`),
+      expanded: all(".tmb-settings-menu-row[data-expanded]").map((row) => row.dataset["setting"] ?? ""),
+      choices: all(".tmb-settings-menu-item").map((c) => `${c.querySelector("svg") ? "[check] " : ""}${c.textContent}${c.getAttribute("aria-pressed") === "true" ? " (pressed)" : ""}`),
       focus: active?.getAttribute("aria-label") ?? active?.textContent ?? "",
       filters: shown,
-      menuLeft: document.querySelector(".tmb-theme-layer")!.style.left,
+      menuLeft: document.querySelector(".tmb-settings-menu-layer")!.style.left,
     });
   };
   /** Presses a key as a browser does: Enter clicks the button in focus, and Tab moves on through the menu's buttons unless the menu moved it. */
@@ -91,7 +91,7 @@ async function main(): Promise<void> {
     if (event.defaultPrevented) return;
     if (key === "Enter") active.click();
     if (key === "Tab") {
-      const stops = all(".tmb-theme-panel button");
+      const stops = all(".tmb-settings-menu-panel button");
       stops[stops.indexOf(active) + 1]?.focus();
     }
   };

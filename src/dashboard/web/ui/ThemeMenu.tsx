@@ -1,4 +1,4 @@
-// The header's Theme button: a settings menu of the page's background, font, Day/Night and docks choice,
+// The header's Theme button: a settings menu of the page's background, font, appearance and docks choice,
 // each saved to the project, with a save or a read of them that failed said in words.
 import {
   DeviceDesktopIcon,
@@ -32,16 +32,16 @@ export const FONT_CHOICES: readonly SettingChoice<Font>[] = [
   { value: 'system', label: 'System', fontFamily: 'var(--fontStack-sansSerif)' },
 ];
 export const COLOR_MODE_CHOICES: readonly SettingChoice<ColorMode>[] = [
-  { value: 'light', label: 'Day', icon: SunIcon },
-  { value: 'dark', label: 'Night', icon: MoonIcon },
+  { value: 'light', label: 'Light', icon: SunIcon },
+  { value: 'dark', label: 'Dark', icon: MoonIcon },
   { value: 'auto', label: 'System', icon: DeviceDesktopIcon },
 ];
 export const DOCKS_CHOICES: readonly SettingChoice<Docks>[] = [
-  { value: 'hide', label: 'Hide by themselves', icon: EyeClosedIcon },
+  { value: 'hide', label: 'Automatically hide', icon: EyeClosedIcon },
   { value: 'shown', label: 'Always shown', icon: EyeIcon },
 ];
 
-const SAVED_AS = { background: 'Background', font: 'Font', color_mode: 'Day/Night', docks: 'Docks' } as const;
+const SAVED_AS = { background: 'Background', font: 'Font', color_mode: 'Appearance', docks: 'Docks' } as const;
 
 const problemOf = (failure: ThemeFailure) =>
   failure.kind === 'save'
@@ -78,12 +78,12 @@ export function ThemeMenu() {
     },
     {
       key: 'colorMode',
-      label: 'Day/Night',
+      label: 'Appearance',
       icon: night ? MoonIcon : SunIcon,
-      current: mode === 'auto' ? `System (${night ? 'night' : 'day'})` : label(COLOR_MODE_CHOICES, mode),
+      current: mode === 'auto' ? `System (${night ? 'dark' : 'light'})` : label(COLOR_MODE_CHOICES, mode),
       choices: (
         <ChoiceGroup
-          label="Day/Night"
+          label="Appearance"
           choices={COLOR_MODE_CHOICES}
           value={mode}
           onPick={(v, e) => revealColorMode(v, centre(e.currentTarget))}

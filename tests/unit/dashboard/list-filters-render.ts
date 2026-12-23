@@ -107,7 +107,7 @@ async function main(): Promise<void> {
         },
       ]),
     ),
-    modelMenu: modelMenuOf(root.querySelector("[data-filter-bar] .tmb-theme-button")),
+    modelMenu: modelMenuOf(root.querySelector("[data-filter-bar] .tmb-settings-menu-trigger")),
     numbers: Object.fromEntries(
       all(root, "[data-number-filter]").map((n) => {
         const input = n.querySelector("input")!;
@@ -146,7 +146,7 @@ async function main(): Promise<void> {
       await click(all(root, "th").find((th) => th.textContent === step.header)?.querySelector("button"), `${step.header} header`);
       out.push(view(`header ${step.header}`));
     } else if ("modelMenu" in step) {
-      await click(root.querySelector("[data-filter-bar] .tmb-theme-button"), "the Model menu");
+      await click(root.querySelector("[data-filter-bar] .tmb-settings-menu-trigger"), "the Model menu");
       out.push(view("press Model"));
     } else if ("type" in step) {
       const input = root.querySelector(`[data-number-filter="${step.type}"] input`);

@@ -64,12 +64,12 @@ describe("the Theme menu", () => {
   });
 
   test("focusing a tile by keyboard, or moving with the arrow keys, expands that tile's row only", () => {
-    expect(step("focus Day/Night")).toMatchObject({ expanded: ["colorMode"], focus: "tile:colorMode" });
+    expect(step("focus Appearance")).toMatchObject({ expanded: ["colorMode"], focus: "tile:colorMode" });
     expect(step("arrow up to Font")).toMatchObject({ expanded: ["font"], focus: "tile:font" });
   });
 
   test("Tab from a tile reaches its own choices before the next tile", () => {
-    expect(step("focus Day/Night").tabOrder).toEqual(["Background: Digital rain", "Font: System", "Day/Night: System (day)", "Day", "Night", "System", "Docks: Hide by themselves"]);
+    expect(step("focus Appearance").tabOrder).toEqual(["Background: Digital rain", "Font: System", "Appearance: System (light)", "Light", "Dark", "System", "Docks: Automatically hide"]);
     expect(step("point at Background").tabOrder.slice(0, 2)).toEqual(["Background: Digital rain", "Static"]);
   });
 
@@ -81,9 +81,9 @@ describe("the Theme menu", () => {
     expect(step("pick Geist").groups).toEqual(["Font: JetBrains Mono, Geist*, System"]);
   });
 
-  test("a Day/Night choice switches the colour mode, plainly where View Transitions are missing", () => {
-    expect(step("point at Day/Night").colorMode).toBeNull();
-    expect(step("pick Night")).toMatchObject({ colorMode: "dark", groups: ["Day/Night: Day, Night*, System"] });
+  test("an Appearance choice switches the colour mode, plainly where View Transitions are missing", () => {
+    expect(step("point at Appearance").colorMode).toBeNull();
+    expect(step("pick Dark")).toMatchObject({ colorMode: "dark", groups: ["Appearance: Light, Dark*, System"] });
   });
 
   test("Escape and an outside click close it and return focus to the button", () => {
@@ -101,7 +101,7 @@ describe("the Theme menu", () => {
   test("the header's Theme button is a named glass control with aria-expanded, replacing the colour-mode toggle", async () => {
     const { AppHeader } = await import(path.join(WEB, "ui", "index.ts"));
     const html = renderToStaticMarkup(createElement(AppHeader, { home: "#/overview" }));
-    const button = /<button[^>]*tmb-theme-button[^>]*>/.exec(html)?.[0] ?? "";
+    const button = /<button[^>]*tmb-settings-menu-trigger[^>]*>/.exec(html)?.[0] ?? "";
     expect(button).toContain('aria-label="Theme settings"');
     expect(button).toContain('aria-expanded="false"');
     expect(button).toMatch(/class="[^"]*tmb-control[^"]*tmb-glass/);
@@ -114,17 +114,17 @@ describe("the Theme menu's layer", () => {
   const rule = (selector: string) => [...css.matchAll(new RegExp(`\\n\\s*${escapeRegExp(selector)} \\{([^}]*)\\}`, "g"))].map((m) => m[1]).join("");
 
   test("sits above every other layer of the page, from a portal on the body", () => {
-    const layerZ = Number(/z-index:\s*(\d+)/.exec(rule(".tmb-theme-layer"))?.[1]);
+    const layerZ = Number(/z-index:\s*(\d+)/.exec(rule(".tmb-settings-menu-layer"))?.[1]);
     const others = [...css.matchAll(/z-index:\s*(-?\d+)/g)].map((m) => Number(m[1])).filter((z) => z !== layerZ);
     expect(others.length).toBeGreaterThan(0);
     expect(layerZ).toBeGreaterThan(Math.max(...others));
-    expect(readFileSync(path.join(WEB, "ui", "SettingsMenu.tsx"), "utf8")).toMatch(/createPortal\([\s\S]*tmb-theme-layer[\s\S]*document\.body\s*,?\s*\)/);
+    expect(readFileSync(path.join(WEB, "ui", "SettingsMenu.tsx"), "utf8")).toMatch(/createPortal\([\s\S]*tmb-settings-menu-layer[\s\S]*document\.body\s*,?\s*\)/);
   });
 
   test("draws its tiles and their panels of choices on an opaque surface, so nothing behind reads through", () => {
     const popover = /--tmb-popover:\s*light-dark\((#[0-9a-f]{6}),\s*(#[0-9a-f]{6})\)/i.exec(css);
     expect(popover).not.toBeNull();
-    for (const selector of [".tmb-theme-tile", ".tmb-theme-face"]) {
+    for (const selector of [".tmb-settings-menu-sub-trigger", ".tmb-settings-menu-sub-panel"]) {
       expect(rule(selector)).toMatch(/background:\s*var\(--tmb-popover\);/);
       expect(rule(selector)).not.toContain("backdrop-filter");
     }
@@ -139,15 +139,15 @@ describe("an opened setting's panel", () => {
   const buttons = (html: string) => html.match(/<button[\s\S]*?<\/button>/g) ?? [];
 
   test("lists its options one per line, top to bottom, scrolling inside the panel when they do not fit", () => {
-    const list = rule(".tmb-theme-face > .tmb-theme-choices");
+    const list = rule(".tmb-settings-menu-sub-panel > .tmb-settings-menu-group");
     expect(list).toMatch(/flex-direction:\s*column;/);
     expect(list).not.toContain("flex-wrap");
     expect(list).toMatch(/overflow-y:\s*auto;/);
-    expect(rule(".tmb-theme-choice")).toMatch(/width:\s*100%;/);
+    expect(rule(".tmb-settings-menu-item")).toMatch(/width:\s*100%;/);
   });
 
   test("sets each count at the right edge in tabular figures", () => {
-    const count = rule(".tmb-theme-choice-count");
+    const count = rule(".tmb-settings-menu-item-count");
     expect(count).toMatch(/margin-left:\s*auto;/);
     expect(count).toMatch(/font-variant-numeric:\s*tabular-nums;/);
   });
@@ -155,9 +155,9 @@ describe("an opened setting's panel", () => {
   test("is as wide as its longest option within the skin's named bounds and the window", () => {
     for (const bound of ["min", "max"]) {
       expect(css).toMatch(new RegExp(`--tmb-setting-panel-${bound}: \\d+rem;`));
-      expect(rule(".tmb-theme-face")).toContain(`${bound}-width: min(var(--tmb-setting-panel-${bound}), var(--tmb-setting-panel-room));`);
+      expect(rule(".tmb-settings-menu-sub-panel")).toContain(`${bound}-width: min(var(--tmb-setting-panel-${bound}), var(--tmb-setting-panel-room));`);
     }
-    expect(rule(".tmb-theme-stretch")).toMatch(/width:\s*max-content;/);
+    expect(rule(".tmb-settings-menu-positioner")).toMatch(/width:\s*max-content;/);
   });
 
   test("marks the chosen option by a check icon, whether one or several can hold", async () => {
@@ -191,8 +191,8 @@ describe("an opened setting's panel", () => {
     });
 
     test("and gives up the space above it before its list scrolls", () => {
-      expect(rule(".tmb-theme-stretch::before")).toMatch(/flex:\s*0 9999 var\(--tmb-setting-panel-lead\);/);
-      expect(rule(".tmb-theme-reach")).toMatch(/flex:\s*0 1 auto;\s*min-height:\s*0;/);
+      expect(rule(".tmb-settings-menu-positioner::before")).toMatch(/flex:\s*0 9999 var\(--tmb-setting-panel-lead\);/);
+      expect(rule(".tmb-settings-menu-hover-bridge")).toMatch(/flex:\s*0 1 auto;\s*min-height:\s*0;/);
     });
   });
 });
@@ -279,10 +279,10 @@ describe("the scrim under the open Theme menu", () => {
       expect(s.scrim.takesPointer).toBe(s.open === "true");
       if (s.open === "true") expect(s.scrim.underPanel).toBe(true);
     }
-    expect(block(".tmb-theme-scrim")).toMatch(/position:\s*fixed;/);
-    expect(block(".tmb-theme-scrim")).toMatch(/inset:\s*0;/);
-    expect(block(".tmb-theme-scrim")).not.toContain("z-index");
-    expect(block(".tmb-theme-scrim[data-open]")).toMatch(/pointer-events:\s*auto;/);
+    expect(block(".tmb-settings-menu-scrim")).toMatch(/position:\s*fixed;/);
+    expect(block(".tmb-settings-menu-scrim")).toMatch(/inset:\s*0;/);
+    expect(block(".tmb-settings-menu-scrim")).not.toContain("z-index");
+    expect(block(".tmb-settings-menu-scrim[data-open]")).toMatch(/pointer-events:\s*auto;/);
   });
 
   test("takes no pointer while the menu's close animation runs", () => {
@@ -293,7 +293,7 @@ describe("the scrim under the open Theme menu", () => {
   test("leaves the Theme button uncovered, so the pointer reaches it, with the hole's look kept", () => {
     const hole = report.scrimHole as ScrimHole;
     expect(hole.hole).toEqual({ left: `${hole.button.left}px`, top: `${hole.button.top}px`, right: `${hole.button.right}px`, bottom: `${hole.button.bottom}px` });
-    const clip = /clip-path:\s*polygon\(([\s\S]*?)\);/.exec(block(".tmb-theme-scrim"))?.[1] ?? "";
+    const clip = /clip-path:\s*polygon\(([\s\S]*?)\);/.exec(block(".tmb-settings-menu-scrim"))?.[1] ?? "";
     const [rule, ...points] = clip.split(/,(?![^(]*\))/).map((part) => part.trim());
     expect(rule).toBe("evenodd");
     const length = (value: string, full: number) => {
@@ -317,15 +317,15 @@ describe("the scrim under the open Theme menu", () => {
     const { left, top, right, bottom } = hole.button;
     for (const [x, y] of [[(left + right) / 2, (top + bottom) / 2], [left + 1, top + 1], [right - 1, bottom - 1]] as const) expect(takesPointerAt(x, y)).toBe(false);
     for (const [x, y] of [[left - 2, (top + bottom) / 2], [(left + right) / 2, bottom + 2], [10, 10], [hole.viewport.width / 2, hole.viewport.height / 2]] as const) expect(takesPointerAt(x, y)).toBe(true);
-    expect(block(".tmb-theme-scrim")).toMatch(/mask-image:\s*var\(--tmb-scrim-hole\);/);
+    expect(block(".tmb-settings-menu-scrim")).toMatch(/mask-image:\s*var\(--tmb-scrim-hole\);/);
   });
 
   test("the Theme button shows its hover state while the menu is open, as its open state alone does not take on the hover look", () => {
     const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selectors: m[1]!.split(",").map((s) => s.trim()), body: m[2]! }));
-    const hover = rules.filter((r) => r.selectors.includes(".tmb-theme-button:hover")).map((r) => r.body).join("");
+    const hover = rules.filter((r) => r.selectors.includes(".tmb-settings-menu-trigger:hover")).map((r) => r.body).join("");
     expect(hover).toMatch(/(?<!-)color:/);
     expect(hover).toMatch(/border-color:/);
-    const whileOpen = rules.filter((r) => r.selectors.some((s) => /\.tmb-theme-button[^\s]*\[aria-expanded/.test(s))).map((r) => r.body).join("");
+    const whileOpen = rules.filter((r) => r.selectors.some((s) => /\.tmb-settings-menu-trigger[^\s]*\[aria-expanded/.test(s))).map((r) => r.body).join("");
     expect(whileOpen).not.toMatch(/color:/);
   });
 
@@ -342,8 +342,8 @@ describe("the scrim under the open Theme menu", () => {
   });
 
   test("takes its colour and blur from the skin's tokens, the colour from the page's own background", () => {
-    expect(block(".tmb-theme-scrim")).toMatch(/background:\s*var\(--tmb-scrim\);/);
-    expect(block(".tmb-theme-scrim")).toMatch(/(?<!-webkit-)backdrop-filter:\s*blur\(var\(--tmb-scrim-blur\)\);/);
+    expect(block(".tmb-settings-menu-scrim")).toMatch(/background:\s*var\(--tmb-scrim\);/);
+    expect(block(".tmb-settings-menu-scrim")).toMatch(/(?<!-webkit-)backdrop-filter:\s*blur\(var\(--tmb-scrim-blur\)\);/);
     expect(css).toMatch(/--tmb-scrim:\s*rgb\(from var\(--tmb-bg\) r g b \/ \d+%\);/);
     expect(css).toMatch(/--tmb-scrim-blur:\s*\d+px;/);
   });
@@ -374,7 +374,8 @@ describe("the background and font settings", () => {
     expect(values(FONT_CHOICES)).toEqual([...FONT.values].sort());
     expect(values(COLOR_MODE_CHOICES)).toEqual([...COLOR_MODE.values].sort());
     expect(values(DOCKS_CHOICES)).toEqual([...DOCKS.values].sort());
-    expect(DOCKS_CHOICES.map((c: { label: string }) => c.label)).toEqual(["Hide by themselves", "Always shown"]);
+    expect(DOCKS_CHOICES.map((c: { label: string }) => c.label)).toEqual(["Automatically hide", "Always shown"]);
+    expect(COLOR_MODE_CHOICES.map((c: { value: string; label: string }) => [c.value, c.label])).toEqual([["light", "Light"], ["dark", "Dark"], ["auto", "System"]]);
     expect(BACKGROUND_CHOICES.map((c: { label: string }) => c.label)).toEqual(["Static", "Digital rain", "Aurora", "Starry night"]);
     expect(FONT_CHOICES.map((c: { label: string }) => c.label)).toEqual(["JetBrains Mono", "Geist", "System"]);
   });
