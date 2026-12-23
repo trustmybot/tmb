@@ -198,8 +198,44 @@ describe("the Issues page in a browser", () => {
     expect(step("sorted by status").statuses).toEqual(["In progress", "Open", "Open"]);
   });
 
-  test("the table's columns read Priority, State, Title, Milestone, Type, Labels, Assignees, Tasks, Opened, then Updated", () => {
-    expect(step("loaded").headers.map((h) => h.text)).toEqual(["Priority", "State", "Title", "Milestone", "Type", "Labels", "Assignees", "Tasks", "Opened", "Updated"]);
+  test("the table's columns read Priority, State, Title, Remote, Milestone, Type, Labels, Assignees, Tasks, Opened, then Updated", () => {
+    expect(step("loaded").headers.map((h) => h.text)).toEqual(["Priority", "State", "Title", "Remote", "Milestone", "Type", "Labels", "Assignees", "Tasks", "Opened", "Updated"]);
+  });
+
+  const REMOTE_ROWS: Row[] = [
+    { id: "a", title: "Nine", state: "open", remote_url: "https://github.com/o/shop/issues/9", opened_at: "2026-01-01T00:00:00Z" },
+    { id: "b", title: "Local", state: "open", remote_url: null, opened_at: "2026-01-02T00:00:00Z" },
+    { id: "c", title: "Large", state: "open", remote_url: "https://github.com/o/tools/issues/10896", opened_at: "2026-01-03T00:00:00Z" },
+    { id: "d", title: "Hundred", state: "open", remote_url: "https://github.com/o/shop/issues/100", opened_at: "2026-01-04T00:00:00Z" },
+    { id: "e", title: "Closed", state: "closed", remote_url: "https://github.com/o/shop/issues/7", opened_at: "2026-01-05T00:00:00Z" },
+  ];
+  const loadedAt = async (rows: Row[], start: string) => {
+    const proc = Bun.spawn(["bun", RENDER, JSON.stringify(rows), start, "loaded"], { stdout: "pipe", stderr: "pipe" });
+    const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+    if (code !== 0) throw new Error(`issue-filters-render.ts exited ${code}: ${err}`);
+    return (JSON.parse(out) as IssueListView[])[0]!;
+  };
+
+  test("the Remote column links each issue's number to its page on the remote in a new tab, and is empty for a local issue", async () => {
+    const open = await loadedAt(REMOTE_ROWS, "#/issues");
+    expect(open.titles).toEqual(["Hundred", "Large", "Local", "Nine"]);
+    expect(open.remotes[1]).toEqual({
+      cell: "#10896",
+      besideTitle: "#10896",
+      href: "https://github.com/o/tools/issues/10896",
+      tooltip: "o/tools#10896",
+      target: "_blank",
+      leaves: "opens on the remote",
+    });
+    expect(open.remotes[2]).toEqual({ cell: "", besideTitle: "", href: null, tooltip: null, target: null, leaves: null });
+    expect(open.headers.find((h) => h.text === "Remote")!.tooltip).toContain("number on its remote");
+    expect((await loadedAt(REMOTE_ROWS, "#/issues?state=closed")).remotes.map((r) => r.cell)).toEqual(["#7"]);
+  });
+
+  test("the Remote column sorts by number, with local issues last in both directions", async () => {
+    const [ascending, descending] = await Promise.all(["asc", "desc"].map((order) => loadedAt(REMOTE_ROWS, `#/issues?sort=remote_url&order=${order}`)));
+    expect(ascending!.remotes.map((r) => r.cell)).toEqual(["#9", "#100", "#10896", ""]);
+    expect(descending!.remotes.map((r) => r.cell)).toEqual(["#10896", "#100", "#9", ""]);
   });
 
   test("open issues show newest first, with no sort control among the filters", () => {

@@ -16,10 +16,10 @@ export function pullRequestName(url: string): string {
 }
 
 /** A page on the remote, marked by an icon as leaving the dashboard; plain text when the remote gives no page. */
-export function RemoteLink({ href, children }: { href: string | null; children: string }) {
-  if (href === null) return <span>{children}</span>;
+export function RemoteLink({ href, title, children }: { href: string | null; title?: string; children: string }) {
+  if (href === null) return <span title={title}>{children}</span>;
   return (
-    <a href={href} target="_blank" rel="noreferrer noopener" className={`${ENTITY_LINK} wrap-anywhere`} onClick={(e) => e.stopPropagation()}>
+    <a href={href} title={title} target="_blank" rel="noreferrer noopener" className={`${ENTITY_LINK} wrap-anywhere`} onClick={(e) => e.stopPropagation()}>
       {children}
       <LinkExternalIcon size={12} className="ml-1 inline text-fg-muted" aria-label="opens on the remote" />
     </a>
