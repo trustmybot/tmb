@@ -102,12 +102,12 @@ describe("a small, lopsided record", () => {
     const compared = await read<InsightCompare>(`compare?${PERIOD_2}&${PERIOD_1}`);
     const byKey = Object.fromEntries(compared.measures.map((m) => [m.key, m])) as Record<string, ComparedMeasure>;
     expect(compared.measures[0]!.key).toBe("outputTokens");
-    expect(byKey.outputTokens).toMatchObject({ period1: { value: 1000, basis: 10 }, period2: { value: 500, basis: 10 }, change: { kind: "no_clear_difference" } });
-    expect(byKey.tokensPerRun).toMatchObject({ period1: { basis: 10 }, period2: { basis: 10 }, change: { kind: "change", word: "fewer" } });
-    expect(byKey.tokensPerRun!.change).toMatchObject({ amount: expect.closeTo(-49.96, 1) });
-    expect(byKey.medianRunDurationMs).toMatchObject({ period1: { value: 5 * MINUTE_MS, p90: null }, period2: { value: 5 * MINUTE_MS, p90: null }, change: { kind: "no_clear_difference" } });
-    expect(byKey.closedTasks!.change).toEqual({ kind: "too_few", before: 0, after: 0 });
-    expect(compared.period2.buckets.map((b) => b.outputTokens)).toEqual([500, null]);
+    expect(byKey.outputTokens).toMatchObject({ periods: [{ value: 1000, basis: 10 }, { value: 500, basis: 10, change: { kind: "no_clear_difference" } }] });
+    expect(byKey.tokensPerRun).toMatchObject({ periods: [{ basis: 10 }, { basis: 10, change: { kind: "change", word: "fewer" } }] });
+    expect(byKey.tokensPerRun!.periods[1]!.change).toMatchObject({ amount: expect.closeTo(-49.96, 1) });
+    expect(byKey.medianRunDurationMs).toMatchObject({ periods: [{ value: 5 * MINUTE_MS, p90: null }, { value: 5 * MINUTE_MS, p90: null, change: { kind: "no_clear_difference" } }] });
+    expect(byKey.closedTasks!.periods[1]!.change).toEqual({ kind: "too_few", before: 0, after: 0 });
+    expect(compared.periods[1]!.buckets.map((b) => b.outputTokens)).toEqual([500, null]);
   });
 
   test("the page links the 7-day run to its task, states each count and says how many runs were not measured", () => {

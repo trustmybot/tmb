@@ -34,7 +34,6 @@ export {
 } from "./queries.ts";
 export {
   ALL_TIME,
-  BASELINE_PARAMS,
   type BetterDirection,
   type ComparedValue,
   type CompareMeasure,
@@ -42,7 +41,9 @@ export {
   DEFAULT_INSIGHT_RANGE,
   type MeasureChange,
   type MeasureUnit,
-  parseBaselinePeriod,
+  type ComparedWith,
+  namesComparedWith,
+  parseComparedWith,
   FILTER_NONE,
   HISTOGRAM_BUCKETS,
   type HistogramBucket,

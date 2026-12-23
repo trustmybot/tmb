@@ -160,7 +160,7 @@ export function ModelAveragesCard({ scope }: { scope: InsightScope }) {
 export function ModelChangesCard({ scope }: { scope: InsightScope }) {
   return (
     <Wide>
-      <InsightCard title={byMeasure(scope.measure, { tokens: 'Change in tokens per run by model', amount: 'Change in amount per run by model' })} subtitle={byMeasure(scope.measure, { tokens: 'Median output tokens per run in Period 2 against Period 1', amount: 'Median amount per run in Period 2 against Period 1' })} q={useModels(scope)} scope={scope} model={(read) => modelChanges(read, scope.measure)} footer={(m) => <Remarks remarks={m.remarks} />}>
+      <InsightCard title={byMeasure(scope.measure, { tokens: 'Change in tokens per run by model', amount: 'Change in amount per run by model' })} subtitle={byMeasure(scope.measure, { tokens: 'Median output tokens per run against Period 1', amount: 'Median amount per run against Period 1' })} q={useModels(scope)} scope={scope} model={(read) => modelChanges(read, scope.measure)} footer={(m) => <Remarks remarks={m.remarks} />}>
         {(m) => <Sections sections={m.sections}>{(section) => <BarList diverging reach={m.reach} label={`${section.title}. ${m.label}`} items={section.rows} series={{ key: 'change', label: 'change' }} />}</Sections>}
       </InsightCard>
     </Wide>

@@ -44,6 +44,7 @@
   --tmb-calendar-day-inset: 1px;
   --tmb-calendar-line: 1.5px;
   --tmb-calendar-underline: 2px;
+  --tmb-calendar-pattern: 0.3125rem;
   --tmb-calendar-chip: 0.9375rem;
   --tmb-calendar-chip-offset: -0.1875rem;
   --tmb-calendar-chip-text: 0.6875rem;
@@ -136,7 +137,7 @@
   --tmb-chart-marker: light-dark(#1f2328, #e6edf3);
 
   /* The range calendar's periods: teal, amber, violet, pink, blue, grey, none the red of a failure. White reads
-     on each at 4.5:1 or more, so an end day's numeral does; the period's number, not the hue, tells two apart. */
+     on each at 4.5:1 or more, so an end day's numeral does; the period's number and pattern, not the hue, tell two apart. */
   --tmb-period-1: light-dark(#0f766e, #0d7d74);
   --tmb-period-2: light-dark(#a85a00, #b06000);
   --tmb-period-3: light-dark(#5a2ea6, #7f56e0);
@@ -1630,6 +1631,72 @@ html[data-tmb-reveal]::view-transition-new(root) {
     color: var(--fgColor-muted);
     text-decoration: line-through;
     cursor: not-allowed;
+  }
+  /* A strip of the period's pattern along the day's foot, clear of its numeral: the charts' pattern of the same
+     slot, white over an end day's fill. Two periods sharing a day have one strip each, the first along its head. */
+  .tmb-day-pattern {
+    position: absolute;
+    inset-inline: 0;
+    bottom: var(--tmb-calendar-day-inset);
+    z-index: -1;
+    height: var(--tmb-calendar-pattern);
+    pointer-events: none;
+    transition: opacity var(--tmb-period-fade);
+  }
+  .tmb-day-pattern:has(+ .tmb-day-pattern) {
+    top: var(--tmb-calendar-day-inset);
+    bottom: auto;
+  }
+  .tmb-day:is([data-part="start"], [data-part="end"], [data-part="single"]):not([data-faded]) .tmb-day-pattern {
+    --period-mark: var(--tmb-period-numeral);
+  }
+  .tmb-day[data-part="start"] .tmb-day-pattern {
+    border-end-start-radius: var(--radius-inner);
+  }
+  .tmb-day[data-part="end"] .tmb-day-pattern {
+    border-end-end-radius: var(--radius-inner);
+  }
+  .tmb-day[data-part="single"] .tmb-day-pattern {
+    inset-inline: var(--radius-inner);
+  }
+  .tmb-day[data-faded] .tmb-day-pattern {
+    opacity: 0.4;
+  }
+  .tmb-day-pattern[data-pattern-colour="1"] {
+    --period-mark: var(--tmb-period-1);
+  }
+  .tmb-day-pattern[data-pattern-colour="2"] {
+    --period-mark: var(--tmb-period-2);
+  }
+  .tmb-day-pattern[data-pattern-colour="3"] {
+    --period-mark: var(--tmb-period-3);
+  }
+  .tmb-day-pattern[data-pattern-colour="4"] {
+    --period-mark: var(--tmb-period-4);
+  }
+  .tmb-day-pattern[data-pattern-colour="5"] {
+    --period-mark: var(--tmb-period-5);
+  }
+  .tmb-day-pattern[data-pattern-colour="6"] {
+    --period-mark: var(--tmb-period-6);
+  }
+  .tmb-day:is([data-faded], :not([data-part="start"], [data-part="end"], [data-part="single"])) .tmb-day-pattern[data-pattern="solid"] {
+    background: var(--period-mark);
+  }
+  .tmb-day-pattern[data-pattern="hatch"] {
+    background: repeating-linear-gradient(-45deg, var(--period-mark) 0 2px, transparent 2px 5px);
+  }
+  .tmb-day-pattern[data-pattern="dots"] {
+    background: radial-gradient(circle, var(--period-mark) 1.5px, transparent 2px) center / 6px 100%;
+  }
+  .tmb-day-pattern[data-pattern="outline"] {
+    border-block: 1.5px solid var(--period-mark);
+  }
+  .tmb-day-pattern[data-pattern="crosshatch"] {
+    background: repeating-linear-gradient(45deg, var(--period-mark) 0 1px, transparent 1px 4px), repeating-linear-gradient(-45deg, var(--period-mark) 0 1px, transparent 1px 4px);
+  }
+  .tmb-day-pattern[data-pattern="vertical"] {
+    background: repeating-linear-gradient(90deg, var(--period-mark) 0 2px, transparent 2px 5px);
   }
   .tmb-day-period {
     position: absolute;

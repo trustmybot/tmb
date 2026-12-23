@@ -1,6 +1,6 @@
-// Compare Periods' results: one card with each measure for both periods and its change, sortable from its headers, and output
-// tokens, or the amount, of both periods by day or week number. A change shows an arrow, its signed amount and its word, and
-// the two periods differ on the chart by pattern as well as colour, so none is told by colour alone.
+// Compare Periods' results: one card with each measure for every period and its change from Period 1, sortable from its headers,
+// and output tokens, or the amount, of every period by day or week number. A change shows an arrow, its signed amount and its
+// word, and the periods differ on the chart by number and pattern as well as colour, so none is told by colour alone.
 import { ArrowDownIcon, ArrowUpIcon, DashIcon, InfoIcon, SyncIcon } from '@primer/octicons-react';
 import type { ComparedMeasure, InsightCompare, MeasureChange } from '../../api/index.ts';
 import { useApi } from '../../api/index.ts';
@@ -14,9 +14,10 @@ import {
   noDataWords,
   notMeasuredWords,
   overlapWords,
-  PERIOD_1,
-  PERIOD_2,
+  periodKey,
+  periodLabel,
   periodsChart,
+  periodTitle,
   tooFewWords,
   valueBasis,
   valueTip,
@@ -26,15 +27,14 @@ import { durationWords, percentileBasis } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
 import { byMeasure } from './measure.ts';
 import { sessionsLeftOutWords } from './filters.ts';
-import type { InsightPeriod } from './period.ts';
 import { browserTzOffset, type InsightScope } from './reads.ts';
 
 const ARROWS = { up: ArrowUpIcon, down: ArrowDownIcon, flat: DashIcon } as const;
 const WORD_TONE: Record<string, string | undefined> = { better: 'tmb-tone-ok', worse: 'tmb-tone-bad' };
 
-/** A change in words: an arrow or, for one not called, an information icon, its signed amount, its word, and what else there is to say. */
-export function ChangeWords({ change, detail }: { change: MeasureChange; detail?: string | null }) {
-  const look = changeLook(change);
+/** A change in words: an arrow or, for one not called, an information icon, its signed amount, its word, and what else there is to say; `place` is that of the period it leads to. */
+export function ChangeWords({ change, place, detail }: { change: MeasureChange; place?: number; detail?: string | null }) {
+  const look = changeLook(change, place);
   const Arrow = look.arrow === 'none' ? InfoIcon : ARROWS[look.arrow];
   const tone = WORD_TONE[look.word];
   return (
@@ -49,24 +49,32 @@ export function ChangeWords({ change, detail }: { change: MeasureChange; detail?
   );
 }
 
-export const ChangeCell = ({ measure }: { measure: ComparedMeasure }) => <ChangeWords change={measure.change} detail={tooFewWords(measure)} />;
+export function ChangeCell({ measure, place }: { measure: ComparedMeasure; place: number }) {
+  const { change } = measure.periods[place]!;
+  return change && <ChangeWords change={change} place={place} detail={tooFewWords(measure, place)} />;
+}
 
-export function ValueCell({ measure, period, minSample, tip }: { measure: ComparedMeasure; period: 'period1' | 'period2'; minSample: number; tip?: string }) {
-  const { value, p90, tally } = measure[period];
-  const basis = valueBasis(measure[period], measure.basis, minSample);
+export function ValueCell({ measure, place, minSample, tip }: { measure: ComparedMeasure; place: number; minSample: number; tip?: string }) {
+  const held = measure.periods[place]!;
+  const { value, p90, tally } = held;
+  const basis = valueBasis(held, measure.basis, minSample);
   return (
     <span className="flex flex-col">
       <span className="tabular-nums text-fg" title={tip}>
         {valueWords(value, measure.unit, tally)}
       </span>
       {p90 !== undefined && p90 !== null && <span className="text-xs text-fg-muted tabular-nums">p90 {durationWords(p90)}</span>}
-      <span className="text-xs text-fg-muted">{tally ? '' : 'on '}{p90 === undefined || value === null ? basis : percentileBasis(basis, measure.basis.few, { name: '90th', value: p90, count: measure[period].basis, minSample })}</span>
+      <span className="text-xs text-fg-muted">{tally ? '' : 'on '}{p90 === undefined || value === null ? basis : percentileBasis(basis, measure.basis.few, { name: '90th', value: p90, count: held.basis, minSample })}</span>
     </span>
   );
 }
 
 const measureOf = (row: Record<string, unknown>) => row.measureRow as ComparedMeasure;
 
+/** Each period's text wraps from three periods on, so that six fit the card at a common desktop width. */
+const periodCell = (periods: number) => `flex flex-col gap-1 ${periods > 3 ? 'w-40 whitespace-normal' : periods === 3 ? 'w-72 whitespace-normal' : ''}`;
+
+/** Two periods have their change in a column of its own, which sorts; more have each change under its period's value, so that the table keeps to its card. */
 const columnsOf = (read: InsightCompare): Column[] => [
   {
     key: 'measure',
@@ -79,15 +87,24 @@ const columnsOf = (read: InsightCompare): Column[] => [
       </span>
     ),
   },
-  { key: 'period1', header: 'Period 1', title: PERIOD_1, cell: (r) => <ValueCell measure={measureOf(r)} period="period1" minSample={read.minSample} tip={valueTip(read, measureOf(r), 'period1')} /> },
-  { key: 'period2', header: 'Period 2', title: PERIOD_2, cell: (r) => <ValueCell measure={measureOf(r)} period="period2" minSample={read.minSample} tip={valueTip(read, measureOf(r), 'period2')} /> },
-  { key: 'change', header: 'Change', title: 'From Period 1 to Period 2', cell: (r) => <ChangeCell measure={measureOf(r)} /> },
+  ...read.periods.map((_, place): Column => ({
+    key: periodKey(place),
+    header: periodLabel(place),
+    title: periodTitle(place),
+    cell: (r) => (
+      <span className={periodCell(read.periods.length)}>
+        <ValueCell measure={measureOf(r)} place={place} minSample={read.minSample} tip={valueTip(read, measureOf(r), place)} />
+        {read.periods.length > 2 && <ChangeCell measure={measureOf(r)} place={place} />}
+      </span>
+    ),
+  })),
+  ...(read.periods.length > 2 ? [] : [{ key: 'change', header: 'Change', title: 'From Period 1 to Period 2', cell: (r) => <ChangeCell measure={measureOf(r)} place={1} /> } satisfies Column]),
 ];
 
 /** The comparison card and the output tokens chart, over the compare read. */
-export function CompareResults({ scope, period1 }: { scope: InsightScope; period1: InsightPeriod }) {
+export function CompareResults({ scope }: { scope: InsightScope }) {
   const { chosen, ready } = useRepoFilter();
-  const q = useApi<InsightCompare>(compareRead(period1, scope.period, scope.filters, browserTzOffset(), chosen, scope.by), { enabled: ready });
+  const q = useApi<InsightCompare>(compareRead(scope.compared, scope.filters, browserTzOffset(), chosen, scope.by), { enabled: ready });
   if (q.error) {
     return (
       <Box spotlight={false} data-compare="" data-card-state="error">
@@ -108,16 +125,17 @@ export function CompareResults({ scope, period1 }: { scope: InsightScope; period
     );
   }
   const read = q.data;
+  const allPeriods = read.periods.length === 2 ? 'both periods' : `all ${read.periods.length} periods`;
   const overlap = overlapWords(read);
   const thresholds = `A change is called better or worse only past ${read.thresholds.percent}% of Period 1, or ${read.thresholds.points} percentage point for a rate; within that it is about the same. ${byMeasure(scope.measure, { tokens: 'More or fewer tokens', amount: 'A larger or smaller amount' })} is neither better nor worse. Only a clear change is called at all: with fewer than ${read.minSample} rows behind either value, or where the two values' 95% intervals overlap, there is no clear difference.`;
   const notMeasured = notMeasuredWords(read);
   const leftOut = sessionsLeftOutWords(read.sessionsLeftOut);
   return (
-    <div className="space-y-6" data-compare="">
+    <div className="min-w-0 space-y-6" data-compare="">
       <Box spotlight={false} className="min-w-0">
         <BoxHeader>
           <h3 className="text-sm font-semibold text-fg">Compare Periods</h3>
-          <p className="text-xs text-fg-muted">Each measure in {PERIOD_1} and {PERIOD_2}, and its change from Period 1</p>
+          <p className="text-xs text-fg-muted">Each measure in every period, and its change from {periodTitle(0)}</p>
         </BoxHeader>
         <div className="space-y-3 px-4 py-3">
           {overlap && (
@@ -146,7 +164,7 @@ export function CompareResults({ scope, period1 }: { scope: InsightScope; period
           )}
         </div>
       </Box>
-      <InsightCard title={byMeasure(scope.measure, { tokens: 'Output tokens, both periods', amount: 'Amount, both periods' })} subtitle="" q={q} scope={scope} model={(data) => periodsChart(data, scope.measure)}>
+      <InsightCard title={byMeasure(scope.measure, { tokens: `Output tokens, ${allPeriods}`, amount: `Amount, ${allPeriods}` })} subtitle="" q={q} scope={scope} model={(data) => periodsChart(data, scope.measure)}>
         {(m) => <ColumnChart label={m.label} series={m.series} categories={m.categories} format={m.view.format} tipFormat={m.view.exact} grouped />}
       </InsightCard>
     </div>

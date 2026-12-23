@@ -3,7 +3,7 @@
 // baseline. The read computes every median, quartile, share and change; these only pick and name.
 import type { BasisWords, InsightModels, MeasureSummary, ModelChange, ModelGroup, RunShare, UsageAmount, WithTally } from '../../api/index.ts';
 import { type BarListItem, type BoxPlotRow, changeWords, type DonutSlice, foldValues, MAX_SLICES } from '../../ui/index.ts';
-import { changeLook, NO_CLEAR_DIFFERENCE, PERIOD_1, PERIOD_2 } from './compare.ts';
+import { changeLook, changeText, NO_CLEAR_DIFFERENCE, periodLabel, periodTitle, seriesOfPeriod } from './compare.ts';
 import { sessionsLeftOutWords } from './filters.ts';
 import { durationWords, exactCount, NO_INTERVAL, percentWords, plural, sampleWords, shortCount } from './format.ts';
 import { AMOUNT_COLUMNS, amountFigure, coverageWords, DEFAULT_MEASURE, medianAmountTip, medianTokensTip, periodsState, type UsageMeasure, usageView } from './measure.ts';
@@ -345,63 +345,68 @@ export interface ModelChangesModel extends CardModel {
 const PRICED_RUNS: BasisWords = { one: 'priced run', many: 'priced runs', few: FEW_RUNS };
 
 /** A model's change in the measure drawn: its two values as their words, their basis, and what else the bar's tooltip says. */
-function changeOf(held: ModelChange, usage: UsageMeasure) {
+function changeOf(held: ModelChange, usage: UsageMeasure, place = 1) {
   const { amount } = held;
   const tokensOf = ({ value }: ModelChange['before'], format: (value: number) => string) => (value === null ? NOT_MEASURED : format(value));
   const amountsOf = ({ value, tally }: ModelChange['amount']['before']) => amountFigure(value, tally);
-  const covers = `Period 1 ${coverageWords(amount.before.tally)}, Period 2 ${coverageWords(amount.after.tally)}`;
+  const covers = `Period 1 ${coverageWords(amount.before.tally)}, ${periodLabel(place)} ${coverageWords(amount.after.tally)}`;
   return usage === 'tokens'
     ? { ...held, words: MEASURED_RUNS, shown: [tokensOf(held.before, shortCount), tokensOf(held.after, shortCount)], tip: `median amount ${amountsOf(amount.before)} to ${amountsOf(amount.after)}, ${covers}` }
     : { ...amount, words: PRICED_RUNS, shown: [amountsOf(amount.before), amountsOf(amount.after)], tip: `${covers}, median ${tokensOf(held.before, exactCount)} to ${tokensOf(held.after, exactCount)} output tokens` };
 }
 
-function changeItem(held: ModelChange, usage: UsageMeasure, minSample: number): BarListItem {
-  const { before, after, change, words, shown, tip } = changeOf(held, usage);
+/** The bar of a model's change to the period at `place`, whose number and pattern it takes when `several` periods are set against Period 1. */
+function changeItem(held: ModelChange, usage: UsageMeasure, minSample: number, { place, span, several }: { place: number; span: { from: string; to: string }; several: boolean }): BarListItem {
+  const { before, after, change, words, shown, tip } = changeOf(held, usage, place);
   const counts = `${exactCount(before.basis)} and ${plural(after.basis, words.one, words.many)}${Math.min(before.basis, after.basis) < minSample ? `, ${FEW_RUNS}` : ''}`;
-  const item = { key: modelName(held.name), label: modelName(held.name), value: change.kind === 'change' ? change.amount : 0, tip };
+  const name = modelName(held.name);
+  const item = { ...(several ? { key: `${name}, ${periodLabel(place)}`, label: `${periodLabel(place)}, ${name}`, series: seriesOfPeriod(span, place) } : { key: name, label: name }), value: change.kind === 'change' ? change.amount : 0, tip };
   if (change.kind === 'too_few') return { ...item, verdict: NO_CLEAR_DIFFERENCE, basis: counts };
   const basis = `median ${shown[0]} to ${shown[1]} · ${counts}`;
   if (change.kind === 'no_clear_difference') return { ...item, verdict: NO_CLEAR_DIFFERENCE, basis };
-  const { amount, word } = changeLook(change);
+  const { amount, word } = changeLook(change, place);
   return change.kind === 'change' && (word === 'more' || word === 'fewer') ? { ...item, basis } : { ...item, verdict: [amount, word].filter(Boolean).join(change.kind === 'change' && word === 'less' ? ' ' : ', '), basis };
 }
 
-/** Each model's change in median output tokens, or amount, per run from Period 1 to Period 2. */
+/** Each model's change in median output tokens, or amount, per run from Period 1 to every later period. */
 export function modelChanges(read: InsightModels, usage: UsageMeasure = DEFAULT_MEASURE): ModelChangesModel {
   const inTokens = usage === 'tokens';
-  const changes = read.baseline?.changes ?? [];
+  const after = read.compared;
+  const several = after.length > 1;
+  const models = (after[0]?.changes ?? []).map((_, i) => after.map(({ changes }) => changes[i]!));
+  const changes = models.flatMap((ofPeriods) => ofPeriods.map((held, i) => ({ ...held, place: i + 1 })));
   const drawn = changes.map((held) => ({ ...held, change: changeOf(held, usage).change }));
   const clear = drawn.flatMap((held) => (held.change.kind === 'change' && held.change.word !== 'about the same' ? [{ ...held, by: held.change.amount, look: changeLook(held.change) }] : []));
   const top = clear.sort((a, b) => Math.abs(b.by) - Math.abs(a.by))[0];
   const noun = inTokens ? 'output tokens' : 'amount';
+  const titles = [0, ...after.map((_, i) => i + 1)].map(periodTitle);
+  const changeTitles = (title: string) => (several ? after.map((_, i) => `${title}, ${periodLabel(i + 1)}`) : [title]);
   return {
-    sections: sectionsOf(changes, (held) => changeItem(held, usage, read.minSample)),
+    sections: sectionsOf(changes, (held) => changeItem(held, usage, read.minSample, { place: held.place, span: after[held.place - 1]!, several })),
     reach: Math.max(0, ...drawn.map(({ change }) => (change.kind === 'change' ? Math.abs(change.amount) : 0))),
     empty: changes.length === 0,
     label:
       top === undefined
         ? `No model ${inTokens ? 'used clearly more or fewer output tokens' : 'cost clearly more or less'} per run than in Period 1.`
-        : `${sectionTitle(top)}: ${modelName(top.name)} changed most, ${inTokens ? `${changeWords(top.by)} output tokens` : `${top.look.amount} ${top.look.word}`} per run than in Period 1.`,
-    ...(read.baseline === null ? {} : { subtitle: `Median ${noun} per run in Period 2 against Period 1, ${spanWords(read.baseline.from, read.baseline.to)}` }),
+        : `${sectionTitle(top)}: ${modelName(top.name)} changed most, ${several ? `in ${periodLabel(top.place)}, ` : ''}${inTokens ? `${changeWords(top.by)} output tokens` : `${top.look.amount} ${top.look.word}`} per run than in Period 1.`,
+    ...(read.baseline === null ? {} : { subtitle: `Median ${noun} per run in ${after.map((_, i) => periodLabel(i + 1)).join(', ')} against Period 1, ${spanWords(read.baseline.from, read.baseline.to)}` }),
+    ...(several ? { legend: after.map((span, i) => ({ series: seriesOfPeriod(span, i + 1) })) } : {}),
     table: {
       columns: [
         'Role', 'Host', 'Model',
-        ...[PERIOD_1, PERIOD_2].flatMap((period) => [`${period} median`, `${period} 95% interval`, `${period} measured runs`]), 'Change',
-        ...[PERIOD_1, PERIOD_2].flatMap((period) => [`${period} median amount`, `${period} amount 95% interval`, `${period} amount covers`]), 'Change in amount',
+        ...titles.flatMap((period) => [`${period} median`, `${period} 95% interval`, `${period} measured runs`]), ...changeTitles('Change'),
+        ...titles.flatMap((period) => [`${period} median amount`, `${period} amount 95% interval`, `${period} amount covers`]), ...changeTitles('Change in amount'),
       ],
-      rows: changes.map((held) => {
+      rows: models.map((ofPeriods) => {
+        const held = ofPeriods[0]!;
         const cell = (value: number | null) => (value === null ? NOT_MEASURED : exactCount(value));
         const cells = ({ value, interval, basis }: ModelChange['before']) => [cell(value), interval === null ? NO_INTERVAL : `${exactCount(interval.low)} to ${exactCount(interval.high)}`, basis];
         const amountCells = ({ value, interval, tally }: ModelChange['amount']['before']) => [amountFigure(value, tally), interval === null ? NO_INTERVAL : `${amountFigure(interval.low, tally)} to ${amountFigure(interval.high, tally)}`, coverageWords(tally)];
-        const changeCell = (change: ModelChange['change']) => {
-          const { amount, word } = changeLook(change);
-          return change.kind === 'too_few' ? NO_CLEAR_DIFFERENCE : [amount, word].filter(Boolean).join(' ');
-        };
-        return [held.role, hostName(held.host), modelName(held.name), ...cells(held.before), ...cells(held.after), changeCell(held.change), ...amountCells(held.amount.before), ...amountCells(held.amount.after), changeCell(held.amount.change)];
+        return [held.role, hostName(held.host), modelName(held.name), ...cells(held.before), ...ofPeriods.flatMap(({ after }) => cells(after)), ...ofPeriods.map(({ change }, i) => changeText(change, i + 1)), ...amountCells(held.amount.before), ...ofPeriods.flatMap(({ amount }) => amountCells(amount.after)), ...ofPeriods.map(({ amount }, i) => changeText(amount.change, i + 1))];
       }),
     },
-    remarks: [`A model with fewer than ${read.minSample} ${inTokens ? 'measured' : 'priced'} runs in either period, or whose 95% intervals of the median overlap, shows ${NO_CLEAR_DIFFERENCE}. An interval needs runs of two issues or more. ${inTokens ? 'More or fewer tokens' : 'A larger or smaller amount'} is neither better nor worse.`],
+    remarks: [`A model with fewer than ${read.minSample} ${inTokens ? 'measured' : 'priced'} runs in ${several ? 'Period 1 or the period compared' : 'either period'}, or whose 95% intervals of the median overlap, shows ${NO_CLEAR_DIFFERENCE}. An interval needs runs of two issues or more. ${inTokens ? 'More or fewer tokens' : 'A larger or smaller amount'} is neither better nor worse.`],
     note: notMeasuredNote(read.notMeasured, 'run of Period 2', 'runs of Period 2'),
-    ...(inTokens || read.baseline === null ? {} : periodsState(read.baseline.amount, read.amount)),
+    ...(inTokens || read.baseline === null ? {} : periodsState([read.baseline.amount, ...after.map(({ amount }) => amount)])),
   };
 }

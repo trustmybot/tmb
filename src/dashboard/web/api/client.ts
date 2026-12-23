@@ -517,7 +517,7 @@ export interface InsightFlow extends Timed {
   hours: { block: number; steps: number[]; cells: Array<{ weekday: number; block: number; runs: number; step: number | null }> };
 }
 
-/** One headline measure: its value for the period, over time, and against Period 1; `series` is null for one known only as of now, `baseline` and `change` when no Period 1 was asked for. */
+/** One headline measure: its value for the period, over time, and against Period 1; `series` is null for one known only as of now, `baseline` and `change` when no Period 1 was asked for; `later` is its value in Periods 3 and on, each with its change from Period 1. */
 export interface SummaryValue {
   key: 'firstCheckRate' | 'reopenRate' | 'closedTasks' | 'medianLeadMs' | 'tokensPerClosedIssue' | 'outputTokensPerRun' | 'waitingOnHuman';
   name: string;
@@ -529,6 +529,7 @@ export interface SummaryValue {
   notMeasured: number;
   baseline: IntervalValue | null;
   change: MeasureChange | null;
+  later: Array<IntervalValue & { change: MeasureChange }>;
   /** What a token measure is called, and rests on, as an amount. */
   inAmount?: { name: string; basis: BasisWords };
   /** The same measure as an amount, null for one that is not of tokens. */
@@ -542,12 +543,14 @@ export interface SummaryAmount {
   notMeasured: number;
   baseline: WithTally<IntervalValue> | null;
   change: MeasureChange | null;
+  later: Array<WithTally<IntervalValue> & { change: MeasureChange }>;
 }
 
-/** GET /api/insights/summary: the headline measures, and the days of Period 1 when one was asked for. */
+/** GET /api/insights/summary: the headline measures, and the days of Period 1 and of Periods 3 and on when they were asked for. */
 export interface InsightSummary extends Timed {
   measures: SummaryValue[];
   baseline: { from: string; to: string } | null;
+  later: Array<{ from: string; to: string }>;
 }
 
 /** GET /api/insights/throughput: tasks closed in each day or week of the period, oldest first, 0 in one with none. */
@@ -724,7 +727,7 @@ export interface InsightPrompts extends Sampled {
   roles: Array<{ role: string; runs: number; versions: PromptVersion[] }>;
 }
 
-/** A model's median output tokens per run in the baseline and in the period, and the change between them; `amount` is the same of its amount per run. */
+/** A model's median output tokens per run in the baseline and in a later period, and the change between them; `amount` is the same of its amount per run. */
 export interface ModelChange {
   amount: { before: WithTally<IntervalValue>; after: WithTally<IntervalValue>; change: MeasureChange };
   host: string | null;
@@ -736,7 +739,14 @@ export interface ModelChange {
   change: MeasureChange;
 }
 
-/** GET /api/insights/models: the runs by model, family and vendor, each role and host apart, and the main sessions apart from them; `baseline` only when one was asked for. */
+/** A compared period's days and what its runs' amounts add up to. */
+export interface PeriodAmount {
+  from: string;
+  to: string;
+  amount: UsageAmount;
+}
+
+/** GET /api/insights/models: the runs by model, family and vendor, each role and host apart, and the main sessions apart from them; `baseline`, and `compared` for Period 2 and on with each model's change from it, only when asked for, every period's changes in one order of models. */
 export interface InsightModels extends Sampled, WithSessions {
   /** Every run's amount. */
   amount: UsageAmount;
@@ -750,7 +760,8 @@ export interface InsightModels extends Sampled, WithSessions {
   sessions: SessionGroup[];
   sessionsMeasured: number;
   sessionsNotMeasured: number;
-  baseline: { from: string; to: string; amount: UsageAmount; changes: ModelChange[] } | null;
+  baseline: PeriodAmount | null;
+  compared: Array<PeriodAmount & { changes: ModelChange[] }>;
 }
 
 /** One host's runs of one role, null for runs that name no host. */
@@ -843,7 +854,7 @@ export interface InsightChecks extends Sampled {
 /** What a compared measure counts: a count, tokens, an amount of money, a duration in milliseconds, or a rate as a share from 0 to 1. */
 export type MeasureUnit = 'count' | 'tokens' | 'amount' | 'duration' | 'rate';
 
-/** A measure's change from Period 1 to Period 2, in percent of Period 1, or in percentage points for a rate; too_few names what each period rests on, and no_clear_difference says their intervals overlap or one has none, and currencies_differ that two amounts cannot be compared. */
+/** A measure's change from Period 1 to a later period, in percent of Period 1, or in percentage points for a rate; too_few names what each period rests on, and no_clear_difference says their intervals overlap or one has none, and currencies_differ that two amounts cannot be compared. */
 export type MeasureChange =
   | { kind: 'no_baseline' }
   | { kind: 'no_data' }
@@ -861,16 +872,14 @@ export interface ComparedValue {
   tally?: UsageAmount;
 }
 
-/** One measure of GET /api/insights/compare: its value in each period and the change between them. */
+/** One measure of GET /api/insights/compare: its value in each period, in order, and the change from Period 1, null for Period 1 itself. */
 export interface ComparedMeasure {
   key: string;
   name: string;
   unit: MeasureUnit;
   better: 'higher' | 'lower' | 'none';
   basis: BasisWords;
-  period1: ComparedValue;
-  period2: ComparedValue;
-  change: MeasureChange;
+  periods: Array<ComparedValue & { change: MeasureChange | null }>;
 }
 
 /** One period of a comparison: its days, whether anything fell on them, its runs and main sessions with usage measured and not, and its output tokens over time, null where none was measured. */
@@ -882,11 +891,10 @@ export interface ComparedPeriod extends TokenCounts {
   buckets: Array<TimeBucket & TokenCounts & { outputTokens: number | null; amount: UsageAmount }>;
 }
 
-/** GET /api/insights/compare: Period 1, the baseline, and Period 2, measure by measure, and the days they share. */
+/** GET /api/insights/compare: the periods in order, Period 1 the baseline, measure by measure, and the days each two of them share, by their numbers. */
 export interface InsightCompare extends Timed, WithSessions {
-  period1: ComparedPeriod;
-  period2: ComparedPeriod;
-  overlap: { from: string; to: string } | null;
+  periods: ComparedPeriod[];
+  overlaps: Array<{ periods: [number, number]; from: string; to: string }>;
   thresholds: { percent: number; points: number };
   measures: ComparedMeasure[];
 }

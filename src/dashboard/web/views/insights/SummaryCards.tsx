@@ -8,12 +8,18 @@ import { type SummaryModel, summaryTiles } from './summary.ts';
 
 export const SummaryTiles = ({ tiles }: Pick<SummaryModel, 'tiles'>) => (
   <div className="grid min-w-0 gap-3 sm:grid-cols-2 xl:grid-cols-3" data-summary-tiles="">
-    {tiles.map(({ key, change, before, ...tile }) => (
+    {tiles.map(({ key, change, before, later, ...tile }) => (
       <KpiTile key={key} {...tile} change={
           change && (
             <>
               <ChangeWords change={change} />
               {before && <span className="block text-fg-muted tabular-nums">{before}</span>}
+              {later.map((period) => (
+                <span key={period.place} data-later-period={period.place + 1} className="mt-1 block border-t border-(--tmb-line) pt-1">
+                  <span className="block text-fg tabular-nums">{period.words}</span>
+                  <ChangeWords change={period.change} place={period.place} />
+                </span>
+              ))}
             </>
           )
         } />

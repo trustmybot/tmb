@@ -56,6 +56,7 @@ import {
   COMPARE_MEASURES,
   type CompareMeasure,
   type CompareMeasureKey,
+  type ComparedWith,
   daysBetween,
   DEFAULT_LABEL_GROUP,
   defaultGranularity,
@@ -677,10 +678,12 @@ export type InsightFlow = Timed & { leadTime: LeadTimes; waiting: WaitingOnHuman
 export type SummaryPoint = TimeBucket & { value: number | null; basis: number };
 
 /** A token measure as an amount: its value over the period, over time and against the baseline, as for the tokens; `notMeasured` rows have no price. */
-export type SummaryAmount = { period: AmountValue; series: Array<WithTally<SummaryPoint>>; notMeasured: number; baseline: AmountValue | null; change: MeasureChange | null };
+export type SummaryAmount = { period: AmountValue; series: Array<WithTally<SummaryPoint>>; notMeasured: number; baseline: AmountValue | null; change: MeasureChange | null; later: Array<AmountValue & Changed> };
 
-/** One headline measure over the period; `amount` is the same of a token measure in money, null for any other; `series` is null for one the record holds only as of now, and `baseline` and `change` are null when no baseline was asked for. */
-export type SummaryValue = SummaryMeasure & { period: IntervalValue; series: SummaryPoint[] | null; notMeasured: number; baseline: IntervalValue | null; change: MeasureChange | null; amount: SummaryAmount | null };
+/** A later period's change from Period 1. */
+type Changed = { change: MeasureChange };
+/** One headline measure over the period; `amount` is the same of a token measure in money, null for any other; `series` is null for one the record holds only as of now, and `baseline` and `change` are null when no baseline was asked for; `later` is its value in Periods 3 and on, each with its change from the baseline. */
+export type SummaryValue = SummaryMeasure & { period: IntervalValue; series: SummaryPoint[] | null; notMeasured: number; baseline: IntervalValue | null; change: MeasureChange | null; later: Array<IntervalValue & Changed>; amount: SummaryAmount | null };
 
 /** One measure's rows in a window, each on the day it counts on, and the value any of them give. */
 type Headline = { rows: Array<IssueValue & { day: string }>; valueOf: (rows: readonly IssueValue[]) => IntervalValue; notMeasured: number; amount?: HeadlineAmount };
@@ -693,7 +696,9 @@ const headlineAmount = (rows: HeadlineAmount): AmountValue => ({
   tally: usageAmountOf(rows.flatMap(({ amounts }) => amounts.map(useOfRun))),
 });
 
-export type InsightSummary = Timed & { measures: SummaryValue[]; baseline: { from: string; to: string } | null };
+type DaySpan = { from: string; to: string };
+/** GET /api/insights/summary: the headline measures, and the days of the baseline and of Periods 3 and on when they were asked for. */
+export type InsightSummary = Timed & { measures: SummaryValue[]; baseline: DaySpan | null; later: DaySpan[] };
 /** GET /api/insights/throughput: tasks closed in each day or week of the period, oldest first. */
 export type InsightThroughput = Timed & { buckets: Array<TimeBucket & { closed: number }>; notMeasured: number };
 /** GET /api/insights/tools: the most called tools, then the rest as one row, over the runs with tool counts. */
@@ -707,8 +712,10 @@ export type OutcomeBucket = TimeBucket & { finished: number; stopped: number; st
 export type InsightOutcomes = Timed & { causes: ReadonlyArray<{ cause: StopCause; slot: number }>; buckets: OutcomeBucket[]; notMeasured: number; stopCauseNotMeasured: number };
 /** GET /api/insights/work-mix: where the period's run tokens and time went, by one label group, by issue type, by area and type, and by issue. */
 export type InsightWorkMix = Sampled & WorkMix;
-/** GET /api/insights/models: what the period's runs, each role and host apart, ran on and used, and the main sessions apart from them; with a baseline period, each model's change in median output tokens per run from it. */
-export type InsightModels = Sampled & WithSessions & ModelsMix & { sessionsMeasured: number; sessionsNotMeasured: number; baseline: { from: string; to: string; amount: UsageAmount; changes: ModelChange[] } | null };
+/** GET /api/insights/models: what the period's runs, each role and host apart, ran on and used, and the main sessions apart from them; with a baseline period, each model's change in median output tokens per run from it to this period and to Periods 3 and on, in `compared`. */
+export type InsightModels = Sampled & WithSessions & ModelsMix & { sessionsMeasured: number; sessionsNotMeasured: number; baseline: PeriodAmount | null; compared: Array<PeriodAmount & { changes: ModelChange[] }> };
+/** A compared period's days and what its runs' amounts add up to. */
+type PeriodAmount = DaySpan & { amount: UsageAmount };
 /**
  * GET /api/insights/cost: what the period's work cost, over the runs the filters keep. `models`, `rework` and
  * `roles` count the period's runs; `tasks` every kept own run, whenever it ran, of the tasks with one in the
@@ -724,15 +731,14 @@ export type InsightChecks = Sampled & { commands: Array<{ command: string; runs:
 export type ComparedBucket = TimeBucket & TokenCounts & { outputTokens: number | null; amount: UsageAmount };
 /** One period of a comparison: its days, whether any run, main session, review, check run or closed task fell on them, its output tokens over time, oldest first, and its runs and sessions measured and not. */
 export type ComparedPeriod = TokenCounts & { amount: UsageAmount; from: string; to: string; hasData: boolean; buckets: ComparedBucket[] };
-/** One row of GET /api/insights/compare: the measure, its value in each period and its change from Period 1 to Period 2. */
-export type ComparedMeasure = CompareMeasure & { period1: ComparedFigure; period2: ComparedFigure; change: MeasureChange };
+/** One row of GET /api/insights/compare: the measure, its value in each period, in order, and its change from Period 1, null for Period 1 itself. */
+export type ComparedMeasure = CompareMeasure & { periods: Array<ComparedFigure & { change: MeasureChange | null }> };
 /** A measure's value in one period, and for an amount what it covers. */
 export type ComparedFigure = IntervalValue & { tally?: UsageAmount };
-/** GET /api/insights/compare: two periods under one repo and one set of filters, measure by measure, and the days they share. */
+/** GET /api/insights/compare: two periods or more under one repo and one set of filters, measure by measure, and the days each two of them share, by their numbers. */
 export type InsightCompare = Timed & WithSessions & {
-  period1: ComparedPeriod;
-  period2: ComparedPeriod;
-  overlap: { from: string; to: string } | null;
+  periods: ComparedPeriod[];
+  overlaps: Array<DaySpan & { periods: [number, number] }>;
   thresholds: typeof CHANGE_THRESHOLDS;
   measures: ComparedMeasure[];
 };
@@ -2442,8 +2448,8 @@ export class RecordQueries {
     });
   }
 
-  /** The models of the runs the filters keep, and, when `baseline` is given, how each differs from that period under the same filters. */
-  insightModels(scope: InsightScope, baseline?: Period): InsightModels {
+  /** The models of the runs the filters keep, and, when `compared` is given, how each differs from its baseline, there and in each later period, under the same filters. */
+  insightModels(scope: InsightScope, compared?: ComparedWith): InsightModels {
     const window = this.insightWindow(scope);
     const sessions = this.sessionsInWindow(window, scope.repo);
     const measured = sessions.filter((session) => session.used.length > 0);
@@ -2459,10 +2465,16 @@ export class RecordQueries {
     ];
     const runs = this.modelRuns(window, scope.repo);
     const mix = modelsMixOf(runs, used, recorded);
-    const compared = (period: Period) => {
-      const before = this.insightWindow({ ...scope, period });
-      const was = this.modelRuns(before, scope.repo);
-      return { from: before.buckets[0]!.from, to: before.buckets.at(-1)!.to, amount: usageAmountOf(was.map((run) => useOfRun(run.amount))), changes: modelChangesOf(was, runs, recorded) };
+    const runsIn = ({ buckets }: InsightWindow, held: ModelRun[]) => ({ runs: held, span: { from: buckets[0]!.from, to: buckets.at(-1)!.to, amount: usageAmountOf(held.map((run) => useOfRun(run.amount))) } });
+    const runsOver = (period: Period) => {
+      const over = this.insightWindow({ ...scope, period });
+      return runsIn(over, this.modelRuns(over, scope.repo));
+    };
+    const changesOver = ({ baseline, later }: ComparedWith) => {
+      const before = runsOver(baseline);
+      const after = [runsIn(window, runs), ...later.map(runsOver)];
+      const changes = modelChangesOf(before.runs, after.map((held) => held.runs), recorded);
+      return { baseline: before.span, compared: after.map(({ span }, i) => ({ ...span, changes: changes[i]! })) };
     };
     return {
       minSample: MIN_SAMPLE,
@@ -2470,7 +2482,7 @@ export class RecordQueries {
       ...mix,
       sessionsMeasured: measured.length,
       sessionsNotMeasured: sessions.length - measured.length,
-      baseline: baseline === undefined ? null : compared(baseline),
+      ...(compared === undefined ? { baseline: null, compared: [] } : changesOver(compared)),
     };
   }
 
@@ -2542,48 +2554,60 @@ export class RecordQueries {
   }
 
   /**
-   * Compare Periods: every measure of COMPARE_MEASURES over `period1`, the baseline, and over
-   * `period2`, each scope with the same repo and filters, from the reads above; and each measure's
-   * change from Period 1 to Period 2. Both are drawn at Period 2's granularity, the one the page's
-   * other charts over time have.
+   * Compare Periods: every measure of COMPARE_MEASURES over Period 1, the baseline, over
+   * `scope`, Period 2, and over each later period, with the same repo and filters, from the reads above;
+   * and each measure's change from Period 1. All are drawn at Period 2's granularity, the one the
+   * page's other charts over time have.
    */
-  insightCompare(period1: InsightScope, period2: InsightScope): InsightCompare {
-    const second = this.comparedPeriod(period2);
-    const first = this.comparedPeriod({ ...period1, granularity: second.granularity });
-    const held = this.recordHolds(first.period, period1.tzOffset);
+  insightCompare(scope: InsightScope, { baseline, later }: ComparedWith): InsightCompare {
+    const second = this.comparedPeriod(scope);
+    const over = (period: Period) => this.comparedPeriod({ ...scope, period, granularity: second.granularity });
+    const first = over(baseline);
+    const compared = [first, second, ...later.map(over)];
+    const held = this.recordHolds(first.period, scope.tzOffset);
     return {
       granularity: second.granularity,
       minSample: MIN_SAMPLE,
-      sessionsLeftOut: sessionsLeftOut(period2),
-      period1: first.period,
-      period2: second.period,
-      overlap: periodOverlap(first.period, second.period),
+      sessionsLeftOut: sessionsLeftOut(scope),
+      periods: compared.map(({ period }) => period),
+      overlaps: compared.flatMap((a, i) =>
+        compared.slice(i + 1).flatMap((b, j) => {
+          const shared = periodOverlap(a.period, b.period);
+          return shared === null ? [] : [{ periods: [i + 1, i + j + 2] as [number, number], ...shared }];
+        }),
+      ),
       thresholds: CHANGE_THRESHOLDS,
       measures: COMPARE_MEASURES.map((measure) => {
         const before = first.values[measure.key];
-        const after = second.values[measure.key];
-        return { ...measure, period1: before, period2: after, change: held ? figureChange(measure, before, after) : { kind: "no_baseline" } };
+        const changeTo = (after: ComparedFigure): MeasureChange => (held ? figureChange(measure, before, after) : { kind: "no_baseline" });
+        return { ...measure, periods: compared.map(({ values }, i) => ({ ...values[measure.key], change: i === 0 ? null : changeTo(values[measure.key]) })) };
       }),
     };
   }
 
   /**
-   * The Summary tab's headline measures over the period, each also over `baseline` when one is given,
-   * with its change from there. Only the two token measures count runs, so only they take the
+   * The Summary tab's headline measures over the period, each also over the periods `compared` names when given,
+   * with its change from the baseline. Only the two token measures count runs, so only they take the
    * filters. What waits on the Human is known only as of now, so it has no series and no baseline.
    */
-  insightSummary(projectDir: string, scope: InsightScope, baseline?: Period): InsightSummary {
+  insightSummary(projectDir: string, scope: InsightScope, compared?: ComparedWith): InsightSummary {
     const window = this.insightWindow(scope);
     const timelines = this.issueTimelines(scope).byIssue;
     const now = this.headlines(window, scope.repo, timelines);
-    const before = baseline === undefined ? null : this.insightWindow({ ...scope, period: baseline });
-    const then = before === null ? null : this.headlines(before, scope.repo, timelines);
-    const span = before === null ? null : { from: before.buckets[0]!.from, to: before.buckets.at(-1)!.to };
+    const over = (period: Period) => {
+      const held = this.insightWindow({ ...scope, period });
+      return { headlines: this.headlines(held, scope.repo, timelines), span: { from: held.buckets[0]!.from, to: held.buckets.at(-1)!.to } };
+    };
+    const before = compared === undefined ? null : over(compared.baseline);
+    const later = (compared?.later ?? []).map(over);
+    const then = before?.headlines ?? null;
+    const span = before?.span ?? null;
     const held = span !== null && this.recordHolds(span, scope.tzOffset);
     const first = this.firstDay(scope.tzOffset);
     const { pullRequests, branches, issues, notMeasured } = this.waitingOnHuman(projectDir, scope.repo);
     const waiting = pullRequests.count + branches.count + issues.count;
-    const amountOver = (rows: HeadlineAmount, was: AmountValue | null, changeFrom: (was: AmountValue | null, changed: (was: AmountValue) => MeasureChange) => MeasureChange | null): SummaryAmount => {
+    const changeFrom = <V>(was: V, changed: (was: V) => MeasureChange): MeasureChange => (held ? changed(was) : { kind: "no_baseline" });
+    const amountOver = (rows: HeadlineAmount, was: AmountValue | null, laterRows: readonly HeadlineAmount[]): SummaryAmount => {
       const period = headlineAmount(rows);
       const byBucket = Map.groupBy(rows, (row) => window.bucketOf.get(row.day)!);
       return {
@@ -2594,16 +2618,21 @@ export class RecordQueries {
         }),
         notMeasured: rows.length - period.basis,
         baseline: was,
-        change: changeFrom(was, (before) => amountChange(before, period)),
+        change: was && changeFrom(was, (before) => amountChange(before, period)),
+        later: laterRows.map((rows) => {
+          const value = headlineAmount(rows);
+          return { ...value, change: changeFrom(was!, (before) => amountChange(before, value)) };
+        }),
       };
     };
     return {
       granularity: window.granularity,
       minSample: MIN_SAMPLE,
       baseline: span,
+      later: later.map((held) => held.span),
       measures: SUMMARY_MEASURES.map((measure): SummaryValue => {
         if (measure.key === "waitingOnHuman") {
-          return { ...measure, period: { value: waiting, basis: waiting, interval: null }, series: null, notMeasured, baseline: null, change: span === null ? null : { kind: "no_baseline" }, amount: null };
+          return { ...measure, period: { value: waiting, basis: waiting, interval: null }, series: null, notMeasured, baseline: null, change: span === null ? null : { kind: "no_baseline" }, later: [], amount: null };
         }
         const { rows, valueOf, notMeasured: unmeasured, amount: priced } = now[measure.key];
         const period = valueOf(rows);
@@ -2613,10 +2642,16 @@ export class RecordQueries {
           const { value, basis } = valueOf(byBucket.get(i) ?? []);
           return { ...bucket, value: first === null || bucket.to < first ? null : value, basis };
         });
-        const changeFrom = <V>(was: V | null, changed: (was: V) => MeasureChange) => (was === null ? null : held ? changed(was) : ({ kind: "no_baseline" } as const));
-        const change = changeFrom(baselineValue, (was) => clearChange(measure, was, period));
+        const change = baselineValue && changeFrom(baselineValue, (was) => clearChange(measure, was, period));
+        const { key } = measure;
+        const laterHeld = later.map(({ headlines }) => headlines[key]);
+        const laterValues = laterHeld.map(({ rows, valueOf }) => {
+          const value = valueOf(rows);
+          return { ...value, change: changeFrom(baselineValue!, (was) => clearChange(measure, was, value)) };
+        });
         const amountBefore = then?.[measure.key].amount;
-        return { ...measure, period, series, notMeasured: unmeasured, baseline: baselineValue, change, amount: priced === undefined ? null : amountOver(priced, amountBefore === undefined ? null : headlineAmount(amountBefore), changeFrom) };
+        const amount = priced === undefined ? null : amountOver(priced, amountBefore === undefined ? null : headlineAmount(amountBefore), laterHeld.map((held) => held.amount!));
+        return { ...measure, period, series, notMeasured: unmeasured, baseline: baselineValue, change, later: laterValues, amount };
       }),
     };
   }

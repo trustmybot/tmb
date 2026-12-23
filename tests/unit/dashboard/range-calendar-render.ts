@@ -14,6 +14,9 @@ export type CalendarStep = {
   /** The period numbers written on the calendar, each with its day. */
   numbers: string[];
   rows: string[];
+  /** The patterns each day in a period shows, as "2026-12-03: hatch", and those of the list, by its swatches. */
+  patterns: string[];
+  rowPatterns: string[];
   fadedRows: string[];
   pressed: string[];
   note: string;
@@ -131,6 +134,8 @@ async function main(): Promise<void> {
       }),
       numbers: days.flatMap((e) => (e.querySelector(".tmb-day-period")!.textContent ? [`${e.dataset["day"]}: ${e.querySelector(".tmb-day-period")!.textContent}`] : [])),
       rows: all("[data-period-row]").map((row) => Array.from(row.querySelectorAll("span"), (e) => e.textContent).filter(Boolean).join(" | ")),
+      patterns: days.flatMap((e) => (e.dataset["part"] ? [`${e.dataset["day"]}: ${Array.from(e.querySelectorAll("[data-pattern]"), (mark) => mark.dataset["pattern"]).join("+")}`] : [])),
+      rowPatterns: all("[data-period-row]").map((row) => row.querySelector("[data-swatch]")!.dataset["swatch"]!),
       fadedRows: all("[data-period-row][data-faded]").map((row) => row.dataset["periodRow"]!),
       pressed: all('[data-fixed-range][aria-pressed="true"]').map((e) => e.textContent ?? ""),
       note: document.querySelector("[data-calendar-note]")?.textContent ?? "",
@@ -234,6 +239,16 @@ async function main(): Promise<void> {
   await run("open October's roll", click('[data-month-button="1"]'));
   await run("End turns to December", press("End"));
   await run("the roll settles", () => {}, 400);
+  await run("closes October", press("Escape"), 60);
+  await run("closes October's calendar", press("Escape"), 60);
+  const five = [1, 3, 5, 7, 9].map((from) => ({ from: `2026-12-0${from}`, to: `2026-12-${String(from + 1).padStart(2, "0")}` }));
+  await act(async () => root.render(createElement(Page, { key: "six", max: 6, periods: five })));
+  await run("opens on five", click(menu));
+  await run("add a sixth", click("[data-add-period]"));
+  await run("pick its first day", click(day("2026-12-11")));
+  await run("pick its last day", click(day("2026-12-12")));
+  await run("add a seventh", click("[data-add-period]"));
+  await run("save the six", click("[data-calendar-save]"), 60);
   process.stdout.write(JSON.stringify(steps));
 }
 

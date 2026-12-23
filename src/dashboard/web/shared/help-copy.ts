@@ -1,3 +1,6 @@
+import { MAX_PERIODS } from '../../../compare-periods.ts';
+
+
 export type HelpKey = 'overview' | 'issues' | 'milestones' | 'labels' | 'types' | 'tasks' | 'runs' | 'insights' | 'code' | 'issue' | 'task';
 
 /** How to do one thing on a page: its steps in order. A name in square brackets is a control's, in the words the page shows on it. */
@@ -390,15 +393,15 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
         ],
       },
       {
-        name: 'Compare two periods',
+        name: 'Compare periods',
         steps: [
           'Open [Summary] and press [Compare Periods] under the figures.',
           'To choose the periods yourself, press the period button. The calendar lists each period with its number and its days.',
-          'If it lists only one, press [Add a period]. Two is the most.',
+          `Press [Add a period] for each one more you want. ${MAX_PERIODS} is the most.`,
           'Press a fixed range, such as [Last month], or a first and a last day. This sets the last period in the list.',
-          'To replace the other one, press the cross at the end of its row. Then press [Add a period] and pick its days.',
-          'Press [Save]. Period 2 is measured against Period 1, the first in the list.',
-          'Read [Change] in the table. An arrow and a word say what went up or down. No clear difference means it is too close or too little to tell.',
+          'To drop a period, press the cross at the end of its row. The numbers close up.',
+          'Press [Save]. Every other period is measured against Period 1, the first in the list.',
+          'Read each change in the table. An arrow and a word say what went up or down. No clear difference means it is too close or too little to tell.',
         ],
       },
       {

@@ -574,7 +574,7 @@ describe("models", () => {
     for (const level of ["models", "families", "vendors"] as const) expect(one[level][0]!.slot).toBe(all[level].find(({ name }) => name === one[level][0]!.name)!.slot);
   });
 
-  const changeOf = (before: ModelRun[], after: ModelRun[]) => modelChangesOf(before, after, ["opus"])[0]!;
+  const changeOf = (before: ModelRun[], after: ModelRun[]) => modelChangesOf(before, [after], ["opus"])[0]![0]!;
 
   test("a change needs ten measured runs in both periods", () => {
     const at = (count: number, output: number) => [...runs(count, "opus", output), run("opus", null)];

@@ -144,10 +144,11 @@ export function usageView(measure: UsageMeasure, whole: UsageAmount): UsageView 
 /** A median of output tokens as a tooltip says it. */
 export const medianTokensTip = (median: number | null) => (median === null ? 'tokens not measured' : `median ${wholeCount(median)} output tokens`);
 
-/** What a card over two periods says of their amounts: each period's, since a run can be in both, and what it shows instead of a chart. */
-export function periodsState(before: UsageAmount, after: UsageAmount): Partial<ReturnType<typeof amountState>> {
-  const both = { ...after, totals: addedTotals([before, after]), runs: before.runs + after.runs, sessions: before.sessions + after.sessions };
-  return { ...amountState(both), coverage: `Period 1: ${amountTip(before)}; Period 2: ${amountTip(after)}` };
+/** What a card over several periods says of their amounts: each period's, since a run can be in more than one, and what it shows instead of a chart. */
+export function periodsState(amounts: readonly UsageAmount[]): Partial<ReturnType<typeof amountState>> {
+  const sum = (key: 'runs' | 'priced' | 'sessions' | 'pricedSessions') => amounts.reduce((total, amount) => total + amount[key], 0);
+  const all: UsageAmount = { totals: addedTotals(amounts), partial: amounts.some(({ partial }) => partial), runs: sum('runs'), priced: sum('priced'), sessions: sum('sessions'), pricedSessions: sum('pricedSessions') };
+  return { ...amountState(all), coverage: amounts.map((amount, i) => `Period ${i + 1}: ${amountTip(amount)}`).join('; ') };
 }
 
 /** A median amount per run and what it covers, as a tooltip says it. */

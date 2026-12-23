@@ -146,7 +146,7 @@ describe("the Insights page", () => {
   beforeAll(() => {
     steps.push(
       ...render([
-        { hash: "#/insights?by=day", texts: ["Summary shows two periods side by side", "As of now, whatever the period"], selectors: [HEADING, CURRENT_SECTION, SECTION_LINKS, CARDS, PERIOD_BUTTON, CHOICES] },
+        { hash: "#/insights?by=day", texts: ["Summary shows up to 6 periods side by side", "As of now, whatever the period"], selectors: [HEADING, CURRENT_SECTION, SECTION_LINKS, CARDS, PERIOD_BUTTON, CHOICES] },
         { hash: "#/insights/work-mix?by=day", texts: ["Most expensive tasks", "Output tokens per closed issue"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
         { hash: "#/insights/models?by=day", texts: ["Calls per tool", "Bash", "Run duration: worker"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
         { hash: "#/insights/cost?by=day", texts: ["Cost per million tokens", "No amount to show"], selectors: [HEADING, CURRENT_SECTION, CARDS] },
@@ -206,6 +206,29 @@ describe("the Insights page", () => {
     expect(chosen(removed!)).toEqual({ by: "week", days: "7" });
   });
 
+  test("six periods added on the calendar all reach the address on Save, a seventh cannot be added, and the address opens the six again", () => {
+    const ranges = ["last-month", "7", "30", "90", "all"];
+    const added = ranges.flatMap((range) => [ADD, fixedRange(range)]);
+    const start = "#/insights/summary?by=week&from=2026-01-05&to=2026-01-11";
+    const [saved, seventh] = render([
+      { hash: start, texts: ["Output tokens, all 6 periods"], press: [PERIOD_BUTTON, ...added, SAVE], selectors: [PERIOD_BUTTON] },
+      { hash: start, texts: ["Summary shows up to 6 periods"], press: [PERIOD_BUTTON, ...added, ADD], selectors: ["[data-period-row]", "[data-calendar-note]", `${ADD}[aria-disabled="true"]`] },
+    ]);
+    const address = chosen(saved!);
+    expect(address).toMatchObject({ compare: "1", p1_from: "2026-01-05", p1_to: "2026-01-11", p3_days: "7", p4_days: "30", p5_days: "90", p6_days: "all" });
+    expect(saved!.found[PERIOD_BUTTON]).toEqual(["Period: Compare: 5 periods with 5 Jan to 11 Jan 2026 · by week"]);
+    expect(seventh!.found["[data-period-row]"]).toHaveLength(6);
+    expect(seventh!.found[`${ADD}[aria-disabled="true"]`]).toHaveLength(1);
+    expect(seventh!.found["[data-calendar-note]"]).toEqual(["Insights compares 6 periods at most. Remove one to add another."]);
+
+    const [reopened] = render([{ hash: `#/insights/summary?${new URLSearchParams(address)}`, texts: ["Output tokens, all 6 periods"], press: [PERIOD_BUTTON], selectors: ["[data-period-row]", "[data-later-period]", `[data-compare] th`, `[data-chart-card] [data-series]`] }]);
+    expect(reopened!.found["[data-period-row]"]).toHaveLength(6);
+    expect(reopened!.found["[data-later-period]"]).toHaveLength(4 * 6);
+    expect(reopened!.found["[data-compare] th"]).toEqual(["Measure", ...[1, 2, 3, 4, 5, 6].map((n) => `Period ${n}`)]);
+    expect(reopened!.found["[data-chart-card] [data-series]"]).toHaveLength(6);
+    expect(reopened!.found["[data-chart-card] [data-series]"]![5]).toContain("from Period 1: ");
+  });
+
   test("only the open section's reads are fetched, each with the default 30 days and the browser's time zone offset", () => {
     const names = (step: RenderedStep) => new Set(step.reads.flatMap((url) => /\/api\/insights\/([\w-]+)\?/.exec(url)?.[1] ?? []));
     const added = steps.map((step, i) => [...names(step)].filter((name) => i === 0 || !names(steps[i - 1]!).has(name)).sort());
@@ -225,7 +248,7 @@ describe("the Insights page", () => {
 
   test("an address of no section opens Summary, and an old section link the section that holds its card now", () => {
     const old = [["tokens", "Models", "Output tokens"], ["time", "Models", "Run duration"], ["throughput", "Flow", "Closed tasks"], ["tools", "Models", "Calls per tool"], ["outcomes", "Quality", "Runs by outcome"], ["quality", "Quality", "First-time pass rate"], ["flow", "Flow", "Lead time per feature branch"], ["checks", "Flow", "Slowest check commands"]] as const;
-    const rendered = render([{ hash: "#/insights/nonsense", texts: ["Summary shows two periods"], selectors: [HEADING] }, ...old.map(([key, , card]) => ({ hash: `#/insights?days=30&section=${key}`, texts: [card], selectors: [HEADING] }))]);
+    const rendered = render([{ hash: "#/insights/nonsense", texts: ["Summary shows up to 6 periods"], selectors: [HEADING] }, ...old.map(([key, , card]) => ({ hash: `#/insights?days=30&section=${key}`, texts: [card], selectors: [HEADING] }))]);
     expect(rendered.map((s) => s.found[HEADING])).toEqual([["Summary"], ...old.map(([, tab]) => [tab])]);
     for (const [i, [, , card]] of old.entries()) {
       expect(rendered[i + 1]!.scrolledTo.at(-1)).toStartWith(card);

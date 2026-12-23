@@ -101,11 +101,22 @@ describe("the read", () => {
   });
 
   test("a baseline gives each model's change under the same filters with its intervals, and too few in either period no change", async () => {
-    const { baseline } = await read(`?${BASELINE}`);
-    const changeOf = (name: string) => baseline!.changes.find((held) => held.name === name)!;
+    const { compared } = await read(`?${BASELINE}`);
+    const changeOf = (name: string) => compared[0]!.changes.find((held) => held.name === name)!;
     expect(changeOf(OPUS)).toMatchObject({ before: { value: 2000, basis: 60, interval: { low: 2000 } }, after: { value: 10_000, basis: 20, interval: { high: expect.any(Number) } }, change: { kind: "change", amount: 400, word: "more" } });
     expect(changeOf("gpt-6").change.kind).toBe("too_few");
-    expect((await read(`?${BASELINE}&role=reviewer`)).baseline!.changes.map(({ name }) => name)).toEqual(["gpt-6"]);
+    expect((await read(`?${BASELINE}&role=reviewer`)).compared[0]!.changes.map(({ name }) => name)).toEqual(["gpt-6"]);
+  });
+
+  test("each later period has its own days and every model's change from the same baseline, in one order of models", async () => {
+    const [two, three] = [await read(`?${BASELINE}`), await read(`?${BASELINE}&p3_days=90&p4_days=7`)];
+    expect(three.compared).toHaveLength(3);
+    expect(three.compared[0]!.changes).toEqual(two.compared[0]!.changes);
+    for (const { changes } of three.compared) expect(changes.map(({ role, host, name }) => [role, host, name])).toEqual(three.compared[0]!.changes.map(({ role, host, name }) => [role, host, name]));
+    const same = three.compared[1]!.changes.find(({ name }) => name === OPUS)!;
+    expect(same.after).toEqual(same.before);
+    expect(same.change).toEqual({ kind: "no_clear_difference" });
+    expect([three.compared[1]!.from, three.compared[1]!.to]).toEqual([three.baseline!.from, three.baseline!.to]);
   });
 });
 
