@@ -147,19 +147,19 @@ describe("the project", () => {
     return of(runChecks(env({ isRunning: (pid) => pid === 77 })), "program tie").map((finding) => finding.summary).filter((summary) => summary.includes("process 77"));
   };
 
-  test("a session whose front stays although its engine moved shows why and how to reconnect", () => {
-    const frontError = "this system cannot replace a running process; to move it, restart it";
-    expect(withSession({ build: "1.2.0", front: "1.1.0", frontError })).toEqual([`a running session (process 77) runs this build, but its front stays on tmb 1.1.0: it could not move: ${frontError}`]);
+  test("a session whose front stays although its engine moved shows why, and asks for nothing", () => {
+    const frontError = "this system cannot replace a running process";
+    expect(withSession({ build: "1.2.0", front: "1.1.0", frontError })).toEqual([`a running session (process 77) runs this build, but its front stays on tmb 1.1.0: it could not move (${frontError}); the session keeps working, and gets the rest of the new build when the host is next restarted`]);
   });
 
   test("a front that has not found a quiet moment yet is shown to move by itself", () => {
     expect(withSession({ build: "1.2.0", front: "1.1.0", frontError: null })).toEqual(["a running session (process 77) runs this build, but its front stays on tmb 1.1.0: it moves once no call is running"]);
   });
 
-  test("an entry that records no front names no version for it, and how to reconnect", () => {
-    expect(withSession({ build: "1.1.0" })).toEqual(["a running session (process 77) is still on tmb 1.1.0: it moves to this build at its next tool call; its front stays on an older build even then: to move it, reconnect the tool server in its host, or restart the session"]);
+  test("an entry that records no front names no version for it, and asks for nothing", () => {
+    expect(withSession({ build: "1.1.0" })).toEqual(["a running session (process 77) is still on tmb 1.1.0: it moves to this build at its next tool call; its front stays on an older build even then: the session keeps working, and gets the rest of the new build when the host is next restarted"]);
     rmSync(path.join(stateDir, "sessions"), { recursive: true });
-    expect(withSession({ build: "1.2.0" })).toEqual(["a running session (process 77) runs this build, but its front stays on an older build: it cannot move by itself; to move it, reconnect the tool server in its host, or restart the session"]);
+    expect(withSession({ build: "1.2.0" })).toEqual(["a running session (process 77) runs this build, but its front stays on an older build: the session keeps working, and gets the rest of the new build when the host is next restarted"]);
   });
 
   test("a session whose engine and front run this build is not named", () => {

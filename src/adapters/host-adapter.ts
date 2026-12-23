@@ -232,8 +232,8 @@ export interface HostAdapter {
   sharedHookStaysSilent?(stdinText: string): boolean;
   /** What a hook of any event prints, with exit code 0, when it has nothing to say. Absent when the host reads empty output as that. */
   readonly nothingToSay?: string;
-  /** What the Human does in this host to restart tmb's tool server in a running session, in the host's own words. */
-  readonly reconnectToolServer: string;
+  /** What the Human does in this host to restart the host, which starts tmb's tool server on the installed build, in the host's own words. */
+  readonly restartHost: string;
   /** The project a session start's input names: the folder that holds its record. Null when the input cannot be read. Never throws. */
   sessionProject?(stdinText: string): string | null;
   /** The host's own id for the session a hook's input comes from; null when the input names none or cannot be read. Never throws. */

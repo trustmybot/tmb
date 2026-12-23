@@ -44,7 +44,7 @@ describe("the front forwards a tool call's _meta", () => {
       env: { ...process.env },
       onVersion: () => {},
       onMoveFailed: () => {},
-      reconnect: "restart it",
+      restartHost: "restart it",
       program: "tmb",
       input,
       output,

@@ -99,15 +99,19 @@ describe("a running session on an old build (trustmybot/tmb#159)", () => {
 });
 
 describe("a running session's front (docs/flows/1_INSTALL.md, \"Hot update\")", () => {
-  test("tmb update names a session whose engine moved and whose front did not, with why and how to reconnect", () => {
+  test("tmb update names a session whose engine moved and whose front did not, with why, and asks for nothing", () => {
     const installed = updater("0.1.0-dev.2");
     const pid = liveProcess();
     installed.startSession(path.join(scratch, "a"), pid, { build: "0.1.0-dev.1" });
     installed.updateSession(pid, { build: "0.1.0-dev.2" });
     const named = () => installed.waiting("0.1.0-dev.2").map(({ front, reason }) => ({ front, reason }));
     expect(named()).toEqual([{ front: "0.1.0-dev.1", reason: "it moves once no call is running" }]);
-    installed.updateSession(pid, { frontError: "no way; to move it, restart it" });
-    expect(named()).toEqual([{ front: "0.1.0-dev.1", reason: "it could not move: no way; to move it, restart it" }]);
+    const stays = [{ front: "0.1.0-dev.1", reason: "it could not move (no way); the session keeps working, and gets the rest of the new build when the host is next restarted" }];
+    installed.updateSession(pid, { frontError: "no way" });
+    expect(named()).toEqual(stays);
+    // A front of an earlier build recorded advice after its reason.
+    installed.updateSession(pid, { frontError: "no way; to move it, run `/mcp`, then Reconnect on tmb" });
+    expect(named()).toEqual(stays);
     installed.updateSession(pid, { front: "0.1.0-dev.2", frontError: null });
     expect(named()).toEqual([]);
   });
@@ -117,9 +121,9 @@ describe("a running session's front (docs/flows/1_INSTALL.md, \"Hot update\")", 
     const pid = liveProcess();
     installed.startSession(path.join(scratch, "a"), pid, { build: "0.1.0-dev.1" });
     installed.updateSession(pid, { front: undefined });
-    expect(installed.waiting("0.1.0-dev.2").map(({ reason }) => reason)).toEqual(["it moves at its next tool call; its front stays on an older build even then: to move it, reconnect the tool server in its host, or restart the session"]);
+    expect(installed.waiting("0.1.0-dev.2").map(({ reason }) => reason)).toEqual(["it moves at its next tool call; its front stays on an older build even then: the session keeps working, and gets the rest of the new build when the host is next restarted"]);
     installed.updateSession(pid, { build: "0.1.0-dev.2" });
-    expect(installed.waiting("0.1.0-dev.2").map(({ front, reason }) => ({ front, reason }))).toEqual([{ front: "an older build", reason: "it cannot move by itself; to move it, reconnect the tool server in its host, or restart the session" }]);
+    expect(installed.waiting("0.1.0-dev.2").map(({ front, reason }) => ({ front, reason }))).toEqual([{ front: "an older build", reason: "the session keeps working, and gets the rest of the new build when the host is next restarted" }]);
   });
 
   test("a hand-over nobody read is cleared once its process ended, and is never taken for a session", () => {

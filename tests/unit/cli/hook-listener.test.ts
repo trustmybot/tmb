@@ -234,7 +234,7 @@ function stubAdapter(sessionListener?: HostAdapter["sessionListener"], overrides
     id: "stub-host",
     name: "Stub",
     command: "stub",
-    reconnectToolServer: "restart it",
+    restartHost: "restart it",
     limits: { canDenyToolCall: false, modelPerRole: false, namesAgentOnToolCall: false, events: [] },
     detect: () => ({ installed: true }),
     setup: () => [],

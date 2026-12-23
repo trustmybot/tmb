@@ -39,7 +39,7 @@ describe("the tool server with a task in progress and a live run of its own", ()
       onVersion: () => {},
       onWait: (reason) => waits.push(reason),
       onMoveFailed: () => {},
-      reconnect: "restart it",
+      restartHost: "restart it",
       program: "tmb",
       input,
       output,

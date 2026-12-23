@@ -25,7 +25,7 @@ export function testHost(id = "claude-code", name = "Claude Code", sharedEntry?:
     id,
     name,
     command: id,
-    reconnectToolServer: `restart ${name}`,
+    restartHost: `restart ${name}`,
     limits: { canDenyToolCall: true, modelPerRole: true, namesAgentOnToolCall: true, events: [] },
     active,
     roleFile,
