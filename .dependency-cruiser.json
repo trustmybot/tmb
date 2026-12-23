@@ -877,6 +877,8 @@
           "tests/unit/syncer/remote-lists.test.ts",
           "tests/unit/syncer/sync-checks-told.test.ts",
           "tests/unit/syncer/sync-details.test.ts",
+          "tests/unit/syncer/sync-failed-checks.test.ts",
+          "tests/unit/syncer/sync-failures.test.ts",
           "tests/unit/syncer/sync-fetch-base.test.ts",
           "tests/unit/syncer/sync-fixtures.ts",
           "tests/unit/syncer/sync-listener-fold.test.ts",
