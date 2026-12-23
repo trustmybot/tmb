@@ -16,11 +16,13 @@ function moneyText({ currency, low, high }: AmountTotal, figure: (value: number)
   return `${currency} ${from === to ? from : `${from} to ${to}`}`;
 }
 
+const amountTitle = (totals: AmountTotal[], notes: string[]) => [totals.map((total) => moneyText(total, exactFigure)).join(', '), ...notes].join('\n');
+
 /** Each currency's total beside the next, never added, then in words what it leaves out; nothing when nothing was priced. */
 function AmountFigure({ totals, notes, stacked, title }: { totals: AmountTotal[]; notes: string[]; stacked: boolean; title: string[] }) {
   if (totals.length === 0) return null;
   return (
-    <span data-amount title={[totals.map((total) => moneyText(total, exactFigure)).join(', '), ...title].join('\n')} className={stacked ? 'inline-flex flex-col items-end' : 'inline-flex flex-wrap items-baseline gap-x-1.5'}>
+    <span data-amount title={amountTitle(totals, title)} className={stacked ? 'inline-flex flex-col items-end' : 'inline-flex flex-wrap items-baseline gap-x-1.5'}>
       {totals.map((total) => (
         <span key={total.currency} className={MONEY}>
           {`${moneyText(total, shortFigure)} `}
@@ -40,12 +42,19 @@ export function RunAmount({ amount, stacked = false }: { amount: ShownAmount; st
   return <AmountFigure totals={amount.totals} notes={amount.partial ? ['partial'] : []} stacked={stacked} title={amount.gaps.map(gapText)} />;
 }
 
+const gapNotes = ({ partial, runs, priced }: TaskAmountTotal) => [...(priced < runs ? [`${priced} of ${runs} runs have an amount`] : []), ...(partial ? ['Some runs have tokens with no price'] : [])];
+
+/** The amount of several runs together on one line, to the cent: "USD 4.85". */
+export const amountWords = ({ totals }: TaskAmountTotal) => totals.map((total) => moneyText(total, shortFigure)).join(', ');
+
+/** That amount with every digit the record holds, and what it leaves out. */
+export const taskAmountTitle = (amount: TaskAmountTotal) => amountTitle(amount.totals, gapNotes(amount));
+
 /** The amount of several runs together, with how many of them are priced when not all are. */
 export function TaskAmount({ amount, stacked = false }: { amount: TaskAmountTotal; stacked?: boolean }) {
   const { totals, partial, runs, priced } = amount;
   const some = priced < runs;
-  const title = [...(some ? [`${priced} of ${runs} runs have an amount`] : []), ...(partial ? ['Some runs have tokens with no price'] : [])];
-  return <AmountFigure totals={totals} notes={[...(partial ? ['partial'] : []), ...(some ? [`${priced} of ${runs} runs`] : [])]} stacked={stacked} title={title} />;
+  return <AmountFigure totals={totals} notes={[...(partial ? ['partial'] : []), ...(some ? [`${priced} of ${runs} runs`] : [])]} stacked={stacked} title={gapNotes(amount)} />;
 }
 
 export const runAmountCell = (r: Row) => {

@@ -14,6 +14,7 @@ import { type InsightPeriod, periodWords } from './period.ts';
 import { PeriodMenu } from './PeriodMenu.tsx';
 import { PromptCard, PromptsIntro } from './PromptCards.tsx';
 import { ExpensiveTasksCard, FailingChecksCard, FirstChecksCard, GateRefusalsCard, PassRatesCard, ReviewAttemptsCard, ReviewsPassedCard, StoppedRunsCard } from './QualityCards.tsx';
+import { RemoteFailuresCard } from './RemoteFailuresCard.tsx';
 import { ReopenCausesCard, RerunTasksCard, ReviewFailuresCard, ReworkRatesCard, TaskRunsCard } from './ReworkCards.tsx';
 import { type InsightScope, SECTION_PARAM, useInsightScope } from './reads.ts';
 import { CardAnchor, CardGrid, scrollToCard, Section } from './Section.tsx';
@@ -59,6 +60,7 @@ const CARDS: Readonly<Record<Exclude<InsightCardKey, 'headline-measures' | 'comp
   'prompt-reviews': ({ scope }) => <PromptCard scope={scope} measure="reviews" />,
   'first-checks': FirstChecksCard,
   'rework-rates': ReworkRatesCard,
+  'remote-failures': RemoteFailuresCard,
   'reopen-causes': ReopenCausesCard,
   'task-runs': TaskRunsCard,
   'rerun-tasks': RerunTasksCard,

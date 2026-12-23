@@ -163,6 +163,8 @@ export interface FailedRemoteCheck {
   ended_at: string | null;
   recorded_at: string;
   ending: 'fixed' | 'rerun' | 'merged_red' | 'closed' | 'open' | null;
+  /** Our own review had passed the failing commit before the check failed. */
+  escaped_review: boolean;
   /** The tasks it may come from: candidates, never the cause. */
   may_come_from: LinkedTask[];
   /** The tasks started or reopened to fix it. */
@@ -383,6 +385,8 @@ export interface InsightQuality extends Sampled {
   intervals: { firstChecks: Interval | null; firstPass: Interval | null; checkPass: Interval | null; reviewsPassed: Interval | null };
   /** How the period's tasks and feature branches held up over their whole life, and why tasks went back to work in the period, `tasksReopened` of them. */
   rework: { tasks: ReworkRates; branches: ReworkRates; causes: Array<{ cause: string; count: number }>; tasksReopened: number };
+  /** The remote checks that failed in the period, `passedReview` of them after our own review had passed the commit, by how they ended, most first. How many checks ran is not recorded. */
+  remoteFailures: { passedReview: ReworkRate; endings: Array<{ ending: FailedRemoteCheck['ending']; failed: number; passedReview: number }> };
   /** Each task's runs in the period and their output tokens, most first; `notMeasured` tasks have a run whose tokens were not measured. */
   taskRuns: { tasks: TaskRunsRow[]; notMeasured: number };
   /** Tasks with more than one worker run in the period, most runs first: `rerun` of the `withRuns` tasks with any. */
@@ -397,15 +401,15 @@ export interface Interval {
   high: number;
 }
 
-/** `count` of `total` tasks or feature branches. */
+/** `count` of `total` tasks, feature branches or failed checks. */
 export interface ReworkRate {
   count: number;
   total: number;
   interval: Interval | null;
 }
 
-/** Which passed the first time, were reopened later, and passed here but failed a check on the remote. */
-export type ReworkRates = Record<'passedFirst' | 'reopened' | 'failedRemote', ReworkRate>;
+/** Which passed the first time, and were reopened later. */
+export type ReworkRates = Record<'passedFirst' | 'reopened', ReworkRate>;
 
 export type TaskOutcome = 'passed_first' | 'reworked' | 'not_checked';
 

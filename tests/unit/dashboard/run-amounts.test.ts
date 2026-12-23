@@ -186,17 +186,21 @@ describe("the branch reviews that covered a task", () => {
     review({ featureId: branch }, reviewer);
     return { small, large, alone };
   };
-  const LABEL = "branch reviews, shared with 2 tasks";
-
-  test("stand on a second line of the Tokens and Amount cells, which sort by the task's own figure, and a task with none has no such line", () => {
+  test("stand on one second line of the Tokens and Amount cells that never wraps, the full sentence in its tooltip; the cells sort by the task's own figure, and a task with none has no such line", () => {
     seed();
     const cells = (key: string, desc: boolean) => columnCells(queries.tasks(), TASK_COLUMNS, key, desc);
-    const tokens = [`1k plus 9M in ${LABEL}`, "2k", `3k plus 9M in ${LABEL}`];
-    const amounts = [`USD 1.00 plus USD 90.00 in ${LABEL}`, "USD 2.00", `USD 3.00 plus USD 90.00 in ${LABEL}`];
+    const tokens = ["1k + 9M branch reviews", "2k", "3k + 9M branch reviews"];
+    const amounts = ["USD 1.00 + USD 90.00 branch reviews", "USD 2.00", "USD 3.00 + USD 90.00 branch reviews"];
     expect(cells("tokens", false)).toEqual(tokens);
     expect(cells("tokens", true)).toEqual(tokens.toReversed());
     expect(cells("amount", false)).toEqual(amounts);
     expect(cells("amount", true)).toEqual(amounts.toReversed());
+    const row = queries.tasks().find((each) => each.branch_reviews !== null)!;
+    for (const [key, exact] of [["tokens", "9,000,000 tokens"], ["amount", "USD 90.00"]] as const) {
+      const line = /<span data-branch-reviews[^>]*>/.exec(renderToStaticMarkup(TASK_COLUMNS.find((column: { key: string }) => column.key === key).cell(row)))![0];
+      expect(line).toContain("whitespace-nowrap");
+      expect(line).toContain(`title="${exact}\nPlus branch reviews, shared with 2 tasks: the tasks of the feature branch they covered, this one included.`);
+    }
   });
 
   test("have one labelled line under the totals of the task's page, and none on a task without them", () => {

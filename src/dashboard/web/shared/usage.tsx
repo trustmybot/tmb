@@ -3,25 +3,34 @@ import { exactCount, shortCount } from './counts.ts';
 
 const capitalized = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
 
+const exactTokens = (total: number | null, note?: string) => {
+  const exact = total === null ? 'No tokens measured' : `${exactCount(total)} tokens`;
+  return note ? `${exact}, ${note}` : exact;
+};
+
 /** Tokens in short form with the exact count in the title, or "not measured"; its row has room after the tokens for an amount. */
 export function TokenFigure({ total, named = false, note }: { total: number | null; named?: boolean; note?: string }) {
-  const exact = total === null ? 'No tokens measured' : `${exactCount(total)} tokens`;
   const words = total === null ? `${named ? 'tokens ' : ''}not measured` : `${shortCount(total)}${named ? ' tokens' : ''}`;
   return (
     <span data-usage className="inline-flex items-baseline gap-x-2">
-      <span title={note ? `${exact}, ${note}` : exact}>{words}</span>
+      <span title={exactTokens(total, note)}>{words}</span>
     </span>
   );
 }
 
 export const hasRuns = (tokens: unknown): tokens is TaskTokenTotal => typeof tokens === 'object' && tokens !== null && (tokens as TaskTokenTotal).runs > 0;
 
+const notMeasuredNote = ({ runs, notMeasured }: TaskTokenTotal) => (notMeasured > 0 ? `${exactCount(notMeasured)} of ${exactCount(runs)} runs not measured` : undefined);
+
+/** The exact total of several runs together, and how many of them it leaves out. */
+export const taskTokensTitle = (tokens: TaskTokenTotal) => exactTokens(tokens.total, notMeasuredNote(tokens));
+
 /** The total of several runs together, marked "not all measured" when it leaves runs out. */
 export function TaskTokens({ tokens, named }: { tokens: TaskTokenTotal; named?: boolean }) {
-  const { total, runs, notMeasured } = tokens;
+  const { total, notMeasured } = tokens;
   return (
     <>
-      <TokenFigure total={total} named={named} note={notMeasured > 0 ? `${exactCount(notMeasured)} of ${exactCount(runs)} runs not measured` : undefined} />
+      <TokenFigure total={total} named={named} note={notMeasuredNote(tokens)} />
       {total !== null && notMeasured > 0 ? <span className="text-xs text-fg-muted">not all measured</span> : null}
     </>
   );

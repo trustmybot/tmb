@@ -150,10 +150,11 @@ describe("the prompts read", () => {
 });
 
 describe("the rework of the quality read", () => {
-  test("tasks and feature branches apart, a remote failure of the ones with a pull request alone", async () => {
-    const { rework, intervals, firstChecks } = await read<InsightQuality>("quality");
-    expect(rework.tasks).toMatchObject({ passedFirst: { count: 13, total: 25 }, reopened: { count: 2, total: 25 }, failedRemote: { count: 1, total: 1 } });
-    expect(rework.branches).toMatchObject({ passedFirst: { count: 1, total: 2 }, reopened: { count: 0, total: 2 }, failedRemote: { count: 1, total: 2 } });
+  test("tasks and feature branches apart, and no failed remote check inferred from a pull request's result or a fix of it", async () => {
+    const { rework, remoteFailures, intervals, firstChecks } = await read<InsightQuality>("quality");
+    expect(rework.tasks).toMatchObject({ passedFirst: { count: 13, total: 25 }, reopened: { count: 2, total: 25 } });
+    expect(remoteFailures).toEqual({ passedReview: { count: 0, total: 0, interval: null }, endings: [] });
+    expect(rework.branches).toMatchObject({ passedFirst: { count: 1, total: 2 }, reopened: { count: 0, total: 2 } });
     expect(rework.tasks.passedFirst.interval).toEqual(intervals.firstChecks);
     expect(rework.tasks.passedFirst.count).toBe(firstChecks.passed);
     expect(rework).toMatchObject({ causes: [{ cause: "pull_request_fix", count: 1 }, { cause: "reopened", count: 1 }], tasksReopened: 2 });

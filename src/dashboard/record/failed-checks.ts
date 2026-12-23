@@ -15,6 +15,8 @@ export type FailedRemoteCheck = {
   recorded_at: string;
   /** How it ended; null while that is not known. */
   ending: FailedCheckEnding | null;
+  /** Our own review had passed the failing commit before the check failed, as the engine reads it. */
+  escaped_review: boolean;
   /** Candidates, never the cause. */
   may_come_from: LinkedTask[];
   fixed_by: LinkedTask[];
@@ -23,7 +25,7 @@ export type FailedRemoteCheck = {
 /** The failed checks of `pullRequestIds`, or of every pull request when left out, the newest failure first. */
 export function failedRemoteChecks(store: Store, { pullRequestIds, limit = Number.MAX_SAFE_INTEGER }: { pullRequestIds?: string[]; limit?: number } = {}): FailedRemoteCheck[] {
   const linked = ({ task }: { task: LinkedTask }): LinkedTask => ({ id: task.id, title: task.title });
-  return pageFailedCheckWork(store, { pullRequestIds, limit, offset: 0 }).checks.map(({ check, pullRequestUrl, ending, mayComeFrom, fixedBy }) => ({
+  return pageFailedCheckWork(store, { pullRequestIds, limit, offset: 0 }).checks.map(({ check, pullRequestUrl, ending, passedReviews, mayComeFrom, fixedBy }) => ({
     id: check.id,
     name: check.name,
     url: check.url,
@@ -31,6 +33,7 @@ export function failedRemoteChecks(store: Store, { pullRequestIds, limit = Numbe
     ended_at: check.endedAt,
     recorded_at: check.createdAt,
     ending,
+    escaped_review: passedReviews.length > 0,
     may_come_from: mayComeFrom.map(linked),
     fixed_by: fixedBy.map(linked),
   }));

@@ -11,7 +11,7 @@ const TASKS = { one: 'task', many: 'tasks', few: 'few tasks' };
 const BRANCHES = { one: 'feature branch', many: 'feature branches', few: 'few branches' };
 
 type RateKey = keyof ReworkRates;
-const RATE_NAMES: Record<RateKey, string> = { passedFirst: 'passed first time', reopened: 'reopened', failedRemote: 'failed a remote check' };
+const RATE_NAMES: Record<RateKey, string> = { passedFirst: 'passed first time', reopened: 'reopened' };
 const RATE_KEYS = Object.keys(RATE_NAMES) as RateKey[];
 
 export interface RateStrip {
@@ -54,7 +54,7 @@ export function reworkRates(read: InsightQuality): ReworkModel {
         };
       }),
     empty: rated.every(({ total }) => total === 0),
-    label: 'How often tasks and feature branches passed first time, were reopened, and failed a remote check',
+    label: 'How often tasks and feature branches passed first time and were reopened',
     table: {
       columns: ['Work', 'Rate', 'Count', 'Of', 'Percent', '95% interval'],
       rows: rated.map(({ title, name, count, total, interval }) => [title, name, count, total, total === 0 ? 'not measured' : percentWords(count / total), intervalCell(interval)]),
@@ -62,7 +62,6 @@ export function reworkRates(read: InsightQuality): ReworkModel {
     basis: `${sampleWords(read.rework.tasks.reopened.total, TASKS, read.minSample)}; ${sampleWords(read.rework.branches.reopened.total, BRANCHES, read.minSample)}`,
     remarks: [
       'A task passes first time by its first check run, a feature branch by its first review, so the two are not compared.',
-      'A failed remote check is of the work that passed here and then had a pull request of its own.',
       ...rated.filter(({ total }) => total === 0).map(({ title, name }) => `${title}, ${name}: not measured in this period.`),
     ],
   };
@@ -70,6 +69,9 @@ export function reworkRates(read: InsightQuality): ReworkModel {
 
 const CAUSE_WORDS: Record<string, string> = {
   reopened: 'reopened for more work',
+  failed_check: 'fix for a failed remote check',
+  review_comment: 'fix for a pull request comment',
+  human_feedback: 'change the Human asked for',
   pull_request_fix: 'fix for its open pull request',
   review_failed: 'review failed',
   rebase_conflict: 'conflict with its base branch',

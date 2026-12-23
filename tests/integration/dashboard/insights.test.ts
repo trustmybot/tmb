@@ -621,7 +621,7 @@ describe("an empty record", () => {
   });
 
   const NO_RATE = { count: 0, total: 0, interval: null };
-  const NO_REWORK = { passedFirst: NO_RATE, reopened: NO_RATE, failedRemote: NO_RATE };
+  const NO_REWORK = { passedFirst: NO_RATE, reopened: NO_RATE };
 
   const readEmpty = async <T>(route: string): Promise<T> => {
     const res = await fetch(new URL(`api/insights/${route}?days=7`, emptyDashboard.url));
@@ -653,6 +653,7 @@ describe("an empty record", () => {
       gateRefusals: { reasons: { rows: [], more: 0 }, latest: [], refused: 0, decisions: 0, notMeasured: 0, withoutRepo: 0 },
       intervals: { firstChecks: null, firstPass: null, checkPass: null, reviewsPassed: null },
       rework: { tasks: NO_REWORK, branches: NO_REWORK, causes: [], tasksReopened: 0 },
+      remoteFailures: { passedReview: NO_RATE, endings: [] },
       taskRuns: { tasks: [], notMeasured: 0 },
       rerunTasks: { tasks: { rows: [], more: 0 }, rerun: 0, withRuns: 0 },
       reviewFailures: { reviews: 0, failed: 0, findings: 0, areas: [], severalAreas: 0, withoutBlocking: 0 },

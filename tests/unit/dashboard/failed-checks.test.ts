@@ -6,6 +6,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { RecordQueries } from "../../../src/dashboard/record/index.ts";
+import { type InsightScope, NO_FILTERS } from "../../../src/dashboard/record/insights.ts";
 import { type Actor, openProjectStore, projectDbPath, type Store } from "../../../src/engine/index.ts";
 import { FAILED_CHECK_ENDINGS } from "../../../src/engine/record/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
@@ -49,7 +50,7 @@ function branch(number: number, commits: string[], repo = "tools") {
     store.updateTask(PLANNER, task, { state: "done", move: { cause: "folded", causeRef: null }, commitSha });
     return task;
   });
-  return { issueId, tasks, pullRequest: store.mirror.pullRequestAt(url(number))!.id };
+  return { feature, issueId, tasks, pullRequest: store.mirror.pullRequestAt(url(number))!.id };
 }
 function fail(pullRequest: string, name: string, headCommit: string, endedAt: string | null): string {
   store.recordFailedChecks(SYNCER, pullRequest, [{ remoteId: name, name, headCommit, conclusion: "failure", endedAt, url: null }]);
@@ -57,6 +58,10 @@ function fail(pullRequest: string, name: string, headCommit: string, endedAt: st
 }
 const remoteChecks = () => Object.fromEntries(queries.tasks().map((task) => [task.id, task.remote_checks]));
 const idsOf = (checks: unknown) => (checks as { id: string }[]).map((check) => check.id);
+
+const REVIEWER: Actor = { kind: "agent", role: "reviewer", host: "h" };
+const review = (featureId: string, commitSha: string, verdict: string, at: string) => store.backdated(at, () => store.appendReview(REVIEWER, { featureId, commitSha, verdict }));
+const quality = (from: string, to: string, repo?: string) => queries.insightQuality({ period: { from, to }, filters: NO_FILTERS, tzOffset: 0, repo } satisfies InsightScope);
 
 describe("the dashboard's failed remote checks", () => {
   test("are empty on every page of a record that holds none", () => {
@@ -92,6 +97,49 @@ describe("the dashboard's failed remote checks", () => {
     expect(idsOf(queries.failedChecks(300)).sort()).toEqual([other, shop].sort());
     expect(queries.failedChecks(300, "shop")).toMatchObject([{ id: shop, ending: null, ended_at: null }]);
     expect(queries.tasks("shop").map((task) => task.remote_checks)).toEqual([["may_come_from"]]);
+  });
+});
+
+describe("the Quality section's failed remote checks", () => {
+  const DAY = "2099-01-01";
+
+  test("count the record's failures, how each ended, and those our own review had passed first", () => {
+    const { feature, pullRequest } = branch(1, ["aaa", "bbb", "ccc"]);
+    review(feature, "aaa", "pass", ended(0));
+    review(feature, "bbb", "pass", ended(0));
+    review(feature, "bbb", "fail", ended(1));
+    review(feature, "ccc", "pass", ended(4));
+    const escaped = fail(pullRequest, "lint", "aaa", ended(1));
+    fail(pullRequest, "test", "bbb", ended(2));
+    fail(pullRequest, "build", "ccc", ended(3));
+    store.failedChecks.recordPasses(SYNCER, escaped, { nextPass: { commit: "bbb", at: ended(2) }, lastPass: null, noPass: false });
+    expect(queries.failedChecks(300).map((check) => [check.name, check.escaped_review])).toEqual([["build", false], ["test", false], ["lint", true]]);
+    expect(quality(DAY, DAY).remoteFailures).toEqual({
+      passedReview: { count: 1, total: 3, interval: { low: expect.any(Number), high: expect.any(Number) } },
+      endings: [{ ending: "open", failed: 2, passedReview: 0 }, { ending: "fixed", failed: 1, passedReview: 1 }],
+    });
+  });
+
+  test("follow the period and the repo, and hold nothing for a period with none", () => {
+    fail(branch(1, ["aaa"]).pullRequest, "lint", "aaa", ended(1));
+    fail(branch(2, ["bbb"], "shop").pullRequest, "test", "bbb", "2099-01-03T00:00:00Z");
+    expect(quality(DAY, "2099-01-03").remoteFailures.passedReview).toMatchObject({ count: 0, total: 2 });
+    expect(quality(DAY, "2099-01-03", "shop").remoteFailures.passedReview.total).toBe(1);
+    expect(quality(DAY, DAY, "shop").remoteFailures).toEqual({ passedReview: { count: 0, total: 0, interval: null }, endings: [] });
+    expect(quality("2098-01-01", "2098-12-31").remoteFailures.endings).toEqual([]);
+  });
+
+  test("a task sent back for a failed check, a pull request comment or the Human's words counts as reopened by that cause; a new fix task does not", () => {
+    const { issueId, tasks, pullRequest } = branch(1, ["aaa", "bbb", "ccc"]);
+    const check = fail(pullRequest, "lint", "aaa", ended(1));
+    const causes = ["failed_check", "review_comment", "human_feedback"] as const;
+    store.backdated(ended(2), () => {
+      causes.forEach((cause, i) => store.updateTask(PLANNER, tasks[i]!, { state: "in_progress", move: { cause, causeRef: check } }));
+      store.appendTask(PLANNER, { issueId, title: "The fix", state: "in_progress", repo: "tools", move: { cause: "failed_check", causeRef: check } });
+    });
+    const { rework } = quality(DAY, DAY);
+    expect(rework.causes).toEqual([...causes].sort().map((cause) => ({ cause, count: 1 })));
+    expect(rework.tasksReopened).toBe(3);
   });
 });
 

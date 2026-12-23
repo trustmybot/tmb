@@ -93,7 +93,7 @@ function StateCell({ task }: { task: Row }) {
   );
 }
 
-const SHOWN_APART = 'The branch reviews that covered the task are shown apart, on a second line with how many tasks share them, and are never added in.';
+const SHOWN_APART = 'The branch reviews that covered the task are shown apart, on a second line whose tooltip says how many tasks share them, and are never added in.';
 
 export const TASK_COLUMNS: Column[] = [
   { key: 'state', header: 'State', sortValue: stateRank, cell: (r) => <StateCell task={r} /> },

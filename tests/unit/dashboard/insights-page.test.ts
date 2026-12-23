@@ -29,6 +29,8 @@ const { SummaryTiles } = await import(path.join(INSIGHTS, "SummaryCards.tsx"));
 const prompts = await import(path.join(INSIGHTS, "prompts.ts"));
 const hosts = await import(path.join(INSIGHTS, "hosts.ts"));
 const rework = await import(path.join(INSIGHTS, "rework.ts"));
+const { remoteFailures } = await import(path.join(INSIGHTS, "remoteFailures.ts"));
+const { RemoteFailureEndings } = await import(path.join(INSIGHTS, "RemoteFailuresCard.tsx"));
 const { ChangeCell, ValueCell } = await import(path.join(INSIGHTS, "ComparePeriods.tsx"));
 const ui = await import(path.join(WEB, "ui", "index.ts"));
 const { BarList, StackedBar } = ui;
@@ -121,7 +123,7 @@ describe("the sections", () => {
       models: ["model-share", "model-changes", "model-tokens", "model-durations", "model-averages", "output-tokens", "input-tokens", "cache-read-tokens", "cache-write-tokens", "run-duration", "tool-calls-per-run", "output-tokens-per-run", "cache-hit-share", "calls-per-tool"],
       hosts: ["host-share", "host-tokens", "host-durations", "host-pass-rate"],
       prompts: ["prompt-pass-rate", "prompt-tokens", "prompt-durations", "prompt-reviews"],
-      quality: ["first-checks", "rework-rates", "reopen-causes", "task-runs", "rerun-tasks", "review-failures", "reviews-passed", "pass-rates", "review-attempts", "failing-checks", "run-outcomes", "stop-causes", "stopped-runs", "gate-refusals"],
+      quality: ["first-checks", "rework-rates", "remote-failures", "reopen-causes", "task-runs", "rerun-tasks", "review-failures", "reviews-passed", "pass-rates", "review-attempts", "failing-checks", "run-outcomes", "stop-causes", "stopped-runs", "gate-refusals"],
       flow: ["closed-tasks", "backlog", "status-today", "burn-up", "closes-per-day", "run-hours", "slowest-checks", "lead-time", "waiting"],
     });
   });
@@ -668,10 +670,14 @@ const quality: InsightQuality = {
   },
   intervals: { firstChecks: { low: 0.47, high: 0.91 }, firstPass: { low: 0.06, high: 0.79 }, checkPass: { low: 0.09, high: 0.91 }, reviewsPassed: { low: 0.1, high: 0.7 } },
   rework: {
-    tasks: { passedFirst: { count: 9, total: 12, interval: { low: 0.47, high: 0.91 } }, reopened: { count: 3, total: 13, interval: { low: 0.08, high: 0.5 } }, failedRemote: { count: 0, total: 0, interval: null } },
-    branches: { passedFirst: { count: 1, total: 4, interval: { low: 0.05, high: 0.7 } }, reopened: { count: 0, total: 4, interval: { low: 0, high: 0.49 } }, failedRemote: { count: 2, total: 3, interval: { low: 0.21, high: 0.94 } } },
+    tasks: { passedFirst: { count: 9, total: 12, interval: { low: 0.47, high: 0.91 } }, reopened: { count: 3, total: 13, interval: { low: 0.08, high: 0.5 } } },
+    branches: { passedFirst: { count: 1, total: 4, interval: { low: 0.05, high: 0.7 } }, reopened: { count: 0, total: 4, interval: { low: 0, high: 0.49 } } },
     causes: [{ cause: "reopened", count: 3 }, { cause: "pull_request_fix", count: 1 }],
     tasksReopened: 3,
+  },
+  remoteFailures: {
+    passedReview: { count: 7, total: 12, interval: { low: 0.32, high: 0.81 } },
+    endings: [{ ending: "fixed", failed: 9, passedReview: 6 }, { ending: "closed", failed: 1, passedReview: 1 }, { ending: "open", failed: 1, passedReview: 0 }, { ending: null, failed: 1, passedReview: 0 }],
   },
   taskRuns: {
     tasks: [
@@ -689,17 +695,20 @@ describe("rework", () => {
     const m = rework.reworkRates(quality);
     expect(m.strips.map((strip: { title: string; items: { label: string }[] }) => [strip.title, strip.items.map((item) => item.label)])).toEqual([
       ["Tasks", ["passed first time", "reopened"]],
-      ["Feature branches", ["passed first time (few branches)", "reopened (few branches)", "failed a remote check (few branches)"]],
+      ["Feature branches", ["passed first time (few branches)", "reopened (few branches)"]],
     ]);
     expect(m.strips[0].items[0]).toMatchObject({ value: 0.75, interval: { low: 0.47, high: 0.91 }, basis: "9 of 12 tasks · 95% interval 47% to 91%" });
-    expect(m.table.rows).toContainEqual(["Tasks", "failed a remote check", 0, 0, "not measured", "not measured"]);
-    expect(m.remarks).toContain("Tasks, failed a remote check: not measured in this period.");
+    const unrated = rework.reworkRates({ ...quality, rework: { ...quality.rework, tasks: { ...quality.rework.tasks, passedFirst: { count: 0, total: 0, interval: null } } } });
+    expect(unrated.table.rows).toContainEqual(["Tasks", "passed first time", 0, 0, "not measured", "not measured"]);
+    expect(unrated.remarks).toContain("Tasks, passed first time: not measured in this period.");
     expect(m.basis).toBe("13 tasks; 4 feature branches, few branches");
   });
 
   test("the causes of reopening in words, and none where tasks were checked and none went back", () => {
     const m = rework.reopenCauses(quality);
     expect(m.items.map((item: { label: string; value: number }) => [item.label, item.value])).toEqual([["reopened for more work", 3], ["fix for its open pull request", 1]]);
+    const causes = ["failed_check", "review_comment", "human_feedback"].map((cause) => ({ cause, count: 1 }));
+    expect(rework.reopenCauses({ ...quality, rework: { ...quality.rework, causes } }).items.map((item: { label: string }) => item.label)).toEqual(["fix for a failed remote check", "fix for a pull request comment", "change the Human asked for"]);
     expect(rework.reopenCauses({ ...quality, rework: { ...quality.rework, causes: [], tasksReopened: 0 } })).toMatchObject({ empty: true, emptyText: "No task was reopened in this period" });
   });
 
@@ -737,6 +746,42 @@ describe("rework", () => {
     expect(rework.reviewFailures({ ...quality, reviewFailures: none })).toMatchObject({ empty: true, emptyText: "No feature branch review failed" });
     expect(rework.reviewFailures({ ...quality, reviewFailures: { ...none, failed: 1, withoutBlocking: 1 } }).emptyText).toBe("No failed review names a blocking finding");
     expect(rework.reviewFailures({ ...quality, reviewFailures: { ...none, reviews: 0 } }).emptyText).toBeUndefined();
+  });
+});
+
+describe("failed remote checks", () => {
+  const ended = (m: Segments) => m.segments.map(({ series, value }) => [series.word, value]);
+
+  test("how many failed, the share our review had passed with its denominator in words, and how each ended with the shared word, icon and tone", () => {
+    const m = remoteFailures(quality);
+    expect(ui.rateWords(m.passedReview)).toBe("7 of 12 failed remote checks had passed our review");
+    expect(m).toMatchObject({ empty: false, basis: "12 failed remote checks", label: "12 failed remote checks, 7 of them passed by our review first" });
+    expect(ended(m.endings.all)).toEqual([["fixed", 9], ["still failing", 1], ["closed while failing", 1], ["not known yet", 1]]);
+    expect(m.endings.all.segments.map(({ series }: Segments["segments"][number]) => STATUS[series.key])).toEqual(m.endings.all.segments.map(({ series }: Segments["segments"][number]) => expect.objectContaining({ icon: series.icon, tone: series.tone, word: series.word })));
+    expect(m.table.rows).toEqual([["fixed", 9, 6], ["still failing", 1, 0], ["closed while failing", 1, 1], ["not known yet", 1, 0]]);
+    expect(m.remarks[0]).toContain("gives no failure rate");
+  });
+
+  test("the card's control shows all failures or only those our review had passed, an ending keeping its look", () => {
+    const m = remoteFailures(quality);
+    expect(ended(m.endings.passed_review)).toEqual([["fixed", 6], ["closed while failing", 1]]);
+    const looksOf = (choice: string) => Object.fromEntries(m.endings[choice].segments.map(({ series }: Segments["segments"][number]) => [series.key, seriesLook(series as never).pattern]));
+    expect(looksOf("all")).toMatchObject(looksOf("passed_review"));
+    const shown = (initial?: string, model = m) => renderToStaticMarkup(createElement(RemoteFailureEndings, { model, initial }));
+    expect(shown()).toContain('aria-checked="true" tabindex="0" class="min-h-7');
+    expect(textOf(shown())).toContain("12 failed remote checks");
+    expect(textOf(shown("passed_review"))).toContain("7 failed remote checks our review had passed");
+    const none = remoteFailures({ ...quality, remoteFailures: { passedReview: { count: 0, total: 1, interval: null }, endings: [{ ending: "open", failed: 1, passedReview: 0 }] } });
+    expect(textOf(shown("passed_review", none))).toContain("No failed remote check had passed our review");
+    expect(shown("passed_review", none)).not.toContain("data-segment");
+  });
+
+  test("a period with none recorded says there is no data, never zero", () => {
+    const m = remoteFailures({ ...quality, remoteFailures: { passedReview: { count: 0, total: 0, interval: null }, endings: [] } });
+    expect(m.empty).toBe(true);
+    const card = createElement(InsightCard, { title: "Failed remote checks", subtitle: "", q: { data: quality, error: null, refetch: () => {} }, scope: { period: { preset: "7" }, filters: filters.NO_FILTERS, today: "2026-12-21" }, model: () => m, children: () => null });
+    expect(renderToStaticMarkup(card)).toContain('data-card-state="empty"');
+    expect(textOf(renderToStaticMarkup(card))).not.toMatch(/\b0\b/);
   });
 });
 
