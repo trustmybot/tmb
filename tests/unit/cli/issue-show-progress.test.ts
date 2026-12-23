@@ -54,7 +54,7 @@ describe("tmb issue show", () => {
         "  - unmet: logout works",
         "  - removed: old",
         "",
-        "Next action: check the evidence for the 1 unmet outcome, then tick it with that evidence or get the Human's recorded removal, then close the issue.",
+        "Next action: check the evidence for the 1 unmet outcome, then tick it with that evidence or get the Human's recorded removal; tmb closes the issue once every outcome is ticked or struck out.",
       ].join("\n"),
     );
   });

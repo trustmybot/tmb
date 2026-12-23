@@ -78,7 +78,7 @@ function nextActionOf(state: string, delivery: IssueDelivery, outcomes: IssueOut
   if (outcomes === null || noneListed) return "list its required outcomes and tick each with its evidence, or close the issue by hand";
   const blocked = outcomes.filter((each) => each.status === "blocked").length;
   const unmet = outcomes.filter((each) => each.status === "unmet").length;
-  if (unmet > 0) return `check the evidence for ${unmet === 1 ? "the" : "each of the"} ${plural(unmet, "unmet outcome")}, then ${SETTLE}, then close the issue`;
+  if (unmet > 0) return `check the evidence for ${unmet === 1 ? "the" : "each of the"} ${plural(unmet, "unmet outcome")}, then ${SETTLE}; tmb closes the issue once every outcome is ticked or struck out`;
   if (blocked > 0) return `wait for the blocking issues to close, then check the evidence for ${blocked === 1 ? "the" : "each of the"} ${plural(blocked, "blocked outcome")}, and ${SETTLE}`;
   return "nothing: ready to close";
 }

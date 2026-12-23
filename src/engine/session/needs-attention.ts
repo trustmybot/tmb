@@ -42,7 +42,8 @@ export function memoisedTipOf(store: Store, tipOf?: FeatureTipOf, baseHeldBy?: F
   };
 }
 
-export const EXCEPTION_CAUSES = ["task_failed", "review_failed", "review_stale", "outcomes_unmet", "outcomes_missing", "close_missed"] as const;
+/** Every cause, most urgent first: entries are listed in this order, so a cut list drops the least urgent. */
+export const EXCEPTION_CAUSES = ["task_failed", "review_failed", "review_stale", "close_missed", "outcomes_unmet", "outcomes_missing"] as const;
 export type ExceptionCause = (typeof EXCEPTION_CAUSES)[number];
 
 export type PendingException = {
@@ -64,8 +65,8 @@ const RESOLVED_BY: Record<ExceptionCause, string> = {
   review_failed: "task_start for the fix, then feature_review",
   review_stale: "feature_review at the new tip",
   outcomes_unmet: "an edit of the issue's body that ticks each met outcome or strikes out each one the Human removed, or task_start for the work left",
-  outcomes_missing: "an edit of the issue's body that lists the required outcomes and ticks each with its evidence, or closing the issue by hand",
-  close_missed: "closing the issue by hand, on its remote when it has one",
+  outcomes_missing: "an edit of the issue's body that lists the required outcomes and ticks each with its evidence, or a manual close of the issue",
+  close_missed: "a manual close of the issue, on its remote when it has one",
 };
 
 const DESCRIBED: Record<ExceptionCause, string> = {
@@ -77,22 +78,49 @@ const DESCRIBED: Record<ExceptionCause, string> = {
   close_missed: "the work is merged and its outcomes are settled but the issue is still open",
 };
 
-/** Every exception the record holds now, one per work, cause and revision, ordered by work id then cause; reads only. */
+/** How many issues the planner's one outcomes_missing line names, the newest first. */
+export const OUTCOMES_MISSING_NAMED = 3;
+
+/** Every exception the record holds now, one per work, cause and revision, ordered by cause, then newest work first; reads only. */
 export function pendingExceptions(store: Store, tips: FeatureTips = memoisedTipOf(store)): PendingException[] {
   // One read of the task list serves every cause: a read per issue costs seconds on a large record.
   const tasks = store.listTasks();
   const found = [...failedTasks(store, tasks), ...featureReviews(store, tips), ...openIssues(store, tasks)];
   const unique = new Map(found.map((entry) => [`${entry.workId}\u0000${entry.cause}\u0000${entry.revision}`, entry]));
-  return [...unique.values()].sort((a, b) => (a.workId === b.workId ? EXCEPTION_CAUSES.indexOf(a.cause) - EXCEPTION_CAUSES.indexOf(b.cause) : a.workId < b.workId ? -1 : 1));
+  // A work id is a ULID, so descending ids are newest work first.
+  return [...unique.values()].sort((a, b) => EXCEPTION_CAUSES.indexOf(a.cause) - EXCEPTION_CAUSES.indexOf(b.cause) || (a.workId > b.workId ? -1 : a.workId < b.workId ? 1 : 0));
 }
 
-/** The planner's "Needs attention" section, one line per exception and at most `max`; empty when there is none. */
+/**
+ * The planner's "Needs attention" section, at most `max` lines: one per exception, but one in all for outcomes_missing,
+ * so old issues that list no outcomes cost one line; empty when there is none.
+ */
 export function needsAttention(store: Store, max: number, tips: FeatureTips = memoisedTipOf(store)): string {
   const pending = pendingExceptions(store, tips);
   if (pending.length === 0) return "";
-  const lines = pending.slice(0, max).map((entry) => `- ${entry.workId} ${entry.workName}: ${entry.cause} (${DESCRIBED[entry.cause]}) at ${entry.revision.slice(0, 12)}; ${entry.resolvedBy}`);
-  if (pending.length > max) lines.push(`- …and ${pending.length - max} more; each stays until its cause is resolved.`);
+  const single = pending.filter((each) => each.cause !== "outcomes_missing");
+  // outcomes_missing is the last cause, so its line closes the list.
+  const shared = pending.filter((each) => each.cause === "outcomes_missing");
+  const lines = single.slice(0, max).map((entry) => `- ${named(entry)}: ${described(entry.cause)} at ${entry.revision.slice(0, 12)}; ${entry.resolvedBy}`);
+  let listed = lines.length;
+  if (shared.length > 0 && lines.length < max) {
+    lines.push(sharedLine(shared));
+    listed += shared.length;
+  }
+  if (pending.length > listed) lines.push(`- …and ${pending.length - listed} more; each stays until its cause is resolved.`);
   return `\n\nNeeds attention (each stays until its cause is resolved):\n\n${lines.join("\n")}`;
+}
+
+const named = (entry: PendingException): string => `${entry.workId} ${entry.workName}`;
+
+const described = (cause: ExceptionCause): string => `${cause} (${DESCRIBED[cause]})`;
+
+/** The one line for every issue of `entries`, all of one cause and newest first: their count, the newest few and the resolution. */
+function sharedLine(entries: PendingException[]): string {
+  const { cause, resolvedBy } = entries[0]!;
+  const newest = entries.slice(0, OUTCOMES_MISSING_NAMED).map(named).join(", ");
+  const others = entries.length > OUTCOMES_MISSING_NAMED ? ` and ${entries.length - OUTCOMES_MISSING_NAMED} more` : "";
+  return `- ${entries.length} ${entries.length === 1 ? "issue" : "issues"}: ${described(cause)}, newest first ${newest}${others}; ${resolvedBy}`;
 }
 
 function entry(workId: string, workName: string, cause: ExceptionCause, revision: string): PendingException {

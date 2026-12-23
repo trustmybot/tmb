@@ -74,7 +74,7 @@ describe("issueProgress", () => {
       { status: "unmet", evidence: "audit logged" },
     ]);
     expect(progress.acceptance).toBe("the work is merged, but 2 required outcomes are unmet, so the issue is not accepted");
-    expect(progress.nextAction).toBe("check the evidence for each of the 2 unmet outcomes, then tick it with that evidence or get the Human's recorded removal, then close the issue");
+    expect(progress.nextAction).toBe("check the evidence for each of the 2 unmet outcomes, then tick it with that evidence or get the Human's recorded removal; tmb closes the issue once every outcome is ticked or struck out");
   });
 
   test("all outcomes met and work merged: ready to close", () => {

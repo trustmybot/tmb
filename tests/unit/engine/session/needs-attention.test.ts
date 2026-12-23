@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
-import { memoisedTipOf, OPEN_WORK_MAX, openWork, pendingExceptions } from "../../../../src/engine/session/index.ts";
+import { memoisedTipOf, needsAttention, OPEN_WORK_MAX, openWork, pendingExceptions } from "../../../../src/engine/session/index.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -130,8 +130,8 @@ describe("each cause", () => {
   test("an issue with merged work and no required outcome listed is one outcomes_missing entry", () => {
     const none = mergedIssue("Just a body.");
     const empty = mergedIssue("## Required outcomes\n");
-    expect(causes()).toEqual([none, empty].sort().map((id) => [id, "outcomes_missing", store.history(id).at(-1)!.id]));
-    expect(openWork(store, OPEN_WORK_MAX)).toContain(`- ${none} With outcomes: outcomes_missing (the work is merged but no required outcomes are listed) at ${store.history(none).at(-1)!.id.slice(0, 12)}; an edit of the issue's body that lists the required outcomes and ticks each with its evidence, or closing the issue by hand`);
+    expect(causes()).toEqual([empty, none].map((id) => [id, "outcomes_missing", store.history(id).at(-1)!.id]));
+    expect(openWork(store, OPEN_WORK_MAX)).toContain(`- 2 issues: outcomes_missing (the work is merged but no required outcomes are listed), newest first ${empty} With outcomes, ${none} With outcomes; an edit of the issue's body that lists the required outcomes and ticks each with its evidence, or a manual close of the issue`);
   });
 
   test("an issue whose work is not merged yet, or that is closed, is no entry", () => {
@@ -148,8 +148,8 @@ describe("a missed close", () => {
   test("an open issue with merged work and settled outcomes is one close_missed entry, its items all removed or not", () => {
     const met = mergedIssue(MET);
     const removed = mergedIssue("## Required outcomes\n\n- [ ] ~~dropped~~\n");
-    expect(causes()).toEqual([met, removed].sort().map((id) => [id, "close_missed", store.history(id).at(-1)!.id]));
-    expect(openWork(store, OPEN_WORK_MAX)).toContain(`- ${met} With outcomes: close_missed (the work is merged and its outcomes are settled but the issue is still open) at ${store.history(met).at(-1)!.id.slice(0, 12)}; closing the issue by hand, on its remote when it has one`);
+    expect(causes()).toEqual([removed, met].map((id) => [id, "close_missed", store.history(id).at(-1)!.id]));
+    expect(openWork(store, OPEN_WORK_MAX)).toContain(`- ${met} With outcomes: close_missed (the work is merged and its outcomes are settled but the issue is still open) at ${store.history(met).at(-1)!.id.slice(0, 12)}; a manual close of the issue, on its remote when it has one`);
   });
 
   test("an issue reopened after its work was merged is no entry, until later work is merged", () => {
@@ -246,6 +246,65 @@ describe("dedup, revisions and resolution", () => {
     const told = openWork(store, 2);
     expect(told.split("\n").filter((line) => line.includes(": task_failed "))).toHaveLength(2);
     expect(told).toContain("- …and 1 more; each stays until its cause is resolved.");
+  });
+
+  test("entries are ordered by cause, most urgent first, then newest work first", () => {
+    const missing = mergedIssue("No list.");
+    const unmet = mergedIssue("## Required outcomes\n\n- [ ] owed\n");
+    const missed = mergedIssue("## Required outcomes\n\n- [x] done\n");
+    const issueId = store.createIssue(PLANNER, { title: "Goal" });
+    const stale = feature("feat/stale");
+    store.appendTask(PLANNER, { issueId, title: "t", state: "done", featureId: stale, commitSha: sha(1) });
+    store.appendReview(HUMAN, { featureId: stale, commitSha: sha(1), verdict: "pass" });
+    store.appendTask(PLANNER, { issueId, title: "t2", state: "done", featureId: stale, commitSha: sha(2) });
+    const rejected = feature("feat/rejected");
+    store.appendTask(PLANNER, { issueId, title: "t", state: "done", featureId: rejected, commitSha: sha(3) });
+    store.appendReview(HUMAN, { featureId: rejected, commitSha: sha(3), verdict: "fail" });
+    const failed = (title: string): string => {
+      const id = store.appendTask(PLANNER, { issueId, title, state: "in_progress" });
+      store.updateTask(PLANNER, id, { state: "failed", move: { cause: "environment_broken", causeRef: null, note: "the worktree broke" } });
+      return id;
+    };
+    const older = failed("older");
+    const newer = failed("newer");
+    expect(pendingExceptions(store, branchAtNewestTask()).map((each) => [each.workId, each.cause])).toEqual([
+      [newer, "task_failed"],
+      [older, "task_failed"],
+      [rejected, "review_failed"],
+      [stale, "review_stale"],
+      [missed, "close_missed"],
+      [unmet, "outcomes_unmet"],
+      [missing, "outcomes_missing"],
+    ]);
+  });
+
+  test("25 old issues with no outcomes take one line, and a newer failed task comes first", () => {
+    const old = Array.from({ length: 25 }, () => mergedIssue("No list."));
+    const issueId = store.createIssue(PLANNER, { title: "Goal" });
+    const taskId = store.appendTask(PLANNER, { issueId, title: "broke", state: "in_progress" });
+    store.updateTask(PLANNER, taskId, { state: "failed", move: { cause: "environment_broken", causeRef: null, note: "the worktree broke" } });
+    const lines = needsAttention(store, OPEN_WORK_MAX).trim().split("\n").filter((line) => line.startsWith("- "));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toStartWith(`- ${taskId} broke: task_failed `);
+    const newest = old.slice(-3).reverse().map((id) => `${id} With outcomes`).join(", ");
+    expect(lines[1]).toStartWith("- 25 issues: outcomes_missing ");
+    expect(lines[1]).toContain(`newest first ${newest} and 22 more; `);
+    expect(lines[1]).not.toContain(old[0]!);
+    expect(pendingExceptions(store).filter((each) => each.cause === "outcomes_missing")).toHaveLength(25);
+  });
+
+  test("a cut list counts every issue of the shared line it leaves out", () => {
+    for (let n = 0; n < 4; n++) mergedIssue("No list.");
+    const issueId = store.createIssue(PLANNER, { title: "Goal" });
+    store.updateTask(PLANNER, store.appendTask(PLANNER, { issueId, title: "broke", state: "in_progress" }), { state: "failed", move: { cause: "environment_broken", causeRef: null, note: "the worktree broke" } });
+    expect(needsAttention(store, 1)).toContain("- …and 4 more; each stays until its cause is resolved.");
+    expect(needsAttention(store, 0)).toContain("- …and 5 more; each stays until its cause is resolved.");
+    expect(needsAttention(store, 2)).not.toContain("…and");
+  });
+
+  test("one issue with no outcomes is named on the shared line, with no count of others", () => {
+    const id = mergedIssue("No list.");
+    expect(needsAttention(store, OPEN_WORK_MAX)).toContain(`- 1 issue: outcomes_missing (the work is merged but no required outcomes are listed), newest first ${id} With outcomes; `);
   });
 
   test("the read writes nothing to the record", () => {
