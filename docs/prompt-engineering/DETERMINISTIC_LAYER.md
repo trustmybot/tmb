@@ -85,10 +85,9 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | The planner's open work restored from the record at each session start | 2 (injection) |
 | The repo's `.git/info/exclude` keeps tmb's project folder and files out of git, and `.gitignore` is not edited | 1 (init) |
 | tmb cuts every task branch and worktree; a worker starts only on a task whose worktree is ready | 1 + 2 |
-| Feature branch cut from the fetched base branch; with no remote, a task on its own branch rebased onto a moved base before it is approved | 1 |
+| Feature branch cut from the fetched base branch | 1 |
 | Base branch brought into a feature branch before its review | 1: the verdict, and with `pr_tests` set the waiver, are refused on a tip that lacks the base |
 | Worktree cleanup on task close | 1 (close) |
-| No task starts until the branching strategy is set | 1 |
 | The code graph read before a task starts | 6 only |
 | A decision recorded for every task | 6 only |
 | A project skill's files change only with the Human's approval (`tmb skill install` and `remove`); a created agent's only through the planner's recorded call | 1 |
@@ -104,7 +103,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 |---|---|
 | Started only when its prompt names an open task whose worktree is ready | 2 |
 | A role's model and effort written into its role file; no effort per task | 3 |
-| Rework after a failed review | 1 with one branch per task (a fail reopens the task); 6 only on a feature branch. Escalation after two fails since the last pass: 2 with one branch per task |
+| Rework after a failed review | 6 only |
 | Runs in the task's own worktree, which tmb cut or adopted from the host | 1 + 2 |
 | Its start and stop recorded as a run | 2 |
 | Cannot create branches | 6 only |
@@ -130,7 +129,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | The reviewer role is the caller's word, checked against an open reviewer run on that host | 1 |
 | Recording a verdict is reviewer-only | 1 |
 | A verdict is taken only on the branch's current tip | 1 |
-| A fail reopens a task on its own branch; on a feature branch the planner starts fix tasks | 1 (own branch); 6 only (feature branch) |
+| On a fail the planner starts fix tasks | 6 only |
 | Cannot edit code (read-only review) | 3 (Claude Code) |
 | Diff-level judgment: whether a behaviour change the probes show is a bug | 6 only |
 | Special-casing judged against the spec's rule, including existing test lines changed alongside code, which the reviewer lists with git | 6 only; layer 1's close report carries the same evidence to the planner |
@@ -152,7 +151,7 @@ A consultant is one kind of created agent, recorded and harnessed like the worke
 | The planner's role injected in every session | 2 |
 | Project map at session start | 2 |
 | Pull request comments brought in and named at session start; sorting them stays the planner's judgment | 2 |
-| A close on a feature branch as one composite: checks, fast-forward merge, backup push. With one branch per task: checks, then in review | 1 |
+| A close as one composite: checks, fast-forward merge, backup push | 1 |
 
 ## How to add a deterministic check
 

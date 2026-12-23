@@ -271,7 +271,6 @@ describe("both close reports follow the tests area beyond a single repo at the p
     const own = opened.store;
     try {
       writeSetting(own, HUMAN, "repos", { api: { base_branch: "main", checks: ["echo api check"] }, web: { base_branch: "main", checks: ["echo web check"] } });
-      writeSetting(own, HUMAN, "branching_strategy", "feature-branch");
       for (const name of ["api", "web"]) {
         await indexProject(scratch, own, { rebuild: false, repo: repoOfRow(own, scratch, { repo: name }) });
       }
@@ -304,7 +303,6 @@ describe("both close reports follow the tests area beyond a single repo at the p
     const own = opened.store;
     try {
       writeSetting(own, HUMAN, "base_branch", "main");
-      writeSetting(own, HUMAN, "branching_strategy", "feature-branch");
       writeSetting(own, HUMAN, "checks", ["echo project check"]);
       await indexProject(projectDir, own, { rebuild: false });
       setTestsArea(projectDir, null, scratch, ["checks/**"], ["tests/unit/keep.test.ts"]);

@@ -130,7 +130,7 @@ export function backupPush(store: Store, projectDir: string, featureName: string
 }
 
 /**
- * Pushes a branch (a feature branch as a backup, or a truest task's branch) to origin; with no origin, skips.
+ * Pushes a branch (a feature branch as a backup, or an old task's branch) to origin; with no origin, skips.
  * Never forced, but for one case: when a plain push fails and `replaced` names the tip a reopen moved the
  * branch away from (replacedTip), it is pushed again with a lease on that tip, so it replaces origin's copy
  * only while origin still holds the old round, never a commit pushed since.

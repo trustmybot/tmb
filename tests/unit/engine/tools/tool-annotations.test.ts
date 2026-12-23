@@ -2,7 +2,7 @@
 // checked against the tool's handler: the reason a tool may reach the remote is named beside it.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { listTools } from "../../../../src/engine/tools/server.ts";
-import { CODE_GRAPH_TITLES, isOperationName, OPERATIONS, possiblePermissionsOf, servedCodeGraphToolNames, settingsSetPermissions, toolsOutOfReach, WRITING_CODE_GRAPH_TOOLS } from "../../../../src/engine/tools/handlers/index.ts";
+import { CODE_GRAPH_TITLES, isOperationName, OPERATIONS, possiblePermissionsOf, servedCodeGraphToolNames, toolsOutOfReach, WRITING_CODE_GRAPH_TOOLS } from "../../../../src/engine/tools/handlers/index.ts";
 import { type Permission, defaultPermissions } from "../../../../src/engine/gates/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -22,7 +22,6 @@ const READ_ONLY = [
   "run_list",
   "failed_check_list",
   "settings_get",
-  "branching_strategy_scan",
   "team_role_list",
   "code_graph_concept_list",
   "code_graph_area_list",
@@ -44,14 +43,11 @@ const OPEN_WORLD: Record<string, string> = {
   feature_list: "fetches the base branch from origin, and sends a waiting review mark",
   feature_review: "sets the review mark on GitHub",
   feature_waive: "sets the review mark on GitHub",
-  task_start: "in truest mode, fetches the base branch from origin",
-  task_close: "pushes the feature branch; in truest mode, fetches the base branch",
-  task_review: "sets the review mark on GitHub",
-  task_waive: "sets the review mark on GitHub",
+  task_start: "moves a mirrored issue's status on its remote",
+  task_close: "pushes the feature branch",
   skill_eval: "runs the host's evaluation, which calls its model",
   feedback_draft: "reads tmb's bug form from GitHub",
   feedback_send: "opens an issue on tmb's repo through gh",
-  branching_strategy_scan: "reads the merged pull requests and the fork flag with gh",
   settings_questions: "reads the repos' labels, issue types and fields from their remotes",
 };
 
@@ -104,7 +100,7 @@ describe("tools out of a role's reach", () => {
     for (const kept of ["task_brief", "task_close", "code_graph_map", "code_graph_find", "code_graph_symbol", "code_graph_scope", "code_graph_concept_list", "code_graph_area_list", "issue_get"]) {
       expect(denied).not.toContain(kept);
     }
-    for (const lost of ["feature_review", "task_review", "task_start", "issue_create", "settings_set", "settings_answer"]) {
+    for (const lost of ["feature_review", "task_start", "issue_create", "settings_set", "settings_answer"]) {
       expect(denied).toContain(lost);
     }
   });
@@ -118,8 +114,8 @@ describe("tools out of a role's reach", () => {
       }
     }
     expect(toolsOutOfReach(defaultPermissions("reviewer"))).not.toContain("feature_review");
-    // Only the Human waives, so the planner holds neither waiver; the tools stay for the command line.
-    expect(toolsOutOfReach(defaultPermissions("planner"))).toEqual(["feature_review", "feature_waive", "task_review", "task_waive"]);
+    // Only the Human waives, so the planner does not hold the waiver; the tool stays for the command line.
+    expect(toolsOutOfReach(defaultPermissions("planner"))).toEqual(["feature_review", "feature_waive"]);
   });
 
   test("a role without code_graph.read is denied every code-graph tool tmb serves; one with it keeps them", () => {
@@ -135,16 +131,10 @@ describe("tools out of a role's reach", () => {
     const withSet = new Set<Permission>([...base, "settings.set"]);
     expect(toolsOutOfReach(withSet)).not.toContain("settings_set");
     expect(toolsOutOfReach(withSet)).not.toContain("settings_answer");
-    const withMode = new Set<Permission>([...base, "settings.branching-strategy"]);
-    expect(toolsOutOfReach(withMode)).not.toContain("settings_set");
     expect(toolsOutOfReach(new Set<Permission>(base))).toContain("settings_set");
   });
 
   test("the actions read from a tool's input are always among its possible actions", () => {
-    const inputs: unknown[] = [null, {}, { base_branch: "main" }, { branching_strategy: "feature-branch" }, { repos: { a: { branching_strategy: "github-flow", checks: [] } } }, { repos: { a: 1 } }];
-    for (const input of inputs) {
-      for (const action of settingsSetPermissions(input)) expect(possiblePermissionsOf(OPERATIONS.settings_set)).toContain(action);
-    }
     for (const action of OPERATIONS.settings_answer.permission()) expect(possiblePermissionsOf(OPERATIONS.settings_answer)).toContain(action);
   });
 });

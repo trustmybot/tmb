@@ -16,14 +16,14 @@ setDefaultTimeout(30_000);
 beforeAll(installPinnedTools);
 
 const NO_INPUT_LIMIT_MS = 20_000;
-const EMPTY = { base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, issue_sync: null, role_models: null, labels: null, pr_merger: null, pr_tests: null, dashboard: null, tmb_files: null, account: null, issue_remote: null, types: null, fields: null, required: null };
+const EMPTY = { base_branch: null, checks: null, shared_folders: null, graph_resolution: null, issue_sync: null, role_models: null, labels: null, pr_merger: null, pr_tests: null, dashboard: null, tmb_files: null, account: null, issue_remote: null, types: null, fields: null, required: null };
 /** The planner's role as its session takes it: prompts/roles/planner/ROLE.md after its header, then the rules. */
 const PLANNER_ROLE = plannerRole;
 const { env, newProject, config, sessionStart, cleanup } = tmbProcesses("tmb-flow-install-");
 afterAll(cleanup);
 
 describe("flow 1.1: install and session start", () => {
-  test("init prepares a fresh project with no question asked, and ends saying how the settings get filled and that the branching strategy is the Human's; the session start then briefs the planner", async () => {
+  test("init prepares a fresh project with no question asked, and ends saying how the settings get filled; the session start then briefs the planner", async () => {
     const project = newProject();
     // stdin stays open and empty: an init that waited for an answer would never exit.
     const child = Bun.spawn([process.execPath, CLI, "init"], { cwd: project, env, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
@@ -34,12 +34,11 @@ describe("flow 1.1: install and session start", () => {
     expect(status).toBe(0);
     expect(stdout).toContain("Indexed the code graph of trunk");
     // Piped, so plain: no colour codes around the commands.
-    expect(stdout.trimEnd().split("\n").slice(-5)).toEqual([
+    expect(stdout.trimEnd().split("\n").slice(-4)).toEqual([
       "tmb is set up for Claude Code. Next:",
       "  1. Run `claude` in this folder.",
       "  2. Send `@bro`.",
       "The settings are still empty: base branch and checks; bro applies the ones it recommends. To set them yourself, ask the planner, or edit `.tmb/config.toml`.",
-      "No branching strategy is set yet: bro applies the preset it recommends at the first session and tells you which and why; to change it, ask bro or edit `.tmb/config.toml`. No task starts until it is set.",
     ]);
     expect(config(project)).toEqual({ host_roles: { "claude-code": "planner" }, ...EMPTY });
     for (const file of [".tmb/trajectory.db", ".claude/settings.local.json", ".claude/agents/worker.md", ".git/hooks/pre-push"]) {

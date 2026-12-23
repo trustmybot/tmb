@@ -6,15 +6,14 @@ import { DEFAULT_RESOLUTION_STRATEGY, type ResolutionStrategy } from "../graph/i
 import type { Actor, Store } from "../record/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS, type ThemeValues } from "../../theme-settings.ts";
 import { configFilePath, configFileText, normalisedSettings, readConfigFile, restoreConfigFile, writeConfigFile } from "./config-file.ts";
-import { LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, STRATEGY_KEY_BEFORE_RENAME } from "./setting-renames.ts";
-import { DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, type PrMerger, type PrTests, type HostRole, type IssueSync, type ReviewMode, type BranchingStrategyChooser, type HostRoleModels, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingValues, type SettingName } from "./setting-types.ts";
+import { LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
+import { DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, type PrMerger, type PrTests, type HostRole, type IssueSync, type HostRoleModels, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingValues, type SettingName } from "./setting-types.ts";
 import { roleModelsRefusal, SettingError, validateRepoPolicies, validateSetting, withoutStalePairs } from "./setting-validation.ts";
-import { WORKFLOW_PRESETS, type WorkflowPreset } from "./workflow-presets.ts";
 
 /** Each setting's value in its newest row, as the record held them before the config file. */
 function settingsFromRows(store: Store): Settings {
   const stored: Record<string, unknown> = {};
-  for (const name of [...SETTING_NAMES, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, STRATEGY_KEY_BEFORE_RENAME]) {
+  for (const name of [...SETTING_NAMES, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME]) {
     const change = store.newestSettingChange(name, null, true);
     if (change !== null) stored[name] = JSON.parse(change.newValue!);
   }
@@ -52,12 +51,12 @@ function markConfigFileWrittenIfAble(store: Store): void {
 
 /**
  * Sets one setting: writes it to the config file and records the change, from what and to what, by
- * `actor`, as history; `how` is the way a branching strategy was set. A value equal to the one in
+ * `actor`, as history. A value equal to the one in
  * force writes and records nothing. Returns whether it changed. The read it writes from is made in
  * the same transaction, which takes the record's write lock first, so a write by another process
  * between the two cannot be lost.
  */
-export function writeSetting<N extends SettingName>(store: Store, actor: Actor, name: N, value: unknown, how: BranchingStrategyChooser | null = null): boolean {
+export function writeSetting<N extends SettingName>(store: Store, actor: Actor, name: N, value: unknown): boolean {
   // A repo's labels list is checked against the one in force, so it waits for the read below.
   const checked = name === "repos" ? null : validateSetting(name, value);
   // The row first, so a file that cannot be written undoes it; a transaction around this one that
@@ -73,33 +72,13 @@ export function writeSetting<N extends SettingName>(store: Store, actor: Actor, 
     }
     const current = settings[name];
     if (current !== null && Bun.deepEquals(current, valid, true)) return false;
-    store.recordSettingChange(actor, { key: name, oldValue: current === null ? null : JSON.stringify(current), newValue: JSON.stringify(valid), how });
+    store.recordSettingChange(actor, { key: name, oldValue: current === null ? null : JSON.stringify(current), newValue: JSON.stringify(valid) });
     const before = configFileText(store.folder);
     writeConfigFile(store.folder, { ...settings, [name]: valid });
     store.onRollback(() => restoreConfigFile(store.folder, before));
     store.markConfigFileWritten();
     return true;
   });
-}
-
-/**
- * The branching strategy's preset work in a repo follows: the repo's own, else the workspace's
- * (trustmybot/tmb#216). `repo` null is the project folder of a single-repo project, which has only
- * the project's. Null while neither is chosen.
- */
-export function presetOf(settings: Settings, repo: string | null): WorkflowPreset | null {
-  const id = (repo === null ? undefined : settings.repos?.[repo]?.branching_strategy) ?? settings.branching_strategy;
-  return id === null ? null : WORKFLOW_PRESETS[id];
-}
-
-/**
- * The review unit a task in a repo starts under, from its preset's branchHolds axis: truest when one
- * branch holds a task, agile when it holds an issue or a topic. Null while no strategy is chosen.
- */
-export function reviewModeOf(settings: Settings, repo: string | null): ReviewMode | null {
-  const preset = presetOf(settings, repo);
-  if (preset === null) return null;
-  return preset.branchHolds === "task" ? "truest" : "agile";
 }
 
 /**

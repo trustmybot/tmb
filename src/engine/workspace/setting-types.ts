@@ -3,9 +3,8 @@
 import type { ResolutionStrategy } from "../graph/index.ts";
 import type { Role } from "../record/index.ts";
 import type { ThemeValues } from "../../theme-settings.ts";
-import { BUILT_PRESET_IDS, type BuiltPresetId } from "./workflow-presets.ts";
 
-export const SETTING_NAMES = ["host_roles", "base_branch", "branching_strategy", "checks", "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "dashboard"] as const;
+export const SETTING_NAMES = ["host_roles", "base_branch", "checks", "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "dashboard"] as const;
 export type SettingName = (typeof SETTING_NAMES)[number];
 
 /**
@@ -13,7 +12,7 @@ export type SettingName = (typeof SETTING_NAMES)[number];
  * `[repo_defaults]` (CONFIG.md, "Repo defaults"). The Settings type keeps their plain names.
  */
 export const REPO_DEFAULTS_KEY = "repo_defaults";
-export const REPO_DEFAULT_NAMES = ["branching_strategy", "graph_resolution", "issue_remote", "pr_tests", "labels", "types", "fields", "required"] as const satisfies readonly SettingName[];
+export const REPO_DEFAULT_NAMES = ["graph_resolution", "issue_remote", "pr_tests", "labels", "types", "fields", "required"] as const satisfies readonly SettingName[];
 
 /**
  * How much of the remote's issues the syncer brings into the record: the open ones, all of them, or
@@ -61,17 +60,6 @@ export const REMOTE_PART_PATTERN = "^[A-Za-z0-9._-]+$";
 /** Where issues come from: a git remote's name, such as upstream, or an owner/name (trustmybot/tmb#411). */
 export const ISSUE_REMOTE_PATTERN = "^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)?$";
 
-/** The branching strategies a repo may follow: the built presets' ids (3_WORKFLOW.md, "Branching strategies"). */
-export const BRANCHING_STRATEGIES: readonly BuiltPresetId[] = BUILT_PRESET_IDS;
-export type BranchingStrategy = BuiltPresetId;
-
-/**
- * The review unit a task stores from its start, from its preset's branchHolds axis: agile for a
- * branch that holds a topic or an issue, truest for one that holds a task. The values keep their old names.
- */
-export const REVIEW_MODES = ["agile", "truest"] as const;
-export type ReviewMode = (typeof REVIEW_MODES)[number];
-
 /** The roles a host's main agent can take: it plans, or it only reviews. A worker is always a subagent. */
 export const HOST_ROLES = ["planner", "reviewer"] as const satisfies readonly Role[];
 export type HostRole = (typeof HOST_ROLES)[number];
@@ -83,8 +71,7 @@ export const DEFAULT_HOST_ROLE: HostRole = "planner";
 /**
  * One folder's policy in a workspace: for a repo, the branch its pull requests merge into and the
  * checks its tasks run, or exempt, when tmb wires nothing in it; git false for a folder that is no
- * repo, recorded and left alone (trustmybot/tmb#163). A repo may name its own branching strategy; one
- * that names none uses the workspace's (trustmybot/tmb#216). Its shared folders
+ * repo, recorded and left alone (trustmybot/tmb#163). Its shared folders
  * are linked from its main folder into every task worktree (trustmybot/tmb#286). Its own pr_tests
  * wins over the workspace's for its feature branches' pull requests. Its own labels, types and
  * fields each replace the default whole; its required wins key by key.
@@ -93,7 +80,6 @@ export type RepoPolicy = {
   base_branch?: string;
   checks?: string[];
   shared_folders?: string[];
-  branching_strategy?: BranchingStrategy;
   graph_resolution?: ResolutionStrategy;
   issue_remote?: string;
   pr_tests?: PrTests;
@@ -107,7 +93,7 @@ export type RepoPolicy = {
 /** Each folder of a workspace by its path from the workspace folder, with forward slashes. */
 export type RepoPolicies = Record<string, RepoPolicy>;
 /** A repo policy's fields, in the order its refusals name them; the checks below keep it equal to RepoPolicy's keys. */
-export const REPO_POLICY_FIELDS = ["base_branch", "checks", "shared_folders", "branching_strategy", "graph_resolution", "issue_remote", "pr_tests", "labels", "types", "fields", "required", "exempt", "git"] as const satisfies readonly (keyof RepoPolicy)[];
+export const REPO_POLICY_FIELDS = ["base_branch", "checks", "shared_folders", "graph_resolution", "issue_remote", "pr_tests", "labels", "types", "fields", "required", "exempt", "git"] as const satisfies readonly (keyof RepoPolicy)[];
 // A RepoPolicy field missing from the list fails here: the excluded keys must be none.
 const REPO_POLICY_FIELDS_COMPLETE: Exclude<keyof RepoPolicy, (typeof REPO_POLICY_FIELDS)[number]> extends never ? true : false = true;
 void REPO_POLICY_FIELDS_COMPLETE;
@@ -171,7 +157,6 @@ export type DashboardSettings = Partial<ThemeValues>;
 export type SettingValues = {
   host_roles: HostRoles;
   base_branch: string;
-  branching_strategy: BranchingStrategy;
   checks: string[];
   shared_folders: string[];
   graph_resolution: ResolutionStrategy;
@@ -199,8 +184,3 @@ export type SettingValues = {
 };
 /** Each setting's current value, null while it has never been set. */
 export type Settings = { [N in SettingName]: SettingValues[N] | null };
-
-/** The ways the branching strategy was set: at the end of `tmb init`, by the planner, or with the removed `onboard` command, which older records still name. */
-// "init" is kept for records written before init stopped asking (trustmybot/tmb#162).
-export const BRANCHING_STRATEGY_CHOOSERS = ["init", "onboard", "planner"] as const;
-export type BranchingStrategyChooser = (typeof BRANCHING_STRATEGY_CHOOSERS)[number];

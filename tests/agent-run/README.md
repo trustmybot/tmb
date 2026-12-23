@@ -8,7 +8,6 @@ A real host agent given one prompt in a prepared project. They use the host unde
 | [worker.ts](worker.ts) | `bun run test:worker` | bro hands a code task to a worker and it closes. |
 | [scope.ts](scope.ts) | `bun run test:scope` | Asked to change the loyalty discount, bro looks the code up in the code graph before it starts the task, and the task's files hold the file that defines the discount. |
 | [reviewer.ts](reviewer.ts) | `bun run test:reviewer` | bro starts the reviewer on a finished feature branch, and the reviewer records a pass at its tip. |
-| [truest.ts](truest.ts) | `bun run test:truest` | One task from request to its pull request: bro has a worker fix add, the reviewer pass it, and opens its pull request, with a fake `gh` standing in for GitHub. |
 
 One more run uses the real host with a scripted model on a local port, so it needs no login and spends no tokens:
 

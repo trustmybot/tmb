@@ -19,7 +19,7 @@ describe("settings_questions", () => {
     expect(layout.cards[0]!.questions.map((question) => question.header)).toEqual(["Issue sync"]);
     expect(result.recommended).toEqual({ base_branch: "trunk", checks: ["cargo test"] });
     expect(result.no_question).toContain("Apply `recommended` with settings_set");
-    expect(result.no_question).toContain("Run branching_strategy_scan, judge its preset, and set it as branching_strategy with settings_set.");
+    expect(result.no_question).not.toMatch(/branching|workflow/);
     expect(result.then).toContain("settings_answer in one call");
     // It is one JSON document: what the tool server sends is its text.
     expect(JSON.parse(JSON.stringify(result))).toEqual(result);
@@ -37,22 +37,12 @@ describe("settings_questions", () => {
     await expect(onboardQuestions(store, PLANNER, { repos: ["api"] }, context())).rejects.toMatchObject({ code: "invalid_input" });
   });
 
-  test("names the scan only while the review mode is empty", async () => {
-    writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
-    const result = await onboardQuestions(store, PLANNER, {}, context());
-    expect(result.no_question).toContain("Apply `recommended`");
-    expect(result.no_question).not.toContain("branching_strategy_scan");
-    writeSetting(store, HUMAN, "base_branch", "trunk");
-    writeSetting(store, HUMAN, "checks", []);
-    expect((await onboardQuestions(store, PLANNER, {}, context())).no_question).toBeUndefined();
-  });
-
-  test("in an unattended run, gives nothing to ask, and still has the planner apply the workflow", async () => {
+  test("in an unattended run, gives nothing to ask, and still has the planner apply the recommended values", async () => {
     const result = await onboardQuestions(store, PLANNER, {}, context({ unattended: true }));
     expect(result.ask).toEqual([]);
     expect(result.then).toContain("No one can answer in this run");
     expect(result.recommended).toEqual({ base_branch: "trunk", checks: ["cargo test"] });
-    expect(result.no_question).toContain("branching_strategy_scan");
+    expect(result.no_question).toContain("Apply `recommended`");
   });
 });
 
@@ -72,7 +62,7 @@ describe("settings_answer", () => {
   test("stores every answer in one call, recorded as the caller's", async () => {
     const result = onboardAnswer(store, PLANNER, { answers: await picks({ "Issue sync": "All issues" }) }, context());
     expect(result).toEqual({ stored: ["Issue sync"], unchanged: [] });
-    expect(readSettings(store)).toMatchObject({ branching_strategy: null, issue_sync: "all" });
+    expect(readSettings(store)).toMatchObject({ issue_sync: "all" });
     expect(store.listSettingChanges().map((change) => change.createdBy)).toEqual([PLANNER]);
     // The same answer again changes nothing.
     expect(onboardAnswer(store, PLANNER, { answers: await picks({ "Issue sync": "All issues" }) }, context())).toEqual({ stored: [], unchanged: ["Issue sync"] });
@@ -83,15 +73,15 @@ describe("settings_answer", () => {
     expect(readSettings(store).issue_sync).toBe("off");
   });
 
-  test("refuses an answer under workflow, workflow:<repo> or review_mode, storing nothing and naming settings_set", () => {
+  test("refuses an answer under workflow, workflow:<repo> or review_mode, storing nothing", () => {
     for (const id of ["workflow", "workflow:api", "review_mode", "review_mode:api"]) {
       const refused = refusal(() => onboardAnswer(store, PLANNER, { answers: { [id]: "one-per-task", issue_sync: "all" } }, context({ ui: false })));
       expect(refused.code).toBe("invalid_input");
       expect(refused.message).toBe(
-        `${JSON.stringify(id)} is no question: the planner applies the preset branching_strategy_scan recommends with settings_set, as branching_strategy or repos.<repo>.branching_strategy. Nothing was stored.`,
+        `${JSON.stringify(id)} is no question: there is nothing to choose. Nothing was stored.`,
       );
     }
-    expect(readSettings(store)).toMatchObject({ branching_strategy: null, issue_sync: null });
+    expect(readSettings(store)).toMatchObject({ issue_sync: null });
     expect(store.listSettingChanges()).toEqual([]);
   });
 
@@ -132,6 +122,6 @@ describe("in a workspace", () => {
     workspace();
     const result = await onboardQuestions(store, PLANNER, {}, context({ ui: false }));
     expect((result.ask as Question[]).map((question) => question.id)).toEqual(["issue_sync"]);
-    expect(result.no_question).toContain("branching_strategy_scan");
+    expect(result.no_question).toBeUndefined();
   });
 });

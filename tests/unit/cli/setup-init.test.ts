@@ -200,29 +200,28 @@ describe("this release's supported hosts", () => {
 });
 
 describe("tmb init", () => {
-  test("with no terminal, asks nothing, sets only the host and its role, and ends saying how the settings get filled and that no task starts without a review mode", async () => {
+  test("with no terminal, asks nothing, sets only the host and its role, and ends saying how the settings get filled", async () => {
     writeFileSync(path.join(project, "go.mod"), "module x\n");
     await init();
-    expect(settings()).toEqual({ account: null, pr_merger: null, pr_tests: null, dashboard: null, tmb_files: null, issue_remote: null, host_roles: { a: "planner" }, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null, types: null, fields: null, required: null });
+    expect(settings()).toEqual({ account: null, pr_merger: null, pr_tests: null, dashboard: null, tmb_files: null, issue_remote: null, host_roles: { a: "planner" }, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null, types: null, fields: null, required: null });
     expect(output).toContain("Settings in the record:");
-    expect(output.slice(-5)).toEqual([
+    expect(output.slice(-4)).toEqual([
       "tmb is set up for Host A. Next:",
       "  1. Run `host-a` in this folder.",
       "  2. Send `@bro`.",
       "The settings are still empty: base branch and checks; bro applies the ones it recommends. To set them yourself, ask the planner, or edit `.tmb/config.toml`.",
-      "No branching strategy is set yet: bro applies the preset it recommends at the first session and tells you which and why; to change it, ask bro or edit `.tmb/config.toml`. No task starts until it is set.",
     ]);
   });
 
   test("names no onboard command in its closing lines, whatever the program", async () => {
     await init({ program: { name: "tmb-dev", version: "1.0.0-dev.1" } });
     expect(output.slice(-2).join("\n")).not.toContain("onboard");
-    expect(output.at(-2)).toEndWith("To set them yourself, ask the planner, or edit `.tmb/config.toml`.");
+    expect(output.at(-1)).toEndWith("To set them yourself, ask the planner, or edit `.tmb/config.toml`.");
   });
 
   test("paints the commands to run when colour is on, and only then", async () => {
     await init({ colour: true });
-    const painted = output.slice(-5).join("\n");
+    const painted = output.slice(-4).join("\n");
     expect(painted).toContain("`\u001b[1m\u001b[36mhost-a\u001b[39m\u001b[22m`");
     expect(painted).toContain("`\u001b[1m\u001b[36m@bro\u001b[39m\u001b[22m`");
     expect(painted).toContain("`\u001b[1m\u001b[36m.tmb/config.toml\u001b[39m\u001b[22m`");
@@ -233,11 +232,11 @@ describe("tmb init", () => {
 
   test("keeps the settings in .tmb/config.toml, and a re-run changes nothing", async () => {
     await init();
-    writeSettings(project, { host_roles: { a: "reviewer" }, base_branch: "trunk", branching_strategy: "github-flow", checks: ["make check"] });
+    writeSettings(project, { host_roles: { a: "reviewer" }, base_branch: "trunk", checks: ["make check"] });
     const recorded = auditCount();
     output.length = 0;
     await init();
-    expect(settings()).toEqual({ account: null, pr_merger: null, pr_tests: null, dashboard: null, tmb_files: null, issue_remote: null, host_roles: { a: "reviewer" }, base_branch: "trunk", branching_strategy: "github-flow", checks: ["make check"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null, types: null, fields: null, required: null });
+    expect(settings()).toEqual({ account: null, pr_merger: null, pr_tests: null, dashboard: null, tmb_files: null, issue_remote: null, host_roles: { a: "reviewer" }, base_branch: "trunk", checks: ["make check"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null, types: null, fields: null, required: null });
     expect(auditCount()).toBe(recorded);
     expect(output).toContain("No setting changed, so nothing was recorded.");
     expect(output).toContain("Host A is already set up here; nothing to add. Pass --host to set one up again.");
@@ -248,11 +247,8 @@ describe("tmb init", () => {
   test("sets the role --role names, and a reviewer host leaves the settings to the planner's", async () => {
     await init({ flags: { role: "reviewer" } });
     expect(settings().host_roles).toEqual({ a: "reviewer" });
-    expect(output.at(-2)).toBe(
-      "The settings are still empty: base branch and checks; the planner's host applies the ones it recommends at its first session. To set them yourself, ask the planner, or edit `.tmb/config.toml`.",
-    );
     expect(output.at(-1)).toBe(
-      "No branching strategy is set yet: the planner applies the preset it recommends at the first session and tells you which and why; to change it, ask the planner or edit `.tmb/config.toml`. No task starts until it is set.",
+      "The settings are still empty: base branch and checks; the planner's host applies the ones it recommends at its first session. To set them yourself, ask the planner, or edit `.tmb/config.toml`.",
     );
   });
 
@@ -356,7 +352,7 @@ describe("a repo with no commit (trustmybot/tmb#464)", () => {
     expect(failed).toContain("user.email");
     expect(failed).toEndWith("so the Human makes the first commit.");
     expect(output).toContain(noCommitLine("This project's repo"));
-    expect(output.at(-1)).toContain("No task starts until it is set.");
+    expect(output.at(-1)).toContain("The settings are still empty:");
   });
 });
 

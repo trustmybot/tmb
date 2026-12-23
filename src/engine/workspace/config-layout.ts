@@ -3,7 +3,8 @@
 // above it (CONFIG.md, "The file's layout").
 import { RESOLUTION_STRATEGIES } from "../graph/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
-import { BRANCHING_STRATEGIES, HOST_ROLES, ISSUE_SYNC_MODES, PR_MERGERS, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type SettingName, type Settings, TMB_FILES_VALUES } from "./setting-types.ts";
+import type { IgnoredLines } from "./retired-keys.ts";
+import { HOST_ROLES, ISSUE_SYNC_MODES, PR_MERGERS, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type SettingName, type Settings, TMB_FILES_VALUES } from "./setting-types.ts";
 import { type TomlTable, type TomlValue, tomlInlineTableBlock, tomlLines, tomlTableBlock } from "./toml.ts";
 
 /** The file's first line: the only fence around it (CONFIG.md, Example 6). */
@@ -20,7 +21,6 @@ const OPTIONS: Partial<Record<SettingName, readonly string[]>> = {
   pr_merger: PR_MERGERS,
   tmb_files: TMB_FILES_VALUES,
   issue_sync: ISSUE_SYNC_MODES,
-  branching_strategy: BRANCHING_STRATEGIES,
   graph_resolution: RESOLUTION_STRATEGIES,
 };
 
@@ -59,10 +59,10 @@ function roleModelBlocks(settings: Partial<Settings>): string[][] {
 }
 
 /** One repo's policy as a table: its fields in a fixed order. */
-function repoBlock(name: string, policy: Record<string, unknown>): string[] {
+function repoBlock(name: string, policy: Record<string, unknown>, ignored: readonly string[] = []): string[] {
   const table: TomlTable = {};
   for (const field of REPO_POLICY_FIELDS) if (isSet(policy[field])) table[field] = asToml(policy[field]);
-  return tomlTableBlock(["repos", name], table);
+  return [...tomlTableBlock(["repos", name], table), ...ignored];
 }
 
 /** The `[dashboard]` table: each Theme setting the project sets, under its options comment. */
@@ -74,10 +74,12 @@ function dashboardBlock(dashboard: NonNullable<Settings["dashboard"]>): string[]
 /**
  * The config file's text for `settings`: the header, then each set key in its group, scalar keys
  * first, a group's tables (one `[role_models.<host>]` per host) after its keys, then the `[dashboard]` table, the `[repo_defaults]` table and one `[repos.<name>]` table per repo in name order.
- * Unset keys are left out.
+ * Unset keys are left out. `ignored` is the old file's ignored keys, each written back in its table.
  */
-export function configFileContents(settings: Partial<Settings>): string {
+export function configFileContents(settings: Partial<Settings>, ignored: IgnoredLines = { top: [], defaults: [], repos: {} }): string {
   const sections: string[][] = [[CONFIG_FILE_HEADER, ...CONFIG_FILE_POINTERS]];
+  // Before any table header, so they stay top-level keys.
+  if (ignored.top.length > 0) sections.push(ignored.top);
   for (const group of GROUPS) {
     const block = settingBlock(settings, group.names);
     const tables = group.names.includes("role_models") ? roleModelBlocks(settings) : [];
@@ -87,12 +89,12 @@ export function configFileContents(settings: Partial<Settings>): string {
     if (lines.length > 0) sections.push([`# ${group.heading}`, ...lines]);
   }
   if (isSet(settings.dashboard)) sections.push(["# Dashboard: its Theme settings", ...dashboardBlock(settings.dashboard!)]);
-  const defaults = settingBlock(settings, REPO_DEFAULT_NAMES);
+  const defaults = [...settingBlock(settings, REPO_DEFAULT_NAMES), ...ignored.defaults];
   if (defaults.length > 0) sections.push(["# Repo defaults: what a repo follows when it sets none", `[${REPO_DEFAULTS_KEY}]`, ...defaults]);
   if (isSet(settings.repos)) {
     const repos = settings.repos as Record<string, Record<string, unknown>>;
     const names = Object.keys(repos).sort();
-    sections.push(["# Repos", ...(names.length === 0 ? ["[repos]"] : names.flatMap((name, at) => [...(at === 0 ? [] : [""]), ...repoBlock(name, repos[name]!)]))]);
+    sections.push(["# Repos", ...(names.length === 0 ? ["[repos]"] : names.flatMap((name, at) => [...(at === 0 ? [] : [""]), ...repoBlock(name, repos[name]!, ignored.repos[name])]))]);
   }
   return `${sections.map((section) => section.join("\n")).join("\n\n")}\n`;
 }

@@ -37,7 +37,6 @@ beforeEach(() => {
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
   writeSetting(store, HUMAN, "checks", ["echo project check"]);
-  writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
   featureStart(store, HUMAN, { name: FEATURE }, context());
   issueId = issueCreate(store, HUMAN, { title: "The goal" }).id;
 });
@@ -220,7 +219,7 @@ describe("task_history", () => {
     const started = taskStart(store, PLANNER, spec(), context());
     const history = taskHistory(store, PLANNER, { id: started.id });
     expect(history).toMatchObject({ id: started.id, state: "in_progress" });
-    expect(history.trail.map((entry) => entry.what)).toEqual(["start", "change"]);
+    expect(history.trail.map((entry) => entry.what)).toEqual(["start"]);
     expect((history.trail[0] as { detail: Record<string, unknown> }).detail.spec).toBeUndefined();
   });
 

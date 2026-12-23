@@ -9,6 +9,7 @@ import { baseCommit, HandlerError, resolveCommit, runningName } from "../platfor
 import { inGitWorkTree, type Repo, repoOfRow, resolveRepo, scanRepos } from "./repos.ts";
 import { readSettings, resolutionStrategyOf } from "./settings.ts";
 import { graphUnusable, type GraphUnusable, openUsableGraph, readFault } from "./graph-unusable.ts";
+import { copyOldGraph } from "./old-graph.ts";
 import { gapWarning, noteOfCounted } from "./tool-gaps.ts";
 import { CLOSED, type Feature, MERGED, OPEN, type Store } from "../record/index.ts";
 import { BASE_LAYER, buildLayer, type BuildStats, type CopyPlaces, dropLayer, EXTRACTOR_VERSION, featureLayer, graphDbPath, layerNotRead, type LayerRow, layerRow, openGraphDbReadOnly, type ResolutionStrategy, stillBuiltWith, taskLayer, TYPE_BASED } from "../graph/index.ts";
@@ -17,7 +18,8 @@ import { BASE_LAYER, buildLayer, type BuildStats, type CopyPlaces, dropLayer, EX
 export type Freshness = {
   /**
    * Says where the repo's graph is incomplete because a language's tool is missing or could not run,
-   * naming the repo, language, file count and fix; null when it is not. First, so it is met first.
+   * naming the repo, language, file count and fix, or what of an earlier tmb's graph is not copied yet;
+   * null when neither is so. First, so it is met first.
    */
   warning: string | null;
   baseBranch: string;
@@ -159,7 +161,7 @@ async function bringForward(
   return { from: held?.commit_sha ?? "none", readerChanged: held !== null && held.extractor !== EXTRACTOR_VERSION, toolChanged, stats, newer: null };
 }
 
-/** A task's work is laid on the graph while it is in progress, or in review in truest mode, where the reviewer reads it. */
+/** A task's work is laid on the graph while it is unfinished: in progress, or an old task in review. */
 const LAYERED_STATES = new Set(["in_progress", "in_review"]);
 
 /** A feature branch keeps its layer until it is merged or closed. */
@@ -171,14 +173,20 @@ function featureIsLive(feature: Feature | null): boolean {
 
 /**
  * Drops the layers of tasks that are no longer open or in review (their work is on a feature
- * branch, in a pull request, or gone) and of feature branches that are merged or closed.
+ * branch, in a pull request, or gone) and of feature branches that are merged or closed. A layer of
+ * an id the record does not hold stays: in the shared file it may be another project's.
  */
 function dropEndedLayers(db: Database, store: Store): void {
   const layers = db.query("SELECT layer FROM layers WHERE layer LIKE 'task:%' OR layer LIKE 'feature:%'").all() as { layer: string }[];
   for (const { layer } of layers) {
-    const ended = layer.startsWith("task:")
-      ? !LAYERED_STATES.has(store.getTask(layer.slice("task:".length))?.state ?? "")
-      : !featureIsLive(store.getFeature(layer.slice("feature:".length)));
+    let ended: boolean;
+    if (layer.startsWith("task:")) {
+      const task = store.getTask(layer.slice("task:".length));
+      ended = task !== null && !LAYERED_STATES.has(task.state);
+    } else {
+      const feature = store.getFeature(layer.slice("feature:".length));
+      ended = feature !== null && !featureIsLive(feature);
+    }
     if (ended) db.transaction(() => dropLayer(db, layer))();
   }
 }
@@ -244,9 +252,10 @@ export async function openView(projectDir: string, store: Store, options: ViewTa
   const db = openUsableGraph(projectDir, repo.name);
   try {
     const { from, readerChanged, toolChanged, newer } = await bringForward(db, repo.dir, BASE_LAYER, commit, strategy);
+    const notCopied = copyOldGraph(projectDir, repo, db);
     dropEndedLayers(db, store);
     const freshness: Freshness = {
-      warning: gapWarning(projectDir, repo.name, db),
+      warning: [gapWarning(projectDir, repo.name, db), notCopied].filter((warning) => warning !== null).join(" ") || null,
       baseBranch,
       commit: newer?.commit_sha ?? commit,
       broughtForwardFrom: from,
@@ -322,6 +331,7 @@ export async function graphFault(projectDir: string, store: Store, repo: Repo): 
   try {
     db = openUsableGraph(projectDir, repo.name);
     await bringForward(db, repo.dir, BASE_LAYER, commit, strategy);
+    copyOldGraph(projectDir, repo, db);
     return null;
   } catch (error) {
     return graphUnusable(projectDir, repo.name, error);
@@ -387,6 +397,8 @@ export async function indexProject(
       ...(options.installTools === true ? { installTools: true } : {}),
       ...(options.places === undefined ? {} : { places: options.places }),
     });
+    // What is not copied is said by the next lookup and by doctor.
+    copyOldGraph(projectDir, repo, db);
     dropEndedLayers(db, store);
     return { ...stats, baseBranch, repo: repo.name };
   } catch (error) {

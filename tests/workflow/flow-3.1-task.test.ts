@@ -56,7 +56,7 @@ describe("a simple task: recorded, worked, closed and folded into its feature br
       expect(git(project, "rev-parse", "main")).toBe(base);
       expect(existsSync(started.worktree)).toBe(false);
       expect(git(project, "branch", "--list", started.branch)).toBe("");
-      expect(await callJson(client, "task_brief", worker)).toMatchObject({ state: "done", commitSha: commit, reviewMode: "agile" });
+      expect(await callJson(client, "task_brief", worker)).toMatchObject({ state: "done", commitSha: commit });
       expect(await callJson(client, "feature_list", {})).toEqual([{ ...feature, tasks: [started.id] }]);
       expect((await callJson(client, "issue_get", { id: issue.id })).issue.state).toBe("open");
     } finally {

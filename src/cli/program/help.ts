@@ -156,7 +156,7 @@ function headsGroup(line: string): boolean {
 }
 
 /**
- * The lines of `usage` for one action, such as `tmb task waive`: that action's entries and the
+ * The lines of `usage` for one action, such as `tmb feature waive`: that action's entries and the
  * notes that hold for every action, without the group headings. All of `usage` when no action is
  * named.
  */

@@ -36,12 +36,12 @@ tmb has no slash commands: each action is a terminal command or a tool the plann
 
 **Every way in asks one permission check, and the command line checks for a terminal on the Human's rows.** A tool call and a command-line command name the permission they need, and the [permission table](PERMISSIONS.md) says which roles hold it. The command line records every caller as the Human, so it runs a step of the Human's own rows only on a terminal, after the Human types yes.
 
-The reference lists those steps in one place: [Steps only you may take](../reference/README.md#steps-only-you-may-take). An update is not one. Changing the branching strategy is also the Human's, but no command sets it: the Human asks the planner, or edits the config file ([CONFIG.md](CONFIG.md)). Where none is set, the planner applies the preset it recommends.
+The reference lists those steps in one place: [Steps only you may take](../reference/README.md#steps-only-you-may-take). An update is not one.
 
 - **Example 1.** The Human waives a review on a terminal and types yes. The command line runs the step.
 - **Example 2.** An agent runs the same command in its shell, which has no terminal. The command line refuses and changes nothing.
 - **Example 3.** The planner calls tmb's waive tool for the same review, even with the Human's ask. No agent role holds that action, so the tool refuses and names the command the Human runs on a terminal.
-- **Edge case: a run with no one to ask.** In unattended mode, such as CI, nothing of the Human's passes. A run with no branching strategy set gets the planner's recommended one; a set one is not changed.
+- **Edge case: a run with no one to ask.** In unattended mode, such as CI, nothing of the Human's passes.
 - **Edge case: the terminal check is not proof.** An agent that writes a script which opens its own terminal can pass it. tmb reads no shell command and builds no stronger check; the host's own permission prompt shows the Human a command before an agent runs it.
 
 ## Unattended mode
@@ -122,6 +122,16 @@ Planned:
 - **Example 2.** The Human adds a decision while no session is open. The next session start lists it, last in the state's text, and the next turn says nothing more.
 - **Example 3.** The syncer brings in a remote comment. It joins the same list, named as the remote's.
 - **Edge case 3.** The planner's first turn in a project lists nothing: it starts from the record as it is, and is told of each change from then on.
+
+### Where a repo's code graph lives
+
+**tmb and the `code-graph` command share one graph file per repo: the repo's own `.code-graph/graph.db`.** A linked worktree reads its main checkout's file, and in a workspace each repo has its own; they are never merged. The folder ignores itself in git, so no tracked file changes. tmb and the command each write their own layers ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#what-the-file-holds)); the areas, concepts, named databases and misses are one set per file.
+
+- **What an earlier tmb's graph declares is copied.** It was `.tmb/graph.db`, or `.tmb/graphs/<repo>.db`. After the repo's base layer is built in the shared file, tmb copies what the old one declares and reads it back. `<old file>.copied.json` keeps what each declaration said when it was copied or settled, so one you remove later does not come back. The mark holds for that shared file only: after it is deleted and built again, everything is copied again, what you had removed included. Where both hold a name, the shared file's stays, except the built-in `tests` area while nobody has written it there.
+- **The old file is compared again when it or the base moves.** A declaration new in it, which a session on an older build wrote, is copied. One changed there after its copy is not written over the shared file's: the lookups' warning and `tmb doctor` name it, with what the old file says, until the shared file says the same or you delete the old file by hand.
+- **A declaration code-graph refuses**, such as a concept anchored to code that is gone, is named with its reason in the same two places. The rest are copied. Write it again under the same name, which then stands.
+- **tmb never deletes an old graph:** a session on an older build may still read it. [`tmb doctor`](../reference/README.md#check-this-machine-and-project) compares the two files as they are now, not by the mark. When the shared file holds every declaration of the old one with the same text, it gives the command that deletes the old one with its `-wal` and `-shm` files, to run once no session on an older tmb is open; otherwise it names what is missing or different and gives no command. An old graph of no repo of the project, or of an exempt repo, is copied by no lookup and gets no command.
+- **A layer tmb drops is one its record holds as ended.** A `task:` or `feature:` layer of an id the record does not know may be another project's, and stays.
 
 ### A code graph that cannot be built
 
@@ -225,7 +235,7 @@ While this runs, a warning about such a gap says so in place of a command. After
 
 | Rule | What it means |
 |---|---|
-| **A project's data stays in the project** | The record, one code graph per repo, the task worktrees and small notes on which host files init created sit in tmb's own folder there. Elsewhere on the machine is only what a host's own files need to find tmb: the entry in the user's files, and for Codex the paths of the projects that share it ([ADAPTERS.md](ADAPTERS.md#where-codex-finds-the-tool-server-and-the-hooks)). |
+| **A project's data stays in the project** | The record, the task worktrees and small notes on which host files init created sit in tmb's own folder there, and each repo's code graph in that repo's `.code-graph/` ([above](#where-a-repos-code-graph-lives)). Elsewhere on the machine is only what a host's own files need to find tmb: the entry in the user's files, and for Codex the paths of the projects that share it ([ADAPTERS.md](ADAPTERS.md#where-codex-finds-the-tool-server-and-the-hooks)). |
 | **tmb writes only where the Human ran it** | A project gets tmb's files when the Human runs init in it, never because a session opened there. |
 | **tmb changes only what it wrote** | In a host file or a hook it shares with the Human or another tool, tmb adds its own marked entries and leaves the rest. Remove takes out exactly those ([1_INSTALL.md](../flows/1_INSTALL.md#upgrade)). |
 | **Reads outside the project are read-only and named** | tmb looks for the host's program on the machine and reads GitHub through the Human's own command line. |

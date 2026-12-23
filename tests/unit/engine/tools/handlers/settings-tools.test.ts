@@ -46,9 +46,8 @@ function refusal(run: () => unknown): HandlerError {
 describe("settings_get", () => {
   test("names the empty settings and what tmb detects in the project", () => {
     const view = settingsGet(store, PLANNER, {}, context());
-    expect(view.empty).toEqual(["base_branch", "branching_strategy", "checks"]);
+    expect(view.empty).toEqual(["base_branch", "checks"]);
     expect(view.detected.checks).toEqual(["cargo test"]);
-    expect(view.detected.branching_strategies).toEqual(["feature-branch", "github-flow", "trunk-based"]);
   });
 
   test("shows the label list in force: tmb's default while unset, the project's once set", () => {
@@ -73,22 +72,22 @@ describe("settings_get", () => {
 
 describe("settings_set", () => {
   test("applies the planner's settings, records each change by the planner, and records nothing for a value unchanged", () => {
-    const set = settingsSet(store, PLANNER, { base_branch: "main", branching_strategy: "feature-branch", checks: ["cargo test"] }, context());
-    expect(set.changed).toEqual(["base_branch", "branching_strategy", "checks"]);
+    const set = settingsSet(store, PLANNER, { base_branch: "main", checks: ["cargo test"] }, context());
+    expect(set.changed).toEqual(["base_branch", "checks"]);
     expect(set.empty).toEqual([]);
-    expect(readSettings(store)).toMatchObject({ base_branch: "main", branching_strategy: "feature-branch", checks: ["cargo test"] });
+    expect(readSettings(store)).toMatchObject({ base_branch: "main", checks: ["cargo test"] });
     const audit = store.listSettingChanges();
-    expect(audit.map((entry) => entry.createdBy)).toEqual(Array(3).fill(PLANNER));
+    expect(audit.map((entry) => entry.createdBy)).toEqual(Array(2).fill(PLANNER));
 
-    const again = settingsSet(store, PLANNER, { branching_strategy: "github-flow", base_branch: "main" }, context());
-    expect(again.changed).toEqual(["branching_strategy"]);
+    const again = settingsSet(store, PLANNER, { pr_merger: "planner", base_branch: "main" }, context());
+    expect(again.changed).toEqual(["pr_merger"]);
     expect(settingsSet(store, PLANNER, { checks: [] }, context()).settings.checks).toEqual([]);
   });
 
   test("refuses another role, an empty request and a value tmb does not know, writing nothing", () => {
-    expect(refusal(() => OPERATIONS.settings_set.run(store, WORKER, { base_branch: "main" }, context())).message).toBe("the worker may not set the project's other settings (settings.set)");
-    expect(refusal(() => settingsSet(store, PLANNER, {}, context())).message).toContain("needs at least one of base_branch, branching_strategy, checks");
-    expect(refusal(() => settingsSet(store, PLANNER, { base_branch: "main", branching_strategy: "strict" }, context())).code).toBe("invalid_input");
+    expect(refusal(() => OPERATIONS.settings_set.run(store, WORKER, { base_branch: "main" }, context())).message).toBe("the worker may not set the project's settings (settings.set)");
+    expect(refusal(() => settingsSet(store, PLANNER, {}, context())).message).toContain("needs at least one of base_branch, checks");
+    expect(refusal(() => settingsSet(store, PLANNER, { base_branch: "main", branching_strategy: "github-flow" }, context())).code).toBe("invalid_input");
     expect(refusal(() => settingsSet(store, PLANNER, { checks: ["bun test", " "] }, context())).code).toBe("invalid_input");
     expect(readSettings(store).base_branch).toBeNull();
   });

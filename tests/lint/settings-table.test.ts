@@ -2,7 +2,7 @@
 // checked against the code, in both directions, so neither can drift unseen. It checks that each
 // name in SETTING_NAMES has exactly one `### `name`` heading, in the order the config file writes the
 // keys, the repos policy table's fields against REPO_POLICY_FIELDS, the choices each key's Type
-// bullet lists for branching_strategy, graph_resolution, issue_sync, pr_merger, host_roles and dashboard against
+// bullet lists for graph_resolution, issue_sync, pr_merger, host_roles and dashboard against
 // their constants, and the defaults of graph_resolution, issue_sync and pr_merger. It reads only a
 // key's own section, so prose elsewhere in the file cannot match. A check, not a generator: the Set by
 // and Effect bullets are prose, and only the values named here are compared.
@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { DEFAULT_RESOLUTION_STRATEGY, RESOLUTION_STRATEGIES } from "../../src/engine/graph/index.ts";
 import { CONFIG_FILE_SETTING_ORDER } from "../../src/engine/workspace/config-layout.ts";
-import { BRANCHING_STRATEGIES, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, HOST_ROLES, ISSUE_SYNC_MODES, PR_MERGERS, REPO_POLICY_FIELDS, SETTING_NAMES } from "../../src/engine/workspace/setting-types.ts";
+import { DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, HOST_ROLES, ISSUE_SYNC_MODES, PR_MERGERS, REPO_POLICY_FIELDS, SETTING_NAMES } from "../../src/engine/workspace/setting-types.ts";
 import { THEME_SETTINGS } from "../../src/theme-settings.ts";
 import { backticked, section, tablesIn } from "./schema-doc.ts";
 
@@ -90,7 +90,6 @@ function settingsDrifts(markdown: string) {
     order: found.join() === CONFIG_FILE_SETTING_ORDER.join() ? [] : [`key heading order: ${DOC} lists ${found.join(", ")}; the config file writes ${CONFIG_FILE_SETTING_ORDER.join(", ")}`],
     repoFields: drifts("repos policy field", [...repos.keys()], REPO_POLICY_FIELDS, "REPO_POLICY_FIELDS"),
     choices: [
-      ...drifts("branching_strategy choice", backticked(type("branching_strategy")), BRANCHING_STRATEGIES, "BRANCHING_STRATEGIES"),
       ...drifts("graph_resolution choice", backticked(type("graph_resolution")), RESOLUTION_STRATEGIES, "RESOLUTION_STRATEGIES"),
       ...drifts("issue_sync choice", backticked(type("issue_sync")), ISSUE_SYNC_MODES, "ISSUE_SYNC_MODES"),
       ...drifts("pr_merger choice", backticked(type("pr_merger")), PR_MERGERS, "PR_MERGERS"),

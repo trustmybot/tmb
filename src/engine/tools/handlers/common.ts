@@ -48,7 +48,7 @@ export type OperationContext = {
 };
 
 /** What a host that names a subagent's start by a plain `task_name` starts: a worker on a task, a reviewer on a task or on a feature branch. */
-export type SpawnNameKind = "task" | "review_task" | "feature";
+export type SpawnNameKind = "task" | "feature";
 
 /** The host's `task_name` for a start of `kind` on the record `id`. */
 export type SpawnNamer = (kind: SpawnNameKind, id: string) => string;
@@ -149,7 +149,7 @@ export { DONE };
 export const FEATURE_OPEN = OPEN;
 /** A feature branch whose pull request merged: final (trustmybot/tmb#131). */
 export { MERGED };
-/** A truest task whose checks passed at its commit and that waits for the reviewer, or for its pull request once passed. */
+/** An old per-task task whose checks passed at its commit and that waited for its review or its pull request. */
 export const IN_REVIEW = "in_review";
 /** A task or a feature branch the planner or the Human ended without its work, with the reason (trustmybot/tmb#170). */
 export { ABANDONED };
@@ -166,7 +166,7 @@ export const PR_OPEN = "pr_open";
 /** A feature branch whose pull request closed without a merge; a task or a new pull request reopens it (trustmybot/tmb#152). */
 export const CLOSED_UNMERGED = CLOSED;
 /**
- * A feature branch, or a truest task, in a repo with no remote whose review passed or was waived:
+ * A feature branch, or an old per-task task, in a repo with no remote whose review passed or was waived:
  * nothing was pushed and no pull request opened; the Human merges it locally (trustmybot/tmb#183).
  * It moves on once the local base branch holds its tip: a feature to merged, a task to done.
  */

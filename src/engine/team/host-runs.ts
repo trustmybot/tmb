@@ -72,27 +72,17 @@ export function startRunAfter(store: Store, actor: Actor, run: NewRun, earlier: 
   });
 }
 
-/** What a verdict judges: a feature branch, or a task in truest mode. */
-export type VerdictTarget = { featureId: string } | { taskId: string };
+/** What a verdict judges: a feature branch. */
+export type VerdictTarget = { featureId: string };
 
 /**
  * The open reviewer run a verdict on `target` is written by (trustmybot/tmb#459): among the open
- * reviewer runs of `host`, the oldest that names the target,
- * then the newest assigned to the task through a group, then the oldest that names nothing.
+ * reviewer runs of `host`, the oldest that names the target, then the oldest that names nothing.
  * Undefined when no run fits.
  */
 export function verdictRunOf(store: Store, host: string, target: VerdictTarget): Run | undefined {
   const open = openRunsOf(store, host);
-  const named = "featureId" in target ? open.find((run) => run.featureId === target.featureId) : assignedTaskRun(store, open, target.taskId);
-  return named ?? open.find((run) => run.featureId === null && run.taskId === null);
-}
-
-function assignedTaskRun(store: Store, runs: readonly Run[], taskId: string): Run | undefined {
-  const taskRuns = runs.filter((run) => run.featureId === null && run.taskId !== null);
-  return taskRuns.find((run) => run.taskId === taskId) ?? taskRuns.findLast((run) => {
-    const assignment = store.history(run.id).find((event) => event.type === "created")?.data.review_task_ids;
-    return Array.isArray(assignment) && assignment.includes(taskId);
-  });
+  return open.find((run) => run.featureId === target.featureId) ?? open.find((run) => run.featureId === null && run.taskId === null);
 }
 
 /** Why runs a task's end stopped, and in what words: a drop kills them, with the drop's reason (trustmybot/tmb#256). */

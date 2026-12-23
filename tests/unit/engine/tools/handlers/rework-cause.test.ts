@@ -78,15 +78,6 @@ describe("a new task", () => {
     expect(store.listTasks()).toEqual([]);
     expect(branches()).toEqual([FEATURE, "feat/other", "main"]);
   });
-
-  test("on its own branch takes the evidence of a task on the same issue, and of no other", () => {
-    const first = start();
-    const check = failedCheck(taskPullRequest(first.id, 34));
-    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
-    expect(store.history(start({ cause: "failed_check", cause_ref: check }).id)[0]!.data).toMatchObject({ cause: "failed_check", cause_ref: check });
-    const issue_id = issueCreate(store, HUMAN, { title: "Another" }).id;
-    expect(refusal(() => start({ issue_id, cause: "failed_check", cause_ref: check })).code).toBe("refused");
-  });
 });
 
 describe("a reopen", () => {

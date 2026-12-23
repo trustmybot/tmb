@@ -5,7 +5,7 @@ tmb's settings: where each one lives, who may set it and what it does. The user'
 ```mermaid
 flowchart LR
     subgraph P["Per project, in the workspace"]
-        S["The nineteen keys"]
+        S["The eighteen keys"]
     end
     subgraph M["Per machine, in the home folder"]
         F["The feedback program"]
@@ -20,14 +20,14 @@ flowchart LR
 
 **A setting lives where its owner is: the project, the person's machine, or one run.**
 
-- **Project settings** are the nineteen [keys](#keys). They belong to the workspace and are the same for every session in it.
+- **Project settings** are the eighteen [keys](#keys). They belong to the workspace and are the same for every session in it.
 - **Machine settings** belong to the person, not the project ([Kept per machine](#kept-per-machine-not-in-the-record)).
 - **Environment variables** hold for one run ([Environment variables](#environment-variables)).
 - **A session's areas** are no key of the file: they live in the record, on the session's row ([`sessions`](TRAJECTORY.md#sessions)), though `settings_set` takes them as `session_areas`.
 
 ## Project settings live in a config file
 
-**The nineteen project keys live in one TOML file, `.tmb/config.toml`, in the workspace, beside the record. tmb reads a setting from that file and never from the record. The record holds only the history of the work.**
+**The eighteen project keys live in one TOML file, `.tmb/config.toml`, in the workspace, beside the record. tmb reads a setting from that file and never from the record. The record holds only the history of the work.**
 
 ```mermaid
 flowchart LR
@@ -50,11 +50,11 @@ The planner reads them with `settings_get`. Hooks only read them. Every key is s
 - **Example 6.** The file's first line is a comment that says who may edit it: the Human, or an agent with the Human's approval. That line is the whole fence. No guard watches the file.
 - **Example 7.** A project made before the file holds its settings in the record. The first read writes the file once from the newest setting changes, and records nothing, since no value changes. After that no read takes a value from the record.
 - **Example 8.** The file does not parse. tmb refuses to read it, naming the file and the line. It does not fall back to the record.
-- **Example 9.** Every read checks each key by the rules a write is checked by: a known key, the right shape, no blank text, an allowed value. A key that breaks one is refused with the file's full path, the key's line and the rule, in the words a write's refusal uses, such as `/home/ana/shop/.tmb/config.toml:4: branching strategy must be feature-branch, github-flow, trunk-based, got "feature"`. A key with no line of its own, inside an inline table, is named by its dotted key instead. Nothing reads past it, and nothing falls back to the record.
+- **Example 9.** Every read checks each key by the rules a write is checked by: a known key, the right shape, no blank text, an allowed value. A key that breaks one is refused with the file's full path, the key's line and the rule, in the words a write's refusal uses, such as `/home/ana/shop/.tmb/config.toml:4: checks must be a list of commands, got "bun test"`. A key with no line of its own, inside an inline table, is named by its dotted key instead. Nothing reads past it, and nothing falls back to the record.
 - **Edge case 1.** The Human edits the file by hand. tmb reads the new value. That edit has no history, and no check compares the file with the record.
 - **Edge case 2.** `labels` keeps its own rule: a hand-edited list that breaks the list's rules reads as the default list, and `tmb doctor` names it ([The labels list](#the-labels-list)).
 
-tmb writes the file whole, through a temp file it renames over the old one, for a person to read and search. The first line says who may edit it, two comment lines say where to ask for help and which page explains every key (a page name, not a path: [the docs never ship](../README.md)), then each set key stands under a comment heading for its group, in this order: Workflow, Issues, Hosts, Dashboard, Repo defaults, Repos. An unset key is left out, and so is a group with no key set. Scalar keys come first, a nested value as dotted keys, one line each, such as `labels.groups.area.labels = {}`. The Hosts group ends with one `[role_models.<host>]` table per host, in host id order, each role one inline table, so no key that follows lands inside a table. Then the `[dashboard]` table, then the `[repo_defaults]` table, then one `[repos.<name>]` table per repo, in name order. Above each key that takes one of a fixed set, a comment line lists the options, such as `# feature-branch | github-flow | trunk-based`; the lists come from the code's own constants, so they cannot drift.
+tmb writes the file whole, through a temp file it renames over the old one, for a person to read and search. The first line says who may edit it, two comment lines say where to ask for help and which page explains every key (a page name, not a path: [the docs never ship](../README.md)), then each set key stands under a comment heading for its group, in this order: Workflow, Issues, Hosts, Dashboard, Repo defaults, Repos. An unset key is left out, and so is a group with no key set. Scalar keys come first, a nested value as dotted keys, one line each, such as `labels.groups.area.labels = {}`. The Hosts group ends with one `[role_models.<host>]` table per host, in host id order, each role one inline table, so no key that follows lands inside a table. Then the `[dashboard]` table, then the `[repo_defaults]` table, then one `[repos.<name>]` table per repo, in name order. Above each key that takes one of a fixed set, a comment line lists the options, such as `# human | planner`; the lists come from the code's own constants, so they cannot drift.
 
 ```toml
 # Only the Human edits this file, or an agent with the Human's approval.
@@ -89,8 +89,6 @@ color_mode = "dark"
 
 # Repo defaults: what a repo follows when it sets none
 [repo_defaults]
-# feature-branch | github-flow | trunk-based
-branching_strategy = "feature-branch"
 labels.groups.theme.labels."theme/regression" = "Something that worked before is broken."
 types.Bug = "Something is broken."
 fields.Priority = ["High", "Low"]
@@ -114,7 +112,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **Type:** string: `human` | `planner`
 - **Default:** unset, read as `human`
 - **Set by:** the planner via `settings_set` on the Human's word
-- **Effect:** Who merges a pull request, a feature branch's or a task's (trustmybot/tmb#570). `human`: the Human merges it on GitHub. `planner`: the planner merges it, once every check passed, at the commit a pass or a waiver covers. A rule in the planner's prompt; tmb runs no merge.
+- **Effect:** Who merges a pull request (trustmybot/tmb#570). `human`: the Human merges it on GitHub. `planner`: the planner merges it, once every check passed, at the commit a pass or a waiver covers. A rule in the planner's prompt; tmb runs no merge.
 
 ### `base_branch`
 
@@ -211,13 +209,6 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 
 **These eight keys are what a repo follows when it sets none of its own. `config.toml` holds them under a `[repo_defaults]` table; the Settings type and `settings_set` call them by their plain names.** A file from before these keys joined the table, such as one with `labels` at the top level, still reads as before, and the next write moves them under `[repo_defaults]`. A key under `[repo_defaults]` other than these eight is refused.
 
-### `branching_strategy`
-
-- **Type:** string: a built preset, `feature-branch` | `github-flow` | `trunk-based`
-- **Default:** unset, with no default
-- **Set by:** the planner, once, to the [preset it recommends](../flows/2_ONBOARD.md#the-planner-recommends-the-branching-strategy); after that the Human, or the planner on the Human's ask ([who may change it](PERMISSIONS.md))
-- **Effect:** The preset whose axes the engine follows ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#branching-strategies)). No task starts while it is unset. An older config file or record that names `review_mode` reads as the branching strategy: `agile` as `feature-branch`, `truest` as `github-flow`.
-
 ### `graph_resolution`
 
 - **Type:** string: `name-based` | `type-based`
@@ -310,7 +301,6 @@ A repo is named by its path inside the workspace, relative and with forward slas
 | `base_branch` | string | The branch the repo's pull requests merge into. Required unless the repo is exempt. |
 | `checks` | string[] | The checks the repo's tasks run. |
 | `shared_folders` | string[] | The folders the repo's task worktrees link from its main folder. |
-| `branching_strategy` | a built preset | The repo's own branching strategy. A repo that names none follows the workspace's `branching_strategy`. Set and changed as the workspace's is; an older `review_mode` reads as the workspace key does. |
 | `graph_resolution` | `name-based` \| `type-based` | The repo's own resolution for the code graph's edges. A repo that names none follows the workspace's. |
 | `issue_remote` | a git remote's name or an `owner/name` | Where the repo's own issues come from, as the workspace key `issue_remote`. A repo that names none follows the workspace's. |
 | `pr_tests` | `{"command": string, "report": string}` | The full test suite run for the repo's feature branches when a pass or a waiver is recorded, checked as the workspace key `pr_tests` is. It wins over the workspace's; a repo that names none follows the workspace's. Set only on the Human's word. |
@@ -325,24 +315,17 @@ A repo is named by its path inside the workspace, relative and with forward slas
 
 **A retired key is one tmb no longer writes. `RETIRED_KEYS`, in `src/engine/workspace/retired-keys.ts`, lists each with the key that replaced it and why it went.** The loader still reads a retired key, so an old file keeps working. `tmb doctor` warns once for each one in the file, naming its replacement. `tmb doctor --fix` removes a retired key with a replacement (such as `host`) without asking after folding its value into the replacement, keeping every other line and comment; a retired key with no replacement still asks for the Human's yes. A key tmb does not know at all is reported apart, as unknown, and is never removed: it may be a typo the Human wants to fix.
 
+An old `branching_strategy` line is ignored; a write keeps a string value. <!-- doc-review-ignore: retired_name -->
+
 | Key | Replaced by | Why |
 |---|---|---|
 | `host` | `host_roles` | `host_roles` names every host set up, where `host` named one. A file that still holds `host = "claude-code"` reads it as a set-up host in the `planner` role when `host_roles` lacks it. |
 
 ## Unset means not set
 
-**Every key is null until it is first set. A null key reads as its Default column says; a key with no default, `branching_strategy`, `base_branch` or `checks`, blocks the work that needs it, and tmb never picks a value for it.**
+**Every key is null until it is first set. A null key reads as its Default column says; a key with no default, `base_branch` or `checks`, blocks the work that needs it, and tmb never picks a value for it.**
 
-- **Example 1.** `branching_strategy` is null. No task starts, and tmb's engine does not fall back to a preset.
-- **Example 2.** A session starts as the planner and `base_branch`, `branching_strategy` or `checks` is empty. The session start says so, and the planner applies the base branch, the checks and the branching strategy it recommends ([`2_ONBOARD.md`](../flows/2_ONBOARD.md)).
-
-## The way a branching strategy was chosen is recorded
-
-**The setting change that sets a branching strategy also holds the way it was chosen.** This holds for the workspace's and for one repo's own.
-
-- **Example 1.** The planner applies the preset it recommends at the first session, or changes it on the Human's ask. The change says `planner`.
-- **Example 2.** The Human writes it in the config file by hand. No change is recorded, as for any hand edit.
-- **Edge case.** An old record holds `init` or `onboard`, from before onboarding was the planner's alone. It is kept as it is.
+- **Example.** A session starts as the planner and `base_branch` or `checks` is empty. The session start says so, and the planner applies the base branch and the checks ([`2_ONBOARD.md`](../flows/2_ONBOARD.md)).
 
 ## Branch policy is per repo in a multi-repo workspace
 

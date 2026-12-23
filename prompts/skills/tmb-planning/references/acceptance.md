@@ -3,7 +3,7 @@
 Read from the tmb-planning skill, Steps 1, 9 and 12.
 
 ## The product check
-Every delivery path runs it before the planner reports a goal met: this skill's Step 12, tmb-truest Step 5, and after a review the Human waived; a waiver covers the review, never an outcome.
+Every delivery path runs it before the planner reports a goal met: this skill's Step 12, and after a review the Human waived; a waiver covers the review, never an outcome.
 - **When.** Once at the first stable slice that shows an outcome, so a wrong assumption surfaces early, and again before reporting completion.
 - **What.** Each outcome the issue requires has current evidence that it is met, or the Human has removed it. Reuse the evidence workers and check runs recorded while it still applies to the commit; run only the product check it lacks, such as a representative run or a benchmark.
 - **An intermediate pull request** delivers a slice. Say which outcomes it leaves open: it claims no goal met, and open outcomes do not hold it back.

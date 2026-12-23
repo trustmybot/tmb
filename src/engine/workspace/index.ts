@@ -3,13 +3,13 @@ export { CONFIG_FILE_HEADER, configFileContents, configFilePath, configFileText,
 export { isKnownKey, removeRetiredKey, RETIRED_KEYS, type RetiredKey, retiredKey } from "./retired-keys.ts";
 export { detectBaseBranch, detectBaseBranchWithEvidence, FALLBACK_BASE_BRANCH } from "./base-branch.ts";
 export { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile } from "./docs-files.ts";
+export { type OldGraph, oldGraphs } from "./old-graph.ts";
 export { baseBranchOf, baseLayerState, type Freshness, graphFault, type GraphView, indexProject, LeftToNewerReader, openView, type ViewTarget } from "./fresh.ts";
 export { GraphUnusable, graphProblem, graphUnusable, openUsableGraph, readFault } from "./graph-unusable.ts";
 export { countedLanguages, gapFix, gapLine, gapState, gapText, installsTool, joinGaps, lackingRuntime, languageList, type LayerGaps, layerGaps, noteOfCounted, otherNote, projectGapLines, repoLabel, TOOL_WARNING_SHARE, type ToolGap } from "./tool-gaps.ts";
 export { bringGraphTools, type GraphToolsOptions } from "./graph-tools.ts";
 export { holdsProjectFiles, linkedWorktreeOf, openProjectStore, projectDbPath, projectHasOpenTask, projectRootOf, type WorktreeProject, worktreeProjectOf } from "./project.ts";
 export { inGitWorkTree, isManaged, type Repo, repoChecks, repoDirOf, repoOf, repoOfRow, resolveRepo, type Scan, scanRepos, scanWorkspace, unnamedRepos, unnamedReposFix, workingRepos, workspaceRepos } from "./repos.ts";
-export { BRANCHING_STRATEGY_COSTS, branchingStrategyChanges, branchingStrategyChosenVia, chooseBranchingStrategy, noBranchingStrategy, presetLabel, WORKSPACE_BRANCHING_STRATEGY, writeRepos } from "./branching-strategy-choice.ts";
 export { countedLabels, AREA_GROUP, checkIssueLabels, type IssueLabelFacts, type LabelCheck, TRIAGE_LABEL, triageMarks, withTriageMark } from "./label-check.ts";
 export { type AreaOfGraph, DEFAULT_LABEL_LIST, labelListInForce, type LabelListInForce, withGraphAreas } from "./label-list.ts";
 export { followsRemote, keepRemoteLists, type KeptLists, keptListsOf, keptRemoteLists, type ListName, listRepos, listsSource, LISTS_EVERY_MS, listsReadDue, listsReadFailed, markNamesTold, type NewNames, REMOTE_LISTS_ROW, reposWithNoLabels, untoldRemoteNames } from "./kept-lists.ts";
@@ -18,11 +18,9 @@ export { type RemoteLists, type RemoteListsReader, type RemoteSettings, type Rep
 export { labelListText, repoPolicyLine, roleModelText, settingLines } from "./setting-lines.ts";
 export { type HostModelRules, hostTakesEffort, registerHostModels } from "./host-models.ts";
 export { renamedHint } from "./setting-renames.ts";
-export { ACCOUNT_PATTERN, BRANCHING_STRATEGIES, type BranchingStrategy, type DashboardSettings, DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, type IssueSync, DEFAULT_PR_MERGER, DEFAULT_TMB_FILES, PR_MERGERS, TMB_FILES_VALUES, type TmbFiles, type PrMerger, type PrTests, type IssueFields, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, type RequiredKey, type RequiredMetadata, type LabelGroup, type LabelList, type RepoPolicies, type RepoPolicy, REVIEW_MODES, type ReviewMode, type BranchingStrategyChooser, type HostRoleModels, type RoleModel, type RoleModels, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./setting-types.ts";
+export { ACCOUNT_PATTERN, type DashboardSettings, DEFAULT_HOST_ROLE, DEFAULT_ISSUE_SYNC, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, type IssueSync, DEFAULT_PR_MERGER, DEFAULT_TMB_FILES, PR_MERGERS, TMB_FILES_VALUES, type TmbFiles, type PrMerger, type PrTests, type IssueFields, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, type RequiredKey, type RequiredMetadata, type LabelGroup, type LabelList, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./setting-types.ts";
 export { SettingError, validateHostRole, validateRepoName, validateSetting } from "./setting-validation.ts";
 export { appliedTmbFiles, configuredTmbFiles, markTmbFilesApplied, tmbFilesChanged, tmbFilesOf } from "./tmb-files.ts";
-export { hostRole, hostsSetUp, issueRemoteOf, issueSyncOf, issueSyncOn, presetOf, prMergerOf, prTestsOf, fieldsOf, requiredOf, typesOf, readSettings, reviewModeOf, sharedFoldersOf, themeOf, writeSetting } from "./settings.ts";
+export { hostRole, hostsSetUp, issueRemoteOf, issueSyncOf, issueSyncOn, prMergerOf, prTestsOf, fieldsOf, requiredOf, typesOf, readSettings, sharedFoldersOf, themeOf, writeSetting } from "./settings.ts";
 export { type LinkOutcome, SharedFolders, type StaleFolders, staleFoldersLine } from "./shared-folders.ts";
 export { giveTasksTheirRepos, PLUGIN_IMPORT, tasksWithNoRepo } from "./task-repos.ts";
-export { collectWorkflowEvidence, type GithubQuery, MERGED_PULL_REQUESTS_READ, scanWorkflow, TAGS_LISTED } from "./workflow-evidence.ts";
-export { AXIS_LABELS, AXIS_VALUES, branchNames, BUILT_PRESET_IDS, type BuiltPresetId, ENVIRONMENT_BRANCH_NAMES, isWorkflowPresetId, type MatchedRow, type MergedPullRequest, nearestBuiltPreset, type PresetAxes, type PresetAxis, recommendWorkflow, unbuiltAxes, type WorkflowEvidence, WORKFLOW_PRESETS, type WorkflowPreset, type WorkflowPresetId, type WorkflowRecommendation } from "./workflow-presets.ts";

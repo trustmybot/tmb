@@ -1,5 +1,6 @@
-// The entry point to the code graph: code-graph, the version tmb is built with, bound to tmb's data
-// folder (.tmb), the running program's name (tmb or tmb-dev) and tmb's machine places. Other engine
+// The entry point to the code graph: code-graph, the version tmb is built with, bound to the running
+// program's name (tmb or tmb-dev) and tmb's machine places. A repo's graph is the file the `code-graph`
+// command uses, the repo's own .code-graph/graph.db. Other engine
 // folders import the graph only through this file, code-graph's MCP layer included.
 //
 // code-graph loads its native addon when it is imported, and the import can fail (no addon for this
@@ -9,7 +10,8 @@
 //
 // Top-level await, not a lazy accessor: importers keep plain named imports, and nothing in tmb imports
 // this file with require() or in a cycle that a top-level await would stall.
-import type { Database } from "bun:sqlite";
+import { Database } from "bun:sqlite";
+import path from "node:path";
 import type * as CodeGraph from "@trustmybot/code-graph";
 import type * as CodeGraphMcp from "@trustmybot/code-graph/mcp";
 import { PROJECT_DIR_NAME, programStateDir, runningName } from "../platform/index.ts";
@@ -78,6 +80,7 @@ export const {
   layerRow,
   listAreas,
   listConcepts,
+  listDatabases,
   lookupSymbol,
   mainAreasOfPaths,
   missingTools,
@@ -104,8 +107,8 @@ export const {
 
 export const { GraphSession, TOOLS, TOOL_GROUP_KEY, TOOL_GROUPS } = mcp;
 
-/** What the package needs to speak as tmb: its data folder, and the running program's name for the commands its messages name. */
-const graphFiles = (): CodeGraph.GraphFiles => ({ dataDir: PROJECT_DIR_NAME, program: runningName() });
+/** What the package needs to speak as tmb: the running program's name, which also marks a graph file as a host's. */
+const graphFiles = (): CodeGraph.GraphFiles => ({ program: runningName() });
 
 /** tmb's places: the PATH, and the running program's state folder (TMB_STATE_DIR when set). */
 export function machinePlaces(env: NodeJS.ProcessEnv = process.env): CodeGraph.CopyPlaces {
@@ -113,9 +116,44 @@ export function machinePlaces(env: NodeJS.ProcessEnv = process.env): CodeGraph.C
   return { ...cg.machinePlaces(env, program), stateDir: programStateDir(program, env) };
 }
 
-export const graphDbPath = (projectDir: string, repo: string | null = null): string => cg.graphDbPath(projectDir, repo, PROJECT_DIR_NAME);
-export const openGraphDb = (projectDir: string, repo: string | null = null): Database => cg.openGraphDb(projectDir, repo, graphFiles());
-export const openGraphDbReadOnly = (projectDir: string, repo: string | null = null): Database => cg.openGraphDbReadOnly(projectDir, repo, graphFiles());
+// Each call gives code-graph the repo's own folder, with no repo name and no data folder: only that form
+// names <repo>/.code-graph/graph.db, and a linked worktree's main checkout's file.
+const folderOf = (projectDir: string, repo: string | null): string => (repo === null ? projectDir : path.join(projectDir, repo));
+export const graphDbPath = (projectDir: string, repo: string | null = null): string => cg.graphDbPath(folderOf(projectDir, repo));
+export const openGraphDb = (projectDir: string, repo: string | null = null): Database => cg.openGraphDb(folderOf(projectDir, repo), null, graphFiles());
+export const openGraphDbReadOnly = (projectDir: string, repo: string | null = null): Database => cg.openGraphDbReadOnly(folderOf(projectDir, repo), null, graphFiles());
+
+/** Where an earlier tmb kept a repo's graph: in the project's .tmb folder. */
+export const oldGraphDbPath = (projectDir: string, repo: string | null): string => cg.graphDbPath(projectDir, repo, PROJECT_DIR_NAME);
+const oldGraphFiles = (): CodeGraph.GraphFiles => ({ ...graphFiles(), dataDir: PROJECT_DIR_NAME });
+/** Opens an old graph to read it, never changing it; one of an older schema cannot be opened this way. */
+export const openOldGraphDbReadOnly = (projectDir: string, repo: string | null): Database => cg.openGraphDbReadOnly(projectDir, repo, oldGraphFiles());
+/**
+ * Whether `file` is a sound graph of an older schema than this build's, which an ordinary open upgrades.
+ * Reads only; throws what SQLite says of a file it cannot read or finds damaged. For a file code-graph's
+ * read-only open refused: that open makes the WAL side files, without which this one fails.
+ */
+export function isOlderGraph(file: string): boolean {
+  const db = new Database(file, { readonly: true });
+  try {
+    const { user_version: version } = db.query("PRAGMA user_version").get() as { user_version: number };
+    // Another program's database mostly has no version set.
+    if (version === 0 || version >= cg.GRAPH_SCHEMA_VERSION) return false;
+    const { quick_check: found } = db.query("PRAGMA quick_check(1)").get() as { quick_check: string };
+    if (found !== "ok") throw new Error(`it is damaged: ${found}`);
+    return true;
+  } finally {
+    db.close();
+  }
+}
+/** Opens an old graph that is there, to copy from it; one of an older schema is upgraded first. */
+export function openOldGraphDb(projectDir: string, repo: string | null): Database {
+  try {
+    return openOldGraphDbReadOnly(projectDir, repo);
+  } catch {
+    return cg.openGraphDb(projectDir, repo, oldGraphFiles());
+  }
+}
 export const newerGraphRefusal = (file: string, version: number): string => cg.newerGraphRefusal(file, version, runningName());
 export async function buildLayer(db: Database, repoDir: string, commit: string, layer: string, options: CodeGraph.BuildOptions = {}): Promise<CodeGraph.BuildStats> {
   // A compiled tmb has no platform package folder to find code-graph's TypeScript script in. Extracted

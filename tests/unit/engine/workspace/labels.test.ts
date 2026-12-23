@@ -131,7 +131,7 @@ describe("the labels setting", () => {
   });
 
   test("the command line shows a set list, and the default marked as such", () => {
-    const none: Settings = { account: null, pr_merger: null, pr_tests: null, dashboard: null, tmb_files: null, issue_remote: null, host_roles: null, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null, types: null, fields: null, required: null };
+    const none: Settings = { account: null, pr_merger: null, pr_tests: null, dashboard: null, tmb_files: null, issue_remote: null, host_roles: null, base_branch: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null, types: null, fields: null, required: null };
     expect(settingLines({ ...none, labels: OWN }).find((line) => line.startsWith("labels: "))).toBe("labels: area: area/billing, area/login; severity (at most 1): severity/minor, severity/major; mapping Billing Bug as area/billing");
     expect(settingLines(none).find((line) => line.startsWith("labels: "))).toEndWith("area: (none) (tmb's default, not set)");
   });

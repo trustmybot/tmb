@@ -37,12 +37,6 @@ describe("task_start and task_brief", () => {
 describe("withSpawnNames", () => {
   const brief = (fields: Partial<TaskBrief>) => ({ id: "01MAB0000000000000000000AB", state: "in_review", ...fields }) as TaskBrief;
 
-  test("a truest task's review line carries the reviewer's spawn name", () => {
-    const named = withSpawnNames(brief({ review: { reviewLine: "review_task=01MAB0000000000000000000AB" } as TaskBrief["review"] }), spawnName);
-    expect(named.review?.spawnName).toBe("review_task_01mab0000000000000000000ab");
-    expect("spawnName" in named).toBe(false);
-  });
-
   test("without a namer the brief is returned as it is", () => {
     const given = brief({});
     expect(withSpawnNames(given, undefined)).toBe(given);

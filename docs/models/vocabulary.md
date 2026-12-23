@@ -19,13 +19,11 @@ The docs task that renames a thing adds the old name to the retired column in th
 | tool:feature_abandon |  |  |
 | tool:feature_list | list the feature branches, feature list |  |
 | tool:feature_brief | feature brief |  |
-| tool:feature_review | review the branch, reviews a feature branch, feature branch review | review_record |
-| tool:feature_waive |  |  |
+| tool:feature_review | review the branch, reviews a feature branch, feature branch review | review_record, task_review, review_task |
+| tool:feature_waive |  | task_waive, task.waive |
 | tool:task_start | start the task, starts the task, start a task, starts a task, reopens the task, reopen the task, reopens a task |  |
 | tool:task_brief | task brief, task's brief |  |
 | tool:task_close | close the task, closes the task, closes its task, closes a task, close a task, closing a task |  |
-| tool:task_review | task review, review each task, reviews the task |  |
-| tool:task_waive | waive a review, waive the review, waives this task |  |
 | tool:task_abandon | abandon a task, abandon the task, abandons the task, abandons a task, abandoning a task |  |
 | tool:task_list | list the tasks, task list |  |
 | tool:run_list |  |  |
@@ -33,9 +31,8 @@ The docs task that renames a thing adds the old name to the retired column in th
 | tool:task_history | a task's whole trail |  |
 | tool:check_dry_run | dry-run the checks, dry run of the checks |  |
 | tool:settings_get | read the settings |  |
-| tool:settings_set |  |  |
+| tool:settings_set |  | branching_strategy_scan |
 | tool:settings_questions | onboarding questions | onboard_questions |
-| tool:branching_strategy_scan | scan of the repo |  |
 | tool:settings_answer | answer a question | onboard_answer |
 | tool:team_role_list | role list | role_list |
 | tool:team_role_change |  |  |
@@ -154,7 +151,6 @@ The docs task that renames a thing adds the old name to the retired column in th
 | term:code_task | code task, code tasks, kind `code` |  |
 | term:tasks.push_result | push_result, backup push at close |  |
 | term:tasks.review_mode | review mode, review_mode |  |
-| term:review_queue | review queue |  |
 | term:planned | marked planned, is planned |  |
 | term:actor_source | actor_source |  |
 | term:actor_remote | actor_remote |  |
@@ -175,8 +171,7 @@ The docs task that renames a thing adds the old name to the retired column in th
 | act:team.role_delete | `team.role_delete` | role.delete |
 | act:extension.install |  |  |
 | act:extension.remove |  |  |
-| act:settings.branching-strategy | change the branching strategy | settings.review-mode |
-| act:settings.set | `settings.set` |  |
+| act:settings.set | `settings.set` | settings.branching-strategy, settings.review-mode |
 | act:issue.create | `issue.create` |  |
 | act:issue.update | `issue.update` |  |
 | act:issue.note | `issue.note` |  |
@@ -187,7 +182,6 @@ The docs task that renames a thing adds the old name to the retired column in th
 | act:task.start | `task.start` |  |
 | act:task.close | `task.close` |  |
 | act:task.abandon | `task.abandon` | task.drop |
-| act:task.waive | tmb task waive |  |
 | act:review.record | `review.record` |  |
 | act:checks.dry-run | `checks.dry-run` |  |
 | act:code_graph.write |  | graph.write |
@@ -199,7 +193,6 @@ The docs task that renames a thing adds the old name to the retired column in th
 | term:role_changes.change | grant or a revoke, role grant, role revoke, tmb role grant, tmb role revoke |  |
 | setting:host_roles | host_roles |  |
 | setting:base_branch | base branch, base_branch |  |
-| setting:branching_strategy | branching strategy, branching strategies |  |
 | setting:checks | the repo's checks, project's checks |  |
 | setting:shared_folders | shared folders, shared folder, shared_folders |  |
 | setting:graph_resolution |  |  |
@@ -214,17 +207,6 @@ The docs task that renames a thing adds the old name to the retired column in th
 | term:issue_sync_open |  |  |
 | term:issue_sync_all |  |  |
 | term:issue_sync_off | issue sync off, issue sync is off |  |
-| term:preset_feature-branch | the Feature branch strategy |  |
-| term:preset_github-flow | github-flow, github flow |  |
-| term:preset_trunk-based | trunk-based, trunk-based development |  |
-| term:preset_gitflow | gitflow |  |
-| term:preset_gitlab-flow | gitlab flow, gitlab-flow |  |
-| term:preset_release-branches | release branches, release-branches |  |
-| term:preset_forking |  |  |
-| term:preset_stacked | stacked pull requests |  |
-| term:agile | agile |  |
-| term:truest | truest, one branch per task |  |
-| term:branching-strategy-scan | recommends the branching strategy |  |
 | hook:session_start | session start, session-start, SessionStart |  |
 | hook:pre_tool_use | pre-tool-use, PreToolUse, pretooluse hook |  |
 | hook:user_prompt_submit | user-prompt-submit, UserPromptSubmit |  |
@@ -273,7 +255,6 @@ The docs task that renames a thing adds the old name to the retired column in th
 | set:gates |  |  |
 | set:commands |  |  |
 | set:skills |  |  |
-| set:branching_strategies | built preset |  |
 | set:stop_causes |  |  |
 | set:move_causes |  |  |
 | set:labels | label groups, area label, area labels |  |
@@ -311,12 +292,11 @@ The docs task that renames a thing adds the old name to the retired column in th
 | skill:tmb-onboarding | tmb-onboarding |  |
 | skill:tmb-paper-review | paper review skill |  |
 | skill:tmb-parallel-sessions | tmb-parallel-sessions |  |
-| skill:tmb-planning | tmb-planning |  |
+| skill:tmb-planning | tmb-planning | tmb-truest |
 | skill:tmb-programming | tmb-programming |  |
 | skill:tmb-recovery | tmb-recovery |  |
 | skill:tmb-skill-creator | tmb-skill-creator |  |
-| skill:tmb-truest | tmb-truest |  |
-| term:feature-branch | feature branch, feature branches |  |
+| term:feature-branch | feature branch, feature branches | branching_strategy, github-flow, trunk-based, agile, truest |
 | term:worktree | worktree, worktrees |  |
 | term:record | the record |  |
 | term:fold |  |  |
@@ -384,6 +364,5 @@ The docs task that renames a thing adds the old name to the retired column in th
 | term:events.type | events.type |  |
 | term:open-task | open task, open tasks, task is open, tasks are open, task open |  |
 | term:closed-task | closed task, closed tasks |  |
-| term:review_task | review_task |  |
 | term:suggestion | suggestion, suggested answer, recommended answer |  |
 | term:release-candidate | release candidate, passed rc, an rc |  |

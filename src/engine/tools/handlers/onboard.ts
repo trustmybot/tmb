@@ -1,6 +1,5 @@
 // Onboard's questionnaire through the record's tools: the planner reads the Human's questions,
-// laid out for its host's question UI, shows them, and passes every answer back in one call. The
-// workflow is no question: the planner applies the one branching_strategy_scan recommends.
+// laid out for its host's question UI, shows them, and passes every answer back in one call.
 import type { Permission } from "../../gates/index.ts";
 import {
   AnswerError,
@@ -54,7 +53,7 @@ export type OnboardQuestionsResult = {
   then: string;
   /** tmb's values for the empty settings that have no question here, as settings_set takes them. */
   recommended: OnboardRecommended;
-  /** What to do with `recommended` and the workflow; left out when nothing without a question is left to apply. */
+  /** What to do with `recommended`; left out when nothing without a question is left to apply. */
   no_question?: string;
   /** Why the lists of these repos are not asked about yet, to pass on to the Human; left out when none is. */
   unread_lists?: string;
@@ -109,23 +108,20 @@ function recommendedLists(settings: Settings, reads: readonly ListsRead[]): Pick
     const { repo: _, ...lists } = given[0]!;
     return lists;
   }
-  // A repo's entry replaces its own, so it carries the rest of it; settings_set keeps its branching strategy by itself.
-  return { repos: Object.fromEntries(given.map(({ repo, ...lists }) => { const { branching_strategy: _, ...policy } = settings.repos![repo!]!; return [repo!, { ...policy, ...lists }]; })) };
+  // A repo's entry replaces its own, so it carries the rest of it.
+  return { repos: Object.fromEntries(given.map(({ repo, ...lists }) => [repo!, { ...settings.repos![repo!]!, ...lists }])) };
 }
 
-/** What the planner does with the empty settings no question covers: apply its own values, the workflow among them. */
+/** What the planner does with the empty settings no question covers: apply its own values. */
 function noQuestionText(empty: readonly ProjectSetting[], lists: boolean): string {
   const lines: string[] = [];
   if (lists) lines.push("Apply the lists in `recommended` with settings_set as they are: they are tmb's own on the remote, so they follow it.");
-  if (empty.some((name) => name !== "branching_strategy")) {
+  if (empty.length > 0) {
     lines.push(
       "Apply `recommended` with settings_set, changed where what you read of the project says otherwise, " +
         "with the shared folders you name from the repo's own toolchain: the folders its install step fills, such as node_modules or .venv, as paths inside the repo. " +
         "Then install the dependencies in the main folder.",
     );
-  }
-  if (empty.includes("branching_strategy")) {
-    lines.push("Run branching_strategy_scan, judge its preset, and set it as branching_strategy with settings_set.");
   }
   return `The Human gets no question for these. ${lines.join(" ")} Tell the Human what you applied and why.`;
 }
@@ -188,10 +184,10 @@ export const onboardAnswerSchema: InputSchema = {
 
 export type OnboardAnswerResult = { stored: string[]; unchanged: string[] };
 
-/** Storing an answer is setting what it is for; no answer sets the branching strategy. */
+/** Storing an answer is setting what it is for. */
 export const ONBOARD_ANSWER_PERMISSIONS: readonly Permission[] = ["settings.set"];
 
-/** The ids of the workflow card and the question that set the branching strategy before it, neither asked now: `workflow`, `review_mode`, or either with `:<repo>`. */
+/** The ids of the workflow card and the question before it, neither asked now: `workflow`, `review_mode`, or either with `:<repo>`. */
 function isWorkflowAnswer(id: string): boolean {
   const kind = id.includes(":") ? id.slice(0, id.indexOf(":")) : id;
   return kind === "workflow" || kind === "review_mode";
@@ -220,7 +216,7 @@ export function onboardAnswer(store: Store, actor: Actor, input: unknown, contex
   if (workflow !== undefined) {
     throw new HandlerError(
       "invalid_input",
-      `${JSON.stringify(workflow)} is no question: the planner applies the preset branching_strategy_scan recommends with settings_set, as branching_strategy or repos.<repo>.branching_strategy. Nothing was stored.`,
+      `${JSON.stringify(workflow)} is no question: there is nothing to choose. Nothing was stored.`,
     );
   }
   const settings = readSettings(store);

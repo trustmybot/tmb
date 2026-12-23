@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { featureWaive, featureDrop, featureStart, issueCreate, issueGet, taskClose, taskDrop, taskReview, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { featureWaive, featureDrop, featureStart, issueCreate, issueGet, taskClose, taskDrop, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { RemoteIssueWriter } from "../../../../../src/engine/tools/handlers/common.ts";
 import { closeIssuesIfDone } from "../../../../../src/engine/tools/handlers/issue-close.ts";
 import { moveIssues } from "../../../../../src/engine/tools/handlers/issue-status.ts";
@@ -49,8 +49,8 @@ beforeEach(() => {
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
   writeSetting(store, HUMAN, "checks", ["true"]);
-  writeSetting(store, HUMAN, "branching_strategy", "github-flow");
   issueId = issueCreate(store, HUMAN, { title: "The goal" }).id;
+  featureStart(store, HUMAN, { name: "feat/goal" }, context());
 });
 
 afterEach(() => {
@@ -59,23 +59,6 @@ afterEach(() => {
 });
 
 describe("the issue's status follows its tasks", () => {
-  test("starting a task moves the issue to in_progress, and approving a local merge moves it to in_review", async () => {
-    expect(statusOfIssue()).toBe("backlog");
-    expect(categoryOfIssue()).toEqual({ statusCategory: "backlog", active: false });
-    const started = taskStart(store, PLANNER, spec(), context());
-    expect(statusOfIssue()).toBe("in_progress");
-    expect(categoryOfIssue()).toEqual({ statusCategory: "started", active: true });
-    const sha = commit(started.worktree, "a.txt", "work\n");
-    await taskClose(store, WORKER, { id: started.id }, context());
-    expect(statusOfIssue()).toBe("in_progress");
-    const run = store.appendRun(REVIEWER, { role: "reviewer" });
-    await taskReview(store, REVIEWER, { id: started.id, commit: sha, verdict: "pass" }, context());
-    store.endRun(REVIEWER, run);
-    expect(store.getTask(started.id)!.state).toBe("approved");
-    expect(statusOfIssue()).toBe("in_review");
-    expect(categoryOfIssue()).toEqual({ statusCategory: "started", active: true });
-  });
-
   test("abandoning the only live task moves the issue back to backlog; another live task keeps it in_progress", async () => {
     const first = taskStart(store, PLANNER, spec(), context());
     const second = taskStart(store, PLANNER, { ...spec(), files: ["b.txt"] }, context());

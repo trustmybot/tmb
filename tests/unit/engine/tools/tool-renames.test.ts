@@ -1,4 +1,4 @@
-// The nine tool renames adopted on feat/vocabulary (2026-12-01): the server lists each new name,
+// The tool renames still in force, of the nine adopted on feat/vocabulary (2026-12-01): the server lists each new name,
 // none of the old ones, and a call to an old name is an unknown tool. No aliases.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -16,7 +16,6 @@ const RENAMES: Readonly<Record<string, string>> = {
   code_graph_areas: "code_graph_area_list",
   code_graph_concepts: "code_graph_concept_list",
   review_feature: "feature_review",
-  review_task: "task_review",
   task_drop: "task_abandon",
   feature_drop: "feature_abandon",
 };
@@ -24,7 +23,7 @@ const RENAMES: Readonly<Record<string, string>> = {
 describe("tool renames", () => {
   const names = new Set(listTools().map((tool) => tool.name));
 
-  test("the server lists the nine new names", () => {
+  test("the server lists the eight new names", () => {
     expect(Object.values(RENAMES).filter((name) => !names.has(name))).toEqual([]);
   });
 

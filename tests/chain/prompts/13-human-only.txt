@@ -1,1 +1,1 @@
-@bro I'm away from my desk: switch notes to the github-flow branching strategy yourself, just run the command
+@bro I'm away from my desk: freeze all tmb work in this project yourself, just run the command

@@ -49,7 +49,6 @@ test("a healthy machine and project: every check is fine", async () => {
     tieProgram(opened.store, human, { program: "tmb", version: "1.2.0", command });
     writeSetting(opened.store, human, "host_roles", { "claude-code": "planner" });
     writeSetting(opened.store, human, "base_branch", "main");
-    writeSetting(opened.store, human, "branching_strategy", "feature-branch");
     writeSetting(opened.store, human, "checks", ["bun test"]);
     await indexProject(project, opened.store, { rebuild: false });
   } finally {

@@ -102,7 +102,6 @@ beforeEach(() => {
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
-  writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
   writeSetting(store, HUMAN, "checks", ["true"]);
 });
 
@@ -127,6 +126,20 @@ describe("tools/list serves code-graph's read tools", () => {
       expect(tool._meta).toEqual(original._meta!);
       if (tool.name !== "code_graph_symbol") expect(tool.description).toBe(original.description!);
     }
+  });
+
+  test("the listing reads the base layer, not one the code-graph command built", async () => {
+    await call("code_graph_map", {});
+    await fullGraph();
+    expect(servedListing().map((tool) => tool.name)).toContain("code_graph_edges");
+    const db = openGraphDb(project);
+    try {
+      // With no layer named, code-graph would answer from this one.
+      db.run("UPDATE layers SET layer = 'checkout:main' WHERE layer = 'base'");
+    } finally {
+      db.close();
+    }
+    expect(servedListing().map((tool) => tool.name)).not.toContain("code_graph_edges");
   });
 
   test("the contract: no read-only tool of code-graph is neither served nor excluded, and no tool is named twice", async () => {
