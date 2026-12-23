@@ -3,9 +3,9 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { openGraphDb, upsertDatabase } from "@trustmybot/code-graph";
+import { listAreas, openGraphDb, upsertDatabase } from "@trustmybot/code-graph";
 import { runChecks, runDoctorCommand, sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
-import { answering, env, io, of, project, setUpEachTest } from "./doctor-fixtures.ts";
+import { answering, env, io, of, project, record, setUpEachTest } from "./doctor-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -33,8 +33,14 @@ function oldGraph(repo: string | null, declares: string | null): string {
   return path.join(project, ".tmb", repo === null ? "graph.db" : `graphs/${repo}.db`);
 }
 
-/** The mark of an old graph tmb has compared before. */
-const compared = (file: string) => writeFileSync(`${file}.copied.json`, JSON.stringify({ said: {}, left: [], at: "" }));
+/** The mark of an old graph tmb has compared with the project's shared graph before. */
+function compared(file: string, said: Record<string, string> = {}): void {
+  let graph = "";
+  inGraph(undefined, null, (db) => {
+    graph = listAreas(db).find((area) => area.name === "tests")!.id;
+  });
+  writeFileSync(`${file}.copied.json`, JSON.stringify({ graph, said, left: [], at: "" }));
+}
 
 const found = () => of(runChecks(env()), "code graph").filter((finding) => finding.summary.includes("old code graph"));
 
@@ -70,17 +76,35 @@ describe("an old code graph", () => {
     expect(existsSync(old)).toBe(false);
   });
 
-  test("of no repo of the project is said to be copied by no lookup, and is removed only when it declares nothing", async () => {
+  test("shows what a declaration changed after its copy says there, and both ways out", () => {
+    const old = oldGraph(null, "shop");
+    compared(old, { "database:shop": "as it was" });
+
+    const [finding] = found();
+    expect(finding!.details).toEqual(['database shop: changed in the old graph after its copy, which now says ["The shop.",["db/**"],[]]']);
+    expect(finding!.fix?.say).toContain("a changed one as the old graph says it");
+    expect(finding!.fix?.say).toContain("delete .tmb/graph.db by hand");
+  });
+
+  test("of an exempt repo is treated as one of no repo", () => {
+    oldGraph("api", "shop");
+    record.set("repos", { api: { base_branch: "main", checks: ["true"], exempt: true } });
+
+    expect(found()).toMatchObject([{ summary: expect.stringContaining("so no lookup copies it; it stays"), details: ["database shop"] }]);
+  });
+
+  test("of no repo of the project is said to be copied by no lookup, and is never offered for removal", async () => {
     const declaring = oldGraph("apps/web", "shop");
     const empty = oldGraph("api", null);
     const [api, web] = found();
     expect(web!.summary).toContain("belongs to no repo of this project any more, so no lookup copies it; it stays");
     expect(web!.details).toEqual(["database shop"]);
     expect(web!.fix).toBeUndefined();
-    expect(api!.summary).toContain("declares nothing");
+    expect(api!.summary).toMatch(/graphs\/api\.db \(\d+ kB\), belongs to no repo.*it declares nothing/);
+    expect(api!.fix).toBeUndefined();
 
     await runDoctorCommand(["--fix"], env(), io(answering("y").ask).io);
     expect(existsSync(declaring)).toBe(true);
-    expect(existsSync(empty)).toBe(false);
+    expect(existsSync(empty)).toBe(true);
   });
 });

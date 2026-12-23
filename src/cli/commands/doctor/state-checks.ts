@@ -217,18 +217,22 @@ function oldGraphFinding(env: DoctorEnv, projectDir: string, graph: OldGraph): F
   const name = `${path.relative(projectDir, graph.file)} (${sizeOf(graph.bytes)})`;
   const orphaned = `an old code graph, ${name}, belongs to no repo of this project any more, so no lookup copies it`;
   const target = graphDbPath(projectDir, graph.repo);
+  // One of no repo is never offered for removal: no copy of what it holds is known.
+  if (graph.orphan) {
+    const summary = `${orphaned}; ${graph.left?.length === 0 ? "it declares nothing, and " : ""}it stays`;
+    return finding("code graph", { status: "warn", summary, ...(graph.left === null ? {} : { details: graph.left.map(({ what }) => what) }) });
+  }
   if (graph.left?.length !== 0) {
-    const details = graph.left?.map(({ what, why }) => (graph.orphan ? what : `${what}: ${why}`));
-    if (graph.orphan) return finding("code graph", { status: "warn", summary: `${orphaned}; it stays`, ...(details === undefined ? {} : { details }) });
+    const details = graph.left?.map(({ what, why }) => `${what}: ${why}`);
     const say =
       graph.left === null || graph.left.every(({ why }) => why === "not copied yet")
         ? `the next lookup of the code graph copies it, or \`${env.program.name} index\``
-        : "write each again under the same name with the code_graph_*_set tools, a changed one as the old graph says it";
+        : `write each again under the same name with the code_graph_*_set tools, a changed one as the old graph says it, or, to keep the shared graph's version of it, delete ${path.relative(projectDir, graph.file)} by hand`;
     return finding("code graph", { status: "warn", summary: `an old code graph, ${name}, stays: what it declares is not all copied into ${target}`, details: details ?? [], fix: { say } });
   }
   return finding("code graph", {
     status: "warn",
-    summary: graph.orphan ? `${orphaned}; it declares nothing` : `an old code graph, ${name}, is copied into ${target}; only a session on an older ${env.program.name} still reads it`,
+    summary: `an old code graph, ${name}, is copied into ${target}; only a session on an older ${env.program.name} still reads it`,
     fix: {
       say: `\`${env.program.name} doctor --fix\` removes it`,
       ask: `Remove the old code graph ${name}? End sessions on an older ${env.program.name} first.`,
@@ -245,7 +249,8 @@ function oldGraphFinding(env: DoctorEnv, projectDir: string, graph: OldGraph): F
 }
 
 export function graphChecks(env: DoctorEnv, projectDir: string, settings: Settings): Finding[] {
-  return [...currentGraphChecks(env, projectDir, settings), ...oldGraphs(projectDir, settings.repos === null ? null : Object.keys(settings.repos)).map((graph) => oldGraphFinding(env, projectDir, graph))];
+  // No lookup reads an exempt repo, or a folder that is no repo, so neither gets a copy.
+  return [...currentGraphChecks(env, projectDir, settings), ...oldGraphs(projectDir, settings.repos === null ? null : workingRepos(settings.repos)).map((graph) => oldGraphFinding(env, projectDir, graph))];
 }
 
 function currentGraphChecks(env: DoctorEnv, projectDir: string, settings: Settings): Finding[] {

@@ -2,7 +2,8 @@
 // to the file the `code-graph` command uses. What that graph declares, which no build can make again, is
 // copied into the shared file once its base layer is built. A mark beside the old file keeps what each
 // declaration said when it was copied or settled, so one removed later never comes back, and one written
-// or changed in the old file since is told apart. tmb never deletes an old graph by itself.
+// or changed in the old file since is told apart. The mark holds for one shared graph only: into one
+// deleted and built again, all is copied again. tmb never deletes an old graph by itself.
 import type { Database } from "bun:sqlite";
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -14,8 +15,8 @@ import type { Repo } from "./repos.ts";
 type Said = { key: string; what: string; said: string };
 /** One of the old graph's that is not carried over, and why. */
 type Left = Said & { why: string };
-/** `said` is what each declaration said when it was copied or settled; `at` is what the last comparison read. */
-type Mark = { said: Record<string, string>; left: Left[]; at: string };
+/** `graph` names the shared graph the mark was made with; `said` is what each declaration said when it was copied or settled; `at` is what the last comparison read. */
+type Mark = { graph: string; said: Record<string, string>; left: Left[]; at: string };
 
 /**
  * An old graph file and the bytes it and its side files take. `left` is what it declares that is not
@@ -28,10 +29,14 @@ const CHANGED = "changed in the old graph after its copy";
 const filesOf = (file: string): string[] => [file, `${file}-wal`, `${file}-shm`];
 const markFile = (file: string): string => `${file}.copied.json`;
 
-function readMark(file: string): Mark | null {
+/** The built-in tests area's id: made with the graph file, kept through rewrites, rebuilds and schema upgrades, and never removed. */
+const graphId = (db: Database): string => listAreas(db).find((area) => area.name === TESTS_AREA && area.builtin)!.id;
+
+/** The mark of the old graph `file`, null when there is none for the shared graph named `graph`. */
+function readMark(file: string, graph: string): Mark | null {
   try {
-    const { said, left, at } = JSON.parse(readFileSync(markFile(file), "utf8")) as Mark;
-    return typeof said === "object" && Array.isArray(left) ? { said, left, at } : null;
+    const mark = JSON.parse(readFileSync(markFile(file), "utf8")) as Mark;
+    return mark.graph === graph && typeof mark.said === "object" && Array.isArray(mark.left) ? mark : null;
   } catch {
     return null;
   }
@@ -132,7 +137,7 @@ function compare(old: readonly Said[], shared: Map<string, string>, mark: Mark):
       said[key] = says;
       continue;
     }
-    const why = before ? CHANGED : (mark.left.find((entry) => entry.key === key && entry.said === says)?.why ?? "not copied yet");
+    const why = before ? `${CHANGED}, which now says ${says}` : (mark.left.find((entry) => entry.key === key && entry.said === says)?.why ?? "not copied yet");
     left.push({ key, what, said: says, why });
   }
   return { said, left };
@@ -172,12 +177,13 @@ export function copyOldGraph(projectDir: string, repo: Repo, db: Database): stri
     if (base === null) return null;
     // Read before the old graph is: a write made while it is copied changes the stamp again.
     const at = `${base.commit_sha} ${stampOf(file)}`;
-    let mark = readMark(file);
+    const graph = graphId(db);
+    let mark = readMark(file, graph);
     if (mark?.at !== at) {
       const old = openOldGraphDb(projectDir, repo.name);
       try {
         // The write lock first: of two processes copying at once, the second sees what the first wrote.
-        mark = db.transaction(() => ({ ...copyDeclarations(old, db, repo.dir, base.commit_sha, readMark(file) ?? { said: {}, left: [], at }), at })).immediate();
+        mark = db.transaction(() => ({ graph, ...copyDeclarations(old, db, repo.dir, base.commit_sha, readMark(file, graph) ?? { graph, said: {}, left: [], at }), at })).immediate();
       } finally {
         old.close();
       }
@@ -186,15 +192,17 @@ export function copyOldGraph(projectDir: string, repo: Repo, db: Database): stri
       // Writing one in the shared graph settles it, which needs nothing from the old graph.
       const now = compare(mark.left, saidBy(db), mark);
       if (now.left.length < mark.left.length) {
-        mark = { ...now, at };
+        mark = { graph, ...now, at };
         writeMark(file, mark);
       }
     }
     if (mark.left.length === 0) return null;
     const list = mark.left.map(({ what, why }) => `${what} (${why})`).join("; ");
     const advice = [
-      ...(mark.left.some(({ why }) => why !== CHANGED) ? ["Write each refused one again under the same name with code_graph_area_set, code_graph_concept_set or code_graph_database_set, which then stands."] : []),
-      ...(mark.left.some(({ why }) => why === CHANGED) ? ["A changed one is not written over the shared graph's: write it there as the old graph now says it."] : []),
+      ...(mark.left.some(({ why }) => !why.startsWith(CHANGED)) ? ["Write each refused one again under the same name with code_graph_area_set, code_graph_concept_set or code_graph_database_set, which then stands."] : []),
+      ...(mark.left.some(({ why }) => why.startsWith(CHANGED))
+        ? [`A changed one is not written over the shared graph's: write it there as the old graph now says it, or, to keep the shared graph's, delete ${file} by hand, which also drops all else it holds that is not carried over.`]
+        : []),
     ];
     return notCopied(file, db, `${list}. ${advice.join(" ")}`);
   } catch (error) {
@@ -205,14 +213,14 @@ export function copyOldGraph(projectDir: string, repo: Repo, db: Database): stri
 /** Compares the old graph with the shared one as both are now; null when that cannot be told. */
 function leftIn(projectDir: string, repo: string | null, orphan: boolean): Left[] | null {
   try {
-    const mark = readMark(oldGraphDbPath(projectDir, repo));
-    if (!orphan && (mark === null || !existsSync(graphDbPath(projectDir, repo)))) return null;
+    if (!orphan && !existsSync(graphDbPath(projectDir, repo))) return null;
     const old = openOldGraphDbReadOnly(projectDir, repo);
     try {
       if (orphan) return declared(old).map(({ key, what, said }) => ({ key, what, said, why: "no repo to copy it to" }));
       const shared = openGraphDbReadOnly(projectDir, repo);
       try {
-        return compare(declared(old), saidBy(shared), mark!).left;
+        const mark = readMark(oldGraphDbPath(projectDir, repo), graphId(shared));
+        return mark === null ? null : compare(declared(old), saidBy(shared), mark).left;
       } finally {
         shared.close();
       }

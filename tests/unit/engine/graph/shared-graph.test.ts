@@ -180,10 +180,33 @@ describe("an earlier tmb's graph", () => {
     expect(existsSync(oldGraphDbPath(project, null))).toBe(true);
 
     withGraph((db) => refusedNot(removeArea(db, "discounts")));
+    withGraph((db) => writeArea(db, "tests", "Rewritten."));
     await indexProject(project, store, { rebuild: true });
     await read();
     expect(withGraph((db) => listAreas(db).map((a) => a.name))).not.toContain("discounts");
     expect(withGraph(declared).misses).toEqual(was.misses);
+  });
+
+  test("is copied again into a shared graph deleted and built again, and is not removable before that", async () => {
+    newProject();
+    const was = await makeOldGraph();
+    await read();
+    const [copied] = oldGraphs(project, null);
+    rmSync(path.join(project, ".code-graph"), { recursive: true });
+
+    // Built again by the code-graph command or an index, with no lookup by tmb yet.
+    const db = openGraphDb(project);
+    try {
+      await buildLayer(db, project, git(project, "rev-parse", "main"), BASE_LAYER);
+    } finally {
+      db.close();
+    }
+    expect(leftOver()).toBeNull();
+    expect(() => removeOldGraph(project, copied!)).toThrow("stays");
+
+    expect(await copyWarning()).toBe("");
+    expect(withGraph(declared)).toEqual(was);
+    expect(leftOver()).toEqual([]);
   });
 
   test("of an older schema is upgraded and copied", async () => {
@@ -260,8 +283,10 @@ describe("an earlier tmb's graph", () => {
       refusedNot(upsertArea(db, HUMAN, { name: "discounts", purpose: "Changed too.", include: ["src/pricing/discount.ts"], exclude: [], parent: "pricing" }, git(project, "rev-parse", "main")));
     });
     const warning = await copyWarning();
-    expect(warning).toContain("area pricing (changed in the old graph after its copy)");
-    expect(warning).toContain("area discounts (changed in the old graph after its copy)");
+    expect(warning).toContain('area pricing (changed in the old graph after its copy, which now says ["Changed.",');
+    expect(warning).toContain('area discounts (changed in the old graph after its copy, which now says ["Changed too.","pricing",');
+    expect(warning).toContain("write it there as the old graph now says it");
+    expect(warning).toContain(`delete ${oldGraphDbPath(project, null)} by hand`);
     expect(withGraph(declared).areas.find(([name]) => name === "pricing")![1]).toBe("Prices.");
     expect(withGraph(names)).not.toContain("discounts");
     expect(() => removeOldGraph(project, oldGraphs(project, null)[0]!)).toThrow("stays");
