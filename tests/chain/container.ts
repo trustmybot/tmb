@@ -54,6 +54,9 @@ await buildTmb(next, path.join(out, "tmb-linux-next"), target);
 
 must(engine, ["build", "--tag", IMAGE, "--file", path.join(import.meta.dir, "Dockerfile"), import.meta.dir]);
 
+// tmb's state is under HOME, and the container's /tmp is every user's: a fresh home of this run's own.
+const home = path.basename(mkdtempSync(path.join(out, "home-")));
+
 const uid = process.getuid?.() ?? 1000;
 const gid = process.getgid?.() ?? 1000;
 const withModel = values["with-model"];
@@ -64,7 +67,7 @@ const run = [
   `${uid}:${gid}`,
   ...(engine.endsWith("podman") ? ["--userns=keep-id"] : []),
   "--env",
-  "HOME=/tmp",
+  `HOME=/out/${home}`,
   ...(withModel ? [...LOGINS, "TMB_CHAIN_MODEL"].filter((name) => process.env[name]).flatMap((name) => ["--env", name]) : []),
   "--volume",
   `${ROOT}:/src:ro`,
