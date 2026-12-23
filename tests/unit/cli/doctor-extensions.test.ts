@@ -53,6 +53,16 @@ describe("tmb doctor's extensions check", () => {
     expect(found!.details).toHaveLength(2);
   });
 
+  test("leaves out an unmarked folder named as a skill tmb ships, which the host files check names; another one stays listed", () => {
+    writeSkill("tmb-docs");
+    expect(extensions()[0]!.status).toBe("ok");
+    writeSkill("tidy-css");
+    const [found] = extensions();
+    expect(found!.status).toBe("warn");
+    expect(found!.details).toHaveLength(1);
+    expect(found!.details![0]).toContain("tidy-css");
+  });
+
   test("checks each host set up, not only one: an untracked skill in a second host's folder is named beside the first's", () => {
     record.set("host_roles", { "claude-code": "planner", codex: "planner" });
     writeSkill("tidy-css");

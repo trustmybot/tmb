@@ -76,6 +76,26 @@ describe("the project", () => {
     expect(files!.fix!.say).toBe("`tmb init --host claude-code`");
   });
 
+  test("a host file init leaves alone is settled by moving or deleting it before init, and a missing or outdated one by init", () => {
+    // The adapters' own lines, which their tests pin (tests/unit/adapters/claude-code/role-files.test.ts and skill-files.test.ts).
+    const missing = ".claude/skills/tmb-docs/SKILL.md is missing: the tmb-docs skill is not written";
+    const outdated = ".claude/agents/worker.md is not this version's worker role";
+    const notOurs = ".claude/skills/tmb-docs/SKILL.md is not tmb's, so the tmb-docs skill is not tmb's either; tmb leaves it alone";
+    const edited = ".claude/agents/worker.md differs from what tmb wrote and is kept as yours; tmb leaves it alone";
+    const fixOf = (...gaps: string[]) => {
+      const [found] = notOk(of(runChecks(env({ adapters: [{ ...host, wiringGaps: () => gaps }] })), "host files"));
+      expect(found!.status).toBe("warn");
+      expect(found!.details).toEqual(gaps);
+      return found!.fix!.say;
+    };
+    const init = "`tmb init --host claude-code`";
+    expect(fixOf(missing, outdated)).toBe(init);
+    expect(fixOf(notOurs, edited)).toBe(`to use tmb's version, move or delete the file, or for a skill its whole folder, then run ${init}; to keep yours, nothing to do`);
+    const both = fixOf(notOurs, outdated);
+    expect(both).toStartWith(`${init}, which changes no file a line says tmb leaves alone`);
+    expect(both).toContain("move or delete it, or for a skill its whole folder, before you run that; to keep yours, nothing more to do");
+  });
+
   test("git's push hook that is missing is found", () => {
     rmSync(path.join(project, ".git", "hooks", "pre-push"));
     const [gate] = notOk(of(runChecks(env()), "host files"));
@@ -252,6 +272,27 @@ describe("the project", () => {
     expect(work!.details!.some((line) => line.includes('"code nobody runs" is in progress and no agent run is on it'))).toBe(true);
   });
 
+  test("a check run with no end is named only while its task is open and no later check run of it ended", () => {
+    const open = withStore(project, (store) => {
+      const issue = store.createIssue(PLANNER, { title: "x" });
+      const at = (minute: number) => `2026-11-20T09:${minute}:00.000Z`;
+      const task = (state: "in_progress" | "done" | "abandoned") => store.appendTask(PLANNER, { issueId: issue, title: state, state });
+      const checkRun = (taskId: string, startedAt: string, endedAt?: string) => store.appendCheckRun(PLANNER, { taskId, commitSha: "a".repeat(40), startedAt, ...(endedAt === undefined ? {} : { endedAt, result: "pass" }) });
+      checkRun(task("done"), at(10));
+      checkRun(task("abandoned"), at(10));
+      const superseded = task("in_progress");
+      checkRun(superseded, at(10));
+      checkRun(superseded, at(20), at(21));
+      const current = task("in_progress");
+      checkRun(current, at(10), at(11));
+      const first = checkRun(current, at(20));
+      const second = checkRun(current, at(30));
+      return [[first, at(20)], [second, at(30)]].map(([id, startedAt]) => `check run ${id} (task ${current}) started ${startedAt} and has no end`);
+    });
+    const lines = withStore(project, (store) => unfinishedWork(store)).filter((line) => line.startsWith("check run"));
+    expect(lines).toEqual(open);
+  });
+
   test("a gate decision still pending after 10 minutes is named, not before", () => {
     const gate = withStore(project, (store) => {
       store.askGateDecision(PLANNER, "before-agent-start");
@@ -301,7 +342,7 @@ describe("the project", () => {
     expect(kept!.summary).toContain("changes that are not committed: a.ts");
     expect(kept!.fix!.apply).toBeUndefined();
     expect(kept!.fix!.ask).toBeUndefined();
-    expect(kept!.fix!.say).toContain(`git worktree remove --force ${worktree} && git branch -D task/dirty`);
+    expect(kept!.fix!.say).toContain(`for good, with: git -C ${project} worktree remove --force ${worktree} && git -C ${project} branch -D task/dirty`);
 
     const asked = answering("y");
     await runDoctorCommand(["--fix"], env(), io(asked.ask).io);
@@ -324,7 +365,7 @@ describe("the project", () => {
     expect(kept!.summary).toContain("files git does not ignore");
     expect(kept!.summary).toContain("notes.txt");
     expect(kept!.fix!.apply).toBeUndefined();
-    expect(kept!.fix!.say).toContain(`git worktree remove --force ${worktree} && git branch -D task/untracked`);
+    expect(kept!.fix!.say).toContain(`for good, with: git -C ${project} worktree remove --force ${worktree} && git -C ${project} branch -D task/untracked`);
 
     const asked = answering("y");
     await runDoctorCommand(["--fix"], env(), io(asked.ask).io);
@@ -345,7 +386,7 @@ describe("the project", () => {
     expect(kept!.status).toBe("warn");
     expect(kept!.summary).toContain("locked the worktree");
     expect(kept!.fix!.apply).toBeUndefined();
-    expect(kept!.fix!.say).toContain(`git worktree unlock ${worktree}`);
+    expect(kept!.fix!.say).toContain(`git -C ${project} worktree unlock ${worktree}`);
 
     const asked = answering("y");
     await runDoctorCommand(["--fix"], env(), io(asked.ask).io);
@@ -369,7 +410,7 @@ describe("the project", () => {
     expect(kept!.status).toBe("warn");
     expect(kept!.summary).toContain(`1 commit past the task's commit ${recorded}`);
     expect(kept!.fix!.apply).toBeUndefined();
-    expect(kept!.fix!.say).toContain(`git worktree remove --force ${worktree} && git branch -D task/ahead`);
+    expect(kept!.fix!.say).toContain(`for good, with any uncommitted changes and files in the worktree: git -C ${project} worktree remove --force ${worktree} && git -C ${project} branch -D task/ahead`);
 
     const asked = answering("y");
     await runDoctorCommand(["--fix"], env(), io(asked.ask).io);
@@ -392,7 +433,7 @@ describe("the project", () => {
     expect(kept!.summary).toContain("abandoned");
     expect(kept!.summary).toContain("changes that are not committed: a.ts");
     expect(kept!.fix!.apply).toBeUndefined();
-    expect(kept!.fix!.say).toContain(`git worktree remove --force ${worktree} && git branch -D task/abandoned`);
+    expect(kept!.fix!.say).toContain(`for good, with: git -C ${project} worktree remove --force ${worktree} && git -C ${project} branch -D task/abandoned`);
 
     const asked = answering("y");
     await runDoctorCommand(["--fix"], env(), io(asked.ask).io);

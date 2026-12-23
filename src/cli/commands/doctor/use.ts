@@ -88,7 +88,9 @@ export function workAroundCheck(env: DoctorEnv, projectDir: string, store: Store
     const origin = originOf(dir);
     const ours = origin === null ? new Set<number>() : (recorded.get(origin) ?? new Set<number>());
     const own = recordedCommits(store, dir, repo);
-    const ref = runGit(dir, ["rev-parse", "--verify", "--quiet", `refs/remotes/origin/${base}`]).ok ? `origin/${base}` : base;
+    // Full refs: git reads a short `origin/<base>` as a local branch of that name when there is one.
+    const remoteRef = `refs/remotes/origin/${base}`;
+    const ref = runGit(dir, ["rev-parse", "--verify", "--quiet", remoteRef]).ok ? remoteRef : `refs/heads/${base}`;
     const log = runGit(dir, ["log", "--first-parent", `--since=${since}`, `--max-count=${WALK_CAP}`, "--format=%H %P%x09%ct%x09%s", ref, "--"]);
     // git's --since is to the second and inclusive: a commit counts only when strictly after the record was made.
     const commits = (log.ok && log.stdout !== "" ? log.stdout.split("\n") : [])

@@ -5,9 +5,10 @@
 // project is set up for, and git's push hook. That wiring replaces only what tmb wrote and leaves
 // the Human's own entries alone, and stays where it is when a host's init would move it; it asks nothing and changes no setting. It never waits for a task or
 // a run, leaves a project whose wiring calls another program to the Human's `tmb init`, and never fails the
-// session: it says what failed and names `tmb init`. A file of tmb's the Human edited is kept as
-// theirs, never counted as a change, and named in the conflict log, as init does (trustmybot/tmb#461).
-import { type HostAdapter, writeConflictLog } from "../../adapters/index.ts";
+// session: it says what failed and names `tmb init`. A file of tmb's the Human edited, or one
+// without tmb's mark where tmb's goes, is kept as it is, never counted as a change, and named with how to
+// take tmb's; an edited one is in the conflict log too, as init does (trustmybot/tmb#461).
+import { type HostAdapter, keptFile, writeConflictLog } from "../../adapters/index.ts";
 import { hostsSetUp, installPushGates, openProjectStore, PUSH_GATE_NOT_WRITTEN, type ProgramTie, readSettings, tiedProgram, tieProgram } from "../../engine/index.ts";
 import type { Actor } from "../../engine/index.ts";
 import { wiredProgram } from "./wired-program.ts";
@@ -27,8 +28,8 @@ export type RefreshOptions = {
 
 /** A wiring line that says nothing changed. The adapters and the push gate end those this way. */
 const UNCHANGED = /(?:nothing to (?:add|change|remove)\.|already holds the record; kept it\.|already runs the push gate\.)$/;
-/** A wiring line that says a file of tmb's the Human edited was kept as theirs: no change, and the conflict log names it. */
-const KEPT_AS_YOURS = /, so it was kept as yours; /;
+/** From more kept files than this, the line counts the rest and points to doctor. */
+const KEPT_NAMED = 3;
 
 /** What a refresh found to do, read from the record before anything is written. */
 type Plan = { kind: "none" } | { kind: "refresh"; from: ProgramTie; hosts: HostAdapter[] };
@@ -60,6 +61,22 @@ function listed(items: readonly string[]): string {
   return items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
 
+/** What the line says of the files the refresh kept as they are where this version has its own, and how to take tmb's; empty with none. */
+function keptText(program: string, wired: readonly { id: string; lines: readonly string[] }[]): string {
+  const files = new Set<string>();
+  const inits: string[] = [];
+  for (const { id, lines } of wired) {
+    const kept = lines.map(keptFile).filter((found) => found?.shipped === true);
+    if (kept.length > 0) inits.push(`\`${program} init --host ${id}\``);
+    for (const found of kept) files.add(found!.file);
+  }
+  if (files.size === 0) return "";
+  const more = files.size - KEPT_NAMED;
+  const named = more > 0 ? `${[...files].slice(0, KEPT_NAMED).join(", ")} and ${more} more: \`${program} doctor\`` : listed([...files]);
+  const [one, them] = files.size === 1 ? ["the file", "it is"] : ["each file", "they are"];
+  return ` Not updated, as ${them} edited or not tmb's: ${named}. To take tmb's version, move or delete ${one} (for a skill, its whole folder), then run ${listed(inits)}.`;
+}
+
 /**
  * Brings the project's host files to the running program when another version of it, or another
  * program, wired them. Returns the one line the session start says, or null when there was nothing to do.
@@ -77,7 +94,7 @@ export function refreshProject(options: RefreshOptions): string | null {
   const { from } = plan;
   const span = `from ${from.program} ${from.version} to ${from.program === program.name ? "" : `${program.name} `}${program.version}`;
   try {
-    const lines = plan.hosts.flatMap((adapter) => adapter.refresh?.(projectDir, tmbCommand) ?? adapter.setup(projectDir, tmbCommand));
+    const wired = plan.hosts.map((adapter) => ({ id: adapter.id, lines: adapter.refresh?.(projectDir, tmbCommand) ?? adapter.setup(projectDir, tmbCommand) }));
     writeConflictLog(projectDir, plan.hosts.flatMap((adapter) => adapter.conflicts?.(projectDir) ?? []));
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) throw new Error(opened.error.message);
@@ -87,8 +104,7 @@ export function refreshProject(options: RefreshOptions): string | null {
       // A hook not written leaves the version untied, so the next session start tries again (trustmybot/tmb#710).
       const notWritten = gates.filter((line) => PUSH_GATE_NOT_WRITTEN.parse(line) !== null);
       if (notWritten.length > 0) return `tmb could not finish refreshing this project's host files ${span}: ${notWritten.join(" ")} Run \`${program.name} init\` to wire it again.`;
-      lines.push(...gates);
-      changed = lines.filter((line) => !UNCHANGED.test(line) && !KEPT_AS_YOURS.test(line));
+      changed = [...wired.flatMap(({ lines }) => lines), ...gates].filter((line) => !UNCHANGED.test(line) && keptFile(line) === null);
       // The refresh ties the project to the version it wired, and the row keeps what it changed (trustmybot/tmb#408).
       tieProgram(
         opened.store,
@@ -99,9 +115,10 @@ export function refreshProject(options: RefreshOptions): string | null {
     } finally {
       opened.store.close();
     }
-    const what = changed.length === 0 ? "nothing in them needed to change" : `${changed.length} change${changed.length === 1 ? "" : "s"}, kept in the record`;
+    const kept = keptText(program.name, wired);
+    const what = changed.length === 0 ? `nothing ${kept === "" ? "" : "else "}in them needed to change` : `${changed.length} change${changed.length === 1 ? "" : "s"}, kept in the record`;
     const hosts = plan.hosts.length === 0 ? "The host reads" : `${listed(plan.hosts.map((adapter) => adapter.name))} ${plan.hosts.length === 1 ? "reads" : "read"}`;
-    return `tmb refreshed this project's host files ${span}: ${what}. ${hosts} them when a session starts, so the refresh takes effect from the next session.`;
+    return `tmb refreshed this project's host files ${span}: ${what}. ${hosts} them when a session starts, so the refresh takes effect from the next session.${kept}`;
   } catch (error) {
     return `tmb could not refresh this project's host files ${span}: ${oneLine(error)}. Run \`${program.name} init\` to wire it again.`;
   }

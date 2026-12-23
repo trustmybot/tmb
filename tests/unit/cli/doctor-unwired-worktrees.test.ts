@@ -25,4 +25,15 @@ describe("unwired sessions", () => {
     await runDoctorCommand(["--fix"], env(), io(answering("y", "y", "y").ask).io);
     expect(existsSync(worktree)).toBe(true);
   });
+
+  test("the command for a worktree whose path has a space removes it from any folder", () => {
+    const worktree = path.join(realpathSync(root), "project 2");
+    git(project, "worktree", "add", "-q", "-b", "by-hand", worktree);
+    const [found] = of(runChecks(env()), "unwired sessions");
+    const command = /remove it with `(.*)`$/.exec(found!.details![0]!)![1]!;
+    const ran = Bun.spawnSync(["sh", "-c", command], { cwd: root });
+    expect(ran.stderr.toString()).toBe("");
+    expect(ran.exitCode).toBe(0);
+    expect(existsSync(worktree)).toBe(false);
+  });
 });

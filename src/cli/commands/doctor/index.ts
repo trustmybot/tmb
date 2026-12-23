@@ -37,8 +37,8 @@ export function exitCode(findings: readonly Finding[]): number {
 
 const MARKS: Record<Status, string> = { ok: "✓", warn: "!", fail: "✗" };
 
-/** The findings as the Human reads them: a heading per scope, one line per finding, its details and its fix under it. */
-export function formatFindings(findings: readonly Finding[], program: string = runningName()): string {
+/** The findings as the Human reads them: a heading per scope, one line per finding, its details and its fix under it. `fixing` leaves out the advice to run `--fix`, as it is running. */
+export function formatFindings(findings: readonly Finding[], program: string = runningName(), { fixing = false }: { fixing?: boolean } = {}): string {
   const lines: string[] = [];
   for (const scope of ["machine", "project"] as const) {
     const ofScope = findings.filter((finding) => finding.scope === scope);
@@ -53,11 +53,12 @@ export function formatFindings(findings: readonly Finding[], program: string = r
   }
   const warnings = findings.filter((finding) => finding.status === "warn").length;
   const failures = findings.filter((finding) => finding.status === "fail").length;
+  const advise = !fixing && findings.some((finding) => finding.fix?.apply !== undefined && finding.status !== "ok");
   lines.push("");
   lines.push(
     warnings + failures === 0
       ? "Everything is fine."
-      : `${count(failures, "failure")} and ${count(warnings, "warning")}.${findings.some((finding) => finding.fix?.apply !== undefined && finding.status !== "ok") ? ` Run \`${program} doctor --fix\` to apply the fixes it can do.` : ""}`,
+      : `${count(failures, "failure")} and ${count(warnings, "warning")}.${advise ? ` Run \`${program} doctor --fix\` to apply the fixes it can do.` : ""}`,
   );
   return lines.join("\n");
 }
@@ -140,7 +141,7 @@ export async function runDoctorCommand(args: string[], env: DoctorEnv, io: Docto
   const { values } = parseArgs({ args, options: { json: { type: "boolean" }, fix: { type: "boolean" } }, allowPositionals: false, strict: true });
   const findings = runChecks(env);
   for (const finding of findings.filter((candidate) => candidate.bug === true)) io.keepBug?.(finding);
-  io.out(values.json === true ? findingsJson(findings) : formatFindings(findings, env.program.name));
+  io.out(values.json === true ? findingsJson(findings) : formatFindings(findings, env.program.name, { fixing: values.fix === true }));
   if (values.fix !== true) return exitCode(findings);
   const fixable = findings.filter((finding) => finding.status !== "ok" && finding.fix?.apply !== undefined);
   if (fixable.length === 0) {
