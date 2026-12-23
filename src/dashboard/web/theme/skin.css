@@ -871,7 +871,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
 
   .tmb-guide-panel {
-    --tmb-guide-max-h: min(38rem, 75dvh);
+    --tmb-guide-max-h: min(46rem, 80dvh);
     --tmb-guide-indent: 1.5rem;
     --tmb-guide-row-h: 2rem;
     --tmb-guide-step-gap: 0.375rem;
