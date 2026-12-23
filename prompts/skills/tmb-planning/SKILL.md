@@ -211,10 +211,6 @@ Error: `<n> feature branches are open (<names>); name the one this task belongs 
 Cause: more than one branch is open and `task_start` named none.
 Solution: pass `feature`; a request that adds to an open branch's work goes on that branch.
 
-Error: `feature_start` is refused: `this session already has the open feature branch <name> in <repo>`
-Cause: one planner session carries one topic at a time in each repo.
-Solution: add the work to that branch as its next task, or finish it first; separate work in parallel goes to another session.
-
 Error: `no branching strategy is set; …`
 Cause: onboarding is not done.
 Solution: the tmb-onboarding skill.

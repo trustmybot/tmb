@@ -115,77 +115,16 @@ describe("feature_start", () => {
   });
 });
 
-describe("feature_start: one open feature branch per planner session and repo", () => {
-  /** The planner acting in a session the record holds, named by its host id. */
-  function plannerIn(hostSessionId: string, on: Store = store) {
-    return { ...PLANNER, session: on.openSession({ host: "host-a", hostSessionId, role: "planner" }) };
-  }
-  const second = "feat/second";
-  const refused = (name: string) =>
-    `this session already has the open feature branch ${name} in this project; add the work to it as its next task, or finish it first. Separate work in parallel goes to another session`;
-
-  test("refuses a second open branch from the same session, naming the first, before any ref or record write", () => {
-    const planner = plannerIn("s1");
+describe("feature_start: several open feature branches", () => {
+  test("one session starts a second branch while its first is open; task_start then asks which", () => {
+    const planner = { ...PLANNER, session: store.openSession({ host: "host-a", hostSessionId: "s1", role: "planner" }) };
     featureStart(store, planner, { name: FEATURE }, context());
-    const events = store.history(store.findFeature(FEATURE)!.id).length;
-    const error = refusal(() => featureStart(store, planner, { name: second }, context()));
-    expect(error.code).toBe("refused");
-    expect(error.message).toBe(refused(FEATURE));
-    expect(branches()).toEqual([FEATURE, "main"].sort());
-    expect(store.listFeatures().map((feature) => feature.name)).toEqual([FEATURE]);
-    expect(store.history(store.findFeature(FEATURE)!.id).length).toBe(events);
-  });
-
-  test("another session, the Human, and an agent with no session are not refused", () => {
-    featureStart(store, plannerIn("s1"), { name: FEATURE }, context());
-    expect(featureStart(store, plannerIn("s2"), { name: second }, context()).name).toBe(second);
-    expect(featureStart(store, PLANNER, { name: "feat/third" }, context()).name).toBe("feat/third");
-    expect(featureStart(store, HUMAN, { name: "feat/fourth" }, context()).name).toBe("feat/fourth");
-  });
-
-  test("a finished branch does not count: the session starts its next one after abandoning it", () => {
-    const planner = plannerIn("s1");
-    featureStart(store, planner, { name: FEATURE }, context());
-    featureDrop(store, planner, { feature: FEATURE, reason: "nobody will merge it" }, context());
-    expect(featureStart(store, planner, { name: second }, context()).name).toBe(second);
-  });
-
-  for (const state of ["pr_open", "approved"] as const) {
-    test(`a branch whose topic is done (${state}) does not count: the session starts its next one`, () => {
-      const planner = plannerIn("s1");
-      const first = featureStart(store, planner, { name: FEATURE }, context());
-      store.updateFeature(planner, first.id, { state });
-      expect(featureStart(store, planner, { name: second }, context())).toMatchObject({ name: second, state: "open" });
-      // The new branch is open, so it refuses the session's third.
-      expect(refusal(() => featureStart(store, planner, { name: "feat/third" }, context())).message).toBe(refused(second));
-    });
-  }
-
-  test("in a workspace, an open branch in one repo does not refuse the same session in another, and does in its own", () => {
-    const dir = mkdtempSync(path.join(scratch, "workspace-"));
-    for (const name of ["api", "web"]) {
-      mkdirSync(path.join(dir, name));
-      git(path.join(dir, name), "init", "-q", "-b", "main");
-      writeFileSync(path.join(dir, name, "a.ts"), "export const a = 1;\n");
-      git(path.join(dir, name), "add", ".");
-      git(path.join(dir, name), "commit", "-q", "-m", "first");
-    }
-    const opened = openProjectStore(dir, { create: true });
-    if (!opened.ok) throw opened.error;
-    try {
-      writeSetting(opened.store, HUMAN, "repos", { api: { base_branch: "main", checks: [] }, web: { base_branch: "main", checks: [] } });
-      writeSetting(opened.store, HUMAN, "branching_strategy", "feature-branch");
-      const planner = plannerIn("s1", opened.store);
-      featureStart(opened.store, planner, { name: FEATURE, repo: "api" }, { projectDir: dir });
-      expect(featureStart(opened.store, planner, { name: second, repo: "web" }, { projectDir: dir })).toMatchObject({ name: second, repo: "web" });
-      const error = refusal(() => featureStart(opened.store, planner, { name: "feat/third", repo: "api" }, { projectDir: dir }));
-      expect(error.message).toBe(
-        `this session already has the open feature branch ${FEATURE} in api; add the work to it as its next task, or finish it first. Separate work in parallel goes to another session`,
-      );
-      expect(git(path.join(dir, "api"), "branch", "--list", "feat/third")).toBe("");
-    } finally {
-      opened.store.close();
-    }
+    expect(featureStart(store, planner, { name: "feat/second" }, context())).toMatchObject({ name: "feat/second", state: "open" });
+    expect(branches()).toEqual([FEATURE, "feat/second", "main"].sort());
+    const error = refusal(() => startTask(["src"]));
+    expect(error.message).toContain("2 feature branches are open");
+    expect(error.message).toContain("with feature");
+    expect(store.getTask(startTask(["src"], { feature: "feat/second" }).id)!.featureId).toBe(store.findFeature("feat/second")!.id);
   });
 });
 

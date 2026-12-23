@@ -180,7 +180,7 @@ Two sessions may both be planners.
 - **No merge queue, session priority or merge order of its own.** The Human decides what merges first by merging it first.
 - **No file leases and no dependency between sessions.** Two sessions that changed the same file meet as an ordinary rebase or merge conflict.
 - **No hub.** No session holds the state of the others.
-- **No branching strategy per parallel session.** It belongs to the project or to a repo ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#where-the-branching-strategy-is-set)). A parallel session holds one open feature branch per repo at a time ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#the-feature-branch)).
+- **No branching strategy per parallel session.** It belongs to the project or to a repo ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#where-the-branching-strategy-is-set)).
 
 ## Agents a project creates
 

@@ -258,15 +258,6 @@ describe("feature_start still refuses", () => {
     expect(store.getFeature(id)!.state).toBe("abandoned");
     expect(store.history(id)).toHaveLength(events);
   });
-
-  test("a second open branch from the session that reopened one", () => {
-    endedRound("merged");
-    const planner = { ...PLANNER, session: store.openSession({ host: "host-a", hostSessionId: "s2", role: "planner" }) };
-    featureStart(store, planner, { name: FEATURE }, context());
-    const error = refusal(() => featureStart(store, planner, { name: "feat/second" }, context()));
-    expect(error.message).toContain(`this session already has the open feature branch ${FEATURE}`);
-    expect(branches()).toEqual([FEATURE, "main"].sort());
-  });
 });
 
 describe("after a reopen, the previous round's end", () => {
