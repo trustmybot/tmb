@@ -1,6 +1,7 @@
 // Google's Gemini API pricing page: one "## " section per model family, its ids in the italic lines under the
-// heading, and one HTML table per service tier with the price in the paid column.
+// heading, and one table per service tier with the price in the paid column: HTML now, a pipe table in older copies.
 import { isoDate } from "./amounts.ts";
+import { readTable } from "./markdown.ts";
 import { Collector, type Key, type ParsedVendor, type Step } from "./types.ts";
 
 export const PRICING_URL = "https://ai.google.dev/gemini-api/docs/pricing.md.txt";
@@ -58,23 +59,43 @@ export function parseCell(raw: string): Variant[] | null {
 
 type Table = { tier: (typeof TIERS)[number]; rows: Map<string, string> };
 
-function tables(section: string): Table[] {
+const isPaidHeader = (header: string): boolean => /^Paid Tier, per 1M tokens/.test(header);
+/** The tier named on a line of its own just before a table; a page names none for its only table. */
+function tierIn(lines: string[]): Table["tier"] {
+  return lines.map((l) => TIERS.find((t) => t === l.trim().replace(/^### /, "").toLowerCase())).findLast((t) => t) ?? "standard";
+}
+
+function pipeTables(section: string): Table[] {
+  const lines = section.split("\n");
+  const found: Table[] = [];
+  let previousEnd = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const table = readTable(lines, i);
+    if (!table) continue;
+    const paid = table.headers.findIndex(isPaidHeader);
+    if (table.headers[0] === "" && paid >= 0) found.push({ tier: tierIn(lines.slice(previousEnd, i)), rows: new Map(table.rows.map((r) => [r[0]!, r[paid]!])) });
+    previousEnd = table.next;
+    i = table.next - 1;
+  }
+  return found;
+}
+
+function htmlTables(section: string): Table[] {
   const found: Table[] = [];
   let previousEnd = 0;
   for (const m of section.matchAll(/<table>([\s\S]*?)<\/table>/g)) {
     const between = section.slice(previousEnd, m.index);
     previousEnd = m.index + m[0].length;
     const headers = [...(/<thead>([\s\S]*?)<\/thead>/.exec(m[1]!)?.[1] ?? "").matchAll(/<th>([\s\S]*?)<\/th>/g)].map((h) => h[1]!.replace(/\s+/g, " ").trim());
-    const paid = headers.findIndex((h) => /^Paid Tier, per 1M tokens/.test(h));
+    const paid = headers.findIndex(isPaidHeader);
     if (headers[0] !== "Feature" || paid < 0) continue;
-    const label = between.split("\n").map((l) => TIERS.find((t) => t === l.trim().toLowerCase())).findLast((t) => t);
     const rows = new Map<string, string>();
     for (const r of (/<tbody>([\s\S]*?)<\/tbody>/.exec(m[1]!)?.[1] ?? "").matchAll(/<tr>([\s\S]*?)<\/tr>/g)) {
       const cells = [...r[1]!.matchAll(/<t[hd]>([\s\S]*?)<\/t[hd]>/g)].map((c) => c[1]!.trim());
       if (cells.length !== headers.length) throw new Error(`a pricing row has ${cells.length} cells under ${headers.length} headers`);
       rows.set(cells[0]!.replace(/\s+/g, " "), cells[paid]!);
     }
-    found.push({ tier: label ?? "standard", rows });
+    found.push({ tier: tierIn(between.split("\n")), rows });
   }
   return found;
 }
@@ -101,7 +122,7 @@ export function parseGoogle(text: string): ParsedVendor {
       ids.push(...[...p.matchAll(/`([^`]+)`/g)].map((m) => m[1]!));
     }
     for (const id of ids) present.add(id);
-    const found = tables(section);
+    const found = [...htmlTables(section), ...pipeTables(section)];
     if (found.length === 0) continue;
     if (ids.length === 0) {
       const inputCells = found.flatMap((t) => [...t.rows].filter(([label]) => /^Input price/.test(label)).map(([, cell]) => cell));

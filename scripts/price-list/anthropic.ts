@@ -6,6 +6,8 @@ import { Collector, type Key, type ParsedVendor } from "./types.ts";
 export const PRICING_URL = "https://platform.claude.com/docs/en/about-claude/pricing.md";
 export const DEPRECATIONS_URL = "https://platform.claude.com/docs/en/about-claude/model-deprecations.md";
 
+export const MODEL_NAME = /^Claude [A-Za-z]+(?: [A-Za-z]+)* (\d+)(?:\.(\d+))?$/;
+
 type Model = { name: string; id: string; version: [number, number]; over: number | null; upTo: number | null };
 type Standard = Model & { input: number; write5m: number; write1h: number; read: number; output: number };
 
@@ -49,6 +51,12 @@ function parseModels(cell: string, ids: string[]): Model[] {
   return models;
 }
 
+/** The ids, with or without a date at the end, of the model with this name. */
+export function idsNamed(name: string, ids: readonly string[]): string[] {
+  const slug = name.toLowerCase().replace(/\./g, "-").replace(/\s+/g, "-");
+  return ids.filter((id) => new RegExp(`^${slug}(-\\d{8})?$`).test(id));
+}
+
 function parseModel(text: string, ids: string[]): Model {
   let over: number | null = null;
   let upTo: number | null = null;
@@ -58,11 +66,10 @@ function parseModel(text: string, ids: string[]): Model {
     return "";
   });
   const name = text.replace(/\s+/g, " ").trim();
-  const version = /^Claude [A-Za-z]+(?: [A-Za-z]+)* (\d+)(?:\.(\d+))?$/.exec(name);
+  const version = MODEL_NAME.exec(name);
   if (!version) throw new Error(`model name "${name}" is not "Claude <family> <version>"`);
-  const slug = name.toLowerCase().replace(/\./g, "-").replace(/\s+/g, "-");
-  const found = ids.filter((id) => new RegExp(`^${slug}(-\\d{8})?$`).test(id));
-  if (found.length !== 1) throw new Error(`${name}: ${found.length} ids on the deprecations page match ${slug}`);
+  const found = idsNamed(name, ids);
+  if (found.length !== 1) throw new Error(`${name}: ${found.length} ids on the deprecations page match`);
   return { name, id: found[0]!, version: [Number(version[1]), Number(version[2] ?? 0)], over, upTo };
 }
 

@@ -27,6 +27,12 @@ export function pageAmountAt(steps: readonly Step[], t: string): number | undefi
   return amount;
 }
 
+/** Whether a page lists this amount at a time and names no other one for any moment until a later time. */
+export function listsThroughout(steps: readonly Step[], amount: number, from: string, until: string): boolean {
+  const changes = steps.some((s) => s.from !== null && startOf(s.from) > from && startOf(s.from) < until && s.amount !== amount);
+  return pageAmountAt(steps, from) === amount && !changes;
+}
+
 /** Rows of this vendor and currency, by key, in file order. */
 export function rowsByKey(prices: readonly Row[], vendor: Vendor, currency: string): Map<string, Row[]> {
   const byKey = new Map<string, Row[]>();

@@ -1,17 +1,20 @@
 // Gives a price an earlier start, from archived copies of the vendor's own page. Only the time back to the oldest
 // copy of an unbroken run of agreeing copies is covered: a copy that differs or lacks the price ends the run.
+import { HTML_URL, isInHtmlTable, parseAnthropicHtml } from "./anthropic-html.ts";
 import { DEPRECATIONS_URL } from "./anthropic.ts";
 import { UnreadableCopy, isArchived, listCopies, type Copy } from "./archive.ts";
-import { pageAmountAt, rowsByKey } from "./merge.ts";
+import { listsThroughout, rowsByKey } from "./merge.ts";
 import { SOURCE_URL, readVendor, type Fetch } from "./sources.ts";
 import { keyId, type ParsedVendor, type Row, type Vendor } from "./types.ts";
 
-export const HISTORY_VENDORS = ["anthropic", "openai", "google"] as const satisfies readonly Vendor[];
+export const HISTORY_VENDORS = ["anthropic", "openai", "google", "openrouter"] as const satisfies readonly Vendor[];
 
 export type HistoryIo = { fetchText: Fetch; fetchArchived: Fetch; out: (line: string) => void };
 export type History = { rows: Row[]; /** Why older copies were not looked at, or null. */ stopped: string | null };
 
-type Candidate = { earliest: Row; oldestAgreeing: Copy | null };
+/** `endedAt`: the time of the copy that ended the walk back, null while none did. */
+type Candidate = { earliest: Row; oldestAgreeing: Copy | null; endedAt: string | null };
+type Read = (copy: Copy) => Promise<ParsedVendor>;
 
 /** When the job first read this vendor's page, or null when the file has no row from such a read. */
 function firstReadOf(rows: readonly Row[]): string | null {
@@ -27,13 +30,13 @@ function candidatesOf(byKey: ReadonlyMap<string, Row[]>, firstRead: string): Map
   for (const [id, rows] of byKey) {
     const earliest = rows.reduce((a, b) => (b.valid_from <= a.valid_from ? b : a));
     const inFirstRead = isArchived(earliest.source) || earliest.fetched_at === firstRead;
-    if (earliest.valid_from_basis === "first_seen" && earliest.amount !== null && inFirstRead) found.set(id, { earliest, oldestAgreeing: null });
+    if (earliest.valid_from_basis === "first_seen" && earliest.amount !== null && inFirstRead) found.set(id, { earliest, oldestAgreeing: null, endedAt: null });
   }
   return found;
 }
 
 /** Reads one copy of a vendor's page with that vendor's parser. */
-function copyReader(vendor: Vendor, idPages: readonly Copy[], io: HistoryIo): (copy: Copy) => Promise<ParsedVendor> {
+function copyReader(vendor: Vendor, idPages: readonly Copy[], io: HistoryIo): Read {
   const texts = new Map<string, string>();
   const textOf = async (copy: Copy): Promise<string> => {
     const text = texts.get(copy.digest) ?? (await io.fetchArchived(copy.link));
@@ -57,6 +60,48 @@ function copyReader(vendor: Vendor, idPages: readonly Copy[], io: HistoryIo): (c
   };
 }
 
+type Walk = {
+  vendor: Vendor;
+  candidates: ReadonlyMap<string, Candidate>;
+  firstRead: string;
+  copies: readonly Copy[];
+  read: Read;
+  /** Whether a copy can move this price's start; a copy that can move none is not fetched. */
+  concerns: (candidate: Candidate, copy: Copy) => boolean;
+  /** Whether a page that does not list a price shows that there was none. */
+  listsAll: boolean;
+};
+
+/** Takes each price back along the copies, newest first, until one ends it. */
+async function walkBack({ vendor, candidates, firstRead, copies, read, concerns, listsAll }: Walk, io: HistoryIo): Promise<{ readable: number; stopped: string | null }> {
+  let readable = 0;
+  for (const copy of [...copies].sort((a, b) => b.time.localeCompare(a.time))) {
+    const open = [...candidates].filter(([, c]) => (c.endedAt === null || copy.time > c.endedAt) && concerns(c, copy));
+    if (open.length === 0) continue;
+    let page: ParsedVendor;
+    try {
+      page = await read(copy);
+    } catch (e) {
+      if (!(e instanceof UnreadableCopy)) {
+        // The copy may show another price, and a row once added stays: look no further back until it can be fetched.
+        for (const [, candidate] of open) candidate.endedAt = copy.time;
+        return { readable, stopped: `stopped at the copy ${copy.link}, run again to look further back: ${(e as Error).message}` };
+      }
+      io.out(`${vendor}: skipped the copy ${copy.link}: ${e.message}`);
+      continue;
+    }
+    readable++;
+    const listed = new Map(page.listed.map((l) => [keyId(l.key), l.steps]));
+    for (const [id, candidate] of open) {
+      const steps = listed.get(id);
+      if (!steps && !listsAll) continue;
+      if (listsThroughout(steps ?? [], candidate.earliest.amount!, copy.time, candidate.oldestAgreeing?.time ?? firstRead)) candidate.oldestAgreeing = copy;
+      else candidate.endedAt = copy.time;
+    }
+  }
+  return { readable, stopped: null };
+}
+
 /** The rows that give this vendor's prices an earlier start, from copies taken since a date ("YYYY-MM-DD"). */
 export async function historyRows(prices: readonly Row[], vendor: Vendor, since: string, now: string, io: HistoryIo): Promise<History> {
   const byKey = rowsByKey(prices, vendor, "USD");
@@ -65,39 +110,45 @@ export async function historyRows(prices: readonly Row[], vendor: Vendor, since:
     io.out(`${vendor}: no price in the file to give an earlier start`);
     return { rows: [], stopped: null };
   }
-  const copies = (await listCopies(SOURCE_URL[vendor], since, firstRead.slice(0, 10), io.fetchArchived)).filter((c) => c.time < firstRead);
-  const idPages = vendor === "anthropic" && copies.length > 0 ? await listCopies(DEPRECATIONS_URL, since, now.slice(0, 10), io.fetchArchived) : [];
-  const read = copyReader(vendor, idPages, io);
+  const copiesOf = async (url: string, per?: "day" | "hour"): Promise<Copy[]> =>
+    (await listCopies(url, since, firstRead.slice(0, 10), io.fetchArchived, per)).filter((c) => c.time < firstRead);
   const candidates = candidatesOf(byKey, firstRead);
-  const open = new Set(candidates.keys());
-  let readable = 0;
-  let stopped: string | null = null;
-  for (const copy of copies.sort((a, b) => b.time.localeCompare(a.time))) {
-    if (open.size === 0) break;
-    let page: ParsedVendor;
-    try {
-      page = await read(copy);
-    } catch (e) {
-      if (!(e instanceof UnreadableCopy)) {
-        // The copy may show another price, and a row once added stays: look no further back until it can be fetched.
-        stopped = `stopped at the copy of ${copy.time}, run again to look further back: ${(e as Error).message}`;
-        break;
-      }
-      io.out(`${vendor}: skipped the copy of ${copy.time}: ${e.message}`);
-      continue;
-    }
-    readable++;
-    const listed = new Map(page.listed.map((l) => [keyId(l.key), l.steps]));
-    for (const id of open) {
-      const candidate = candidates.get(id)!;
-      if (pageAmountAt(listed.get(id) ?? [], copy.time) === candidate.earliest.amount) candidate.oldestAgreeing = copy;
-      else open.delete(id);
-    }
+  const copies = await copiesOf(SOURCE_URL[vendor]);
+  const idPages = vendor === "anthropic" && copies.length > 0 ? await listCopies(DEPRECATIONS_URL, since, now.slice(0, 10), io.fetchArchived) : [];
+  const walk = await walkBack({ vendor, candidates, firstRead, copies, read: copyReader(vendor, idPages, io), concerns: () => true, listsAll: true }, io);
+  const stops = [walk.stopped];
+  let { readable } = walk;
+  if (vendor === "anthropic") {
+    // A model can be new for less than a day before the markdown page is archived, so every hour counts here.
+    const htmlCopies = await copiesOf(HTML_URL, "hour");
+    const ids = [...new Set([...candidates.values()].map((c) => c.earliest.model))];
+    const html = await walkBack(
+      {
+        vendor,
+        candidates,
+        firstRead,
+        copies: htmlCopies,
+        read: async (copy) => {
+          const text = await io.fetchArchived(copy.link);
+          try {
+            return parseAnthropicHtml(text, ids);
+          } catch (e) {
+            throw new UnreadableCopy((e as Error).message);
+          }
+        },
+        concerns: ({ earliest, oldestAgreeing }, copy) => isInHtmlTable(earliest) && copy.time < earliest.valid_from && copy.time < (oldestAgreeing?.time ?? firstRead),
+        listsAll: false,
+      },
+      io,
+    );
+    copies.push(...htmlCopies);
+    readable += html.readable;
+    stops.push(html.stopped);
   }
   const rows = [...candidates.values()].flatMap(({ earliest, oldestAgreeing }): Row[] =>
     oldestAgreeing && oldestAgreeing.time < earliest.valid_from ? [{ ...earliest, valid_from: oldestAgreeing.time, fetched_at: now, source: oldestAgreeing.link }] : [],
   );
   const oldest = rows.map((r) => r.valid_from).sort()[0];
   io.out(`${vendor}: ${rows.length} earlier rows added${oldest ? `, the oldest from ${oldest}` : ""}; ${copies.length} archived copies since ${since}, ${readable} read`);
-  return { rows, stopped };
+  return { rows, stopped: stops.filter((stop) => stop !== null).join("; ") || null };
 }

@@ -13,12 +13,12 @@ export class UnreadableCopy extends Error {}
 
 export const isArchived = (source: string): boolean => source.startsWith(`${ARCHIVE}/`);
 
-/** The copies of a page from one date to another ("YYYY-MM-DD", both included), at most one a day, oldest first. */
-export async function listCopies(url: string, from: string, to: string, fetchArchived: Fetch): Promise<Copy[]> {
+/** The copies of a page from one date to another ("YYYY-MM-DD", both included), at most one a day or an hour, oldest first. */
+export async function listCopies(url: string, from: string, to: string, fetchArchived: Fetch, per: "day" | "hour" = "day"): Promise<Copy[]> {
   const compact = (date: string): string => date.replaceAll("-", "");
   const page = encodeURIComponent(url.replace(/^https?:\/\//, ""));
   const text = await fetchArchived(
-    `${ARCHIVE}/cdx/search/cdx?url=${page}&from=${compact(from)}&to=${compact(to)}&fl=timestamp,statuscode,digest&filter=statuscode:200&collapse=timestamp:8`,
+    `${ARCHIVE}/cdx/search/cdx?url=${page}&from=${compact(from)}&to=${compact(to)}&fl=timestamp,statuscode,digest&filter=statuscode:200&collapse=timestamp:${per === "day" ? 8 : 10}`,
   );
   return text.split("\n").filter((line) => line.trim() !== "").map((line) => {
     const m = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2}) 200 (\S+)$/.exec(line.trim());
