@@ -18,10 +18,12 @@ import {
   taskStart,
 } from "../../../../../src/engine/tools/handlers/index.ts";
 import { retryKeptCheckouts } from "../../../../../src/engine/tools/handlers/fold-checkout-cleanup.ts";
-import { defaultPermissions, openProjectStore, toolsOutOfReach, writeSetting } from "../../../../../src/engine/index.ts";
+import { defaultPermissions, toolsOutOfReach, writeSetting } from "../../../../../src/engine/index.ts";
 import { sessionStartContext } from "../../../../../src/engine/hooks/session-start.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
+import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -43,14 +45,8 @@ function setUp(mode: "agile" | "truest"): void {
 
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-drop-")));
-  git(project, "init", "-q", "-b", "main");
-  git(project, "config", "user.name", "t");
-  git(project, "config", "user.email", "t@example.com");
-  writeFileSync(path.join(project, ".gitignore"), ".tmb/\n");
-  writeFileSync(path.join(project, "README.md"), "hello\n");
-  git(project, "add", ".");
-  git(project, "commit", "-q", "-m", "first");
-  const opened = openProjectStore(project, { create: true });
+  gitRepo(project, { ".gitignore": ".tmb/\n", "README.md": "hello\n" }, "main", OWN_IDENTITY);
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");

@@ -5,13 +5,13 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as graph from "../../../../src/engine/graph/index.ts";
-import { openProjectStore } from "../../../../src/engine/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { baseLayerState, indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { resolveRepo } from "../../../../src/engine/workspace/repos.ts";
 import { restoreEnv, setEnv } from "../../../lib/env.ts";
 import { git } from "../../../lib/git.ts";
 import { commitFiles, RECORD_IGNORE } from "../../../lib/project.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -32,7 +32,7 @@ beforeEach(async () => {
   mkdirSync(project);
   git(project, "init", "-q", "-b", "main");
   commitFiles(project, { ".gitignore": RECORD_IGNORE, "main.ts": "export function hello() {}\n" });
-  const opened = openProjectStore(project, { create: true });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   await indexProject(project, store, { rebuild: false });

@@ -6,9 +6,10 @@ setDefaultTimeout(30_000);
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, symlinkSync } from "node:fs";
 import path from "node:path";
-import { decide, openProjectStore } from "../../../../src/engine/index.ts";
+import { decide } from "../../../../src/engine/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { project, useDecideProject, event, gateDecisions } from "./decide-fixtures.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 useDecideProject();
 
@@ -16,7 +17,7 @@ describe("the close gate", () => {
   const PLANNER = { kind: "agent", role: "planner", host: "host-a" } as const;
 
   function withStore<T>(use: (store: Store) => T): T {
-    const opened = openProjectStore(project, { create: true });
+    const opened = openCopiedProjectStore(project);
     if (!opened.ok) throw opened.error;
     try {
       return use(opened.store);

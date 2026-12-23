@@ -4,12 +4,13 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { defaultPermissions, openProjectStore } from "../../../../../src/engine/index.ts";
+import { defaultPermissions } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { HandlerError, OPERATIONS, rulesMerge, rulesScan, toolCatalog, toolsOutOfReach } from "../../../../../src/engine/tools/handlers/index.ts";
 import { writeSettings } from "../../../../lib/config.ts";
 import { git } from "../../../../lib/git.ts";
 import { makeFixtureRepo } from "../../rules/fixture.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -27,7 +28,7 @@ let committedAt: number;
 beforeEach(() => {
   project = makeFixtureRepo("tmb-rules-scan-tool-");
   committedAt = Date.parse(git(project, "show", "-s", "--format=%cI", "HEAD"));
-  const opened = openProjectStore(project, { create: true });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSettings(project, { base_branch: "main" });
@@ -159,7 +160,7 @@ describe("a workspace of several repos", () => {
     renameSync(project, path.join(workspace, "a"));
     mkdirSync(path.join(workspace, "b"));
     writeSettings(workspace, { repos: { a: { base_branch: "main" }, b: { base_branch: "main" } } });
-    const opened = openProjectStore(workspace, { create: true });
+    const opened = openCopiedProjectStore(workspace);
     if (!opened.ok) throw opened.error;
     workspaceStore = opened.store;
   });

@@ -3,7 +3,8 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { handleEvent, HOST_FILES_HEADING, openProjectStore, plannerRole } from "../../../../src/engine/index.ts";
+import { handleEvent, HOST_FILES_HEADING, plannerRole } from "../../../../src/engine/index.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -11,7 +12,7 @@ setDefaultTimeout(30_000);
 test("the section holds the line alone, attended or not; the planner's role says what to do with it", () => {
   const project = mkdtempSync(path.join(tmpdir(), "tmb-host-files-"));
   try {
-    const opened = openProjectStore(project, { create: true });
+    const opened = openCopiedProjectStore(project);
     if (!opened.ok) throw opened.error;
     opened.store.close();
     const line = "tmb refreshed this project's host files from tmb 1.0.0 to 1.1.0: 2 changes, kept in the record.";

@@ -4,9 +4,10 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { openProjectStore, resolveRepo, rootCommit } from "../../../../src/engine/index.ts";
+import { resolveRepo, rootCommit } from "../../../../src/engine/index.ts";
 import { scanWorkspace } from "../../../../src/engine/workspace/repos.ts";
 import { git } from "../../../lib/git.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -59,7 +60,7 @@ describe("scanWorkspace", () => {
 describe("resolveRepo in a project of one repo", () => {
   test("is the project folder, named . or not at all, and refuses another name", () => {
     const dir = makeRepo("single");
-    const opened = openProjectStore(dir, { create: true });
+    const opened = openCopiedProjectStore(dir);
     if (!opened.ok) throw opened.error;
     try {
       expect(resolveRepo(opened.store, dir, undefined)).toMatchObject({ name: null, dir });

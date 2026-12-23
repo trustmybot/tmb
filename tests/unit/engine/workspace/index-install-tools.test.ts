@@ -5,10 +5,11 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { indexProject, openProjectStore } from "../../../../src/engine/index.ts";
+import { indexProject } from "../../../../src/engine/index.ts";
 import { openView } from "../../../../src/engine/workspace/fresh.ts";
 import * as graph from "../../../../src/engine/graph/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 type BuildOptions = NonNullable<Parameters<typeof graph.buildLayer>[4]>;
 import { git } from "../../../lib/git.ts";
@@ -55,7 +56,7 @@ async function buildOptions(run: (store: Store) => Promise<unknown>): Promise<(B
     spy.mockRestore();
   }
 }
-const open = () => openProjectStore(project, { create: true });
+const open = () => openCopiedProjectStore(project);
 
 describe("installTools on the build", () => {
   test("indexProject with installTools passes installTools: true to buildLayer", async () => {

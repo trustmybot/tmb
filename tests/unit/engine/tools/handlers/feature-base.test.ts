@@ -3,7 +3,6 @@
 // commits it leaves out; a base merge made with plain git is reviewed. Runs against real git repositories
 // in a temporary folder.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -16,10 +15,11 @@ import {
   taskStart,
 } from "../../../../../src/engine/tools/handlers/index.ts";
 import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
-import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { mergeInto } from "./feature-branch-fixtures.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 const HUMAN: Actor = { kind: "human" };
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };
@@ -98,7 +98,7 @@ beforeEach(() => {
   git(project, "push", "-q", "-u", "origin", "main");
   git(scratch, "clone", "-q", origin, other);
   identity(other);
-  const opened = openProjectStore(project, { create: true });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");

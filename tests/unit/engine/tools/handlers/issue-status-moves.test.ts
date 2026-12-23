@@ -8,11 +8,13 @@ import { featureWaive, featureDrop, featureStart, issueCreate, issueGet, taskClo
 import type { RemoteIssueWriter } from "../../../../../src/engine/tools/handlers/common.ts";
 import { closeIssuesIfDone } from "../../../../../src/engine/tools/handlers/issue-close.ts";
 import { moveIssues } from "../../../../../src/engine/tools/handlers/issue-status.ts";
-import { CATEGORY_OF_STATUS, type IssueStatus, openProjectStore, settleFeatureByPullRequest, writeSetting } from "../../../../../src/engine/index.ts";
+import { CATEGORY_OF_STATUS, type IssueStatus, settleFeatureByPullRequest, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { refreshPullRequestStates } from "../../../../../src/engine/tools/handlers/pull-request-state.ts";
 import { git } from "../../../../lib/git.ts";
 import * as fx from "./feature-branch-fixtures.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
+import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
 
 setDefaultTimeout(30_000);
 
@@ -41,12 +43,8 @@ function commit(cwd: string, file: string, text: string): string {
 
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-issue-moves-")));
-  git(project, "init", "-q", "-b", "main");
-  git(project, "config", "user.name", "t");
-  git(project, "config", "user.email", "t@example.com");
-  writeFileSync(path.join(project, ".gitignore"), ".tmb/\n");
-  commit(project, "README.md", "hello\n");
-  const opened = openProjectStore(project, { create: true });
+  gitRepo(project, { ".gitignore": ".tmb/\n", "README.md": "hello\n" }, "main", OWN_IDENTITY);
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");

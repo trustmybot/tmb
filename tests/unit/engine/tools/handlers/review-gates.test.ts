@@ -8,9 +8,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { featureList, featureStart, featureWaive, reviewRecord, taskClose, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
-import { openProjectStore, type PrTests, readSettings, writeSetting } from "../../../../../src/engine/index.ts";
+import { type PrTests, readSettings, writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { commitFile, mergeInto, context, FEATURE, HUMAN, issueId, PLANNER, project, asyncRefusal, refusal, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -526,7 +527,7 @@ describe("per-repo pr_tests: a waiver runs the setting of the feature branch's r
       git(repoDir, "add", ".");
       git(repoDir, "commit", "-q", "-m", "first");
     }
-    const opened = openProjectStore(dir, { create: true });
+    const opened = openCopiedProjectStore(dir);
     if (!opened.ok) throw opened.error;
     const log = path.join(dir, "runs.log");
     return {

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { openProjectStore, type TmbEvent } from "../../../../src/engine/index.ts";
 import type { GateDecision } from "../../../../src/engine/record/index.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 export let project: string;
 
@@ -25,7 +26,7 @@ export function event(fields: Partial<TmbEvent> = {}): TmbEvent {
 }
 
 export function createRecord(): void {
-  const opened = openProjectStore(project, { create: true });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   opened.store.close();
 }

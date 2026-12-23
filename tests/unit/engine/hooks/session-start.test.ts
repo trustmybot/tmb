@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { DOCTOR_HEADING, handleEvent, OPEN_WORK_HEADING, OPEN_WORK_MAX, openProjectStore, plannerRole, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
+import { DOCTOR_HEADING, handleEvent, OPEN_WORK_HEADING, OPEN_WORK_MAX, plannerRole, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { namingProgram } from "../../../../src/engine/platform/program.ts";
 import { indexProject } from "../../../../src/engine/workspace/fresh.ts";
@@ -12,6 +12,7 @@ import { graphConceptUpsert } from "../../../../src/engine/tools/handlers/graph-
 import { git } from "../../../lib/git.ts";
 import { gitRepo, RECORD_IGNORE } from "../../../lib/project.ts";
 import { context, onboarded, setUpEachTest, withStore } from "./session-start-fixtures.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -181,7 +182,7 @@ describe("the session start's area line", () => {
   }
 
   async function withGraph(use: (store: Store) => Promise<void>): Promise<void> {
-    const opened = openProjectStore(project, { create: true });
+    const opened = openCopiedProjectStore(project);
     if (!opened.ok) throw opened.error;
     try {
       await use(opened.store);

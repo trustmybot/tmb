@@ -5,15 +5,15 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { bringGraphTools, type GraphToolsOptions, indexProject, openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
+import { bringGraphTools, type GraphToolsOptions, indexProject, writeSetting } from "../../../../src/engine/index.ts";
 import * as graph from "../../../../src/engine/graph/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { projectGapLines } from "../../../../src/engine/workspace/index.ts";
 import { openView } from "../../../../src/engine/workspace/fresh.ts";
 import { restoreEnv, setEnv } from "../../../lib/env.ts";
-import { git } from "../../../lib/git.ts";
 import { machineWithoutTools } from "../../../lib/no-tools.ts";
-import { commitFiles, RECORD_IGNORE } from "../../../lib/project.ts";
+import { RECORD_IGNORE, gitRepo } from "../../../lib/project.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -48,9 +48,8 @@ const MAIN = { "main.ts": "export function hello() {}\nexport const x = () => he
 function committed(files: Record<string, string> = MAIN): void {
   project = path.join(scratch, "project");
   mkdirSync(project);
-  git(project, "init", "-q", "-b", "main");
-  commitFiles(project, { ".gitignore": RECORD_IGNORE, ...files });
-  const opened = openProjectStore(project, { create: true });
+  gitRepo(project, { ".gitignore": RECORD_IGNORE, ...files });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, { kind: "human" }, "base_branch", "main");

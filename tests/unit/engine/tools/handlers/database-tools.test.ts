@@ -4,7 +4,7 @@
 // removes one; code_graph_database_diagram answers one database's tables, links and Mermaid text, or the
 // tables in no database. Writing takes code_graph.write; reading takes only code_graph.read.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { indexProject } from "../../../../../src/engine/workspace/fresh.ts";
@@ -16,9 +16,10 @@ import {
 } from "../../../../../src/engine/tools/handlers/graph-databases.ts";
 import { HandlerError } from "../../../../../src/engine/tools/errors.ts";
 import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
-import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
-import { git } from "../../../../lib/git.ts";
+import { gitRepo } from "../../../../lib/project.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -48,14 +49,8 @@ const context = () => ({ projectDir: project });
 
 beforeEach(async () => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-database-tools-")));
-  git(project, "init", "-q", "-b", "main");
-  for (const [file, text] of Object.entries(FIXTURE)) {
-    mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
-    writeFileSync(path.join(project, file), text);
-  }
-  git(project, "add", "-A");
-  git(project, "commit", "-q", "-m", "first");
-  const opened = openProjectStore(project, { create: true });
+  gitRepo(project, FIXTURE);
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
