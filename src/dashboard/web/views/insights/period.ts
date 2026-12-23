@@ -1,8 +1,8 @@
 // The period the Insights page reads: a preset or a From and To date, both days inclusive in the
-// browser's time zone, kept in the address as the reads take it, `days` or `from` and `to`, and
+// browser's time zone, kept in the address as `days`, a preset's key, or as `from` and `to`, and
 // named in words; and the ranges its calendar offers and hands back.
 import { MAX_PERIODS, periodParamNames, type PeriodParamNames } from '../../../../compare-periods.ts';
-import { addDays, dayWords, daysIn, type DaySpan, firstOfMonth, type PresetRange, lastOfMonth, type ListedPresetGroup, addMonths, monthOf, type PickedPeriod, spanWords, weekStart } from '../../ui/index.ts';
+import { addDays, dayWords, daysIn, type DaySpan, firstOfMonth, type PresetRange, quarterNumber, quarterSpan, lastOfMonth, type ListedPresetGroup, addMonths, monthOf, type PickedPeriod, spanWords, weekStart } from '../../ui/index.ts';
 
 export { addDays, dayWords, MAX_PERIODS, spanWords };
 
@@ -19,14 +19,15 @@ const LATER_NAMES = Array.from({ length: MAX_PERIODS - 2 }, (_, i) => periodPara
 /** The names of every period the address can hold beside Period 2. */
 const COMPARED_NAMES = [BASELINE_NAMES, ...LATER_NAMES];
 
-/** The `days` values the address and the reads take, in the order the calendar offers them. */
+/** The `days` values the reads take too; the address holds any preset's key there. */
 export const PRESETS = ['7', '30', '90', 'all'] as const;
 export type PresetKey = (typeof PRESETS)[number];
 const isPreset = (value: string | null): value is PresetKey => PRESETS.some((preset) => preset === value);
 
 export const DEFAULT_PRESET: PresetKey = '30';
 
-export type InsightPeriod = { preset: PresetKey } | { preset: 'custom'; from: string; to: string };
+/** `savedAs` is the key of the preset the dates come from, such as `last-week` or `2026-q4`: the address keeps it, so the dates follow today, and the reads take the dates. */
+export type InsightPeriod = { preset: PresetKey } | { preset: 'custom'; from: string; to: string; savedAs?: string };
 
 export const DEFAULT_PERIOD: InsightPeriod = { preset: DEFAULT_PRESET };
 
@@ -55,13 +56,15 @@ export function datesRefusal(from: string, to: string, today: string): string | 
   return null;
 }
 
-/** The period the address names under `names`: a valid From and To, else a preset, else null. */
+/** The period the address names under `names`: a valid From and To, else a preset's key, else null. */
 function namedPeriod(params: URLSearchParams, today: string, names: PeriodParamNames): InsightPeriod | null {
   const from = params.get(names.from);
   const to = params.get(names.to);
   if (from !== null && to !== null && datesRefusal(from, to, today) === null) return { preset: 'custom', from, to };
   const days = params.get(names.days);
-  return isPreset(days) ? { preset: days } : null;
+  if (isPreset(days)) return { preset: days };
+  const span = days === null ? null : keyedSpan(days, today);
+  return span && days !== null && datesRefusal(span.from, span.to, today) === null ? { preset: 'custom', ...span, savedAs: days } : null;
 }
 
 /** The period the address names under `names`, or `fallback`. */
@@ -70,7 +73,7 @@ export const periodOf = (params: URLSearchParams, today: string, names: PeriodPa
 /** Periods 3 and on that the address names, in order; one it names wrongly is left out, and the rest move up. */
 const laterPeriods = (params: URLSearchParams, today: string): InsightPeriod[] => LATER_NAMES.map((names) => namedPeriod(params, today, names)).filter((period) => period !== null);
 
-/** The parameters a read and the address take for `period` under `names`, in that order. */
+/** The parameters a read takes for `period` under `names`, in that order. */
 export const periodParams = (period: InsightPeriod, names: PeriodParamNames = PERIOD_NAMES): Array<[string, string]> =>
   period.preset === 'custom'
     ? [
@@ -81,7 +84,8 @@ export const periodParams = (period: InsightPeriod, names: PeriodParamNames = PE
 
 /** The address's changes once `period` is chosen under `names`: every period parameter it does not use dropped. */
 export function periodChanges(period: InsightPeriod, names: PeriodParamNames = PERIOD_NAMES): Record<string, string | null> {
-  return { ...noPeriod(names), ...Object.fromEntries(periodParams(period, names)) };
+  const saved = period.preset === 'custom' && period.savedAs !== undefined ? { [names.days]: period.savedAs } : Object.fromEntries(periodParams(period, names));
+  return { ...noPeriod(names), ...saved };
 }
 
 /** The address's changes that drop the period under `names`. */
@@ -169,14 +173,33 @@ export const presetRanges = (today: string, firstDay: string | null): PresetRang
     return { group, key, label, span: { from: from ?? firstDay, to } };
   });
 
-export const pickedOf = (period: InsightPeriod): PickedPeriod => (period.preset === 'custom' ? { from: period.from, to: period.to } : { preset: period.preset });
+/** A quarter's key in the address: "2026-q4". */
+const QUARTER_KEY = /^(\d{4})-q([1-4])$/;
+const quarterKey = (day: string) => `${day.slice(0, 4)}-q${quarterNumber(day)}`;
 
-/** The period a pick on the calendar stands for on `today`: one of `PRESETS` stays a preset, any other range is its two dates. */
+/** The days of the preset `key` names on `today`: one of the calendar's ranges or a quarter; null for any other key and for All time. */
+function keyedSpan(key: string, today: string): { from: string; to: string } | null {
+  const quarter = QUARTER_KEY.exec(key);
+  if (quarter) return quarterSpan(Number(quarter[1]), Number(quarter[2]), today);
+  const span = presetRanges(today, null).find((range) => range.key === key)?.span;
+  return span && span.from !== null ? { from: span.from, to: span.to } : null;
+}
+
+/** A period as the calendar holds it, the preset it was saved from kept. */
+export function pickedOf(period: InsightPeriod): PickedPeriod {
+  if (period.preset !== 'custom') return { preset: period.preset };
+  const { from, to, savedAs } = period;
+  if (savedAs === undefined) return { from, to };
+  return QUARTER_KEY.test(savedAs) ? { from, to, quarter: true } : { preset: savedAs };
+}
+
+/** The period a pick on the calendar stands for on `today`, the preset chosen kept. */
 export function periodOfPick(picked: PickedPeriod, today: string): InsightPeriod {
-  if ('from' in picked) return { preset: 'custom', from: picked.from, to: picked.to };
+  if ('from' in picked) return { preset: 'custom', from: picked.from, to: picked.to, ...(picked.quarter && { savedAs: quarterKey(picked.from) }) };
   if (isPreset(picked.preset)) return { preset: picked.preset };
-  const { from, to } = presetRanges(today, null).find((range) => range.key === picked.preset)!.span;
-  return { preset: 'custom', from: from!, to };
+  const span = keyedSpan(picked.preset, today);
+  if (!span) throw new Error(`no preset is named "${picked.preset}"`);
+  return { preset: 'custom', ...span, savedAs: picked.preset };
 }
 
 /** The page's line naming the period in force: "The last 7 days, 8 Dec to 14 Dec 2026". */

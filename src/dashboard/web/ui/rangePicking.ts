@@ -3,8 +3,8 @@
 import { type SeriesLook, seriesLook } from './charts/series.ts';
 import { type DaySpan, QUARTER_NAMES, quarterNumber, quarterSpan, yearOf } from './days.ts';
 
-/** A whole period: two dates, or a preset range's key, whose days the calendar's `presets` list gives. */
-export type PickedPeriod = { from: string; to: string } | { preset: string };
+/** A whole period: two dates, marked `quarter` when the Quarter wheel picker gave them, or a preset range's key, whose days the calendar's `presets` list gives. */
+export type PickedPeriod = { from: string; to: string; quarter?: true } | { preset: string };
 
 /** The groups whose button opens a list of preset ranges. */
 const LISTED_PRESET_GROUPS = ['Days', 'Week', 'Month'] as const;
@@ -16,7 +16,7 @@ export type PresetGroup = (typeof PRESET_GROUPS)[number];
 /** A range of no group is in no wheel picker: the calendar gives it a button of its own beside Save. */
 export type PresetRange = { group: ListedPresetGroup | null; key: string; label: string; span: DaySpan };
 
-/** `slots[i]` is Period i + 1, null while its days are not picked; `active` is the one a click or a preset range fills, and `pivot` the first day clicked of it. */
+/** `slots[i]` is Period i + 1, null while its days are not picked; `active` is the one being edited, and `pivot` the first day clicked of it. */
 export type Picking = { slots: readonly (PickedPeriod | null)[]; active: number; pivot: string | null };
 
 /** Six colours in the skin, so a seventh period would repeat the first one's; its number still tells it apart. */
@@ -67,7 +67,12 @@ export function pickDay(picking: Picking, day: string, presets: readonly PresetR
   return slots.length >= max ? picking : { slots: [...slots, null], active: slots.length, pivot: day };
 }
 
-export const pickPeriod = ({ slots, active }: Picking, period: PickedPeriod): Picking => ({ slots: setSlot(slots, active, period), active, pivot: null });
+/** Chooses a preset: it fills the period being edited while that one is not whole, else keeps it and adds the next period, unless there are `max` already. */
+export function pickPreset(picking: Picking, preset: PickedPeriod, max: number): Picking {
+  const { slots, active } = picking;
+  if (!slots[active]) return { slots: setSlot(slots, active, preset), active, pivot: null };
+  return slots.length >= max ? picking : startPicking([...wholePeriods(picking), preset]);
+}
 
 /** Which group's button names `period`, and by what words; null for days that are no group's pick. */
 export function presetGroupPick(period: PickedPeriod | null | undefined, presets: readonly PresetRange[], today: string): { group: PresetGroup; label: string } | null {

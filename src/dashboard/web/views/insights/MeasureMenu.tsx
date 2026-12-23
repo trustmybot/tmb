@@ -1,4 +1,4 @@
-// What the whole page draws its usage in, tokens or an amount, folded into one button that names the
+// What the whole page draws its usage in, tokens or an amount, collapsed into one button that names the
 // current choice with its icon. The other one stays in every tooltip and table.
 import { goQuery } from '../../shared/index.ts';
 import { ChoiceGroup, SettingsMenu } from '../../ui/index.ts';

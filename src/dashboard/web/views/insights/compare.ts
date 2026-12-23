@@ -21,7 +21,7 @@ function comparedNames([first, ...others]: readonly InsightPeriod[], today: stri
   return names.length <= SUMMARY_NAMES_LENGTH ? names : `${others.length} periods with ${periodName(first!)}`;
 }
 
-/** What the period button says while folded: "Last 30 days · by week", "Compare: last 30 days with the 30 before · by week"; more than two periods are counted once their names are too long; no "by" until the granularity is known. */
+/** What the period button says while collapsed: "Last 30 days · by week", "Compare: last 30 days with the 30 before · by week"; more than two periods are counted once their names are too long; no "by" until the granularity is known. */
 export function periodSummary(period: InsightPeriod, compared: readonly InsightPeriod[], today: string, by: Granularity | undefined): string {
   const chosen = compared.length === 0 ? periodName(period).replace(/^\w/, (c) => c.toUpperCase()) : `Compare: ${comparedNames(compared, today)}`;
   return by === undefined ? chosen : `${chosen} · by ${by}`;

@@ -9,7 +9,7 @@ export { CodeBlock } from './CodeBlock.tsx';
 export { CounterLabel } from './CounterLabel.tsx';
 export { COUNT_UP_MS, countAt, CountUp } from './CountUp.tsx';
 export { Elapsed, elapsedParts, elapsedSeconds, elapsedText, elapsedWords } from './Elapsed.tsx';
-export { addDays, addMonths, dayWords, daysIn, type DaySpan, firstOfMonth, lastOfMonth, monthOf, spanWords, weekStart } from './days.ts';
+export { addDays, addMonths, dayWords, daysIn, type DaySpan, firstOfMonth, lastOfMonth, monthOf, quarterNumber, quarterSpan, spanWords, weekStart } from './days.ts';
 export { DescriptionList } from './DescriptionList.tsx';
 export { Disclosure } from './Disclosure.tsx';
 export { ExpandingSearch, searchButtonName } from './ExpandingSearch.tsx';

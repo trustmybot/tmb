@@ -1,4 +1,4 @@
-// The period every chart reads, folded into one button that says the current choice in words and opens on
+// The period every chart reads, collapsed into one button that says the current choice in words and opens on
 // one calendar: a period saved there is the single period, two or more are Compare Periods with Period 1
 // as the baseline. Group by is the menu's other setting.
 import { CalendarIcon, GraphIcon } from '@primer/octicons-react';

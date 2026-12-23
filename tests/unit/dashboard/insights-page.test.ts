@@ -21,6 +21,7 @@ const { LabelTiles } = await import(path.join(INSIGHTS, "WorkMixCards.tsx"));
 const map = await import(path.join(INSIGHTS, "mappings.ts"));
 const reads = await import(path.join(INSIGHTS, "reads.ts"));
 const period = await import(path.join(INSIGHTS, "period.ts"));
+const picking = await import(path.join(WEB, "ui", "rangePicking.ts"));
 const filters = { ...(await import(path.join(INSIGHTS, "..", "..", "shared", "filters", "modelFilters.ts"))), ...(await import(path.join(INSIGHTS, "filters.ts"))) };
 const { InsightCard } = await import(path.join(INSIGHTS, "InsightCard.tsx"));
 const compare = await import(path.join(INSIGHTS, "compare.ts"));
@@ -249,12 +250,59 @@ describe("the period", () => {
     expect(onNewYear.at(-1)).toMatchObject({ key: "all", span: { from: null, to: "2027-01-01" } });
   });
 
-  test("a preset picked stays a preset, and a week, a month or two days become dates", () => {
+  type Picked = { preset: string } | { from: string; to: string; quarter?: true };
+  const savedAddress = (picked: Picked, on: string) => new URLSearchParams(Object.entries(period.savedChanges([period.periodOfPick(picked, on)])).filter((entry): entry is [string, string] => entry[1] !== null));
+  /** The button's words on `on` for a period saved from `picked` on `savedOn`. */
+  const buttonOn = (picked: Picked, savedOn: string, on: string) => {
+    const pick = picking.presetGroupPick(period.pickedOf(period.periodOf(savedAddress(picked, savedOn), on)), period.presetRanges(on, null), on);
+    return pick && `${pick.group}: ${pick.label}`;
+  };
+  const daysOn = (query: URLSearchParams, on: string) => period.periodSpan(period.periodOf(query, on), on);
+
+  test("7, 30, 90 days and All time stay presets, and dates stay dates", () => {
     for (const preset of ["7", "30", "90", "all"]) expect(period.periodOfPick(period.pickedOf({ preset }), today)).toEqual({ preset });
-    expect(period.periodOfPick({ preset: "last-month" }, today)).toEqual({ preset: "custom", from: "2026-11-01", to: "2026-11-30" });
-    expect(period.periodOfPick({ preset: "14" }, today)).toEqual({ preset: "custom", from: "2026-12-08", to: "2026-12-21" });
     const custom = { preset: "custom", from: "2026-12-01", to: "2026-12-14" };
     expect(period.periodOfPick(period.pickedOf(custom), today)).toEqual(custom);
+    expect(savedAddress({ from: "2026-12-01", to: "2026-12-14" }, today).toString()).toBe("from=2026-12-01&to=2026-12-14");
+  });
+
+  test("a saved Last 14 days covers the last 14 days of whichever day it is read on, and the reads take its dates", () => {
+    const address = savedAddress({ preset: "14" }, today);
+    expect(address.toString()).toBe("days=14");
+    expect(daysOn(address, today)).toEqual({ from: "2026-12-08", to: "2026-12-21" });
+    expect(daysOn(address, "2027-01-05")).toEqual({ from: "2026-12-23", to: "2027-01-05" });
+    expect(reads.insightRead("time", { period: period.periodOf(address, "2027-01-05"), filters: { role: [], model: [], effort: [] }, by: null }, 0, null)).toBe("insights/time?from=2026-12-23&to=2027-01-05&tz_offset=0");
+  });
+
+  test("every preset of every group is named by its button when reopened, that day and on a later one", () => {
+    for (const { group, key, label } of period.presetRanges(today, null)) {
+      for (const on of [today, "2027-02-10"]) expect(buttonOn({ preset: key }, today, on)).toBe(group && `${group}: ${label}`);
+    }
+    const q4 = { from: "2026-10-01", to: today, quarter: true } as const;
+    for (const on of [today, "2026-12-30", "2027-02-10"]) expect(buttonOn(q4, today, on)).toBe("Quarter: Q4 2026");
+    expect(savedAddress(q4, today).toString()).toBe("days=2026-q4");
+    expect(daysOn(savedAddress(q4, today), "2027-02-10")).toEqual({ from: "2026-10-01", to: "2026-12-31" });
+  });
+
+  test("in a quarter's first month This month and the quarter cover the same days, and the one chosen is the one reopened", () => {
+    const october = "2026-10-20";
+    const quarter = { from: "2026-10-01", to: october, quarter: true } as const;
+    expect(daysOn(savedAddress({ preset: "this-month" }, october), october)).toEqual(daysOn(savedAddress(quarter, october), october));
+    expect(buttonOn({ preset: "this-month" }, october, october)).toBe("Month: This month");
+    expect(buttonOn(quarter, october, october)).toBe("Quarter: Q4 2026");
+  });
+
+  test("a quarter saved as dates before keeps its days and its button", () => {
+    const old = new URLSearchParams("from=2026-07-01&to=2026-09-30");
+    expect(daysOn(old, today)).toEqual({ from: "2026-07-01", to: "2026-09-30" });
+    expect(picking.presetGroupPick(period.pickedOf(period.periodOf(old, today)), [], today)).toEqual({ group: "Quarter", label: "Q3 2026" });
+  });
+
+  test("presets of several periods come back from the address each under its own name", () => {
+    const picks: Picked[] = [{ preset: "last-week" }, { preset: "14" }, { preset: "this-month" }, { from: "2026-07-01", to: "2026-09-30", quarter: true }];
+    const address = new URLSearchParams(Object.entries(period.savedChanges(picks.map((picked) => period.periodOfPick(picked, today)))).filter((entry): entry is [string, string] => entry[1] !== null));
+    expect(Object.fromEntries(address)).toEqual({ compare: "1", p1_days: "last-week", days: "14", p3_days: "this-month", p4_days: "2026-q3" });
+    expect(period.comparedPeriods(address, today).map(period.pickedOf)).toEqual(picks);
   });
 
   test("an address with days=7, 30 or 90 keeps that range, all is All Time, and anything else is the last 30 days", () => {
@@ -263,8 +311,7 @@ describe("the period", () => {
     expect(at("days=90")).toEqual({ preset: "90" });
     expect(at("days=all")).toEqual({ preset: "all" });
     expect(at("")).toEqual({ preset: "30" });
-    expect(at("days=14")).toEqual({ preset: "30" });
-    expect(at("days=custom")).toEqual({ preset: "30" });
+    for (const other of ["15", "custom", "next-week", "2026-q5", "2027-q1"]) expect(at(`days=${other}`)).toEqual({ preset: "30" });
   });
 
   test("an address with a good From and To is that custom period; a refused pair falls back", () => {
@@ -1545,11 +1592,11 @@ describe("compare periods", () => {
     ["compare", { preset: "7" }, "day", "Compare: last 7 days with 23 Oct to 21 Nov 2026 · by day"],
     ["compare", { preset: "custom", from: "2026-11-22", to: "2026-12-21" }, "day", "Compare: 22 Nov to 21 Dec 2026 with the 30 days before · by day"],
     ["compare", { preset: "all" }, "week", "Compare: all time with 23 Oct to 21 Nov 2026 · by week"],
-  ])("the folded button in %s says %o by %s as %s", (mode, chosen, by, words) => {
+  ])("the collapsed button in %s says %o by %s as %s", (mode, chosen, by, words) => {
     expect(compare.periodSummary(chosen, mode === "single" ? [] : [period.baselineOf(params(""), today), chosen], today, by)).toBe(words);
   });
 
-  test("the folded button names three periods or more in words, and counts them once the names are too long", () => {
+  test("the collapsed button names three periods or more in words, and counts them once the names are too long", () => {
     const [week, month, all] = [{ preset: "7" }, { preset: "30" }, { preset: "all" }];
     const custom = { preset: "custom", from: "2025-12-29", to: "2026-01-04" };
     expect(compare.periodSummary(week, [month, week, all], today, "week")).toBe("Compare: last 7 days and all time with last 30 days · by week");

@@ -297,11 +297,23 @@ async function main(): Promise<void> {
   await run("Escape leaves the quarter", press("Escape"));
   await run("open Quarter for Enter", click(group("Quarter")));
   await run("Enter picks this quarter", press("Enter"));
+  await run("choose All time at the most", click('[data-preset-range="all"]'));
+  await run("open Month at the most", click(group("Month")));
+  await run("choose Last month at the most", item("Last month"));
+  await run("remove the first quarter", click('[aria-label="Remove Period 1"]'));
   await run("open Days", click(group("Days")));
   await run("open Week instead", click(group("Week")));
   await run("press outside Week", click('[aria-label="Previous month"]'));
   await run("start a period for All time", click(day("2026-06-10")));
   await run("All time", click('[data-preset-range="all"]'));
+  await run("closes the groups", press("Escape"), 60);
+  await act(async () => root.render(createElement(Page, { key: "presets", max: 6, periods: [{ from: "2026-12-01", to: "2026-12-07" }] })));
+  await run("opens on 1 to 7 Dec", click(menu));
+  await run("open Week", click(group("Week")));
+  await run("choose Last week", item("Last week"));
+  await run("open Quarter for a third", click(group("Quarter")));
+  await run("choose this quarter", press("Enter"));
+  await run("save the presets", click("[data-calendar-save]"), 60);
   process.stdout.write(JSON.stringify(steps));
 }
 

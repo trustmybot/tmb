@@ -8,7 +8,7 @@ import { barStyle, SeriesPatterns, Swatch } from './charts/parts.tsx';
 import { type SeriesLook, svgId } from './charts/series.ts';
 import { addDays, addMonths, type DaySpan, daysIn, dayWords, firstOfMonth, monthAt, monthOf, monthWeeks, monthWords, quarterSpan, sameDayMonthsOn, spanWords, WEEKDAY_NAMES, weekStart, yearOf } from './days.ts';
 import { ListWheelPicker, MonthYearWheelPicker, QuarterWheelPicker } from './MonthYearWheelPicker.tsx';
-import { type DayPaint, type DayPart, type PresetRange, presetGroupPick, paintDay, partOn, periodColour, periodLook, type PickedPeriod, pickDay, pickPeriod, type Picking, QUARTER_PRESET_GROUP, PRESET_GROUPS, type PresetGroup, removePeriod, spanOf, startPicking, wholePeriods } from './rangePicking.ts';
+import { type DayPaint, type DayPart, type PresetRange, presetGroupPick, paintDay, partOn, periodColour, periodLook, type PickedPeriod, pickDay, pickPreset, type Picking, QUARTER_PRESET_GROUP, PRESET_GROUPS, type PresetGroup, removePeriod, spanOf, startPicking, wholePeriods } from './rangePicking.ts';
 
 export interface RangeCalendarProps {
   /** The last day that can be picked, as YYYY-MM-DD. */
@@ -18,7 +18,7 @@ export interface RangeCalendarProps {
   presets: readonly PresetRange[];
   /** The periods in force, in their order. */
   periods: readonly PickedPeriod[];
-  /** The most periods that can be picked; at that many, a click outside them changes nothing. */
+  /** The most periods that can be picked; at that many, a click outside them or a preset changes nothing. */
   max: number;
   /** Said once `max` periods are picked: why no other can be added. */
   fullReason: string;
@@ -55,7 +55,7 @@ const dayUnder = (target: EventTarget) => (target as Element).closest<HTMLButton
 function noteOn({ slots, active, pivot }: Picking, max: number, fullReason: string): string {
   if (pivot !== null) return `Pick the other end of ${periodName(active)} to save it, or ${dayWords(pivot)} again to cancel.`;
   if (slots[active] === null) return 'Pick a first day, or press Days, Week, Month or Quarter.';
-  return slots.length >= max ? fullReason : 'Press a day outside a range to start another period.';
+  return slots.length >= max ? fullReason : 'Press a day outside a range, or choose a preset, to add another period.';
 }
 
 /** How far down a day a pattern's shape starts: half its stroke, so an outline runs along the band's head. */
@@ -129,11 +129,13 @@ export function RangeCalendar({ today, firstDay, presets, periods, max, fullReas
     setCursor(day);
     setPicking(pickDay(picking, day, presets, max));
   };
-  const choose = (period: PickedPeriod) => {
-    setPicking(pickPeriod(picking, period));
-    const last = monthOf(spanOf(period, presets).to);
-    if (!shown.includes(last)) showLeft(addMonths(last, -1));
+  const choose = (preset: PickedPeriod) => {
     closeWheelPicker(true);
+    const next = pickPreset(picking, preset, max);
+    if (next === picking) return;
+    setPicking(next);
+    const last = monthOf(spanOf(preset, presets).to);
+    if (!shown.includes(last)) showLeft(addMonths(last, -1));
   };
   const remove = (slot: number) => {
     cursorTakesFocus.current = true;
@@ -220,7 +222,7 @@ export function RangeCalendar({ today, firstDay, presets, periods, max, fullReas
   const activePeriod = slots[active];
   const activePreset = activePeriod && 'preset' in activePeriod ? activePeriod.preset : null;
   const presetGroupWheelPicker = (group: PresetGroup) => {
-    if (group === QUARTER_PRESET_GROUP) return <QuarterWheelPicker today={today} firstYear={firstYear} onPick={(year, quarter) => choose(quarterSpan(year, quarter, today))} onClose={closeWheelPicker} />;
+    if (group === QUARTER_PRESET_GROUP) return <QuarterWheelPicker today={today} firstYear={firstYear} onPick={(year, quarter) => choose({ ...quarterSpan(year, quarter, today), quarter: true })} onClose={closeWheelPicker} />;
     const ranges = presets.filter((range) => range.group === group);
     const at = picked?.group === group ? ranges.findIndex(({ label }) => label === picked.label) : 0;
     return <ListWheelPicker label={group} items={ranges.map(({ label }) => label)} opensAt={at} onPick={(i) => choose({ preset: ranges[i]!.key })} onClose={closeWheelPicker} />;

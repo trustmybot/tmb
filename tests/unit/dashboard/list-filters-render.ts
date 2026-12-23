@@ -28,7 +28,7 @@ export type ListView = {
   /** The rows of the panel that holds the prices behind an amount, null while none is open. */
   amountPanel: string[][] | null;
   menus: Record<string, { trigger: string; items: Array<{ name: string; role: string | null; checked: string | null; checkShown: boolean }> }>;
-  /** The folded Model menu's button, null on a page without one. */
+  /** The collapsed Model menu's button, null on a page without one. */
   modelMenu: { text: string; disabled: string | null; tooltip: string | null; open: string | null } | null;
   numbers: Record<string, { label: string; text: string; invalid: string | null; refusal: string | null; described: boolean }>;
   highlightTones: Array<string | null>;

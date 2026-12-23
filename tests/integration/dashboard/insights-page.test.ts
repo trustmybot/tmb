@@ -176,7 +176,7 @@ describe("the Insights page", () => {
     expect(steps.map((s) => s.found[CARDS]?.length ?? 0)).toEqual([1, 7, 13, 7, 4, 4, 15, 9]);
   });
 
-  test("the period is one folded button that says the choice in words and shows no option until it opens", () => {
+  test("the period is one collapsed button that says the choice in words and shows no option until it opens", () => {
     expect(steps[0]!.found[PERIOD_BUTTON]).toEqual(["Period: Last 30 days · by day"]);
     expect(steps[0]!.found[CHOICES]).toEqual([]);
     for (const label of ["Range: last 30 days", "Group by: Day"]) expect(steps[0]!.labels).toContain(label);
@@ -188,7 +188,7 @@ describe("the Insights page", () => {
     const [opened, unsaved, saved, group] = render([
       { hash: at, texts: ["Calls per tool"], press: [PERIOD_BUTTON], selectors: ["[data-calendar]", "[data-preset-group]", PRESSED_RANGE, 'input[type="date"]', '[data-setting="mode"]'] },
       { hash: at, texts: ["Calls per tool"], press: [...daysRange("Last 7 days"), PERIOD_BUTTON], selectors: ["[data-calendar]"] },
-      { hash: at, texts: ["Calls per tool"], press: [PERIOD_BUTTON, ...daysRange("Last 7 days"), SAVE], selectors: ["[data-calendar]", PERIOD_BUTTON] },
+      { hash: at, texts: ["Calls per tool"], press: [PERIOD_BUTTON, '[aria-label="Remove Period 1"]', ...daysRange("Last 7 days"), SAVE], selectors: ["[data-calendar]", PERIOD_BUTTON] },
       { hash: `${at}&days=7`, texts: ["Calls per tool"], press: [PERIOD_BUTTON, tile("by"), choice("by", 1)], selectors: [CHOICES, MARKED] },
     ]);
     expect(opened!.found).toMatchObject({ "[data-preset-group]": ["Days: Last 30 days", "Week", "Month", "Quarter"], [PRESSED_RANGE]: ["Days: Last 30 days"], 'input[type="date"]': [], '[data-setting="mode"]': [] });
@@ -212,6 +212,14 @@ describe("the Insights page", () => {
     expect(chosen(removed!)).toEqual({ by: "week", days: "7" });
   });
 
+  test("dates kept while Last week is chosen save as two periods, and the reopened Week button names Last week", () => {
+    const [saved] = render([{ hash: "#/insights/models?by=week&from=2026-01-01&to=2026-01-07", texts: ["Calls per tool"], press: [PERIOD_BUTTON, presetGroup("Week"), wheelPickerItem(2), SAVE] }]);
+    expect(chosen(saved!)).toEqual({ by: "week", compare: "1", p1_from: "2026-01-01", p1_to: "2026-01-07", days: "last-week" });
+    const [reopened] = render([{ hash: saved!.hash, texts: ["Calls per tool"], press: [PERIOD_BUTTON], selectors: [PERIOD_ROWS, PRESSED_RANGE] }]);
+    expect(reopened!.found[PERIOD_ROWS]).toHaveLength(2);
+    expect(reopened!.found[PRESSED_RANGE]).toEqual(["Week: Last week"]);
+  });
+
   test("six periods added on the calendar all reach the address on Save, a seventh cannot be added, and the address opens the six again", () => {
     const ranges = [LAST_MONTH, ...["Last 7 days", "Last 30 days", "Last 90 days"].map(daysRange), ALL_TIME];
     const press = (list: string[][]) => list.flatMap((range) => [...START_NEXT, ...range]);
@@ -221,7 +229,7 @@ describe("the Insights page", () => {
       { hash: start, texts: ["Summary shows up to 6 periods"], press: [PERIOD_BUTTON, ...press([...ranges.slice(0, 4), daysRange("Last 14 days")]), ...START_NEXT], selectors: ["[data-period-row]", "[data-calendar-note]"] },
     ]);
     const address = chosen(saved!);
-    expect(address).toMatchObject({ compare: "1", p1_from: "2026-01-05", p1_to: "2026-01-11", p3_days: "7", p4_days: "30", p5_days: "90", p6_days: "all" });
+    expect(address).toMatchObject({ compare: "1", p1_from: "2026-01-05", p1_to: "2026-01-11", days: "last-month", p3_days: "7", p4_days: "30", p5_days: "90", p6_days: "all" });
     expect(saved!.found[PERIOD_BUTTON]).toEqual(["Period: Compare: 5 periods with 5 Jan to 11 Jan 2026 · by week"]);
     expect(seventh!.found["[data-period-row]"]).toHaveLength(6);
     expect(seventh!.found["[data-calendar-note]"]).toEqual(["Insights compares 6 periods at most. Remove one to add another."]);
