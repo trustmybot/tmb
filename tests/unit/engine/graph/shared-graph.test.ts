@@ -30,7 +30,7 @@ import { openCopiedProjectStore } from "../../../lib/record.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
 import { makeWorkspaceRepo } from "../../../lib/workspace.ts";
 
-setDefaultTimeout(60_000);
+setDefaultTimeout(30_000);
 
 const HUMAN = { kind: "human" } as const;
 const FILES = {
