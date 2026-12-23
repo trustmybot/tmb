@@ -774,7 +774,7 @@ One row per link between two issues (trustmybot/tmb#402). Record kind `issue_lin
 
 #### `milestones`
 
-One row per milestone, made by the syncer, or by issue_create or issue_update naming a title a local issue's repo has no milestone for, with no remote. Record kind `milestone`.
+One row per milestone. The syncer makes and changes the mirrored ones. A local one, with no remote, is made by the Human on the dashboard, or by issue_create or issue_update naming a title a local issue's repo has no milestone for; the Human changes its title and description, closes it and reopens it on the dashboard. Each change is one event that names who made it. Record kind `milestone`.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -788,6 +788,9 @@ One row per milestone, made by the syncer, or by issue_create or issue_update na
 
 - **One repo.** A goal that spans two repos is one milestone in each.
 - **No due date.** The record holds no schedule.
+- **Example.** The Human makes the local milestone "v1", retitles it "First release", then closes it. Its issues show the new title, since they hold its id, and stay open.
+- **Edge case.** The Human changes a milestone mirrored from a remote. The change is refused and nothing is written: it is made on the remote, and comes in with the next sync.
+- **Edge case.** A new title is one another milestone of the repo has, local, mirrored or gone from its remote. The change is refused, naming the title.
 - **Edge case.** An upgrade finds issues that name a milestone by text. It makes one row per name and repo and points each issue at it.
 - **Edge case.** The remote has a milestone with the exact title of a row with no remote in the same repo. The syncer adopts that row, filling its remote columns, so its id and its issues stay.
 

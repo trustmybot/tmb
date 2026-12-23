@@ -997,20 +997,21 @@ const PINNED_ROW: Record<PagePinKind, { sql: string; row: (r: Row) => Row }> = {
   check: { sql: `${CHECK_RUN_SQL} WHERE c.id = ?`, row: checkRow },
 };
 
-/** A milestone as the Milestones pages show it: its repo by name, null for the project folder, and its open and closed issues counted. */
-export type MilestoneRow = { id: string; title: string; description: string; state: string; repo: string | null; open_issues: number; closed_issues: number };
+/** A milestone as the Milestones pages show it: its repo by name, null for the project folder, whether it is mirrored from a remote, and its open and closed issues counted. */
+export type MilestoneRow = { id: string; title: string; description: string; state: string; updated_at: string; repo: string | null; mirrored: boolean; open_issues: number; closed_issues: number };
 
 /** GET /api/milestones/:id: the milestone, and its issues as the Issues list reads them, open ones first, then newest first. */
 export type MilestoneDetail = { milestone: MilestoneRow; issues: Row[] };
 
 const MILESTONE_SQL = `
-SELECT m.id, m.title, m.description, m.state, nullif(p.path, '${PROJECT_FOLDER}') AS repo,
+SELECT m.id, m.title, m.description, m.state, m.updated_at, m.remote_id IS NOT NULL AS mirrored, nullif(p.path, '${PROJECT_FOLDER}') AS repo,
   COALESCE(n.open_issues, 0) AS open_issues, COALESCE(n.closed_issues, 0) AS closed_issues
 FROM milestones m JOIN repos p ON p.id = m.repo_id
 LEFT JOIN (
   SELECT milestone_id, count(*) FILTER (WHERE state = 'open') AS open_issues, count(*) FILTER (WHERE state <> 'open') AS closed_issues
   FROM issues WHERE milestone_id IS NOT NULL GROUP BY milestone_id
 ) n ON n.milestone_id = m.id`;
+const milestoneRow = (row: Row): MilestoneRow => ({ ...(row as MilestoneRow), mirrored: row.mirrored === 1 });
 const MILESTONE_IN_REPO = `m.repo_id = ${CHOSEN_ID}`;
 /** A milestone deleted on its remote stays in the record, marked gone, and no page shows it. */
 const MILESTONE_PRESENT = "m.remote_gone_at IS NULL";
@@ -1091,14 +1092,14 @@ export class RecordQueries {
   }
 
   milestones(repo?: string): MilestoneRow[] {
-    return this.allIn(repo, MILESTONE_SQL, MILESTONE_IN_REPO, [MILESTONE_PRESENT], "ORDER BY m.title COLLATE NOCASE, m.id") as MilestoneRow[];
+    return this.allIn(repo, MILESTONE_SQL, MILESTONE_IN_REPO, [MILESTONE_PRESENT], "ORDER BY m.title COLLATE NOCASE, m.id").map(milestoneRow);
   }
 
   milestoneDetail(id: string): MilestoneDetail | null {
-    const milestone = this.db.query(`${MILESTONE_SQL} WHERE m.id = ? AND ${MILESTONE_PRESENT}`).get(id) as MilestoneRow | null;
+    const milestone = this.db.query(`${MILESTONE_SQL} WHERE m.id = ? AND ${MILESTONE_PRESENT}`).get(id) as Row | null;
     if (!milestone) return null;
     const issues = this.all(`${ISSUE_LIST_SQL} WHERE i.milestone_id = ? ORDER BY i.state = 'open' DESC, opened_at DESC, i.id DESC`, id);
-    return { milestone, issues: issues.map((r) => shape(r, { labels: [], assignees: [] })) };
+    return { milestone: milestoneRow(milestone), issues: issues.map((r) => shape(r, { labels: [], assignees: [] })) };
   }
 
   issueDetail(id: string): Row | null {

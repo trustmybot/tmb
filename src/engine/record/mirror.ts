@@ -131,9 +131,9 @@ export class MirrorRepository {
   }
 
   /**
-   * The milestone of this repo titled exactly `title` that has no remote yet, as issue_create and
-   * issue_update make one; null when there is none. The syncer adopts it for the remote's milestone
-   * of that title, as the one-title-per-repo rule allows no second row.
+   * The milestone of this repo titled exactly `title` that has no remote yet, as issue_create,
+   * issue_update and the dashboard make one; null when there is none. The syncer adopts it for the
+   * remote's milestone of that title, as the one-title-per-repo rule allows no second row.
    */
   localMilestoneTitled(repoId: string, title: string): MirroredRow | null {
     return this.log.db
@@ -265,7 +265,7 @@ export class MirrorRepository {
   /**
    * Records a change the remote holds on a mirrored row: one the syncer read, or one tmb wrote to
    * the remote first. A local row, or a note or a decision, never changes this way, except the
-   * pull request row an older tmb made when it opened one, and a milestone issue_create or issue_update made
+   * pull request row an older tmb made when it opened one, and a local milestone
    * with the remote's title: the syncer's first read of it gives its remote id.
    */
   updateMirrored(actor: Actor, kind: MirrorKind, id: string, data: Record<string, unknown>): void {

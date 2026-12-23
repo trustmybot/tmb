@@ -3,6 +3,7 @@
 // a mirrored issue reaches its remote first, as the planner's does.
 import { type Actor, briefly, HandlerError, type OperationContext, OPERATIONS, type RecordReadListener, type Store, workingRepos, workspaceRepos } from "../../engine/index.ts";
 import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
+import { createMilestone, editMilestone, setMilestoneState } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
 import { type ComparedWith, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, namesComparedWith, parseComparedWith, parseFilters, parseGranularity, parsePeriod, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
@@ -42,14 +43,18 @@ const NEW_ISSUE_FIELDS = ["title", "body", "form", "fields", "repo", "milestone"
 /** What the issue page sends to issue_update; `labels` and `assignees` each replace the list. */
 const EDITED_ISSUE_FIELDS = ["title", "body", "milestone", "labels", "assignees", "type", "priority", "link", "unlink"];
 
+/** What the Milestones pages send for a new milestone, and for a change to one. */
+const NEW_MILESTONE_FIELDS = ["title", "description", "repo"];
+const EDITED_MILESTONE_FIELDS = ["title", "description"];
+
 type Handler = (req: RouteRequest) => Response | Promise<Response>;
 
 /**
- * What a change needs: one to an issue, with `fresh`, the `updated_at` the page read; a pin names
- * the list in its path, not an issue; a code graph build names its repo in the body, and a new
- * issue has no id yet, and a setting names no record.
+ * What a change needs: one to an issue, with `fresh`, the `updated_at` the page read; one to a
+ * milestone, always that; a pin names the list in its path, not an issue; a code graph build names
+ * its repo in the body, a new issue or milestone has no id yet, and a setting names no record.
  */
-type WriteOptions = { readonly fresh: boolean } | { readonly create: true } | { readonly pin: true } | { readonly build: true } | { readonly setting: true };
+type WriteOptions = { readonly fresh: boolean } | { readonly milestone: true } | { readonly create: true } | { readonly pin: true } | { readonly build: true } | { readonly setting: true };
 
 /**
  * What a read does about the remote first: `wait` tells the listener and waits briefly for its
@@ -98,6 +103,10 @@ export class DashboardRoutes {
       }),
       "/api/milestones": this.read((req) => q.milestones(this.repoOf(req))),
       "/api/milestones/:id": this.read((req) => q.milestoneDetail(req.params.id!)),
+      "/api/milestones/new": { POST: this.write((_, body) => createMilestone(this.store, this.actor, pick(body, NEW_MILESTONE_FIELDS), this.context), { create: true }) },
+      "/api/milestones/:id/edit": { POST: this.write((id, body) => editMilestone(this.store, this.actor, { ...pick(body, EDITED_MILESTONE_FIELDS), id }), { milestone: true }) },
+      "/api/milestones/:id/close": { POST: this.write((id) => setMilestoneState(this.store, this.actor, { id, state: "closed" }), { milestone: true }) },
+      "/api/milestones/:id/reopen": { POST: this.write((id) => setMilestoneState(this.store, this.actor, { id, state: "open" }), { milestone: true }) },
       // The project's one label list and the Human's edit of it; the repo filter counts only where each repo follows its own remote.
       "/api/labels": {
         GET: this.read((req) => labelsInForce(this.store, this.context.projectDir, q, this.repoOf(req))),
@@ -276,8 +285,9 @@ export class DashboardRoutes {
   }
 
   /**
-   * A new issue, a change to an issue or a pin, run through the engine's operation, a code graph
-   * build or a setting; a change to an issue is refused when the issue moved on since the page read it.
+   * A new issue or milestone, a change to one or a pin, run through the engine's operation, a code
+   * graph build or a setting; a change to an issue or a milestone is refused when it moved on since
+   * the page read it.
    */
   private write(change: (id: string, body: Json) => unknown, options: WriteOptions): Handler {
     return async (req) => {
@@ -288,13 +298,15 @@ export class DashboardRoutes {
         if ("pin" in options) return json(await change(req.params.list!, body));
         if ("build" in options || "create" in options || "setting" in options) return json(await change("", body));
         const id = req.params.id!;
-        const issue = this.store.getIssue(id);
-        if (!issue) throw new HandlerError("not_found", `no issue ${id} in the record`);
-        if (options.fresh && typeof body.updated_at !== "string") {
-          throw new HttpError(400, "invalid_input", "send the issue's updated_at as the page read it");
+        const kind = "milestone" in options ? "milestone" : "issue";
+        const held = "milestone" in options ? this.store.milestones.getMilestone(id) : this.store.getIssue(id);
+        if (!held) throw new HandlerError("not_found", `no ${kind} ${id} in the record`);
+        const fresh = "milestone" in options || options.fresh;
+        if (fresh && typeof body.updated_at !== "string") {
+          throw new HttpError(400, "invalid_input", `send the ${kind}'s updated_at as the page read it`);
         }
-        if (options.fresh && body.updated_at !== issue.updatedAt) {
-          throw new HttpError(409, "stale", "the issue changed since this page read it; reload to see the change");
+        if (fresh && body.updated_at !== held.updatedAt) {
+          throw new HttpError(409, "stale", `the ${kind} changed since this page read it; reload to see the change`);
         }
         return json(await change(id, body));
       } catch (error) {

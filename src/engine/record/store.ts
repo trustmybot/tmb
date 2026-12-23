@@ -44,6 +44,7 @@ import {
   type NewIssue,
   type SearchHit,
 } from "./issues.ts";
+import { MilestoneRepository } from "./milestones.ts";
 import { MirrorRepository } from "./mirror.ts";
 import { type ExchangeDay, PriceRepository } from "./prices.ts";
 import { type UngatedPullRequest, ungatedMergedPullRequests } from "./pull-requests.ts";
@@ -67,6 +68,7 @@ export * from "./extensions.ts";
 export * from "./failed-checks.ts";
 export * from "./features.ts";
 export * from "./issues.ts";
+export * from "./milestones.ts";
 export * from "./mirror.ts";
 export * from "./prices.ts";
 export * from "./reviews.ts";
@@ -89,6 +91,8 @@ export class Store {
   // One list of undos per open transaction, the innermost last; a committed one's pass to its parent.
   private readonly rollbackUndos: (() => void)[][] = [];
   readonly issues: IssueRepository;
+  /** Milestones the record itself makes and changes; `mirror` writes those of the remote. */
+  readonly milestones: MilestoneRepository;
   readonly tasks: TaskRepository;
   readonly features: FeatureRepository;
   readonly runs: RunRepository;
@@ -115,6 +119,7 @@ export class Store {
     this.log = new EventLog(db);
     this.prices = new PriceRepository(this.log);
     this.issues = new IssueRepository(this.log);
+    this.milestones = new MilestoneRepository(this.log);
     this.tasks = new TaskRepository(this.log);
     this.features = new FeatureRepository(this.log);
     this.runs = new RunRepository(this.log, this.prices);
