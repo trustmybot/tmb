@@ -17,9 +17,9 @@ export function codeGraphRangeOf(program: Program): string | null {
   return program.channel === "dev" || program.name === programName("local") ? null : CODE_GRAPH_RANGE;
 }
 
-/** The folder in a program's state folder that holds its code-graph, one folder per version. */
+/** The folder in a program's state folder that holds its code-graph, one folder per version. Absolute, since a link and a process in another folder name it. */
 export function codeGraphDir(stateDir: string): string {
-  return path.join(stateDir, "code-graph");
+  return path.resolve(stateDir, "code-graph");
 }
 
 export type CodeGraphInUse = {
