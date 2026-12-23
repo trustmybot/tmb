@@ -86,7 +86,7 @@ describe("an include pattern on the tests area makes a folder the built-in rule 
     await seedWithTestsArea(["checks/**"], []);
     const closed = await closeWith({ ...CASES_LINE_DELETED, ...PRODUCTION_CHANGE });
     expect(closed.testsChanged).toEqual(["checks/cases.ts"]);
-    expect(closed.notes).toContain("The commit changed code and also changed lines its existing tests already had, for the reviewer to judge against the spec: checks/cases.ts.");
+    expect(closed.notes).toContain("checks/cases.ts: tmb knows no expectation in it at the base, so it cannot tell whether one changed; it lost or changed lines.");
   });
 });
 

@@ -31,7 +31,8 @@ function gitRead(worktree: string, args: readonly string[]) {
   return runGit(worktree, args, undefined, { maxOutputBytes: GIT_READ_MAX_OUTPUT_BYTES });
 }
 
-function gitOut(worktree: string, args: readonly string[]): string {
+/** A git read's output, with room for a large one; refuses when git fails. */
+export function gitOut(worktree: string, args: readonly string[]): string {
   const result = gitRead(worktree, args);
   if (!result.ok) throw new HandlerError("refused", `git could not read the worktree ${worktree}: ${gitFailure(result)}`);
   return result.stdout;

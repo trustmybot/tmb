@@ -60,9 +60,8 @@ describe("a close's checks beyond the checks", () => {
       const closed = await callJson<TaskCloseResult>(client, "task_close", worker);
       expect(closed.brief.state).toBe("done");
       expect(closed.testsChanged).toEqual(["tests/a.test.ts", "tests/old.test.ts"]);
-      expect(closed.notes.join("\n")).toContain(
-        "The commit changed code and also changed lines its existing tests already had, for the reviewer to judge against the spec: tests/a.test.ts, tests/old.test.ts.",
-      );
+      expect(closed.notes).toContain('tests/a.test.ts: "expect(a).toBe(1);" is now "expect(a).toBe(2);"');
+      expect(closed.notes).toContain("tests/old.test.ts: tmb knows no expectation in it at the base, so it cannot tell whether one changed; it lost or changed lines.");
     } finally {
       await client.close();
     }
