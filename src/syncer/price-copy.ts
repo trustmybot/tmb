@@ -20,37 +20,35 @@ export type CopyPricesOptions = ReadPriceFileOptions & {
   /** Finds the split of usage stored as totals only; without it none is searched for, and each run and session still waits. */
   splitsOf?: SplitReader;
 };
-/** `split` is how many runs and sessions stored as totals only got their parts. */
-export type PriceCopy = { ok: true; added: PricesAdded; split: number } | { ok: false; why: string };
+/** `split` is how many runs and sessions stored as totals only got their parts; `splitFailure` is why that search ended early, though the prices were copied. */
+export type PriceCopy = { ok: true; added: PricesAdded; split: number; splitFailure?: string } | { ok: false; why: string };
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ");
 
 /**
  * Gives the runs and sessions stored as totals only the split their host still shows; returns how many
- * got one. Each is searched for once per number of the search. No transaction is open while the transcripts are read.
+ * got one, and why it ended early when it did, since the prices are copied all the same. Each is searched
+ * for once per number of the search. No transaction is open while the transcripts are read.
  */
-function fillSplits(store: Store, splitsOf: SplitReader): number {
-  const waiting = store.prices.unsplitUsages();
-  const found = waiting.length === 0 ? new Map() : splitsOf(waiting, store.prices.splitUsages());
-  let split = 0;
-  for (let at = 0; at < waiting.length; at += SPLITS_PER_WRITE) split += store.prices.settleSplits(waiting.slice(at, at + SPLITS_PER_WRITE), found);
-  // Last, so a search cut short is made again.
-  store.prices.noteSplitSearch();
-  return split;
-}
-
-/** Fills in the missing splits, reads the file, then stores what is new with the time in one transaction; a failed read notes only why. */
-async function copyInto(store: Store, { now = () => new Date(), splitsOf, ...read }: CopyPricesOptions): Promise<PriceCopy> {
-  const at = now().toISOString();
+function fillSplits(store: Store, splitsOf: SplitReader): { split: number; splitFailure?: string } {
   let split = 0;
   try {
-    // First, since only the prices of models used with parts are copied.
-    if (splitsOf !== undefined) split = fillSplits(store, splitsOf);
+    const waiting = store.prices.unsplitUsages();
+    const found = waiting.length === 0 ? new Map() : splitsOf(waiting, store.prices.splitUsages());
+    for (let at = 0; at < waiting.length; at += SPLITS_PER_WRITE) split += store.prices.settleSplits(waiting.slice(at, at + SPLITS_PER_WRITE), found);
+    // Last, so a search cut short is made again.
+    store.prices.noteSplitSearch();
+    return { split };
   } catch (error) {
-    const why = `could not split the older usage: ${messageOf(error)}`;
-    noteFailure(store, at, why);
-    return { ok: false, why };
+    return { split, splitFailure: `could not split the older usage: ${messageOf(error)}` };
   }
+}
+
+/** Fills in the missing splits, reads the file, then stores what is new with the time in one transaction, along with why the search failed if it did; a failed read notes only its own reason. */
+async function copyInto(store: Store, { now = () => new Date(), splitsOf, ...read }: CopyPricesOptions): Promise<PriceCopy> {
+  const at = now().toISOString();
+  // First, since only the prices of models used with parts are copied.
+  const splits = splitsOf === undefined ? { split: 0 } : fillSplits(store, splitsOf);
   // No transaction is open here, so the record is free for other writers while the network answers.
   const answer = await readPriceFile(read);
   if (!answer.ok) {
@@ -60,8 +58,8 @@ async function copyInto(store: Store, { now = () => new Date(), splitsOf, ...rea
   try {
     return store.transaction((): PriceCopy => {
       const added = store.prices.addPrices(answer.file);
-      store.prices.setCopyState({ readAt: at, triedAt: at, failure: null });
-      return { ok: true, added, split };
+      store.prices.setCopyState({ readAt: at, triedAt: at, failure: splits.splitFailure ?? null });
+      return { ok: true, added, ...splits };
     });
   } catch (error) {
     const why = `could not store the prices: ${messageOf(error)}`;

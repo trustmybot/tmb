@@ -140,6 +140,103 @@ export const GOOGLE_PRICING_OCTOBER = `## Gemini 3.8 Flash
 | Input price | Not available | $0.40 |
 `;
 
+/** One table as the page's template writes it, in the tab of its tier. */
+export function googleTemplateTab(tier: string, rows: [string, string][], header = "Paid Tier, per 1M tokens in USD"): string {
+  const lines = [["Feature", "Free Tier", header], ...rows.map(([label, paid]) => [label, "Not available", paid])];
+  const table = lines.map((cells) => cells.map((c) => `  * ${c}`).join("\n")).join("\n\n  ---\n\n");
+  return `  {% tab title="${tier}" %}\n  {% table %}\n${table}\n  {% /table %}\n\n  {% /tab %}`;
+}
+
+/** Excerpts in the form of the copies archived from 2026-10-27 on: the page's own template. */
+export const GOOGLE_PRICING_TEMPLATE = `# Gemini Developer API pricing
+
+## Gemini 4 Argon  {% id="gemini-4-argon" %}
+
+{% two-column-layout %}
+  {% left-column class="center-vertically" %}
+  *[\`gemini-4-argon\`](/docs/models/gemini-4-argon)*
+
+  {% /left-column %}
+
+  {% right-column class="center-vertically right-align" %}
+  {% button href="https://aistudio.google.com/prompts/new_chat?model=gemini-4-argon" variant="ais" %}
+  Try it in Google AI Studio
+
+  {% /button %}
+
+  {% /right-column %}
+
+{% /two-column-layout %}
+
+{% hr /%}
+
+{% tabs %}
+${googleTemplateTab("Standard", [
+  ["Input price", "$2.00 through November 30, 2026.   \n  $4.00 starting December 1, 2026."],
+  ["Output price (including thinking tokens)", "$10.00 through November 30, 2026.   \n  $20.00 starting December 1, 2026."],
+  ["Grounding with Google Search{% sup %}*{% /sup %}", "5,000 free search requests per month,\n  then $14 per 1,000 requests."],
+])}
+
+${googleTemplateTab("Batch", [["Input price", "*Same as Standard*   \n  $1.00"], ["Output price", "$5.00"]])}
+
+{% /tabs %}
+
+## Gemini 3.1 Pro Preview  {% id="gemini-3.1-pro-preview" %}
+
+{% two-column-layout %}
+  {% left-column class="center-vertically" %}
+  *[\`gemini-3.1-pro-preview\`](/docs/models/gemini-3.1-pro-preview) and
+    [\`gemini-3.1-pro-preview-customtools\`](/docs/models/gemini-3.1-pro-preview#customtools)*{% sup %}1{% /sup %}
+
+  {% /left-column %}
+
+{% /two-column-layout %}
+
+{% tabs %}
+${googleTemplateTab("Priority", [
+  ["Input price{% sup %}1{% /sup %}", "$2.00, prompts <= 200k tokens    \n  $4.00, prompts > 200k tokens"],
+  ["Output price", "$12.00, prompts <= 200k tokens    \n  $18.00, prompts > 200k"],
+], "Paid Tier, per 1M tokens in USD{% sup %}*{% /sup %}")}
+
+{% /tabs %}
+
+## Gemini 3.5 Live  {% id="gemini-3.5-live" %}
+
+*[\`gemini-3.5-live\`](/docs/models/gemini-3.5-live)*
+
+{% table %}
+  * Feature
+  * Free Tier
+  * Paid Tier, per 1M tokens in USD
+
+  ---
+
+  * Input price
+  * Not available
+  * $3.00{% sup %}1{% /sup %}
+
+  ---
+
+  * Output price
+  * Not available
+  * $12.00 or $0.002/min{% sup %}*{% /sup %} (text)
+{% /table %}
+
+## Pricing for tools  {% id="pricing-for-tools" %}
+
+{% table %}
+  * Tool
+  * Free Tier
+  * Paid Tier, per request in USD
+
+  ---
+
+  * Input price
+  * Not available
+  * $0.014
+{% /table %}
+`;
+
 export const OPENAI_PRICING = `# Pricing
 
 Flagship models

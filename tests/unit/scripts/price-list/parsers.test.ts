@@ -7,7 +7,7 @@ import { perMillion } from "../../../../scripts/price-list/amounts.ts";
 import { parseOpenAI } from "../../../../scripts/price-list/openai.ts";
 import { parseOpenRouter } from "../../../../scripts/price-list/openrouter.ts";
 import type { Key, ParsedVendor, Step } from "../../../../scripts/price-list/types.ts";
-import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_DEPRECATIONS_NOVEMBER, ANTHROPIC_PRICING, ANTHROPIC_PRICING_HTML, ANTHROPIC_PRICING_NOVEMBER, ECB_FEED, GOOGLE_PRICING, GOOGLE_PRICING_OCTOBER, OPENAI_PRICING, OPENROUTER_MODELS, googleTable, openRouterModels } from "./fixtures.ts";
+import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_DEPRECATIONS_NOVEMBER, ANTHROPIC_PRICING, ANTHROPIC_PRICING_HTML, ANTHROPIC_PRICING_NOVEMBER, ECB_FEED, GOOGLE_PRICING, GOOGLE_PRICING_OCTOBER, GOOGLE_PRICING_TEMPLATE, OPENAI_PRICING, OPENROUTER_MODELS, googleTable, googleTemplateTab, openRouterModels } from "./fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -200,6 +200,54 @@ describe("google", () => {
     expect(steps(october, { model: "gemini-3.8-flash", kind: "cache_read", tier: "standard" })).toEqual([{ from: null, amount: 0.075 }, { from: "2027-01-01", amount: 0.15 }]);
     expect(steps(october, { model: "gemini-3.8-flash", kind: "output", tier: "batch" })).toEqual([{ from: null, amount: 1.875 }, { from: "2027-01-01", amount: 3.75 }]);
     expect(october.listed.some((l) => l.key.model.startsWith("veo"))).toBe(false);
+  });
+
+  describe("the page's template, as archived", () => {
+    const template = parseGoogle(GOOGLE_PRICING_TEMPLATE);
+
+    test("dated steps, and the tier from the tab", () => {
+      expect(steps(template, { model: "gemini-4-argon", kind: "input", tier: "standard" })).toEqual([{ from: null, amount: 2 }, { from: "2026-12-01", amount: 4 }]);
+      expect(steps(template, { model: "gemini-4-argon", kind: "input", tier: "batch" })).toEqual([{ from: null, amount: 1 }]);
+      expect(steps(template, { model: "gemini-4-argon", kind: "output", tier: "batch" })).toEqual([{ from: null, amount: 5 }]);
+    });
+
+    test("prompt sizes, for every id under the heading", () => {
+      for (const model of ["gemini-3.1-pro-preview", "gemini-3.1-pro-preview-customtools"]) {
+        expect(amount(template, { model, kind: "input", tier: "priority", prompt_up_to: 200000 })).toBe(2);
+        expect(amount(template, { model, kind: "output", tier: "priority", prompt_over: 200000 })).toBe(18);
+      }
+    });
+
+    test("a table in no tab is standard, and a footnote mark is no part of a price", () => {
+      expect(amount(template, { model: "gemini-3.5-live", kind: "input", tier: "standard" })).toBe(3);
+      expect(amount(template, { model: "gemini-3.5-live", kind: "output", tier: "standard" })).toBe(12);
+    });
+
+    test("nothing else is listed, and a table priced per request is no token price", () => {
+      expect(template.listed).toHaveLength(14);
+      expect(template.present).toEqual(["gemini-4-argon", "gemini-3.1-pro-preview", "gemini-3.1-pro-preview-customtools", "gemini-3.5-live"]);
+      expect(template.skipped).toEqual([]);
+    });
+
+    test("a paid table in a form we do not know throws", () => {
+      const pipe = "{% table %}\n|   | Paid Tier, per 1M tokens in USD |\n|---|---|\n| Input price | $1.00 |\n{% /table %}";
+      const changed: [string, string, RegExp][] = [
+        ["  * Not available\n  * *Same", "  * *Same", /form we do not know/],
+        ["Paid Tier, per 1M tokens in USD", "Paid Tier (per 1M tokens)", /form we do not know/],
+        ["{% tabs %}", `{% tabs %}\n${pipe}`, /form we do not know/],
+        ['title="Batch"', 'title="Turbo"', /tab "Turbo"/],
+        ["{% /table %}", "", /not closed/],
+      ];
+      for (const [from, to, error] of changed) {
+        expect(GOOGLE_PRICING_TEMPLATE).toContain(from);
+        expect(() => parseGoogle(GOOGLE_PRICING_TEMPLATE.replace(from, to))).toThrow(error);
+      }
+    });
+
+    test("a section with a paid text price but no model id throws", () => {
+      const noId = `${GOOGLE_PRICING_TEMPLATE}\n## Gemini Mystery  {% id="mystery" %}\n\n${googleTemplateTab("Standard", [["Input price", "$1.00"], ["Output price", "$1.00"]])}\n`;
+      expect(() => parseGoogle(noId)).toThrow('the section "Gemini Mystery" has a paid text price but no model id');
+    });
   });
 
   test("several ids under a heading share its prices", () => {

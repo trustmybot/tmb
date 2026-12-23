@@ -1,5 +1,6 @@
 // The price copy: one read of the published file into the record, and its start at most once a day. The
 // file comes from a stand-in fetch and every process is a stand-in: no network, no detached process.
+import { Database } from "bun:sqlite";
 import { existsSync, rmSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -65,14 +66,46 @@ describe("copyPrices", () => {
     expect({ searches, events: eventCount() }).toEqual({ searches: 1, events });
   });
 
-  test("a search that breaks is noted as the failure", async () => {
-    olderRun(5);
+  test("a search that breaks is noted, the prices are still copied, and the next copy searches again", async () => {
+    useModel();
+    const run = olderRun(5);
     forgetAmounts(dbPath());
     const why = "could not split the older usage: broken";
+    const breaks = () => {
+      throw new Error("broken");
+    };
+    const fetch = priceFetch({ prices: [price()] });
+    expect(await copyPrices(dir, { now, fetch, splitsOf: breaks })).toEqual({ ok: true, added: { rows: 1, days: 1 }, split: 0, splitFailure: why });
+    expect(amounts()).toEqual([3]);
+    expect(state()).toEqual({ readAt: T0.toISOString(), triedAt: T0.toISOString(), failure: why });
+
+    expect(await copyPrices(dir, { now, fetch, splitsOf: () => new Map([[run, [splitUsage("a")]]]) })).toEqual({ ok: true, added: { rows: 0, days: 0 }, split: 1 });
+    expect(state().failure).toBeNull();
+  });
+
+  test("a split that cannot be written still lets the prices in, with the splits written before it counted", async () => {
+    useModel();
+    const runs = Array.from({ length: 51 }, () => olderRun(5));
+    forgetAmounts(dbPath());
+    // The search's order is the record's own, so the fault is on whichever comes after the first transaction's 50.
+    const last = withStore((store) => store.prices.unsplitUsages().at(-1)!.id);
+    const db = new Database(dbPath());
+    db.run(`CREATE TRIGGER broken BEFORE UPDATE ON runs WHEN OLD.id = '${last}' BEGIN SELECT RAISE(ABORT, 'disk trouble'); END`);
+    db.close();
+    const splitsOf = () => new Map(runs.map((id) => [id, [splitUsage("a")]]));
+    const splitFailure = "could not split the older usage: disk trouble";
+    expect(await copyPrices(dir, { now, fetch: priceFetch({ prices: [price()] }), splitsOf })).toEqual({ ok: true, added: { rows: 1, days: 1 }, split: 50, splitFailure });
+    expect(state()).toEqual({ readAt: T0.toISOString(), triedAt: T0.toISOString(), failure: splitFailure });
+  });
+
+  test("when the search breaks and the file cannot be read either, the file's reason is noted", async () => {
+    olderRun(5);
+    forgetAmounts(dbPath());
     const splitsOf = () => {
       throw new Error("broken");
     };
-    expect(await copyPrices(dir, { now, fetch: priceFetch({}), splitsOf })).toEqual({ ok: false, why });
+    const why = expect.stringContaining("could not read the price file");
+    expect(await copyPrices(dir, { now, fetch: priceFetch(null), splitsOf })).toEqual({ ok: false, why });
     expect(state()).toEqual({ readAt: null, triedAt: T0.toISOString(), failure: why });
   });
 
