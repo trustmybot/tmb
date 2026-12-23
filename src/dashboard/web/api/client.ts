@@ -180,6 +180,8 @@ export interface FailedRemoteCheck {
   ending: 'fixed' | 'rerun' | 'merged_red' | 'closed' | 'open' | null;
   /** Our own review had passed the failing commit before the check failed. */
   escaped_review: boolean;
+  /** When that review passed the commit; null when none had. */
+  passed_review_at: string | null;
   /** The tasks it may come from: candidates, never the cause. */
   may_come_from: LinkedTask[];
   /** The tasks started or reopened to fix it. */
@@ -380,13 +382,23 @@ export interface StoppedRun {
   stopCause: string | null;
 }
 
-/** One refused gate decision, with its reason's first line. */
+/** One refused gate decision, with its reason's first line and the task of the run it stopped, null when it names none. */
 export interface GateRefusal {
   id: string;
   gate: string;
   reason: string;
   by: string | null;
+  task: LinkedTask | null;
   at: string;
+}
+
+/** A pull request our own review had passed when a remote check failed on it, named by its feature branch or task, with those checks. */
+export interface EscapedPullRequest {
+  url: string;
+  name: string;
+  verdict: 'pass';
+  reviewedAt: string;
+  checks: Array<{ id: string; name: string; url: string | null }>;
 }
 
 export interface ExpensiveTask {
@@ -408,8 +420,8 @@ export interface InsightQuality extends Sampled {
   expensiveTasks: { amount: UsageAmount; tasks: Listed<ExpensiveTask>; byAmount: Listed<ExpensiveTask>; measuredTasks: number; notMeasured: number; withoutTask: number };
   /** Stopped runs, newest first, of the `ended` ones. */
   stoppedRuns: { runs: Listed<StoppedRun>; stopped: number; ended: number; notMeasured: number };
-  /** Refusals by gate and reason, most frequent first, and the newest; `withoutRepo` are left out of a read of one repo. */
-  gateRefusals: { reasons: Listed<{ gate: string; reason: string; count: number }>; latest: GateRefusal[]; refused: number; decisions: number; notMeasured: number; withoutRepo: number };
+  /** Refusals, newest first; `withoutRepo` are left out of a read of one repo. */
+  gateRefusals: { refusals: Listed<GateRefusal>; refused: number; decisions: number; notMeasured: number; withoutRepo: number };
   firstPassRate: number | null;
   reviewed: number;
   passedFirst: number;
@@ -424,7 +436,7 @@ export interface InsightQuality extends Sampled {
   /** How the period's tasks and feature branches held up over their whole life, and why tasks went back to work in the period, `tasksReopened` of them. */
   rework: { tasks: ReworkRates; branches: ReworkRates; causes: Array<{ cause: string; count: number }>; tasksReopened: number };
   /** The remote checks that failed in the period, `passedReview` of them after our own review had passed the commit, by how they ended, most first. How many checks ran is not recorded. `tasks.failedAfter` are, of the tasks covered by a review that passed in the period, those that then had a failed remote check that may come from them or were reopened for one; `reviewedAlone` of its total passed a review of their own and `reviewedWithBranch` only one of their feature branch. `tasks.withoutReview` finished in the period with no passing review that covers them and are in none of these. */
-  remoteFailures: { passedReview: ReworkRate; endings: Array<{ ending: FailedRemoteCheck['ending']; failed: number; passedReview: number }>; tasks: { failedAfter: ReworkRate; reviewedAlone: number; reviewedWithBranch: number; withoutReview: number } };
+  remoteFailures: { passedReview: ReworkRate; escapes: EscapedPullRequest[]; endings: Array<{ ending: FailedRemoteCheck['ending']; failed: number; passedReview: number }>; tasks: { failedAfter: ReworkRate; reviewedAlone: number; reviewedWithBranch: number; withoutReview: number } };
   /** Each task's runs in the period and their output tokens, most first; `notMeasured` tasks have a run whose tokens were not measured. */
   taskRuns: { amount: UsageAmount; tasks: TaskRunsRow[]; notMeasured: number };
   /** Tasks with more than one worker run in the period, most runs first: `rerun` of the `withRuns` tasks with any. */
@@ -471,7 +483,10 @@ export interface WaitingItem {
 }
 
 /** What waits of one kind, oldest first, and how many in all. */
-export type WaitingGroup = Listed<WaitingItem> & { count: number };
+export type WaitingGroup<T = WaitingItem> = Listed<T> & { count: number };
+
+/** An open pull request; `reviewed` when its head commit passed review, which its wait then counts from. */
+export type WaitingPullRequest = WaitingItem & { url: string; reviewed: boolean };
 
 /** A median time with its 95% interval, null where too little tells one, and how many it rests on. */
 export interface MedianTime {
@@ -492,9 +507,9 @@ export interface InsightFlow extends Timed {
     mergeNotRecorded: number;
   };
   /** What waits now, whatever the period and the filters. */
-  waiting: { pullRequests: WaitingGroup; branches: WaitingGroup; issues: WaitingGroup; notMeasured: number };
-  /** Issues opened and closed, and open at each bucket's end; null in a bucket before the record held issues. */
-  backlog: { buckets: Array<TimeBucket & { opened: number | null; closed: number | null; open: number | null }>; notMeasured: number };
+  waiting: { pullRequests: WaitingGroup<WaitingPullRequest>; tasks: WaitingGroup; branches: WaitingGroup; issues: WaitingGroup; notMeasured: number };
+  /** Issues opened and closed, and open at each bucket's end; null in a bucket before the record held issues. `milestones` are those open at each bucket's end by the milestone they hold today, in a fixed order, the issues of none last with no title. */
+  backlog: { buckets: Array<TimeBucket & { opened: number | null; closed: number | null; open: number | null }>; milestones: Array<{ id: string | null; title: string | null; repo: string | null; slot: number; open: Array<number | null> }>; notMeasured: number };
   /** Output tokens per issue closed in the period, and the amount per issue: `notMeasured` issues have runs and none measured, or none priced, `withoutRuns` have none. Each bucket holds both measures of its issues' runs. */
   issueTokens: Omit<Spread, 'buckets'> & {
     buckets: Array<HistogramBucket & { amount: UsageAmount }>;

@@ -130,6 +130,7 @@ import {
   type TimeBucket,
   timeBuckets,
   type TimedRun,
+  NEWEST_REFUSALS,
   TOP_RERUN_TASKS,
   TOP_TOOLS,
   topWithOther,
@@ -564,13 +565,10 @@ export type ExpensiveTasks = { amount: UsageAmount; tasks: Listed<ExpensiveTask>
 export type StoppedRun = { runId: string; taskId: string | null; taskTitle: string | null; role: string; model: string | null; requestedModel: string | null; startedAt: string; durationMs: number | null; stopCause: string | null };
 /** The period's stopped runs, newest first, `stopped` of the `ended` ones. */
 export type StoppedRuns = { runs: Listed<StoppedRun>; stopped: number; ended: number; notMeasured: number };
-/** One refused gate decision; `reason` is its reason's first line. */
-export type GateRefusal = { id: string; gate: string; reason: string; by: string | null; at: string };
-/**
- * The gate's refusals by gate and reason, most frequent first, and the newest ones, over its
- * answered decisions; `withoutRepo` counts the refusals a read of one repo leaves out as they name none.
- */
-export type GateRefusals = { reasons: Listed<{ gate: string; reason: string; count: number }>; latest: GateRefusal[]; refused: number; decisions: number; notMeasured: number; withoutRepo: number };
+/** One refused gate decision; `reason` is its reason's first line, and `task` the task of the run it stopped, null when it names none. */
+export type GateRefusal = { id: string; gate: string; reason: string; by: string | null; task: LinkedTask | null; at: string };
+/** The gate's refusals, newest first, over its answered decisions; `withoutRepo` counts the refusals a read of one repo leaves out as they name none. */
+export type GateRefusals = { refusals: Listed<GateRefusal>; refused: number; decisions: number; notMeasured: number; withoutRepo: number };
 
 /** GET /api/insights/quality: the review and check rates, and where work fails. */
 export type InsightQuality = ReviewQuality & {
@@ -599,9 +597,12 @@ export type Rework = { tasks: ReworkRates; branches: ReworkRates; causes: Array<
 /**
  * The remote checks that failed in the period, `passedReview` of them after our own review had passed
  * the commit, by how they ended, null while that is not known. The record holds failures alone, never
- * how many checks ran. `tasks` counts the tasks beside the checks.
+ * how many checks ran. `tasks` counts the tasks beside the checks. `escapes` are the pull requests of
+ * the checks our review had passed first, the newest failure first.
  */
-export type RemoteFailures = { passedReview: ReworkRate; endings: Array<{ ending: FailedRemoteCheck["ending"]; failed: number; passedReview: number }>; tasks: TasksPastReview };
+export type RemoteFailures = { passedReview: ReworkRate; escapes: EscapedPullRequest[]; endings: Array<{ ending: FailedRemoteCheck["ending"]; failed: number; passedReview: number }>; tasks: TasksPastReview };
+/** A pull request our own review had passed when a remote check failed on it: `name` is its feature branch's or task's, as the record holds no title of a pull request, and `reviewedAt` its newest such pass. */
+export type EscapedPullRequest = { url: string; name: string; verdict: typeof VERDICT_PASS; reviewedAt: string; checks: Array<{ id: string; name: string; url: string | null }> };
 /**
  * `failedAfter` are, of the tasks a review that passed in the period covers (its own task, or tasksOfBranchReviews), those that then had a failed
  * remote check that may come from them, or went back to work to fix one, at any time since, their latest verdict before
@@ -651,14 +652,18 @@ export type Median = { medianMs: number | null; measured: number; interval: Inte
 export type LeadTimes = { branches: Listed<BranchLeadTime>; count: number; lead: Median; merge: Median; notMeasured: number; mergeNotRecorded: number };
 /** What waits on the Human: the work it is on, or a pull request of no recorded work, by its address, and since when; `atLeast` when the record learned of the wait after it began. */
 export type WaitingItem = { kind: "feature" | "task" | "issue" | "pull_request"; id: string; name: string; since: string; waitedMs: number; atLeast: boolean };
-export type WaitingGroup = Listed<WaitingItem> & { count: number };
-/** What waits on the Human now, oldest first; `notMeasured` pull requests and feature branches have a commit the record or git does not hold. */
-export type WaitingOnHuman = { pullRequests: WaitingGroup; branches: WaitingGroup; issues: WaitingGroup; notMeasured: number };
+export type WaitingGroup<T = WaitingItem> = Listed<T> & { count: number };
+/** An open pull request; `reviewed` when its head commit passed review, which its wait then counts from. */
+export type WaitingPullRequest = WaitingItem & { url: string; reviewed: boolean };
+/** What waits on the Human now, oldest first, every open pull request listed; `notMeasured` feature branches and issues have a commit or a mark time the record or git does not hold. */
+export type WaitingOnHuman = { pullRequests: WaitingGroup<WaitingPullRequest>; tasks: WaitingGroup; branches: WaitingGroup; issues: WaitingGroup; notMeasured: number };
 /** Issues opened and closed over the period; `notMeasured` closed issues have no recorded closing, and are in no count. */
 type ClosedIssue = { id: string; day: string; runs: number; notMeasured: number; outputTokens: number; amounts: HeldAmount[] };
 const tokensMeasured = (issue: ClosedIssue) => issue.runs > issue.notMeasured;
 
-export type Backlog = { buckets: BacklogBucket[]; notMeasured: number };
+export type Backlog = { buckets: BacklogBucket[]; milestones: MilestoneBacklog[]; notMeasured: number };
+/** The issues a milestone holds today that were open at the end of each bucket, null in one before the record held issues; `id` and `title` are null for the issues of no milestone. `slot` is the milestone's place among all, in the order the record first held them. */
+export type MilestoneBacklog = { id: string | null; title: string | null; repo: string | null; slot: number; open: Array<number | null> };
 /** Output tokens of the runs of each issue closed in the period; `notMeasured` issues have runs and none measured, `withoutRuns` have none, and `runsNotMeasured` runs are missing from the issues counted. */
 export type IssueTokens = Omit<Spread, "buckets"> & { buckets: Array<HistogramBucket & { amount: UsageAmount }>; withoutRuns: number; runsNotMeasured: number; amount: IssueAmounts };
 /** The amount of the priced runs of each closed issue; `notMeasured` issues have runs and none priced, and `runsNotPriced` runs are missing from the issues counted. A bucket's `outputTokens` are those its issues' runs wrote. */
@@ -748,6 +753,7 @@ const figureChange = (measure: CompareMeasure, before: ComparedFigure, after: Co
 
 /** A task being worked on, as the record names its state. */
 const IN_PROGRESS = "in_progress";
+const IN_REVIEW = "in_review";
 
 /** The task states an event sets when it closes a task: done, and the name an older event used for it. */
 const DONE_NAMES = [DONE, ...Object.entries(RENAMED_STATES.task).flatMap(([old, now]) => (now === DONE ? [old] : []))];
@@ -1745,8 +1751,21 @@ export class RecordQueries {
     return {
       passedReview: rateOf(escaped(failed), failed.length),
       endings: [...Map.groupBy(failed, (check) => check.ending)].map(([ending, held]) => ({ ending, failed: held.length, passedReview: escaped(held) })).sort((a, b) => b.failed - a.failed || String(a.ending).localeCompare(String(b.ending))),
+      escapes: this.escapes(failed),
       tasks: this.tasksPastReview(window, repo, checks),
     };
+  }
+
+  private escapes(failed: FailedRemoteCheck[]): EscapedPullRequest[] {
+    const names = new Map(this.all("SELECT p.url, COALESCE(f.name, t.title, p.url) AS name FROM pull_requests p LEFT JOIN features f ON f.id = p.feature_id LEFT JOIN tasks t ON t.id = p.task_id").map((p) => [String(p.url), String(p.name)]));
+    const passed = failed.flatMap((check) => (check.passed_review_at === null ? [] : [{ ...check, reviewedAt: check.passed_review_at }]));
+    return [...Map.groupBy(passed, (check) => check.pull_request_url)].map(([url, checks]) => ({
+      url,
+      name: names.get(url)!,
+      verdict: VERDICT_PASS,
+      reviewedAt: checks.map((check) => check.reviewedAt).sort().at(-1)!,
+      checks: checks.map((check) => ({ id: check.id, name: check.name, url: check.url })),
+    }));
   }
 
   private tasksPastReview(window: InsightWindow, repo: string | undefined, checks: FailedRemoteCheck[]): TasksPastReview {
@@ -1927,24 +1946,16 @@ export class RecordQueries {
    * names, as a push does. A person or a planner session holds no run, so this read ignores the filters.
    */
   private gateRefusals(window: InsightWindow, repo: string | undefined): GateRefusals {
-    const select = "SELECT g.created_at AS at, g.id, g.event, g.decision, g.reason, g.created_by FROM gate_decisions g";
+    const select = "SELECT g.created_at AS at, g.id, g.event, g.decision, g.reason, g.created_by, t.id AS task_id, t.title AS task_title FROM gate_decisions g LEFT JOIN runs r ON r.id = g.run_id LEFT JOIN tasks t ON t.id = r.task_id";
     const inRepo = `(g.run_id IN ${RUNS_IN_REPO} OR ${GATE_EVENT_REPO} = (SELECT path FROM repos WHERE id = ${CHOSEN_ID}))`;
     const decisions = this.inWindow(window, repo, select, inRepo, "g.created_at");
     const answered = decisions.filter((g) => g.decision !== GATE_PENDING);
     const refusals = answered
       .filter((g) => g.decision === GATE_DENIED)
-      .map((g): GateRefusal => ({ id: String(g.id), gate: gateOf(String(g.event)), reason: firstLine(String(g.reason ?? "")), by: shape(g).author as string | null, at: String(g.at) }))
+      .map((g): GateRefusal => ({ id: String(g.id), gate: gateOf(String(g.event)), reason: firstLine(String(g.reason ?? "")), by: shape(g).author as string | null, task: g.task_id === null ? null : { id: String(g.task_id), title: String(g.task_title) }, at: String(g.at) }))
       .sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
-    const byReason = new Map<string, { gate: string; reason: string; count: number }>();
-    for (const { gate, reason } of refusals) {
-      const key = JSON.stringify([gate, reason]);
-      const held = byReason.get(key);
-      if (held === undefined) byReason.set(key, { gate, reason, count: 1 });
-      else held.count += 1;
-    }
-    const reasons = [...byReason.values()].sort((a, b) => b.count - a.count || a.gate.localeCompare(b.gate) || a.reason.localeCompare(b.reason));
     const withoutRepo = repo === undefined ? 0 : this.inWindow(window, undefined, select, "", "g.created_at", [`g.decision = '${GATE_DENIED}'`, "g.run_id IS NULL", `${GATE_EVENT_REPO} IS NULL`]).length;
-    return { reasons: listed(reasons), latest: listed(refusals).rows, refused: refusals.length, decisions: answered.length, notMeasured: decisions.length - answered.length, withoutRepo };
+    return { refusals: listed(refusals, NEWEST_REFUSALS), refused: refusals.length, decisions: answered.length, notMeasured: decisions.length - answered.length, withoutRepo };
   }
 
   /** How work flows: lead time and the backlog over the period, tokens per closed issue, and what waits on the Human now, with each feature branch's tip read from git in the project at `projectDir`. */
@@ -1956,13 +1967,24 @@ export class RecordQueries {
       minSample: MIN_SAMPLE,
       leadTime: this.leadTimes(window, scope.repo),
       waiting: this.waitingOnHuman(projectDir, scope.repo),
-      backlog: { buckets: backlogOf([...timelines.byIssue.values()], window.buckets, timelines.heldFrom), notMeasured: timelines.notMeasured },
+      backlog: { buckets: backlogOf([...timelines.byIssue.values()], window.buckets, timelines.heldFrom), milestones: this.milestoneBacklogs(window, scope.repo, timelines), notMeasured: timelines.notMeasured },
       issueTokens: this.issueTokens(window, timelines.byIssue),
       statusToday: this.statusToday(scope.repo),
       burnUp: this.burnUp(window, scope.repo, timelines, milestone),
       closes: closesPerDayOf([...timelines.byIssue.values()], [...window.bucketOf.keys()], timelines.heldFrom),
       hours: runHoursOf(this.runsInWindow(window, scope.repo, "r.id").map((run) => String(run.at)), scope.tzOffset),
     };
+  }
+
+  private milestoneBacklogs(window: InsightWindow, repo: string | undefined, timelines: ReturnType<RecordQueries["issueTimelines"]>): MilestoneBacklog[] {
+    const milestones = this.milestones().sort((a, b) => a.id.localeCompare(b.id));
+    const shown = new Set(this.milestones(repo).map((m) => m.id));
+    const members = Map.groupBy(this.allIn(repo, "SELECT i.id, i.milestone_id FROM issues i", ISSUE_IN_REPO, [], ""), (issue) => (shown.has(String(issue.milestone_id)) ? String(issue.milestone_id) : null));
+    const openOf = (id: string | null) => backlogOf((members.get(id) ?? []).flatMap((issue) => [timelines.byIssue.get(String(issue.id)) ?? []]), window.buckets, timelines.heldFrom).map((bucket) => bucket.open);
+    return [...milestones.map(({ id, title, repo: held }, slot) => ({ id, title, repo: held, slot })), { id: null, title: null, repo: null, slot: milestones.length }]
+      .filter(({ id }) => members.has(id))
+      .map((milestone) => ({ ...milestone, open: openOf(milestone.id) }))
+      .filter(({ open }) => open.some((count) => count !== null && count > 0));
   }
 
   /** The issues as they stand now, whatever the period and the filters. A record from before issues had a status says only which are open. */
@@ -2103,8 +2125,8 @@ export class RecordQueries {
   }
 
   /**
-   * What waits on the Human now, whatever the period and the filters: open pull requests whose head
-   * passed review, feature branches with none open whose tip did, and open issues marked for triage.
+   * What waits on the Human now, whatever the period and the filters: every open pull request, tasks
+   * in review, feature branches with none open whose tip did, and open issues marked for triage.
    * A branch still at the commit it was cut from holds no work to wait on.
    */
   /** Each repo's triage marks, by its list in force; `status/triage` alone while the settings cannot be read. */
@@ -2127,7 +2149,7 @@ export class RecordQueries {
     let notMeasured = 0;
     const now = this.now();
     const item = (kind: WaitingItem["kind"], id: string, name: string, since: string, atLeast = false): WaitingItem => ({ kind, id, name, since, waitedMs: Math.max(0, now - Date.parse(since)), atLeast });
-    const group = (items: WaitingItem[]): WaitingGroup => ({ ...listed(items.sort((a, b) => b.waitedMs - a.waitedMs || a.id.localeCompare(b.id))), count: items.length });
+    const group = <T extends WaitingItem>(items: T[], limit?: number): WaitingGroup<T> => ({ ...listed(items.sort((a, b) => b.waitedMs - a.waitedMs || a.id.localeCompare(b.id)), limit), count: items.length });
 
     const pullRequests = this.allIn(
       repo,
@@ -2135,18 +2157,23 @@ export class RecordQueries {
       `p.repo_id = ${CHOSEN_ID}`,
       ["p.state = 'open'", "p.remote_gone_at IS NULL"],
       "",
-    ).flatMap((p) => {
-      if (!p.head_commit) {
-        notMeasured += 1;
-        return [];
-      }
-      const passed = this.passedSince(String(p.head_commit));
-      if (passed === null) return [];
+    ).map((p): WaitingPullRequest => {
+      const passed = p.head_commit ? this.passedSince(String(p.head_commit)) : null;
       const recorded = String(p.created_at);
-      const wait = [passed > recorded ? passed : recorded, passed <= recorded && !openedByTmb(p)] as const;
-      if (p.feature_id !== null) return [item("feature", String(p.feature_id), String(p.feature_name), ...wait)];
-      return [p.task_id !== null ? item("task", String(p.task_id), String(p.task_title), ...wait) : item("pull_request", String(p.url), String(p.url), ...wait)];
+      const passedLater = passed !== null && passed > recorded;
+      const wait = [passedLater ? passed : recorded, !passedLater && !openedByTmb(p)] as const;
+      const url = String(p.url);
+      const work = p.feature_id !== null ? item("feature", String(p.feature_id), String(p.feature_name), ...wait) : p.task_id !== null ? item("task", String(p.task_id), String(p.task_title), ...wait) : item("pull_request", url, url, ...wait);
+      return { ...work, url, reviewed: passed !== null };
     });
+
+    const tasks = this.allIn(
+      repo,
+      `SELECT t.id, t.title, COALESCE((SELECT e.at FROM events e WHERE e.record_id = t.id AND json_extract(e.data, '$.state') = '${IN_REVIEW}' ORDER BY e.id DESC LIMIT 1), t.updated_at) AS since FROM tasks t`,
+      TASK_IN_REPO,
+      [`t.state = '${IN_REVIEW}'`],
+      "",
+    ).map((task) => item("task", String(task.id), String(task.title), String(task.since)));
 
     const tipOf = this.cachedTipOf(projectDir);
     const states = FEATURE_BEFORE_PULL_REQUEST.map((state) => `'${state}'`).join(", ");
@@ -2176,7 +2203,7 @@ export class RecordQueries {
       }
       return [item("issue", String(issue.id), String(issue.title), since.at, since.atLeast)];
     });
-    return { pullRequests: group(pullRequests), branches: group(branches), issues: group(issues), notMeasured };
+    return { pullRequests: group(pullRequests, pullRequests.length), tasks: group(tasks), branches: group(branches), issues: group(issues), notMeasured };
   }
 
   /**
@@ -2604,8 +2631,8 @@ export class RecordQueries {
     const span = before?.span ?? null;
     const held = span !== null && this.recordHolds(span, scope.tzOffset);
     const first = this.firstDay(scope.tzOffset);
-    const { pullRequests, branches, issues, notMeasured } = this.waitingOnHuman(projectDir, scope.repo);
-    const waiting = pullRequests.count + branches.count + issues.count;
+    const { pullRequests, tasks, branches, issues, notMeasured } = this.waitingOnHuman(projectDir, scope.repo);
+    const waiting = pullRequests.count + tasks.count + branches.count + issues.count;
     const changeFrom = <V>(was: V, changed: (was: V) => MeasureChange): MeasureChange => (held ? changed(was) : { kind: "no_baseline" });
     const amountOver = (rows: HeadlineAmount, was: AmountValue | null, laterRows: readonly HeadlineAmount[]): SummaryAmount => {
       const period = headlineAmount(rows);

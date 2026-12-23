@@ -144,7 +144,7 @@ test("the tab: shares with a bar list, spreads with points for few runs, and ave
   expect(family!.found[SECTIONS]).toHaveLength(2);
   expect(family!.found[CHANGE] ?? []).toEqual([]);
   const labels = family!.labels.join("\n");
-  for (const words of ["Claude Opus: 20 of 23 runs, 87%", `${OPUS}: median 10,000, average 10,500, middle half 5,000 to 15,000, 10th to 90th percentile 2,000 to 18,000, on 20 runs`, "gpt-6: few runs, each a point: 300, on 1 run"]) expect(labels).toContain(words);
+  for (const words of ["Claude Opus: 20 of 23 runs, 87%", `${OPUS}: median 10,000, average 10,500, middle half 5,000 to 15,000, 10th to 90th percentile 2,000 to 18,000, on 20 runs`, "gpt-6: too few to compare, each a point: 300, on 1 run"]) expect(labels).toContain(words);
   expect(compared!.found[CHOSEN]).toEqual(["Vendor"]);
   expect(compared!.labels.join("\n")).toContain("Anthropic: 22 of 23 runs");
   expect(compared!.found[CHANGE]).toHaveLength(1);

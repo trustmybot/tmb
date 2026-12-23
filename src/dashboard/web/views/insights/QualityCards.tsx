@@ -12,6 +12,7 @@ import {
   gateRefusals,
   type GateRefusalsModel,
   gateWord,
+  NO_TASK,
   qualityRates,
   RATE_WORDS,
   reviewAttempts,
@@ -53,23 +54,22 @@ export function StoppedRunList({ model }: { model: StoppedRunsModel }) {
   );
 }
 
-/** The newest refusals, each with its gate, who met it and its reason, and the way to all of them. */
-export function LatestRefusals({ model }: { model: GateRefusalsModel }) {
+/** The refusals, newest first, each with its gate, reason, task and time, and the way to all of them. */
+export function RefusalList({ model }: { model: GateRefusalsModel }) {
   return (
-    <div className="space-y-1 text-xs" data-latest-refusals="">
-      <More words={model.more} />
-      <p className="text-fg-muted">Latest refusals:</p>
-      <ul className="space-y-2">
-        {model.latest.map((refusal) => (
+    <div className="space-y-2 text-xs" data-refusals="">
+      <ul className="space-y-2" aria-label={model.label}>
+        {model.refusals.map((refusal) => (
           <li key={refusal.id} className="min-w-0">
+            <p className="break-words text-sm text-fg">{refusal.reason}</p>
             <p className="text-fg-muted tabular-nums">
-              {startedWords(refusal.at)} · {gateWord(refusal.gate)}
-              {refusal.by && ` · ${refusal.by}`}
+              {gateWord(refusal.gate)}
+              {refusal.by && ` · ${refusal.by}`} · {refusal.task === null ? NO_TASK : <a href={hrefFor('task', refusal.task.id)} className={`${ENTITY_LINK} break-words`}>{refusal.task.title}</a>} · <time dateTime={refusal.at}>{startedWords(refusal.at)}</time>
             </p>
-            <p className="break-words text-fg">{refusal.reason}</p>
           </li>
         ))}
       </ul>
+      <More words={model.more} />
       <a href={pageHref('runs')} className={ENTITY_LINK}>
         Open Runs & Gates
       </a>
@@ -153,8 +153,8 @@ export function StoppedRunsCard({ scope }: { scope: InsightScope }) {
 export function GateRefusalsCard({ scope }: { scope: InsightScope }) {
   const q = useInsight<InsightQuality>('quality', scope);
   return (
-    <InsightCard title="Gate refusals" subtitle="What the gate refused, by gate and reason" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.gateRefusals} model={gateRefusals} footer={(m) => <LatestRefusals model={m} />}>
-      {(m) => <BarList label={m.label} items={m.items} series={{ key: 'refusals', label: 'refusals' }} valueLabel="refused" />}
+    <InsightCard title="Gate refusals" subtitle="What the gate refused, newest first" q={q} scope={scope} ignoredFilters={IGNORED_FILTERS.gateRefusals} model={gateRefusals}>
+      {(m) => <RefusalList model={m} />}
     </InsightCard>
   );
 }

@@ -729,15 +729,15 @@ describe("the Flow tab's counts", () => {
 });
 
 describe("the headline measures", () => {
-  test("each names what it counts when it rests on few, and only one that counts runs says few runs", () => {
+  test("each says too few to compare when it rests on few, whatever it counts", () => {
     expect(Object.fromEntries(SUMMARY_MEASURES.map((m) => [m.key, m.basis.few]))).toEqual({
-      firstCheckRate: "few tasks",
-      reopenRate: "few tasks",
-      closedTasks: "few tasks",
-      medianLeadMs: "few feature branches",
-      tokensPerClosedIssue: "few issues",
-      outputTokensPerRun: "few runs",
-      waitingOnHuman: "few items",
+      firstCheckRate: "too few to compare",
+      reopenRate: "too few to compare",
+      closedTasks: "too few to compare",
+      medianLeadMs: "too few to compare",
+      tokensPerClosedIssue: "too few to compare",
+      outputTokensPerRun: "too few to compare",
+      waitingOnHuman: "too few to compare",
     });
   });
 });

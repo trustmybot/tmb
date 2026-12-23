@@ -3,10 +3,11 @@
 import type { InsightSummary, IntervalValue, MeasureChange, SummaryValue, UsageAmount } from '../../api/index.ts';
 import { queryHref } from '../../shared/index.ts';
 import type { KpiTileProps, SparklineProps } from '../../ui/index.ts';
-import { changeText, periodLabel, valueWords } from './compare.ts';
+import { periodLabel, valueWords } from './compare.ts';
 import { bucketCell, bucketName, bucketPhrase, durationWords, exactCount, intervalWords, percentWords, plural, shortCount } from './format.ts';
 import { coverageWords, DEFAULT_MEASURE, medianAmountTip, medianTokensTip, type UsageMeasure } from './measure.ts';
 import { type CardModel, NOT_MEASURED, perWords } from './mappings.ts';
+import { changeCell } from './models.ts';
 import { spanWords } from './period.ts';
 import { SECTION_PARAM } from './reads.ts';
 import { type InsightCardKey, sectionOfCard, sectionPath } from './sections.ts';
@@ -90,7 +91,7 @@ export function summaryTiles(read: InsightSummary, measure: UsageMeasure = DEFAU
   });
   const laterCells = (m: Shown, i: number) => {
     const held = m.later[i];
-    return held === undefined ? ['', '', ''] : [valueWords(held.value, m.unit, held.tally), `${basisOf(m, held.basis)}${coveredWords(held)}`, changeText(held.change, i + FIRST_LATER)];
+    return held === undefined ? ['', '', ''] : [valueWords(held.value, m.unit, held.tally), `${basisOf(m, held.basis)}${coveredWords(held)}`, changeCell(held.change, i + FIRST_LATER)];
   };
   return {
     tiles,
@@ -105,7 +106,7 @@ export function summaryTiles(read: InsightSummary, measure: UsageMeasure = DEFAU
         [`${basisOf(m, m.period.basis)}${coveredWords(m.period)}`, m.series !== null && m.period.basis < read.minSample ? m.basis.few : undefined].filter(Boolean).join(', '),
         m.notMeasured,
         intervalOf(m)?.replace('95% interval ', '') ?? '',
-        ...(compares ? [m.baseline === null ? '' : valueWords(m.baseline.value, m.unit, m.baseline.tally), m.baseline === null ? '' : `${basisOf(m, m.baseline.basis)}${coveredWords(m.baseline)}`, m.change === null ? '' : changeText(m.change), ...later.flatMap((_, i) => laterCells(m, i))] : []),
+        ...(compares ? [m.baseline === null ? '' : valueWords(m.baseline.value, m.unit, m.baseline.tally), m.baseline === null ? '' : `${basisOf(m, m.baseline.basis)}${coveredWords(m.baseline)}`, m.change === null ? '' : changeCell(m.change), ...later.flatMap((_, i) => laterCells(m, i))] : []),
         ...buckets.map((_, b) => (m.series === null ? '' : m.series[b]!.value === null ? (m.unit === 'amount' ? valueWords(null, m.unit, m.series[b]!.tally) : NOT_MEASURED) : valueWords(m.series[b]!.value, m.unit, m.series[b]!.tally))),
       ]),
     },

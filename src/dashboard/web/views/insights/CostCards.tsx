@@ -4,7 +4,7 @@ import { goQuery, useListParams } from '../../shared/index.ts';
 import { BarList, BoxPlot, ColumnPanels, ScatterPlot } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { amountPerPullRequest, amountPerTask, COST_BY_CHOICES, costByChange, costByOf, costPerMillion, PRICED_TASK, reworkAmount, roleAmount, taskTokensAmount, usageOverTime } from './cost.ts';
-import { shortCount } from './format.ts';
+import { shortCount, TOO_FEW } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
 import { LEAST_AMOUNT } from './measure.ts';
 import { type InsightScope, useInsight } from './reads.ts';
@@ -54,7 +54,7 @@ export function TaskAmountCard({ scope }: Scoped) {
       controls={<SegmentedControl label="Group tasks by" segments={COST_BY_CHOICES} value={by} onChange={(next) => goQuery(costByChange(next))} />}
       footer={(m) => <Remarks remarks={m.remarks} />}
     >
-      {(m) => <BoxPlot label={m.label} rows={m.rows} fewLabel="few tasks" format={m.format} least={LEAST_AMOUNT} />}
+      {(m) => <BoxPlot label={m.label} rows={m.rows} fewLabel={TOO_FEW} format={m.format} least={LEAST_AMOUNT} />}
     </InsightCard>
   );
 }
@@ -62,7 +62,7 @@ export function TaskAmountCard({ scope }: Scoped) {
 export function PullRequestAmountCard({ scope }: Scoped) {
   return (
     <InsightCard title="Amount per merged pull request" subtitle="Median and spread, on a log axis" q={useCost(scope)} scope={scope} model={amountPerPullRequest} footer={(m) => <Remarks remarks={m.remarks} />}>
-      {(m) => <BoxPlot label={m.label} rows={m.rows} fewLabel="few pull requests" format={m.format} least={LEAST_AMOUNT} />}
+      {(m) => <BoxPlot label={m.label} rows={m.rows} fewLabel={TOO_FEW} format={m.format} least={LEAST_AMOUNT} />}
     </InsightCard>
   );
 }

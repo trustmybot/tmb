@@ -232,7 +232,7 @@ describe("the page", () => {
       { hash: "#/insights?days=7&compare=1", texts: ["Output tokens, both periods", "Main sessions not measured"], selectors: [LEFT_OUT] },
     ]);
     // Four token cards, the two token measures per role and, for what is not measured, the averages by model.
-    expect(page!.found["[data-basis]"]!.filter((t) => t === "On 2 measured runs and 3 measured main sessions, few runs and sessions")).toHaveLength(6);
+    expect(page!.found["[data-basis]"]!.filter((t) => t === "On 2 measured runs and 3 measured main sessions, too few to compare")).toHaveLength(6);
     expect(page!.found["[data-not-measured]"]!.filter((t) => t === "1 run and 3 main sessions not measured")).toHaveLength(7);
     expect(page!.found[LEFT_OUT] ?? []).toEqual([]);
     expect(page!.text).not.toContain("Run duration: planner");

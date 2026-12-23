@@ -52,15 +52,18 @@ export const dayLabel = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDa
 /** A word for a count, singular for one: plural(3, 'run') is "3 runs". */
 export const plural = (count: number, noun: string, many = `${noun}s`) => `${exactCount(count)} ${count === 1 ? noun : many}`;
 
-/** What a figure rests on: "12 measured runs", or "3 measured runs, few runs" under the sample size a reader can lean on. */
+/** What a figure on fewer than the sample size's rows is called. */
+export const TOO_FEW = 'too few to compare';
+
+/** What a figure rests on: "12 measured runs", or "3 measured runs, too few to compare" under the sample size a reader can lean on. */
 export const sampleWords = (count: number, basis: BasisWords, minSample: number) => `${plural(count, basis.one, basis.many)}${count < minSample ? `, ${basis.few}` : ''}`;
 
 /** What a figure that needs rows to have a value rests on: with none there is no figure, so nothing to call few. */
 export const measuredWords = (count: number, basis: BasisWords, minSample: number) => (count === 0 ? plural(0, basis.one, basis.many) : sampleWords(count, basis, minSample));
 
-/** What a figure rests on, saying so when it is enough rows for a median and too few for the high percentile named: "12 ended runs, few runs for a 90th percentile". */
+/** What a figure rests on, saying so when it is enough rows for a median and too few for the high percentile named: "12 ended runs, too few to compare at the 90th percentile". */
 export const percentileBasis = (words: string, few: string, percentile: { name: string; value: number | null; count: number; minSample: number }) =>
-  percentile.value === null && percentile.count >= percentile.minSample ? `${words}, ${few} for a ${percentile.name} percentile` : words;
+  percentile.value === null && percentile.count >= percentile.minSample ? `${words}, ${few} at the ${percentile.name} percentile` : words;
 
 /** The runs and main sessions a token figure counts, kept apart. */
 export type UnitCounts = { runs: number; sessions: number };
@@ -72,13 +75,10 @@ export function unitWords({ runs, sessions }: UnitCounts, adjective = ''): strin
   return parts.join(' and ');
 }
 
-/** What too few runs and main sessions are called. */
-export const fewUnits = ({ runs, sessions }: UnitCounts) => (sessions === 0 ? 'few runs' : runs === 0 ? 'few sessions' : 'few runs and sessions');
-
-/** What a token figure rests on: "158 measured runs and 16 measured main sessions", with the few words when both together are under the sample size. */
+/** What a token figure rests on: "158 measured runs and 16 measured main sessions", with TOO_FEW when both together are under the sample size. */
 export const measuredUnitWords = (counts: UnitCounts, minSample: number) => {
   const total = counts.runs + counts.sessions;
-  return `${unitWords(counts, 'measured ')}${total > 0 && total < minSample ? `, ${fewUnits(counts)}` : ''}`;
+  return `${unitWords(counts, 'measured ')}${total > 0 && total < minSample ? `, ${TOO_FEW}` : ''}`;
 };
 
 const partialSuffix = (bucket: TimeBucket) => (bucket.partial ? ' (partial)' : '');

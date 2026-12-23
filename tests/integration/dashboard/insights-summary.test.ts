@@ -104,7 +104,7 @@ describe("the summary read", () => {
 
   test("what waits on the Human is the present whatever the period, with no series and no baseline", async () => {
     const { by } = await summary(`${PERIOD}&${BASELINE}`);
-    expect(by.waitingOnHuman).toMatchObject({ period: { value: 1, interval: null }, series: null, baseline: null, change: { kind: "no_baseline" } });
+    expect(by.waitingOnHuman).toMatchObject({ period: { value: 2, interval: null }, series: null, baseline: null, change: { kind: "no_baseline" } });
     expect((await summary(`${PERIOD}&repo=lint`)).by.waitingOnHuman.period.value).toBe(0);
   });
 
@@ -182,7 +182,7 @@ describe("the Summary tab", () => {
     ]);
     expect(single!.found[TILE]).toHaveLength(7);
     expect(single!.found[TILE]![0]).toContain("on 12 tasks with a check run");
-    expect(single!.found[TILE]!.find((t) => t.startsWith("Median lead time"))).toContain("few feature branches");
+    expect(single!.found[TILE]!.find((t) => t.startsWith("Median lead time"))).toContain("too few to compare");
     expect(single!.found[`${TILE} [data-sparkline]`]).toHaveLength(5);
     expect(single!.found["[data-compare]"] ?? []).toHaveLength(0);
     expect(compared!.found[TILE]).toHaveLength(7);

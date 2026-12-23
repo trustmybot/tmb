@@ -423,7 +423,7 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
       },
       {
         name: 'Summary: how did it go?',
-        steps: ['Open [Summary] and read the figure on each tile.', 'Read the line under a figure for how much it rests on. If it says few, do not lean on it.', 'Press the name of a tile to open the chart behind it.'],
+        steps: ['Open [Summary] and read the figure on each tile.', 'Read the line under a figure for how much it rests on. If it says too few to compare, do not lean on it.', 'Press the name of a tile to open the chart behind it.'],
       },
       {
         name: 'Work mix: what used the most?',
@@ -471,7 +471,7 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
         steps: [
           'Open [Quality] and look at [How work held up] for how often work passed at the first try.',
           'Look at [Why tasks were reopened] and [Why branch reviews fail] for the causes.',
-          'On [Failed remote checks], press [Passed our review] to see what our own review missed.',
+          'On [Failed remote checks], press [Passed our review] to see what our own review missed. The card lists each pull request that got past it.',
           'In [Tasks with the most runs], press a name to open the task.',
         ],
       },
@@ -479,7 +479,7 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
         name: 'Flow: how fast does work move?',
         steps: [
           'Open [Flow] and look at [Waiting on the Human] for what waits on you now.',
-          'Look at [Backlog trend] to see whether issues are closed as fast as they are opened.',
+          'Look at [Backlog trend] to see whether issues are closed as fast as they are opened. Press [By milestone] to see each milestone apart.',
           'Pick a [Milestone] above [Milestone burn-up] to see how close it is to done.',
         ],
       },

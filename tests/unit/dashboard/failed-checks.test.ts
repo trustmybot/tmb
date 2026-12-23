@@ -112,6 +112,7 @@ describe("the Quality section's failed remote checks", () => {
     expect(queries.failedChecks(300).map((check) => [check.name, check.escaped_review])).toEqual([["build", false], ["test", false], ["lint", true]]);
     expect(quality(DAY, DAY).remoteFailures).toEqual({
       passedReview: { count: 1, total: 3, interval: { low: expect.any(Number), high: expect.any(Number) } },
+      escapes: [{ url: url(1), name: "feat/1", verdict: "pass", reviewedAt: new Date(ended(0)).toISOString(), checks: [{ id: escaped, name: "lint", url: null }] }],
       endings: [{ ending: "open", failed: 2, passedReview: 0 }, { ending: "fixed", failed: 1, passedReview: 1 }],
       tasks: { failedAfter: { count: 0, total: 3, interval: { low: 0, high: expect.any(Number) } }, reviewedAlone: 0, reviewedWithBranch: 3, withoutReview: 0 },
     });

@@ -263,9 +263,9 @@ describe("the Insights page", () => {
     const day = dayLabelOf(RUN_START);
     const shown = words(models);
     // Tokens: output per source and model on the run day, the other kinds beside it; the running worker and the reviewer have no cost.
-    for (const value of [`${day}, Runs · opus: 150`, `${day}, Runs · haiku: 1`, `${day}, Runs · opus: 300, column on 2 measured runs and 1 measured main session, few runs and sessions`, "On 2 measured runs and 1 measured main session, few runs and sessions", "2 runs not measured", "154 output tokens in the last 30 days"]) expect(shown).toContain(value);
+    for (const value of [`${day}, Runs · opus: 150`, `${day}, Runs · haiku: 1`, `${day}, Runs · opus: 300, column on 2 measured runs and 1 measured main session, too few to compare`, "On 2 measured runs and 1 measured main session, too few to compare", "2 runs not measured", "154 output tokens in the last 30 days"]) expect(shown).toContain(value);
     // Time: the worker's 5 and 15 minute runs, its tool calls 4 and 10; two runs are too few for a high percentile.
-    for (const value of ["median 5 min", "2 ended runs, few runs", "worker: median 4", "reviewer: median 2"]) expect(shown).toContain(value);
+    for (const value of ["median 5 min", "2 ended runs, too few to compare", "worker: median 4", "reviewer: median 2"]) expect(shown).toContain(value);
     expect(shown).not.toMatch(/p9[05] \d/);
     // Tools: Bash 7, Edit 4, Read 3.
     for (const value of ["Bash: calls 7", "Edit: calls 4", "Read: calls 3"]) expect(shown).toContain(value);
@@ -291,8 +291,8 @@ describe("the Insights page", () => {
     ]);
     for (const name of READS) expect(insightReads(wide!, name).every((url) => url.includes("days=90&"))).toBe(true);
     const shown = words(wide!);
-    expect(shown).toContain("bun test: median 20 s, on 1 run, few runs");
-    expect(shown).toContain("bun run lint: median 10 s, on 1 run, few runs");
+    expect(shown).toContain("bun test: median 20 s, on 1 run, too few to compare");
+    expect(shown).toContain("bun run lint: median 10 s, on 1 run, too few to compare");
   });
 
   test("a From and To in the address are the period: the line names it in words and every read takes it", () => {
@@ -351,7 +351,7 @@ describe("the Insights page", () => {
     expect(checked!.text).toContain("a check run names no agent run");
     const shown = words(filtered!);
     expect(shown).toContain("50 output tokens in the last 30 days");
-    expect(shown).toContain(": 50, column on 1 measured run, few runs");
+    expect(shown).toContain(": 50, column on 1 measured run, too few to compare");
     expect(shown).not.toContain("haiku");
   });
 
@@ -429,7 +429,7 @@ describe("the Overview", () => {
     for (const link of LINKS) expect(overview!.found[link]).toHaveLength(1);
     const shown = words(overview!);
     expect(shown).toContain("154 output tokens in the last 30 days");
-    expect(shown).toContain(", Runs · opus: 150, column on 2 measured runs and 1 measured main session, few runs and sessions");
+    expect(shown).toContain(", Runs · opus: 150, column on 2 measured runs and 1 measured main session, too few to compare");
     expect(shown).toContain("Main session · planner · planner-model");
     expect(overview!.found["[data-token-measures]"]).toEqual(["Input tokens317Cache read tokens302Cache write tokens101"]);
     expect(shown).toContain("1 task closed in the last 30 days");

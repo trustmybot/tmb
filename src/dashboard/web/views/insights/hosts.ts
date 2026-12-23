@@ -1,9 +1,9 @@
 // The hosts read's answer as the props its cards draw: the share of runs, tokens and time per run, and
 // the first-time pass rate by host. The read computes every share, median, quartile and interval; these only pick and name.
 import type { BasisWords, InsightHosts } from '../../api/index.ts';
-import { measuredWords, percentWords, plural, sampleWords } from './format.ts';
+import { measuredWords, percentWords, plural, sampleWords, TOO_FEW } from './format.ts';
 import { usageView } from './measure.ts';
-import { type CardModel, intervalCell, joined, NOT_MEASURED, notMeasuredNote, tileInterval, type TileRate, TOO_FEW } from './mappings.ts';
+import { type CardModel, intervalCell, joined, NOT_MEASURED, notMeasuredNote, tileInterval, type TileRate } from './mappings.ts';
 import { type BoxModel, FIGURE_NAMES, figureCell, FIGURES, boxRow, coveredBy, MEASURED_RUNS, NOT_PRICED, nothingMeasured, otherUsageCells, otherUsageColumns, roleShare, type RoleShareModel, type RunMeasure, runMeasure, RUNS, sampleColumns } from './models.ts';
 
 const NO_HOST = 'No host';
@@ -53,7 +53,7 @@ export function hostBoxes(read: InsightHosts, measure: RunMeasure): BoxModel {
     },
     basis: measuredWords(read.runs - (tokens ? read.notMeasured : read.notEnded), basis, read.minSample),
     note: notMeasuredNote(tokens ? read.notMeasured : read.notEnded),
-    ...(measure === 'amount' ? usageView('amount', read.amount).state : {}),
+    ...(measure === 'amount' ? usageView('amount', read.amount, read.minSample).state : {}),
   };
 }
 

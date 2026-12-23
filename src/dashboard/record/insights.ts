@@ -126,6 +126,8 @@ export const OUTLIER_FENCE = 3;
 export const OUTLIER_LIST_LIMIT = 5;
 /** How many of the tasks with the most worker runs the page lists. */
 export const TOP_RERUN_TASKS = 10;
+/** How many of the newest gate refusals the page lists. */
+export const NEWEST_REFUSALS = 20;
 /**
  * What a failed check command prints when its worktree was not set up, and not the work, made it
  * fail: a command the shell cannot find, or a package that does not resolve. A relative path that
@@ -284,9 +286,10 @@ export type CompareMeasureKey =
 /** What a value rests on, in words: for one, for many, and for fewer than MIN_SAMPLE of them. */
 export type BasisWords = { one: string; many: string; few: string };
 
-const FEW_RUNS = "few runs";
-const MEASURED_RUNS: BasisWords = { one: "measured run", many: "measured runs", few: FEW_RUNS };
-const PRICED_RUNS: BasisWords = { one: "priced run", many: "priced runs", few: FEW_RUNS };
+/** What a value on fewer than MIN_SAMPLE rows is called, whatever it counts. */
+const TOO_FEW = "too few to compare";
+const MEASURED_RUNS: BasisWords = { one: "measured run", many: "measured runs", few: TOO_FEW };
+const PRICED_RUNS: BasisWords = { one: "priced run", many: "priced runs", few: TOO_FEW };
 
 /** A measure Compare Periods shows: its name, unit, better direction and what its value rests on. */
 export type CompareMeasure = { key: CompareMeasureKey; name: string; unit: MeasureUnit; better: BetterDirection; basis: BasisWords };
@@ -302,12 +305,12 @@ export const COMPARE_MEASURES: readonly CompareMeasure[] = [
   { key: "totalAmount", name: "Amount", unit: "amount", better: "none", basis: PRICED_RUNS },
   { key: "amountPerRun", name: "Amount per run", unit: "amount", better: "none", basis: PRICED_RUNS },
   { key: "cacheHitShare", name: "Cache hit share", unit: "rate", better: "higher", basis: MEASURED_RUNS },
-  { key: "agentRuns", name: "Agent runs", unit: "count", better: "none", basis: { one: "run", many: "runs", few: FEW_RUNS } },
-  { key: "medianRunDurationMs", name: "Median run duration", unit: "duration", better: "lower", basis: { one: "ended run", many: "ended runs", few: FEW_RUNS } },
-  { key: "closedTasks", name: "Closed tasks", unit: "count", better: "none", basis: { one: "closed task", many: "closed tasks", few: "few tasks" } },
-  { key: "firstPassRate", name: "First-pass review rate", unit: "rate", better: "higher", basis: { one: "reviewed branch or task", many: "reviewed branches and tasks", few: "few reviewed" } },
-  { key: "checkPassRate", name: "Check pass rate", unit: "rate", better: "higher", basis: { one: "check run", many: "check runs", few: "few check runs" } },
-  { key: "toolCallsPerRun", name: "Tool calls per run", unit: "count", better: "lower", basis: { one: "run with tool counts", many: "runs with tool counts", few: FEW_RUNS } },
+  { key: "agentRuns", name: "Agent runs", unit: "count", better: "none", basis: { one: "run", many: "runs", few: TOO_FEW } },
+  { key: "medianRunDurationMs", name: "Median run duration", unit: "duration", better: "lower", basis: { one: "ended run", many: "ended runs", few: TOO_FEW } },
+  { key: "closedTasks", name: "Closed tasks", unit: "count", better: "none", basis: { one: "closed task", many: "closed tasks", few: TOO_FEW } },
+  { key: "firstPassRate", name: "First-pass review rate", unit: "rate", better: "higher", basis: { one: "reviewed branch or task", many: "reviewed branches and tasks", few: TOO_FEW } },
+  { key: "checkPassRate", name: "Check pass rate", unit: "rate", better: "higher", basis: { one: "check run", many: "check runs", few: TOO_FEW } },
+  { key: "toolCallsPerRun", name: "Tool calls per run", unit: "count", better: "lower", basis: { one: "run with tool counts", many: "runs with tool counts", few: TOO_FEW } },
 ];
 
 export type SummaryMeasureKey = "firstCheckRate" | "reopenRate" | "closedTasks" | "medianLeadMs" | "tokensPerClosedIssue" | "outputTokensPerRun" | "waitingOnHuman";
@@ -317,13 +320,13 @@ export type SummaryMeasure = { key: SummaryMeasureKey; name: string; unit: Measu
 
 /** The Summary tab's headline measures, in the order its tiles stand. */
 export const SUMMARY_MEASURES: readonly SummaryMeasure[] = [
-  { key: "firstCheckRate", name: "First-time pass rate", unit: "rate", better: "higher", basis: { one: "task with a check run", many: "tasks with a check run", few: "few tasks" } },
-  { key: "reopenRate", name: "Reopen rate", unit: "rate", better: "lower", basis: { one: "task with a check run", many: "tasks with a check run", few: "few tasks" } },
-  { key: "closedTasks", name: "Tasks closed", unit: "count", better: "none", basis: { one: "closed task", many: "closed tasks", few: "few tasks" } },
-  { key: "medianLeadMs", name: "Median lead time", unit: "duration", better: "lower", basis: { one: "feature branch", many: "feature branches", few: "few feature branches" } },
-  { key: "tokensPerClosedIssue", name: "Output tokens per closed issue", unit: "tokens", better: "none", basis: { one: "closed issue with measured runs", many: "closed issues with measured runs", few: "few issues" }, inAmount: { name: "Amount per closed issue", basis: { one: "closed issue with priced runs", many: "closed issues with priced runs", few: "few issues" } } },
+  { key: "firstCheckRate", name: "First-time pass rate", unit: "rate", better: "higher", basis: { one: "task with a check run", many: "tasks with a check run", few: TOO_FEW } },
+  { key: "reopenRate", name: "Reopen rate", unit: "rate", better: "lower", basis: { one: "task with a check run", many: "tasks with a check run", few: TOO_FEW } },
+  { key: "closedTasks", name: "Tasks closed", unit: "count", better: "none", basis: { one: "closed task", many: "closed tasks", few: TOO_FEW } },
+  { key: "medianLeadMs", name: "Median lead time", unit: "duration", better: "lower", basis: { one: "feature branch", many: "feature branches", few: TOO_FEW } },
+  { key: "tokensPerClosedIssue", name: "Output tokens per closed issue", unit: "tokens", better: "none", basis: { one: "closed issue with measured runs", many: "closed issues with measured runs", few: TOO_FEW }, inAmount: { name: "Amount per closed issue", basis: { one: "closed issue with priced runs", many: "closed issues with priced runs", few: TOO_FEW } } },
   { key: "outputTokensPerRun", name: "Median output tokens per run", unit: "tokens", better: "none", basis: MEASURED_RUNS, inAmount: { name: "Median amount per run", basis: PRICED_RUNS } },
-  { key: "waitingOnHuman", name: "Waiting on the Human", unit: "count", better: "lower", basis: { one: "item waiting now", many: "items waiting now", few: "few items" } },
+  { key: "waitingOnHuman", name: "Waiting on the Human", unit: "count", better: "lower", basis: { one: "item waiting now", many: "items waiting now", few: TOO_FEW } },
 ];
 
 /** The word a change is called by. */

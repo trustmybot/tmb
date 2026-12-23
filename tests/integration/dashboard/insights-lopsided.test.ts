@@ -120,7 +120,7 @@ describe("a small, lopsided record", () => {
     expect(apart).toContain("168 hLeft open for a week");
     expect(page!.found["[data-not-measured]"]).toContain("2 runs not measured");
     expect(page!.found["[data-basis]"]).toContain("On 10 measured runs");
-    expect(page!.found["[data-basis]"]).toContain("On 12 ended runs, few runs for a 90th percentile");
+    expect(page!.found["[data-basis]"]).toContain("On 12 ended runs, too few to compare at the 90th percentile");
     expect(page!.labels.some((label) => label.startsWith("500 output tokens from"))).toBe(true);
   });
 });

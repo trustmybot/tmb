@@ -3,7 +3,7 @@ import type { InsightModels } from '../../api/index.ts';
 import { goQuery, useListParams } from '../../shared/index.ts';
 import { BarList, type BarListProps, BoxPlot, Donut } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
-import { exactCount, plural, shortCount } from './format.ts';
+import { exactCount, plural, shortCount, TOO_FEW } from './format.ts';
 import { InsightCard } from './InsightCard.tsx';
 import { byMeasure, LEAST_AMOUNT } from './measure.ts';
 import { type AverageCell, type AverageRow, modelAverages, modelBoxes, modelChanges, modelShares, type ModelSection, type RoleShareModel, type RunMeasure, SHARE_BY_CHOICES, SHARE_OF_CHOICES, SHARE_OF_WORDS, shareByChange, shareByOf, type ShareOf, shareOfChange, shareOfOf, usageOfRun } from './models.ts';
@@ -88,7 +88,7 @@ export function ModelBoxCard({ scope, measure }: { scope: InsightScope; measure:
   const { title, subtitle } = BOX_CARDS[measure];
   return (
     <InsightCard title={title} subtitle={subtitle} q={useModels(scope)} scope={scope} model={(read) => modelBoxes(read, measure)}>
-      {(m) => <Sections sections={m.sections}>{(section) => <BoxPlot label={`${title}, ${section.title}. ${m.label}`} rows={section.rows} fewLabel="few runs" format={m.format} tipFormat={m.exact} {...BOX_AXES[measure]} />}</Sections>}
+      {(m) => <Sections sections={m.sections}>{(section) => <BoxPlot label={`${title}, ${section.title}. ${m.label}`} rows={section.rows} fewLabel={TOO_FEW} format={m.format} tipFormat={m.exact} {...BOX_AXES[measure]} />}</Sections>}
     </InsightCard>
   );
 }
