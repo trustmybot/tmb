@@ -99,6 +99,12 @@ describe("anthropic's HTML table", () => {
     expect(parsed.skipped).toEqual([{ model: "Claude Haiku 5.5", reason: "a price for some prompt sizes only" }]);
   });
 
+  test("a comment joins the text around it, and an unclosed tag is no text", () => {
+    const parsed = parseAnthropicHtml(ANTHROPIC_PRICING_HTML.replace("<div>$4<", "<div>$<!-- a > b -->4<").replace("$20<!-- -->", "$20<!-- --><b $99"), ids);
+    expect(amount(parsed, { model: "claude-opus-5-6", kind: "input", tier: "standard" })).toBe(4);
+    expect(amount(parsed, { model: "claude-opus-5-6", kind: "output", tier: "standard" })).toBe(20);
+  });
+
   test("another table first, an unknown name and an unknown price form throw", () => {
     expect(() => parseAnthropicHtml("<html><title>Redirecting</title></html>", ids)).toThrow(/first table is not the model prices/);
     expect(() => parseAnthropicHtml(ANTHROPIC_PRICING_HTML.replace(">5m writes<", ">Writes<"), ids)).toThrow(/first table is not the model prices/);

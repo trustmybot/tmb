@@ -18,8 +18,15 @@ const PRICES: Pick<Key, "kind" | "cache_ttl">[] = [
 /** Whether the table can hold a price under this key: a standard one, without a condition. */
 export const isInHtmlTable = (key: Key): boolean => key.tier === "standard" && key.region === null && key.prompt_over === null && key.prompt_up_to === null;
 
-/** The pieces of text between a cell's tags. */
-const textsIn = (html: string): string[] => html.replace(/<!--[\s\S]*?-->/g, "").split(/<[^>]*>/).map((t) => t.replace(/\s+/g, " ").trim()).filter((t) => t !== "");
+/** The pieces of text between a cell's tags. A comment does not end a piece, and a tag that never closes is no text. */
+function textsIn(html: string): string[] {
+  const pieces = [""];
+  for (const [part] of html.matchAll(/<!--[\s\S]*?-->|<[^>]*(?:>|$)|[^<]+/g)) {
+    if (!part.startsWith("<")) pieces[pieces.length - 1] += part;
+    else if (!(part.startsWith("<!--") && part.endsWith("-->"))) pieces.push("");
+  }
+  return pieces.map((t) => t.replace(/\s+/g, " ").trim()).filter((t) => t !== "");
+}
 
 /** The table's prices of the models with these ids; a table in a form we do not know throws. */
 export function parseAnthropicHtml(html: string, ids: readonly string[]): ParsedVendor {
