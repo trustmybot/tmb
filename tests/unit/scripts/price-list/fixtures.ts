@@ -53,6 +53,40 @@ export const ANTHROPIC_DEPRECATIONS = `# Model deprecations
 | claude-haiku-5-5 | Active | N/A | Not sooner than October 7, 2027 |
 `;
 
+/** Rows of the copy archived on 2026-11-21, whose fast mode table gives two models in one row. */
+export const ANTHROPIC_PRICING_NOVEMBER = `## Model pricing
+
+| Model | Base input tokens | 5m cache writes | 1h cache writes | Cache hits and refreshes | Output tokens |
+| :---- | :---- | :---- | :---- | :---- | :---- |
+| Claude Opus 5 | $5 / MTok | $6.25 / MTok | $10 / MTok | $0.50 / MTok | $25 / MTok |
+| Claude Opus 4.8 | $5 / MTok | $6.25 / MTok | $10 / MTok | $0.50 / MTok | $25 / MTok |
+
+### Data residency pricing
+
+For Claude 4.6 and later models, specifying US-only inference through the \`inference_geo\` parameter incurs a 1.1x multiplier on all token pricing categories, including input tokens, output tokens, cache writes, and cache reads.
+
+### Fast mode pricing
+
+| Model | Input | Output |
+| ----- | ----- | ----- |
+| Claude Opus 5 / Claude Opus 4.8 | $10 USD / MTok | $50 USD / MTok |
+
+### Batch processing
+
+| Model | Batch input | Batch output |
+| :---- | :---- | :---- |
+| Claude Opus 5 | $2.50 / MTok | $12.50 / MTok |
+| Claude Opus 4.8 | $2.50 / MTok | $12.50 / MTok |
+`;
+
+export const ANTHROPIC_DEPRECATIONS_NOVEMBER = `## Model status
+
+| API model name | Current state | Deprecated | Tentative retirement date |
+| :---- | :---- | :---- | :---- |
+| claude-opus-5 | Active | N/A | Not sooner than July 24, 2027 |
+| claude-opus-4-8 | Active | N/A | Not sooner than May 28, 2027 |
+`;
+
 export const OPENAI_PRICING = `# Pricing
 
 Flagship models
