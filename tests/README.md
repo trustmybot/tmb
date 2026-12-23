@@ -80,7 +80,8 @@ Setup that more than one test needs lives once in [tests/lib](lib/), and a test 
 | Changed | Runs |
 |---|---|
 | Anything, or nothing | All of `tests/lint` |
-| A file in a module | Of that module's unit tests, those that import it, directly or not (`bun test --changed`) |
+| A file in a module | Of that module's unit tests, those that import it, directly or not (`bun test --changed`), and every one that imports no file of the module, itself or through helpers under `tests/`, as such a test starts or reads its module by path |
+| A shell script of a module (`.sh`, `.ps1`), which no test imports | All of that module's unit tests, with a line that says why |
 | A file under `src/dashboard` | All of `tests/unit/dashboard`, whose tests build their import paths as they run |
 | A file of a module deleted or moved | All of that module's unit tests, with a line that says why |
 | A unit test file | That file |
@@ -88,6 +89,7 @@ Setup that more than one test needs lives once in [tests/lib](lib/), and a test 
 | `package.json`, `bun.lock`, `bunfig.toml`, a tsconfig, a file under `tests/lib`, or a file directly under `src` | All of `tests/unit`, with a line that says why |
 
 - **Example.** A change in `src/engine` runs engine unit tests only, though the CLI imports the engine.
+- **Edge case.** A test that imports one file of its module and starts or reads another by path is not selected by a change to that other file.
 - **Edge case.** A docs page changes. The pull request runs the lint tests and no unit test.
 
 ## Rules for every test

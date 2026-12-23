@@ -69,6 +69,56 @@ function changed(change: () => void, base = "base"): { code: number | null; ran:
 const EVERY_UNIT = ["a", "a-other", "b", "dashboard", "lint", "script"];
 
 describe("test:changed", () => {
+  describe("a test that imports no file of its module", () => {
+    // Tests of module a that reach it by path, and the helpers some of them import.
+    function byPath(): void {
+      write("tests/unit/a/starts.ts", `export const start = "src/a/a.ts";\n`);
+      write("tests/unit/a/reads.ts", `export { a } from "../../../src/a/a.ts";\n`);
+      stub("tests/unit/a/by-path.test.ts", "by-path");
+      stub("tests/unit/a/by-helper.test.ts", "by-helper", `import { start } from "./starts.ts";`, "start;");
+      stub("tests/unit/a/through-helper.test.ts", "through-helper", `import { a } from "./reads.ts";`, "a;");
+      stub("tests/unit/a/type-only.test.ts", "type-only", `import type { a } from "../../../src/a/a.ts";\nimport { b } from "../../../src/b/b.ts";`, "b;");
+      stub("tests/unit/a/unused.test.ts", "unused", `import { a } from "../../../src/a/a.ts";`);
+      stub("tests/unit/b/b-by-path.test.ts", "b-by-path");
+      git(repo, "add", "-A");
+      git(repo, "commit", "-qm", "by path");
+    }
+    /** Runs `change` against a commit that holds those tests. */
+    const since = (change: () => void) =>
+      changed(() => {
+        byPath();
+        change();
+      }, "HEAD");
+    const BY_PATH = ["by-helper", "by-path", "type-only", "unused"];
+
+    test("runs on any change to its module, and no other module's does", () => {
+      const run = since(() => write("src/a/other.ts", "export const other = 2;\n"));
+      expect(run.code).toBe(0);
+      expect(run.ran).toEqual(["a-other", ...BY_PATH, "lint"].sort());
+    });
+
+    test("runs once when `--changed` would also select it", () => {
+      // by-path changed itself, and type-only imports module b, which changed too.
+      const run = since(() => {
+        write("src/a/a.ts", "export const a = 2;\n");
+        write("src/b/b.ts", "export const b = 2;\n");
+        stub("tests/unit/a/by-path.test.ts", "by-path", "", "void 0;");
+      });
+      expect(run.code).toBe(0);
+      expect(run.ran).toEqual(["a", "b", "b-by-path", ...BY_PATH, "lint", "through-helper"].sort());
+    });
+
+    test("is all that runs when the module has no other test", () => {
+      const run = changed(() => {
+        write("scripts/tool.ts", "export const tool = 2;\n");
+        rmSync(path.join(repo, "tests/unit/scripts/tool.test.ts"));
+        stub("tests/unit/scripts/install.test.ts", "install");
+      });
+      expect(run.code).toBe(0);
+      expect(run.ran).toEqual(["install", "lint"]);
+    });
+  });
+
   test("with no change, runs the lint tests only and says no unit test is selected", () => {
     const run = changed(() => {});
     expect(run.code).toBe(0);
@@ -91,6 +141,13 @@ describe("test:changed", () => {
   test("a change in scripts/ runs the tests of tests/unit/scripts", () => {
     const run = changed(() => write("scripts/tool.ts", "export const tool = 2;\n"));
     expect(run.ran).toEqual(["lint", "script"]);
+  });
+
+  test.each(["install.sh", "install.ps1"])("a change to scripts/%s, which no test imports, runs all the scripts tests and says why", (file) => {
+    const run = changed(() => write(`scripts/${file}`, "exit 0\n"));
+    expect(run.code).toBe(0);
+    expect(run.ran).toEqual(["lint", "script"]);
+    expect(run.output).toContain(`running all of tests/unit/scripts: scripts/${file} is a shell script`);
   });
 
   test("a changed test file always runs", () => {

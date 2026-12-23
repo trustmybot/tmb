@@ -872,6 +872,7 @@
         "pathNot": [
           "tests/unit/syncer/comment-trust.test.ts",
           "tests/unit/syncer/follow-lists.test.ts",
+          "tests/unit/syncer/issue-lookup.test.ts",
           "tests/unit/syncer/listener.test.ts",
           "tests/unit/syncer/price-copy.test.ts",
           "tests/unit/syncer/remote-lists.test.ts",

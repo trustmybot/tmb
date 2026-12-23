@@ -5,11 +5,12 @@
 // Takes the files changed since the merge base with <base ref>, committed or not, and runs
 // tests/lint whole and the unit tests of each changed module. A module is a folder under src/,
 // tested by tests/unit/<module>; scripts/ and prompts/ pair with their tests/unit folder the same
-// way. Within those folders `bun test --changed` narrows by import graph. It never runs
+// way. Within those folders `bun test --changed` narrows by import graph, and the tests that import
+// nothing of their module, which start or read it by path, all run. It never runs
 // tests/integration or tests/workflow. TMB_TEST_PARALLEL lowers bun's number of workers on a
 // busy machine.
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 const UNIT = "tests/unit";
@@ -18,6 +19,9 @@ const DASHBOARD = `${UNIT}/dashboard`;
 const TEST_FILE = /\.test\.tsx?$/;
 /** Every unit test can depend on these, and the import graph does not say which. */
 const REACHES_EVERY_TEST = /^(package\.json|bun\.lock|bunfig\.toml|(src\/.*\/)?tsconfig[^/]*\.json|tests\/lib\/.*)$/;
+
+/** Run or read by path and never imported, so `--changed` cannot narrow by one. */
+const SHELL_SCRIPT = /\.(sh|ps1)$/;
 
 function fail(message: string): never {
   console.error(`test:changed: ${message}`);
@@ -66,9 +70,53 @@ function moduleTests(file: string): string | undefined {
   return name && `${UNIT}/${name}`;
 }
 
+// Unused and type-only imports are dropped, as `bun test --changed` drops them.
+const transpilers = {
+  ts: new Bun.Transpiler({ loader: "ts", trimUnusedImports: true }),
+  tsx: new Bun.Transpiler({ loader: "tsx", trimUnusedImports: true }),
+};
+
+/** The files `file` imports by a relative path, as absolute paths. */
+function importsOf(file: string): string[] {
+  const loader = /\.tsx?$/.exec(file)?.[0].slice(1) as "ts" | "tsx" | undefined;
+  if (!loader) return [];
+  try {
+    return transpilers[loader]
+      .scanImports(readFileSync(file, "utf8"))
+      .filter((found) => found.path.startsWith("."))
+      .map((found) => Bun.resolveSync(found.path, path.dirname(file)));
+  } catch {
+    // A file that does not parse, or names a missing file: its test runs, and bun reports why.
+    return [];
+  }
+}
+
+/**
+ * The test files of `folder` that import no file of the module it tests, themselves or through
+ * helpers under tests/. `bun test --changed` can never select them for a change to that module.
+ */
+function testsByPath(folder: string, root: string): string[] {
+  const name = folder.slice(UNIT.length + 1);
+  const source = path.join(root, name === "scripts" || name === "prompts" ? name : `src/${name}`) + path.sep;
+  const helpers = path.join(root, "tests") + path.sep;
+  return testFiles(folder, root).filter((test) => {
+    // A Set is walked in the order added, the files added on the way included.
+    const reached = new Set([path.join(root, test)]);
+    for (const file of reached) {
+      for (const imported of importsOf(file)) {
+        if (imported.startsWith(source)) return false;
+        if (imported.startsWith(helpers)) reached.add(imported);
+      }
+    }
+    return true;
+  });
+}
+
 interface Selection {
   /** Run as far as `--changed` selects. */
   narrowed: string[];
+  /** Left out of the narrowed run, so that none runs twice. */
+  byPath: string[];
   /** Run whole. */
   whole: string[];
 }
@@ -79,9 +127,9 @@ function select(changes: Change[], root: string): Selection {
   for (const { file, deleted } of changes) {
     const tests = moduleTests(file);
     if (tests === DASHBOARD) whole.add(tests);
-    else if (tests && deleted) {
+    else if (tests && (deleted || SHELL_SCRIPT.test(file))) {
       // `bun test --changed` drops a deleted file, so the tests that used it are not known.
-      console.log(`test:changed: running all of ${tests}: ${file} was deleted or moved.`);
+      console.log(`test:changed: running all of ${tests}: ${file} ${deleted ? "was deleted or moved" : "is a shell script, which no test imports"}.`);
       whole.add(tests);
     } else if (tests) narrowed.add(tests);
     // A helper or fixture is often spawned or read by path: run the tests beside it.
@@ -97,8 +145,13 @@ function select(changes: Change[], root: string): Selection {
     if (file.startsWith(`${UNIT}/`) && TEST_FILE.test(file) && !inside(file, [...narrowed, ...whole])) whole.add(file);
   }
   const present = (target: string) => existsSync(path.join(root, target));
+  const folders = [...narrowed].filter((folder) => !inside(folder, whole));
+  const byPath = folders.flatMap((folder) => testsByPath(folder, root));
+  for (const file of byPath) if (!inside(file, whole)) whole.add(file);
   return {
-    narrowed: [...narrowed].filter((folder) => !inside(folder, whole) && testFiles(folder, root).length > 0),
+    // A folder with no test left would fail bun's run.
+    narrowed: folders.filter((folder) => testFiles(folder, root).some((file) => !byPath.includes(file))),
+    byPath,
     whole: [...whole].filter(present),
   };
 }
@@ -125,8 +178,9 @@ if (reason) {
   console.log(`test:changed: running all of ${UNIT}: ${reason}.`);
   runs.push([`./${UNIT}`]);
 } else {
-  const { narrowed, whole } = select(changes, root);
-  if (narrowed.length > 0) runs.push([`--changed=${mergeBase}`, ...narrowed.map((folder) => `./${folder}`)]);
+  const { narrowed, byPath, whole } = select(changes, root);
+  const ignored = byPath.map((file) => `--path-ignore-patterns=${file}`);
+  if (narrowed.length > 0) runs.push([`--changed=${mergeBase}`, ...ignored, ...narrowed.map((folder) => `./${folder}`)]);
   if (whole.length > 0) runs.push(whole.map((target) => `./${target}`));
   if (runs.length === 1) console.log(`test:changed: no module changed since ${base}, so no unit test is selected.`);
 }
