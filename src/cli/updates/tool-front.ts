@@ -55,7 +55,7 @@ const NO_INSTALLED_VERSION = "the installed build did not say its version";
 const NO_INITIALIZE = "the host sent no initialize, which a move needs for a call that names no protocol version";
 /** Why a session whose engine's version the front cannot learn cannot move. */
 const NO_ENGINE_VERSION = "its tool server did not say which version it runs";
-/** How long a host's message may wait for the engine of a front that is replacing itself to end. */
+/** How long a host's message may wait for the engine of a front that is replacing itself to end, unless `FrontOptions.holdMs` says otherwise. */
 const HOLD_MS = 1_000;
 /** Ids of the front's own requests to an engine, never one a host would use. */
 const FRONT_ID = "tmb-front-";
@@ -85,6 +85,8 @@ export type FrontOptions = {
   replacement?: FrontReplacement;
   /** The session another front handed over, which this one goes on with. */
   takeOver?: HandOver;
+  /** How long a host's message may wait for the engine of a front that is replacing itself to end; HOLD_MS unless given. */
+  holdMs?: number;
   /** The host's input and output; the process's own unless given. */
   input?: NodeJS.ReadableStream;
   output?: NodeJS.WritableStream;
@@ -159,6 +161,13 @@ class Engine {
   /** Lets the engine end on its own: its input closes, as at a session's end. */
   retire(): void {
     this.child.stdin?.end();
+  }
+
+  /** Retires the engine and waits for nothing more of it, so it no longer keeps this process alive. */
+  abandon(): void {
+    this.retire();
+    this.child.stdout?.destroy();
+    this.child.unref();
   }
 }
 
@@ -236,6 +245,8 @@ export async function runFront(options: FrontOptions): Promise<number> {
   let betweenEngines = false;
   let failedFor: string | null = null;
   let hostClosed = false;
+  /** Whether the session's engine crashed, so no other may start. */
+  let over = false;
   /** The reason the session waits, as last told to `onWait`. */
   let waitReason: string | null = null;
   const waitFor = (reason: string | null) => {
@@ -351,8 +362,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
     const started = new Engine(command, env, fromEngine);
     alive.add(started);
     void started.exited.then((code) => {
-      // An engine that ends while it serves ends the session's tool server with it.
-      if (started === engine && !hostClosed && !betweenEngines) finish(code ?? 1);
+      if (started === engine && !hostClosed && !betweenEngines) void crashed(started, code ?? 1);
     });
     void started.ended.then(() => {
       endedWhileDraining(started);
@@ -361,6 +371,19 @@ export async function runFront(options: FrontOptions): Promise<number> {
       tryLater();
     });
     return started;
+  };
+
+  /**
+   * An engine that ends while it serves ends the session's tool server with it: nothing of the front
+   * keeps the process alive, so the host sees the connection close although it keeps its own end open.
+   */
+  const crashed = async (served: Engine, code: number) => {
+    over = true;
+    host.stop();
+    // What it had answered still reaches the host.
+    await served.ended;
+    for (const running of [served, ...alive]) running.abandon();
+    finish(code);
   };
 
   let engine = start(options.ownEngine, options.env);
@@ -401,7 +424,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
 
   /** Moves the session to the installed build when one other than its own is there; the engine it leaves drains. Returns the line for this call's answer, or null. */
   const maybeMove = async (call: Message): Promise<Note | null> => {
-    if (options.installedEngine === null) return null;
+    if (options.installedEngine === null || over) return null;
     // A refusal in a session that stays for good says how to move it, whatever the refusal advises.
     const stays: Note = { text: `${options.program} cannot move this session to another build by itself. To move it, ${options.reconnect}.`, onlyOnError: true };
     const envelope = envelopeOf(call);
@@ -498,6 +521,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
    * but the session's own runs, and nothing is on its way to or from the host.
    */
   const isQuiet = () =>
+    !over &&
     queued === 0 &&
     unflushed === 0 &&
     !host.midLine &&
@@ -551,7 +575,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
     const tooLate = new Promise<false>((resolve) => {
       host.hold(() => {
         if (host.ended) resolve(false);
-        else timer ??= setTimeout(() => resolve(false), HOLD_MS);
+        else timer ??= setTimeout(() => resolve(false), options.holdMs ?? HOLD_MS);
       });
     });
     leaving.retire();
