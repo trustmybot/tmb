@@ -27,6 +27,7 @@ export { SlidingNumber } from './SlidingNumber.tsx';
 export { DEFAULT_SPOT_TONE, SPOT_HOST, SPOT_ROW, SPOT_TONE, Spotlight, spotTarget, STATUS_TONE } from './Spotlight.tsx';
 export { TextShimmerWave } from './TextShimmerWave.tsx';
 export { BACKGROUND_CHOICES, COLOR_MODE_CHOICES, DOCKS_CHOICES, FONT_CHOICES, ThemeMenu, type ThemeSetting } from './ThemeMenu.tsx';
+export { TmbMark } from './TmbMark.tsx';
 export { BarList, changeWords, type BarListItem, type BarListProps } from './charts/BarList.tsx';
 export { BoxPlot, type BoxPlotProps, type BoxPlotRow, logTicks } from './charts/BoxPlot.tsx';
 export { CalendarStrip, type CalendarStripProps, type StripDay } from './charts/CalendarStrip.tsx';
