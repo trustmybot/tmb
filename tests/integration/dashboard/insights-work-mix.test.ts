@@ -1,6 +1,7 @@
 // The Work mix tab over `tmb dashboard`: GET /api/insights/work-mix reaches a run's issue through its
 // task, counts a review of a whole branch apart, and follows the period and the filters; and the tab
 // shows its charts, the label group the address names, and the way from a tile to an issue.
+import { unpriced } from "../../unit/dashboard/usage-amounts.ts";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -125,8 +126,8 @@ test("the tab: tiles by area, bars by type, area by type and the issues that use
 test("the tab: output tokens over time stacked by role, each role's share beside its name, from the tokens read", async () => {
   const tokens = (await (await fetch(new URL("api/insights/tokens?by=week", dashboard.url))).json()) as InsightTokens;
   expect(tokens.roles).toEqual([
-    { role: "worker", slot: 1, runs: 2, sessions: 0, outputTokens: 800, share: 0.8 },
-    { role: "reviewer", slot: 0, runs: 2, sessions: 0, outputTokens: 200, share: 0.2 },
+    { role: "worker", slot: 1, runs: 2, sessions: 0, outputTokens: 800, share: 0.8, amount: unpriced(2), amountShare: null },
+    { role: "reviewer", slot: 0, runs: 2, sessions: 0, outputTokens: 200, share: 0.2, amount: unpriced(2), amountShare: null },
   ]);
   const inBuckets = tokens.buckets.flatMap((bucket) => bucket.roles);
   expect(inBuckets.reduce((sum, held) => sum + held.outputTokens, 0)).toBe(1000);

@@ -2,6 +2,8 @@
 // histogram buckets, the period's days and its parser, the filters, and the top tools, computed in one place on the server.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { canStandUnder, dimensionValuesOf, type InsightFilters, NO_FILTERS, bootstrapInterval, byVersion, clearChange, type PromptRun, promptVersionsOf, wilsonInterval, backlogOf, CHANGE_THRESHOLDS, heatStepOf, heatSteps, labelGroupOf, TOP_ISSUES, type WorkIssue, workMixOf, type WorkRun, COMPARE_MEASURES, SUMMARY_MEASURES, burnUpOf, closesPerDayOf, meanValue, roleTokensOf, runHoursOf, totalValue, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, highPercentile, MIN_SAMPLE, modelChangesOf, type ModelRun, modelsMixOf, PERCENTILE_FLOOR, slotsOf, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, summaryOf, timeBuckets, topWithOther, upperFarFence, vendorAndFamilyOf, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
+import type { HeldAmount } from "../../../src/dashboard/record/amounts.ts";
+import { unpriced } from "./usage-amounts.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -324,7 +326,7 @@ describe("compare periods", () => {
     expect(byKey.closedTasks).toMatchObject({ unit: "count", better: "none" });
     expect(byKey.medianRunDurationMs).toMatchObject({ unit: "duration", better: "lower" });
     expect(COMPARE_MEASURES.map((m) => m.key).slice(0, 5)).toEqual(["outputTokens", "inputTokens", "cacheReadTokens", "cacheWriteTokens", "totalTokens"]);
-    expect(COMPARE_MEASURES).toHaveLength(13);
+    expect(COMPARE_MEASURES).toHaveLength(15);
     expect(CHANGE_THRESHOLDS).toEqual({ percent: 5, points: 1 });
   });
 
@@ -431,7 +433,7 @@ describe("the backlog", () => {
 
 describe("the work mix", () => {
   const issue = (id: string, type: string | null, ...labels: string[]): WorkIssue => ({ id, title: `Issue ${id}`, type, labels });
-  const run = (issueId: string | null, outputTokens: number | null, durationMs: number | null = 1000): WorkRun => ({ issueId, outputTokens, totalTokens: outputTokens === null ? null : outputTokens * 10, durationMs });
+  const run = (issueId: string | null, outputTokens: number | null, durationMs: number | null = 1000, amount: HeldAmount | null = null): WorkRun => ({ issueId, amount, outputTokens, totalTokens: outputTokens === null ? null : outputTokens * 10, durationMs });
   const ISSUES = [issue("a", "feature", "area/dashboard", "theme/debt"), issue("b", "bug", "area/dashboard", "area/docs"), issue("c", null, "ui"), issue("d", "task", "area/unused")];
   const NONE = { withoutIssue: [], branchReviews: [], reviewedIssues: 0 };
   const byName = <T extends { name: string | null }>(groups: T[], name: string | null) => groups.find((group) => group.name === name)!;
@@ -442,7 +444,7 @@ describe("the work mix", () => {
 
   test("tokens and time by label, a run counting under each of its issue's labels, none a group of its own, and shares of every run's tokens", () => {
     const mix = workMixOf([run("a", 100), run("a", null, null), run("b", 200), run("c", 300)], { withoutIssue: [run(null, 100)], branchReviews: [run(null, 300)], reviewedIssues: 2 }, ISSUES, "area");
-    expect(byName(mix.labels, "area/dashboard")).toEqual({ name: "area/dashboard", slot: 0, runs: 3, notMeasured: 1, issues: 2, outputTokens: 300, totalTokens: 3000, durationMs: 2000, notEnded: 1, share: 0.3 });
+    expect(byName(mix.labels, "area/dashboard")).toEqual({ name: "area/dashboard", slot: 0, runs: 3, notMeasured: 1, issues: 2, outputTokens: 300, totalTokens: 3000, durationMs: 2000, notEnded: 1, share: 0.3, amount: unpriced(3), amountShare: null });
     expect(byName(mix.labels, "area/docs")).toMatchObject({ runs: 1, outputTokens: 200 });
     expect(byName(mix.labels, null)).toMatchObject({ runs: 1, issues: 1, outputTokens: 300 });
     expect(mix.taskRuns).toMatchObject({ runs: 4, notMeasured: 1, issues: 3, outputTokens: 600, share: 0.6 });
@@ -501,17 +503,17 @@ describe("the work mix", () => {
 
 test("tokens by role count a run each time and a main session once, however many buckets it used tokens in, with each role's share", () => {
   const slots = new Map([["planner", 0], ["worker", 1]]);
-  const uses = [{ role: "worker", session: null, outputTokens: 100 }, { role: "worker", session: null, outputTokens: 100 }, { role: "planner", session: 0, outputTokens: 500 }, { role: "planner", session: 0, outputTokens: 100 }];
+  const uses = [{ role: "worker", session: null, amount: null, outputTokens: 100 }, { role: "worker", session: null, amount: null, outputTokens: 100 }, { role: "planner", session: 0, amount: null, outputTokens: 500 }, { role: "planner", session: 0, amount: null, outputTokens: 100 }];
   expect(roleTokensOf(uses, slots)).toEqual([
-    { role: "planner", slot: 0, runs: 0, sessions: 1, outputTokens: 600, share: 0.75 },
-    { role: "worker", slot: 1, runs: 2, sessions: 0, outputTokens: 200, share: 0.25 },
+    { role: "planner", slot: 0, runs: 0, sessions: 1, outputTokens: 600, share: 0.75, amount: unpriced(0, 1), amountShare: null },
+    { role: "worker", slot: 1, runs: 2, sessions: 0, outputTokens: 200, share: 0.25, amount: unpriced(2), amountShare: null },
   ]);
-  expect(roleTokensOf([{ role: "worker", session: null, outputTokens: 0 }], slots)).toMatchObject([{ share: null }]);
+  expect(roleTokensOf([{ role: "worker", session: null, amount: null, outputTokens: 0 }], slots)).toMatchObject([{ share: null }]);
   expect(roleTokensOf([], slots)).toEqual([]);
 });
 
 describe("models", () => {
-  const run = (model: string | null, outputTokens: number | null, of: Partial<ModelRun> = {}): ModelRun => ({ host: "claude-code", role: "worker", model, taskId: null, issueKey: crypto.randomUUID(), outputTokens, totalTokens: outputTokens === null ? null : outputTokens * 10, durationMs: 1000, ...of });
+  const run = (model: string | null, outputTokens: number | null, of: Partial<ModelRun> = {}): ModelRun => ({ host: "claude-code", role: "worker", model, taskId: null, issueKey: crypto.randomUUID(), outputTokens, totalTokens: outputTokens === null ? null : outputTokens * 10, durationMs: 1000, amount: null, ...of });
   const runs = (count: number, model: string, output: number, of: Partial<ModelRun> = {}) => Array.from({ length: count }, () => run(model, output, of));
 
   test.each([
@@ -550,7 +552,7 @@ describe("models", () => {
   });
 
   test("a main session is counted apart, in no share", () => {
-    const mix = modelsMixOf([run("opus", 10)], [{ host: "claude-code", role: "planner", model: "opus", outputTokens: 900, totalTokens: 9000 }], ["opus"]);
+    const mix = modelsMixOf([run("opus", 10)], [{ host: "claude-code", role: "planner", model: "opus", outputTokens: 900, totalTokens: 9000, amount: null }], ["opus"]);
     expect(mix.sessions).toMatchObject([{ role: "planner", name: "opus", sessions: 1, outputTokens: { median: 900 } }]);
     expect(mix.shares.map(({ role }) => role)).toEqual(["worker"]);
     expect(mix.models[0]!.perRun.outputTokens.median).toBe(10);
@@ -628,7 +630,7 @@ describe("intervals", () => {
 });
 
 describe("prompt versions", () => {
-  const run = (version: string | null, of: Partial<PromptRun> = {}): PromptRun => ({ version, role: "worker", host: "claude-code", model: "opus", issueKey: crypto.randomUUID(), outputTokens: 100, durationMs: 1000, passedFirst: null, reviews: null, ...of });
+  const run = (version: string | null, of: Partial<PromptRun> = {}): PromptRun => ({ version, role: "worker", host: "claude-code", model: "opus", issueKey: crypto.randomUUID(), outputTokens: 100, durationMs: 1000, amount: null, passedFirst: null, reviews: null, ...of });
   const runs = (count: number, version: string, of: Partial<PromptRun> = {}) => Array.from({ length: count }, () => run(version, of));
 
   test("semantic versions in their own order, then names that are none, then no version", () => {

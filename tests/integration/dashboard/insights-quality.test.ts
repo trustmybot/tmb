@@ -11,6 +11,7 @@ import { type Actor, openProjectStore, type StopCause, writeSetting } from "../.
 import type { InsightQuality } from "../../../src/dashboard/web/api/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { gitRepo } from "../../lib/project.ts";
+import { unpriced } from "../../unit/dashboard/usage-amounts.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
 
@@ -152,10 +153,12 @@ describe("the quality read", () => {
   test("tasks rank by their runs' output tokens; a task with no measured run is left out, never zero", async () => {
     const { expensiveTasks } = await quality();
     expect(expensiveTasks).toEqual({
+      amount: unpriced(5),
+      byAmount: { rows: [], more: 0 },
       tasks: {
         rows: [
-          { id: ids.dear, title: "Dear task", outputTokens: 3500, runs: 3, notMeasured: 1 },
-          { id: ids.cheap, title: "Cheap task", outputTokens: 100, runs: 1, notMeasured: 0 },
+          { id: ids.dear, title: "Dear task", outputTokens: 3500, runs: 3, notMeasured: 1, amount: unpriced(3) },
+          { id: ids.cheap, title: "Cheap task", outputTokens: 100, runs: 1, notMeasured: 0, amount: unpriced(1) },
         ],
         more: 0,
       },
@@ -163,7 +166,7 @@ describe("the quality read", () => {
       notMeasured: 2,
       withoutTask: 1,
     });
-    expect((await quality("days=7&role=reviewer")).expensiveTasks.tasks.rows).toEqual([{ id: ids.dear, title: "Dear task", outputTokens: 500, runs: 1, notMeasured: 0 }]);
+    expect((await quality("days=7&role=reviewer")).expensiveTasks.tasks.rows).toEqual([{ id: ids.dear, title: "Dear task", outputTokens: 500, runs: 1, notMeasured: 0, amount: unpriced(1) }]);
     expect((await quality("days=7&repo=lint")).expensiveTasks.tasks.rows).toEqual([]);
   });
 

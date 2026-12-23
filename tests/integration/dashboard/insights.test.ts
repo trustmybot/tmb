@@ -11,6 +11,7 @@ import { type Actor, openProjectStore, projectDbPath } from "../../../src/engine
 import { newId } from "../../../src/engine/platform/index.ts";
 import type { ComparedMeasure, InsightChecks, InsightCompare, InsightOutcomes, InsightPrompts, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools } from "../../../src/dashboard/web/api/index.ts";
 import { gitRepo } from "../../lib/project.ts";
+import { unpriced } from "../../unit/dashboard/usage-amounts.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -132,8 +133,8 @@ async function read<T>(route: string): Promise<T> {
 /** A record with no main session: each count of sessions is 0. */
 const NO_SESSIONS = { sessions: 0, sessionsNotMeasured: 0 };
 /** The record's token series in alphabetical order: its runs on haiku, then its runs on opus. */
-const opusTokens = (input: number, output: number, cacheRead: number, cacheWrite: number, runs = 1) => ({ model: "opus", input, output, cacheRead, cacheWrite, runs, slot: 1 });
-const HAIKU = { model: "haiku", input: 10, output: 1, cacheRead: 0, cacheWrite: 0, runs: 1, slot: 0 };
+const opusTokens = (input: number, output: number, cacheRead: number, cacheWrite: number, runs = 1) => ({ model: "opus", input, output, cacheRead, cacheWrite, runs, slot: 1, amount: unpriced(runs) });
+const HAIKU = { model: "haiku", input: 10, output: 1, cacheRead: 0, cacheWrite: 0, runs: 1, slot: 0, amount: unpriced(1) };
 const oneDay = (daysAgo: number) => ({ from: dayBack(daysAgo), to: dayBack(daysAgo), partial: false });
 
 describe("tokens over time, by model", () => {
@@ -484,9 +485,9 @@ describe("compare periods", () => {
     expect(compared.thresholds).toEqual({ percent: 5, points: 1 });
     expect(compared).toMatchObject({ granularity: "day", minSample: 10 });
     expect(compared.period1.buckets).toEqual([
-      { ...oneDay(41), outputTokens: 0, runs: 0, notMeasured: 0, ...NO_SESSIONS },
-      { ...oneDay(40), outputTokens: 10, runs: 1, notMeasured: 0, ...NO_SESSIONS },
-      { ...oneDay(39), outputTokens: 0, runs: 0, notMeasured: 0, ...NO_SESSIONS },
+      { ...oneDay(41), outputTokens: 0, runs: 0, notMeasured: 0, ...NO_SESSIONS, amount: unpriced() },
+      { ...oneDay(40), outputTokens: 10, runs: 1, notMeasured: 0, ...NO_SESSIONS, amount: unpriced(1) },
+      { ...oneDay(39), outputTokens: 0, runs: 0, notMeasured: 0, ...NO_SESSIONS, amount: unpriced() },
     ]);
     expect(compared.period2.buckets.find((d) => d.from === dayBack(1))).toMatchObject({ outputTokens: 151, runs: 2 });
     // The running worker and the reviewer: today's only runs, neither measured, so today has no value.
@@ -499,7 +500,7 @@ describe("compare periods", () => {
       "cacheReadTokens",
       "cacheWriteTokens",
       "totalTokens",
-      "tokensPerRun",
+      "tokensPerRun", "totalAmount", "amountPerRun",
       "cacheHitShare",
       "agentRuns",
       "medianRunDurationMs",
@@ -633,8 +634,8 @@ describe("an empty record", () => {
     const days = [6, 5, 4, 3, 2, 1, 0].map(dayBack);
     const bucket = (day: string) => ({ from: day, to: day, partial: false });
     const byDay = { granularity: "day", minSample: 10 } as const;
-    expect(await readEmpty<InsightTokens>("tokens")).toEqual({ ...byDay, buckets: days.map((day) => ({ ...bucket(day), runs: 0, notMeasured: 0, ...NO_SESSIONS, models: [], mainModels: [], roles: [] })), roles: [], runs: 0, notMeasured: 0, ...NO_SESSIONS, sessionsLeftOut: [] });
-    expect(await readEmpty<InsightTime>("time")).toEqual({ minSample: 10, sessionsLeftOut: [], roles: [], notMeasured: 0 });
+    expect(await readEmpty<InsightTokens>("tokens")).toEqual({ ...byDay, buckets: days.map((day) => ({ ...bucket(day), runs: 0, notMeasured: 0, ...NO_SESSIONS, models: [], mainModels: [], roles: [], amount: unpriced() })), amount: unpriced(), roles: [], runs: 0, notMeasured: 0, ...NO_SESSIONS, sessionsLeftOut: [] });
+    expect(await readEmpty<InsightTime>("time")).toEqual({ minSample: 10, sessionsLeftOut: [], amount: unpriced(), roles: [], notMeasured: 0 });
     expect(await readEmpty<InsightQuality>("quality")).toEqual({
       minSample: 10,
       firstPassRate: null,
@@ -648,17 +649,17 @@ describe("an empty record", () => {
       notMeasured: 0,
       firstChecks: { tasks: 0, passed: 0, failedWork: 0, failedSetup: 0, notMeasured: 0 },
       failingChecks: { commands: { rows: [], more: 0 }, runs: 0, failed: 0, notRun: 0 },
-      expensiveTasks: { tasks: { rows: [], more: 0 }, measuredTasks: 0, notMeasured: 0, withoutTask: 0 },
+      expensiveTasks: { amount: unpriced(), byAmount: { rows: [], more: 0 }, tasks: { rows: [], more: 0 }, measuredTasks: 0, notMeasured: 0, withoutTask: 0 },
       stoppedRuns: { runs: { rows: [], more: 0 }, stopped: 0, ended: 0, notMeasured: 0 },
       gateRefusals: { reasons: { rows: [], more: 0 }, latest: [], refused: 0, decisions: 0, notMeasured: 0, withoutRepo: 0 },
       intervals: { firstChecks: null, firstPass: null, checkPass: null, reviewsPassed: null },
       rework: { tasks: NO_REWORK, branches: NO_REWORK, causes: [], tasksReopened: 0 },
       remoteFailures: { passedReview: NO_RATE, endings: [] },
-      taskRuns: { tasks: [], notMeasured: 0 },
+      taskRuns: { amount: unpriced(), tasks: [], notMeasured: 0 },
       rerunTasks: { tasks: { rows: [], more: 0 }, rerun: 0, withRuns: 0 },
       reviewFailures: { reviews: 0, failed: 0, findings: 0, areas: [], severalAreas: 0, withoutBlocking: 0 },
     });
-    expect(await readEmpty<InsightPrompts>("prompts")).toEqual({ minSample: 10, runs: 0, historyFrom: null, hosts: 0, models: 0, roles: [] });
+    expect(await readEmpty<InsightPrompts>("prompts")).toEqual({ minSample: 10, amount: unpriced(), runs: 0, historyFrom: null, hosts: 0, models: 0, roles: [] });
     expect(await readEmpty<InsightThroughput>("throughput")).toEqual({ ...byDay, buckets: days.map((day) => ({ ...bucket(day), closed: 0 })), notMeasured: 0 });
     expect(await readEmpty<InsightTools>("tools")).toEqual({ minSample: 10, runs: 0, tools: [], other: { tools: 0, calls: 0 }, notMeasured: 0 });
     const outcomes = await readEmpty<InsightOutcomes>("outcomes");
@@ -705,7 +706,7 @@ describe("main session attribution", () => {
       };
       const all = await get<InsightTokens>("tokens?days=all&by=day&role=planner&model=opus");
       expect(all.buckets[0]!.from).toBe(dayBack(40));
-      const main = (n: number) => ({ role: "planner", model: "opus", input: 10 * n, output: 2 * n, cacheRead: 3 * n, cacheWrite: 4 * n, sessions: 1, slot: 0 });
+      const main = (n: number) => ({ role: "planner", model: "opus", input: 10 * n, output: 2 * n, cacheRead: 3 * n, cacheWrite: 4 * n, sessions: 1, slot: 0, amount: unpriced(0, 1) });
       for (const day of [40, 2, 1]) expect(all.buckets.find((b) => b.from === dayBack(day))!.mainModels).toEqual([main(1)]);
       expect(all.sessions).toBe(1);
       expect((await get<InsightTokens>("tokens?role=planner&model=other")).buckets.every((d) => d.mainModels.length === 0)).toBe(true);

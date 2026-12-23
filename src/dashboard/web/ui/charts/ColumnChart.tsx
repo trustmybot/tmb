@@ -24,7 +24,7 @@ export interface ColumnCategory {
   axis?: { text: string; note?: string };
   /** What the column rests on, added to its tooltips, such as "on 12 runs". */
   basis?: string;
-  /** What else a series' tooltip says after its value, by the key of the series as given: one folded into "other" says nothing more. */
+  /** What else a series' tooltip says, after `basis`, by the key of its series. */
   tips?: Readonly<Record<string, string>>;
 }
 
@@ -101,7 +101,7 @@ function Plot({ label, series: givenSeries, categories: givenCategories, format 
                   const barWidth = grouped ? inner.bandwidth() : x.bandwidth();
                   base = grouped ? y(value) : base - barHeight;
                   const name = stacked ? `${c.label}, ${looks[si]!.label}` : c.label;
-                  const text = `${name}: ${tipFormat(value)}${c.tips?.[s.key] ? `, ${c.tips[s.key]}` : ''}${c.basis ? `, ${c.basis}` : ''}`;
+                  const text = `${name}: ${tipFormat(value)}${c.basis ? `, ${c.basis}` : ''}${c.tips?.[s.key] ? `, ${c.tips[s.key]}` : ''}`;
                   return (
                     <Bar
                       key={s.key}

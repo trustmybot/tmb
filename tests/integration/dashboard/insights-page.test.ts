@@ -23,7 +23,8 @@ const REVIEWER: Actor = { kind: "agent", role: "reviewer", host: "claude-code" }
 const COMMIT = "0123456789abcdef0123456789abcdef01234567";
 const DAY_MS = 86_400_000;
 const COMPARED = "[data-compare] [data-change]";
-const PERIOD_BUTTON = ".tmb-theme-button[data-summary]:has(+ [data-filter-bar])";
+const PERIOD_BUTTON = ".tmb-theme-button[data-summary]:has(+ .tmb-theme-button)";
+const MEASURE_BUTTON = ".tmb-theme-button[data-summary]:has(+ [data-filter-bar])";
 const MODEL_BUTTON = "[data-filter-bar] .tmb-theme-button";
 const tile = (setting: string) => `[data-setting="${setting}"] .tmb-theme-tile`;
 /** What the open menu shows of the one setting it has widened: its choices, and the one marked. */
