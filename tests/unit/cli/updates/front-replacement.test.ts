@@ -11,7 +11,7 @@ import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_ME
 import { openProjectStore } from "../../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
-setDefaultTimeout(60_000);
+setDefaultTimeout(30_000);
 
 const PROGRAM = path.join(import.meta.dir, "session-program.ts");
 const OWN = "1.0.0";
@@ -56,7 +56,7 @@ function install(version: string, refuses = false): void {
 }
 
 async function until(what: string, holds: () => boolean): Promise<void> {
-  const limit = Date.now() + 40_000;
+  const limit = Date.now() + 25_000;
   while (!holds()) {
     if (Date.now() > limit) throw new Error(`timed out waiting until ${what}`);
     await Bun.sleep(10);
@@ -158,7 +158,7 @@ for (const protocol of ["initialize", "server/discover"] as const) {
         await Bun.sleep(pause);
         round++;
       };
-      const limit = Date.now() + 40_000;
+      const limit = Date.now() + 25_000;
       while (host.entry().front !== INSTALLED && Date.now() < limit) await talk();
       expect(host.entry().front).toBe(INSTALLED);
       for (let after = 0; after < 6; after++) await talk();
