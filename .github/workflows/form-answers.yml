@@ -1,0 +1,40 @@
+name: form-answers
+
+# Sets a new issue's first area label and Priority from its form's Area and Impact answers, as
+# .github/labels.toml maps them (trustmybot/tmb#435). A value already on the issue is kept, and
+# only opening an issue starts it, so an edit never overrides a maintainer. Run it by hand with an
+# issue number to try it on, or repeat it for, an issue that exists.
+# The issue's text is a stranger's: the script reads it from GitHub, and it never enters this file.
+
+on:
+  issues:
+    types: [opened]
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: The issue's number
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  set:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4"
+      # The script refuses a number that is not digits.
+      - name: Set the area label and Priority
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number || inputs.issue }}
+        run: bun scripts/form-answers.ts "$NUMBER" --repo "$REPO"
