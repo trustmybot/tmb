@@ -1,10 +1,10 @@
 // The config keys tmb no longer writes: each with the key that replaces it and why it went.
 // The loader still tolerates each one, `tmb doctor` warns about it, and `tmb doctor --fix`
-// removes it from the file (CONFIG.md, "Retired keys"). The ignored keys are retired too, but
-// stay in the file as they are.
+// removes it from the file (CONFIG.md, "Retired keys"). The ignored keys are retired too, but a
+// string one stays in the file.
 import { LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
 import { DEFAULT_HOST_ROLE, REPO_DEFAULTS_KEY, SETTING_NAMES } from "./setting-types.ts";
-import { tomlKey, tomlKeyLines, tomlLines, type TomlTable } from "./toml.ts";
+import { tomlKey, tomlKeyLines, tomlLines } from "./toml.ts";
 
 export type RetiredKey = {
   key: string;
@@ -17,8 +17,8 @@ export const RETIRED_KEYS: readonly RetiredKey[] = [{ key: LEGACY_HOST_KEY, repl
 
 /**
  * Keys of settings tmb no longer has, at the project's level, in the repo defaults or in a repo's
- * entry: each loads with any value, with no error and no warning, and tmb neither uses, shows nor
- * removes it.
+ * entry: each loads with any value, with no error and no warning, and tmb neither uses nor shows
+ * it; a write of the file keeps a string value (ignoredLines).
  */
 export const IGNORED_KEYS: readonly string[] = ["branching_strategy", "review_mode"];
 
@@ -31,40 +31,21 @@ export function withoutIgnoredKeys<T extends object>(policy: T): T {
 export type IgnoredLines = { top: string[]; defaults: string[]; repos: Record<string, string[]> };
 
 /**
- * The ignored keys' lines in `text`, as they are written there, for a write of the file to carry
- * over. A key with no line of its own, as inside an inline table, is written anew with its value.
+ * The ignored keys of `text` as lines, for a write of the file to carry over. Only a string value
+ * is kept: tmb loaded no other value of these keys when it used them, and some, such as a date or a
+ * list of numbers, cannot be written back.
  */
 export function ignoredLines(text: string): IgnoredLines {
-  const lineOf = tomlKeyLines(text);
-  const lines = text.split("\n");
-  const parses = (source: string): boolean => {
-    try {
-      Bun.TOML.parse(source);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  const linesOf = (table: unknown, at: readonly string[]): string[] => {
-    if (typeof table !== "object" || table === null) return [];
-    return IGNORED_KEYS.filter((key) => Object.hasOwn(table, key)).flatMap((key) => {
-      const start = (lineOf([...at, key]) ?? 0) - 1;
-      if (new RegExp(`^\\s*["']?${key}["']?\\s*=`).test(lines[start] ?? "")) {
-        // A value may run over several lines: take lines until they parse.
-        for (let end = start + 1; end <= lines.length; end++) {
-          const source = lines.slice(start, end).join("\n");
-          if (parses(source)) return source.split("\n");
-        }
-      }
-      return tomlLines({ [key]: (table as TomlTable)[key]! });
-    });
+  const linesOf = (table: unknown): string[] => {
+    const entries = Object.entries((table ?? {}) as Record<string, unknown>);
+    return tomlLines(Object.fromEntries(entries.filter((entry): entry is [string, string] => IGNORED_KEYS.includes(entry[0]) && typeof entry[1] === "string")));
   };
   const file = Bun.TOML.parse(text) as Record<string, unknown>;
   const repos = (file.repos ?? {}) as Record<string, unknown>;
   return {
-    top: linesOf(file, []),
-    defaults: linesOf(file[REPO_DEFAULTS_KEY], [REPO_DEFAULTS_KEY]),
-    repos: Object.fromEntries(Object.entries(repos).map(([name, policy]) => [name, linesOf(policy, ["repos", name])])),
+    top: linesOf(file),
+    defaults: linesOf(file[REPO_DEFAULTS_KEY]),
+    repos: Object.fromEntries(Object.entries(repos).map(([name, policy]) => [name, linesOf(policy)])),
   };
 }
 

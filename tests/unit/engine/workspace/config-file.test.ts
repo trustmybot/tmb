@@ -525,7 +525,7 @@ describe("TOML", () => {
 describe("the retired branching_strategy and review_mode keys", () => {
   const FILE = [
     CONFIG_FILE_HEADER,
-    'branching_strategy = "gitflow" # kept as typed',
+    'branching_strategy = "gitflow" # a comment',
     "review_mode = [",
     "  1,",
     "]",
@@ -541,7 +541,7 @@ describe("the retired branching_strategy and review_mode keys", () => {
     "",
   ].join("\n");
 
-  test("load without an error, are not settings, and stay in the file through a write of another setting", () => {
+  test("load without an error, are not settings, and a string value survives a write of another setting in its table", () => {
     writeFileSync(configFilePath(tmbDir), FILE);
     const settings = readSettings(store);
     expect(settings.repos).toEqual({ app: { base_branch: "main" } });
@@ -550,10 +550,18 @@ describe("the retired branching_strategy and review_mode keys", () => {
     writeSetting(store, HUMAN, "base_branch", "develop");
 
     const [top, defaultsAndRepo] = configText().split("[repo_defaults]");
-    expect(top).toContain('branching_strategy = "gitflow" # kept as typed\nreview_mode = [\n  1,\n]\n');
+    expect(top).toContain('branching_strategy = "gitflow"\n');
     const [defaults, app] = defaultsAndRepo!.split("[repos.app]");
-    expect(defaults).toContain("branching_strategy = 'trunk-based'\nreview_mode = \"agile\"\n");
-    expect(app).toContain('base_branch = "main"\nbranching_strategy = "nonsense"\nreview_mode = true\n');
+    expect(defaults).toContain('branching_strategy = "trunk-based"\nreview_mode = "agile"\n');
+    expect(app).toContain('base_branch = "main"\nbranching_strategy = "nonsense"\n');
+    expect(readSettings(store).base_branch).toBe("develop");
+  });
+
+  test("a value that is not a string loads, and a write drops it without failing", () => {
+    writeFileSync(configFilePath(tmbDir), FILE);
+    writeSetting(store, HUMAN, "base_branch", "develop");
+    expect(configText()).not.toContain("review_mode = [");
+    expect(configText()).not.toContain("review_mode = true");
     expect(readSettings(store).base_branch).toBe("develop");
   });
 
