@@ -49,7 +49,7 @@ describe("tmb init", () => {
     const hostTools = (role: string) => denied(role).filter((name) => !name.startsWith("mcp__"));
     expect(hostTools("reviewer")).toEqual(["Edit", "Write", "NotebookEdit"]);
     expect(hostTools("worker")).toEqual([]);
-    expect(denied("worker")).toContain("mcp__tmb__feature_pr");
+    expect(denied("worker")).toContain("mcp__tmb__task_start");
     expect(denied("worker")).not.toContain("mcp__tmb__task_close");
     expect(denied("reviewer")).toContain("mcp__tmb__task_close");
     expect(denied("reviewer")).not.toContain("mcp__tmb__feature_review");

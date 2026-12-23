@@ -3,8 +3,7 @@
 // instead of sending a new report, and a search that cannot run never blocks a new report.
 // gh is a stub throughout: no real GitHub call is made.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { runFeedbackCommand } from "../../../../src/cli/commands/feedback.ts";
-import { GITHUB_MATCH_LIMIT, keepLastError, sameSignature, signatureOf } from "../../../../src/engine/feedback/index.ts";
+import { GITHUB_MATCH_LIMIT, sameSignature, signatureOf } from "../../../../src/engine/feedback/index.ts";
 import { SKILLS } from "../../../../src/engine/index.ts";
 import { feedbackDraft, feedbackSend } from "../../../../src/engine/tools/handlers/index.ts";
 import { DRAFT_INPUT, fakeEnv, fakeGithub, opened, PLANNER, project, refusal, setUpEachTest, stateDir, withStore } from "./feedback-fixtures.ts";
@@ -141,89 +140,6 @@ describe("adding to a match", () => {
       expect(reports.at(-1)).toMatchObject({ route: "match", url: ISSUE.url });
       expect(store.history(reports.at(-1)!.id)[0]!.data).toMatchObject({ opened: true, signature: { command: "task_close" } });
     });
-  });
-});
-
-describe("tmb feedback", () => {
-  function io(answers: string[]) {
-    const out: string[] = [];
-    const queue = [...answers];
-    return { out, io: { out: (line: string) => out.push(line), err: (line: string) => out.push(`ERR ${line}`), ask: async () => queue.shift() ?? null, cwd: project } };
-  }
-
-  test("prints the matches before asking, and adds the report to the one the Human picks", async () => {
-    keepLastError(stateDir, { at: "2026-11-20T09:30:00Z", command: "task list", message: "Error: boom\nmore", stack: null });
-    const env = fakeEnv({ github: fakeGithub(true, [ISSUE]) });
-    const run = io(["It broke.", "1", "y"]);
-    expect(await runFeedbackCommand([], env, run.io)).toBe(0);
-    const text = run.out.join("\n");
-    expect(text).toContain(`1. ${ISSUE.title} (an open issue GitHub's search found): ${ISSUE.url}`);
-    expect(text.indexOf(ISSUE.url)).toBeLessThan(text.indexOf("Added:"));
-    // The signature is the last error's own first line, not the line saying when it happened.
-    expect(env.github.searches).toEqual(["Error: boom"]);
-    expect(run.out.at(-1)).toBe(`Added: ${ISSUE.url}#issuecomment-1`);
-    expect(env.github.issues).toHaveLength(0);
-  });
-
-  test("a bare record id in the report is refused in tmb's own words, for a new report and for adding to a match", async () => {
-    const id = "01M9XVA5B5T2183QBHN0BNTTPJ";
-    keepLastError(stateDir, { at: "2026-11-20T09:30:00Z", command: "task list", message: "Error: boom", stack: null });
-    const env = fakeEnv({ github: fakeGithub(true, [ISSUE]) });
-    const added = io([`Task ${id} broke.`, "1", "y"]);
-    expect(await runFeedbackCommand([], env, added.io)).toBe(1);
-    const addedText = added.out.join("\n");
-    expect(addedText).toContain(`ERR `);
-    expect(addedText).toContain(id);
-    expect(addedText).toContain("Draft it again without them");
-    expect(addedText).not.toContain("GitHub did not take");
-    const sent = io([`Task ${id} broke.`, "", "y"]);
-    expect(await runFeedbackCommand([], env, sent.io)).toBe(1);
-    expect(sent.out.join("\n")).toContain(id);
-    expect(sent.out.join("\n")).not.toContain("GitHub did not take");
-    expect(env.github.comments).toHaveLength(0);
-    expect(env.github.issues).toHaveLength(0);
-  });
-
-  test("another failure to send keeps the GitHub prefix", async () => {
-    keepLastError(stateDir, { at: "2026-11-20T09:30:00Z", command: "task list", message: "Error: boom", stack: null });
-    const env = fakeEnv({ github: fakeGithub(true, [ISSUE]) });
-    env.github.createIssue = () => {
-      throw new Error("rate limited");
-    };
-    const run = io(["It broke.", "", "y"]);
-    expect(await runFeedbackCommand([], env, run.io)).toBe(1);
-    expect(run.out.join("\n")).toContain("GitHub did not take the report: rate limited.");
-  });
-
-  test("Enter at the match question goes on to a new report, and a skipped search is said", async () => {
-    keepLastError(stateDir, { at: "2026-11-20T09:30:00Z", command: "task list", message: "Error: boom", stack: null });
-    const env = fakeEnv({ github: fakeGithub(true, [ISSUE]) });
-    const run = io(["It broke.", "", "y"]);
-    expect(await runFeedbackCommand([], env, run.io)).toBe(0);
-    expect(run.out.at(-1)).toBe("Filed: https://github.com/trustmybot/tmb/issues/901");
-    expect(env.github.comments).toHaveLength(0);
-    const skipped = io(["It broke.", "n"]);
-    await runFeedbackCommand([], fakeEnv({ github: fakeGithub(true, new Error("rate limited")) }), skipped.io);
-    expect(skipped.out).toContain("The search of the open issues on GitHub was skipped: GitHub's search failed: rate limited.");
-    expect(skipped.out.at(-1)).toBe("Nothing was sent.");
-  });
-
-  test("no to adding to the picked match goes on to offer a new report", async () => {
-    keepLastError(stateDir, { at: "2026-11-20T09:30:00Z", command: "task list", message: "Error: boom", stack: null });
-    const env = fakeEnv({ github: fakeGithub(true, [ISSUE]) });
-    const run = io(["It broke.", "1", "n", "y"]);
-    expect(await runFeedbackCommand([], env, run.io)).toBe(0);
-    expect(run.out).toContain("Not added to the match; going on to a new report.");
-    expect(run.out.at(-1)).toBe("Filed: https://github.com/trustmybot/tmb/issues/901");
-    expect(env.github.comments).toHaveLength(0);
-    expect(env.github.issues).toHaveLength(1);
-    // A no to the new report too sends nothing at all.
-    const none = fakeEnv({ github: fakeGithub(true, [ISSUE]) });
-    const both = io(["It broke.", "1", "n", "n"]);
-    expect(await runFeedbackCommand([], none, both.io)).toBe(0);
-    expect(both.out.at(-1)).toBe("Nothing was sent.");
-    expect(none.github.comments).toHaveLength(0);
-    expect(none.github.issues).toHaveLength(0);
   });
 });
 

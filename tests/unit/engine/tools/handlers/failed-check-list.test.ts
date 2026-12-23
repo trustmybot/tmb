@@ -4,10 +4,11 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { writeSetting } from "../../../../../src/engine/index.ts";
 import { type Actor, pageFailedCheckWork, type PassesAround, type Store } from "../../../../../src/engine/record/index.ts";
 import { type FailedCheckList, HandlerError, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { TaskHistory } from "../../../../../src/engine/tools/handlers/trail.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -25,7 +26,7 @@ let issueId: string;
 
 beforeEach(() => {
   dir = mkdtempSync(path.join(tmpdir(), "tmb-failed-check-list-"));
-  const opened = openProjectStore(dir, { create: true });
+  const opened = openCopiedProjectStore(dir);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   issueId = store.createIssue(PLANNER, { title: "The goal" });
@@ -49,10 +50,10 @@ function branch(number = 1): { feature: string; pullRequest: string } {
 const foreign = (number: number, author: string | null) =>
   store.mirror.createMirrored(SYNCER, "pull_request", { url: url(number), repo_id: store.mirror.repoId(SYNCER, "."), state: "open", author, remote: "github.com/o/r", remote_id: `P${number}` });
 /** A task folded into the branch at `commit`, with one worker run. */
-function fold(featureId: string, commit: string): { task: string; run: string } {
+function fold(featureId: string, commit: string, from?: string): { task: string; run: string } {
   const task = store.appendTask(PLANNER, { issueId, title: commit, featureId, state: "in_progress" });
   const run = store.appendRun(WORKER, { taskId: task, role: "worker" });
-  store.updateTask(WORKER, task, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: commit });
+  store.updateTask(WORKER, task, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: commit, foldedFrom: from });
   return { task, run };
 }
 /** The syncer reads a head commit and its checks; the row has its remote id, as after a first poll. */
@@ -106,7 +107,17 @@ describe("the tasks a failed check may come from", () => {
     expect(only("CR1")).toMatchObject({ passedAt: "bbb", mayComeFrom: [] });
   });
 
-  test("a merge of the base branch is its own tip: a failure on it after a pass has no candidate, and says what passed", () => {
+  test("a commit a fold was put on that tmb did not make comes right before that fold, so a pass on it counts", () => {
+    const { feature, pullRequest } = branch();
+    fold(feature, "aaa", "base000");
+    checksAt(pullRequest, "mmm", "success");
+    const c = fold(feature, "ccc", "mmm");
+    fail(pullRequest, "CR1", "ccc");
+    expect(only("CR1")).toMatchObject({ passedAt: "mmm", mayComeFrom: [{ task: c.task }] });
+    expect(only("CR1").mayComeFrom).toHaveLength(1);
+  });
+
+  test("a base merge the former feature_update recorded is its own tip: a failure on it after a pass has no candidate", () => {
     const { feature, pullRequest } = branch();
     const a = fold(feature, "aaa");
     store.updateFeature(PLANNER, feature, { baseMergedCommit: "base111" }, { from: "aaa", to: "mmm", how: "merge" });
@@ -123,6 +134,14 @@ describe("the tasks a failed check may come from", () => {
     fail(pullRequest, "CR0", "yyy", "2020-01-01T00:00:00Z");
     expect(candidates("CR1")).toEqual([a.task]);
     expect(candidates("CR0")).toEqual([]);
+  });
+
+  test("an abandoned branch's failure still names the tasks it may come from", () => {
+    const { feature, pullRequest } = branch();
+    const a = fold(feature, "aaa");
+    fail(pullRequest, "CR1", "aaa");
+    store.updateFeature(PLANNER, feature, { state: "abandoned" });
+    expect(only("CR1")).toMatchObject({ linked: true, mayComeFrom: [{ task: a.task, workerRuns: [{ id: a.run }] }], fixedBy: [] });
   });
 
   test("a task reopened and folded again is a candidate at each of its folds", () => {

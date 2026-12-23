@@ -13,11 +13,6 @@ describe("a role's model as typed", () => {
     expect(mergedRoleModels({ "host-a": { worker: { model: "opus", effort: "high" } }, "host-b": { worker: { model: "m" } } }, "host-a", { worker: parseRoleModel("session") })).toEqual({ "host-a": { worker: { model: SESSION_MODEL } }, "host-b": { worker: { model: "m" } } });
   });
 
-  test("a model alone has no effort, and a model with one keeps it", () => {
-    expect(parseRoleModel("sonnet")).toEqual({ model: "sonnet" });
-    expect(parseRoleModel("opus:medium")).toEqual({ model: "opus", effort: "medium" });
-  });
-
   test("the session takes no effort: it runs on the session's own", () => {
     expect(() => parseRoleModel("session:high")).toThrow(/takes no effort/);
   });

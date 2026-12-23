@@ -5,9 +5,8 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { runChecks, exitCode } from "../../../src/cli/commands/doctor/index.ts";
 import type { GhResult, GithubRepo } from "../../../src/engine/index.ts";
-import { writeSetting } from "../../../src/engine/index.ts";
 import { git } from "../../lib/git.ts";
-import { env, HUMAN, of, project, setUpEachTest, withStore } from "./doctor-fixtures.ts";
+import { env, of, project, record, setUpEachTest } from "./doctor-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -156,7 +155,7 @@ describe("the GitHub guards of a Feature branch repo's base", () => {
 
   test("a repo that follows another branching strategy is not asked", () => {
     onGithub();
-    withStore(project, (store) => writeSetting(store, HUMAN, "branching_strategy", "github-flow"));
+    record.set("branching_strategy", "github-flow");
     const { guard, asked } = guards({ [PROTECTION]: unprotected, [RULES]: noRules });
     expect(asked).toEqual([]);
     expect(guard[0]!.status).toBe("ok");

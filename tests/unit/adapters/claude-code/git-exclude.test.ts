@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import { setUpRecord } from "../../../../src/adapters/common/record.ts";
-import { keepOutOfGit, releaseFromGit, SUBAGENT_ROLES } from "../../../../src/engine/index.ts";
+import type { SubagentRole } from "../../../../src/engine/index.ts";
 import { excludeLines, git, statusLines } from "../../../lib/git.ts";
 import { BINARY, gitInit, project, useTempProject } from "./adapter-fixture.ts";
 
@@ -12,6 +12,9 @@ import { BINARY, gitInit, project, useTempProject } from "./adapter-fixture.ts";
 setDefaultTimeout(30_000);
 
 useTempProject();
+
+/** The two roles tmb ships, made up as far as writing their files needs. */
+const ROLES: SubagentRole[] = ["worker", "reviewer"].map((name) => ({ name, description: `The ${name}`, prompt: `You are the ${name}.\n`, capabilities: [] }));
 
 const gitignore = () => path.join(project, ".gitignore");
 
@@ -62,7 +65,7 @@ describe(".git/info/exclude", () => {
   test("a role change keeps its agent file out of git too, in one line", () => {
     gitInit(project);
     setUpRecord(project);
-    const lines = adapter.writeRoles!(project, SUBAGENT_ROLES);
+    const lines = adapter.writeRoles!(project, ROLES);
     expect(lines.filter((line) => line.includes(".git/info/exclude"))).toHaveLength(1);
     expect(excludeLines(project)).toEqual(expect.arrayContaining(["/.tmb/", "/.claude/agents/worker.md", "/.claude/agents/reviewer.md"]));
   });
@@ -88,25 +91,5 @@ describe(".git/info/exclude", () => {
     git(project, "add", "-A");
     adapter.setup(project, BINARY);
     expect(excludeLines(project)).not.toContain("/.claude/settings.local.json");
-  });
-});
-
-describe("keepOutOfGit and releaseFromGit", () => {
-  test("a project in a subfolder of its repo, a linked worktree and special characters get the line git reads", () => {
-    gitInit(project);
-    git(project, "commit", "--allow-empty", "-q", "-m", "first");
-    const sub = path.join(project, "mono", "pk[g]");
-    mkdirSync(sub, { recursive: true });
-    expect(keepOutOfGit(sub, [{ path: "out dir", folder: true }, { path: ".tmb/x*.db" }])).toBe(2);
-    expect(excludeLines(project)).toEqual(["/mono/pk\\[g]/out dir/", "/mono/pk\\[g]/.tmb/x\\*.db"]);
-    expect(keepOutOfGit(sub, [{ path: "out dir", folder: true }])).toBe(0);
-
-    const tree = mkdtempSync(path.join(project, "wt-"));
-    git(project, "worktree", "add", "-q", "-b", "side", path.join(tree, "w"));
-    expect(keepOutOfGit(path.join(tree, "w"), [{ path: "gen.txt" }])).toBe(1);
-    expect(excludeLines(project)).toContain("/gen.txt");
-
-    expect(releaseFromGit(sub, [{ path: "out dir", folder: true }, { path: ".tmb/x*.db" }])).toBe(2);
-    expect(excludeLines(project)).toEqual(["/gen.txt"]);
   });
 });

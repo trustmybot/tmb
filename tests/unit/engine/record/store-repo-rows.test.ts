@@ -5,7 +5,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { HostAdapter } from "../../../../src/adapters/index.ts";
-import { runInit } from "../../../../src/cli/commands/setup.ts";
 import { openProjectStore, projectDbPath, TMB_EVENT_TYPES } from "../../../../src/engine/index.ts";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Store, openStore } from "../../../../src/engine/record/index.ts";
@@ -73,7 +72,7 @@ describe("setting changes and imports name their repo by repo_id (trustmybot/tmb
     store = result.store;
 
     const pathOf = peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 48 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 49 });
       for (const table of ["setting_changes", "imports"]) {
         const columns = (db.query(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((column) => column.name);
         expect(columns).toContain("repo_id");
@@ -144,74 +143,5 @@ describe("setting changes and imports name their repo by repo_id (trustmybot/tmb
     const before = peek(snapshot);
     s.rebuildProjections();
     expect(peek(snapshot)).toEqual(before);
-  });
-});
-
-describe("tmb init makes a repos row for every repo (trustmybot/tmb#466)", () => {
-  let workspace: string;
-  const output: string[] = [];
-  const host: HostAdapter = {
-    id: "a",
-    name: "Host A",
-    command: "host-a",
-    reconnectToolServer: "restart Host A",
-    limits: { canDenyToolCall: true, modelPerRole: true, namesAgentOnToolCall: true, events: TMB_EVENT_TYPES },
-    detect: () => ({ installed: true }),
-    setup(projectDir) {
-      const opened = openProjectStore(projectDir, { create: true });
-      if (!opened.ok) throw opened.error;
-      opened.store.close();
-      return ["wired a"];
-    },
-    remove: () => [],
-    answerHook: () => "",
-  };
-
-  beforeEach(() => {
-    workspace = mkdtempSync(path.join(tmpdir(), "tmb-repo-rows-"));
-  });
-  afterEach(() => {
-    rmSync(workspace, { recursive: true, force: true });
-  });
-
-  function makeRepo(name: string): void {
-    const dir = path.join(workspace, name);
-    mkdirSync(dir, { recursive: true });
-    git(dir, "init", "-q", "-b", "main");
-    git(dir, "config", "user.name", "t");
-    git(dir, "config", "user.email", "t@example.com");
-    writeFileSync(path.join(dir, "README.md"), `${name}\n`);
-    git(dir, "add", ".");
-    git(dir, "commit", "-q", "-m", `first in ${name}`);
-  }
-
-  const init = () =>
-    runInit({ projectDir: workspace, tmbCommand: ["tmb"], adapters: [host], supportedHostIds: ["a"], flags: {}, out: (line) => output.push(line) });
-
-  function repoPaths(): string[] {
-    const db = new Database(projectDbPath(workspace), { readonly: true });
-    try {
-      return (db.query("SELECT path FROM repos ORDER BY path").all() as { path: string }[]).map((row) => row.path);
-    } finally {
-      db.close();
-    }
-  }
-
-  test("a workspace gets one row per repo and the project folder's, a folder that is no repo none, and a second init adds none", async () => {
-    makeRepo("api");
-    makeRepo("web");
-    mkdirSync(path.join(workspace, "notes"));
-    writeFileSync(path.join(workspace, "notes", "todo.md"), "x\n");
-    await init();
-    expect(repoPaths()).toEqual([".", "api", "web"]);
-    await init();
-    expect(repoPaths()).toEqual([".", "api", "web"]);
-  });
-
-  test("a project of one repo gets the project folder's row", async () => {
-    await init();
-    expect(repoPaths()).toEqual(["."]);
-    await init();
-    expect(repoPaths()).toEqual(["."]);
   });
 });

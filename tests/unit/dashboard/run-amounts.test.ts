@@ -2,14 +2,13 @@
 // amount into totals, prices and reasons, and what Runs & Gates, Tasks and a task's page show of it.
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RecordQueries, type ShownAmount, type TaskAmountTotal } from "../../../src/dashboard/record/index.ts";
-import { type Actor, type Amount, type AmountLine, openProjectStore, projectDbPath, type PublishedPrice, type Store } from "../../../src/engine/index.ts";
+import type { Actor, Amount, AmountLine, PublishedPrice, Store } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -47,19 +46,17 @@ const whole = (...lines: AmountLine[]): Amount => ({ lines, missing: [] });
 const EARLY: Amount["missing"][number] = { model: "opus", day: "2026-12-10", why: "before_first_price" };
 const NOTHING_PRICED: Amount = { lines: [], missing: [EARLY] };
 
-let project: string;
+let record: TestRecord;
 let store: Store;
 let db: Database;
 let queries: RecordQueries;
 let issueId: string;
 
 beforeEach(() => {
-  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-run-amounts-")));
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw opened.error;
-  store = opened.store;
+  record = openRecord();
+  ({ store } = record);
   issueId = store.createIssue(PLANNER, { title: "An issue" });
-  db = new Database(projectDbPath(project));
+  db = new Database(record.path);
   queries = new RecordQueries(db);
   const insert = db.query(
     "INSERT INTO prices (vendor, model, kind, cache_ttl, tier, prompt_over, prompt_up_to, region, amount, currency, valid_from, valid_from_basis, fetched_at, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -69,8 +66,7 @@ beforeEach(() => {
 
 afterEach(() => {
   db.close();
-  store.close();
-  rmSync(project, { recursive: true, force: true });
+  record.close();
 });
 
 const feature = (name: string) => store.createFeature(PLANNER, { name, baseBranch: "main", baseCommit: COMMIT });

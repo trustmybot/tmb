@@ -8,6 +8,7 @@ import { checkIssueLabels, DEFAULT_LABEL_LIST, OPERATIONS, type LabelList, readS
 import { labelListInForce } from "../../../../src/engine/workspace/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { configFilePath, withGraphAreas, withTriageMark } from "../../../../src/engine/workspace/index.ts";
+import { copyEmptyRecord } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -19,6 +20,7 @@ let store: Store;
 
 beforeEach(() => {
   dir = mkdtempSync(path.join(tmpdir(), "tmb-labels-"));
+  copyEmptyRecord(path.join(dir, "tmb.db"));
   const opened = openStore(path.join(dir, "tmb.db"), { create: true });
   if (!opened.ok) throw opened.error;
   store = opened.store;

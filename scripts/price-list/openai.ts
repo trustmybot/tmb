@@ -10,7 +10,11 @@ type Tier = "standard" | "fast" | "ultrafast" | "batch" | "flex";
 const FLAGSHIP: Tier[] = ["standard", "fast", "ultrafast", "batch", "flex"];
 const SPECIALIZED: Tier[] = ["standard", "fast"];
 const STARTS = ["Flagship models", "Specialized models"];
-const ENDS = ["Multimodal models", "Tools", "Fine-tuning"];
+// The last four are headings of older copies.
+const ENDS = ["Multimodal models", "Tools", "Fine-tuning", "Finetuning", "Cyber models", "Life sciences models", "Legal model configurations"];
+// Older copies give a promotion a table of its own, in force on that day, and the later list price another one.
+const PROMOTION = "### Ultrafast promotion pricing data";
+const AFTER_PROMOTION = "### Ultrafast list pricing data";
 const SKIPPED_CATEGORIES = ["Embedding", "Moderation"];
 
 type Priced = Pick<Key, "kind" | "cache_ttl">;
@@ -22,11 +26,16 @@ const PRICE_COLUMNS: Record<string, Priced> = {
   "12h write": { kind: "cache_write", cache_ttl: "12h" },
 };
 
-/** The limit between short and long context, from the sentence that states it. */
+/** The limit between short and long context, from the sentence that states it, in either wording the page has used. */
 function contextLimit(text: string): number {
-  const m = /up to ([\d,]+) input tokens/.exec(text);
-  if (!m) throw new Error('the sentence with "up to <n> input tokens" (the short and long context limit) is gone');
-  return Number(m[1]!.replace(/,/g, ""));
+  const count = (digits: string): number => Number(digits.replace(/,/g, ""));
+  const limits = [
+    ...[...text.matchAll(/up to ([\d,]+) input tokens/g)].map((m) => count(m[1]!)),
+    ...[...text.matchAll(/Short context: ≤([\d,]+)K input tokens\. Long context: >([\d,]+)K input tokens\./g)].flatMap((m) => [count(m[1]!) * 1000, count(m[2]!) * 1000]),
+  ];
+  if (limits.length === 0) throw new Error('the sentence with "up to <n> input tokens" or "≤<n>K input tokens" (the short and long context limit) is gone');
+  if (new Set(limits).size > 1) throw new Error(`the page states different short and long context limits: ${[...new Set(limits)].join(", ")}`);
+  return limits[0]!;
 }
 
 type Column = { index: number; price: Priced; context: "short" | "long" | null };
@@ -53,12 +62,15 @@ export function parseOpenAI(text: string): ParsedVendor {
   const seen = new Set<string>();
   let section: "flagship" | "specialized" | null = null;
   let tier: Tier | null = null;
+  let isPromoted = false;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!.trim();
     if (STARTS.includes(line)) {
       section = line.startsWith("Flagship") ? "flagship" : "specialized";
       tier = null;
     } else if (ENDS.includes(line)) section = null;
+    if (line === PROMOTION) isPromoted = true;
+    else if (line === AFTER_PROMOTION && isPromoted) tier = null;
     const label = /^(?:#### )?(Standard|Fast|Ultrafast|Batch|Flex)$/.exec(line);
     if (label) tier = label[1]!.toLowerCase() as Tier;
     if (!section || !tier || !(section === "flagship" ? FLAGSHIP : SPECIALIZED).includes(tier)) continue;

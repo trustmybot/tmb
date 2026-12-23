@@ -25,7 +25,7 @@ flowchart TD
 
 Each alone falls short. With tools and no skill, the agent has access but does not know what to do next, so two runs of the same job differ. With a skill and no tool, the agent is asked to change state by hand, and nothing checks or records the change.
 
-- **Example 1.** `feature_update` merges the base branch in and, on a conflict, changes nothing and names the files. It cannot tell whether the conflict is settled in a task or raised to the Human: the recovery skill does.
+- **Example 1.** `feature_start` on a finished branch takes the base branch in and, on a conflict, changes nothing and names the files. It cannot tell whether the conflict is settled in a task or raised to the Human: the recovery skill does.
 - **Example 2.** The planning skill says a spec holds what to change, the files and the success criteria. It cannot cut the task's branch or refuse a missing field: `task_start` does.
 - **Edge case.** A skill's job needs no state: it writes text in a wanted shape. It needs no tool, and this page does not apply to it.
 

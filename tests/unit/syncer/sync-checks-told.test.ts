@@ -1,10 +1,10 @@
-// A check suite finishing on a pull request of tmb's own work reaches the planner: the listener's
-// fold of that pull request writes its finished checks as an event, and takeOutsideChanges tells
-// it once. The fold here is the one a listener's event runs (foldPullRequest). No network.
+// A check suite finishing on a pull request of tmb's own work: the listener's fold of that pull
+// request writes its finished checks as an event, once, which the planner is told from. The fold here
+// is the one a listener's event runs (foldPullRequest). No network.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type Actor, openProjectStore, takeOutsideChanges } from "../../../src/engine/index.ts";
+import type { Actor } from "../../../src/engine/index.ts";
 import { type Answer, foldPullRequest } from "../../../src/syncer/index.ts";
-import { dir, graphqlStandIn, pullRequestNode, recordedAsk, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { graphqlStandIn, openedStore, pullRequestNode, recordedAsk, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -44,17 +44,18 @@ async function foldWithChecks(checks: string | null, head = "abc1234"): Promise<
     ["graphql", graphqlStandIn({ P2: pullRequestNode({ checks }) })],
     ["/pulls/2", pullAt(head)],
   ]);
-  const opened = openProjectStore(dir, { create: false });
-  if (!opened.ok) throw opened.error;
-  try {
-    expect(await foldPullRequest(opened.store, ".", REPO, ask, 2, { now: () => new Date("2026-11-30T00:00:00Z") })).toEqual({ ok: true, state: "open" });
-  } finally {
-    opened.store.close();
-  }
+  expect(await foldPullRequest(openedStore(), ".", REPO, ask, 2, { now: () => new Date("2026-11-30T00:00:00Z") })).toEqual({ ok: true, state: "open" });
 }
 
-const told = () => withStore((store) => takeOutsideChanges(store));
-const listed = (text: string) => text.split("\n").filter((line) => line.startsWith("- "));
+/** The checks each event of the pull request's row set, oldest first, with the head commit the record held then. */
+const checksWritten = () =>
+  withStore((store) => {
+    let head: unknown = null;
+    return store.history(store.mirror.pullRequestAt(URL)!.id as string).flatMap(({ data }) => {
+      head = data.head_commit ?? head;
+      return "checks" in data && data.checks !== null ? [[head, data.checks]] : [];
+    });
+  });
 
 /** The feature branch feat/ci with the pull request tmb opened for it: a row with its address and no remote id yet. */
 function tmbOpenedPullRequest(): void {
@@ -65,66 +66,25 @@ function tmbOpenedPullRequest(): void {
 }
 
 describe("checks finishing on tmb's pull request, through the syncer's fold", () => {
-  test("checks: a check suite finishing turns pending into success in one event the planner is told of once", async () => {
+  test("checks: a pull request tmb opened whose checks finished before its first fold gets an event that sets them", async () => {
     tmbOpenedPullRequest();
-    await foldWithChecks("PENDING");
-    told();
     await foldWithChecks("SUCCESS");
-    expect(withStore((store) => store.mirror.pullRequestAt(URL))).toMatchObject({ remote_id: "P2", checks: "success" });
-    expect(listed(told())).toEqual([expect.stringContaining(`- pull request #2 ${URL} (feature branch feat/ci): checks passed, read by tmb's syncer at`)]);
-    // An event with nothing new folds nothing and tells nothing.
-    await foldWithChecks("SUCCESS");
-    expect(told()).toBe("");
+    expect(checksWritten()).toEqual([["abc1234", "success"]]);
   });
 
-  test("checks: a failure is told with the remote's word, and a re-run back to pending is not told", async () => {
+  test("checks: a new head whose run ends as the last head's did is written again, once per head", async () => {
     tmbOpenedPullRequest();
-    await foldWithChecks("PENDING");
-    told();
-    await foldWithChecks("FAILURE");
-    expect(listed(told())).toEqual([expect.stringContaining(`(feature branch feat/ci): checks failed: "failure"`)]);
-    await foldWithChecks("PENDING");
-    expect(told()).toBe("");
-    await foldWithChecks("FAILURE");
-    expect(listed(told())).toEqual([expect.stringContaining(`checks failed: "failure"`)]);
-  });
-
-  test("checks: a pull request tmb opened whose checks finished before its first fold is told once, not missed", async () => {
-    tmbOpenedPullRequest();
-    told();
-    await foldWithChecks("SUCCESS");
-    expect(listed(told())).toEqual([expect.stringContaining(`- pull request #2 ${URL} (feature branch feat/ci): checks passed`)]);
-    expect(told()).toBe("");
-  });
-
-  test("checks: a new head whose run ends as the last head's did is told again, once per head", async () => {
-    tmbOpenedPullRequest();
-    told();
     await foldWithChecks("SUCCESS", "aaa1111");
     // A push to the pull request whose checks already passed when it is first folded: no pending fold between.
     await foldWithChecks("SUCCESS", "bbb2222");
-    const lines = listed(told());
-    expect(lines).toHaveLength(2);
-    for (const line of lines) expect(line).toContain(`- pull request #2 ${URL} (feature branch feat/ci): checks passed`);
+    expect(checksWritten()).toEqual([["aaa1111", "success"], ["bbb2222", "success"]]);
     expect(withStore((store) => store.mirror.pullRequestAt(URL))).toMatchObject({ head_commit: "bbb2222", checks: "success" });
   });
 
-  test("checks: a failure at a new head after a failure is told again", async () => {
+  test("checks: a failure at a new head after a failure is written again", async () => {
     tmbOpenedPullRequest();
-    told();
     await foldWithChecks("FAILURE", "aaa1111");
     await foldWithChecks("FAILURE", "bbb2222");
-    expect(listed(told())).toEqual([expect.stringContaining(`checks failed: "failure"`), expect.stringContaining(`checks failed: "failure"`)]);
-  });
-
-  test("checks: a fold with the same head and the same checks tells nothing and writes no event", async () => {
-    tmbOpenedPullRequest();
-    await foldWithChecks("SUCCESS", "aaa1111");
-    told();
-    const events = () => withStore((store) => store.history(String(store.mirror.pullRequestAt(URL)!.id)).length);
-    const before = events();
-    await foldWithChecks("SUCCESS", "aaa1111");
-    expect(told()).toBe("");
-    expect(events()).toBe(before);
+    expect(checksWritten()).toEqual([["aaa1111", "failure"], ["bbb2222", "failure"]]);
   });
 });

@@ -2,14 +2,11 @@
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
 import { findingsJson, runChecks, runDoctorCommand, sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
 import type { Finding } from "../../../src/cli/commands/doctor/types.ts";
-import { indexProject } from "../../../src/engine/workspace/fresh.ts";
-import { HandlerError } from "../../../src/engine/tools/handlers/index.ts";
-import { DOCTOR_HEADING, handleEvent, tieProgram, writeSetting } from "../../../src/engine/index.ts";
 import { git } from "../../lib/git.ts";
-import { answering, env, HUMAN, io, notOk, of, PLANNER, project, root, setUpEachTest, stateDir, VERSION, withStore } from "./doctor-fixtures.ts";
+import { wireProject } from "../../lib/wired-project.ts";
+import { answering, env, host, io, newRecord, notOk, of, PLANNER, project, root, setUpEachTest, stateDir, VERSION, withStore } from "./doctor-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -117,30 +114,25 @@ describe("the planner's session start", () => {
     const line = sessionStartLine(env());
     // The ended session's entry and the run past its role's usual time: two findings, counted, not listed.
     expect(line).toBe("2 things need a look: `tmb doctor`");
-    const answer = handleEvent({ type: "session-start", projectDir: project, unattended: false, doctor: () => line });
-    expect(answer.context).toContain(DOCTOR_HEADING);
-    expect(answer.context).toContain("2 things need a look");
   });
 
   // The chain's step 15 (trustmybot/tmb#644): a session started and ended, then the next one starts.
   // The session start opens its own session before doctor runs, and that session is not stuck.
   test("does not count the session that is starting as one with no end", () => {
-    const start = (hostSessionId: string) =>
-      handleEvent({ type: "session-start", projectDir: project, unattended: false, host: "claude-code", hostSessionId, doctor: (_dir, session) => sessionStartLine(env(), session) });
-    start("first");
+    const open = (hostSessionId: string) => withStore(project, (store) => store.openSession({ host: "claude-code", hostSessionId, role: "planner" }));
+    open("first");
     // Ended with its cost, as one that ended without is a missing measure, which doctor does count.
     const cost = [{ model: "m", inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 }];
-    handleEvent({ type: "session-end", projectDir: project, host: "claude-code", hostSessionId: "first", cost });
-    expect(start("next").context).not.toContain(DOCTOR_HEADING);
+    withStore(project, (store) => store.endSession("claude-code", "first", cost));
+    const next = open("next");
+    expect(sessionStartLine(env(), next)).toBeNull();
     // A session the start did not open, still with no end, is still counted.
-    withStore(project, (store) => store.openSession({ host: "claude-code", hostSessionId: "other", role: "planner" }));
-    expect(start("next").context).toContain("1 thing needs a look");
+    open("other");
+    expect(sessionStartLine(env(), next)).toStartWith("1 thing needs a look");
   });
 
   test("says nothing when doctor finds nothing", () => {
     expect(sessionStartLine(env())).toBeNull();
-    const answer = handleEvent({ type: "session-start", projectDir: project, unattended: false, doctor: () => null });
-    expect(answer.context).not.toContain(DOCTOR_HEADING);
   });
 });
 
@@ -149,26 +141,19 @@ describe("the planner's session start", () => {
 describe("a folder of repos the record does not name", () => {
   let folder: string;
   beforeEach(() => {
-    folder = path.join(root, "folder");
+    const made = newRecord({ host_roles: { "claude-code": "planner" }, base_branch: "dev", branching_strategy: "feature-branch", checks: ["bun test"] });
+    folder = made.dir;
     for (const name of ["plugin", "tmb"]) {
       const dir = path.join(folder, name);
       mkdirSync(dir, { recursive: true });
       git(dir, "init", "-q", "-b", "dev");
-      git(dir, "config", "user.email", "t@example.com");
-      git(dir, "config", "user.name", "T");
       writeFileSync(path.join(dir, "a.ts"), "export const a = 1;\n");
       git(dir, "add", ".");
       git(dir, "commit", "-q", "-m", "first");
     }
     const command = env().tmbCommand;
-    claudeCode.setup(folder, command);
-    withStore(folder, (store) => {
-      tieProgram(store, HUMAN, { program: "tmb", version: VERSION, command: [...command] });
-      writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner" });
-      writeSetting(store, HUMAN, "base_branch", "dev");
-      writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
-      writeSetting(store, HUMAN, "checks", ["bun test"]);
-    });
+    host.setup(folder, command);
+    wireProject(made, { program: "tmb", version: VERSION, command });
   });
 
   test("doctor says the push gate is off and the repos are not set, naming them and init run again", () => {
@@ -186,14 +171,11 @@ describe("a folder of repos the record does not name", () => {
     expect(findings.some((finding) => finding.summary.includes("every setting is set"))).toBe(false);
   });
 
-  test("the code graph's fix is init run again, and tmb index says the same", async () => {
+  test("the code graph's fix is init run again", () => {
     const [graph] = of(runChecks(env({ cwd: folder })), "code graph");
     expect(graph!.status).toBe("warn");
     expect(graph!.summary).toContain("no code graph can be built here");
     expect(graph!.fix!.say).toContain("`tmb init`, run again");
-    const error = await withStore(folder, (store) => indexProject(folder, store, { rebuild: false })).catch((caught: unknown) => caught);
-    expect(error).toBeInstanceOf(HandlerError);
-    expect((error as HandlerError).message).toContain("holds the repos plugin, tmb, which the record does not name. Run `tmb init` there again");
   });
 
   test("the planner's session start says the gate is off in its one line", () => {
@@ -205,18 +187,4 @@ describe("a folder of repos the record does not name", () => {
     expect(notOk(findings)).toEqual([]);
     expect(of(findings, "host files").some((finding) => finding.summary === "git's pre-push hook runs the push gate")).toBe(true);
   });
-});
-
-describe("the hosts' wiring gaps", () => {
-  for (const adapter of [claudeCode]) {
-    test(`${adapter.name}: none after setup, one after a role file is removed`, () => {
-      const dir = path.join(root, `wired-${adapter.id}`);
-      mkdirSync(dir);
-      git(dir, "init", "-q");
-      const command = ["/opt/tmb/bin/tmb"];
-      adapter.setup(dir, command);
-      expect(adapter.wiringGaps!(dir, command)).toEqual([]);
-      expect(adapter.wiringGaps!(dir, ["/elsewhere/tmb"]).length).toBeGreaterThan(0);
-    });
-  }
 });

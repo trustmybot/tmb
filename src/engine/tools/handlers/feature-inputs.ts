@@ -18,7 +18,7 @@ export type FeatureSummary = {
   area: string | null;
 };
 
-/** feature_start's answer: the branch, and a warning when a Feature branch repo had no areas to give it. */
+/** feature_start's answer: the branch, and a warning when its base branch is only local. */
 export type FeatureStartResult = FeatureSummary & { warning?: string };
 
 // --- schemas --------------------------------------------------------------------------------
@@ -37,18 +37,9 @@ export const featureStartSchema: InputSchema = {
       pattern: NOT_BLANK,
     },
     // No pattern: the handler checks it against the code graph's areas, which a blank never matches.
-    area: { type: "string", description: "Its code graph area." },
+    area: { type: "string", description: "Optional: its code graph area, recorded as information." },
   },
   required: ["name"],
-  additionalProperties: false,
-};
-
-export const featureUpdateSchema: InputSchema = {
-  type: "object",
-  properties: {
-    feature: { type: "string", description: "As feature_list names it.", pattern: NOT_BLANK },
-  },
-  required: ["feature"],
   additionalProperties: false,
 };
 
@@ -74,21 +65,6 @@ export const featureDropSchema: InputSchema = {
   },
   required: ["feature", "reason"],
   additionalProperties: false,
-};
-
-export type FeatureUpdateResult = {
-  feature: string;
-  baseBranch: string;
-  /** The base branch's commit taken in: origin's, fetched first, unless the local one is ahead of it. */
-  base: string;
-  /** The feature branch's tip before the step. */
-  from: string;
-  /** Its tip after: a merge commit, the base itself when the branch had no commit of its own, or `from` when it held the base already. */
-  to: string;
-  /** `merged`, `fast_forward`, `moved_to_base` when a reopen moved a merged branch with no unmerged work to the base tip, or `none` when the branch held the base already. */
-  how: "merged" | "fast_forward" | "moved_to_base" | "none";
-  /** The backup push of the moved branch; null when nothing moved. */
-  push: PushOutcome | null;
 };
 
 export type FeatureDropResult = {

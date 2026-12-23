@@ -8,10 +8,11 @@ import path from "node:path";
 import { HandlerError, history, issueCreate, issueGet, issueList, issueUpdate } from "../../../../../src/engine/tools/handlers/index.ts";
 import { graphAreaUpsert } from "../../../../../src/engine/tools/handlers/graph-areas.ts";
 import type { RemoteIssueWriter } from "../../../../../src/engine/tools/handlers/common.ts";
-import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { writeSetting } from "../../../../../src/engine/index.ts";
 import { indexProject } from "../../../../../src/engine/workspace/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -25,7 +26,7 @@ let store: Store;
 
 beforeEach(() => {
   project = mkdtempSync(path.join(tmpdir(), "tmb-issue-fields-"));
-  const opened = openProjectStore(project, { create: true });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
 });
@@ -239,6 +240,38 @@ describe("a mirrored issue", () => {
     expect(history(store, HUMAN, { id })).toHaveLength(1);
   });
 
+  test("an agent's change to what the remote holds is refused whole, naming the fields, and nothing is written here or there", async () => {
+    const id = mirroredIssue(["bug"]);
+    const other = issueCreate(store, HUMAN, { title: "other" });
+    let asked = 0;
+    const remoteIssues: RemoteIssueWriter = async () => {
+      asked++;
+      return { ok: false, why: "not asked" };
+    };
+    const changes = [{ title: "new" }, { body: "new" }, { state: "closed" }, { status: "todo" }, { milestone: "v1" }, { priority: "high" }, { labels: [] }, { status: "duplicate", link: [{ kind: "duplicate_of", target: other.id }] }];
+    for (const change of changes) {
+      const error = await refused(issueUpdate(store, PLANNER, { id, link: [{ kind: "parent", target: other.id }], ...change }, { projectDir: project, remoteIssues }));
+      expect(error.code).toBe("refused");
+      expect(error.message).toContain(`issue ${id} lives on github.com/o/r`);
+      expect(error.message).toContain("next sync");
+      expect(error.message).toContain(Object.keys(change)[0]!);
+      expect(error.message).not.toMatch(/\bgh\b|GitHub tool|issue_update/);
+    }
+    expect(asked).toBe(0);
+    expect(issueGet(store, HUMAN, { id }).issue).toMatchObject({ title: "From the remote", state: "open", labels: ["bug"], links: [] });
+    expect(history(store, HUMAN, { id })).toHaveLength(1);
+  });
+
+  test("an agent adds and removes its links, which only the record holds, and a value it already holds changes nothing", async () => {
+    const id = mirroredIssue();
+    const other = issueCreate(store, HUMAN, { title: "other" });
+    const link = [{ kind: "parent", target: other.id }];
+    const linked = await issueUpdate(store, PLANNER, { id, title: "From the remote", link }, { projectDir: project });
+    expect(linked.changed).toEqual(["links"]);
+    const unlinked = await issueUpdate(store, PLANNER, { id, unlink: link }, { projectDir: project });
+    expect(unlinked.issue.links).toEqual([]);
+  });
+
   test("its labels from the remote pass the check, and links stay local and are allowed", async () => {
     const id = mirroredIssue(["bug"]);
     const other = issueCreate(store, HUMAN, { title: "other" });
@@ -262,7 +295,7 @@ describe("a mirrored issue", () => {
     const remoteIssues = async () => {
       // While the remote write is awaited, the other issue comes to block this one.
       await update({ id: other.id, link: [{ kind: "blocked_by", target: id }] });
-      return { ok: true as const, issue: { title: "new", body: "", state: "open" as const, stateReason: null, status: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-12-01T00:00:00Z" } };
+      return { ok: true as const, issue: { title: "new", body: "", state: "open" as const, stateReason: null, status: null, statusCategory: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-12-01T00:00:00Z" } };
     };
     const error = await refused(issueUpdate(store, HUMAN, { id, title: "new", link: [{ kind: "blocked_by", target: other.id }] }, { projectDir: project, remoteIssues }));
     expect(error.code).toBe("invalid_input");
@@ -278,7 +311,7 @@ describe("a mirrored issue", () => {
     const sent: unknown[] = [];
     const writer: RemoteIssueWriter = async (_target, edit) => {
       sent.push(edit);
-      return { ok: true, issue: { title: edit.title ?? "From the remote", body: edit.body ?? "", state: "open", stateReason: null, status: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-02-01T00:00:00Z" } };
+      return { ok: true, issue: { title: edit.title ?? "From the remote", body: edit.body ?? "", state: "open", stateReason: null, status: null, statusCategory: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-02-01T00:00:00Z" } };
     };
     for (const change of [{ title: `Follows ${other}` }, { body: `See ${other.toLowerCase()} for the decision.` }]) {
       const error = await refused(issueUpdate(store, HUMAN, { id, ...change }, { projectDir: project, remoteIssues: writer }));
@@ -455,7 +488,7 @@ describe("the triage mark", () => {
     const id = mirroredIssue(["status/triage"]);
     const writer: RemoteIssueWriter = async (_target, edit) => ({
       ok: true,
-      issue: { title: edit.title ?? "From the remote", body: "", state: "open", stateReason: null, status: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-02-01T00:00:00Z" },
+      issue: { title: edit.title ?? "From the remote", body: "", state: "open", stateReason: null, status: null, statusCategory: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-02-01T00:00:00Z" },
     });
     const result = await issueUpdate(store, HUMAN, { id, title: "renamed" }, { projectDir: project, remoteIssues: writer });
     expect(result.changed).toEqual(["title"]);

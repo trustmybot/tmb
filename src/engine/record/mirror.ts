@@ -158,13 +158,13 @@ export class MirrorRepository {
     return this.log.db.query("SELECT id, remote_url AS remoteUrl FROM issues WHERE remote_url LIKE ? ORDER BY id").all(`%/issues/${number}`) as { id: string; remoteUrl: string }[];
   }
 
-  /** The feature branch or task that opened the pull request at this address, by the row tmb made when it opened it (trustmybot/tmb#405). */
+  /** The feature branch or task the pull request at this address is linked to (trustmybot/tmb#405). */
   openerOf(url: string): { featureId: string | null; taskId: string | null } {
     const row = this.log.db.query("SELECT feature_id, task_id FROM pull_requests WHERE url = ?").get(url) as { feature_id: string | null; task_id: string | null } | null;
     return { featureId: row?.feature_id ?? null, taskId: row?.task_id ?? null };
   }
 
-  /** The pull request row at this address, the one tmb made when it opened it included; null when there is none. */
+  /** The pull request row at this address, one an older tmb made when it opened it included; null when there is none. */
   pullRequestAt(url: string): MirroredRow | null {
     return this.log.db.query(`${withRemoteText("pull_requests")} WHERE pull_requests.url = ?`).get(url) as MirroredRow | null;
   }
@@ -193,7 +193,7 @@ export class MirrorRepository {
   }
 
   /**
-   * The pull request the record holds with this number on this remote, the one tmb made when it
+   * The pull request the record holds with this number on this remote, one an older tmb made when it
    * opened it included; null when it holds none. Found by its address, which the remote's text and
    * the number make, as a pull request never moves to another repository.
    */
@@ -216,7 +216,7 @@ export class MirrorRepository {
       .all(remote) as { id: string; remoteId: string; url: string | null; state: string }[];
   }
 
-  /** The remote ids of the pull requests tmb opened for a feature branch or a task on one remote, not gone from it, the newest opened first. */
+  /** The remote ids of the pull requests linked to a feature branch or a task on one remote, not gone from it, the newest opened first. */
   pullRequestsTmbOpened(remote: string): string[] {
     const rows = this.log.db
       .query(
@@ -265,7 +265,7 @@ export class MirrorRepository {
   /**
    * Records a change the remote holds on a mirrored row: one the syncer read, or one tmb wrote to
    * the remote first. A local row, or a note or a decision, never changes this way, except the
-   * pull request row tmb made when it opened one, and a milestone issue_create or issue_update made
+   * pull request row an older tmb made when it opened one, and a milestone issue_create or issue_update made
    * with the remote's title: the syncer's first read of it gives its remote id.
    */
   updateMirrored(actor: Actor, kind: MirrorKind, id: string, data: Record<string, unknown>): void {

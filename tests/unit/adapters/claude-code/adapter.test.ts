@@ -4,11 +4,15 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { adapter, settingsFile, toolServer } from "../../../../src/adapters/claude-code/index.ts";
-import { openProjectStore, plannerRole, projectDbPath, subagentRolesOf } from "../../../../src/engine/index.ts";
+import type { SubagentRole } from "../../../../src/engine/index.ts";
 import { excludeLines } from "../../../lib/git.ts";
 import { privateTmbEntry, userConfigFile } from "../../../lib/fake-host.ts";
 import { CLI_ENTRY } from "../../../lib/paths.ts";
 import { BINARY, EXE, gitInit, project, SOURCE, useTempProject } from "./adapter-fixture.ts";
+import { openRecord } from "../../../lib/record.ts";
+
+/** A made-up role as the engine hands one to an adapter. */
+const role = (name: string): SubagentRole => ({ name, description: `Does the ${name}'s work`, prompt: `You are the ${name}.\n`, capabilities: [] });
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -26,7 +30,7 @@ describe("adapter setup and remove", () => {
     gitInit(project);
     const first = adapter.setup(project, BINARY);
     expect(first.join("\n")).toContain("Created the record at");
-    expect(existsSync(projectDbPath(project))).toBe(true);
+    expect(existsSync(path.join(project, ".tmb", "trajectory.db"))).toBe(true);
     expect(existsSync(path.join(project, ".gitignore"))).toBe(false);
     expect(excludeLines(project)).toEqual(expect.arrayContaining(["/.tmb/", "/.claude/settings.local.json"]));
     expect(privateTmbEntry(project)).toMatchObject({ command: EXE, args: ["mcp", "--host", "claude-code"] });
@@ -40,28 +44,25 @@ describe("adapter setup and remove", () => {
   });
 
   test("setup refuses a record it cannot read and changes nothing else", () => {
-    mkdirSync(path.dirname(projectDbPath(project)), { recursive: true });
-    writeFileSync(projectDbPath(project), "not a database at all, just some text that is long enough");
+    mkdirSync(path.dirname(path.join(project, ".tmb", "trajectory.db")), { recursive: true });
+    writeFileSync(path.join(project, ".tmb", "trajectory.db"), "not a database at all, just some text that is long enough");
     expect(() => adapter.setup(project, BINARY)).toThrow(/cannot set up the record/);
     expect(existsSync(toolServer.path(project))).toBe(false);
     expect(existsSync(settingsFile.path(project))).toBe(false);
   });
 
-  test("a role the project creates gets its agent file; setup keeps it; once deleted, its file goes", () => {
+  test("a role the project creates gets its agent file; setup keeps it; once the role is gone, its file goes", () => {
     adapter.setup(project, BINARY);
     const agentFile = path.join(project, ".claude", "agents", "designer.md");
-    const opened = openProjectStore(project, { create: false });
-    if (!opened.ok) throw opened.error;
+    const opened = openRecord({}, project);
     const id = opened.store.createRole({ kind: "agent", role: "planner", host: "claude-code" }, { name: "designer", purpose: "Draws the screens", prompt: "You are the designer." });
-    adapter.writeRoles(project, subagentRolesOf(opened.store, "claude-code"));
-    const written = readFileSync(agentFile, "utf8");
-    expect(written).toContain("You are the designer.");
-    expect(written).toContain('Pass `role: "designer"` on every call');
+    adapter.writeRoles(project, [role("worker"), role("designer")]);
+    expect(readFileSync(agentFile, "utf8")).toContain("You are the designer.");
     adapter.setup(project, BINARY);
     expect(existsSync(agentFile)).toBe(true);
     opened.store.deleteRole({ kind: "agent", role: "planner", host: "claude-code" }, id);
-    adapter.writeRoles(project, subagentRolesOf(opened.store, "claude-code"));
-    opened.store.close();
+    opened.close();
+    adapter.writeRoles(project, [role("worker")]);
     expect(existsSync(agentFile)).toBe(false);
     expect(existsSync(path.join(project, ".claude", "agents", "worker.md"))).toBe(true);
   });
@@ -71,7 +72,7 @@ describe("adapter setup and remove", () => {
     const lines = adapter.remove(project);
     expect(existsSync(toolServer.path(project))).toBe(false);
     expect(existsSync(path.join(project, ".claude"))).toBe(false);
-    expect(existsSync(projectDbPath(project))).toBe(true);
+    expect(existsSync(path.join(project, ".tmb", "trajectory.db"))).toBe(true);
     expect(lines.filter((line) => line.includes("Kept the record"))).toHaveLength(1);
   });
 });
@@ -84,12 +85,11 @@ describe("cli hook", () => {
   }
 
   test("prints the hook output and exits 0", () => {
-    const opened = openProjectStore(project, { create: true });
-    if (!opened.ok) throw opened.error;
+    const opened = openRecord({}, project);
     opened.store.close();
     const result = runHook(["session-start-role"], JSON.stringify({ cwd: project }));
     expect(result.status).toBe(0);
-    expect(JSON.parse(result.stdout).hookSpecificOutput.additionalContext).toBe(plannerRole);
+    expect(JSON.parse(result.stdout).hookSpecificOutput.additionalContext).toStartWith("# You are bro, the planner");
   });
 
   test("exits 0 with a stderr note on bad input", () => {
@@ -159,5 +159,13 @@ describe("tmb's own files (trustmybot/tmb#303)", () => {
     adapter.setup(project, BINARY);
     adapter.remove(project);
     expect(adapter.ownFiles(project)).toEqual([]);
+  });
+});
+
+describe("the session's title (trustmybot/tmb#159)", () => {
+  test("Claude Code passes the title the Human gave the session at its start", () => {
+    expect(adapter.sessionTitle!(JSON.stringify({ session_id: "x", session_title: "  release prep " }))).toBe("release prep");
+    expect(adapter.sessionTitle!(JSON.stringify({ session_id: "x" }))).toBeNull();
+    expect(adapter.sessionTitle!("not json")).toBeNull();
   });
 });

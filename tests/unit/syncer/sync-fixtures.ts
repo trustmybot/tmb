@@ -1,28 +1,35 @@
 // Shared setup for the syncer tests: a fresh project per test, recorded `gh` answers and made-up remote changes. No network.
 import { afterEach, beforeEach } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { openProjectStore, type Store, type SyncRow } from "../../../src/engine/index.ts";
+import type { Store, SyncRow } from "../../../src/engine/index.ts";
 import { type Answer, type Ask, type Changes, LISTS, type Request } from "../../../src/syncer/index.ts";
 import { readGhOutput } from "../../../src/syncer/transport.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 export const REMOTE = "github.com/trustmybot/tmb";
 export const recorded = (name: string): string => readFileSync(join(import.meta.dir, "fixtures", `${name}.txt`), "utf8");
 export const onePage = (raw: string): string => raw.replace(/^Link:.*\r\n/m, "");
 
 export let dir: string;
+let record: TestRecord;
 
-export function withStore<T>(work: (store: Store) => T): T {
-  const opened = openProjectStore(dir, { create: false });
-  if (!opened.ok) throw opened.error;
-  try {
-    return work(opened.store);
-  } finally {
-    opened.store.close();
-  }
-}
+export const withStore = <T>(work: (store: Store) => T): T => work(record.store);
+
+/** The store of this test's record, open until the test ends. */
+export const openedStore = (): Store => record.store;
+
+export const dbPath = (): string => record.path;
+
+/** A sync_state row that holds nothing yet, to seed one from. */
+export const emptySyncRow = (remote: string, list: string): SyncRow => ({ remote, list, tag: null, since: null, resume: null, syncedAt: null, fullPassAt: null, waitUntil: null, claimedBy: null, claimUntil: null, lastError: null });
+
+/** Stores a setting of this test's record as the Human does. */
+export const set: TestRecord["set"] = (name, value) => record.set(name, value);
+
+/** The record's database file. */
+export const recordFile = (): string => record.path;
 
 export const eventCount = (): number => withStore((store) => store.recentEventKinds(10_000).length);
 
@@ -128,6 +135,7 @@ export function changes(overrides: Partial<Changes> = {}): Changes {
         state: "open",
         stateReason: null,
         status: null,
+        statusCategory: null,
         type: "Feature",
         labels: ["type/feature"],
         assignees: ["octocat"],
@@ -164,15 +172,13 @@ export function changes(overrides: Partial<Changes> = {}): Changes {
 /** Registers the per-test setup and cleanup in the calling test file. */
 export function setUpEachTest(): void {
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "tmb-sync-"));
+    record = openRecord();
+    dir = record.dir;
     spawnSync("git", ["init", "-q", dir]);
     spawnSync("git", ["-C", dir, "remote", "add", "origin", "https://github.com/trustmybot/tmb.git"]);
-    const opened = openProjectStore(dir, { create: true });
-    if (!opened.ok) throw opened.error;
-    opened.store.close();
   });
 
   afterEach(() => {
-    rmSync(dir, { recursive: true, force: true });
+    record.close();
   });
 }

@@ -3,8 +3,9 @@ import { afterEach, beforeEach } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { handleEvent, openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
+import { handleEvent, writeSetting } from "../../../../src/engine/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 /** The variables a test body assigns: each test file keeps them and binds them here, as an import cannot be assigned. */
 export type Shared = { project: string };
@@ -15,7 +16,7 @@ export function context(): string {
 }
 
 export function withStore(use: (store: Store) => void): void {
-  const opened = openProjectStore(shared.project, { create: true });
+  const opened = openCopiedProjectStore(shared.project);
   if (!opened.ok) throw opened.error;
   try {
     use(opened.store);

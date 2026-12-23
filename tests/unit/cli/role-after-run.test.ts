@@ -2,31 +2,25 @@
 // there, whether reading the settings and roles or one host's rewrite, is reported on stderr and
 // never fails the command, since the change is recorded either way.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import type { HostAdapter } from "../../../src/adapters/index.ts";
 import { RoleCommand } from "../../../src/cli/commands/role.ts";
 import type { RecordRequest } from "../../../src/cli/commands/record.ts";
 import { HUMAN } from "../../../src/cli/program/index.ts";
-import { openProjectStore, type Store, writeSetting } from "../../../src/engine/index.ts";
+import type { Store } from "../../../src/engine/index.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
+let record: TestRecord;
 let project: string;
 
 beforeEach(() => {
-  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-role-after-run-")));
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw opened.error;
-  writeSetting(opened.store, HUMAN, "host_roles", { ["fake-host"]: "planner" });
-  opened.store.close();
+  record = openRecord({ host_roles: { ["fake-host"]: "planner" } });
+  project = record.dir;
 });
 
-afterEach(() => {
-  rmSync(project, { recursive: true, force: true });
-});
+afterEach(() => record.close());
 
 /** A host the project is set up for, whose writeRoles is the test's. */
 const fakeHost = (writeRoles: () => string[]): HostAdapter => ({ id: "fake-host", name: "Fake Host", writeRoles }) as unknown as HostAdapter;

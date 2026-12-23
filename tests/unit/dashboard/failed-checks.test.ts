@@ -2,14 +2,12 @@
 // repo, on the Tasks list and a task's page, and each ending's one wording and icon.
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { RecordQueries } from "../../../src/dashboard/record/index.ts";
 import { type InsightScope, NO_FILTERS } from "../../../src/dashboard/record/insights.ts";
-import { type Actor, openProjectStore, projectDbPath, type Store } from "../../../src/engine/index.ts";
-import { FAILED_CHECK_ENDINGS } from "../../../src/engine/record/index.ts";
+import type { Actor, FailedCheckEnding, Store } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -20,24 +18,21 @@ const HUMAN: Actor = { kind: "human" };
 const url = (number: number) => `https://github.com/o/r/pull/${number}`;
 const ended = (hour: number) => `2099-01-01T0${hour}:00:00Z`;
 
-let dir: string;
+let record: TestRecord;
 let store: Store;
 let db: Database;
 let queries: RecordQueries;
 
 beforeEach(() => {
-  dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-dashboard-failed-checks-")));
-  const opened = openProjectStore(dir, { create: true });
-  if (!opened.ok) throw opened.error;
-  store = opened.store;
+  record = openRecord();
+  ({ store } = record);
   for (const repo of ["shop", "tools"]) store.registerRepo(HUMAN, repo);
-  db = new Database(projectDbPath(dir), { readonly: true });
+  db = new Database(record.path, { readonly: true });
   queries = new RecordQueries(db);
 });
 afterEach(() => {
   db.close();
-  store.close();
-  rmSync(dir, { recursive: true, force: true });
+  record.close();
 });
 
 /** A feature branch with an open pull request and one task folded per commit. */
@@ -221,7 +216,8 @@ test("each way a failed check ended, and one not known yet, has its own words an
   const shared = path.join(REPO_ROOT, "src", "dashboard", "web", "shared");
   const { endingStatus } = await import(path.join(shared, "remoteChecks.tsx"));
   const { STATUS } = await import(path.join(shared, "status.ts"));
-  const looks = [...FAILED_CHECK_ENDINGS, null].map((ending) => STATUS[endingStatus(ending)]);
-  expect(looks.map((look) => look?.word)).toEqual(["fixed", "passed on a rerun", "merged while failing", "closed while failing", "still failing", "not known yet"]);
+  const words: Record<FailedCheckEnding, string> = { fixed: "fixed", rerun: "passed on a rerun", merged_red: "merged while failing", closed: "closed while failing", open: "still failing" };
+  const looks = [...Object.keys(words), null].map((ending) => STATUS[endingStatus(ending)]);
+  expect(looks.map((look) => look?.word)).toEqual([...Object.values(words), "not known yet"]);
   expect(new Set(looks.map((look) => look.icon)).size).toBe(looks.length);
 });

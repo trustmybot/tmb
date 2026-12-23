@@ -5,9 +5,11 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { HandlerError, issueCreate, taskStart, toolCatalog } from "../../../../../src/engine/tools/handlers/index.ts";
-import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
+import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 export const HUMAN: Actor = { kind: "human" };
 export const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };
@@ -25,16 +27,8 @@ export function useFeatureProject(): void {
   beforeEach(() => {
     scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-feature-")));
     project = path.join(scratch, "project");
-    mkdirSync(project);
-    git(project, "init", "-q", "-b", "main");
-    // The engine's rebase makes commits, so the repository needs an identity of its own.
-    git(project, "config", "user.name", "t");
-    git(project, "config", "user.email", "t@example.com");
-    writeFileSync(path.join(project, ".gitignore"), ".tmb/\n");
-    writeFileSync(path.join(project, "README.md"), "hello\n");
-    git(project, "add", ".");
-    git(project, "commit", "-q", "-m", "first");
-    const opened = openProjectStore(project, { create: true });
+    gitRepo(project, { ".gitignore": ".tmb/\n", "README.md": "hello\n" }, "main", OWN_IDENTITY);
+    const opened = openCopiedProjectStore(project);
     if (!opened.ok) throw opened.error;
     store = opened.store;
     writeSetting(store, HUMAN, "base_branch", "main");
@@ -91,4 +85,13 @@ export function commitFile(worktree: string, file: string, text = `${file}\n`): 
 
 export function tip(): string {
   return git(project, "rev-parse", FEATURE);
+}
+
+/** Merges `base` into `branch` with plain git, through a checkout of its own, as any agent would; returns the new tip. */
+export function mergeInto(dir: string, holder: string, branch: string, base = "main"): string {
+  git(dir, "worktree", "add", "-q", holder, branch);
+  git(holder, "merge", "-q", "--no-edit", base);
+  const tipNow = git(holder, "rev-parse", "HEAD");
+  git(dir, "worktree", "remove", "--force", holder);
+  return tipNow;
 }

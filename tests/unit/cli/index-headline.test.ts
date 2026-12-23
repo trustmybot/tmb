@@ -1,4 +1,5 @@
-// `tmb index`'s headline counts the calls by their three states, resolved, external and unresolved,
+// `tmb index`: its lines for the files per language, a repo with no commit, a graph a newer reader
+// wrote and the tools its build installs, and its headline, which counts the calls by their three states, resolved, external and unresolved,
 // with the unresolved ones split by reason, and labels no external call and no import of an outside
 // package as unresolved; a layer's note, when it has one, follows on its own line with every part of
 // either kind (trustmybot/tmb#728).
@@ -7,14 +8,15 @@
 // so the test reads what the real tool answers. The first run downloads the compiler from the npm
 // registry into a cache in the temporary files; a later run copies it from there, offline.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { IndexCommand } from "../../../src/cli/commands/index-code.ts";
-import { openProjectStore } from "../../../src/engine/index.ts";
+import { IndexCommand, languageCountsLine } from "../../../src/cli/commands/index-code.ts";
 import { git } from "../../lib/git.ts";
 import { installPinnedTools } from "../../lib/pinned-tools.ts";
 import { commitFiles, RECORD_IGNORE } from "../../lib/project.ts";
+import { openRecord } from "../../lib/record.ts";
+import { spyOnBuildLayer } from "../../lib/spy-build.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -45,9 +47,7 @@ function projectOf(files: Record<string, string>): string {
   scratch.push(dir);
   git(dir, "init", "-q", "-b", "main");
   commitFiles(dir, { ".gitignore": RECORD_IGNORE, ...files });
-  const store = openProjectStore(dir, { create: true });
-  if (!store.ok) throw store.error;
-  store.store.close();
+  openRecord({}, dir).close();
   return dir;
 }
 
@@ -106,5 +106,142 @@ describe("tmb index and the layer's note", () => {
     expect(code).toBe(0);
     expect(out[0]).toMatch(/^Indexed main at /);
     expect(out.some((line) => line.startsWith("Note:"))).toBe(false);
+  });
+});
+
+/** Runs `tmb index` in `dir` with the flags given, none unless named. */
+async function runIndex(dir: string, args: string[] = []): Promise<{ code: number; out: string[]; err: string[] }> {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await new IndexCommand({ output: { out: (text) => out.push(text), err: (text) => err.push(text) }, cwd: () => dir }).run(args);
+  return { code, out, err };
+}
+
+// Three TypeScript files, two Markdown, two JSON (a tie with Markdown), one shell script with no
+// ending, one file Linguist does not know, and one `.inc` file its rules leave as one of several.
+const MANY_LANGUAGES: Record<string, string> = {
+  ".gitignore": ".tmb/\n",
+  "src/a.ts": "export function a(): number { return 1; }\n",
+  "src/b.ts": "export function b(): number { return 2; }\n",
+  "src/c.ts": "export function c(): number { return 3; }\n",
+  "README.md": "# Fixture\n\nA small repo.\n",
+  "docs/guide.md": "# Guide\n",
+  "package.json": "{}\n",
+  "config/settings.json": "{}\n",
+  "bin/run": "#!/usr/bin/env bash\necho hi\n",
+  "notes.zzunknown": "nothing\n",
+  "lib/shared.inc": "x\n",
+};
+
+describe("tmb index and the files per language", () => {
+  test("`tmb index` prints the counts as one line", async () => {
+    const project = projectOf(MANY_LANGUAGES);
+    const lines: string[] = [];
+    const output = { out: (text: string) => lines.push(text), err: (text: string) => lines.push(`err: ${text}`) };
+    const code = await new IndexCommand({ output, cwd: () => project }).run([]);
+    expect(code).toBe(0);
+    // The layer's note, when the machine's language tools leave one, has its own line after the headline.
+    const counted = lines.filter((line) => !line.startsWith("Note: "));
+    expect(counted).toHaveLength(2);
+    expect(counted[0]).toStartWith("Indexed main at ");
+    expect(counted[1]).toBe("TypeScript 3, JSON 2, Markdown 2, Ignore List 1, Shell 1, no language 2");
+  });
+
+  test("the line names the files with no language as such, and is empty with no files", () => {
+    expect(languageCountsLine([{ language: "TypeScript", files: 412 }, { language: "Markdown", files: 96 }, { language: null, files: 4 }])).toBe(
+      "TypeScript 412, Markdown 96, no language 4",
+    );
+    expect(languageCountsLine([])).toBe("");
+  });
+});
+
+/** A repo at `dir` on main, with one committed file unless `commit` is false. */
+function repo(dir: string, commit: boolean): void {
+  mkdirSync(dir, { recursive: true });
+  git(dir, "init", "-q", "-b", "main");
+  git(dir, "config", "user.name", "t");
+  git(dir, "config", "user.email", "t@example.com");
+  writeFileSync(path.join(dir, "a.ts"), "export const a = 1;\n");
+  if (commit) {
+    git(dir, "add", ".");
+    git(dir, "commit", "-q", "-m", "first");
+  }
+}
+
+/** A fresh folder, removed with the others after the file's tests. */
+function emptyFolder(): string {
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-no-commit-")));
+  scratch.push(dir);
+  return dir;
+}
+
+describe("tmb index and a repo with no commit", () => {
+  test("in a workspace, skips the repo with no commit with its reason, indexes the other, and builds it after its first commit", async () => {
+    const scratch = emptyFolder();
+    repo(path.join(scratch, "api"), true);
+    repo(path.join(scratch, "web"), false);
+    const record = openRecord({ repos: { api: { base_branch: "main", checks: [] }, web: { base_branch: "main", checks: [] } } }, scratch);
+    record.close();
+
+    const first = await runIndex(scratch);
+    expect(first.code).toBe(0);
+    expect(first.err).toEqual([]);
+    expect(first.out).toContainEqual(expect.stringMatching(/^Indexed api from main at /));
+    expect(first.out).toContainEqual(expect.stringContaining("Skipped web: no commit yet"));
+    expect(existsSync(record.graphFile("api"))).toBe(true);
+    expect(existsSync(record.graphFile("web"))).toBe(false);
+
+    const json = await runIndex(scratch, ["--json"]);
+    expect(JSON.parse(json.out.join("\n"))).toContainEqual({ repo: "web", skipped: "no commit yet" });
+
+    const web = path.join(scratch, "web");
+    git(web, "add", ".");
+    git(web, "commit", "-q", "-m", "first");
+    const second = await runIndex(scratch);
+    expect(second.code).toBe(0);
+    expect(second.out).toContainEqual(expect.stringMatching(/^Indexed web from main at .*: 1 files/));
+    expect(second.out.join("\n")).not.toContain("Skipped");
+  });
+
+  test("in a single-repo project with no commit, skips it with the reason and exits 0", async () => {
+    const scratch = emptyFolder();
+    repo(scratch, false);
+    openRecord({ base_branch: "main" }, scratch).close();
+    const run = await runIndex(scratch);
+    expect(run).toEqual({ code: 0, out: [expect.stringContaining("Skipped the project's repo: no commit yet")], err: [] });
+  });
+});
+
+describe("tmb index and a layer a newer reader wrote", () => {
+  test("tmb index says it in one line and exits 0", async () => {
+    const project = projectOf({ "main.ts": "export function hello() {}\n" });
+    expect((await runIndex(project)).code).toBe(0);
+    const record = openRecord({}, project);
+    const db = record.openGraph();
+    db.query("UPDATE layers SET extractor = extractor + 1").run();
+    db.close();
+    record.close();
+    const out: string[] = [];
+    const err: string[] = [];
+    const context = { cwd: () => project, output: { out: (line: string) => out.push(line), err: (line: string) => err.push(line) } };
+    const code = await new IndexCommand(context as unknown as ConstructorParameters<typeof IndexCommand>[0]).run([]);
+    expect(code).toBe(0);
+    expect(err).toEqual([]);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toStartWith(`Left the code graph of main at ${git(project, "rev-parse", "HEAD").slice(0, 12)} as it is. A newer `);
+  });
+});
+
+describe("tmb index and installTools", () => {
+  test("`tmb index` passes installTools: true", async () => {
+    const project = projectOf({ "main.ts": "export function hello() {}\n" });
+    const spy = spyOnBuildLayer();
+    try {
+      expect((await runIndex(project)).code).toBe(0);
+      expect(spy.mock.calls).toHaveLength(1);
+      expect(spy.mock.calls[0]![4]?.installTools).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

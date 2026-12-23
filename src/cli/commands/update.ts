@@ -145,16 +145,23 @@ type Waiting = ReturnType<Updater["waiting"]>[number];
 export function waitingLines(waiting: Waiting[]): string[] {
   const groups = new Map<string, Waiting[]>();
   for (const entry of waiting) {
-    const key = JSON.stringify([entry.lease.project, entry.lease.build, entry.reason]);
+    const key = JSON.stringify([entry.lease.project, entry.lease.build, entry.front, entry.reason]);
     groups.set(key, [...(groups.get(key) ?? []), entry]);
   }
   return [...groups.values()].map((group) => {
-    const { lease, reason } = group[0]!;
+    const { lease, reason, front } = group[0]!;
     if (group.length === 1) {
       const title = lease.title ? `"${lease.title}", ` : "";
-      return `The session in ${lease.project} (${title}started ${new Date(lease.startedAt).toLocaleString()}) stays on ${lease.build}: ${reason}.`;
+      const stays = front === undefined ? `stays on ${lease.build}` : `runs ${lease.build}, but its front stays on ${front}`;
+      return `The session in ${lease.project} (${title}started ${new Date(lease.startedAt).toLocaleString()}) ${stays}: ${reason}.`;
     }
-    const plural = reason.replace(/\bit moves at its\b/, "they move at their").replace(/\bit moves\b/, "they move").replace(/^it could not move/, "they could not move");
-    return `${group.length} sessions in ${lease.project} stay on ${lease.build}: ${plural}.`;
+    const plural = reason
+      .replace(/\bit moves at its\b/, "they move at their")
+      .replace(/\bit moves\b/, "they move")
+      .replace(/^it could not move/, "they could not move")
+      .replace(/\bits front stays\b/, "their fronts stay")
+      .replace(/\bthe session keeps working, and gets\b/, "the sessions keep working, and get");
+    const stay = front === undefined ? `stay on ${lease.build}` : `run ${lease.build}, but their fronts stay on ${front}`;
+    return `${group.length} sessions in ${lease.project} ${stay}: ${plural}.`;
   });
 }

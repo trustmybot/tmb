@@ -22,7 +22,7 @@ import {
   HOST_NAME,
   LISTENER_LEASE_MS,
   MARKERS,
-  RECONNECT_TOOL_SERVER,
+  RESTART_HOST,
   USER_SETTINGS,
 } from "./host.ts";
 import { AntigravityMcpConfig } from "./mcp-config.ts";
@@ -69,7 +69,7 @@ export class AntigravityAdapter implements HostAdapter {
   readonly id = HOST_ID;
   readonly name = HOST_NAME;
   readonly command = HOST_COMMAND;
-  readonly reconnectToolServer = RECONNECT_TOOL_SERVER;
+  readonly restartHost = RESTART_HOST;
   readonly limits: HostLimits = {
     canDenyToolCall: true,
     modelPerRole: true,

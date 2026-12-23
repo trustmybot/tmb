@@ -3,7 +3,8 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { runChecks, runDoctorCommand } from "../../../src/cli/commands/doctor/index.ts";
-import { featureBrief, featureStart } from "../../../src/engine/tools/handlers/index.ts";
+import { FeatureCommand } from "../../../src/cli/commands/feature.ts";
+import { git } from "../../lib/git.ts";
 import { answering, env, HUMAN, io, of, project, setUpEachTest, withStore } from "./doctor-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -12,17 +13,19 @@ setUpEachTest();
 
 const FEATURE = "feat/goal";
 
-/** A feature branch whose brief handed out a review worktree; returns the worktree. */
-function briefedFeature(): string {
-  return withStore(project, (store) => {
-    featureStart(store, HUMAN, { name: FEATURE }, { projectDir: project });
-    return featureBrief(store, HUMAN, { feature: FEATURE }, { projectDir: project }).worktree!;
-  });
+/** A feature branch whose brief, as `tmb feature brief` gives it, handed out a review worktree; returns the worktree. */
+async function briefedFeature(): Promise<string> {
+  git(project, "branch", FEATURE);
+  withStore(project, (store) => store.createFeature(HUMAN, { name: FEATURE, baseBranch: "main", baseCommit: git(project, "rev-parse", "main") }));
+  const out: string[] = [];
+  const command = new FeatureCommand({ output: { out: (text) => out.push(text), err: (text) => out.push(text) }, cwd: () => project });
+  expect(await command.run(["brief", FEATURE, "--json"])).toBe(0);
+  return (JSON.parse(out.join("\n")) as { worktree: string }).worktree;
 }
 
 describe("review worktrees", () => {
-  test("an open branch's review worktree is no finding, and not an unwired worktree", () => {
-    const worktree = briefedFeature();
+  test("an open branch's review worktree is no finding, and not an unwired worktree", async () => {
+    const worktree = await briefedFeature();
     expect(existsSync(worktree)).toBe(true);
     const findings = runChecks(env());
     expect(of(findings, "review worktrees").map((finding) => finding.status)).toEqual(["ok"]);
@@ -30,7 +33,7 @@ describe("review worktrees", () => {
   });
 
   test("a merged branch's review worktree is a warning, removed after a yes", async () => {
-    const worktree = briefedFeature();
+    const worktree = await briefedFeature();
     withStore(project, (store) => store.updateFeature(HUMAN, store.findFeature(FEATURE)!.id, { state: "merged" }));
     const [left] = of(runChecks(env()), "review worktrees");
     expect(left!.status).toBe("warn");

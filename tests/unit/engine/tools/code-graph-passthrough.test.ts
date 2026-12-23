@@ -7,16 +7,14 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { GraphSession } from "@trustmybot/code-graph/mcp";
-import { GraphCommand } from "../../../../src/cli/commands/index.ts";
 import { graphDbPath, openGraphDb, UNTRUSTED_NOTE } from "../../../../src/engine/graph/index.ts";
-import { defaultPermissions, openProjectStore, toolsOutOfReach, writeSetting } from "../../../../src/engine/index.ts";
+import { defaultPermissions, toolsOutOfReach, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store, TaskMove } from "../../../../src/engine/record/index.ts";
 import {
   CODE_GRAPH_TITLES,
   EXCLUDED_CODE_GRAPH_TOOLS,
   featureBrief,
   featureStart,
-  featureUpdate,
   graphAreaUpsert,
   graphConceptUpsert,
   HandlerError,
@@ -29,6 +27,8 @@ import {
 } from "../../../../src/engine/tools/handlers/index.ts";
 import { listTools, ToolSession } from "../../../../src/engine/tools/server.ts";
 import { git } from "../../../lib/git.ts";
+import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -93,15 +93,12 @@ function servedListing(): ReturnType<typeof listTools> {
 
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-code-graph-passthrough-")));
-  git(project, "init", "-q", "-b", "main");
-  git(project, "config", "user.name", "t");
-  git(project, "config", "user.email", "t@example.com");
-  commit(project, {
+  gitRepo(project, {
     ".gitignore": ".tmb/\n",
     "src/pricing/discount.ts": "/** Discounts for loyal customers. */\nexport function applyDiscount(total: number, percent: number): number {\n  return total - (total * percent) / 100;\n}\n",
     "src/cart.ts": 'import { applyDiscount } from "./pricing/discount";\n\nexport function cartTotal(items: number[]): number {\n  return applyDiscount(items.reduce((a, b) => a + b, 0), 10);\n}\n',
-  });
-  const opened = openProjectStore(project, { create: true });
+  }, "main", OWN_IDENTITY);
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
@@ -362,13 +359,15 @@ describe("code_graph_diff", () => {
     expect(answer.freshness.feature).toEqual({ name: "feat/tax", commit: git(project, "rev-parse", "feat/tax") });
   });
 
-  test("after feature_update merged new base commits in, with feature it diffs from the merge-base feature_brief reviews from, so the base's own commits are not in it", async () => {
+  test("after new base commits were merged in, with feature it diffs from the merge-base feature_brief reviews from, so the base's own commits are not in it", async () => {
     featureStart(store, HUMAN, { name: "feat/tax" }, context());
     git(project, "checkout", "-q", "feat/tax");
     commit(project, { "src/pricing/fee.ts": "export function addFee(total: number) { return total + 1; }\n" }, "fee");
     git(project, "checkout", "-q", "main");
     const landed = commit(project, { "src/theirs.ts": "export function theirs() { return 1; }\n" }, "theirs");
-    expect(featureUpdate(store, PLANNER, { feature: "feat/tax" }, context())).toMatchObject({ how: "merged", base: landed });
+    git(project, "checkout", "-q", "feat/tax");
+    git(project, "merge", "-q", "--no-edit", "main");
+    git(project, "checkout", "-q", "main");
     const feature = store.findFeature("feat/tax")!;
     expect(feature.baseCommit).not.toBe(landed);
 
@@ -425,37 +424,5 @@ describe("code_graph_diff", () => {
     const cached = await refusal(diff({ feature: "feat/tax", cached: true }));
     expect(cached.code).toBe("refused");
     expect(cached.message).toContain("cached");
-  });
-});
-
-describe("tmb graph map|find|symbol|scope", () => {
-  async function graph(...args: string[]): Promise<{ code: number; out: string; err: string }> {
-    const out: string[] = [];
-    const err: string[] = [];
-    const code = await new GraphCommand({ output: { out: (text) => out.push(text), err: (text) => err.push(text) }, cwd: () => project }).run(args);
-    return { code, out: out.join("\n"), err: err.join("\n") };
-  }
-
-  test("each lookup answers through the passthrough, with tmb's freshness line", async () => {
-    const map = await graph("map");
-    expect(map.code).toBe(0);
-    expect(map.out).toContain("Code graph of main at");
-    expect(map.out).toContain("src/");
-    const find = await graph("find", "applyDiscount");
-    expect(find.code).toBe(0);
-    expect(find.out).toContain("src/pricing/discount.ts");
-    const symbol = await graph("symbol", "applyDiscount");
-    expect(symbol.code).toBe(0);
-    expect(symbol.out).toContain("called by:");
-    expect(symbol.out).toContain("cartTotal");
-    const scope = await graph("scope", "--anchor", "applyDiscount");
-    expect(scope.code).toBe(0);
-    expect(scope.out).toContain("src/pricing/discount.ts");
-  });
-
-  test("a refusal is printed as the command's error", async () => {
-    const scope = await graph("scope");
-    expect(scope.code).toBe(1);
-    expect(scope.err).toContain("tmb graph:");
   });
 });

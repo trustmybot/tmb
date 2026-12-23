@@ -1,19 +1,19 @@
 // A session whose host speaks MCP 2026-07-28 moves to the installed build at its next tool call
-// (docs/flows/1_INSTALL.md, "Hot update"). The engines are tmb's own tool server.
+// (docs/flows/1_INSTALL.md, "Hot update"). The engines are quick stand-ins (stall-engine.ts), as only
+// the front is judged; tests/integration/cli/hot-update-front.test.ts moves a session between two of
+// tmb's own.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { createInterface } from "node:readline";
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY, SERVER_INFO_META_KEY, SUBSCRIPTION_ID_META_KEY } from "@modelcontextprotocol/server";
 import { runFront } from "../../../../src/cli/updates/tool-front.ts";
-import { openProjectStore } from "../../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-const ENGINE = path.join(import.meta.dir, "meta-engine.ts");
 const STALL_ENGINE = path.join(import.meta.dir, "stall-engine.ts");
 const OWN = "1.0.0";
 const INSTALLED = "2.0.0";
@@ -24,20 +24,18 @@ const META = {
 };
 
 let scratch: string;
-let project: string;
 let env: NodeJS.ProcessEnv;
 
 beforeEach(() => {
   scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-front-modern-")));
-  project = path.join(scratch, "project");
-  mkdirSync(project);
   env = { ...process.env, HOME: scratch, XDG_CONFIG_HOME: scratch, XDG_DATA_HOME: scratch, XDG_STATE_HOME: scratch, XDG_CACHE_HOME: scratch, TMB_NO_UPDATE: "1" };
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw opened.error;
-  opened.store.close();
 });
 
-afterEach(() => {
+/** The fronts a test opened, ended after it so none leaves an engine running, also when it failed. */
+const fronts: (() => Promise<number>)[] = [];
+
+afterEach(async () => {
+  for (const end of fronts.splice(0)) await end();
   rmSync(scratch, { recursive: true, force: true });
 });
 
@@ -49,8 +47,12 @@ type Message = {
   error?: unknown;
 };
 
+const standIn = (version: string, ...more: string[]) => [process.execPath, STALL_ENGINE, version, "2026-07-28", ...more];
+/** A stand-in that keeps a subscription open, as tmb's engine does. */
+const listening = (version: string) => standIn(version, "listens");
+
 /** A front on build OWN; `install()` puts INSTALLED in place of OWN. Every message to the host lands in `seen`. */
-function session(installedEngine = [process.execPath, ENGINE, "", INSTALLED], ownEngine = [process.execPath, ENGINE, "", OWN]) {
+function session(installedEngine = listening(INSTALLED), ownEngine = listening(OWN)) {
   const input = new PassThrough();
   const output = new PassThrough();
   const seen: Message[] = [];
@@ -70,9 +72,8 @@ function session(installedEngine = [process.execPath, ENGINE, "", INSTALLED], ow
   const versions: string[] = [];
   let installed = OWN;
   const front = runFront({
-    ownEngine: ownEngine.map((part) => (part === "" ? project : part)),
-    // The real engine takes the project before its version.
-    installedEngine: installedEngine.map((part) => (part === "" ? project : part)),
+    ownEngine,
+    installedEngine,
     installedVersion: () => installed,
     env,
     onVersion: (version) => {
@@ -81,7 +82,7 @@ function session(installedEngine = [process.execPath, ENGINE, "", INSTALLED], ow
     },
     onWait: (reason) => (entry.waitReason = reason),
     onMoveFailed: (reason) => failures.push((entry.moveError = reason)),
-    reconnect: "restart it",
+    restartHost: "restart it",
     program: "tmb",
     input,
     output,
@@ -102,6 +103,7 @@ function session(installedEngine = [process.execPath, ENGINE, "", INSTALLED], ow
     input.end();
     return front;
   };
+  fronts.push(end);
   /** A tool call of the older protocols: it names no protocol version. */
   const plainCall = (id: number, title: string) => {
     const answer = next((message) => message.id === id && message.method === undefined);
@@ -122,10 +124,13 @@ function session(installedEngine = [process.execPath, ENGINE, "", INSTALLED], ow
   return { seen, send, ask, listen, call, plainCall, initialize, refusedDiscover, end, failures, versions, entry, install: (version = INSTALLED) => (installed = version) };
 }
 
+/** A session whose builds end each subscription as they acknowledge it, or whose installed one is `installedEngine`. */
+const standInSession = (installedEngine = standIn(INSTALLED)) => session(installedEngine, standIn(OWN));
+
 const methods = (seen: Message[], method: string) => seen.filter((message) => message.method === method);
 const text = (answer: Message) => answer.result!.content!.map((part) => part.text).join("\n");
 
-describe("a session opened with server/discover (tmb's own engine)", () => {
+describe("a session opened with server/discover", () => {
   test("its next tool call is answered by the installed build, which it is told about", async () => {
     const { ask, call, end, install, versions, failures } = session();
     const discovered = await ask(0, "server/discover");
@@ -159,7 +164,7 @@ describe("a session opened with server/discover (tmb's own engine)", () => {
   });
 
   test("the new engine gets the subscription under the host's request id", async () => {
-    const { seen, ask, listen, call, end, install } = session([process.execPath, STALL_ENGINE, INSTALLED, "2026-07-28"]);
+    const { seen, ask, listen, call, end, install } = session(standIn(INSTALLED));
     await ask(0, "server/discover");
     await listen(1, { toolsListChanged: true });
     install();
@@ -197,13 +202,13 @@ describe("a session the front cannot move", () => {
     ["refuses server/discover", [STALL_ENGINE, INSTALLED], "server/discover failed"],
     ["offers another protocol version", [STALL_ENGINE, INSTALLED, "2030-01-01"], "server/discover does not offer protocol version 2026-07-28"],
   ] as const) {
-    test(`an installed engine that ${what} leaves the session, with the reason and how to reconnect`, async () => {
-      const { ask, call, end, install, failures } = session([process.execPath, ...engine]);
+    test(`an installed engine that ${what} leaves the session, with the reason and how to restart the host`, async () => {
+      const { ask, call, end, install, failures } = standInSession([process.execPath, ...engine]);
       await ask(0, "server/discover");
       install();
       const kept = await call(2, "after the failed move");
       expect(kept.result!.isError).toBeFalsy();
-      expect((kept.result!._meta![SERVER_INFO_META_KEY] as { version: string }).version).toBe(OWN);
+      expect(kept.result!.content![0]!.text).toBe(OWN);
       expect(text(kept)).toContain(`this session stays on ${OWN}`);
       expect(failures).toHaveLength(1);
       expect(failures[0]).toContain(why);
@@ -214,8 +219,8 @@ describe("a session the front cannot move", () => {
 
   const NO_INITIALIZE = "the host sent no initialize, which a move needs for a call that names no protocol version; to move it, restart it";
 
-  test("a call that names no protocol version, with no initialize, keeps its engine, with the reason and, on a refusal, how to reconnect", async () => {
-    const { plainCall, end, install, entry, versions } = session();
+  test("a call that names no protocol version, with no initialize, keeps its engine, with the reason and, on a refusal, how to restart the host", async () => {
+    const { plainCall, end, install, entry, versions } = standInSession();
     install();
     const first = await plainCall(2, "no opening");
     expect(first.result!.isError).toBeFalsy();
@@ -229,7 +234,7 @@ describe("a session the front cannot move", () => {
   });
 
   test("a call without a protocol version after server/discover says why it cannot move", async () => {
-    const { ask, plainCall, end, install, entry } = session();
+    const { ask, plainCall, end, install, entry } = standInSession();
     await ask(0, "server/discover");
     install();
     await plainCall(2, "legacy call");
@@ -238,7 +243,7 @@ describe("a session the front cannot move", () => {
   });
 
   test("a call sent before initialize is answered records no reason", async () => {
-    const { initialize, plainCall, end, install, failures } = session();
+    const { initialize, plainCall, end, install, failures } = standInSession();
     install();
     const opened = initialize(0);
     const called = plainCall(2, "pipelined");
@@ -249,7 +254,7 @@ describe("a session the front cannot move", () => {
   });
 
   test("an installed build that does not say its version is why the session waits", async () => {
-    const { ask, call, end, install, entry } = session();
+    const { ask, call, end, install, entry } = standInSession();
     await ask(0, "server/discover");
     install(null as unknown as string);
     await call(2, "no version");
@@ -270,7 +275,7 @@ describe("after a failed move", () => {
     ["initialize", (host: ReturnType<typeof session>, id: number) => host.initialize(id)],
   ] as const) {
     test(`a second ${protocol} leaves the reason in the session's entry`, async () => {
-      const host = session(BROKEN);
+      const host = standInSession(BROKEN);
       await open(host, 0);
       host.install();
       await host.call(2, "the move fails");
@@ -283,8 +288,8 @@ describe("after a failed move", () => {
     });
   }
 
-  test("a refused call says how to reconnect, an accepted one does not", async () => {
-    const { ask, call, end, install } = session(BROKEN);
+  test("a refused call says how to restart the host, an accepted one does not", async () => {
+    const { ask, call, end, install } = standInSession(BROKEN);
     await ask(0, "server/discover");
     install();
     await call(2, "the move fails");
@@ -295,8 +300,8 @@ describe("after a failed move", () => {
     expect(await end()).toBe(0);
   });
 
-  test("a refused call in a session that can move says nothing of reconnecting", async () => {
-    const { ask, call, end, failures } = session();
+  test("a refused call in a session that can move says nothing of a restart", async () => {
+    const { ask, call, end, failures } = standInSession();
     await ask(0, "server/discover");
     const refused = await call(2, "");
     expect(refused.result!.isError).toBe(true);

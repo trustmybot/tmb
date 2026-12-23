@@ -3,11 +3,11 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { skillFiles } from "../../../../src/adapters/claude-code/index.ts";
+import { adapter, skillFiles } from "../../../../src/adapters/claude-code/index.ts";
 import { CHECKSUM_LINE_PREFIX, MARKERS } from "../../../../src/adapters/claude-code/host.ts";
 import { withTmbChecksum } from "../../../../src/adapters/claude-code/role-files.ts";
 import { skillFileText } from "../../../../src/adapters/claude-code/skill-files.ts";
-import { parseSkillFolder, type Skill, skillOf } from "../../../../src/engine/index.ts";
+import type { Skill } from "../../../../src/engine/index.ts";
 import { project, useTempProject, writeHumanSkill } from "./skill-fixture.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -90,12 +90,15 @@ describe("skill files", () => {
   });
 
   test("a skill's license, compatibility, metadata and allowed-tools reach its SKILL.md unchanged, in the spec's order after name and description", () => {
-    const skill = skillOf(
-      parseSkillFolder(
-        "tmb-fixture",
-        '---\nname: tmb-fixture\ndescription: For a test: with a colon\nlicense: Apache-2.0\ncompatibility: Needs git, "bun" and a shell\nmetadata:\n  mcp-server: tmb\n  version: 1.0\nallowed-tools: Bash(git:*) Read\n---\n\nBody\n',
-      ),
-    );
+    const skill: Skill = {
+      name: "tmb-fixture",
+      description: "For a test: with a colon",
+      license: "Apache-2.0",
+      compatibility: 'Needs git, "bun" and a shell',
+      metadata: { "mcp-server": "tmb", version: "1.0" },
+      allowedTools: "Bash(git:*) Read",
+      prompt: "Body\n",
+    };
     skillFiles.write(project, [skill]);
     const text = readFileSync(skillFiles.filePath(project, "tmb-fixture"), "utf8");
     const frontmatter = text.split(/^---$/m)[1]!;
@@ -119,7 +122,7 @@ describe("skill files", () => {
   });
 
   function withReferences(references: Readonly<Record<string, string>>): Skill {
-    return skillOf(parseSkillFolder("tmb-fixture", "---\nname: tmb-fixture\ndescription: For a test\n---\n\n# Fixture\n\nRead [the table](table.md).\n", references));
+    return { name: "tmb-fixture", description: "For a test", prompt: "# Fixture\n\nRead [the table](table.md).\n", references: Object.entries(references).sort(([a], [b]) => a.localeCompare(b)).map(([path, text]) => ({ path, text })) };
   }
 
   test("a skill loaded with a reference file is written with that file beside its SKILL.md, which names it as tmb's", () => {
@@ -352,5 +355,17 @@ describe("skill files", () => {
 
   test("refuse a skill name that is not a plain folder name", () => {
     expect(() => skillFiles.write(project, [{ ...OTHER, name: "../escape" }])).toThrow(/skill name/);
+  });
+});
+
+describe("the project skills the adapter reads", () => {
+  test("are where it writes tmb's own, and it knows its mark", () => {
+    const file = adapter.projectSkills.skillFile(project, "tidy-css");
+    expect(file).toBe(adapter.parts.skillFiles.filePath(project, "tidy-css"));
+    mkdirSync(path.dirname(file), { recursive: true });
+    writeFileSync(file, `---\n${MARKERS.current}\nname: tidy-css\n---\n`);
+    expect(adapter.projectSkills.isTmbSkill(file)).toBe(true);
+    writeFileSync(file, "---\nname: tidy-css\n---\n");
+    expect(adapter.projectSkills.isTmbSkill(file)).toBe(false);
   });
 });

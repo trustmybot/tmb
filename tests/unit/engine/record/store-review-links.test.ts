@@ -11,6 +11,7 @@ import { version } from "../../../../src/engine/platform/index.ts";
 import { type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { PLANNER, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -76,7 +77,7 @@ describe("an upgrade from v23 (trustmybot/tmb#406)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 48 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 49 });
       const columns = columnsOf(db, "reviews");
       expect(columns.map((column) => column.name)).not.toContain("target_kind");
       expect(columns.map((column) => column.name)).not.toContain("target");
@@ -141,7 +142,7 @@ describe("a gate decision names its session and run (trustmybot/tmb#406)", () =>
   test("decide() on a reviewer start in a session writes both", () => {
     const project = mkdtempSync(path.join(tmpdir(), "tmb-review-links-"));
     try {
-      const opened = openProjectStore(project, { create: true });
+      const opened = openCopiedProjectStore(project);
       if (!opened.ok) throw opened.error;
       opened.store.createFeature(PLANNER, { name: "feat/goal", baseBranch: "main", baseCommit: "0".repeat(40) });
       opened.store.close();

@@ -1,6 +1,6 @@
 // What the command line asks of a host, whichever it is. An adapter implements this and keeps its
 // host's files, formats and numbers to itself: nothing outside src/adapters names them.
-import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, ModelAdvice, ModelUsage, ProjectSkillHost, QuestionUi, SkillEvaluator, SpawnNamer, SubagentRole, TeamFilesHost, TmbEventType } from "../engine/index.ts";
+import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, ModelAdvice, ModelUsage, ProjectSkillHost, QuestionUi, SkillEvaluator, SpawnNamer, SplitReader, SubagentRole, TeamFilesHost, TmbEventType } from "../engine/index.ts";
 
 /** Whether the host is installed on this machine, and its version when it says. */
 export type HostDetection = { readonly installed: boolean; readonly version?: string };
@@ -232,8 +232,8 @@ export interface HostAdapter {
   sharedHookStaysSilent?(stdinText: string): boolean;
   /** What a hook of any event prints, with exit code 0, when it has nothing to say. Absent when the host reads empty output as that. */
   readonly nothingToSay?: string;
-  /** What the Human does in this host to restart tmb's tool server in a running session, in the host's own words. */
-  readonly reconnectToolServer: string;
+  /** What the Human does in this host to restart the host, which starts tmb's tool server on the installed build, in the host's own words. */
+  readonly restartHost: string;
   /** The project a session start's input names: the folder that holds its record. Null when the input cannot be read. Never throws. */
   sessionProject?(stdinText: string): string | null;
   /** The host's own id for the session a hook's input comes from; null when the input names none or cannot be read. Never throws. */
@@ -244,6 +244,12 @@ export interface HostAdapter {
   sessionTitle?(stdinText: string): string | null;
   /** The tokens per model a subagent's transcript holds, or null when the host keeps none tmb can read. Never throws. */
   readUsage?(transcriptFile: string | undefined): ModelUsage[] | null;
+  /**
+   * The split usage of runs and sessions stored with totals only, from the host's transcripts: only
+   * where one transcript, or a run's own stretch of one, has exactly those totals in the time of the run or session. A run that names
+   * no host is asked of every host. Reads whole files. Never throws. Absent when the host keeps none tmb can read.
+   */
+  readonly splitsOf?: SplitReader;
   /**
    * "Last activity": when the subagent, or with no subagent the whole session, last did something, or
    * null when the host's files do not show it. Reads files' times only, never their content. Never

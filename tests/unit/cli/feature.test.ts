@@ -1,47 +1,33 @@
 // `tmb feature order`: the open feature branches in integration order per repo and base branch, ready or
 // why not, with the next candidate marked and a line that remote checks are not read; read only (IP-14, IP-15).
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { OPERATIONS, openProjectStore, type Store, writeSetting } from "../../../src/engine/index.ts";
 import { FeatureCommand } from "../../../src/cli/commands/feature.ts";
 import { UsageError } from "../../../src/cli/program/index.ts";
+import type { Store } from "../../../src/engine/index.ts";
+import { git } from "../../lib/git.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const HUMAN = { kind: "human" } as const;
 
+let record: TestRecord;
 let dir: string;
 let store: Store;
 
-function git(cwd: string, ...args: string[]): string {
-  const ran = spawnSync("git", args, { cwd, encoding: "utf8" });
-  if (ran.status !== 0) throw new Error(`git ${args.join(" ")}: ${ran.stderr}`);
-  return ran.stdout.trim();
-}
-
 beforeEach(() => {
-  dir = realpathSync(mkdtempSync(join(tmpdir(), "tmb-feature-order-")));
+  record = openRecord({ base_branch: "main", branching_strategy: "feature-branch" });
+  ({ dir, store } = record);
   git(dir, "init", "-q", "-b", "main");
-  git(dir, "config", "user.name", "t");
-  git(dir, "config", "user.email", "t@example.com");
   writeFileSync(join(dir, ".gitignore"), ".tmb/\n");
   git(dir, "add", ".");
   git(dir, "commit", "-q", "-m", "first");
-  const opened = openProjectStore(dir, { create: true });
-  if (!opened.ok) throw opened.error;
-  store = opened.store;
-  writeSetting(store, HUMAN, "base_branch", "main");
-  writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
 });
 
-afterEach(() => {
-  store.close();
-  rmSync(dir, { recursive: true, force: true });
-});
+afterEach(() => record.close());
 
 async function run(...args: string[]): Promise<{ code: number; out: string }> {
   const out: string[] = [];
@@ -52,7 +38,11 @@ async function run(...args: string[]): Promise<{ code: number; out: string }> {
 
 const REMOTE_NOT_READ = "Read from the record and local git only: remote checks and branch protection are not read, so GitHub's own mergeability still decides.";
 const pass = (name: string) => store.appendReview(HUMAN, { featureId: store.findFeature(name)!.id, commitSha: git(dir, "rev-parse", name), verdict: "pass" });
-const start = (name: string) => OPERATIONS.feature_start.run(store, HUMAN, { name }, { projectDir: dir });
+/** A feature branch cut at the base branch's tip, as the record and git hold one. */
+const start = (name: string) => {
+  git(dir, "branch", name);
+  store.createFeature(HUMAN, { name, baseBranch: "main", baseCommit: git(dir, "rev-parse", "main") });
+};
 
 describe("tmb feature order", () => {
   test("says so when no feature branch is open", async () => {
@@ -89,7 +79,7 @@ describe("tmb feature order", () => {
     expect(out).toBe(
       [
         "Integration order into main (next candidate: feat/free):",
-        "   1. feat/moved  not ready: base moved since the review: run feature_update",
+        "   1. feat/moved  not ready: base moved since the review: merge it into the branch",
         `   2. feat/down  not ready: unverified prerequisite: issue ${down} blocked by ${up} for integration (open, and no open branch here serves it)`,
         "-> 3. feat/free  ready",
         REMOTE_NOT_READ,

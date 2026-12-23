@@ -18,6 +18,8 @@ import {
   repoOfRow,
   runGit,
   type Store,
+  type RemoteIssueLookup,
+  type RemoteIssueReader,
   type RemoteIssueWriter,
   type SyncRow,
   workingRepos,
@@ -426,6 +428,85 @@ export async function foldPullRequest(store: Store, path: string, repo: Repo, as
   } catch (error) {
     return { ok: false, cannot: "failed", why: error instanceof Error ? error.message : String(error) };
   }
+}
+
+/** The longest a request waits for one issue asked for by name. */
+export const LOOKUP_WAIT_MS = 5_000;
+
+type LookupOptions = { askFor?: (repoDir: string, stop: AbortSignal) => Ask; now?: () => Date; waitMs?: number };
+
+/**
+ * Brings one issue the record lacks in from its remote, as a poll's fold and details step do. It
+ * touches no list's kept place, tag or floor, so the next poll reads all it would have. A second
+ * lookup of the same issue while one runs waits for that one.
+ */
+export function remoteIssueReader(options: LookupOptions = {}): RemoteIssueReader {
+  const running = new Map<string, Promise<string | null>>();
+  return (store, lookup) => {
+    const key = `${store.folder} ${remoteName(lookup.remote)}#${lookup.number}`.toLowerCase();
+    let found = running.get(key);
+    if (found === undefined) {
+      found = lookUpWithin(store, lookup, options).finally(() => running.delete(key));
+      running.set(key, found);
+    }
+    return found;
+  };
+}
+
+/** The lookup, given up after the wait: its `gh` is stopped, and what it had not folded is left to the poll. */
+async function lookUpWithin(store: Store, lookup: RemoteIssueLookup, options: LookupOptions): Promise<string | null> {
+  const stop = new AbortController();
+  const waitMs = options.waitMs ?? LOOKUP_WAIT_MS;
+  const asked = `tmb asked ${remoteName(lookup.remote)} for issue ${lookup.number}`;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<string>((resolve) => {
+    timer = setTimeout(() => {
+      stop.abort();
+      resolve(`the remote did not answer within ${waitMs} ms`);
+    }, waitMs);
+  });
+  try {
+    const ask = (options.askFor ?? askThroughGh)(lookup.repo.dir, stop.signal);
+    const why = await Promise.race([lookUp(store, lookup, ask, options.now ?? (() => new Date())), late]);
+    return why === null ? null : `${asked}: ${why}.`;
+  } catch (error) {
+    return `${asked}: ${error instanceof Error ? error.message : String(error)}.`;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function lookUp(store: Store, { repo, remote: target, number, openOnly }: RemoteIssueLookup, ask: Ask, clock: () => Date): Promise<string | null> {
+  const remote = remoteName(target);
+  const rows = store.mirror.syncRows(remote);
+  const wait = keptOf(rows).waitUntil;
+  if (wait !== null && Date.parse(wait) > clock().getTime()) return `the remote asked for a wait until ${wait}`;
+  const read = await readItem({ repo: target, ask, kind: "issue", number, now: clock() });
+  if (!read.ok) return read.why;
+  if (read.gone) return "the remote has no issue of that number (a pull request is not an issue)";
+  const issue = read.item as RemoteIssue;
+  if (issue.remote.toLowerCase() !== remote.toLowerCase()) return `that issue moved to ${issue.remote}`;
+  if (openOnly && issue.state === "closed") return "it is closed, and issue sync copies open issues only";
+  store.mirror.remoteOf(syncerActor(null), remote, repo.path);
+  const folder = new Folder(store, repo.path, openOnly);
+  folder.fold({ issues: [issue], comments: [], milestones: [], pullRequests: [] });
+  const entry: DetailsWanted = { kind: "issue", remoteId: issue.remoteId, close: false };
+  const detailsRow = rows.find((row) => row.list === DETAILS_ROW);
+  const askDetails = detailsAsker(target, ask, detailsRow, clock);
+  let linked: string[] = [];
+  const askFor = async (ids: readonly string[]): Promise<DetailsAnswer> => {
+    const answer = await askDetails(ids);
+    const details = answer.found.get(issue.remoteId);
+    if (details !== undefined) linked = [...(details.blockedBy ?? []), ...(typeof details.parent === "string" ? [details.parent] : [])];
+    return answer;
+  };
+  await askAfterFold(store, remote, folder, { beforeFold: [], afterFold: [entry] }, notAsked([], null), [], detailsRow, askFor, clock);
+  // A parent or blocker the record lacks may come with the next poll, which then asks once more and links it.
+  if (linked.some((remoteId) => store.mirror.findMirrored("issue", remoteId) === null)) {
+    const row = store.mirror.syncRows(remote).find((each) => each.list === DETAILS_ROW) ?? emptySyncRow(remote, DETAILS_ROW);
+    store.mirror.putSyncRow({ ...row, resume: JSON.stringify(mergeWanted([...missedOf(row), entry])) });
+  }
+  return null;
 }
 
 /**

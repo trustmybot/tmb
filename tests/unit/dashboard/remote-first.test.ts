@@ -3,36 +3,33 @@
 // starts a poll that is due and never waits; what never comes from the remote tells no one.
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
 import type { GraphReads } from "../../../src/dashboard/graph/index.ts";
 import { type RouteRequest, RequestGuard } from "../../../src/dashboard/http/index.ts";
 import { type PullRequestRefresher, RecordQueries } from "../../../src/dashboard/record/index.ts";
 import { DashboardRoutes } from "../../../src/dashboard/routes/index.ts";
-import { type Actor, openProjectStore, projectDbPath, RECORD_READ_WAIT_MS, type RecordReadListener, type Store } from "../../../src/engine/index.ts";
+import type { Actor, RecordReadListener, Store } from "../../../src/engine/index.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const HUMAN: Actor = { kind: "human" };
 const PORT = 7477;
-let project: string;
+/** How long a read of a page's data waits for the poll, as the page shows it: the engine's RECORD_READ_WAIT_MS. */
+const RECORD_READ_WAIT_MS = 1_500;
+let record: TestRecord;
 let store: Store;
 let db: Database;
 
 beforeEach(() => {
-  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-dashboard-remote-")));
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw opened.error;
-  store = opened.store;
-  db = new Database(projectDbPath(project), { readonly: true });
+  record = openRecord();
+  ({ store } = record);
+  db = new Database(record.path, { readonly: true });
 });
 
 afterEach(() => {
   db.close();
-  store.close();
-  rmSync(project, { recursive: true, force: true });
+  record.close();
 });
 
 /** The dashboard's routes over the record, with `onRecordRead` as the command line would hand it; `get` reads one. */
@@ -40,7 +37,7 @@ function routesWith(onRecordRead?: RecordReadListener) {
   const guard = new RequestGuard();
   guard.listenOn(PORT);
   const none = { refresh: () => undefined, route: () => () => new Response(null) };
-  const routes = new DashboardRoutes(store, HUMAN, new RecordQueries(db), guard, none as unknown as GraphReads, none as unknown as PullRequestRefresher, { projectDir: project }, onRecordRead);
+  const routes = new DashboardRoutes(store, HUMAN, new RecordQueries(db), guard, none as unknown as GraphReads, none as unknown as PullRequestRefresher, { projectDir: record.dir }, onRecordRead);
   const table = routes.table(null) as unknown as Record<string, (req: RouteRequest) => Response | Promise<Response>>;
   return async (route: string) => {
     const req = Object.assign(new Request(`http://127.0.0.1:${PORT}${route}`, { headers: { host: `127.0.0.1:${PORT}` } }), { params: {} });
@@ -55,7 +52,7 @@ test("a read of a page's data tells the syncer first, and reads what its poll br
     store.createIssue({ kind: "agent", role: "planner", host: "host-a" }, { title: "From the remote" });
   });
   const issues = (await (await get("/api/issues")).json()) as { title: string }[];
-  expect(told).toEqual([project]);
+  expect(told).toEqual([record.dir]);
   expect(issues.map((issue) => issue.title)).toEqual(["From the remote"]);
   for (const route of ["/api/summary", "/api/tasks", "/api/features", "/api/runs"]) expect((await get(route)).status).toBe(200);
   expect(told).toHaveLength(5);

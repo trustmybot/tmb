@@ -685,6 +685,84 @@
       }
     },
     {
+      "name": "unit-tests-of-adapters",
+      "comment": "The unit tests of adapters import src/adapters only, type imports aside: a pull request runs only the unit tests of the modules it changes. Move a test to the module it tests, or take its setup from tests/lib. pathNot lists the files that broke this when the rule came; the list only shrinks (tests/lint/test-boundaries.test.ts).",
+      "severity": "error",
+      "from": {
+        "path": "^tests/unit/adapters/",
+        "pathNot": []
+      },
+      "to": {
+        "path": "^src/",
+        "pathNot": "^src/adapters/",
+        "dependencyTypesNot": [
+          "type-only"
+        ]
+      }
+    },
+    {
+      "name": "unit-tests-of-cli",
+      "comment": "The unit tests of cli import src/cli only, type imports aside: a pull request runs only the unit tests of the modules it changes. Move a test to the module it tests, or take its setup from tests/lib. pathNot lists the files that broke this when the rule came; the list only shrinks (tests/lint/test-boundaries.test.ts).",
+      "severity": "error",
+      "from": {
+        "path": "^tests/unit/cli/",
+        "pathNot": []
+      },
+      "to": {
+        "path": "^src/",
+        "pathNot": "^src/cli/",
+        "dependencyTypesNot": [
+          "type-only"
+        ]
+      }
+    },
+    {
+      "name": "unit-tests-of-dashboard",
+      "comment": "The unit tests of dashboard import src/dashboard only, type imports aside: a pull request runs only the unit tests of the modules it changes. Move a test to the module it tests, or take its setup from tests/lib.",
+      "severity": "error",
+      "from": {
+        "path": "^tests/unit/dashboard/"
+      },
+      "to": {
+        "path": "^src/",
+        "pathNot": "^src/dashboard/",
+        "dependencyTypesNot": [
+          "type-only"
+        ]
+      }
+    },
+    {
+      "name": "unit-tests-of-engine",
+      "comment": "The unit tests of engine import src/engine only, type imports aside: a pull request runs only the unit tests of the modules it changes. Move a test to the module it tests, or take its setup from tests/lib. pathNot lists the files that broke this when the rule came; the list only shrinks (tests/lint/test-boundaries.test.ts).",
+      "severity": "error",
+      "from": {
+        "path": "^tests/unit/engine/",
+        "pathNot": []
+      },
+      "to": {
+        "path": "^src/",
+        "pathNot": "^src/engine/",
+        "dependencyTypesNot": [
+          "type-only"
+        ]
+      }
+    },
+    {
+      "name": "unit-tests-of-syncer",
+      "comment": "The unit tests of syncer import src/syncer only, type imports aside: a pull request runs only the unit tests of the modules it changes. Move a test to the module it tests, or take its setup from tests/lib.",
+      "severity": "error",
+      "from": {
+        "path": "^tests/unit/syncer/"
+      },
+      "to": {
+        "path": "^src/",
+        "pathNot": "^src/syncer/",
+        "dependencyTypesNot": [
+          "type-only"
+        ]
+      }
+    },
+    {
       "name": "tests-lib-imports-no-tests",
       "comment": "tests/lib/ is the shared helper library every test folder uses: it imports no *.test.ts file and nothing from the other tests/ folders, so helpers never depend on the tests that use them.",
       "severity": "error",

@@ -3,9 +3,9 @@
 // branch are still there (trustmybot/tmb#69). The session start and tmb doctor tell the planner, who
 // decides. It reads the record and git only, never GitHub, and changes no task.
 import { existsSync } from "node:fs";
-import { baseCommit, resolveCommit, runGit, version as runningVersion } from "../platform/index.ts";
+import { baseCommit, fetchedRefs, resolveCommit, runGit, upstreamRemotesOf, version as runningVersion } from "../platform/index.ts";
 import { clip, sessionOfActor, type Store, type Task } from "../record/index.ts";
-import { readSettings, repoOfRow, reviewModeOf } from "../workspace/index.ts";
+import { issueRemoteOf, readSettings, repoOfRow, reviewModeOf } from "../workspace/index.ts";
 
 export const TASK_DRIFT_HEADING = "## Unfinished tasks that changed since their last run";
 /** The most findings a session start lists one by one; tmb doctor lists them all. */
@@ -46,7 +46,8 @@ function currentBase(store: Store, projectDir: string, task: Task): { name: stri
   const repo = repoOfRow(store, projectDir, task);
   if (task.reviewMode === "truest") {
     if (repo.baseBranch === null) return { problem: `no base branch is set${repo.name === null ? "" : ` for the repo ${repo.name}`}` };
-    const commit = baseCommit(repo.dir, repo.baseBranch);
+    const upstream = upstreamRemotesOf(repo.dir, issueRemoteOf(readSettings(store), task.repo));
+    const commit = upstream === null ? baseCommit(repo.dir, repo.baseBranch) : "missing" in upstream ? null : (fetchedRefs(repo.dir, upstream.remotes, repo.baseBranch)[0] ?? null);
     return commit === null ? { problem: `git in ${repo.dir} has no base branch ${repo.baseBranch}` } : { name: `the base branch ${repo.baseBranch}`, commit };
   }
   const feature = task.featureId === null ? null : store.getFeature(task.featureId);
@@ -81,7 +82,7 @@ function changesOf(store: Store, projectDir: string, task: Task, running: string
     const moved = `the base moved: ${base.name} is at ${base.commit.slice(0, 12)}, the task was cut from ${task.baseCommit.slice(0, 12)}`;
     changes.push(pullRequestOpen(store, task) ? { what: moved, suggestion: PULL_REQUEST_OPEN, act: false } : { what: moved, suggestion: REBASES, act: true });
   }
-  // task_pr removes an approved task's worktree on purpose, as it goes approved only in a repo with no remote.
+  // An approved task's worktree is removed on purpose; a task goes approved only in a repo with no remote.
   const worktreeExpected = task.state !== "approved";
   if (worktreeExpected && task.worktree !== null && !existsSync(task.worktree)) changes.push({ what: `its worktree ${task.worktree} is gone`, suggestion: REOPEN_OR_DROP, act: true });
   if (task.branch !== null && branchState(repoOfRow(store, projectDir, task).dir, task.branch) === "gone") {

@@ -1,6 +1,6 @@
 // tmb's own skills: each a procedure from prompts/skills/, named for tmb, with a one-line trigger.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { parseSkillFolder, SKILLS, SUBAGENT_ROLES } from "../../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../../lib/paths.ts";
@@ -11,10 +11,8 @@ setDefaultTimeout(30_000);
 const SKILLS_DIR = path.join(REPO_ROOT, "prompts", "skills");
 
 describe("tmb's own skills", () => {
-  test("every folder in prompts/skills/ is a listed skill, and every listed skill has its folder with a SKILL.md", () => {
-    const folders = readdirSync(SKILLS_DIR, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
-    expect(readdirSync(SKILLS_DIR).sort()).toEqual(folders);
-    expect(SKILLS.map((skill) => skill.name).sort()).toEqual(folders);
+  test("the list holds each skill once, in the order tmb writes them", () => {
+    expect(SKILLS.map((skill) => skill.name)).toEqual(["tmb-planning", "tmb-docs", "tmb-truest", "tmb-recovery", "tmb-code-graph-knowledge", "tmb-feedback", "tmb-onboarding", "tmb-programming", "tmb-code-review", "tmb-parallel-sessions", "tmb-skill-creator", "tmb-doc-review", "tmb-system-review", "tmb-paper-review"]);
   });
 
   test("each skill is named tmb-…, has a one-line description and its prompt from its SKILL.md's header and body", () => {
@@ -27,29 +25,6 @@ describe("tmb's own skills", () => {
       expect(skill.prompt).toBe(file.body);
       expect([skill.license, skill.compatibility, skill.metadata, skill.allowedTools]).toEqual([file.license, file.compatibility, file.metadata, file.allowedTools]);
     }
-  });
-
-  test("each skill carries every file in its folder but SKILL.md and its evals/ as a reference, by its path and text", () => {
-    for (const skill of SKILLS) {
-      const folder = path.join(SKILLS_DIR, skill.name);
-      const onDisk = readdirSync(folder, { recursive: true, withFileTypes: true })
-        .filter((entry) => entry.isFile())
-        .map((entry) => path.relative(folder, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"))
-        .filter((ref) => ref !== "SKILL.md" && !ref.startsWith("evals/"))
-        .sort();
-      expect((skill.references ?? []).map((ref) => ref.path).sort()).toEqual(onDisk);
-      for (const ref of skill.references ?? []) expect(ref.text).toBe(readFileSync(path.join(folder, ref.path), "utf8"));
-    }
-    expect(SKILLS.find((skill) => skill.name === "tmb-skill-creator")?.references?.map((ref) => ref.path)).toEqual([
-      "references/checklist.md",
-      "references/evaluation.md",
-      "references/patterns.md",
-      "references/templates.md",
-    ]);
-  });
-
-  test("names are unique", () => {
-    expect(new Set(SKILLS.map((skill) => skill.name)).size).toBe(SKILLS.length);
   });
 
   test("each skill the planner's role or a skill names is a listed skill, and the role names every skill no shipped subagent role preloads", () => {

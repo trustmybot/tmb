@@ -16,6 +16,7 @@ import {
 import { openProjectStore, projectDbPath } from "../../../../../src/engine/index.ts";
 import { type Actor, ISSUE_PAGE_DEFAULT, ISSUE_PAGE_MAX, SEARCH_LIMIT_MAX, type Store } from "../../../../../src/engine/record/index.ts";
 import { writeSetting } from "../../../../../src/engine/workspace/index.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -28,7 +29,7 @@ let store: Store;
 
 beforeEach(() => {
   project = mkdtempSync(path.join(tmpdir(), "tmb-handlers-"));
-  const opened = openProjectStore(project, { create: true });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
 });
@@ -151,7 +152,7 @@ describe("issue_list", () => {
     await issueUpdate(store, HUMAN, { id: closed.id, state: "closed" });
 
     expect(issueList(store, HUMAN, {})).toEqual({
-      issues: [{ id: open.id, ref: null, title: "Open one", state: "open", milestone: null, snippet: "a long body", priority: null, type: null, status: "backlog", labels: ["status/triage"], assignees: [], links: [], blocked: false }],
+      issues: [{ id: open.id, ref: null, title: "Open one", state: "open", milestone: null, snippet: "a long body", priority: null, type: null, status: "backlog", statusCategory: "backlog", active: false, labels: ["status/triage"], assignees: [], links: [], blocked: false }],
       total: 1,
     });
     expect(issueList(store, HUMAN, { state: "open" })).toEqual(issueList(store, HUMAN, {}));

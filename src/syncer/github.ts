@@ -1,6 +1,6 @@
 // GitHub's answers turned into the reader's plain values. Everything GitHub-shaped stays in this
 // file and in the paths below; nothing past it names the vendor.
-import { ISSUE_STATUSES, type IssueStatus, type CheckPass, MARK_CONTEXT, type NewFailedCheck } from "../engine/index.ts";
+import { CATEGORY_OF_STATUS, ISSUE_STATUSES, type IssueStatus, type CheckPass, MARK_CONTEXT, type NewFailedCheck } from "../engine/index.ts";
 import type { ListName, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
 type Json = Record<string, any>;
@@ -90,13 +90,26 @@ function base(raw: Json, remote: string, author: unknown): RemoteItem {
 /** The issues list also holds pull requests. They come from their own list, so they are skipped here. */
 export const isPullRequestInIssues = (raw: Json): boolean => raw.pull_request !== undefined && raw.pull_request !== null;
 
+const isListed = (word: string): word is IssueStatus => (ISSUE_STATUSES as readonly string[]).includes(word);
+
 /**
  * An issue's status as the record words it, from GitHub's name for it: "In progress" is `in_progress`.
  * A name that is not on the record's list is kept as GitHub wrote it.
  */
 export function statusFromGithub(name: string): string {
   const word = name.toLowerCase().replace(/ /g, "_");
-  return (ISSUE_STATUSES as readonly string[]).includes(word) ? word : name;
+  return isListed(word) ? word : name;
+}
+
+/**
+ * An issue's status and the category GitHub puts it in, by its key. An answer that names no category, as from an
+ * older GitHub Enterprise Server, gives a status on the record's list the one GitHub is known to put it in.
+ */
+function statusOf(raw: Json | null | undefined): { status: string | null; statusCategory: string | null } {
+  const name = textOrNull(raw?.name);
+  if (name === null) return { status: null, statusCategory: null };
+  const status = statusFromGithub(name);
+  return { status, statusCategory: textOrNull(raw?.category) ?? (isListed(status) ? CATEGORY_OF_STATUS[status] : null) };
 }
 
 /** GitHub's name for a status the record words: `in_progress` is "In progress". */
@@ -131,7 +144,7 @@ export function toIssue(raw: Json, remote: string): RemoteIssue {
     body: text(raw.body),
     state: raw.state === "closed" ? "closed" : "open",
     stateReason: textOrNull(raw.state_reason),
-    status: textOrNull(raw.status?.name) === null ? null : statusFromGithub(raw.status.name),
+    ...statusOf(raw.status),
     type: textOrNull(raw.type?.name),
     labels: Array.isArray(raw.labels) ? raw.labels.map((label: unknown) => (typeof label === "string" ? label : text((label as Json)?.name))).filter((name: string) => name !== "") : [],
     assignees: names(raw.assignees, "login"),

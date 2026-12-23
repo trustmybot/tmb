@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { featureList, featureStart, featureUpdate, issueCreate, taskBrief, taskClose, taskDrop, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
+import { featureList, featureStart, issueCreate, taskBrief, taskClose, taskDrop, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
 import { judgePush, openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
 import { sessionStartContext } from "../../../../src/engine/hooks/session-start.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
@@ -91,7 +91,7 @@ describe("features and tasks in a workspace", () => {
     expect(git(a, "ls-remote", "origin", "refs/heads/feat/x")).toStartWith(head);
   });
 
-  test("each feature branch is cut from, and takes in, its own repo's base on its own origin (#169)", () => {
+  test("each feature branch is cut from its own repo's base on its own origin (#169)", () => {
     /** Someone else lands a file on `base` on the repo's origin; returns the commit. */
     const landOnOrigin = (repo: string, base: string, file: string): string => {
       const clone = path.join(scratch, `${repo}-clone-${file}`);
@@ -109,15 +109,6 @@ describe("features and tasks in a workspace", () => {
     expect(featureStart(store, PLANNER, { name: "feat/a", repo: "a" }, context()).baseCommit).toBe(aStart);
     expect(featureStart(store, PLANNER, { name: "feat/b", repo: "b" }, context()).baseCommit).toBe(bStart);
 
-    const aNext = landOnOrigin("a", "dev", "a2.ts");
-    const bNext = landOnOrigin("b", "main", "b2.ts");
-    expect(featureUpdate(store, PLANNER, { feature: "feat/a" }, context())).toMatchObject({ baseBranch: "dev", base: aNext, how: "fast_forward" });
-    expect(featureUpdate(store, PLANNER, { feature: "feat/b" }, context())).toMatchObject({ baseBranch: "main", base: bNext, how: "fast_forward" });
-    expect(git(a, "rev-parse", "feat/a")).toBe(aNext);
-    expect(git(b, "rev-parse", "feat/b")).toBe(bNext);
-    // Each backup push goes to its own origin, through that repo's own gate.
-    expect(git(a, "ls-remote", "origin", "refs/heads/feat/a")).toStartWith(aNext);
-    expect(git(b, "ls-remote", "origin", "refs/heads/feat/b")).toStartWith(bNext);
     expect(git(a, "branch", "--list", "feat/b")).toBe("");
   }, 30_000);
 

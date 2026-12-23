@@ -85,16 +85,16 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | The planner's open work restored from the record at each session start | 2 (injection) |
 | The repo's `.git/info/exclude` keeps tmb's project folder and files out of git, and `.gitignore` is not edited | 1 (init) |
 | tmb cuts every task branch and worktree; a worker starts only on a task whose worktree is ready | 1 + 2 |
-| Feature branch cut from the fetched base branch; a task on its own branch rebased onto a moved base before its pull request | 1 |
-| Base branch brought into a feature branch before its review | 1: the verdict and the pull request are refused on a tip that lacks the base |
+| Feature branch cut from the fetched base branch; with no remote, a task on its own branch rebased onto a moved base before it is approved | 1 |
+| Base branch brought into a feature branch before its review | 1: the verdict, and with `pr_tests` set the waiver, are refused on a tip that lacks the base |
 | Worktree cleanup on task close | 1 (close) |
 | No task starts until the branching strategy is set | 1 |
 | The code graph read before a task starts | 6 only |
 | A decision recorded for every task | 6 only |
 | A project skill's files change only with the Human's approval (`tmb skill install` and `remove`); a created agent's only through the planner's recorded call | 1 |
 | A tool call's `role` is one of the three roles, and defaults to the role the host was set up in | 1 |
-| Feature branch, task start and abandon, pull request, settings and areas are the planner's tools by default: the Human shares the feature branch and settings ones, and only a grant gives the others to another role | 1 |
-| A pull request opens only when a pass or a Human waiver covers the tip | 1 + 2 (push) |
+| Feature branch, task start and abandon, settings and areas are the planner's tools by default: the Human shares the feature branch and settings ones, and only a grant gives the others to another role | 1 |
+| The planner opens a pull request only once a pass or a Human waiver covers the tip | 6 |
 | Issue sync: the remote's issues, comments, milestones and pull requests read in before the planner's issue reads; a change to a mirrored issue written to the remote before it is recorded | 1 |
 | Verify-context before answering, voice | 6 only |
 

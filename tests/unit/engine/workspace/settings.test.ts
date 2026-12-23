@@ -4,11 +4,11 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { issueRemoteOf, issueSyncOf, prTestsOf, issueSyncOn, readSettings, registerHostModels, SettingError, settingLines, themeOf, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
-import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../../../src/theme-settings.ts";
 import { chooseBranchingStrategy, noBranchingStrategy, presetOf, branchingStrategyChosenVia, reviewModeOf, type Settings, WORKFLOW_PRESETS, writeRepos } from "../../../../src/engine/workspace/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { configFilePath, SETTING_NAMES } from "../../../../src/engine/workspace/index.ts";
+import { copyEmptyRecord } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -20,6 +20,7 @@ let store: Store;
 
 beforeEach(() => {
   dir = mkdtempSync(path.join(tmpdir(), "tmb-settings-"));
+  copyEmptyRecord(path.join(dir, "tmb.db"));
   const opened = openStore(path.join(dir, "tmb.db"), { create: true });
   if (!opened.ok) throw opened.error;
   store = opened.store;
@@ -306,7 +307,7 @@ describe("settingLines", () => {
       "account: (not set; every issue is the user's)",
       "issue remote: origin (not set)",
       "pull request merger: human (not set)",
-      "pull request tests: (not set; feature_pr runs no tests)",
+      "pull request tests: (not set; a pass or a waiver runs no tests)",
       "tmb files: private (not set)",
       "dashboard: each Theme setting on its default (not set)",
     ]);
@@ -326,7 +327,7 @@ describe("settingLines", () => {
       "account: (not set; every issue is the user's)",
       "issue remote: origin (not set)",
       "pull request merger: human (not set)",
-      "pull request tests: (not set; feature_pr runs no tests)",
+      "pull request tests: (not set; a pass or a waiver runs no tests)",
       "tmb files: private (not set)",
       "dashboard: each Theme setting on its default (not set)",
     ]);
@@ -347,8 +348,14 @@ describe("pr_merger (trustmybot/tmb#570)", () => {
 describe("dashboard", () => {
   test("takes the Theme settings' own keys and values, any left out, and refuses the rest in words", () => {
     expect(validateSetting("dashboard", {})).toEqual({});
-    for (const name of THEME_SETTING_NAMES) {
-      for (const value of THEME_SETTINGS[name].values) expect(validateSetting("dashboard", { [name]: value })).toEqual({ [name]: value });
+    const allowed = {
+      color_mode: ["auto", "light", "dark"],
+      background: ["static", "rain", "aurora", "stars"],
+      font: ["jetbrains-mono", "geist", "system"],
+      docks: ["hide", "shown"],
+    };
+    for (const [name, values] of Object.entries(allowed)) {
+      for (const value of values) expect(validateSetting("dashboard", { [name]: value })).toEqual({ [name]: value });
       expect(() => validateSetting("dashboard", { [name]: "other" })).toThrow(`dashboard's ${name} must be`);
     }
     for (const bad of [null, "dark", ["dark"]]) expect(() => validateSetting("dashboard", bad)).toThrow("dashboard must be a table of color_mode, background, font and docks");
@@ -670,5 +677,18 @@ describe("which way the branching strategy was chosen", () => {
 
   test("the refusal while none is set names the scan, settings_set and the config key", () => {
     expect(noBranchingStrategy()).toBe("no branching strategy is set; the planner applies the preset branching_strategy_scan recommends with settings_set, or set branching_strategy in .tmb/config.toml");
+  });
+});
+
+describe("the tmb_files setting", () => {
+  test("a wrong value is refused as pr_merger's is, and the right ones are kept", () => {
+    expect(() => validateSetting("tmb_files", "public")).toThrow(new SettingError('tmb_files must be private or shared, got "public"'));
+    expect(validateSetting("tmb_files", "shared")).toBe("shared");
+    expect(validateSetting("tmb_files", "private")).toBe("private");
+  });
+
+  test("config.toml shows the key with its two values above it", () => {
+    writeSetting(store, HUMAN, "tmb_files", "shared");
+    expect(readFileSync(path.join(dir, "config.toml"), "utf8")).toContain('# private | shared\ntmb_files = "shared"');
   });
 });

@@ -6,10 +6,11 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { keepRemoteLists, openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { keepRemoteLists, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
-import { MISSING_REQUIRED_HEADING, missingRequiredSection, openWork, pullRequestLacks } from "../../../../../src/engine/session/index.ts";
+import { MISSING_REQUIRED_HEADING, missingRequiredSection, openWork } from "../../../../../src/engine/session/index.ts";
 import { issueCreate, issueGet, issueUpdate } from "../../../../../src/engine/tools/handlers/index.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -24,7 +25,7 @@ let store: Store;
 
 beforeEach(() => {
   project = mkdtempSync(path.join(tmpdir(), "tmb-required-"));
-  const opened = openProjectStore(project, { create: true });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
 });
@@ -56,6 +57,9 @@ const pullRequest = (number: number, data: Record<string, unknown> = {}) =>
     remote_id: `P${number}`,
     ...data,
   });
+
+/** What the session start says the pull request at `url` lacks. */
+const lacksAtStart = (url: string) => missingRequiredSection(store)(20).split("\n").find((line) => line.startsWith(`- ${url} `))?.split(": ").at(-1)!.split(", ") ?? [];
 
 describe("lacks on the issue tools", () => {
   test("issue_create, issue_get and issue_update name exactly what is missing and refuse nothing", async () => {
@@ -104,6 +108,16 @@ describe("lacks on the issue tools", () => {
   });
 });
 
+describe("a pull request's development", () => {
+  test("is lacking only once its closing list was read as empty", () => {
+    require({ development: true });
+    const id = pullRequest(5, { labels: [], assignees: [] });
+    expect(lacksAtStart("https://github.com/o/r/pull/5")).toEqual([]);
+    store.mirror.updateMirrored(SYNCER, "pull_request", id, { closes: [], closes_read: true });
+    expect(lacksAtStart("https://github.com/o/r/pull/5")).toEqual(["development"]);
+  });
+});
+
 describe("a mapped label", () => {
   const mapped = () => {
     writeSetting(store, HUMAN, "labels", { groups: { area: { labels: { "area/billing": "Billing", "area/cli": "CLI" } } }, mapping: { "Billing Bug": "area/billing" } } as never);
@@ -116,7 +130,7 @@ describe("a mapped label", () => {
     expect(created).not.toHaveProperty("lacks");
     expect(issueGet(store, PLANNER, { id: created.id })).not.toHaveProperty("lacks");
     pullRequest(2, { labels: ["Billing Bug"], assignees: [] });
-    expect(pullRequestLacks(store, "https://github.com/o/r/pull/2")).toEqual([]);
+    expect(lacksAtStart("https://github.com/o/r/pull/2")).toEqual([]);
     expect(section()).toBe("");
   });
 
@@ -156,7 +170,7 @@ describe("the session start's section", () => {
         "projects is required too, and tmb does not check it.",
       ].join("\n"),
     );
-    expect(pullRequestLacks(store, "https://github.com/o/r/pull/3")).toEqual([]);
+    expect(lacksAtStart("https://github.com/o/r/pull/3")).toEqual([]);
   });
 
   test("orders pull requests by when each was opened on the remote, else by the row's own time", () => {
@@ -186,7 +200,7 @@ test("a repo with no open milestone or issue type is never told an issue or a pu
   keepRemoteLists(store, REMOTE, { labels: [], types: [], fields: null, openMilestone: false });
   expect(issueCreate(store, PLANNER, { title: "Goal" }).lacks).toEqual(["assignee"]);
   pullRequest(1, { labels: "[]", assignees: "[]" });
-  expect(pullRequestLacks(store, "https://github.com/o/r/pull/1")).toEqual(["assignee"]);
+  expect(lacksAtStart("https://github.com/o/r/pull/1")).toEqual(["assignee"]);
   expect(section()).not.toContain("milestone");
 });
 

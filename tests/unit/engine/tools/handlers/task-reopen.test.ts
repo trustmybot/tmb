@@ -57,7 +57,7 @@ describe("task_start with reopen: the move", () => {
     store.updateTask(PLANNER, id, { prUrl: url });
     const row = store.mirror.pullRequestAt(url)!;
     if (state !== "open") {
-      // The syncer adopts the row tmb made when task_pr opened it, then records the end.
+      // The syncer adopts the row tmb made when its pull request opened, then records the end.
       const syncer = { kind: "tmb", source: "syncer", remote: "the-merger" } as const;
       store.mirror.updateMirrored(syncer, "pull_request", row.id, { remote: store.mirror.remoteOf(syncer, "https://github.com/o/r"), remote_id: "7", state });
     }

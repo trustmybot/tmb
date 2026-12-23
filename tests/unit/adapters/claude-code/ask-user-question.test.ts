@@ -3,7 +3,8 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { askUserQuestion, type AskUserQuestionLayout, inSession } from "../../../../src/adapters/claude-code/ask-user-question.ts";
 import { ClaudeCodeAdapter } from "../../../../src/adapters/claude-code/index.ts";
-import { AnswerError, type Question, type Questionnaire, type QuestionOption } from "../../../../src/engine/index.ts";
+import type { Question, Questionnaire, QuestionOption } from "../../../../src/engine/index.ts";
+import { claudeCodeModels } from "../../../../src/adapters/claude-code/models.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -138,9 +139,9 @@ describe("reading AskUserQuestion's answers", () => {
   });
 
   test("refuses a question that is not on the cards, and two answers to a pick-one question", () => {
-    expect(() => askUserQuestion.readAnswers(LONG, { "Which colour?": "blue" })).toThrow(AnswerError);
+    expect(() => askUserQuestion.readAnswers(LONG, { "Which colour?": "blue" })).toThrow(expect.objectContaining({ name: "AnswerError" }));
     expect(() => askUserQuestion.readAnswers(LONG, { [textOf("Branch 1/2")]: "Label a", [textOf("Branch 2/2")]: "Label e" })).toThrow("the question takes one answer");
-    expect(() => askUserQuestion.readAnswers(LONG, { [textOf("Topic one")]: 3 })).toThrow(AnswerError);
+    expect(() => askUserQuestion.readAnswers(LONG, { [textOf("Topic one")]: 3 })).toThrow(expect.objectContaining({ name: "AnswerError" }));
   });
 });
 
@@ -150,5 +151,23 @@ describe("the adapter's ask-the-Human part", () => {
     expect((adapter.askHuman.layOut(LONG) as AskUserQuestionLayout).cards).toEqual(layout().cards);
     expect(adapter.askHuman.inSession({ CLAUDECODE: "1" })).toBe(true);
     expect(inSession({})).toBe(false);
+  });
+});
+
+// trustmybot/tmb#441: the engine's card rules, over the words this adapter offers for each role's model.
+describe("Claude Code's model offers", () => {
+  test("each is one short clause in plain words, for the worker and the reviewer", () => {
+    for (const role of ["worker", "reviewer"]) {
+      const offers = claudeCodeModels.choices(role);
+      expect(offers.length).toBeGreaterThan(0);
+      for (const offer of offers) {
+        expect(offer.detail.length).toBeLessThanOrEqual(50);
+        expect(offer.detail).not.toMatch(/[.;:]/);
+        expect(offer.detail).not.toContain("Recommended because");
+        const text = [offer.label, offer.detail, offer.reason ?? ""].join("\n");
+        expect(text).not.toMatch(/\b[a-z]+_[a-z_]+\b/);
+        expect(text).not.toMatch(/\b(toml|json|yaml|config)\b|\.tmb\b/i);
+      }
+    }
   });
 });

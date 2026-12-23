@@ -4,10 +4,10 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { featureStart, featureUpdate, reviewRecord, taskClose, taskReview } from "../../../../../src/engine/tools/handlers/index.ts";
+import { featureStart, reviewRecord, taskClose, taskReview } from "../../../../../src/engine/tools/handlers/index.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
-import { commitFile, context, FEATURE, HUMAN, PLANNER, project, refusal, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
+import { asyncRefusal, commitFile, mergeInto, context, FEATURE, HUMAN, PLANNER, project, refusal, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -26,10 +26,10 @@ async function featureWithWork(): Promise<{ featureId: string; tip: string }> {
 /** The files a Claude Code init writes for tmb, as its adapter names them. */
 const HOST_OWN_FILES = [".claude/agents/reviewer.md", ".claude/agents/worker.md", ".mcp.json", ".claude/settings.local.json"];
 
-function passFeature(commit: string, ownFiles?: readonly string[]) {
+async function passFeature(commit: string, ownFiles?: readonly string[]) {
   store.appendRun(REVIEWER, { role: "reviewer" });
   const hostOwnFiles = ownFiles === undefined ? undefined : () => [...ownFiles];
-  return reviewRecord(store, REVIEWER, { feature: FEATURE, commit, verdict: "pass" }, { ...context(), hostOwnFiles });
+  return await reviewRecord(store, REVIEWER, { feature: FEATURE, commit, verdict: "pass" }, { ...context(), hostOwnFiles });
 }
 
 /** What tmb init leaves in a project: its lines appended to .gitignore, and its agent files and .mcp.json written. */
@@ -47,7 +47,7 @@ function initLeftovers(folder: string): void {
 describe("feature_review takes a verdict only on an untouched tree", () => {
   test("a clean project folder records the verdict as before", async () => {
     const goal = await featureWithWork();
-    expect(passFeature(goal.tip).covered).toBe(true);
+    expect((await passFeature(goal.tip)).covered).toBe(true);
     expect(store.listFeatureReviews(goal.featureId)).toHaveLength(1);
   });
 
@@ -55,7 +55,7 @@ describe("feature_review takes a verdict only on an untouched tree", () => {
     const goal = await featureWithWork();
     writeFileSync(path.join(project, "README.md"), "edited by the reviewer\n");
     writeFileSync(path.join(project, "new.txt"), "a file the reviewer made\n");
-    const error = refusal(() => passFeature(goal.tip));
+    const error = await asyncRefusal(() => passFeature(goal.tip));
     expect(error.message).toContain("README.md: put it back with `git checkout -- README.md`");
     expect(error.message).toContain("new.txt (untracked): commit it, move it out of the folder, or add it to .gitignore");
     expect(error.message).toContain("the reviewer edits nothing");
@@ -66,13 +66,13 @@ describe("feature_review takes a verdict only on an untouched tree", () => {
     const goal = await featureWithWork();
     mkdirSync(path.join(project, ".tmb", "scratch"), { recursive: true });
     writeFileSync(path.join(project, ".tmb", "scratch", "notes.txt"), "ignored\n");
-    expect(passFeature(goal.tip).covered).toBe(true);
+    expect((await passFeature(goal.tip)).covered).toBe(true);
   });
 
   test("a folder that differs from HEAD only by tmb's own files records the verdict", async () => {
     const goal = await featureWithWork();
     initLeftovers(project);
-    expect(passFeature(goal.tip, HOST_OWN_FILES).covered).toBe(true);
+    expect((await passFeature(goal.tip, HOST_OWN_FILES)).covered).toBe(true);
     expect(store.listFeatureReviews(goal.featureId)).toHaveLength(1);
   });
 
@@ -80,17 +80,17 @@ describe("feature_review takes a verdict only on an untouched tree", () => {
     await featureWithWork();
     writeFileSync(path.join(project, ".gitignore"), ".tmb/");
     git(project, "commit", "-q", "-am", "no newline at the end");
-    featureUpdate(store, PLANNER, { feature: FEATURE }, context());
+    mergeInto(project, path.join(scratch, "holder"), FEATURE);
     initLeftovers(project);
-    expect(passFeature(tip(), HOST_OWN_FILES).covered).toBe(true);
+    expect((await passFeature(tip(), HOST_OWN_FILES)).covered).toBe(true);
   });
 
   test("without the host's own files, only tmb's folder line in .gitignore is tmb's", async () => {
     const goal = await featureWithWork();
     appendFileSync(path.join(project, ".gitignore"), ".tmb/\n");
-    expect(passFeature(goal.tip).covered).toBe(true);
+    expect((await passFeature(goal.tip)).covered).toBe(true);
     appendFileSync(path.join(project, ".gitignore"), ".mcp.json\n");
-    const error = refusal(() => passFeature(goal.tip));
+    const error = await asyncRefusal(() => passFeature(goal.tip));
     expect(error.message).toContain(".gitignore: put it back with `git checkout -- .gitignore`");
   });
 
@@ -99,7 +99,7 @@ describe("feature_review takes a verdict only on an untouched tree", () => {
     initLeftovers(project);
     appendFileSync(path.join(project, ".gitignore"), "secrets/\n");
     writeFileSync(path.join(project, "notes.txt"), "the reviewer's\n");
-    const error = refusal(() => passFeature(goal.tip, HOST_OWN_FILES));
+    const error = await asyncRefusal(() => passFeature(goal.tip, HOST_OWN_FILES));
     expect(error.message).toContain(".gitignore: put it back with `git checkout -- .gitignore`");
     expect(error.message).toContain("notes.txt (untracked): commit it, move it out of the folder, or add it to .gitignore");
     expect(error.message).not.toContain("reviewer.md");
@@ -110,7 +110,7 @@ describe("feature_review takes a verdict only on an untouched tree", () => {
   test("a .gitignore line of tmb's taken away is still refused", async () => {
     const goal = await featureWithWork();
     writeFileSync(path.join(project, ".gitignore"), ".mcp.json\n");
-    const error = refusal(() => passFeature(goal.tip, HOST_OWN_FILES));
+    const error = await asyncRefusal(() => passFeature(goal.tip, HOST_OWN_FILES));
     expect(error.message).toContain(".gitignore: put it back");
   });
 
@@ -120,7 +120,7 @@ describe("feature_review takes a verdict only on an untouched tree", () => {
     writeFileSync(path.join(project, "loose.txt"), "untracked\n");
     writeFileSync(path.join(project, "staged.txt"), "new and staged\n");
     git(project, "add", "staged.txt");
-    const error = refusal(() => passFeature(goal.tip));
+    const error = await asyncRefusal(() => passFeature(goal.tip));
     expect(error.message).not.toMatch(/\b(remove|delete|rm)\b/i);
     expect(error.message).toContain("staged.txt (staged): unstage it with `git reset -- staged.txt`, then, as it is new, commit it, move it out of the folder, or add it to .gitignore");
   });
@@ -130,7 +130,7 @@ describe("feature_review takes a verdict only on an untouched tree", () => {
     const holder = path.join(scratch, "holder");
     git(project, "worktree", "add", "-q", holder, FEATURE);
     writeFileSync(path.join(holder, "a.txt"), "edited\n");
-    const error = refusal(() => passFeature(goal.tip));
+    const error = await asyncRefusal(() => passFeature(goal.tip));
     expect(error.message).toContain(holder);
     expect(error.message).toContain("a.txt: put it back");
     expect(store.listFeatureReviews(goal.featureId)).toEqual([]);
@@ -142,28 +142,19 @@ describe("feature_review takes a verdict only on an untouched tree", () => {
     git(project, "worktree", "add", "-q", holder, FEATURE);
     const theirs = commitFile(holder, "b.txt");
     git(project, "worktree", "remove", "--force", holder);
-    const error = refusal(() => passFeature(theirs));
+    const error = await asyncRefusal(() => passFeature(theirs));
     expect(error.message).toContain(`is at ${theirs}`);
     expect(error.message).toContain(`last tip tmb made is ${goal.tip}`);
     expect(store.listFeatureReviews(goal.featureId)).toEqual([]);
   });
 
-  test("right after a feature_update merge, a clean folder at the merged tip records the verdict", async () => {
+  test("right after a merge of the base, a clean folder at the merged tip records the verdict", async () => {
     const goal = await featureWithWork();
     commitFile(project, "base.txt");
-    const updated = featureUpdate(store, PLANNER, { feature: FEATURE }, context());
-    expect(updated.how).toBe("merged");
+    const updated = { to: mergeInto(project, path.join(scratch, "holder"), FEATURE) };
     expect(tip()).toBe(updated.to);
-    expect(passFeature(updated.to).covered).toBe(true);
+    expect((await passFeature(updated.to)).covered).toBe(true);
     expect(store.listFeatureReviews(goal.featureId).at(-1)!.commitSha).toBe(updated.to);
-  });
-
-  test("right after a feature_update fast-forward, the verdict is recorded too", async () => {
-    featureStart(store, HUMAN, { name: FEATURE }, context());
-    commitFile(project, "base.txt");
-    const updated = featureUpdate(store, PLANNER, { feature: FEATURE }, context());
-    expect(updated.how).toBe("fast_forward");
-    expect(passFeature(updated.to).covered).toBe(true);
   });
 });
 
@@ -176,15 +167,15 @@ describe("task_review takes a verdict only on an untouched worktree", () => {
     return { ...started, sha };
   }
 
-  function passTask(id: string, commit: string, ownFiles?: readonly string[]) {
+  async function passTask(id: string, commit: string, ownFiles?: readonly string[]) {
     store.appendRun(REVIEWER, { role: "reviewer" });
     const hostOwnFiles = ownFiles === undefined ? undefined : () => [...ownFiles];
-    return taskReview(store, REVIEWER, { id, commit, verdict: "pass" }, { ...context(), hostOwnFiles });
+    return await taskReview(store, REVIEWER, { id, commit, verdict: "pass" }, { ...context(), hostOwnFiles });
   }
 
   test("a clean worktree at the commit records the verdict as before", async () => {
     const task = await inReview();
-    expect(passTask(task.id, task.sha).covered).toBe(true);
+    expect((await passTask(task.id, task.sha)).covered).toBe(true);
   });
 
   test("a dirty worktree is refused, names each dirty file, and records nothing", async () => {
@@ -192,7 +183,7 @@ describe("task_review takes a verdict only on an untouched worktree", () => {
     writeFileSync(path.join(task.worktree, "t.txt"), "edited\n");
     writeFileSync(path.join(task.worktree, "extra.txt"), "new\n");
     git(task.worktree, "add", "extra.txt");
-    const error = refusal(() => passTask(task.id, task.sha));
+    const error = await asyncRefusal(() => passTask(task.id, task.sha));
     expect(error.message).toContain("t.txt: put it back with `git checkout -- t.txt`");
     expect(error.message).toContain("extra.txt (staged)");
     expect(store.listTaskReviews(task.id)).toEqual([]);
@@ -201,7 +192,7 @@ describe("task_review takes a verdict only on an untouched worktree", () => {
   test("a worktree whose HEAD moved off the commit is refused, naming both commits", async () => {
     const task = await inReview();
     const moved = commitFile(task.worktree, "review-note.txt");
-    const error = refusal(() => passTask(task.id, task.sha));
+    const error = await asyncRefusal(() => passTask(task.id, task.sha));
     expect(error.message).toContain(moved);
     expect(error.message).toContain(task.sha);
     expect(store.listTaskReviews(task.id)).toEqual([]);
@@ -211,17 +202,17 @@ describe("task_review takes a verdict only on an untouched worktree", () => {
     const task = await inReview();
     mkdirSync(path.join(task.worktree, ".tmb"), { recursive: true });
     writeFileSync(path.join(task.worktree, ".tmb", "x"), "ignored\n");
-    expect(passTask(task.id, task.sha).covered).toBe(true);
+    expect((await passTask(task.id, task.sha)).covered).toBe(true);
   });
 
   test("a worktree that differs only by tmb's own files records the verdict; another untracked file is refused", async () => {
     const task = await inReview();
     initLeftovers(task.worktree);
-    expect(passTask(task.id, task.sha, HOST_OWN_FILES).covered).toBe(true);
+    expect((await passTask(task.id, task.sha, HOST_OWN_FILES)).covered).toBe(true);
     const other = await inReview("u.txt");
     initLeftovers(other.worktree);
     writeFileSync(path.join(other.worktree, "stray.txt"), "x\n");
-    const error = refusal(() => passTask(other.id, other.sha, HOST_OWN_FILES));
+    const error = await asyncRefusal(() => passTask(other.id, other.sha, HOST_OWN_FILES));
     expect(error.message).toContain("stray.txt (untracked): commit it, move it out of the folder, or add it to .gitignore");
     expect(error.message).not.toContain("worker.md");
   });
@@ -229,6 +220,6 @@ describe("task_review takes a verdict only on an untouched worktree", () => {
   test("a worktree that is gone leaves the clean project folder as the folder under review", async () => {
     const task = await inReview();
     rmSync(task.worktree, { recursive: true, force: true });
-    expect(passTask(task.id, task.sha).covered).toBe(true);
+    expect((await passTask(task.id, task.sha)).covered).toBe(true);
   });
 });

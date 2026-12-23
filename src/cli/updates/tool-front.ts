@@ -1,33 +1,66 @@
 // The tool server in two parts (trustmybot/tmb#159). The front holds the host's connection for
 // the whole session and passes every message through to the engine, a child tmb that serves the
-// tools. When a newer build is installed and the session is between two tool calls, whatever
-// tasks are open (docs/flows/1_INSTALL.md, "Hot update"), the front starts the installed build's
-// engine, opens it as the host opened the old one, and retires the old one, so the host sees no
-// break and the session moves to the new build by itself. A host opens with `initialize`, or, from
+// tools. When a newer build is installed, the session's next tool call has the front start the
+// installed build's engine and open it as the host opened the old one, whatever tasks are open
+// (docs/flows/1_INSTALL.md, "Hot update"), so the host sees no break. The old engine drains: it
+// answers the requests it already holds, then ends. A call it refuses because the record is newer
+// runs once more on the installed build, and the host gets that answer alone. A host opens with `initialize`, or, from
 // MCP 2026-07-28, with `server/discover`: then every request carries its own `_meta`, and the one
 // thing to carry over is an open `subscriptions/listen`. When the move fails, the old engine keeps
 // serving and the session is told how to restart the tool server in its host.
+// Once a move succeeded and nothing runs, the front replaces its own process with the installed build
+// too (hand-over.ts), and the new front goes on with the session on the same connection.
 import { type ChildProcess, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, type DiscoverResult, PROTOCOL_VERSION_META_KEY, SERVER_INFO_META_KEY, SUBSCRIPTION_ID_META_KEY, type SubscriptionFilter } from "@modelcontextprotocol/server";
+import { RERUN_KEY } from "../../engine/index.ts";
+import type { FrontReplacement, HandOver, Successor } from "./hand-over.ts";
+import { HostInput } from "./host-input.ts";
 
 /** A line for the answer of a tool call: added to any answer, or only to a refusal (`isError`). */
 type Note = { text: string; onlyOnError: boolean };
 
 type Message = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown>; result?: Record<string, unknown>; error?: unknown };
 
+/**
+ * A request the host sent and still waits for: all the front knows of it, so another front could take
+ * it over. One the host cancelled or got its answer to is no longer kept.
+ */
+type HostRequest = {
+  message: Message;
+  /** The request as the host sent it. */
+  line: string;
+  /** The engine that holds it; null while it waits for one, before it is sent or between its two runs. */
+  engine: Engine | null;
+  /** A line to add to its answer. */
+  note: Note | null;
+  /** Whether it was refused for a newer record, so its one more run is used. */
+  refused: boolean;
+  /** For a subscription: the host has its acknowledgement, so one from a new engine is not passed on. */
+  acknowledged: boolean;
+};
+
+/** A request an engine sent to the host: which engine asked, and under which id of its own. */
+type EngineRequest = { engine: Engine; id: string | number };
+
+/** JSON-RPC's internal error, for a request whose engine ended before it answered. */
+const INTERNAL_ERROR = -32603;
+/** How long an ended engine's last lines may take to arrive: a process it started can hold its output open. */
+const LAST_LINES_MS = 1_000;
 /** How long a new engine has to answer the opening exchange before the move counts as failed. */
 const MOVE_TIMEOUT_MS = 30_000;
-/** Why a session waits while a call it sent is still unanswered. */
-const OWN_CALL_RUNNING = "a call of its own is still running";
 /** Why a session whose installed build cannot be asked for its version waits. */
 const NO_INSTALLED_VERSION = "the installed build did not say its version";
 /** Why a session cannot move at a call of an older protocol whose host sent no `initialize`. */
 const NO_INITIALIZE = "the host sent no initialize, which a move needs for a call that names no protocol version";
 /** Why a session whose engine's version the front cannot learn cannot move. */
 const NO_ENGINE_VERSION = "its tool server did not say which version it runs";
+/** How long a host's message may wait for the engine of a front that is replacing itself to end, unless `FrontOptions.holdMs` says otherwise. */
+const HOLD_MS = 1_000;
 /** Ids of the front's own requests to an engine, never one a host would use. */
 const FRONT_ID = "tmb-front-";
+/** Ids the host sees on engines' requests: two live engines can use the same id. */
+const ENGINE_REQUEST_ID = "tmb-engine-";
 
 export type FrontOptions = {
   /** Runs this build's engine: the command, then its arguments. */
@@ -42,12 +75,18 @@ export type FrontOptions = {
   onVersion: (version: string) => void;
   /** Called when the reason the session waits for another build changes, with null once it no longer waits. */
   onWait: (reason: string | null) => void;
-  /** Called when the session cannot move, with why and how to reconnect. */
+  /** Called when the session cannot move, with why and to restart the host. */
   onMoveFailed: (reason: string) => void;
-  /** What the Human does in this host to restart the tool server, in the host's words. */
-  reconnect: string;
+  /** What the Human does to restart this host, in the host's words. */
+  restartHost: string;
   /** The program's name, for the lines the session reads. */
   program: string;
+  /** How this front replaces its own process with the installed build; it never does unless given. */
+  replacement?: FrontReplacement;
+  /** The session another front handed over, which this one goes on with. */
+  takeOver?: HandOver;
+  /** How long a host's message may wait for the engine of a front that is replacing itself to end; HOLD_MS unless given. */
+  holdMs?: number;
   /** The host's input and output; the process's own unless given. */
   input?: NodeJS.ReadableStream;
   output?: NodeJS.WritableStream;
@@ -57,7 +96,9 @@ class Engine {
   readonly child: ChildProcess;
   private readonly waiting = new Map<string, (message: Message) => void>();
   private nextId = 0;
-  exited: Promise<number | null>;
+  readonly exited: Promise<number | null>;
+  /** Settles once the engine has exited and the last line it wrote is read. */
+  readonly ended: Promise<void>;
 
   constructor(command: string[], env: NodeJS.ProcessEnv, onMessage: (engine: Engine, message: Message, line: string) => void) {
     this.child = spawn(command[0]!, command.slice(1), { env, stdio: ["pipe", "pipe", "inherit"] });
@@ -65,7 +106,16 @@ class Engine {
       this.child.once("exit", (code) => resolve(code));
       this.child.once("error", () => resolve(null));
     });
-    createInterface({ input: this.child.stdout! }).on("line", (line) => {
+    // An engine that ended takes nothing more; its end is handled where it is awaited.
+    this.child.stdin?.on("error", () => {});
+    const lines = createInterface({ input: this.child.stdout! });
+    const read = new Promise<void>((resolve) => lines.once("close", resolve));
+    this.ended = this.exited.then(async () => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([read, new Promise<void>((resolve) => (timer = setTimeout(resolve, LAST_LINES_MS)))]);
+      clearTimeout(timer);
+    });
+    lines.on("line", (line) => {
       if (line.trim() === "") return;
       let message: Message;
       try {
@@ -112,6 +162,13 @@ class Engine {
   retire(): void {
     this.child.stdin?.end();
   }
+
+  /** Retires the engine and waits for nothing more of it, so it no longer keeps this process alive. */
+  abandon(): void {
+    this.retire();
+    this.child.stdout?.destroy();
+    this.child.unref();
+  }
 }
 
 /** The version an engine names in its answer to `initialize` or `server/discover`. */
@@ -128,6 +185,19 @@ function envelopeOf(message: Message): Record<string, unknown> | null {
   return Object.fromEntries([PROTOCOL_VERSION_META_KEY, CLIENT_INFO_META_KEY, CLIENT_CAPABILITIES_META_KEY].map((key) => [key, meta[key]]));
 }
 
+function isListen(message: Message): boolean {
+  return message.method === "subscriptions/listen";
+}
+
+function isOpening(message: Message): boolean {
+  return message.method === "initialize" || message.method === "server/discover";
+}
+
+/** Whether an answer is a refusal the engine marked as one to run again on a build that reads the record. */
+function asksForRerun(answer: Message): boolean {
+  return answer.result?.isError === true && (answer.result._meta as Record<string, unknown> | undefined)?.[RERUN_KEY] === true;
+}
+
 /** Whether a `subscriptions/listen` request asks to be told that the tool list changed. */
 function wantsToolChanges(listen: Message): boolean {
   return (listen.params?.notifications as SubscriptionFilter | undefined)?.toolsListChanged === true;
@@ -137,25 +207,46 @@ function wantsToolChanges(listen: Message): boolean {
 export async function runFront(options: FrontOptions): Promise<number> {
   const input = options.input ?? process.stdin;
   const output = options.output ?? process.stdout;
-  const toHost = (message: Message | string) => output.write(`${typeof message === "string" ? message : JSON.stringify(message)}\n`);
+  const { replacement, takeOver } = options;
+  /** Lines written to the host that its connection has not taken yet. */
+  let unflushed = 0;
+  let onFlushed: () => void = () => {};
+  const toHost = (message: Message | string) => {
+    unflushed++;
+    output.write(`${typeof message === "string" ? message : JSON.stringify(message)}\n`, () => {
+      if (--unflushed > 0) return;
+      onFlushed();
+      tryLater();
+    });
+  };
 
   /** The host's `initialize` request, to repeat to a new engine; a host of MCP 2026-07-28 sends none. */
-  let initialize: Message | null = null;
-  /** Ids of the opening requests the engine has not answered yet. */
-  const openings = new Set<string | number>();
-  /** The host's open `subscriptions/listen` requests by id. They are answered only when they end, so none holds a move. */
-  const subscriptions = new Map<string | number, Message>();
-  /** Subscriptions opened again on a new engine, whose acknowledgement the host already has. */
-  const reopened = new Set<string | number>();
-  /** Ids of the requests the host cancelled: nothing more about such a subscription reaches it. */
-  const cancelled = new Set<string | number>();
-  let engineVersion: string | null = null;
+  let initialize: Message | null = takeOver?.initialize ?? null;
+  /** The request that opened the engine of the last move; null before the first. */
+  let opening: Message | null = takeOver?.opening ?? null;
+  /**
+   * Every request the host still waits for, by its id. A `subscriptions/listen` is answered only when
+   * it ends, so a move takes it to the new engine; any other stays with the engine it was sent to.
+   */
+  const requests = new Map<string | number, HostRequest>();
+  /** Requests engines sent to the host, by the id the host sees. */
+  const engineRequests = new Map<string, EngineRequest>();
+  let engineRequestCount = takeOver?.engineRequestCount ?? 0;
+  /** The replaced engines that still hold requests, each with the version it runs. */
+  const draining = new Map<Engine, string>();
+  /** Every engine whose process has not ended, or whose last line is not read. */
+  const alive = new Set<Engine>();
+  let engineVersion: string | null = takeOver?.engineVersion ?? null;
+  /** Whether the front has still to follow its engine to the installed build. */
+  let behind = false;
+  /** Whether the front asks for, or is about, its replacement. */
+  let replacing = false;
+  /** Whether the session's engine is being ended for the replacement, or opened after it. */
+  let betweenEngines = false;
   let failedFor: string | null = null;
-  /** Requests the host sent that the engine has not answered yet. */
-  const inFlight = new Set<string | number>();
-  /** A line to add to the answer of the tool call with this id. */
-  const notes = new Map<string | number, Note>();
   let hostClosed = false;
+  /** Whether the session's engine crashed, so no other may start. */
+  let over = false;
   /** The reason the session waits, as last told to `onWait`. */
   let waitReason: string | null = null;
   const waitFor = (reason: string | null) => {
@@ -171,65 +262,171 @@ export async function runFront(options: FrontOptions): Promise<number> {
     options.onVersion(version);
   };
 
-  const fromEngine = (from: Engine, message: Message, line: string) => {
-    if (from !== engine) return;
-    const about = (message.params?._meta as Record<string, unknown> | undefined)?.[SUBSCRIPTION_ID_META_KEY] as string | number | undefined;
-    if (about !== undefined && cancelled.has(about)) return;
-    const answer = message.method === undefined && message.id !== undefined && message.id !== null;
-    if (answer) {
-      inFlight.delete(message.id!);
-      subscriptions.delete(message.id!);
-    }
-    if (message.method === "notifications/subscriptions/acknowledged") {
-      if (reopened.delete(about!)) return;
-      const listen = subscriptions.get(about!);
-      // The engine lists no tool changes of its own; the front tells of them when it moves.
-      if (listen !== undefined && wantsToolChanges(listen)) message.params!.notifications = { ...(message.params!.notifications as object), toolsListChanged: true };
-      toHost(message);
-      return;
-    }
-    if (answer && openings.delete(message.id!) && message.result) {
-      // The front can move the session to a build with other tools, so it says the list may change.
-      const capabilities = (message.result.capabilities ?? {}) as Record<string, unknown>;
-      message.result.capabilities = { ...capabilities, tools: { ...((capabilities.tools as object | undefined) ?? {}), listChanged: true } };
-      runs(versionOf(message));
-      toHost(message);
-      return;
-    }
-    const note = answer ? notes.get(message.id!) : undefined;
-    if (answer) notes.delete(message.id!);
-    if (note !== undefined && message.result && (!note.onlyOnError || message.result.isError === true)) {
+  /** Retires a replaced engine once it holds no request of the host's. */
+  const retireIfDone = (from: Engine | null) => {
+    if (from === null || !draining.has(from)) return;
+    for (const request of requests.values()) if (request.engine === from) return;
+    draining.delete(from);
+    from.retire();
+  };
+
+  /** Gives the host the answer to a request, with the line the front adds to it, if any. */
+  const answerHost = (request: HostRequest, message: Message, line: string) => {
+    const from = request.engine;
+    requests.delete(request.message.id!);
+    const { note } = request;
+    if (note !== null && message.result && (!note.onlyOnError || message.result.isError === true)) {
       const content = Array.isArray(message.result.content) ? message.result.content : [];
       message.result.content = [...content, { type: "text", text: note.text }];
       toHost(message);
+    } else toHost(line);
+    retireIfDone(from);
+  };
+
+  /** Passes an engine's own request on to the host under an id no other engine's request has. */
+  const askHost = (from: Engine, message: Message) => {
+    const id = `${ENGINE_REQUEST_ID}${++engineRequestCount}`;
+    engineRequests.set(id, { engine: from, id: message.id! });
+    toHost({ ...message, id });
+  };
+
+  const fromEngine = (from: Engine, message: Message, line: string) => {
+    if (from !== engine && !draining.has(from)) return;
+    const hasId = message.id !== undefined && message.id !== null;
+    if (message.method !== undefined && hasId) {
+      askHost(from, message);
       return;
     }
-    toHost(line);
+    if (message.method === "notifications/cancelled") {
+      // The engine takes back a request of its own, which the host knows under the front's id.
+      for (const [id, asked] of engineRequests) {
+        if (asked.engine !== from || asked.id !== message.params?.requestId) continue;
+        engineRequests.delete(id);
+        toHost({ ...message, params: { ...message.params, requestId: id } });
+        return;
+      }
+    }
+    const about = (message.params?._meta as Record<string, unknown> | undefined)?.[SUBSCRIPTION_ID_META_KEY] as string | number | undefined;
+    if (about !== undefined) {
+      // Nothing about a subscription the host cancelled, or that another engine took over, reaches the host.
+      const subscription = requests.get(about);
+      if (subscription?.engine !== from) return;
+      if (message.method === "notifications/subscriptions/acknowledged") {
+        if (subscription.acknowledged) return;
+        subscription.acknowledged = true;
+        // The engine lists no tool changes of its own; the front tells of them when it moves.
+        if (wantsToolChanges(subscription.message)) message.params!.notifications = { ...(message.params!.notifications as object), toolsListChanged: true };
+        toHost(message);
+        return;
+      }
+    }
+    if (message.method !== undefined || !hasId) {
+      toHost(line);
+      return;
+    }
+    // An answer the host no longer waits for, or not from this engine, is dropped.
+    const request = requests.get(message.id!);
+    if (request === undefined || request.engine !== from) return;
+    if (request.message.method === "tools/call" && !request.refused && asksForRerun(message)) {
+      request.refused = true;
+      request.engine = null;
+      retireIfDone(from);
+      inTurn(() => runAgain(request, from, message, line));
+      return;
+    }
+    if (isOpening(request.message) && message.result) {
+      // The front can move the session to a build with other tools, so it says the list may change.
+      const capabilities = (message.result.capabilities ?? {}) as Record<string, unknown>;
+      message.result.capabilities = { ...capabilities, tools: { ...((capabilities.tools as object | undefined) ?? {}), listChanged: true } };
+      if (from === engine) runs(versionOf(message));
+      answerHost(request, message, JSON.stringify(message));
+      return;
+    }
+    answerHost(request, message, line);
+  };
+
+  /** Answers what a replaced engine still held when it ended, so the host is not left waiting. */
+  const endedWhileDraining = (from: Engine) => {
+    const version = draining.get(from);
+    if (version === undefined) return;
+    draining.delete(from);
+    for (const [id, request] of requests) {
+      if (request.engine !== from) continue;
+      requests.delete(id);
+      const message = `${options.program} ${version}, which ran this request, ended before it answered. The session itself runs on. What the request had already done stays: check it before you send it again.`;
+      toHost({ jsonrpc: "2.0", id, error: { code: INTERNAL_ERROR, message } });
+    }
   };
 
   const start = (command: string[], env: NodeJS.ProcessEnv) => {
     const started = new Engine(command, env, fromEngine);
+    alive.add(started);
     void started.exited.then((code) => {
-      // An engine that ends while it serves ends the session's tool server with it.
-      if (started === engine && !hostClosed) finish(code ?? 1);
+      if (started === engine && !hostClosed && !betweenEngines) void crashed(started, code ?? 1);
+    });
+    void started.ended.then(() => {
+      endedWhileDraining(started);
+      alive.delete(started);
+      for (const [id, asked] of engineRequests) if (asked.engine === started) engineRequests.delete(id);
+      tryLater();
     });
     return started;
   };
 
+  /**
+   * An engine that ends while it serves ends the session's tool server with it: nothing of the front
+   * keeps the process alive, so the host sees the connection close although it keeps its own end open.
+   */
+  const crashed = async (served: Engine, code: number) => {
+    over = true;
+    host.stop();
+    // What it had answered still reaches the host.
+    await served.ended;
+    for (const running of [served, ...alive]) running.abandon();
+    finish(code);
+  };
+
   let engine = start(options.ownEngine, options.env);
   let finish: (code: number) => void = () => {};
-  const done = new Promise<number>((resolve) => {
+  let fail: (error: Error) => void = () => {};
+  const done = new Promise<number>((resolve, reject) => {
     finish = resolve;
+    fail = reject;
   });
 
-  /** Records why the session cannot move, with how to move it by hand. */
-  const cannotMove = (reason: string) => options.onMoveFailed(`${reason}; to move it, ${options.reconnect}`);
+  /** Opens an engine with the host's own opening, in the protocol of the host's calls; resolves to its answer. */
+  const open = async (next: Engine, request: Message): Promise<Message> => {
+    const answer = await next.request(request.method!, request.params, MOVE_TIMEOUT_MS);
+    if (request.method === "initialize") next.send({ jsonrpc: "2.0", method: "notifications/initialized" });
+    else {
+      const protocol = (request.params!._meta as Record<string, unknown>)[PROTOCOL_VERSION_META_KEY] as string;
+      const supported = (answer.result as Partial<DiscoverResult> | undefined)?.supportedVersions;
+      if (!supported?.includes(protocol)) throw new Error(`server/discover does not offer protocol version ${protocol}`);
+    }
+    return answer;
+  };
 
-  /** Moves the session to the installed build when one other than its own is there and none of its own calls is still running. Returns the line for this call's answer, or null. */
+  /**
+   * Opens `subscriptions` on the session's new engine. When it may serve other tools the host is told to
+   * ask for the list again: one of MCP 2026-07-28 hears of it only on a subscription that asked.
+   */
+  const subscribeAgain = (subscriptions: HostRequest[], toolsChanged: boolean) => {
+    if (toolsChanged && opening?.method === "initialize") toHost({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
+    for (const request of subscriptions) {
+      if (!awaited(request)) continue;
+      sendOn(request);
+      if (toolsChanged && wantsToolChanges(request.message)) toHost({ jsonrpc: "2.0", method: "notifications/tools/list_changed", params: { _meta: { [SUBSCRIPTION_ID_META_KEY]: request.message.id } } });
+    }
+  };
+
+  /** Records why the session cannot move, with how to move it by hand. */
+  const cannotMove = (reason: string) => options.onMoveFailed(`${reason}; to move it, ${options.restartHost}`);
+
+  /** Moves the session to the installed build when one other than its own is there; the engine it leaves drains. Returns the line for this call's answer, or null. */
   const maybeMove = async (call: Message): Promise<Note | null> => {
-    if (options.installedEngine === null) return null;
+    if (options.installedEngine === null || over) return null;
     // A refusal in a session that stays for good says how to move it, whatever the refusal advises.
-    const stays: Note = { text: `${options.program} cannot move this session to another build by itself. To move it, ${options.reconnect}.`, onlyOnError: true };
+    const stays: Note = { text: `${options.program} cannot move this session to another build by itself. To move it, ${options.restartHost}.`, onlyOnError: true };
     const envelope = envelopeOf(call);
     // A host whose opening told no version, as with a refused `server/discover`: the front asks the engine itself.
     if (engineVersion === null && envelope !== null) {
@@ -243,7 +440,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
     }
     if (engineVersion === null) {
       // An opening still on its way may yet name the version.
-      if (openings.size > 0) return null;
+      if ([...requests.values()].some((request) => isOpening(request.message))) return null;
       cannotMove(NO_ENGINE_VERSION);
       return stays;
     }
@@ -253,97 +450,257 @@ export async function runFront(options: FrontOptions): Promise<number> {
       waitFor(installed === null ? NO_INSTALLED_VERSION : null);
       return installed !== null && installed === failedFor ? stays : null;
     }
-    if (inFlight.size > 0) {
-      waitFor(OWN_CALL_RUNNING);
-      return null;
-    }
     waitFor(null);
     const from = engineVersion;
     const next = start(options.installedEngine, { ...options.env, TMB_MOVED_FROM: from });
     try {
-      let answer: Message;
-      if (envelope === null) {
-        answer = await next.request("initialize", initialize!.params, MOVE_TIMEOUT_MS);
-        next.send({ jsonrpc: "2.0", method: "notifications/initialized" });
-      } else {
-        answer = await next.request("server/discover", { _meta: envelope }, MOVE_TIMEOUT_MS);
-        const protocol = envelope[PROTOCOL_VERSION_META_KEY] as string;
-        const supported = (answer.result as Partial<DiscoverResult> | undefined)?.supportedVersions;
-        if (!supported?.includes(protocol)) throw new Error(`server/discover does not offer protocol version ${protocol}`);
-      }
+      const request: Message = envelope === null ? { method: "initialize", params: initialize!.params } : { method: "server/discover", params: { _meta: envelope } };
+      const answer = await open(next, request);
+      opening = request;
       const old = engine;
       engine = next;
-      old.retire();
+      draining.set(old, from);
       engineVersion = versionOf(answer) ?? installed;
       options.onVersion(engineVersion);
-      // The new build may serve other tools; the host asks for the list again. A host of MCP
-      // 2026-07-28 hears of it only on a subscription that asked, which the new engine takes over.
-      if (envelope === null) toHost({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
-      for (const [id, listen] of subscriptions) {
-        reopened.add(id);
-        engine.send(listen);
-        if (wantsToolChanges(listen)) toHost({ jsonrpc: "2.0", method: "notifications/tools/list_changed", params: { _meta: { [SUBSCRIPTION_ID_META_KEY]: id } } });
-      }
+      subscribeAgain([...requests.values()].filter((held) => held.engine === old && isListen(held.message)), true);
+      behind = true;
+      replacement?.onStays(null);
+      retireIfDone(old);
       return { text: `${options.program} moved this session from ${from} to ${engineVersion}.`, onlyOnError: false };
     } catch (error) {
       next.child.kill();
       failedFor = installed;
       const reason = error instanceof Error ? error.message : String(error);
       cannotMove(reason);
-      return { text: `${options.program} ${installed} is installed, but this session stays on ${from}: its tool server could not move (${reason}). To move it, ${options.reconnect}.`, onlyOnError: false };
+      return { text: `${options.program} ${installed} is installed, but this session stays on ${from}: its tool server could not move (${reason}). To move it, ${options.restartHost}.`, onlyOnError: false };
     }
   };
 
-  // Host messages are handled one at a time, so a move never starts while a request is on its way.
+  /** Whether the host still waits for `request`: it was neither cancelled nor answered. */
+  const awaited = (request: HostRequest) => requests.get(request.message.id!) === request;
+
+  /** Hands a request to the engine the session runs. */
+  const sendOn = (request: HostRequest) => {
+    request.engine = engine;
+    engine.send(request.line);
+  };
+
+  /**
+   * Runs a call that `from` refused for a newer record once more on the installed build, moving the
+   * session there first when needed. With no other build to run it on, the host gets the refusal.
+   */
+  const runAgain = async (request: HostRequest, from: Engine, refusal: Message, line: string) => {
+    if (hostClosed || !awaited(request)) return;
+    const note = await maybeMove(request.message);
+    if (!awaited(request)) return;
+    if (engine === from) {
+      request.note = note ?? request.note;
+      answerHost(request, refusal, line);
+      return;
+    }
+    request.note = {
+      text: `${options.program} ran this call twice: an update landed while it ran, and the build it started on could not write the updated record. This is the answer of the second run, on ${engineVersion}; what the first run had already done stays.`,
+      onlyOnError: false,
+    };
+    sendOn(request);
+  };
+
+  // Host messages and second runs are handled one at a time, so two moves never overlap.
   let queue = Promise.resolve();
-  const lines = createInterface({ input });
-  lines.on("line", (line) => {
-    if (line.trim() === "") return;
-    let parsed: Message | null = null;
+  let queued = 0;
+  const inTurn = (work: () => Promise<void> | void) => {
+    queued++;
+    queue = queue.then(work).finally(() => {
+      queued--;
+      tryLater();
+    });
+  };
+
+  /**
+   * Whether the front may be replaced: the host waits for no answer but its subscriptions', no engine
+   * but the session's own runs, and nothing is on its way to or from the host.
+   */
+  const isQuiet = () =>
+    !over &&
+    queued === 0 &&
+    unflushed === 0 &&
+    !host.midLine &&
+    !host.ended &&
+    engineRequests.size === 0 &&
+    alive.size === 1 &&
+    alive.has(engine) &&
+    [...requests.values()].every((request) => isListen(request.message));
+
+  /** Looks for a quiet moment once what is under way in this turn is over. */
+  const tryLater = () => {
+    if (ready && behind && !replacing) setImmediate(() => void tryReplace());
+  };
+  let ready = false;
+  void replacement?.ready.then(() => {
+    ready = true;
+    tryLater();
+  });
+
+  /** Replaces this process with the installed build at a quiet moment, when that build takes a front over. */
+  const tryReplace = async () => {
+    if (!behind || replacing || !isQuiet()) return;
+    replacing = true;
     try {
-      parsed = JSON.parse(line) as Message;
+      const next = await replacement!.successor();
+      if (typeof next === "string") stays(next);
+      // A build installed since the move is moved to at the next tool call, and then asked.
+      else if (next.version === engineVersion && next.current() && isQuiet()) await replaceBy(next);
+    } finally {
+      replacing = false;
+    }
+  };
+
+  /** Records why the front stays; it tries again after the next move. */
+  const stays = (reason: string) => {
+    behind = false;
+    replacement!.onStays(reason);
+  };
+
+  /**
+   * Ends the engine, so no process is left behind, and replaces this one. When the host writes and the
+   * engine takes too long to end, or the replacement fails, this front goes on with a new engine.
+   */
+  const replaceBy = async (next: Successor) => {
+    const leaving = engine;
+    const subscriptions = [...requests.values()];
+    betweenEngines = true;
+    // Its end is no end of a subscription, which goes on with the next engine.
+    for (const subscription of subscriptions) subscription.engine = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tooLate = new Promise<false>((resolve) => {
+      host.hold(() => {
+        if (host.ended) resolve(false);
+        else timer ??= setTimeout(() => resolve(false), options.holdMs ?? HOLD_MS);
+      });
+    });
+    leaving.retire();
+    const flushed = async () => {
+      await leaving.ended;
+      if (unflushed > 0) await new Promise<void>((resolve) => (onFlushed = resolve));
+      return true;
+    };
+    const left = await Promise.race([flushed(), tooLate]);
+    clearTimeout(timer);
+    let failure: string | null = null;
+    if (left) {
+      // Every byte read by now is delivered before this callback. From here to the replacement nothing
+      // awaits, so the event loop reads nothing more: what the host sends stays in the connection for
+      // the new front. Pausing the stream instead could leave bytes read but never delivered.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      if (!host.ended && unflushed === 0 && next.current()) {
+        try {
+          replacement!.replace({
+            engineVersion: engineVersion!,
+            initialize,
+            opening: opening!,
+            subscriptions: subscriptions.map(({ line, acknowledged }) => ({ line, acknowledged })),
+            engineRequestCount,
+            unread: host.unread().toString("base64"),
+          });
+        } catch (error) {
+          failure = error instanceof Error ? error.message : String(error);
+        }
+      }
+    }
+    if (host.ended && host.unread().length === 0) {
+      // The session is over, and its engine ends already.
+      host.release();
+      return;
+    }
+    engine = start(options.installedEngine!, options.env);
+    inTurn(() => reopen(subscriptions));
+    host.release();
+    if (failure !== null) stays(`replacing its process failed: ${failure}`);
+  };
+
+  /** Opens the session's new engine as the host opened the first one, with the host's open subscriptions. */
+  const reopen = async (subscriptions: HostRequest[]) => {
+    betweenEngines = true;
+    try {
+      const version = versionOf(await open(engine, opening!));
+      const changed = version !== null && version !== engineVersion;
+      runs(version);
+      subscribeAgain(subscriptions, changed);
+      // Another build was installed meanwhile: this front is behind its engine again.
+      if (changed) behind = true;
+      betweenEngines = false;
+    } catch (error) {
+      // No engine serves the host any more: the process ends, so the host sees the connection close.
+      engine.child.kill();
+      host.stop();
+      fail(new Error(`this session's tool server could not start again: ${error instanceof Error ? error.message : String(error)}. To go on, ${options.restartHost}.`));
+    }
+  };
+
+  const fromHost = (line: string) => {
+    if (line.trim() === "") return;
+    let message: Message;
+    try {
+      message = JSON.parse(line) as Message;
     } catch {
       // Not JSON: the engine answers it.
+      inTurn(() => engine.send(line));
+      return;
     }
-    // A cancel counts as soon as it arrives, so a move under way tells nothing of what it cancelled.
-    const gone = parsed?.method === "notifications/cancelled" ? parsed.params?.requestId : undefined;
+    // The host's answer goes to the engine that asked, which may be one that drains.
+    const asked = message.method === undefined && typeof message.id === "string" ? engineRequests.get(message.id) : undefined;
+    if (asked !== undefined) {
+      engineRequests.delete(message.id as string);
+      asked.engine.send({ ...message, id: asked.id });
+      tryLater();
+      return;
+    }
+    // An answer to an engine that ended, or that a front before this one ran, is dropped.
+    if (message.method === undefined && typeof message.id === "string" && message.id.startsWith(ENGINE_REQUEST_ID)) return;
+    // A cancel counts as soon as it arrives, so a move under way tells nothing of what it cancelled,
+    // and a request still in the queue is never sent. The engine that holds the request hears of it;
+    // it never answers one, so the request no longer holds that engine.
+    const gone = message.method === "notifications/cancelled" ? message.params?.requestId : undefined;
     if (typeof gone === "string" || typeof gone === "number") {
-      cancelled.add(gone);
-      subscriptions.delete(gone);
+      const holder = requests.get(gone)?.engine ?? null;
+      requests.delete(gone);
+      holder?.send(line);
+      retireIfDone(holder);
+      tryLater();
+      return;
     }
-    queue = queue.then(async () => {
-      const message = parsed;
-      if (message === null) {
-        engine.send(line);
-        return;
-      }
-      const request = message.method !== undefined && message.id !== undefined && message.id !== null;
-      if (request && (message.method === "initialize" || message.method === "server/discover")) {
-        if (message.method === "initialize") initialize = message;
-        openings.add(message.id!);
-      }
-      if (request && message.method === "tools/call") {
-        const note = await maybeMove(message);
-        if (note !== null) notes.set(message.id!, note);
-      }
-      if (request && message.method === "subscriptions/listen") {
-        if (!cancelled.has(message.id!)) subscriptions.set(message.id!, message);
-      } else if (request) inFlight.add(message.id!);
-      // A host cancels a call it no longer waits for, and the engine never answers it, so the call
-      // no longer holds the session on its build. The engine still hears of it.
-      if (typeof gone === "string" || typeof gone === "number") {
-        inFlight.delete(gone);
-        notes.delete(gone);
-      }
-      engine.send(line);
+    if (message.method === undefined || message.id === undefined || message.id === null) {
+      inTurn(() => engine.send(line));
+      return;
+    }
+    const request: HostRequest = { message, line, engine: null, note: null, refused: false, acknowledged: false };
+    requests.set(message.id, request);
+    inTurn(async () => {
+      if (!awaited(request)) return;
+      if (message.method === "initialize") initialize = message;
+      if (message.method === "tools/call") request.note = await maybeMove(message);
+      if (awaited(request)) sendOn(request);
     });
-  });
-  lines.once("close", () => {
+  };
+  const onHostEnd = () => {
     void queue.then(async () => {
       hostClosed = true;
-      engine.retire();
-      finish((await engine.exited) ?? 0);
+      const last = engine;
+      const others = [...draining.keys()];
+      for (const running of [last, ...others]) running.retire();
+      const code = await last.exited;
+      await Promise.all(others.map((other) => other.exited));
+      finish(code ?? 0);
     });
-  });
+  };
+
+  const host = new HostInput(input, fromHost, onHostEnd);
+  if (takeOver !== undefined) {
+    const subscriptions = takeOver.subscriptions.map(({ line, acknowledged }): HostRequest => ({ message: JSON.parse(line) as Message, line, engine: null, note: null, refused: false, acknowledged }));
+    for (const subscription of subscriptions) requests.set(subscription.message.id!, subscription);
+    inTurn(() => reopen(subscriptions));
+    // What the front before this one read and did not handle comes before all the host sends now.
+    host.read(Buffer.from(takeOver.unread, "base64"));
+  }
   return done;
 }

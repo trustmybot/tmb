@@ -32,7 +32,8 @@ export const ISSUE_SYNC_COSTS: Record<IssueSync, string> = {
 
 /**
  * Who merges a feature branch's pull request (trustmybot/tmb#570): the Human, by hand on GitHub, or
- * the planner, with feature_merge. Unset is the Human.
+ * the planner, once every check passed, at the reviewed
+ * commit: a rule the planner reads. Unset is the Human.
  */
 export const PR_MERGERS = ["human", "planner"] as const;
 export type PrMerger = (typeof PR_MERGERS)[number];
@@ -48,7 +49,7 @@ export type TmbFiles = (typeof TMB_FILES_VALUES)[number];
 export const DEFAULT_TMB_FILES: TmbFiles = "private";
 
 /**
- * The project's full test suite feature_pr compares between a feature branch's tip and its base:
+ * The project's full test suite, compared between a feature branch's tip and its base when a pass or a waiver is recorded:
  * `command` runs it and writes a JUnit XML report at `report`, a path relative to the checkout.
  */
 export type PrTests = { command: string; report: string };
@@ -184,7 +185,7 @@ export type SettingValues = {
   issue_remote: string;
   /** Who merges a feature branch's pull request; unset, the Human. */
   pr_merger: PrMerger;
-  /** The test suite feature_pr runs on the tip and the base; unset, feature_pr runs none. */
+  /** The test suite a pass or a waiver runs on the tip and the base; unset, none runs. */
   pr_tests: PrTests;
   /** Whether tmb's agent and skill files stay out of git or show to it; unset, private. */
   tmb_files: TmbFiles;

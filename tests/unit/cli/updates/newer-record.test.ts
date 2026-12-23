@@ -1,6 +1,5 @@
 // A session's tool server moves to the installed build at its next call by itself (docs/flows/1_INSTALL.md,
-// "Hot update"), whatever tasks and runs are open and whatever the record's schema: the one thing
-// that holds it is a call of its own still running.
+// "Hot update"), whatever tasks, runs and calls of its own are open and whatever the record's schema.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -40,7 +39,7 @@ describe("the tool server with a task in progress and a live run of its own", ()
       onVersion: () => {},
       onWait: (reason) => waits.push(reason),
       onMoveFailed: () => {},
-      reconnect: "restart it",
+      restartHost: "restart it",
       program: "tmb",
       input,
       output,
@@ -78,14 +77,14 @@ describe("the tool server with a task in progress and a live run of its own", ()
     await host.close();
   });
 
-  test("a call of its own still running still holds it, and nothing else does", async () => {
+  test("a call of its own still running does not hold it", async () => {
     const host = session();
     await host.open();
     void host.call(2, "stall");
     await Bun.sleep(50);
     host.install();
-    expect(firstText(await host.call(3, "echo"))).toBe(KEPT);
-    expect(host.waits).toEqual(["a call of its own is still running"]);
+    expect(firstText(await host.call(3, "echo"))).toBe(INSTALLED);
+    expect(host.waits).toEqual([]);
     await host.close();
   });
 

@@ -1,0 +1,114 @@
+// A record for a test: openRecord for a module above the engine, so the test imports no engine source
+// (.dependency-cruiser.json, unit-tests-of-<module>). The empty record is made once per test process
+// and copied for each test: a copy takes a few milliseconds, a new record about 40 times as long.
+import type { Database } from "bun:sqlite";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import {
+  emptySyncRow,
+  EXTRACTOR_VERSION,
+  graphDbPath,
+  openGraphDb,
+  openProjectStore,
+  projectDbPath,
+  readSettings,
+  type Settings,
+  type Store,
+  tiedProgram,
+  writeSetting,
+  type SyncRow,
+} from "../../src/engine/index.ts";
+import { madeOnce } from "./made-once.ts";
+
+type SettingName = Parameters<typeof writeSetting>[2];
+
+export type TestRecord = {
+  /** The project's folder, fresh for this record. */
+  dir: string;
+  /** The record's database file. */
+  path: string;
+  store: Store;
+  /** Stores a setting as the Human does. */
+  set(name: SettingName, value: unknown): void;
+  /** Every setting as the engine reads it. */
+  settings(): Settings;
+  /** The program that last wired the project, null when none did. */
+  tied(): ReturnType<typeof tiedProgram>;
+  /** Stores a remote's sync row for `list`, empty but for `fields`. */
+  putSyncRow(remote: string, list: string, fields?: Partial<SyncRow>): void;
+  /** Where the code graph of `repo`, or of the project's one repo, is kept. */
+  graphFile(repo?: string): string;
+  /** That graph open for hand-made rows, made empty when it is not there; the caller closes it. */
+  openGraph(repo?: string): Database;
+  /** Writes that graph's own row of the base layer, as this tmb's build at `commit` leaves it, with no code read. */
+  builtAt(commit: string, repo?: string): void;
+  /** Closes the record and removes the project's folder. */
+  close(): void;
+};
+
+function open(dir: string, create: boolean): Store {
+  const opened = openProjectStore(dir, { create });
+  if (!opened.ok) throw opened.error;
+  return opened.store;
+}
+
+/** The project folder that holds the empty record, closed, so its database file is the whole record. */
+function emptyRecord(): string {
+  return madeOnce("empty record", (folder) => open(folder, true).close()).folder;
+}
+
+/** Puts a copy of the empty record at `dbPath`, unless a file is there. */
+export function copyEmptyRecord(dbPath: string): void {
+  if (existsSync(dbPath)) return;
+  mkdirSync(path.dirname(dbPath), { recursive: true });
+  cpSync(projectDbPath(emptyRecord()), dbPath);
+}
+
+/** openProjectStore with `create`, for a test whose subject is not the new record: a folder with none starts from a copy of the empty one. */
+export function openCopiedProjectStore(projectDir: string): ReturnType<typeof openProjectStore> {
+  copyEmptyRecord(projectDbPath(projectDir));
+  return openProjectStore(projectDir, { create: true });
+}
+
+/**
+ * An open record in a new project folder, with `settings` stored in the order given. With `at`, the
+ * record of that folder, made when it holds none; `close` then leaves the folder.
+ */
+export function openRecord(settings: Partial<Record<SettingName, unknown>> = {}, at?: string): TestRecord {
+  const dir = at ?? realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-record-")));
+  const folder = path.dirname(projectDbPath(dir));
+  if (!Bun.file(projectDbPath(dir)).size) cpSync(path.dirname(projectDbPath(emptyRecord())), folder, { recursive: true, force: false });
+  const store = open(dir, false);
+  const set = (name: SettingName, value: unknown) => void writeSetting(store, { kind: "human" }, name, value);
+  for (const [name, value] of Object.entries(settings)) set(name as SettingName, value);
+  return {
+    dir,
+    path: projectDbPath(dir),
+    store,
+    set,
+    settings: () => readSettings(store),
+    tied: () => tiedProgram(store),
+    putSyncRow: (remote, list, fields = {}) => store.mirror.putSyncRow({ ...emptySyncRow(remote, list), ...fields }),
+    graphFile: (repo) => graphDbPath(dir, repo),
+    openGraph: (repo) => openGraphDb(dir, repo),
+    builtAt: (commit, repo) => {
+      const graph = openGraphDb(dir, repo);
+      try {
+        graph.run("INSERT OR REPLACE INTO layers (layer, commit_sha, extractor, built_at, files, symbols, edges, unresolved) VALUES ('base', ?, ?, '2026-01-01T00:00:00.000Z', 1, 0, 0, 0)", [commit, EXTRACTOR_VERSION]);
+      } finally {
+        graph.close();
+      }
+    },
+    close: () => {
+      store.close();
+      if (at === undefined) rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+/** The record the folder already holds, for reading what a command left; throws when there is none, as it makes none. */
+export function existingRecord(dir: string): TestRecord {
+  if (!existsSync(projectDbPath(dir))) throw new Error(`no record in ${dir}`);
+  return openRecord({}, dir);
+}

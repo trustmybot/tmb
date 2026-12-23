@@ -5,7 +5,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { CONFLICT_LOG_SHOWN, conflictLogFiles, conflictLogLine, conflictLogPath, writeConflictLog } from "../../../../src/adapters/common/index.ts";
-import { INIT_CONFLICTS_LOG_NAME, PROJECT_DIR_NAME } from "../../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -23,9 +22,8 @@ afterEach(() => {
 const files = (count: number) => Array.from({ length: count }, (_, index) => ({ file: `.claude/agents/role-${index + 1}.md`, shipped: true }));
 
 describe("the conflict log", () => {
-  test("is .tmb/init-conflicts.log, by its named constant", () => {
-    expect(INIT_CONFLICTS_LOG_NAME).toBe("init-conflicts.log");
-    expect(conflictLogPath(project)).toBe(path.join(project, PROJECT_DIR_NAME, INIT_CONFLICTS_LOG_NAME));
+  test("is .tmb/init-conflicts.log", () => {
+    expect(conflictLogPath(project)).toBe(path.join(project, ".tmb", "init-conflicts.log"));
     expect(CONFLICT_LOG_SHOWN).toBe(".tmb/init-conflicts.log");
   });
 
@@ -66,7 +64,7 @@ describe("the conflict log", () => {
 describe("the session start's line", () => {
   test("is null with no log, or with a log that names no file", () => {
     expect(conflictLogLine(project)).toBeNull();
-    mkdirSync(path.join(project, PROJECT_DIR_NAME), { recursive: true });
+    mkdirSync(path.join(project, ".tmb"), { recursive: true });
     writeFileSync(conflictLogPath(project), "\n");
     expect(conflictLogLine(project)).toBeNull();
   });

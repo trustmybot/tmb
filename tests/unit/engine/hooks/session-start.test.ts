@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { DOCTOR_HEADING, handleEvent, OPEN_WORK_HEADING, OPEN_WORK_MAX, openProjectStore, plannerRole, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
+import { DOCTOR_HEADING, handleEvent, OPEN_WORK_HEADING, OPEN_WORK_MAX, plannerRole, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { namingProgram } from "../../../../src/engine/platform/program.ts";
 import { indexProject } from "../../../../src/engine/workspace/fresh.ts";
@@ -12,6 +12,7 @@ import { graphConceptUpsert } from "../../../../src/engine/tools/handlers/graph-
 import { git } from "../../../lib/git.ts";
 import { gitRepo, RECORD_IGNORE } from "../../../lib/project.ts";
 import { context, onboarded, setUpEachTest, withStore } from "./session-start-fixtures.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -43,7 +44,7 @@ describe("session start", () => {
       at = store.activeFreeze()!.createdAt;
     });
     expect(lines[0]).toBe(
-      `The project is frozen: the Human froze it at ${at}, because: the release is out. Starting a task, closing one and opening a pull request are refused until the Human lifts the freeze with \`tmb unfreeze\`.`,
+      `The project is frozen: the Human froze it at ${at}, because: the release is out. Starting a task and closing one are refused until the Human lifts the freeze with \`tmb unfreeze\`.`,
     );
     // The line comes before the open work, and the rest of the state is as it was.
     expect(text.indexOf(lines[0]!)).toBeLessThan(text.indexOf(OPEN_WORK_HEADING));
@@ -73,6 +74,19 @@ describe("session start", () => {
     withStore((store) => store.createIssue({ kind: "human" }, { title: "Resume me" }));
     const text = handleEvent({ type: "session-start", projectDir: project, unattended: false, doctor: () => "1 thing needs a look" }).context;
     expect(text).toContain(`${namingProgram(DOCTOR_HEADING)}\n\n1 thing needs a look`);
+  });
+
+  // trustmybot/tmb#644: doctor leaves the session that is starting out of unfinished work, so it is asked with that session's id.
+  test("asks for the doctor line with the id of the session it opened, and shows no doctor section when there is no line", () => {
+    withStore(onboarded);
+    let asked: string | null = null;
+    const text = handleEvent({ type: "session-start", projectDir: project, unattended: false, host: "claude-code", hostSessionId: "starting", doctor: (_dir, session) => ((asked = session), null) }).context;
+    let opened = "";
+    withStore((store) => {
+      opened = store.sessionOf("claude-code", "starting")!.id;
+    });
+    expect(asked as string | null).toBe(opened);
+    expect(text).not.toContain(DOCTOR_HEADING);
   });
 
   test("gives the role and one line naming the problem when the record cannot be read", () => {
@@ -168,7 +182,7 @@ describe("the session start's area line", () => {
   }
 
   async function withGraph(use: (store: Store) => Promise<void>): Promise<void> {
-    const opened = openProjectStore(project, { create: true });
+    const opened = openCopiedProjectStore(project);
     if (!opened.ok) throw opened.error;
     try {
       await use(opened.store);

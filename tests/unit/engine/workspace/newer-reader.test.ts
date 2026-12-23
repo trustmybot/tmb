@@ -4,15 +4,14 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { IndexCommand } from "../../../../src/cli/commands/index-code.ts";
 import * as graph from "../../../../src/engine/graph/index.ts";
-import { openProjectStore } from "../../../../src/engine/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { baseLayerState, indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { resolveRepo } from "../../../../src/engine/workspace/repos.ts";
 import { restoreEnv, setEnv } from "../../../lib/env.ts";
 import { git } from "../../../lib/git.ts";
 import { commitFiles, RECORD_IGNORE } from "../../../lib/project.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -33,7 +32,7 @@ beforeEach(async () => {
   mkdirSync(project);
   git(project, "init", "-q", "-b", "main");
   commitFiles(project, { ".gitignore": RECORD_IGNORE, "main.ts": "export function hello() {}\n" });
-  const opened = openProjectStore(project, { create: true });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   await indexProject(project, store, { rebuild: false });
@@ -103,18 +102,6 @@ describe("a layer a newer reader wrote", () => {
     ).toBe(0);
     expect(layer()).toEqual(held);
     expect(cached()).toBe(parsed);
-  });
-
-  test("tmb index says it in one line and exits 0", async () => {
-    setExtractor(NEWER);
-    const out: string[] = [];
-    const err: string[] = [];
-    const context = { cwd: () => project, output: { out: (line: string) => out.push(line), err: (line: string) => err.push(line) } };
-    const code = await new IndexCommand(context as unknown as ConstructorParameters<typeof IndexCommand>[0]).run([]);
-    expect(code).toBe(0);
-    expect(err).toEqual([]);
-    expect(out).toHaveLength(1);
-    expect(out[0]).toStartWith(`Left the code graph of main at ${head().slice(0, 12)} as it is. A newer `);
   });
 
   test("is not due for a rebuild on the dashboard", () => {

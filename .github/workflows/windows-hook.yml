@@ -1,16 +1,12 @@
 name: windows-hook
 
 # The line tmb adds to another tool's pre-push hook, run by Git for Windows' sh (trustmybot/tmb#221).
-# Only pull requests that touch the push gate's hook code run it, so other pull requests stay as
-# fast as before; workflow_dispatch runs it on any branch. Needs no secret.
+# Runs on version tags (rc and stable), never on a pull request; workflow_dispatch runs it on any
+# branch. Needs no secret.
 
 on:
-  pull_request:
-    paths:
-      - src/engine/hooks/push-gate.ts
-      - src/engine/gates/foreign-hooks.ts
-      - tests/unit/engine/gates/push-gate-line.test.ts
-      - .github/workflows/windows-hook.yml
+  push:
+    tags: ["v*.*.*"]
   workflow_dispatch:
 
 permissions:

@@ -5,7 +5,6 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { effortOfTranscript, firstPromptOfTranscript, subagentTranscriptFile, toolsOfTranscript, usageOfTranscript, usageOfTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
-import { runCostOf } from "../../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -83,7 +82,6 @@ describe("the parts of a transcript's usage", () => {
       { ...base, firstUsedAt: "2026-12-22T00:00:00.000Z", inputTokens: 10 },
     ]);
     expect(usage).toMatchObject({ inputTokens: 61, outputTokens: 7, cacheReadTokens: 299_991, cacheWriteTokens: 80 });
-    expect(runCostOf(JSON.stringify([usage]))).toEqual([usage]);
   });
 
   test("a prompt at a limit is up to it, not over it", () => {
@@ -213,4 +211,35 @@ test("message evidence supplies per-model time bounds and excludes synthetic usa
     { model: "new/model", inputTokens: 2, outputTokens: 3, cacheReadTokens: 0, cacheWriteTokens: 0, firstUsedAt: "2026-01-01T00:00:00.000Z", lastUsedAt: "2026-01-02T00:00:00.000Z", parts: [{ ...part, firstUsedAt: "2026-01-01T00:00:00.000Z", outputTokens: 3 }] },
     { model: "other", inputTokens: 2, outputTokens: 4, cacheReadTokens: 0, cacheWriteTokens: 0, firstUsedAt: "2026-01-04T00:00:00.000Z", lastUsedAt: "2026-01-04T00:00:00.000Z", parts: [{ ...part, firstUsedAt: "2026-01-04T00:00:00.000Z", outputTokens: 4 }] },
   ]);
+});
+
+/** A transcript in Claude Code's JSON lines: an assistant message per tool call, and the user message carrying its result. */
+const call = (message: string, id: string, name: string) => JSON.stringify({ type: "assistant", message: { id: message, model: "claude-opus-5-5", content: [{ type: "tool_use", id, name, input: {} }], usage: { input_tokens: 10, output_tokens: 5 } } });
+const answer = (id: string, content: unknown) => JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content }] } });
+const TRANSCRIPT = [
+  call("m1", "t1", "Read"),
+  answer("t1", "12345"),
+  call("m2", "t2", "Read"),
+  answer("t2", [{ type: "text", text: "abc" }, { type: "image", source: {} }, { type: "text", text: "de" }]),
+  call("m3", "t3", "Bash"),
+  // The same call repeated on another line of its message counts once.
+  call("m3", "t3", "Bash"),
+  answer("t3", ""),
+  answer("t-unknown", "lost"),
+  "not json",
+  "",
+].join("\n");
+
+describe("the transcript's tool calls (trustmybot/tmb#256)", () => {
+  test("counts each tool call once per tool name, with its results' characters", () => {
+    expect(toolsOfTranscript(TRANSCRIPT)).toEqual({ toolCalls: 3, tools: { Read: { calls: 2, resultChars: 10 }, Bash: { calls: 1, resultChars: 0 } } });
+  });
+
+  test("gives no count for a transcript with no message, or a file that cannot be read", () => {
+    expect(toolsOfTranscript("")).toBeNull();
+    expect(toolsOfTranscript("not json")).toBeNull();
+    expect(subagentTranscriptFile(undefined).tools).toBeNull();
+    expect(subagentTranscriptFile("/no/such/transcript.jsonl").tools).toBeNull();
+    expect(toolsOfTranscript(JSON.stringify({ type: "user", message: { content: "hi" } }))).toEqual({ toolCalls: 0, tools: {} });
+  });
 });

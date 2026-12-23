@@ -4,7 +4,7 @@
 import path from "node:path";
 import { CHECK_TIMEOUT_MS, runCheck } from "../../gates/index.ts";
 import { newId, PROJECT_DIR_NAME } from "../../platform/index.ts";
-import { readSettings, repoChecks, resolveRepo, sharedFoldersOf } from "../../workspace/index.ts";
+import { issueRemoteOf, readSettings, repoChecks, resolveRepo, sharedFoldersOf } from "../../workspace/index.ts";
 import type { Actor, Store } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
@@ -71,7 +71,7 @@ export async function checkDryRun(store: Store, _actor: Actor, input: unknown, c
     if (repo.baseBranch === null) throw new HandlerError("refused", noBaseBranch(repo.name));
     repoDir = repo.dir;
     repoName = repo.name;
-    tip = { feature: null, baseBranch: repo.baseBranch, commit: knownBase(repoDir, repo.baseBranch, "a dry run of the checks") };
+    tip = { feature: null, baseBranch: repo.baseBranch, commit: knownBase(repoDir, issueRemoteOf(readSettings(store), repoName), repo.baseBranch, "a dry run of the checks") };
   }
   const commands = [...repoChecks(store, repoName), ...(request.commands ?? [])];
   if (commands.length === 0) {

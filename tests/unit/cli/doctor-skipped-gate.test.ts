@@ -1,10 +1,10 @@
 // trustmybot/tmb#70: the health check names a pull request the record holds as merged into a base
-// branch whose head commit no passing review and no waiver names: a skipped review gate.
+// branch with no passing review and no waiver on its head. Which pull requests those are is the
+// engine's answer (unit/engine/session/skipped-gates.test.ts); these cases check what doctor prints.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import path from "node:path";
-import { skippedGateCheck } from "../../../src/cli/commands/doctor/use.ts";
-import { type Actor, readSettings, skippedGates, type Store, writeSetting } from "../../../src/engine/index.ts";
-import { HUMAN, PLANNER, repo, root, setUpEachTest, withStore } from "./doctor-use-fixtures.ts";
+import { runChecks } from "../../../src/cli/commands/doctor/index.ts";
+import type { Actor, Store } from "../../../src/engine/record/index.ts";
+import { env, newRecord, repo, setUpEachTest, withStore } from "./doctor-use-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -26,22 +26,16 @@ function mirroredPull(store: Store, number: number, fields: { state: string; hea
   });
 }
 
-function aTask(store: Store): string {
-  const issue = store.createIssue(HUMAN, { title: "An issue" });
-  return store.appendTask(PLANNER, { issueId: issue, title: "A task" });
-}
-
 const sha = (c: string) => c.repeat(40);
 
 describe("a skipped review gate", () => {
   let project: string;
   beforeEach(() => {
-    project = path.join(root, "app");
+    project = newRecord({ base_branch: "main" }).dir;
     repo(project, "main", "https://github.com/acme/app.git");
-    withStore(project, (store) => writeSetting(store, HUMAN, "base_branch", "main"));
   });
 
-  const check = () => withStore(project, (store) => skippedGateCheck(project, store, readSettings(store)));
+  const check = () => runChecks(env(project)).find((finding) => finding.check === "skipped review gate")!;
 
   test("no merged pull request: fine", () => {
     withStore(project, (store) => mirroredPull(store, 1, { state: "open", head: sha("a"), base: "main" }));
@@ -60,66 +54,11 @@ describe("a skipped review gate", () => {
     expect(finding.details![0]).toContain("merged into main");
   });
 
-  test("one with a passing review on its head, or a waiver, is not named; one whose review failed is", () => {
-    withStore(project, (store) => {
-      const task = aTask(store);
-      mirroredPull(store, 3, { state: "merged", head: sha("c"), base: "main" });
-      store.appendReview(PLANNER, { taskId: task, commitSha: sha("c"), verdict: "pass" });
-      mirroredPull(store, 4, { state: "merged", head: sha("d"), base: "main" });
-      store.recordWaiver(HUMAN, { taskId: task, commitSha: sha("d"), reason: "hotfix" });
-      mirroredPull(store, 5, { state: "merged", head: sha("e"), base: "main" });
-      store.appendReview(PLANNER, { taskId: task, commitSha: sha("e"), verdict: "fail" });
-    });
-    const finding = check();
-    expect(finding.status).toBe("warn");
-    expect(finding.details).toHaveLength(1);
-    expect(finding.details![0]).toContain(`https://${REMOTE}/pull/5`);
-  });
-
-  test("a pull request merged into another branch, an open one, a closed one and one with no head are not named", () => {
-    withStore(project, (store) => {
-      mirroredPull(store, 6, { state: "merged", head: sha("f"), base: "release" });
-      mirroredPull(store, 7, { state: "open", head: sha("1"), base: "main" });
-      mirroredPull(store, 8, { state: "closed", head: sha("2"), base: "main" });
-      mirroredPull(store, 9, { state: "merged", head: null, base: "main" });
-    });
-    expect(check().status).toBe("ok");
-  });
-
-  test("a pull request tmb opened for a feature branch takes the feature's base; reviewed, it is not named, unreviewed it is", () => {
-    withStore(project, (store) => {
-      const reviewed = store.createFeature(PLANNER, { name: "feat/a", baseBranch: "main", baseCommit: sha("0") });
-      store.updateFeature(PLANNER, reviewed, { state: "pr_open", prUrl: `https://${REMOTE}/pull/10` });
-      const unreviewed = store.createFeature(PLANNER, { name: "feat/b", baseBranch: "main", baseCommit: sha("0") });
-      store.updateFeature(PLANNER, unreviewed, { state: "pr_open", prUrl: `https://${REMOTE}/pull/11` });
-      store.appendReview(PLANNER, { featureId: reviewed, commitSha: sha("3"), verdict: "pass" });
-      for (const [url, head] of [[`https://${REMOTE}/pull/10`, sha("3")], [`https://${REMOTE}/pull/11`, sha("4")]] as const) {
-        const row = store.mirror.pullRequestAt(url)!;
-        store.mirror.updateMirrored(SYNCER, "pull_request", row.id, { remote: REMOTE, remote_id: url.split("/").at(-1)!, state: "merged", head_commit: head });
-      }
-    });
-    const finding = check();
-    expect(finding.details).toEqual([`https://${REMOTE}/pull/11 merged into main at head ${sha("4")} with no passing review or waiver in the record: a skipped review gate`]);
-  });
-
   /** `count` pull requests merged into main with no review, numbered 1 up, so the newest has the highest number. */
   const mergeUngated = (count: number) =>
     withStore(project, (store) => {
       for (let number = 1; number <= count; number++) mirroredPull(store, number, { state: "merged", head: number.toString(16).padStart(40, "0"), base: "main" });
     });
-
-  test("one skippedGates call asks the base branch of a repo once, however many of its gates it reads", () => {
-    mergeUngated(25);
-    const asked: (string | null)[] = [];
-    const gates = withStore(project, (store) =>
-      skippedGates(store, (repo) => {
-        asked.push(repo);
-        return "main";
-      }),
-    );
-    expect(gates).toHaveLength(25);
-    expect(asked).toHaveLength(1);
-  });
 
   test("with 25 skipped gates, the details name the 10 newest and count the 15 older ones; the summary counts all 25", () => {
     mergeUngated(25);

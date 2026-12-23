@@ -9,11 +9,12 @@ import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { assetName, type UpdateProgress } from "../../../src/cli/updates/release-channel.ts";
 import { Updater } from "../../../src/cli/updates/updater.ts";
-import { version } from "../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
+/** The version the updater is told it runs: any dev build older than the release's. */
+const OWN = "1.0.0-dev.1";
 const NEXT = "999.0.0-dev.1";
 
 let scratch: string;
@@ -72,9 +73,9 @@ function serveRelease(release: Release): string[] {
 function updater(): Updater {
   const file = path.join(scratch, "bin", "tmb-dev");
   mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, `build ${version}`);
+  writeFileSync(file, `build ${OWN}`);
   const base = `http://127.0.0.1:${server!.port}`;
-  return new Updater({ version, target: file, stateDir: path.join(scratch, "state"), releasesUrl: base, releasesApi: `${base}/api`, enabled: true });
+  return new Updater({ version: OWN, target: file, stateDir: path.join(scratch, "state"), releasesUrl: base, releasesApi: `${base}/api`, enabled: true });
 }
 
 function partFiles(dir: string): string[] {

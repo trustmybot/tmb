@@ -1,18 +1,29 @@
 // tmb init run again in a workspace knows a renamed or moved repo folder by its root commit: the repo keeps its
 // `repos` row, and so every record that names it by id, the row's path follows the new name and its stored
 // policy moves with it. Each repo row takes its folder's root commit once the folder has one.
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, renameSync, rmSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
-import { openProjectStore, rootCommit, type Store } from "../../../src/engine/index.ts";
+import type { Store } from "../../../src/engine/record/index.ts";
+import { RemoveCommand } from "../../../src/cli/commands/index.ts";
+import { runInit, type SetupFlags } from "../../../src/cli/commands/setup.ts";
 import { HUMAN } from "../../../src/cli/program/index.ts";
+import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
+import { isolateCodexHome } from "../../lib/codex-home.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { git } from "../../lib/git.ts";
+import { TMB_COMMAND } from "../../lib/paths.ts";
+import { existingRecord, type TestRecord } from "../../lib/record.ts";
+import { HOST, makeWorkspaceRepo } from "../../lib/workspace.ts";
 import { init, output, project, settings, setUpEachTest } from "./setup-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
+// `tmb remove` asks every host, and Codex keeps its entry in the user's folder.
+isolateCodexHome();
 
 /** Makes a repo with one empty commit in the workspace folder `name`, and returns its root commit. */
 function makeRepo(name: string, message = `first commit of ${name}`): string {
@@ -28,15 +39,16 @@ function cloneRepo(from: string, to: string): void {
   git(project, "clone", "--quiet", path.join(project, from), path.join(project, to));
 }
 
-function withStore<T>(read: (store: Store) => T): T {
-  const opened = openProjectStore(project, { create: false });
-  if (!opened.ok) throw opened.error;
+function withRecordOf<T>(dir: string, read: (record: TestRecord) => T): T {
+  const opened = existingRecord(dir);
   try {
-    return read(opened.store);
+    return read(opened);
   } finally {
-    opened.store.close();
+    opened.close();
   }
 }
+
+const withStore = <T>(read: (store: Store) => T): T => withRecordOf(project, ({ store }) => read(store));
 
 /** Runs init again and returns only the lines that run printed. */
 async function initAgain(): Promise<string[]> {
@@ -44,26 +56,6 @@ async function initAgain(): Promise<string[]> {
   await init();
   return output;
 }
-
-describe("rootCommit", () => {
-  test("names the one root commit, null with no commit, and the smallest sha of several roots", () => {
-    const root = makeRepo("one");
-    expect(rootCommit(path.join(project, "one"))).toBe(root);
-
-    const empty = path.join(project, "empty");
-    mkdirSync(empty);
-    git(empty, "init", "--quiet", "--initial-branch=main");
-    expect(rootCommit(empty)).toBeNull();
-    expect(rootCommit(project)).toBeNull();
-
-    const dir = path.join(project, "one");
-    git(dir, "checkout", "--quiet", "--orphan", "other");
-    git(dir, "commit", "--quiet", "--allow-empty", "-m", "a second root");
-    const second = git(dir, "rev-parse", "HEAD");
-    git(dir, "merge", "--quiet", "--allow-unrelated-histories", "-m", "join", "main");
-    expect(rootCommit(dir)).toBe([root, second].sort()[0]!);
-  });
-});
 
 describe("tmb init run again in a workspace with a renamed repo folder", () => {
   test("keeps the repo's row and its records, moves the path and the stored policy to the new name, and says so", async () => {
@@ -182,5 +174,143 @@ describe("a repo row with no root commit takes it once its folder has a commit",
       expect(store.findRepo(null)).toBe(folderId);
       expect(store.repoRootCommit(null)).toBe(git(project, "rev-parse", "HEAD"));
     });
+  });
+});
+
+// Init in a workspace of two repos with origins, and in a folder with no repo yet (trustmybot/tmb#163).
+describe("init, on the disk", () => {
+  let scratch: string;
+  let workspace: string;
+  let output: string[];
+
+  /** The hooks init writes run this checkout's tmb, so a push in a test goes through the real gate. */
+  const workspaceOptions = (flags: SetupFlags = {}) => ({ projectDir: workspace, tmbCommand: TMB_COMMAND, adapters: [HOST], supportedHostIds: ["a"], flags, out: (line: string) => output.push(line) });
+  const hookOf = (repo: string) => path.join(workspace, repo, ".git", "hooks", "pre-push");
+
+  const graphOf = (repo?: string) => withRecordOf(workspace, (record) => record.graphFile(repo));
+
+  beforeEach(async () => {
+    scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-workspace-")));
+    workspace = path.join(scratch, "workspace");
+    mkdirSync(workspace);
+    output = [];
+    const a = makeWorkspaceRepo(scratch, workspace, "a", "dev");
+    makeWorkspaceRepo(scratch, workspace, "b", "main");
+    // A linked worktree in the workspace has a .git file, never a repo of its own.
+    git(a, "worktree", "add", "-q", "-b", "side", path.join(workspace, "a-side"));
+    // A folder that is no repo, such as test material, is recorded and left alone.
+    mkdirSync(path.join(workspace, "notes", "deep"), { recursive: true });
+    writeFileSync(path.join(workspace, "notes", "deep", "data.txt"), "data\n");
+    await runInit(workspaceOptions());
+    // Each repo's own checks, so init run again has a policy of each to keep.
+    withRecordOf(workspace, (record) => record.set("repos", { a: { base_branch: "dev", checks: ["touch checked-in-a"] }, b: { base_branch: "main", checks: ["false"] }, notes: { git: false } }));
+  });
+
+  afterEach(() => {
+    rmSync(scratch, { recursive: true, force: true });
+  });
+
+  describe("init in a workspace", () => {
+    test("finds both repos with their own base branches, gates and indexes each, and skips a linked worktree", () => {
+      expect(Object.keys(withRecordOf(workspace, (record) => record.settings().repos!)).sort()).toEqual(["a", "b", "notes"]);
+      expect(output).toContain("  Recorded folder notes: it is not a repo, so tmb does no work in it.");
+      expect(existsSync(path.join(workspace, ".git"))).toBe(false);
+      expect(existsSync(path.join(workspace, "notes", ".git"))).toBe(false);
+      expect(existsSync(graphOf("notes"))).toBe(false);
+      expect(output).toContain("  Added repo a: base branch dev, from origin's default branch.");
+      expect(output).toContain("  Added repo b: base branch main, from origin's default branch.");
+      for (const repo of ["a", "b"]) {
+        expect(readFileSync(hookOf(repo), "utf8")).toContain("# tmb: the push gate.");
+        expect(statSync(hookOf(repo)).mode & 0o111).not.toBe(0);
+        expect(existsSync(graphOf(repo))).toBe(true);
+      }
+      expect(output.some((line) => line.startsWith("Indexed the code graph of a from dev"))).toBe(true);
+      expect(output.some((line) => line.startsWith("Indexed the code graph of b from main"))).toBe(true);
+      expect(existsSync(graphOf())).toBe(false);
+    });
+
+    test("init again keeps each repo's policy, adds a new repo and drops a gone one", async () => {
+      makeWorkspaceRepo(scratch, workspace, "tools/c", "trunk");
+      rmSync(path.join(workspace, "b"), { recursive: true, force: true });
+      output = [];
+      await runInit(workspaceOptions());
+      const repos = withRecordOf(workspace, (record) => record.settings().repos);
+      expect(repos).toEqual({ a: { base_branch: "dev", checks: ["touch checked-in-a"] }, notes: { git: false }, "tools/c": { base_branch: "trunk", checks: [] } });
+      expect(output).toContain("  notes (not a repo)");
+      expect(output).toContain("  Added repo tools/c: base branch trunk, from origin's default branch.");
+      expect(output).toContain("  Dropped repo b: it is no longer a repo in this folder.");
+      expect(existsSync(path.join(workspace, "tools", "c", ".git", "hooks", "pre-push"))).toBe(true);
+    });
+
+    test("tmb remove deletes the hook from every registered repo", async () => {
+      const sink = { isTTY: false, write: () => true };
+      const ports = { env: {}, stdin: { isTTY: false }, stdout: sink, stderr: sink, cwd: () => workspace, main: "/src/main.ts", execPath: process.execPath, pid: 1, ppid: 1, platform: process.platform } as unknown as ProcessPorts;
+      expect(await new RemoveCommand(new Runtime(ports)).run(["workspace"])).toBe(0);
+      expect(existsSync(hookOf("a"))).toBe(false);
+      expect(existsSync(hookOf("b"))).toBe(false);
+    });
+  });
+
+  describe("a project folder with no repo yet", () => {
+    test("init runs git init in a folder that holds no repo, and the project is one repo, named .", async () => {
+      const empty = path.join(scratch, "empty");
+      mkdirSync(path.join(empty, "material"), { recursive: true });
+      output = [];
+      await runInit({ ...workspaceOptions(), projectDir: empty });
+      expect(output).toContain("This folder held no git repo, so tmb ran git init in it: it is a project of one repo.");
+      expect(statSync(path.join(empty, ".git")).isDirectory()).toBe(true);
+      expect(existsSync(path.join(empty, ".git", "hooks", "pre-push"))).toBe(true);
+      withRecordOf(empty, (record) => expect(record.settings().repos).toBeNull());
+    });
+
+    test("init goes on without git when git init cannot run", async () => {
+      const empty = path.join(scratch, "no-git");
+      mkdirSync(empty);
+      output = [];
+      const pathBefore = process.env.PATH;
+      process.env.PATH = path.join(scratch, "nowhere");
+      try {
+        await runInit({ ...workspaceOptions(), projectDir: empty });
+      } finally {
+        process.env.PATH = pathBefore;
+      }
+      expect(output.some((line) => line.startsWith("This folder holds no git repo, and git init could not run in it"))).toBe(true);
+      expect(existsSync(path.join(empty, ".git"))).toBe(false);
+    });
+
+    test("init never runs git init in a folder that holds a repo", () => {
+      // The workspace's init above found repos a and b, so it wired them and left the folder as it was.
+      expect(existsSync(path.join(workspace, ".git"))).toBe(false);
+      expect(output.some((line) => line.includes("ran git init"))).toBe(false);
+    });
+  });
+});
+
+describe("tmb init makes a repos row for every repo (trustmybot/tmb#466)", () => {
+  function repoPaths(): string[] {
+    const db = new Database(withRecordOf(project, (record) => record.path), { readonly: true });
+    try {
+      return (db.query("SELECT path FROM repos ORDER BY path").all() as { path: string }[]).map((row) => row.path);
+    } finally {
+      db.close();
+    }
+  }
+
+  test("a workspace gets one row per repo and the project folder's, a folder that is no repo none, and a second init adds none", async () => {
+    makeRepo("api");
+    makeRepo("web");
+    mkdirSync(path.join(project, "notes"));
+    writeFileSync(path.join(project, "notes", "todo.md"), "x\n");
+    await init();
+    expect(repoPaths()).toEqual([".", "api", "web"]);
+    await init();
+    expect(repoPaths()).toEqual([".", "api", "web"]);
+  });
+
+  test("a project of one repo gets the project folder's row", async () => {
+    await init();
+    expect(repoPaths()).toEqual(["."]);
+    await init();
+    expect(repoPaths()).toEqual(["."]);
   });
 });

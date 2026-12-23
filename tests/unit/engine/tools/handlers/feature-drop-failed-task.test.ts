@@ -1,15 +1,16 @@
 // feature_abandon and the tasks on the branch (logic finding 12): a task in progress or in review
 // refuses the abandon, and a failed task is abandoned with the branch, with the branch's reason.
 // The session-start line for a truest task whose pull request closed without a merge (finding 16)
-// names a new task_pr while its commit is covered, else a reopen, rework or abandon.
+// names a new pull request while its commit is covered, else a reopen, rework or abandon.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { closedUnmergedTasks, featureDrop, featureStart, HandlerError, issueCreate, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
-import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
-import { git } from "../../../../lib/git.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
+import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
 
 setDefaultTimeout(30_000);
 
@@ -24,14 +25,8 @@ let issueId: string;
 
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-feature-drop-failed-")));
-  git(project, "init", "-q", "-b", "main");
-  git(project, "config", "user.name", "t");
-  git(project, "config", "user.email", "t@example.com");
-  writeFileSync(path.join(project, ".gitignore"), ".tmb/\n");
-  writeFileSync(path.join(project, "README.md"), "hello\n");
-  git(project, "add", ".");
-  git(project, "commit", "-q", "-m", "first");
-  const opened = openProjectStore(project, { create: true });
+  gitRepo(project, { ".gitignore": ".tmb/\n", "README.md": "hello\n" }, "main", OWN_IDENTITY);
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
@@ -113,7 +108,7 @@ describe("feature_abandon with tasks on the branch", () => {
 });
 
 describe("the closed-pull-request line of a truest task", () => {
-  test("names a new task_pr while its commit is covered, else a reopen to rework it or an abandon", () => {
+  test("names a new pull request while its commit is covered, else a reopen to rework it or an abandon", () => {
     const url = "https://github.com/o/r/pull/8";
     const id = store.appendTask(PLANNER, { issueId, title: "closed one", state: "in_review" });
     store.updateTask(PLANNER, id, { reviewMode: "truest" });
@@ -127,7 +122,7 @@ describe("the closed-pull-request line of a truest task", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain(`task ${id}`);
     expect(lines[0]).toContain(`its pull request ${url} was closed without a merge`);
-    expect(lines[0]).toContain(`While a pass or a waiver still covers its commit ${"a".repeat(40)}, open a new pull request with task_pr`);
+    expect(lines[0]).toContain(`While a pass or a waiver still covers its commit ${"a".repeat(40)}, open a new pull request`);
     expect(lines[0]).toContain("otherwise reopen the task with task_start and `reopen` to rework it, or abandon it with task_abandon");
     expect(lines[0]).not.toContain("once the task is reopened");
   });

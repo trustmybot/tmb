@@ -5,17 +5,15 @@
 // the places to look in. Its build installs a language's missing tool itself (code-graph's `installTools`),
 // so each test runs with installs turned off in the state folder's tools.json, or with the tool found,
 // and shows nothing was downloaded by the state folder's tools folder staying absent.
-import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { HostAdapter } from "../../../src/adapters/index.ts";
-import { openProjectStore, TMB_EVENT_TYPES } from "../../../src/engine/index.ts";
-import * as graph from "../../../src/engine/graph/index.ts";
-import type { InstallOptions } from "../../../src/engine/graph/index.ts";
-import { runInit } from "../../../src/cli/commands/setup.ts";
+import { runInit, type SetupOptions } from "../../../src/cli/commands/setup.ts";
 import { setEnv, restoreEnv } from "../../lib/env.ts";
+import { standInForBuild } from "../../lib/graph-build.ts";
+import { HOST } from "../../lib/workspace.ts";
 
 setDefaultTimeout(30_000);
 
@@ -24,23 +22,6 @@ let project: string;
 let state: string;
 let userBin: string;
 let output: string[];
-
-const HOST: HostAdapter = {
-  id: "a",
-  name: "Host A",
-  command: "host-a",
-  reconnectToolServer: "restart the host",
-  limits: { canDenyToolCall: true, modelPerRole: true, namesAgentOnToolCall: true, events: TMB_EVENT_TYPES },
-  detect: () => ({ installed: true }),
-  setup(projectDir) {
-    const opened = openProjectStore(projectDir, { create: true });
-    if (!opened.ok) throw opened.error;
-    opened.store.close();
-    return ["wired a"];
-  },
-  remove: () => [],
-  answerHook: () => "",
-};
 
 /** A repo of one commit holding the files given. */
 function repoWith(files: Record<string, string>): void {
@@ -83,9 +64,9 @@ afterEach(() => {
 });
 
 /** The places init looks for a tool in: the test's user bin folder and state folder. */
-const places = (): InstallOptions => ({ places: { searchPath: userBin, stateDir: state } });
+const places = (): SetupOptions["tools"] => ({ places: { searchPath: userBin, stateDir: state } });
 
-const init = (tools: InstallOptions = places()) => runInit({ projectDir: project, tmbCommand: ["tmb"], adapters: [HOST], supportedHostIds: ["a"], flags: {}, out: (line) => output.push(line), tools });
+const init = (tools: SetupOptions["tools"] = places()) => runInit({ projectDir: project, tmbCommand: ["tmb"], adapters: [HOST], supportedHostIds: ["a"], flags: {}, out: (line) => output.push(line), tools });
 /** Whether anything was downloaded: an install is the only thing that makes the state folder's tools folder. */
 const downloaded = () => existsSync(path.join(state, "tools"));
 
@@ -99,14 +80,14 @@ describe("tmb init and the tools a repo misses", () => {
 
   test("init's build asks to install the tools its languages miss", async () => {
     repoWith(RUST);
-    const spy = spyOn(graph, "buildLayer");
+    const build = standInForBuild();
     try {
       await init();
-      expect(spy.mock.calls.length).toBeGreaterThan(0);
-      for (const call of spy.mock.calls) expect(call[4]?.installTools).toBe(true);
     } finally {
-      spy.mockRestore();
+      build.restore();
     }
+    expect(build.installAsked.length).toBeGreaterThan(0);
+    for (const asked of build.installAsked) expect(asked).toBe(true);
   });
 
   test("a tool the machine has is not offered: no line names it or `tools install`", async () => {
@@ -128,16 +109,14 @@ describe("tmb init and the tools a repo misses", () => {
   test("a tool the build installed is named in one line", async () => {
     repoWith(RUST);
     rmSync(path.join(state, "tools.json"));
-    const build = graph.buildLayer;
     // The build's install, without a download: a copy the find order then finds.
-    const spy = spyOn(graph, "buildLayer").mockImplementation((db, repoDir, commit, layer, options) => {
-      writeFileSync(path.join(userBin, "rust-analyzer"), "#!/bin/sh\necho 'rust-analyzer 1.93.0 (abcdef0123 2026-01-05)'\n", { mode: 0o755 });
-      return build(db, repoDir, commit, layer, { ...options, installTools: false });
+    const build = standInForBuild({
+      install: () => writeFileSync(path.join(userBin, "rust-analyzer"), "#!/bin/sh\necho 'rust-analyzer 1.93.0 (abcdef0123 2026-01-05)'\n", { mode: 0o755 }),
     });
     try {
       await init();
     } finally {
-      spy.mockRestore();
+      build.restore();
     }
     expect(output.filter((line) => line.startsWith("Installed "))).toEqual(["Installed rust-analyzer, a language tool the code graph uses."]);
   });
@@ -177,19 +156,12 @@ describe("tmb init and the tools a repo misses", () => {
   ])("with installs on, the line for a tool %s gives the `tools install` advice once", async (_, why) => {
     repoWith(RUST);
     writeFileSync(path.join(state, "tools.json"), JSON.stringify({ install: true }));
-    const build = graph.buildLayer;
-    const missing = graph.missingTools;
     // The build's install is left out, so the test downloads nothing.
-    const built = spyOn(graph, "buildLayer").mockImplementation((db, repoDir, commit, layer, options) => build(db, repoDir, commit, layer, { ...options, installTools: false }));
-    const offered = spyOn(graph, "missingTools").mockImplementation((...args) => {
-      const real = missing(...args);
-      return why === null ? real : { ...real, offers: real.offers.map((offer) => ({ ...offer, why })) };
-    });
+    const build = standInForBuild({ offerWhy: why });
     try {
       await init();
     } finally {
-      built.mockRestore();
-      offered.mockRestore();
+      build.restore();
     }
     const [line, ...rest] = output.filter((each) => each.startsWith("rust: "));
     expect(rest).toEqual([]);

@@ -2,14 +2,13 @@
 // total over its own runs, with the branch reviews that covered it apart, and each run gives the kinds its record holds.
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RecordQueries } from "../../../src/dashboard/record/index.ts";
-import { type Actor, openProjectStore, projectDbPath, type Store } from "../../../src/engine/index.ts";
+import type { Actor, Store } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -29,26 +28,23 @@ const STARTED = "2026-01-01T10:00:00.000Z";
 
 const used = (input: number, output = 0, cacheRead = 0, cacheWrite = 0, model = "opus") => ({ model, inputTokens: input, outputTokens: output, cacheReadTokens: cacheRead, cacheWriteTokens: cacheWrite });
 
-let project: string;
+let record: TestRecord;
 let store: Store;
 let db: Database;
 let queries: RecordQueries;
 let issueId: string;
 
 beforeEach(() => {
-  project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-task-tokens-")));
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw opened.error;
-  store = opened.store;
+  record = openRecord();
+  ({ store } = record);
   issueId = store.createIssue(PLANNER, { title: "An issue" });
-  db = new Database(projectDbPath(project));
+  db = new Database(record.path);
   queries = new RecordQueries(db);
 });
 
 afterEach(() => {
   db.close();
-  store.close();
-  rmSync(project, { recursive: true, force: true });
+  record.close();
 });
 
 const feature = (name: string) => store.createFeature(PLANNER, { name, baseBranch: "main", baseCommit: COMMIT });

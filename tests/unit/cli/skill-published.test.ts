@@ -13,9 +13,11 @@ import type { HostAdapter } from "../../../src/adapters/index.ts";
 import { SkillCommand } from "../../../src/cli/commands/skill.ts";
 import { HumanGate } from "../../../src/cli/dispatch/human-gate.ts";
 import { HUMAN, type Runtime, UsageError } from "../../../src/cli/program/index.ts";
-import { openProjectStore, type Store, writeSetting } from "../../../src/engine/index.ts";
+import type { Store } from "../../../src/engine/index.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 let root: string;
+let record: TestRecord;
 let project: string;
 let url: string;
 let commit: string;
@@ -50,13 +52,11 @@ beforeEach(() => {
   project = path.join(root, "project");
   mkdirSync(project);
   git(project, "init", "-q");
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw opened.error;
-  writeSetting(opened.store, HUMAN, "host_roles", { ["fake-host"]: "planner" });
-  opened.store.close();
+  record = openRecord({ host_roles: { ["fake-host"]: "planner" } }, project);
 });
 
 afterEach(() => {
+  record.close();
   rmSync(root, { recursive: true, force: true });
 });
 
@@ -67,17 +67,7 @@ async function skill(args: string[]) {
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
 
-function withStore<T>(read: (store: Store) => T): T {
-  const opened = openProjectStore(project, { create: false });
-  if (!opened.ok) throw opened.error;
-  try {
-    return read(opened.store);
-  } finally {
-    opened.store.close();
-  }
-}
-
-const skillRows = () => withStore((store) => store.listExtensions({ kind: "skill" }));
+const skillRows = () => record.store.listExtensions({ kind: "skill" });
 
 describe("tmb skill vet", () => {
   test("reports the tier, commit, files and allowed-tools, ends with the pinned install command, and records nothing", async () => {

@@ -7,10 +7,11 @@
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { repoOfRow } from "../../workspace/index.ts";
-import { gitFailure, runGit } from "../../platform/index.ts";
+import { gitFailure, PROJECT_DIR_NAME, runGit } from "../../platform/index.ts";
 import type { Actor, Store, Task } from "../../record/index.ts";
 import { IN_PROGRESS } from "./common.ts";
 import { checkoutLeftAlone } from "./fold-checkout-cleanup.ts";
+import { WORKTREES_DIR } from "./task-brief.ts";
 
 /** What adoption did, as the decision's reason records it. */
 export type Adoption = { adopted: boolean; reason: string };
@@ -28,6 +29,11 @@ function git(cwd: string, args: readonly string[]): string | null {
   return result.ok ? result.stdout : null;
 }
 
+/** Whether the resolved path `dir` is `root` or a place under it. */
+function within(root: string, dir: string): boolean {
+  return dir === root || dir.startsWith(root + path.sep);
+}
+
 /** The repository's shared git folder, so two worktrees of one repository compare equal. */
 function commonDir(dir: string): string | null {
   const found = git(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
@@ -36,7 +42,8 @@ function commonDir(dir: string): string | null {
 
 /**
  * Adopts `folder`, where a worker named task `taskId` from, as the task's worktree, when the host
- * made it for the worker: another worktree of this repository, clean, with no commit of its own.
+ * made it for the worker: another worktree of this repository, clean, with no commit of its own, and
+ * outside the folder where tmb makes its own.
  * Anything else is left as it is and the reason says why; adoption never refuses the worker.
  */
 export function adoptWorktree(store: Store, actor: Actor, recordDir: string, taskId: string, folder: string): Adoption {
@@ -49,6 +56,11 @@ export function adoptWorktree(store: Store, actor: Actor, recordDir: string, tas
   // The repository is the one the task was cut in: the project folder, or its repo in a workspace.
   const projectDir = repoOfRow(store, recordDir, task).dir;
   if (!existsSync(folder)) return keep(`the worker's folder ${folder} does not exist, so no worktree was adopted`);
+  // Hosts make their worktrees elsewhere, so one under tmb's worktrees folder is tmb's own: a review's, a dry run's or a task's.
+  const at = real(folder);
+  if (within(real(path.join(recordDir, PROJECT_DIR_NAME, WORKTREES_DIR)), at) && !within(real(task.worktree), at)) {
+    return keep(`tmb made it: the worker's folder ${folder} is under ${PROJECT_DIR_NAME}/${WORKTREES_DIR}, so no worktree was adopted`);
+  }
   const top = git(folder, ["rev-parse", "--show-toplevel"]);
   if (top === null) return keep(`the worker's folder ${folder} is not in a git worktree, so no worktree was adopted`);
   const here = real(top);

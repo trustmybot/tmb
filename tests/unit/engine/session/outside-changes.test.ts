@@ -4,8 +4,9 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { handleEvent, openProjectStore, OUTSIDE_CHANGES_HEADING, plannerRole, takeOutsideChanges, writeSetting } from "../../../../src/engine/index.ts";
+import { handleEvent, OUTSIDE_CHANGES_HEADING, plannerRole, takeOutsideChanges, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -20,7 +21,7 @@ let store: Store;
 
 beforeEach(() => {
   project = mkdtempSync(path.join(tmpdir(), "tmb-outside-"));
-  const opened = openProjectStore(project, { create: true });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
 });
@@ -131,18 +132,26 @@ describe("what the planner is told", () => {
     expect(lines[0]).toContain(`${id} "Synced": labels changed, by the remote`);
   });
 
-  test("a change of only an issue's status, with or without the remote's time, is not listed, while a close still is", () => {
+  test("a change of only an issue's status or its category, with or without the remote's time, is not listed, while a close still is", () => {
     const id = store.mirror.createMirrored(SYNCER, "issue", { title: "Synced", body: "", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1" });
     const local = store.createIssue(PLANNER, { title: "Local" });
     takeOutsideChanges(store);
     store.mirror.updateMirrored(SYNCER, "issue", id, { status: "in_progress" });
     store.mirror.updateMirrored(SYNCER, "issue", id, { status: "in_review", remote_updated_at: "2026-12-01T00:00:00Z" });
+    store.mirror.updateMirrored(SYNCER, "issue", id, { status_category: "started", remote_updated_at: "2026-12-01T00:00:00Z" });
     store.updateIssue(PLANNER, local, { status: "in_progress" });
     expect(takeOutsideChanges(store)).toBe("");
     store.updateIssue(HUMAN, local, { status: "done" });
     const lines = takeOutsideChanges(store).split("\n").filter((line) => line.startsWith("- "));
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain(`${local} "Local": closed`);
+  });
+
+  test("a change of only an issue's fields, as the syncer reads them, is not listed", () => {
+    const id = store.mirror.createMirrored(SYNCER, "issue", { title: "Synced", body: "", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1" });
+    takeOutsideChanges(store);
+    store.mirror.updateMirrored(SYNCER, "issue", id, { fields: { Priority: "High" } });
+    expect(takeOutsideChanges(store)).toBe("");
   });
 
   test("a long list is cut, and the rest is counted as told", () => {
@@ -291,7 +300,7 @@ describe("finished checks on tmb's pull requests", () => {
     const told = takeOutsideChanges(store);
     expect(told).toStartWith(`${OUTSIDE_CHANGES_HEADING}\n\n`);
     expect(listed(told)).toEqual([expect.stringMatching(new RegExp(`^- pull request #21 https://github\\.com/o/r/pull/21 \\(feature branch feat/ci\\): checks passed, read by tmb's syncer at \\d{4}-`))]);
-    expect(told).toContain("Checks that passed leave the pull request ready for whoever merges it: you, when pr_merger is planner (feature_merge checks and records it).");
+    expect(told).toContain("Checks that passed leave the pull request ready for whoever merges it: the Human, or you when pr_merger is planner, once every check passed, at the reviewed commit.");
     expect(takeOutsideChanges(store)).toBe("");
   });
 

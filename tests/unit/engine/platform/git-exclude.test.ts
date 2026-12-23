@@ -1,10 +1,11 @@
 // tmb's lines in `.git/info/exclude` live in one section between two comment lines that name tmb, so a
 // line of the user's that reads the same as one of tmb's is never changed.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { addExcludeLine, removeExcludeLine } from "../../../../src/engine/platform/index.ts";
+import { addExcludeLine, keepOutOfGit, releaseFromGit, removeExcludeLine } from "../../../../src/engine/platform/index.ts";
+import { excludeLines, git } from "../../../lib/git.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -69,5 +70,26 @@ describe("tmb's section of .git/info/exclude", () => {
     writeFileSync(file, `mine\r\n${START}\r\n/.tmb/\r\n${END}\r\n`);
     expect(removeExcludeLine(file, "/.tmb/")).toBe(true);
     expect(text()).toBe("mine\r\n");
+  });
+});
+
+describe("keepOutOfGit and releaseFromGit", () => {
+  test("a project in a subfolder of its repo, a linked worktree and special characters get the line git reads", () => {
+    const project = path.join(dir, "repo");
+    git(dir, "init", "-q", project);
+    git(project, "commit", "--allow-empty", "-q", "-m", "first");
+    const sub = path.join(project, "mono", "pk[g]");
+    mkdirSync(sub, { recursive: true });
+    expect(keepOutOfGit(sub, [{ path: "out dir", folder: true }, { path: ".tmb/x*.db" }])).toBe(2);
+    expect(excludeLines(project)).toEqual(["/mono/pk\\[g]/out dir/", "/mono/pk\\[g]/.tmb/x\\*.db"]);
+    expect(keepOutOfGit(sub, [{ path: "out dir", folder: true }])).toBe(0);
+
+    const tree = mkdtempSync(path.join(project, "wt-"));
+    git(project, "worktree", "add", "-q", "-b", "side", path.join(tree, "w"));
+    expect(keepOutOfGit(path.join(tree, "w"), [{ path: "gen.txt" }])).toBe(1);
+    expect(excludeLines(project)).toContain("/gen.txt");
+
+    expect(releaseFromGit(sub, [{ path: "out dir", folder: true }, { path: ".tmb/x*.db" }])).toBe(2);
+    expect(excludeLines(project)).toEqual(["/gen.txt"]);
   });
 });

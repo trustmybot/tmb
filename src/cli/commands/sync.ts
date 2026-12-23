@@ -1,6 +1,7 @@
 // `tmb sync`: poll every repo's remote now, at the Human's request (trustmybot/tmb#70). The request
 // skips the two-minute floor between polls, never another poll's live claim or the remote's own wait.
 import { parseArgs } from "node:util";
+import { HOST_ADAPTERS, splitReaderOf } from "../../adapters/index.ts";
 import { projectRootOf } from "../../engine/index.ts";
 import { copyPrices, type CopyPricesOptions, runListener, type RunListenerOptions, type SyncOptions, type SyncOutcome, syncProject } from "../../syncer/index.ts";
 import { listed, ParsedCommand, type Runtime, UsageError } from "../program/index.ts";
@@ -31,8 +32,10 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
                             when a repo's remote could not be read (an origin not on
                             GitHub has nothing to sync and exits 0)
   tmb sync prices           Copy what is new in tmb's public price file into the record now, for
-                            the models your runs and sessions used. tmb does it by itself once
-                            a day. Prints one line; exits 1 when the prices could not be copied
+                            the models your runs and sessions used, and split older usage stored
+                            as totals only from the host's transcripts, so it can be priced. tmb
+                            does it by itself once a day. Prints one line; exits 1 when the
+                            prices could not be copied
   tmb sync listen           Run the session listener in the foreground. Started by tmb itself
                             when a session opens, never typed by the Human: it waits for the
                             remote's events on the open pull requests of tmb's own work and
@@ -58,8 +61,8 @@ export class SyncCommand extends ParsedCommand<SyncAction> {
 
   /** Copies the price file, whatever the time of the last copy: TMB_NO_UPDATE stops only the copies tmb starts by itself. */
   private async copyPrices(): Promise<number> {
-    const copy = await copyPrices(projectRootOf(this.runtime.cwd()), this.options.prices);
-    this.runtime.out(copy.ok ? `prices: rows added: ${copy.added.rows}, exchange days added: ${copy.added.days}` : `prices: not copied: ${copy.why}`);
+    const copy = await copyPrices(projectRootOf(this.runtime.cwd()), { splitsOf: splitReaderOf(HOST_ADAPTERS), ...this.options.prices });
+    this.runtime.out(copy.ok ? `prices: rows added: ${copy.added.rows}, exchange days added: ${copy.added.days}, runs and sessions split: ${copy.split}` : `prices: not copied: ${copy.why}`);
     return copy.ok ? 0 : 1;
   }
 

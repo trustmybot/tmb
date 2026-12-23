@@ -7,13 +7,13 @@ import type { ActivityProbe, QuestionUi } from "../session/index.ts";
 import type { ModelAdvice } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
-import { type CodeGraphListing, codeGraphTools, HandlerError, inputFieldsOf, isToolName, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueWriter, type RoleChangeResult, runTool, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
+import { type CodeGraphListing, codeGraphTools, HandlerError, inputFieldsOf, isToolName, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
 import { graphDbPath, TOOL_GROUP_KEY } from "../graph/index.ts";
 import { openProjectStore, type RemoteListsReader, resolveRepo } from "../workspace/index.ts";
 import { HUMAN_ROLE, isRoleName, projectElsewhereLine } from "../gates/index.ts";
 import { type SubagentRole, subagentRolesOf } from "../team/index.ts";
 import { hostRole, readSettings, sharedFoldersOf } from "../workspace/index.ts";
-import { type Actor, ROLES, type Store } from "../record/index.ts";
+import { type Actor, NewerRecordError, ROLES, type Store } from "../record/index.ts";
 
 export const SERVER_NAME = "tmb";
 // Every subagent's prompt says to pass its role (src/engine/team/roles.ts). The description is kept
@@ -25,6 +25,13 @@ export const SERVER_INSTRUCTIONS: string | undefined = undefined;
 
 /** The `_meta` key that has a host which defers tools load this one's full definition at session start. */
 export const ALWAYS_LOAD_KEY = "anthropic/alwaysLoad";
+
+/**
+ * The `_meta` key on the refusal of a call that a newer record stopped and that may be run once more
+ * on a build that reads the record; the front does so (src/cli/updates/tool-front.ts). Two builds
+ * share it, the old one's engine and the installed one's front, so its name and meaning stay.
+ */
+export const RERUN_KEY = "trustmybot/rerun";
 
 /**
  * tmb's operations, then code-graph's read tools tmb serves, as the graph `listing` names lists them
@@ -55,6 +62,15 @@ export function listTools(listing?: CodeGraphListing): Tool[] {
 
 function textResult(text: string, isError = false): CallToolResult {
   return isError ? { content: [{ type: "text", text }], isError } : { content: [{ type: "text", text }] };
+}
+
+/** The refusal of a call to `name` that a newer record stopped; `ran` says whether the tool had started. */
+function newerRecordRefusal(name: string, error: NewerRecordError, ran: boolean): CallToolResult {
+  const repeats = ran ? repeatsOutsideOf(name) : null;
+  if (repeats !== null) {
+    return textResult(`${error.message}. tmb does not run ${name} again by itself: this run may already have ${repeats}, and a second run would do it again. Check that first`, true);
+  }
+  return { ...textResult(`${error.message}. Call ${name} again once this session runs a tmb that reads the record`, true), _meta: { [RERUN_KEY]: true } };
 }
 
 /**
@@ -164,6 +180,8 @@ export class ToolSession {
     private readonly onTmbFiles?: TmbFilesListener,
     /** Reads a repo's lists from its remote: the command line hands it the syncer's reader. */
     private readonly remoteLists?: RemoteListsReader,
+    /** Brings an issue the record lacks in from its remote: the command line hands it the syncer's reader. */
+    private readonly readRemoteIssue?: RemoteIssueReader,
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -178,7 +196,8 @@ export class ToolSession {
         if (elsewhere !== null) throw new Error(`There is no tmb record in ${this.projectDir}. ${elsewhere}`);
         throw new Error(`There is no tmb record in ${this.projectDir}: run \`${runningName()} init\` in the project first, then try again.`);
       }
-      throw new Error(`tmb cannot use the record: ${opened.error.message}`);
+      const message = `tmb cannot use the record: ${opened.error.message}`;
+      throw opened.error.failure === "newer" ? new NewerRecordError(message) : new Error(message);
     }
     this.store = opened.store;
     return this.store;
@@ -219,18 +238,21 @@ export class ToolSession {
       return textResult(`role must be ${ROLES.join(", ")} or a role the project created, got ${JSON.stringify(role)}`, true);
     }
     const settled = RECORD_READ_TOOLS.includes(name) ? await this.recordRead() : true;
+    let ran = false;
     try {
       const store = this.openStore();
       const session = this.session(store, meta);
       const agent: Actor = { kind: "agent", role: (role as string | undefined) ?? hostRole(store, this.host), host: this.host };
       const actor: Actor = session === null ? agent : { ...agent, session };
       const modelsBefore = ROLE_MODEL_TOOLS.includes(name) ? JSON.stringify(readSettings(store).role_models?.[this.host]) : null;
+      ran = true;
       const result = await runTool(name, store, actor, input, {
         remoteLists: this.remoteLists,
         projectDir: this.projectDir,
         unattended: this.unattended,
         feedback: this.feedback,
         remoteIssues: this.remoteIssues,
+        readRemoteIssue: this.readRemoteIssue,
         questionUi: this.questionUi,
         modelAdvice: this.modelAdvice,
         host: this.host,
@@ -275,6 +297,7 @@ export class ToolSession {
       if (syncNote) answer.content.push({ type: "text", text: SYNC_RUNNING_NOTE });
       return answer;
     } catch (error) {
+      if (error instanceof NewerRecordError) return newerRecordRefusal(name, error, ran);
       return textResult(error instanceof HandlerError ? error.message : describe(error), true);
     }
   }
@@ -328,12 +351,22 @@ function emptyToolServer(version: string): Server {
   return server;
 }
 
-/** Serves what `makeServer` builds on stdin and stdout; resolves when stdin closes. `makeServer` may be called more than once for a connection, while the protocol revision settles. */
+/** Serves what `makeServer` builds on stdin and stdout; resolves once the client is gone. `makeServer` may be called more than once for a connection, while the protocol revision settles. */
 function serveUntilClosed(makeServer: () => Server): Promise<void> {
+  const { stdin, stdout } = process;
   const handle = serveStdio(makeServer);
   return new Promise<void>((resolve) => {
-    // The transport stops at stdin's end; the session ends with it.
-    process.stdin.once("end", () => void handle.close().finally(resolve));
+    const gone = () =>
+      void handle.close().finally(() => {
+        // A paused stdin at its end keeps the process alive, on a full core.
+        stdin.destroy();
+        resolve();
+      });
+    stdin.once("end", gone);
+    stdin.once("close", gone);
+    // A client that died before its first answer shows here first: the transport then stops reading
+    // stdin, whose end is never told.
+    stdout.once("error", gone);
   });
 }
 
@@ -354,6 +387,7 @@ export async function serveTools(options: {
   onRecordRead?: RecordReadListener;
   remoteIssues?: RemoteIssueWriter;
   remoteLists?: RemoteListsReader;
+  readRemoteIssue?: RemoteIssueReader;
   questionUi?: QuestionUi;
   modelAdvice?: ModelAdvice;
   skillEvaluator?: SkillEvaluator;
@@ -392,6 +426,7 @@ export async function serveTools(options: {
     options.activity,
     options.onTmbFiles,
     options.remoteLists,
+    options.readRemoteIssue,
   );
   // Every server built for the connection answers from the one session.
   const closed = serveUntilClosed(() => toolServer(session, options.version));

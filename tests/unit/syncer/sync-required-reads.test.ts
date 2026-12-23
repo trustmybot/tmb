@@ -3,14 +3,16 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Folder } from "../../../src/syncer/fold.ts";
 import { toDetails, toIssue } from "../../../src/syncer/github.ts";
-import { writeSetting } from "../../../src/engine/index.ts";
-import { pullRequestLacks, takeOutsideChanges } from "../../../src/engine/session/index.ts";
+import type { Store } from "../../../src/engine/index.ts";
 import { changes, item, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 setUpEachTest();
+
+/** Whether the record holds pull request P1's closing list as read. */
+const closesRead = (store: Store) => store.mirror.findMirrored("pull_request", "P1")!.closes_read === 1;
 
 describe("issue fields as the reader takes them", () => {
   const read = (values: unknown) => toIssue({ node_id: "I1", html_url: "https://github.com/trustmybot/tmb/issues/1", number: 1, issue_field_values: values }, REMOTE).fields;
@@ -50,7 +52,6 @@ const PULL = {
 };
 
 describe("whether a pull request's closing list was read", () => {
-  const PULL_URL = "https://github.com/trustmybot/tmb/pull/2";
   const node = (closingIssuesReferences: unknown) => toDetails({ id: "P1", state: "OPEN", closingIssuesReferences, reviewDecision: null });
 
   test("a list GitHub did not give is left unread, one it gave as empty is read", () => {
@@ -61,11 +62,9 @@ describe("whether a pull request's closing list was read", () => {
     expect(node({ nodes: [{ number: 3 }, null] })!.closes).toEqual([3]);
   });
 
-  test("development is named only once a read gave an empty list, however many polls run", () => {
+  test("the closing list is kept as read only once a read gave one, however many polls run", () => {
     withStore((store) => {
-      writeSetting(store, { kind: "human" }, "required", { development: true });
       const listed = changes({ pullRequests: [PULL] });
-      const lacks = () => pullRequestLacks(store, PULL_URL);
       const asked = () => {
         const { beforeFold, afterFold } = new Folder(store, ".").wanted(listed);
         return [...beforeFold, ...afterFold].filter((entry) => entry.kind === "pull_request").map((entry) => entry.remoteId);
@@ -74,14 +73,14 @@ describe("whether a pull request's closing list was read", () => {
       for (const details of [new Map(), new Map([["P1", node(null)!]])]) {
         new Folder(store, ".").fold(listed, details);
         new Folder(store, ".").fold(listed, details);
-        expect(lacks()).toEqual([]);
+        expect(closesRead(store)).toBe(false);
         // The row holds its labels by now, so an unchanged one is not asked for again.
         expect(asked()).toEqual([]);
       }
       new Folder(store, ".").settle([{ kind: "pull_request", remoteId: "P1", close: false }], new Map([["P1", node({ nodes: [] })!]]));
-      expect(lacks()).toEqual(["development"]);
+      expect(closesRead(store)).toBe(true);
       store.rebuildProjections();
-      expect(lacks()).toEqual(["development"]);
+      expect(closesRead(store)).toBe(true);
     });
   });
 });
@@ -89,19 +88,17 @@ describe("whether a pull request's closing list was read", () => {
 describe("a closing list read once", () => {
   test("is not read any more once the pull request changes and the list cannot be read", () => {
     withStore((store) => {
-      writeSetting(store, { kind: "human" }, "required", { development: true });
-      const lacks = () => pullRequestLacks(store, PULL.url);
       const read = new Map([["P1", toDetails({ id: "P1", state: "OPEN", closingIssuesReferences: { nodes: [] }, reviewDecision: null })!]]);
       new Folder(store, ".").fold(changes({ pullRequests: [PULL] }), read);
       // An unchanged one keeps what was read, though this ask gave nothing.
       new Folder(store, ".").fold(changes({ pullRequests: [PULL] }));
-      expect(lacks()).toEqual(["development"]);
+      expect(closesRead(store)).toBe(true);
       new Folder(store, ".").fold(changes({ pullRequests: [{ ...PULL, remoteUpdatedAt: "2026-11-29T00:00:00Z" }] }));
-      expect(lacks()).toEqual([]);
+      expect(closesRead(store)).toBe(false);
       store.rebuildProjections();
-      expect(lacks()).toEqual([]);
+      expect(closesRead(store)).toBe(false);
       new Folder(store, ".").settle([{ kind: "pull_request", remoteId: "P1", close: false }], read);
-      expect(lacks()).toEqual(["development"]);
+      expect(closesRead(store)).toBe(true);
     });
   });
 });
@@ -115,7 +112,7 @@ describe("rows held before the values were read", () => {
     });
   });
 
-  test("the next fold fills them, keeps them null where the answer has none, and tells the planner of nothing", () => {
+  test("the next fold fills them, keeps them null where the answer has none, and writes no other column", () => {
     withStore((store) => {
       const folded = changes({ pullRequests: [PULL] });
       new Folder(store, ".").fold(folded);
@@ -124,14 +121,17 @@ describe("rows held before the values were read", () => {
       const milestone = store.mirror.findMirrored("milestone", "M1")!.id;
       expect(store.mirror.rowOf("issue", issueId)!.fields).toBeNull();
       expect(pull()).toMatchObject({ labels: '["area/cli"]', assignees: '["octocat"]', milestone_id: milestone });
-      takeOutsideChanges(store);
+      const before = store.newestEventId()!;
+      /** The columns the events after \`before\` set on a record. */
+      const written = (id: string) => [...new Set(store.history(id).filter((event) => event.id > before).flatMap((event) => Object.keys(event.data)))].sort();
 
       const again = changes({ pullRequests: [{ ...PULL, labels: [], milestoneRemoteId: null }] });
       again.issues[0]!.fields = { Priority: "High" };
       new Folder(store, ".").fold(again);
       expect(store.mirror.rowOf("issue", issueId)!.fields).toBe('{"Priority":"High"}');
       expect(pull()).toMatchObject({ labels: "[]", milestone_id: null });
-      expect(takeOutsideChanges(store)).toBe("");
+      expect(written(issueId)).toEqual(["fields", "remote_updated_at"]);
+      expect(written(pull().id as string)).toEqual(["labels", "milestone_id", "remote_updated_at"]);
       store.rebuildProjections();
       expect(store.mirror.rowOf("issue", issueId)!.fields).toBe('{"Priority":"High"}');
       expect(pull().labels).toBe("[]");

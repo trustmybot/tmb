@@ -59,7 +59,7 @@ const ISSUE_STATES = ["open", "closed"] as const;
 const COMMENT_KINDS = ["note", "decision"] as const;
 /** The issue's own fields issue_update sets, in the order its result lists them. */
 const FIELDS = ["state", "status", "title", "body", "milestone", "priority", "type", "labels", "assignees"] as const;
-const UPDATABLE = [...FIELDS, "link", "unlink", "repo"] as const;
+export const UPDATABLE = [...FIELDS, "link", "unlink", "repo"] as const;
 /** The fields tmb cannot write to a remote yet (trustmybot/tmb#70), so a mirrored issue's are not changed. */
 const LOCAL_ONLY_FIELDS = ["priority", "type", "labels", "assignees"] as const;
 const ISSUE_ORDERS = ["id", "priority"] as const;
@@ -112,8 +112,8 @@ const LINKS_ITEM = {
   },
 } as const;
 
-type IssueLinkInput = { kind: IssueLinkKind; target: string; stage?: IssueLinkStage };
-type IssueUpdateRequest = {
+export type IssueLinkInput = { kind: IssueLinkKind; target: string; stage?: IssueLinkStage };
+export type IssueUpdateRequest = {
   id: string;
   state?: IssueState;
   status?: IssueStatus;
@@ -204,15 +204,15 @@ export const issueUpdateSchema: InputSchema = {
   type: "object",
   properties: {
     id: { type: "string", description: ISSUE_NAMED, pattern: ISSUE_REF },
-    state: { type: "string", description: "closed once done or abandoned.", enum: ISSUE_STATES },
-    status: { type: "string", description: "Agrees with state; duplicate needs a duplicate_of link; on a mirrored issue mark it on GitHub.", enum: ISSUE_STATUSES },
-    title: { type: "string", description: "A new title.", pattern: NOT_BLANK },
-    body: { type: "string", description: "A new body." },
-    milestone: { type: "string", description: "Milestone title, made in the issue's repo when it has none by that title; a mirrored issue takes only one its remote has. \"\" clears it." },
-    priority: { type: "string", description: "\"\" clears it.", enum: ["", ...ISSUE_PRIORITIES] },
-    type: { type: "string", description: "\"\" clears it." },
-    labels: { type: "array", description: "Replaces the list.", items: TEXTS },
-    assignees: { type: "array", description: "Replaces the list.", items: TEXTS },
+    state: { type: "string", description: "closed once done or abandoned. Local issues only.", enum: ISSUE_STATES },
+    status: { type: "string", description: "Agrees with state; duplicate needs a duplicate_of link. Local issues only.", enum: ISSUE_STATUSES },
+    title: { type: "string", description: "A new title. Local issues only.", pattern: NOT_BLANK },
+    body: { type: "string", description: "A new body. Local issues only." },
+    milestone: { type: "string", description: "Milestone title, made in the issue's repo when it has none by that title. \"\" clears it. Local issues only." },
+    priority: { type: "string", description: "\"\" clears it. Local issues only.", enum: ["", ...ISSUE_PRIORITIES] },
+    type: { type: "string", description: "\"\" clears it. Local issues only." },
+    labels: { type: "array", description: "Replaces the list. Local issues only.", items: TEXTS },
+    assignees: { type: "array", description: "Replaces the list. Local issues only.", items: TEXTS },
     repo: { type: "string", description: "Its repo's workspace name; an issue keeps the repo it names, so only that one is taken.", pattern: NOT_BLANK },
     link: { type: "array", description: "To add.", items: LINKS_ITEM },
     unlink: { type: "array", description: "To remove.", items: UNLINKS_ITEM },
@@ -250,7 +250,7 @@ export const historySchema: InputSchema = {
 };
 
 /** A GitHub issue's reference as a tool takes it: owner/repo#N, or #N. */
-const REFERENCE = /^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/u;
+export const REFERENCE = /^(?:([\w.-]+\/[\w.-]+))?#(\d+)$/u;
 const RECORD_ID_FORM = new RegExp(RECORD_ID, "u");
 
 /**
@@ -321,7 +321,7 @@ export class IssueService {
   constructor(
     private readonly store: Store,
     private readonly actor: Actor,
-    /** Writes a change to a mirrored issue on its remote; without it, a mirrored issue is not changed. */
+    /** Writes the Human's change to a mirrored issue on its remote; without it, such a change is refused. */
     private readonly remoteIssues?: RemoteIssueWriter,
     /** The project folder, where each repo's code graph is; without it, no graph is read. */
     private readonly projectDir?: string,
@@ -484,9 +484,10 @@ export class IssueService {
 
   /**
    * Records only the fields that differ; a request that changes nothing records nothing. The
-   * fields and the links of one call are written together or not at all. A change to a mirrored
-   * issue is written to its remote first and recorded only once the remote took it; its priority,
-   * type, labels and assignees cannot be written there yet, so a change to them is refused.
+   * fields and the links of one call are written together or not at all. A mirrored issue's links
+   * are the record's alone; an agent changes nothing else of it. The Human's change to it is written
+   * to its remote first and recorded only once the remote took it; its priority, type, labels and
+   * assignees cannot be written there yet, so a change to them is refused.
    */
   private async applyUpdate(input: unknown): Promise<IssueUpdateResult> {
     const named = validateInput<IssueUpdateRequest>("issue_update", issueUpdateSchema, input);
@@ -535,6 +536,11 @@ export class IssueService {
       if (JSON.stringify(marked) !== JSON.stringify(current.labels)) changes.labels = marked;
       else delete changes.labels;
     }
+    // A status that only follows a state change (the record's rule) is not listed: the caller named the state.
+    const fields = FIELDS.filter((field) => changes[field] !== undefined && (field !== "status" || request.status !== undefined));
+    if (mirrored !== null && this.actor.kind === "agent" && fields.length > 0) {
+      throw new HandlerError("refused", `issue ${current.id} lives on ${String(mirrored.remote)}, so change its ${fields.join(", ")} there, and the change comes into the record with the next sync; nothing was written.`);
+    }
     if (changes.state === "closed") this.refuseCloseWithBusyTasks(current.id);
     const links = request.link ?? [];
     const unlinks = request.unlink ?? [];
@@ -549,11 +555,7 @@ export class IssueService {
     const isLive = (link: IssueLinkInput) =>
       current.links.some((live) => live.issueId === current.id && live.kind === link.kind && live.targetId === link.target && (link.stage === undefined || live.stage === link.stage));
     const linksChanged = unlinks.length > 0 || links.some((link) => !isLive(link));
-    const changed: IssueUpdateResult["changed"] = [
-      // A status that only follows a state change (the record's rule) is not listed: the caller named the state.
-      ...FIELDS.filter((field) => changes[field] !== undefined && (field !== "status" || request.status !== undefined)),
-      ...(linksChanged ? (["links"] as const) : []),
-    ];
+    const changed: IssueUpdateResult["changed"] = [...fields, ...(linksChanged ? (["links"] as const) : [])];
     if (changed.length === 0) return { issue: current, changed };
     const writeLinks = () => {
       for (const link of links) this.store.linkIssues(current.id, link.kind, link.target, this.actor, link.stage);
@@ -598,10 +600,10 @@ export class IssueService {
         recordWrite(() => this.store.transaction(writeLinks));
       } catch (error) {
         if (!(error instanceof HandlerError)) throw error;
-        const fields = Object.keys(changes).join(", ");
+        const landed = Object.keys(changes).join(", ");
         throw new HandlerError(
           error.code,
-          `${error.message}\nThe change to the ${fields} of issue ${current.id} already landed on ${String(mirrored.remote)} and is recorded; its links were not written.`,
+          `${error.message}\nThe change to the ${landed} of issue ${current.id} already landed on ${String(mirrored.remote)} and is recorded; its links were not written.`,
         );
       }
       return { issue: this.requireIssue(current.id), changed };
@@ -757,7 +759,7 @@ export class IssueService {
       throw new HandlerError("refused", `issue ${id} is mirrored from ${remote} and was not changed: ${why}. The record is unchanged.`);
     };
     if (row.remote_gone_at !== null) refuse("it is gone from the remote, deleted or out of reach");
-    if (this.remoteIssues === undefined) refuse("this way into tmb cannot reach the remote; change it from the dashboard or the planner's chat");
+    if (this.remoteIssues === undefined) refuse("this way into tmb cannot reach the remote; change it on the remote");
     const edit: RemoteIssueEdit = { title: changes.title, body: changes.body, state: changes.state, status: wantedStatus };
     if (changes.milestone === null) edit.milestone = null;
     else if (changes.milestone !== undefined) {
@@ -771,15 +773,17 @@ export class IssueService {
     const after: Record<string, unknown> = {};
     if (changes.title !== undefined) after.title = held.title;
     if (changes.body !== undefined) after.body = held.body;
-    if (changes.state !== undefined || changes.status !== undefined) Object.assign(after, { state: held.state, state_reason: held.stateReason, ...recordableStatus(held.status) });
+    if (changes.state !== undefined || changes.status !== undefined) Object.assign(after, { state: held.state, state_reason: held.stateReason, ...recordableStatus(held) });
     if (changes.milestone !== undefined) {
       after.milestone_id = held.milestoneRemoteId === null ? null : (this.store.mirror.findMirrored("milestone", held.milestoneRemoteId)?.id ?? null);
     }
     // Read again after the wait: a poll may have brought the same change in meanwhile.
     const now = this.store.mirror.rowOf("issue", id) ?? row;
     const data = Object.fromEntries(Object.entries(after).filter(([column, value]) => (now[column] ?? null) !== value));
+    // A status always goes with its category, in one event.
+    if (data.status !== undefined) data.status_category = after.status_category;
     if (Object.keys(data).length > 0) this.store.mirror.updateMirrored(this.actor, "issue", id, { ...data, remote_updated_at: held.remoteUpdatedAt });
-    if (wantedStatus !== undefined && recordableStatus(held.status).status !== wantedStatus) {
+    if (wantedStatus !== undefined && recordableStatus(held).status !== wantedStatus) {
       throw new HandlerError(
         "refused",
         `issue ${id} is mirrored from ${remote}, and the remote did not take the status ${wantedStatus}: it holds ${held.status ?? "none"}, which is recorded. Statuses may be unavailable in that repository, or need triage access.`,

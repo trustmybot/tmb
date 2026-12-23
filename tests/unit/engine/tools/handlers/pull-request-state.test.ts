@@ -5,15 +5,15 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { featureList, FeatureReviewService } from "../../../../../src/engine/tools/handlers/index.ts";
-import { handleEvent, openProjectStore, PLUGIN_IMPORT, PULL_REQUESTS_ENDED_HEADING } from "../../../../../src/engine/index.ts";
+import { featureList } from "../../../../../src/engine/tools/handlers/index.ts";
+import { handleEvent, PLUGIN_IMPORT, PULL_REQUESTS_ENDED_HEADING } from "../../../../../src/engine/index.ts";
 import { CLOSED_UNMERGED, MERGED, refreshLocalMerges, refreshPullRequestStates } from "../../../../../src/engine/tools/handlers/pull-request-state.ts";
 import { featureStateAfterPullRequest, settleFeatureByPullRequest, settleTaskByPullRequest } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { writeSetting } from "../../../../../src/engine/workspace/index.ts";
-import { Folder, type Changes } from "../../../../../src/syncer/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { commitFiles, gitRepo, RECORD_IGNORE } from "../../../../lib/project.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -26,7 +26,7 @@ let store: Store;
 
 beforeEach(() => {
   project = mkdtempSync(path.join(tmpdir(), "tmb-pr-state-"));
-  const opened = openProjectStore(project, { create: true });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
 });
@@ -161,7 +161,7 @@ describe("no reader asks GitHub for a pull request's state (trustmybot/tmb#458)"
     expect(context).toContain(PULL_REQUESTS_ENDED_HEADING);
     expect(context).toContain("feat/b");
     // A closed pull request says what the planner can do next (trustmybot/tmb#152).
-    expect(context).toContain("Start a task on it to rework it, or open a new pull request with feature_pr");
+    expect(context).toContain("Start a task on it to rework it, or open a new pull request once a pass or a waiver covers its tip");
     expect(store.getFeature(id)!.state).toBe(CLOSED_UNMERGED);
   });
 });
@@ -606,45 +606,20 @@ describe("reviewed work merged without tmb's pull request tools", () => {
     git(project, "branch", "-q", "-D", destination);
   }
 
-  function mergedPullRequest(baseBranch: string, headBranch: string, url: string): Changes {
-    const remote = "github.com/trustmybot/tmb";
-    const at = "2026-01-01T00:00:00Z";
-    return {
-      milestones: [],
-      issues: [],
-      comments: [],
-      pullRequests: [
-        { remote, remoteId: "P1", gone: false, url, author: "octocat", createdAt: at, remoteUpdatedAt: at, number: 1, title: "t", body: "", state: "merged", draft: false, headCommit: git(project, "rev-parse", headBranch), baseRemote: remote, headRemote: remote, baseBranch, headBranch, labels: [], assignees: [], milestoneRemoteId: null },
-      ],
-    };
-  }
-
   const URL = "https://github.com/trustmybot/tmb/pull/1";
 
   for (const state of ["pr_open", "open"]) {
-    test(`a reviewed ${state} feature merged into the wrong destination is not settled, by the syncer or by a read of the record`, () => {
+    test(`a reviewed ${state} feature merged into the wrong destination is not settled by a read of the record`, () => {
       writeSetting(store, PLANNER, "issue_sync", "open");
       const { id, tip } = openFeature();
       asGithubOrigin();
       store.appendReview(PLANNER, { featureId: id, commitSha: tip, verdict: "pass" });
       if (state === "pr_open") store.updateFeature(PLANNER, id, { state, prUrl: URL });
       mergeInto("release", "feat/x");
-      // Only tmb's own pull request is linked to the feature; one tmb did not open moves nothing in the fold.
-      new Folder(store, ".").fold(mergedPullRequest("release", "feat/x", URL));
       expect(refreshPullRequestStates(store, PLANNER, project)).toEqual([]);
       expect(store.getFeature(id)!.state).toBe(state);
     });
   }
-
-  test("tmb's own pull request merged into the base is settled by the syncer, so the refusals above are the destination's", () => {
-    writeSetting(store, HUMAN, "issue_sync", "open");
-    const { id, tip } = openFeature();
-    asGithubOrigin();
-    store.appendReview(PLANNER, { featureId: id, commitSha: tip, verdict: "pass" });
-    store.updateFeature(PLANNER, id, { state: "pr_open", prUrl: URL });
-    new Folder(store, ".").fold(mergedPullRequest("main", "feat/x", URL));
-    expect(store.getFeature(id)!.state).toBe(MERGED);
-  });
 
   test("a reviewed feature merged into its base without tmb's tools is merged, where the destination check applies", () => {
     writeSetting(store, HUMAN, "issue_sync", "open");
@@ -652,7 +627,6 @@ describe("reviewed work merged without tmb's pull request tools", () => {
     asGithubOrigin();
     store.appendReview(PLANNER, { featureId: id, commitSha: tip, verdict: "pass" });
     mergeElsewhere("feat/x", base, "squash");
-    new Folder(store, ".").fold(mergedPullRequest("main", "feat/x", URL));
     expect(refreshPullRequestStates(store, PLANNER, project)).toHaveLength(1);
     expect(store.getFeature(id)!.state).toBe(MERGED);
   });
@@ -664,7 +638,6 @@ describe("reviewed work merged without tmb's pull request tools", () => {
     const id = truestTask(URL, "in_review", { commitSha: tip, baseCommit: base, branch: "tmb/t2" });
     store.appendReview(PLANNER, { taskId: id, commitSha: tip, verdict: "pass" });
     mergeInto("release", "tmb/t2");
-    new Folder(store, ".").fold(mergedPullRequest("release", "tmb/t2", URL));
     expect(refreshPullRequestStates(store, PLANNER, project)).toEqual([]);
     expect(store.getTask(id)!.state).toBe("in_review");
   });
@@ -776,19 +749,15 @@ describe("on a fork, only the base branch of the pull request's target delivers 
     git(project, "branch", "-q", "-D", "merging");
   }
 
-  test("work merged only into the fork's own base stays open, and feature_pr still opens its pull request", async () => {
+  test("work merged only into the fork's own base stays open", async () => {
     const { id, issueId, task } = reviewedWork();
     mergeBothInto("origin");
     expect(refreshPullRequestStates(store, PLANNER, project)).toEqual([]);
     expect(store.getFeature(id)!.state).toBe("open");
     expect(store.getTask(task)!.state).toBe("in_review");
     expect(store.getIssue(issueId)!.state).toBe("open");
-    // A fast-forward of the fork's base, so the branch still holds it and feature_pr has no other reason to refuse.
     git(project, "push", "-q", "--force", "origin", "feat/x:main");
     expect(refreshPullRequestStates(store, PLANNER, project)).toEqual([]);
-    const url = "https://github.com/octo/shop/pull/1";
-    const service = new FeatureReviewService(store, PLANNER, { projectDir: project } as never, { open: () => ({ ok: true, url }), existing: () => null });
-    expect(await service.pr({ feature: "feat/x", title: "T" })).toMatchObject({ url });
   });
 
   test("work the fetched upstream base holds is merged", () => {

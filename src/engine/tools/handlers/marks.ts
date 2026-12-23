@@ -1,9 +1,10 @@
 // The mark on GitHub: when tmb records a review's verdict or a Human waiver, it sets a commit
 // status on that exact commit, so the repo's own branch protection can require it before a merge.
 // A mark that could not be sent is recorded as not sent and sent at the next occasion (a review,
-// a waiver or a pull request); it never fails the review. Only the newest mark of a commit is
+// a waiver, once the syncer reads its pull request, or, with issue sync off, once features are listed
+// after its push); it never fails the review. Only the newest mark of a commit is
 // ever sent, so an old one never overwrites a newer verdict. tmb only reads branch protection.
-import { githubRepoOf, requiresStatusCheck, setCommitStatus } from "../../platform/index.ts";
+import { githubRepoOf, setCommitStatus } from "../../platform/index.ts";
 import type { Actor, ReviewMark, Store } from "../../record/index.ts";
 
 /** The status check's name, the one the Human requires in the base branch's protection. */
@@ -22,15 +23,10 @@ function blockingCount(count: number): string {
   return `${count} blocking finding${count === 1 ? "" : "s"}`;
 }
 
-/** Who waived a review, as a mark or a pull request names them: the Human, or the role that waived it. */
+/** Who waived a review, as a mark names them: the Human, or the role that waived it. */
 export function waivedBy(by: Actor): string {
   if (by.kind === "human") return "the Human";
   return by.kind === "agent" ? `the ${by.role}` : "tmb";
-}
-
-/** The pull request's line for a review waived at `commit`, naming who waived it. */
-export function waivedLine(commit: string, waiver: { reason: string; by: Actor } | undefined): string {
-  return `Review waived by ${waiver === undefined ? "the Human" : waivedBy(waiver.by)} at ${commit}: ${waiver?.reason ?? ""}`;
 }
 
 /** The mark's state and text for a verdict or a waiver. */
@@ -50,7 +46,7 @@ export function markReviewed(store: Store, actor: Actor, projectDir: string, par
   try {
     const repo = githubRepoOf(projectDir);
     if (repo === null) return { skipped: NOT_GITHUB };
-    sendPendingMarks(store, actor, projectDir, commit);
+    sendPendingMarks(store, actor, projectDir, (other) => other !== commit);
     const { state, description } = markOf(kind, detail, waiver ?? actor);
     const sent = setCommitStatus(projectDir, repo, commit, MARK_CONTEXT, state, description);
     store.recordReviewMark(actor, {
@@ -75,15 +71,15 @@ function commitNotOnGithub(why: string): boolean {
 
 /**
  * Sends each commit's newest mark that is still not sent. An older mark of a commit with a newer
- * one is never sent. `except` names a commit whose new mark is about to be set anyway. A commit
+ * one is never sent. `wanted` says which commits to try. A commit
  * GitHub does not have yet is passed over and its mark waits; any other failure stops the sending,
  * since GitHub is then most likely out of reach.
  */
-export function sendPendingMarks(store: Store, actor: Actor, projectDir: string, except?: string): { sent: number; pending: number } {
+function sendPendingMarks(store: Store, actor: Actor, projectDir: string, wanted: (commit: string) => boolean = () => true): { sent: number; pending: number } {
   const repo = githubRepoOf(projectDir);
   const newest = new Map<string, ReviewMark>();
   for (const mark of store.listReviewMarks()) newest.set(mark.commitSha, mark);
-  const unsent = [...newest.values()].filter((mark) => mark.sentAt === null && mark.commitSha !== except);
+  const unsent = [...newest.values()].filter((mark) => mark.sentAt === null && wanted(mark.commitSha));
   if (repo === null) return { sent: 0, pending: unsent.length };
   let sent = 0;
   for (const mark of unsent) {
@@ -98,28 +94,12 @@ export function sendPendingMarks(store: Store, actor: Actor, projectDir: string,
   return { sent, pending: unsent.length - sent };
 }
 
-/** Like sendPendingMarks, but never throws: a pull request does not wait on GitHub's statuses. */
-export function trySendPendingMarks(store: Store, actor: Actor, projectDir: string): void {
+/** Like sendPendingMarks, but never throws: nothing waits on GitHub's statuses. */
+export function trySendPendingMarks(store: Store, actor: Actor, projectDir: string, wanted?: (commit: string) => boolean): void {
   try {
-    sendPendingMarks(store, actor, projectDir);
+    sendPendingMarks(store, actor, projectDir, wanted);
   } catch {
     // The marks stay recorded as not sent, for the next occasion.
-  }
-}
-
-/** Whether `branch`'s protection requires the mark: null when origin is no GitHub repository, else GitHub's answer or why it gave none. */
-export function requiredMarkOn(projectDir: string, branch: string): { required: boolean } | { unknown: string } | null {
-  const repo = githubRepoOf(projectDir);
-  return repo === null ? null : requiresStatusCheck(projectDir, repo, branch, MARK_CONTEXT);
-}
-
-/** Whether `branch` requires the mark, as a pull request's result carries it: null when not known. */
-export function markRequiredOn(projectDir: string, branch: string): boolean | null {
-  try {
-    const answer = requiredMarkOn(projectDir, branch);
-    return answer !== null && "required" in answer ? answer.required : null;
-  } catch {
-    return null;
   }
 }
 
@@ -127,20 +107,6 @@ export function markRequiredOn(projectDir: string, branch: string): boolean | nu
 export function markLine(mark: MarkResult): string | null {
   if ("skipped" in mark) return mark.skipped === NOT_GITHUB ? null : `No mark was set on GitHub: ${mark.skipped}.`;
   if (mark.sent) return `Marked ${MARK_CONTEXT} ${mark.state} on ${mark.commit.slice(0, 12)} on GitHub.`;
-  if (commitNotOnGithub(mark.why ?? "")) return `GitHub does not have ${mark.commit.slice(0, 12)} yet; tmb sends its mark ${MARK_CONTEXT} ${mark.state} once it pushes the commit.`;
-  return `The mark on GitHub was not sent (${mark.why ?? "no reason given"}); tmb sends it on the next review, waiver or pull request.`;
-}
-
-/** How to make `branch`'s protection require the mark. tmb never changes that setting itself. */
-export function requireMarkHowTo(branch: string): string {
-  return (
-    `Branch protection on ${branch} does not require ${MARK_CONTEXT}; to require it, turn on 'Require status checks to pass' for ${branch} on GitHub and add ${MARK_CONTEXT}. ` +
-    "tmb never changes this setting."
-  );
-}
-
-/** The line saying whether `branch` requires the mark; null when not known. */
-export function markRequiredLine(branch: string, required: boolean | null): string | null {
-  if (required === null) return null;
-  return required ? `Branch protection on ${branch} requires ${MARK_CONTEXT}.` : requireMarkHowTo(branch);
+  if (commitNotOnGithub(mark.why ?? "")) return `GitHub does not have ${mark.commit.slice(0, 12)} yet; tmb sends its mark ${MARK_CONTEXT} ${mark.state} once it reads a pull request at that commit, or, with issue sync off, when feature_list runs after the push.`;
+  return `The mark on GitHub was not sent (${mark.why ?? "no reason given"}); tmb sends it on the next review or waiver, once it reads a pull request at that commit, or, with issue sync off, when feature_list runs after the push.`;
 }

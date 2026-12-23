@@ -41,7 +41,7 @@ describe("feature_list with order", () => {
     writeFileSync(path.join(project, "later.txt"), "later\n");
     git(project, "add", ".");
     git(project, "commit", "-q", "-m", "base moves");
-    expect(order()[0]).toMatchObject({ entries: [{ feature: FEATURE, ready: false, reasons: ["base moved since the review: run feature_update"] }], nextCandidate: null });
+    expect(order()[0]).toMatchObject({ entries: [{ feature: FEATURE, ready: false, reasons: ["base moved since the review: merge it into the branch"] }], nextCandidate: null });
   });
 
   test("a base branch git cannot read says so", () => {

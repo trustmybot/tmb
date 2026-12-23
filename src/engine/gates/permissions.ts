@@ -27,15 +27,11 @@ export const PERMISSIONS = {
   "issue.note": "add a note to an issue",
   "doc.manage": "add, update or retire a design doc",
   "feature.start": "start a feature branch",
-  "feature.update": "bring the base branch into a feature branch",
   "feature.abandon": "abandon a feature branch",
-  "feature.pr": "open a feature branch's pull request",
-  "feature.merge": "merge a feature branch's pull request, when the project's pr_merger setting lets the planner",
   "feature.waive": "waive a feature branch's review",
   "task.start": "start a task",
   "task.close": "close a task",
   "task.abandon": "abandon a task",
-  "task.pr": "open a task's pull request",
   "task.waive": "waive a task's review",
   "review.record": "record a review verdict",
   "checks.dry-run": "run the checks on a branch tip in a throwaway worktree, without closing a task, the doc review's rules_scan and rules_merge, or the paper review's paper_scan and paper_evaluate",
@@ -84,9 +80,7 @@ const SHARED_WITH_PLANNER: readonly Permission[] = [
   "issue.note",
   "doc.manage",
   "feature.start",
-  "feature.update",
   "feature.abandon",
-  "feature.pr",
   "settings.set",
   "settings.branching-strategy",
   "team.role_create",
@@ -100,7 +94,7 @@ const SHARED_WITH_PLANNER: readonly Permission[] = [
  * knowledge. The Human holds none of these, and none is granted to the Human: an edit there would
  * change work under an agent that does not know of it, so the Human asks the planner instead.
  */
-const PLANNER_AND_AGENTS: readonly Permission[] = ["task.start", "task.close", "task.abandon", "task.pr", "code_graph.write"];
+const PLANNER_AND_AGENTS: readonly Permission[] = ["task.start", "task.close", "task.abandon", "code_graph.write"];
 
 /** The permissions tmb gives each role it ships, on top of what every role may do: one entry for each of the record's SHIPPED_ROLES, which isShippedRole reads. */
 export const DEFAULT_ROLES: Readonly<Record<RoleName, readonly Permission[]>> = {
@@ -108,9 +102,7 @@ export const DEFAULT_ROLES: Readonly<Record<RoleName, readonly Permission[]>> = 
   // The planner closes any task, as a recovery: the close records its reason as a note on the task's issue.
   // It dry-runs the checks before it starts a task, so a check that cannot pass is caught first.
   // It evaluates the skills it writes; the evaluation runs on the host, not under the Human's hand.
-  // It merges a feature branch's pull request with feature_merge, which refuses unless pr_merger is planner;
-  // the Human merges on GitHub, so the Human's role does not hold it.
-  planner: [...SHARED_WITH_PLANNER, ...PLANNER_AND_AGENTS, "checks.dry-run", "skill.eval", "feature.merge"],
+  planner: [...SHARED_WITH_PLANNER, ...PLANNER_AND_AGENTS, "checks.dry-run", "skill.eval"],
   worker: ["task.close"],
   reviewer: ["review.record"],
 } satisfies Record<ShippedRole, readonly Permission[]>;

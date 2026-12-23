@@ -10,8 +10,8 @@ export const BUILDS_DIR = "builds";
 /** Where a program keeps one entry per running session, named by its process id. */
 export const SESSIONS_DIR = "sessions";
 
-/** A session's entry: its process, its project, the build it runs and why it waits for another, when it says. */
-export type SessionEntry = { file: string; pid: number; project: string; startedAt: string | null; build: string | null; waitReason: string | null; moveError: string | null };
+/** A session's entry: its process, its project, the build it runs, the version of its front and why it waits for another, when it says. */
+export type SessionEntry = { file: string; pid: number; project: string; startedAt: string | null; build: string | null; front: string | null; waitReason: string | null; moveError: string | null; frontError: string | null };
 
 /** A kept build: its version, its folder, its size and the running sessions that still use it. */
 export type KeptBuild = { version: string; dir: string; bytes: number; usedBy: SessionEntry[] };
@@ -49,14 +49,33 @@ export function sessionEntries(stateDir: string): SessionEntry[] {
         project: entry.project,
         startedAt: typeof entry.startedAt === "string" ? entry.startedAt : null,
         build: typeof entry.build === "string" ? entry.build : null,
+        front: typeof entry.front === "string" ? entry.front : null,
         waitReason: typeof entry.waitReason === "string" ? entry.waitReason : null,
         moveError: typeof entry.moveError === "string" ? entry.moveError : null,
+        frontError: typeof entry.frontError === "string" ? entry.frontError : null,
       });
     } catch {
       // An entry being written, or one that is not tmb's: not a session to count.
     }
   }
   return entries;
+}
+
+/** How a session's front is named when its entry names no version. */
+const OLDER_FRONT = "an older build";
+/** What a session whose front stays is told: it asks for nothing. */
+const KEEPS_WORKING = "the session keeps working, and gets the rest of the new build when the host is next restarted";
+/** How a front of an earlier build ended the reason it recorded: with advice to move it by hand. */
+const RECORDED_ADVICE = /; to move it, .*$/s;
+
+/** What is added to why a session's engine waits, when its front will not follow the engine. */
+export const OLDER_FRONT_STAYS = `; its front stays on ${OLDER_FRONT} even then: ${KEEPS_WORKING}`;
+
+/** The front of a session whose engine runs the installed build: what it runs, and why it does not run that build. */
+export function lateFront(entry: { front?: string | null; frontError?: string | null }): { front: string; reason: string } {
+  if (!entry.front) return { front: OLDER_FRONT, reason: KEEPS_WORKING };
+  if (!entry.frontError) return { front: entry.front, reason: "it moves once no call is running" };
+  return { front: entry.front, reason: `it could not move (${entry.frontError.replace(RECORDED_ADVICE, "")}); ${KEEPS_WORKING}` };
 }
 
 /** The size of a file or folder, in bytes; what cannot be read counts as nothing. */

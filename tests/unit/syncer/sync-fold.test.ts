@@ -1,8 +1,7 @@
 // The syncer's folding half: the remote's changes folded into the record, on made-up answers.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { OUTSIDE_CHANGES_HEADING, takeOutsideChanges } from "../../../src/engine/index.ts";
 import { Folder, UNTITLED } from "../../../src/syncer/index.ts";
-import { changes, eventCount, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { changes, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -61,43 +60,6 @@ describe("folding the remote into the record", () => {
       expect(store.getIssue(summary!.id)!.state).toBe("closed");
       expect(store.getTask(taskId)!.state).toBe("in_progress");
     });
-  });
-
-  test("folding the same answer again writes no event", () => {
-    withStore((store) => new Folder(store, ".").fold(changes()));
-    const before = eventCount();
-    const count = withStore((store) => new Folder(store, ".").fold(changes()));
-    expect(count).toEqual({ created: 0, updated: 0, skipped: 0 });
-    expect(eventCount()).toBe(before);
-  });
-
-  test("an item whose remote time alone moved keeps that time by one event carrying only it, so the next poll asks for no details of it", () => {
-    withStore((store) => new Folder(store, ".").fold(changes()));
-    const later = changes();
-    const at = "2026-11-28T00:00:00Z";
-    later.issues[0] = { ...later.issues[0]!, remoteUpdatedAt: at };
-    later.pullRequests[0] = { ...later.pullRequests[0]!, remoteUpdatedAt: at };
-    later.milestones[0] = { ...later.milestones[0]!, remoteUpdatedAt: at };
-    // The first poll that sees the new time asks for the changed items' details.
-    expect(withStore((store) => new Folder(store, ".").wanted(later)).beforeFold.map((entry) => entry.remoteId)).toEqual(["I1", "P2"]);
-    const before = eventCount();
-    const count = withStore((store) => new Folder(store, ".").fold(later));
-    expect(count).toEqual({ created: 0, updated: 0, skipped: 0 });
-    expect(eventCount()).toBe(before + 3);
-    withStore((store) => {
-      for (const [kind, remoteId] of [["issue", "I1"], ["pull_request", "P2"], ["milestone", "M1"]] as const) {
-        const row = store.mirror.findMirrored(kind, remoteId)!;
-        expect(row.remote_updated_at).toBe(at);
-        const [last, ...earlier] = store.history(row.id).reverse();
-        expect(last).toMatchObject({ type: "updated", actor: { kind: "tmb", source: "syncer" }, data: { remote_updated_at: at } });
-        expect(Object.keys(last!.data)).toEqual(["remote_updated_at"]);
-        expect(earlier.every((event) => event.data.remote_updated_at !== at)).toBe(true);
-      }
-      // A second poll with the same list time asks for nothing, and folding it again writes nothing.
-      expect(new Folder(store, ".").wanted(later)).toEqual({ beforeFold: [], afterFold: [] });
-    });
-    withStore((store) => new Folder(store, ".").fold(later));
-    expect(eventCount()).toBe(before + 3);
   });
 
   test("in open-only mode, a held open issue that comes back closed under a new id gets a new row linked to the old as duplicate_of", () => {
@@ -160,20 +122,6 @@ describe("folding the remote into the record", () => {
     });
   });
 
-  test("the planner is told of the syncer's changes as changes made outside its chat", () => {
-    expect(withStore((store) => takeOutsideChanges(store))).toBe("");
-    withStore((store) => new Folder(store, ".").fold(changes()));
-    const told = withStore((store) => takeOutsideChanges(store));
-    expect(told).toContain(OUTSIDE_CHANGES_HEADING);
-    expect(told).toContain('"Mirror the remote": recorded, by the remote, through tmb\'s syncer');
-    expect(told).toContain('comment added: "first words"');
-    const closed = changes();
-    closed.issues[0] = { ...closed.issues[0]!, state: "closed", remoteUpdatedAt: "2026-11-27T00:00:00Z" };
-    withStore((store) => new Folder(store, ".").fold(closed));
-    expect(withStore((store) => takeOutsideChanges(store))).toContain('"Mirror the remote": closed, by the remote');
-    expect(withStore((store) => takeOutsideChanges(store))).toBe("");
-  });
-
   test("a local issue, a note and a decision are never touched", () => {
     const local = withStore((store) => {
       const id = store.createIssue({ kind: "human" }, { title: "Mirror the remote", body: "mine" });
@@ -198,16 +146,6 @@ describe("folding the remote into the record", () => {
     withStore((store) => {
       expect(store.listIssues()[0]!.title).toBe(UNTITLED);
       expect(store.listComments(store.listIssues()[0]!.id)).toEqual([]);
-    });
-  });
-
-  test("tmb's own pull request is linked to the feature branch that opened it and names no author", () => {
-    withStore((store) => {
-      const featureId = store.createFeature({ kind: "agent", role: "planner", host: "h" }, { name: "feat/mirror", baseBranch: "dev", baseCommit: "abc1234" });
-      store.updateFeature({ kind: "agent", role: "planner", host: "h" }, featureId, { prUrl: "https://github.com/trustmybot/tmb/pull/2" });
-      new Folder(store, ".").fold(changes());
-      const row = store.mirror.findMirrored("pull_request", "P2")!;
-      expect(row).toMatchObject({ feature_id: featureId, task_id: null, author: null, state: "open", draft: 0 });
     });
   });
 });

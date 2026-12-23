@@ -904,7 +904,7 @@ const STARTED_NAMES: readonly string[] = [IN_PROGRESS, ...Object.entries(RENAMED
 const CLOSING_STATES: readonly string[] = ["in_review", "approved", DONE, "failed"];
 const CLOSED_NAMES = [...CLOSING_STATES, ...Object.entries(RENAMED_STATES.task).flatMap(([old, now]) => (CLOSING_STATES.includes(now) ? [old] : []))];
 
-/** Whether the row of a pull request was written as it opened, by whoever had tmb open it, and not by the syncer or an upgrade that found it later. */
+/** Whether the row of a pull request was written as it opened, by whoever had an older tmb open it, and not by the syncer or an upgrade that found it later. */
 const openedByTmb = (pullRequest: Row) => (parseJson(pullRequest.created_by, null) as Actor | null)?.kind !== "tmb";
 
 const REVIEW_FROM = "FROM reviews v LEFT JOIN features f ON f.id = v.feature_id LEFT JOIN tasks vt ON vt.id = v.task_id";
@@ -1962,7 +1962,7 @@ export class RecordQueries {
    * such pull request, or the merge of a branch that had none. A branch reopened after a merge opens
    * another pull request, whose first task is the first started after the reopening, or, when none
    * was, after the pull request before it opened. Only
-   * a pull request tmb opened holds its opening time, and only a merge tmb made holds its merge time:
+   * a pull request an older tmb opened holds its opening time, and only a merge it made holds its merge time:
    * of any other the record holds when it learned of it, which places the branch in the period but
    * is no duration. A feature branch holds no one role, model or effort, so this read ignores the filters.
    */

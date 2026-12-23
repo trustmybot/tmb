@@ -4,9 +4,9 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { applyTmbFiles, HOST_ADAPTERS, refreshTmbFiles } from "../../../../src/adapters/index.ts";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
-import { appliedTmbFiles, openProjectStore, SettingError, tmbFilesChanged, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { excludeLines, git, statusLines } from "../../../lib/git.ts";
 import { BINARY, gitInit, project, useTempProject } from "./adapter-fixture.ts";
+import { openRecord } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -32,13 +32,7 @@ function editConfig(from: string, to: string): void {
 
 function projectSetUpForClaude(): void {
   gitInit(project);
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw new Error(opened.error.message);
-  try {
-    writeSetting(opened.store, { kind: "human" }, "host_roles", { [adapter.id]: "planner" });
-  } finally {
-    opened.store.close();
-  }
+  openRecord({ host_roles: { [adapter.id]: "planner" } }, project).close();
   adapter.setup(project, BINARY);
 }
 
@@ -106,45 +100,21 @@ describe("tmb_files", () => {
     // Said once: the next refresh finds nothing to say.
     expect(applyTmbFiles(project, HOST_ADAPTERS).filter((line) => line.includes("git rm"))).toEqual([]);
   });
-
-  test("a wrong value is refused as pr_merger's is, and the right ones are kept", () => {
-    expect(() => validateSetting("tmb_files", "public")).toThrow(new SettingError('tmb_files must be private or shared, got "public"'));
-    expect(validateSetting("tmb_files", "shared")).toBe("shared");
-    expect(validateSetting("tmb_files", "private")).toBe("private");
-  });
-
-  test("config.toml shows the key with its two values above it", () => {
-    gitInit(project);
-    const opened = openProjectStore(project, { create: true });
-    if (!opened.ok) throw new Error(opened.error.message);
-    try {
-      writeSetting(opened.store, { kind: "human" }, "tmb_files", "shared");
-    } finally {
-      opened.store.close();
-    }
-    expect(readFileSync(path.join(project, ".tmb", "config.toml"), "utf8")).toContain('# private | shared\ntmb_files = "shared"');
-  });
 });
 
 describe("the refresh at a session start and after settings_set", () => {
   test("a hand edit is picked up in both directions, and an unchanged setting is a read of two small files", () => {
     projectSetUpForClaude();
     expect(refreshTmbFiles(project, HOST_ADAPTERS)).toEqual([]);
-    expect(tmbFilesChanged(project)).toBe(false);
 
     appendToConfig('tmb_files = "shared"\n');
-    expect(tmbFilesChanged(project)).toBe(true);
     expect(refreshTmbFiles(project, HOST_ADAPTERS).join("\n")).toContain("tmb_files is shared");
     expect(statusLines(project)).toContain("?? .claude/agents/worker.md");
-    expect(appliedTmbFiles(project)).toBe("shared");
-    expect(tmbFilesChanged(project)).toBe(false);
     expect(refreshTmbFiles(project, HOST_ADAPTERS)).toEqual([]);
 
     editConfig('tmb_files = "shared"', 'tmb_files = "private"');
-    expect(tmbFilesChanged(project)).toBe(true);
     refreshTmbFiles(project, HOST_ADAPTERS);
     expect(statusLines(project)).toEqual([]);
-    expect(tmbFilesChanged(project)).toBe(false);
   });
 
   test("a config file that does not read changes nothing in git's view", () => {
@@ -152,7 +122,6 @@ describe("the refresh at a session start and after settings_set", () => {
     appendToConfig('tmb_files = "shared"\n');
     applyTmbFiles(project, HOST_ADAPTERS);
     appendToConfig("not toml [\n");
-    expect(tmbFilesChanged(project)).toBe(false);
     expect(refreshTmbFiles(project, HOST_ADAPTERS)).toEqual([]);
     expect(statusLines(project)).toContain("?? .claude/agents/worker.md");
   });

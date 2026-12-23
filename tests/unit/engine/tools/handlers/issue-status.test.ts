@@ -7,8 +7,9 @@ import path from "node:path";
 import { HandlerError, issueCreate, issueGet, issueList, issueUpdate } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { RemoteIssueEdit, RemoteIssueState, RemoteIssueWriter } from "../../../../../src/engine/tools/handlers/common.ts";
 import { moveIssues } from "../../../../../src/engine/tools/handlers/issue-status.ts";
-import { openProjectStore } from "../../../../../src/engine/index.ts";
+import { CATEGORY_OF_STATUS } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
+import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -22,7 +23,7 @@ let store: Store;
 
 beforeEach(() => {
   project = mkdtempSync(path.join(tmpdir(), "tmb-issue-status-"));
-  const opened = openProjectStore(project, { create: true });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
 });
@@ -58,11 +59,14 @@ function remote(held: { state?: "open" | "closed"; status: string | null }, take
     edits.push(edit);
     const state = edit.state ?? held.state ?? "open";
     const status = takes ? (edit.status ?? held.status) : held.status;
-    const issue: RemoteIssueState = { title: "From the remote", body: "", state, stateReason: state === "closed" ? "completed" : null, status, milestoneRemoteId: null, remoteUpdatedAt: "2026-12-01T00:00:00Z" };
+    const issue: RemoteIssueState = { title: "From the remote", body: "", state, stateReason: state === "closed" ? "completed" : null, status, statusCategory: categoryOf(status), milestoneRemoteId: null, remoteUpdatedAt: "2026-12-01T00:00:00Z" };
     return { ok: true, issue };
   };
   return { writer, edits };
 }
+
+/** The category the remote names for a status. */
+const categoryOf = (status: string | null): string | null => (status === null ? null : (CATEGORY_OF_STATUS as Record<string, string>)[status] ?? null);
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
@@ -242,7 +246,22 @@ describe("moveIssues", () => {
     move(id, "in_progress", writer);
     await settle();
     expect(edits).toEqual([{ status: "in_progress", onlyFrom: [null, "draft", "backlog", "todo"] }]);
-    expect(statusOf(id)).toBe("in_progress");
+    expect(issueGet(store, HUMAN, { id }).issue).toMatchObject({ status: "in_progress", statusCategory: "started", active: true });
+  });
+
+  test("a change of a mirrored issue's status by hand records the category the remote gives, one off tmb's list too, in the status's event", async () => {
+    const id = mirrored("todo");
+    const writer: RemoteIssueWriter = async (target, edit) => {
+      const answer = await remote({ status: "todo" }).writer(target, edit);
+      return answer.ok ? { ...answer, issue: { ...answer.issue, statusCategory: "under_way" } } : answer;
+    };
+    await update({ id, status: "in_progress" }, writer);
+    expect(store.history(id).at(-1)!.data).toMatchObject({ status: "in_progress", status_category: "under_way" });
+    expect(issueGet(store, HUMAN, { id }).issue).toMatchObject({ status: "in_progress", statusCategory: "under_way", active: false });
+    await update({ id, status: "in_progress" }, remote({ status: "in_progress" }).writer);
+    await update({ id, status: "in_review" }, remote({ status: "in_progress" }).writer);
+    // The category is the same, and still goes with the status.
+    expect(store.history(id).at(-1)!.data).toMatchObject({ status: "in_review", status_category: "started" });
   });
 
   test("a refusing remote, no writer, or an issue gone from the remote changes nothing and never rejects", async () => {
@@ -269,7 +288,7 @@ describe("moveIssues", () => {
     const slow: RemoteIssueWriter = async (_target, edit) => {
       await new Promise((resolve) => setTimeout(resolve, 10));
       if (edit.onlyFrom?.includes(held) === true && edit.status !== undefined) held = edit.status;
-      return { ok: true, issue: { title: "t", body: "", state: "open", stateReason: null, status: held, milestoneRemoteId: null, remoteUpdatedAt: "2026-12-01T00:00:00Z" } };
+      return { ok: true, issue: { title: "t", body: "", state: "open", stateReason: null, status: held, statusCategory: categoryOf(held), milestoneRemoteId: null, remoteUpdatedAt: "2026-12-01T00:00:00Z" } };
     };
     move(issue, "in_progress", slow);
     store.updateTask(PLANNER, tasks, { state: "abandoned", move: { cause: "abandoned", causeRef: null, note: "x" } });
@@ -283,7 +302,7 @@ describe("moveIssues", () => {
 describe("a move that finds the issue closed on the remote", () => {
   test("records nothing, so the syncer folds the close and tells of it", async () => {
     const id = mirrored("todo");
-    const closed: RemoteIssueWriter = async () => ({ ok: true, issue: { title: "From the remote", body: "", state: "closed", stateReason: "completed", status: "done", milestoneRemoteId: null, remoteUpdatedAt: "2026-12-01T00:00:00Z" } });
+    const closed: RemoteIssueWriter = async () => ({ ok: true, issue: { title: "From the remote", body: "", state: "closed", stateReason: "completed", status: "done", statusCategory: "completed", milestoneRemoteId: null, remoteUpdatedAt: "2026-12-01T00:00:00Z" } });
     moveIssues(store, LIFECYCLE, [id], "in_progress", closed);
     await settle();
     expect(store.getIssue(id)!.state).toBe("open");

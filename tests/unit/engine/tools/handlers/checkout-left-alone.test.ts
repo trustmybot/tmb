@@ -12,12 +12,14 @@ import { moveFeature } from "../../../../../src/engine/tools/handlers/fold.ts";
 import { removeTaskCheckout, sweepMarkerOnlyFolders } from "../../../../../src/engine/tools/handlers/fold-checkout-cleanup.ts";
 import { sessionStartContext } from "../../../../../src/engine/hooks/session-start.ts";
 import { PLUGIN_IMPORT, writeSetting } from "../../../../../src/engine/index.ts";
-import { WRITE_MARKERS } from "../../../../../src/adapters/claude-code/host.ts";
 import { git } from "../../../../lib/git.ts";
 import { HUMAN, PLANNER, WORKER, FEATURE, project, store, issueId, useFeatureProject, context, branches, startTask, commitFile, tip } from "./feature-branch-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
+
+/** The folders a host writes into a worktree of its own accord, as an adapter lists them. */
+const WRITE_MARKERS = [".claude/.cc-writes"];
 
 useFeatureProject();
 

@@ -96,6 +96,16 @@ describe("the route", () => {
     expect((await post({ list: OWN, read: {} }, { "x-tmb-token": "wrong" })).status).toBe(403);
     expect(configFile()).toBe(before);
   });
+
+  test("the engine's refusal of a draft names the type the page marks: no name, and no meaning", async () => {
+    const { refusedEntry, startDraft, withEntry, listOf } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "labels", "draft.ts"));
+    const start = startDraft({ groups: { "": { labels: OWN } } });
+    for (const draft of [withEntry(start, "New feature", { value: " " }), withEntry(start, "New feature", { description: "" })]) {
+      const { status, body } = await post({ list: listOf(draft).groups[""].labels, read: {} });
+      expect(status).toBe(400);
+      expect(refusedEntry(draft, body.message as string)?.id).toBe("New feature");
+    }
+  });
 });
 
 describe("the page", () => {

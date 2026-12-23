@@ -2,61 +2,48 @@
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
-import { PLUGIN_IMPORT } from "../../../src/engine/index.ts";
-import { type HostAdapter } from "../../../src/adapters/index.ts";
+import type { HostAdapter } from "../../../src/adapters/index.ts";
+import { runChecks } from "../../../src/cli/commands/doctor/index.ts";
 import { programCheck } from "../../../src/cli/commands/doctor/program-checks.ts";
 import { howFarBehind } from "../../../src/cli/commands/doctor/update-checks.ts";
-import { unwiredWorktreesCheck } from "../../../src/cli/commands/doctor/unwired-check.ts";
-import { repoOfTasksCheck } from "../../../src/cli/commands/doctor/whole-record-checks.ts";
-import { readSettings, TMB_EVENT_TYPES, writeSetting } from "../../../src/engine/index.ts";
-import { giveTasksTheirRepos } from "../../../src/engine/workspace/task-repos.ts";
 import { runInit } from "../../../src/cli/commands/setup.ts";
-import { COMMAND, env, git, HUMAN, PLANNER, repo, root, setUpEachTest, withStore } from "./doctor-use-fixtures.ts";
+import { COMMAND, env, git, HUMAN, newRecord, PLANNER, repo, root, setUpEachTest, withStore } from "./doctor-use-fixtures.ts";
+import { testHost } from "./doctor-host.ts";
+import type { TestRecord } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 
+/** Names the workspace's two repos in the folder's settings. */
+const writeRepos = (folder: string) => records.get(folder)!.set("repos", { api: { base_branch: "main" }, web: { base_branch: "main" } });
+const records = new Map<string, TestRecord>();
+
+const check = (project: string, name: string) => runChecks(env(project)).find((finding) => finding.check === name)!;
+
 describe("tasks that name no repo once the project is a workspace", () => {
   let folder: string;
   beforeEach(() => {
-    folder = path.join(root, "work");
+    const made = newRecord();
+    folder = made.dir;
+    records.set(folder, made);
     repo(path.join(folder, "api"), "main", "git@github.com:acme/api.git");
     repo(path.join(folder, "web"), "main", "https://github.com/acme/web.git");
     git(path.join(folder, "api"), ["branch", "tmb/task-b"]);
   });
 
-  test("doctor names them; init's step gives each the repo its migration, branch or pull request shows", () => {
-    const ids = withStore(folder, (store) => {
+  test("doctor names them, with init as the fix", () => {
+    const [first] = withStore(folder, (store) => {
       const issue = store.createIssue(HUMAN, { title: "Old work" });
-      const migrated = store.appendTask(PLANNER, { issueId: issue, title: "From the plugin" });
-      const branched = store.appendTask(PLANNER, { issueId: issue, title: "On a branch", branch: "tmb/task-b" });
-      const pulled = store.appendTask(PLANNER, { issueId: issue, title: "With a pull request" });
-      store.updateTask(PLANNER, pulled, { prUrl: "https://github.com/acme/web/pull/3" });
-      const unknown = store.appendTask(PLANNER, { issueId: issue, title: "Nothing shows" });
-      store.recordImport(HUMAN, { source: PLUGIN_IMPORT, repo: "web", detail: { repo: "web", into: null, ids: { tasks: { "7": migrated } } } });
-      writeSetting(store, HUMAN, "repos", { api: { base_branch: "main" }, web: { base_branch: "main" } });
-      return { migrated, branched, pulled, unknown };
+      const ids = [store.appendTask(PLANNER, { issueId: issue, title: "From the plugin" })];
+      writeRepos(folder);
+      return ids;
     });
-    const before = withStore(folder, (store) => repoOfTasksCheck(env(folder), store, readSettings(store)));
-    expect(before.status).toBe("warn");
-    expect(before.summary).toBe("4 tasks name no repo, so their runs and checks name none either");
-    expect(before.fix!.say).toContain("`tmb init` again");
-
-    const result = withStore(folder, (store) => giveTasksTheirRepos(store, HUMAN, folder, readSettings(store).repos!));
-    expect(result.given).toEqual([
-      { task: ids.migrated, repo: "web", from: "it was migrated from the plugin's repo web" },
-      { task: ids.branched, repo: "api", from: "its branch tmb/task-b is there" },
-      { task: ids.pulled, repo: "web", from: "its pull request is in acme/web" },
-    ]);
-    expect(result.left.map((task) => task.id)).toEqual([ids.unknown]);
-    const after = withStore(folder, (store) => {
-      expect(store.getTask(ids.branched)!.repo).toBe("api");
-      return repoOfTasksCheck(env(folder), store, readSettings(store));
-    });
-    expect(after.summary).toBe("1 task names no repo, so its runs and checks name none either");
-    expect(after.details).toEqual([`task ${ids.unknown} "Nothing shows"`]);
+    const found = check(folder, "task repos");
+    expect(found.status).toBe("warn");
+    expect(found.summary).toBe("1 task names no repo, so its runs and checks name none either");
+    expect(found.details).toEqual([`task ${first} "From the plugin"`]);
+    expect(found.fix!.say).toContain("`tmb init` again");
   });
 
   test("init run again in the folder names the repos and gives the old tasks theirs, saying each", async () => {
@@ -65,8 +52,8 @@ describe("tasks that name no repo once the project is a workspace", () => {
       id: "a",
       name: "Host A",
       command: "host-a",
-      reconnectToolServer: "restart Host A",
-      limits: { canDenyToolCall: true, modelPerRole: true, namesAgentOnToolCall: true, events: TMB_EVENT_TYPES },
+      restartHost: "restart Host A",
+      limits: { canDenyToolCall: true, modelPerRole: true, namesAgentOnToolCall: true, events: [] },
       detect: () => ({ installed: true }),
       setup: () => ["wired a"],
       remove: () => [],
@@ -79,40 +66,21 @@ describe("tasks that name no repo once the project is a workspace", () => {
     expect(withStore(folder, (store) => store.getTask(id)!.repo)).toBe("api");
   });
 
-  test("two proofs that name different repos give none: the task stays for doctor to list", () => {
-    const repos = { api: { base_branch: "main" }, web: { base_branch: "main" } };
-    const id = withStore(folder, (store) => {
-      const task = store.appendTask(PLANNER, { issueId: store.createIssue(HUMAN, { title: "x" }), title: "Torn", branch: "tmb/task-b" });
-      store.updateTask(PLANNER, task, { prUrl: "https://github.com/acme/web/pull/3" });
-      writeSetting(store, HUMAN, "repos", repos);
-      return task;
-    });
-    const result = withStore(folder, (store) => giveTasksTheirRepos(store, HUMAN, folder, repos));
-    expect(result.given).toEqual([]);
-    expect(result.left.map((task) => task.id)).toEqual([id]);
-  });
-
   test("a project of one repo needs no repo named", () => {
-    const project = path.join(root, "app");
+    const project = newRecord().dir;
     repo(project);
-    const finding = withStore(project, (store) => {
-      store.appendTask(PLANNER, { issueId: store.createIssue(HUMAN, { title: "x" }), title: "t" });
-      return repoOfTasksCheck(env(project), store, readSettings(store));
-    });
-    expect(finding.status).toBe("ok");
+    withStore(project, (store) => store.appendTask(PLANNER, { issueId: store.createIssue(HUMAN, { title: "x" }), title: "t" }));
+    expect(check(project, "task repos").status).toBe("ok");
   });
 });
 
 describe("worktrees with none of tmb's wiring", () => {
   test("every worktree, inside the project folder or not, is named; the main folder and the record's task worktree are not", () => {
-    const project = path.join(root, "app");
+    const project = newRecord({ host_roles: { "claude-code": "planner" } }).dir;
     repo(project);
-    claudeCode.setup(project, COMMAND);
-    withStore(project, (store) => {
-      writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner" });
-    });
-    const check = () => withStore(project, (store) => unwiredWorktreesCheck(env(project), project, store, readSettings(store), COMMAND));
-    expect(check().status).toBe("ok");
+    testHost().setup(project, COMMAND);
+    const unwired = () => check(project, "unwired sessions");
+    expect(unwired().status).toBe("ok");
     const outside = path.join(root, "app-side");
     const inside = path.join(project, "lane-1");
     const tasks = path.join(root, "app-task");
@@ -120,19 +88,18 @@ describe("worktrees with none of tmb's wiring", () => {
     git(project, ["worktree", "add", "-q", "-b", "lane", inside]);
     git(project, ["worktree", "add", "-q", "-b", "tmb/t", tasks]);
     withStore(project, (store) => store.appendTask(PLANNER, { issueId: store.createIssue(HUMAN, { title: "x" }), title: "t", worktree: tasks }));
-    const finding = check();
+    const finding = unwired();
     expect(finding.status).toBe("warn");
     expect(finding.summary).toBe("2 worktrees of the project's repos lack some or all of tmb's wiring: a session started there works without tmb's hooks, its tool server or both");
     expect(finding.details!.map((line) => line.split(":")[0]).sort()).toEqual([inside, outside].map((dir) => realpathSync(dir)).sort());
   });
 
   test("many are counted, and only the first few listed", () => {
-    const project = path.join(root, "app");
+    const project = newRecord({ host_roles: { "claude-code": "planner" } }).dir;
     repo(project);
-    claudeCode.setup(project, COMMAND);
-    withStore(project, (store) => writeSetting(store, HUMAN, "host_roles", { ["claude-code"]: "planner" }));
+    testHost().setup(project, COMMAND);
     for (let i = 0; i < 8; i++) git(project, ["worktree", "add", "-q", "-b", `lane-${i}`, path.join(root, `lane-${i}`)]);
-    const finding = withStore(project, (store) => unwiredWorktreesCheck(env(project), project, store, readSettings(store), COMMAND));
+    const finding = check(project, "unwired sessions");
     expect(finding.summary).toStartWith("8 worktrees");
     expect(finding.details).toHaveLength(6);
     expect(finding.details![5]).toBe("and 3 more");

@@ -18,6 +18,8 @@ export type Lease = {
   startedAt: string;
   /** The version of the build the session runs, as `tmb doctor` reads it (src/cli/updates/builds.ts); a lease written before trustmybot/tmb#159 names none. */
   build?: string;
+  /** The version of the front that holds the host's connection; a lease from a build whose front could not replace itself names none. */
+  front?: string;
   /** The title the Human gave the session, when the host passes it. */
   title?: string | null;
   /** The processes above the tool server, nearest first, so a hook of the same session can find it. */
@@ -26,6 +28,8 @@ export type Lease = {
   moveError?: string | null;
   /** Why the session waits for the installed build instead of moving to it, as one short line; cleared once it moves. A lease from an older build names none. */
   waitReason?: string | null;
+  /** Why the front stays although its engine moved to the installed build. */
+  frontError?: string | null;
 };
 
 /** A kept build. `from` is the version that kept it: a reinstall of another version drops it. */

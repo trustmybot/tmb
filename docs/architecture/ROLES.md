@@ -51,7 +51,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 |---|---|
 | **Plans and routes** | Records the goal as an issue, scopes the work from the code graph, names the feature branch, writes the task spec, and asks the engine to start the task. |
 | **Judges, re-checks nothing** | After the review passes it judges whether the change fits the design, and whether the files changed outside the spec should have been touched. It runs no worker's check again and reviews no diff again; its own check is the product check below. |
-| **Sees to the pull request** | Reads the verdict from the record, never from reply text, and gets the pull request open only once a pass or a waiver covers the work. Asking the engine to push and open it also records it; any git or GitHub tool may do the same, and git's pre-push hook holds either way. |
+| **Sees to the pull request** | Reads the verdict from the record, never from reply text, and gets the pull request open only once a pass or a waiver covers the work. |
 | **Writes only docs tasks** | A change to docs or prompts that changes no behaviour is a docs task. The planner writes it itself, in that task's worktree. The close refuses one that touches a file that is not a docs type ([3_TASKS.md](../flows/3_TASKS.md#docs-task)). |
 | **Keeps the code graph's knowledge** | Records the flows and rules that span files, and writes, redraws and removes the project's areas without asking the Human. By default only the planner writes or removes an area; a role granted `code_graph.write` may too. |
 | **Owns product acceptance** | For each outcome an issue requires, records an observable example, the evidence that shows it and its status: met, unmet, untested, blocked or removed by the Human. It runs the product check on every delivery path, a feature branch, one branch per task or a waived review, at the first stable slice and before it reports a goal met; an intermediate pull request claims no goal met. An unmet outcome goes to the Human, and its fix is a new task. On uncertain work, the first task tests the riskiest assumption. At a significant delivery it reports to the Human unasked: outcomes met and open, the system-review status and an explicit recommendation. |
@@ -180,7 +180,7 @@ Two sessions may both be planners.
 - **No merge queue, session priority or merge order of its own.** The Human decides what merges first by merging it first.
 - **No file leases and no dependency between sessions.** Two sessions that changed the same file meet as an ordinary rebase or merge conflict.
 - **No hub.** No session holds the state of the others.
-- **No branching strategy per parallel session.** It belongs to the project or to a repo ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#where-the-branching-strategy-is-set)). A parallel session holds one open feature branch per repo at a time ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#the-feature-branch)).
+- **No branching strategy per parallel session.** It belongs to the project or to a repo ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#where-the-branching-strategy-is-set)).
 
 ## Agents a project creates
 

@@ -23,7 +23,7 @@ export type FailedCheckWork = {
   ending: FailedCheckEnding | null;
   /** The other pull requests of its repo on which the same check failed the same way (repeatsOf), newest first. */
   repeats: RepeatedFailure[];
-  /** The remote account that opened its pull request; null when tmb opened it, or the record names none. */
+  /** The remote account that opened its pull request; null when the record names none. */
   author: string | null;
   /** False when its pull request has no feature branch or task: it is not tied to local work. */
   linked: boolean;
@@ -39,24 +39,35 @@ export type FailedCheckWork = {
 
 export type FailedCheckPage = { checks: FailedCheckWork[]; total: number };
 
-/** One move of a feature branch's tip that tmb made: a task's fold, or a merge of the base branch. */
+/** One tip a feature branch had: a task's fold, a move feature_start or the former feature_update made, or a commit a fold was put on that tmb did not make. */
 type TipMove = { commit: string; at: string; eventId: string; task: Task | null; newRound: boolean };
 
 /**
- * The tips of a feature branch in the order tmb made them, from the events. Each fold is one commit put
- * on the tip before it, so this order is the branch's own: a commit holds every task folded up to it.
+ * The tips of a feature branch in order, from the events. Each fold is one commit put on the tip before it,
+ * so this order is the branch's own: a commit holds every task folded up to it. A fold records that tip
+ * (`from`); one that is no known move was made by hand, and comes right before the fold.
  */
 function tipMoves(store: Store, featureId: string): TipMove[] {
   const moves: TipMove[] = [];
   for (const { id, at, data } of store.history(featureId)) {
     if (typeof data.to === "string") moves.push({ commit: data.to, at, eventId: id, task: null, newRound: data.reopened_from === MERGED });
   }
+  const from = new Map<TipMove, string>();
   for (const task of store.listFeatureTasks(featureId)) {
     for (const { id, at, data } of store.history(task.id)) {
-      if (data.state === DONE && typeof data.commit_sha === "string") moves.push({ commit: data.commit_sha, at, eventId: id, task, newRound: false });
+      if (data.state !== DONE || typeof data.commit_sha !== "string") continue;
+      const fold = { commit: data.commit_sha, at, eventId: id, task, newRound: false };
+      moves.push(fold);
+      if (typeof data.from === "string") from.set(fold, data.from);
     }
   }
-  return moves.sort((a, b) => (a.eventId < b.eventId ? -1 : 1));
+  const known = new Set(moves.map((move) => move.commit));
+  return moves
+    .sort((a, b) => (a.eventId < b.eventId ? -1 : 1))
+    .flatMap((move) => {
+      const tip = from.get(move);
+      return tip === undefined || known.has(tip) ? [move] : [{ ...move, commit: tip, task: null }, move];
+    });
 }
 
 /** The commits on which the checks of the feature branch's pull requests are recorded as passed, as a whole. */
@@ -129,8 +140,9 @@ class WorkReader {
 
   /**
    * The branch's tasks folded after the last tip known to have passed, up to the failing commit: by this check's own last
-   * pass when that was on a tip tmb made, else by the pull request's whole result. A commit
-   * that is no tip tmb made is placed after the folds recorded by the time it is first seen. A merged round's
+   * pass when that was on a known tip, else by the pull request's whole result; a pass on any other
+   * commit is not placed. A failing commit that is no known tip is a later one than the folds recorded
+   * by the time it is first seen, so a pass on the last of them counts. A merged round's
    * tasks are on the base branch already, so a failure of the next round does not come from them.
    */
   private candidates(featureId: string, check: FailedCheck): { tasks: Task[]; passedAt: string | null } {
@@ -138,12 +150,13 @@ class WorkReader {
     if (branch === undefined) this.branches.set(featureId, (branch = { moves: tipMoves(this.store, featureId), passed: passedCommits(this.store, featureId) }));
     const { moves, passed } = branch;
     let failing = moves.findIndex((move) => move.commit === check.headCommit);
-    if (failing === -1) {
+    const known = failing !== -1;
+    if (!known) {
       const seen = firstSeen(this.store, check);
       failing = moves.findLastIndex((move) => Date.parse(move.at) <= seen);
     }
     const ownPass = moves.findLastIndex((move, index) => index <= failing && move.commit === check.lastPass?.commit);
-    const passing = ownPass !== -1 ? ownPass : moves.findLastIndex((move, index) => index < failing && passed.has(move.commit));
+    const passing = ownPass !== -1 ? ownPass : moves.findLastIndex((move, index) => index < (known ? failing : failing + 1) && passed.has(move.commit));
     const round = moves.findLastIndex((move, index) => index <= failing && move.newRound);
     const tasks = new Map<string, Task>();
     for (const { task } of moves.slice(Math.max(passing, round) + 1, failing + 1)) if (task !== null) tasks.set(task.id, task);

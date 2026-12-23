@@ -108,6 +108,22 @@ describe("the route", () => {
     expect((await post({ list: OWN, read: DEFAULT_LABEL_LIST }, { "x-tmb-token": "wrong" })).status).toBe(403);
     expect(readFileSync(configFile(), "utf8")).toBe(before);
   });
+
+  test("the engine's refusal of a draft names the entry the page marks: a bad name, a missing description and a mapped label removed", async () => {
+    const { refusedEntry, startDraft, withEntry, withoutEntry, listOf } = await import(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "labels", "draft.ts"));
+    const start = startDraft({ groups: { theme: { labels: { "theme/a": "First.", "theme/b": "Second." } } }, mapping: { "Old A": "theme/a" } });
+    const cases = [
+      [withEntry(start, "theme/b", { value: "Two Words" }), "theme/b"],
+      [withEntry(start, "theme/b", { value: "" }), "theme/b"],
+      [withEntry(start, "theme/b", { description: " " }), "theme/b"],
+      [withoutEntry(start, "theme/a"), "theme/a"],
+    ];
+    for (const [draft, id] of cases) {
+      const { status, body } = await post({ list: listOf(draft), read: DEFAULT_LABEL_LIST });
+      expect(status).toBe(400);
+      expect(refusedEntry(draft, body.message as string)?.id).toBe(id);
+    }
+  });
 });
 
 describe("the page", () => {

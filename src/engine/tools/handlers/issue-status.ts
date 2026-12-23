@@ -1,6 +1,6 @@
 // tmb moves an open issue's status as its tasks move (trustmybot/tmb#438's neighbour, the issue
 // statuses): in_progress when a task starts or reopens, in_review when a pull request opens, a local
-// merge is approved or reviewed work is found merged without tmb's pull request tools, backlog when every task on it is abandoned. Moves go forward only, from
+// merge is approved or reviewed work is found merged without a pull request, backlog when every task on it is abandoned. Moves go forward only, from
 // the statuses each move names, and an issue whose status is off tmb's list is never overwritten.
 // A move is made after the record's own change succeeded, in the style of closeIssuesIfDone: it never
 // throws and never rejects, so it never fails or delays the call that made it.
@@ -27,8 +27,10 @@ const chains = new Map<string, Promise<void>>();
  * A mirrored issue is written through `remoteIssues` with the allowed statuses as the guard, and the record
  * then takes what the remote holds; with no writer, or an issue gone from the remote, nothing is done.
  * The moves of one issue run in order, each judged when it runs; one that finishes at once is no link of the chain.
+ * The promise resolves once these moves ran, for a caller that writes to the issues next.
  */
-export function moveIssues(store: Store, actor: TmbActor, issueIds: Iterable<string>, to: IssueMove, remoteIssues?: RemoteIssueWriter): void {
+export function moveIssues(store: Store, actor: TmbActor, issueIds: Iterable<string>, to: IssueMove, remoteIssues?: RemoteIssueWriter): Promise<void> {
+  const moving: Promise<void>[] = [];
   for (const issueId of new Set(issueIds)) {
     const earlier = chains.get(issueId);
     const run = earlier === undefined ? moveOne(store, actor, issueId, to, remoteIssues) : earlier.then(() => moveOne(store, actor, issueId, to, remoteIssues));
@@ -37,7 +39,9 @@ export function moveIssues(store: Store, actor: TmbActor, issueIds: Iterable<str
       if (chains.get(issueId) === settled) chains.delete(issueId);
     });
     chains.set(issueId, settled);
+    moving.push(settled);
   }
+  return Promise.all(moving).then(() => {});
 }
 
 /** Makes one move: the record's own at once, or the remote's as the promise returned, which never rejects. */
@@ -73,7 +77,7 @@ async function moveOnRemote(store: Store, actor: TmbActor, row: MirroredRow, to:
     const now = store.mirror.rowOf("issue", row.id) ?? row;
     // An issue closed on the remote since the last poll, or closed in the record by one, is left to the syncer, so the planner is told.
     if (answer.issue.state === "closed" || now.state === "closed") return;
-    const status = recordableStatus(answer.issue.status);
+    const status = recordableStatus(answer.issue);
     // Never the state: an event carrying one reads as a state change (issue-close.ts, closeEvidence). The time lets a later close pass the remote's guard,
     // so it is taken only when the record missed nothing before the write; else the next poll reads the rest, and a close waits for it.
     const nothingUnread = answer.remoteUpdatedAtBeforeWrite === now.remote_updated_at;

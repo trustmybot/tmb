@@ -10,7 +10,15 @@ A real host agent given one prompt in a prepared project. They use the host unde
 | [reviewer.ts](reviewer.ts) | `bun run test:reviewer` | bro starts the reviewer on a finished feature branch, and the reviewer records a pass at its tip. |
 | [truest.ts](truest.ts) | `bun run test:truest` | One task from request to its pull request: bro has a worker fix add, the reviewer pass it, and opens its pull request, with a fake `gh` standing in for GitHub. |
 
-The drivers read `TMB_BIN` (the tmb to set up with, by default tmb on PATH), `TMB_AGENT_MODEL` (by default haiku) and, for one session, `TMB_AGENT_LOG` (where its answer is saved).
+One more run uses the real host with a scripted model on a local port, so it needs no login and spends no tokens:
+
+| Test | Run | What it proves |
+|---|---|---|
+| [hot-update.ts](hot-update.ts) | `bun run test:hot-update` | A running Claude Code session goes through a tmb update that changes the record's schema: its next calls write, a subagent's long call and a `task_close` run across it, and its tool server's front moves too. |
+
+It takes about a minute and builds both tmb versions from the checkout, unless `TMB_OLD_BIN` and `TMB_NEW_BIN` name built files, such as the last release and the candidate. What moves a session is in the build it started on, so a fix shows only when the older build has it. `TMB_CLAUDE_BIN` names another claude. Every process a scenario starts must end with its session: the run reports FAIL for one that does not, and ends it, also when it is stopped with Ctrl-C. It finds them with `ps`, so it cannot run where a sandbox forbids that. It runs on a release candidate only ([RELEASE.md](../../docs/contributing/RELEASE.md#5-the-local-chain-gates-an-rc)).
+
+The other drivers read `TMB_BIN` (the tmb to set up with, by default tmb on PATH), `TMB_AGENT_MODEL` (by default haiku) and, for one session, `TMB_AGENT_LOG` (where its answer is saved).
 
 ## Prompts
 

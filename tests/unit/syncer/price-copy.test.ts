@@ -3,10 +3,11 @@
 import { existsSync, rmSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { type PriceCopyState, projectDbPath } from "../../../src/engine/index.ts";
+import { type PriceCopyState } from "../../../src/engine/index.ts";
 import { copyPrices, startPriceCopy } from "../../../src/syncer/index.ts";
-import { openSplitSession, price, priceFetch } from "../../lib/prices.ts";
-import { dir, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { forgetAmounts, totals } from "../../lib/older-usage.ts";
+import { openSplitSession, price, priceFetch, splitUsage } from "../../lib/prices.ts";
+import { dir, eventCount, setUpEachTest, withStore, dbPath } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -17,6 +18,9 @@ const HOUR = 60 * 60_000;
 const before = (ms: number): string => new Date(T0.getTime() - ms).toISOString();
 const now = () => T0;
 const useModel = (): void => withStore((store) => openSplitSession(store, "a"));
+/** An ended run that used these input tokens of model `a`, not split. */
+const olderRun = (inputTokens: number): string =>
+  withStore((store) => store.appendRun({ kind: "tmb", source: "lifecycle" }, { role: "worker", startedAt: "2026-12-21T09:00:00.000Z", endedAt: "2026-12-21T11:00:00.000Z", cost: [totals("a", inputTokens)] }));
 const state = (): PriceCopyState => withStore((store) => store.prices.copyState());
 const setState = (over: Partial<PriceCopyState>): void => withStore((store) => store.prices.setCopyState({ readAt: null, triedAt: null, failure: null, ...over }));
 const amounts = (): (number | null)[] => withStore((store) => store.prices.pricesOf(["a"]).map((row) => row.amount));
@@ -25,7 +29,7 @@ describe("copyPrices", () => {
   test("stores what is new and notes the time, clearing an earlier failure", async () => {
     useModel();
     setState({ triedAt: before(HOUR), failure: "down" });
-    expect(await copyPrices(dir, { now, fetch: priceFetch({ prices: [price(), price({ model: "unused" })] }) })).toEqual({ ok: true, added: { rows: 1, days: 1 } });
+    expect(await copyPrices(dir, { now, fetch: priceFetch({ prices: [price(), price({ model: "unused" })] }) })).toEqual({ ok: true, added: { rows: 1, days: 1 }, split: 0 });
     expect(amounts()).toEqual([3]);
     expect(state()).toEqual({ readAt: T0.toISOString(), triedAt: T0.toISOString(), failure: null });
   });
@@ -40,6 +44,38 @@ describe("copyPrices", () => {
     expect(state()).toEqual({ readAt: before(HOUR), triedAt: T0.toISOString(), failure: why });
   });
 
+  test("splits older usage before the file is read, so its model's prices come in, and searches for each once", async () => {
+    const [found, lost] = [olderRun(5), olderRun(6)];
+    forgetAmounts(dbPath());
+    let searches = 0;
+    const splitsOf = () => {
+      searches += 1;
+      // Another writer is free while the transcripts are read.
+      withStore((store) => store.createIssue({ kind: "human" }, { title: "Written meanwhile" }));
+      return new Map([[found, [splitUsage("a")]]]);
+    };
+    const fetch = priceFetch({ prices: [price()] });
+    expect(await copyPrices(dir, { now, fetch, splitsOf })).toEqual({ ok: true, added: { rows: 1, days: 1 }, split: 1 });
+    withStore((store) => {
+      expect(store.getRun(found)).toMatchObject({ cost: [splitUsage("a")], amount: { lines: [{ model: "a", day: "2026-12-21" }], missing: [] } });
+      expect(store.getRun(lost)).toMatchObject({ cost: [totals("a", 6)], amount: { lines: [], missing: [{ model: "a", why: "not_split" }] } });
+    });
+    const events = eventCount();
+    expect(await copyPrices(dir, { now, fetch, splitsOf })).toEqual({ ok: true, added: { rows: 0, days: 0 }, split: 0 });
+    expect({ searches, events: eventCount() }).toEqual({ searches: 1, events });
+  });
+
+  test("a search that breaks is noted as the failure", async () => {
+    olderRun(5);
+    forgetAmounts(dbPath());
+    const why = "could not split the older usage: broken";
+    const splitsOf = () => {
+      throw new Error("broken");
+    };
+    expect(await copyPrices(dir, { now, fetch: priceFetch({}), splitsOf })).toEqual({ ok: false, why });
+    expect(state()).toEqual({ readAt: null, triedAt: T0.toISOString(), failure: why });
+  });
+
   test("holds no lock on the record while the file is read", async () => {
     useModel();
     const answer = priceFetch({ prices: [price()] });
@@ -52,12 +88,12 @@ describe("copyPrices", () => {
   });
 
   test("a project with no record reads nothing and gets none", async () => {
-    rmSync(path.dirname(projectDbPath(dir)), { recursive: true, force: true });
+    rmSync(path.dirname(dbPath()), { recursive: true, force: true });
     const never = (() => {
       throw new Error("the file was read");
     }) as unknown as typeof fetch;
     expect(await copyPrices(dir, { fetch: never })).toEqual({ ok: false, why: expect.stringContaining("no tmb database") });
-    expect(existsSync(projectDbPath(dir))).toBe(false);
+    expect(existsSync(dbPath())).toBe(false);
   });
 });
 
@@ -107,8 +143,18 @@ describe("startPriceCopy", () => {
   test("starts nothing when no model was used with split usage, or the project has no record", () => {
     expect(start()).toEqual({ started: false, spawned: [] });
     expect(state().triedAt).toBeNull();
-    rmSync(path.dirname(projectDbPath(dir)), { recursive: true, force: true });
+    rmSync(path.dirname(dbPath()), { recursive: true, force: true });
     expect(start()).toEqual({ started: false, spawned: [] });
+  });
+
+  test("starts when nothing is split yet but a run waits for its split, and not once it was searched for", async () => {
+    olderRun(5);
+    forgetAmounts(dbPath());
+    expect(start().started).toBe(true);
+    setState({});
+    await copyPrices(dir, { now, fetch: priceFetch(null), splitsOf: () => new Map() });
+    setState({});
+    expect(start().started).toBe(false);
   });
 
   test("a process that does not start never throws, and is noted as the failure", () => {

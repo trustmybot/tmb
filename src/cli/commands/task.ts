@@ -1,6 +1,6 @@
 // `tmb task`: list and brief tasks, and waive a review. The planner and the worker start, close,
 // abandon and open them, with their tools.
-import { markLine, markRequiredLine, type TaskBrief, type TaskCloseResult, type TaskDropResult, type TaskPrResult, type TaskStartResult, type TaskSummary, type TaskWaiveResult } from "../../engine/index.ts";
+import { markLine, type TaskBrief, type TaskCloseResult, type TaskDropResult, type TaskStartResult, type TaskSummary, type TaskWaiveResult } from "../../engine/index.ts";
 import { listed, only, parseWithJson, UsageError } from "../program/index.ts";
 import { JSON_NOTE, RecordCommand, type RecordRequest, reviewLines, who } from "./record.ts";
 
@@ -37,7 +37,7 @@ ${JSON_NOTE}`;
         const { values, positionals } = parseWithJson(rest, { reason: { type: "string" } });
         if (values.reason === undefined) throw new UsageError("task waive needs --reason <text>: why the review is waived");
         const format = (waiver: TaskWaiveResult) =>
-          [`Waived the review of task ${waiver.task} at ${waiver.commit}; its pull request may open now.`, markLine(waiver.mark)].filter((line) => line !== null).join("\n");
+          [`Waived the review of task ${waiver.task} at ${waiver.commit}.`, `Next: ${waiver.next}.`, ...(waiver.localMerge === null ? [] : [`Merge in ${waiver.localMerge.dir} with: ${waiver.localMerge.command}`]), markLine(waiver.mark)].filter((line) => line !== null).join("\n");
         return { operation: "task_waive", input: { id: only(positionals, "task id"), reason: values.reason }, json: values.json === true, format };
       }
       default:

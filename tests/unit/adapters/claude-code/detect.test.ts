@@ -5,7 +5,10 @@ import path from "node:path";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import { detectProgram } from "../../../../src/adapters/common/detect.ts";
 import { adapterById, DEFAULT_HOST_ID, HOST_ADAPTERS } from "../../../../src/adapters/index.ts";
-import { TMB_EVENT_TYPES } from "../../../../src/engine/index.ts";
+import type { TmbEventType } from "../../../../src/engine/index.ts";
+
+/** Every event tmb has a rule for. */
+const EVENTS: TmbEventType[] = ["session-start", "before-agent-start", "agent-start-failed", "after-agent-stop", "worker-in-folder", "agent-tool-call"];
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -64,7 +67,7 @@ describe.skipIf(process.platform === "win32")("detect", () => {
 
 describe("limits", () => {
   test("Claude Code can deny a tool call, sets a model per role and raises every host event", () => {
-    expect(adapter.limits).toEqual({ canDenyToolCall: true, modelPerRole: true, namesAgentOnToolCall: true, events: TMB_EVENT_TYPES });
+    expect(adapter.limits).toEqual({ canDenyToolCall: true, modelPerRole: true, namesAgentOnToolCall: true, events: EVENTS });
   });
 });
 

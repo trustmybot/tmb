@@ -1,10 +1,6 @@
-// The feedback program (trustmybot/tmb#122): the setting per program, the first run's notice or
-// question, and tmb feedback with its on, off and status.
+// The feedback program (trustmybot/tmb#122): the setting per program and the first run's notice or
+// question.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { runFeedbackCommand } from "../../../../src/cli/commands/feedback.ts";
 import { FEEDBACK_HEADING, firstRunAtInit, firstRunSection, markFirstRunTold } from "../../../../src/engine/feedback/first-run.ts";
 import { feedbackStatus, keepLastError, readFeedbackState } from "../../../../src/engine/feedback/index.ts";
 import { setFeedback } from "../../../../src/engine/feedback/setting.ts";
@@ -22,30 +18,13 @@ describe("the setting", () => {
     expect(feedbackStatus(stateDir, "stable", {})).toMatchObject({ on: false, reason: "default" });
   });
 
-  test("TMB_NO_FEEDBACK=1 and DO_NOT_TRACK=1 turn it off whatever the setting says", async () => {
-    await runFeedbackCommand(["on"], fakeEnv(), { out: () => {}, err: () => {}, ask: null, cwd: project });
+  test("TMB_NO_FEEDBACK=1 and DO_NOT_TRACK=1 turn it off whatever the setting says", () => {
+    setFeedback(stateDir, "dev", "on");
     expect(feedbackStatus(stateDir, "dev", { TMB_NO_FEEDBACK: "1" })).toMatchObject({ on: false, reason: "TMB_NO_FEEDBACK" });
     expect(feedbackStatus(stateDir, "dev", { DO_NOT_TRACK: "1" })).toMatchObject({ on: false, reason: "DO_NOT_TRACK" });
     expect(feedbackStatus(stateDir, "dev", { DO_NOT_TRACK: "0" })).toMatchObject({ on: true, reason: "setting" });
   });
 
-  test("tmb feedback on, off and status change and show it, kept in the program's own state folder", async () => {
-    const lines: string[] = [];
-    const io = { out: (line: string) => lines.push(line), err: () => {}, ask: null, cwd: project };
-    expect(await runFeedbackCommand(["off"], fakeEnv(), io)).toBe(0);
-    expect(readFeedbackState(stateDir).setting).toBe("off");
-    expect(lines.at(-1)).toBe("The feedback program is off for tmb-dev (as you set it).");
-    expect(await runFeedbackCommand(["status"], fakeEnv({ env: { TMB_NO_FEEDBACK: "1" } }), io)).toBe(0);
-    expect(lines.some((line) => line.includes("TMB_NO_FEEDBACK=1 turns it off"))).toBe(true);
-    expect(await runFeedbackCommand(["on", "now"], fakeEnv(), io)).toBe(2);
-    // Another program's state folder holds its own setting.
-    const other = mkdtempSync(path.join(tmpdir(), "tmb-feedback-other-"));
-    try {
-      expect(feedbackStatus(other, "dev", {})).toMatchObject({ on: true, reason: "default" });
-    } finally {
-      rmSync(other, { recursive: true, force: true });
-    }
-  });
 });
 
 describe("the first run", () => {
@@ -170,53 +149,5 @@ describe("the first run", () => {
     expect(skill.prompt).toContain("ask whether to join");
     expect(skill.prompt).not.toContain("ask once");
     expect(skill.prompt).toContain("the question at each session start until the Human answers");
-  });
-});
-
-describe("tmb feedback", () => {
-  function io(answers: (string | null)[] | null) {
-    const out: string[] = [];
-    const queue = answers === null ? null : [...answers];
-    return {
-      out,
-      io: {
-        out: (line: string) => out.push(line),
-        err: (line: string) => out.push(`ERR ${line}`),
-        ask: queue === null ? null : async () => (queue.length === 0 ? null : queue.shift()!),
-        cwd: project,
-      },
-    };
-  }
-
-  test("without a terminal it only writes the draft to a file", async () => {
-    const env = fakeEnv();
-    const run = io(null);
-    expect(await runFeedbackCommand(["tmb", "init", "hung", "forever."], env, run.io)).toBe(0);
-    expect(run.out.join("\n")).toContain("nothing was sent");
-    expect(env.github.issues).toHaveLength(0);
-    const saved = run.out.find((line) => line.startsWith("The draft is saved at "))!;
-    expect(readFileSync(saved.slice("The draft is saved at ".length, -1), "utf8")).toContain("tmb init hung forever.");
-  });
-
-  test("on a terminal it files the report on a yes, sends nothing on a no, and works while the program is off", async () => {
-    const env = fakeEnv({ env: { TMB_NO_FEEDBACK: "1" } });
-    const no = io(["n"]);
-    expect(await runFeedbackCommand(["It", "broke."], env, no.io)).toBe(0);
-    expect(no.out.at(-1)).toBe("Nothing was sent.");
-    expect(env.github.issues).toHaveLength(0);
-    const yes = io(["Closing a task broke.", "y"]);
-    expect(await runFeedbackCommand([], env, yes.io)).toBe(0);
-    expect(yes.out.at(-1)).toBe("Filed: https://github.com/trustmybot/tmb/issues/901");
-    expect(env.github.issues[0]!.title).toBe("Closing a task broke.");
-  });
-
-  test("puts the last recent error in the report", async () => {
-    keepLastError(stateDir, { at: "2026-11-20T09:30:00Z", command: "doctor", message: "no git repo in /Users/someone/app", stack: "Error: no git repo\n    at run (/$bunfs/root/tmb:1:1)" });
-    const run = io(null);
-    await runFeedbackCommand([], fakeEnv(), run.io);
-    const text = run.out.join("\n");
-    expect(text).toContain("Command or tool: tmb doctor");
-    expect(text).toContain("no git repo in ~/app");
-    expect(text).toContain("Title: no git repo in ~/app");
   });
 });

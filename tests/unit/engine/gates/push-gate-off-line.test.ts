@@ -4,9 +4,9 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { openProjectStore } from "../../../../src/engine/index.ts";
 import { ADDED_MARK, addedLine, pushGateOffLine } from "../../../../src/engine/gates/foreign-hooks.ts";
 import { HOOK_MARK, hookPath } from "../../../../src/engine/gates/pre-push-hook.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -19,7 +19,7 @@ beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-push-gate-off-")));
   const init = spawnSync("git", ["init", "-q"], { cwd: project, encoding: "utf8" });
   if (init.status !== 0) throw new Error(`git init: ${init.stderr}`);
-  const opened = openProjectStore(project, { create: true });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   opened.store.close();
 });

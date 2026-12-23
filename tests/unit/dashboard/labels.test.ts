@@ -2,7 +2,6 @@
 // out of the list, and which label a refusal names.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
-import { DEFAULT_LABEL_LIST, SettingError, validateSetting } from "../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -22,25 +21,13 @@ const LIST = {
 };
 const AREAS = [{ name: "area/web", description: "The web pages.", repos: [] }];
 
-const refusal = (list: unknown): string => {
-  try {
-    validateSetting("labels", list);
-  } catch (error) {
-    if (error instanceof SettingError) return error.message;
-    throw error;
-  }
-  throw new Error("the list was not refused");
-};
-
 test("the page is named Labels", () => {
   expect(PAGE_NAME[helpKey("labels", undefined)]).toBe("Labels");
 });
 
 test("a draft with no edit is unchanged and sends the list as it was read", () => {
-  for (const list of [LIST, DEFAULT_LABEL_LIST]) {
-    expect(isChanged(startDraft(list))).toBe(false);
-    expect(listOf(startDraft(list))).toEqual(list);
-  }
+  expect(isChanged(startDraft(LIST))).toBe(false);
+  expect(listOf(startDraft(LIST))).toEqual(LIST);
 });
 
 test("an added, renamed, described and removed label are all in the one list sent, limits kept and a mapping following its label", () => {
@@ -57,7 +44,6 @@ test("an added, renamed, described and removed label are all in the one list sen
     },
     mapping: { "Old A": "theme/first" },
   });
-  expect(() => validateSetting("labels", listOf(draft))).not.toThrow();
 });
 
 test("the labels with no group are sent as they were read, with a mapping onto one", () => {
@@ -105,30 +91,23 @@ test("two labels of one name are found, as a list would silently keep only one",
   expect(duplicateOf(withoutEntry(draft, "theme/a"))).toBeNull();
 });
 
-test("the engine's own refusals name their entry: a bad name, a missing description and a mapped label removed", () => {
+test("a refusal names its entry: a bad name, a missing description and a mapped label removed", () => {
+  // The engine's sentences, as the save route answers them; the route's own are in tests/integration/dashboard.
   const start = startDraft(LIST);
-  const cases = [
-    [withEntry(start, "theme/b", { value: "Two Words" }), "theme/b"],
-    [withEntry(start, "theme/b", { value: "" }), "theme/b"],
-    [withEntry(start, "theme/b", { description: " " }), "theme/b"],
-    [withoutEntry(start, "theme/a"), "theme/a"],
+  const naming = "a label is written <group>/<value>, in lower case with no spaces, its group being the group it sits in, such as theme/example";
+  const cases: [unknown, string, string][] = [
+    [withEntry(start, "theme/b", { value: "Two Words" }), "theme/b", `the label "theme/Two Words" in the group theme breaks the naming rule: ${naming}`],
+    [withEntry(start, "theme/b", { value: "" }), "theme/b", `the label "theme/" in the group theme breaks the naming rule: ${naming}`],
+    [withEntry(start, "theme/b", { description: " " }), "theme/b", 'the label theme/b has no description: every label has a description of what it means, got ""'],
+    [withoutEntry(start, "theme/a"), "theme/a", 'the mapping of "Old A" names "theme/a", which is not a label in the list: every mapping target is a label in the list'],
   ];
-  for (const [draft, id] of cases) expect(refusedEntry(draft, refusal(listOf(draft)))?.id).toBe(id);
+  for (const [draft, id, message] of cases) expect(refusedEntry(draft, message)?.id).toBe(id);
   expect(refusedEntry(start, "the label list changed since this page read it")).toBeNull();
 });
 
 describe("the issue types, held as a list with no group in front of its names", () => {
   const TYPES = { groups: { "": { labels: { Bug: "It is broken.", "New feature": "It is not there yet." } } } };
   const typesOf = (draft: unknown) => listOf(draft).groups[""].labels;
-  const typesRefusal = (types: unknown): string => {
-    try {
-      validateSetting("types", types);
-    } catch (error) {
-      if (error instanceof SettingError) return error.message;
-      throw error;
-    }
-    throw new Error("the types were not refused");
-  };
 
   test("a name keeps its capitals and spaces, and an added, renamed and removed one are in the list sent", () => {
     const start = startDraft(TYPES);
@@ -146,9 +125,11 @@ describe("the issue types, held as a list with no group in front of its names", 
 
   test("the engine's refusals name their entry: no name, and no meaning", () => {
     const start = startDraft(TYPES);
-    for (const draft of [withEntry(start, "New feature", { value: " " }), withEntry(start, "New feature", { description: "" })]) {
-      expect(refusedEntry(draft, typesRefusal(typesOf(draft)))?.id).toBe("New feature");
-    }
+    const cases: [unknown, string][] = [
+      [withEntry(start, "New feature", { value: " " }), 'a name in types must be a non-empty text, got ""'],
+      [withEntry(start, "New feature", { description: "" }), 'the meaning of the type New feature must be a non-empty text, got ""'],
+    ];
+    for (const [draft, message] of cases) expect(refusedEntry(draft, message)?.id).toBe("New feature");
   });
 });
 

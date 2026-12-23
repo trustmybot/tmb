@@ -384,7 +384,7 @@ function targetOf(store: Store, context: OperationContext, named: Named, cutting
   const target = resolveRepo(store, context.projectDir, named.repo);
   if (named.commit !== undefined) return { dir: target.dir, commit: named.commit };
   if (target.baseBranch === null) throw new HandlerError("refused", noBaseBranch(target.name));
-  return { dir: target.dir, commit: knownBase(target.dir, target.baseBranch, cutting) };
+  return { dir: target.dir, commit: knownBase(target.dir, null, target.baseBranch, cutting) };
 }
 
 export function paperScan(store: Store, _actor: Actor, input: unknown, context: OperationContext): PaperScanSummary {

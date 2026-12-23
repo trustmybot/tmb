@@ -4,11 +4,12 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
+import { writeSetting } from "../../../../src/engine/index.ts";
 import { version } from "../../../../src/engine/platform/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { TASK_DRIFT_HEADING, TASK_DRIFT_MAX, taskDrift, taskDriftLines, taskDriftSection } from "../../../../src/engine/session/index.ts";
 import { git } from "../../../lib/git.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -42,7 +43,7 @@ beforeEach(() => {
   git(project, "init", "-q", "-b", "main");
   commit("first");
   git(project, "branch", FEATURE);
-  const opened = openProjectStore(project, { create: true });
+  const opened = openCopiedProjectStore(project);
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
@@ -134,7 +135,7 @@ describe("each change under a task (trustmybot/tmb#69)", () => {
     expect(b!.line).toContain("its branch tmb/b is gone (reopen it");
   });
 
-  test("a ready truest task whose worktree task_pr removed gives no finding; an open or in-review task's still does", () => {
+  test("a ready truest task whose worktree was removed gives no finding; an open or in-review task's still does", () => {
     writeSetting(store, HUMAN, "branching_strategy", "github-flow");
     const base = git(project, "rev-parse", "main");
     const ids: Record<string, string> = {};

@@ -27,9 +27,13 @@ describe("the kind of repo", () => {
     expect(settingsFromRemoteLists(read([...STOCK, "needs design"])).kind).toBe("own");
     expect(settingsFromRemoteLists(read(STOCK, { types: [{ name: "Epic", description: "Big." }] })).kind).toBe("own");
   });
+});
 
-  test("is tmb with a label of tmb's default list", () => {
-    expect(settingsFromRemoteLists(read(["bug", "theme/tech-debt"])).kind).toBe("tmb");
+describe("tmb's own kind", () => {
+  test("is told by tmb's labels, and its lists are valid settings", () => {
+    const settings = settingsFromRemoteLists(read(["status/triage", "decision/reviewed"]));
+    expect(settings.kind).toBe("tmb");
+    validateSetting("labels", settings.labels);
   });
 });
 

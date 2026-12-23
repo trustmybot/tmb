@@ -52,11 +52,11 @@ const efforts = (ids: string[]) => ids.map((id) => store!.getRun(id)!).map((run)
 
 describe("an upgrade from v45 to runs.effort_source", () => {
   test("marks a known effort transcript, fills an ended run's as backfilled, leaves an open run empty, and a rebuild gives the same rows", () => {
-    expect(SCHEMA_VERSION).toBe(48);
+    expect(SCHEMA_VERSION).toBe(49);
     const ids = upgraded([], [{ host: "codex", started: 5, effort: "high" }, { host: "codex", started: 5, effort: "low", open: true }, { host: "codex", started: 5 }, { host: "codex", started: 5, open: true }]);
     expect(efforts(ids)).toEqual([["high", "transcript"], ["low", "transcript"], ["medium", "backfilled"], [null, null]]);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 48 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 49 });
       const written = db.query("SELECT record_id, type, data, actor_kind, at FROM events WHERE actor_source = 'upgrade' ORDER BY id").all() as { record_id: string; type: string; data: string; actor_kind: string; at: string }[];
       expect(written.map((event) => ({ ...event, data: JSON.parse(event.data) }))).toEqual([
         { record_id: ids[0]!, type: "updated", data: { effort_source: "transcript" }, actor_kind: "tmb", at: day(6) },
