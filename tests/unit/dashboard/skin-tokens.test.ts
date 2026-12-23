@@ -545,3 +545,16 @@ describe("a glass bar's visible edge is its box, in day and night mode", () => {
     expect(alphaOf("rgb(12 60 54 / 0.46)")).toBe(0.46);
   });
 });
+
+describe("the help guide", () => {
+  test("keeps its plain and muted text at 4.5:1 on its panel, by day and by night", () => {
+    const panel = readFileSync(path.join(WEB, "shared", "HelpToggletip.tsx"), "utf8");
+    expect(panel).toMatch(/const PANEL =\s*'[^']*\bbg-\(--tmb-popover\)/);
+    expect(/\.tmb-guide-steps \{[^}]*\}/.exec(SKIN)?.[0]).toContain("color: var(--fgColor-default);");
+    expect(/\.tmb-guide-name \{[^}]*\}/.exec(SKIN)?.[0]).toContain("color: var(--fgColor-default);");
+    const under = tokens().get("--tmb-popover")!;
+    for (const [mode, theme] of [["day", "light"], ["night", "dark"]] as const) {
+      for (const name of ["--fgColor-default", "--fgColor-muted"]) expect(contrast(primerText(name, theme), hex(under[mode]))).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});

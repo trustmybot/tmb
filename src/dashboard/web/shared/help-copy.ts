@@ -1,70 +1,479 @@
 export type HelpKey = 'overview' | 'issues' | 'milestones' | 'labels' | 'tasks' | 'runs' | 'insights' | 'code' | 'issue' | 'task';
 
-export interface HelpEntry {
-  intro: string;
-  layers?: { name: string; text: string }[];
-  uses: string[];
+/** How to do one thing on a page: its steps in order. A name in square brackets is a control's, in the words the page shows on it. */
+export interface HelpGuide {
+  name: string;
+  steps: readonly string[];
 }
 
-export const HELP_USES_HEADING = 'Use It To';
+export interface HelpEntry {
+  /** One sentence: what the page, or the word, is. */
+  intro: string;
+  guides?: readonly HelpGuide[];
+}
 
-export const HELP: Record<HelpKey, HelpEntry> = {
+export type StepPart = { text: string; control: boolean };
+
+/** A step's text in order, each control's name apart and without its brackets. */
+export function stepParts(step: string): StepPart[] {
+  return step
+    .split(/(\[[^\]]+\])/)
+    .filter((part) => part !== '')
+    .map((part) => (part.startsWith('[') ? { text: part.slice(1, -1), control: true } : { text: part, control: false }));
+}
+
+const pinGuide = (what: string): HelpGuide => ({
+  name: `Keep ${what} at the top`,
+  steps: [
+    'Press the pin icon at the start of a row. You can pin up to three rows in each repo.',
+    'Find the row under [Pinned], above the list. It stays there whatever you search, filter or sort.',
+    'Press its pin icon again to unpin it. Everyone who opens this dashboard sees the same pins.',
+  ],
+});
+
+export const HELP: Record<HelpKey, Required<HelpEntry>> = {
   overview: {
-    intro: "A snapshot of this project's record: open issues, tasks by state, open feature branches and recent agent runs. It reads the project's .tmb/trajectory.db.",
-    uses: ['Check what is open before you start a session.', 'See which agents are running now.'],
+    intro: 'This page shows what is open, what is running and what needs you in this project.',
+    guides: [
+      {
+        name: 'See what needs you',
+        steps: [
+          'Look at [Needs Attention]. Each row says what went wrong and who can resolve it.',
+          'Press the name in a row to open the work it is about.',
+        ],
+      },
+      {
+        name: 'See what the agents are doing',
+        steps: [
+          'Look at [Live Activity]. Agents still running come first, with the time they have taken so far.',
+          'Press the name beside an agent to open the task or the feature branch it works on.',
+          'Press [View All Runs] for the full list.',
+        ],
+      },
+      {
+        name: 'Check the totals',
+        steps: [
+          'Read the row of numbers at the top of the page.',
+          'Press [Open Issues], [Tasks in Progress], [Open Feature Branches] or [Agents Running] to open the list for that number.',
+          'Look at [Tasks by State] to see how many tasks are at each stage.',
+        ],
+      },
+      {
+        name: 'See how work is going over time',
+        steps: [
+          'Look at the two charts in the middle of the page: tokens used and tasks closed.',
+          'Press [Open Tokens in Insights] or [Open Closed Tasks in Insights] under a chart to see it with its filters.',
+        ],
+      },
+    ],
   },
   issues: {
-    intro: 'Every issue in the record, with its type, priority, labels, milestone, assignees and how many of its tasks are closed. The planner opens issues from your requests; you can open and edit them here too.',
-    uses: ['Switch between open and closed issues with the tabs above the list, each with its count under the filters in force.', 'Filter issues by author, milestone, type, label, assignee or priority, and sort by any column header.', 'Check which issues still have open tasks, and how many of an issue\'s sub-issues are closed, beside its title.', 'Match an issue to the one on its remote, such as GitHub, by its number under Remote, which opens it there in a new tab. The cell is empty for an issue kept only in this record. On a narrow screen the number stands beside the title.', 'Open an issue for the planner with New issue, on the project\'s issue form where the repo has one, in a milestone it has or a new one.', 'Open an issue to read its notes and decisions.', 'Pin up to three issues per repo with the pin button at the start of a row: pinned rows stay above the list, under Pinned and marked with a filled pin, whatever the filters, search and sort. Pins are saved in the record and shared by everyone who opens this dashboard.'],
+    intro: 'This page lists the issues of this project: the pieces of work that were asked for.',
+    guides: [
+      {
+        name: 'Find an issue',
+        steps: [
+          'Press the [Open] or the [Closed] tab above the list. The number on each tab is how many issues it holds.',
+          'Press [Search] and type part of a title, a label, a milestone or an id. The list shortens as you type.',
+        ],
+      },
+      {
+        name: 'Filter and sort',
+        steps: [
+          'Press a filter above the list: [Status], [Author], [Milestone], [Type], [Label], [Assignee] or [Priority].',
+          'Pick a value. The number beside it is how many issues have it.',
+          'Press a column name, such as [Priority], to sort by it. Press it again to turn the order around.',
+          'Press [Clear filters] to see every issue again.',
+        ],
+      },
+      pinGuide('an issue'),
+      {
+        name: 'Open an issue',
+        steps: [
+          'Press a row to read the issue, its notes and its tasks.',
+          'Press the number under [Remote] to open the same issue on GitHub in a new tab. It is empty for an issue kept only here.',
+        ],
+      },
+      {
+        name: 'Create an issue',
+        steps: [
+          'Press [New issue] above the list.',
+          'If you see [Repo (required)], pick the repo the issue belongs to.',
+          'If you see [Issue form], pick the form that fits.',
+          'Type a [Title] and fill in the fields under it.',
+          'Set the [Type], [Priority], [Labels] and [Milestone] if you know them.',
+          'Press [Create issue]. The new issue opens.',
+        ],
+      },
+      {
+        name: 'Manage labels and milestones',
+        steps: ['Press [Labels] above the list to see or change the labels issues can have.', 'Press [Milestones] above the list to see how far each milestone is.'],
+      },
+    ],
   },
   issue: {
-    intro: "One issue's history: its notes, its decisions and the tasks it was split into. Beside it stand its assignees, labels, type, priority, milestone, the issues it is linked to, its feature branches, tasks and pull requests, and who took part. A decision stays in force until a later one says it replaces it; a later one that conflicts without saying so goes to the Human.",
-    uses: ['Read why a decision was made.', 'Record a note or a decision for the planner to read.', 'Edit the title, body or milestone, or close the issue.', 'Edit the assignees, labels, type or priority beside the issue.', 'Link the issue to its parent, to an issue that blocks it or to the one it duplicates, and see how many of its sub-issues are closed.'],
+    intro: 'This page shows one issue: what was asked, what was said and decided since, and the work done for it.',
+    guides: [
+      {
+        name: 'Read what happened',
+        steps: [
+          'Start with the first box, which holds the request itself.',
+          'Read down the page: notes and decisions follow from oldest to newest.',
+          'Look for [Newest decision]. An [Earlier decision] still counts unless a later one says it replaces it.',
+        ],
+      },
+      {
+        name: 'Add a note or a decision',
+        steps: [
+          'Go to the text box at the bottom of the page and type under [Write].',
+          'Press [Preview] to see how it will look.',
+          'Beside [Record as], pick [Note] or [Decision].',
+          'Press [Add Note] or [Record Decision]. The planner reads it the next time it looks at this issue.',
+        ],
+      },
+      {
+        name: 'Change the issue',
+        steps: [
+          'Press [Edit] under the title.',
+          'Change the [Title], the [Body] or the [Milestone].',
+          'Press [Save], or [Cancel] to leave it as it was.',
+          'For [Assignees], [Labels], [Type] or [Priority], press [Edit] beside that name in the side column, then [Save].',
+        ],
+      },
+      {
+        name: 'Link it to another issue',
+        steps: [
+          'Press [Add] beside [Relationships] in the side column.',
+          'Pick how the two are linked: [Parent], [Blocked by] or [Duplicate of].',
+          'Type part of the other issue in [Search issues by title].',
+          'Press the issue you want in the list that appears.',
+        ],
+      },
+      {
+        name: 'Follow the work',
+        steps: [
+          'Look at [Development] in the side column.',
+          'Press a name under [Tasks] to open that task.',
+          'Press a link under [Pull Requests] to open it in a new tab.',
+        ],
+      },
+      {
+        name: 'Close or reopen it',
+        steps: ['Go to the bottom of the page.', 'Press [Close Issue] and confirm.', 'On a closed issue, press [Reopen Issue] in the same place to open it again.'],
+      },
+    ],
   },
   milestones: {
-    intro: 'Every milestone in the record, open or closed, with how many of its issues are open and closed and the percent complete, rounded down. A milestone is made when an issue names a new one; this page changes none.',
-    uses: ['See how far each milestone is.', 'Switch between open and closed milestones.', 'Open a milestone to read its description and its issues, open ones first.'],
+    intro: 'This page shows the milestones of this project, each a group of issues to finish together, and how far each one is.',
+    guides: [
+      {
+        name: 'See how far a milestone is',
+        steps: [
+          'Press [Open] or [Closed] above the cards.',
+          'Read the bar on a card: it fills as the issues of the milestone are closed.',
+          'Press the name of a milestone to read about it and see its issues.',
+          'Press [All milestones] to come back.',
+        ],
+      },
+      {
+        name: 'Find an issue in a milestone',
+        steps: ['Press the name of a milestone.', 'Press a column name, such as [Priority] or [State], to sort the issues.', 'Press a row to open the issue.'],
+      },
+      {
+        name: 'Make a new milestone',
+        steps: [
+          'Press [Issues] at the top of the page to go back to the issues.',
+          'Create an issue, or edit one, and type the new name as its milestone.',
+          'Save the issue. The milestone then shows here.',
+        ],
+      },
+    ],
   },
   labels: {
-    intro: "The project's one list of issue labels, by group, with how many open issues in every repo carry each. It is tmb's default list until you save a change here, which writes the project's own list to its labels setting. A change here never touches GitHub or an issue.",
-    uses: ['Add, rename, describe or remove a label: your changes stay a draft until you press Save.', 'See how many open issues carry a label before you remove or rename it.', "See which area labels come from the code graph's areas; those are not edited here."],
+    intro: 'This page shows the labels that issues in this project can have, in groups, with how many open issues have each.',
+    guides: [
+      {
+        name: 'Add a label',
+        steps: ['Press [Add a label] on the group it belongs to.', 'Type a [Name] and a [Description].', 'Press [Done].', 'Press [Save] at the bottom of the page. Nothing changes until you do.'],
+      },
+      {
+        name: 'Change or remove a label',
+        steps: [
+          'Read how many open issues have the label, under its description.',
+          'Press [Edit] beside it, change the [Name] or the [Description], then press [Done].',
+          'Or press [Remove] beside it.',
+          'Press [Undo] beside a label to take its change back.',
+          'Press [Save] at the bottom of the page. Issues that already have the label keep it.',
+        ],
+      },
+      {
+        name: 'Drop all your changes',
+        steps: ['Press [Discard] at the bottom of the page. It shows only while you have unsaved changes.'],
+      },
+      {
+        name: 'When there are no buttons',
+        steps: [
+          'Read the line at the top of the page. It says when the list comes from somewhere else and is read only here.',
+          'Look for [From the code graph] beside a label. Such a label is named after a part of the code, so it has no [Edit].',
+        ],
+      },
+    ],
   },
   tasks: {
-    intro: 'All tasks across issues, each a unit of work a worker picks up in its own worktree. A task closes once its checks pass and its branch is folded in.',
-    uses: ['Filter tasks by state, kind, feature branch or issue, and sort by any column header.', 'Find the tasks a failed check on the remote may come from, and the tasks that fix one, with the Remote check filter.', 'Check the last check run of each task.', 'Compare progress across issues.', "See what each task used under Tokens: every kind of token, summed over its own agent runs and the reviews of the task itself. The branch reviews that covered it are shown apart, on a second line that starts with a plus sign, and pointing at it says how many tasks share them: that figure is the whole of those reviews, not a share of them, and is never added into a task's own or used to sort. A total that leaves out a run with no usage recorded is marked not all measured.", "See what each task cost under Amount: the amounts the record holds for the same runs as under Tokens, added per currency and never converted, with the branch reviews that covered it on a second line of their own. A cell says how many of the runs have an amount when not all do, says partial when a run has tokens with no price, and is empty when no run has an amount.", 'Pin up to three tasks per repo with the pin button at the start of a row: pinned rows stay above the list, under Pinned and marked with a filled pin, whatever the filters, search and sort. Pins are saved in the record and shared by everyone who opens this dashboard.'],
+    intro: 'This page lists the tasks of every issue: the pieces of work that agents pick up and finish.',
+    guides: [
+      {
+        name: 'Find a task',
+        steps: ['Press [Search] and type part of a title, a branch, an issue or an id.', 'Press a row to open the task.'],
+      },
+      {
+        name: 'Filter and sort',
+        steps: [
+          'Press a filter above the list: [State], [Kind], [Feature branch], [Issue] or [Remote check].',
+          'Pick a value. The number beside it is how many tasks have it.',
+          'Press a column name, such as [Updated], to sort by it. Press it again to turn the order around.',
+          'Press [Clear filters] to see every task again.',
+        ],
+      },
+      {
+        name: 'Find tasks that had trouble',
+        steps: [
+          'Look under [Last check] to see whether the last checks passed.',
+          'Press [Remote check] and pick a value to see tasks tied to a check that failed on GitHub.',
+          'Press [Agent runs] at the top of its column to sort by how many times agents worked on each task.',
+        ],
+      },
+      {
+        name: 'See what a task used',
+        steps: [
+          'Look under [Tokens] for how much the agents read and wrote, and under [Amount] for what that cost.',
+          'Point at a second line that starts with a plus sign. It is for reviews this task shares with others, so it is not added in.',
+        ],
+      },
+      pinGuide('a task'),
+    ],
   },
   task: {
-    intro: "One task's spec, and a timeline of its work: each worker run, review and check run, and each failed check on the remote that may come from it, oldest first. A review of a feature branch judges the whole branch, not this task alone.",
-    uses: ['Check that the work matches the spec.', 'Follow how work and reviews took turns.', "See the tokens each run used on its line, and open it for the kinds: input, output, cache read and cache write. The total at the top is the one on the Tasks list: the task's own agent runs and the reviews of the task itself. The line under it adds up the branch reviews on the timeline, those made after this task's first run started, and says how many tasks share them.", "See what each run cost beside its tokens, and open it for the prices behind the amount and why any tokens have none. The amounts at the top count the same runs as the tokens beside them.", 'Open a review to read its findings, or a check run to read why it failed.', 'Open a failed remote check for its page on the remote and the other tasks it may also come from: the remote does not say which task broke it. A task that fixes one names it at the top.', 'Find the branch, worktree or commit for this task.'],
+    intro: 'This page shows one task: what the agent was asked to do, and everything that happened while it was done.',
+    guides: [
+      {
+        name: 'Read what was asked',
+        steps: [
+          'Look at [Spec]. [Intent] says what the task should achieve.',
+          'Read [Criteria] for what must be true when it is done, and [Checks] for the commands that must pass.',
+          'To change a task, ask the planner. It cannot be edited here.',
+        ],
+      },
+      {
+        name: 'Follow the work',
+        steps: [
+          'Look at [Timeline]. It runs from oldest to newest: work, checks and reviews.',
+          'Press a line to open it. A [Check run] shows each command and its output, and a review shows its findings.',
+          'In an open line, press [Open this run on Runs & Gates] or [Open this check run on Runs & Gates] to find it in the full list.',
+        ],
+      },
+      {
+        name: 'See what it used',
+        steps: [
+          'Read the tokens and the amount under the title. They add up the runs and reviews of this task alone.',
+          'Press a line under [Timeline] to see the tokens and the cost of that run.',
+        ],
+      },
+      {
+        name: 'Find its branch and commit',
+        steps: ['Look at the side column for [Branch], [Worktree] and [Commit].', 'Press the name beside [Feature] to see the other tasks of the same feature branch.'],
+      },
+    ],
   },
   runs: {
-    intro: 'Each agent run, check run and failed check on the remote in one list, then tokens per session and per day, and each decision the gate made on a tool call. Rows are recorded as runs start and end and as the gate decides.',
-    uses: ['Filter runs by one or several kinds (agent run, check or remote check), and by role, outcome or host, and sort by any column header. The columns that never hold anything for the kinds you show, such as Model, Tokens and Amount for checks, step aside.', 'Open the Model button to choose one or several vendors, families, models or efforts, as on Insights: each choice shortens the lists after it, and it narrows this list and the Per Session and Per Day tables. It is off while only checks or remote checks show, as they have no model.', 'Read tokens per session and per day under Per Session and Per Day: both count exactly the agent runs that the search and the filters leave in the list.', 'Find check runs that failed and see why.', 'See how each failed remote check ended with the Ended as filter. A remote check shows its name and pull request under Task, how it ended under Outcome and when it ended under Started.', 'See what each agent run cost under Amount: partial means that some of its tokens have no price, and an empty cell that the record holds no amount.', 'Find when and why a tool call was denied.', 'See which agents are still running.', 'Pin up to three agent runs or check runs per repo with the pin button at the start of a row: pinned rows stay above the list, under Pinned and marked with a filled pin, whatever the filters, search and sort. Pins are saved in the record and shared by everyone who opens this dashboard.'],
+    intro: 'This page lists each time an agent worked or a check ran, and what tmb decided when an agent tried to use a tool.',
+    guides: [
+      {
+        name: 'Find a run',
+        steps: [
+          'Press [Search] and type part of a task, a branch, a model or a role.',
+          'Read [Outcome] to see how the run ended.',
+          'Press the name under [Task] to open the task it was for.',
+        ],
+      },
+      {
+        name: 'Filter and sort',
+        steps: [
+          'Press [Kind] above the list and pick [Agent run], [Check] or [Remote check].',
+          'Press [Role], [Outcome] or [Host] to narrow the list more.',
+          'To choose a model, press the button that says [All models], then point at one of its icons and pick from the list.',
+          'Press a column name, such as [Started], to sort by it.',
+          'Press [Clear filters] to see every run again.',
+        ],
+      },
+      {
+        name: 'See why a check failed',
+        steps: [
+          'Press [Kind] and pick [Check], then press [Outcome] and pick the failed ones.',
+          'Press the name under [Task], then open the failed check on that page to read its output.',
+          'For a check that failed on GitHub, press [Kind] and pick [Remote check], then press its name under [Task].',
+          'Press [Ended as] to see only the ones that ended in one way.',
+        ],
+      },
+      {
+        name: 'Add up tokens',
+        steps: [
+          'Filter the list to the runs you care about.',
+          'Scroll to [Per Session] or [Per Day]. Both count only the runs your filters leave.',
+          'Read [Unmeasured] for runs whose tokens are not known.',
+        ],
+      },
+      {
+        name: 'See why something was refused',
+        steps: ['Scroll to [Gate Decisions].', 'Press [Search] above that table and type part of what you look for.', 'Read [Decision] and [Reason].'],
+      },
+      pinGuide('a run'),
+    ],
   },
   insights: {
-    intro: "Charts of the record over a period you pick, the last 7, 30 or 90 days, all time or your own From and To dates, filtered by role and by the model's vendor, family, name and effort. The button that names the period opens to change it, one setting at a time: one period or two to compare, the range, and weeks or days. The Model button beside it opens the same way: choose one or several vendors, families, models or efforts, and each choice shortens the lists after it. The Tokens or Amount button beside them picks what every usage chart draws, tokens or money. Eight sections, named in the dock at the left edge, which slides in when the pointer touches that edge or keyboard focus reaches the dock, unless the Theme menu's Docks setting keeps it shown, or in a row above the charts on a narrow screen, sort the charts by the question they answer, and the period, the baseline and the filters stay as you move between them. Each card says how many runs, tasks, reviews or check runs it rests on, and says so when they are few.",
-    layers: [
-      { name: 'Summary', text: "How the period went, in seven figures: how often a task's first check run passed, how often a task was reopened, tasks closed, the median lead time of a feature branch, output tokens per closed issue and per run at the median, and what waits on the Human now. Each tile says what its figure rests on, prints the 95% interval of a rate or a median, and draws a line of the measure over the period, from 0, broken where nothing was measured. On fewer than 10 of what it counts, a tile says so, such as few tasks or few runs, and draws no line. Press a tile's name to open the chart behind it. What waits on the Human is known only as of now, so it has no line and no baseline. Compare Periods puts two periods side by side under the same filters: Period 1 is the baseline and Period 2 the period you compare with it. A change is called only where it is clear: with fewer than 10 rows on either side, or where the two 95% intervals overlap, it reads no clear difference. The interval of a total, such as closed tasks, allows for the period having held more or fewer issues by chance. A clear change shows an arrow, a signed number and a word: a count, tokens or a time changes in percent of Period 1, a rate in percentage points. A rate or a time is better or worse only past a threshold, named under the table, else about the same. Tokens are only more or fewer, since using more of them is neither good nor bad by itself, and other counts only up or down. When Period 1 ends before the record begins, there is no baseline." },
-      { name: 'Work mix', text: "What the output tokens went to: by label, by issue type, by area and type, by issue, and by role over time; then the tasks that used the most, and the tokens behind each closed issue. A run counts for the issue of its task, by the labels and type the issue has now. In the label chart a tile's size is its tokens; pick the group of labels above it, such as area, and press a tile to see its issues. An issue with several labels of the group counts under each, and the card says so. Issues with no label of the group, or no type, are a group of their own. A review of a whole feature branch belongs to no one issue, so it is counted apart, and main sessions are left out. Tokens by role over time is the one chart here that counts main sessions too, since most planning runs in them: it shows whether planning, building or reviewing takes the tokens, each role with a pattern of its own and its share beside its name; with a repo or an effort chosen it leaves main sessions out and says so. The median per issue stands beside a type only from 10 measured runs. In the area and type grid a stronger shade is more tokens, each cell prints them, and a hatched edge marks few runs. Each table adds the run time and the total with input and cache tokens." },
-      { name: 'Models', text: "Which models the agent runs used, and how much. The ring and the bars beside it show each model family's or vendor's share of the runs; choose which above it. A model's family and vendor are read from how its name begins, and one that tells neither is unknown. Workers and reviewers do different work, so each role has charts of its own, and so does each host. In the charts per run a box spans the middle half of a model's runs, its line is the median and its diamond the average; whiskers, from 20 runs, reach the 10th and the 90th percentile; and a model with fewer than 10 runs shows each run as a point and says few runs. The scale grows by multiples, so that one long run does not squeeze the rest. The table gives the average and the median of tokens and time per run and per task, a task being the sum of its runs of one role by one model. In Compare Periods, bars to the right of the middle line mean a model used more output tokens per run than in Period 1, to the left fewer, and no clear difference means that either period has fewer than 10 runs of it, or that the 95% intervals of the two medians overlap. Then output, input and cache tokens over time, a card for each kind, since cache reads are so many that any total would show only them; then run time, tool calls, output tokens and cache hits by role, and the tools called most. A chart names the seven models with the most output tokens and sums the rest as other; its table names them all. Token figures count the agent runs, each in the day or week it started, and the main sessions, such as the planner's, whose tokens fall in the day or week they were recorded in; the charts keep the two apart. A session's tokens belong to no one repo and it records no effort, so with a repo or an effort chosen the token cards leave main sessions out and say so. Runs far longer than the rest are listed apart under the chart, each with a link." },
-      { name: 'Cost', text: "What the work cost in money, whichever of Tokens or Amount the page draws. Cost per million tokens is the amount of a model's priced runs divided by all their tokens, cache reads among them, so it shows what the model really costs. Tokens against amount draws each task whose own runs all have a price, on scales that grow by multiples; press a point to open the task. Tokens and amount over time are two charts one above the other on the same dates. Amount per task gives the median and the spread by issue type, area or model: choose which above it; a group with fewer than 10 priced tasks shows each task as a point and says few tasks. Amount per merged pull request adds up the runs of the tasks a pull request carried. What rework costs sets the runs that started after a task was closed and went back to work, or after a review of it failed, beside those of first attempts. Where the amount goes by role counts main sessions as the planner's, and the tooltip names them apart. Reviews of a whole feature branch belong to no one task, so they are in no task's amount. Each card says how many of its runs have a price, and never estimates the rest: a task or a pull request with a run that has no price is left out and counted." },
-      { name: 'Hosts', text: "How the hosts compare, the coding agents that tmb runs in: each host's share of the runs, output tokens and time per run, and how often the tasks its workers built passed their first check run. Roles do different work, so each has charts of its own. In the charts per run a box spans the middle half of a host's runs and its line is the median; a host with fewer than 10 runs shows each run as a point and says few runs. A task counts once, under the host of the worker run its first check run judged, so the role filter does not change the pass rate; its 95% interval is printed, and a rate on fewer than 10 tasks says too few to compare. Hosts can differ in the models and the tasks they were given, so a difference may come from those. A run that recorded no host is listed as No host. Main sessions are not counted here." },
-      { name: 'Prompts', text: "Whether a new version of tmb works better or worse. The record keeps no version of a prompt yet, so the tmb version each run started on stands for its prompts and skills; the host and the model may have changed with it, and the table names both. Each role has a panel for each of four measures: how often a task's first check run passed, output tokens per run, run time, and reviews until the first pass. A point is one version, oldest first, with its counts printed under it, and the whisker is its 95% interval: the true value is likely between its ends. A hollow point has fewer than 10 rows behind it and says few runs, few tasks or few reviewed. Points are not joined, since versions are not evenly spaced in time. Each version is compared with the one before it, in words: up or down, or no clear difference when either is a hollow point or their intervals overlap. A task and a reviewed branch count once for each role, under the version of the role's first run on it, with all its reviews so far. An interval of a median or an average resamples whole issues, so runs of one issue alone have none. Versions that cannot be put in order, and runs that recorded no version, stand last." },
-      { name: 'Quality', text: "How often work passes first time and where it fails. A task's first check run that failed because its worktree was not set up, such as a missing command or package, is counted apart from one the work failed. How work held up shows, for tasks and for feature branches apart, how often they passed first time and how often they were reopened later; the whisker under each bar is its 95% interval, also printed. A task is taken by its first check run and a branch by its first review, each counted over its whole life. Failed remote checks counts the checks that failed on a pull request, each in the period it ended in, how each ended, and how many of them our own review had passed first; choose above the bar to see only those, the ones that point to a gap in our review. The record holds the checks that failed and not how many ran, so the card gives no failure rate, and a period with none recorded shows nothing. Why tasks were reopened lists the cause each time. In Runs and tokens per task each point is a task: a circle passed first time, a diamond failed its first check or was reopened, a triangle has no check result; both axes grow by multiples, points with the same number of runs stand side by side, and a press opens the task. With the keyboard, tab to the chart and move with the arrow keys. Tasks with the most runs ranks the tasks that took more than one worker run in the period; press a name to open its task. Why branch reviews fail counts the blocking findings of failed feature branch reviews. The record stores no category for a finding, so they are grouped by the area labels the issues on the branch have now, and a branch in several areas counts under each. Then reviews passed, the check commands that fail most, how runs ended and why they stopped, and what the gate refused." },
-      { name: 'Flow', text: "How work moves: closed tasks; issues opened against closed, and still open; the open issues by status as they stand today; a milestone's burn-up; the issues closed each day; when agents run; the slowest check commands; the time from a feature branch's first task to its pull request and on to its merge, where a branch reopened after a merge counts from the first task after it was reopened; and what waits on the Human right now, whatever the period. The record holds a merge's time only when tmb made the merge, so other merges are not measured. In the burn-up the solid line with round points is the issues closed and the dashed line with square points all issues of the milestone you pick above it; both count the issues it holds today, since the record keeps no history of a milestone's issues. In the calendar a column is a week from Monday, and in the grid of weekdays and hours a cell is three hours in your time zone; a stronger shade is a higher count, which is printed in the cell or shown when you point at it or reach it with the arrow keys, and is in the table." },
-      { name: 'Tokens and amounts', text: "The Tokens or Amount button turns every figure of token usage on every section from one measure to the other; counts, rates and times stay as they are. Whichever is drawn, the tooltip and the table show both. The Cost section is about money either way. An amount is what the record priced a run or a main session at, and covers all its tokens, input, output and cache, so in amounts one card stands for the four kinds of token on Models. Many runs have no amount, such as those from before prices were recorded or of a vendor with no price: they are left out and never estimated, and each amount says how many of its runs and main sessions are priced, over the same period and filters. When something priced still leaves some tokens with no price, the words say that too. A card with nothing priced says so and draws no chart, and amounts in different currencies are never added together or compared. An amount per task or per closed issue: a task is counted when each of its runs has a price, and a closed issue when any has, with the runs missing from it counted under the chart. More or less money is neither better nor worse by itself." },
-      { name: 'Reading a chart', text: "Charts over time draw a column per week, from Monday, or per day: you choose, and a period of more than two weeks starts on weeks; a week the period cuts short is marked partial. A model keeps its pattern and tint when you change the period or the filters. A run time is the median; the 90th or 95th percentile stands beside it only from 20 runs, and under that the card says few runs. Rows the record cannot measure, such as runs from before a measure existed or a session still in progress, are counted under each chart as not measured, never drawn or summed as zero. A chart whose rows name no agent run, such as closed tasks and check runs, says so under it when a filter is in force." },
+    intro: 'This page draws charts of how the work went over the days you choose.',
+    guides: [
+      {
+        name: 'Open a section',
+        steps: [
+          'Move the pointer to the left edge of the window. A bar of sections slides in. On a narrow screen it is a row above the charts.',
+          'Press a section, such as [Summary] or [Quality]. Your dates and filters stay the same.',
+        ],
+      },
+      {
+        name: 'Choose the days',
+        steps: ['Press the period button, the first one above the charts. It shows the days in use.', 'Pick the days you want. The charts change with them.'],
+      },
+      {
+        name: 'Compare two periods',
+        steps: [
+          'Open [Summary] and press [Compare Periods] under the figures.',
+          'Press the period button to change either period.',
+          'Read [Change] in the table. An arrow and a word say what went up or down. No clear difference means it is too close or too little to tell.',
+        ],
+      },
+      {
+        name: 'Switch between tokens and money',
+        steps: ['Press the button that says [Tokens] or [Amount], beside the period button.', 'Pick the other one. The charts of what the work used change with it.'],
+      },
+      {
+        name: 'Filter the charts',
+        steps: [
+          'Press [Role] and tick the kinds of agent you want.',
+          'To choose a model, press the button that says [All models], then point at one of its icons and pick from the list.',
+          'Press [Clear filters] to go back to everything.',
+        ],
+      },
+      {
+        name: 'See the numbers in a chart',
+        steps: ['Point at a bar, a line or a dot to read its numbers.', 'Press the three dots at the top right of a card.', 'Press [View as table] for every number, or [Download CSV] to keep them.'],
+      },
+      {
+        name: 'Summary: how did it go?',
+        steps: ['Open [Summary] and read the figure on each tile.', 'Read the line under a figure for how much it rests on. If it says few, do not lean on it.', 'Press the name of a tile to open the chart behind it.'],
+      },
+      {
+        name: 'Work mix: what used the most?',
+        steps: [
+          'Open [Work mix] and look at [Output tokens by label]. A bigger tile used more.',
+          'Press a tile to see its issues.',
+          'Look at [Issues that used the most] and [Most expensive tasks] for the biggest ones.',
+        ],
+      },
+      {
+        name: 'Models: which model does what?',
+        steps: [
+          'Open [Models] and press [Family] or [Vendor] to choose how the first chart groups models.',
+          'Look at [Output tokens per run by model] and [Run time by model]. The line in each box is the middle run.',
+          'Look at [Average and median by model] for the same as numbers.',
+        ],
+      },
+      {
+        name: 'Cost: what did it cost?',
+        steps: [
+          'Open [Cost] and look at [Cost per million tokens] to compare the price of models.',
+          'On [Amount per task], press [Type], [Area] or [Model] to choose how tasks are grouped.',
+          'Read the note under each card. It says how many runs have a known price.',
+        ],
+      },
+      {
+        name: 'Hosts: which coding tool does best?',
+        steps: [
+          'Open [Hosts]. A host is the coding tool the agents ran in.',
+          'Look at [Share of runs by host] to see which one is used most.',
+          'Look at [First-time pass rate by host] to see whose work passed its checks at the first try.',
+        ],
+      },
+      {
+        name: 'Prompts: did a new version help?',
+        steps: [
+          'Open [Prompts]. Each point is a version of tmb, oldest first.',
+          'Look at [First-time pass rate by version]. Higher is better.',
+          'Read the words under each chart. They say whether a version differs from the one before it.',
+        ],
+      },
+      {
+        name: 'Quality: where does work fail?',
+        steps: [
+          'Open [Quality] and look at [How work held up] for how often work passed at the first try.',
+          'Look at [Why tasks were reopened] and [Why branch reviews fail] for the causes.',
+          'On [Failed remote checks], press [Passed our review] to see what our own review missed.',
+          'In [Tasks with the most runs], press a name to open the task.',
+        ],
+      },
+      {
+        name: 'Flow: how fast does work move?',
+        steps: [
+          'Open [Flow] and look at [Waiting on the Human] for what waits on you now.',
+          'Look at [Backlog trend] to see whether issues are closed as fast as they are opened.',
+          'Pick a [Milestone] above [Milestone burn-up] to see how close it is to done.',
+        ],
+      },
     ],
-    uses: ['See whether one area or one type of issue uses more tokens than another, and which issues used the most, on Work mix.', 'See whether planning, building or reviewing takes the tokens, and how that moved, on Work mix.', 'Compare the hosts agents run on, by tokens, time and first-time pass rate, on Hosts.', 'See which model runs the most, and what each uses per run and per task, on Models.', 'See where tokens and time go, by model and by role, on Models.', 'See what the work cost instead of the tokens it used, with the Tokens or Amount button, and how many runs that covers.', 'See whether a model uses more or fewer tokens per run than it did, with Compare Periods on Models.', 'See how the period went at a glance on Summary, and open the chart behind a figure from its name.', 'Compare two periods, such as this month and last, on Summary, to see what got better or worse.', 'See how far a milestone is and whether its scope still grows, on Flow.', 'See on which days issues close and at which hours agents run, on Flow.', 'See whether a new tmb version passes more often, takes longer or uses more tokens than the one before it, on Prompts.', 'Check how often work passes its first review and its first check run, and where it fails, on Quality.', 'See why tasks go back to work, and which tasks took the most runs and tokens, on Quality.', 'See what waits on you now, and for how long, on Flow.', 'Find the slowest check commands on Flow and the tools agents call most on Models.'],
   },
   code: {
-    intro: "The Code Graph: the project's code as a graph, read from .tmb/graph.db at the base branch: folders, then a folder's files, then a file's classes and functions, one level at a time. Every function is there, the unnamed ones too, named by where they are used. Edges are calls and imports the graph could prove; calls it could not prove are counted on each function.",
-    uses: [
-      'See how the parts of the project call each other.',
-      'Find a function by name and see who calls it and what it calls.',
-      'Find the files the graph could not parse.',
-      "See each SQL database's tables, columns and foreign keys in its own diagram, and copy it as Mermaid text.",
-      "Index a repo's code graph with the Index button on its card or its page, or Re-index one that has a graph, which reuses the files already parsed; Rebuild from scratch, in the small menu beside Re-index, parses every file again. Index all repos indexes every repo in one run. It is tmb index, run in the project folder while the page keeps answering, and like tmb index it installs a missing language tool, which opening a page never does. The card shows the index queued, running, done or failed, each with an icon and a word, and a failure says why with a button to try again. A repo with no commit on its base branch has nothing to index, so it gets no button.",
+    intro: 'The Code Graph shows the files and functions of this project and which ones use each other.',
+    guides: [
+      {
+        name: 'Make or update the graph',
+        steps: [
+          'If you see a card for each repo, find the one you want.',
+          'Press [Index] if it has no graph yet, or [Re-index] on its card to update the one it has.',
+          'Press [Index all repos] to do every repo at once.',
+          'Wait until it says it is done. If it fails, read the reason and press [Retry].',
+        ],
+      },
+      {
+        name: 'Browse the code',
+        steps: [
+          'If you see a card for each repo, press one to open it.',
+          'Press a folder in the tree on the left, or a name in the list, to open it.',
+          'Press [Treemap] to see the folder as tiles, where a bigger tile holds more functions. Press [List] to go back.',
+          'Press a part of the path at the top to go back up.',
+        ],
+      },
+      {
+        name: 'Find a function',
+        steps: ['Press [Search] at the top right and type part of its name.', 'Press the function in the list that appears.', 'Read [Callers and calls]: what uses it is on the left, what it uses is on the right.', 'Press any of them to open it.'],
+      },
+      {
+        name: 'See which files depend on a file',
+        steps: [
+          'Scroll to [Dependency graph].',
+          'Press [Search] on it, type the name of a file and press Enter.',
+          'Read [Used by] for the files that need it, and [Uses] for the files it needs.',
+          'Press [2 hops] to see one step further, or [1 hop] to go back.',
+        ],
+      },
+      {
+        name: 'See the database tables',
+        steps: [
+          'Press [Databases] at the top of the page.',
+          'If there is a list, press the name of a database.',
+          'Press [Zoom in], [Zoom out] or [Fit width] to change the size of the diagram.',
+          'Under [Mermaid], press the copy icon to copy the diagram as text.',
+        ],
+      },
     ],
   },
 };

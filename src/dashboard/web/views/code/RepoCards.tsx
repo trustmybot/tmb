@@ -79,7 +79,7 @@ function CardBuildButton({ card, build }: { card: RepoCard; build: GraphBuild | 
 }
 
 /** What the graph's symbol count counts, for the card's Symbols toggletip. */
-export const SYMBOLS_HELP = { intro: "The symbols in this repo's graph: it counts functions, classes, methods, modules and globals.", uses: [] };
+export const SYMBOLS_HELP = { intro: "The symbols in this repo's graph: it counts functions, classes, methods, modules and globals." };
 
 export function RepoCardLink({ card, href, build }: { card: RepoCard; href: string; build?: GraphBuild }) {
   const status = useGraphStatus(graphQuery({}, card.repo));
