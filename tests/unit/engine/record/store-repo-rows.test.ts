@@ -4,7 +4,6 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import type { HostAdapter } from "../../../../src/adapters/index.ts";
 import { openProjectStore, projectDbPath, TMB_EVENT_TYPES } from "../../../../src/engine/index.ts";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Store, openStore } from "../../../../src/engine/record/index.ts";
