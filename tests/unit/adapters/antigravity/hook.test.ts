@@ -8,8 +8,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { startedConversationId } from "../../../../src/adapters/antigravity/hook.ts";
 import { adapter } from "../../../../src/adapters/antigravity/index.ts";
-import { FINISHED, handleEvent, OPEN_WORK_HEADING, openProjectStore, OUTSIDE_CHANGES_HEADING, projectDbPath, type Store } from "../../../../src/engine/index.ts";
+import type { Store } from "../../../../src/engine/index.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
+import { openRecord } from "../../../lib/record.ts";
+
+/** The engine's headings these tests look for, and the outcome of a run that ran to its end. */
+const OPEN_WORK_HEADING = "## Open work in the record";
+const OUTSIDE_CHANGES_HEADING = "## Issues and pull requests changed outside this chat";
+const FINISHED = "finished";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -29,8 +35,7 @@ let project: string;
 
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-antigravity-hook-")));
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw opened.error;
+  const opened = openRecord({}, project);
   opened.store.close();
 });
 
@@ -39,8 +44,7 @@ afterEach(() => {
 });
 
 function withStore<T>(read: (store: Store) => T): T {
-  const opened = openProjectStore(project, { create: false });
-  if (!opened.ok) throw opened.error;
+  const opened = openRecord({}, project);
   try {
     return read(opened.store);
   } finally {
@@ -49,7 +53,7 @@ function withStore<T>(read: (store: Store) => T): T {
 }
 
 function breakRecord(): void {
-  const dbFile = projectDbPath(project);
+  const dbFile = path.join(project, ".tmb", "trajectory.db");
   for (const suffix of ["-wal", "-shm"]) rmSync(dbFile + suffix, { force: true });
   writeFileSync(dbFile, "this is not a database, only text long enough to look like a header");
 }
@@ -212,7 +216,7 @@ describe("a subagent's start", () => {
     expect(boundRun()!.endedAt).toBeNull();
   });
 
-  test("the main agent's Stop leaves a pending outside change for the next turn or session start to tell", () => {
+  test("the main agent's Stop leaves a pending outside change for the next session start to tell", () => {
     const planned = withStore((store) => store.createIssue(PLANNER, { title: "Planned" }));
     const pending = (tell: () => string) => {
       withStore((store) => store.appendComment({ kind: "human" }, { issueId: planned, kind: "note", body: "Check the contrast." }));
@@ -220,7 +224,6 @@ describe("a subagent's start", () => {
       expect(tell()).toContain(OUTSIDE_CHANGES_HEADING);
     };
     adapter.answerHook("session-start", payload("sessionStartMain"), RUN);
-    pending(() => handleEvent({ type: "planner-turn", projectDir: project, host: "antigravity" }).context);
     pending(() => adapter.answerHook("session-start", payload("sessionStartMain"), RUN) as string);
   });
 

@@ -8,8 +8,8 @@ import { lastActivityOf as claudeCodeActivity } from "../../../src/adapters/clau
 import { lastActivityOf as codexActivity } from "../../../src/adapters/codex/activity.ts";
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
 import { activityProbeOf, adapterById, HOST_ADAPTERS } from "../../../src/adapters/index.ts";
-import { decide, openProjectStore } from "../../../src/engine/index.ts";
 import type { Store } from "../../../src/engine/record/index.ts";
+import { openRecord } from "../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -114,8 +114,7 @@ describe("the probe over every host", () => {
 
 describe("the subagent on a Claude Code run", () => {
   function withStore<T>(use: (store: Store) => T): T {
-    const opened = openProjectStore(home, { create: true });
-    if (!opened.ok) throw opened.error;
+    const opened = openRecord({}, home);
     try {
       return use(opened.store);
     } finally {
@@ -129,8 +128,10 @@ describe("the subagent on a Claude Code run", () => {
       const issueId = store.createIssue(planner, { title: "goal" });
       return ["a", "b"].map((title) => store.appendTask(planner, { issueId, title, spec: "{}", state: "in_progress", worktree: mkdtempSync(path.join(home, "wt-")) }));
     });
-    const event = { projectDir: home, host: "claude-code", hostSessionId: "s1", role: "worker" };
-    for (const task of tasks) decide({ ...event, type: "before-agent-start", action: `task_id=${task}` });
+    for (const task of tasks) {
+      const start = { hook_event_name: "PreToolUse", cwd: home, session_id: "s1", tool_name: "Agent", tool_input: { subagent_type: "worker", prompt: `task_id=${task}` } };
+      claudeCode.answerHook("pre-tool-use", JSON.stringify(start), { unattended: false });
+    }
     const agents = () => withStore((store) => store.unendedRuns().map((run) => store.runningAgentId(run)));
     expect(agents()).toEqual([null, null]);
     tasks.forEach((task, index) => {

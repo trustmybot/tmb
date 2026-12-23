@@ -42,11 +42,14 @@ function emptyRecord(): string {
   return template;
 }
 
-/** An open record in a new project folder, with `settings` stored in the order given. */
-export function openRecord(settings: Partial<Record<SettingName, unknown>> = {}): TestRecord {
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-record-")));
+/**
+ * An open record in a new project folder, with `settings` stored in the order given. With `at`, the
+ * record of that folder, made when it holds none; `close` then leaves the folder.
+ */
+export function openRecord(settings: Partial<Record<SettingName, unknown>> = {}, at?: string): TestRecord {
+  const dir = at ?? realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-record-")));
   const folder = path.dirname(projectDbPath(dir));
-  cpSync(path.dirname(projectDbPath(emptyRecord())), folder, { recursive: true });
+  if (!Bun.file(projectDbPath(dir)).size) cpSync(path.dirname(projectDbPath(emptyRecord())), folder, { recursive: true, force: false });
   const store = open(dir, false);
   const set = (name: SettingName, value: unknown) => void writeSetting(store, { kind: "human" }, name, value);
   for (const [name, value] of Object.entries(settings)) set(name as SettingName, value);
@@ -59,7 +62,7 @@ export function openRecord(settings: Partial<Record<SettingName, unknown>> = {})
     openGraph: (repo) => openGraphDb(dir, repo),
     close: () => {
       store.close();
-      rmSync(dir, { recursive: true, force: true });
+      if (at === undefined) rmSync(dir, { recursive: true, force: true });
     },
   };
 }

@@ -4,9 +4,9 @@ import { afterEach, beforeEach } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { openProjectStore, projectDbPath } from "../../../../src/engine/index.ts";
 import type { GateDecision } from "../../../../src/engine/record/index.ts";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
+import { openRecord } from "../../../lib/record.ts";
 
 export let project: string;
 const savedProjectDir = process.env.CLAUDE_PROJECT_DIR;
@@ -27,14 +27,13 @@ export function useTempProject(): void {
 }
 
 export function createRecord(): void {
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw opened.error;
+  const opened = openRecord({}, project);
   opened.store.close();
 }
 
 export function breakRecord(): void {
-  mkdirSync(path.dirname(projectDbPath(project)), { recursive: true });
-  writeFileSync(projectDbPath(project), "this is not a database, only text long enough to look like a header");
+  mkdirSync(path.dirname(path.join(project, ".tmb", "trajectory.db")), { recursive: true });
+  writeFileSync(path.join(project, ".tmb", "trajectory.db"), "this is not a database, only text long enough to look like a header");
 }
 
 /** A folder inside the project, where a session may have moved with cd. */
@@ -45,8 +44,7 @@ export function subfolder(): string {
 }
 
 export function gateDecisions(): GateDecision[] {
-  const opened = openProjectStore(project, { create: false });
-  if (!opened.ok) throw opened.error;
+  const opened = openRecord({}, project);
   try {
     return opened.store.listGateDecisions();
   } finally {

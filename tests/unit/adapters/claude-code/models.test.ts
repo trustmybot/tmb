@@ -11,8 +11,9 @@ import { ASK_TOOL, MODELS } from "../../../../src/adapters/claude-code/host.ts";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import { START_ON_ANOTHER_MODEL } from "../../../../src/adapters/claude-code/models.ts";
 import { onboardAnswer, onboardQuestions, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
-import { openProjectStore, readSettings, SUBAGENT_ROLES, subagentRolesOf, writeSetting } from "../../../../src/engine/index.ts";
+import { readSettings, subagentRolesOf, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
+import { openRecord } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -26,8 +27,7 @@ let store: Store;
 beforeEach(() => {
   project = mkdtempSync(path.join(tmpdir(), "tmb-claude-models-"));
   execFileSync("git", ["init", "-q", "-b", "main", project]);
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw opened.error;
+  const opened = openRecord({}, project);
   store = opened.store;
 });
 

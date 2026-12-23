@@ -5,10 +5,11 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
-import { type Actor, openProjectStore, type Store, tieProgram, writeSetting } from "../../../../src/engine/index.ts";
+import { type Actor, type Store, tieProgram, writeSetting } from "../../../../src/engine/index.ts";
 import { refreshProject } from "../../../../src/cli/updates/refresh.ts";
 import { isolateCodexHome } from "../../../lib/codex-home.ts";
 import { excludeLines, git, statusLines } from "../../../lib/git.ts";
+import { openRecord } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -60,8 +61,7 @@ function wireAsEarlierBuild(dir: string, command: readonly string[] = COMMAND): 
 }
 
 function withStore<T>(dir: string, use: (store: Store) => T): T {
-  const opened = openProjectStore(dir, { create: true });
-  if (!opened.ok) throw opened.error;
+  const opened = openRecord({}, dir);
   try {
     return use(opened.store);
   } finally {

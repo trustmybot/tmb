@@ -691,31 +691,12 @@
       "from": {
         "path": "^tests/unit/adapters/",
         "pathNot": [
-          "tests/unit/adapters/antigravity/adapter.test.ts",
-          "tests/unit/adapters/antigravity/hook.test.ts",
-          "tests/unit/adapters/claude-code/adapter.test.ts",
-          "tests/unit/adapters/claude-code/ask-user-question.test.ts",
-          "tests/unit/adapters/claude-code/detect.test.ts",
-          "tests/unit/adapters/claude-code/git-exclude.test.ts",
-          "tests/unit/adapters/claude-code/hook-fixture.ts",
-          "tests/unit/adapters/claude-code/hook-session.test.ts",
-          "tests/unit/adapters/claude-code/hook.test.ts",
           "tests/unit/adapters/claude-code/models.test.ts",
           "tests/unit/adapters/claude-code/role-files.test.ts",
-          "tests/unit/adapters/claude-code/session-start.test.ts",
-          "tests/unit/adapters/claude-code/skill-eval.test.ts",
           "tests/unit/adapters/claude-code/skill-files.test.ts",
           "tests/unit/adapters/claude-code/skill-setup.test.ts",
-          "tests/unit/adapters/claude-code/tmb-files.test.ts",
-          "tests/unit/adapters/claude-code/usage.test.ts",
-          "tests/unit/adapters/codex/hook.test.ts",
-          "tests/unit/adapters/codex/role-skill-files.test.ts",
-          "tests/unit/adapters/codex/rollout.test.ts",
           "tests/unit/adapters/codex/user-wide.test.ts",
-          "tests/unit/adapters/common/conflict-log.test.ts",
-          "tests/unit/adapters/host-refresh.test.ts",
-          "tests/unit/adapters/last-activity.test.ts",
-          "tests/unit/adapters/run-model.test.ts"
+          "tests/unit/adapters/host-refresh.test.ts"
         ]
       },
       "to": {
@@ -821,23 +802,7 @@
       "severity": "error",
       "from": {
         "path": "^tests/unit/engine/",
-        "pathNot": [
-          "tests/unit/engine/hooks/session-start-areas.test.ts",
-          "tests/unit/engine/record/store-gate-decisions.test.ts",
-          "tests/unit/engine/record/store-pr-discussions.test.ts",
-          "tests/unit/engine/record/store-pull-requests.test.ts",
-          "tests/unit/engine/record/store-repo-rows.test.ts",
-          "tests/unit/engine/record/store-run-measures.test.ts",
-          "tests/unit/engine/record/store-sessions.test.ts",
-          "tests/unit/engine/session/onboard-fixtures.ts",
-          "tests/unit/engine/tools/code-graph-passthrough.test.ts",
-          "tests/unit/engine/tools/handlers/issue-status-moves.test.ts",
-          "tests/unit/engine/tools/handlers/pull-request-state.test.ts",
-          "tests/unit/engine/tools/handlers/review-queue.test.ts",
-          "tests/unit/engine/tools/handlers/trail-tools.test.ts",
-          "tests/unit/engine/workspace/review-mode-fixtures.ts",
-          "tests/unit/engine/workspace/workspace-fixtures.ts"
-        ]
+        "pathNot": []
       },
       "to": {
         "path": "^src/",

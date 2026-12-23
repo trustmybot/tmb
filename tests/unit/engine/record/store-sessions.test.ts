@@ -5,9 +5,7 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { adapter } from "../../../../src/adapters/claude-code/index.ts";
-import { HOST_ID } from "../../../../src/adapters/claude-code/host.ts";
-import { decide, openProjectStore, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
+import { decide, handleEvent, openProjectStore, projectDbPath, writeSetting } from "../../../../src/engine/index.ts";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { version } from "../../../../src/engine/platform/index.ts";
 import { type Actor, ActorError, type Store, openStore } from "../../../../src/engine/record/index.ts";
@@ -19,6 +17,9 @@ import { HUMAN, PLANNER, atV31, dbPath, openTestStore, peek, snapshot, useStoreF
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
+
+/** The host the events come from: made up, as the engine knows none. */
+const HOST_ID = "host-a";
 
 let store: Store | undefined;
 useStoreFixture(() => {
@@ -215,17 +216,13 @@ describe("an agent's actor names its session; the Human's and tmb's never do (tr
   });
 });
 
-describe("Claude Code's hooks open, use and end the session (trustmybot/tmb#63)", () => {
+describe("a host's events open, use and end the session (trustmybot/tmb#63)", () => {
   let project: string;
-  const savedProjectDir = process.env.CLAUDE_PROJECT_DIR;
   beforeEach(() => {
     project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-sessions-")));
-    delete process.env.CLAUDE_PROJECT_DIR;
   });
   afterEach(() => {
     rmSync(project, { recursive: true, force: true });
-    if (savedProjectDir === undefined) delete process.env.CLAUDE_PROJECT_DIR;
-    else process.env.CLAUDE_PROJECT_DIR = savedProjectDir;
   });
   const withStore = <T>(read: (s: Store) => T): T => {
     const opened = openProjectStore(project, { create: true });
@@ -245,18 +242,20 @@ describe("Claude Code's hooks open, use and end the session (trustmybot/tmb#63)"
       db.close();
     }
   };
-  const hook = (name: string, input: Record<string, unknown>) => adapter.answerHook(name, JSON.stringify({ cwd: project, ...input }), { unattended: false });
+  const sessionStart = (hostSessionId?: string) => handleEvent({ type: "session-start", projectDir: project, unattended: false, host: HOST_ID, hostSessionId });
+  const sessionEnd = (hostSessionId: string) => handleEvent({ type: "session-end", projectDir: project, host: HOST_ID, hostSessionId, cost: null });
+  const reviewerStart = (hostSessionId?: string) => decide({ type: "before-agent-start", projectDir: project, host: HOST_ID, role: "reviewer", action: "review it", hostSessionId });
 
-  test("a session start with a session_id makes the row with the host's role, a second start keeps it, and the session end ends it", () => {
+  test("a session start with a host session id makes the row with the host's role, a second start keeps it, and the session end ends it", () => {
     withStore((s) => writeSetting(s, HUMAN, "host_roles", { [HOST_ID]: "reviewer" }));
-    hook("session-start", { hook_event_name: "SessionStart", session_id: "cc-1", source: "startup" });
+    sessionStart("cc-1");
     const first = withStore((s) => s.sessionOf(HOST_ID, "cc-1"));
     expect(first).toMatchObject({ host: HOST_ID, hostSessionId: "cc-1", role: "reviewer", endedAt: null });
-    hook("session-start", { hook_event_name: "SessionStart", session_id: "cc-1", source: "compact" });
+    sessionStart("cc-1");
     // The reviewer host's run opened at the start names the session.
     expect(query("SELECT count(*) AS n FROM sessions")).toEqual([{ n: 1 }]);
     expect(query("SELECT session_id FROM runs")).toEqual([{ session_id: first!.id }]);
-    hook("session-end", { hook_event_name: "SessionEnd", session_id: "cc-1", reason: "exit" });
+    sessionEnd("cc-1");
     expect(withStore((s) => s.sessionOf(HOST_ID, "cc-1")!.endedAt)).not.toBeNull();
     expect(query("SELECT outcome FROM runs")).toEqual([{ outcome: "stopped" }]);
     // The run's start and end and the session's own events are written in the session too.
@@ -264,16 +263,16 @@ describe("Claude Code's hooks open, use and end the session (trustmybot/tmb#63)"
       expect(row).toEqual({ actor_kind: "agent", actor_session: first!.id });
     }
     // A resume opens the same row again.
-    hook("session-start", { hook_event_name: "SessionStart", session_id: "cc-1", source: "resume" });
+    sessionStart("cc-1");
     withStore((s) => expect(s.sessionOf(HOST_ID, "cc-1")).toMatchObject({ id: first!.id, endedAt: null }));
   });
 
-  test("a session start with no session_id makes no row; a cleared session's new id makes a new one", () => {
+  test("a session start with no host session id makes no row; a new id makes a new one", () => {
     withStore(() => undefined);
-    hook("session-start", { hook_event_name: "SessionStart" });
+    sessionStart();
     expect(query("SELECT count(*) AS n FROM sessions")).toEqual([{ n: 0 }]);
-    hook("session-start", { hook_event_name: "SessionStart", session_id: "cc-1" });
-    hook("session-start", { hook_event_name: "SessionStart", session_id: "cc-2", source: "clear" });
+    sessionStart("cc-1");
+    sessionStart("cc-2");
     withStore((s) => {
       expect(s.sessionOf(HOST_ID, "cc-1")!.role).toBe("planner");
       expect(s.sessionOf(HOST_ID, "cc-2")!.id).not.toBe(s.sessionOf(HOST_ID, "cc-1")!.id);
@@ -282,8 +281,8 @@ describe("Claude Code's hooks open, use and end the session (trustmybot/tmb#63)"
 
   test("a subagent start names the session in its gate decision and its run", () => {
     withStore(() => undefined);
-    hook("session-start", { hook_event_name: "SessionStart", session_id: "cc-1" });
-    hook("pre-tool-use", { hook_event_name: "PreToolUse", session_id: "cc-1", tool_name: "Agent", tool_input: { subagent_type: "reviewer", prompt: "review it" } });
+    sessionStart("cc-1");
+    reviewerStart("cc-1");
     const session = withStore((s) => {
       const id = s.sessionOf(HOST_ID, "cc-1")!.id;
       expect(s.listGateDecisions().map((guard) => guard.createdBy)).toEqual([{ kind: "agent", role: "reviewer", host: HOST_ID, session: id }]);
@@ -293,17 +292,16 @@ describe("Claude Code's hooks open, use and end the session (trustmybot/tmb#63)"
     for (const row of query("SELECT actor_session FROM events WHERE record_kind IN ('gate_decision', 'run')")) expect(row).toEqual({ actor_session: session });
   });
 
-  test("a hook event with no session_id stamps nothing", () => {
+  test("an event with no host session id stamps nothing", () => {
     withStore(() => undefined);
-    hook("pre-tool-use", { hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: { subagent_type: "reviewer", prompt: "review it" } });
+    reviewerStart();
     expect(query("SELECT count(*) AS n FROM sessions")).toEqual([{ n: 0 }]);
     expect(query("SELECT DISTINCT actor_session FROM events")).toEqual([{ actor_session: null }]);
   });
 });
 
-describe("a tool call under CLAUDE_CODE_SESSION_ID, read through the adapter (trustmybot/tmb#63)", () => {
+describe("a tool call under a host's session id (trustmybot/tmb#63)", () => {
   let project: string;
-  const saved = process.env.CLAUDE_CODE_SESSION_ID;
   beforeEach(() => {
     project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-sessions-tools-")));
     git(project, "init", "-q", "-b", "main");
@@ -322,8 +320,6 @@ describe("a tool call under CLAUDE_CODE_SESSION_ID, read through the adapter (tr
   });
   afterEach(() => {
     rmSync(project, { recursive: true, force: true });
-    if (saved === undefined) delete process.env.CLAUDE_CODE_SESSION_ID;
-    else process.env.CLAUDE_CODE_SESSION_ID = saved;
   });
   const toolSession = (hostSessionId: string | null) => new ToolSession(project, HOST_ID, false, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, hostSessionId);
   const call = async (tools: ToolSession, name: string, args: Record<string, unknown>) => {
@@ -342,8 +338,7 @@ describe("a tool call under CLAUDE_CODE_SESSION_ID, read through the adapter (tr
   };
 
   test("its events name the session, opened on first use with the host's role, and task_start records tasks.session_id", async () => {
-    process.env.CLAUDE_CODE_SESSION_ID = "cc-tools";
-    const tools = toolSession(adapter.toolServerSessionId(process.env));
+    const tools = toolSession("cc-tools");
     try {
       const issue = await call(tools, "issue_create", { title: "Goal" });
       await call(tools, "feature_start", { name: "feat/goal" });
@@ -354,7 +349,7 @@ describe("a tool call under CLAUDE_CODE_SESSION_ID, read through the adapter (tr
       expect(rows("SELECT session_id FROM tasks")).toEqual([{ session_id: session!.id }]);
       expect(rows("SELECT count(*) AS n FROM sessions")).toEqual([{ n: 1 }]);
 
-      // The worker's start, raised by a hook in the same session, opens a run that names it.
+      // The worker's start, raised by an event in the same session, opens a run that names it.
       const decision = decide({ type: "before-agent-start", projectDir: project, host: HOST_ID, role: "worker", action: `task_id=${task.id as string}`, hostSessionId: "cc-tools" });
       expect(decision.decision).toBe("allow");
       expect(rows("SELECT session_id FROM runs")).toEqual([{ session_id: session!.id }]);
@@ -364,8 +359,7 @@ describe("a tool call under CLAUDE_CODE_SESSION_ID, read through the adapter (tr
   });
 
   test("with no host session id, a tool call stamps nothing", async () => {
-    delete process.env.CLAUDE_CODE_SESSION_ID;
-    const tools = toolSession(adapter.toolServerSessionId(process.env));
+    const tools = toolSession(null);
     try {
       const issue = await call(tools, "issue_create", { title: "Goal" });
       expect(issue.id).toBeString();

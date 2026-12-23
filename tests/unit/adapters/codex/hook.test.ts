@@ -7,9 +7,16 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter } from "../../../../src/adapters/codex/index.ts";
 import { startLineOfSpawnName } from "../../../../src/adapters/codex/host.ts";
-import { OPEN_WORK_HEADING, openProjectStore, projectDbPath, type Store } from "../../../../src/engine/index.ts";
-import { endTaskRuns, FINISHED } from "../../../../src/engine/team/index.ts";
-import { ToolSession } from "../../../../src/engine/tools/server.ts";
+import type { Store } from "../../../../src/engine/index.ts";
+import { openRecord } from "../../../lib/record.ts";
+
+/** The engine's heading these tests look for. */
+const OPEN_WORK_HEADING = "## Open work in the record";
+
+/** The open runs of `task` end as finished, as the task's close ends them. */
+function finishRuns(store: Store, task: string): void {
+  for (const run of store.listTaskRuns(task).filter((each) => each.endedAt === null)) store.endRun(PLANNER, run.id, { outcome: "finished" });
+}
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -22,8 +29,7 @@ let project: string;
 
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-codex-hook-")));
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw opened.error;
+  const opened = openRecord({}, project);
   opened.store.close();
 });
 
@@ -32,8 +38,7 @@ afterEach(() => {
 });
 
 function withStore<T>(read: (store: Store) => T): T {
-  const opened = openProjectStore(project, { create: false });
-  if (!opened.ok) throw opened.error;
+  const opened = openRecord({}, project);
   try {
     return read(opened.store);
   } finally {
@@ -42,7 +47,7 @@ function withStore<T>(read: (store: Store) => T): T {
 }
 
 function breakRecord(): void {
-  const dbFile = projectDbPath(project);
+  const dbFile = path.join(project, ".tmb", "trajectory.db");
   for (const suffix of ["-wal", "-shm"]) rmSync(dbFile + suffix, { force: true });
   writeFileSync(dbFile, "this is not a database, only text long enough to look like a header");
 }
@@ -77,18 +82,6 @@ describe("the session start", () => {
     expect(withStore((store) => store.sessionOf("codex", SESSION))).toMatchObject({ host: "codex", hostSessionId: SESSION, endedAt: null });
   });
 
-  test("a tool call whose _meta names the same sessionId is recorded under the session the start opened", async () => {
-    adapter.answerHook("session-start", sessionStart(), RUN);
-    const opened = withStore((store) => store.sessionOf("codex", SESSION)!.id);
-    const tools = new ToolSession(project, "codex", false, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, null, undefined, undefined, (meta) => adapter.toolCallSessionId(meta));
-    try {
-      const result = await tools.call("issue_create", { title: "From Codex" }, { sessionId: SESSION, turnId: "t1" });
-      const issue = JSON.parse((result.content[0] as { text: string }).text) as { id: string };
-      expect(withStore((store) => store.getIssue(issue.id)?.createdBy)).toMatchObject({ kind: "agent", host: "codex", session: opened });
-    } finally {
-      tools.close();
-    }
-  });
 });
 
 describe("a tool call", () => {
@@ -259,7 +252,7 @@ describe("a subagent's start", () => {
       withStore((store) => {
         for (const task of [first, second]) {
           store.updateTask(PLANNER, task, { state: "done", move: { cause: "checks_passed", causeRef: null } });
-          endTaskRuns(store, PLANNER, task, FINISHED);
+          finishRuns(store, task);
         }
       });
       const file = rolloutFile(
@@ -284,7 +277,7 @@ describe("a subagent's start", () => {
       adapter.answerHook("subagent-start", subagentHook("SubagentStart", "worker"), RUN);
       const run = withStore((store) => {
         store.updateTask(PLANNER, task, { state: "done", move: { cause: "checks_passed", causeRef: null } });
-        endTaskRuns(store, PLANNER, task, FINISHED);
+        finishRuns(store, task);
         return store.listTaskRuns(task)[0]!;
       });
       expect(run).toMatchObject({ endedAt: expect.any(String), effort: "medium", effortSource: "asked" });
@@ -442,7 +435,7 @@ describe("two workers open in one session", () => {
     // The close moves the task on and ends its runs, as task_close does.
     withStore((store) => {
       store.updateTask(PLANNER, taskA, { state: "done", move: { cause: "checks_passed", causeRef: null } });
-      endTaskRuns(store, PLANNER, taskA, FINISHED);
+      finishRuns(store, taskA);
     });
     adapter.answerHook("subagent-stop", workerHook("SubagentStop", AGENT_A), RUN);
     expect(openTasks()).toEqual([taskB]);

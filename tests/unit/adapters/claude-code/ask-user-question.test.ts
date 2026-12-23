@@ -3,7 +3,7 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { askUserQuestion, type AskUserQuestionLayout, inSession } from "../../../../src/adapters/claude-code/ask-user-question.ts";
 import { ClaudeCodeAdapter } from "../../../../src/adapters/claude-code/index.ts";
-import { AnswerError, onboardQuestionnaire, type Question, type Questionnaire, type QuestionOption, SETTING_NAMES, type Settings } from "../../../../src/engine/index.ts";
+import type { Question, Questionnaire, QuestionOption } from "../../../../src/engine/index.ts";
 import { claudeCodeModels } from "../../../../src/adapters/claude-code/models.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -139,9 +139,9 @@ describe("reading AskUserQuestion's answers", () => {
   });
 
   test("refuses a question that is not on the cards, and two answers to a pick-one question", () => {
-    expect(() => askUserQuestion.readAnswers(LONG, { "Which colour?": "blue" })).toThrow(AnswerError);
+    expect(() => askUserQuestion.readAnswers(LONG, { "Which colour?": "blue" })).toThrow(expect.objectContaining({ name: "AnswerError" }));
     expect(() => askUserQuestion.readAnswers(LONG, { [textOf("Branch 1/2")]: "Label a", [textOf("Branch 2/2")]: "Label e" })).toThrow("the question takes one answer");
-    expect(() => askUserQuestion.readAnswers(LONG, { [textOf("Topic one")]: 3 })).toThrow(AnswerError);
+    expect(() => askUserQuestion.readAnswers(LONG, { [textOf("Topic one")]: 3 })).toThrow(expect.objectContaining({ name: "AnswerError" }));
   });
 });
 
@@ -155,23 +155,19 @@ describe("the adapter's ask-the-Human part", () => {
 });
 
 // trustmybot/tmb#441: the engine's card rules, over the words this adapter offers for each role's model.
-describe("the model cards with Claude Code's offers", () => {
-  test("each is one short question, and each option one short clause in plain words", () => {
-    const settings = Object.fromEntries(SETTING_NAMES.map((name) => [name, null])) as Settings;
-    const cards = onboardQuestionnaire(import.meta.dir, settings, { models: claudeCodeModels }).questions.filter((asked) => asked.id.startsWith("role_model:"));
-    expect(cards.map((asked) => asked.id)).toEqual(["role_model:worker", "role_model:reviewer"]);
-    for (const asked of cards) {
-      expect([asked.leadIn, asked.found]).toEqual(["", []]);
-      expect(asked.question.length).toBeLessThanOrEqual(60);
-      expect(asked.question.split(/(?<=[.?!])\s+/)).toHaveLength(1);
-      for (const option of asked.options) {
-        expect(option.detail.length).toBeLessThanOrEqual(50);
-        expect(option.detail).not.toMatch(/[.;:]/);
-        expect(option.detail).not.toContain("Recommended because");
+describe("Claude Code's model offers", () => {
+  test("each is one short clause in plain words, for the worker and the reviewer", () => {
+    for (const role of ["worker", "reviewer"]) {
+      const offers = claudeCodeModels.choices(role);
+      expect(offers.length).toBeGreaterThan(0);
+      for (const offer of offers) {
+        expect(offer.detail.length).toBeLessThanOrEqual(50);
+        expect(offer.detail).not.toMatch(/[.;:]/);
+        expect(offer.detail).not.toContain("Recommended because");
+        const text = [offer.label, offer.detail, offer.reason ?? ""].join("\n");
+        expect(text).not.toMatch(/\b[a-z]+_[a-z_]+\b/);
+        expect(text).not.toMatch(/\b(toml|json|yaml|config)\b|\.tmb\b/i);
       }
-      const text = [asked.topic, asked.question, ...asked.options.flatMap((option) => [option.label, option.detail, option.reason ?? ""])].join("\n");
-      for (const key of SETTING_NAMES.filter((name) => name.includes("_"))) expect(text).not.toContain(key);
-      expect(text).not.toMatch(/\b(toml|json|yaml|config)\b|\.tmb\b/i);
     }
   });
 });

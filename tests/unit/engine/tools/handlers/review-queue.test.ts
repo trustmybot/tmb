@@ -11,7 +11,6 @@ import { TaskService } from "../../../../../src/engine/tools/handlers/tasks.ts";
 import { decide, openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import type { Git } from "../../../../../src/engine/platform/index.ts";
-import { adapter as codex } from "../../../../../src/adapters/codex/index.ts";
 import { git } from "../../../../lib/git.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -188,28 +187,24 @@ describe("a group review", () => {
     expect(store.listTaskReviews(b.id).map((review) => review.runId)).toEqual([run!.id]);
   });
 
-  test.each(["prompt", "codex"] as const)("a transitive assignment from %s survives a failed bridge without adding new tasks", async (host) => {
+  test.each(["the prompt", "the queue"] as const)("a transitive assignment from %s survives a failed bridge without adding new tasks", async (from) => {
     const a = await inReview(["x.txt"]);
     const b = await inReview(["x.txt", "y.txt"]);
     const c = await inReview(["y.txt"]);
-    const reviewer = host === "codex" ? { ...REVIEWER, host } : REVIEWER;
-    if (host === "codex") {
-      expect(codex.answerHook("pre-tool-use", JSON.stringify({
-        cwd: project,
-        tool_name: "spawn_agent",
-        tool_input: { agent_type: "reviewer", task_name: `review_task_${a.id.toLowerCase()}`, message: "opaque message" },
-      }), { unattended: false })).toBe("");
+    if (from === "the queue") {
+      // A host whose spawn name carries only the group's first task.
+      expect(decide({ type: "before-agent-start", projectDir: project, host: "host-a", role: "reviewer", reviewGroupFromQueue: true, action: `review_task=${a.id}` }).decision).toBe("allow");
     } else {
       reviewerStart(`review_task=${a.id}\nreview_task=${b.id}\nreview_task=${c.id}`);
     }
     const [run] = store.openRuns("reviewer");
-    await taskReview(store, reviewer, { id: a.id, commit: a.sha, verdict: "pass" }, context());
-    await taskReview(store, reviewer, { id: b.id, commit: b.sha, verdict: "fail", blocking: ["broken"] }, context());
+    await taskReview(store, REVIEWER, { id: a.id, commit: a.sha, verdict: "pass" }, context());
+    await taskReview(store, REVIEWER, { id: b.id, commit: b.sha, verdict: "fail", blocking: ["broken"] }, context());
     const late = await inReview(["x.txt"]);
 
-    await taskReview(store, reviewer, { id: c.id, commit: c.sha, verdict: "pass" }, context());
+    await taskReview(store, REVIEWER, { id: c.id, commit: c.sha, verdict: "pass" }, context());
     expect(store.listTaskReviews(c.id).map((review) => review.runId)).toEqual([run!.id]);
-    await expect(taskReview(store, reviewer, { id: late.id, commit: late.sha, verdict: "pass" }, context())).rejects.toThrow(/no open reviewer run/);
+    await expect(taskReview(store, REVIEWER, { id: late.id, commit: late.sha, verdict: "pass" }, context())).rejects.toThrow(/no open reviewer run/);
     expect(store.listTaskReviews(late.id)).toEqual([]);
   });
 

@@ -7,9 +7,10 @@ import { adapter, skillFiles } from "../../../../src/adapters/claude-code/index.
 import { CHECKSUM_LINE_PREFIX, MARKERS } from "../../../../src/adapters/claude-code/host.ts";
 import { withTmbChecksum } from "../../../../src/adapters/claude-code/role-files.ts";
 import { skillFileText } from "../../../../src/adapters/claude-code/skill-files.ts";
-import { openProjectStore, parseSkillFolder, type Skill, skillOf, subagentRolesOf } from "../../../../src/engine/index.ts";
+import { parseSkillFolder, type Skill, skillOf, subagentRolesOf } from "../../../../src/engine/index.ts";
 import { SUBAGENT_ROLES } from "../../../../src/engine/team/index.ts";
 import { project, useTempProject, writeHumanSkill } from "./skill-fixture.ts";
+import { openRecord } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -360,8 +361,7 @@ describe("a role's agent file and its project skills", () => {
   test("the written agent files carry the skills line", () => {
     const human = { kind: "human" } as const;
     const own = SUBAGENT_ROLES.find((role) => role.name === "worker")!.skills ?? [];
-    const opened = openProjectStore(project, { create: true });
-    if (!opened.ok) throw opened.error;
+    const opened = openRecord({}, project);
     try {
       opened.store.createRole({ kind: "agent", role: "planner", host: "claude-code" }, { name: "designer", purpose: "Designs pages", prompt: "You design pages." });
       opened.store.recordExtensionInstall({ kind: "skill", name: "tidy-css", source: "project", attachments: [{ roles: ["worker", "designer"] }] }, human);

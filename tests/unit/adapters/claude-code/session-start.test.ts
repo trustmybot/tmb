@@ -6,10 +6,14 @@ import path from "node:path";
 import { adapter, settingsFile } from "../../../../src/adapters/claude-code/index.ts";
 import { HOOK_TEXT_CAP, SESSION_TEXT_BUDGET } from "../../../../src/adapters/claude-code/host.ts";
 import { withinHookCap } from "../../../../src/adapters/claude-code/hook.ts";
-import { OPEN_WORK_HEADING, openProjectStore, plannerRole, reviewerRole, UNATTENDED_SECTION } from "../../../../src/engine/index.ts";
-import { namingProgram } from "../../../../src/engine/platform/program.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
 import { ATTENDED, BINARY, project, tmbHooks, useTempProject } from "./adapter-fixture.ts";
+import { openRecord } from "../../../lib/record.ts";
+
+/** The engine's headings these tests look for, and how its roles begin. */
+const OPEN_WORK_HEADING = "## Open work in the record";
+const UNATTENDED_SECTION = "## Unattended run\n\nNo one can answer in this run.";
+const PLANNER_ROLE_START = "# You are bro, the planner";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -17,12 +21,12 @@ setDefaultTimeout(30_000);
 useTempProject();
 
 describe("hook session-start", () => {
-  const roleOnly = { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: plannerRole } };
+  /** The planner's role as the adapter gives it to a project with no record. */
+  const role = () => JSON.parse(adapter.answerHook("session-start", JSON.stringify({ hook_event_name: "SessionStart", cwd: project }), ATTENDED)).hookSpecificOutput.additionalContext as string;
 
   test("answers with the planner role alone when the project has no record", () => {
     const output = JSON.parse(adapter.answerHook("session-start", JSON.stringify({ hook_event_name: "SessionStart", source: "startup", cwd: project }), ATTENDED));
-    expect(output).toEqual(roleOnly);
-    expect(output.hookSpecificOutput.additionalContext).toStartWith("# You are bro, the planner");
+    expect(output).toEqual({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: expect.stringMatching(/^# You are bro, the planner/) } });
   });
 
   describe("from a subfolder of the project", () => {
@@ -32,8 +36,7 @@ describe("hook session-start", () => {
     test("takes the project from CLAUDE_PROJECT_DIR, then cwd in the input, looking up from a subfolder", () => {
       // The role goes out in its own hook, as `tmb init` wires it, so the state keeps its whole budget whatever the role's length.
       settingsFile.install(project, BINARY);
-      const opened = openProjectStore(project, { create: true });
-      if (!opened.ok) throw opened.error;
+      const opened = openRecord({}, project);
       opened.store.createIssue({ kind: "human" }, { title: "Resume me" });
       opened.store.close();
       const sub = path.join(project, "src", "deep");
@@ -55,16 +58,16 @@ describe("hook session-start", () => {
   };
 
   test("with both hooks wired, the role and the project's state are two texts", () => {
+    const plannerRole = role();
     settingsFile.install(project, BINARY);
-    const opened = openProjectStore(project, { create: true });
-    if (!opened.ok) throw opened.error;
+    const opened = openRecord({}, project);
     opened.store.createIssue({ kind: "human" }, { title: "Resume me" });
     opened.store.close();
 
     expect(textOf("session-start-role")).toBe(plannerRole);
     const state = textOf("session-start");
     expect(state).toContain("Resume me");
-    expect(state).not.toContain("# You are bro");
+    expect(state).not.toContain(PLANNER_ROLE_START);
     expect(textOf("session-start", { unattended: true })).toStartWith(UNATTENDED_SECTION);
   });
 
@@ -84,8 +87,7 @@ describe("hook session-start", () => {
   test("tmb cuts the state to its budget, below Claude Code's cap, listing the newest and naming the tool for the rest", () => {
     expect(SESSION_TEXT_BUDGET).toBeLessThan(HOOK_TEXT_CAP);
     settingsFile.install(project, BINARY);
-    const opened = openProjectStore(project, { create: true });
-    if (!opened.ok) throw opened.error;
+    const opened = openRecord({}, project);
     for (let i = 1; i <= 30; i++) opened.store.createIssue({ kind: "human" }, { title: `Issue ${i} ${"long words ".repeat(50)}` });
     opened.store.close();
 
@@ -100,12 +102,12 @@ describe("hook session-start", () => {
 
   // trustmybot/tmb#558: with no role hook the role and the state are one text, which must fit Claude Code's cap.
   test("with no role hook, the role and a state that fills its budget fit Claude Code's cap together", () => {
+    const plannerRole = role();
     const old = tmbHooks(BINARY);
     old.SessionStart = old.SessionStart.filter((group) => !group.hooks[0]!.command.endsWith("session-start-role"));
     mkdirSync(path.dirname(settingsFile.path(project)), { recursive: true });
     writeFileSync(settingsFile.path(project), JSON.stringify({ hooks: old, enabledMcpjsonServers: ["tmb"] }));
-    const opened = openProjectStore(project, { create: true });
-    if (!opened.ok) throw opened.error;
+    const opened = openRecord({}, project);
     for (let i = 1; i <= 60; i++) opened.store.createIssue({ kind: "human" }, { title: `Issue ${i} ${"long words ".repeat(50)}` });
     opened.store.close();
 
@@ -127,13 +129,14 @@ describe("hook session-start", () => {
     expect(withinHookCap(exact)).toBe(exact);
   });
 
-  test("the reviewer's role fits its session-start text's budget", () => {
-    expect(namingProgram(reviewerRole).length).toBeLessThanOrEqual(SESSION_TEXT_BUDGET);
-  });
-
-  test("the planner's role fits its session-start text's budget", () => {
-    expect(namingProgram(plannerRole).length).toBeLessThanOrEqual(SESSION_TEXT_BUDGET);
-  });
+  for (const host of ["reviewer", "planner"]) {
+    test(`the ${host}'s role fits its session-start text's budget`, () => {
+      openRecord({ host_roles: { "claude-code": host } }, project).close();
+      const text = textOf("session-start-role");
+      expect(text).toStartWith("# You are ");
+      expect(text.length).toBeLessThanOrEqual(SESSION_TEXT_BUDGET);
+    });
+  }
 
   test("rejects an unknown event", () => {
     expect(() => adapter.answerHook("nope", "", ATTENDED)).toThrow();

@@ -1,7 +1,6 @@
 // The session start of a session that owns areas: its areas' open issues first, and only the gaps
 // that fall to it.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { SESSION_TEXT_BUDGET } from "../../../../src/adapters/claude-code/host.ts";
 import { handleEvent, writeSetting } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { MISSING_REQUIRED_HEADING, MISSING_REQUIRED_MAX, missingRequiredSection, OPEN_WORK_MAX, openWork, STALLED_RUNS_MAX } from "../../../../src/engine/session/index.ts";
@@ -9,6 +8,9 @@ import { HUMAN, onboarded, setUpEachTest, type Shared, withStore } from "./sessi
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
+
+/** A host\'s budget for the session start\'s text: Claude Code\'s. */
+const SESSION_TEXT_BUDGET = 8_000;
 
 const shared: Shared = { project: "" };
 setUpEachTest(shared);

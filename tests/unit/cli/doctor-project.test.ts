@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync 
 import path from "node:path";
 import { adapter as claudeCode, roleFiles } from "../../../src/adapters/claude-code/index.ts";
 import { exitCode, runChecks, runDoctorCommand, sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
-import { settingsCheck } from "../../../src/cli/commands/doctor/state-checks.ts";
+import { settingsCheck, unfinishedWork } from "../../../src/cli/commands/doctor/state-checks.ts";
 import { projectDbPath, SETTING_NAMES, type Settings, tieProgram, writeSetting } from "../../../src/engine/index.ts";
 import { git } from "../../lib/git.ts";
 import { answering, env, HUMAN, io, notOk, of, PLANNER, project, root, setUpEachTest, stateDir, withStore } from "./doctor-fixtures.ts";
@@ -257,6 +257,17 @@ describe("the project", () => {
     const [work] = of(runChecks(env()), "unfinished work");
     expect(work!.details!.some((line) => line.includes("docs by the planner"))).toBe(false);
     expect(work!.details!.some((line) => line.includes('"code nobody runs" is in progress and no agent run is on it'))).toBe(true);
+  });
+
+  test("a gate decision still pending after 10 minutes is named, not before", () => {
+    const gate = withStore(project, (store) => {
+      store.askGateDecision(PLANNER, "before-agent-start");
+      return store.unansweredGateDecisions("9999-01-01T00:00:00.000Z")[0]!;
+    });
+    const [before, at, after] = withStore(project, (opened) => [9, 10, 11].map((minutes) => unfinishedWork(opened, { now: new Date(Date.parse(gate.createdAt) + minutes * 60_000) }).filter((line) => line.startsWith("gate decision"))));
+    expect(before).toEqual([]);
+    expect(at).toEqual([]);
+    expect(after).toEqual([`gate decision ${gate.id} for before-agent-start has been pending since ${gate.createdAt} and was never answered`]);
   });
 
   test("only open docs tasks leave the unfinished work check ok", () => {
