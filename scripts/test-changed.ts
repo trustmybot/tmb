@@ -18,7 +18,7 @@ const UNIT = "tests/unit";
 /** Its tests build the paths they import as they run, so `--changed` cannot narrow them. */
 const DASHBOARD = `${UNIT}/dashboard`;
 const TEST_FILE = /\.test\.tsx?$/;
-/** Every unit test can depend on these, and the import graph does not say which. */
+/** Every unit test can depend on these: all of them run. */
 const REACHES_EVERY_TEST = /^(package\.json|bun\.lock|bunfig\.toml|(src\/.*\/)?tsconfig[^/]*\.json)$/;
 /** The shared test helpers, whose users the script finds itself. */
 const HELPERS = "tests/lib/";
