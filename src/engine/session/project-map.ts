@@ -3,7 +3,7 @@
 import { existsSync } from "node:fs";
 import { hasNoCommit, runningName } from "../platform/index.ts";
 import { type AreaFlags, areaFlags, BASE_LAYER, graphDbPath, layerRow, listConcepts, openGraphDb } from "../graph/index.ts";
-import { presetLabel, readSettings, repoDirOf, type RepoPolicies, type Settings, workspaceRepos } from "../workspace/index.ts";
+import { readSettings, repoDirOf, type RepoPolicies, type Settings, workspaceRepos } from "../workspace/index.ts";
 import type { Store } from "../record/index.ts";
 
 export const PROJECT_MAP_HEADING = "## The project, from the code graph";
@@ -44,7 +44,7 @@ export function projectMapSection(projectDir: string, store: Store, maxDirs: num
       if (total > dirs.length) lines.push(`- …and ${total - dirs.length} more directories; code_graph_map shows them.`);
       const areas = graphFlagLine(db);
       return (
-        `\n\n${PROJECT_MAP_HEADING}\n\n${projectStrategyText(settings)} As indexed at ${layer.commit_sha.slice(0, 12)}: ${layer.files} files, ${layer.symbols} symbols. ` +
+        `\n\n${PROJECT_MAP_HEADING}\n\nAs indexed at ${layer.commit_sha.slice(0, 12)}: ${layer.files} files, ${layer.symbols} symbols. ` +
         `code_graph_map, code_graph_find, code_graph_symbol and code_graph_scope bring the graph to the newest commit first.\n\n${lines.join("\n")}${areas === null ? "" : `\n\n${areas}`}`
       );
     } finally {
@@ -103,35 +103,18 @@ function indexedLine(projectDir: string, repo: string): string {
   }
 }
 
-/**
- * A repo's branching strategy in a few words: its preset's label and id, and whether it is the repo's
- * own or the workspace's (trustmybot/tmb#216; 3_WORKFLOW.md, "Where the branching strategy is set").
- */
-export function repoStrategyText(settings: Settings, repo: string): string {
-  const own = settings.repos?.[repo]?.branching_strategy;
-  if (own !== undefined) return `branching strategy ${presetLabel(own)}, its own`;
-  const workspace = settings.branching_strategy;
-  return workspace === null ? "no branching strategy set" : `branching strategy ${presetLabel(workspace)}, the workspace's`;
-}
-
-/** A single-repo project's branching strategy in one sentence: its preset's label and id. */
-function projectStrategyText(settings: Settings): string {
-  const id = settings.branching_strategy;
-  return id === null ? "No branching strategy is set yet." : `The project follows the branching strategy ${presetLabel(id)}.`;
-}
-
-/** In a workspace: its repos, each with its base branch, branching strategy and graph, and that work names its repo. */
+/** In a workspace: its repos, each with its base branch and graph, and that work names its repo. */
 function workspaceSection(projectDir: string, repos: RepoPolicies, settings: Settings): string {
   const names = Object.keys(repos);
   const lines = names.map((name) => {
     const policy = repos[name]!;
     if (policy.git === false) return `- ${oneLineText(name)}: not a repo, tmb does no work in it`;
     if (policy.exempt === true) return `- ${oneLineText(name)}: exempt, tmb does no work in it`;
-    return `- ${oneLineText(name)} on \`${oneLineText(policy.base_branch ?? "")}\`, ${repoStrategyText(settings, name)}: ${indexedLine(projectDir, name)}`;
+    return `- ${oneLineText(name)} on \`${oneLineText(policy.base_branch ?? "")}\`: ${indexedLine(projectDir, name)}`;
   });
   return (
     `\n\n${PROJECT_MAP_HEADING}\n\nThis project is a workspace of ${names.length} repo${names.length === 1 ? "" : "s"} sharing one record. ` +
     "feature_start, task_start and the graph tools take repo, the repo's name below; with several repos they refuse a call that names none. " +
-    `Each repo's branching strategy is below. A task works in its feature branch's repo.\n\n${lines.length === 0 ? `- none found; \`${runningName()} init\` finds them` : lines.join("\n")}`
+    `A task works in its feature branch's repo.\n\n${lines.length === 0 ? `- none found; \`${runningName()} init\` finds them` : lines.join("\n")}`
   );
 }

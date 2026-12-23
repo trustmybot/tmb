@@ -39,7 +39,6 @@ let store: Store;
 let issueId: string;
 
 function setUp(): void {
-  writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
   featureStart(store, HUMAN, { name: FEATURE }, context());
 }
 

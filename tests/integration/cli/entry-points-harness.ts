@@ -31,7 +31,6 @@ export const TOOLS = [
   "settings_set",
   "settings_questions",
   "settings_answer",
-  "branching_strategy_scan",
   "rules_scan",
   "rules_merge",
   "paper_scan",

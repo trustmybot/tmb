@@ -153,12 +153,4 @@ describe("the GitHub guards of a Feature branch repo's base", () => {
     expect(guard[0]!.summary).toContain("no GitHub repository");
   });
 
-  test("a repo that follows another branching strategy is not asked", () => {
-    onGithub();
-    record.set("branching_strategy", "github-flow");
-    const { guard, asked } = guards({ [PROTECTION]: unprotected, [RULES]: noRules });
-    expect(asked).toEqual([]);
-    expect(guard[0]!.status).toBe("ok");
-    expect(guard[0]!.summary).toContain("Feature branch");
-  });
 });

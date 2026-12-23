@@ -6,6 +6,9 @@ import { linkedPullRequestUrl, recordOpenedPullRequest } from "./pull-requests.t
 import { PROJECT_FOLDER_PATH, repoIdOfName, selectWithRepoName } from "./repos.ts";
 import { assertOneOf, DONE, NOTED_MOVE_CAUSES, RENAMED_STATES, TASK_MOVE_CAUSES, type TaskMoveCause, ValueError } from "./values.ts";
 
+/** The values a task's review_mode holds: history, as a task started before every task went on a feature branch stored the unit it was reviewed in. */
+export const REVIEW_MODES = ["agile", "truest"] as const;
+
 /** The state a task is recorded in when its start names none. */
 export const NEW_TASK_STATE = "pending";
 

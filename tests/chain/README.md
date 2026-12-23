@@ -13,7 +13,7 @@ One story on one record, from install to a shipped demo app ([all layers](../REA
 ## What it is
 
 - **One empty Linux container.** It holds git, bun and Claude Code, and no tmb. tmb is installed inside by its real install script, so install is the first step. Pull requests are not made on GitHub (init installs the language tools from the npm registry and GitHub, so the container is online): each repo's remote is a bare repo in the container, and a fake `gh` stands in for pull requests.
-- **One demo app of three repos, kept with the tests** in [demo-app/](demo-app/) and built with fixed dates: one in TypeScript on the feature-branch branching strategy, one in Python and bash, with one Ruby file tmb does not read, on github-flow, and one with no remote. `expected.json` holds the graph counts it should index.
+- **One demo app of three repos, kept with the tests** in [demo-app/](demo-app/) and built with fixed dates: one in TypeScript, one in Python and bash, with one Ruby file tmb does not read, on github-flow, and one with no remote. `expected.json` holds the graph counts it should index.
 - **One chain of steps on one record,** from install, init, doctor, the branching strategies in `.tmb/config.toml` and index to features asked for in new sessions, a review, a refused push, pull requests, an update and the dashboard. The runner is [run.ts](run.ts) and the steps are in [steps/](steps/). The chain stops at the first failed step.
 - **A feature is done when the chain covers it.** Each new feature adds a step or a check, or its pull request says why not.
 

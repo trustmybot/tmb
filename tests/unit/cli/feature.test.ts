@@ -19,7 +19,7 @@ let dir: string;
 let store: Store;
 
 beforeEach(() => {
-  record = openRecord({ base_branch: "main", branching_strategy: "feature-branch" });
+  record = openRecord({ base_branch: "main" });
   ({ dir, store } = record);
   git(dir, "init", "-q", "-b", "main");
   writeFileSync(join(dir, ".gitignore"), ".tmb/\n");

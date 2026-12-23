@@ -3,7 +3,7 @@
 // online, so this check only reports: GitHub refusing or unreachable is a note, a missing guard a
 // warning, never a failure, and it never changes GitHub's settings. It reads both branch
 // protection and the rulesets, since either can hold the guards.
-import { githubGuardsOf, type GithubGuards, type GithubRepo, githubRepoOf, MARK_CONTEXT, presetOf, repoDirOf, type Settings, workingRepos } from "../../../engine/index.ts";
+import { githubGuardsOf, type GithubGuards, type GithubRepo, githubRepoOf, MARK_CONTEXT, repoDirOf, type Settings, workingRepos } from "../../../engine/index.ts";
 import { finding } from "./record-check.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 
@@ -51,12 +51,11 @@ function guardFindings(label: string, repo: GithubRepo, base: string, guards: Gi
 
 const couldNot = (label: string, why: string) => finding(GITHUB_GUARD_CHECK, { status: "ok", summary: `${label}: could not check GitHub's guards: ${why}; the check only reports and blocks nothing` });
 
-/** The GitHub guards of each Feature branch repo's base; only reads GitHub. */
+/** The GitHub guards of each working repo's base; only reads GitHub. */
 export function githubGuardCheck(env: DoctorEnv, projectDir: string, settings: Settings): Finding[] {
   const repos = settings.repos === null ? [{ name: null, label: "the project", dir: projectDir, base: settings.base_branch }] : workingRepos(settings.repos).map((name) => ({ name, label: name, dir: repoDirOf(projectDir, name), base: settings.repos![name]!.base_branch ?? null }));
-  const featureRepos = repos.filter((repo) => presetOf(settings, repo.name)?.id === FEATURE_BRANCH);
-  if (featureRepos.length === 0) return [finding(GITHUB_GUARD_CHECK, { status: "ok", summary: "no repo follows Feature branch: GitHub's guards on its base are not checked" })];
-  return featureRepos.flatMap(({ label, dir, base }) => {
+  if (repos.length === 0) return [finding(GITHUB_GUARD_CHECK, { status: "ok", summary: "tmb works in no repo: there are no GitHub guards to check" })];
+  return repos.flatMap(({ label, dir, base }) => {
     const repo = githubRepoOf(dir);
     if (repo === null) return [finding(GITHUB_GUARD_CHECK, { status: "ok", summary: `${label}: origin names no GitHub repository, so there are no GitHub guards to check` })];
     if (base === null) return [couldNot(label, "no base branch is set")];

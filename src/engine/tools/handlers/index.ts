@@ -36,7 +36,6 @@ export { lastTipTmbMade } from "./review-tree.ts";
 export * from "./review-inputs.ts";
 export * from "./roles.ts";
 export * from "./settings.ts";
-export * from "./branching-strategy-scan.ts";
 export * from "./rules-scan.ts";
 export * from "./paper-review.ts";
 export * from "./issue-forms.ts";

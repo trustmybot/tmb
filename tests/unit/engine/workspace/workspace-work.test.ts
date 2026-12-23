@@ -24,7 +24,6 @@ describe("features and tasks in a workspace", () => {
     const opened = openProjectStore(workspace, { create: false });
     if (!opened.ok) throw opened.error;
     store = opened.store;
-    writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
     // In a workspace of several repos an issue names its repo (trustmybot/tmb#466).
     issueId = issueCreate(store, HUMAN, { title: "The goal", repo: "a" }, context()).id;
   });
@@ -126,7 +125,6 @@ describe("the push gate in a workspace", () => {
   }
 
   beforeEach(() => {
-    withStore((store) => writeSetting(store, HUMAN, "branching_strategy", "feature-branch"));
     for (const [dir, base] of [[a, "dev"], [b, "main"]] as const) {
       mkdirSync(path.join(dir, "nested", "deeper"), { recursive: true });
       writeFileSync(path.join(dir, "nested", "deeper", "hotfix.txt"), "fix\n");

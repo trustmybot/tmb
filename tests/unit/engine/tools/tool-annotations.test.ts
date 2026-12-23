@@ -2,7 +2,7 @@
 // checked against the tool's handler: the reason a tool may reach the remote is named beside it.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { listTools } from "../../../../src/engine/tools/server.ts";
-import { CODE_GRAPH_TITLES, isOperationName, OPERATIONS, possiblePermissionsOf, servedCodeGraphToolNames, settingsSetPermissions, toolsOutOfReach, WRITING_CODE_GRAPH_TOOLS } from "../../../../src/engine/tools/handlers/index.ts";
+import { CODE_GRAPH_TITLES, isOperationName, OPERATIONS, possiblePermissionsOf, servedCodeGraphToolNames, toolsOutOfReach, WRITING_CODE_GRAPH_TOOLS } from "../../../../src/engine/tools/handlers/index.ts";
 import { type Permission, defaultPermissions } from "../../../../src/engine/gates/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -22,7 +22,6 @@ const READ_ONLY = [
   "run_list",
   "failed_check_list",
   "settings_get",
-  "branching_strategy_scan",
   "team_role_list",
   "code_graph_concept_list",
   "code_graph_area_list",
@@ -49,7 +48,6 @@ const OPEN_WORLD: Record<string, string> = {
   skill_eval: "runs the host's evaluation, which calls its model",
   feedback_draft: "reads tmb's bug form from GitHub",
   feedback_send: "opens an issue on tmb's repo through gh",
-  branching_strategy_scan: "reads the merged pull requests and the fork flag with gh",
   settings_questions: "reads the repos' labels, issue types and fields from their remotes",
 };
 
@@ -133,16 +131,10 @@ describe("tools out of a role's reach", () => {
     const withSet = new Set<Permission>([...base, "settings.set"]);
     expect(toolsOutOfReach(withSet)).not.toContain("settings_set");
     expect(toolsOutOfReach(withSet)).not.toContain("settings_answer");
-    const withMode = new Set<Permission>([...base, "settings.branching-strategy"]);
-    expect(toolsOutOfReach(withMode)).not.toContain("settings_set");
     expect(toolsOutOfReach(new Set<Permission>(base))).toContain("settings_set");
   });
 
   test("the actions read from a tool's input are always among its possible actions", () => {
-    const inputs: unknown[] = [null, {}, { base_branch: "main" }, { branching_strategy: "feature-branch" }, { repos: { a: { branching_strategy: "github-flow", checks: [] } } }, { repos: { a: 1 } }];
-    for (const input of inputs) {
-      for (const action of settingsSetPermissions(input)) expect(possiblePermissionsOf(OPERATIONS.settings_set)).toContain(action);
-    }
     for (const action of OPERATIONS.settings_answer.permission()) expect(possiblePermissionsOf(OPERATIONS.settings_answer)).toContain(action);
   });
 });

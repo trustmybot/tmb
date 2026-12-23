@@ -6,7 +6,8 @@ import path from "node:path";
 import { oldRoleModelsHost } from "./host-models.ts";
 import { PROJECT_DIR_NAME } from "../platform/index.ts";
 import { CONFIG_FILE_NAME } from "./project.ts";
-import { LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, repoPolicyRenamed, resolutionRenamed, STRATEGY_KEY_BEFORE_RENAME, strategyRenamed } from "./setting-renames.ts";
+import { LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, repoPolicyRenamed, resolutionRenamed } from "./setting-renames.ts";
+import { IGNORED_KEYS, ignoredLines, withoutIgnoredKeys } from "./retired-keys.ts";
 import { CONFIG_FILE_HEADER, configFileContents } from "./config-layout.ts";
 import { DEFAULT_HOST_ROLE, type HostRoles, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
 import { SettingError, validateLegacyHost, validateRepoPolicies, validateSetting } from "./setting-validation.ts";
@@ -68,8 +69,8 @@ function hostRoleModelsRead(stored: unknown): unknown {
 
 /**
  * Today's names for values stored under older ones: issue sync on reads as all, and the old keys and
- * values of the resolution strategy and the branching strategy (review_mode agile or truest) read
- * as the new ones, for the workspace and each repo.
+ * values of the resolution strategy read as the new ones, for the workspace and each repo. A repo's
+ * ignored keys are left out.
  */
 export function normalisedSettings(storedFile: Record<string, unknown>): Settings {
   const stored = withRepoDefaults(storedFile).flat;
@@ -77,7 +78,6 @@ export function normalisedSettings(storedFile: Record<string, unknown>): Setting
   for (const name of SETTING_NAMES) settings[name] = stored[name] ?? null;
   if (settings.role_models !== null) settings.role_models = hostRoleModelsRead(settings.role_models);
   if (settings.graph_resolution === null) settings.graph_resolution = stored[RESOLUTION_KEY_BEFORE_RENAME] ?? null;
-  if (settings.branching_strategy === null) settings.branching_strategy = strategyRenamed(stored[STRATEGY_KEY_BEFORE_RENAME] ?? null);
   if (typeof stored[LEGACY_HOST_KEY] === "string" && stored[LEGACY_HOST_KEY].trim() !== "") {
     const host = stored[LEGACY_HOST_KEY].trim();
     const roles = (settings.host_roles ?? {}) as HostRoles;
@@ -87,7 +87,7 @@ export function normalisedSettings(storedFile: Record<string, unknown>): Setting
   settings.graph_resolution = resolutionRenamed(settings.graph_resolution);
   if (settings.repos !== null) {
     const repos = settings.repos as Record<string, Record<string, unknown>>;
-    settings.repos = Object.fromEntries(Object.entries(repos).map(([name, policy]) => [name, repoPolicyRenamed(policy)]));
+    settings.repos = Object.fromEntries(Object.entries(repos).map(([name, policy]) => [name, repoPolicyRenamed(withoutIgnoredKeys(policy))]));
   }
   return settings as Settings;
 }
@@ -109,7 +109,7 @@ function parseErrorLine(file: string): number | null {
 }
 
 /** The old name a key read under its new one may sit at in the file. */
-const KEYS_BEFORE_RENAME: Readonly<Record<string, string>> = { graph_resolution: RESOLUTION_KEY_BEFORE_RENAME, branching_strategy: STRATEGY_KEY_BEFORE_RENAME };
+const KEYS_BEFORE_RENAME: Readonly<Record<string, string>> = { graph_resolution: RESOLUTION_KEY_BEFORE_RENAME };
 
 /**
  * The line of the key at `keyPath` in the file's text, else of the nearest table it sits in; a key
@@ -142,8 +142,9 @@ function checkStoredSettings(file: string, text: string, storedFile: Record<stri
   const table = storedFile[REPO_DEFAULTS_KEY];
   if (REPO_DEFAULTS_KEY in storedFile && (typeof table !== "object" || table === null || Array.isArray(table))) refuse(`${REPO_DEFAULTS_KEY} must be a table, got ${JSON.stringify(table)}`, [REPO_DEFAULTS_KEY]);
   const { flat: stored, inDefaults } = withRepoDefaults(storedFile);
-  const allowedInDefaults: readonly string[] = [...REPO_DEFAULT_NAMES, RESOLUTION_KEY_BEFORE_RENAME, STRATEGY_KEY_BEFORE_RENAME];
+  const allowedInDefaults: readonly string[] = [...REPO_DEFAULT_NAMES, RESOLUTION_KEY_BEFORE_RENAME];
   for (const key of Object.keys(stored)) {
+    if (IGNORED_KEYS.includes(key)) continue;
     const where = inDefaults.has(key) ? [REPO_DEFAULTS_KEY] : [];
     if (where.length > 0 && !allowedInDefaults.includes(key)) refuse(`${REPO_DEFAULTS_KEY} takes ${REPO_DEFAULT_NAMES.join(", ")}, not ${key}`, [REPO_DEFAULTS_KEY, key]);
     // An old key is read only when the new one is not set; then its value is the new one's.
@@ -160,7 +161,7 @@ function checkStoredSettings(file: string, text: string, storedFile: Record<stri
       }
       continue;
     }
-    if (name === RESOLUTION_KEY_BEFORE_RENAME || name === STRATEGY_KEY_BEFORE_RENAME || name === "labels") continue;
+    if (name === RESOLUTION_KEY_BEFORE_RENAME || name === "labels") continue;
     try {
       if (name === "repos") validateRepoPolicies(settings.repos, () => true);
       else validateSetting(name as SettingName, SETTING_NAMES.includes(name as SettingName) ? settings[name as SettingName] : stored[key]);
@@ -201,9 +202,10 @@ export function readProjectSettings(projectDir: string): Settings {
   return readConfigFile(path.join(projectDir, PROJECT_DIR_NAME));
 }
 
-/** Writes `settings` as the config file in `folder`, as configFileContents words it. Atomic: a temp file renamed over the old one. */
+/** Writes `settings` as the config file in `folder`, as configFileContents words it, with the old file's ignored keys. Atomic: a temp file renamed over the old one. */
 export function writeConfigFile(folder: string, settings: Settings): void {
-  writeAtomically(configFilePath(folder), configFileContents(settings));
+  const old = configFileText(folder);
+  writeAtomically(configFilePath(folder), configFileContents(settings, old === null ? undefined : ignoredLines(old)));
 }
 
 function writeAtomically(file: string, text: string): void {

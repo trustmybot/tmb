@@ -46,7 +46,6 @@ beforeEach(() => {
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
-  writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
   issue = store.createIssue(HUMAN, { title: "Drift" });
   feature = store.createFeature(HUMAN, { name: FEATURE, baseBranch: "main", baseCommit: git(project, "rev-parse", "main") });
 });

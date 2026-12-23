@@ -147,7 +147,7 @@ describe("feature_start in a repo with no commit (trustmybot/tmb#464)", () => {
 
   {
     test(`refuses, naming the repo, the missing first commit and that the Human makes it, and records nothing`, () => {
-      withNoCommitRepo({ base_branch: "main", branching_strategy: "github-flow" }, (fresh, dir) => {
+      withNoCommitRepo({ base_branch: "main" }, (fresh, dir) => {
         const error = refusal(() => featureStart(fresh, PLANNER, { name: FEATURE }, { projectDir: dir }));
         expect(error.code).toBe("refused");
         expect(error.message).toContain(`the repo at ${dir} has no commit yet`);
@@ -173,7 +173,6 @@ describe("feature_start in a repo with no commit (trustmybot/tmb#464)", () => {
     if (!opened.ok) throw opened.error;
     try {
       writeSetting(opened.store, HUMAN, "repos", { api: { base_branch: "main", checks: [] }, web: { base_branch: "main", checks: [] } });
-      writeSetting(opened.store, HUMAN, "branching_strategy", "feature-branch");
       const error = refusal(() => featureStart(opened.store, PLANNER, { name: FEATURE, repo: "web" }, { projectDir: dir }));
       expect(error.message).toContain("the repo web has no commit yet");
       expect(opened.store.listFeatures()).toEqual([]);

@@ -4,7 +4,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PERMISSIONS, DEFAULT_ROLES, effectivePermissions, FIXED_HUMAN_PERMISSIONS, HandlerError, isHumanStep, mayTake, OPERATIONS, requirePermission, roleChangeRefusal } from "../../../../src/engine/index.ts";
-import { settingsSetPermissions } from "../../../../src/engine/tools/handlers/settings.ts";
 import { type Actor, isShippedRole, SHIPPED_ROLES, type Store } from "../../../../src/engine/record/index.ts";
 import { isShippedRole as gatesIsShippedRole } from "../../../../src/engine/gates/index.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
@@ -39,7 +38,6 @@ describe("the permission table", () => {
     expect(mayTake(agent("reviewer"), "review.record")).toBe(true);
     expect(mayTake(agent("reviewer"), "feature.waive")).toBe(false);
     expect(mayTake(agent("planner"), "feature.waive")).toBe(false);
-    expect(mayTake(agent("planner"), "settings.branching-strategy")).toBe(true);
     expect(mayTake(agent("planner"), "review.record")).toBe(false);
   });
 
@@ -64,7 +62,7 @@ describe("the permission table", () => {
   test("the Human and the planner share what they decide together: issues, feature branches, settings, roles and feedback, not the waivers", () => {
     expect(mayTake(HUMAN, "feature.waive")).toBe(true);
     expect(mayTake(agent("planner"), "feature.waive")).toBe(false);
-    const shared = ["issue.create", "issue.update", "issue.note", "feature.start", "feature.abandon", "settings.set", "settings.branching-strategy", "team.role_create", "team.role_delete", "permissions.manage", "feedback.send"] as const;
+    const shared = ["issue.create", "issue.update", "issue.note", "feature.start", "feature.abandon", "settings.set", "team.role_create", "team.role_delete", "permissions.manage", "feedback.send"] as const;
     for (const action of shared) {
       expect(mayTake(HUMAN, action)).toBe(true);
       expect(mayTake(agent("planner"), action)).toBe(true);
@@ -80,22 +78,11 @@ describe("the permission table", () => {
   });
 
   test("a grant or revoke under a former action name is refused with the name the action has now", () => {
-    const renamed = { "graph.read": "code_graph.read", "graph.write": "code_graph.write", "role.create": "team.role_create", "role.delete": "team.role_delete", "settings.review-mode": "settings.branching-strategy" };
+    const renamed = { "graph.read": "code_graph.read", "graph.write": "code_graph.write", "role.create": "team.role_create", "role.delete": "team.role_delete" };
     for (const [old, now] of Object.entries(renamed)) {
       for (const change of ["grant", "revoke"] as const) expect(roleChangeRefusal("worker", old, change)).toContain(`${old} is now ${now}`);
     }
     expect(roleChangeRefusal("worker", "graph.nothing", "grant")).toContain("is no permission");
-  });
-
-  test("a grant or revoke stored under settings.review-mode still applies as settings.branching-strategy", () => {
-    expect(PERMISSIONS).not.toHaveProperty("settings.review-mode");
-    const granted = [{ role: "worker", permission: "settings.review-mode", change: "grant" }] as const;
-    expect(mayTake(agent("worker"), "settings.branching-strategy")).toBe(false);
-    expect(mayTake(agent("worker"), "settings.branching-strategy", granted)).toBe(true);
-    expect(effectivePermissions("worker", granted).has("settings.branching-strategy")).toBe(true);
-    const revoked = [{ role: "planner", permission: "settings.review-mode", change: "revoke" }] as const;
-    expect(mayTake(agent("planner"), "settings.branching-strategy", revoked)).toBe(false);
-    expect(mayTake(agent("planner"), "settings.review-mode")).toBe(false);
   });
 
   test("installing and removing a project skill are fixed Human steps: no role holds them, none is granted them, and no tool takes them", () => {
@@ -113,7 +100,7 @@ describe("the permission table", () => {
   });
 
   test("only the Human's own steps ask for a typed yes on the command line", () => {
-    for (const action of [...FIXED_HUMAN_PERMISSIONS, "permissions.manage", "settings.branching-strategy", "feature.waive"] as const) expect(isHumanStep(action)).toBe(true);
+    for (const action of [...FIXED_HUMAN_PERMISSIONS, "permissions.manage", "feature.waive"] as const) expect(isHumanStep(action)).toBe(true);
     for (const action of ["issue.update", "issue.note", "feature.start", "settings.set", "team.role_create"] as const) expect(isHumanStep(action)).toBe(false);
   });
 
@@ -141,11 +128,7 @@ describe("the permission table", () => {
     }
   });
 
-  test("settings_set asks for the review mode only when it sets one, in the project or a repo", () => {
-    expect(settingsSetPermissions({ base_branch: "main" })).toEqual(["settings.set"]);
-    expect(settingsSetPermissions({ branching_strategy: "feature-branch" })).toEqual(["settings.branching-strategy"]);
-    expect(new Set(settingsSetPermissions({ repos: { a: { base_branch: "dev", branching_strategy: "github-flow" } } }))).toEqual(new Set(["settings.set", "settings.branching-strategy"]));
-  });
+
 });
 
 describe("a project's grants and revokes", () => {

@@ -7,10 +7,10 @@ import { firstRunSection, markFirstRunTold } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, featureTipReader, oldTasksInReview, ownsBranch, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp } from "../tools/handlers/index.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { type ActivityProbe, askedReads, fitted, frozenLine, joined, type ListSizes, listSizes, listsReads, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, repoStrategyText, reviewsHere, skippedGatesEnded, stalledRunsPart, newRemoteNames, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
+import { type ActivityProbe, askedReads, fitted, frozenLine, joined, type ListSizes, listSizes, listsReads, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, reviewsHere, skippedGatesEnded, stalledRunsPart, newRemoteNames, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
 import { openProjectStore, projectGapLines } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
-import { BRANCHING_STRATEGIES, BRANCHING_STRATEGY_COSTS, DEFAULT_ISSUE_SYNC, hostRole, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, presetLabel, readSettings } from "../workspace/index.ts";
+import { DEFAULT_ISSUE_SYNC, hostRole, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, readSettings } from "../workspace/index.ts";
 import { type Actor, CLOSED, MERGED, type Store, type StoreOpenError, type Task } from "../record/index.ts";
 
 export const AWAITING_REVIEW_HEADING = "## Feature branches waiting for your review";
@@ -26,7 +26,7 @@ export const HOST_FILES_HEADING = "## tmb's files in this project";
 export const INCOMPLETE_GRAPH_HEADING = "## The code graph is incomplete";
 export const DOCTOR_HEADING = "## What `tmb doctor` finds";
 
-const SETTING_LABELS = { base_branch: "base branch", branching_strategy: "branching strategy", checks: "checks" } as const;
+const SETTING_LABELS = { base_branch: "base branch", checks: "checks" } as const;
 
 /**
  * When the project's settings are not set, as `tmb init` leaves them: which are not set and what tmb
@@ -44,8 +44,7 @@ function emptySettingsSection(store: Store, projectDir: string): string {
   const found = [
     ...(detected.repos === undefined
       ? [`base branch: ${detected.base_branch === null ? "none found, as this is not a git work tree" : branch(detected.base_branch)}`, `checks: ${checks}`]
-      : Object.entries(detected.repos).map(([name, repo]) => `repo ${oneLineText(name)}: base branch ${branch(repo.base_branch)}, ${repoStrategyText(settings, name)}`)),
-    `branching strategies: ${BRANCHING_STRATEGIES.map((id) => `${presetLabel(id)}: ${BRANCHING_STRATEGY_COSTS[id]}`).join("; or ")}`,
+      : Object.entries(detected.repos).map(([name, repo]) => `repo ${oneLineText(name)}: base branch ${branch(repo.base_branch)}`)),
     ...(settings.issue_sync === null ? [`issue sync: ${ISSUE_SYNC_MODES.map((mode) => `${mode} (${ISSUE_SYNC_COSTS[mode]})`).join(", or ")}`] : []),
   ];
   const facts = [`Not set yet: ${empty.map((name) => SETTING_LABELS[name]).join(", ")}.`];

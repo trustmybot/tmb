@@ -252,7 +252,7 @@ Owned by the code (`TASK_KINDS` in `src/engine/tools/handlers/task-inputs.ts`). 
 | `agile` | Reviewed with its feature branch as a whole |
 | `truest` | Reviewed on its own before its pull request |
 
-Owned by the code (`REVIEW_MODES` in `src/engine/workspace/setting-types.ts`). Set at the task's start from what one branch holds in its branching strategy: `agile` for a topic or an issue, `truest` for a task ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#where-the-branching-strategy-is-set)). The values keep their old names until the stored values are renamed. A task keeps the value of its start. NULL reads as `agile`.
+Owned by the code (`REVIEW_MODES` in `src/engine/record/tasks.ts`). Set at the task's start from what one branch holds in its branching strategy: `agile` for a topic or an issue, `truest` for a task ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#where-the-branching-strategy-is-set)). The values keep their old names until the stored values are renamed. A task keeps the value of its start. NULL reads as `agile`.
 
 ### `tasks.push_result` — the backup push at close
 

@@ -77,7 +77,7 @@ function prepare(setup: Setup, label: string): Tmb {
     }
   }
   tmb.shown(["init"], `tmb init failed in ${project}`);
-  if (setup !== "fresh") writeSettings(project, { base_branch: BASE, branching_strategy: setup === "agile" ? "feature-branch" : "github-flow", checks: [CHECK] });
+  if (setup !== "fresh") writeSettings(project, { base_branch: BASE, checks: [CHECK] });
   return tmb;
 }
 

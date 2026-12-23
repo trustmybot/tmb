@@ -2,10 +2,9 @@
 // subagent: every refusal is a SettingError that says what failed.
 import { RESOLUTION_STRATEGIES, type ResolutionStrategy } from "../graph/index.ts";
 import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/index.ts";
-import { AXIS_LABELS, isWorkflowPresetId, nearestBuiltPreset, unbuiltAxes, WORKFLOW_PRESETS } from "./workflow-presets.ts";
-import { renamedHint, STRATEGY_KEY_BEFORE_RENAME, STRATEGY_RENAMED_TEXT, strategyRenamed } from "./setting-renames.ts";
+import { renamedHint } from "./setting-renames.ts";
 import { knownModelsOf } from "./host-models.ts";
-import { ACCOUNT_PATTERN, BRANCHING_STRATEGIES, type BranchingStrategy, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_MODES, type IssueSync, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type SettingValues, TMB_FILES_VALUES, type TmbFiles } from "./setting-types.ts";
+import { ACCOUNT_PATTERN, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_MODES, type IssueSync, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type SettingValues, TMB_FILES_VALUES, type TmbFiles } from "./setting-types.ts";
 
 /** A host's id as role_models names it: the adapter's, in lowercase letters, digits and -. */
 const HOST_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -37,26 +36,6 @@ function atKey<T>(keyPath: readonly string[], check: () => T): T {
 function nonEmptyText(name: string, value: unknown): string {
   if (typeof value !== "string" || value.trim() === "") throw new SettingError(`${name} must be a non-empty text, got ${JSON.stringify(value)}`);
   return value.trim();
-}
-
-/**
- * Checks a branching strategy: a built preset's id. A preset not built yet is refused naming its
- * nearest built one and the axis tmb does not build (3_WORKFLOW.md, "A preset that is not built yet").
- * Throws SettingError.
- */
-function branchingStrategy(value: unknown): BranchingStrategy {
-  if (BRANCHING_STRATEGIES.includes(value as BranchingStrategy)) return value as BranchingStrategy;
-  if (isWorkflowPresetId(value)) {
-    const preset = WORKFLOW_PRESETS[value];
-    const axes = unbuiltAxes(preset).map((axis) => `${AXIS_LABELS[axis]} (${preset[axis]})`);
-    const nearest = nearestBuiltPreset(value);
-    throw new SettingError(
-      `the branching strategy ${value} (${preset.name}) is not built yet: tmb does not build its ${axes.join(" or ")}; its nearest built one is ${nearest} (${WORKFLOW_PRESETS[nearest].name}), so set branching_strategy to ${nearest}`,
-    );
-  }
-  const renamed = strategyRenamed(value);
-  const hint = renamed !== value ? `; ${STRATEGY_RENAMED_TEXT}` : "";
-  throw new SettingError(`branching strategy must be ${BRANCHING_STRATEGIES.join(", ")}, got ${JSON.stringify(value)}${hint}`);
 }
 
 /** Checks a resolution strategy for the code graph's edges (trustmybot/tmb#311). Throws SettingError. */
@@ -249,7 +228,6 @@ export function validateRepoPolicies(value: unknown, keepsLabels: (repo: string,
     if (fields.base_branch !== undefined) policy.base_branch = atKey([...at, "base_branch"], () => nonEmptyText(`the repo ${name}'s base branch`, fields.base_branch));
     if (fields.checks !== undefined) policy.checks = atKey([...at, "checks"], () => checkList(fields.checks));
     if (fields.shared_folders !== undefined) policy.shared_folders = atKey([...at, "shared_folders"], () => folderList(fields.shared_folders));
-    if (fields.branching_strategy !== undefined) policy.branching_strategy = atKey([...at, "branching_strategy"], () => branchingStrategy(fields.branching_strategy));
     if (fields.graph_resolution !== undefined) policy.graph_resolution = atKey([...at, "graph_resolution"], () => resolutionStrategy(fields.graph_resolution));
     if (fields.issue_remote !== undefined) policy.issue_remote = atKey([...at, "issue_remote"], () => issueRemote(fields.issue_remote));
     if (fields.pr_tests !== undefined) policy.pr_tests = prTests(fields.pr_tests, [...at, "pr_tests"]);
@@ -426,8 +404,6 @@ export function validateSetting<N extends SettingName>(name: N, value: unknown):
       return hostRoles(value) as SettingValues[N];
     case "base_branch":
       return nonEmptyText("base branch", value) as SettingValues[N];
-    case "branching_strategy":
-      return branchingStrategy(value) as SettingValues[N];
     case "checks":
       return checkList(value) as SettingValues[N];
     case "shared_folders":
@@ -462,6 +438,5 @@ export function validateSetting<N extends SettingName>(name: N, value: unknown):
     case "required":
       return requiredMetadata(value) as SettingValues[N];
   }
-  if ((name as string) === STRATEGY_KEY_BEFORE_RENAME) throw new SettingError(`${STRATEGY_RENAMED_TEXT}; set branching_strategy instead`);
   throw new SettingError(`unknown setting ${JSON.stringify(name)}; the settings are ${SETTING_NAMES.join(", ")}`);
 }

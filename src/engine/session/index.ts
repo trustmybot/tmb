@@ -6,7 +6,7 @@ export { EXCEPTION_CAUSES, type ExceptionCause, type FeatureBaseHeldBy, type Fea
 export { lacking, type RequiredFacts } from "./lacks.ts";
 export { issueLacks, MISSING_REQUIRED_HEADING, MISSING_REQUIRED_MAX, missingRequiredSection } from "./required-gaps.ts";
 export { OPEN_WORK_HEADING, OPEN_WORK_MAX, openWork } from "./open-work.ts";
-export { oneLineText, projectMapSection, repoStrategyText } from "./project-map.ts";
+export { oneLineText, projectMapSection } from "./project-map.ts";
 export { DRIFT_STATES, type DriftChange, TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDriftLines, taskDriftSection } from "./task-drift.ts";
 export { type ActivityProbe, type ActivitySource, type ActivityTarget, QUIET_AFTER_MS, sessionActive, STALL_JUDGMENTS, STALLED_RUNS_MAX, type StalledRun, stalledAmong, stalledRunLine, stalledRuns, stalledRunsPart, type StallJudgment } from "./stalled-runs.ts";
 export { OUTSIDE_CHANGES_HEADING, OUTSIDE_CHANGES_MAX, takeOutsideChanges } from "./outside-changes.ts";

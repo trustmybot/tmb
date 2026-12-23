@@ -49,7 +49,6 @@ beforeEach(() => {
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
   writeSetting(store, HUMAN, "checks", ["true"]);
-  writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
   issueId = issueCreate(store, HUMAN, { title: "The goal" }).id;
   featureStart(store, HUMAN, { name: "feat/goal" }, context());
 });

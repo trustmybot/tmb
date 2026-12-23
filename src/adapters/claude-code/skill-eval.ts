@@ -10,7 +10,6 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, closeSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
-  type BranchingStrategy,
   configFileContents,
   configFilePath,
   DEFAULT_HOST_ROLE,
@@ -32,10 +31,10 @@ import { SERVER_WORDS } from "./mcp-json.ts";
 import type { ToolServer } from "./tool-server.ts";
 
 /** The project settings a case's scaffold writes into its copy's config file. */
-type ScaffoldSettings = { baseBranch: string; branchingStrategy: BranchingStrategy; checks: readonly string[] };
+type ScaffoldSettings = { baseBranch: string; checks: readonly string[] };
 
 /** A workspace's settings a case's scaffold copies: no base branch of its own, its repos as recorded instead. */
-type WorkspaceScaffoldSettings = { branchingStrategy: BranchingStrategy; checks: readonly string[] | null; repos: RepoPolicies };
+type WorkspaceScaffoldSettings = { checks: readonly string[] | null; repos: RepoPolicies };
 
 /**
  * Names under a workspace root its scaffold never copies, wherever they are: git's own, installed
@@ -84,26 +83,24 @@ function tmbServer(projectDir: string, toolServer: ToolServer): { entry: { comma
   return { entry: { command, args }, tmbCommand: [command, ...args.slice(0, -SERVER_WORDS.length)] };
 }
 
-/** The base branch, branching strategy and checks, read from the project's record; a workspace's repos instead of its base branch. */
+/** The base branch and checks, read from the project's record; a workspace's repos instead of its base branch. */
 function scaffoldSettings(projectDir: string): ScaffoldSettings | WorkspaceScaffoldSettings {
   const opened = openProjectStore(projectDir, { create: false });
   if (!opened.ok) refuse(`the project's tmb record cannot be opened (${opened.error.message}); run \`tmb init\` in the project, then evaluate again`);
   try {
     const settings = readSettings(opened.store);
-    const branchingStrategy = settings.branching_strategy;
     if (settings.repos !== null) {
-      if (branchingStrategy === null) refuse("the project's branching strategy is not set; ask the planner to set it with settings_set, or set it in .tmb/config.toml, then evaluate again");
       for (const name of workingRepos(settings.repos)) {
         if (settings.repos[name]!.base_branch === undefined) {
           refuse(`the workspace repo ${name} has no base branch set; ask the planner to set it with settings_set, or set it in .tmb/config.toml, then evaluate again`);
         }
       }
-      return { branchingStrategy, checks: settings.checks, repos: settings.repos };
+      return { checks: settings.checks, repos: settings.repos };
     }
-    if (settings.base_branch === null || branchingStrategy === null) {
-      refuse("the project's base branch or branching strategy is not set; ask the planner to set them with settings_set, or set them in .tmb/config.toml, then evaluate again");
+    if (settings.base_branch === null) {
+      refuse("the project's base branch is not set; ask the planner to set it with settings_set, or set it in .tmb/config.toml, then evaluate again");
     }
-    return { baseBranch: settings.base_branch, branchingStrategy, checks: settings.checks ?? [] };
+    return { baseBranch: settings.base_branch, checks: settings.checks ?? [] };
   } finally {
     opened.store.close();
   }
@@ -166,7 +163,6 @@ function workspaceScaffoldScript(projectDir: string, tmbCommand: readonly string
   const tmb = tmbCommand.map(shellQuote).join(" ");
   const config = configFileContents({
     host_roles: { [HOST_ID]: DEFAULT_HOST_ROLE },
-    branching_strategy: settings.branchingStrategy,
     ...(settings.checks !== null && settings.checks.length > 0 ? { checks: [...settings.checks] } : {}),
     repos: settings.repos,
   });
@@ -212,11 +208,10 @@ function scaffoldScript(projectDir: string, tmbCommand: readonly string[], setti
   const tmb = tmbCommand.map(shellQuote).join(" ");
   const base = shellQuote(settings.baseBranch);
   // The copy's whole config file, written by the engine's own writer: the host and its role as init
-  // records them, and the project's base branch, branching strategy and checks.
+  // records them, and the project's base branch and checks.
   const config = configFileContents({
     host_roles: { [HOST_ID]: DEFAULT_HOST_ROLE },
     base_branch: settings.baseBranch,
-    branching_strategy: settings.branchingStrategy,
     checks: [...settings.checks],
   });
   const lines = [
@@ -230,7 +225,6 @@ function scaffoldScript(projectDir: string, tmbCommand: readonly string[], setti
     `git ${SCAFFOLD_COMMIT}`,
     ...initLines(tmb),
     `mkdir -p ${shellQuote(PROJECT_DIR_NAME)}`,
-    // The branching strategy copies the one set for the project, so the copy takes it as written.
     `cat > ${shellQuote(configFilePath(PROJECT_DIR_NAME))} <<'${CONFIG_END}'`,
     `${config}${CONFIG_END}`,
   ];

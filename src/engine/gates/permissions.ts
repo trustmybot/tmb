@@ -20,8 +20,7 @@ export const PERMISSIONS = {
   "team.role_delete": "delete a role the project created",
   "extension.install": "install a project skill and attach it to roles",
   "extension.remove": "remove a project skill and delete its folder",
-  "settings.branching-strategy": "set the branching strategy",
-  "settings.set": "set the project's other settings",
+  "settings.set": "set the project's settings",
   "issue.create": "record an issue",
   "issue.update": "change an issue",
   "issue.note": "add a note to an issue",
@@ -65,7 +64,7 @@ function isHumanAlone(permission: Permission): boolean {
 }
 
 /** The Human's own steps: the command line runs each only on a terminal, after the Human types yes. */
-const HUMAN_STEPS: readonly Permission[] = [...FIXED_HUMAN_PERMISSIONS, "permissions.manage", "settings.branching-strategy", "feature.waive"];
+const HUMAN_STEPS: readonly Permission[] = [...FIXED_HUMAN_PERMISSIONS, "permissions.manage", "feature.waive"];
 
 /**
  * What the Human and the planner decide together, so both hold it: issues, feature branches,
@@ -80,7 +79,6 @@ const SHARED_WITH_PLANNER: readonly Permission[] = [
   "feature.start",
   "feature.abandon",
   "settings.set",
-  "settings.branching-strategy",
   "team.role_create",
   "team.role_delete",
   "permissions.manage",
@@ -134,7 +132,6 @@ const RENAMED_PERMISSIONS: Readonly<Record<string, Permission>> = {
   "graph.write": "code_graph.write",
   "role.create": "team.role_create",
   "role.delete": "team.role_delete",
-  "settings.review-mode": "settings.branching-strategy",
 };
 
 /** The permission a stored name stands for today: its new name when it was renamed, else the name itself. */

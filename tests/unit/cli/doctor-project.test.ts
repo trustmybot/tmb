@@ -166,27 +166,8 @@ describe("the project", () => {
     expect(withSession({ build: "1.2.0", front: "1.2.0" })).toEqual([]);
   });
 
-  test("the branching strategy not set names the planner and the config file", () => {
-    const other = newRecord({ base_branch: "main", checks: ["bun test"] }).dir;
-    git(other, "init", "-q");
-    const [settings] = notOk(of(runChecks(env({ cwd: other })), "settings"));
-    expect(settings!.summary).toBe("the branching strategy is not set");
-    expect(settings!.fix!.say).toBe(`ask the planner to set it, or edit ${path.join(other, ".tmb", "config.toml")}`);
-    expect(settings!.fix!.say).not.toContain("onboard");
-  });
-
-  test("a workspace whose repos follow different presets names each repo's, by label and id", () => {
-    const settings = { base_branch: null, checks: null, labels: null, branching_strategy: "feature-branch" } as Settings;
-    const ok = (repos: Settings["repos"]) => withStore(project, (store) => settingsCheck(env(), root, store, { ...settings, repos })[0]!);
-    const differ = ok({ a: { base_branch: "dev" }, b: { base_branch: "main", branching_strategy: "github-flow" } });
-    expect(differ.status).toBe("ok");
-    expect(differ.summary).toBe("every setting is set, the branching strategy included; branching strategy per repo: a Feature branch (`feature-branch`), b GitHub Flow (`github-flow`)");
-    // A repo naming the workspace's preset as its own follows the same one: nothing per repo to name.
-    expect(ok({ a: { base_branch: "dev" }, b: { base_branch: "main", branching_strategy: "feature-branch" } }).summary).toBe("every setting is set, the branching strategy included");
-  });
-
   test("a hand-edited label list that fails the rules is named with the rule, and tmb reads its default", () => {
-    const other = newRecord({ base_branch: "main", branching_strategy: "feature-branch", checks: ["bun test"] }).dir;
+    const other = newRecord({ base_branch: "main", checks: ["bun test"] }).dir;
     git(other, "init", "-q");
     const config = path.join(other, ".tmb", "config.toml");
     // Before the file's tables: a key at its end would sit under the last table.

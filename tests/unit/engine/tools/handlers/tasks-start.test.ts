@@ -140,17 +140,9 @@ describe("task_start", () => {
     expect(started.brief.spec.files).toEqual(["src/a", "src/b"]);
   });
 
-  for (const strategy of ["github-flow", "trunk-based", null] as const) {
-    test(`works on the open feature branch under ${strategy ?? "no branching strategy"}`, () => {
-      if (strategy !== null) writeSetting(store, HUMAN, "branching_strategy", strategy);
-      else {
-        const config = path.join(project, ".tmb", "config.toml");
-        writeFileSync(config, readFileSync(config, "utf8").replace(/^.*branching_strategy.*$/m, ""));
-      }
-      expect(readSettings(store).branching_strategy).toBe(strategy);
-      expect(store.getTask(taskStart(store, PLANNER, spec(), context()).id)!.featureId).not.toBeNull();
-    });
-  }
+  test("works on the open feature branch", () => {
+    expect(store.getTask(taskStart(store, PLANNER, spec(), context()).id)!.featureId).not.toBeNull();
+  });
 
   test("refuses with no base branch set, naming feature_start, and writes nothing", () => {
     const opened = openCopiedProjectStore(mkdtempSync(path.join(project, "fresh-")));
@@ -236,7 +228,6 @@ describe("task_start", () => {
     if (!fresh.ok) throw fresh.error;
     try {
       writeSetting(fresh.store, HUMAN, "base_branch", "main");
-      writeSetting(fresh.store, HUMAN, "branching_strategy", "feature-branch");
       const id = issueCreate(fresh.store, HUMAN, { title: "x" }).id;
       const none = refusal(() => taskStart(fresh.store, PLANNER, spec({ issue_id: id }), context()));
       expect(none.code).toBe("refused");
@@ -352,7 +343,6 @@ describe("task_start in a repo with no commit (trustmybot/tmb#464)", () => {
         if (!opened.ok) throw opened.error;
         try {
           writeSetting(opened.store, HUMAN, "base_branch", "main");
-          writeSetting(opened.store, HUMAN, "branching_strategy", "feature-branch");
           const issue = issueCreate(opened.store, HUMAN, { title: "The goal" }).id;
           const error = refusal(() => taskStart(opened.store, PLANNER, spec({ issue_id: issue }), { projectDir: dir }));
           expect(error.code).toBe("refused");
@@ -385,8 +375,7 @@ describe("task_start in a repo with no commit (trustmybot/tmb#464)", () => {
       const opened = openCopiedProjectStore(dir);
       if (!opened.ok) throw opened.error;
       try {
-        writeSetting(opened.store, HUMAN, "repos", { api: { base_branch: "main", checks: [] }, web: { base_branch: "main", checks: [], branching_strategy: "github-flow" } });
-        writeSetting(opened.store, HUMAN, "branching_strategy", "feature-branch");
+        writeSetting(opened.store, HUMAN, "repos", { api: { base_branch: "main", checks: [] }, web: { base_branch: "main", checks: [] } });
         const issue = issueCreate(opened.store, HUMAN, { title: "The goal" }).id;
         const error = refusal(() => taskStart(opened.store, PLANNER, spec({ issue_id: issue, repo: "web" }), { projectDir: dir }));
         expect(error.message).toContain("the repo web has no commit yet");

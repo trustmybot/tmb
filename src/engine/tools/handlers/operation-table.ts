@@ -29,7 +29,6 @@ import * as task from "./tasks.ts";
 import * as taskInputs from "./task-inputs.ts";
 import * as trail from "./trail.ts";
 import * as dryRun from "./dry-run.ts";
-import * as branchingStrategyScan from "./branching-strategy-scan.ts";
 import * as rulesScan from "./rules-scan.ts";
 import * as paperReview from "./paper-review.ts";
 import * as issueForms from "./issue-forms.ts";
@@ -313,8 +312,7 @@ const DEFINITIONS = {
   },
   settings_set: {
     title: "Change the settings",
-    permission: settings.settingsSetPermissions,
-    possiblePermissions: ["settings.set", "settings.branching-strategy"],
+    permission: "settings.set",
     description:
       "Set the project's settings; only those you pass change. Use it to fill empty ones with your recommendations, and when the Human asks for a change.",
     inputSchema: settings.settingsSetSchema,
@@ -330,15 +328,6 @@ const DEFINITIONS = {
     inputSchema: onboard.onboardQuestionsSchema,
     run: onboard.onboardQuestions,
     annotations: { readOnlyHint: false, openWorldHint: true },
-  },
-  branching_strategy_scan: {
-    title: "Scan for a branching strategy",
-    permission: "record.read",
-    description:
-      "Scan a repo's branches, remotes, tags and, with gh signed in, merged pull requests. Use it when onboarding, to pick the workflow you apply. Returns the facts, sources it could not read, and the recommended preset to set as branching_strategy.",
-    inputSchema: branchingStrategyScan.branchingStrategyScanSchema,
-    run: branchingStrategyScan.branchingStrategyScan,
-    annotations: { readOnlyHint: true, openWorldHint: true },
   },
   rules_scan: {
     title: "Scan the docs' rules",

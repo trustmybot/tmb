@@ -2,13 +2,11 @@
 import { listRepos } from "./kept-lists.ts";
 import { labelListInForce, type LabelListInForce } from "./label-list.ts";
 import type { ListsInForce } from "./lists-in-force.ts";
-import { WORKFLOW_PRESETS } from "./workflow-presets.ts";
-import { type BranchingStrategy, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, FROM_REMOTE, type FromRemote, DEFAULT_TMB_FILES, type HostRoles, type IssueFields, type IssueTypes, type LabelList, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
+import { DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, FROM_REMOTE, type FromRemote, DEFAULT_TMB_FILES, type HostRoles, type IssueFields, type IssueTypes, type LabelList, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
 
 const LABELS: Record<SettingName, string> = {
   host_roles: "host roles",
   base_branch: "base branch",
-  branching_strategy: "branching strategy",
   checks: "checks",
   shared_folders: "shared folders",
   graph_resolution: "graph resolution",
@@ -29,11 +27,6 @@ const LABELS: Record<SettingName, string> = {
 /** A role's model as one text: the model, then a colon and the effort when one is named. */
 export function roleModelText(pair: RoleModel): string {
   return pair.effort === undefined ? pair.model : `${pair.model}:${pair.effort}`;
-}
-
-/** A branching strategy as a line shows it: the preset's name, then its id. */
-function strategyText(strategy: BranchingStrategy): string {
-  return `${WORKFLOW_PRESETS[strategy].name} (${strategy})`;
 }
 
 const FOLLOWS = "follows the remote";
@@ -65,20 +58,11 @@ function listInForceText({ list, default: isDefault, problem, remote }: LabelLis
   return `${labelListText(list)}${why}`;
 }
 
-/**
- * One repo's policy in a line: its base branch, checks and branching strategy, or exempt.
- * `workspaceStrategy` is the workspace's, which a repo with none of its own follows.
- */
-export function repoPolicyLine(name: string, policy: RepoPolicy, workspaceStrategy: BranchingStrategy | null = null): string {
+/** One repo's policy in a line: its base branch and checks, or exempt. */
+export function repoPolicyLine(name: string, policy: RepoPolicy): string {
   if (policy.git === false) return `${name} (not a repo)`;
   if (policy.exempt === true) return `${name} (exempt)`;
   const checks = policy.checks ?? [];
-  const mode =
-    policy.branching_strategy !== undefined
-      ? `, branching strategy ${strategyText(policy.branching_strategy)}, its own`
-      : workspaceStrategy !== null
-        ? `, branching strategy ${strategyText(workspaceStrategy)}, the workspace's`
-        : "";
   const strategy = policy.graph_resolution === undefined ? "" : `, graph resolution ${policy.graph_resolution}`;
   const issues = policy.issue_remote === undefined ? "" : `, issues from ${policy.issue_remote}`;
   const shared = (policy.shared_folders ?? []).length === 0 ? "" : `, shared folders ${policy.shared_folders!.join(", ")}`;
@@ -87,7 +71,7 @@ export function repoPolicyLine(name: string, policy: RepoPolicy, workspaceStrate
   const types = policy.types === undefined ? "" : `, issue types ${typesText(policy.types)}`;
   const fields = policy.fields === undefined ? "" : `, issue fields ${fieldsText(policy.fields)}`;
   const required = policy.required === undefined ? "" : `, required ${requiredText(policy.required)}`;
-  return `${name} on ${policy.base_branch}${checks.length === 0 ? "" : `, checks ${checks.map((check) => JSON.stringify(check)).join(", ")}`}${shared}${mode}${strategy}${issues}${prTests}${labels}${types}${fields}${required}`;
+  return `${name} on ${policy.base_branch}${checks.length === 0 ? "" : `, checks ${checks.map((check) => JSON.stringify(check)).join(", ")}`}${shared}${strategy}${issues}${prTests}${labels}${types}${fields}${required}`;
 }
 
 /** A label list in a line: each group with its limit and labels, then the labels with no group and the mapping when there are any. */
@@ -127,14 +111,13 @@ export function settingLines(settings: Settings, listsOf?: (repo: string | null)
       return `${LABELS[name]}: ${entries.length === 0 ? "(none found)" : entries.map(([repo, policy]) => {
         const unread = policy.git === false || policy.exempt === true ? [] : (listsOf?.(repo).unread ?? []);
         const note = unread.length === 0 ? "" : `, ${unread.join(", ")} not read from the remote yet, so tmb's default labels and no types or fields`;
-        return `${repoPolicyLine(repo, policy, settings.branching_strategy)}${note}`;
+        return `${repoPolicyLine(repo, policy)}${note}`;
       }).join("; ")}`;
     }
     if (name === "host_roles" && value !== null) {
       const entries = Object.entries(value as HostRoles);
       return `${LABELS[name]}: ${entries.length === 0 ? "(none)" : entries.map(([host, role]) => `${host} ${role}`).join(", ")}`;
     }
-    if (name === "branching_strategy" && value !== null) return `${LABELS[name]}: ${strategyText(value as BranchingStrategy)}`;
     if (name === "issue_sync" && value === null) return `${LABELS[name]}: ${DEFAULT_ISSUE_SYNC} (not set)`;
     if (name === "account" && value === null) return `${LABELS[name]}: (not set; every issue is the user's)`;
     if (name === "issue_remote" && value === null) return `${LABELS[name]}: origin (not set)`;

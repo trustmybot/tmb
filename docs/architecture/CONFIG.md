@@ -184,13 +184,6 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 
 **These eight keys are what a repo follows when it sets none of its own. `config.toml` holds them under a `[repo_defaults]` table; the Settings type and `settings_set` call them by their plain names.** A file from before these keys joined the table, such as one with `labels` at the top level, still reads as before, and the next write moves them under `[repo_defaults]`. A key under `[repo_defaults]` other than these eight is refused.
 
-### `branching_strategy`
-
-- **Type:** string: a built preset, `feature-branch` | `github-flow` | `trunk-based`
-- **Default:** unset, with no default
-- **Set by:** the planner, once, to the [preset it recommends](../flows/2_ONBOARD.md#the-planner-recommends-the-branching-strategy); after that the Human, or the planner on the Human's ask ([who may change it](PERMISSIONS.md))
-- **Effect:** The preset whose axes the engine follows ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#branching-strategies)). No task starts while it is unset. An older config file or record that names `review_mode` reads as the branching strategy: `agile` as `feature-branch`, `truest` as `github-flow`.
-
 ### `graph_resolution`
 
 - **Type:** string: `name-based` | `type-based`
@@ -283,7 +276,6 @@ A repo is named by its path inside the workspace, relative and with forward slas
 | `base_branch` | string | The branch the repo's pull requests merge into. Required unless the repo is exempt. |
 | `checks` | string[] | The checks the repo's tasks run. |
 | `shared_folders` | string[] | The folders the repo's task worktrees link from its main folder. |
-| `branching_strategy` | a built preset | The repo's own branching strategy. A repo that names none follows the workspace's `branching_strategy`. Set and changed as the workspace's is; an older `review_mode` reads as the workspace key does. |
 | `graph_resolution` | `name-based` \| `type-based` | The repo's own resolution for the code graph's edges. A repo that names none follows the workspace's. |
 | `issue_remote` | a git remote's name or an `owner/name` | Where the repo's own issues come from, as the workspace key `issue_remote`. A repo that names none follows the workspace's. |
 | `pr_tests` | `{"command": string, "report": string}` | The full test suite run for the repo's feature branches when a pass or a waiver is recorded, checked as the workspace key `pr_tests` is. It wins over the workspace's; a repo that names none follows the workspace's. Set only on the Human's word. |

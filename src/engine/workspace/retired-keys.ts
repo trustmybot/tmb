@@ -1,9 +1,10 @@
 // The config keys tmb no longer writes: each with the key that replaces it and why it went.
 // The loader still tolerates each one, `tmb doctor` warns about it, and `tmb doctor --fix`
-// removes it from the file (CONFIG.md, "Retired keys").
-import { LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, STRATEGY_KEY_BEFORE_RENAME } from "./setting-renames.ts";
+// removes it from the file (CONFIG.md, "Retired keys"). The ignored keys are retired too, but
+// stay in the file as they are.
+import { LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
 import { DEFAULT_HOST_ROLE, REPO_DEFAULTS_KEY, SETTING_NAMES } from "./setting-types.ts";
-import { tomlKey, tomlKeyLines } from "./toml.ts";
+import { tomlKey, tomlKeyLines, tomlLines, type TomlTable } from "./toml.ts";
 
 export type RetiredKey = {
   key: string;
@@ -14,8 +15,61 @@ export type RetiredKey = {
 
 export const RETIRED_KEYS: readonly RetiredKey[] = [{ key: LEGACY_HOST_KEY, replacement: "host_roles", why: "host_roles names every host set up, where host named one" }];
 
+/**
+ * Keys of settings tmb no longer has, at the project's level, in the repo defaults or in a repo's
+ * entry: each loads with any value, with no error and no warning, and tmb neither uses, shows nor
+ * removes it.
+ */
+export const IGNORED_KEYS: readonly string[] = ["branching_strategy", "review_mode"];
+
+/** A repo's stored policy without the ignored keys. */
+export function withoutIgnoredKeys<T extends object>(policy: T): T {
+  return Object.fromEntries(Object.entries(policy).filter(([key]) => !IGNORED_KEYS.includes(key))) as T;
+}
+
+/** The ignored keys' lines of a config file's text, by the table they sit in. */
+export type IgnoredLines = { top: string[]; defaults: string[]; repos: Record<string, string[]> };
+
+/**
+ * The ignored keys' lines in `text`, as they are written there, for a write of the file to carry
+ * over. A key with no line of its own, as inside an inline table, is written anew with its value.
+ */
+export function ignoredLines(text: string): IgnoredLines {
+  const lineOf = tomlKeyLines(text);
+  const lines = text.split("\n");
+  const parses = (source: string): boolean => {
+    try {
+      Bun.TOML.parse(source);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const linesOf = (table: unknown, at: readonly string[]): string[] => {
+    if (typeof table !== "object" || table === null) return [];
+    return IGNORED_KEYS.filter((key) => Object.hasOwn(table, key)).flatMap((key) => {
+      const start = (lineOf([...at, key]) ?? 0) - 1;
+      if (new RegExp(`^\\s*["']?${key}["']?\\s*=`).test(lines[start] ?? "")) {
+        // A value may run over several lines: take lines until they parse.
+        for (let end = start + 1; end <= lines.length; end++) {
+          const source = lines.slice(start, end).join("\n");
+          if (parses(source)) return source.split("\n");
+        }
+      }
+      return tomlLines({ [key]: (table as TomlTable)[key]! });
+    });
+  };
+  const file = Bun.TOML.parse(text) as Record<string, unknown>;
+  const repos = (file.repos ?? {}) as Record<string, unknown>;
+  return {
+    top: linesOf(file, []),
+    defaults: linesOf(file[REPO_DEFAULTS_KEY], [REPO_DEFAULTS_KEY]),
+    repos: Object.fromEntries(Object.entries(repos).map(([name, policy]) => [name, linesOf(policy, ["repos", name])])),
+  };
+}
+
 /** The top-level keys a file may hold besides the settings: the repo defaults table and the settings' old names, which the loader still reads. */
-const KEYS_BESIDE_SETTINGS: readonly string[] = [REPO_DEFAULTS_KEY, RESOLUTION_KEY_BEFORE_RENAME, STRATEGY_KEY_BEFORE_RENAME];
+const KEYS_BESIDE_SETTINGS: readonly string[] = [REPO_DEFAULTS_KEY, RESOLUTION_KEY_BEFORE_RENAME, ...IGNORED_KEYS];
 
 /** The retired key named `key`, or null. */
 export function retiredKey(key: string): RetiredKey | null {
