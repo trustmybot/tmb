@@ -147,6 +147,6 @@ export function readHandOver(file: string): HandOver {
     if (!whole) throw new Error("it lacks a part");
     return read;
   } catch (error) {
-    throw new Error(`cannot go on with this session: its hand-over ${file} cannot be read (${error instanceof Error ? error.message : String(error)}). Reconnect the tool server in the host, or restart the session.`);
+    throw new Error(`cannot go on with this session: its hand-over ${file} cannot be read (${error instanceof Error ? error.message : String(error)}). To go on, restart the host.`);
   }
 }

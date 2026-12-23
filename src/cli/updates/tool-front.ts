@@ -75,10 +75,10 @@ export type FrontOptions = {
   onVersion: (version: string) => void;
   /** Called when the reason the session waits for another build changes, with null once it no longer waits. */
   onWait: (reason: string | null) => void;
-  /** Called when the session cannot move, with why and how to reconnect. */
+  /** Called when the session cannot move, with why and to restart the host. */
   onMoveFailed: (reason: string) => void;
-  /** What the Human does in this host to restart the tool server, in the host's words. */
-  reconnect: string;
+  /** What the Human does to restart this host, in the host's words. */
+  restartHost: string;
   /** The program's name, for the lines the session reads. */
   program: string;
   /** How this front replaces its own process with the installed build; it never does unless given. */
@@ -420,13 +420,13 @@ export async function runFront(options: FrontOptions): Promise<number> {
   };
 
   /** Records why the session cannot move, with how to move it by hand. */
-  const cannotMove = (reason: string) => options.onMoveFailed(`${reason}; to move it, ${options.reconnect}`);
+  const cannotMove = (reason: string) => options.onMoveFailed(`${reason}; to move it, ${options.restartHost}`);
 
   /** Moves the session to the installed build when one other than its own is there; the engine it leaves drains. Returns the line for this call's answer, or null. */
   const maybeMove = async (call: Message): Promise<Note | null> => {
     if (options.installedEngine === null || over) return null;
     // A refusal in a session that stays for good says how to move it, whatever the refusal advises.
-    const stays: Note = { text: `${options.program} cannot move this session to another build by itself. To move it, ${options.reconnect}.`, onlyOnError: true };
+    const stays: Note = { text: `${options.program} cannot move this session to another build by itself. To move it, ${options.restartHost}.`, onlyOnError: true };
     const envelope = envelopeOf(call);
     // A host whose opening told no version, as with a refused `server/discover`: the front asks the engine itself.
     if (engineVersion === null && envelope !== null) {
@@ -472,7 +472,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
       failedFor = installed;
       const reason = error instanceof Error ? error.message : String(error);
       cannotMove(reason);
-      return { text: `${options.program} ${installed} is installed, but this session stays on ${from}: its tool server could not move (${reason}). To move it, ${options.reconnect}.`, onlyOnError: false };
+      return { text: `${options.program} ${installed} is installed, but this session stays on ${from}: its tool server could not move (${reason}). To move it, ${options.restartHost}.`, onlyOnError: false };
     }
   };
 
@@ -558,7 +558,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
   /** Records why the front stays; it tries again after the next move. */
   const stays = (reason: string) => {
     behind = false;
-    replacement!.onStays(`${reason}; to move it, ${options.reconnect}`);
+    replacement!.onStays(reason);
   };
 
   /**
@@ -633,7 +633,7 @@ export async function runFront(options: FrontOptions): Promise<number> {
       // No engine serves the host any more: the process ends, so the host sees the connection close.
       engine.child.kill();
       host.stop();
-      fail(new Error(`this session's tool server could not start again: ${error instanceof Error ? error.message : String(error)}. To go on, ${options.reconnect}.`));
+      fail(new Error(`this session's tool server could not start again: ${error instanceof Error ? error.message : String(error)}. To go on, ${options.restartHost}.`));
     }
   };
 

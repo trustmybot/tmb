@@ -82,7 +82,7 @@ function session(installedEngine = listening(INSTALLED), ownEngine = listening(O
     },
     onWait: (reason) => (entry.waitReason = reason),
     onMoveFailed: (reason) => failures.push((entry.moveError = reason)),
-    reconnect: "restart it",
+    restartHost: "restart it",
     program: "tmb",
     input,
     output,
@@ -202,7 +202,7 @@ describe("a session the front cannot move", () => {
     ["refuses server/discover", [STALL_ENGINE, INSTALLED], "server/discover failed"],
     ["offers another protocol version", [STALL_ENGINE, INSTALLED, "2030-01-01"], "server/discover does not offer protocol version 2026-07-28"],
   ] as const) {
-    test(`an installed engine that ${what} leaves the session, with the reason and how to reconnect`, async () => {
+    test(`an installed engine that ${what} leaves the session, with the reason and how to restart the host`, async () => {
       const { ask, call, end, install, failures } = standInSession([process.execPath, ...engine]);
       await ask(0, "server/discover");
       install();
@@ -219,7 +219,7 @@ describe("a session the front cannot move", () => {
 
   const NO_INITIALIZE = "the host sent no initialize, which a move needs for a call that names no protocol version; to move it, restart it";
 
-  test("a call that names no protocol version, with no initialize, keeps its engine, with the reason and, on a refusal, how to reconnect", async () => {
+  test("a call that names no protocol version, with no initialize, keeps its engine, with the reason and, on a refusal, how to restart the host", async () => {
     const { plainCall, end, install, entry, versions } = standInSession();
     install();
     const first = await plainCall(2, "no opening");
@@ -288,7 +288,7 @@ describe("after a failed move", () => {
     });
   }
 
-  test("a refused call says how to reconnect, an accepted one does not", async () => {
+  test("a refused call says how to restart the host, an accepted one does not", async () => {
     const { ask, call, end, install } = standInSession(BROKEN);
     await ask(0, "server/discover");
     install();
@@ -300,7 +300,7 @@ describe("after a failed move", () => {
     expect(await end()).toBe(0);
   });
 
-  test("a refused call in a session that can move says nothing of reconnecting", async () => {
+  test("a refused call in a session that can move says nothing of a restart", async () => {
     const { ask, call, end, failures } = standInSession();
     await ask(0, "server/discover");
     const refused = await call(2, "");

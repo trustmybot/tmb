@@ -38,7 +38,7 @@ function session() {
     onVersion: () => {},
     onWait: (reason) => waits.push(reason),
     onMoveFailed: () => {},
-    reconnect: "restart it",
+    restartHost: "restart it",
     program: "tmb",
     input,
     output,

@@ -7,7 +7,7 @@ export const HOST_ID = "claude-code";
 export const HOST_NAME = "Claude Code";
 /** The program the Human runs to start Claude Code. */
 export const HOST_COMMAND = "claude";
-export const RECONNECT_TOOL_SERVER = "run `/mcp`, then Reconnect on tmb";
+export const RESTART_HOST = "restart Claude";
 
 /** tmb's key among the project's tool servers, and the prefix Claude Code gives tmb's tools. */
 export const SERVER_KEY = "tmb";
