@@ -1,10 +1,12 @@
 // The planner's review pick (standard or deep): task_start keeps it in the task's spec, task_brief and
 // feature_brief show it, and feature_brief lists each check command's newest result without its output.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { capAnswer } from "../../../../../src/engine/tools/answer-cap.ts";
+import { ANSWER_CUT_FIELD, capAnswer, TOOL_ANSWER_CAP } from "../../../../../src/engine/tools/answer-cap.ts";
+import { featureBriefSchema } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
 import { OPERATIONS, taskBrief, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
-import { FEATURE, HUMAN, PLANNER, context, issueId, refusal, spec, store, useTaskProject } from "./tasks-fixtures.ts";
+import { git } from "../../../../lib/git.ts";
+import { FEATURE, HUMAN, PLANNER, context, issueId, project, refusal, spec, store, useTaskProject } from "./tasks-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -128,4 +130,41 @@ describe("feature_brief's checks", () => {
     expect(cut.checks[0]).toEqual({ command: "bun test tests/unit/24", result: "passed", commit: tip, atTip: true });
     expect(cut.checks.filter((row) => row.atTip).map((row) => row.command).sort()).toEqual(["bun run typecheck", "bun test tests/lint", "bun test tests/unit/24"]);
   });
+});
+
+/** An earlier failed review of the branch at `commit`, with findings as long as a reviewer writes them. */
+function failedReview(commitSha: string): void {
+  const text = "src/engine/tools/answer-cap.ts: only the largest array is shortened, so an answer with two long lists is cut mid-JSON. ".repeat(12);
+  const findings = [1, 2, 3].map((number) => ({ text: `${number}. ${text}`, blocking: true }));
+  store.appendReview(HUMAN, { featureId: store.findFeature(FEATURE)!.id, commitSha, verdict: "fail", findings });
+}
+
+/** A closed task whose commit is on the feature branch, with a review reason and two checks that passed there. */
+function landedTask(index: number, last: boolean): string {
+  const title = `Keep the answer of the listing tool valid when its lists are long, part ${index}`;
+  const tree = git(project, "rev-parse", `${FEATURE}^{tree}`);
+  const commit = git(project, "commit-tree", tree, "-p", FEATURE, "-m", title);
+  git(project, "update-ref", `refs/heads/${FEATURE}`, commit);
+  const reason = `Part ${index} changes how a shared answer is cut, which every tool relies on, so its callers and their paging need a second look: a cut that drops the check results would send the reviewer to rerun every check, and a cut inside the JSON would leave it no brief at all.`;
+  const task = store.appendTask(HUMAN, { issueId, title, kind: "code", spec: JSON.stringify({ review: { value: "deep", reason } }), state: "done", featureId: store.findFeature(FEATURE)!.id, commitSha: commit });
+  checkRun(task, commit, "passed", { commands: ["bun run typecheck", "bun run lint:links", `bun test tests/unit/part-${index}.test.ts`], day: last ? 28 : 1 + (index % 27) });
+  return commit;
+}
+
+describe("feature_brief's cut answer", () => {
+  for (const count of [31, 60]) {
+    test(`is valid JSON with every check row at the tip, on a branch of ${count} closed tasks`, async () => {
+      const commits = Array.from({ length: count }, (_, index) => landedTask(index, index === count - 1));
+      for (const commit of commits.slice(0, 2)) failedReview(commit);
+      const brief = await featureBrief();
+      expect(brief.groups).toHaveLength(count);
+      const text = capAnswer(JSON.stringify(brief), Object.keys(featureBriefSchema.properties ?? {}), TOOL_ANSWER_CAP, { feature: FEATURE });
+      expect(text.length).toBeLessThanOrEqual(TOOL_ANSWER_CAP);
+      const cut = JSON.parse(text) as FeatureBrief & { [ANSWER_CUT_FIELD]: string };
+      expect(cut.tip).toBe(brief.tip);
+      expect(cut.checks).toEqual(brief.checks);
+      expect(cut.checks.filter((row) => row.atTip)).toHaveLength(3);
+      expect(cut[ANSWER_CUT_FIELD]).toContain(`of ${count} items of "review.tasks", and the last `);
+    });
+  }
 });
