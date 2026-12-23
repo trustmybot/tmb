@@ -1,7 +1,7 @@
 // Onboard's questionnaire, built once from the project's state: what each question says, the
 // options with the recommended one first and why, and the actual values tmb found. The planner
 // shows the Human's questions on the host's cards (docs/flows/2_ONBOARD.md).
-import { FALLBACK_BASE_BRANCH } from "../workspace/index.ts";
+import { FALLBACK_BASE_BRANCH, issueSyncAnswerOf } from "../workspace/index.ts";
 import { foreignHooks } from "../gates/index.ts";
 import { type Question, type Questionnaire } from "./questionnaire.ts";
 import { repoDirOf, workingRepos } from "../workspace/index.ts";
@@ -46,7 +46,7 @@ export function onboardQuestionnaire(projectDir: string, settings: Settings, inp
     }
   }
   const lists = listsQuestion(inputs.lists ?? []);
-  questions.push(issueSyncQuestion(settings.issue_sync), ...(lists === null ? [] : [lists]), ...roleModelQuestions(inputs.models, inputs.host === undefined ? null : (settings.role_models?.[inputs.host] ?? null)));
+  questions.push(issueSyncQuestion(issueSyncAnswerOf(settings)), ...(lists === null ? [] : [lists]), ...roleModelQuestions(inputs.models, inputs.host === undefined ? null : (settings.role_models?.[inputs.host] ?? null)));
   // A hook in another language is left alone, so it takes no question.
   for (const hook of foreignHooks(projectDir, repos)) if (hook.program === null) questions.push(pushGateQuestion(hook.dir, hook.file));
   return { name: ONBOARD, questions };

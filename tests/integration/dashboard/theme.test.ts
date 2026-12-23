@@ -9,6 +9,7 @@ import { settingsGet } from "../../../src/engine/tools/handlers/index.ts";
 import { gitRepo } from "../../lib/project.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
 import type { ThemeAction, ThemeView } from "./theme-render.ts";
+import { SYNC_OFF } from "../../lib/values.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -42,7 +43,7 @@ beforeEach(() => {
   folders.push(dir);
   gitRepo(dir, { "README.md": "one\n" });
   inStore((store) => {
-    writeSetting(store, HUMAN, "issue_sync", "off");
+    writeSetting(store, HUMAN, "sync", SYNC_OFF);
     writeSetting(store, HUMAN, "base_branch", "main");
   });
 });

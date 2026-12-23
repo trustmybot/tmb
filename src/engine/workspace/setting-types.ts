@@ -4,7 +4,7 @@ import type { ResolutionStrategy } from "../graph/index.ts";
 import type { Role } from "../record/index.ts";
 import type { ThemeValues } from "../../theme-settings.ts";
 
-export const SETTING_NAMES = ["host_roles", "base_branch", "checks", "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "dashboard"] as const;
+export const SETTING_NAMES = ["host_roles", "base_branch", "checks", "shared_folders", "graph_resolution", "repos", "sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "dashboard"] as const;
 export type SettingName = (typeof SETTING_NAMES)[number];
 
 /**
@@ -15,9 +15,8 @@ export const REPO_DEFAULTS_KEY = "repo_defaults";
 export const REPO_DEFAULT_NAMES = ["graph_resolution", "issue_remote", "pr_tests", "labels", "types", "fields", "required"] as const satisfies readonly SettingName[];
 
 /**
- * How much of the remote's issues the syncer brings into the record: the open ones, all of them, or
- * none. Unset is open, the cheap choice for a big repo. Records written when the setting was on or
- * off read on as all, which is what on did.
+ * The answers to onboard's issue sync card: the open issues, all of them, or nothing from the
+ * remote. Also the values of the setting before the `[sync]` table. Unanswered reads as open.
  */
 export const ISSUE_SYNC_MODES = ["open", "all", "off"] as const;
 export type IssueSync = (typeof ISSUE_SYNC_MODES)[number];
@@ -28,6 +27,48 @@ export const ISSUE_SYNC_COSTS: Record<IssueSync, string> = {
   all: "open and closed issues; a big repo with thousands of closed issues takes longer and makes a bigger record",
   off: "no issues from the remote; the record holds only local ones",
 };
+
+/** The kinds the `sync` setting has a table for, in the file's order. */
+export const SYNC_KINDS = ["issues", "pull_requests", "labels", "milestones"] as const;
+export type SyncKind = (typeof SYNC_KINDS)[number];
+const SYNC_STATES = ["open", "closed", "all"] as const;
+/** Each kind's keys besides `enabled`, with the values each takes; a filter is a list of them. */
+export const SYNC_VALUES = {
+  issues: { direction: ["pull"], state: SYNC_STATES, filter: ["assigned"] },
+  pull_requests: { direction: ["pull"], state: SYNC_STATES, filter: ["assigned", "review-requested"] },
+  labels: { direction: ["pull"] },
+  milestones: { direction: ["pull"] },
+} as const satisfies Record<SyncKind, Readonly<Record<string, readonly string[]>>>;
+
+export type SyncState = (typeof SYNC_STATES)[number];
+export type SyncFilter = (typeof SYNC_VALUES)["pull_requests"]["filter"][number];
+/** One kind's table with every key filled in; labels and milestones have no state or filter. */
+export type SyncKindInForce = { enabled: boolean; direction: "pull" };
+export type SyncItemsInForce = SyncKindInForce & { state: SyncState; filter: SyncFilter[] };
+export type SyncInForce = { issues: SyncItemsInForce; pull_requests: SyncItemsInForce; labels: SyncKindInForce; milestones: SyncKindInForce };
+/** What a key left out reads as. */
+export const SYNC_DEFAULTS: SyncInForce = {
+  issues: { enabled: true, direction: "pull", state: "open", filter: [] },
+  pull_requests: { enabled: true, direction: "pull", state: "all", filter: [] },
+  labels: { enabled: true, direction: "pull" },
+  milestones: { enabled: true, direction: "pull" },
+};
+/** The `sync` setting as set: any kind and any key may be left out. */
+export type SyncSettings = { [K in SyncKind]?: Partial<SyncInForce[K]> };
+
+/**
+ * `current` with the card's answer applied: off disables every kind, and open and all enable them
+ * and set which issues come in. Every other key is kept.
+ */
+export function withIssueSync(current: SyncSettings | null, mode: IssueSync): SyncSettings {
+  const next: Record<string, Record<string, unknown>> = {};
+  for (const kind of SYNC_KINDS) {
+    const { enabled: _, ...rest }: Record<string, unknown> = current?.[kind] ?? {};
+    const table = mode === "off" ? { enabled: false, ...rest } : kind === "issues" ? { ...rest, state: mode } : rest;
+    if (Object.keys(table).length > 0) next[kind] = table;
+  }
+  return next as SyncSettings;
+}
 
 /**
  * Who merges a feature branch's pull request (trustmybot/tmb#570): the Human, by hand on GitHub, or
@@ -161,7 +202,8 @@ export type SettingValues = {
   shared_folders: string[];
   graph_resolution: ResolutionStrategy;
   repos: RepoPolicies;
-  issue_sync: IssueSync;
+  /** What comes in from the remote, one table per kind; unset, the defaults. */
+  sync: SyncSettings;
   role_models: HostRoleModels;
   labels: LabelList | FromRemote;
   /** The user's login on the remote; unset, every issue is the user's. */

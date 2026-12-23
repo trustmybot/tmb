@@ -58,7 +58,7 @@ describe("a list that follows the remote", () => {
     expect(Object.keys(inForce().types!)).toEqual(["Bug", "Epic"]);
     start();
     expect(readFileSync(config(), "utf8")).toBe(before);
-    set("issue_sync", "all");
+    set("sync", { issues: { state: "all" } });
     expect(readFileSync(config(), "utf8")).toContain('labels = "remote"');
     expect(readSettings(store)).toMatchObject({ labels: "remote", types: "remote" } satisfies Partial<Settings>);
   });

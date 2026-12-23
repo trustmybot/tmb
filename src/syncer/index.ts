@@ -17,7 +17,7 @@ export { remoteName } from "./github.ts";
 export { askThroughGh, sendThroughGh } from "./transport.ts";
 export { remoteIssueWriter, writeIssue } from "./writer.ts";
 export { Folder, type FoldCount, syncerActor, UNTITLED } from "./fold.ts";
-export { type BriefSync, FETCH_ROW, FETCH_TIMEOUT_MS, type FetchGit, fetchThroughGit, foldPullRequest, FULL_PASS_MS, GONE_CHECKS_MAX, keptOf, LOOKUP_WAIT_MS, type PullRequestFold, remoteIssueReader, type SyncOptions, type SyncOutcome, syncBriefly, syncProject, syncTrigger } from "./sync.ts";
+export { type BriefSync, FETCH_ROW, FETCH_TIMEOUT_MS, type FetchGit, fetchThroughGit, foldPullRequest, FULL_PASS_MS, GONE_CHECKS_MAX, SETTINGS_ROW, keptOf, listsSynced, LOOKUP_WAIT_MS, type PullRequestFold, remoteIssueReader, type SyncOptions, type SyncOutcome, syncBriefly, syncProject, syncTrigger } from "./sync.ts";
 export {
   type GhListen,
   type GhListenHandlers,

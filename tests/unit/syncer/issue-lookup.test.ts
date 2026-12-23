@@ -88,6 +88,10 @@ describe("an answer the remote cannot give names the reason and brings nothing i
     return reason!;
   }
 
+  test("an open issue while only closed ones are copied", async () => {
+    record.set("sync", { issues: { state: "closed" } });
+    expect(await why([raw(7)])).toContain("copies closed issues only");
+  });
   test("a number that is a pull request", async () => {
     expect(await why([raw(7, { pull_request: {}, html_url: "https://github.com/trustmybot/tmb/pull/7" })])).toContain("has no issue of that number");
   });

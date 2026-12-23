@@ -103,6 +103,18 @@ describe("plausibility", () => {
     expect(vendorImplausible(base, "openai", page({ ...listed(10), m0: now(10) }), DAY2)).toBeNull();
   });
 
+  test("openrouter: jumps in at most 1% of the prices are returned to hold back, more are refused; another vendor's are refused", () => {
+    const rows = read([], listed(200), DAY1).prices;
+    const openrouter = rows.map((r) => ({ ...r, vendor: "openrouter" as const }));
+    const two = page({ ...listed(200), m0: now(11), m1: now(0) });
+    expect(vendorImplausible(openrouter, "openrouter", two, DAY2)).toEqual([
+      expect.objectContaining({ key: expect.objectContaining({ model: "m0", kind: "input" }), was: 1, is: 11 }),
+      expect.objectContaining({ key: expect.objectContaining({ model: "m1", kind: "input" }), was: 1, is: 0 }),
+    ]);
+    expect(vendorImplausible(openrouter, "openrouter", page({ ...listed(200), m0: now(11), m1: now(0), m2: now(11) }), DAY2)).toMatch(/^3 prices change by more than 10x/);
+    expect(vendorImplausible(rows, "openai", two, DAY2)).toMatch(/^2 prices change by more than 10x/);
+  });
+
   test("ecb: currencies gone and a rate changing 10x are refused", () => {
     const day = { date: "2026-12-19", base: "EUR" as const, rates: { USD: 1, JPY: 100, GBP: 0.8, CHF: 0.9, CAD: 1.4 }, fetched_at: DAY1 };
     expect(ecbImplausible(undefined, { date: "2026-12-20", rates: {} })).toBeNull();

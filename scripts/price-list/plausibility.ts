@@ -1,16 +1,23 @@
 // What a read may change before it needs a person's yes (--accept): a page that lost its models or repriced
-// them wholesale is more likely a page we misread than a market that moved.
+// them wholesale is more likely a page we misread than a market that moved. OpenRouter lists its cheapest provider's
+// price, so a few of its prices jump whenever another provider becomes the cheapest: those are held back by model, and
+// the rest of its page is written.
 import { fileAmountAt, pageAmountAt, rowsByKey } from "./merge.ts";
-import { keyId, type Day, type Listed, type ParsedVendor, type Row, type Vendor } from "./types.ts";
+import { keyId, type Day, type Key, type Listed, type ParsedVendor, type Row, type Vendor } from "./types.ts";
 
 export const MAX_GONE = 0.2;
 export const MAX_CHANGED = 0.5;
 export const MAX_FACTOR = 10;
+/** The largest share of OpenRouter's prices that may jump past MAX_FACTOR with only their models held back. */
+export const MAX_HELD = 0.01;
+
+/** A price that moves past MAX_FACTOR, or to or from 0; `from` is the date of an announced one. */
+export type Jump = { key: Key; was: number; is: number; from?: string };
 
 const isWild = (was: number, is: number): boolean => was === 0 || is === 0 || is / was > MAX_FACTOR || was / is > MAX_FACTOR;
 
-/** A reason to refuse, or null. Nothing to compare on a first read: a vendor without rows is let through. */
-export function vendorImplausible(prices: readonly Row[], vendor: Vendor, parsed: ParsedVendor, now: string): string | null {
+/** A reason to refuse the page, the jumps whose models to hold back, or null when all of it can be written. Nothing to compare on a first read: a vendor without rows is let through. */
+export function vendorImplausible(prices: readonly Row[], vendor: Vendor, parsed: ParsedVendor, now: string): string | Jump[] | null {
   const existing = rowsByKey(prices, vendor, "USD");
   if (existing.size === 0) return null;
   const listed = new Map(parsed.listed.map((l) => [keyId(l.key), l]));
@@ -19,7 +26,7 @@ export function vendorImplausible(prices: readonly Row[], vendor: Vendor, parsed
   let before = 0;
   let gone = 0;
   let changed = 0;
-  const wild: string[] = [];
+  const wild: Jump[] = [];
   for (const [id, rows] of existing) {
     const was = fileAmountAt(rows, now);
     if (was === null || was === undefined) continue;
@@ -29,7 +36,7 @@ export function vendorImplausible(prices: readonly Row[], vendor: Vendor, parsed
     if (is === undefined) gone++;
     else if (is !== was) {
       changed++;
-      if (isWild(was, is)) wild.push(`${rows[0]!.model} ${rows[0]!.kind} ${was} -> ${is}`);
+      if (isWild(was, is)) wild.push({ key: rows[0]!, was, is });
     }
   }
   for (const l of listed.values()) {
@@ -39,14 +46,16 @@ export function vendorImplausible(prices: readonly Row[], vendor: Vendor, parsed
       const start = `${step.from}T00:00:00.000Z`;
       if (fileAmountAt(rows, start) === step.amount) continue; // the file already gives it: this read changes nothing there
       const just = pageAmountAt(l.steps.filter((s) => s !== step), start); // the amount in force just before this step
-      if (just !== undefined && isWild(just, step.amount)) wild.push(`${l.key.model} ${l.key.kind} ${just} -> ${step.amount} from ${step.from}`);
+      if (just !== undefined && isWild(just, step.amount)) wild.push({ key: l.key, was: just, is: step.amount, from: step.from! });
     }
   }
   if (before === 0 && wild.length === 0) return null;
   if (before > 0 && gone / before > MAX_GONE) return `${gone} of ${before} listed prices are gone from the page (more than ${MAX_GONE * 100}%)`;
   if (before > 0 && changed / before > MAX_CHANGED) return `${changed} of ${before} listed prices change (more than ${MAX_CHANGED * 100}%)`;
-  if (wild.length > 0) return `${wild.length} prices change by more than ${MAX_FACTOR}x or to or from 0, e.g. ${wild[0]}`;
-  return null;
+  if (wild.length === 0) return null;
+  if (vendor === "openrouter" && wild.length / before <= MAX_HELD) return wild;
+  const { key, was, is, from } = wild[0]!;
+  return `${wild.length} prices change by more than ${MAX_FACTOR}x or to or from 0, e.g. ${key.model} ${key.kind} ${was} -> ${is}${from ? ` from ${from}` : ""}`;
 }
 
 /** The first model + tier + kind + cache_ttl of a model with a section on the page that the file prices now or from a future date and this read gives no price. */

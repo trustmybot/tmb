@@ -2,7 +2,7 @@
 import { listRepos } from "./kept-lists.ts";
 import { labelListInForce, type LabelListInForce } from "./label-list.ts";
 import type { ListsInForce } from "./lists-in-force.ts";
-import { type DashboardSettings, DEFAULT_ISSUE_SYNC, DEFAULT_PR_MERGER, FROM_REMOTE, type FromRemote, DEFAULT_TMB_FILES, type HostRoles, type IssueFields, type IssueTypes, type LabelList, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
+import { type DashboardSettings, DEFAULT_PR_MERGER, FROM_REMOTE, type FromRemote, DEFAULT_TMB_FILES, type HostRoles, type IssueFields, type IssueTypes, type LabelList, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, SETTING_NAMES, type SettingName, type Settings, SYNC_DEFAULTS, SYNC_KINDS, type SyncSettings } from "./setting-types.ts";
 
 const LABELS: Record<SettingName, string> = {
   host_roles: "host roles",
@@ -11,7 +11,7 @@ const LABELS: Record<SettingName, string> = {
   shared_folders: "shared folders",
   graph_resolution: "graph resolution",
   repos: "repos",
-  issue_sync: "issue sync",
+  sync: "sync",
   role_models: "role models",
   labels: "labels",
   account: "account",
@@ -100,6 +100,15 @@ function followedText(name: "labels" | "types" | "fields", settings: Settings, l
   return `${FOLLOWS}: ${name === "types" ? typesText(read as IssueTypes) : fieldsText(read as IssueFields)}`;
 }
 
+/** Each kind in force in a line: off, else the state it takes and its filter. */
+function syncText(sync: SyncSettings | null): string {
+  return SYNC_KINDS.map((kind) => {
+    const table: { enabled: boolean; state?: string; filter?: string[] } = { ...SYNC_DEFAULTS[kind], ...sync?.[kind] };
+    const filter = table.filter === undefined || table.filter.length === 0 ? "" : ` (${table.filter.join(", ")})`;
+    return `${kind.replace("_", " ")} ${table.enabled ? `${table.state ?? "on"}${filter}` : "off"}`;
+  }).join(", ");
+}
+
 /** One line per setting, as the command line shows them. */
 export function settingLines(settings: Settings, listsOf?: (repo: string | null) => ListsInForce): string[] {
   // repos shows only in a workspace, where it is set; a single-repo project never has it.
@@ -119,7 +128,7 @@ export function settingLines(settings: Settings, listsOf?: (repo: string | null)
       const entries = Object.entries(value as HostRoles);
       return `${LABELS[name]}: ${entries.length === 0 ? "(none)" : entries.map(([host, role]) => `${host} ${role}`).join(", ")}`;
     }
-    if (name === "issue_sync" && value === null) return `${LABELS[name]}: ${DEFAULT_ISSUE_SYNC} (not set)`;
+    if (name === "sync") return `${LABELS[name]}: ${syncText(value as SyncSettings | null)}${value === null ? " (not set)" : ""}`;
     if (name === "account" && value === null) return `${LABELS[name]}: (not set; every issue is the user's)`;
     if (name === "issue_remote" && value === null) return `${LABELS[name]}: origin (not set)`;
     if (name === "pr_merger" && value === null) return `${LABELS[name]}: ${DEFAULT_PR_MERGER} (not set)`;

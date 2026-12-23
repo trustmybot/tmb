@@ -94,7 +94,7 @@ The "Layer" column names the **strongest currently deployed** layer for each int
 | A tool call's `role` is one of the three roles, and defaults to the role the host was set up in | 1 |
 | Feature branch, task start and abandon, settings and areas are the planner's tools by default: the Human shares the feature branch and settings ones, and only a grant gives the others to another role | 1 |
 | The planner opens a pull request only once a pass or a Human waiver covers the tip | 6 |
-| Issue sync: the remote's issues, comments, milestones and pull requests read in before the planner's issue reads; a change to a mirrored issue written to the remote before it is recorded | 1 |
+| Sync: the remote's issues, comments, milestones and pull requests read in before the planner's issue reads; a change to a mirrored issue written to the remote before it is recorded | 1 |
 | Verify-context before answering, voice | 6 only |
 
 ### Worker

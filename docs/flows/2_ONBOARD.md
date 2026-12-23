@@ -38,7 +38,7 @@ Each step, who takes it and what it leaves in the record.
 | The shared folders | No detection. The planner names the folders the repo's install step fills, such as `node_modules`, then installs the dependencies in the main folder ([CONFIG.md](../architecture/CONFIG.md#shared-folders-are-linked-not-installed)). | the planner | the shared folders, per repo in a multi-repo workspace |
 | The areas | Once the code graph is built, the planner names the parts of the project, one line each, and writes them. It asks nothing ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#when-the-areas-change)). | the planner | the areas |
 | The design docs | Planned (trustmybot/tmb#302). Where the high-level design is, or in a project with none, where to keep it: a folder in the repo, a link outside it, or the record ([the three layers](../architecture/README.md#three-layers-of-knowledge)). | the planner's question | where the design is kept |
-| Issue sync | [The Human's choice](#issue-sync-is-the-humans-choice): only the open issues, all of them, or none. Open while unset. | the planner's card | the issue sync setting |
+| Issue sync | [The Human's choice](#issue-sync-is-the-humans-choice): only the open issues, all of them, or none. Open while unset. | the planner's card | the [`sync`](../architecture/CONFIG.md#sync) setting |
 | The issue lists | [One question at most](#the-issue-lists-are-one-question): the labels, issue types and issue fields on the remote, or tmb's own. | the planner's card | each repo's `labels`, `types` and `fields` |
 | The models | A model and an effort for the worker and for the reviewer. The host's adapter names the choices and recommends one for each role ([ADAPTERS.md](../architecture/ADAPTERS.md#each-role-runs-on-its-own-model)). "Same as this session" runs a role on the session's model and effort. Unset, a role runs on its header's default pair, or on the host's counterpart of it, and an unattended run leaves it unset. | the planner's card | each role's model and effort |
 
@@ -99,9 +99,11 @@ An exempt repo, and a folder that is no repo, keep their own refusals and lines.
 | Off | Nothing from the remote | None; the record holds only local issues |
 
 - **Example 1.** The Human answers the planner's card with all. The closed issues come in at the next poll.
-- **Example 2.** The Human writes `issue_sync = "off"` in `.tmb/config.toml`.
+- **Example 2.** The Human writes `[sync.issues]` with `state = "all"` in `.tmb/config.toml`.
 - **Edge case 1.** An unattended run leaves it unset, and the syncer brings in the open issues. Each session start names it in one line until the Human answers.
 - **Edge case 2.** The Human changes all back to open. Nothing already in the record is removed.
+
+Each answer is stored in the [`sync`](../architecture/CONFIG.md#sync) setting: open as `sync.issues.state = "open"`, all as `sync.issues.state = "all"`, and off as `enabled = false` on all four kinds. Open and all enable every kind again and keep the other keys.
 
 How the syncer reads each answer is in [TRAJECTORY.md](../architecture/TRAJECTORY.md#how-much-of-the-remote-comes-in).
 

@@ -15,7 +15,8 @@ import {
   NewerRecordError,
   issueRemoteOf,
   issueRepoOf,
-  issueSyncOf,
+  syncerRuns,
+  syncOf,
   openProjectStore,
   PROJECT_DIR_NAME,
   readSettings,
@@ -163,7 +164,9 @@ function withProjectStore<T>(projectDir: string, work: (store: Store) => T): T |
 
 /** The origin remote whose sync_state keeps the listener's row, or why the project has no listener. */
 function listenerRemote(store: Store, projectDir: string): { remote: string } | { why: "off" | "not_github"; detail: string } {
-  if (issueSyncOf(readSettings(store)) === "off") return { why: "off", detail: "issue sync is off" };
+  const settings = readSettings(store);
+  if (!syncerRuns(settings)) return { why: "off", detail: "sync is off" };
+  if (!syncOf(settings).pull_requests.enabled) return { why: "off", detail: "pull requests are not synced" };
   const origin = githubRepoOf(projectDir);
   if (origin === null) return { why: "not_github", detail: "origin names no GitHub repository" };
   return { remote: remoteName(origin) };
@@ -174,7 +177,7 @@ const listenerRowOf = (store: Store, remote: string): SyncRow | undefined => sto
 /**
  * Starts the project's listener when none is running: when the row shows a live listener, only
  * its lease moves. Otherwise `tmb sync listen` is spawned detached, with the command of the build
- * running the hook and this process's environment, and the row names its pid, its lease and when it started. Nothing starts while issue sync
+ * running the hook and this process's environment, and the row names its pid, its lease and when it started. Nothing starts while sync
  * is off or origin is not on GitHub. Never throws.
  */
 export function startListener(projectDir: string, options: ListenerControlOptions): ListenerStart {
@@ -250,7 +253,7 @@ export function stopListener(projectDir: string, options: { now?: () => Date; ki
   try {
     return (
       withProjectStore(projectDir, (store) => {
-        // Stopped even while issue sync is off: one started before it was turned off still runs.
+        // Stopped even while sync is off: one started before it was turned off still runs.
         const origin = githubRepoOf(projectDir);
         if (origin === null) return false;
         const row = listenerRowOf(store, remoteName(origin));
@@ -405,11 +408,10 @@ export async function runListener(projectDir: string, options: RunListenerOption
   const fold = async (child: Followed): Promise<void> => {
     let result: PullRequestFold | null = null;
     try {
-      const openOnly = withProjectStore(projectDir, (store) => issueSyncOf(readSettings(store)) === "open") ?? false;
       const opened = openProjectStore(projectDir, { create: false });
       if (!opened.ok) return;
       try {
-        result = await foldPullRequest(opened.store, child.path, child.repo, askFor(child.dir), child.number, { now: clock, openOnly, issueWriter: options.askFor === undefined ? remoteIssueWriter(child.dir) : undefined });
+        result = await foldPullRequest(opened.store, child.path, child.repo, askFor(child.dir), child.number, { now: clock, issueWriter: options.askFor === undefined ? remoteIssueWriter(child.dir) : undefined });
       } finally {
         opened.store.close();
       }

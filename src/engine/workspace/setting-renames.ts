@@ -1,6 +1,6 @@
 // Reads settings stored under their names from before a rename as the names of today.
 import { RESOLUTION_STRATEGIES, type ResolutionStrategy } from "../graph/index.ts";
-import type { RepoPolicy } from "./setting-types.ts";
+import { ISSUE_SYNC_MODES, type IssueSync, type RepoPolicy } from "./setting-types.ts";
 
 /**
  * The names the resolution strategy's setting was stored under before the industry's terms
@@ -17,6 +17,17 @@ export const resolutionRenamed = (value: unknown): unknown => (typeof value === 
  * lacks it; tmb never rewrites the file just to drop it, and the next write for another reason does.
  */
 export const LEGACY_HOST_KEY = "host";
+
+/**
+ * The setting `[sync]` replaced, which said which issues to copy in. A config file or record that
+ * still holds it, and no `sync`, reads it as the matching `sync` tables, and the next write of the
+ * file stores those. `on`, from before it took three values, reads as all.
+ */
+export const ISSUE_SYNC_BEFORE_TABLE = "issue_sync";
+export function issueSyncBeforeTable(value: unknown): IssueSync | null {
+  if (value === "on") return "all";
+  return ISSUE_SYNC_MODES.includes(value as IssueSync) ? (value as IssueSync) : null;
+}
 
 /** The hint a refusal adds when it names the resolution strategy's old key. */
 export function renamedHint(keys: readonly string[]): string {

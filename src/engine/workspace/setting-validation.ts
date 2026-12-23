@@ -5,7 +5,7 @@ import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/ind
 import { renamedHint } from "./setting-renames.ts";
 import { knownModelsOf } from "./host-models.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
-import { ACCOUNT_PATTERN, type DashboardSettings, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_MODES, type IssueSync, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type SettingValues, TMB_FILES_VALUES, type TmbFiles } from "./setting-types.ts";
+import { ACCOUNT_PATTERN, type DashboardSettings, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type SettingValues, TMB_FILES_VALUES, type TmbFiles, SYNC_KINDS, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
 
 /** A host's id as role_models names it: the adapter's, in lowercase letters, digits and -. */
 const HOST_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -410,6 +410,56 @@ function dashboardSettings(value: unknown): DashboardSettings {
   return settings as DashboardSettings;
 }
 
+/** The values proposed for `sync` and not built yet, each with the issue that tracks it. */
+const SYNC_NOT_BUILT: Readonly<Record<string, string>> = { "issues.direction.bidirectional": "trustmybot/tmb#948", "issues.filter.mentioned": "trustmybot/tmb#952", "pull_requests.filter.mentioned": "trustmybot/tmb#952" };
+
+/** Checks one value of a kind's key against the values it takes, and returns it. Throws SettingError. */
+function syncValue(kind: SyncKind, key: string, value: unknown, allowed: readonly string[]): string {
+  const at = ["sync", kind, key];
+  if (typeof value === "string" && allowed.includes(value)) return value;
+  const tracked = SYNC_NOT_BUILT[`${kind}.${key}.${String(value)}`];
+  if (tracked !== undefined) throw new SettingError(`sync.${kind}.${key} ${JSON.stringify(value)} is not built yet (${tracked}); use ${listed(allowed, "or")}`, at);
+  throw new SettingError(`sync.${kind}.${key} ${key === "filter" ? "takes a list of" : "must be"} ${listed(allowed, key === "filter" ? "and" : "or")}, got ${JSON.stringify(value)}`, at);
+}
+
+/** Checks the `sync` setting: each kind a table of its own keys, each value one it takes. Throws SettingError. */
+function syncSettings(value: unknown): SyncSettings {
+  const tables = namedTable("sync", value);
+  const unknownKind = Object.keys(tables).find((kind) => !(SYNC_KINDS as readonly string[]).includes(kind));
+  if (unknownKind !== undefined) throw new SettingError(`sync takes ${listed(SYNC_KINDS, "and")}, not ${unknownKind}`, ["sync", unknownKind]);
+  const sync: Record<string, Record<string, unknown>> = {};
+  for (const kind of SYNC_KINDS) {
+    if (tables[kind] === undefined) continue;
+    const given = atKey(["sync", kind], () => namedTable(`sync.${kind}`, tables[kind]));
+    const values: Readonly<Record<string, readonly string[]>> = SYNC_VALUES[kind];
+    const keys = ["enabled", ...Object.keys(values)];
+    const unknown = Object.keys(given).find((key) => !keys.includes(key));
+    if (unknown !== undefined) throw new SettingError(`sync.${kind} takes ${listed(keys, "and")}, not ${unknown}`, ["sync", kind, unknown]);
+    const table: Record<string, unknown> = {};
+    for (const key of keys) {
+      const set = given[key];
+      if (set === undefined) continue;
+      if (key === "enabled") {
+        if (typeof set !== "boolean") throw new SettingError(`sync.${kind}.enabled must be true or false, got ${JSON.stringify(set)}`, ["sync", kind, key]);
+        table[key] = set;
+      } else if (key === "filter") {
+        if (!Array.isArray(set)) throw new SettingError(`sync.${kind}.filter takes a list of ${listed(values[key]!, "and")}, got ${JSON.stringify(set)}`, ["sync", kind, key]);
+        table[key] = [...new Set(set.map((entry) => syncValue(kind, key, entry, values[key]!)))];
+      } else table[key] = syncValue(kind, key, set, values[key]!);
+    }
+    sync[kind] = table;
+  }
+  return sync as SyncSettings;
+}
+
+/** A filter says whose items come in, so one that is not empty needs the account setting. Throws SettingError. */
+export function validateSyncAccount(sync: SyncSettings, account: string | null): void {
+  if (account !== null) return;
+  for (const kind of ["issues", "pull_requests"] as const) {
+    if ((sync[kind]?.filter?.length ?? 0) > 0) throw new SettingError(`sync.${kind}.filter needs the account setting, which says whose they are: set account to the user's login, or leave the filter empty`, ["sync", kind, "filter"]);
+  }
+}
+
 /** Checks the value of a retired `host` key an old config file still holds: a host's id. Throws SettingError. */
 export function validateLegacyHost(value: unknown): string {
   return nonEmptyText("host", value);
@@ -430,9 +480,8 @@ export function validateSetting<N extends SettingName>(name: N, value: unknown):
       return resolutionStrategy(value) as SettingValues[N];
     case "repos":
       return validateRepoPolicies(value) as SettingValues[N];
-    case "issue_sync":
-      if (!ISSUE_SYNC_MODES.includes(value as IssueSync)) throw new SettingError(`issue sync must be ${ISSUE_SYNC_MODES.join(" or ")}, got ${JSON.stringify(value)}`);
-      return value as SettingValues[N];
+    case "sync":
+      return syncSettings(value) as SettingValues[N];
     case "role_models":
       return roleModels(value) as SettingValues[N];
     case "labels":

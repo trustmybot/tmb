@@ -28,7 +28,7 @@ export function detailsPending(log: EventLog, remoteId: string): boolean {
     log.db
       .query(
         `SELECT 1 FROM sync_state, json_each(CASE WHEN json_valid(sync_state.resume) THEN sync_state.resume ELSE '[]' END) AS missed
-        WHERE sync_state.list = 'details' AND json_extract(missed.value, '$.remoteId') = ? LIMIT 1`,
+        WHERE sync_state.list = 'details' AND json_extract(missed.value, '$.remoteId') = ? AND json_extract(missed.value, '$.details') IS NOT 0 LIMIT 1`,
       )
       .get(remoteId) !== null
   );
