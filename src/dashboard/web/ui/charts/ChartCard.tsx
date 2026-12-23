@@ -4,6 +4,7 @@ import { DownloadIcon, GraphIcon, KebabHorizontalIcon, TableIcon } from '@primer
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Box, BoxHeader } from '../Box.tsx';
 import { buttonClass } from '../Button.tsx';
+import { MoreCues, useOverflow } from '../MoreCue.tsx';
 import { type ChartTable, csvFileName, downloadCsv } from './csv.ts';
 import { Legend, type LegendEntry } from './parts.tsx';
 
@@ -52,33 +53,38 @@ function CardMenu({ title, view, onToggle, onDownload }: { title: string; view: 
 }
 
 export function ChartTableView({ caption, table, captionRef }: { caption: string; table: ChartTable; captionRef?: React.Ref<HTMLTableCaptionElement> }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const overflow = useOverflow(scroller);
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm tabular-nums">
-        <caption ref={captionRef} tabIndex={-1} className="pb-2 text-left text-xs text-fg-muted focus-visible:outline-2 focus-visible:outline-(--tmb-teal)">
-          {caption}
-        </caption>
-        <thead>
-          <tr className="border-b border-(--tmb-line-strong) text-left text-fg-muted">
-            {table.columns.map((c) => (
-              <th key={c} scope="col" className="px-2 py-1.5 font-semibold">
-                {c}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {table.rows.map((row, i) => (
-            <tr key={i} className="border-b border-(--tmb-line) last:border-b-0">
-              {row.map((cell, j) => (
-                <td key={j} className="whitespace-nowrap px-2 py-1.5 text-fg">
-                  {String(cell)}
-                </td>
+    <div className="relative">
+      <div ref={scroller} className="overflow-x-auto">
+        <table className="w-full text-sm tabular-nums">
+          <caption ref={captionRef} tabIndex={-1} className="pb-2 text-left text-xs text-fg-muted focus-visible:outline-2 focus-visible:outline-(--tmb-teal)">
+            {caption}
+          </caption>
+          <thead>
+            <tr className="border-b border-(--tmb-line-strong) text-left text-fg-muted">
+              {table.columns.map((c) => (
+                <th key={c} scope="col" className="px-2 py-1.5 font-semibold">
+                  {c}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {table.rows.map((row, i) => (
+              <tr key={i} className="border-b border-(--tmb-line) last:border-b-0">
+                {row.map((cell, j) => (
+                  <td key={j} className="whitespace-nowrap px-2 py-1.5 text-fg">
+                    {String(cell)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <MoreCues overflow={overflow} />
     </div>
   );
 }

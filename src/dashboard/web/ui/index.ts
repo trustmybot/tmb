@@ -17,6 +17,7 @@ export { Flash } from './Flash.tsx';
 export { DOCK_EDGE_STRIP_PX, DOCK_LEAVE_DELAY_MS, DOCK_SLIDE_MS, HidingDock } from './HidingDock.tsx';
 export { Label, LABEL_COLORS, type LabelVariant } from './Label.tsx';
 export { Markdown } from './Markdown.tsx';
+export { MoreCues, useOverflow } from './MoreCue.tsx';
 export { type NavTab, PageDock, PageNav, PageTabBar, type TabHref } from './PageNav.tsx';
 export { ProgressBar } from './ProgressBar.tsx';
 export { RangeCalendar, type RangeCalendarProps } from './RangeCalendar.tsx';

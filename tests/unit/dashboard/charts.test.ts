@@ -602,6 +602,10 @@ describe("the rows as a table and as CSV", () => {
     ]);
   });
 
+  test("a table wider than its card shows a cue on each side that holds more columns, and none when it fits", () => {
+    expect(report.cues).toEqual({ wide: ["after"], scrolled: ["before", "after"], atEnd: ["before"], fits: [] });
+  });
+
   test("Download CSV gives the same rows, quoting commas, quotes and line breaks", () => {
     expect(report.fileName).toBe("tokens-per-day.csv");
     expect(report.csv).toBe('Day,Model,Tokens\r\nDec 1,"opus ""big"", fast",1200\r\nDec 2,"line\nbreak",300\r\n');

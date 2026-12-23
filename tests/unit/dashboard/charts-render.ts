@@ -8,7 +8,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
 export type MotionReport = { firstShow: string[]; grown: string[]; afterNewData: string[][] };
-export type CardReport = { before: { table: boolean; svg: boolean }; menuItems: string[]; after: { table: boolean; svg: boolean; focus: string | null; caption: string | null; rows: string[][] }; csv: string | null; fileName: string | null };
+export type CardReport = { before: { table: boolean; svg: boolean }; menuItems: string[]; after: { table: boolean; svg: boolean; focus: string | null; caption: string | null; rows: string[][] }; cues: { wide: string[]; scrolled: string[]; atEnd: string[]; fits: string[] }; csv: string | null; fileName: string | null };
 
 const UI = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "ui", "index.ts");
 const mode = process.argv[2] ?? "motion";
@@ -20,6 +20,9 @@ type El = {
   style: { transform: string };
   download: string;
   href: string;
+  parentElement: El | null;
+  getAttribute(name: string): string | null;
+  dispatchEvent(event: unknown): boolean;
   click(): void;
   appendChild(child: El): void;
   querySelector(selector: string): El | null;
@@ -68,6 +71,17 @@ async function motion(): Promise<MotionReport> {
   return { firstShow, grown, afterNewData };
 }
 
+/** The sides the open table's edge cue is on, its box given a size, as no layout runs here. */
+async function edgeCues(): Promise<CardReport["cues"]> {
+  const box = document.querySelector("table")!.parentElement!;
+  const at = async (contentWidth: number, scrollLeft: number) => {
+    Object.defineProperties(box, { clientWidth: { value: 600, configurable: true }, scrollWidth: { value: contentWidth, configurable: true }, scrollLeft: { value: scrollLeft, configurable: true } });
+    await act(async () => void box.dispatchEvent(new Event("scroll")));
+    return [...document.querySelectorAll("[data-table-more]")].map((cue) => cue.getAttribute("data-table-more")!);
+  };
+  return { wide: await at(1000, 0), scrolled: await at(1000, 200), atEnd: await at(1000, 400), fits: await at(600, 0) };
+}
+
 async function card(): Promise<CardReport> {
   let csv: string | null = null;
   let fileName: string | null = null;
@@ -106,11 +120,12 @@ async function card(): Promise<CardReport> {
     caption: document.querySelector("caption")?.textContent ?? null,
     rows: [...document.querySelectorAll("tr")].map((tr) => [...tr.children].map((c) => c.textContent ?? "")),
   };
+  const cues = await edgeCues();
   await act(async () => document.querySelector("[aria-haspopup=menu]")!.click());
   await act(async () => document.querySelector("[data-action=download-csv]")!.click());
   await pending;
   dom.HTMLAnchorElement.prototype.click = anchorClick;
-  return { before, menuItems, after, csv, fileName };
+  return { before, menuItems, after, cues, csv, fileName };
 }
 
 const report = mode === "card" ? await card() : await motion();

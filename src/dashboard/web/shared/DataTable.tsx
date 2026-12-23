@@ -1,6 +1,6 @@
 // Forked from Primer React DataTable (github.com/primer/react, MIT), rebuilt on TanStack Table and Primer tokens without @primer/react.
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { ArrowBothIcon, ArrowDownIcon, ArrowUpIcon, ChevronLeftIcon, ChevronRightIcon, PinFillIcon, PinIcon, TableIcon } from '@primer/octicons-react';
+import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { ArrowBothIcon, ArrowDownIcon, ArrowUpIcon, PinFillIcon, PinIcon, TableIcon } from '@primer/octicons-react';
 import {
   columnFilteringFeature,
   columnVisibilityFeature,
@@ -18,7 +18,7 @@ import {
   type SortingState,
 } from '@tanstack/react-table';
 import type { Row } from '../api/index.ts';
-import { Blankslate, Box, ExpandingSearch, Flash } from '../ui/index.ts';
+import { Blankslate, Box, ExpandingSearch, Flash, MoreCues, useOverflow } from '../ui/index.ts';
 import type { TablePins } from './pins.ts';
 import { inRepo, useChosenRepo } from './repo.ts';
 import type { Tone } from './status.ts';
@@ -97,34 +97,6 @@ function SortIcon({ dir }: { dir: false | 'asc' | 'desc' }) {
   return <ArrowBothIcon aria-hidden="true" className={`${SORT_ICON} rotate-90 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100`} />;
 }
 
-type Overflow = { before: boolean; after: boolean };
-const NO_OVERFLOW: Overflow = { before: false, after: false };
-const EDGE_SLACK_PX = 1;
-
-/** Which sides of a sideways-scrolling box hold content out of view, read again on scroll and resize. */
-function useOverflow(ref: RefObject<HTMLElement | null>): Overflow {
-  const [overflow, setOverflow] = useState<Overflow>(NO_OVERFLOW);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const read = () => {
-      const room = el.scrollWidth - el.clientWidth;
-      const next = { before: el.scrollLeft > EDGE_SLACK_PX, after: room - el.scrollLeft > EDGE_SLACK_PX };
-      setOverflow((prev) => (prev.before === next.before && prev.after === next.after ? prev : next));
-    };
-    read();
-    const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(read);
-    resize?.observe(el);
-    if (el.firstElementChild) resize?.observe(el.firstElementChild);
-    el.addEventListener('scroll', read, { passive: true });
-    return () => {
-      resize?.disconnect();
-      el.removeEventListener('scroll', read);
-    };
-  }, [ref]);
-  return overflow;
-}
-
 function PinButton({ row, pinned, pins }: { row: Row; pinned: boolean; pins: TablePins }) {
   const Icon = pinned ? PinFillIcon : PinIcon;
   return (
@@ -144,15 +116,6 @@ function PinButton({ row, pinned, pins }: { row: Row; pinned: boolean; pins: Tab
     >
       <Icon size={16} aria-hidden="true" />
     </button>
-  );
-}
-
-function MoreCue({ side }: { side: 'before' | 'after' }) {
-  const Icon = side === 'before' ? ChevronLeftIcon : ChevronRightIcon;
-  return (
-    <span aria-hidden="true" data-table-more={side} className={cx('tmb-table-more', side === 'before' ? 'left-0 justify-start' : 'right-0 justify-end')}>
-      <Icon size={16} />
-    </span>
   );
 }
 
@@ -359,8 +322,7 @@ export function DataTable({
           </tbody>
         </table>
       </Box>
-      {overflow.before && <MoreCue side="before" />}
-      {overflow.after && <MoreCue side="after" />}
+      <MoreCues overflow={overflow} />
       </div>
     </div>
   );
