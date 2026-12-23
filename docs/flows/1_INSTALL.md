@@ -246,9 +246,10 @@ A front that stays passes messages on as before: the session has the new build's
 
 **`tmb remove <project-name>` undoes what init added and leaves the Human's own settings alone.** It runs inside the project, takes the name of the project's home folder, and runs only on a terminal, after a typed yes. `tmb purge <project-name>` does the same, then deletes the record for good ([reference](../reference/README.md#remove)).
 
-After `tmb remove`, four things stay:
+After `tmb remove`, five things stay:
 
 - the record, which is the Human's data;
+- each repo's `.code-graph/`, which the `code-graph` command shares, with its areas and concepts ([where the graph lives](../architecture/ENGINE.md#where-a-repos-code-graph-lives));
 - the Codex entry all projects share, while another project uses it;
 - the `.tmb/` line in `.git/info/exclude`, while the record stays (remove takes out every other line init added there, and keeps yours);
 - the repo from `git init` in a folder that had none.
