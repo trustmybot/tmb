@@ -13,8 +13,8 @@ setDefaultTimeout(30_000);
 const RENDER = path.join(import.meta.dir, "charts-render.ts");
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 // The web's .tsx is imported at run time, as the other dashboard tests do: the root typecheck has no JSX or DOM.
-const { BarList, BoxPlot, CalendarStrip, changeWords, ChartCard, ColumnChart, csvCell, Donut, Heatmap, Histogram, KpiTile, Legend, LineChart, logTicks, MAX_LEGEND_ENTRIES, MAX_NAMED_SERIES, MAX_SLICES, placeMarkers, RateTile, ScatterPlot, shortNames, SERIES_PATTERNS, seriesLook, Sparkline, squarify, StackedBar, tileLines, toCsv, Treemap } = await import(path.join(WEB, "ui", "index.ts"));
-const { foldSeries, seriesLooks } = await import(path.join(WEB, "ui", "charts", "series.ts"));
+const { BarList, BoxPlot, CalendarHeatmap, changeWords, ChartCard, ColumnChart, csvCell, Donut, Heatmap, Histogram, KpiTile, Legend, LineChart, logTicks, MAX_LEGEND_ENTRIES, MAX_NAMED_SERIES, MAX_SLICES, placeMarkers, RateTile, ScatterPlot, shortNames, SERIES_PATTERNS, seriesLook, Sparkline, squarify, StackedBar, tileLines, toCsv, Treemap } = await import(path.join(WEB, "ui", "index.ts"));
+const { groupSeriesIntoOther, seriesLooks } = await import(path.join(WEB, "ui", "charts", "series.ts"));
 const { shiftInside } = await import(path.join(WEB, "ui", "charts", "parts.tsx"));
 const { statusLook } = await import(path.join(WEB, "shared", "status.ts"));
 
@@ -259,7 +259,7 @@ describe("Donut", () => {
     expect(markup.match(/data-slice=/g)).toHaveLength(MAX_SLICES + 1);
     expect(words(markup)).toContain("other: 16 of 100 runs, 16%");
     const given = [30, 20, 15, 10, 9, 8, 8].map((_, slot) => ({ key: `m${slot}`, slot }));
-    const patterns = seriesLooks(foldSeries(given, MAX_SLICES).series).map((look: { pattern: string }) => look.pattern);
+    const patterns = seriesLooks(groupSeriesIntoOther(given, MAX_SLICES).series).map((look: { pattern: string }) => look.pattern);
     expect(new Set(patterns).size).toBe(patterns.length);
   });
 
@@ -495,13 +495,13 @@ describe("series are told apart by pattern and word, not by colour alone", () =>
     expect(tiles.join("")).not.toContain("scale(");
   });
 
-  test("no chart draws two series with one pattern: of two slots a whole turn apart the later folds into other, the first keeping its look", () => {
+  test("no chart draws two series with one pattern: of two slots a whole turn apart the later is grouped into other, the first keeping its look", () => {
     const turn = SERIES_PATTERNS.length - 1;
     const clash = [{ key: "a", label: "a", slot: 2 }, { key: "b", label: "b", slot: 2 + turn }, { key: "c", label: "c", slot: 5 }];
     expect(seriesLook(clash[0]!).pattern).toBe(seriesLook(clash[1]!).pattern);
-    const folded = foldSeries(clash);
-    expect(folded.series.map((s: Series) => s.key)).toEqual(["a", "c", "other"]);
-    expect(["a", "b", "c"].map(folded.drawnKey)).toEqual(["a", "other", "c"]);
+    const grouped = groupSeriesIntoOther(clash);
+    expect(grouped.series.map((s: Series) => s.key)).toEqual(["a", "c", "other"]);
+    expect(["a", "b", "c"].map(grouped.drawnKey)).toEqual(["a", "other", "c"]);
     const patternsOf = (markup: string) => [...markup.matchAll(/data-pattern="([^"]+)"/g)].map((m) => m[1]);
     const chart = patternsOf(html(createElement(ColumnChart, { label: "x", series: clash, categories: [{ key: "d", label: "Dec 1", values: { a: 1, b: 2, c: 3 } }] })));
     expect(chart).toHaveLength(3);
@@ -520,15 +520,15 @@ describe("series are told apart by pattern and word, not by colour alone", () =>
     expect(html(createElement(StackedBar, { label: "x", segments: [{ series: status("pass"), value: 1 }] }))).toContain('<svg role="group"');
   });
 
-  test("past the series a chart names, the first keep their place and the rest fold into one other series", () => {
+  test("past the series a chart names, the first keep their place and the rest are grouped into one other series", () => {
     const many = named(MAX_LEGEND_ENTRIES + 3, "tool");
-    const folded = foldSeries(many);
-    expect(folded.series.map((s: Series) => s.key)).toEqual([...many.slice(0, MAX_NAMED_SERIES).map((s) => s.key), "other"]);
-    expect(folded.series.at(-1)).toEqual({ key: "other", label: "other", other: true });
-    expect(folded.drawnKey("s0")).toBe("s0");
-    expect(folded.drawnKey(`s${MAX_LEGEND_ENTRIES + 2}`)).toBe("other");
-    expect(foldSeries(many.slice(0, MAX_NAMED_SERIES)).series).toEqual(many.slice(0, MAX_NAMED_SERIES));
-    expect(foldSeries(many.slice(0, MAX_NAMED_SERIES + 1)).series.at(-1)).toMatchObject({ other: true });
+    const grouped = groupSeriesIntoOther(many);
+    expect(grouped.series.map((s: Series) => s.key)).toEqual([...many.slice(0, MAX_NAMED_SERIES).map((s) => s.key), "other"]);
+    expect(grouped.series.at(-1)).toEqual({ key: "other", label: "other", other: true });
+    expect(grouped.drawnKey("s0")).toBe("s0");
+    expect(grouped.drawnKey(`s${MAX_LEGEND_ENTRIES + 2}`)).toBe("other");
+    expect(groupSeriesIntoOther(many.slice(0, MAX_NAMED_SERIES)).series).toEqual(many.slice(0, MAX_NAMED_SERIES));
+    expect(groupSeriesIntoOther(many.slice(0, MAX_NAMED_SERIES + 1)).series.at(-1)).toMatchObject({ other: true });
   });
 
   test("a ColumnChart given more series than the legend's limit stacks the rest as one other series", () => {
@@ -705,9 +705,9 @@ describe("KpiTile", () => {
   });
 });
 
-describe("CalendarStrip", () => {
+describe("CalendarHeatmap", () => {
   const day = (date: string, closed: number | null, step: number | null = null) => ({ day: date, label: date.slice(5), text: closed === null ? null : String(closed), detail: `${date}: ${closed ?? "not measured"}`, step });
-  const strip = (days: unknown[]) => html(createElement(CalendarStrip, { label: "Most on 12-09", days, stepLabels: ["1", null, "2"] }));
+  const strip = (days: unknown[]) => html(createElement(CalendarHeatmap, { label: "Most on 12-09", days, stepLabels: ["1", null, "2"] }));
   const at = (markup: string, date: string) => {
     const [, x, y] = new RegExp(`aria-label="${date}: [^"]*"[^>]*><rect x="([\\d.]+)" y="([\\d.]+)"`).exec(markup)!;
     return [Number(x), Number(y)] as const;

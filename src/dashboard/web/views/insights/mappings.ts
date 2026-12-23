@@ -3,7 +3,7 @@
 // only pick, order, sum for a total and name.
 import type { BasisWords, DurationSpread, Granularity, InsightChecks, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, Interval, ModelTokens, Spread, StopCause, TimeBucket, TokenCounts, TokenSpread, UsageAmount, WaitingGroup, WaitingItem } from '../../api/index.ts';
 import { hrefFor, runModelText, statusLook } from '../../shared/index.ts';
-import { type BarListItem, type ChartTable, type ColumnCategory, type ColumnPanel, foldSeries, type HistogramBucket, type LegendEntry, type Series, type StackedSegment, type StatusSeries } from '../../ui/index.ts';
+import { type BarListItem, type ChartTable, type ColumnCategory, type ColumnPanel, groupSeriesIntoOther, type HistogramBucket, type LegendEntry, type Series, type StackedSegment, type StatusSeries } from '../../ui/index.ts';
 import { bucketCell, bucketName, bucketPhrase, dayLabel, durationWords, exactCount, GRANULARITY_NAME, intervalWords, measuredUnitWords, measuredWords, percentileBasis, percentWords, plural, sampleWords, shortCount, TOO_FEW, type UnitCounts, unitWords } from './format.ts';
 import { sessionsLeftOutWords } from './filters.ts';
 import { AMOUNT_COLUMNS, amountCells, amountFigure, amountTip, coverageWords, DEFAULT_MEASURE, grouped, medianAmountTip, medianTokensTip, stackedTip, type UsageMeasure, usageView, type UsageView, type Viewed } from './measure.ts';
@@ -168,7 +168,7 @@ export function tokensChart(read: InsightTokens, period: InsightPeriod, kind: To
   const named = new Map(entries.map((e) => [e.key, { label: e.label, slot: e.slot }]));
   const rank = new Map([...named.keys()].map((key) => [key, totalOf(rankOf, key)]));
   const ranked = [...named.keys()].sort((a, b) => rank.get(b)! - rank.get(a)! || a.localeCompare(b));
-  const { series, drawnKey } = foldSeries(ranked.map((key) => ({ key, ...named.get(key)! })));
+  const { series, drawnKey } = groupSeriesIntoOther(ranked.map((key) => ({ key, ...named.get(key)! })));
   const drawn = (of: readonly TokenEntry[]) => {
     const values: Record<string, number> = {};
     for (const e of of) values[drawnKey(e.key)] = (values[drawnKey(e.key)] ?? 0) + valueOf(e);

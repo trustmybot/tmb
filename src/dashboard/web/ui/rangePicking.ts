@@ -1,22 +1,22 @@
 // What a range calendar holds between its opening and its Save: numbered periods, at most one of them
-// not whole yet, and how each click, fixed range and removal changes them; and how a day is painted.
+// not whole yet, and how each click, preset range and removal changes them; and how a day is painted.
 import { type SeriesLook, seriesLook } from './charts/series.ts';
 import { type DaySpan, QUARTER_NAMES, quarterNumber, quarterSpan, yearOf } from './days.ts';
 
-/** A whole period: two dates, or a fixed range's key, whose days the calendar's `fixed` list gives. */
-export type PickedPeriod = { from: string; to: string } | { fixed: string };
+/** A whole period: two dates, or a preset range's key, whose days the calendar's `presets` list gives. */
+export type PickedPeriod = { from: string; to: string } | { preset: string };
 
-/** The levels whose button opens a list of fixed ranges. */
-const LISTED_LEVELS = ['Days', 'Week', 'Month'] as const;
-export type ListedLevel = (typeof LISTED_LEVELS)[number];
-export const QUARTER_LEVEL = 'Quarter';
-export const RANGE_LEVELS = [...LISTED_LEVELS, QUARTER_LEVEL] as const;
-export type RangeLevel = (typeof RANGE_LEVELS)[number];
+/** The groups whose button opens a list of preset ranges. */
+const LISTED_PRESET_GROUPS = ['Days', 'Week', 'Month'] as const;
+export type ListedPresetGroup = (typeof LISTED_PRESET_GROUPS)[number];
+export const QUARTER_PRESET_GROUP = 'Quarter';
+export const PRESET_GROUPS = [...LISTED_PRESET_GROUPS, QUARTER_PRESET_GROUP] as const;
+export type PresetGroup = (typeof PRESET_GROUPS)[number];
 
-/** A range of no level is in no wheel picker: the calendar gives it a button of its own beside Save. */
-export type FixedRange = { level: ListedLevel | null; key: string; label: string; span: DaySpan };
+/** A range of no group is in no wheel picker: the calendar gives it a button of its own beside Save. */
+export type PresetRange = { group: ListedPresetGroup | null; key: string; label: string; span: DaySpan };
 
-/** `slots[i]` is Period i + 1, null while its days are not picked; `active` is the one a click or a fixed range fills, and `pivot` the first day clicked of it. */
+/** `slots[i]` is Period i + 1, null while its days are not picked; `active` is the one a click or a preset range fills, and `pivot` the first day clicked of it. */
 export type Picking = { slots: readonly (PickedPeriod | null)[]; active: number; pivot: string | null };
 
 /** Six colours in the skin, so a seventh period would repeat the first one's; its number still tells it apart. */
@@ -29,10 +29,10 @@ export const periodLook = (slot: number): SeriesLook => ({ ...seriesLook({ key: 
 export const startPicking = (periods: readonly PickedPeriod[]): Picking =>
   periods.length === 0 ? { slots: [null], active: 0, pivot: null } : { slots: periods, active: periods.length - 1, pivot: null };
 
-export function spanOf(period: PickedPeriod, fixed: readonly FixedRange[]): DaySpan {
+export function spanOf(period: PickedPeriod, presets: readonly PresetRange[]): DaySpan {
   if ('from' in period) return period;
-  const range = fixed.find((f) => f.key === period.fixed);
-  if (!range) throw new Error(`no fixed range is named "${period.fixed}"`);
+  const range = presets.find((f) => f.key === period.preset);
+  if (!range) throw new Error(`no preset range is named "${period.preset}"`);
   return range.span;
 }
 
@@ -48,7 +48,7 @@ export const removePeriod = ({ slots }: Picking, at: number): Picking => startPi
  * day again, or either end of a whole range, clears it; a day inside the active period becomes its last; any
  * other day keeps every range and starts the next period, unless there are `max` already.
  */
-export function pickDay(picking: Picking, day: string, fixed: readonly FixedRange[], max: number): Picking {
+export function pickDay(picking: Picking, day: string, presets: readonly PresetRange[], max: number): Picking {
   const { slots, active, pivot } = picking;
   if (pivot === day) return removePeriod(picking, active);
   if (pivot !== null) return { slots: setSlot(slots, active, { from: pivot < day ? pivot : day, to: pivot < day ? day : pivot }), active, pivot: null };
@@ -56,11 +56,11 @@ export function pickDay(picking: Picking, day: string, fixed: readonly FixedRang
   if (!edited) return { ...picking, pivot: day };
   const endsOn = (slot: PickedPeriod | null) => {
     if (!slot) return false;
-    const { from, to } = spanOf(slot, fixed);
+    const { from, to } = spanOf(slot, presets);
     return day === from || day === to;
   };
   if (endsOn(edited)) return removePeriod(picking, active);
-  const { from, to } = spanOf(edited, fixed);
+  const { from, to } = spanOf(edited, presets);
   if (from !== null && from < day && day < to) return { ...picking, slots: setSlot(slots, active, { from, to: day }) };
   const ended = slots.findIndex(endsOn);
   if (ended >= 0) return removePeriod(picking, ended);
@@ -69,16 +69,16 @@ export function pickDay(picking: Picking, day: string, fixed: readonly FixedRang
 
 export const pickPeriod = ({ slots, active }: Picking, period: PickedPeriod): Picking => ({ slots: setSlot(slots, active, period), active, pivot: null });
 
-/** Which level's button names `period`, and by what words; null for days that are no level's pick. */
-export function levelPick(period: PickedPeriod | null | undefined, fixed: readonly FixedRange[], today: string): { level: RangeLevel; label: string } | null {
+/** Which group's button names `period`, and by what words; null for days that are no group's pick. */
+export function presetGroupPick(period: PickedPeriod | null | undefined, presets: readonly PresetRange[], today: string): { group: PresetGroup; label: string } | null {
   if (!period) return null;
-  if ('fixed' in period) {
-    const { level, label } = fixed.find((range) => range.key === period.fixed) ?? { level: null, label: '' };
-    return level && { level, label };
+  if ('preset' in period) {
+    const { group, label } = presets.find((range) => range.key === period.preset) ?? { group: null, label: '' };
+    return group && { group, label };
   }
   const [year, quarter] = [yearOf(period.from), quarterNumber(period.from)];
   const { from, to } = quarterSpan(year, quarter, today);
-  return period.from === from && period.to === to ? { level: QUARTER_LEVEL, label: `${QUARTER_NAMES[quarter - 1]} ${year}` } : null;
+  return period.from === from && period.to === to ? { group: QUARTER_PRESET_GROUP, label: `${QUARTER_NAMES[quarter - 1]} ${year}` } : null;
 }
 
 /** Where a period stands on one day: its first or last day, both, or between them. */

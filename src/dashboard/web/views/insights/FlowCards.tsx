@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { InsightFlow } from '../../api/index.ts';
 import { ENTITY_LINK, goQuery } from '../../shared/index.ts';
-import { BarList, CalendarStrip, ChoiceMenu, ColumnChart, ColumnPanels, Heatmap, Histogram, LineChart, StackedBar } from '../../ui/index.ts';
+import { BarList, CalendarHeatmap, ChoiceMenu, ColumnChart, ColumnPanels, Heatmap, Histogram, LineChart, StackedBar } from '../../ui/index.ts';
 import { SegmentedControl } from '../code/index.ts';
 import { IGNORED_FILTERS } from './filters.ts';
 import { burnUp, closesPerDay, milestoneChoices, runHours, statusToday } from './flow.ts';
@@ -161,7 +161,7 @@ export function BurnUpCard({ scope }: { scope: InsightScope }) {
 export function ClosesPerDayCard({ scope }: { scope: InsightScope }) {
   return (
     <InsightCard title="Issues closed per day" subtitle="A column per week from Monday; a stronger shade is more issues closed" q={useFlow(scope)} scope={scope} ignoredFilters={IGNORED_FILTERS.backlog} model={(data) => closesPerDay(data, scope.period)}>
-      {(m) => <CalendarStrip label={m.label} days={m.days} stepLabels={m.stepLabels} />}
+      {(m) => <CalendarHeatmap label={m.label} days={m.days} stepLabels={m.stepLabels} />}
     </InsightCard>
   );
 }

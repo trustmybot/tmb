@@ -1,4 +1,4 @@
-// The dashboard's one date-range picker: four levels of ready-made ranges, two months side by side, and a numbered
+// The dashboard's one date-range picker: four groups of ready-made ranges, two months side by side, and a numbered
 // list of the periods picked. Nothing is applied before Save. A period is told by its number, on its first day and
 // in the list, and by its pattern, on its days and in the list, its colour only repeating them. Pointing changes the days' attributes, never the elements themselves.
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, XIcon } from '@primer/octicons-react';
@@ -8,14 +8,14 @@ import { barStyle, SeriesPatterns, Swatch } from './charts/parts.tsx';
 import { type SeriesLook, svgId } from './charts/series.ts';
 import { addDays, addMonths, type DaySpan, daysIn, dayWords, firstOfMonth, monthAt, monthOf, monthWeeks, monthWords, quarterSpan, sameDayMonthsOn, spanWords, WEEKDAY_NAMES, weekStart, yearOf } from './days.ts';
 import { ListWheelPicker, MonthYearWheelPicker, QuarterWheelPicker } from './MonthYearWheelPicker.tsx';
-import { type DayPaint, type DayPart, type FixedRange, levelPick, paintDay, partOn, periodColour, periodLook, type PickedPeriod, pickDay, pickPeriod, type Picking, QUARTER_LEVEL, RANGE_LEVELS, type RangeLevel, removePeriod, spanOf, startPicking, wholePeriods } from './rangePicking.ts';
+import { type DayPaint, type DayPart, type PresetRange, presetGroupPick, paintDay, partOn, periodColour, periodLook, type PickedPeriod, pickDay, pickPeriod, type Picking, QUARTER_PRESET_GROUP, PRESET_GROUPS, type PresetGroup, removePeriod, spanOf, startPicking, wholePeriods } from './rangePicking.ts';
 
 export interface RangeCalendarProps {
   /** The last day that can be picked, as YYYY-MM-DD. */
   today: string;
   /** The record's first day, whose year is the first the year wheel picker offers; null while it is not known. */
   firstDay: string | null;
-  fixed: readonly FixedRange[];
+  presets: readonly PresetRange[];
   /** The periods in force, in their order. */
   periods: readonly PickedPeriod[];
   /** The most periods that can be picked; at that many, a click outside them changes nothing. */
@@ -88,16 +88,16 @@ function DayPattern({ paint, prefix, lookOf, head }: { paint: readonly DayPaint[
   );
 }
 
-export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason, onSave }: RangeCalendarProps) {
+export function RangeCalendar({ today, firstDay, presets, periods, max, fullReason, onSave }: RangeCalendarProps) {
   const [picking, setPicking] = useState<Picking>(() => startPicking(periods));
   const [pointed, setPointed] = useState<Pointed>(null);
   const { slots, active, pivot } = picking;
-  const spans = slots.map((slot) => slot && spanOf(slot, fixed));
+  const spans = slots.map((slot) => slot && spanOf(slot, presets));
   const thisMonth = monthOf(today);
   const latestLeft = addMonths(thisMonth, -1);
   const [left, setLeft] = useState(() => addMonths(monthOf(spans[active]?.to ?? today), -1));
   const [cursor, setCursor] = useState(today);
-  const [wheelPickerAt, setWheelPickerAt] = useState<number | RangeLevel | null>(null);
+  const [wheelPickerAt, setWheelPickerAt] = useState<number | PresetGroup | null>(null);
   const calendar = useRef<HTMLDivElement>(null);
   const months = useRef<HTMLDivElement>(null);
   const cursorTakesFocus = useRef(false);
@@ -127,11 +127,11 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
 
   const pick = (day: string) => {
     setCursor(day);
-    setPicking(pickDay(picking, day, fixed, max));
+    setPicking(pickDay(picking, day, presets, max));
   };
   const choose = (period: PickedPeriod) => {
     setPicking(pickPeriod(picking, period));
-    const last = monthOf(spanOf(period, fixed).to);
+    const last = monthOf(spanOf(period, presets).to);
     if (!shown.includes(last)) showLeft(addMonths(last, -1));
     closeWheelPicker(true);
   };
@@ -216,14 +216,14 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
   );
 
   const looks = slots.map((_, slot) => periodLook(slot));
-  const picked = levelPick(slots[active], fixed, today);
+  const picked = presetGroupPick(slots[active], presets, today);
   const activePeriod = slots[active];
-  const activeFixed = activePeriod && 'fixed' in activePeriod ? activePeriod.fixed : null;
-  const levelWheelPicker = (level: RangeLevel) => {
-    if (level === QUARTER_LEVEL) return <QuarterWheelPicker today={today} firstYear={firstYear} onPick={(year, quarter) => choose(quarterSpan(year, quarter, today))} onClose={closeWheelPicker} />;
-    const ranges = fixed.filter((range) => range.level === level);
-    const at = picked?.level === level ? ranges.findIndex(({ label }) => label === picked.label) : 0;
-    return <ListWheelPicker label={level} items={ranges.map(({ label }) => label)} opensAt={at} onPick={(i) => choose({ fixed: ranges[i]!.key })} onClose={closeWheelPicker} />;
+  const activePreset = activePeriod && 'preset' in activePeriod ? activePeriod.preset : null;
+  const presetGroupWheelPicker = (group: PresetGroup) => {
+    if (group === QUARTER_PRESET_GROUP) return <QuarterWheelPicker today={today} firstYear={firstYear} onPick={(year, quarter) => choose(quarterSpan(year, quarter, today))} onClose={closeWheelPicker} />;
+    const ranges = presets.filter((range) => range.group === group);
+    const at = picked?.group === group ? ranges.findIndex(({ label }) => label === picked.label) : 0;
+    return <ListWheelPicker label={group} items={ranges.map(({ label }) => label)} opensAt={at} onPick={(i) => choose({ preset: ranges[i]!.key })} onClose={closeWheelPicker} />;
   };
 
   return (
@@ -232,13 +232,13 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
         <SeriesPatterns prefix={onBand} looks={looks} />
         <SeriesPatterns prefix={onEnd} looks={slots.map((_, slot) => endLook(slot))} />
       </svg>
-      <div role="group" aria-label={slots.length > 1 ? `Fixed ranges for ${periodName(active)}` : 'Fixed ranges'} className="tmb-calendar-fixed">
-        {RANGE_LEVELS.map((level) => (
-          <div key={level} className="tmb-calendar-level">
-            <Button size="small" aria-pressed={picked?.level === level} aria-haspopup="dialog" aria-expanded={wheelPickerAt === level} data-range-level={level} onClick={() => setWheelPickerAt(wheelPickerAt === level ? null : level)}>
-              {picked?.level === level ? `${level}: ${picked.label}` : level}
+      <div role="group" aria-label={slots.length > 1 ? `Preset ranges for ${periodName(active)}` : 'Preset ranges'} className="tmb-calendar-preset">
+        {PRESET_GROUPS.map((group) => (
+          <div key={group} className="tmb-calendar-preset-group">
+            <Button size="small" aria-pressed={picked?.group === group} aria-haspopup="dialog" aria-expanded={wheelPickerAt === group} data-preset-group={group} onClick={() => setWheelPickerAt(wheelPickerAt === group ? null : group)}>
+              {picked?.group === group ? `${group}: ${picked.label}` : group}
             </Button>
-            {wheelPickerAt === level && levelWheelPicker(level)}
+            {wheelPickerAt === group && presetGroupWheelPicker(group)}
           </div>
         ))}
       </div>
@@ -308,10 +308,10 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
         })}
       </ul>
       <div className="tmb-calendar-foot">
-        {fixed
-          .filter(({ level }) => level === null)
+        {presets
+          .filter(({ group }) => group === null)
           .map(({ key, label }) => (
-            <Button key={key} size="small" aria-pressed={activeFixed === key} data-fixed-range={key} onClick={() => choose({ fixed: key })}>
+            <Button key={key} size="small" aria-pressed={activePreset === key} data-preset-range={key} onClick={() => choose({ preset: key })}>
               {label}
             </Button>
           ))}

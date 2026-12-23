@@ -21,7 +21,7 @@ export { MoreCues, useOverflow } from './MoreCue.tsx';
 export { type NavTab, PageDock, PageNav, PageTabBar, type TabHref } from './PageNav.tsx';
 export { ProgressBar } from './ProgressBar.tsx';
 export { RangeCalendar, type RangeCalendarProps } from './RangeCalendar.tsx';
-export { type FixedRange, type ListedLevel, type PickedPeriod } from './rangePicking.ts';
+export { type PresetRange, type ListedPresetGroup, type PickedPeriod } from './rangePicking.ts';
 export { RelativeTime } from './RelativeTime.tsx';
 export { ALL_REPOS, RepoMenu } from './RepoMenu.tsx';
 export { currentSection, scrollspyStops, scrollProgress, scrolls, SCROLLSPY_SHOWN, ScrollspyNav, stopRows, useSectionAnchors } from './ScrollspyNav.tsx';
@@ -34,7 +34,7 @@ export { BACKGROUND_CHOICES, COLOR_MODE_CHOICES, DOCKS_CHOICES, FONT_CHOICES, Th
 export { TmbMark } from './TmbMark.tsx';
 export { BarList, changeWords, type BarListItem, type BarListProps } from './charts/BarList.tsx';
 export { BoxPlot, type BoxPlotProps, type BoxPlotRow, logTicks } from './charts/BoxPlot.tsx';
-export { CalendarStrip, type CalendarStripProps, type StripDay } from './charts/CalendarStrip.tsx';
+export { CalendarHeatmap, type CalendarHeatmapProps, type CalendarHeatmapDay } from './charts/CalendarHeatmap.tsx';
 export { ChartCard, type ChartCardProps, ChartTableView, type ChartView } from './charts/ChartCard.tsx';
 export { ColumnChart, type ColumnCategory, type ColumnChartProps } from './charts/ColumnChart.tsx';
 export { type ColumnPanel, ColumnPanels } from './charts/ColumnPanels.tsx';
@@ -51,8 +51,8 @@ export {
   BAR_STAGGER_MS,
   CHART_TONES,
   type ChartTone,
-  foldSeries,
-  foldValues,
+  groupSeriesIntoOther,
+  groupValuesIntoOther,
   type LoneSeries,
   MAX_LEGEND_ENTRIES,
   MAX_NAMED_SERIES,

@@ -2,7 +2,7 @@
 // browser's time zone, kept in the address as the reads take it, `days` or `from` and `to`, and
 // named in words; and the ranges its calendar offers and hands back.
 import { MAX_PERIODS, periodParamNames, type PeriodParamNames } from '../../../../compare-periods.ts';
-import { addDays, dayWords, daysIn, type DaySpan, firstOfMonth, type FixedRange, lastOfMonth, type ListedLevel, addMonths, monthOf, type PickedPeriod, spanWords, weekStart } from '../../ui/index.ts';
+import { addDays, dayWords, daysIn, type DaySpan, firstOfMonth, type PresetRange, lastOfMonth, type ListedPresetGroup, addMonths, monthOf, type PickedPeriod, spanWords, weekStart } from '../../ui/index.ts';
 
 export { addDays, dayWords, MAX_PERIODS, spanWords };
 
@@ -160,22 +160,22 @@ const MONTH_ITEMS: readonly RangeItem[] = [
   },
 ];
 
-const LEVEL_ITEMS: Record<ListedLevel, readonly RangeItem[]> = { Days: DAYS_ITEMS, Week: WEEK_ITEMS, Month: MONTH_ITEMS };
+const PRESET_GROUP_ITEMS: Record<ListedPresetGroup, readonly RangeItem[]> = { Days: DAYS_ITEMS, Week: WEEK_ITEMS, Month: MONTH_ITEMS };
 
-/** The ranges the calendar's Days, Week and Month offer, none past today, then All time, of no level, which starts on `firstDay`, the record's first day, null until known. */
-export const fixedRanges = (today: string, firstDay: string | null): FixedRange[] =>
-  [...(Object.keys(LEVEL_ITEMS) as ListedLevel[]).flatMap((level) => LEVEL_ITEMS[level].map((item) => ({ level, ...item }))), { level: null, ...ALL_TIME }].map(({ level, key, label, span }) => {
+/** The ranges the calendar's Days, Week and Month offer, none past today, then All time, of no group, which starts on `firstDay`, the record's first day, null until known. */
+export const presetRanges = (today: string, firstDay: string | null): PresetRange[] =>
+  [...(Object.keys(PRESET_GROUP_ITEMS) as ListedPresetGroup[]).flatMap((group) => PRESET_GROUP_ITEMS[group].map((item) => ({ group, ...item }))), { group: null, ...ALL_TIME }].map(({ group, key, label, span }) => {
     const { from, to } = span(today);
-    return { level, key, label, span: { from: from ?? firstDay, to } };
+    return { group, key, label, span: { from: from ?? firstDay, to } };
   });
 
-export const pickedOf = (period: InsightPeriod): PickedPeriod => (period.preset === 'custom' ? { from: period.from, to: period.to } : { fixed: period.preset });
+export const pickedOf = (period: InsightPeriod): PickedPeriod => (period.preset === 'custom' ? { from: period.from, to: period.to } : { preset: period.preset });
 
-/** The period a pick on the calendar stands for on `today`: a preset stays one, any other fixed range is its two dates. */
+/** The period a pick on the calendar stands for on `today`: one of `PRESETS` stays a preset, any other range is its two dates. */
 export function periodOfPick(picked: PickedPeriod, today: string): InsightPeriod {
   if ('from' in picked) return { preset: 'custom', from: picked.from, to: picked.to };
-  if (isPreset(picked.fixed)) return { preset: picked.fixed };
-  const { from, to } = fixedRanges(today, null).find((range) => range.key === picked.fixed)!.span;
+  if (isPreset(picked.preset)) return { preset: picked.preset };
+  const { from, to } = presetRanges(today, null).find((range) => range.key === picked.preset)!.span;
   return { preset: 'custom', from: from!, to };
 }
 

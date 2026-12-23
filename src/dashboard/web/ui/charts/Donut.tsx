@@ -5,7 +5,7 @@ import { Arc } from '@visx/shape';
 import { motion } from 'motion/react';
 import { useId } from 'react';
 import { barStyle, ChartFrame, ChartSvg, ChartTip, LABEL_CLASS, Legend, Mark, SeriesPatterns, textWidth, useGrowOnce, useTip } from './parts.tsx';
-import { BAR_GROW_MS, defaultFormat, foldValues, seriesLooks, type SeriesValue, sharePercent, svgId } from './series.ts';
+import { BAR_GROW_MS, defaultFormat, groupValuesIntoOther, seriesLooks, type SeriesValue, sharePercent, svgId } from './series.ts';
 
 /** How many slices the ring names before the rest are one "other" slice. */
 export const MAX_SLICES = 5;
@@ -58,7 +58,7 @@ function Plot({ label, slices: given, unit, format = defaultFormat, width }: Don
   const prefix = svgId(useId());
   const grow = useGrowOnce();
   const { tip, show, hide } = useTip();
-  const slices = foldValues(given.filter((s) => s.value > 0), MAX_SLICES);
+  const slices = groupValuesIntoOther(given.filter((s) => s.value > 0), MAX_SLICES);
   const looks = seriesLooks(slices.map((s) => s.series));
   const total = slices.reduce((sum, s) => sum + s.value, 0);
   const centre = width / 2;

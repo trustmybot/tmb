@@ -34,7 +34,7 @@ const NONE = { days: [], rows: ["1 | Period 1 | No days yet"], saveDisabled: tru
 
 describe("picking a range", () => {
   test("the menu opens on the calendar: two months, the period in force numbered on its first day and in the list", () => {
-    expect(step("opens")).toMatchObject({ open: true, months: ["November 2026", "December 2026"], numbers: ["2026-12-16: 1"], rows: ["1 | Period 1 | 16 Dec to 22 Dec 2026 | 7 days"], levels: ["Days: Last 7 days", "Week", "Month", "Quarter"], pressed: ["Days: Last 7 days"], saveDisabled: false });
+    expect(step("opens")).toMatchObject({ open: true, months: ["November 2026", "December 2026"], numbers: ["2026-12-16: 1"], rows: ["1 | Period 1 | 16 Dec to 22 Dec 2026 | 7 days"], groups: ["Days: Last 7 days", "Week", "Month", "Quarter"], pressed: ["Days: Last 7 days"], saveDisabled: false });
   });
 
   test("the calendar has no heading and no line naming the current selection, unlike the menu's other setting", () => {
@@ -70,11 +70,11 @@ describe("picking a range", () => {
     expect(click("2026-12-03")).toEqual([first, edited, null]);
   });
 
-  test("a click inside a fixed range shortens it to dates; All time with no known first day cannot be shortened, so it is kept", () => {
-    const fixed = (from: string | null) => [{ level: null, key: "all", label: "All time", span: { from, to: "2026-12-22" } }];
-    const click = (from: string | null) => picking.pickDay(picking.startPicking([{ fixed: "all" }]), "2026-12-10", fixed(from), 6);
+  test("a click inside a preset range shortens it to dates; All time with no known first day cannot be shortened, so it is kept", () => {
+    const presets = (from: string | null) => [{ group: null, key: "all", label: "All time", span: { from, to: "2026-12-22" } }];
+    const click = (from: string | null) => picking.pickDay(picking.startPicking([{ preset: "all" }]), "2026-12-10", presets(from), 6);
     expect(click("2026-11-02").slots).toEqual([{ from: "2026-11-02", to: "2026-12-10" }]);
-    expect(click(null)).toEqual({ slots: [{ fixed: "all" }, null], active: 1, pivot: "2026-12-10" });
+    expect(click(null)).toEqual({ slots: [{ preset: "all" }, null], active: 1, pivot: "2026-12-10" });
   });
 
   test("a click outside a whole range keeps it and starts the next period, which a second click completes", () => {
@@ -88,9 +88,9 @@ describe("picking a range", () => {
     expect(click(started, "2026-12-08")).toEqual(picking.startPicking([week]));
   });
 
-  test("a fixed range is kept by a click outside it, as any other", () => {
-    const fixed = [{ level: "Week", key: "last-week", label: "Last week", span: { from: "2026-12-14", to: "2026-12-20" } }];
-    expect(picking.pickDay(picking.startPicking([{ fixed: "last-week" }]), "2026-12-10", fixed, 6)).toEqual({ slots: [{ fixed: "last-week" }, null], active: 1, pivot: "2026-12-10" });
+  test("a preset range is kept by a click outside it, as any other", () => {
+    const presets = [{ group: "Week", key: "last-week", label: "Last week", span: { from: "2026-12-14", to: "2026-12-20" } }];
+    expect(picking.pickDay(picking.startPicking([{ preset: "last-week" }]), "2026-12-10", presets, 6)).toEqual({ slots: [{ preset: "last-week" }, null], active: 1, pivot: "2026-12-10" });
   });
 
   test("while half picked, the pointed day previews the range either way, on the same day elements, and Save says why it waits", () => {
@@ -103,12 +103,12 @@ describe("picking a range", () => {
   test("Save hands the periods over and closes; Escape closes with nothing saved", () => {
     expect(step("Escape closes unsaved")).toMatchObject({ open: false, saved: [], focus: "Period: Last 7 days" });
     expect(step("opens again").rows).toEqual(step("opens").rows);
-    expect(step("save")).toMatchObject({ open: false, saved: [[{ fixed: "7" }, { from: "2026-02-05", to: "2026-03-30" }]], focus: "Period: Last 7 days" });
+    expect(step("save")).toMatchObject({ open: false, saved: [[{ preset: "7" }, { from: "2026-02-05", to: "2026-03-30" }]], focus: "Period: Last 7 days" });
   });
 });
 
 describe("several periods", () => {
-  test("a fixed range can fill a period once its first day is clicked", () => {
+  test("a preset range can fill a period once its first day is clicked", () => {
     expect(step("start the next period").rows).toEqual(["1 | Period 1 | 14 Dec to 15 Dec 2026 | 2 days", "2 | Period 2 | 17 Dec 2026 to …"]);
     const both = step("fill it with last month");
     expect(both).toMatchObject({ numbers: ["2026-11-01: 2", "2026-12-14: 1"], pressed: ["Month: Last month"], wheelPicker: null, focus: "Month: Last month", rows: ["1 | Period 1 | 14 Dec to 15 Dec 2026 | 2 days", "2 | Period 2 | 1 Nov to 30 Nov 2026 | 30 days"] });
@@ -190,17 +190,17 @@ describe("several periods", () => {
 });
 
 describe("the wheel pickers of ranges", () => {
-  test("a level's button opens one wheel picker of its ranges, the pick closes it, and one wheel picker is open at a time", () => {
+  test("a group's button opens one wheel picker of its ranges, the pick closes it, and one wheel picker is open at a time", () => {
     expect(step("open Month")).toMatchObject({ wheelPickerItems: [["This month", "Last month"]], wheelPicker: ["This month"], focus: "Month" });
     expect(step("open Days").wheelPickerItems).toEqual([["Last 7 days"]]);
     expect(step("open Week instead").wheelPickerItems).toEqual([["Last week"]]);
     expect(step("press outside Week")).toMatchObject({ open: true, wheelPicker: null });
   });
 
-  test("All time is a button in the bottom row that fills the period being edited, and no level names it", () => {
+  test("All time is a button in the bottom row that fills the period being edited, and no group names it", () => {
     expect(step("opens").foot).toEqual(["All time", "Save"]);
-    expect(step("All time")).toMatchObject({ pressed: ["All time"], levels: ["Days", "Week", "Month", "Quarter"], focus: "All time", rows: ["1 | Period 1 | 1 Jul to 20 Aug 2026 | 51 days", "2 | Period 2 | Through 22 Dec 2026"] });
-    expect(picking.levelPick({ fixed: "all" }, [{ level: null, key: "all", label: "All time", span: { from: null, to: "2026-12-22" } }], "2026-12-22")).toBeNull();
+    expect(step("All time")).toMatchObject({ pressed: ["All time"], groups: ["Days", "Week", "Month", "Quarter"], focus: "All time", rows: ["1 | Period 1 | 1 Jul to 20 Aug 2026 | 51 days", "2 | Period 2 | Through 22 Dec 2026"] });
+    expect(picking.presetGroupPick({ preset: "all" }, [{ group: null, key: "all", label: "All time", span: { from: null, to: "2026-12-22" } }], "2026-12-22")).toBeNull();
   });
 
   test("Quarter opens on the current quarter, quarters on the left and years on the right", () => {
@@ -352,10 +352,10 @@ describe("the calendar's text over the page behind its glass", () => {
       ["a faded period's number on its first day", muted, popover],
       ["a button", plain, field(glass)],
       ["a pointed button", plain, white("--tmb-surface-hover", mode)(glass)],
-      ["the pressed level", plain, over(teal, band, glass)],
+      ["the pressed group", plain, over(teal, band, glass)],
       ["a button in the aurora", plain, field(lit)],
       ["a pointed button in the aurora", plain, white("--tmb-surface-hover", mode)(lit)],
-      ["the pressed level in the aurora", plain, over(teal, band, lit)],
+      ["the pressed group in the aurora", plain, over(teal, band, lit)],
       ["a pointed Save", plain, over(teal, primary, field(glass))],
       ["the wheel picker's months", muted, popover],
       ["the wheel picker's months passing its band", muted, over(teal, band, popover)],

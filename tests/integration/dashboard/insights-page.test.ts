@@ -31,17 +31,17 @@ const tile = (setting: string) => `[data-setting="${setting}"] .tmb-theme-tile`;
 const CHOICES = ".tmb-theme-face .tmb-theme-choice";
 const MARKED = `${CHOICES}[aria-pressed="true"]`;
 const day = (date: string) => `[data-day="${date}"]`;
-const level = (name: string) => `[data-range-level="${name}"]`;
+const presetGroup = (name: string) => `[data-preset-group="${name}"]`;
 const wheelPickerItem = (nth: number) => `.tmb-wheel-picker-item:nth-of-type(${nth})`;
 const DAYS_ITEMS = ["Last 7 days", "Last 14 days", "Last 30 days", "Last 90 days"];
-const daysRange = (label: string) => [level("Days"), wheelPickerItem(DAYS_ITEMS.indexOf(label) + 1)];
-const ALL_TIME = ['[data-fixed-range="all"]'];
-const LAST_MONTH = [level("Month"), wheelPickerItem(2)];
+const daysRange = (label: string) => [presetGroup("Days"), wheelPickerItem(DAYS_ITEMS.indexOf(label) + 1)];
+const ALL_TIME = ['[data-preset-range="all"]'];
+const LAST_MONTH = [presetGroup("Month"), wheelPickerItem(2)];
 const SAVE = "[data-calendar-save]";
 /** Turns the calendar to months before every range in use and presses their first day, which starts the next period. */
 const START_NEXT = [...Array(4).fill('[aria-label="Previous month"]'), "[data-day]:not(:disabled)"];
 const PERIOD_ROWS = "[data-period-row]";
-const PRESSED_RANGE = '[data-range-level][aria-pressed="true"]';
+const PRESSED_RANGE = '[data-preset-group][aria-pressed="true"]';
 const choice = (setting: string, nth: number) => `[data-setting="${setting}"] .tmb-theme-choice:nth-of-type(${nth})`;
 const READS = ["tokens", "time", "quality", "throughput", "tools", "outcomes", "checks"];
 const SECTIONS = ["Summary", "Work mix", "Models", "Cost", "Hosts", "Prompts", "Quality", "Flow"];
@@ -183,15 +183,15 @@ describe("the Insights page", () => {
     expect(steps[0]!.labels.some((label) => label.startsWith("Mode:"))).toBe(false);
   });
 
-  test("it opens on one calendar with no date input, where a fixed range reaches the address only on Save", () => {
+  test("it opens on one calendar with no date input, where a preset range reaches the address only on Save", () => {
     const at = "#/insights/models?by=day&role=worker";
     const [opened, unsaved, saved, group] = render([
-      { hash: at, texts: ["Calls per tool"], press: [PERIOD_BUTTON], selectors: ["[data-calendar]", "[data-range-level]", PRESSED_RANGE, 'input[type="date"]', '[data-setting="mode"]'] },
+      { hash: at, texts: ["Calls per tool"], press: [PERIOD_BUTTON], selectors: ["[data-calendar]", "[data-preset-group]", PRESSED_RANGE, 'input[type="date"]', '[data-setting="mode"]'] },
       { hash: at, texts: ["Calls per tool"], press: [...daysRange("Last 7 days"), PERIOD_BUTTON], selectors: ["[data-calendar]"] },
       { hash: at, texts: ["Calls per tool"], press: [PERIOD_BUTTON, ...daysRange("Last 7 days"), SAVE], selectors: ["[data-calendar]", PERIOD_BUTTON] },
       { hash: `${at}&days=7`, texts: ["Calls per tool"], press: [PERIOD_BUTTON, tile("by"), choice("by", 1)], selectors: [CHOICES, MARKED] },
     ]);
-    expect(opened!.found).toMatchObject({ "[data-range-level]": ["Days: Last 30 days", "Week", "Month", "Quarter"], [PRESSED_RANGE]: ["Days: Last 30 days"], 'input[type="date"]': [], '[data-setting="mode"]': [] });
+    expect(opened!.found).toMatchObject({ "[data-preset-group]": ["Days: Last 30 days", "Week", "Month", "Quarter"], [PRESSED_RANGE]: ["Days: Last 30 days"], 'input[type="date"]': [], '[data-setting="mode"]': [] });
     expect(opened!.found["[data-calendar]"]).toHaveLength(1);
     expect(unsaved!.hash).toBe(at);
     expect(unsaved!.found["[data-calendar]"]).toEqual([]);

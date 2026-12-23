@@ -5,7 +5,7 @@ import { Group } from '@visx/group';
 import { scaleBand, scaleLinear } from '@visx/scale';
 import { useId } from 'react';
 import { Bar, barStyle, ChartFrame, ChartSvg, ChartTip, LABEL_CLASS, SeriesPatterns, textWidth, useGrowOnce, useTip } from './parts.tsx';
-import { defaultFormat, foldSeries, type Series, seriesLooks, svgId } from './series.ts';
+import { defaultFormat, groupSeriesIntoOther, type Series, seriesLooks, svgId } from './series.ts';
 
 const HEIGHT = 200;
 const MARGIN = { top: 8, right: 8, bottom: 22 };
@@ -49,8 +49,8 @@ export interface ColumnChartProps {
 /** Every `step`-th category's label, so labels keep their spacing at any width. */
 export const labelStep = (count: number, innerWidth: number) => Math.max(1, Math.ceil(count / Math.max(1, Math.floor(innerWidth / MIN_TICK_SPACING))));
 
-function foldCategories(given: readonly Series[], givenCategories: readonly ColumnCategory[]) {
-  const { series, drawnKey } = foldSeries(given);
+function groupCategoriesIntoOther(given: readonly Series[], givenCategories: readonly ColumnCategory[]) {
+  const { series, drawnKey } = groupSeriesIntoOther(given);
   if (series.length === given.length) return { series, categories: givenCategories };
   const categories = givenCategories.map((c) => {
     const values: Record<string, number> = {};
@@ -73,7 +73,7 @@ function yAxisOf(totals: readonly number[], height: number, format: (value: numb
 export const axisRoomOf = ({ series, categories, format = defaultFormat, grouped = false, height = HEIGHT }: ColumnChartProps) => yAxisOf(totalsOf(series, categories, grouped), height, format).room;
 
 function Plot({ label, series: givenSeries, categories: givenCategories, format = defaultFormat, tipFormat = format, grouped = false, height: plotHeight = HEIGHT, axisRoom = 0, width }: ColumnChartProps & { width: number }) {
-  const { series, categories } = foldCategories(givenSeries, givenCategories);
+  const { series, categories } = groupCategoriesIntoOther(givenSeries, givenCategories);
   const prefix = svgId(useId());
   const grow = useGrowOnce();
   const { tip, show, hide } = useTip();

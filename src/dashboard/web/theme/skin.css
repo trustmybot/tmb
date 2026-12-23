@@ -1537,17 +1537,17 @@ html[data-tmb-reveal]::view-transition-new(root) {
     color: var(--fgColor-default);
     font-size: var(--tmb-calendar-text);
   }
-  .tmb-calendar-fixed {
+  .tmb-calendar-preset {
     position: relative;
     display: flex;
     flex-wrap: wrap;
     gap: var(--tmb-calendar-space-small);
   }
-  .tmb-calendar-level {
+  .tmb-calendar-preset-group {
     position: relative;
   }
   @media (max-width: 767.98px) {
-    .tmb-calendar-level {
+    .tmb-calendar-preset-group {
       position: static;
     }
   }
@@ -1817,7 +1817,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     box-shadow: var(--tmb-bar-shadow);
     transform: translateX(-50%);
   }
-  .tmb-calendar-level .tmb-wheel-picker-window {
+  .tmb-calendar-preset-group .tmb-wheel-picker-window {
     left: 0;
     transform: none;
   }

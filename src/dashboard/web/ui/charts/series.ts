@@ -18,7 +18,7 @@ export const OTHER_KEY = 'other';
 const OTHER_LABEL = 'other';
 
 export const MAX_LEGEND_ENTRIES = 8;
-/** How many series a chart names before the rest fold into "other", which takes the legend's last entry. */
+/** How many series a chart names before the rest are grouped into "other", which takes the legend's last entry. */
 export const MAX_NAMED_SERIES = MAX_LEGEND_ENTRIES - 1;
 export const TOOLTIP_OFFSET = 8;
 export const BAR_GROW_MS = 520;
@@ -74,7 +74,7 @@ const SLOT_PATTERNS = SERIES_PATTERNS.filter((pattern) => pattern !== OTHER_PATT
 
 /**
  * The look of a series, from its slot alone, never its rank or the series beside it. Slots a whole
- * turn of the patterns apart share one; `foldSeries` keeps two such series out of one chart.
+ * turn of the patterns apart share one; `groupSeriesIntoOther` keeps two such series out of one chart.
  */
 export function seriesLook(series: Series): SeriesLook {
   if (series.other) return { key: series.key, label: series.label, pattern: OTHER_PATTERN, colour: OTHER_COLOUR };
@@ -87,7 +87,7 @@ export const seriesLooks = (series: readonly Series[]) => series.map(seriesLook)
 
 export const loneLook = (series: LoneSeries) => seriesLook({ ...series, slot: 0 });
 
-export interface FoldedSeries {
+export interface SeriesGroupedIntoOther {
   series: Series[];
   /** The key of the drawn series a given series' values count toward. */
   drawnKey: (key: string) => string;
@@ -95,9 +95,9 @@ export interface FoldedSeries {
 
 /**
  * The series a chart draws, no two with one pattern: the first `most` keep their place, and
- * the rest, with any whose pattern an earlier one has, fold into one "other" series.
+ * the rest, with any whose pattern an earlier one has, are grouped into one "other" series.
  */
-export function foldSeries(series: readonly Series[], most: number = MAX_NAMED_SERIES): FoldedSeries {
+export function groupSeriesIntoOther(series: readonly Series[], most: number = MAX_NAMED_SERIES): SeriesGroupedIntoOther {
   const named = series.filter((s) => s.key !== OTHER_KEY);
   const drawn = new Set<SeriesPattern>();
   const kept = named
@@ -116,9 +116,9 @@ export interface SeriesValue {
   value: number;
 }
 
-/** The parts of a whole a chart draws, those of the folded series summed as one. */
-export function foldValues(given: readonly SeriesValue[], most?: number): SeriesValue[] {
-  const { series, drawnKey } = foldSeries(given.map((s) => s.series), most);
+/** The parts of a whole a chart draws, those of the grouped series summed as one. */
+export function groupValuesIntoOther(given: readonly SeriesValue[], most?: number): SeriesValue[] {
+  const { series, drawnKey } = groupSeriesIntoOther(given.map((s) => s.series), most);
   if (series.length === given.length) return [...given];
   const values = new Map<string, number>();
   for (const s of given) values.set(drawnKey(s.series.key), (values.get(drawnKey(s.series.key)) ?? 0) + s.value);

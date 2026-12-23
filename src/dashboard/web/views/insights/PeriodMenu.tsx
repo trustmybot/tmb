@@ -7,7 +7,7 @@ import { goQuery } from '../../shared/index.ts';
 import { ChoiceGroup, type MenuSetting, RangeCalendar, SettingsMenu } from '../../ui/index.ts';
 import { periodSummary, periodTitle } from './compare.ts';
 import { NO_FILTERS } from './filters.ts';
-import { fixedRanges, type InsightPeriod, MAX_PERIODS, periodName, periodOfPick, pickedOf, savedChanges } from './period.ts';
+import { presetRanges, type InsightPeriod, MAX_PERIODS, periodName, periodOfPick, pickedOf, savedChanges } from './period.ts';
 import { GRANULARITY_CHOICES, GRANULARITY_PARAM, type InsightScope, useGranularity, useInsight } from './reads.ts';
 
 const CALENDAR = 'range';
@@ -49,7 +49,7 @@ function PeriodCalendar({ periods, scope, onSaved }: { periods: readonly Insight
     <RangeCalendar
       today={today}
       firstDay={firstDay}
-      fixed={fixedRanges(today, firstDay)}
+      presets={presetRanges(today, firstDay)}
       periods={periods.map(pickedOf)}
       max={MAX_PERIODS}
       fullReason={`Insights compares ${MAX_PERIODS} periods at most. Remove one to add another.`}

@@ -2,7 +2,7 @@
 // or family, tokens and time per run by model, their averages per run and per task, and each model's change from the
 // baseline. The read computes every median, quartile, share and change; these only pick and name.
 import type { BasisWords, InsightModels, MeasureChange, MeasureSummary, ModelChange, ModelGroup, RunShare, UsageAmount, WithTally } from '../../api/index.ts';
-import { type BarListItem, type BoxPlotRow, changeWords, type DonutSlice, foldValues, MAX_SLICES } from '../../ui/index.ts';
+import { type BarListItem, type BoxPlotRow, changeWords, type DonutSlice, groupValuesIntoOther, MAX_SLICES } from '../../ui/index.ts';
 import { changeLook, changeText, NO_CLEAR_DIFFERENCE, periodLabel, periodTitle, seriesOfPeriod } from './compare.ts';
 import { sessionsLeftOutWords } from './filters.ts';
 import { durationWords, exactCount, NO_INTERVAL, percentWords, plural, sampleWords, shortCount, TOO_FEW } from './format.ts';
@@ -86,10 +86,10 @@ export interface SharePart {
   detail?: string;
 }
 
-/** One role's whole, of `total` runs or output tokens, as the ring and the bars beside it draw its parts; `basis` says what it rests on and `folded` names the parts drawn as one. */
-export function roleShare(role: string, of: ShareOf, total: number, parts: readonly SharePart[], basis: string, folded: (count: number) => string): RoleShareModel {
+/** One role's whole, of `total` runs or output tokens, as the ring and the bars beside it draw its parts; `basis` says what it rests on and `otherDetail` names the parts drawn as one. */
+export function roleShare(role: string, of: ShareOf, total: number, parts: readonly SharePart[], basis: string, otherDetail: (count: number) => string): RoleShareModel {
   const slices = parts.map((part) => ({ series: { key: part.name, label: part.name, slot: part.slot }, value: part.value }));
-  const drawn = foldValues(slices, MAX_SLICES);
+  const drawn = groupValuesIntoOther(slices, MAX_SLICES);
   const top = parts[0]!;
   const share = percentWords(top.share);
   return {
@@ -100,7 +100,7 @@ export function roleShare(role: string, of: ShareOf, total: number, parts: reado
     slices,
     items: drawn.map(({ series, value }) => {
       const part = parts.find(({ name }) => name === series.key);
-      const detail = part === undefined ? folded(parts.length - drawn.length + 1) : part.detail;
+      const detail = part === undefined ? otherDetail(parts.length - drawn.length + 1) : part.detail;
       return { key: series.key, label: part?.name ?? 'other', value, basis: [percentWords(value / total), detail].filter(Boolean).join(' · ') };
     }),
   };
@@ -112,11 +112,11 @@ type RoleOfShares = InsightModels['shares'][number];
 
 function sharedBy({ role, runs, measured, outputTokens, vendors, families }: RoleOfShares, by: ShareBy, of: ShareOf, minSample: number): RoleShareModel[] {
   const groups = by === 'vendor' ? vendors : families;
-  const folded = (count: number) => plural(count, by, by === 'vendor' ? 'vendors' : 'families');
-  if (of === 'runs') return [roleShare(role, of, runs, groups.map((part) => ({ ...part, value: part.runs, detail: hostsWords(part.hosts) })), sampleWords(runs, RUNS, minSample), folded)];
+  const otherDetail = (count: number) => plural(count, by, by === 'vendor' ? 'vendors' : 'families');
+  if (of === 'runs') return [roleShare(role, of, runs, groups.map((part) => ({ ...part, value: part.runs, detail: hostsWords(part.hosts) })), sampleWords(runs, RUNS, minSample), otherDetail)];
   if (!outputTokens) return [];
   const parts = groups.flatMap((part) => (part.outputTokens ? [{ ...part, value: part.outputTokens, share: part.tokenShare!, detail: hostsWords(part.hosts) }] : []));
-  return [roleShare(role, of, outputTokens, parts.sort((a, b) => b.value - a.value || a.slot - b.slot), sampleWords(measured, MEASURED_RUNS, minSample), folded)];
+  return [roleShare(role, of, outputTokens, parts.sort((a, b) => b.value - a.value || a.slot - b.slot), sampleWords(measured, MEASURED_RUNS, minSample), otherDetail)];
 }
 
 export function modelShares(read: InsightModels, by: ShareBy, of: ShareOf): ShareModel {

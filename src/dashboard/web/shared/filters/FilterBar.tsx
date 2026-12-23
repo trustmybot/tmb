@@ -20,12 +20,12 @@ export const chosenWords = (list: ListQuery): string[] =>
 
 /**
  * The list's search, one menu or number box per field and a removable chip per value chosen, with one Clear
- * filters control. `rows` are the rows the search leaves, which the menus count. `folded` draws several
+ * filters control. `rows` are the rows the search leaves, which the menus count. `overflow` draws several
  * fields as the one menu given, in the place of the first of them.
  */
-export function FilterBar({ list, rows, searchLabel, searchPlaceholder, folded }: { list: ListQuery; rows: readonly Row[]; searchLabel: string; searchPlaceholder: string; folded?: { fields: readonly ListField[]; menu: ReactNode } }) {
-  const inFold = (field: ListField) => folded?.fields.includes(field) ?? false;
-  const firstFolded = list.fields.find(inFold);
+export function FilterBar({ list, rows, searchLabel, searchPlaceholder, overflow }: { list: ListQuery; rows: readonly Row[]; searchLabel: string; searchPlaceholder: string; overflow?: { fields: readonly ListField[]; menu: ReactNode } }) {
+  const inOverflow = (field: ListField) => overflow?.fields.includes(field) ?? false;
+  const firstOverflow = list.fields.find(inOverflow);
   const chips = list.fields.flatMap((f) =>
     (list.choice[f.key] ?? []).map((v) => ({ field: f, value: v, words: `${f.label}: ${valueName(f, v)}` })),
   );
@@ -34,8 +34,8 @@ export function FilterBar({ list, rows, searchLabel, searchPlaceholder, folded }
       <div className="flex flex-wrap items-center gap-2">
         <ExpandingSearch label={searchLabel} placeholder={searchPlaceholder} value={list.search} onValueChange={list.setSearch} openWidth="24rem" className="min-w-0" />
         {list.fields.map((f) =>
-          inFold(f) ? (
-            f === firstFolded && <Fragment key={f.key}>{folded!.menu}</Fragment>
+          inOverflow(f) ? (
+            f === firstOverflow && <Fragment key={f.key}>{overflow!.menu}</Fragment>
           ) : isNumberField(f) ? (
             <NumberFilter key={f.key} field={f} text={list.typed(f)} onTextChange={(text) => list.setTyped(f, text)} />
           ) : (
