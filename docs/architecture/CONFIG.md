@@ -5,7 +5,7 @@ tmb's settings: where each one lives, who may set it and what it does. The user'
 ```mermaid
 flowchart LR
     subgraph P["Per project, in the workspace"]
-        S["The fifteen keys"]
+        S["The nineteen keys"]
     end
     subgraph M["Per machine, in the home folder"]
         F["The feedback program"]
@@ -20,13 +20,14 @@ flowchart LR
 
 **A setting lives where its owner is: the project, the person's machine, or one run.**
 
-- **Project settings** are the fifteen [keys](#keys). They belong to the workspace and are the same for every session in it.
+- **Project settings** are the nineteen [keys](#keys). They belong to the workspace and are the same for every session in it.
 - **Machine settings** belong to the person, not the project ([Kept per machine](#kept-per-machine-not-in-the-record)).
 - **Environment variables** hold for one run ([Environment variables](#environment-variables)).
+- **A session's areas** are no key of the file: they live in the record, on the session's row ([`sessions`](TRAJECTORY.md#sessions)), though `settings_set` takes them as `session_areas`.
 
 ## Project settings live in a config file
 
-**The fifteen project keys live in one TOML file, `.tmb/config.toml`, in the workspace, beside the record. tmb reads a setting from that file and never from the record. The record holds only the history of the work.**
+**The nineteen project keys live in one TOML file, `.tmb/config.toml`, in the workspace, beside the record. tmb reads a setting from that file and never from the record. The record holds only the history of the work.**
 
 ```mermaid
 flowchart LR
@@ -53,7 +54,7 @@ The planner reads them with `settings_get`. Hooks only read them. Every key is s
 - **Edge case 1.** The Human edits the file by hand. tmb reads the new value. That edit has no history, and no check compares the file with the record.
 - **Edge case 2.** `labels` keeps its own rule: a hand-edited list that breaks the list's rules reads as the default list, and `tmb doctor` names it ([The labels list](#the-labels-list)).
 
-tmb writes the file whole, through a temp file it renames over the old one, for a person to read and search. The first line says who may edit it, two comment lines say where to ask for help and which page explains every key (a page name, not a path: [the docs never ship](../README.md)), then each set key stands under a comment heading for its group, in this order: Workflow, Issues, Labels, Hosts, Dashboard, Repo defaults, Repos. An unset key is left out, and so is a group with no key set. Scalar keys come first, a nested value as dotted keys, one line each, such as `labels.groups.area.labels = {}`. The Hosts group ends with one `[role_models.<host>]` table per host, in host id order, each role one inline table, so no key that follows lands inside a table. Then the `[dashboard]` table, then the `[repo_defaults]` table, then one `[repos.<name>]` table per repo, in name order. Above each key that takes one of a fixed set, a comment line lists the options, such as `# feature-branch | github-flow | trunk-based`; the lists come from the code's own constants, so they cannot drift.
+tmb writes the file whole, through a temp file it renames over the old one, for a person to read and search. The first line says who may edit it, two comment lines say where to ask for help and which page explains every key (a page name, not a path: [the docs never ship](../README.md)), then each set key stands under a comment heading for its group, in this order: Workflow, Issues, Hosts, Dashboard, Repo defaults, Repos. An unset key is left out, and so is a group with no key set. Scalar keys come first, a nested value as dotted keys, one line each, such as `labels.groups.area.labels = {}`. The Hosts group ends with one `[role_models.<host>]` table per host, in host id order, each role one inline table, so no key that follows lands inside a table. Then the `[dashboard]` table, then the `[repo_defaults]` table, then one `[repos.<name>]` table per repo, in name order. Above each key that takes one of a fixed set, a comment line lists the options, such as `# feature-branch | github-flow | trunk-based`; the lists come from the code's own constants, so they cannot drift.
 
 ```toml
 # Only the Human edits this file, or an agent with the Human's approval.
@@ -70,6 +71,8 @@ base_branch = "main"
 issue_sync = "open"
 
 # Hosts
+# private | shared
+tmb_files = "private"
 # each host: planner | reviewer
 host_roles.claude-code = "planner"
 host_roles.codex = "planner"
@@ -88,6 +91,10 @@ color_mode = "dark"
 [repo_defaults]
 # feature-branch | github-flow | trunk-based
 branching_strategy = "feature-branch"
+labels.groups.theme.labels."theme/regression" = "Something that worked before is broken."
+types.Bug = "Something is broken."
+fields.Priority = ["High", "Low"]
+required.type = true
 
 # Repos
 [repos.tmb]
@@ -98,7 +105,7 @@ base_branch = "main"
 
 **Every key in `SETTING_NAMES`, in `src/engine/workspace/setting-types.ts`, has one heading below, named by the key, in the order `config.toml` writes them: search the file for a key's name to find its heading.** [settings-table.test.ts](../../tests/lint/settings-table.test.ts) checks the headings against the code. Each heading lists the key's type, default, who sets it and what it does.
 
-The groups are the comment headings `config.toml` writes: [Workflow](#workflow), [Issues](#issues), [Labels](#labels), [Hosts](#hosts), [Dashboard](#dashboard), [Repo defaults](#repo-defaults) and [Repos](#repos).
+The groups are the comment headings `config.toml` writes: [Workflow](#workflow), [Issues](#issues), [Hosts](#hosts), [Dashboard](#dashboard), [Repo defaults](#repo-defaults) and [Repos](#repos).
 
 ## Workflow
 
@@ -107,7 +114,7 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **Type:** string: `human` | `planner`
 - **Default:** unset, read as `human`
 - **Set by:** the planner via `settings_set` on the Human's word
-- **Effect:** Who merges a feature branch's pull request (trustmybot/tmb#570). `human`: the Human merges it on GitHub. `planner`: the planner may merge it with `feature_merge`, which squash-merges only an open pull request whose head a pass or a waiver covers, whose checks all passed and that GitHub reports clean.
+- **Effect:** Who merges a feature branch's pull request (trustmybot/tmb#570). `human`: the Human merges it on GitHub. `planner`: the planner may merge it, once a pass or a waiver covers its head and every check passed. tmb's `feature_merge` squash-merges only an open pull request whose head a pass or a waiver covers, whose checks all passed and that GitHub reports clean.
 
 ### `base_branch`
 
@@ -146,33 +153,15 @@ The groups are the comment headings `config.toml` writes: [Workflow](#workflow),
 - **Set by:** the planner via `settings_set` on the Human's word
 - **Effect:** The user's login on the remote, for a repo shared with others (trustmybot/tmb#411). Issues assigned only to others are marked at session start and in `issue_list` (`assignedTo`), not hidden.
 
-## Labels
-
-### `labels`
-
-- **Type:** object: `{"groups": {"<group>": {"at_most"?: integer, "labels": {"<group>/<value>": description}}}, "mapping"?: {"<project's label>": "<group>/<value>"}}`
-- **Default:** unset: tmb's default list, defined in code and never in the record ([The labels list](#the-labels-list))
-- **Set by:** the Human, by hand or on the dashboard's Labels page; the planner via `settings_set` on the Human's word
-- **Effect:** The project's issue labels ([ISSUES.md](ISSUES.md#the-list-is-a-setting)). Each write is checked against the rules; a hand-edited list that fails them reads as the default, and `tmb doctor` names it.
-
-### The labels list
-
-**The `labels` key is the project's whole label vocabulary: its groups, each label with a description, how many of a group one issue may carry, and a mapping from labels the project already has** ([ISSUES.md](ISSUES.md#the-list-is-a-setting); trustmybot/tmb#417).
-
-```toml
-labels.groups.status.at_most = 1
-labels.groups.status.labels."status/triage" = "Not triaged yet: the issue lacks a type, a priority or an area."
-labels.groups.area.labels."area/billing" = "The billing pages and their API."
-labels.mapping."Billing Bug" = "area/billing"
-```
-
-- **The rules on a write.** A group's name and a label's value are lower case with no spaces, and a label is written `<group>/<value>` in its own group. Every label has a description. `at_most` is a positive integer, or left out for any number. Every mapping target is a label in the list; the mapping's keys are the project's own names, so the naming rule spares them. A refusal names the entry and the rule it breaks.
-- **Unset.** tmb's default list is in force: `status` (at most one: `status/triage`), `decision` (at most one: `decision/needs-human`, `decision/reviewed`), `theme` (any number: `theme/design-gap`, `theme/docs-drift`, `theme/regression`, `theme/tech-debt`) and `area`, which names no label of its own and is filled with `area/<name>` for each of the code graph's areas. It lives in code, `src/engine/workspace/label-list.ts`; the record keeps none of it.
-- **Shown.** `settings_get` returns the list in force beside the settings, marked as the default when unset; `tmb config` prints it on its `labels` line; the dashboard's Labels page lists it, and says whether it is the default.
-- **Edge case.** The Human edits the list by hand and breaks a rule. Readers take the default list instead of failing, and `tmb doctor` names the entry and the rule.
-- **Applied.** issue_create and issue_update check an issue's labels against the list in force, and refuse the call with every reason when a label is off the list or a group is over its limit ([ISSUES.md](ISSUES.md#how-fields-and-labels-are-applied)).
-
 ## Hosts
+
+### `tmb_files`
+
+- **Type:** string: `private` | `shared`
+- **Default:** unset, read as `private`
+- **Set by:** the planner via `settings_set` on the Human's word, or the Human by hand in `config.toml`; one value per project, with no per-repo override
+- **Effect:** Whether git sees the agent files and skill folders tmb writes for every host set up. `private`: they stay out of git, through lines in the repo's `.git/info/exclude`, kept in a section of tmb's own between two comment lines (tmb adds and removes lines only there, so a line of yours that reads the same stays), so `git status` shows nothing of tmb's. `shared`: those lines are not added, and the ones tmb added earlier are taken out, so git shows the files as untracked and you commit them if you want your team to have them; tmb never adds, stages or commits a file. Lines an earlier tmb wrote into a repo's `.gitignore` keep those files hidden from git even under `shared`, since tmb never changes `.gitignore`: remove those lines yourself. Under both values `.tmb/` and the config and hooks files tmb created (`.mcp.json`, `.claude/settings.local.json`, `.agents/mcp_config.json`, `.agents/hooks.json`, and `.codex/config.toml` and `.codex/hooks.json` in a project an earlier tmb set up) stay out of git, since they hold paths of one machine. A published skill installed from git stays out of git under both. A change through `settings_set` takes effect at once; one made by hand takes effect at the next `tmb init` or session start, in both directions. A session start where the file still says what tmb last applied reads two small files and runs no git command.
+- **Going back to `private` with files git already tracks:** tmb leaves them tracked, because a tracked file ignores `.git/info/exclude`, and says once, in one line, which ones, with the command that stops tracking them while keeping them on disk: `git rm -r --cached -- <paths>`. tmb never runs it. A wrong value is refused, as `pr_merger`'s is: `tmb_files must be private or shared, got "public"`.
 
 ### `host_roles`
 
@@ -219,7 +208,7 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 
 ## Repo defaults
 
-**These four keys are what a repo follows when it sets none of its own. `config.toml` holds them under a `[repo_defaults]` table; the Settings type and `settings_set` call them by their plain names.** A file from before the table, with the four at the top level, still reads as before, and the next write moves them under `[repo_defaults]`. A key under `[repo_defaults]` other than these four is refused.
+**These eight keys are what a repo follows when it sets none of its own. `config.toml` holds them under a `[repo_defaults]` table; the Settings type and `settings_set` call them by their plain names.** A file from before these keys joined the table, such as one with `labels` at the top level, still reads as before, and the next write moves them under `[repo_defaults]`. A key under `[repo_defaults]` other than these eight is refused.
 
 ### `branching_strategy`
 
@@ -249,6 +238,60 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 - **Set by:** the planner via `settings_set` on the Human's word
 - **Effect:** The project's full test suite, which `feature_pr` runs on the feature tip and on the base commit the tip holds before it pushes ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#merge-gate)). `command` writes a JUnit XML report at `report`, a path relative to the checkout, such as `bun test --reporter=junit --reporter-outfile=.tmb-pr-tests.xml` with `.tmb-pr-tests.xml`. Each run of `command`, at the tip and at the base alike, gets 30 minutes, apart from the 10 a close check gets; a run past that is stopped and, with no report, refuses the pull request. A test that fails on the tip and passed on the base, or is new, refuses the pull request; one failing on both does not. The base's outcomes are kept under `.tmb/pr-tests/` per base commit and command. In a workspace, a repo's own `pr_tests` in `repos` wins for that repo's feature branches; a repo with none uses this one.
 
+### `labels`
+
+- **Type:** object: `{"groups": {"<group>": {"at_most"?: integer, "labels": {"<group>/<value>": description}}}, "other"?: {"<label>": description}, "mapping"?: {"<project's label>": "<label in the list>"}}`, or `"remote"`: the list [last read from the repo's issue remote](TRAJECTORY.md#the-read-of-a-remotes-lists), its triage label mapped
+- **Default:** unset: tmb's default list, defined in code and never in the record ([The labels list](#the-labels-list))
+- **Set by:** the Human, by hand or on the dashboard's Labels page, which edits this list and no repo's own; it shows a followed list, or a chosen repo's own, read only; the planner via `settings_set` on the Human's word; `settings_answer`, with the Human's pick of [the remote's lists or tmb's](../flows/2_ONBOARD.md#the-issue-lists-are-one-question), which also writes `types` and `fields`. The syncer writes none of the three
+- **Effect:** The project's issue labels ([ISSUES.md](ISSUES.md#the-list-is-a-setting)). A repo of a workspace may name its own in `repos`, which replaces this one whole. Each write is checked against the rules; a hand-edited list that fails them reads as the default, and `tmb doctor` names it.
+
+### The labels list
+
+**The `labels` key is the project's whole label vocabulary: its groups, each label with a description, how many of a group one issue may carry, the project's own labels that are in no group, and a mapping from labels the project already has** ([ISSUES.md](ISSUES.md#the-list-is-a-setting); trustmybot/tmb#417).
+
+```toml
+labels.groups.status.at_most = 1
+labels.groups.status.labels."status/triage" = "Not triaged yet: the issue lacks a type, a priority or an area."
+labels.groups.area.labels."area/billing" = "The billing pages and their API."
+labels.other."needs design" = "Waiting for a design."
+labels.mapping."Billing Bug" = "area/billing"
+```
+
+- **The rules on a write.** A group's name and a label's value are lower case with no spaces, and a label is written `<group>/<value>` in its own group. Every label has a description. `at_most` is a positive integer, or left out for any number. `other` holds the labels with no group, each by the name the remote spells it with and a description, neither blank; such a label has no limit, and a name sits in a group or in `other`, never both. Every mapping target is a label in the list, in a group or in `other`; the mapping's keys, and the names in `other`, are the project's own, so the naming rule spares them. A refusal names the entry and the rule it breaks.
+- **Unset.** tmb's default list is in force: `status` (at most one: `status/triage`), `decision` (at most one: `decision/needs-human`, `decision/reviewed`), `theme` (any number: `theme/design-gap`, `theme/docs-drift`, `theme/regression`, `theme/tech-debt`) and `area`, which names no label of its own and is filled with `area/<name>` for each of the code graph's areas. It lives in code, `src/engine/workspace/label-list.ts`; the record keeps none of it.
+- **Shown.** `settings_get` returns the list in force beside the settings, marked as the default when unset; `tmb config` prints it on its `labels` line; the dashboard's Labels page lists it, and says whether it is the default. The page shows the labels in `other` and keeps them on a save, without editing them.
+- **Edge case.** The Human edits the list by hand and breaks a rule. Readers take the default list instead of failing, and `tmb doctor` names the entry and the rule.
+- **Applied.** issue_create and issue_update check an issue's labels against the list in force, and refuse the call with every reason when a label is off the list or a group is over its limit ([ISSUES.md](ISSUES.md#how-fields-and-labels-are-applied)).
+
+### `types`
+
+- **Type:** object: `{"<issue type>": "what it means"}`, each name as GitHub has it, capitals and spaces allowed; or `"remote"`, as for `labels`
+- **Default:** unset: tmb has no list of types and checks nothing
+- **Set by:** the planner via `settings_set` on the Human's word
+- **Effect:** The issue types the project uses. A blank name or meaning is refused. A repo's own `types` in `repos` replaces this list whole.
+
+### `fields`
+
+- **Type:** object: `{"<issue field>": ["<allowed value>"]}`, each name as GitHub has it; an empty list allows any value; or `"remote"`, as for `labels`
+- **Default:** unset: tmb has no list of fields and checks nothing
+- **Set by:** the planner via `settings_set` on the Human's word
+- **Effect:** The issue fields the project uses, such as `Priority`. A blank name is refused. A repo's own `fields` in `repos` replaces this list whole.
+
+### `required`
+
+- **Type:** object with the keys `assignees`, `labels`, `type`, `fields`, `projects`, `milestone`, `relationships`, `development`, any of them left out. Each takes `true` or `false`; `labels` also a non-empty list of label groups, `fields` also a non-empty list of field names
+- **Default:** unset: nothing is required
+- **Set by:** the planner via `settings_set` on the Human's word
+- **Effect:** What a new issue and pull request must carry: the sections of GitHub's sidebar. The names in the lists are not checked against `labels` or `fields`, which may be unset. A repo's own `required` in `repos` is read key by key over this one. tmb names what an issue or a pull request lacks of them, leaving out what its repo's remote does not have, and refuses nothing ([ISSUES.md](ISSUES.md#what-the-repo-requires)).
+
+```toml
+[repo_defaults]
+types.Bug = "Something is broken."
+fields.Priority = ["High", "Low"]
+required.labels = ["theme"]
+required.type = true
+```
+
 ## Repos
 
 ### `repos`
@@ -270,6 +313,10 @@ A repo is named by its path inside the workspace, relative and with forward slas
 | `graph_resolution` | `name-based` \| `type-based` | The repo's own resolution for the code graph's edges. A repo that names none follows the workspace's. |
 | `issue_remote` | a git remote's name or an `owner/name` | Where the repo's own issues come from, as the workspace key `issue_remote`. A repo that names none follows the workspace's. |
 | `pr_tests` | `{"command": string, "report": string}` | The full test suite `feature_pr` runs for the repo's feature branches, checked as the workspace key `pr_tests` is. It wins over the workspace's; a repo that names none follows the workspace's. Set only on the Human's word. |
+| `labels` | object, as the workspace key `labels` | The repo's own label list, which replaces the default whole; a repo that names none uses the default. One that breaks the rules reads as tmb's default list, and `tmb doctor` names it. |
+| `types` | object, as the workspace key `types` | The repo's own issue types, replacing the default whole. |
+| `fields` | object, as the workspace key `fields` | The repo's own issue fields, replacing the default whole. |
+| `required` | object, as the workspace key `required` | What the repo's issues and pull requests must carry, read key by key: the repo's own, else the default's, else `false`. |
 | `exempt` | `true` | tmb does no work in the repo and wires nothing in it. |
 | `git` | `false` only | The folder is not a repo: tmb records it and leaves it alone. It takes no other field. |
 
@@ -330,12 +377,11 @@ A repo is named by its path inside the workspace, relative and with forward slas
 | Variable | Effect |
 |---|---|
 | `TMB_UNATTENDED=1` | Marks the run as one where no one can answer. Only `1` counts. |
-| `TMB_NO_UPDATE=1` | Turns self-update off. |
+| `TMB_NO_UPDATE=1` | Turns self-update and the [daily price copy](TRAJECTORY.md#prices-are-copied-once-a-day) off. |
 | `TMB_NO_FEEDBACK=1` | Turns the feedback program off, whatever the setting says. |
 | `DO_NOT_TRACK=1` | The same as `TMB_NO_FEEDBACK=1`. |
 | `TMB_FEEDBACK_REPO=owner/name` | Sends reports to another repo. |
 | `TMB_STATE_DIR` | Names the program's machine-wide state folder. |
-| `TMB_CODE_GRAPH_DIR` | Names the code-graph copy to load in place of the one in the state folder, such as a dev build's test copy. |
 | `TMB_TEST=1` | Marks a test run: the record is looked for only in the folder given, never in its parents. Only `1` counts. Set by the test preload. |
 | `TMB_RELEASES_URL`, `TMB_RELEASES_API` | Name another release repo for the installer and the updater. |
 | `TMB_CHANNEL`, `TMB_INSTALL_VERSION` | Read by the installer: the channel to install, or one exact release. |

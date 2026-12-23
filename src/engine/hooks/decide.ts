@@ -11,8 +11,8 @@ import { adoptWorktree, featureNameInPrompt, IN_REVIEW, reviewGroupTaskIds, revi
 import { frozenRefusal } from "../gates/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { hostRole } from "../workspace/index.ts";
-import { FINISHED, type RunStart, STOPPED, startRunAfter, startTaskRun } from "../team/index.ts";
-import { type Actor, IN_PROGRESS, MAIN_AGENT, OPEN, type ModelUsage, ROLES, UNNAMED_AGENT, type Role, type RoleName, type OpenResult, type Run, type RunUsage, type Store, type StoreOpenError, type ToolUse, type UsageSource } from "../record/index.ts";
+import { FINISHED, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun } from "../team/index.ts";
+import { type Actor, IN_PROGRESS, MAIN_AGENT, mainModelOf, OPEN, type ModelUsage, ROLES, UNNAMED_AGENT, type Role, type RoleName, type OpenResult, type Run, type RunUsage, type Store, type StoreOpenError, type ToolUse, type UsageSource } from "../record/index.ts";
 
 export { MAIN_AGENT, UNNAMED_AGENT };
 
@@ -49,10 +49,10 @@ export type TmbEvent = {
   /** For an agent stopping: its tool calls in all, and per tool with the characters of their results, when its host's transcript gave them. */
   toolCalls?: number;
   tools?: Record<string, ToolUse>;
-  /** For an agent starting or stopping: the effort its host runs it at, when the host says; a stop's fills a run whose start gave none. */
+  /** For an agent starting or stopping: the effort its start's call names, or the one its host's transcript says it ran at; a stop's replaces what the start asked for. */
   effort?: string;
-  /** For an agent starting: the model its host runs it on, when the host says (trustmybot/tmb#411). */
-  model?: string;
+  /** For an agent starting: the model its host was asked to run it on, when the start names one (trustmybot/tmb#834). */
+  requestedModel?: string;
   /** For an agent starting: the name of the configured agent the host starts, when it names one (trustmybot/tmb#411). */
   runner?: string;
   /** For an agent stopping: the prompt it started with, when its host gives it; the stop is matched to its run by what it names. */
@@ -96,6 +96,8 @@ function message(error: unknown): string {
 }
 
 function unreadableRecord(error: StoreOpenError): Decision {
+  // The message of a record tmb may not write ends in its own fix.
+  if (error.failure === "unwritable") return { decision: "deny", reason: `tmb cannot open the project's record, so it allows nothing: ${message(error)}.` };
   const remedy = error.failure === "newer" ? "upgrade tmb to work in this project" : "repair or move the record so tmb can read it";
   return { decision: "deny", reason: `tmb cannot read the project's record, so it allows nothing: ${message(error)}. To go on, ${remedy}.` };
 }
@@ -132,7 +134,7 @@ function existingSession(store: Store, event: TmbEvent): string | null {
 }
 
 function recordedEvent(event: TmbEvent): string {
-  return JSON.stringify({ type: event.type, role: event.role, task: event.task, action: event.action, ...(event.closing === true ? { closing: true } : {}) });
+  return JSON.stringify({ type: event.type, role: event.role, task: event.task, action: event.action, ...(event.closing === true ? { closing: true } : {}), ...(event.hostAgentId === undefined ? {} : { hostAgentId: event.hostAgentId }) });
 }
 
 /** What a stop names of its run, in words: its task, its feature branch, or both. */
@@ -142,23 +144,29 @@ function describeTarget(target: { taskId?: string; featureId?: string }): string
 }
 
 /**
- * The model a stop's transcript shows did most of its run's work: the one with the most output
- * tokens, the first by name on a tie. Null when the stop's cost is not from its transcript, or holds no model (trustmybot/tmb#411).
+ * The model a stop's transcript shows did most of its run's work (mainModelOf). Null when the stop's
+ * cost is not from its transcript, or holds no model (trustmybot/tmb#411).
  */
 function transcriptModel(event: TmbEvent): string | null {
-  if (!event.cost || event.usageSource !== "transcript") return null;
-  let main: ModelUsage | null = null;
-  for (const usage of event.cost) {
-    if (main === null || usage.outputTokens > main.outputTokens || (usage.outputTokens === main.outputTokens && usage.model < main.model)) main = usage;
-  }
-  return main?.model ?? null;
+  return event.cost && event.usageSource === "transcript" ? mainModelOf(event.cost) : null;
 }
 
-/** What the host said of an agent it starts, for the run the start opens. */
-function runStart(event: TmbEvent): RunStart {
+/** The effort a start asks for: the one its call names, else its role's on the host. A settings file tmb cannot read gives none, as it must not stop the start. */
+function askedEffort(store: Store, event: TmbEvent): string | undefined {
+  if (event.effort !== undefined) return event.effort;
+  try {
+    return roleEffort(store, event.host, event.role);
+  } catch {
+    return undefined;
+  }
+}
+
+/** What the start of an agent says of the run it opens. */
+function runStart(store: Store, event: TmbEvent): RunStart {
+  const effort = askedEffort(store, event);
   return {
-    ...(event.effort === undefined ? {} : { effort: event.effort }),
-    ...(event.model === undefined ? {} : { model: event.model }),
+    ...(effort === undefined ? {} : { effort }),
+    ...(event.requestedModel === undefined ? {} : { requestedModel: event.requestedModel }),
     ...(event.runner === undefined ? {} : { runner: event.runner }),
   };
 }
@@ -298,7 +306,7 @@ class EventRules {
     const frozen = this.frozen(`a ${role}'s start`);
     if (frozen !== null) return frozen;
     const openTask = this.createdRunTask(this.event.action);
-    const runId = this.store.appendRun(this.actor, { role, ...(openTask === undefined ? {} : { taskId: openTask }), ...runStart(this.event) });
+    const runId = this.store.appendRun(this.actor, { role, ...(openTask === undefined ? {} : { taskId: openTask }), ...runStart(this.store, this.event) });
     this.run = runId;
     return { decision: "allow", reason: `${role} run ${runId} started${openTask === undefined ? "" : ` on open task ${openTask}`}` };
   }
@@ -336,7 +344,7 @@ class EventRules {
       const bound = this.reworkBound(task.id, task.issueId);
       if (bound !== null) return { decision: "deny", reason: bound };
     }
-    const runId = startTaskRun(this.store, this.actor, taskId, WORKER, runStart(this.event));
+    const runId = startTaskRun(this.store, this.actor, taskId, WORKER, runStart(this.store, this.event));
     this.run = runId;
     return { decision: "allow", reason: `worker run ${runId} started on open task ${taskId}` };
   }
@@ -414,7 +422,7 @@ class EventRules {
       target.featureId !== undefined ? run.featureId === target.featureId : target.taskId !== undefined && run.featureId === null && run.taskId === target.taskId;
     const earlier = (run: Run) => run.createdBy.kind === "agent" && run.createdBy.host === host && sameTarget(run);
     const reviewTaskIds = target.taskId === undefined || target.featureId !== undefined ? undefined : this.assignedReviewTasks(target.taskId);
-    const runId = startRunAfter(this.store, this.actor, { role: REVIEWER, ...target, ...runStart(this.event), reviewTaskIds }, earlier);
+    const runId = startRunAfter(this.store, this.actor, { role: REVIEWER, ...target, ...runStart(this.store, this.event), reviewTaskIds }, earlier);
     this.run = runId;
     const names = target.featureId !== undefined ? ` on feature branch ${target.featureId}` : target.taskId !== undefined ? ` on task ${target.taskId}` : "";
     return { decision: "allow", reason: `reviewer run ${runId} started${names}` };
@@ -486,7 +494,7 @@ class EventRules {
       }
       if (known.endedAt === null) return this.endStoppedRun(role, known);
       if (event.cost !== null && event.cost !== undefined && known.cost === null && known.stopCause !== "not_started") {
-        this.store.setRunCost(this.actor, known.id, event.cost, this.stopUsage(), transcriptModel(event), event.hostAgentId);
+        this.store.setRunCost(this.actor, known.id, event.cost, this.stopUsage(), transcriptModel(event), event.hostAgentId, event.effort);
         this.run = known.id;
       }
       return { decision: "allow", reason: `the stop belongs to ended ${role} run ${known.id}` };
@@ -540,14 +548,14 @@ class EventRules {
   private endStoppedRun(role: RoleName, run: Run): Decision {
     const { event } = this;
     const outcome = this.outcomeOf(run);
-    // The stop's transcript names the exact model, which replaces the start's alias; the start's stays in requested_model.
-    // With no transcript evidence the model stays as the start set it (trustmybot/tmb#411).
+    // The stop's transcript names the model the run ran on; with no transcript evidence the model stays as it was,
+    // empty unless an earlier stop reported one (trustmybot/tmb#834). Its effort goes the same way.
     // The stop names its subagent on the run, so a resume of it reopens the run (trustmybot/tmb#736).
     this.store.endRun(this.actor, run.id, {
       outcome,
       ...this.stopCostOn(run),
       model: transcriptModel(event),
-      ...(run.effort === null && event.effort !== undefined ? { effort: event.effort } : {}),
+      ...(event.effort === undefined ? {} : { effort: event.effort }),
       ...(event.hostAgentId === undefined ? {} : { hostAgentId: event.hostAgentId }),
     });
     this.run = run.id;
@@ -585,7 +593,7 @@ class EventRules {
       return { decision: "allow", reason: `${none}, and ${role} runs ${ids} each ended with their task without a cost, so the stop's cost was written to none of them` };
     }
     const run = candidates[0]!;
-    this.store.setRunCost(this.actor, run.id, event.cost, this.stopUsage(), transcriptModel(event), event.hostAgentId);
+    this.store.setRunCost(this.actor, run.id, event.cost, this.stopUsage(), transcriptModel(event), event.hostAgentId, event.effort);
     this.run = run.id;
     return { decision: "allow", reason: `${role} run ${run.id} had ended with its task, so the stop's cost was written to it` };
   }

@@ -1,7 +1,7 @@
 // The project's checks in the order they print, and the runner that keeps one failing check from
 // stopping the rest (trustmybot/tmb#160). The checks themselves live beside this file.
 import path from "node:path";
-import { projectRootOf, runningName } from "../../../engine/index.ts";
+import { projectRootOf, runningName, projectElsewhereLine } from "../../../engine/index.ts";
 import { ghCheck, otherRecordsCheck } from "./place-checks.ts";
 import { extensionsCheck } from "./extensions-check.ts";
 import { GITHUB_GUARD_CHECK, githubGuardCheck } from "./github-guard-check.ts";
@@ -12,7 +12,7 @@ import { checkoutChecks, graphChecks, reviewWorktreeChecks, openTasksCheck, remo
 import type { Check, DoctorEnv, Finding, ProjectPlace, RecordContext } from "./types.ts";
 import { skippedGateCheck, workAroundCheck } from "./use.ts";
 import { unwiredWorktreesCheck } from "./unwired-check.ts";
-import { costCheck, repoOfTasksCheck } from "./whole-record-checks.ts";
+import { costCheck, pricesCheck, repoOfTasksCheck } from "./whole-record-checks.ts";
 import { hostFilesChecks, programTieCheck, wiredCommand } from "./wiring-checks.ts";
 
 /** Runs one check; a check that throws becomes a failure that looks like tmb's own bug. */
@@ -37,10 +37,10 @@ export const UNFINISHED_CHECK = "unfinished work";
 const RECORD_CHECKS: readonly Check<RecordContext>[] = [
   { name: "host files", run: ({ env, projectDir, store, settings }) => hostFilesChecks(env, projectDir, { store, settings }) },
   { name: "program tie", run: ({ env, projectDir, store, settings }) => programTieCheck(env, projectDir, store, settings) },
-  { name: "settings", run: ({ env, projectDir, settings }) => settingsCheck(env, projectDir, settings) },
+  { name: "settings", run: ({ env, projectDir, store, settings }) => settingsCheck(env, projectDir, store, settings) },
   // The record's extensions against the disk (trustmybot/tmb#437).
   { name: "extensions", run: ({ env, projectDir, store, settings }) => extensionsCheck(env, projectDir, store, settings) },
-  { name: UNFINISHED_CHECK, run: ({ store }) => unfinishedCheck(store) },
+  { name: UNFINISHED_CHECK, run: ({ env, projectDir, store }) => unfinishedCheck(env, projectDir, store) },
   { name: "open tasks", run: ({ projectDir, store }) => openTasksCheck(projectDir, store) },
   { name: "done tasks", run: ({ env, projectDir, store }) => checkoutChecks(env, projectDir, store) },
   { name: "review worktrees", run: ({ env, projectDir, store }) => reviewWorktreeChecks(env, projectDir, store) },
@@ -54,7 +54,8 @@ const RECORD_CHECKS: readonly Check<RecordContext>[] = [
   { name: "work around tmb", run: ({ env, projectDir, store, settings }) => workAroundCheck(env, projectDir, store, settings) },
   // A merged pull request whose head no review passed and no waiver names (trustmybot/tmb#70).
   { name: "skipped review gate", run: ({ projectDir, store, settings }) => skippedGateCheck(projectDir, store, settings) },
-  { name: "run costs", run: ({ store }) => costCheck(store) },
+  { name: "run costs", run: ({ env, store }) => costCheck(store, env.now()) },
+  { name: "prices", run: ({ env, store }) => pricesCheck(env, store) },
   { name: "task repos", run: ({ env, store, settings }) => repoOfTasksCheck(env, store, settings) },
   { name: "unwired sessions", run: ({ env, projectDir, store, settings }) => unwiredWorktreesCheck(env, projectDir, store, settings, wiredCommand(env, projectDir, settings)) },
 ];
@@ -72,7 +73,9 @@ export function projectFindings(env: DoctorEnv, skip: ReadonlySet<string> = new 
   const start = path.resolve(env.cwd);
   const projectDir = projectRootOf(start);
   if (!holdsRecord(projectDir)) {
-    return [finding("record", { status: "ok", summary: `no tmb record in ${start} or above it: the project's checks are skipped`, fix: { say: `\`${env.program.name} init\` sets one up` } })];
+    const skipped = `no tmb record in ${start} or above it: the project's checks are skipped`;
+    const elsewhere = projectElsewhereLine(start);
+    return [finding("record", elsewhere === null ? { status: "ok", summary: skipped, fix: { say: `\`${env.program.name} init\` sets one up` } } : { status: "ok", summary: `${skipped}. ${elsewhere}` })];
   }
   const findings: Finding[] = [];
   let state: RecordState = { store: null, why: "the record check failed" };

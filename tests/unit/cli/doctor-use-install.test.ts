@@ -122,7 +122,7 @@ describe("worktrees with none of tmb's wiring", () => {
     withStore(project, (store) => store.appendTask(PLANNER, { issueId: store.createIssue(HUMAN, { title: "x" }), title: "t", worktree: tasks }));
     const finding = check();
     expect(finding.status).toBe("warn");
-    expect(finding.summary).toBe("2 worktrees of the project's repos have none of tmb's wiring: a session started there works without tmb's hooks or tool server");
+    expect(finding.summary).toBe("2 worktrees of the project's repos lack some or all of tmb's wiring: a session started there works without tmb's hooks, its tool server or both");
     expect(finding.details!.map((line) => line.split(":")[0]).sort()).toEqual([inside, outside].map((dir) => realpathSync(dir)).sort());
   });
 

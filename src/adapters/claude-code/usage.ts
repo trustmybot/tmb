@@ -7,17 +7,23 @@
 // gives the prompt the subagent started with, which its stop is matched to its run by.
 import { readFileSync } from "node:fs";
 import type { ModelUsage, ToolUse } from "../../engine/index.ts";
-import { isObject } from "../common/index.ts";
+import { isObject, promptRange, type RequestUsage, usageParts } from "../common/index.ts";
 
-type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number };
+/** The prompt sizes at which a Claude model's price changes, from https://platform.claude.com/docs/en/about-claude/pricing.md. */
+const PROMPT_LIMITS = [100_000, 200_000];
+
+/** The model Claude Code names on a message it wrote itself, which no model answered. */
+const SYNTHETIC_MODEL = "<synthetic>";
 
 function count(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : 0;
 }
 
+type TranscriptEntry = { message: Record<string, unknown>; timestamp: unknown; type: unknown; effort: unknown };
+
 /** Each message a transcript's text holds, one per readable line; a line that is no JSON message is skipped. */
-function entriesOf(text: string): { message: Record<string, unknown>; timestamp: unknown; type: unknown }[] {
-  const messages: { message: Record<string, unknown>; timestamp: unknown; type: unknown }[] = [];
+function entriesOf(text: string): TranscriptEntry[] {
+  const messages: TranscriptEntry[] = [];
   for (const line of text.split("\n")) {
     if (line.trim() === "") continue;
     let entry: unknown;
@@ -26,7 +32,7 @@ function entriesOf(text: string): { message: Record<string, unknown>; timestamp:
     } catch {
       continue;
     }
-    if (isObject(entry) && isObject(entry.message)) messages.push({ message: entry.message, timestamp: entry.timestamp, type: entry.type });
+    if (isObject(entry) && isObject(entry.message)) messages.push({ message: entry.message, timestamp: entry.timestamp, type: entry.type, effort: entry.effort });
   }
   return messages;
 }
@@ -40,44 +46,82 @@ function timestamp(value: unknown): string | null {
   return new Date(value).toISOString();
 }
 
+function named(value: unknown): string | null {
+  return typeof value === "string" && value.trim() !== "" ? value : null;
+}
+
+/** Written tokens by lifetime; none when the message gives no split, or one that is more than it wrote. */
+function cacheWritesOf(split: unknown, written: number): { cacheWrites?: Record<string, number> } {
+  if (!isObject(split)) return {};
+  const cacheWrites = { "5m": count(split.ephemeral_5m_input_tokens), "1h": count(split.ephemeral_1h_input_tokens) };
+  return cacheWrites["5m"] + cacheWrites["1h"] > written ? {} : { cacheWrites };
+}
+
+/** One message's tokens, with the speed, service tier, region and prompt size its price depends on. */
+function requestOf(usage: Record<string, unknown>): Omit<RequestUsage, "firstUsedAt"> {
+  const inputTokens = count(usage.input_tokens);
+  const cacheReadTokens = count(usage.cache_read_input_tokens);
+  const cacheWriteTokens = count(usage.cache_creation_input_tokens);
+  const region = named(usage.inference_geo);
+  return {
+    tier: usage.speed === "fast" ? "fast" : named(usage.service_tier),
+    region: region === "global" ? null : region,
+    ...promptRange(inputTokens + cacheReadTokens + cacheWriteTokens, PROMPT_LIMITS),
+    inputTokens,
+    outputTokens: count(usage.output_tokens),
+    cacheReadTokens,
+    cacheWriteTokens,
+    ...cacheWritesOf(usage.cache_creation, cacheWriteTokens),
+  };
+}
+
 /** The tokens per model in a transcript's text, or null when it holds no usage tmb can read. */
 export function usageOfTranscript(text: string): ModelUsage[] | null {
   // The last line of a message carries its final usage, so a later line replaces an earlier one.
-  const messages = new Map<string, { model: string; usage: Usage; first: string | null; last: string | null }>();
+  const messages = new Map<string, { model: string; request: RequestUsage; last: string | null }>();
   for (const entry of entriesOf(text)) {
     const { message } = entry;
     if (entry.type !== undefined && entry.type !== "assistant") continue;
     const { id, model, usage } = message;
-    if (typeof id !== "string" || typeof model !== "string" || model.trim() === "" || model === "<synthetic>" || !isObject(usage)) continue;
+    if (typeof id !== "string" || typeof model !== "string" || model.trim() === "" || model === SYNTHETIC_MODEL || !isObject(usage)) continue;
     const at = timestamp(entry.timestamp);
     const previous = messages.get(id);
-    const first = previous?.first ?? null;
+    const first = previous?.request.firstUsedAt ?? null;
     const last = previous?.last ?? null;
     messages.set(id, {
       model,
-      first: at === null ? first : first === null || at < first ? at : first,
       last: at === null ? last : last === null || at > last ? at : last,
-      usage: {
-        input: count(usage.input_tokens),
-        output: count(usage.output_tokens),
-        cacheRead: count(usage.cache_read_input_tokens),
-        cacheWrite: count(usage.cache_creation_input_tokens),
-      },
+      request: { ...requestOf(usage), firstUsedAt: at === null ? first : first === null || at < first ? at : first },
     });
   }
   if (messages.size === 0) return null;
   const perModel = new Map<string, ModelUsage>();
-  for (const { model, usage, first, last } of messages.values()) {
+  const requests = new Map<string, RequestUsage[]>();
+  for (const { model, request, last } of messages.values()) {
+    const first = request.firstUsedAt;
     const sum = perModel.get(model) ?? { model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
-    sum.inputTokens += usage.input;
-    sum.outputTokens += usage.output;
-    sum.cacheReadTokens += usage.cacheRead;
-    sum.cacheWriteTokens += usage.cacheWrite;
+    sum.inputTokens += request.inputTokens;
+    sum.outputTokens += request.outputTokens;
+    sum.cacheReadTokens += request.cacheReadTokens;
+    sum.cacheWriteTokens += request.cacheWriteTokens;
     if (first !== null && (sum.firstUsedAt === undefined || first < sum.firstUsedAt)) sum.firstUsedAt = first;
     if (last !== null && (sum.lastUsedAt === undefined || last > sum.lastUsedAt)) sum.lastUsedAt = last;
     perModel.set(model, sum);
+    const held = requests.get(model);
+    if (held === undefined) requests.set(model, [request]);
+    else held.push(request);
+  }
+  for (const [model, sum] of perModel) {
+    const parts = usageParts(requests.get(model) ?? []);
+    if (parts !== undefined) sum.parts = parts;
   }
   return [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model));
+}
+
+/** The effort a transcript's text says its agent ran at: that of the last assistant line that names one; null when none does. */
+export function effortOfTranscript(text: string): string | null {
+  const last = entriesOf(text).findLast((entry) => entry.type === "assistant" && entry.message.model !== SYNTHETIC_MODEL && named(entry.effort) !== null);
+  return last === undefined ? null : named(last.effort);
 }
 
 /** A run's tool calls in all, and per tool name its calls and the characters its results held. */
@@ -157,16 +201,16 @@ export function firstPromptOfTranscript(text: string): string | null {
   return null;
 }
 
-/** What a subagent's stop reads from its transcript: its tokens per model, its tool calls and the prompt it started with. */
-export type SubagentTranscript = { usage: ModelUsage[] | null; tools: ToolCounts | null; prompt: string | null };
+/** What a subagent's stop reads from its transcript: its tokens per model, its effort, its tool calls and the prompt it started with. */
+export type SubagentTranscript = { usage: ModelUsage[] | null; effort: string | null; tools: ToolCounts | null; prompt: string | null };
 
 /**
- * The tokens, tool calls and first prompt of the transcript at `file`, from one read of the file:
+ * The tokens, effort, tool calls and first prompt of the transcript at `file`, from one read of the file:
  * a long worker's transcript is megabytes, and the stop hook runs on the host's critical path.
  * Each is null when the file cannot be read.
  */
 export function subagentTranscriptFile(file: string | undefined): SubagentTranscript {
-  const unread = { usage: null, tools: null, prompt: null };
+  const unread = { usage: null, effort: null, tools: null, prompt: null };
   if (file === undefined) return unread;
   let text: string;
   try {
@@ -174,5 +218,5 @@ export function subagentTranscriptFile(file: string | undefined): SubagentTransc
   } catch {
     return unread;
   }
-  return { usage: usageOfTranscript(text), tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) };
+  return { usage: usageOfTranscript(text), effort: effortOfTranscript(text), tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) };
 }

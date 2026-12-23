@@ -1,9 +1,11 @@
-// The project's .codex/hooks.json, where Codex finds project-scoped hooks: each event holds groups of
-// command hooks. tmb adds, replaces and removes only its own hooks, the ones that run `tmb hook --host
-// codex <name>`; every other entry is the Human's and stays.
+// Codex's hooks.json, the user's or a project's own: each event holds groups of command hooks, and
+// Codex runs the matching hooks of every file. tmb adds, replaces and removes only its own hooks, the
+// ones that run `tmb hook --host codex <name>`, with `--shared` before the name in the user's file; every other entry is the Human's and stays.
 import { existsSync, rmSync } from "node:fs";
 import path from "node:path";
-import { commandGroup, commandOf, hookCommandLine, hooksOf, ignoreInGit, isObject, type JsonObject, readJsonObject, tmbHookNameReader, wiredOnce, withoutHooks, writeJsonObject } from "../common/index.ts";
+import { isDeepStrictEqual } from "node:util";
+import { commandGroup, commandOf, gitVersionOf, hookCommandLine, hooksOf, isObject, type JsonObject, readHumanJson, tmbHookNameReader, wiredOnce, withoutHooks, writeWhole } from "../common/index.ts";
+import { programOfCommand } from "../../engine/index.ts";
 import { readCreated, recordCreated } from "./created-marker.ts";
 import { FILES, HOST_ID } from "./host.ts";
 
@@ -28,17 +30,23 @@ export type HookName = TmbHook["name"];
 /** The words a Codex hook line puts between `hook` and the hook's name, so `tmb hook` answers as Codex. */
 const HOST_WORDS = ["--host", HOST_ID] as const;
 
-const tmbHookName = tmbHookNameReader(
-  TMB_HOOKS.map((hook) => hook.name),
-  HOST_WORDS,
-);
+/** The word that marks a hook line as the one all projects share, in the user's hooks file. */
+const SHARED_WORD = "--shared";
 
-/** The hook's shell command: each part of the tmb command quoted, then `hook --host codex` and the hook's name. */
-export function hookCommand(tmbCommand: readonly string[], name: HookName): string {
-  return hookCommandLine(tmbCommand, [...HOST_WORDS, name]);
+/** The program a hook line starts with, which `hookCommandLine` quotes. */
+const QUOTED_PROGRAM = /^"([^"]*)"/;
+
+const hookNames = TMB_HOOKS.map((hook) => hook.name);
+const unsharedHookName = tmbHookNameReader(hookNames, HOST_WORDS);
+const sharedHookName = tmbHookNameReader(hookNames, [...HOST_WORDS, SHARED_WORD]);
+const tmbHookName = (command: unknown) => unsharedHookName(command) ?? sharedHookName(command);
+
+/** The hook's shell command: each part of the tmb command quoted, then `hook --host codex`, `--shared` for the shared one, and the hook's name. */
+export function hookCommand(tmbCommand: readonly string[], name: HookName, shared = false): string {
+  return hookCommandLine(tmbCommand, [...HOST_WORDS, ...(shared ? [SHARED_WORD] : []), name]);
 }
 
-/** Whether the command is one of tmb's Codex hooks, any of them, or the one named. */
+/** Whether the command is one of tmb's Codex hooks, shared or not, any of them, or the one named. */
 export function isTmbHookCommand(command: unknown, name?: HookName): boolean {
   const found = tmbHookName(command);
   return found !== null && (name === undefined || found === name);
@@ -83,38 +91,94 @@ function removeTmbHooks(content: JsonObject, hooks: JsonObject, stray: (name: st
 const wiredUnder = (name: string, event: string) => TMB_HOOKS.some((hook) => hook.name === name && hook.hookEvent === event);
 
 /** `hooksAdded` names the Codex hook events tmb wired or rewired, in wiring order. */
-export type HooksInstallResult = { file: string; hooksAdded: string[]; created: boolean; gitignoreChanged: boolean };
+export type HooksInstallResult = { file: string; hooksAdded: string[]; created: boolean };
 /** `hooksRemoved` names the Codex hook events tmb took its hooks from. */
 export type HooksRemoveResult = { file: string; hooksRemoved: string[]; fileDeleted: boolean };
 
-/** tmb's hooks in the project's .codex/hooks.json. */
-export class CodexHooksFile {
-  path(projectDir: string): string {
-    return path.join(projectDir, FILES.hooks);
+/** `heldByGit` is whether the file git holds wires hooks of tmb's itself, so git shows the removal as a change. */
+export type HooksTakenOut = { hooksRemoved: string[]; fileDeleted: boolean; heldByGit: boolean };
+
+const wiresAny = (hooks: JsonObject, isOurs: (hook: unknown) => boolean = isTmbHookOf()) => Object.keys(hooks).some((event) => groupsOf(hooks, event).some((group) => hooksOf(group).some(isOurs)));
+
+/** The JSON object git's bytes hold; null when they hold none. */
+function objectIn(bytes: Buffer | null): JsonObject | null {
+  if (bytes === null) return null;
+  try {
+    const parsed: unknown = JSON.parse(bytes.toString("utf8"));
+    return isObject(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The content without an empty hooks object, which says the same as none. */
+function withoutEmptyHooks(content: JsonObject): JsonObject {
+  const { hooks, ...rest } = content;
+  return isObject(hooks) && Object.keys(hooks).length === 0 ? rest : content;
+}
+
+const textOf = (content: JsonObject) => `${JSON.stringify(content, null, 2)}\n`;
+
+/** tmb's hooks in one Codex hooks file, the user's or a project's; `shared` makes the lines it writes the ones all projects share. */
+export class HooksJson {
+  constructor(
+    readonly file: string,
+    private readonly shared = false,
+  ) {}
+
+  private read(): { content: JsonObject; hooks: JsonObject } {
+    const content = readHumanJson(this.file);
+    const hooks = hooksIn(content, this.file);
+    for (const { hookEvent } of TMB_HOOKS) {
+      if (hooks[hookEvent] !== undefined && !Array.isArray(hooks[hookEvent])) throw new Error(`hooks.${hookEvent} in ${this.file} is not a list; fix it, then run tmb again`);
+    }
+    return { content, hooks };
+  }
+
+  /** Throws, naming the file, when tmb cannot read it. Never writes. */
+  check(): void {
+    this.read();
   }
 
   /** Whether the file wires any of tmb's hooks, from any tmb. Reads only; false when the file cannot be read. */
-  wiresTmb(projectDir: string): boolean {
+  wiresTmb(): boolean {
     try {
-      const file = this.path(projectDir);
-      const hooks = hooksIn(readJsonObject(file), file);
-      return Object.keys(hooks).some((event) => groupsOf(hooks, event).some((group) => hooksOf(group).some(isTmbHookOf())));
+      return wiresAny(this.read().hooks);
     } catch {
       return false;
     }
   }
 
-  install(projectDir: string, tmbCommand: readonly string[]): HooksInstallResult {
-    const file = this.path(projectDir);
-    const existed = existsSync(file);
-    const folderExisted = existsSync(path.dirname(file));
-    const content = readJsonObject(file);
-    const hooks = hooksIn(content, file);
+  /** Whether the file wires any of tmb's hooks as a project's own, not as the shared ones. Reads only; false when the file cannot be read. */
+  wiresUnshared(): boolean {
+    try {
+      return wiresAny(this.read().hooks, (hook) => unsharedHookName(commandOf(hook)) !== null);
+    } catch {
+      return false;
+    }
+  }
 
+  /** The tmb programs the file's hooks run, each once. Throws when the file cannot be read. */
+  programs(): string[] {
+    const { hooks } = this.read();
+    const commands = Object.keys(hooks).flatMap((event) => groupsOf(hooks, event).flatMap(hooksOf).map(commandOf).filter((command) => isTmbHookCommand(command)));
+    return [...new Set(commands.map((command) => programOfCommand([QUOTED_PROGRAM.exec(command as string)![1]!])))];
+  }
+
+  /** The hook events the file wires no hook of tmb's for. Throws when the file cannot be read. */
+  missing(): string[] {
+    const { hooks } = this.read();
+    return TMB_HOOKS.filter((hook) => !groupsOf(hooks, hook.hookEvent).some((group) => hooksOf(group).some(isTmbHookOf(hook.name)))).map((hook) => hook.hookEvent);
+  }
+
+  /** Wires each of tmb's hooks once, running `tmbCommand`; `newMode` is for a file not there yet. */
+  put(tmbCommand: readonly string[], newMode?: number): { hooksAdded: string[]; created: boolean } {
+    const existed = existsSync(this.file);
+    const { content, hooks } = this.read();
     const strayEvents = removeTmbHooks(content, hooks, (name, event) => !wiredUnder(name, event));
     const hooksAdded: string[] = [];
     for (const hook of TMB_HOOKS) {
-      const command = hookCommand(tmbCommand, hook.name);
+      const command = hookCommand(tmbCommand, hook.name, this.shared);
       const groups = groupsOf(hooks, hook.hookEvent);
       if (wiredOnce(groups, isTmbHookOf(hook.name), command)) continue;
       hooks[hook.hookEvent] = [...withoutHooks(groups, isTmbHookOf(hook.name)), commandGroup(command)];
@@ -122,27 +186,64 @@ export class CodexHooksFile {
     }
     if (hooksAdded.length > 0 || strayEvents.length > 0) {
       content.hooks = hooks;
-      writeJsonObject(file, content);
-      if (!existed) recordCreated(projectDir, { hooks: true, folder: !folderExisted });
+      writeWhole(this.file, textOf(content), newMode);
     }
-    // A hooks file tmb made holds only machine-specific paths, so it stays out of git.
-    const gitignoreChanged = readCreated(projectDir).hooks && ignoreInGit(projectDir, FILES.hooksGitignoreEntry);
-    return { file, hooksAdded, created: !existed && hooksAdded.length > 0, gitignoreChanged };
+    return { hooksAdded, created: !existed && hooksAdded.length > 0 };
+  }
+
+  /**
+   * Takes every tmb hook out. When what is left says what git holds, given as `held`, git's own bytes go
+   * back, so git status shows no change; a file left with nothing is deleted when `mayDelete`.
+   */
+  takeOut(mayDelete: boolean, held: Buffer | null = null): HooksTakenOut {
+    const { content, hooks } = this.read();
+    const hooksRemoved = removeTmbHooks(content, hooks, () => true);
+    if (hooksRemoved.length === 0) return { hooksRemoved, fileDeleted: false, heldByGit: false };
+    const heldContent = objectIn(held);
+    if (held !== null && heldContent !== null && isDeepStrictEqual(withoutEmptyHooks(heldContent), withoutEmptyHooks(content))) writeWhole(this.file, held);
+    else if (mayDelete && Object.keys(content).length === 0) {
+      rmSync(this.file);
+      return { hooksRemoved, fileDeleted: true, heldByGit: false };
+    } else writeWhole(this.file, textOf(content));
+    return { hooksRemoved, fileDeleted: false, heldByGit: isObject(heldContent?.hooks) && wiresAny(heldContent.hooks) };
+  }
+}
+
+/** tmb's hooks in a project's own .codex/hooks.json, where an earlier build put them. */
+export class CodexHooksFile {
+  path(projectDir: string): string {
+    return path.join(projectDir, FILES.hooks);
+  }
+
+  private hooks(projectDir: string): HooksJson {
+    return new HooksJson(this.path(projectDir));
+  }
+
+  check(projectDir: string): void {
+    this.hooks(projectDir).check();
+  }
+
+  /** Whether the file wires any of tmb's hooks, from any tmb. Reads only; false when the file cannot be read. */
+  wiresTmb(projectDir: string): boolean {
+    return this.hooks(projectDir).wiresTmb();
+  }
+
+  install(projectDir: string, tmbCommand: readonly string[]): HooksInstallResult {
+    const file = this.path(projectDir);
+    const folderExisted = existsSync(path.dirname(file));
+    const { hooksAdded, created } = this.hooks(projectDir).put(tmbCommand);
+    if (created) recordCreated(projectDir, { hooks: true, folder: !folderExisted });
+    return { file, hooksAdded, created };
+  }
+
+  /** Takes every tmb hook out of the project's file, and leaves the folder and the marker as they are. */
+  takeOut(projectDir: string): HooksTakenOut & { file: string } {
+    return { file: this.path(projectDir), ...this.hooks(projectDir).takeOut(readCreated(projectDir).hooks, gitVersionOf(projectDir, FILES.hooksPosixPath)) };
   }
 
   /** Takes out every tmb hook; deletes the file when tmb created it and nothing else is left. The folder and the marker are the config's to settle, after this. */
   remove(projectDir: string): HooksRemoveResult {
-    const file = this.path(projectDir);
-    const unchanged: HooksRemoveResult = { file, hooksRemoved: [], fileDeleted: false };
-    if (!existsSync(file)) return unchanged;
-    const content = readJsonObject(file);
-    const hooksRemoved = removeTmbHooks(content, hooksIn(content, file), () => true);
-    if (hooksRemoved.length === 0) return unchanged;
-    if (readCreated(projectDir).hooks && Object.keys(content).length === 0) {
-      rmSync(file);
-      return { file, hooksRemoved, fileDeleted: true };
-    }
-    writeJsonObject(file, content);
-    return { file, hooksRemoved, fileDeleted: false };
+    const { file, hooksRemoved, fileDeleted } = this.takeOut(projectDir);
+    return { file, hooksRemoved, fileDeleted };
   }
 }

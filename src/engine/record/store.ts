@@ -24,6 +24,7 @@ import {
   type SettingChange,
   SettingChangeRepository,
 } from "./audit.ts";
+import { type CostAmounts, costAmounts, type CostPeriod } from "./cost-amounts.ts";
 import { type Doc, type DocChanges, DocRepository, type NewDoc } from "./docs.ts";
 import { type EntryDetail, EventLog } from "./event-log.ts";
 import { type Extension, type ExtensionFilter, ExtensionRepository, type NewExtensionInstall } from "./extensions.ts";
@@ -42,28 +43,35 @@ import {
   type NewIssue,
   type SearchHit,
 } from "./issues.ts";
-import { MirrorRepository, type PublishedIssue } from "./mirror.ts";
+import { MirrorRepository } from "./mirror.ts";
+import { type ExchangeDay, PriceRepository } from "./prices.ts";
 import { type UngatedPullRequest, ungatedMergedPullRequests } from "./pull-requests.ts";
+import { detailsPending, hasDevelopment, type OpenPullRequest, openPullRequests, repoNameById } from "./required-reads.ts";
 import { findRepoIdOfName, recordRepoRoot, renameRepoRow, repoIdOfName, repoRootOfName } from "./repos.ts";
 import type { RecordKind, StoredEvent } from "./projections.ts";
 import { type NewReview, type NewReviewMark, type NewWaiver, type Review, type ReviewMark, ReviewRepository, type WaiverEntry } from "./reviews.ts";
-import { type CheckRun, type CheckRunEnd, type ModelUsage, type NewCheckRun, type NewRun, type Run, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage } from "./runs.ts";
+import type { UsualDuration } from "./run-durations.ts";
+import { type CheckRun, type CheckRunEnd, type MeasureGaps, type NewCheckRun, type NewRun, type Run, type RunEnd, type RunFilter, type RunPage, RunRepository, type RunUsage } from "./runs.ts";
 import { SHAPE_WRITER_KEY, type ShapeWriter } from "./newer-record.ts";
 import { type NewSession, type Session, SessionRepository } from "./sessions.ts";
+import type { ModelUsage } from "./usage.ts";
 import type { ExtensionKind, IssueLinkKind, IssueLinkStage, IssueStatus } from "./values.ts";
 import { type ClosedTaskCommit, type NewTask, type Task, type TaskChanges, TaskRepository } from "./tasks.ts";
 
 export type { EntryDetail } from "./event-log.ts";
 export * from "./audit.ts";
+export * from "./cost-amounts.ts";
 export * from "./docs.ts";
 export * from "./extensions.ts";
 export * from "./features.ts";
 export * from "./issues.ts";
 export * from "./mirror.ts";
+export * from "./prices.ts";
 export * from "./reviews.ts";
 export * from "./runs.ts";
 export * from "./sessions.ts";
 export * from "./tasks.ts";
+export * from "./usage.ts";
 
 export { SHAPE_WRITER_KEY, type ShapeWriter } from "./newer-record.ts";
 /** The key under which the record keeps the newest event the planner was told of as a change made outside its chat. */
@@ -95,21 +103,24 @@ export class Store {
   readonly docs: DocRepository;
   /** The agents, skills, tool servers and host plugins a project added to its team (trustmybot/tmb#468). */
   readonly extensions: ExtensionRepository;
+  /** The copied price file: its rows, its exchange days and when it was read. */
+  readonly prices: PriceRepository;
 
   /** Use openStore; it checks the file and its schema version first. */
   constructor(private readonly db: Database) {
     this.log = new EventLog(db);
+    this.prices = new PriceRepository(this.log);
     this.issues = new IssueRepository(this.log);
     this.tasks = new TaskRepository(this.log);
     this.features = new FeatureRepository(this.log);
-    this.runs = new RunRepository(this.log);
+    this.runs = new RunRepository(this.log, this.prices);
     this.reviews = new ReviewRepository(this.log);
     this.settingChanges = new SettingChangeRepository(this.log);
     this.roleChanges = new RoleChangeRepository(this.log);
     this.projectRoles = new ProjectRoleRepository(this.log);
     this.audit = new AuditRepository(this.log);
     this.mirror = new MirrorRepository(this.log);
-    this.sessions = new SessionRepository(this.log);
+    this.sessions = new SessionRepository(this.log, this.prices);
     this.docs = new DocRepository(this.log);
     this.extensions = new ExtensionRepository(this.log);
   }
@@ -160,6 +171,11 @@ export class Store {
     const rows = this.db.query("SELECT url FROM pull_requests WHERE feature_id IS NOT NULL OR task_id IS NOT NULL ORDER BY url").all() as { url: string }[];
     return rows.map((row) => row.url);
   }
+
+  repoNameById(repoId: string): string | null { return repoNameById(this.log, repoId); }
+  openPullRequests(): OpenPullRequest[] { return openPullRequests(this.log); }
+  detailsPending(remoteId: string): boolean { return detailsPending(this.log, remoteId); }
+  hasDevelopment(issueId: string, repoId: string, number: number | null): boolean { return hasDevelopment(this.log, issueId, repoId, number); }
 
   /** Merged pull requests whose head commit holds no passing review and no waiver: a skipped review gate. */
   ungatedMergedPullRequests(): UngatedPullRequest[] {
@@ -212,8 +228,6 @@ export class Store {
   pageIssues(filter: { state?: IssueState; status?: IssueStatus; limit: number; offset: number; order?: IssueOrder; repo?: string | null; milestone?: string }): IssuePage { return this.issues.pageIssues(filter); }
   linkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor, stage?: IssueLinkStage): string { return this.issues.linkIssues(issueId, kind, targetId, actor, stage); }
   unlinkIssues(issueId: string, kind: IssueLinkKind, targetId: string, actor: Actor): void { this.issues.unlinkIssues(issueId, kind, targetId, actor); }
-  publishIssue(actor: Actor, id: string, published: PublishedIssue): void { this.mirror.publishIssue(actor, id, published); }
-  publishComment(actor: Actor, id: string, published: PublishedIssue): void { this.mirror.publishComment(actor, id, published); }
   appendComment(actor: Actor, comment: NewComment): string { return this.issues.appendComment(actor, comment); }
   listComments(issueId: string): Comment[] { return this.issues.listComments(issueId); }
   listPullRequestComments(pullRequestId: string): Comment[] { return this.issues.listPullRequestComments(pullRequestId); }
@@ -262,8 +276,10 @@ export class Store {
   endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null): boolean { return this.sessions.endSession(host, hostSessionId, cost); }
   sessionOf(host: string, hostSessionId: string): Session | null { return this.sessions.sessionOf(host, hostSessionId); }
   getSession(id: string): Session | null { return this.sessions.getSession(id); }
+  setSessionAreas(actor: Actor, id: string, areas: readonly string[]): boolean { return this.sessions.setAreas(actor, id, areas); }
   previousSession(role: string, current: string | null): Session | null { return this.sessions.previousSession(role, current); }
   unendedSessions(): Session[] { return this.sessions.unendedSessions(); }
+  sessionsEndedWithoutCost(since: string): { recent: number; older: number } { return this.sessions.endedWithoutCost(since); }
   sessionOfTask(taskId: string): Session | null { return this.sessions.sessionOfTask(taskId); }
 
   // --- tasks and feature branches -------------------------------------------------------
@@ -299,15 +315,24 @@ export class Store {
   runsEndedSince(role: RoleName, since: string): Run[] { return this.runs.runsEndedSince(role, since); }
   unendedRuns(): Run[] { return this.runs.unendedRuns(); }
   latestHostRun(role: RoleName, host: string, taskId?: string, sessionId?: string, featureId?: string): Run | null { return this.runs.latestHostRun(role, host, taskId, sessionId, featureId); }
-  setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null, hostAgentId?: string): void { this.runs.setRunCost(actor, id, cost, usage, model, hostAgentId); }
+  setRunCost(actor: Actor, id: string, cost: ModelUsage[], usage?: RunUsage, model?: string | null, hostAgentId?: string, effort?: string | null): void { this.runs.setRunCost(actor, id, cost, usage, model, hostAgentId, effort); }
   pageRuns(filter: RunFilter): RunPage { return this.runs.pageRuns(filter); }
   listTaskRuns(taskId: string): Run[] { return this.runs.listTaskRuns(taskId); }
-  runCostCounts(): { ended: number; withoutCost: number } { return this.runs.runCostCounts(); }
+  measureGaps(since: string): { recent: MeasureGaps; older: MeasureGaps } { return this.runs.measureGaps(since); }
+  runOpenSince(run: Run): string { return this.runs.runOpenSince(run); }
+  usualDuration(role: RoleName, now: Date): UsualDuration { return this.runs.usualDuration(role, now); }
+  runningAgentId(run: Run): string | null { return this.runs.runningAgentId(run); }
   tasksWithRuns(): Set<string> { return this.runs.tasksWithRuns(); }
   appendCheckRun(actor: Actor, check: NewCheckRun): string { return this.runs.appendCheckRun(actor, check); }
   endCheckRun(actor: Actor, id: string, end: CheckRunEnd): void { this.runs.endCheckRun(actor, id, end); }
   listCheckRuns(taskId: string): CheckRun[] { return this.runs.listCheckRuns(taskId); }
   unendedCheckRuns(): CheckRun[] { return this.runs.unendedCheckRuns(); }
+
+  // --- what runs and sessions cost ------------------------------------------------------
+
+  /** Every priced line and every gap of the period: a sum over lines is only whole when no gap falls in it (cost-amounts.ts). */
+  costAmounts(filter: CostPeriod = {}): CostAmounts { return costAmounts(this.log, this.prices, filter); }
+  exchangeRatesOn(day: string): ExchangeDay | null { return this.prices.exchangeRatesOn(day); }
 
   // --- reviews, waivers and review marks ------------------------------------------------
 

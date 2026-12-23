@@ -12,8 +12,8 @@ setDefaultTimeout(30_000);
 setUpEachTest();
 
 describe("settings_questions", () => {
-  test("returns the Human's questions as one document, laid out for the host's question UI, with the recommended values and no workflow card", () => {
-    const result = onboardQuestions(store, PLANNER, {}, context());
+  test("returns the Human's questions as one document, laid out for the host's question UI, with the recommended values and no workflow card", async () => {
+    const result = await onboardQuestions(store, PLANNER, {}, context());
     const layout = result.ask as AskUserQuestionLayout;
     expect(layout.tool).toBe("AskUserQuestion");
     expect(layout.cards).toHaveLength(1);
@@ -26,30 +26,30 @@ describe("settings_questions", () => {
     expect(JSON.parse(JSON.stringify(result))).toEqual(result);
   });
 
-  test("with no question UI, gives the questions as tmb words them, answered by id", () => {
-    const result = onboardQuestions(store, PLANNER, {}, context({ ui: false }));
+  test("with no question UI, gives the questions as tmb words them, answered by id", async () => {
+    const result = await onboardQuestions(store, PLANNER, {}, context({ ui: false }));
     expect((result.ask as Question[]).map((question) => question.id)).toEqual(["issue_sync"]);
     expect(result.then).toContain("each under its question's id");
   });
 
-  test("takes no recommend and no repos: its schema is empty and closed", () => {
+  test("takes no recommend and no repos: its schema is empty and closed", async () => {
     expect(Object.keys(OPERATIONS.settings_questions.inputSchema.properties ?? {})).toEqual([]);
-    expect(refusal(() => onboardQuestions(store, PLANNER, { recommend: { workflow: { preset: "one-per-task", why: "x" } } }, context())).code).toBe("invalid_input");
-    expect(refusal(() => onboardQuestions(store, PLANNER, { repos: ["api"] }, context())).code).toBe("invalid_input");
+    await expect(onboardQuestions(store, PLANNER, { recommend: { workflow: { preset: "one-per-task", why: "x" } } }, context())).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(onboardQuestions(store, PLANNER, { repos: ["api"] }, context())).rejects.toMatchObject({ code: "invalid_input" });
   });
 
-  test("names the scan only while the review mode is empty", () => {
+  test("names the scan only while the review mode is empty", async () => {
     writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
-    const result = onboardQuestions(store, PLANNER, {}, context());
+    const result = await onboardQuestions(store, PLANNER, {}, context());
     expect(result.no_question).toContain("Apply `recommended`");
     expect(result.no_question).not.toContain("branching_strategy_scan");
     writeSetting(store, HUMAN, "base_branch", "trunk");
     writeSetting(store, HUMAN, "checks", []);
-    expect(onboardQuestions(store, PLANNER, {}, context()).no_question).toBeUndefined();
+    expect((await onboardQuestions(store, PLANNER, {}, context())).no_question).toBeUndefined();
   });
 
-  test("in an unattended run, gives nothing to ask, and still has the planner apply the workflow", () => {
-    const result = onboardQuestions(store, PLANNER, {}, context({ unattended: true }));
+  test("in an unattended run, gives nothing to ask, and still has the planner apply the workflow", async () => {
+    const result = await onboardQuestions(store, PLANNER, {}, context({ unattended: true }));
     expect(result.ask).toEqual([]);
     expect(result.then).toContain("No one can answer in this run");
     expect(result.recommended).toEqual({ base_branch: "trunk", checks: ["cargo test"] });
@@ -59,8 +59,8 @@ describe("settings_questions", () => {
 
 describe("settings_answer", () => {
   /** The Human's picks on the cards: each question's text with the label picked. */
-  function picks(labels: Record<string, string>): Record<string, string> {
-    const layout = onboardQuestions(store, PLANNER, {}, context()).ask as AskUserQuestionLayout;
+  async function picks(labels: Record<string, string>): Promise<Record<string, string>> {
+    const layout = (await onboardQuestions(store, PLANNER, {}, context())).ask as AskUserQuestionLayout;
     const answers: Record<string, string> = {};
     for (const question of layout.cards.flatMap((card) => card.questions)) {
       const topic = Object.keys(labels).find((name) => question.header === name || question.header.startsWith(`${name} `));
@@ -70,13 +70,13 @@ describe("settings_answer", () => {
     return answers;
   }
 
-  test("stores every answer in one call, recorded as the caller's", () => {
-    const result = onboardAnswer(store, PLANNER, { answers: picks({ "Issue sync": "All issues" }) }, context());
+  test("stores every answer in one call, recorded as the caller's", async () => {
+    const result = onboardAnswer(store, PLANNER, { answers: await picks({ "Issue sync": "All issues" }) }, context());
     expect(result).toEqual({ stored: ["Issue sync"], unchanged: [] });
     expect(readSettings(store)).toMatchObject({ branching_strategy: null, issue_sync: "all" });
     expect(store.listSettingChanges().map((change) => change.createdBy)).toEqual([PLANNER]);
     // The same answer again changes nothing.
-    expect(onboardAnswer(store, PLANNER, { answers: picks({ "Issue sync": "All issues" }) }, context())).toEqual({ stored: [], unchanged: ["Issue sync"] });
+    expect(onboardAnswer(store, PLANNER, { answers: await picks({ "Issue sync": "All issues" }) }, context())).toEqual({ stored: [], unchanged: ["Issue sync"] });
   });
 
   test("takes answers by question id too", () => {
@@ -84,8 +84,8 @@ describe("settings_answer", () => {
     expect(readSettings(store).issue_sync).toBe("off");
   });
 
-  test("through the question UI, takes a card's answer under its question's stable id as well as under its text", () => {
-    const layout = onboardQuestions(store, PLANNER, {}, context()).ask as AskUserQuestionLayout;
+  test("through the question UI, takes a card's answer under its question's stable id as well as under its text", async () => {
+    const layout = (await onboardQuestions(store, PLANNER, {}, context())).ask as AskUserQuestionLayout;
     const text = layout.cards[0]!.questions[0]!.question;
     expect(layout.ids[text]).toBe("issue_sync");
     expect(onboardAnswer(store, PLANNER, { answers: { issue_sync: "All issues" } }, context())).toEqual({ stored: ["Issue sync"], unchanged: [] });
@@ -139,9 +139,9 @@ describe("settings_answer", () => {
 describe("in a workspace", () => {
   const workspace = () => writeSetting(store, HUMAN, "repos", { api: { base_branch: "dev" }, web: { base_branch: "main" } });
 
-  test("settings_questions gives no repos card and no repo's workflow card", () => {
+  test("settings_questions gives no repos card and no repo's workflow card", async () => {
     workspace();
-    const result = onboardQuestions(store, PLANNER, {}, context({ ui: false }));
+    const result = await onboardQuestions(store, PLANNER, {}, context({ ui: false }));
     expect((result.ask as Question[]).map((question) => question.id)).toEqual(["issue_sync"]);
     expect(result.no_question).toContain("branching_strategy_scan");
   });

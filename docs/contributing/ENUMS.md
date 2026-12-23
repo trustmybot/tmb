@@ -54,7 +54,7 @@ The engine checks it. Before schema version 32 a comment was a `discussion`, in 
 | Value | Meaning |
 |---|---|
 | `created` | The record's first event; it makes the projection row |
-| `updated` | A change to the columns the record kind allows to change. A `gate_decision` changes once, from `pending` to its answer. A `session` changes its end and its cost. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `comment` changes only when it is mirrored, or once when the Human publishes a note or a decision ([TRAJECTORY.md](../architecture/TRAJECTORY.md#comments)) |
+| `updated` | A change to the columns the record kind allows to change. A `gate_decision` changes once, from `pending` to its answer. A `session` changes its end and its cost. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `comment` changes only when it is mirrored, or once when an older tmb published a note or a decision ([TRAJECTORY.md](../architecture/TRAJECTORY.md#comments)) |
 
 Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
 
@@ -70,7 +70,7 @@ Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
 | `actor_role` | `reviewer` | The agent that judges a branch or a task it did not write |
 | `actor_role` | a created role's name | An agent of a role the project created, in lowercase letters, digits and `-` |
 
-The engine checks it. `runs.role` takes the same values. A `tmb` actor has no role and names its source in `actor_source`: `syncer`, `upgrade`, or `lifecycle`, for a move tmb makes on its own after another one, such as closing an issue whose work is all on the base branch. Only the syncer's events may name a remote account in `actor_remote`, and only an agent's may name its session in `actor_session`.
+The engine checks it. `runs.role` takes the same values. A `tmb` actor has no role and names its source in `actor_source`: `syncer`, `upgrade`, or `lifecycle`, for what tmb writes on its own: a move it makes after another one, such as closing an issue whose work is all on the base branch, and an amount it computes again when prices arrive. Only the syncer's events may name a remote account in `actor_remote`, and only an agent's may name its session in `actor_session`.
 
 ### `issues.state` — issue lifecycle
 
@@ -275,6 +275,16 @@ Owned by the code (`src/engine/record/values.ts`). The engine checks it, and ref
 
 Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL on a run that ended with no stop, or from before version 25 (trustmybot/tmb#256).
 
+### `runs.effort_source` — where a run's effort came from
+
+| Value | Meaning |
+|---|---|
+| `asked` | What its start asked for: the start call's effort, else its role's on that host |
+| `transcript` | Read from the host's transcript of the run at its stop |
+| `backfilled` | Filled in by the upgrade to version 46 on an ended run that had none: its role's at its start, else `medium` |
+
+Owned by the code (`src/engine/record/values.ts`). The engine checks it. NULL exactly when the run's `effort` is.
+
 ### `check_runs.result` — result of a task's checks
 
 | Value | Meaning |
@@ -310,7 +320,7 @@ The engine checks it.
 | `worker-in-folder` | A worker names its task from the folder it works in |
 | `agent-tool-call` | A subagent calls a tmb tool that needs its run open, and that call reopens the run its earlier stop ended (trustmybot/tmb#736); a call that reopens nothing is not recorded |
 
-The event's `role` is a role above, `main-agent` for the host's main agent, or `unnamed-agent` when the host does not say which agent is starting.
+The event's `role` is a role above, `main-agent` for the host's main agent, or `unnamed-agent` when the host does not say which agent is starting. `hostAgentId` is the host's own id for the subagent, when the host gives one.
 
 ### `review_marks.kind` and `review_marks.state` — review marks
 
@@ -430,9 +440,10 @@ Symbol and edge kinds are the one contract every language of the code graph meet
 |---|---|---|
 | Channel | `dev`, `rc`, `stable` | `src/engine/platform/program.ts` |
 | Operation refusal code | `invalid_input`, `not_found`, `refused` | `src/engine/tools/errors.ts` |
-| Why the record did not open | `missing`, `unreadable`, `newer` | `src/engine/record/open.ts` |
+| Why the record did not open | `missing`, `unreadable`, `unwritable`, `newer` | `src/engine/record/open.ts` |
 | `tmb doctor` check status | `ok`, `warn`, `fail` | `src/cli/commands/doctor/types.ts` |
 | Feedback program setting | `on`, `off` | `src/engine/feedback/setting.ts` |
+| Stall judgment | `slow`, `quiet`, `unknown` | `src/engine/session/stalled-runs.ts` |
 
 ## How to add a new ENUM value
 

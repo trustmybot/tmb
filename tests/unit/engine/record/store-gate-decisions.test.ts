@@ -92,7 +92,7 @@ describe("a gate decision is pending, then answered once (trustmybot/tmb#445)", 
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 43 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 46 });
       expect(db.query("SELECT * FROM gate_decisions ORDER BY id").all()).toEqual(kept.map((row) => ({ ...row, updated_at: row.created_at, session_id: null, run_id: null })));
       expect(columnsOf(db, "gate_decisions").find((column) => column.name === "reason")?.notnull).toBe(0);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
@@ -200,7 +200,7 @@ describe("the gate asks before its rules run (trustmybot/tmb#445)", () => {
       if (!opened.ok) throw opened.error;
       try {
         const asked = Date.parse(guard!.createdAt);
-        const named = (minutes: number) => unfinishedWork(opened.store, new Date(asked + minutes * 60_000)).filter((line) => line.startsWith("gate decision"));
+        const named = (minutes: number) => unfinishedWork(opened.store, { now: new Date(asked + minutes * 60_000) }).filter((line) => line.startsWith("gate decision"));
         expect(named(9)).toEqual([]);
         expect(named(10)).toEqual([]);
         expect(named(11)).toEqual([`gate decision ${guard!.id} for before-agent-start has been pending since ${guard!.createdAt} and was never answered`]);

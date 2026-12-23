@@ -24,9 +24,9 @@ flowchart LR
 
 **An issue is opened through a form, and the forms are the one place the rules for a report live.** The forms are in `.github/ISSUE_TEMPLATE`: bug report, feature request, improvement and research.
 
-- **Example 1.** A reporter fills in the bug form. The form sets the issue type and adds `status/needs-triage`, because someone who cannot write to the repo cannot add labels. It asks for what `tmb --version` prints, which names the channel too.
-- **Example 2.** A maintainer finishes the labels by the rule in [LABELS.md](LABELS.md): sets the Priority field and the `area/` label, then removes `status/needs-triage` and sets the milestone. The area the reporter picked in the form is a guess.
-- **Example 3.** `tmb feedback` fills in the bug form as it stands on the default branch, so a change to the form changes what tmb reports. A workflow, `.github/workflows/feedback-labels.yml`, adds the form's labels to a report that `tmb feedback` filed through GitHub's CLI.
+- **Example 1.** A reporter fills in the bug form. The form sets the issue type and no label. It asks for what `tmb --version` prints, which names the channel too.
+- **Example 2.** A maintainer completes the issue by the rule in [LABELS.md](LABELS.md): the Priority field, the `area/` label and the milestone. The area the reporter picked in the form is a guess.
+- **Example 3.** `tmb feedback` fills in the bug form as it stands on the default branch, so a change to the form changes what tmb reports. A workflow, `.github/workflows/feedback-labels.yml`, adds the form's labels, if it names any, to a report that `tmb feedback` filed through GitHub's CLI.
 - **Edge case.** A form is edited. `tmb feedback` fills fields by their `id`, so a field may be added or removed, but one that stays keeps its `id`.
 - **Not an issue.** A security problem: see `SECURITY.md` at the root.
 
@@ -117,7 +117,7 @@ Two commands, run in your checkout of the branch:
 | `bun run install:local` | Builds it, then copies it to `~/.local/bin`, where the installers put programs. `--bin-dir <folder>` installs it elsewhere. `--ref <branch\|commit>` builds that commit in a temporary worktree instead of your working tree, so its prompts and MCP server come from one commit; run `tmb-local init` in the project afterwards to refresh its skills and agents. It downloads and publishes nothing. |
 
 - **Example 1.** Its version names the commit: `X.Y.Z-local.<sha>`, with `.dirty` when the tree has uncommitted changes.
-- **Example 2.** `tmb-local init` ties a project to it. Another program's `init` moves the project back, as for any [channel switch](../flows/1_INSTALL.md#switch-channels).
+- **Example 2.** `tmb-local init` ties a project to it. Another program's `init` moves the project back, as for any [channel switch](../flows/1_INSTALL.md#switch-channels). Either one also changes the program Codex runs in every project on its shared entry, not only the test project ([ENGINE.md](../architecture/ENGINE.md#one-program-one-build-one-engine)).
 - **Example 3.** It never updates itself, like a pinned version, and keeps its own state folder beside the other programs ([install](../flows/1_INSTALL.md#install-one-program-three-channels)).
 - **Example 4.** `tmb doctor` names a project tied to it as tied to `tmb-local`, and lists a `tmb-local` on the PATH beside the other programs.
 - **Edge case 1.** There is one `tmb-local` per machine: a new build replaces it. A session that is running keeps the build it started with, since the new file is written beside the old one and renamed over it.

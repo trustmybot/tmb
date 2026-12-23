@@ -103,6 +103,7 @@ export function changes(overrides: Partial<Changes> = {}): Changes {
         type: "Feature",
         labels: ["type/feature"],
         assignees: ["octocat"],
+        fields: null,
         milestoneRemoteId: "M1",
       },
     ],

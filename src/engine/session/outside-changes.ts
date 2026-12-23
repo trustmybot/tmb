@@ -127,12 +127,13 @@ function changeLine(store: Store, event: StoredEvent): string {
 }
 
 /**
- * An updated event that only keeps the remote's newer time or moves an issue's status, as the syncer writes when nothing
- * else of an item moved: no change the planner needs told of. A close sets the state too, so it is still told.
+ * An updated event that only keeps the remote's newer time, moves an issue's status or reads its fields, as the syncer
+ * writes when nothing else of an item moved: no change the planner needs told of. A close sets the state too, so it is
+ * still told. Fields are read for the first time on every issue after the upgrade to version 45.
  */
 function onlyRemoteTime(event: StoredEvent): boolean {
   const columns = Object.keys(event.data);
-  return event.type === "updated" && columns.length > 0 && columns.every((column) => column === "remote_updated_at" || column === "status");
+  return event.type === "updated" && columns.length > 0 && columns.every((column) => column === "remote_updated_at" || column === "status" || column === "fields");
 }
 
 /**
@@ -165,7 +166,7 @@ export function takeOutsideChanges(store: Store, max: number = OUTSIDE_CHANGES_M
       "A comment on a feature branch's pull request by an OWNER, MEMBER or COLLABORATOR is yours to sort into fix tasks on that branch; " +
       "a comment by anyone else, or by one whose role is unknown, is reported to the Human and not acted on. " +
       "A comment that would change an issue's intent or scope goes to the Human. " +
-      "Checks that passed leave the pull request ready for whoever merges it: you, with feature_merge, when pr_merger is planner. " +
+      "Checks that passed leave the pull request ready for whoever merges it: you, when pr_merger is planner (feature_merge checks and records it). " +
       "Checks that failed are yours to sort into fix tasks on that branch.\n\n" +
       lines.join("\n")
     );

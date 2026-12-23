@@ -35,11 +35,11 @@ beforeAll(async () => {
   const store = opened.store;
   try {
     const task = () => store.appendTask(PLANNER, { issueId: store.createIssue(PLANNER, { title: "Charts" }), title: "Task", state: "in_progress", kind: "code" });
-    const run = (host: string, role: string, of: { model?: string; effort?: string; taskId?: string }, hours: number, output: number | null) => {
+    const run = (host: string, role: string, { model, ...of }: { model?: string; effort?: string; taskId?: string }, hours: number, output: number | null) => {
       const actor = { kind: "agent", role, host } as Actor;
       const id = store.appendRun(actor, { role, startedAt: hoursAgo(hours), ...of });
-      const cost = output === null ? null : [{ model: of.model ?? "unnamed", inputTokens: 1, outputTokens: output, cacheReadTokens: 100, cacheWriteTokens: 0 }];
-      store.endRun(actor, id, { endedAt: hoursAgo(hours - 1), outcome: "finished", cost, usage: { usageSource: "transcript", toolCalls: 1 } });
+      const cost = output === null ? null : [{ model: model ?? "unnamed", inputTokens: 1, outputTokens: output, cacheReadTokens: 100, cacheWriteTokens: 0 }];
+      store.endRun(actor, id, { endedAt: hoursAgo(hours - 1), outcome: "finished", ...(model === undefined ? {} : { model }), cost, usage: { usageSource: "transcript", toolCalls: 1 } });
     };
     const shared = task();
     for (let i = 0; i < 20; i++) run("claude-code", "worker", { model: OPUS, effort: "high", taskId: i < 2 ? shared : task() }, 30 + i, 1000 * (i + 1));

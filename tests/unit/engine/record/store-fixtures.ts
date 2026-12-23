@@ -4,6 +4,7 @@ import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { EventLog } from "../../../../src/engine/record/event-log.ts";
 import { type Actor, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { PROJECTION_TABLES } from "../../../../src/engine/record/schema.ts";
 
@@ -37,6 +38,21 @@ export function openTestStore(): Store {
   return result.store;
 }
 
+/**
+ * Writes what an older tmb wrote when the Human published a local issue, or a note or a decision:
+ * one updated event that fills its remote, remote id and address. Nothing writes it any more, and a
+ * record that holds it stays readable.
+ */
+export function publishedByOlderTmb(store: Store, kind: "issue" | "comment", id: string, at: { remote: string; remoteId: string; remoteUrl: string }, file = dbPath): void {
+  const remote = store.mirror.remoteOf(HUMAN, at.remote);
+  const db = new Database(file);
+  try {
+    new EventLog(db).update(HUMAN, kind, id, { remote, remote_id: at.remoteId, remote_url: at.remoteUrl });
+  } finally {
+    db.close();
+  }
+}
+
 /** A second connection to the same file, for looking at the tables the store keeps. */
 export function peek<T>(read: (db: Database) => T): T {
   const db = new Database(dbPath, { readonly: true });
@@ -50,8 +66,12 @@ export function peek<T>(read: (db: Database) => T): T {
 /** A WHERE condition that leaves out the events the upgrade to version 43 writes to give a local issue its status, which an older record never held. */
 export const NOT_STATUS_UPGRADE =
   "NOT (record_kind = 'issue' AND type = 'updated' AND actor_source = 'upgrade' AND json_type(data, '$.status') IS NOT NULL AND (SELECT count(*) FROM json_each(data)) = 1)";
-/** Every event but those NOT_STATUS_UPGRADE leaves out. */
-export const EVENTS_SQL = `SELECT * FROM events WHERE ${NOT_STATUS_UPGRADE} ORDER BY id`;
+/** A WHERE condition that leaves out the events the upgrade to version 46 writes to say where a run's effort came from, or to fill it. */
+const NOT_EFFORT_UPGRADE = "NOT (record_kind = 'run' AND type = 'updated' AND actor_source = 'upgrade' AND json_type(data, '$.effort_source') IS NOT NULL)";
+/** Every event but those NOT_STATUS_UPGRADE and NOT_EFFORT_UPGRADE leave out. */
+export const EVENTS_SQL = `SELECT * FROM events WHERE ${NOT_STATUS_UPGRADE} AND ${NOT_EFFORT_UPGRADE} ORDER BY id`;
+/** What the upgrade to version 46 gives an ended run that had no effort, in a record that never set a role's. */
+export const BACKFILLED_EFFORT = { effort: "medium", effort_source: "backfilled" };
 
 export function snapshot(db: Database): Record<string, unknown[]> {
   const tables: Record<string, unknown[]> = {};
@@ -84,10 +104,50 @@ function rewritingEvents(db: Database, rewrite: () => void): void {
 }
 
 /**
+ * Turns a current database back into what version 45 stored: a run has no `effort_source`, in its row or
+ * in the events that wrote it. The caller sets the user_version.
+ */
+export function downgradeRunEffortSourceToV45(db: Database): void {
+  db.run("ALTER TABLE runs DROP COLUMN effort_source");
+  rewritingEvents(db, () => {
+    db.run("UPDATE events SET data = json_remove(data, '$.effort_source') WHERE record_kind = 'run'");
+  });
+}
+
+/**
+ * Turns a current database back into what version 44 stored: no issue fields, pull request labels,
+ * assignees or milestone, or session areas, in the rows or in the events that wrote them. The caller
+ * sets the user_version.
+ */
+export function downgradeRequiredReadsToV44(db: Database): void {
+  downgradeRunEffortSourceToV45(db);
+  db.run("ALTER TABLE issues DROP COLUMN fields");
+  for (const column of ["labels", "assignees", "milestone_id", "closes_read", "remote_created_at"]) db.run(`ALTER TABLE pull_requests DROP COLUMN ${column}`);
+  db.run("ALTER TABLE sessions DROP COLUMN areas");
+  rewritingEvents(db, () => {
+    db.run("UPDATE events SET data = json_remove(data, '$.fields') WHERE record_kind = 'issue'");
+    db.run("UPDATE events SET data = json_remove(data, '$.labels', '$.assignees', '$.milestone_id', '$.closes_read', '$.remote_created_at') WHERE record_kind = 'pull_request'");
+  });
+}
+
+/**
+ * Turns a current database back into what version 43 stored: no copied prices or exchange rates, and no
+ * `amount` on a run or a session. The caller sets the user_version.
+ */
+export function downgradePricesToV43(db: Database): void {
+  downgradeRequiredReadsToV44(db);
+  db.run("DROP TABLE prices");
+  db.run("DROP TABLE exchange_rates");
+  db.run("ALTER TABLE runs DROP COLUMN amount");
+  db.run("ALTER TABLE sessions DROP COLUMN amount");
+}
+
+/**
  * Turns a current database back into what version 42 stored: an issue has no `status`, in its row or in the
  * events that wrote it, and the events that only set a status are gone. The caller sets the user_version.
  */
 export function downgradeIssueStatusToV42(db: Database): void {
+  downgradePricesToV43(db);
   db.run("ALTER TABLE issues DROP COLUMN status");
   rewritingEvents(db, () => {
     db.run("DELETE FROM events WHERE record_kind = 'issue' AND type = 'updated' AND json_type(data, '$.status') IS NOT NULL AND (SELECT count(*) FROM json_each(data)) = 1");
@@ -260,7 +320,7 @@ UPDATE search SET record_kind = 'discussion' WHERE record_kind = 'comment';
 
 /**
  * Checks that an upgrade kept every event of `before` and wrote no event of its own but version 39's: the
- * project folder's `repos` row, and one event per row that named no repo, setting only its `repo_id`. Version 43's status events are left out.
+ * project folder's `repos` row, and one event per row that named no repo, setting only its `repo_id`. Version 43's status events and version 46's effort events are left out.
  */
 export function expectOnlyRepoRequiredEvents(db: Database, before: unknown[]): void {
   const events = db.query(EVENTS_SQL).all() as { record_kind: string; type: string; data: string; actor_source: string | null }[];

@@ -15,8 +15,8 @@ setDefaultTimeout(30_000);
 
 useTaskProject();
 
-function featureBrief(): FeatureBrief {
-  return OPERATIONS.feature_brief.run(store, PLANNER, { feature: FEATURE }, context()) as FeatureBrief;
+async function featureBrief(): Promise<FeatureBrief> {
+  return (await OPERATIONS.feature_brief.run(store, PLANNER, { feature: FEATURE }, context())) as FeatureBrief;
 }
 
 /** Starts a task, commits `file` in its worktree and closes it, folding it into the feature branch; returns the new tip. */
@@ -71,7 +71,7 @@ function commitOnFeature(files: Record<string, string>): string {
 describe("feature_brief's reviewRange", () => {
   test("a first review reads from the merge base to the tip", async () => {
     const tip = await landTask("src/a/one.ts");
-    const brief = featureBrief();
+    const brief = await featureBrief();
     expect(brief.reviewRange).toMatchObject({ from: brief.mergeBase, to: tip, round: "first", baseMerges: [] });
     expect(brief.reviewRange.files).toContain("src/a/one.ts");
     expect(brief.reviewRange.why).toContain("No earlier review");
@@ -84,7 +84,7 @@ describe("feature_brief's reviewRange", () => {
     recordReview(second, "fail");
     featureWaive(store, HUMAN, { feature: FEATURE, reason: "the Human waived it" }, context());
     const third = await landTask("src/a/three.ts");
-    const brief = featureBrief();
+    const brief = await featureBrief();
     expect(brief.reviewRange).toMatchObject({ from: second, to: third, round: "later" });
     expect(brief.reviewRange.why).toContain(second.slice(0, 12));
   });
@@ -94,7 +94,7 @@ describe("feature_brief's reviewRange", () => {
     recordReview(first, "fail");
     const second = await landTask("src/a/two.ts");
     recordReview(second, "fail");
-    expect(featureBrief().reviewRange).toMatchObject({ from: first, to: second, round: "later" });
+    expect((await featureBrief()).reviewRange).toMatchObject({ from: first, to: second, round: "later" });
   });
 
   test("a recorded commit that is not an ancestor of the tip falls back to the merge base", async () => {
@@ -106,7 +106,7 @@ describe("feature_brief's reviewRange", () => {
     const gone = git(project, "rev-parse", "HEAD");
     git(project, "checkout", "-q", "main");
     recordReview(gone, "pass");
-    const brief = featureBrief();
+    const brief = await featureBrief();
     expect(brief.reviewRange).toMatchObject({ from: brief.mergeBase, to: tip, round: "first" });
     expect(brief.reviewRange.why).toContain("No recorded review's commit is an ancestor of the tip");
   });
@@ -119,7 +119,7 @@ describe("feature_brief's reviewRange after a merge of the base branch", () => {
     const based = commitOnBase({ "src/base/only.ts": "export const base = 1;\n" });
     const merge = mergeBaseIn();
     const tip = commitOnFeature({ "src/a/own.ts": "export const own = 1;\n" });
-    const brief = featureBrief();
+    const brief = await featureBrief();
     expect(brief.reviewRange).toMatchObject({ from: verdict, to: tip, round: "later", baseMerges: [{ commit: merge, base: based }] });
     expect(brief.reviewRange.files).toEqual(["src/a/own.ts"]);
     expect(brief.reviewRange.why).toContain(merge.slice(0, 12));
@@ -130,7 +130,7 @@ describe("feature_brief's reviewRange after a merge of the base branch", () => {
     const verdict = await landTask("src/a/one.ts");
     recordReview(verdict, "pass");
     const tip = await landTask("src/a/two.ts");
-    const brief = featureBrief();
+    const brief = await featureBrief();
     expect(brief.reviewRange).toMatchObject({ from: verdict, to: tip, baseMerges: [], files: ["src/a/two.ts"] });
   });
 });
@@ -153,7 +153,7 @@ describe("feature_brief's docFindings", () => {
     const before = commitOnFeature({ "docs/guide.md": `${GUIDE}The watcher reads [the old plan](old-plan.md).\n` });
     recordReview(before, "fail");
     commitOnFeature({ "docs/guide.md": `${GUIDE}The watcher reads [the old plan](old-plan.md).\nSee [the plan](plan.md).\n` });
-    const brief = featureBrief();
+    const brief = await featureBrief();
     expect(brief.reviewRange).toMatchObject({ from: before, round: "later" });
     const sites = brief.docFindings!.flatMap((finding) => finding.sites.map((site) => `${finding.type} ${finding.subject} ${site.page}:${site.line}`));
     expect(sites).toEqual(["missing_path docs/plan.md docs/guide.md:5"]);
@@ -162,7 +162,7 @@ describe("feature_brief's docFindings", () => {
 
   test("on a first review the same defects inside the range are all named", async () => {
     commitOnFeature({ "docs/models/vocabulary.md": VOCABULARY, "docs/guide.md": `${GUIDE}The watcher reads [the plan](plan.md).\n` });
-    const types = featureBrief().docFindings!.map((finding) => finding.type).sort();
+    const types = (await featureBrief()).docFindings!.map((finding) => finding.type).sort();
     expect(types).toEqual(["missing_path", "retired_name"]);
   });
 
@@ -172,7 +172,7 @@ describe("feature_brief's docFindings", () => {
     commitOnBase({ "docs/base.md": "# Base\n\nThe watcher reads [the old plan](old-plan.md).\n" });
     mergeBaseIn();
     commitOnFeature({ "docs/guide.md": `${GUIDE}See [the plan](plan.md).\n` });
-    const brief = featureBrief();
+    const brief = await featureBrief();
     expect(brief.reviewRange.baseMerges.length).toBe(1);
     const sites = brief.docFindings!.flatMap((finding) => finding.sites.map((site) => `${finding.type} ${finding.subject} ${site.page}:${site.line}`));
     expect(sites).toEqual(["missing_path docs/plan.md docs/guide.md:4"]);
@@ -181,7 +181,7 @@ describe("feature_brief's docFindings", () => {
 
   test("is empty when the range touches no doc page", async () => {
     await landTask("src/a/one.ts");
-    const brief = featureBrief();
+    const brief = await featureBrief();
     expect(brief.docFindings).toEqual([]);
     expect(brief.docReviewProblem).toBeUndefined();
   });

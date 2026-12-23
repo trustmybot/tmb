@@ -4,6 +4,7 @@ import { type Decision, decide, handleEvent, MAIN_AGENT, projectRootOf, projectS
 import type { HookReply, HookRun } from "../host-adapter.ts";
 import { isObject, type JsonObject, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
 import type { HookName } from "./hooks-json.ts";
+import { projectHooksAct } from "./project-hooks.ts";
 import { readRollout, spawnOfRollout } from "./rollout.ts";
 import { DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOST_ID, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, spawnNameOf, START_SUBAGENT_NOTE, startLineOfSpawnName, toolName } from "./host.ts";
 
@@ -33,9 +34,11 @@ function validSpawnNames(projectDir: string): string {
   return `Valid task_name now: ${candidates.map((candidate) => `\`${spawnNameOf(candidate.kind, candidate.id)}\` (${candidate.title})`).join("; ")}.`;
 }
 
+const folderOf = (input: JsonObject): string => stringField(input, "cwd") ?? process.cwd();
+
 /** The project the session runs in: Codex sets no variable that names it, so from the input's cwd tmb looks up to the folder holding its record. */
 function projectDirOf(input: JsonObject): string {
-  return projectRootOf(stringField(input, "cwd") ?? process.cwd());
+  return projectRootOf(folderOf(input));
 }
 
 /** Codex's own id for the session a hook came from; the tool server reads the same id from each call's `_meta`. */
@@ -117,6 +120,7 @@ export class CodexHookTranslator {
       feedback: run.feedback,
       refreshed,
       doctor: run.doctor,
+      activity: run.activity,
       texts: { withRole: true, hostNote: START_SUBAGENT_NOTE },
       hostSessionId: hostSessionIdOf(input),
     });
@@ -147,7 +151,7 @@ export class CodexHookTranslator {
    */
   private spawn(input: JsonObject, toolInput: JsonObject): string | HookReply {
     const role = stringField(toolInput, SPAWN_FIELDS.role) ?? DEFAULT_SUBAGENT;
-    const model = stringField(toolInput, SPAWN_FIELDS.model);
+    const requestedModel = stringField(toolInput, SPAWN_FIELDS.model);
     const name = stringField(toolInput, SPAWN_FIELDS.name);
     const nameLine = name === undefined ? null : startLineOfSpawnName(name);
     // The message is ciphertext on codex-cli 0.179.0; read only when task_name names no task, should a Codex send it plain.
@@ -156,7 +160,7 @@ export class CodexHookTranslator {
       ...eventOf(input, "before-agent-start", action, role),
       runner: role,
       ...(nameLine?.startsWith("review_task=") ? { reviewGroupFromQueue: true } : {}),
-      ...(model === undefined ? {} : { model }),
+      ...(requestedModel === undefined ? {} : { requestedModel }),
     });
     return denyReply(answer.decision === "deny" ? { ...answer, reason: `${answer.reason} ${SPAWN_DENY_NOTE} ${validSpawnNames(projectDirOf(input))}` } : answer);
   }
@@ -252,6 +256,15 @@ export class CodexHookTranslator {
       return projectDirOf(parsed(stdinText));
     } catch {
       return null;
+    }
+  }
+
+  /** Whether the hooks in the project's own Codex files act for this input, so the shared ones must not; false when the input is no JSON. */
+  projectHooksAct(stdinText: string): boolean {
+    try {
+      return projectHooksAct(folderOf(parsed(stdinText)));
+    } catch {
+      return false;
     }
   }
 

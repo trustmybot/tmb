@@ -2,9 +2,10 @@
 // states and branch names they use.
 import type { FeedbackEnv } from "../../feedback/index.ts";
 import { hasNoCommit } from "../../platform/index.ts";
-import type { QuestionUi } from "../../session/index.ts";
+import type { ActivityProbe, QuestionUi } from "../../session/index.ts";
 import type { ToolCatalog } from "../../rules/index.ts";
 import type { ModelAdvice } from "../../team/index.ts";
+import type { RemoteListsReader } from "../../workspace/index.ts";
 import { ABANDONED, type Actor, APPROVED, CLOSED, DONE, IN_PROGRESS, ISSUE_STATUSES, type IssueStatus, MERGED, OPEN, type Role, type Store, type Task } from "../../record/index.ts";
 import { HandlerError } from "../errors.ts";
 
@@ -18,6 +19,7 @@ import { HandlerError } from "../errors.ts";
 /** `skillEvaluator` runs a skill's evaluation, given by the entry point from the host's adapter; without it the skill_eval tools refuse. */
 /** `hostOwnFiles` names the files tmb's wiring wrote for the host, from the project folder, given by the entry point from the host's adapter; without it only tmb's folder and its .gitignore lines are tmb's own at a verdict. */
 /** `spawnName` is the host's `task_name` for a start of a worker or reviewer, given by the entry point from the host's adapter; without it a brief carries no spawn name. */
+/** `activity` says when a host's agent last did something, given by the entry point from the adapters; without it no host can tell. */
 /** `toolCatalog` is tmb's tools as the rules scan reads them; the operation table gives it to every operation it runs. */
 /** `hostCheckVariables` names the host's environment variables a check must not inherit, given by the entry point from the host's adapter; without it a check loses only tmb's own. */
 /** `checkTimeoutMs` shortens a close check's and a check_dry_run command's limit, `prTestsTimeoutMs` each run of feature_pr's pr_tests command; tests set them, and unset each keeps its own default. */
@@ -28,6 +30,10 @@ export type OperationContext = {
   unattended?: boolean;
   feedback?: FeedbackEnv;
   remoteIssues?: RemoteIssueWriter;
+  /** Reads a repo's lists from its remote, for onboard's question on them; without it only the kept lists are used. */
+  remoteLists?: RemoteListsReader;
+  /** The most one settings_questions waits for those reads; LISTS_READ_TIMEOUT_MS unless a test shortens it. */
+  remoteListsTimeoutMs?: number;
   questionUi?: QuestionUi;
   modelAdvice?: ModelAdvice;
   host?: string;
@@ -35,6 +41,7 @@ export type OperationContext = {
   hostOwnFiles?: (projectDir: string) => string[];
   hostCheckVariables?: readonly string[];
   spawnName?: SpawnNamer;
+  activity?: ActivityProbe;
   toolCatalog?: ToolCatalog;
 };
 
@@ -195,3 +202,6 @@ export function docOf(store: Store, task: Task): { doc?: TaskDoc } {
   const doc = task.docId === null ? null : store.getDoc(task.docId);
   return doc === null ? {} : { doc: { id: doc.id, title: doc.title, location: doc.location } };
 }
+
+/** `lacks` as an answer holds it: left out when nothing is lacked. */
+export const lacksEntry = (lacks: string[]): { lacks?: string[] } => (lacks.length === 0 ? {} : { lacks });

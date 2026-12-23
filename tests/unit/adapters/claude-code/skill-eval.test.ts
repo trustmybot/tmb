@@ -67,6 +67,7 @@ exit 1
 // A fake tmb: records each call's arguments, one call per line, after TMB_UNATTENDED when it is set.
 const FAKE_TMB = `#!/usr/bin/env bash
 echo "\${TMB_UNATTENDED+TMB_UNATTENDED=$TMB_UNATTENDED }$*" >> "$(dirname "$0")/tmb-calls.log"
+echo "$CLAUDE_CONFIG_DIR" >> "$(dirname "$0")/tmb-config-dirs.log"
 `;
 
 beforeEach(() => {
@@ -236,6 +237,21 @@ describe("start", () => {
     }
   });
 
+  test("runs the private entry's server when the project has one, without the fields Claude Code added", async () => {
+    const savedConfigDir = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = path.join(root, "claude-config");
+    try {
+      const entry = serverEntry([fakeTmb, "--private"]);
+      const repo = run("git", ["rev-parse", "--show-toplevel"], project).trim();
+      write(path.join(process.env.CLAUDE_CONFIG_DIR, ".claude.json"), JSON.stringify({ projects: { [repo]: { mcpServers: { tmb: { type: "stdio", ...entry, env: {} } } } } }));
+      const { runId } = await evaluator.start({ projectDir: project, skillDir });
+      await settled(runId);
+      expect(JSON.parse(readFileSync(path.join(plugin(runId, "with-skill"), ".mcp.json"), "utf8"))).toEqual({ mcpServers: { tmb: entry } });
+    } finally {
+      process.env.CLAUDE_CONFIG_DIR = savedConfigDir;
+    }
+  });
+
   test("refuses a project whose .mcp.json does not register tmb's server", () => {
     writeFileSync(path.join(project, ".mcp.json"), JSON.stringify({ mcpServers: {} }));
     expect(() => evaluator.start({ projectDir: project, skillDir })).toThrow(/does not register the tmb tool server/);
@@ -279,6 +295,10 @@ describe("the case scaffold", () => {
     expect((config.repo_defaults as Record<string, unknown>).branching_strategy).toBe("feature-branch");
     expect(config.checks).toEqual(["bun test", "bun run lint"]);
     expect(config.host_roles).toEqual({ "claude-code": "planner" });
+    // init writes the copy's private tool server into a throwaway config, never the user's own.
+    const configDir = readFileSync(path.join(path.dirname(fakeTmb), "tmb-config-dirs.log"), "utf8").trim();
+    expect(configDir).toContain("tmb-claude.");
+    expect(existsSync(configDir)).toBe(false);
     // The case's own scaffold runs without unattended mode.
     expect(readFileSync(path.join(dir, "placed-by-case"), "utf8")).toBe("unset\n");
   });

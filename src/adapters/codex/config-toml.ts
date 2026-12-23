@@ -1,10 +1,10 @@
-// The project's .codex/config.toml, where Codex finds project-scoped tool servers. tmb adds,
-// replaces and removes only its own table, [mcp_servers.tmb], by editing the text between that
-// table's header and the next header: every other byte of the file is the Human's and stays.
+// Codex's config.toml, where it finds tool servers: the user's, or a project's own. tmb adds, replaces
+// and removes only its own table, [mcp_servers.tmb], by editing the text between that table's header
+// and the next header: every other byte of the file is the Human's and stays.
 // Bun's built-in parser reads the file; tmb takes no TOML package.
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmdirSync, rmSync } from "node:fs";
 import path from "node:path";
-import { ignoreInGit, isObject, type JsonObject } from "../common/index.ts";
+import { gitVersionOf, isObject, type JsonObject, writeWhole } from "../common/index.ts";
 import { clearCreated, readCreated, recordCreated } from "./created-marker.ts";
 import { APPROVAL_KEY, APPROVAL_NONE_PER_CALL, FILES, HOST_ID, SERVER_KEY, SERVERS_TABLE } from "./host.ts";
 
@@ -169,101 +169,154 @@ function withoutTable(text: string, region: { start: number; end: number }): str
   return lines.join("\n");
 }
 
-export type RegisterResult = { file: string; changed: boolean; created: boolean; gitignoreChanged: boolean };
+export type RegisterResult = { file: string; changed: boolean; created: boolean };
 export type UnregisterResult = { file: string; removed: boolean; fileDeleted: boolean; folderDeleted: boolean };
+/** `replaced` is the tmb command the table ran before, when it ran another one. */
+export type TablePut = { changed: boolean; created: boolean; replaced: string[] | null };
+/** `heldByGit` is whether the file git holds has a tmb table of its own, so git shows the removal as a change. */
+export type TakenOut = { removed: boolean; fileDeleted: boolean; heldByGit: boolean };
 
-/** tmb's tool server table in the project's .codex/config.toml. */
-export class CodexConfigFile {
-  path(projectDir: string): string {
-    return path.join(projectDir, FILES.config);
+/** The tmb command a table runs, without the tool server words `serverEntry` adds; null when it holds none that can be started. */
+function commandOfEntry(entry: unknown): string[] | null {
+  if (!isObject(entry) || typeof entry.command !== "string" || entry.command === "") return null;
+  const args = entry.args ?? [];
+  if (!Array.isArray(args) || !args.every((arg) => typeof arg === "string")) return null;
+  const words = args as string[];
+  const tail = words.slice(-SERVER_WORDS.length);
+  const own = tail.length === SERVER_WORDS.length && tail.every((word, index) => word === SERVER_WORDS[index]);
+  return [entry.command, ...(own ? words.slice(0, -SERVER_WORDS.length) : words)];
+}
+
+/** tmb's table in one Codex config file, the user's or a project's. */
+export class ConfigTable {
+  constructor(readonly file: string) {}
+
+  private read(): { text: string; config: JsonObject; entry: unknown } {
+    const text = existsSync(this.file) ? readFileSync(this.file, "utf8") : "";
+    const config = parse(text, this.file);
+    return { text, config, entry: tmbEntryOf(config, this.file) };
   }
 
-  private read(projectDir: string): { text: string; entry: unknown } {
-    const file = this.path(projectDir);
-    const text = existsSync(file) ? readFileSync(file, "utf8") : "";
-    return { text, entry: tmbEntryOf(parse(text, file), file) };
+  /** Where tmb's table is in `text`; null when there is none. Throws when `entry` is written in a form tmb does not edit. */
+  private regionOf(text: string, entry: unknown): { start: number; end: number } | null {
+    const region = entry === undefined ? null : tmbRegion(text.split("\n"));
+    if (region === null && entry !== undefined) {
+      throw new Error(`${this.file} sets ${SERVERS_TABLE}.${SERVER_KEY} without a [${SERVERS_TABLE}.${SERVER_KEY}] header, as dotted keys or an inline table, which tmb does not edit; delete it yourself, then run tmb again`);
+    }
+    return region;
   }
 
-  /** Whether the project's config holds tmb's table. Reads only; false when the file cannot be read. */
-  registers(projectDir: string): boolean {
+  /** Throws, naming the file, when tmb cannot read it or edit its table there. Never writes. */
+  check(): void {
+    const { text, entry } = this.read();
+    this.regionOf(text, entry);
+  }
+
+  /** The parsed config; an empty one when the file cannot be read. Never throws. */
+  settings(): JsonObject {
     try {
-      return this.read(projectDir).entry !== undefined;
+      return this.read().config;
+    } catch {
+      return {};
+    }
+  }
+
+  /** Whether the file holds tmb's table; false when it cannot be read. Never throws. */
+  registers(): boolean {
+    try {
+      return this.read().entry !== undefined;
     } catch {
       return false;
     }
   }
 
-  register(projectDir: string, tmbCommand: readonly string[]): RegisterResult {
-    const file = this.path(projectDir);
-    const existed = existsSync(file);
-    const folderExisted = existsSync(path.dirname(file));
-    const { text, entry: current } = this.read(projectDir);
-    const entry = serverEntry(tmbCommand);
-
-    const changed = JSON.stringify(current) !== JSON.stringify(entry);
-    if (changed) {
-      const lines = text.split("\n");
-      const region = tmbRegion(lines);
-      if (region === null && current !== undefined) {
-        throw new Error(`${file} sets ${SERVERS_TABLE}.${SERVER_KEY} without a [${SERVERS_TABLE}.${SERVER_KEY}] header, as dotted keys or an inline table, which tmb does not edit; delete it, then run tmb init --host codex again`);
-      }
-      mkdirSync(path.dirname(file), { recursive: true });
-      writeFileSync(file, withTable(text, region, entry));
-      if (!existed) recordCreated(projectDir, { config: true, folder: !folderExisted });
-    }
-    // A config tmb made holds only a machine-specific path, so it stays out of git.
-    const gitignoreChanged = readCreated(projectDir).config && ignoreInGit(projectDir, FILES.configGitignoreEntry);
-    return { file, changed, created: !existed && changed, gitignoreChanged };
-  }
-
-  unregister(projectDir: string): UnregisterResult {
-    const file = this.path(projectDir);
-    const folder = path.dirname(file);
-    const created = readCreated(projectDir);
-    const result: UnregisterResult = { file, removed: false, fileDeleted: false, folderDeleted: false };
-
-    if (existsSync(file)) {
-      const { text, entry } = this.read(projectDir);
-      const region = entry === undefined ? null : tmbRegion(text.split("\n"));
-      if (entry !== undefined && region === null) {
-        throw new Error(`${file} sets ${SERVERS_TABLE}.${SERVER_KEY} without a [${SERVERS_TABLE}.${SERVER_KEY}] header, which tmb does not edit; delete it yourself`);
-      }
-      if (region !== null) {
-        const rest = withoutTable(text, region);
-        result.removed = true;
-        if (created.config && rest.trim() === "") {
-          rmSync(file);
-          result.fileDeleted = true;
-        } else {
-          writeFileSync(file, rest);
-        }
-      }
-    }
-    if (created.folder && existsSync(folder) && readdirSync(folder).length === 0) {
-      rmdirSync(folder);
-      result.folderDeleted = true;
-    }
-    clearCreated(projectDir);
-    return result;
-  }
-
-  /**
-   * The tmb command tmb's table runs: its command and args without the tool server words
-   * `serverEntry` adds. Null when there is no table, or the file or the table cannot be read. Never throws.
-   */
-  wiredCommand(projectDir: string): string[] | null {
-    let entry: unknown;
+  /** The tmb command the table runs; null when there is no table, or the file or the table cannot be read. Never throws. */
+  command(): string[] | null {
     try {
-      entry = this.read(projectDir).entry;
+      return commandOfEntry(this.read().entry);
     } catch {
       return null;
     }
-    if (!isObject(entry) || typeof entry.command !== "string" || entry.command === "") return null;
-    const args = entry.args ?? [];
-    if (!Array.isArray(args) || !args.every((arg) => typeof arg === "string")) return null;
-    const words = args as string[];
-    const tail = words.slice(-SERVER_WORDS.length);
-    const own = tail.length === SERVER_WORDS.length && tail.every((word, index) => word === SERVER_WORDS[index]);
-    return [entry.command, ...(own ? words.slice(0, -SERVER_WORDS.length) : words)];
+  }
+
+  /** Writes tmb's table in place of the one there, or after everything else; `newMode` is for a file not there yet. */
+  put(tmbCommand: readonly string[], newMode?: number): TablePut {
+    const existed = existsSync(this.file);
+    const { text, entry: current } = this.read();
+    const entry = serverEntry(tmbCommand);
+    if (JSON.stringify(current) === JSON.stringify(entry)) return { changed: false, created: false, replaced: null };
+    writeWhole(this.file, withTable(text, this.regionOf(text, current), entry), newMode);
+    const before = commandOfEntry(current);
+    return { changed: true, created: !existed, replaced: JSON.stringify(before) === JSON.stringify(tmbCommand) ? null : before };
+  }
+
+  /**
+   * Takes tmb's table out. When what is left says what git holds, given as `held`, git's own bytes go
+   * back, so git status shows no change; a file left empty is deleted when `mayDelete`.
+   */
+  takeOut(mayDelete: boolean, held: Buffer | null = null): TakenOut {
+    const { text, entry } = this.read();
+    const region = this.regionOf(text, entry);
+    if (region === null) return { removed: false, fileDeleted: false, heldByGit: false };
+    const rest = withoutTable(text, region);
+    const heldText = held?.toString("utf8");
+    if (held !== null && heldText!.trimEnd() === rest.trimEnd()) writeWhole(this.file, held);
+    else if (mayDelete && rest.trim() === "") {
+      rmSync(this.file);
+      return { removed: true, fileDeleted: true, heldByGit: false };
+    } else writeWhole(this.file, rest);
+    return { removed: true, fileDeleted: false, heldByGit: heldText !== undefined && tmbRegion(heldText.split("\n")) !== null };
+  }
+}
+
+/** tmb's tool server table in a project's own .codex/config.toml, where an earlier build put it. */
+export class CodexConfigFile {
+  path(projectDir: string): string {
+    return path.join(projectDir, FILES.config);
+  }
+
+  private table(projectDir: string): ConfigTable {
+    return new ConfigTable(this.path(projectDir));
+  }
+
+  check(projectDir: string): void {
+    this.table(projectDir).check();
+  }
+
+  settings(projectDir: string): JsonObject {
+    return this.table(projectDir).settings();
+  }
+
+  /** Whether the project's config holds tmb's table. Reads only; false when the file cannot be read. */
+  registers(projectDir: string): boolean {
+    return this.table(projectDir).registers();
+  }
+
+  register(projectDir: string, tmbCommand: readonly string[]): RegisterResult {
+    const file = this.path(projectDir);
+    const folderExisted = existsSync(path.dirname(file));
+    const { changed, created } = this.table(projectDir).put(tmbCommand);
+    if (created) recordCreated(projectDir, { config: true, folder: !folderExisted });
+    return { file, changed, created };
+  }
+
+  /** Takes tmb's table out of the project's config, and leaves the folder and the marker as they are. */
+  takeOut(projectDir: string): TakenOut & { file: string } {
+    return { file: this.path(projectDir), ...this.table(projectDir).takeOut(readCreated(projectDir).config, gitVersionOf(projectDir, FILES.configPosixPath)) };
+  }
+
+  /** Takes tmb's table out, then the .codex folder when tmb created it and nothing is left in it, then the marker. */
+  unregister(projectDir: string): UnregisterResult {
+    const { file, removed, fileDeleted } = this.takeOut(projectDir);
+    const folder = path.dirname(file);
+    const folderDeleted = readCreated(projectDir).folder && existsSync(folder) && readdirSync(folder).length === 0;
+    if (folderDeleted) rmdirSync(folder);
+    clearCreated(projectDir);
+    return { file, removed, fileDeleted, folderDeleted };
+  }
+
+  /** The tmb command the project's own table runs. Null when there is none, or the file or the table cannot be read. Never throws. */
+  wiredCommand(projectDir: string): string[] | null {
+    return this.table(projectDir).command();
   }
 }

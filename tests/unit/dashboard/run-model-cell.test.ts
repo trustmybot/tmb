@@ -1,6 +1,8 @@
-// The dashboard's Model column for a run: the resolved model, with the requested one when it differs.
+// The dashboard's Model column for a run: the resolved model, with the requested one when it differs, or the requested one alone, named as asked for.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
+import type { ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -19,5 +21,11 @@ describe("a run row's Model column", () => {
     const cell = await runModelCell();
     expect(cell({ model: "claude-sonnet-5-5", requested_model: "claude-sonnet-5-5" })).toBe("claude-sonnet-5-5");
     expect(cell({ model: "claude-sonnet-5-5", requested_model: null })).toBe("claude-sonnet-5-5");
+  });
+
+  test("shows a run whose model its host has not reported as asked for, and a dash when neither is known", async () => {
+    const cell = await runModelCell();
+    for (const model of [null, undefined, ""]) expect(cell({ model, requested_model: "sonnet" })).toBe("asked: sonnet");
+    for (const asked of [null, undefined, ""]) expect(renderToStaticMarkup(cell({ model: null, requested_model: asked }) as ReactElement)).toContain("—");
   });
 });

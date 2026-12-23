@@ -16,6 +16,7 @@ import { claudeCodeHarness } from "./claude-code.ts";
 import { codexHarness } from "./codex.ts";
 import type { ContractEvent, HostHarness } from "./harness.ts";
 import { asHuman } from "../../lib/as-human.ts";
+import { excludeLines } from "../../lib/git.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
@@ -197,10 +198,10 @@ for (const harness of HARNESSES) {
 
       human(["remove", path.basename(project), "--host", adapter.id], project);
       const afterRemove = snapshot(project);
-      // The lines init added to .gitignore stay with the record they hide.
-      expect(Buffer.from(afterRemove[".gitignore"]!, "base64").toString()).toStartWith("node_modules/\n");
-      delete afterRemove[".gitignore"];
-      delete before[".gitignore"];
+      // init and remove never edit .gitignore; remove leaves only the record's line, which stays with the record, in the repo's exclude file.
+      expect(excludeLines(project)).toEqual(["/.tmb/"]);
+      delete afterRemove[".git/info/exclude"];
+      delete before[".git/info/exclude"];
       expect(afterRemove).toEqual(before);
       expect(readdirSync(path.dirname(projectDbPath(project)))).toContain(path.basename(projectDbPath(project)));
     });

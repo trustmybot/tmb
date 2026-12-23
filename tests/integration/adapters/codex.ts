@@ -1,5 +1,5 @@
-// Codex for the shared adapter tests: the tool server in .codex/config.toml, the hooks in
-// .codex/hooks.json, Codex's JSON on stdin, plain text on stdout, and a deny as exit code 2 with the
+// Codex for the shared adapter tests: the tool server in the user's config.toml, the hooks in its
+// hooks.json, in the scratch CODEX_HOME every test run gets (tests/lib/isolate-state.ts), Codex's JSON on stdin, plain text on stdout, and a deny as exit code 2 with the
 // reason on stderr. A subagent's start is the main agent's PreToolUse on the spawn tool, its stop a
 // SubagentStop; Codex's PreToolUse fires for no failed spawn, so it raises no start failure.
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -13,8 +13,8 @@ const HOOKS = path.join(".codex", "hooks.json");
 type Hooks = { hooks?: Record<string, { hooks?: { command?: unknown }[] }[]> };
 
 /** The one tmb command setup wired for the Codex hook event. */
-function wiredCommand(project: string, hookEvent: string): string {
-  const content = JSON.parse(readFileSync(path.join(project, HOOKS), "utf8")) as Hooks;
+function wiredCommand(hookEvent: string): string {
+  const content = JSON.parse(readFileSync(path.join(process.env.CODEX_HOME!, "hooks.json"), "utf8")) as Hooks;
   const commands = (content.hooks?.[hookEvent] ?? []).flatMap((group) => (group.hooks ?? []).map((hook) => hook.command));
   const wired = commands.filter((candidate): candidate is string => typeof candidate === "string" && isTmbHookCommand(candidate));
   if (wired.length !== 1) throw new Error(`setup wired ${wired.length} tmb hooks for ${hookEvent}, not one`);
@@ -36,9 +36,9 @@ function agentFields(role: string, agentId = AGENT_ID): Record<string, string> {
 }
 
 /** A PreToolUse input for one of tmb's tools, made from `cwd`, from the agent `agent` names. */
-function toolCall(project: string, cwd: string, tool: string, toolInput: Record<string, unknown>, agent: Record<string, string> = {}) {
+function toolCall(cwd: string, tool: string, toolInput: Record<string, unknown>, agent: Record<string, string> = {}) {
   return {
-    command: wiredCommand(project, "PreToolUse"),
+    command: wiredCommand("PreToolUse"),
     input: input(cwd, "PreToolUse", { ...agent, turn_id: "turn-1", tool_name: `mcp__tmb__${tool}`, tool_input: toolInput, tool_use_id: "exec-1" }),
   };
 }
@@ -82,13 +82,13 @@ export const codexHarness: HostHarness = {
   hookCall(project, event: ContractEvent) {
     switch (event.type) {
       case "session-start":
-        return { command: wiredCommand(project, "SessionStart"), input: input(project, "SessionStart", { source: "startup" }) };
+        return { command: wiredCommand("SessionStart"), input: input(project, "SessionStart", { source: "startup" }) };
       case "session-end":
-        return { command: wiredCommand(project, "SessionEnd"), input: input(project, "SessionEnd", { reason: "other" }) };
+        return { command: wiredCommand("SessionEnd"), input: input(project, "SessionEnd", { reason: "other" }) };
       case "before-agent-start":
         // The main agent's spawn, as codex-cli 0.179.0 sends it: the task in the plain task_name, the message encrypted.
         return {
-          command: wiredCommand(project, "PreToolUse"),
+          command: wiredCommand("PreToolUse"),
           input: input(project, "PreToolUse", {
             turn_id: "turn-1",
             tool_name: "collaborationspawn_agent",
@@ -97,16 +97,16 @@ export const codexHarness: HostHarness = {
           }),
         };
       case "after-agent-stop":
-        return { command: wiredCommand(project, "SubagentStop"), input: input(project, "SubagentStop", { turn_id: "turn-2", ...agentFields(event.role), stop_hook_active: false }) };
+        return { command: wiredCommand("SubagentStop"), input: input(project, "SubagentStop", { turn_id: "turn-2", ...agentFields(event.role), stop_hook_active: false }) };
       case "worker-in-folder":
         // Inside a worker, Codex names the worker and gives its own folder as cwd. Codex sets no variable naming the project,
         // so tmb climbs from that folder to the record, which a test run turns off unless TMB_TEST is cleared (tests/lib/test-flag.ts).
         return {
-          ...toolCall(project, event.folder, event.closing === true ? "task_close" : "task_brief", { id: event.task, role: "worker" }, agentFields("worker")),
+          ...toolCall(event.folder, event.closing === true ? "task_close" : "task_brief", { id: event.task, role: "worker" }, agentFields("worker")),
           env: { TMB_TEST: "" },
         };
       case "agent-tool-call":
-        return toolCall(project, project, "feature_brief", { name: "contract" }, agentFields(event.role, event.agentId));
+        return toolCall(project, "feature_brief", { name: "contract" }, agentFields(event.role, event.agentId));
       case "agent-start-failed":
         return null;
     }
@@ -122,8 +122,8 @@ export const codexHarness: HostHarness = {
     return { deny: null, context: text === "" ? null : text };
   },
 
-  toolServer(project) {
-    const config = Bun.TOML.parse(readFileSync(path.join(project, ".codex", "config.toml"), "utf8")) as { mcp_servers: Record<string, { command: string; args: string[] }> };
+  toolServer() {
+    const config = Bun.TOML.parse(readFileSync(path.join(process.env.CODEX_HOME!, "config.toml"), "utf8")) as { mcp_servers: Record<string, { command: string; args: string[] }> };
     const entry = config.mcp_servers.tmb!;
     return { command: entry.command, args: entry.args };
   },

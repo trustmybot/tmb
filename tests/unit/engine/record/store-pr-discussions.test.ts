@@ -46,7 +46,7 @@ function withPullRequest(): { s: Store; issueId: string; pullRequestId: string }
 }
 
 describe("an upgrade from v27 (trustmybot/tmb#472)", () => {
-  test("keeps every discussion and run with NULL new columns, events and the search index unchanged, no broken link, and a rebuild gives the same rows", () => {
+  test("keeps every discussion and run with NULL new columns but the source of its effort, events and the search index unchanged, no broken link, and a rebuild gives the same rows", () => {
     const old = new Database(dbPath, { create: true });
     old.run("PRAGMA foreign_keys = ON");
     for (const step of SCHEMA_STEPS.slice(0, 27)) runStep(old, step);
@@ -87,9 +87,9 @@ describe("an upgrade from v27 (trustmybot/tmb#472)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 43 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 46 });
       expect(db.query("SELECT * FROM comments ORDER BY id").all()).toEqual(oldComments.map((row) => ({ ...row, pull_request_id: null, author_association: null })));
-      expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, model: null, runner: null, extension_id: null, requested_model: null })));
+      expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, model: null, runner: null, extension_id: null, requested_model: null, amount: null, effort_source: "transcript" })));
       // No row changed, so no event was written before version 39, and the search index kept its rows.
       expectOnlyRepoRequiredEvents(db, oldEvents);
       // Version 32 names a discussion's search rows a comment.
@@ -223,16 +223,16 @@ const agentStop = (agentType: string, transcriptFile?: string) =>
 describe("a run's runner and model (trustmybot/tmb#411)", () => {
   test("the store keeps a run's runner and model, refuses a blank one, and a rebuild gives the same rows", () => {
     const s = (store = openTestStore());
-    const id = s.appendRun(WORKER, { role: "worker", runner: "worker", model: "opus" });
-    expect(s.getRun(id)).toMatchObject({ runner: "worker", model: "opus" });
+    const id = s.appendRun(WORKER, { role: "worker", runner: "worker", requestedModel: "opus" });
+    expect(s.getRun(id)).toMatchObject({ runner: "worker", model: null, requestedModel: "opus" });
     const bare = s.appendRun(WORKER, { role: "worker" });
     expect(s.getRun(bare)).toMatchObject({ runner: null, model: null });
     for (const blank of ["", "  "]) {
       expect(() => s.appendRun(WORKER, { role: "worker", runner: blank })).toThrow(ValueError);
-      expect(() => s.appendRun(WORKER, { role: "worker", model: blank })).toThrow(ValueError);
+      expect(() => s.appendRun(WORKER, { role: "worker", requestedModel: blank })).toThrow(ValueError);
       expect(() => s.endRun(WORKER, bare, { outcome: "stopped", model: blank })).toThrow(ValueError);
     }
-    // The model a stop resolves replaces the one the start named, which stays as requested_model; a run that named none gets no requested_model.
+    // The model a stop resolves is the run's model, and the one the start asked for stays as requested_model; a run that named none gets no requested_model.
     s.endRun(WORKER, id, { outcome: "finished", model: "claude-sonnet-5" });
     s.endRun(WORKER, bare, { outcome: "stopped", model: "claude-sonnet-5" });
     expect(s.getRun(id)).toMatchObject({ model: "claude-sonnet-5", requestedModel: "opus" });
@@ -240,10 +240,10 @@ describe("a run's runner and model (trustmybot/tmb#411)", () => {
     expectRebuildEqual(s);
   });
 
-  test("a worker's run records its runner from subagent_type and its model from the Agent call when it opens; its transcript's exact model replaces it, the Agent call's kept as requested_model", () => {
+  test("a worker's run records its runner from subagent_type and the Agent call's model as requested_model when it opens; its model is empty until its transcript names it", () => {
     const taskId = openTask();
     expect(agentCall({ subagent_type: "worker", model: "sonnet", prompt: `task_id=${taskId}` })).toBe("");
-    withProject((s) => expect(s.listTaskRuns(taskId)[0]).toMatchObject({ runner: "worker", model: "sonnet", endedAt: null }));
+    withProject((s) => expect(s.listTaskRuns(taskId)[0]).toMatchObject({ runner: "worker", model: null, requestedModel: "sonnet", endedAt: null }));
     expect(agentStop("worker", transcript([["claude-opus-5-5", 50]]))).toBe("");
     withProject((s) => expect(s.listTaskRuns(taskId)[0]).toMatchObject({ runner: "worker", model: "claude-opus-5-5", requestedModel: "sonnet", outcome: "stopped", usageSource: "transcript" }));
   });
@@ -280,13 +280,16 @@ describe("a run's runner and model (trustmybot/tmb#411)", () => {
     withProject((s) => expect(s.listTaskRuns(second)[0]).toMatchObject({ model: null, usageSource: "host_report" }));
   });
 
-  test("the runs list's output gains model and runner", () => {
+  test("the runs list gives a run's runner, and its model apart from the one it was asked for", () => {
     const s = (store = openTestStore());
-    s.appendRun(WORKER, { role: "worker", runner: "worker", model: "opus" });
+    const ended = s.appendRun(WORKER, { role: "worker", runner: "worker", requestedModel: "opus" });
+    s.endRun(WORKER, ended, { outcome: "finished", model: "claude-opus-5-5" });
+    s.appendRun(WORKER, { role: "worker", runner: "worker", requestedModel: "opus" });
     s.appendRun(WORKER, { role: "reviewer" });
-    expect(runList(s, PLANNER, {}).runs.map((run) => [run.role, run.runner, run.model])).toEqual([
-      ["reviewer", null, null],
-      ["worker", "worker", "opus"],
+    expect(runList(s, PLANNER, {}).runs.map((run) => [run.role, run.runner, run.model, run.requestedModel])).toEqual([
+      ["reviewer", null, null, null],
+      ["worker", "worker", null, "opus"],
+      ["worker", "worker", "claude-opus-5-5", "opus"],
     ]);
   });
 });

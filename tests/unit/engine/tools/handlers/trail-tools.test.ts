@@ -2,13 +2,14 @@
 // reads the record through its repositories, and the dry run leaves no worktree and no record
 // behind. Runs against a real git repository.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { featureStart, HandlerError, issueCreate, OPERATIONS, taskClose, taskDrop, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { checkDryRun, type CheckDryRunResult } from "../../../../../src/engine/tools/handlers/dry-run.ts";
 import { runList, taskHistory, type TrailEntry } from "../../../../../src/engine/tools/handlers/trail.ts";
-import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { openProjectStore, projectDbPath, writeSetting } from "../../../../../src/engine/index.ts";
 import { unfinishedWork } from "../../../../../src/cli/commands/doctor/state-checks.ts";
 import type { Actor, Run, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
@@ -121,18 +122,35 @@ describe("run_list", () => {
     expect(runList(store, PLANNER, { task_id: open.id, state: "stale" }).runs.map((run) => run.id)).toEqual([running]);
   });
 
-  test("the stale filter lists exactly the runs session start and tmb doctor name as never ended", () => {
+  test("the stale filter lists every run with no end, and tmb doctor names those past their role's threshold", () => {
     const started = taskStart(store, PLANNER, spec(), context());
     const a = store.appendRun(WORKER, { taskId: started.id, role: "worker" });
     store.appendRun(REVIEWER, { role: "reviewer" });
     store.endRun(WORKER, a, { outcome: "finished" });
-    store.appendRun(WORKER, { taskId: started.id, role: "worker" });
+    const late = store.appendRun(WORKER, { taskId: started.id, role: "worker", startedAt: new Date(Date.now() - 3 * 60 * 60_000).toISOString() });
 
     const stale = runList(store, PLANNER, { state: "stale" }).runs.map((run) => run.id).sort();
     expect(stale).toEqual(store.unendedRuns().map((run) => run.id).sort());
     const named = unfinishedWork(store).filter((line) => line.startsWith("run "));
-    expect(named.length).toBe(stale.length);
-    for (const id of stale) expect(named.some((line) => line.includes(id))).toBe(true);
+    expect(named).toHaveLength(1);
+    expect(named[0]).toContain(late);
+  });
+
+  test("the stale list judges a run past its threshold; a run under it and every other list carry nothing new", () => {
+    const session = store.openSession({ host: "host-a", hostSessionId: "s1", role: "planner" });
+    const worker: Actor = { ...WORKER, session } as Actor;
+    const late = store.appendRun(worker, { role: "worker", startedAt: new Date(Date.now() - 200 * 60_000).toISOString() });
+    store.bindRunAgent(worker, late, "agent-1");
+    const fresh = store.appendRun(worker, { role: "worker" });
+    const lastActive = new Date(Date.now() - 95 * 60_000);
+    const list = (input: unknown) => runList(store, PLANNER, input, { ...context(), activity: () => lastActive }).runs;
+
+    const byId = new Map(list({ state: "stale" }).map((run) => [run.id, run]));
+    expect(byId.get(late)!.stall).toEqual({ judgment: "quiet", ranMinutes: 200, thresholdMinutes: 30, lastActiveAt: lastActive.toISOString() });
+    expect(byId.get(fresh)).not.toHaveProperty("stall");
+    for (const input of [{}, { state: "running" }]) for (const run of list(input)) expect(run).not.toHaveProperty("stall");
+    expect(runList(store, PLANNER, { state: "stale" }).runs.find((run) => run.id === late)!.stall).toMatchObject({ judgment: "unknown", lastActiveAt: null });
+    expect(store.unendedRuns()).toHaveLength(2);
   });
 
   test("lists a run that tmb migrate brought over with the old plugin's flat cost", () => {
@@ -149,6 +167,34 @@ describe("run_list", () => {
       cost: [{ model: "model-old", inputTokens: 10, outputTokens: 20, cacheReadTokens: 30, cacheWriteTokens: 40 }],
     });
     expect(runs.find((run) => run.id === noCounts)).toMatchObject({ models: [], cost: null });
+  });
+
+  test("gives each run's effort with where it came from, so a backfilled one is told apart", () => {
+    const unknown = store.appendRun(WORKER, { role: "worker" });
+    const asked = store.appendRun(WORKER, { role: "worker", effort: "low" });
+    const shown = store.appendRun(WORKER, { role: "worker", effort: "low" });
+    store.endRun(WORKER, shown, { outcome: "finished", effort: "high" });
+    const filled = store.appendRun(WORKER, { role: "worker" });
+    // Only the upgrade to version 46 writes a backfilled effort.
+    const db = new Database(projectDbPath(project));
+    try {
+      db.query("UPDATE runs SET effort = 'medium', effort_source = 'backfilled' WHERE id = ?").run(filled);
+    } finally {
+      db.close();
+    }
+    const efforts = new Map(runList(store, PLANNER, {}).runs.map((run) => [run.id, [run.effort, run.effortSource]]));
+    expect([unknown, asked, shown, filled].map((id) => efforts.get(id))).toEqual([[null, null], ["low", "asked"], ["high", "transcript"], ["medium", "backfilled"]]);
+  });
+
+  test("gives each model's totals and times, without the parts the record holds", () => {
+    const totals = { model: "model-x", inputTokens: 5, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0, firstUsedAt: "2026-12-21T10:00:00.000Z", lastUsedAt: "2026-12-21T11:00:00.000Z" };
+    const parts = [{ firstUsedAt: totals.firstUsedAt, tier: "standard", region: null, promptOver: null, promptUpTo: null, inputTokens: 5, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 }];
+    const id = store.appendRun(WORKER, { role: "worker" });
+    store.endRun(WORKER, id, { outcome: "finished", cost: [{ ...totals, parts }] });
+    expect(store.pageRuns({ limit: 1, offset: 0 }).runs[0]!.cost).toEqual([{ ...totals, parts }]);
+    expect(runList(store, PLANNER, {}).runs[0]!.cost).toStrictEqual([totals]);
+    expect(store.getRun(id)!.amount).not.toBeNull();
+    expect(runList(store, PLANNER, {}).runs[0]).not.toHaveProperty("amount");
   });
 
   test("pages like issue_list", () => {

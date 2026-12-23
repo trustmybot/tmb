@@ -98,5 +98,5 @@ export function findBareIds(text: string): string[] {
 /** The refusal of text `where` names, holding the bare record ids `ids`: which they are, and how to name them instead. */
 export function bareIdRefusal(where: string, ids: readonly string[]): string {
   const these = ids.length === 1 ? `the record id ${ids[0]}` : `the record ids ${ids.join(", ")}`;
-  return `${where} holds ${these}, which nobody on GitHub can open, so nothing was sent: name it by its title, with its GitHub link once published, or its dashboard link marked local only`;
+  return `${where} holds ${these}, which nobody on GitHub can open, so nothing was sent: name it by its title, with its GitHub link once it is on GitHub, or its dashboard link marked local only`;
 }

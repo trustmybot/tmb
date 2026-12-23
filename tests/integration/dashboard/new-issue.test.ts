@@ -78,7 +78,7 @@ beforeAll(async () => {
   gitRepo(path.join(workspace, "api"), { "a.ts": "export const a = 1;\n" });
   gitRepo(path.join(workspace, "shop"), { ".github/ISSUE_TEMPLATE/bug.yml": FORM });
   several = await serve(workspace, (store) => {
-    writeSetting(store, HUMAN, "repos", { api: { base_branch: "main" }, shop: { base_branch: "main" } });
+    writeSetting(store, HUMAN, "repos", { api: { base_branch: "main" }, shop: { base_branch: "main", labels: { groups: { team: { labels: { "team/till": "The till." } } }, other: { "needs design": "Waits." } } } });
     store.createIssue(HUMAN, { title: "In api", milestone: "api-1", type: "chore", repoId: store.registerRepo(HUMAN, "api") });
     store.createIssue(HUMAN, { title: "In shop", milestone: "shop-1", type: "bug", repoId: store.registerRepo(HUMAN, "shop") });
   });
@@ -120,6 +120,16 @@ describe("the route", () => {
     expect(labels).toContain("area/tests");
     expect(labels).not.toContain("status/triage");
     expect(options.triage_group).toBe("status");
+  });
+
+  test("offers a repo's own label list in place of the project's", async () => {
+    const offered = async (repo: string) => (await get<IssueOptions>(several, `issues/new?repo=${repo}`)).label_groups.map((group) => group.name);
+    expect(await offered("shop")).toContain("team");
+    expect(await offered("shop")).not.toContain("theme");
+    expect(await offered("api")).toContain("theme");
+    expect(await offered("api")).not.toContain("team");
+    const shop = await get<IssueOptions>(several, "issues/new?repo=shop");
+    expect(shop.label_groups.flatMap((group) => group.labels.map((label) => label.name))).toContain("needs design");
   });
 
   test("records the issue as the Human's through the engine, with its new milestone", async () => {

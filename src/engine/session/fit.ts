@@ -2,6 +2,7 @@
 // and the first text within the budget, cut with a note when none is.
 import { OPEN_WORK_MAX } from "./open-work.ts";
 import { PROJECT_MAP_MAX_DIRS } from "./project-map.ts";
+import { STALLED_RUNS_MAX } from "./stalled-runs.ts";
 
 /** The parts that have text, a blank line between each, ending in one newline; empty when none has. */
 export function joined(parts: readonly string[]): string {
@@ -9,14 +10,14 @@ export function joined(parts: readonly string[]): string {
   return kept.length === 0 ? "" : `${kept.join("\n\n")}\n`;
 }
 
-/** How many items each list shows: the open work's lists, and the map's directories. */
-export type ListSizes = { work: number; dirs: number };
+/** How many items each list shows: the open work's lists, the runs that may have stalled, and the map's directories. */
+export type ListSizes = { work: number; stalled: number; dirs: number };
 
 /** The sizes tried, longest first, each half the one before, down to none. */
 export function listSizes(): ListSizes[] {
-  const sizes: ListSizes[] = [{ work: OPEN_WORK_MAX, dirs: PROJECT_MAP_MAX_DIRS }];
-  for (let last = sizes[0]!; last.work > 0 || last.dirs > 0; ) {
-    last = { work: Math.floor(last.work / 2), dirs: Math.floor(last.dirs / 2) };
+  const sizes: ListSizes[] = [{ work: OPEN_WORK_MAX, stalled: STALLED_RUNS_MAX, dirs: PROJECT_MAP_MAX_DIRS }];
+  for (let last = sizes[0]!; last.work > 0 || last.stalled > 0 || last.dirs > 0; ) {
+    last = { work: Math.floor(last.work / 2), stalled: Math.floor(last.stalled / 2), dirs: Math.floor(last.dirs / 2) };
     sizes.push(last);
   }
   return sizes;

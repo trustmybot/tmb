@@ -3,7 +3,7 @@
 // above it (CONFIG.md, "The file's layout").
 import { RESOLUTION_STRATEGIES } from "../graph/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
-import { BRANCHING_STRATEGIES, HOST_ROLES, ISSUE_SYNC_MODES, PR_MERGERS, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type SettingName, type Settings } from "./setting-types.ts";
+import { BRANCHING_STRATEGIES, HOST_ROLES, ISSUE_SYNC_MODES, PR_MERGERS, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type SettingName, type Settings, TMB_FILES_VALUES } from "./setting-types.ts";
 import { type TomlTable, type TomlValue, tomlInlineTableBlock, tomlLines, tomlTableBlock } from "./toml.ts";
 
 /** The file's first line: the only fence around it (CONFIG.md, Example 6). */
@@ -18,6 +18,7 @@ const CONFIG_FILE_POINTERS = [
 /** The values a setting may take, for the settings that take one of a fixed set; the lists are the code's own. */
 const OPTIONS: Partial<Record<SettingName, readonly string[]>> = {
   pr_merger: PR_MERGERS,
+  tmb_files: TMB_FILES_VALUES,
   issue_sync: ISSUE_SYNC_MODES,
   branching_strategy: BRANCHING_STRATEGIES,
   graph_resolution: RESOLUTION_STRATEGIES,
@@ -34,8 +35,7 @@ function optionsComment(name: SettingName): string[] {
 const GROUPS: readonly { heading: string; names: readonly SettingName[] }[] = [
   { heading: "Workflow", names: ["pr_merger", "base_branch", "checks", "shared_folders"] },
   { heading: "Issues", names: ["issue_sync", "account"] },
-  { heading: "Labels", names: ["labels"] },
-  { heading: "Hosts", names: ["host_roles", "role_models"] },
+  { heading: "Hosts", names: ["tmb_files", "host_roles", "role_models"] },
 ];
 
 /** The settings a group writes as tables after its scalar keys, so no key after them lands inside one. */

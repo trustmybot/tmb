@@ -14,6 +14,7 @@ import { programOf } from "../../src/engine/platform/program.ts";
 import { assetName, channelOf, compareVersions, isCompiledEntry } from "../../src/cli/updates/release-channel.ts";
 import { Updater } from "../../src/cli/updates/updater.ts";
 import { updaterOptions } from "../../src/cli/updates/updater-options.ts";
+import { fakeClaudeFolder, privateTmbEntry } from "../lib/fake-host.ts";
 import { buildTmb, cleanup, installedVersion, openTask, prepareInstall, runUpdate, type Scenario, updatesItself } from "../install/update-scenario.ts";
 import { projectDbPath } from "../../src/engine/workspace/project.ts";
 import { SCHEMA_VERSION } from "../../src/engine/record/index.ts";
@@ -296,10 +297,9 @@ describe("programs side by side (trustmybot/tmb#89)", () => {
 
   test("a project initialised by one program is called through that name, and moves only by another's init", async () => {
     const side = sideBySide({ tmb: CHANNELS.stable.old, "tmb-dev": CHANNELS.dev.old }, { TMB_NO_UPDATE: "1" });
-    // init needs an installed host, and a clean machine has none: a copy of tmb named claude stands in.
-    const fakeHost = path.join(side.root, "fake-host");
-    mkdirSync(fakeHost, { recursive: true });
-    copyFileSync(side.files.tmb!, path.join(fakeHost, `claude${EXE}`));
+    // init needs an installed host, and a clean machine has none: the fake claude stands in.
+    const fakeHost = fakeClaudeFolder(side.root);
+    side.env.CLAUDE_CONFIG_DIR = path.join(side.root, "claude-config");
     // Windows names the variable Path, and a plain copy of process.env keeps that case: read it through process.env and drop the copy.
     for (const key of Object.keys(side.env)) if (key.toUpperCase() === "PATH") delete side.env[key];
     side.env.PATH = `${fakeHost}${path.delimiter}${process.env.PATH ?? ""}`;
@@ -311,8 +311,8 @@ describe("programs side by side (trustmybot/tmb#89)", () => {
     const first = init("tmb-dev");
     expect(first.status).toBe(0);
     expect(first.stdout).toContain(`This project runs tmb-dev: its hooks and tool server call ${side.files["tmb-dev"]}`);
-    const mcp = JSON.parse(readFileSync(path.join(project, ".mcp.json"), "utf8"));
-    expect(mcp.mcpServers.tmb.command).toBe(side.files["tmb-dev"]);
+    expect(privateTmbEntry(project, side.env.CLAUDE_CONFIG_DIR)?.command).toBe(side.files["tmb-dev"]);
+    expect(existsSync(path.join(project, ".mcp.json"))).toBe(false);
     expect(readFileSync(path.join(project, ".claude", "settings.local.json"), "utf8")).toContain(JSON.stringify(side.files["tmb-dev"]).slice(1, -1));
     expect(readFileSync(path.join(project, ".git", "hooks", "pre-push"), "utf8")).toContain(`tmb-dev${EXE}`);
 
@@ -322,7 +322,7 @@ describe("programs side by side (trustmybot/tmb#89)", () => {
     const moved = init("tmb");
     expect(moved.status).toBe(0);
     expect(moved.stdout).toContain(`Moved this project from tmb-dev ${CHANNELS.dev.old} to tmb ${CHANNELS.stable.old}.`);
-    expect(JSON.parse(readFileSync(path.join(project, ".mcp.json"), "utf8")).mcpServers.tmb.command).toBe(side.files.tmb);
+    expect(privateTmbEntry(project, side.env.CLAUDE_CONFIG_DIR)?.command).toBe(side.files.tmb);
     expect(existsSync(path.join(project, ".tmb", "trajectory.db"))).toBe(true);
   }, 240_000);
 });

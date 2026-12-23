@@ -3,7 +3,7 @@ import type { ModelUsage } from "./record/index.ts";
 import { endHostReviewerRun, isReviewerHost, NO_VERDICT } from "./team/index.ts";
 import { openProjectStore } from "./workspace/index.ts";
 import { type SessionStartTexts, sessionRole, sessionStartContext } from "./hooks/index.ts";
-import { plannerTurnContext } from "./session/index.ts";
+import { type ActivityProbe, plannerTurnContext } from "./session/index.ts";
 
 /**
  * A host-neutral event, raised by a host adapter. `unattended` is true when no one can answer
@@ -18,7 +18,7 @@ import { plannerTurnContext } from "./session/index.ts";
  * nothing and takes no change the planner is still to be told of.
  */
 export type EngineEvent =
-  | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string, startingSession: string | null) => string | null; texts?: SessionStartTexts; hostSessionId?: string }
+  | { type: "session-start"; projectDir: string; unattended: boolean; host?: string; feedback?: FeedbackEnv; refreshed?: string | null; doctor?: (projectDir: string, startingSession: string | null) => string | null; activity?: ActivityProbe; texts?: SessionStartTexts; hostSessionId?: string }
   | { type: "session-role"; projectDir: string; host?: string }
   | { type: "planner-turn"; projectDir: string; host?: string; hostSessionId?: string; cost?: ModelUsage[] | null }
   | { type: "session-usage"; projectDir: string; host: string; hostSessionId?: string; cost: ModelUsage[] | null }
@@ -69,7 +69,7 @@ function sessionEnd(projectDir: string, host: string, hostSessionId: string | un
 export function handleEvent(event: EngineEvent): EngineAnswer {
   switch (event.type) {
     case "session-start":
-      return { context: sessionStartContext(event.projectDir, event.unattended, event.host, event.feedback, event.refreshed ?? null, event.doctor, event.texts, event.hostSessionId) };
+      return { context: sessionStartContext(event.projectDir, event.unattended, event.host, event.feedback, event.refreshed ?? null, event.doctor, event.texts, event.hostSessionId, event.activity) };
     case "session-role":
       return { context: sessionRole(event.projectDir, event.host) };
     case "planner-turn":
@@ -97,7 +97,7 @@ export { type ReferenceFile, type RoleFile, type RoleHeader, type RuleFile } fro
 export { type PinChange, type PinnedRowRepo, pinListRow, unpinListRow } from "./tools/handlers/index.ts";
 export { type CodeGraphToolName, OPERATIONS, runTool, toolsOutOfReach, type SpawnNameKind, type SpawnNamer, type SkillEvalCase, type SkillEvalStart, type SkillEvalState, type SkillEvaluator } from "./tools/handlers/index.ts";
 export { judgePush, parsePushRefs, type PushRef, type SpawnCandidate, startableSpawns } from "./hooks/index.ts";
-export { installPushGate, installPushGates, PUSH_GATE_NOT_WRITTEN, pushGateGaps, removePushGate, removePushGates } from "./gates/index.ts";
+export { hasProject, installPushGate, installPushGates, PUSH_GATE_NOT_WRITTEN, pushGateGaps, removePushGate, removePushGates, projectElsewhereInWorktree, projectElsewhereLine } from "./gates/index.ts";
 export {
   AWAITING_REVIEW_HEADING,
   DOCTOR_HEADING,
@@ -113,6 +113,8 @@ export {
 } from "./hooks/index.ts";
 export { OPEN_WORK_HEADING, OPEN_WORK_MAX } from "./session/index.ts";
 export { plannerTurnContext } from "./session/index.ts";
+export { type ActivityProbe, type ActivitySource, type ActivityTarget, sessionActive, stalledRunLine, stalledRuns } from "./session/index.ts";
+export { DURATION_WINDOW_DAYS, windowStart } from "./record/index.ts";
 export { type ExceptionCause, EXCEPTION_CAUSES, type FeatureTipOf, memoisedTipOf, type PendingException, pendingExceptions } from "./session/index.ts";
 export { featureTipReader } from "./tools/handlers/index.ts";
 export { NO_VERDICT } from "./team/index.ts";
@@ -121,18 +123,21 @@ export { TASK_DRIFT_HEADING, TASK_DRIFT_MAX, type TaskDrift, taskDrift, taskDrif
 export { repoBaseBranch, type SkippedGate, skippedGateLine, skippedGates } from "./session/index.ts";
 export { type FeedbackEnv, feedbackEnv } from "./feedback/index.ts";
 export { FEEDBACK_HEADING, firstRunAtInit } from "./feedback/index.ts";
-export { openProjectStore, projectDbPath, projectHasOpenTask, projectRootOf } from "./workspace/index.ts";
+export { linkedWorktreeOf, openProjectStore, projectDbPath, projectHasOpenTask, projectRootOf, type WorktreeProject, worktreeProjectOf } from "./workspace/index.ts";
 export { detectBaseBranch, FALLBACK_BASE_BRANCH } from "./workspace/index.ts";
 export { type ProgramTie, recordProgramMove, tiedProgram, tieProgram } from "./record/index.ts";
 export { type Pin, PIN_KINDS, PIN_LISTS, type PinKind, type PinList, pinsByRepo, pinsIn, PINS_PER_LIST, type RepoPins } from "./record/index.ts";
 export { detectChecks } from "./gates/index.ts";
 export { BRANCHING_STRATEGY_COSTS, branchingStrategyChosenVia, chooseBranchingStrategy, presetLabel } from "./workspace/index.ts";
 export { roleModelText, settingLines } from "./workspace/index.ts";
-export { AREA_GROUP, checkIssueLabels, DEFAULT_LABEL_LIST, type IssueLabelFacts, type LabelCheck, type LabelGroup, type LabelList, labelListInForce, type LabelListInForce, labelListOf } from "./workspace/index.ts";
+export { AREA_GROUP, checkIssueLabels, DEFAULT_LABEL_LIST, type IssueLabelFacts, type LabelCheck, type LabelGroup, type LabelList, type LabelListInForce, labelsInForce, listsInForce, type ListsInForce, unreadLists, type ListName, FROM_REMOTE } from "./workspace/index.ts";
 export { type HostModelRules, registerHostModels } from "./workspace/index.ts";
+export { LISTS_EVERY_MS, listsReadDue, listsReadFailed, triageMarks, keepRemoteLists, type KeptLists, keptRemoteLists, REMOTE_LISTS_ROW } from "./workspace/index.ts";
+export { type RemoteLists, type RemoteListsReader, type RemoteSettings, type RepoKind, settingsFromRemoteLists } from "./workspace/index.ts";
 export { BRANCHING_STRATEGIES, type BranchingStrategy, DEFAULT_HOST_ROLE, HOST_ROLES, type HostRole, type HostRoles, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, DEFAULT_ISSUE_SYNC, type IssueSync, REVIEW_MODES, type ReviewMode, type BranchingStrategyChooser, type HostRoleModels, type RoleModel, type RoleModels, SETTING_NAMES, type SettingName, type Settings, type SettingValues } from "./workspace/index.ts";
 export { validateHostRole, SettingError, validateSetting } from "./workspace/index.ts";
-export { hostRole, hostsSetUp, issueRemoteOf, issueSyncOf, issueSyncOn, presetOf, prMergerOf, prTestsOf, readSettings, reviewModeOf, sharedFoldersOf, themeOf, writeSetting } from "./workspace/index.ts";
+export { appliedTmbFiles, configuredTmbFiles, markTmbFilesApplied, tmbFilesChanged, tmbFilesOf, type TmbFiles } from "./workspace/index.ts";
+export { hostRole, hostsSetUp, issueRemoteOf, issueSyncOf, issueSyncOn, presetOf, prMergerOf, prTestsOf, fieldsOf, requiredOf, typesOf, readSettings, reviewModeOf, sharedFoldersOf, themeOf, writeSetting } from "./workspace/index.ts";
 export { detectBaseBranchWithEvidence } from "./workspace/index.ts";
 export { type Answer, AnswerError, type Answers, checkAnswer, defaultAnswer, foundSentence, NO, optionMark, type Question, type QuestionKind, type QuestionOption, type Questionnaire, type QuestionUi, unansweredAnswer, YES } from "./session/index.ts";
 export { type OnboardInputs, onboardQuestionnaire, type OnboardRecommended, onboardRecommended, sessionQuestions } from "./session/index.ts";
@@ -142,11 +147,14 @@ export { feedbackExplanation } from "./feedback/index.ts";
 export { addToMatch, BareIdError, channelFor, type Draft, draftReport, draftText, GH_FEEDBACK_GITHUB, keepLastError, matchLine, recentLastError, routeLine, sendDraft, setFeedback, skippedLine, statusOf } from "./feedback/index.ts";
 export { DEFAULT_EXPLANATION_STYLE, EXPLANATION_HEADING, EXPLANATION_STYLES, type ExplanationStyle, readExplanationStyle, setExplanationStyle } from "./explain/index.ts";
 export { baseCommit, gitFailure, HANDED_OVER_VARIABLE, hasNoCommit, INSTALLED_FILE_VARIABLE, resolveCommit, rootCommit, runGit, withoutHandOverVariables } from "./platform/index.ts";
+export { keepOutOfGit, releaseFromGit, trackedTargets, type GitTarget } from "./platform/index.ts";
 export { ghApi, type GhResult, type GithubRepo, githubRepoOf, issueRepoOf, parseRemoteUrl } from "./platform/index.ts";
-export { type Area, areasOf, baseLanguages, BASE_LAYER, CALL_EDGES, type CalleeRow, type CallCounts, type CallState, codeGraphUnavailableParts, type Concept, countsOf, DEFAULT_RESOLUTION_STRATEGY, EXTRACTOR_VERSION, FUNCTION_KINDS, GRAPH_SCHEMA_VERSION, graphDbPath, type Hit, type InstallOptions, installsOff, installTool, type LanguageCount, languageCounts, languageNamed, layerNoteText, layerRow, listAreas, machinePlaces, type MapResult, MINIFIED, missingTools, newerGraphRefusal, notReadLines, type NotReadNote, notReadSummary, openGraphDb, openGraphDbReadOnly, type RefRow, type ScopeResult, symbolCard, NODE_LABELS, type SymbolCard, TOO_LARGE, toolLine, type ToolRow, toolRows } from "./graph/index.ts";
+export { type Area, areasOf, baseLanguages, BASE_LAYER, CALL_EDGES, type CalleeRow, type CallCounts, type CallState, codeGraphLoadFailure, type Concept, countsOf, DEFAULT_RESOLUTION_STRATEGY, EXTRACTOR_VERSION, FUNCTION_KINDS, GRAPH_SCHEMA_VERSION, graphDbPath, type Hit, type InstallOptions, installsOff, installTool, type LanguageCount, LANGUAGES, languageCounts, languageNamed, layerNoteText, layerRow, listAreas, machinePlaces, type MapResult, MINIFIED, missingTools, newerGraphRefusal, notReadLines, type NotReadNote, notReadSummary, openGraphDb, openGraphDbReadOnly, type RefRow, type ScopeResult, symbolCard, NODE_LABELS, type SymbolCard, TOO_LARGE, toolLine, type ToolRow, toolRows } from "./graph/index.ts";
 export { type AreaEdges, type CoveringTest, DEAD_CODE_CATEGORIES, type DeadCodeAnswer, type DuplicatesResult, type ImpactAnswer, type ImpactCaller, type ImpactNode, type NameMiss, type PathAnswer, type TestsForAnswer, type UnresolvedCalls, type UnresolvedCallSite } from "./graph/index.ts";
 export { type DatabaseDiagram, databaseDiagram, type DatabaseOverview, databaseOverview, diagramMermaid, UnknownDatabaseError } from "./graph/index.ts";
-export { baseBranchOf, baseLayerState, indexProject, openView, resolveRepo } from "./workspace/index.ts";
+export { baseBranchOf, baseLayerState, GraphUnusable, graphProblem, graphUnusable, indexProject, LeftToNewerReader, openView, resolveRepo } from "./workspace/index.ts";
+export { bringGraphTools, type GraphToolsOptions } from "./workspace/index.ts";
+export { countedLanguages, gapFix, gapState, gapText, installsTool, joinGaps, lackingRuntime, languageList, type LayerGaps, layerGaps, noteOfCounted, otherNote, TOOL_WARNING_SHARE, type ToolGap } from "./workspace/index.ts";
 export { endReadyLine, FIRST_COMMIT_EXAMPLE, type OperationContext, type RemoteIssueAnswer, type RemoteIssueEdit, type RemoteIssueState, type RemoteIssueTarget, type RemoteIssueWriter } from "./tools/handlers/index.ts";
 export { HandlerError } from "./tools/index.ts";
 export { type CheckoutBlocker, endedReviewWorktrees, keptCheckouts, removeTaskCheckout, reviewWorktreePath, reviewWorktreeRemoval, taskCheckoutBlocker, tasksToCleanUp } from "./tools/handlers/index.ts";
@@ -156,7 +164,7 @@ export { emptySettings, MARK_CONTEXT } from "./tools/handlers/index.ts";
 export { PERMISSIONS, type Permission, DEFAULT_ROLES, defaultPermissions, effectivePermissions, EVERY_ROLE, FIXED_HUMAN_PERMISSIONS, HUMAN_ROLE, isPermission, isHumanStep, mayTake, requirePermission, type RolePermissionChange, roleChangeRefusal, type RoleName } from "./gates/index.ts";
 export { HUMAN_YES, humanOnlyStep, humanYesQuestion, notConfirmedRefusal, noTerminalRefusal } from "./gates/index.ts";
 export { bareIdRefusal, createIdFactory, findBareIds } from "./platform/index.ts";
-export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, programName, programOf, programStateDir, runningName, runningProgram, runningProgramOf } from "./platform/index.ts";
+export { type Channel, channelOf, CHANNELS, isCompiledEntry, type Program, programName, programOf, programOfCommand, programStateDir, runningName, runningProgram, runningProgramOf } from "./platform/index.ts";
 export { INIT_CONFLICTS_LOG_NAME, PROJECT_DIR_NAME } from "./platform/index.ts";
 export { configFileContents, configFilePath, configFileText, defaultSettings, isKnownKey, readProjectSettings, removeRetiredKey, restoreConfigFile, RETIRED_KEYS, type RetiredKey, retiredKey } from "./workspace/index.ts";
 export { closeIssuesIfDone, pendingIssueClose, featureStateAfterPullRequest, type PullRequestEnd, refreshPullRequestStates, settleFeatureByPullRequest, settleTaskByPullRequest } from "./tools/handlers/index.ts";
@@ -166,15 +174,15 @@ export { NO_RECORD } from "./hooks/index.ts";
 export { otherProjectInRepo } from "./gates/index.ts";
 export { repoTopOf } from "./gates/index.ts";
 export { inGitWorkTree, isManaged, type Repo, repoDirOf, repoOf, repoOfRow, type Scan, scanRepos, scanWorkspace, unnamedRepos, unnamedReposFix, workingRepos, workspaceRepos } from "./workspace/index.ts";
-export { type PrTests, type RepoPolicies, type RepoPolicy } from "./workspace/index.ts";
+export { type IssueFields, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, type RequiredKey, type RequiredMetadata, type PrTests, type RepoPolicies, type RepoPolicy } from "./workspace/index.ts";
 export { repoPolicyLine } from "./workspace/index.ts";
 export { validateRepoName } from "./workspace/index.ts";
 export { WORKSPACE_BRANCHING_STRATEGY, writeRepos } from "./workspace/index.ts";
-export { type Actor, type ClaimRefusal, type Comment, emptySyncRow, type Issue, type IssueProgress, type IssueSummary, ISSUE_STATUSES, OPEN_ISSUE_STATUSES, CLOSED_ISSUE_STATUSES, type IssueStatus, type MirrorKind, type MirroredRow, type ModelUsage, type Role, runCostOf, type ToolUse, type UsageSource, NewerRecordError, SCHEMA_VERSION, type SearchHit, SHAPE_WRITER_KEY, Store, type StoredEvent, type SyncRow, type Task, ValueError } from "./record/index.ts";
+export { type Actor, type ClaimRefusal, type Comment, emptySyncRow, type Issue, type IssueProgress, type IssueSummary, ISSUE_STATUSES, OPEN_ISSUE_STATUSES, CLOSED_ISSUE_STATUSES, type IssueStatus, type MirrorKind, type MirroredRow, type ExchangeDay, type ModelUsage, type PriceCopyState, type PriceRow, type PricesAdded, type PublishedPrice, type PublishedPrices, type Role, mainModelOf, runCostOf, type ToolUse, type UsagePart, type UsageSource, NewerRecordError, SCHEMA_VERSION, type SearchHit, SHAPE_WRITER_KEY, Store, type StoredEvent, type SyncRow, type Task, unwritableRecord, ValueError, type Amount, type AmountLine, type CostAmounts, type CostGap, type CostLine, type CostPeriod, type CostSource, type MissingAmount } from "./record/index.ts";
 export { giveTasksTheirRepos, PLUGIN_IMPORT, tasksWithNoRepo } from "./workspace/index.ts";
 export { DONE, RENAMED_STATES, STOP_CAUSES, type StopCause } from "./record/index.ts";
 export { FINISHED, STOPPED } from "./team/index.ts";
-export { briefly, RECORD_READ_WAIT_MS, type RecordReadListener, SYNC_RUNNING_NOTE, type RolesListener, serveTools, type SharedFoldersListener } from "./tools/index.ts";
+export { briefly, RECORD_READ_WAIT_MS, type RecordReadListener, SYNC_RUNNING_NOTE, type RolesListener, serveNoTools, serveTools, type SharedFoldersListener, type TmbFilesListener } from "./tools/index.ts";
 export { version, versionLine } from "./platform/index.ts";
 
 export { githubGuardsOf, type GithubGuards } from "./platform/index.ts";

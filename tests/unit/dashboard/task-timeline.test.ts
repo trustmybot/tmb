@@ -152,6 +152,7 @@ describe("the Timeline section", () => {
     const open = html({ runs: [run("w1", "10:00", null)] });
     expect(open).toContain("running");
     expect(open).not.toContain("took");
+    expect(html({ runs: [run("w1", "10:00", null, { model: null, requested_model: "sonnet" })] })).toContain("asked: sonnet");
   });
 });
 
@@ -238,9 +239,9 @@ describe("the reviews a task's read answers", () => {
 
   test("hold their findings and the reviewer's run", () => {
     const taskId = task();
-    const runId = store.appendRun(REVIEWER, { role: "reviewer", startedAt: at("10:00"), model: "opus" });
+    const runId = store.appendRun(REVIEWER, { role: "reviewer", startedAt: at("10:00"), requestedModel: "opus" });
     reviewed("10:30", { taskId }, runId);
-    expect(reviewsOf(taskId)).toMatchObject([{ verdict: "fail", findings: [{ text: "Broken.", blocking: true }], run: { id: runId, role: "reviewer", model: "opus" } }]);
+    expect(reviewsOf(taskId)).toMatchObject([{ verdict: "fail", findings: [{ text: "Broken.", blocking: true }], run: { id: runId, role: "reviewer", model: null, requested_model: "opus" } }]);
   });
 
   test("leave out the branch's while the task has no run", () => {

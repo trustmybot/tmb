@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } 
 import path from "node:path";
 import { ADDED_MARK, FOREIGN_GAP, foreignHookLine, hasAddedLine, runsAddedLineFirst } from "./foreign-hooks.ts";
 import { gateCommand, gatedDirs, hookPath, HOOK_MARK, hookProject, isOurs, real } from "./pre-push-hook.ts";
-import { openProjectStore, projectDbPath, readSettings, type RepoPolicies } from "../workspace/index.ts";
+import { holdsProjectFiles, linkedWorktreeOf, openProjectStore, projectDbPath, projectRootOf, readSettings, type RepoPolicies } from "../workspace/index.ts";
 
 /**
  * The other tmb project whose push gate is already in the repo of \`dir\`: one repo holds one tmb
@@ -16,6 +16,38 @@ export function otherProjectInRepo(dir: string, projectDir: string): string | nu
   if (other === null || real(other) === real(projectDir)) return null;
   return existsSync(projectDbPath(other)) ? other : null;
 }
+/**
+ * For a linked worktree whose repo's tmb project is in a folder \`dir\` is not in: that project, and
+ * the folder of this worktree to work from (the project's own when the worktree lacks it). Else null.
+ */
+export function projectElsewhereInWorktree(dir: string): { projectDir: string; workFrom: string } | null {
+  const worktree = linkedWorktreeOf(path.resolve(dir));
+  const projectDir = worktree === null ? null : otherProjectInRepo(dir, dir);
+  if (worktree === null || projectDir === null) return null;
+  const inside = path.relative(real(worktree.mainCheckout), real(projectDir));
+  if (inside === "" || inside.startsWith("..") || path.isAbsolute(inside)) return null;
+  const same = path.join(worktree.top, inside);
+  return { projectDir, workFrom: existsSync(same) ? same : projectDir };
+}
+
+/** \`projectElsewhereInWorktree\` as the sentence a command with no record says, in place of one that sends to init. */
+export function projectElsewhereLine(dir: string): string | null {
+  const found = projectElsewhereInWorktree(dir);
+  if (found === null) return null;
+  const { projectDir, workFrom } = found;
+  return `The tmb project of this repo is in ${projectDir}; work from ${workFrom}${workFrom === projectDir ? "" : ", its folder in this worktree"}.`;
+}
+
+/**
+ * Whether `dir` has a tmb project: the one projectRootOf finds for it, or one its repo keeps in
+ * another folder. Looks for the files and opens no record, so a damaged one still counts and the
+ * caller goes on to its diagnostic.
+ */
+export function hasProject(dir: string): boolean {
+  const root = projectRootOf(dir);
+  return holdsProjectFiles(root) || projectElsewhereLine(root) !== null;
+}
+
 /**
  * Writes git's pre-push hook, which runs `tmb pre-push`. Leaves a pre-push hook that is not
  * tmb's alone and says how to add the gate to it. Returns what it did, one line each.

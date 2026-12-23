@@ -10,7 +10,7 @@ import * as feature from "./features.ts";
 import * as featureInputs from "./feature-inputs.ts";
 import * as featureOrder from "./feature-order.ts";
 import * as feedback from "./feedback.ts";
-import { callCodeGraphTool, codeGraphInputFields, codeGraphRefusal, isServedCodeGraphTool, servedCodeGraphToolNames } from "./code-graph-passthrough.ts";
+import { callCodeGraphTool, codeGraphInputFields, isServedCodeGraphTool, servedCodeGraphToolNames } from "./code-graph-passthrough.ts";
 import { HandlerError } from "../errors.ts";
 import * as graph from "./graph.ts";
 import * as graphAreas from "./graph-areas.ts";
@@ -78,7 +78,7 @@ const DEFINITIONS = {
     title: "Record an issue",
     permission: "issue.create",
     description:
-      "Record an issue. Use it when the Human asks to note, file or track work, or you find work not to lose. To fill in the project's issue form, pass form and fields from issue_form_list.",
+      "Record an issue in tmb's record; nothing is sent to GitHub (the syncer brings in an issue made there). Use it when the Human asks to note, file or track work, or you find work not to lose. To fill in the project's issue form, pass form and fields from issue_form_list.",
     inputSchema: op.issueCreateSchema,
     run: op.issueCreate,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -125,7 +125,7 @@ const DEFINITIONS = {
     title: "Add a note to an issue",
     permission: "issue.note",
     description:
-      "Add a note or decision to an issue. Use it when you and the Human settle how to do something: record a decision. A decision that changes an earlier one names the decision it replaces and its scope.",
+      "Add a note or decision to an issue in tmb's record; it is not sent to GitHub (the syncer brings in a comment made there). Use it when you and the Human settle how to do something: record a decision. A decision that changes an earlier one names the decision it replaces and its scope.",
     inputSchema: op.discussionAppendSchema,
     run: op.discussionAppend,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -202,7 +202,7 @@ const DEFINITIONS = {
     description:
       "Read a feature branch's review brief: base, tip, each task's commits as review groups, reviews, waivers and whether one covers the tip. Use it when you start reviewing a feature branch: the reviewer reads it first.",
     inputSchema: reviewInputs.featureBriefSchema,
-    run: review.featureBrief,
+    run: review.featureBriefOnGraph,
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   feature_review: {
@@ -228,7 +228,7 @@ const DEFINITIONS = {
     title: "Open a feature's pull request",
     permission: "feature.pr",
     description:
-      "Open a feature branch's pull request into the base: tmb pushes and opens it with gh; no remote: the local merge command. Use it once the reviewer passed the tip or the Human waived it; refused otherwise.",
+      "Open a feature branch's pull request into the base and record it: tmb pushes and opens it; no remote: the local merge command. Use it once the reviewer passed the tip or the Human waived it; refused otherwise.",
     inputSchema: reviewInputs.featurePrSchema,
     run: review.featurePr,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -249,7 +249,7 @@ const DEFINITIONS = {
     description:
       "Start a task on an open issue: tmb cuts its branch from the feature branch (the base for a branch per task), adds its worktree and returns the brief with the worker's task_id=<id> line, and tasks in progress sharing its files (a same-line clash reopens the later one). With reopen, reopens a task instead. Use it when an issue's spec is ready for a worker; for the planner.",
     inputSchema: taskInputs.taskStartSchema,
-    run: task.taskStart,
+    run: task.taskStartOnGraph,
     annotations: { readOnlyHint: false, openWorldHint: true },
     alwaysLoad: true,
   },
@@ -259,7 +259,7 @@ const DEFINITIONS = {
     description:
       "A task's spec, worktree, branch, project folder and close checks. Use it when you start a task: a worker reads it before anything else and works only in that folder.",
     inputSchema: taskInputs.taskBriefSchema,
-    run: task.taskBrief,
+    run: task.taskBriefOnGraph,
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   task_close: {
@@ -321,7 +321,7 @@ const DEFINITIONS = {
     title: "List agent runs",
     permission: "record.read",
     description:
-      "List recorded agent runs, newest first: role, task, times and how each ended. Use it to see what runs or never ended.",
+      "List recorded agent runs, newest first: role, task, times and how each ended. Use it to see what runs, never ended or may have stalled.",
     inputSchema: trail.runListSchema,
     run: trail.runList,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -367,11 +367,11 @@ const DEFINITIONS = {
     title: "List the open setting questions",
     permission: "record.read",
     description:
-      "Read the Human's onboarding questions for your host's question UI: issue sync and role models, plus tmb's values for unasked empty settings. " +
+      "Read the Human's onboarding questions for your host's question UI: issue sync, the remote's issue lists and role models, plus tmb's values for unasked empty settings. " +
       "Use it when settings are unset or an answer changes; then settings_answer.",
     inputSchema: onboard.onboardQuestionsSchema,
     run: onboard.onboardQuestions,
-    annotations: { readOnlyHint: true, openWorldHint: false },
+    annotations: { readOnlyHint: false, openWorldHint: true },
   },
   branching_strategy_scan: {
     title: "Scan for a branching strategy",
@@ -423,7 +423,7 @@ const DEFINITIONS = {
     permission: () => onboard.ONBOARD_ANSWER_PERMISSIONS,
     possiblePermissions: onboard.ONBOARD_ANSWER_PERMISSIONS,
     description:
-      "Store the Human's answers to settings_questions in one call; if one is not a valid answer, none is stored. Use it once the Human has answered. Only the Human's answers, never yours.",
+      "Store the Human's answers to settings_questions in one call, the picked lists included; if one is not a valid answer, none is stored. Use it once the Human has answered. Only the Human's answers, never yours.",
     inputSchema: onboard.onboardAnswerSchema,
     run: onboard.onboardAnswer,
     annotations: { readOnlyHint: false, openWorldHint: false },
@@ -650,8 +650,6 @@ export function toolsOutOfReach(permissions: ReadonlySet<Permission>): string[] 
  * tool server and the record commands both call through here.
  */
 export async function runTool(name: string, store: Store, actor: Actor, input: Record<string, unknown>, context: task.OperationContext): Promise<unknown> {
-  const refusal = codeGraphRefusal(name);
-  if (refusal !== null) throw new HandlerError("refused", refusal);
   if (isOperationName(name)) return OPERATIONS[name].run(store, actor, input, context);
   if (isServedCodeGraphTool(name)) return callCodeGraphTool(store, actor, name, input, context);
   throw new HandlerError("not_found", `unknown tool ${name}; tools/list names the tools`);

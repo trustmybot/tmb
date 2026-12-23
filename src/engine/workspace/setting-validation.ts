@@ -6,7 +6,7 @@ import { AXIS_LABELS, isWorkflowPresetId, nearestBuiltPreset, unbuiltAxes, WORKF
 import { renamedHint, STRATEGY_KEY_BEFORE_RENAME, STRATEGY_RENAMED_TEXT, strategyRenamed } from "./setting-renames.ts";
 import { knownModelsOf } from "./host-models.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
-import { ACCOUNT_PATTERN, BRANCHING_STRATEGIES, type BranchingStrategy, type DashboardSettings, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_MODES, type IssueSync, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, SESSION_MODEL, SETTING_NAMES, type SettingName, type SettingValues } from "./setting-types.ts";
+import { ACCOUNT_PATTERN, BRANCHING_STRATEGIES, type BranchingStrategy, type DashboardSettings, HOST_ROLES, type HostRole, type HostRoles, ISSUE_REMOTE_PATTERN, ISSUE_SYNC_MODES, type IssueSync, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type SettingValues, TMB_FILES_VALUES, type TmbFiles } from "./setting-types.ts";
 
 /** A host's id as role_models names it: the adapter's, in lowercase letters, digits and -. */
 const HOST_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -210,7 +210,21 @@ function listed(names: readonly string[], conjunction: "and" | "or"): string {
   return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${conjunction} ${names.at(-1)}`;
 }
 
-function repoPolicies(value: unknown): RepoPolicies {
+/** A repo's own value of a setting, its refusal naming the repo and the key it sits at. */
+function ofRepo<T>(repo: string, keyPath: readonly string[], check: () => T): T {
+  try {
+    return check();
+  } catch (error) {
+    if (error instanceof SettingError) throw new SettingError(`in the repo ${repo}, ${error.message}`, error.keyPath ?? keyPath);
+    throw error;
+  }
+}
+
+/**
+ * Checks each repo's policy. A labels list `keepsLabels` accepts is taken as it is, unchecked: a
+ * list in the file that breaks the rules reads as the default rather than refusing its readers.
+ */
+export function validateRepoPolicies(value: unknown, keepsLabels: (repo: string, labels: unknown) => boolean = () => false): RepoPolicies {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`repos must map each repo to its policy, got ${JSON.stringify(value)}`);
   const repos: RepoPolicies = {};
   for (const raw of Object.keys(value).sort()) {
@@ -240,6 +254,10 @@ function repoPolicies(value: unknown): RepoPolicies {
     if (fields.graph_resolution !== undefined) policy.graph_resolution = atKey([...at, "graph_resolution"], () => resolutionStrategy(fields.graph_resolution));
     if (fields.issue_remote !== undefined) policy.issue_remote = atKey([...at, "issue_remote"], () => issueRemote(fields.issue_remote));
     if (fields.pr_tests !== undefined) policy.pr_tests = prTests(fields.pr_tests, [...at, "pr_tests"]);
+    if (fields.labels !== undefined) policy.labels = keepsLabels(raw, fields.labels) ? (fields.labels as LabelList) : ofRepo(name, [...at, "labels"], () => orRemote(fields.labels, labelList));
+    if (fields.types !== undefined) policy.types = ofRepo(name, [...at, "types"], () => orRemote(fields.types, issueTypes));
+    if (fields.fields !== undefined) policy.fields = ofRepo(name, [...at, "fields"], () => orRemote(fields.fields, issueFields));
+    if (fields.required !== undefined) policy.required = ofRepo(name, [...at, "required"], () => requiredMetadata(fields.required));
     if (policy.exempt !== true && policy.base_branch === undefined) throw new SettingError(`the repo ${name} needs a base_branch, or exempt: true`, at);
     repos[name] = policy;
   }
@@ -248,16 +266,22 @@ function repoPolicies(value: unknown): RepoPolicies {
 
 /** A group's name, and a label's value after its group and slash: lower case, no spaces, no slash. */
 const LABEL_PART = /^[a-z0-9][a-z0-9._-]*$/;
+
+/** The group a label written `<group>/<value>` names, or null when it does not follow that rule. */
+export function labelGroupOf(label: string): string | null {
+  const slash = label.indexOf("/");
+  return slash > 0 && LABEL_PART.test(label.slice(0, slash)) && LABEL_PART.test(label.slice(slash + 1)) ? label.slice(0, slash) : null;
+}
 const LABEL_NAMING = "a label is written <group>/<value>, in lower case with no spaces, its group being the group it sits in";
 
-function labelTable(what: string, value: unknown): Record<string, unknown> {
+function namedTable(what: string, value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) throw new SettingError(`${what} must be a table, got ${JSON.stringify(value)}`);
   return value as Record<string, unknown>;
 }
 
 function labelGroup(name: string, value: unknown): LabelGroup {
   if (!LABEL_PART.test(name)) throw new SettingError(`the label group ${JSON.stringify(name)} breaks the naming rule: a group's name is lower case with no spaces or slash, such as theme`);
-  const fields = labelTable(`the label group ${name}`, value);
+  const fields = namedTable(`the label group ${name}`, value);
   const unknown = Object.keys(fields).filter((key) => key !== "at_most" && key !== "labels");
   if (unknown.length > 0) throw new SettingError(`the label group ${name} takes at_most and labels, not ${unknown.join(", ")}`);
   const group: LabelGroup = { labels: {} };
@@ -267,7 +291,7 @@ function labelGroup(name: string, value: unknown): LabelGroup {
     }
     group.at_most = fields.at_most;
   }
-  const labels = labelTable(`the label group ${name}'s labels`, fields.labels ?? {});
+  const labels = namedTable(`the label group ${name}'s labels`, fields.labels ?? {});
   for (const [label, description] of Object.entries(labels)) {
     if (!label.startsWith(`${name}/`) || !LABEL_PART.test(label.slice(name.length + 1))) {
       throw new SettingError(`the label ${JSON.stringify(label)} in the group ${name} breaks the naming rule: ${LABEL_NAMING}, such as ${name}/example`);
@@ -280,22 +304,44 @@ function labelGroup(name: string, value: unknown): LabelGroup {
   return group;
 }
 
+/** The labels with no group: each with a name and a description, none of them in a group too. */
+function otherLabels(value: unknown, grouped: ReadonlySet<string>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(namedTable("labels' other", value)).map(([label, description]) => {
+      const name = nonEmptyText("a label with no group", label);
+      if (grouped.has(name)) throw new SettingError(`the label ${JSON.stringify(name)} is both in a group and in other: a label sits in one of them`);
+      if (typeof description !== "string" || description.trim() === "") {
+        throw new SettingError(`the label ${JSON.stringify(name)} has no description: every label has a description of what it means, got ${JSON.stringify(description)}`);
+      }
+      return [name, description.trim()];
+    }),
+  );
+}
+
+/** A list, or the word that says to follow the remote. */
+function orRemote<T>(value: unknown, check: (value: unknown) => T): T | FromRemote {
+  return value === FROM_REMOTE ? FROM_REMOTE : check(value);
+}
+
 /**
  * Checks the project's label list (ISSUES.md, "How a label is written"): each group and label
  * named by the rule, each label described, each mapping target a label in the list. A mapping's
- * keys are the project's own names, so the naming rule spares them. Throws SettingError.
+ * keys, and the labels in `other`, are the project's own names, so the naming rule spares them; a
+ * name sits in a group or in `other`, never both. Throws SettingError.
  */
 function labelList(value: unknown): LabelList {
-  const fields = labelTable("labels", value);
-  const unknown = Object.keys(fields).filter((key) => key !== "groups" && key !== "mapping");
-  if (unknown.length > 0) throw new SettingError(`labels takes groups and mapping, not ${unknown.join(", ")}`);
+  const fields = namedTable("labels", value);
+  const unknown = Object.keys(fields).filter((key) => key !== "groups" && key !== "other" && key !== "mapping");
+  if (unknown.length > 0) throw new SettingError(`labels takes groups, other and mapping, not ${unknown.join(", ")}`);
   const groups: Record<string, LabelGroup> = {};
-  for (const [name, group] of Object.entries(labelTable("labels' groups", fields.groups ?? {}))) groups[name] = labelGroup(name, group);
+  for (const [name, group] of Object.entries(namedTable("labels' groups", fields.groups ?? {}))) groups[name] = labelGroup(name, group);
   const list: LabelList = { groups };
+  const grouped = new Set(Object.values(groups).flatMap((group) => Object.keys(group.labels)));
+  if (fields.other !== undefined) list.other = otherLabels(fields.other, grouped);
   if (fields.mapping !== undefined) {
-    const known = new Set(Object.values(groups).flatMap((group) => Object.keys(group.labels)));
+    const known = new Set([...grouped, ...Object.keys(list.other ?? {})]);
     const mapping: Record<string, string> = {};
-    for (const [own, target] of Object.entries(labelTable("labels' mapping", fields.mapping))) {
+    for (const [own, target] of Object.entries(namedTable("labels' mapping", fields.mapping))) {
       const name = nonEmptyText("a mapped label", own);
       if (typeof target !== "string" || !known.has(target)) {
         throw new SettingError(`the mapping of ${JSON.stringify(name)} names ${JSON.stringify(target)}, which is not a label in the list: every mapping target is a label in the list`);
@@ -305,6 +351,48 @@ function labelList(value: unknown): LabelList {
     list.mapping = mapping;
   }
   return list;
+}
+
+/** A table keyed by GitHub's own names, so capitals and spaces are allowed; a blank name is refused. */
+function githubNames(what: string, value: unknown): [string, unknown][] {
+  return Object.entries(namedTable(what, value)).map(([name, inner]) => [nonEmptyText(`a name in ${what}`, name), inner]);
+}
+
+/** Checks the issue types: each name with what it means. Throws SettingError. */
+function issueTypes(value: unknown): IssueTypes {
+  return Object.fromEntries(githubNames("types", value).map(([name, meaning]) => [name, nonEmptyText(`the meaning of the type ${name}`, meaning)]));
+}
+
+/** A list of names, each a non-empty text, named once. */
+function nameList(what: string, value: unknown): string[] {
+  if (!Array.isArray(value)) throw new SettingError(`${what} must be a list of texts, got ${JSON.stringify(value)}`);
+  return [...new Set(value.map((name) => nonEmptyText(`each entry of ${what}`, name)))];
+}
+
+/** Checks the issue fields: each name with the values it allows, none meaning any. Throws SettingError. */
+function issueFields(value: unknown): IssueFields {
+  return Object.fromEntries(githubNames("fields", value).map(([name, values]) => [name, nameList(`the values of the field ${name}`, values)]));
+}
+
+/**
+ * Checks what a new issue and pull request must carry: true or false for each key, or for labels
+ * and fields a non-empty list of names. The names are not checked against the lists, which may be
+ * unset. Throws SettingError naming the key and what it takes.
+ */
+function requiredMetadata(value: unknown): RequiredMetadata {
+  const given = namedTable("required", value);
+  const unknown = Object.keys(given).filter((key) => !(REQUIRED_KEYS as readonly string[]).includes(key));
+  if (unknown.length > 0) throw new SettingError(`required takes ${listed(REQUIRED_KEYS, "and")}, not ${unknown.join(", ")}`);
+  const required: Record<string, boolean | string[]> = {};
+  for (const key of REQUIRED_KEYS) {
+    const set = given[key];
+    if (set === undefined) continue;
+    const names = Object.hasOwn(REQUIRED_NAME_LISTS, key) ? REQUIRED_NAME_LISTS[key as keyof typeof REQUIRED_NAME_LISTS] : null;
+    if (typeof set === "boolean") required[key] = set;
+    else if (names !== null && Array.isArray(set) && set.length > 0 && set.every((name) => typeof name === "string" && name.trim() !== "")) required[key] = nameList(`required.${key}`, set);
+    else throw new SettingError(`required.${key} takes true or false${names === null ? "" : `, or a non-empty list of ${names}`}, got ${JSON.stringify(set)}`);
+  }
+  return required as RequiredMetadata;
 }
 
 /**
@@ -365,14 +453,14 @@ export function validateSetting<N extends SettingName>(name: N, value: unknown):
     case "graph_resolution":
       return resolutionStrategy(value) as SettingValues[N];
     case "repos":
-      return repoPolicies(value) as SettingValues[N];
+      return validateRepoPolicies(value) as SettingValues[N];
     case "issue_sync":
       if (!ISSUE_SYNC_MODES.includes(value as IssueSync)) throw new SettingError(`issue sync must be ${ISSUE_SYNC_MODES.join(" or ")}, got ${JSON.stringify(value)}`);
       return value as SettingValues[N];
     case "role_models":
       return roleModels(value) as SettingValues[N];
     case "labels":
-      return labelList(value) as SettingValues[N];
+      return orRemote(value, labelList) as SettingValues[N];
     case "account":
       return account(value) as SettingValues[N];
     case "issue_remote":
@@ -380,8 +468,17 @@ export function validateSetting<N extends SettingName>(name: N, value: unknown):
     case "pr_merger":
       if (!PR_MERGERS.includes(value as PrMerger)) throw new SettingError(`pr_merger must be ${PR_MERGERS.join(" or ")}, got ${JSON.stringify(value)}`);
       return value as SettingValues[N];
+    case "tmb_files":
+      if (!TMB_FILES_VALUES.includes(value as TmbFiles)) throw new SettingError(`tmb_files must be ${TMB_FILES_VALUES.join(" or ")}, got ${JSON.stringify(value)}`);
+      return value as SettingValues[N];
     case "pr_tests":
       return prTests(value) as SettingValues[N];
+    case "types":
+      return orRemote(value, issueTypes) as SettingValues[N];
+    case "fields":
+      return orRemote(value, issueFields) as SettingValues[N];
+    case "required":
+      return requiredMetadata(value) as SettingValues[N];
     case "dashboard":
       return dashboardSettings(value) as SettingValues[N];
   }

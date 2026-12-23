@@ -64,14 +64,11 @@ const toSyncRow = (row: SyncStateRow): SyncRow => ({
   lastError: row.last_error,
 });
 
-/** Who makes a `remotes` row that a sync_state write needs: only the syncer writes sync_state. */
+/** Who makes a `remotes` row that a sync_state write needs: only the syncer's rows and onboard's kept lists are written to sync_state. */
 const SYNCER: Actor = { kind: "tmb", source: "syncer" };
 
 /** The SQL that reads rows of `table` with `remote` as the remote's text; the join's column comes last, so it wins over the id. */
 const withRemoteText = (table: string): string => `SELECT ${table}.*, remotes.url AS remote FROM ${table} LEFT JOIN remotes ON remotes.id = ${table}.remote`;
-
-/** Where a published issue, or a published note or decision, now lives on the remote: the remote by its text, host/owner/name, the remote's id and its address. */
-export type PublishedIssue = { remote: string; remoteId: string; remoteUrl: string };
 
 /** Why a claim on a remote was not given: another poll holds it, or it ran too recently. */
 export type ClaimRefusal = { held: "claimed" | "floor" | "wait"; until: string };
@@ -262,62 +259,6 @@ export class MirrorRepository {
       if (row === null || row.remote_id === null || row.remote_updated_at === at) return;
       this.log.update(actor, kind, id, { remote_updated_at: at });
     });
-  }
-
-  /**
-   * Records that a local issue was published (trustmybot/tmb#409): fills its remote, remote id and
-   * address once, by one updated event, and from then on the syncer follows it. Refused for an issue
-   * that has a remote id already, and for an address or id another issue holds.
-   */
-  publishIssue(actor: Actor, id: string, published: PublishedIssue): void {
-    for (const [what, value] of Object.entries(published)) {
-      if (typeof value !== "string" || value.trim() === "") throw new ValueError(`a published issue's ${what} must be a non-blank text, got ${JSON.stringify(value)}`);
-    }
-    this.log.transaction(() => {
-      const row = this.rowOf("issue", id);
-      if (row === null) throw new ValueError(`no issue ${id} in the record`);
-      if (row.remote_id !== null) throw new ValueError(`issue ${id} is published already, as ${row.remote_url ?? row.remote_id}: an issue is published once`);
-      const holder = this.log.db
-        .query("SELECT issues.id FROM issues LEFT JOIN remotes ON remotes.id = issues.remote WHERE issues.remote_url = ? OR (remotes.url = ? AND issues.remote_id = ?) LIMIT 1")
-        .get(published.remoteUrl, published.remote, published.remoteId) as { id: string } | null;
-      if (holder !== null) throw new ValueError(`issue ${holder.id} holds ${published.remoteUrl} already, so issue ${id} cannot be published as it`);
-      this.log.update(actor, "issue", id, { remote: this.remoteOf(actor, published.remote), remote_id: published.remoteId, remote_url: published.remoteUrl });
-    });
-  }
-
-  /**
-   * Records that the Human published a note or a decision as a comment on its issue
-   * (trustmybot/tmb#409): fills its remote and remote id once, by one updated event that also keeps
-   * the comment's address. Its kind stays, so the syncer finds the comment by its id and leaves the
-   * record's text as it is. Refused for a comment that has a remote id already, and for an id or
-   * address another comment holds.
-   */
-  publishComment(actor: Actor, id: string, published: PublishedIssue): void {
-    for (const [what, value] of Object.entries(published)) {
-      if (typeof value !== "string" || value.trim() === "") throw new ValueError(`a published comment's ${what} must be a non-blank text, got ${JSON.stringify(value)}`);
-    }
-    this.log.transaction(() => {
-      const row = this.rowOf("comment", id);
-      if (row === null) throw new ValueError(`no comment ${id} in the record`);
-      if (row.remote_id !== null) throw new ValueError(`the ${row.kind} ${id} is published already, as ${this.commentUrl(id) ?? row.remote_id}: it is published once`);
-      const holder = this.log.db
-        .query(
-          `SELECT comments.id FROM comments LEFT JOIN remotes ON remotes.id = comments.remote WHERE remotes.url = ? AND comments.remote_id = ?
-           UNION SELECT record_id AS id FROM events WHERE record_kind IN ('comment', 'discussion') AND json_extract(data, '$.remote_url') = ? LIMIT 1`,
-        )
-        .get(published.remote, published.remoteId, published.remoteUrl) as { id: string } | null;
-      if (holder !== null) throw new ValueError(`comment ${holder.id} holds ${published.remoteUrl} already, so ${row.kind} ${id} cannot be published as it`);
-      // The table has no column for a comment's address: it stays in this event's data.
-      this.log.update(actor, "comment", id, { remote: this.remoteOf(actor, published.remote), remote_id: published.remoteId, remote_url: published.remoteUrl });
-    });
-  }
-
-  /** The address of a note or a decision the Human published, kept in its publish event; null when it was never published. */
-  commentUrl(id: string): string | null {
-    const row = this.log.db
-      .query("SELECT json_extract(data, '$.remote_url') AS url FROM events WHERE record_kind IN ('comment', 'discussion') AND record_id = ? AND json_extract(data, '$.remote_url') IS NOT NULL ORDER BY id DESC LIMIT 1")
-      .get(id) as { url: string } | null;
-    return row?.url ?? null;
   }
 
   // --- sync_state -------------------------------------------------------------------------

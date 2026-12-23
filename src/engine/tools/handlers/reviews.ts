@@ -10,7 +10,8 @@ import { githubRepoOf, runGit } from "../../platform/index.ts";
 import { comparePrTests, PR_TESTS_TIMEOUT_MS, regressionsText, requireNotFrozen, runTestSuite, type SuiteRun } from "../../gates/index.ts";
 import { endHostReviewerRun, ensureHostReviewerRun, FINISHED, isReviewerHost, openRunsOf, verdictRunOf } from "../../team/index.ts";
 import type { Actor, Feature, Store } from "../../record/index.ts";
-import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, endReadyLine, FEATURE_OPEN, localMergeCommand, type OperationContext, PR_OPEN } from "./common.ts";
+import { openedPullRequestLacks, pullRequestLacks } from "../../session/index.ts";
+import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, endReadyLine, FEATURE_OPEN, localMergeCommand, type OperationContext, PR_OPEN, lacksEntry } from "./common.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { HandlerError } from "../errors.ts";
 import { featureDir, featureTip, knownBase } from "./feature-branches.ts";
@@ -50,7 +51,7 @@ import { allWaivers, coverageAt } from "./review-coverage.ts";
 import { MERGED, settleFeatureByPullRequest } from "./pull-request-state.ts";
 import { moveIssues } from "./issue-status.ts";
 import { validateInput } from "../input.ts";
-import { issueRemoteOf, presetOf, prMergerOf, type PrTests, prTestsOf, readSettings, sharedFoldersOf } from "../../workspace/index.ts";
+import { graphFault, issueRemoteOf, presetOf, prMergerOf, type PrTests, prTestsOf, readSettings, repoOfRow, sharedFoldersOf } from "../../workspace/index.ts";
 
 /** The review of a whole feature branch for one caller: its brief, the verdict, the Human's waiver and its pull request. */
 export class FeatureReviewService {
@@ -62,11 +63,20 @@ export class FeatureReviewService {
     private readonly merges: PullRequestMerges = GH_PULL_REQUEST_MERGES,
   ) {}
 
-  brief(input: unknown): FeatureBrief {
+  /**
+   * `blockedBy` is the refusal of a repo whose code graph cannot be built: the brief shows the branch
+   * with it and hands out no review.
+   */
+  brief(input: unknown, blockedBy?: string): FeatureBrief {
     const { store, actor } = this;
     const { feature } = validateInput<{ feature: string }>("feature_brief", featureBriefSchema, input);
     const found = this.requireFeature(feature);
     const brief = featureBriefOf(store, this.context.projectDir, found);
+    if (blockedBy !== undefined) {
+      const dir = featureDir(store, this.context.projectDir, found);
+      const reviewRange = reviewRangeOf(dir, store.listFeatureReviews(found.id), brief.mergeBase, brief.tip, brief.base);
+      return { ...brief, blockedBy, reviewRange, worktree: null, projectFolder: null };
+    }
     // The reviewer reviews in a clean worktree at the tip, never in a folder another session edits; a later brief replaces it.
     const review = takesReview(found) ? openReviewWorktree(store, this.context.projectDir, found, brief.tip) : null;
     if (review === null) removeReviewWorktree(store, this.context.projectDir, found);
@@ -223,22 +233,27 @@ export class FeatureReviewService {
       // The stored head follows the push, so a merge settled from the row sees the tip GitHub now holds.
       store.updateFeature(actor, feature.id, { prUrl: feature.prUrl, prHeadCommit: brief.tip }, early);
       this.moveIssuesInReview(feature);
-      return { feature: feature.name, url: feature.prUrl, localMerge: null, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: push.detail, markRequired };
+      return { feature: feature.name, url: feature.prUrl, localMerge: null, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: push.detail, markRequired, ...lacksEntry(pullRequestLacks(store, feature.prUrl)) };
     }
     const neededLine = neededBy === undefined ? "" : `Opened before the topic is done: ${neededBy} needs this code now.`;
     const body = [given.body?.trim() ?? "", neededLine, mergeStyleLine(store, feature.repo), how].filter((part) => part !== "").join("\n\n");
     // On a fork the pull request opens on the issue repository, with the head on origin (trustmybot/tmb#411).
     const target = pullRequestTargetOf(dir, issueRemoteOf(readSettings(store), feature.repo));
     let opened = this.pullRequests.open(dir, ["--base", feature.baseBranch, "--head", pullRequestHead(feature.name, target), "--title", given.title, "--body", body], target);
+    let openedEarlier = false;
     if (!opened.ok) {
       // A pull request already open from the branch (an earlier feature_pr, or one the Human reopened) is the branch's: record it, open no second one.
       const existing = this.pullRequests.existing(dir, feature.name, target, feature.baseBranch);
-      if (existing !== null) opened = { ok: true, url: existing };
+      if (existing !== null) {
+        opened = { ok: true, url: existing };
+        openedEarlier = true;
+      }
     }
     if (!opened.ok) throw new HandlerError("refused", `${feature.name} was pushed to origin, but its pull request did not open: ${opened.why}`);
     store.updateFeature(actor, feature.id, { state: PR_OPEN, prUrl: opened.url, prHeadCommit: brief.tip, prHeadRemote: headRemoteOf(dir, target) }, early);
     this.moveIssuesInReview(feature);
-    return { feature: feature.name, url: opened.url, localMerge: null, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: push.detail, markRequired };
+    const lacks = openedEarlier ? pullRequestLacks(store, opened.url) : openedPullRequestLacks(store, feature.repo);
+    return { feature: feature.name, url: opened.url, localMerge: null, base: feature.baseBranch, tip: brief.tip, coveredBy: brief.coveredBy, push: push.detail, markRequired, ...lacksEntry(lacks) };
   }
 
   /** The pull request opened or the local merge was approved: the issues the feature's tasks serve are in review. */
@@ -475,6 +490,16 @@ export function mergeStyleLine(store: Store, repo: string | null): string {
 
 // The operations as the operation table and the command line call them.
 export const featureBrief = (store: Store, actor: Actor, input: unknown, context: OperationContext): FeatureBrief => new FeatureReviewService(store, actor, context).brief(input);
+
+/** feature_brief as its tool runs it: the reviewer is refused a branch of a repo whose code graph cannot be built. */
+export async function featureBriefOnGraph(store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<FeatureBrief> {
+  const { feature } = validateInput<{ feature: string }>("feature_brief", featureBriefSchema, input);
+  const found = store.findFeature(feature);
+  // An ended branch takes no review, and an unknown one is refused by the brief itself.
+  const fault = found === null || !takesReview(found) ? null : await graphFault(context.projectDir, store, repoOfRow(store, context.projectDir, found));
+  if (fault !== null && actor.kind === "agent" && actor.role === "reviewer") throw fault;
+  return new FeatureReviewService(store, actor, context).brief(input, fault?.message);
+}
 export const reviewRecord = (store: Store, actor: Actor, input: unknown, context: OperationContext): ReviewRecordResult => new FeatureReviewService(store, actor, context).record(input);
 export const featureWaive = (store: Store, actor: Actor, input: unknown, context: OperationContext): WaiveResult => new FeatureReviewService(store, actor, context).waive(input);
 export const featurePr = (store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<FeaturePrResult> => new FeatureReviewService(store, actor, context).pr(input);

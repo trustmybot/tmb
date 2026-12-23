@@ -3,9 +3,9 @@
 // and the session's end may apply an update.
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { HOST_ADAPTERS } from "../../adapters/index.ts";
-import { remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
-import { openProjectStore, projectRootOf, recordProgramMove, runningProgram, SCHEMA_VERSION, serveTools, type SubagentRole } from "../../engine/index.ts";
+import { activityProbeOf, applyTmbFiles, HOST_ADAPTERS } from "../../adapters/index.ts";
+import { readListsThroughGh, remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
+import { bringGraphTools, type GraphToolsOptions, hasProject, openProjectStore, projectRootOf, recordProgramMove, runningProgram, SCHEMA_VERSION, serveNoTools, serveTools, type SubagentRole } from "../../engine/index.ts";
 import { HIDDEN, HUMAN, ParsedCommand, type Runtime } from "../program/index.ts";
 import { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedVersionOf, runFront, type Updater } from "../updates/index.ts";
 
@@ -19,6 +19,13 @@ const END_SIGNALS = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
 /** What a host is told to do when it names no way to reconnect its tool server. */
 const RECONNECT_FALLBACK = "restart this session";
 
+/**
+ * How long a server whose session ended waits for a build of the background install that is under way:
+ * enough for one near its end, and under the 2 seconds the MCP SDK's client gives a stdio server
+ * before it signals it. A build cut off leaves the graph as it was (SQLite rolls back), and the next
+ * server takes over its claim.
+ */
+const INSTALL_GRACE_MS = 1500;
 /** The host that runs the server, the project it serves, and whether this is the engine behind a front. */
 type McpOptions = { readonly host: string; readonly projectDir: string; readonly engine: boolean };
 /** A session start's look for an update: in the background, with no progress hook, so it stays silent. */
@@ -38,12 +45,29 @@ export function applyAtSessionEnd(updater: Updater, err: (line: string) => void)
 /** The hidden probe `--schema-version`: print this build's record schema version, open nothing. Fronts of earlier builds ask it of the installed build before they move. */
 type SchemaProbe = { readonly schemaVersion: true };
 
+/** Whether `work` ends within `ms`. */
+async function endsWithin(work: Promise<void>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+  });
+  try {
+    return await Promise.race([work.then(() => true), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
   readonly name = "mcp";
   readonly summary = "Serve the record's tools to a host";
   readonly listing = HIDDEN;
 
-  constructor(private readonly runtime: Runtime) {
+  constructor(
+    private readonly runtime: Runtime,
+    /** Where and how the server installs the code graph's missing tools; a test's own, to download nothing. */
+    private readonly graphTools: Partial<GraphToolsOptions> = {},
+  ) {
     super();
   }
 
@@ -73,6 +97,10 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
       this.runtime.out(String(SCHEMA_VERSION));
       return 0;
     }
+    if (!hasProject(options.projectDir)) {
+      await serveNoTools(this.runtime.version);
+      return 0;
+    }
     if (options.engine) {
       // The engine behind a front: it serves the tools and nothing else.
       const from = this.runtime.env[MOVED_FROM_VARIABLE];
@@ -88,7 +116,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
     return this.front(options, updater);
   }
 
-  private serve({ host, projectDir }: McpOptions): Promise<void> {
+  private async serve({ host, projectDir }: McpOptions): Promise<void> {
     const adapter = HOST_ADAPTERS.find((candidate) => candidate.id === host);
     // The report the planner's tools send names the host that runs them.
     const feedback = this.runtime.feedbackEnvironment(adapter === undefined ? [] : [adapter]);
@@ -96,6 +124,8 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
     const onSharedFolders = adapter?.shareFolders === undefined ? undefined : (dir: string, folders: readonly string[]) => void adapter.shareFolders!(dir, folders);
     // A role created or deleted, a grant or revoke that changed a role's permissions, or a role's model changed, reaches the host's agent files, so the host starts the agent on it.
     const onRoles = adapter?.writeRoles === undefined ? undefined : (dir: string, roles: readonly SubagentRole[]) => void adapter.writeRoles!(dir, roles);
+    // A change to tmb_files reaches git's view of the agent and skill files of every host the project is set up for.
+    const onTmbFiles = (dir: string) => applyTmbFiles(dir, HOST_ADAPTERS);
     // The session's start and the planner's reads of the issues bring the remote's changes in, at most once a floor.
     const onRecordRead = syncTrigger();
     // A change to a mirrored issue is written to its remote first, through the syncer.
@@ -106,8 +136,14 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
     const hostSessionOf = adapter?.toolCallSessionId === undefined ? undefined : (meta: unknown) => adapter.toolCallSessionId!(meta);
     // tmb's own files in the host's folders never count against a reviewer's clean folder (trustmybot/tmb#303).
     const hostOwnFiles = adapter?.ownFiles === undefined ? undefined : (dir: string) => adapter.ownFiles!(dir);
+    // The language tools the code graph misses are installed, and the graph rebuilt, while the server answers.
+    const ended = new AbortController();
+    const installing = bringGraphTools(projectDir, { version: this.runtime.version, env: this.runtime.env, log: (line) => this.runtime.err(`tmb: ${line}`), ended: ended.signal, ...this.graphTools });
     // A check that starts tmb must not find the host's variables naming the real project.
-    return serveTools({ projectDir, host, version: this.runtime.version, unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, questionUi: adapter?.askHuman, modelAdvice: adapter?.recommendModels, skillEvaluator: adapter?.evaluateSkill, hostOwnFiles, hostSessionId, hostSessionOf, hostCheckVariables: adapter?.checkHiddenVariables, spawnName: adapter?.spawnName });
+    await serveTools({ projectDir, host, version: this.runtime.version, unattended: this.runtime.hookRun().unattended, feedback, onSharedFolders, onRoles, onRecordRead, remoteIssues, remoteLists: readListsThroughGh, questionUi: adapter?.askHuman, modelAdvice: adapter?.recommendModels, skillEvaluator: adapter?.evaluateSkill, hostOwnFiles, hostSessionId, hostSessionOf, hostCheckVariables: adapter?.checkHiddenVariables, spawnName: adapter?.spawnName, activity: activityProbeOf(HOST_ADAPTERS), onTmbFiles });
+    ended.abort();
+    // A download or a build still running would keep the process alive, however long it takes.
+    if (!(await endsWithin(installing, INSTALL_GRACE_MS))) this.runtime.ports.exit(0);
   }
 
   /** A session's front: its engine serves the tools; a session start looks for an update in the background, and the session's end may apply it. */
@@ -141,7 +177,7 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
         env: { ...runtime.env, [HANDED_OVER_VARIABLE]: "1", [INSTALLED_FILE_VARIABLE]: installed },
         onVersion: (running) => updater.updateSession(pid, { build: running, moveError: null }),
         onWait: (reason) => updater.updateSession(pid, { waitReason: reason }),
-        onMoveFailed: (_installed, reason) => updater.updateSession(pid, { moveError: reason }),
+        onMoveFailed: (reason) => updater.updateSession(pid, { moveError: reason }),
         reconnect: adapter?.reconnectToolServer ?? RECONNECT_FALLBACK,
         program: updater.program.name,
       });

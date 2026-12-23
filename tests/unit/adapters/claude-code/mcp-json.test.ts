@@ -1,10 +1,10 @@
-// The .mcp.json file tmb registers its tool server in, and takes it out of again.
+// The .mcp.json file tmb registers its tool server in outside a git work tree, and takes it out of again.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { toolServer } from "../../../../src/adapters/claude-code/index.ts";
 import { serverEntry } from "../../../../src/adapters/claude-code/mcp-json.ts";
-import { BINARY, BUN, EXE, gitInit, project, readJson, SOURCE, useTempProject } from "./adapter-fixture.ts";
+import { BINARY, BUN, EXE, project, readJson, SOURCE, useTempProject } from "./adapter-fixture.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -42,19 +42,6 @@ describe(".mcp.json", () => {
     toolServer.register(project, BINARY);
     expect(toolServer.unregister(project)).toMatchObject({ removed: true, fileDeleted: false });
     expect(readJson(toolServer.path(project))).toEqual({ mcpServers: {} });
-  });
-
-  test("ignores the file in git only when tmb created it", () => {
-    gitInit(project);
-    expect(toolServer.register(project, BINARY).gitignoreChanged).toBe(true);
-    expect(readFileSync(path.join(project, ".gitignore"), "utf8")).toBe(".mcp.json\n");
-    expect(toolServer.register(project, BINARY).gitignoreChanged).toBe(false);
-
-    const other = mkdtempSync(path.join(project, "other-"));
-    gitInit(other);
-    writeFileSync(toolServer.path(other), "{}");
-    expect(toolServer.register(other, BINARY).gitignoreChanged).toBe(false);
-    expect(existsSync(path.join(other, ".gitignore"))).toBe(false);
   });
 
   test("refuses a file that is not a JSON object", () => {

@@ -105,12 +105,14 @@ export const modelTokensCell = (key: string) => (r: Row) => {
 
 const textCell = (key: string) => (r: Row) => (r[key] === null || r[key] === undefined || r[key] === '' ? MUTED_DASH : String(r[key]));
 
-/** The resolved model, with the requested one when it differs: "claude-sonnet-5-5 (asked: sonnet)". */
-export const runModelCell = (r: Row) => {
-  const model = textCell('model')(r);
-  const asked = r['requested_model'];
-  return typeof asked === 'string' && asked !== '' && asked !== r['model'] ? `${model} (asked: ${asked})` : model;
-};
+/** The model a run ran on, with the requested one when it differs: "claude-sonnet-5-5 (asked: sonnet)"; "asked: sonnet" until its host reports one; null when neither is known. */
+export function runModelText(model: unknown, requested: unknown): string | null {
+  const ran = typeof model === 'string' && model !== '' ? model : null;
+  const asked = typeof requested === 'string' && requested !== '' && requested !== ran ? `asked: ${requested}` : null;
+  return ran !== null && asked !== null ? `${ran} (${asked})` : (ran ?? asked);
+}
+
+export const runModelCell = (r: Row) => runModelText(r['model'], r['requested_model']) ?? MUTED_DASH;
 
 export const runDurationCell = (r: Row) => {
   const started = Date.parse(String(r['started_at'] ?? ''));

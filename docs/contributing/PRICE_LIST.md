@@ -1,6 +1,6 @@
 # The price list
 
-What tokens cost at each vendor, and since when: the file's format, and the daily job that writes it. For whoever reads the file or gets a red run of the job.
+What tokens cost at each vendor, and since when: the file's format, and the daily job that writes it. For whoever reads the file or gets a red run of the job. Each installed tmb reads it once a day and copies the rows it needs into the project's record ([Prices are copied once a day](../architecture/TRAJECTORY.md#prices-are-copied-once-a-day)).
 
 ```mermaid
 flowchart LR
@@ -19,7 +19,7 @@ flowchart LR
 
 ## 2. A price is a row, and rows are only added
 
-**Each row is one price of one kind of token, for one exact model at one vendor under one condition.** No row is changed or removed, so a past run keeps the price of its day.
+**Each row is one price of one kind of token, for one exact model at one vendor under one condition.** No row is changed or removed, so a past run keeps the prices in force when it ran.
 
 - **Example 1.** A vendor lowers a price. A row with the new amount is added, valid from the moment the job saw it.
 - **Example 2.** A vendor announces a price for January 12. The row is added today, valid from January 12.

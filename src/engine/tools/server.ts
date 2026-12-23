@@ -3,14 +3,14 @@
 import { type CallToolResult, ProtocolError, ProtocolErrorCode, Server, type Tool } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import { runningName } from "../platform/index.ts";
-import type { QuestionUi } from "../session/index.ts";
+import type { ActivityProbe, QuestionUi } from "../session/index.ts";
 import type { ModelAdvice } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
-import { type CodeGraphListing, codeGraphRefusal, codeGraphTools, HandlerError, inputFieldsOf, isToolName, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueWriter, type RoleChangeResult, runTool, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
+import { type CodeGraphListing, codeGraphTools, HandlerError, inputFieldsOf, isToolName, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueWriter, type RoleChangeResult, runTool, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
 import { graphDbPath, TOOL_GROUP_KEY } from "../graph/index.ts";
-import { openProjectStore, resolveRepo } from "../workspace/index.ts";
-import { HUMAN_ROLE, isRoleName } from "../gates/index.ts";
+import { openProjectStore, type RemoteListsReader, resolveRepo } from "../workspace/index.ts";
+import { HUMAN_ROLE, isRoleName, projectElsewhereLine } from "../gates/index.ts";
 import { type SubagentRole, subagentRolesOf } from "../team/index.ts";
 import { hostRole, readSettings, sharedFoldersOf } from "../workspace/index.ts";
 import { type Actor, ROLES, type Store } from "../record/index.ts";
@@ -69,6 +69,9 @@ export type SharedFoldersListener = (projectDir: string, folders: readonly strin
  * The engine names no host.
  */
 export type RolesListener = (projectDir: string, roles: readonly SubagentRole[]) => void;
+
+/** Puts tmb's files in git's view as the project's tmb_files says, for every host set up; the lines to tell the Human. */
+export type TmbFilesListener = (projectDir: string) => string[];
 
 /**
  * Told when the session starts and when the planner reads the record's issues, so the remote's
@@ -155,6 +158,12 @@ export class ToolSession {
     private readonly hostSessionOf?: (meta: unknown) => string | null,
     /** The host's `task_name` for a start of a worker or reviewer: the command line hands it the adapter's. */
     private readonly spawnName?: SpawnNamer,
+    /** When a host's agent last did something: the command line hands it the adapters'. */
+    private readonly activity?: ActivityProbe,
+    /** Puts tmb's files in git's view as tmb_files says, for every host set up: the command line hands it the adapters'. */
+    private readonly onTmbFiles?: TmbFilesListener,
+    /** Reads a repo's lists from its remote: the command line hands it the syncer's reader. */
+    private readonly remoteLists?: RemoteListsReader,
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -165,6 +174,8 @@ export class ToolSession {
     const opened = openProjectStore(this.projectDir, { create: false });
     if (!opened.ok) {
       if (opened.error.failure === "missing") {
+        const elsewhere = projectElsewhereLine(this.projectDir);
+        if (elsewhere !== null) throw new Error(`There is no tmb record in ${this.projectDir}. ${elsewhere}`);
         throw new Error(`There is no tmb record in ${this.projectDir}: run \`${runningName()} init\` in the project first, then try again.`);
       }
       throw new Error(`tmb cannot use the record: ${opened.error.message}`);
@@ -202,9 +213,6 @@ export class ToolSession {
    * tool has is a protocol error, JSON-RPC -32602, as MCP asks (modelcontextprotocol.io, Tools, Error Handling).
    */
   async call(name: string, args: Record<string, unknown> | undefined, meta?: unknown): Promise<CallToolResult> {
-    // Without code-graph, every code-graph tool answers with the reason, even one tools/list leaves out.
-    const refusal = codeGraphRefusal(name);
-    if (refusal !== null) return textResult(refusal, true);
     if (!isToolName(name)) throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown tool: ${name}`);
     const { role, ...input } = args ?? {};
     if (role !== undefined && (typeof role !== "string" || !isRoleName(role) || role === HUMAN_ROLE)) {
@@ -218,6 +226,7 @@ export class ToolSession {
       const actor: Actor = session === null ? agent : { ...agent, session };
       const modelsBefore = ROLE_MODEL_TOOLS.includes(name) ? JSON.stringify(readSettings(store).role_models?.[this.host]) : null;
       const result = await runTool(name, store, actor, input, {
+        remoteLists: this.remoteLists,
         projectDir: this.projectDir,
         unattended: this.unattended,
         feedback: this.feedback,
@@ -229,12 +238,21 @@ export class ToolSession {
         hostOwnFiles: this.hostOwnFiles,
         hostCheckVariables: this.hostCheckVariables,
         spawnName: this.spawnName,
+        activity: this.activity,
       });
       if (name === "settings_set" && (result as { changed: string[] }).changed.includes("shared_folders")) {
         try {
           this.onSharedFolders?.(this.projectDir, sharedFoldersOf(readSettings(store), null));
         } catch {
           // The setting is recorded either way; tmb doctor's host-files check names a host file left behind.
+        }
+      }
+      let tmbFilesNotes: string[] = [];
+      if (name === "settings_set" && (result as { changed: string[] }).changed.includes("tmb_files")) {
+        try {
+          tmbFilesNotes = this.onTmbFiles?.(this.projectDir) ?? [];
+        } catch {
+          // The setting is recorded either way; the next init or session start puts the files in git's view.
         }
       }
       // A grant or revoke that changed nothing leaves the agent files as they are.
@@ -253,7 +271,7 @@ export class ToolSession {
       // The cap holds the whole call's text, the sync note included; isError answers are never cut.
       const syncNote = !settled && LIST_READ_TOOLS.includes(name);
       const cap = syncNote ? TOOL_ANSWER_CAP - SYNC_RUNNING_NOTE.length : TOOL_ANSWER_CAP;
-      const answer = textResult(capAnswer(JSON.stringify(result), inputFieldsOf(name), cap, input));
+      const answer = textResult(capAnswer(JSON.stringify(tmbFilesNotes.length === 0 ? result : { ...(result as object), notes: tmbFilesNotes }), inputFieldsOf(name), cap, input));
       if (syncNote) answer.content.push({ type: "text", text: SYNC_RUNNING_NOTE });
       return answer;
     } catch (error) {
@@ -300,6 +318,30 @@ export function toolServer(session: ToolSession, version: string): Server {
   return server;
 }
 
+/** An MCP server for a folder with no tmb project: it lists no tool and sends no instructions. */
+function emptyToolServer(version: string): Server {
+  const server = new Server({ name: SERVER_NAME, version }, { capabilities: { tools: {} } });
+  server.setRequestHandler("tools/list", async () => ({ tools: [] }));
+  server.setRequestHandler("tools/call", async (request) => {
+    throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown tool: ${request.params.name}`);
+  });
+  return server;
+}
+
+/** Serves what `makeServer` builds on stdin and stdout; resolves when stdin closes. `makeServer` may be called more than once for a connection, while the protocol revision settles. */
+function serveUntilClosed(makeServer: () => Server): Promise<void> {
+  const handle = serveStdio(makeServer);
+  return new Promise<void>((resolve) => {
+    // The transport stops at stdin's end; the session ends with it.
+    process.stdin.once("end", () => void handle.close().finally(resolve));
+  });
+}
+
+/** Serves an empty tool list on stdin and stdout until stdin closes; opens no record and writes nothing. */
+export function serveNoTools(version: string): Promise<void> {
+  return serveUntilClosed(() => emptyToolServer(version));
+}
+
 /** Serves the tools on stdin and stdout until stdin closes. */
 export async function serveTools(options: {
   projectDir: string;
@@ -311,6 +353,7 @@ export async function serveTools(options: {
   onRoles?: RolesListener;
   onRecordRead?: RecordReadListener;
   remoteIssues?: RemoteIssueWriter;
+  remoteLists?: RemoteListsReader;
   questionUi?: QuestionUi;
   modelAdvice?: ModelAdvice;
   skillEvaluator?: SkillEvaluator;
@@ -324,6 +367,10 @@ export async function serveTools(options: {
   hostCheckVariables?: readonly string[];
   /** The host's `task_name` for a start of a worker or reviewer, which its adapter encodes; none when not given. */
   spawnName?: SpawnNamer;
+  /** When a host's agent last did something, which the adapters read; no host can tell when not given. */
+  activity?: ActivityProbe;
+  /** Puts tmb's files in git's view as tmb_files says, for every host set up; none when not given. */
+  onTmbFiles?: TmbFilesListener;
 }): Promise<void> {
   const session = new ToolSession(
     options.projectDir,
@@ -342,14 +389,12 @@ export async function serveTools(options: {
     options.hostCheckVariables,
     options.hostSessionOf,
     options.spawnName,
+    options.activity,
+    options.onTmbFiles,
+    options.remoteLists,
   );
-  // serveStdio may build more than one server for a connection while it settles the protocol
-  // revision, so each is built here; all answer from the one session.
-  const handle = serveStdio(() => toolServer(session, options.version));
-  const closed = new Promise<void>((resolve) => {
-    // The transport stops at stdin's end; the session ends with it.
-    process.stdin.once("end", () => void handle.close().finally(resolve));
-  });
+  // Every server built for the connection answers from the one session.
+  const closed = serveUntilClosed(() => toolServer(session, options.version));
   // The session starts: a poll of the remote begins in the background and holds up nothing.
   void session.recordRead();
   await closed;

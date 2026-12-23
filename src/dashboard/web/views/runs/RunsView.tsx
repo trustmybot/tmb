@@ -17,7 +17,7 @@ import {
   matchesSearch,
   modelTokensCell,
   runDurationCell,
-  runModelCell,
+  runModelText,
   runTokensCell,
   runTokenTotal,
   statusText,
@@ -101,14 +101,15 @@ const muted = (v: unknown) => <span className="text-fg-muted">{v === null || v =
 /** A cell whose column has no meaning for a check run, which runs shell commands, not a model: blank, but explained to a screen reader. */
 const NOT_APPLICABLE = <span className="sr-only">not applicable to a check run</span>;
 
-const modelCell = (r: Row) =>
-  r['model'] ? (
-    <span className="block max-w-48 truncate text-fg-muted" title={String(runModelCell(r))}>
-      {runModelCell(r)}
+const modelCell = (r: Row) => {
+  const model = runModelText(r['model'], r['requested_model']);
+  if (model === null) return muted(null);
+  return (
+    <span className="block max-w-48 truncate text-fg-muted" title={model}>
+      {model}
     </span>
-  ) : (
-    muted(null)
   );
+};
 
 function KindCell({ kind }: { kind: unknown }) {
   const KindIcon = kind === 'check' ? ChecklistIcon : PlayIcon;

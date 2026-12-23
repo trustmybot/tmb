@@ -1,10 +1,10 @@
 // trustmybot/tmb#160: `tmb doctor`'s checks of the project. Each check here is broken once and found.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { adapter as claudeCode, roleFiles } from "../../../src/adapters/claude-code/index.ts";
-import { exitCode, runChecks, runDoctorCommand } from "../../../src/cli/commands/doctor/index.ts";
+import { exitCode, runChecks, runDoctorCommand, sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
 import { settingsCheck } from "../../../src/cli/commands/doctor/state-checks.ts";
 import { projectDbPath, SETTING_NAMES, type Settings, tieProgram, writeSetting } from "../../../src/engine/index.ts";
 import { git } from "../../lib/git.ts";
@@ -131,6 +131,14 @@ describe("the project", () => {
     expect(findings.some((finding) => finding.summary === `a running session (process 77) is still on tmb 1.1.0: ${waitReason}; it then moves to this build at its next tool call`)).toBe(true);
   });
 
+  test("a running session that could not move shows why, and promises no move", () => {
+    mkdirSync(path.join(stateDir, "sessions"));
+    const moveError = "the host opened the connection with neither initialize nor server/discover, which a move needs; to move it, restart it";
+    writeFileSync(path.join(stateDir, "sessions", "77.json"), JSON.stringify({ pid: 77, project, startedAt: "x", build: "1.1.0", moveError, waitReason: "a call of its own is still running" }));
+    const findings = of(runChecks(env({ isRunning: (pid) => pid === 77 })), "program tie");
+    expect(findings.map((finding) => finding.summary)).toContain(`a running session (process 77) is still on tmb 1.1.0: it could not move: ${moveError}`);
+  });
+
   test("the branching strategy not set names the planner and the config file", () => {
     const other = path.join(root, "unchosen");
     mkdirSync(other);
@@ -147,7 +155,7 @@ describe("the project", () => {
 
   test("a workspace whose repos follow different presets names each repo's, by label and id", () => {
     const settings = { ...Object.fromEntries(SETTING_NAMES.map((name) => [name, null])), branching_strategy: "feature-branch" } as Settings;
-    const ok = (repos: Settings["repos"]) => settingsCheck(env(), root, { ...settings, repos })[0]!;
+    const ok = (repos: Settings["repos"]) => withStore(root, (store) => settingsCheck(env(), root, store, { ...settings, repos })[0]!);
     const differ = ok({ a: { base_branch: "dev" }, b: { base_branch: "main", branching_strategy: "github-flow" } });
     expect(differ.status).toBe("ok");
     expect(differ.summary).toBe("every setting is set, the branching strategy included; branching strategy per repo: a Feature branch (`feature-branch`), b GitHub Flow (`github-flow`)");
@@ -170,18 +178,27 @@ describe("the project", () => {
     const [settings] = notOk(of(runChecks(env({ cwd: other })), "settings"));
     expect(settings!.summary).toBe("the labels in the config file fail the rules, so tmb uses its default list: the label theme/regression has no description: every label has a description of what it means, got \"\"");
     expect(settings!.fix!.say).toBe(`fix labels in ${config}, or ask the Human to`);
+
+    // A repo's own list is named with its repo.
+    writeFileSync(config, `${readFileSync(config, "utf8")}\n[repos.web]\nbase_branch = "main"\nlabels.groups.Bad.labels = {}\n`);
+    const own = of(runChecks(env({ cwd: other })), "settings").find((finding) => finding.summary.includes("of the repo web"))!;
+    expect(own.summary).toStartWith('the labels of the repo web in the config file fail the rules, so tmb uses its default list: the label group "Bad"');
+    expect(own.fix!.say).toBe(`fix repos."web".labels in ${config}, or ask the Human to`);
   });
 
   test("runs and tasks with a start and no end are shown for the planner to decide", () => {
     withStore(project, (store) => {
       const issue = store.createIssue(PLANNER, { title: "x" });
       store.appendTask(PLANNER, { issueId: issue, title: "never run", state: "in_progress" });
-      store.appendRun(PLANNER, { role: "worker" });
+      store.appendRun(PLANNER, { role: "worker", startedAt: "2026-11-20T08:00:00.000Z" });
+      store.appendRun(PLANNER, { role: "reviewer", startedAt: "2026-11-20T09:45:00.000Z" });
     });
     const [work] = of(runChecks(env()), "unfinished work");
     expect(work!.status).toBe("warn");
     expect(work!.details!.some((line) => line.includes('"never run" is in progress and no agent run is on it'))).toBe(true);
-    expect(work!.details!.some((line) => line.includes("(worker)") && line.includes("has no end"))).toBe(true);
+    expect(work!.details!.some((line) => line.includes("(worker) has run 2 h, past 30 min") && line.includes("unknown"))).toBe(true);
+    // Under its threshold a run is running normally, so it is not named.
+    expect(work!.details!.some((line) => line.includes("(reviewer)"))).toBe(false);
     expect(work!.fix!.apply).toBeUndefined();
   });
 
@@ -199,7 +216,36 @@ describe("the project", () => {
     withStore(project, (store) => store.endSession("claude-code", "still-open"));
     const [done] = of(runChecks(env()), "unfinished work");
     expect(done!.status).toBe("ok");
-    expect(done!.summary).toBe("every run and session has an end, and every open code task has a run");
+    expect(done!.summary).toBe("every open run is within its role's usual time, every session has an end or is active, and every open code task has a run");
+  });
+
+  test("a session its host shows active in the last 30 minutes is left out; one written to before that is named", () => {
+    withStore(project, (store) => store.openSession({ host: "claude-code", hostSessionId: "in-use", role: "planner" }));
+    const transcript = path.join(process.env.CLAUDE_CONFIG_DIR!, "projects", "any", "in-use.jsonl");
+    mkdirSync(path.dirname(transcript), { recursive: true });
+    writeFileSync(transcript, "");
+    const at = (time: string) => {
+      utimesSync(transcript, new Date(time), new Date(time));
+      return of(runChecks(env()), "unfinished work")[0]!;
+    };
+    expect(at("2026-11-20T09:31:00Z").status).toBe("ok");
+    expect(at("2026-11-20T09:30:00Z").details![0]).toStartWith("session in-use ");
+  });
+
+  test("a slow run is named by doctor and not counted at the session start", () => {
+    withStore(project, (store) => {
+      const session = store.openSession({ host: "claude-code", hostSessionId: "s1", role: "planner" });
+      const actor = { ...PLANNER, session };
+      store.bindRunAgent(actor, store.appendRun(actor, { role: "worker", startedAt: "2026-11-20T08:00:00.000Z" }), "a1");
+    });
+    const transcript = path.join(process.env.CLAUDE_CONFIG_DIR!, "projects", "any", "s1", "subagents", "agent-a1.jsonl");
+    mkdirSync(path.dirname(transcript), { recursive: true });
+    writeFileSync(transcript, "");
+    utimesSync(transcript, new Date("2026-11-20T09:50:00Z"), new Date("2026-11-20T09:50:00Z"));
+    expect(of(runChecks(env()), "unfinished work")[0]!.details).toEqual([expect.stringContaining("slow, last active 2026-11-20T09:50:00.000Z")]);
+    const line = sessionStartLine(env());
+    utimesSync(transcript, new Date("2026-11-20T09:00:00Z"), new Date("2026-11-20T09:00:00Z"));
+    expect(sessionStartLine(env())).not.toBe(line);
   });
 
   test("an open docs task with no run is not listed: the planner writes it (trustmybot/tmb#460)", () => {
@@ -379,11 +425,19 @@ describe("the project", () => {
     expect(graph!.fix!.say).toBe("`tmb index`");
   });
 
-  test("gh not signed in names the sign-in step", () => {
-    const [gh] = of(runChecks(env({ gh: () => ({ installed: true, signedIn: false }) })), "gh");
-    expect(gh!.status).toBe("warn");
-    expect(gh!.fix!.say).toBe("`gh auth login`");
-  });
+  for (const [state, gh, step] of [
+    ["not installed", { installed: false, signedIn: false }, "https://cli.github.com"],
+    ["not signed in", { installed: true, signedIn: false }, "`gh auth login`"],
+  ] as const) {
+    test(`gh ${state} is a note: optional, with what is off without it`, () => {
+      const [finding] = of(runChecks(env({ gh: () => gh })), "gh");
+      expect(finding!.status).toBe("ok");
+      expect(finding!.summary).toContain("optional");
+      expect(finding!.summary).toContain("opens no pull request itself, syncs no issues and files no feedback");
+      expect(finding!.summary).toContain("the workflow runs without it");
+      expect(finding!.summary).toContain(step);
+    });
+  }
 
   test("another record above or below the project is shown", () => {
     mkdirSync(path.join(project, "sub", "deeper", ".tmb"), { recursive: true });

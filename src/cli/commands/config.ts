@@ -1,10 +1,10 @@
 // `tmb config`: print the project's settings.
-import { openProjectStore, readSettings, runningName, settingLines } from "../../engine/index.ts";
+import { listsInForce, openProjectStore, projectRootOf, readSettings, runningName, settingLines, projectElsewhereLine } from "../../engine/index.ts";
 import { listed, type Output, ParsedCommand, parseWithJson, UsageError } from "../program/index.ts";
 
 type ConfigOptions = { readonly json: boolean };
 
-/** What a project command works with: where it writes, and the folder it runs in, which is the project's. */
+/** What a project command works with: where it writes, and the folder it was typed in, whose project it acts on (projectRootOf). */
 export type ProjectContext = { readonly output: Output; cwd(): string };
 
 export class ConfigCommand extends ParsedCommand<ConfigOptions> {
@@ -27,14 +27,18 @@ export class ConfigCommand extends ParsedCommand<ConfigOptions> {
   }
 
   protected execute({ json }: ConfigOptions): number {
-    const projectDir = this.context.cwd();
+    const projectDir = projectRootOf(this.context.cwd());
     const { output } = this.context;
     const opened = openProjectStore(projectDir, { create: false });
     if (!opened.ok) {
+      // With no record, a linked worktree whose project is elsewhere is told where, not sent to init.
+      const elsewhere = opened.error.failure === "missing" ? projectElsewhereLine(projectDir) : null;
       output.err(
-        opened.error.failure === "missing"
-          ? `tmb: ${runningName()} init has not run in ${projectDir}, so it has no settings; run \`${runningName()} init\` there first.`
-          : `tmb: cannot use the record: ${opened.error.message}`,
+        elsewhere !== null
+          ? `tmb: no tmb record in ${projectDir}. ${elsewhere}`
+          : opened.error.failure === "missing"
+            ? `tmb: ${runningName()} init has not run in ${projectDir}, so it has no settings; run \`${runningName()} init\` there first.`
+            : `tmb: cannot use the record: ${opened.error.message}`,
       );
       return 1;
     }
@@ -43,7 +47,7 @@ export class ConfigCommand extends ParsedCommand<ConfigOptions> {
       // A single-repo project has no repos, and prints its settings as it always has.
       const { repos, ...rest } = settings;
       const printed = repos === null ? rest : settings;
-      output.out(json ? JSON.stringify(printed, null, 2) : settingLines(settings).join("\n"));
+      output.out(json ? JSON.stringify(printed, null, 2) : settingLines(settings, (repo) => listsInForce(opened.store, settings, repo)).join("\n"));
       return 0;
     } finally {
       opened.store.close();

@@ -58,7 +58,7 @@ describe("settings_get", () => {
     const list = { groups: { area: { labels: { "area/cli": "The command line." } } } };
     const set = settingsSet(store, PLANNER, { labels: list }, context());
     expect(set.changed).toEqual(["labels"]);
-    expect(set.labels).toEqual({ list, default: false, problem: null });
+    expect(settingsGet(store, PLANNER, {}, context()).labels).toEqual({ list, default: false, problem: null });
     expect(settingsGet(store, PLANNER, {}, context()).settings.labels).toEqual(list);
   });
 
@@ -232,4 +232,36 @@ describe("settings_set role_models", () => {
     expect(error.code).toBe("invalid_input");
     expect(readSettings(store).role_models).toBeNull();
   });
+});
+
+describe("settings_set of what a new issue and pull request must carry", () => {
+  test("stores types, fields and required, and settings_get shows them as stored", () => {
+    const given = { types: { Bug: "Broken." }, fields: { "Start date": [] }, required: { type: true, labels: ["theme"] } };
+    const set = settingsSet(store, PLANNER, given, context());
+    expect(set.changed).toEqual(["types", "fields", "required"]);
+    expect(set.settings).toMatchObject(given);
+    expect(settingsGet(store, PLANNER, {}, context()).settings).toMatchObject(given);
+  });
+
+  test("a repo takes its own, and its labels list leaves settings_get's labels the default", () => {
+    writeSetting(store, { kind: "human" }, "repos", { web: { base_branch: "main" } });
+    const labels = { groups: { kind: { labels: { "kind/page": "A page." } } } };
+    const policy = { base_branch: "main", labels, types: { Page: "A page." }, fields: { Priority: ["High"] }, required: { assignees: true } };
+    const set = settingsSet(store, PLANNER, { repos: { web: policy } }, context());
+    expect(set.settings.repos).toEqual({ web: policy });
+    expect(settingsGet(store, PLANNER, {}, context()).labels.default).toBe(true);
+  });
+
+  test("a required value of another shape is refused as invalid input, naming the key", () => {
+    const error = refusal(() => settingsSet(store, PLANNER, { required: { projects: ["x"] } }, context()));
+    expect(error.code).toBe("invalid_input");
+    expect(error.message).toContain("required.projects takes true or false");
+    expect(readSettings(store).required).toBeNull();
+  });
+});
+
+test("settings_set says when it leaves unchanged written lists out", () => {
+  const list = { groups: { area: { labels: { "area/cli": "The command line." } } } };
+  expect(settingsSet(store, PLANNER, { labels: list }, context()).lists_left_out).toBeUndefined();
+  expect(settingsSet(store, PLANNER, { pr_merger: "planner" }, context()).lists_left_out).toBe("Written lists this call did not change are left out; settings_get has them.");
 });

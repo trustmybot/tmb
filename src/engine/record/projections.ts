@@ -3,7 +3,7 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
 import type { Actor } from "./actor.ts";
 import type { ProjectionTable } from "./schema.ts";
-import { COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, ISSUE_STATUSES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_VALUES, USAGE_SOURCES, ValueError, assertOneOf } from "./values.ts";
+import { COMMENT_KINDS, DOC_STATES, EXTENSION_KINDS, EXTENSION_STATES, GATE_DECISIONS, ISSUE_LINK_KINDS, ISSUE_PRIORITIES, ISSUE_STATES, ISSUE_STATUSES, MARK_KINDS, MARK_STATES, MILESTONE_STATES, PULL_REQUEST_STATES, ROLE_CHANGE_KINDS, ROLE_STATES, STOP_CAUSES, RENAMED_COLUMNS, RENAMED_RECORD_KINDS, RENAMED_VALUES, USAGE_SOURCES, EFFORT_SOURCES, ValueError, assertOneOf } from "./values.ts";
 
 export const RECORD_KINDS = [
   "issue",
@@ -77,7 +77,7 @@ type RecordShape = {
 /** The columns every mirrored row keeps of its item on the remote (trustmybot/tmb#70); `remote` holds its `remotes.id` (trustmybot/tmb#467). */
 const REMOTE_COLUMNS = ["remote", "remote_id", "remote_updated_at", "remote_gone_at"] as const;
 /** What the syncer sets on an issue mirrored from the remote; a local issue leaves them empty, but for milestone_id, which the record sets from a milestone's title, and `status` and `state` with its `state_reason`, which the record sets with them. */
-const MIRRORED_ISSUE_COLUMNS = ["state", "state_reason", "status", "milestone_id", "type", "labels", "assignees", "remote_url", "remote_created_at", ...REMOTE_COLUMNS] as const;
+const MIRRORED_ISSUE_COLUMNS = ["state", "state_reason", "status", "milestone_id", "type", "labels", "assignees", "fields", "remote_url", "remote_created_at", ...REMOTE_COLUMNS] as const;
 
 const RECORDS: Record<RecordKind, RecordShape> = {
   issue: {
@@ -128,16 +128,16 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   },
   run: {
     table: "runs",
-    // The configured agent that ran it, and its model when the host names it at the start (trustmybot/tmb#411);
+    // The configured agent that ran it (trustmybot/tmb#411), and the model its start asked for; an older run's start event set `model` too (trustmybot/tmb#834);
     // the installed agent extension that agent is, when it is one (trustmybot/tmb#468).
-    columns: ["task_id", "role", "started_at", "ended_at", "outcome", "cost", "feature_id", "session_id", "tmb_version", "resumed_from", "host", "effort", "model", "requested_model", "runner", "extension_id"],
+    columns: ["task_id", "role", "started_at", "ended_at", "outcome", "cost", "amount", "feature_id", "session_id", "tmb_version", "resumed_from", "host", "effort", "effort_source", "model", "requested_model", "runner", "extension_id"],
     // A stop's cause and its usage are set when the run ends, or when a late stop brings its usage (trustmybot/tmb#256);
-    // a model the start did not name is read from the stop's transcript (trustmybot/tmb#411), and so is an effort it gave none.
-    updatable: ["ended_at", "outcome", "cost", "feature_id", "stop_cause", "stop_detail", "usage_source", "tool_calls", "tools", "model", "effort"],
+    // the model it ran on is read from the stop's transcript (trustmybot/tmb#834), and so is its effort, which replaces the one the start asked for.
+    updatable: ["ended_at", "outcome", "cost", "amount", "feature_id", "stop_cause", "stop_detail", "usage_source", "tool_calls", "tools", "model", "effort", "effort_source"],
     hasUpdatedAt: false,
     searchable: false,
     // A run's role may name a role the project created, so RunRepository.appendRun checks it against the record (trustmybot/tmb#437).
-    lists: { stop_cause: STOP_CAUSES, usage_source: USAGE_SOURCES },
+    lists: { stop_cause: STOP_CAUSES, usage_source: USAGE_SOURCES, effort_source: EFFORT_SOURCES },
   },
   check_run: {
     table: "check_runs",
@@ -207,8 +207,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   },
   pull_request: {
     table: "pull_requests",
-    columns: ["url", "repo_id", "feature_id", "task_id", "author", "head_remote", "state", "draft", "head_commit", "closes", "review_decision", "checks", ...REMOTE_COLUMNS],
-    updatable: ["url", "feature_id", "task_id", "state", "draft", "head_commit", "head_remote", "closes", "review_decision", "checks", ...REMOTE_COLUMNS],
+    columns: ["url", "repo_id", "feature_id", "task_id", "author", "head_remote", "state", "draft", "head_commit", "closes", "closes_read", "review_decision", "checks", "labels", "assignees", "milestone_id", "remote_created_at", ...REMOTE_COLUMNS],
+    updatable: ["url", "feature_id", "task_id", "state", "draft", "head_commit", "head_remote", "closes", "closes_read", "review_decision", "checks", "labels", "assignees", "milestone_id", "remote_created_at", ...REMOTE_COLUMNS],
     hasUpdatedAt: true,
     searchable: false,
     lists: { state: PULL_REQUEST_STATES },
@@ -216,8 +216,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   // One host session (trustmybot/tmb#63): it ends when the host says so, and a resume clears its end.
   session: {
     table: "sessions",
-    columns: ["host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "cost", "tmb_version"],
-    updatable: ["ended_at", "cost"],
+    columns: ["host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "cost", "amount", "tmb_version"],
+    updatable: ["ended_at", "cost", "amount", "areas"],
     hasUpdatedAt: true,
     searchable: false,
   },

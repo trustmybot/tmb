@@ -3,7 +3,9 @@
 // of an ended session clears its end, so the row stays one across a compaction and a resume.
 import { newId, version } from "../platform/index.ts";
 import type { Actor } from "./actor.ts";
-import { type ModelUsage, runCostOf } from "./runs.ts";
+import { type Amount, storedAmountOf } from "./amounts.ts";
+import type { PriceRepository } from "./prices.ts";
+import { type ModelUsage, runCostOf } from "./usage.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 
 /** A session to open: the host, the host's own id for it, the role its main agent takes, and the session that started it. */
@@ -19,6 +21,10 @@ export type Session = {
   endedAt: string | null;
   /** The main agent's cumulative tokens per model, or null until usage is read. */
   cost: ModelUsage[] | null;
+  /** The labels of the areas the Human gave the session; empty when it owns none. */
+  areas: string[];
+  /** What `cost` comes to at the vendors' list prices, an estimate that leaves out the session's runs; null until usage is read, or when not priced yet. */
+  amount: Amount | null;
   tmbVersion: string;
   createdBy: Actor;
   createdAt: string;
@@ -34,6 +40,8 @@ type SessionRow = {
   started_at: string;
   ended_at: string | null;
   cost: string | null;
+  areas: string | null;
+  amount: string | null;
   tmb_version: string;
   created_by: string;
   created_at: string;
@@ -50,6 +58,8 @@ function toSession(row: SessionRow): Session {
     startedAt: row.started_at,
     endedAt: row.ended_at,
     cost: runCostOf(row.cost),
+    areas: row.areas === null ? [] : (JSON.parse(row.areas) as string[]),
+    amount: storedAmountOf(row.amount),
     tmbVersion: row.tmb_version,
     createdBy: actorOf(row.created_by),
     createdAt: row.created_at,
@@ -69,12 +79,20 @@ function sessionActor(session: { id: string; host: string; role: string }): Acto
 
 const TOKEN_COUNTS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
 
-/** Merge measured cumulative totals without letting stale readings reduce any counter. */
+const sameTotals = (a: ModelUsage, b: ModelUsage): boolean => TOKEN_COUNTS.every((key) => a[key] === b[key]);
+
+/**
+ * Merge measured cumulative totals without letting stale readings reduce any counter. A merged model
+ * keeps the parts of a reading with its very totals, the new one's first: parts of any other reading
+ * would not add up to them.
+ */
 function reconcileUsage(previous: ModelUsage[] | null, measured: ModelUsage[] | null | undefined): { cost: ModelUsage[]; delta: ModelUsage[] } {
   const models = new Map((previous ?? []).map((usage) => [usage.model, { ...usage }]));
   const increments = new Map<string, ModelUsage>();
   for (const usage of measured ?? []) {
-    const total = models.get(usage.model) ?? { model: usage.model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    const held = models.get(usage.model);
+    const { parts: heldParts, ...heldTotals } = held ?? { model: usage.model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    const total: ModelUsage = heldTotals;
     const hadUsage = TOKEN_COUNTS.some((key) => total[key] > 0);
     const delta = increments.get(usage.model) ?? { model: usage.model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
     for (const key of TOKEN_COUNTS) {
@@ -90,6 +108,8 @@ function reconcileUsage(previous: ModelUsage[] | null, measured: ModelUsage[] | 
       if (usage.lastUsedAt !== undefined) delta.lastUsedAt = usage.lastUsedAt;
       increments.set(usage.model, delta);
     }
+    const parts = (sameTotals(usage, total) ? usage.parts : undefined) ?? (held !== undefined && sameTotals(held, total) ? heldParts : undefined);
+    if (parts !== undefined) total.parts = parts;
     if (TOKEN_COUNTS.some((key) => total[key] > 0)) models.set(usage.model, total);
   }
   return { cost: [...models.values()].sort((a, b) => a.model.localeCompare(b.model)), delta: [...increments.values()] };
@@ -115,7 +135,7 @@ function legacyCodexBaseline(previous: ModelUsage[] | null, measured: ModelUsage
 }
 
 export class SessionRepository {
-  constructor(private readonly log: EventLog) {}
+  constructor(private readonly log: EventLog, private readonly prices: PriceRepository) {}
 
   /**
    * The session's id: its row is made on first sight, started now by this tmb, and an ended one is
@@ -142,7 +162,7 @@ export class SessionRepository {
     });
   }
 
-  /** Record a cumulative reading and optionally end the session under the same write lock. */
+  /** Record a cumulative reading with its amount, and optionally end the session under the same write lock. */
   recordUsage(host: string, hostSessionId: string, cost: ModelUsage[] | null | undefined, end = false): boolean {
     return this.log.transaction(() => {
       const held = this.sessionOf(host, hostSessionId);
@@ -157,7 +177,7 @@ export class SessionRepository {
       if (!ending && merged.delta.length === 0 && baseline === null) return false;
       this.log.update(sessionActor(held), "session", held.id, {
         ...(ending ? { ended_at: nowIso() } : {}),
-        ...(baseline !== null || merged.delta.length > 0 ? { cost: merged.cost } : {}),
+        ...(baseline !== null || merged.delta.length > 0 ? { cost: merged.cost, amount: this.prices.amountFor(merged.cost) } : {}),
         ...(merged.delta.length > 0 ? { usage_delta: merged.delta } : {}),
       });
       return true;
@@ -167,6 +187,17 @@ export class SessionRepository {
   /** End a known session, preserving the last measured cost if no reading is available. */
   endSession(host: string, hostSessionId: string, cost?: ModelUsage[] | null): boolean {
     return this.recordUsage(host, hostSessionId, cost, true);
+  }
+
+  /** Replaces the areas the session owns, written by `actor`; false when it owns those already. */
+  setAreas(actor: Actor, id: string, areas: readonly string[]): boolean {
+    return this.log.transaction(() => {
+      const held = this.getSession(id);
+      if (held === null) throw new Error(`no session ${id}`);
+      if (JSON.stringify(held.areas) === JSON.stringify(areas)) return false;
+      this.log.update(actor, "session", id, { areas });
+      return true;
+    });
   }
 
   /** The session with this record id; null when the record has none. */
@@ -198,6 +229,13 @@ export class SessionRepository {
   /** Sessions with a start and no end, oldest first: still running, or a host that never sent the end. */
   unendedSessions(): Session[] {
     return (this.log.db.query("SELECT * FROM sessions WHERE ended_at IS NULL ORDER BY id").all() as SessionRow[]).map(toSession);
+  }
+
+  /** How many sessions ended with no cost, from `since` on and before it. */
+  endedWithoutCost(since: string): { recent: number; older: number } {
+    return this.log.db
+      .query("SELECT coalesce(sum(ended_at >= ?1), 0) AS recent, coalesce(sum(ended_at < ?1), 0) AS older FROM sessions WHERE ended_at IS NOT NULL AND cost IS NULL")
+      .get(since) as { recent: number; older: number };
   }
 
   /** The session the task was made in (its session_id); null when it names none or the task is unknown. */

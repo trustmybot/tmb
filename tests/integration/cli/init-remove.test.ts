@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { isTmbHookCommand, TMB_HOOKS } from "../../../src/adapters/claude-code/settings.ts";
 import { projectDbPath, SUBAGENT_ROLES } from "../../../src/engine/index.ts";
-import { pathWithFakeClaude } from "../../lib/fake-host.ts";
+import { pathWithFakeClaude, privateTmbEntry } from "../../lib/fake-host.ts";
+import { excludeLines, statusLines } from "../../lib/git.ts";
 import { asHuman } from "../../lib/as-human.ts";
 import { roleFiles } from "../../../src/adapters/claude-code/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
@@ -112,14 +113,17 @@ describe("tmb init on a fresh project", () => {
     const project = newGitProject();
     setUp(project);
 
-    const mcp = readJson(path.join(project, MCP_JSON));
-    expect((mcp.mcpServers as Record<string, unknown>).tmb).toEqual({ command: process.execPath, args: [CLI, "mcp", "--host", "claude-code"] });
+    expect(existsSync(path.join(project, MCP_JSON))).toBe(false);
+    expect(privateTmbEntry(project)).toMatchObject({ command: process.execPath, args: [CLI, "mcp", "--host", "claude-code"] });
 
     const settings = readJson(path.join(project, SETTINGS));
-    expect(settings.enabledMcpjsonServers).toEqual(["tmb"]);
+    expect(settings.enabledMcpjsonServers).toBeUndefined();
     expect(tmbHooksByEvent(settings)).toEqual(wiredByEvent());
 
     expect(readdirSync(path.join(project, ".claude", "agents")).sort()).toEqual(["reviewer.md", "worker.md"]);
+    // Nothing of tmb's shows in the repo: git status is empty and no .gitignore was written.
+    expect(statusLines(project)).toEqual([]);
+    expect(existsSync(path.join(project, ".gitignore"))).toBe(false);
     for (const role of SUBAGENT_ROLES) expect(readFileSync(roleFiles.filePath(project, role.name), "utf8")).toContain(role.prompt.trim());
 
     const again = tmb(["init", "--host", "claude-code"], project);
@@ -148,7 +152,8 @@ describe("tmb remove", () => {
 
     mkdirSync(path.join(project, ".claude", "agents"), { recursive: true });
     writeFileSync(path.join(project, SETTINGS), JSON.stringify(humanSettings, null, 2));
-    writeFileSync(path.join(project, MCP_JSON), JSON.stringify(humanMcp, null, 2));
+    const mcpText = JSON.stringify(humanMcp);
+    writeFileSync(path.join(project, MCP_JSON), mcpText);
     writeFileSync(path.join(project, MINE_AGENT), humanAgent);
     writeFileSync(path.join(project, ".gitignore"), humanGitignore);
     const agentBytes = readFileSync(path.join(project, MINE_AGENT));
@@ -156,28 +161,31 @@ describe("tmb remove", () => {
     setUp(project);
     // Setup did wire itself in beside the Human's own entries, so remove has something to take back.
     expect(tmbHooksByEvent(readJson(path.join(project, SETTINGS)))).toEqual(wiredByEvent());
-    expect(Object.keys(readJson(path.join(project, MCP_JSON)).mcpServers as object).sort()).toEqual(["mine", "tmb"]);
+    expect(privateTmbEntry(project)).toBeDefined();
+    expect(readFileSync(path.join(project, MCP_JSON), "utf8")).toBe(mcpText);
 
     human(["remove", path.basename(project)], project);
 
     expect(readJson(path.join(project, SETTINGS))).toEqual(humanSettings);
-    expect(readJson(path.join(project, MCP_JSON))).toEqual(humanMcp);
+    expect(readFileSync(path.join(project, MCP_JSON), "utf8")).toBe(mcpText);
+    expect(privateTmbEntry(project)).toBeUndefined();
     expect(readFileSync(path.join(project, MINE_AGENT)).equals(agentBytes)).toBe(true);
     expect(readdirSync(path.join(project, ".claude", "agents"))).toEqual(["mine.md"]);
     noTmbHookLeft(project);
-    // The record is the Human's data: remove keeps it, and keeps the lines init added to .gitignore.
+    // The record is the Human's data: remove keeps it, and its .git/info/exclude line; init never touched .gitignore.
     expect(existsSync(projectDbPath(project))).toBe(true);
-    expect(readFileSync(path.join(project, ".gitignore"), "utf8")).toStartWith(humanGitignore);
+    expect(readFileSync(path.join(project, ".gitignore"), "utf8")).toBe(humanGitignore);
+    expect(excludeLines(project)).toEqual(["/.tmb/"]);
   });
 
-  test("after init on a fresh project, deletes the .mcp.json init created and leaves no tmb hook", () => {
+  test("after init on a fresh project, takes out the private tool server and leaves no tmb hook", () => {
     const project = newGitProject();
     setUp(project);
-    expect(existsSync(path.join(project, MCP_JSON))).toBe(true);
+    expect(privateTmbEntry(project)).toBeDefined();
 
     human(["remove", path.basename(project)], project);
 
-    expect(existsSync(path.join(project, MCP_JSON))).toBe(false);
+    expect(privateTmbEntry(project)).toBeUndefined();
     for (const name of ROLE_NAMES) expect(existsSync(roleFiles.filePath(project, name))).toBe(false);
     noTmbHookLeft(project);
     expect(existsSync(projectDbPath(project))).toBe(true);
@@ -207,7 +215,7 @@ describe("tmb remove and tmb purge name the project they run in", () => {
     const outside = mkdtempSync(path.join(scratch, "outside-"));
     expect(refused(["purge", path.basename(outside)], outside).stderr).toContain("is in no tmb project");
     expect(existsSync(projectDbPath(project))).toBe(true);
-    expect(existsSync(path.join(project, MCP_JSON))).toBe(true);
+    expect(privateTmbEntry(project)).toBeDefined();
   });
 
   test("purge, from a subfolder, asks a question naming the full home folder, removes tmb's wiring and deletes the record for good", () => {
@@ -220,7 +228,7 @@ describe("tmb remove and tmb purge name the project they run in", () => {
     expect(result.output).toContain(`Project folder: ${project}. Its record there cannot be recovered.`);
     expect(result.output).toContain("it cannot be recovered");
     expect(existsSync(path.join(project, ".tmb"))).toBe(false);
-    expect(existsSync(path.join(project, MCP_JSON))).toBe(false);
+    expect(privateTmbEntry(project)).toBeUndefined();
     noTmbHookLeft(project);
   });
 });

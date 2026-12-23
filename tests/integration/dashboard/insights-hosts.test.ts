@@ -40,9 +40,9 @@ beforeAll(async () => {
     const task = () => store.appendTask(PLANNER, { issueId, title: "Task", state: "in_progress", kind: "code" });
     const run = (host: string | null, role: string, taskId: string, hours: number, output: number | null, model = "opus") => {
       const actor: Actor = { kind: "agent", role, host: host ?? "claude-code" };
-      const id = store.appendRun(actor, { role, startedAt: hoursAgo(hours), taskId, model });
+      const id = store.appendRun(actor, { role, startedAt: hoursAgo(hours), taskId });
       const cost = output === null ? null : [{ model, inputTokens: 1, outputTokens: output, cacheReadTokens: 0, cacheWriteTokens: 0 }];
-      store.endRun(actor, id, { endedAt: hoursAgo(hours - 1), outcome: "finished", cost, usage: { usageSource: "transcript", toolCalls: 1 } });
+      store.endRun(actor, id, { endedAt: hoursAgo(hours - 1), outcome: "finished", model, cost, usage: { usageSource: "transcript", toolCalls: 1 } });
       if (host === null) hostless.push(id);
     };
     const check = (taskId: string, hours: number, result: string | null) => {

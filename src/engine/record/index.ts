@@ -1,6 +1,6 @@
 export { type Actor, ActorError, sessionOfActor, assertActor, HUMAN_ROLE, isRoleName, isShippedRole, MAIN_AGENT, ROLES, type Role, type RoleName, SHIPPED_ROLES, type ShippedRole, TMB_SOURCES, type TmbSource, UNNAMED_AGENT } from "./actor.ts";
-export { ABANDONED, APPROVED, CLOSED, DONE, DOC_STATES, FEATURE_STATES, IN_PROGRESS, TASK_STATES, type DocState, EXTENSION_KINDS, EXTENSION_STATES, type ExtensionKind, type ExtensionState, ISSUE_LINK_KINDS, ISSUE_LINK_STAGES, ISSUE_PRIORITIES, ISSUE_STATUSES, OPEN_ISSUE_STATUSES, CLOSED_ISSUE_STATUSES, type IssueStatus, type IssueLinkKind, type IssueLinkStage, UNCERTAIN_STAGE, type IssuePriority, MERGED, OPEN, RENAMED_STATES, STOP_CAUSES, type StopCause, TASK_MOVE_CAUSES, type TaskMoveCause, USAGE_SOURCES, type UsageSource, ValueError } from "./values.ts";
-export { type OpenResult, StoreOpenError, type StoreOpenFailure, currentWriter, openStore, peekOpenTask } from "./open.ts";
+export { ABANDONED, APPROVED, CLOSED, DONE, DOC_STATES, FEATURE_STATES, IN_PROGRESS, TASK_STATES, type DocState, EXTENSION_KINDS, EXTENSION_STATES, type ExtensionKind, type ExtensionState, ISSUE_LINK_KINDS, ISSUE_LINK_STAGES, ISSUE_PRIORITIES, ISSUE_STATUSES, OPEN_ISSUE_STATUSES, CLOSED_ISSUE_STATUSES, type IssueStatus, type IssueLinkKind, type IssueLinkStage, UNCERTAIN_STAGE, type IssuePriority, MERGED, OPEN, RENAMED_STATES, STOP_CAUSES, type StopCause, TASK_MOVE_CAUSES, type TaskMoveCause, USAGE_SOURCES, type UsageSource, EFFORT_SOURCES, type EffortSource, ValueError } from "./values.ts";
+export { type OpenResult, StoreOpenError, type StoreOpenFailure, currentWriter, openStore, peekOpenTask, unwritableRecord } from "./open.ts";
 export { NewerRecordError } from "./newer-record.ts";
 export { type RecordKind, recordSchemaNames, type StoredEvent } from "./projections.ts";
 export { SCHEMA_VERSION } from "./schema.ts";
@@ -26,8 +26,17 @@ export {
   type ClaimRefusal,
   type MirrorKind,
   type MirroredRow,
-  type PublishedIssue,
   type SyncRow,
+  type CostAmounts,
+  type CostGap,
+  type CostLine,
+  type CostPeriod,
+  type CostSource,
+  type ExchangeDay,
+  type PriceCopyState,
+  type PricesAdded,
+  type PublishedPrice,
+  type PublishedPrices,
   emptySyncRow,
   type CheckRunEnd,
   type Doc,
@@ -93,7 +102,9 @@ export {
 export { type ProgramTie, recordProgramMove, tiedProgram, tieProgram } from "./program-tie.ts";
 export { isPinKind, isPinList, type Pin, PIN_KINDS, PIN_LISTS, type PinKind, type PinList, type PinTarget, pinKey, pinRow, pinsByRepo, pinsIn, PINS_PER_LIST, type RepoPins, unpinRow } from "./pins.ts";
 export { isConsultant } from "./extensions.ts";
-export { runCostOf } from "./runs.ts";
+export { DURATION_WINDOW_DAYS, type UsualDuration, windowStart } from "./run-durations.ts";
+export { mainModelOf, runCostOf, type UsagePart } from "./usage.ts";
+export { type Amount, type AmountLine, amountOf, type MissingAmount, type PriceRow } from "./amounts.ts";
 export { issueWorkDone } from "./issue-work.ts";
 export { type RequiredOutcomes, requiredOutcomes } from "./required-outcomes.ts";
 export { type IssueDelivery, type IssueOutcome, type IssueProgress, issueProgress, NO_EVIDENCE, NO_OUTCOMES, OUTCOMES_RECORDED, type OutcomeStatus } from "./issue-progress.ts";

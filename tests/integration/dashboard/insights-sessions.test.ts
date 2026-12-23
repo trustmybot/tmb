@@ -64,8 +64,8 @@ beforeAll(async () => {
     session("worker-host", 1, [usage("opus", 9000, 9000, 9000, 9000)], { role: "worker", endedDaysAgo: 1 });
 
     const run = (actor: Actor, role: string, cost: ReturnType<typeof usage>[] | null) => {
-      const id = store.appendRun({ ...actor, session: long } as Actor, { role, taskId, startedAt: noon(1), model: "opus", effort: "high" });
-      store.endRun(actor, id, { endedAt: new Date(Date.parse(noon(1)) + 60_000).toISOString(), outcome: "finished", cost, usage: { usageSource: "transcript", toolCalls: 2, tools: { Read: { calls: 2, resultChars: 1 } } } });
+      const id = store.appendRun({ ...actor, session: long } as Actor, { role, taskId, startedAt: noon(1), effort: "high" });
+      store.endRun(actor, id, { endedAt: new Date(Date.parse(noon(1)) + 60_000).toISOString(), outcome: "finished", model: "opus", cost, usage: { usageSource: "transcript", toolCalls: 2, tools: { Read: { calls: 2, resultChars: 1 } } } });
     };
     run(WORKER, "worker", [usage("opus", 100, 50, 300, 10)]);
     run(REVIEWER, "reviewer", [usage("sonnet", 20, 4, 30, 1)]);

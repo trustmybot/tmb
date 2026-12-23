@@ -15,7 +15,7 @@ import { type Store, ValueError, openStore } from "../../../../src/engine/record
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { featureStart, issueCreate, taskDrop, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
 import { git } from "../../../lib/git.ts";
-import { HUMAN, PLANNER, WORKER, dbPath, expectOnlyRepoRequiredEvents, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
+import { BACKFILLED_EFFORT, HUMAN, PLANNER, WORKER, dbPath, expectOnlyRepoRequiredEvents, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -53,7 +53,7 @@ function withProject<T>(use: (s: Store) => T, create = false): T {
 }
 
 describe("an upgrade from v24 (trustmybot/tmb#256)", () => {
-  test("keeps every run with the new columns NULL, leaves no broken link, and a rebuild gives the same rows", () => {
+  test("keeps every run with the new columns NULL but the ended one's effort, backfilled by version 46, leaves no broken link, and a rebuild gives the same rows", () => {
     const old = new Database(dbPath, { create: true });
     old.run("PRAGMA foreign_keys = ON");
     for (const step of SCHEMA_STEPS.slice(0, 24)) runStep(old, step);
@@ -89,9 +89,9 @@ describe("an upgrade from v24 (trustmybot/tmb#256)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 43 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 46 });
       const nulls = Object.fromEntries(MEASURES.map((column) => [column, null]));
-      expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, ...nulls, model: null, runner: null, extension_id: null, requested_model: null })));
+      expect(db.query("SELECT * FROM runs ORDER BY id").all()).toEqual(oldRuns.map((row) => ({ ...row, ...nulls, model: null, runner: null, extension_id: null, requested_model: null, amount: null, effort_source: null, ...(row.ended_at === null ? {} : BACKFILLED_EFFORT) })));
       // No row changed, so no event was written before version 39.
       expectOnlyRepoRequiredEvents(db, oldEvents);
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);

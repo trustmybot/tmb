@@ -48,8 +48,8 @@ beforeAll(async () => {
     const run = (version: string | null, days: number, of: { taskId?: string; featureId?: string; output: number; minutes: number; role?: "worker" | "reviewer"; host?: string; effort?: string }) => {
       const actor: Actor = { kind: "agent", role: of.role ?? "worker", host: of.host ?? "claude-code" } as Actor;
       const { taskId, featureId, effort } = of;
-      const id = store.appendRun(actor, { role: of.role ?? "worker", startedAt: ago(days), model: of.host === "codex" ? "gpt-6" : "opus", ...(taskId ? { taskId } : {}), ...(featureId ? { featureId } : {}), ...(effort ? { effort } : {}) });
-      store.endRun(actor, id, { endedAt: ago(days, of.minutes), outcome: "finished", cost: [{ model: "opus", inputTokens: 1, outputTokens: of.output, cacheReadTokens: 0, cacheWriteTokens: 0 }], usage: { usageSource: "transcript", toolCalls: 1 } });
+      const id = store.appendRun(actor, { role: of.role ?? "worker", startedAt: ago(days), ...(taskId ? { taskId } : {}), ...(featureId ? { featureId } : {}), ...(effort ? { effort } : {}) });
+      store.endRun(actor, id, { endedAt: ago(days, of.minutes), outcome: "finished", model: of.host === "codex" ? "gpt-6" : "opus", cost: [{ model: "opus", inputTokens: 1, outputTokens: of.output, cacheReadTokens: 0, cacheWriteTokens: 0 }], usage: { usageSource: "transcript", toolCalls: 1 } });
       versionOf.set(id, version);
     };
     const check = (taskId: string, days: number, result: "passed" | "failed", minutes = 0) => store.endCheckRun(WORKER, store.appendCheckRun(WORKER, { taskId, commitSha: COMMIT, startedAt: ago(days, minutes) }), { result, commands: [{ command: "bun test", status: result, exitCode: result === "passed" ? 0 : 1, outputTail: "" }] });

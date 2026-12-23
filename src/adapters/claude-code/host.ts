@@ -12,6 +12,9 @@ export const RECONNECT_TOOL_SERVER = "run `/mcp`, then Reconnect on tmb";
 /** tmb's key among the project's tool servers, and the prefix Claude Code gives tmb's tools. */
 export const SERVER_KEY = "tmb";
 
+/** The user's own config file, in the folder CLAUDE_CONFIG_DIR names or in the user's home folder: each repo's private tool servers are in it. */
+export const USER_CONFIG_FILE = ".claude.json";
+
 export const FILES = {
   /** Project-scoped tool servers. */
   mcpJson: ".mcp.json",
@@ -21,8 +24,6 @@ export const FILES = {
   sharedFoldersMarker: path.join(PROJECT_DIR_NAME, "claude-code-shared-folders.json"),
   /** The Human's per-user, per-project settings: tmb's hooks, the enabled tool server and the worktree links. */
   settings: path.join(".claude", "settings.local.json"),
-  /** The settings file as .gitignore names it. */
-  settingsGitignoreEntry: ".claude/settings.local.json",
   /** Subagent definitions, one `<name>.md` each. */
   agentsDir: path.join(".claude", "agents"),
   /** Skills, one `<name>/SKILL.md` each. */

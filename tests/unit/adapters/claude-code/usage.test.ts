@@ -4,7 +4,8 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { firstPromptOfTranscript, subagentTranscriptFile, toolsOfTranscript, usageOfTranscript, usageOfTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
+import { effortOfTranscript, firstPromptOfTranscript, subagentTranscriptFile, toolsOfTranscript, usageOfTranscript, usageOfTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
+import { runCostOf } from "../../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -51,6 +52,68 @@ describe("usageOfTranscript", () => {
   });
 });
 
+describe("the parts of a transcript's usage", () => {
+  const DAY = "2026-12-21T10:00:00.000Z";
+  /** A message's line at `at`: 10 input and 1 output tokens, with what `usage` adds. */
+  const message = (id: string, at: string | undefined, usage: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      type: "assistant",
+      ...(at === undefined ? {} : { timestamp: at }),
+      message: { id, model: "m", usage: { input_tokens: 10, output_tokens: 1, service_tier: "standard", speed: "standard", inference_geo: "global", ...usage } },
+    });
+  const read = (...lines: string[]) => usageOfTranscript(lines.join("\n"))![0]!;
+  const base = { tier: "standard", region: null, promptOver: null, promptUpTo: 100_000, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 };
+
+  test("are one per UTC day, tier, region and prompt range, each with its lifetimes, and add up to the totals", () => {
+    const usage = read(
+      message("late", "2026-12-22T00:00:00Z"),
+      message("a", DAY, { cache_creation_input_tokens: 30, cache_creation: { ephemeral_5m_input_tokens: 30, ephemeral_1h_input_tokens: 0 } }),
+      message("b", "2026-12-21T23:59:59Z", { cache_creation_input_tokens: 50, cache_creation: { ephemeral_5m_input_tokens: 5, ephemeral_1h_input_tokens: 45 } }),
+      message("fast", "2026-12-21T11:00:00Z", { speed: "fast" }),
+      message("us", "2026-12-21T12:00:00Z", { inference_geo: "us" }),
+      message("mid", "2026-12-21T13:00:00Z", { cache_read_input_tokens: 99_991 }),
+      message("big", "2026-12-21T14:00:00Z", { input_tokens: 1, cache_read_input_tokens: 200_000 }),
+    );
+    expect(usage.parts).toEqual([
+      { ...base, firstUsedAt: DAY, inputTokens: 20, outputTokens: 2, cacheWriteTokens: 80, cacheWrites: { "5m": 35, "1h": 45 } },
+      { ...base, firstUsedAt: "2026-12-21T11:00:00.000Z", tier: "fast", inputTokens: 10 },
+      { ...base, firstUsedAt: "2026-12-21T12:00:00.000Z", region: "us", inputTokens: 10 },
+      { ...base, firstUsedAt: "2026-12-21T13:00:00.000Z", promptOver: 100_000, promptUpTo: 200_000, inputTokens: 10, cacheReadTokens: 99_991 },
+      { ...base, firstUsedAt: "2026-12-21T14:00:00.000Z", promptOver: 200_000, promptUpTo: null, inputTokens: 1, cacheReadTokens: 200_000 },
+      { ...base, firstUsedAt: "2026-12-22T00:00:00.000Z", inputTokens: 10 },
+    ]);
+    expect(usage).toMatchObject({ inputTokens: 61, outputTokens: 7, cacheReadTokens: 299_991, cacheWriteTokens: 80 });
+    expect(runCostOf(JSON.stringify([usage]))).toEqual([usage]);
+  });
+
+  test("a prompt at a limit is up to it, not over it", () => {
+    const range = (input: number) => read(message("a", DAY, { input_tokens: input })).parts!.map((part) => [part.promptOver, part.promptUpTo]);
+    expect([100_000, 100_001, 200_000, 200_001].flatMap(range)).toEqual([[null, 100_000], [100_000, 200_000], [100_000, 200_000], [200_000, null]]);
+  });
+
+  test("a message over several lines counts once, by its last usage and its first time", () => {
+    const usage = read(message("a", "2026-12-21T23:59:59Z", { output_tokens: 1 }), message("a", "2026-12-22T00:00:01Z", { output_tokens: 9 }));
+    expect(usage.parts).toEqual([{ ...base, firstUsedAt: "2026-12-21T23:59:59.000Z", inputTokens: 10, outputTokens: 9 }]);
+  });
+
+  test("a message that names no tier, region or lifetimes gives nulls and no lifetimes", () => {
+    const [part] = read(message("a", DAY, { service_tier: null, speed: null, inference_geo: null, cache_creation_input_tokens: 5 })).parts!;
+    expect(part).toEqual({ ...base, firstUsedAt: DAY, tier: null, inputTokens: 10, cacheWriteTokens: 5 });
+    expect(part).not.toHaveProperty("cacheWrites");
+  });
+
+  test("lifetimes that add up to more than was written are left unknown", () => {
+    const usage = read(message("a", DAY, { cache_creation_input_tokens: 5, cache_creation: { ephemeral_5m_input_tokens: 6 } }));
+    expect(usage.parts).toEqual([{ ...base, firstUsedAt: DAY, inputTokens: 10, cacheWriteTokens: 5 }]);
+  });
+
+  test("one message without a time leaves the model not split, with its totals", () => {
+    const usage = read(message("a", DAY), message("b", undefined));
+    expect(usage.inputTokens).toBe(20);
+    expect(usage).not.toHaveProperty("parts");
+  });
+});
+
 describe("firstPromptOfTranscript", () => {
   const user = (content: unknown) => JSON.stringify({ type: "user", message: { role: "user", content } });
 
@@ -80,20 +143,38 @@ describe("firstPromptOfTranscript", () => {
   });
 });
 
+describe("effortOfTranscript", () => {
+  const line = (fields: Record<string, unknown>, model = "claude-opus-5-5") => JSON.stringify({ type: "assistant", message: { id: "m1", model }, ...fields });
+
+  test("gives the effort of the last assistant line that has one", () => {
+    expect(effortOfTranscript([line({ effort: "low" }), line({ effort: "xhigh" }), line({}), line({ effort: " " }), line({ effort: 3 }), "not json"].join("\n"))).toBe("xhigh");
+  });
+
+  test("skips a <synthetic> message and a line that is not the assistant's", () => {
+    expect(effortOfTranscript([line({ effort: "low" }), line({ effort: "max" }, "<synthetic>"), line({ effort: "max", type: "user" })].join("\n"))).toBe("low");
+  });
+
+  test("gives none when no assistant line has one", () => {
+    expect(effortOfTranscript("")).toBeNull();
+    expect(effortOfTranscript(line({}))).toBeNull();
+  });
+});
+
 describe("subagentTranscriptFile", () => {
   const user = (content: unknown) => JSON.stringify({ type: "user", message: { role: "user", content } });
-  const toolCall = JSON.stringify({ type: "assistant", message: { id: "m1", model: "claude-opus-5-5", content: [{ type: "tool_use", id: "t1", name: "Read" }], usage: { input_tokens: 5, output_tokens: 6 } } });
+  const toolCall = JSON.stringify({ type: "assistant", effort: "medium", message: { id: "m1", model: "claude-opus-5-5", content: [{ type: "tool_use", id: "t1", name: "Read" }], usage: { input_tokens: 5, output_tokens: 6 } } });
   const toolResult = user([{ type: "tool_result", tool_use_id: "t1", content: "abcd" }]);
 
-  test("gives the same usage, tool calls and first prompt as the text functions give for the file's text", () => {
+  test("gives the same usage, effort, tool calls and first prompt as the text functions give for the file's text", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "tmb-stop-"));
     try {
       const text = [user("task_id=A"), toolCall, toolResult, "not json", ""].join("\n");
       const file = path.join(dir, "agent.jsonl");
       writeFileSync(file, text);
-      expect(subagentTranscriptFile(file)).toEqual({ usage: usageOfTranscript(text), tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) });
+      expect(subagentTranscriptFile(file)).toEqual({ usage: usageOfTranscript(text), effort: effortOfTranscript(text), tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) });
       expect(subagentTranscriptFile(file)).toEqual({
         usage: [{ model: "claude-opus-5-5", inputTokens: 5, outputTokens: 6, cacheReadTokens: 0, cacheWriteTokens: 0 }],
+        effort: "medium",
         tools: { toolCalls: 1, tools: { Read: { calls: 1, resultChars: 4 } } },
         prompt: "task_id=A",
       });
@@ -103,7 +184,7 @@ describe("subagentTranscriptFile", () => {
   });
 
   test("gives none of them for no file, a missing file or an empty one", () => {
-    const none = { usage: null, tools: null, prompt: null };
+    const none = { usage: null, effort: null, tools: null, prompt: null };
     expect(subagentTranscriptFile(undefined)).toEqual(none);
     expect(subagentTranscriptFile("/no/such/transcript.jsonl")).toEqual(none);
     const dir = mkdtempSync(path.join(tmpdir(), "tmb-stop-"));
@@ -127,8 +208,9 @@ test("message evidence supplies per-model time bounds and excludes synthetic usa
     at("2026-01-04T00:00:00Z", "3", "other", 4),
     "broken",
   ].join("\n"));
+  const part = { tier: null, region: null, promptOver: null, promptUpTo: 100_000, inputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 };
   expect(usage).toEqual([
-    { model: "new/model", inputTokens: 2, outputTokens: 3, cacheReadTokens: 0, cacheWriteTokens: 0, firstUsedAt: "2026-01-01T00:00:00.000Z", lastUsedAt: "2026-01-02T00:00:00.000Z" },
-    { model: "other", inputTokens: 2, outputTokens: 4, cacheReadTokens: 0, cacheWriteTokens: 0, firstUsedAt: "2026-01-04T00:00:00.000Z", lastUsedAt: "2026-01-04T00:00:00.000Z" },
+    { model: "new/model", inputTokens: 2, outputTokens: 3, cacheReadTokens: 0, cacheWriteTokens: 0, firstUsedAt: "2026-01-01T00:00:00.000Z", lastUsedAt: "2026-01-02T00:00:00.000Z", parts: [{ ...part, firstUsedAt: "2026-01-01T00:00:00.000Z", outputTokens: 3 }] },
+    { model: "other", inputTokens: 2, outputTokens: 4, cacheReadTokens: 0, cacheWriteTokens: 0, firstUsedAt: "2026-01-04T00:00:00.000Z", lastUsedAt: "2026-01-04T00:00:00.000Z", parts: [{ ...part, firstUsedAt: "2026-01-04T00:00:00.000Z", outputTokens: 4 }] },
   ]);
 });

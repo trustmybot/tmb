@@ -1,6 +1,6 @@
 // What the command line asks of a host, whichever it is. An adapter implements this and keeps its
 // host's files, formats and numbers to itself: nothing outside src/adapters names them.
-import type { FeedbackEnv, ModelAdvice, ModelUsage, ProjectSkillHost, QuestionUi, SkillEvaluator, SpawnNamer, SubagentRole, TeamFilesHost, TmbEventType } from "../engine/index.ts";
+import type { ActivityProbe, ActivityTarget, FeedbackEnv, GitTarget, ModelAdvice, ModelUsage, ProjectSkillHost, QuestionUi, SkillEvaluator, SpawnNamer, SubagentRole, TeamFilesHost, TmbEventType } from "../engine/index.ts";
 
 /** Whether the host is installed on this machine, and its version when it says. */
 export type HostDetection = { readonly installed: boolean; readonly version?: string };
@@ -50,6 +50,8 @@ export type HookRun = {
    * start opened, which it does not count as unfinished work. Never throws.
    */
   doctor?: (projectDir: string, startingSession: string | null) => string | null;
+  /** At a session start: when an agent of any host last did something, for judging the runs that may have stalled. */
+  activity?: ActivityProbe;
 };
 
 /**
@@ -77,6 +79,19 @@ export type SessionListenerHooks = {
   readonly leaseMs: number;
 };
 
+/**
+ * What a host's wiring writes into the project. `machine` files, the config and hooks files tmb
+ * made, hold paths of one machine and stay out of git whatever `tmb_files` says. `files`, the agent
+ * and skill files, stay out of git while it is private and show to git while it is shared.
+ */
+export type HostGitTargets = { machine: readonly GitTarget[]; files: readonly GitTarget[] };
+
+/**
+ * Wiring of tmb's in the user's own files of a host, shared by every project: the tmb command it runs,
+ * as `wiredCommand` gives it, and each file with what of it is tmb's.
+ */
+export type MachineWiring = { readonly command: readonly string[]; readonly files: readonly { readonly file: string; readonly part: string }[] };
+
 /** What every host adapter gives the command line. */
 export interface HostAdapter {
   /** The host's id: what `--host` takes and what the record stores as the project's host. */
@@ -103,10 +118,22 @@ export interface HostAdapter {
    */
   setup(projectDir: string, tmbCommand: readonly string[], roles?: readonly SubagentRole[]): string[];
   /**
+   * Brings the project's wiring to this tmb where it already is, as the automatic refresh does: it moves
+   * none of it, wires no project that is not wired, and leaves an entry projects share to the program it names. Absent when the refresh may do all that setup does.
+   */
+  refresh?(projectDir: string, tmbCommand: readonly string[]): string[];
+  /** Whether the wiring of a project set up for this host is missing or not where setup puts it, so a plain init sets it up again. Never throws. */
+  needsSetup?(projectDir: string): boolean;
+  /**
    * Writes the project's subagent roles into the host's agent files and removes tmb's file of a
    * role no longer listed, as setup does; returns what changed, one line each.
    */
   writeRoles?(projectDir: string, roles: readonly SubagentRole[]): string[];
+  /**
+   * What of this host's wiring git is asked to leave out, which `tmb_files` decides between hidden
+   * and shown; absent when the host writes no file into the project. Reads only.
+   */
+  gitTargets?(projectDir: string): HostGitTargets;
   /**
    * The files of tmb's the Human edited since tmb wrote them, which `setup` keeps as theirs, for the
    * caller's conflict log; none when there are none. Absent when the host writes no file it keeps. Reads only.
@@ -163,14 +190,20 @@ export interface HostAdapter {
    * when the host's files wire no tmb here, or cannot be read. Never throws.
    */
   wiredCommand?(projectDir: string): string[] | null;
+  /** Whether that command is in an entry other projects share, which an init in any of them changes. Absent when the host has none. Never throws. */
+  sharesWiring?(projectDir: string): boolean;
   /**
    * The files tmb's wiring wrote for the host in the project, paths from the project folder with `/`
    * between their parts, such as tmb's agent files; none when it wrote none. A reviewer's folder is
-   * clean with these left aside, and each one tmb keeps out of git is a .gitignore line of tmb's. Reads only.
+   * clean with these left aside, and each one tmb keeps out of git is a .git/info/exclude line of tmb's. Reads only.
    */
   ownFiles?(projectDir: string): string[];
-  /** Undoes exactly what init added; returns what changed, one line each. */
+  /** Undoes exactly what init added, except wiring in the user's files other projects still use; returns what changed, one line each. */
   remove(projectDir: string): string[];
+  /** tmb's wiring in the user's own files, for uninstall; null when there is none. Absent when the host has none shared by projects. Throws, naming the file, when it cannot tell. */
+  machineWiring?(): MachineWiring | null;
+  /** Takes that wiring out whichever projects use it; returns what changed, one line each. */
+  removeMachineWiring?(): string[];
   /**
    * What the Human must still do in the host before it runs tmb in the project, such as trust
    * the project or tmb's hooks, one step each; none when nothing is left. tmb never does these itself.
@@ -192,6 +225,13 @@ export interface HostAdapter {
    * say) with exit code 0, or a reply when the host also reads stderr or the exit code. Throws on bad input.
    */
   answerHook(event: string, stdinText: string, run: HookRun): string | HookReply;
+  /**
+   * Whether a hook line all projects share says and records nothing for this input, because the project's own
+   * files wire tmb's hooks too and the host runs both. Absent when the host has no shared hooks. Never throws.
+   */
+  sharedHookStaysSilent?(stdinText: string): boolean;
+  /** What a hook of any event prints, with exit code 0, when it has nothing to say. Absent when the host reads empty output as that. */
+  readonly nothingToSay?: string;
   /** What the Human does in this host to restart tmb's tool server in a running session, in the host's own words. */
   readonly reconnectToolServer: string;
   /** The project a session start's input names: the folder that holds its record. Null when the input cannot be read. Never throws. */
@@ -204,4 +244,10 @@ export interface HostAdapter {
   sessionTitle?(stdinText: string): string | null;
   /** The tokens per model a subagent's transcript holds, or null when the host keeps none tmb can read. Never throws. */
   readUsage?(transcriptFile: string | undefined): ModelUsage[] | null;
+  /**
+   * "Last activity": when the subagent, or with no subagent the whole session, last did something, or
+   * null when the host's files do not show it. Reads files' times only, never their content. Never
+   * throws. Absent when the host keeps nothing tmb can tell it from.
+   */
+  lastActivity?(target: ActivityTarget): Date | null;
 }

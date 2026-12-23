@@ -1,7 +1,7 @@
 // openStore: creating, reopening and upgrading a database, and the files it refuses.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
@@ -26,9 +26,9 @@ function open(): Store {
 describe("openStore", () => {
   test("creates a database at the current schema version with WAL and foreign keys", () => {
     open();
-    expect(SCHEMA_VERSION).toBe(43);
+    expect(SCHEMA_VERSION).toBe(46);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 43 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 46 });
       expect(db.query("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
     });
     const s = store!;
@@ -250,5 +250,59 @@ result.store.close();
       expect(result.error.message).toContain(`version ${SCHEMA_VERSION + 1}`);
       expect(result.error.message).toContain(`up to version ${SCHEMA_VERSION}`);
     }
+  });
+});
+
+describe("openStore of a record it may not write", () => {
+  /** A record as Linux leaves it after its last close: all of it in the file, no -wal or -shm. */
+  function closedRecord(): void {
+    const made = openStore(dbPath, { create: true });
+    if (made.ok) made.store.close();
+    const db = new Database(dbPath);
+    db.run("PRAGMA wal_checkpoint(TRUNCATE)");
+    db.close();
+    rmSync(`${dbPath}-wal`, { force: true });
+    rmSync(`${dbPath}-shm`, { force: true });
+  }
+
+  function refusal(target: string, mode: number): { failure: string; message: string } {
+    const before = statSync(target).mode;
+    chmodSync(target, mode);
+    try {
+      const opened = openStore(dbPath, { create: false });
+      if (opened.ok) {
+        opened.store.close();
+        throw new Error("the record opened");
+      }
+      return { failure: opened.error.failure, message: opened.error.message };
+    } finally {
+      chmodSync(target, before);
+    }
+  }
+
+  test("names the read-only folder and its chmod", () => {
+    closedRecord();
+    const { failure, message } = refusal(dir, 0o555);
+    expect(failure).toBe("unwritable");
+    expect(message).toStartWith(`${dir} is not writable (`);
+    expect(message).toEndWith(`). To fix it, make it writable, as with \`chmod u+w ${dir}\``);
+  });
+
+  test("names the read-only file when the file is the cause", () => {
+    closedRecord();
+    const db = new Database(dbPath);
+    db.run("PRAGMA user_version = 42");
+    db.close();
+    const { failure, message } = refusal(dbPath, 0o444);
+    expect(failure).toBe("unwritable");
+    expect(message).toStartWith(`${dbPath} is not writable (`);
+    expect(message).toContain(`\`chmod u+w ${dbPath}\``);
+  });
+
+  test("keeps a damaged record's message, read-only or not", () => {
+    writeFileSync(dbPath, "not a database at all ".repeat(200));
+    const { failure, message } = refusal(dir, 0o555);
+    expect(failure).toBe("unreadable");
+    expect(message).toBe(`${dbPath} is not a readable SQLite database: file is not a database`);
   });
 });

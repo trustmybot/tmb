@@ -288,6 +288,8 @@ export interface StoppedRun {
   taskTitle: string | null;
   role: string;
   model: string | null;
+  /** The model its start asked for; all that is known until `model` is reported. */
+  requestedModel: string | null;
   startedAt: string;
   durationMs: number | null;
   stopCause: string | null;
@@ -949,6 +951,8 @@ export function usePinWrite(list: PinList) {
 /** The project's label list as the `labels` setting holds it: each label, `<group>/<value>`, with its description. */
 export interface LabelList {
   groups: Record<string, { at_most?: number; labels: Record<string, string> }>;
+  /** The project's own labels in no group, each name with its description. */
+  other?: Record<string, string>;
   mapping?: Record<string, string>;
 }
 
@@ -959,6 +963,12 @@ export interface ProjectLabels {
   default: boolean;
   /** The rule the project's own list breaks, or null. */
   problem: string | null;
+  /** Set where the list follows the issue remote, which the page shows read only; `unread` while nothing was read, `each` where each repo follows its own. */
+  remote?: 'read' | 'unread' | 'each';
+  /** The chosen repo, where the list is that repo's own and read only. */
+  of_repo?: string;
+  /** With the project's list, the repos of a workspace that name their own. */
+  own_repos?: string[];
   /** The code graph's areas as labels, in force while the list names no area label; `repos` is empty in a project of one repo. */
   graph_areas: { name: string; description: string; repos: string[] }[];
   /** How many open issues carry each label; one none carries is left out. */

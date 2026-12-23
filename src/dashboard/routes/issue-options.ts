@@ -2,11 +2,9 @@
 // engine's issue_form_list reads them, its milestones, the types and assignees its issues use, and
 // the labels issue_create takes there.
 import { existsSync } from "node:fs";
-import { type Actor, AREA_GROUP, graphDbPath, HandlerError, labelListInForce, listAreas, openGraphDbReadOnly, type OperationContext, OPERATIONS, readSettings, resolveRepo, type Store } from "../../engine/index.ts";
+import { type Actor, AREA_GROUP, graphDbPath, HandlerError, labelsInForce, listAreas, openGraphDbReadOnly, type OperationContext, OPERATIONS, readSettings, resolveRepo, type Store, triageMarks } from "../../engine/index.ts";
 import type { RecordQueries } from "../record/index.ts";
 
-/** The label the engine itself puts on an issue that needs triage, when the project's list has it. */
-const TRIAGE_LABEL = "status/triage";
 /** The area every repo has, with or without a code graph. */
 const TESTS_AREA = "tests";
 
@@ -16,11 +14,13 @@ type LabelGroupOptions = { name: string; at_most: number | null; labels: { name:
 export function issueOptions(store: Store, actor: Actor, context: OperationContext, queries: RecordQueries, named: string | undefined) {
   const repo = resolveRepo(store, context.projectDir, named).name;
   const groups = labelGroups(store, context.projectDir, repo);
+  // The engine puts the mark on itself, the project's own label where one is mapped to it.
+  const marks = new Set(triageMarks(labelsInForce(store, readSettings(store), repo).list));
   return {
     ...issueForms(store, actor, context, named),
     ...queries.issueChoices(named),
-    label_groups: groups.map((group) => ({ ...group, labels: group.labels.filter((label) => label.name !== TRIAGE_LABEL) })),
-    triage_group: groups.find((group) => group.labels.some((label) => label.name === TRIAGE_LABEL))?.name ?? null,
+    label_groups: groups.map((group) => ({ ...group, labels: group.labels.filter((label) => !marks.has(label.name)) })),
+    triage_group: groups.find((group) => group.labels.some((label) => marks.has(label.name)))?.name ?? null,
   };
 }
 
@@ -35,18 +35,20 @@ function issueForms(store: Store, actor: Actor, context: OperationContext, named
   }
 }
 
-/** The project's label groups in force; while its list names no area, the areas are the code graph's, as issue_create reads them. */
+/** The repo's label groups in force, its own list's or the project's; while its list names no area, the areas are the code graph's, as issue_create reads them. */
 function labelGroups(store: Store, projectDir: string, repo: string | null): LabelGroupOptions[] {
-  const { groups } = labelListInForce(readSettings(store)).list;
+  const { groups, other = {} } = labelsInForce(store, readSettings(store), repo).list;
+  // The labels with no group are offered too, under no name: no group's name is empty.
+  const ungrouped: LabelGroupOptions[] = Object.keys(other).length === 0 ? [] : [{ name: "", at_most: null, labels: Object.entries(other).map(([name, description]) => ({ name, description })) }];
   const listed = Object.entries(groups).map(([name, group]) => ({
     name,
     at_most: group.at_most ?? null,
     labels: Object.entries(group.labels).map(([label, description]) => ({ name: label, description })),
   }));
   const own = listed.find((group) => group.name === AREA_GROUP);
-  if (own !== undefined && own.labels.length > 0) return listed;
+  if (own !== undefined && own.labels.length > 0) return [...listed, ...ungrouped];
   const labels = graphAreas(projectDir, repo).map(({ name, purpose }) => ({ name: areaLabel(name), description: purpose }));
-  return [...listed.filter((group) => group !== own), { name: AREA_GROUP, at_most: own?.at_most ?? null, labels }];
+  return [...listed.filter((group) => group !== own), { name: AREA_GROUP, at_most: own?.at_most ?? null, labels }, ...ungrouped];
 }
 
 /** The label of a code graph area. */

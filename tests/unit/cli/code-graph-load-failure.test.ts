@@ -1,0 +1,55 @@
+// When code-graph cannot load (its native addon is missing, or could not be unpacked), a command, the
+// tool server and a hook each give one short message with the reason and the next step, not a stack
+// trace; `update`, `--version`, `--help` and `uninstall` still run. The failure is made with
+// CODE_GRAPH_ADDON naming a file that is not there, as code-graph's own loader reports it.
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import path from "node:path";
+import { tmbProcesses } from "../../lib/tmb-processes.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const processes = tmbProcesses("tmb-code-graph-load-failure-");
+const addon = path.join(processes.scratch, "no-such-addon.node");
+processes.env.CODE_GRAPH_ADDON = addon;
+processes.env.TMB_STATE_DIR = path.join(processes.scratch, "state");
+afterAll(processes.cleanup);
+
+/** The one message: the reason code-graph gave, then the next step; one line, no stack. */
+function expectOneShortMessage(stderr: string): void {
+  expect(stderr).toStartWith("tmb: code-graph did not load: ");
+  expect(stderr).toContain(addon);
+  expect(stderr).toContain("run `tmb update` to reinstall tmb");
+  expect(stderr.trimEnd().split("\n")).toHaveLength(1);
+  expect(stderr).not.toContain("    at ");
+}
+
+describe("tmb when code-graph does not load", () => {
+  test("a command that reads the graph says why and what to do, and exits 1", () => {
+    const project = processes.newProject();
+    const result = processes.run(["graph", "find", "anything"], project);
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe("");
+    expectOneShortMessage(result.stderr);
+  });
+
+  test("the tool server says why and exits 1", () => {
+    const result = processes.run(["mcp"], processes.newProject());
+    expect(result.status).toBe(1);
+    expectOneShortMessage(result.stderr);
+  });
+
+  test("a hook gives the same message and exits 0, so it never blocks its host", () => {
+    const result = processes.run(["hook", "session-start"], processes.newProject());
+    expect(result.status).toBe(0);
+    expectOneShortMessage(result.stderr);
+  });
+
+  test("--version, --help and the help of update and uninstall still run", () => {
+    const project = processes.newProject();
+    expect(processes.run(["--version"], project)).toMatchObject({ status: 0, stdout: expect.stringContaining("tmb ") });
+    expect(processes.run(["--help"], project)).toMatchObject({ status: 0, stdout: expect.stringContaining("Usage: tmb") });
+    expect(processes.run(["update", "--help"], project)).toMatchObject({ status: 0, stdout: expect.stringContaining("tmb update") });
+    expect(processes.run(["uninstall", "--help"], project)).toMatchObject({ status: 0, stdout: expect.stringContaining("tmb uninstall") });
+  });
+});

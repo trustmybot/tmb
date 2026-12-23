@@ -5,7 +5,7 @@ import type { Role } from "../record/index.ts";
 import type { ThemeValues } from "../../theme-settings.ts";
 import { BUILT_PRESET_IDS, type BuiltPresetId } from "./workflow-presets.ts";
 
-export const SETTING_NAMES = ["host_roles", "base_branch", "branching_strategy", "checks", "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests", "dashboard"] as const;
+export const SETTING_NAMES = ["host_roles", "base_branch", "branching_strategy", "checks", "shared_folders", "graph_resolution", "repos", "issue_sync", "role_models", "labels", "account", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "dashboard"] as const;
 export type SettingName = (typeof SETTING_NAMES)[number];
 
 /**
@@ -13,7 +13,7 @@ export type SettingName = (typeof SETTING_NAMES)[number];
  * `[repo_defaults]` (CONFIG.md, "Repo defaults"). The Settings type keeps their plain names.
  */
 export const REPO_DEFAULTS_KEY = "repo_defaults";
-export const REPO_DEFAULT_NAMES = ["branching_strategy", "graph_resolution", "issue_remote", "pr_tests"] as const satisfies readonly SettingName[];
+export const REPO_DEFAULT_NAMES = ["branching_strategy", "graph_resolution", "issue_remote", "pr_tests", "labels", "types", "fields", "required"] as const satisfies readonly SettingName[];
 
 /**
  * How much of the remote's issues the syncer brings into the record: the open ones, all of them, or
@@ -37,6 +37,15 @@ export const ISSUE_SYNC_COSTS: Record<IssueSync, string> = {
 export const PR_MERGERS = ["human", "planner"] as const;
 export type PrMerger = (typeof PR_MERGERS)[number];
 export const DEFAULT_PR_MERGER: PrMerger = "human";
+
+/**
+ * Whether the agent and skill files tmb writes into the project stay out of git (`private`, what
+ * unset means) or show to git so the Human can commit them (`shared`). The record folder and the
+ * config and hooks files tmb made stay out of git under both: they hold paths of one machine.
+ */
+export const TMB_FILES_VALUES = ["private", "shared"] as const;
+export type TmbFiles = (typeof TMB_FILES_VALUES)[number];
+export const DEFAULT_TMB_FILES: TmbFiles = "private";
 
 /**
  * The project's full test suite feature_pr compares between a feature branch's tip and its base:
@@ -76,7 +85,8 @@ export const DEFAULT_HOST_ROLE: HostRole = "planner";
  * repo, recorded and left alone (trustmybot/tmb#163). A repo may name its own branching strategy; one
  * that names none uses the workspace's (trustmybot/tmb#216). Its shared folders
  * are linked from its main folder into every task worktree (trustmybot/tmb#286). Its own pr_tests
- * wins over the workspace's for its feature branches' pull requests.
+ * wins over the workspace's for its feature branches' pull requests. Its own labels, types and
+ * fields each replace the default whole; its required wins key by key.
  */
 export type RepoPolicy = {
   base_branch?: string;
@@ -86,13 +96,17 @@ export type RepoPolicy = {
   graph_resolution?: ResolutionStrategy;
   issue_remote?: string;
   pr_tests?: PrTests;
+  labels?: LabelList | FromRemote;
+  types?: IssueTypes | FromRemote;
+  fields?: IssueFields | FromRemote;
+  required?: RequiredMetadata;
   exempt?: boolean;
   git?: false;
 };
 /** Each folder of a workspace by its path from the workspace folder, with forward slashes. */
 export type RepoPolicies = Record<string, RepoPolicy>;
 /** A repo policy's fields, in the order its refusals name them; the checks below keep it equal to RepoPolicy's keys. */
-export const REPO_POLICY_FIELDS = ["base_branch", "checks", "shared_folders", "branching_strategy", "graph_resolution", "issue_remote", "pr_tests", "exempt", "git"] as const satisfies readonly (keyof RepoPolicy)[];
+export const REPO_POLICY_FIELDS = ["base_branch", "checks", "shared_folders", "branching_strategy", "graph_resolution", "issue_remote", "pr_tests", "labels", "types", "fields", "required", "exempt", "git"] as const satisfies readonly (keyof RepoPolicy)[];
 // A RepoPolicy field missing from the list fails here: the excluded keys must be none.
 const REPO_POLICY_FIELDS_COMPLETE: Exclude<keyof RepoPolicy, (typeof REPO_POLICY_FIELDS)[number]> extends never ? true : false = true;
 void REPO_POLICY_FIELDS_COMPLETE;
@@ -118,6 +132,10 @@ export type HostRoleModels = Record<string, RoleModels>;
  */
 export const SESSION_MODEL = "session";
 
+/** What `labels`, `types` and `fields` say in place of a list: the one last read from the repo's issue remote (lists-in-force.ts). */
+export const FROM_REMOTE = "remote";
+export type FromRemote = typeof FROM_REMOTE;
+
 /**
  * One group of the project's issue labels: how many of its labels one issue may carry, unlimited
  * when at_most is left out, and each label, written `<group>/<value>`, with its description.
@@ -125,9 +143,26 @@ export const SESSION_MODEL = "session";
 export type LabelGroup = { at_most?: number; labels: Record<string, string> };
 /**
  * The project's issue labels (ISSUES.md, "The list is a setting"; trustmybot/tmb#417): the groups
- * by name, and an optional mapping from a label the project already has to a label in the list.
+ * by name; `other`, the project's own labels that are in no group, each name as on the remote with
+ * its description and no limit; and an optional mapping from a label the project already has to a
+ * label in the list.
  */
-export type LabelList = { groups: Record<string, LabelGroup>; mapping?: Record<string, string> };
+export type LabelList = { groups: Record<string, LabelGroup>; other?: Record<string, string>; mapping?: Record<string, string> };
+
+/** The issue types by their name on GitHub, each with what it means. */
+export type IssueTypes = Record<string, string>;
+/** The issue fields by their name on GitHub, each with the values it allows; an empty list allows any. */
+export type IssueFields = Record<string, string[]>;
+
+/** What a new issue and pull request may be required to carry: each section of GitHub's sidebar, in its order. */
+export const REQUIRED_KEYS = ["assignees", "labels", "type", "fields", "projects", "milestone", "relationships", "development"] as const;
+export type RequiredKey = (typeof REQUIRED_KEYS)[number];
+/** The required keys that may also name what is required: labels by group, fields by name. */
+export const REQUIRED_NAME_LISTS = { labels: "label groups", fields: "fields" } as const satisfies Partial<Record<RequiredKey, string>>;
+/** The value of every required key: false when unset anywhere. */
+export type RequiredInForce = { [K in RequiredKey]: K extends keyof typeof REQUIRED_NAME_LISTS ? boolean | string[] : boolean };
+/** The required keys as set, any of them left out. */
+export type RequiredMetadata = Partial<RequiredInForce>;
 
 /** The dashboard's Theme settings the project sets; one left out reads as its default (src/theme-settings.ts). */
 export type DashboardSettings = Partial<ThemeValues>;
@@ -142,7 +177,7 @@ export type SettingValues = {
   repos: RepoPolicies;
   issue_sync: IssueSync;
   role_models: HostRoleModels;
-  labels: LabelList;
+  labels: LabelList | FromRemote;
   /** The user's login on the remote; unset, every issue is the user's. */
   account: string;
   /** Where issues come from: a remote's name or an owner/name; unset, from origin. */
@@ -151,6 +186,14 @@ export type SettingValues = {
   pr_merger: PrMerger;
   /** The test suite feature_pr runs on the tip and the base; unset, feature_pr runs none. */
   pr_tests: PrTests;
+  /** Whether tmb's agent and skill files stay out of git or show to it; unset, private. */
+  tmb_files: TmbFiles;
+  /** The issue types; unset, tmb has no list and checks nothing. */
+  types: IssueTypes | FromRemote;
+  /** The issue fields; unset, tmb has no list and checks nothing. */
+  fields: IssueFields | FromRemote;
+  /** What a new issue and pull request must carry; unset, nothing. */
+  required: RequiredMetadata;
   dashboard: DashboardSettings;
 };
 /** Each setting's current value, null while it has never been set. */

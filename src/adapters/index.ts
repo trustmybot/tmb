@@ -3,6 +3,7 @@
 import { adapter as antigravity } from "./antigravity/index.ts";
 import { adapter as claudeCode } from "./claude-code/index.ts";
 import { adapter as codex } from "./codex/index.ts";
+import type { ActivityProbe } from "../engine/index.ts";
 import type { HostAdapter } from "./host-adapter.ts";
 import { HostRegistry } from "./registry.ts";
 
@@ -22,7 +23,13 @@ export function adapterById(id: string): HostAdapter {
   return registry.byId(id);
 }
 
-export type { AskHuman, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, SessionTextLimit } from "./host-adapter.ts";
+/** When an agent on one of `adapters`' hosts last did something, asked of that host's adapter; null for a host that cannot tell. */
+export function activityProbeOf(adapters: readonly HostAdapter[]): ActivityProbe {
+  return (host, target) => adapters.find((adapter) => adapter.id === host)?.lastActivity?.(target) ?? null;
+}
+
+export type { AskHuman, HookReply, HookRun, HostAdapter, HostDetection, HostFileConflict, HostLimits, MachineWiring, SessionTextLimit } from "./host-adapter.ts";
 // The log of the files of tmb's the Human edited, which init and the session-start refresh write and the session start reads.
 export { CONFLICT_LOG_SHOWN, conflictLogLine, readConflictLog, writeConflictLog } from "./common/index.ts";
+export { applyTmbFiles, refreshTmbFiles } from "./git-files.ts";
 export { HostRegistry } from "./registry.ts";

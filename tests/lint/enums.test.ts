@@ -36,7 +36,9 @@ import {
   STOP_CAUSES,
   TASK_MOVE_CAUSES,
   USAGE_SOURCES,
+  EFFORT_SOURCES,
 } from "../../src/engine/record/values.ts";
+import { STALL_JUDGMENTS } from "../../src/engine/session/index.ts";
 import { PUSH_RESULTS } from "../../src/engine/tools/handlers/fold.ts";
 import { GRAPH_LOOKUPS } from "../../src/engine/tools/handlers/graph.ts";
 import { VERDICTS } from "../../src/engine/tools/handlers/review-inputs.ts";
@@ -84,6 +86,7 @@ const SOURCES: ReadonlyArray<{ section: string; column?: string; source: Source 
   { section: "`runs.outcome` — how a run ended", source: { skip: "FINISHED and STOPPED are separate constants in host-runs.ts; no list is exported" } },
   { section: "`runs.stop_cause` — why a stopped run stopped", source: STOP_CAUSES },
   { section: "`runs.usage_source` — where a run's tokens came from", source: USAGE_SOURCES },
+  { section: "`runs.effort_source` — where a run's effort came from", source: EFFORT_SOURCES },
   { section: "`check_runs.result` — result of a task's checks", source: { skip: "CheckStatus in gates/checks.ts is a type; no list is exported" } },
   { section: "`gate_decisions.decision` — the gate's answer", source: GATE_DECISIONS },
   { section: "`gate_decisions.event` — host events", source: TMB_EVENT_TYPES },
@@ -112,6 +115,7 @@ const SOURCES: ReadonlyArray<{ section: string; column?: string; source: Source 
   { section: "Outside the databases", column: "Why the record did not open", source: { skip: "StoreOpenFailure in record/open.ts is a type; no list is exported" } },
   { section: "Outside the databases", column: "`tmb doctor` check status", source: { skip: "Status in doctor/types.ts is a type; no list is exported" } },
   { section: "Outside the databases", column: "Feedback program setting", source: { skip: "FeedbackSetting in feedback/setting.ts is a type; no list is exported" } },
+  { section: "Outside the databases", column: "Stall judgment", source: STALL_JUDGMENTS },
 ];
 
 /**

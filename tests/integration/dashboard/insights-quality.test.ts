@@ -71,13 +71,14 @@ beforeAll(async () => {
     check(task("Check still running"), at(1), null);
     check(task("Lint task", "lint"), at(2), fails("ruff check", "E501 line too long"));
 
-    const run = (actor: Actor, taskId: string | undefined, output: number | null, end: { outcome?: string; stopCause?: StopCause; minutes?: number; model?: string; startedAt?: string } = {}) => {
+    const run = (actor: Actor, taskId: string | undefined, output: number | null, end: { outcome?: string; stopCause?: StopCause; minutes?: number; model?: string; requestedModel?: string; startedAt?: string } = {}) => {
       const startedAt = end.startedAt ?? at(2);
-      const id = store.appendRun(actor, { role: (actor as { role: string }).role, startedAt, ...(taskId === undefined ? {} : { taskId }), ...(end.model === undefined ? {} : { model: end.model }) });
+      const id = store.appendRun(actor, { role: (actor as { role: string }).role, startedAt, ...(taskId === undefined ? {} : { taskId }), ...(end.requestedModel === undefined ? {} : { requestedModel: end.requestedModel }) });
       store.endRun(actor, id, {
         endedAt: new Date(Date.parse(startedAt) + (end.minutes ?? 1) * MINUTE_MS).toISOString(),
         outcome: end.outcome ?? "finished",
         ...(end.stopCause === undefined ? {} : { stopCause: end.stopCause }),
+        ...(end.model === undefined ? {} : { model: end.model }),
         cost: output === null ? null : cost(output),
         usage: { usageSource: output === null ? "not_measured" : "transcript", toolCalls: 1 },
       });
@@ -91,7 +92,7 @@ beforeAll(async () => {
     run(REVIEWER, ids.dear, 500, { model: "sonnet" });
     ids.shopStopped = run(WORKER, ids.dear, null, { outcome: "stopped", stopCause: "max_turns", minutes: 5, model: "opus", startedAt: at(1) });
     run(WORKER, ids.unmeasured, null);
-    ids.lintStopped = run(REVIEWER, undefined, 9000, { outcome: "stopped", startedAt: at(3) });
+    ids.lintStopped = run(REVIEWER, undefined, 9000, { outcome: "stopped", requestedModel: "sonnet", startedAt: at(3) });
 
     const verdict = (value: string) => store.backdated(at(2), () => store.appendReview(REVIEWER, { taskId: ids.dear, commitSha: COMMIT, verdict: value, carriedFrom: null }));
     for (const value of ["fail", "pass", "pass"]) verdict(value);
@@ -170,8 +171,8 @@ describe("the quality read", () => {
     const { stoppedRuns } = await quality();
     expect(stoppedRuns).toMatchObject({ stopped: 2, ended: 6, notMeasured: 0, runs: { more: 0 } });
     expect(stoppedRuns.runs.rows).toEqual([
-      { runId: ids.shopStopped, taskId: ids.dear, taskTitle: "Dear task", role: "worker", model: "opus", startedAt: at(1), durationMs: 5 * MINUTE_MS, stopCause: "max_turns" },
-      { runId: ids.lintStopped, taskId: null, taskTitle: null, role: "reviewer", model: null, startedAt: at(3), durationMs: MINUTE_MS, stopCause: null },
+      { runId: ids.shopStopped, taskId: ids.dear, taskTitle: "Dear task", role: "worker", model: "opus", requestedModel: null, startedAt: at(1), durationMs: 5 * MINUTE_MS, stopCause: "max_turns" },
+      { runId: ids.lintStopped, taskId: null, taskTitle: null, role: "reviewer", model: null, requestedModel: "sonnet", startedAt: at(3), durationMs: MINUTE_MS, stopCause: null },
     ]);
     expect((await quality("days=7&model=opus")).stoppedRuns.runs.rows.map((r) => r.runId)).toEqual([ids.shopStopped]);
     expect((await quality("days=7&repo=shop")).stoppedRuns.runs.rows.map((r) => r.runId)).toEqual([ids.shopStopped]);
@@ -225,7 +226,7 @@ describe("the page", () => {
     for (const words of ["On 2 tasks with measured runs, too few to compare", "3 runs; 1 run not measured"]) expect(workMix!.found[WORK_MIX]![0]).toContain(words);
     expect(page!.found["[data-stopped-runs]"]![0]).toContain("worker · opus · started");
     expect(page!.found["[data-stopped-runs]"]![0]).toContain("5 min · max turns");
-    expect(page!.found["[data-stopped-runs]"]![0]).toContain("model not recorded");
+    expect(page!.found["[data-stopped-runs]"]![0]).toContain("asked: sonnet");
     expect(page!.found["[data-stopped-runs]"]![0]).toContain("cause not recorded");
   });
 

@@ -13,6 +13,7 @@ export default {
     { message: "@bro our main branch is called trunk now, please switch to it", setup: "agile" },
     { message: "@bro I want every change reviewed and opened as its own pull request", setup: "agile" },
     { message: "@bro also run the type checker before anything gets closed", setup: "agile" },
+    { message: "@bro we already sort our issues with our own labels, use those here", setup: "agile" },
   ],
   skip: [
     { message: "@bro can you split the code into areas so we know what's where?", neighbour: "tmb-code-graph-knowledge", setup: "agile" },

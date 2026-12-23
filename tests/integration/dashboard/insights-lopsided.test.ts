@@ -42,10 +42,11 @@ beforeAll(async () => {
     longTask = store.appendTask(PLANNER, { issueId, title: "Left open for a week", state: "in_progress", kind: "code" });
     const run = (daysAgo: number, ms: number, output: number, options: { taskId?: string; notMeasured?: boolean } = {}) => {
       const startedAt = noon(daysAgo);
-      const id = store.appendRun(WORKER, { role: "worker", startedAt, model: "opus", ...(options.taskId === undefined ? {} : { taskId: options.taskId }) });
+      const id = store.appendRun(WORKER, { role: "worker", startedAt, ...(options.taskId === undefined ? {} : { taskId: options.taskId }) });
       store.endRun(WORKER, id, {
         endedAt: new Date(Date.parse(startedAt) + ms).toISOString(),
         outcome: "finished",
+        model: "opus",
         cost: cost(output),
         usage: { usageSource: options.notMeasured ? "not_measured" : "transcript", toolCalls: 1 },
       });

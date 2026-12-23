@@ -39,9 +39,11 @@ beforeAll(async () => {
     const repoIds = { shop: store.registerRepo(HUMAN, "shop"), lint: store.registerRepo(HUMAN, "lint") };
     const task = (title: string, { repo = "shop", labels = [], featureId }: { repo?: "shop" | "lint"; labels?: string[]; featureId?: string } = {}) =>
       store.appendTask(PLANNER, { issueId: store.createIssue(PLANNER, { title, repoId: repoIds[repo], labels }), title, state: "in_progress", kind: "code", repo, baseCommit: COMMIT, ...(featureId === undefined ? {} : { featureId }) });
-    const run = (role: "worker" | "reviewer", days: number, of: { taskId?: string; featureId?: string; model?: string; effort?: string }) => {
+    const run = (role: "worker" | "reviewer", days: number, { model = "opus", ...of }: { taskId?: string; featureId?: string; model?: string; effort?: string }) => {
       const actor: Actor = { kind: "agent", role, host: "claude-code" };
-      return store.appendRun(actor, { role, startedAt: ago(days), model: "opus", ...of });
+      const id = store.appendRun(actor, { role, startedAt: ago(days), ...of });
+      store.endRun(actor, id, { endedAt: ago(days), outcome: "finished", model });
+      return id;
     };
 
     ids.most = task("Most runs");

@@ -31,7 +31,7 @@ import {
   FEATURE,
   context,
   spec,
-  refusal,
+  asyncRefusal, refusal,
   expectNothingWritten,
 } from "./tasks-fixtures.ts";
 
@@ -162,12 +162,12 @@ describe("task_start", () => {
     expectNothingWritten();
   });
 
-  test("takes a published issue's reference, owner/repo#N or #N, for the issue the record id names", () => {
-    store.publishIssue(HUMAN, issueId, { remote: "github.com/acme/app", remoteId: "I_12", remoteUrl: "https://github.com/acme/app/issues/12" });
+  test("takes a GitHub issue's reference, owner/repo#N or #N, for the issue it names", () => {
+    const onGitHub = store.mirror.createMirrored({ kind: "tmb", source: "syncer" }, "issue", { title: "On GitHub", state: "open", remote: "github.com/acme/app", remote_id: "I_12", remote_url: "https://github.com/acme/app/issues/12" });
     const byRef = taskStart(store, PLANNER, spec({ issue_id: "acme/app#12" }), context());
     const byNumber = taskStart(store, PLANNER, spec({ issue_id: "#12", files: ["src/b"] }), context());
-    expect(store.getTask(byRef.id)?.issueId).toBe(issueId);
-    expect(store.getTask(byNumber.id)?.issueId).toBe(issueId);
+    expect(store.getTask(byRef.id)?.issueId).toBe(onGitHub);
+    expect(store.getTask(byNumber.id)?.issueId).toBe(onGitHub);
   });
 
   test("refuses a reference no issue holds as not found, writing nothing", () => {
@@ -293,10 +293,10 @@ describe("task_start", () => {
     expectNothingWritten();
   });
 
-  test("while the project is frozen, refuses naming who froze it, when, why and unfreeze, writing nothing; after unfreeze it starts (trustmybot/tmb#64)", () => {
+  test("while the project is frozen, refuses naming who froze it, when, why and unfreeze, writing nothing; after unfreeze it starts (trustmybot/tmb#64)", async () => {
     const freezeId = store.recordFreeze(HUMAN, { reason: "the release is out" });
     const at = store.activeFreeze()!.createdAt;
-    const error = refusal(() => OPERATIONS.task_start.run(store, PLANNER, spec(), context()));
+    const error = await asyncRefusal(async () => OPERATIONS.task_start.run(store, PLANNER, spec(), context()));
     expect(error.code).toBe("refused");
     expect(error.message).toContain("task_start is refused and nothing was done");
     expect(error.message).toContain(`the Human froze it at ${at} (${freezeId}), because: the release is out`);

@@ -1,0 +1,144 @@
+// "Last activity" per host: the last write of the files the host keeps for a subagent or a session, from
+// made-up folders. A host, a session or a subagent whose files are not found gives null, never a guess.
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { lastActivityOf as claudeCodeActivity } from "../../../src/adapters/claude-code/activity.ts";
+import { lastActivityOf as codexActivity } from "../../../src/adapters/codex/activity.ts";
+import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
+import { activityProbeOf, adapterById, HOST_ADAPTERS } from "../../../src/adapters/index.ts";
+import { decide, openProjectStore } from "../../../src/engine/index.ts";
+import type { Store } from "../../../src/engine/record/index.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const EARLY = new Date("2026-12-01T10:00:00.000Z");
+const LATE = new Date("2026-12-01T12:00:00.000Z");
+const VARIABLES = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "CLAUDE_PROJECT_DIR"] as const;
+const saved = Object.fromEntries(VARIABLES.map((name) => [name, process.env[name]]));
+
+let home: string;
+beforeEach(() => {
+  home = mkdtempSync(path.join(tmpdir(), "tmb-activity-"));
+  for (const name of VARIABLES) delete process.env[name];
+});
+afterEach(() => {
+  rmSync(home, { recursive: true, force: true });
+  for (const [name, value] of Object.entries(saved)) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
+});
+
+/** A file under the home folder last written at `at`; its text is no transcript, as only its time is read. */
+function written(at: Date, ...parts: string[]): void {
+  const file = path.join(home, ...parts);
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, "not a transcript");
+  utimesSync(file, at, at);
+}
+
+const target = (hostSessionId: string, hostAgentId: string | null = null) => ({ projectDir: "/work/app", hostSessionId, hostAgentId });
+
+describe("Claude Code", () => {
+  beforeEach(() => {
+    written(EARLY, ".claude", "projects", "-work-app", "s1.jsonl");
+    written(EARLY, ".claude", "projects", "-work-app", "s1", "subagents", "agent-a1.jsonl");
+    written(LATE, ".claude", "projects", "-work-app", "s1", "subagents", "agent-a2.jsonl");
+  });
+
+  test("gives the last write of the subagent's own transcript in its session's folder", () => {
+    expect(claudeCodeActivity(target("s1", "a1"), { HOME: home })).toEqual(EARLY);
+    expect(claudeCodeActivity(target("s1", "a2"), { HOME: home })).toEqual(LATE);
+  });
+
+  test("a session with no subagent named is as active as its newest transcript", () => {
+    expect(claudeCodeActivity(target("s1"), { HOME: home })).toEqual(LATE);
+  });
+
+  test("reads the folder CLAUDE_CONFIG_DIR names", () => {
+    expect(claudeCodeActivity(target("s1", "a1"), { HOME: "/nowhere", CLAUDE_CONFIG_DIR: path.join(home, ".claude") })).toEqual(EARLY);
+  });
+
+  test("gives null for an unknown subagent, session or folder, and for an id that is no file name", () => {
+    for (const [session, agent] of [["s1", "a3"], ["s2", "a1"], ["s2", null], ["../-work-app/s1", "a1"], ["s1", "x/../agent-a1"]] as const) {
+      expect(claudeCodeActivity(target(session, agent), { HOME: home })).toBeNull();
+    }
+    expect(claudeCodeActivity(target("s1", "a1"), { HOME: path.join(home, "none") })).toBeNull();
+  });
+});
+
+describe("Codex", () => {
+  const THREAD = "019b4c2e-5f1a-7d30-a8e1-3c4d5e6f7a8b";
+  const SESSION = "01a2902c-829e-7a10-b197-8ff1ca60190c";
+  beforeEach(() => {
+    written(EARLY, ".codex", "sessions", "2026", "11", "30", `rollout-2026-11-30T09-00-00-${SESSION}.jsonl`);
+    written(LATE, ".codex", "sessions", "2026", "12", "01", `rollout-2026-12-01T09-00-00-${THREAD}.jsonl`);
+  });
+
+  test("gives the last write of the subagent's rollout, and of the session's own with no subagent", () => {
+    expect(codexActivity(target(SESSION, THREAD), { HOME: home })).toEqual(LATE);
+    expect(codexActivity(target(SESSION), { HOME: home })).toEqual(EARLY);
+    expect(codexActivity(target(SESSION), { HOME: "/nowhere", CODEX_HOME: path.join(home, ".codex") })).toEqual(EARLY);
+  });
+
+  test("reads the day folders once for the lookups made without a pause, and again for the next ones", async () => {
+    const later = "019b4c2e-1111-7d30-a8e1-3c4d5e6f7a8b";
+    expect(codexActivity(target(SESSION), { HOME: home })).toEqual(EARLY);
+    written(LATE, ".codex", "sessions", "2026", "12", "02", `rollout-2026-12-02T09-00-00-${later}.jsonl`);
+    expect(codexActivity(target(SESSION, later), { HOME: home })).toBeNull();
+    expect(codexActivity(target(SESSION, THREAD), { HOME: home })).toEqual(LATE);
+    await Promise.resolve();
+    expect(codexActivity(target(SESSION, later), { HOME: home })).toEqual(LATE);
+  });
+
+  test("gives null when no rollout names the thread", () => {
+    expect(codexActivity(target(SESSION, "019b4c2e-0000-7d30-a8e1-3c4d5e6f7a8b"), { HOME: home })).toBeNull();
+    expect(codexActivity(target(SESSION, THREAD), { HOME: path.join(home, "none") })).toBeNull();
+  });
+});
+
+describe("the probe over every host", () => {
+  test("asks the host's own adapter; Antigravity and a host tmb does not know cannot tell", () => {
+    process.env.CLAUDE_CONFIG_DIR = path.join(home, ".claude");
+    written(LATE, ".claude", "projects", "-work-app", "s1", "subagents", "agent-a1.jsonl");
+    const probe = activityProbeOf(HOST_ADAPTERS);
+    expect(probe("claude-code", target("s1", "a1"))).toEqual(LATE);
+    expect(adapterById("antigravity").lastActivity).toBeUndefined();
+    expect(probe("antigravity", target("s1", "a1"))).toBeNull();
+    expect(probe("other", target("s1", "a1"))).toBeNull();
+  });
+});
+
+describe("the subagent on a Claude Code run", () => {
+  function withStore<T>(use: (store: Store) => T): T {
+    const opened = openProjectStore(home, { create: true });
+    if (!opened.ok) throw opened.error;
+    try {
+      return use(opened.store);
+    } finally {
+      opened.store.close();
+    }
+  }
+
+  test("is the one whose call named the run's task while the run is open, each among two", () => {
+    const planner = { kind: "agent", role: "planner", host: "claude-code" } as const;
+    const tasks = withStore((store) => {
+      const issueId = store.createIssue(planner, { title: "goal" });
+      return ["a", "b"].map((title) => store.appendTask(planner, { issueId, title, spec: "{}", state: "in_progress", worktree: mkdtempSync(path.join(home, "wt-")) }));
+    });
+    const event = { projectDir: home, host: "claude-code", hostSessionId: "s1", role: "worker" };
+    for (const task of tasks) decide({ ...event, type: "before-agent-start", action: `task_id=${task}` });
+    const agents = () => withStore((store) => store.unendedRuns().map((run) => store.runningAgentId(run)));
+    expect(agents()).toEqual([null, null]);
+    tasks.forEach((task, index) => {
+      const input = { hook_event_name: "PreToolUse", cwd: home, session_id: "s1", agent_type: "worker", agent_id: `a${index}`, tool_name: "mcp__tmb__task_brief", tool_input: { id: task } };
+      claudeCode.answerHook("pre-tool-use", JSON.stringify(input), { unattended: false });
+    });
+    expect(agents()).toEqual(["a0", "a1"]);
+    // Naming the subagent binds nothing: the rules that match a stop to its run stay as they were.
+    expect(withStore((store) => store.unendedRuns().map((run) => store.boundAgentId(run.id)))).toEqual([null, null]);
+  });
+});

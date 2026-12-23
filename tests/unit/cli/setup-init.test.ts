@@ -4,11 +4,13 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { SUPPORTED_HOST_IDS } from "../../../src/adapters/index.ts";
+import { adapter as codex } from "../../../src/adapters/codex/index.ts";
+import { type HostAdapter, SUPPORTED_HOST_IDS } from "../../../src/adapters/index.ts";
 import { SettingError } from "../../../src/engine/index.ts";
 import { SetupError, type SetupFlags } from "../../../src/cli/commands/setup.ts";
 import { InitCommand } from "../../../src/cli/commands/init.ts";
 import type { Runtime } from "../../../src/cli/program/index.ts";
+import { isolateCodexHome } from "../../lib/codex-home.ts";
 import { writeSettings } from "../../lib/config.ts";
 import { git } from "../../lib/git.ts";
 import { TEST_AUTHOR } from "../../lib/values.ts";
@@ -17,6 +19,7 @@ import { A, auditCount, B, fakeHost, init, MISSING, output, project, settings, s
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
+isolateCodexHome();
 
 describe("choosing the host", () => {
   test("with none installed, fails naming every supported host and writes nothing", async () => {
@@ -35,6 +38,42 @@ describe("choosing the host", () => {
     // init writes host_roles only: no `host` line.
     expect(readFileSync(path.join(project, ".tmb", "config.toml"), "utf8")).not.toMatch(/^host = /m);
     expect(readFileSync(path.join(project, ".tmb", "config.toml"), "utf8")).toContain('a = "planner"');
+  });
+
+  test("a set-up host whose wiring is not where setup puts it is set up again, beside a new host, and keeps its role", async () => {
+    await init({ adapters: [A] });
+    writeSettings(project, { host_roles: { a: "reviewer" } });
+    const moved = { ...A, needsSetup: () => true };
+    setUpWith.length = 0;
+    output.length = 0;
+    await init({ adapters: [moved] });
+    expect(output[0]).toBe("Host A is set up here, but not wired where this tmb wires it; setting it up again.");
+    expect(setUpWith).toEqual(["a"]);
+    output.length = 0;
+    await init({ adapters: [moved, B] });
+    expect(output[0]).toBe("Host A is set up here, but not wired where this tmb wires it; setting it up again and adding Host B.");
+    expect(settings().host_roles).toEqual({ a: "reviewer", b: "planner" });
+    output.length = 0;
+    await init({ adapters: [{ ...A, needsSetup: () => false }, B] });
+    expect(output[0]).toContain("already set up here; nothing to add");
+  });
+
+  test("a plain init puts back a Codex hook the user's hooks file lost, and then has nothing to add", async () => {
+    const installed = Object.assign(Object.create(codex), { detect: () => ({ installed: true }) }) as HostAdapter;
+    await init({ adapters: [installed] });
+    const file = path.join(process.env.CODEX_HOME!, "hooks.json");
+    const wired = readFileSync(file, "utf8");
+    for (const lost of ["{}", JSON.stringify({ hooks: { ...JSON.parse(wired).hooks, PreToolUse: [] } })]) {
+      writeFileSync(file, lost);
+      output.length = 0;
+      await init({ adapters: [installed] });
+      expect(output[0]).toBe("Codex is set up here, but not wired where this tmb wires it; setting it up again.");
+      expect(Object.keys(JSON.parse(readFileSync(file, "utf8")).hooks).sort()).toEqual(Object.keys(JSON.parse(wired).hooks).sort());
+      expect(codex.wiringGaps(project)).toEqual([]);
+    }
+    output.length = 0;
+    await init({ adapters: [installed] });
+    expect(output[0]).toContain("already set up here; nothing to add");
   });
 
   test("with several installed, never asks: sets up each, the stored host first, and names --host", async () => {
@@ -190,7 +229,7 @@ describe("tmb init", () => {
   test("with no terminal, asks nothing, sets only the host and its role, and ends saying how the settings get filled and that no task starts without a review mode", async () => {
     writeFileSync(path.join(project, "go.mod"), "module x\n");
     await init();
-    expect(settings()).toEqual({ account: null, pr_merger: null, pr_tests: null, dashboard: null, issue_remote: null, host_roles: { a: "planner" }, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
+    expect(settings()).toEqual({ account: null, pr_merger: null, pr_tests: null, dashboard: null, tmb_files: null, issue_remote: null, host_roles: { a: "planner" }, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null, types: null, fields: null, required: null });
     expect(output).toContain("Settings in the record:");
     expect(output.slice(-5)).toEqual([
       "tmb is set up for Host A. Next:",
@@ -224,7 +263,7 @@ describe("tmb init", () => {
     const recorded = auditCount();
     output.length = 0;
     await init();
-    expect(settings()).toEqual({ account: null, pr_merger: null, pr_tests: null, dashboard: null, issue_remote: null, host_roles: { a: "reviewer" }, base_branch: "trunk", branching_strategy: "github-flow", checks: ["make check"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null });
+    expect(settings()).toEqual({ account: null, pr_merger: null, pr_tests: null, dashboard: null, tmb_files: null, issue_remote: null, host_roles: { a: "reviewer" }, base_branch: "trunk", branching_strategy: "github-flow", checks: ["make check"], shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null, types: null, fields: null, required: null });
     expect(auditCount()).toBe(recorded);
     expect(output).toContain("No setting changed, so nothing was recorded.");
     expect(output).toContain("Host A is already set up here; nothing to add. Pass --host to set one up again.");

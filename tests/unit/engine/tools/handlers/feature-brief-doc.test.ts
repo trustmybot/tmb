@@ -25,8 +25,8 @@ async function landTask(file: string, fields: Record<string, unknown> = {}): Pro
   return started.id;
 }
 
-function featureBriefTool(actor = PLANNER): FeatureBrief {
-  return OPERATIONS.feature_brief.run(store, actor, { feature: FEATURE }, context()) as FeatureBrief;
+async function featureBriefTool(actor = PLANNER): Promise<FeatureBrief> {
+  return (await OPERATIONS.feature_brief.run(store, actor, { feature: FEATURE }, context())) as FeatureBrief;
 }
 
 describe("feature_brief's groups show each task's doc", () => {
@@ -35,7 +35,7 @@ describe("feature_brief's groups show each task's doc", () => {
     const withDoc = await landTask("src/a/one.ts", { doc: doc.id });
     const withoutDoc = await landTask("src/a/two.ts");
     for (const actor of [PLANNER, REVIEWER]) {
-      const groups = featureBriefTool(actor).groups;
+      const groups = (await featureBriefTool(actor)).groups;
       expect(groups.map((group) => group.task)).toEqual([withDoc, withoutDoc]);
       expect(groups[0]!.doc).toEqual({ id: doc.id, title: DESIGN.title, location: DESIGN.location });
       expect("doc" in groups[1]!).toBe(false);
@@ -48,6 +48,6 @@ describe("feature_brief's groups show each task's doc", () => {
     OPERATIONS.doc.run(store, PLANNER, { action: "retire", id: doc.id }, context());
     const shown = { id: doc.id, title: DESIGN.title, location: DESIGN.location };
     expect(taskBrief(store, WORKER, { id }, context()).doc).toEqual(shown);
-    expect(featureBriefTool().groups[0]!.doc).toEqual(shown);
+    expect((await featureBriefTool()).groups[0]!.doc).toEqual(shown);
   });
 });

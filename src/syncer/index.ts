@@ -11,8 +11,11 @@ export { LISTS, NOTHING_KEPT } from "./types.ts";
 export type { Cannot, Changes, DetailsAnswer, ItemAnswer, Kept, ListKept, ListName, ReadAnswer, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 export { FLOOR_MS, readDetails, readItem, readRemote } from "./reader.ts";
 export type { ReadOptions } from "./reader.ts";
+export { readListsThroughGh, readRemoteLists, type RemoteListsAnswer } from "./lists.ts";
+export { keepRemoteLists, keptRemoteLists, REMOTE_LISTS_ROW } from "../engine/index.ts";
+export { remoteName } from "./github.ts";
 export { askThroughGh, sendThroughGh } from "./transport.ts";
-export { createComment, type CreateCommentAnswer, createIssue, type CreateIssueAnswer, type IssueToCreate, remoteIssueWriter, writeIssue } from "./writer.ts";
+export { remoteIssueWriter, writeIssue } from "./writer.ts";
 export { Folder, type FoldCount, syncerActor, UNTITLED } from "./fold.ts";
 export { type BriefSync, FETCH_ROW, FETCH_TIMEOUT_MS, type FetchGit, fetchThroughGit, foldPullRequest, FULL_PASS_MS, GONE_CHECKS_MAX, keptOf, type PullRequestFold, type SyncOptions, type SyncOutcome, syncBriefly, syncProject, syncTrigger } from "./sync.ts";
 export {
@@ -37,6 +40,8 @@ export {
   startListener,
   stopListener,
 } from "./listener.ts";
+export { copyPrices, type CopyPricesOptions, type PriceCopy, startPriceCopy, type StartPriceCopyOptions } from "./price-copy.ts";
+export { PRICE_FILE_URL, type PriceFileAnswer, readPriceFile, type ReadPriceFileOptions } from "./price-file.ts";
 export type { Answer, Ask, Change, Request, Send } from "./transport.ts";
 export type { ItemKind, Repo } from "./github.ts";
 

@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { type ProjectLabels, useApi, useLabelsSave } from '../../api/index.ts';
-import { BackToIssues, Loading } from '../../shared/index.ts';
+import { type ProjectLabels, useLabelsSave } from '../../api/index.ts';
+import { BackToIssues, Loading, useRepoRead } from '../../shared/index.ts';
 import { Flash } from '../../ui/index.ts';
 import { carriedChanges, type Draft, duplicateOf, groupNames, isChanged, listOf, nameOf, refusedEntry, restored, startDraft, withEntry, withNewEntry, withoutEntry } from './draft.ts';
-import { LabelGroup, type RowActions } from './LabelGroup.tsx';
+import { FollowedList, LabelGroup, type RowActions, UngroupedLabels } from './LabelGroup.tsx';
 import { SaveBar } from './SaveBar.tsx';
 
 /** Why the last save was not made, and the entry it names, null when it names none. */
@@ -25,7 +25,7 @@ interface Editing {
 const IDLE: Editing = { draft: null, open: [], refusal: null, confirming: false, saved: false };
 
 export function LabelsView() {
-  const q = useApi<ProjectLabels>('labels');
+  const q = useRepoRead<ProjectLabels>('labels');
   // Held above Loading, which shows only the error while a refetch fails: the draft outlives it.
   const [editing, setEditing] = useState(IDLE);
   return (
@@ -75,10 +75,33 @@ function LabelsPage({ data, editing, setEditing }: { data: ProjectLabels; editin
     },
   };
 
+  const own = data.own_repos ?? [];
+  const theirs = own.length === 0 ? '' : `${own.join(', ')} ${own.length === 1 ? 'has its own list' : 'have their own lists'}: choose a repo to see one.`;
+  if (data.remote === 'each') {
+    return (
+      <p className="max-w-prose text-sm text-fg-muted">
+        Each repo follows its own remote. Choose a repo to see its list in force. {theirs}
+      </p>
+    );
+  }
+  if (data.remote !== undefined || data.of_repo !== undefined) {
+    const whose = data.of_repo === undefined ? 'This list follows the remote' : data.remote === undefined ? `This is ${data.of_repo}'s own list, written in config.toml for that repo` : `${data.of_repo}'s list follows the remote`;
+    return (
+      <>
+        <p className="max-w-prose text-sm text-fg-muted">
+          {whose}, so it is read only here.
+          {data.remote === 'unread' && " It was not read from the remote yet, so tmb's default list is in force."} {theirs}
+        </p>
+        {data.problem !== null && <Flash variant="warning">The list breaks a rule, so tmb's default list is in force: {data.problem}</Flash>}
+        <FollowedList data={data} />
+      </>
+    );
+  }
+
   return (
     <>
       <p className="max-w-prose text-sm text-fg-muted">
-        {data.default ? "This is tmb's default list. Saving a change here gives the project its own list." : "This is the project's own list, not tmb's default."} It is one list for every repo, and a change here changes nothing on GitHub.
+        {data.default ? "This is tmb's default list. Saving a change here gives the project its own list." : "This is the project's own list, not tmb's default."} {theirs === '' ? 'It is one list for every repo, and a change' : `${theirs} A change`} here changes nothing on GitHub.
       </p>
       {data.problem !== null && (
         <Flash variant="warning">
@@ -88,6 +111,7 @@ function LabelsPage({ data, editing, setEditing }: { data: ProjectLabels; editin
       {groupNames(draft.read).map((group) => (
         <LabelGroup key={group} group={group} draft={draft} data={data} open={open} refusal={refusal} busy={save.isPending} actions={actions} />
       ))}
+      <UngroupedLabels labels={draft.read.other ?? {}} openIssuesBy={data.open_issues} />
       <SaveBar
         changed={isChanged(draft)}
         saved={editing.saved}

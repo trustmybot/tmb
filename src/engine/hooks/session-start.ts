@@ -7,11 +7,11 @@ import { firstRunSection, markFirstRunTold } from "../feedback/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, featureTipReader, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp, TRUEST } from "../tools/handlers/index.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { fitted, frozenLine, joined, type ListSizes, listSizes, memoisedTipOf, oneLineText, openWork, projectMapSection, repoStrategyText, reviewsHere, skippedGatesEnded, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
-import { openProjectStore } from "../workspace/index.ts";
+import { type ActivityProbe, askedReads, fitted, frozenLine, joined, type ListSizes, listSizes, listsReads, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, repoStrategyText, reviewsHere, skippedGatesEnded, stalledRunsPart, newRemoteNames, takeOutsideChanges, taskDriftSection } from "../session/index.ts";
+import { openProjectStore, projectGapLines } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
 import { BRANCHING_STRATEGIES, BRANCHING_STRATEGY_COSTS, DEFAULT_ISSUE_SYNC, hostRole, ISSUE_SYNC_COSTS, ISSUE_SYNC_MODES, presetLabel, readSettings } from "../workspace/index.ts";
-import { type Actor, CLOSED, MERGED, type Store, type Task } from "../record/index.ts";
+import { type Actor, CLOSED, MERGED, type Store, type StoreOpenError, type Task } from "../record/index.ts";
 
 export const AWAITING_REVIEW_HEADING = "## Feature branches waiting for your review";
 export const PULL_REQUESTS_ENDED_HEADING = "## Pull requests and local merges that ended since the last session";
@@ -22,6 +22,7 @@ export const MERGED_FEATURE_TASKS_HEADING = "## Merged feature branches with tas
 export const EMPTY_SETTINGS_HEADING = "## The project's settings are not set";
 export const HOST_FILES_HEADING = "## tmb's files in this project";
 // Written with `tmb doctor` in backticks, so namingProgram names the running program in it (trustmybot/tmb#268).
+export const INCOMPLETE_GRAPH_HEADING = "## The code graph is incomplete";
 export const DOCTOR_HEADING = "## What `tmb doctor` finds";
 
 const SETTING_LABELS = { base_branch: "base branch", branching_strategy: "branching strategy", checks: "checks" } as const;
@@ -34,7 +35,8 @@ const SETTING_LABELS = { base_branch: "base branch", branching_strategy: "branch
 function emptySettingsSection(store: Store, projectDir: string): string {
   const settings = readSettings(store);
   const empty = emptySettings(settings);
-  if (empty.length === 0) return settings.issue_sync === null ? `\n\n${issueSyncUnansweredLine()}` : "";
+  const lists = askedReads(listsReads(store, projectDir, settings)).length > 0 ? [LISTS_UNANSWERED_LINE] : [];
+  if (empty.length === 0) return [...(settings.issue_sync === null ? [issueSyncUnansweredLine()] : []), ...lists].map((line) => `\n\n${line}`).join("");
   const detected = detectedSettings(projectDir);
   const checks = detected.checks.length === 0 ? "none found" : detected.checks.map((check) => `\`${oneLineText(check)}\``).join(", ");
   const branch = (name: string | null) => (name === null ? "none found" : `\`${oneLineText(name)}\``);
@@ -48,6 +50,7 @@ function emptySettingsSection(store: Store, projectDir: string): string {
   const facts = [`Not set yet: ${empty.map((name) => SETTING_LABELS[name]).join(", ")}.`];
   if (empty.includes("branching_strategy")) facts.push("task_start is refused until the branching strategy is set.");
   if (settings.issue_sync === null) facts.push(issueSyncUnansweredLine());
+  facts.push(...lists);
   facts.push("The planner changes the settings when the Human asks, or the Human edits .tmb/config.toml.");
   return `\n\n${EMPTY_SETTINGS_HEADING}\n\n${facts.join(" ")}\n\nWhat tmb found in the project:\n\n${found.map((line) => `- ${line}`).join("\n")}`;
 }
@@ -59,6 +62,16 @@ function emptySettingsSection(store: Store, projectDir: string): string {
  */
 function issueSyncUnansweredLine(): string {
   return `Issue sync is not answered yet; until it is, it reads as ${DEFAULT_ISSUE_SYNC}.`;
+}
+
+/** The lists question is open: lists were read from a remote, and no label list is set for that repo. */
+const LISTS_UNANSWERED_LINE = "Which issue lists to use, the remote's or tmb's, is not answered yet; until it is, tmb's default labels are in force.";
+
+/** Where a repo's graph lacks a language's tool, from the stored notes alone: no tool's process starts here. */
+function incompleteGraphSection(projectDir: string, store: Store): string {
+  const lines = projectGapLines(projectDir, store);
+  if (lines.length === 0) return "";
+  return `${INCOMPLETE_GRAPH_HEADING}\n\nTell the Human this in your first answer.\n\n${lines.map((line) => `- ${oneLineText(line)}`).join("\n")}`;
 }
 
 function oneLine(error: unknown): string {
@@ -104,10 +117,15 @@ function startedSession(store: Store, host: string | undefined, hostSessionId: s
   }
 }
 
+/** The session start's line for a record that did not open; one tmb may not write is not called unread. */
+function unopenedLine(error: StoreOpenError): string {
+  return `tmb could not ${error.failure === "unwritable" ? "open" : "read"} the record: ${oneLine(error)}`;
+}
+
 /** The reviewer host's state: the branches waiting for review. Opens its session and its run, so the verdict it records has one. Never throws. */
 function reviewerState(projectDir: string, host: string, hostSessionId: string | undefined): string {
   const opened = openProjectStore(projectDir, { create: false });
-  if (!opened.ok) return `tmb could not read the record: ${oneLine(opened.error)}`;
+  if (!opened.ok) return unopenedLine(opened.error);
   try {
     const session = startedSession(opened.store, host, hostSessionId);
     const state = awaitingReview(opened.store, projectDir);
@@ -159,8 +177,9 @@ export function sessionStartContext(
   doctor?: (projectDir: string, startingSession: string | null) => string | null,
   texts: SessionStartTexts = { withRole: true },
   hostSessionId?: string,
+  activity?: ActivityProbe,
 ): string {
-  return new SessionStart({ projectDir, unattended, host, feedback, refreshed, doctor, hostSessionId }).context(texts);
+  return new SessionStart({ projectDir, unattended, host, feedback, refreshed, doctor, hostSessionId, activity }).context(texts);
 }
 
 /** The feedback program's first-run section; never throws, as a session start must not fail. */
@@ -316,12 +335,16 @@ type SessionStartOptions = {
   readonly doctor: ((projectDir: string, startingSession: string | null) => string | null) | undefined;
   /** The host's own id for the session that starts, when the host gives one (trustmybot/tmb#63). */
   readonly hostSessionId: string | undefined;
+  /** When a host's agent last did something, from the adapters; undefined when the entry point gave none. */
+  readonly activity: ActivityProbe | undefined;
 };
 
 /** One session start: the texts its host is given, built from the options it was started with. */
 class SessionStart {
   /** The record's id of the session this start opened, once the record is read; null when it opened none. */
   private openedSession: string | null = null;
+  /** Marks the remote's new names the sent text holds as told; null when there are none. */
+  private markNewNames: ((store: Store, sent: string) => void) | null = null;
   /** The wired host's write markers, from its adapter; none when the start names no host. */
   private writeMarkers: readonly string[] = [];
 
@@ -359,7 +382,21 @@ class SessionStart {
       budget,
     );
     this.markToldNotice(told, sent);
+    this.markRemoteNames(sent);
     return sent;
+  }
+
+  /** Marks the remote's new names as told where the text sent holds their line. Never throws. */
+  private markRemoteNames(sent: string): void {
+    const opened = this.markNewNames === null ? null : openProjectStore(this.options.projectDir, { create: false });
+    if (opened === null || !opened.ok) return;
+    try {
+      this.markNewNames!(opened.store, sent);
+    } catch {
+      // A session start must not fail; the names are then told again next time.
+    } finally {
+      opened.store.close();
+    }
   }
 
   /**
@@ -379,9 +416,9 @@ class SessionStart {
 
   /** The record's part of the planner's state at each list size; one line naming the problem when it cannot be read, none when there is no record. */
   private recordStates(sizes: readonly ListSizes[]): string[] {
-    const { projectDir, host, hostSessionId } = this.options;
+    const { projectDir, host, hostSessionId, activity } = this.options;
     const opened = openProjectStore(projectDir, { create: false });
-    if (!opened.ok) return [opened.error.failure === "missing" ? "" : `tmb could not read the record: ${oneLine(opened.error)}`];
+    if (!opened.ok) return [opened.error.failure === "missing" ? "" : unopenedLine(opened.error)];
     try {
       const session = startedSession(opened.store, host, hostSessionId);
       this.openedSession = session;
@@ -389,19 +426,29 @@ class SessionStart {
       const ended = endedPullRequests(opened.store, projectDir, host, session);
       // After the ends, so a merge this start recorded names the tasks it left behind.
       const behind = leftBehindTasks(opened.store);
+      const stalled = stalledRunsPart(opened.store, new Date(), activity === undefined ? undefined : { projectDir, probe: activity });
       // After the syncer's pass, which the hook runs before this, so it judges a fresh record (trustmybot/tmb#69).
       const drift = taskDriftSection(opened.store, projectDir, runningName());
       const changed = drift === "" ? "" : `\n\n${drift}`;
       const settings = emptySettingsSection(opened.store, projectDir);
+      const newNames = newRemoteNames(opened.store, projectDir);
+      this.markNewNames = newNames.text === "" ? null : newNames.mark;
+      const fromRemote = newNames.text === "" ? "" : `\n\n${newNames.text}`;
       // Last, as it changes most often: what changed outside the chat since the planner was last told.
       const outside = takeOutsideChanges(opened.store);
       const told = outside === "" ? "" : `\n\n${outside}`;
       // First, as it refuses the work the rest of the state lists (trustmybot/tmb#64).
       const frozen = frozenLine(opened.store);
-      const head = frozen === "" ? "" : `${frozen}\n\n`;
+      // Near the top too: the planner is to tell the Human before it works from the graph.
+      const gaps = incompleteGraphSection(projectDir, opened.store);
+      const head = [frozen, gaps].map((text) => (text === "" ? "" : `${text}\n\n`)).join("");
       // The same git readers as feature_list's order, so the start and `tmb feature order` agree on each tip.
       const tipOf = memoisedTipOf(opened.store, featureTipReader(opened.store, projectDir), baseHeldReader(opened.store, projectDir));
-      return sizes.map((size) => `${head}${openWork(opened.store, size.work, tipOf)}${changed}${ended}${behind}${settings}${projectMapSection(projectDir, opened.store, size.dirs)}${told}`);
+      // By the host's session id, so a compaction, a resume and a restart keep the session's areas.
+      const areas = session === null ? [] : (opened.store.getSession(session)?.areas ?? []);
+      const missingAt = missingRequiredSection(opened.store, areas);
+      const missing = (size: number) => (missingAt(size) === "" ? "" : `\n\n${missingAt(size)}`);
+      return sizes.map((size) => `${head}${openWork(opened.store, size.work, tipOf, areas)}${stalled(size.stalled)}${missing(size.work)}${changed}${ended}${behind}${settings}${fromRemote}${projectMapSection(projectDir, opened.store, size.dirs)}${told}`);
     } catch (error) {
       return [`tmb could not read the record: ${oneLine(error)}`];
     } finally {

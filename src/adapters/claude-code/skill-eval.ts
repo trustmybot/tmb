@@ -27,7 +27,9 @@ import {
   workingRepos,
 } from "../../engine/index.ts";
 import { HOST_COMMAND, HOST_ID, pluginToolName, SERVER_KEY, SKILL_EVAL } from "./host.ts";
-import type { McpJsonFile } from "./mcp-json.ts";
+import { commandOfEntry } from "./local-scope.ts";
+import { SERVER_WORDS } from "./mcp-json.ts";
+import type { ToolServer } from "./tool-server.ts";
 
 /** The project settings a case's scaffold writes into its copy's config file. */
 type ScaffoldSettings = { baseBranch: string; branchingStrategy: BranchingStrategy; checks: readonly string[] };
@@ -67,21 +69,19 @@ function shellQuote(word: string): string {
   return `'${word.replace(/'/g, `'\\''`)}'`;
 }
 
-/** tmb's server entry in the project's .mcp.json, and the tmb command it runs the server with. */
-function tmbServer(projectDir: string, toolServer: McpJsonFile): { entry: { command: string; args: string[] }; tmbCommand: string[] } {
+/** tmb's server entry for the project, and the tmb command it runs the server with. */
+function tmbServer(projectDir: string, toolServer: ToolServer): { entry: { command: string; args: string[] }; tmbCommand: string[] } {
   const entry = toolServer.entry(projectDir);
-  const fix = "run `tmb init` in the project so .mcp.json registers tmb's tool server, then evaluate again";
-  if (entry === null) refuse(`the project's .mcp.json does not register the ${SERVER_KEY} tool server; ${fix}`);
-  const { command, args = [] } = entry as { command?: unknown; args?: unknown };
-  if (typeof command !== "string" || !Array.isArray(args) || !args.every((arg) => typeof arg === "string")) {
-    refuse(`the ${SERVER_KEY} entry in the project's .mcp.json has no command and string args; ${fix}`);
+  const fix = "run `tmb init` in the project so tmb's tool server is registered, then evaluate again";
+  if (entry === null) refuse(`Claude Code's config for the project does not register the ${SERVER_KEY} tool server; ${fix}`);
+  const words = commandOfEntry(entry);
+  if (words === null) refuse(`the project's ${SERVER_KEY} tool server entry has no command and string args; ${fix}`);
+  const [command, ...args] = words as [string, ...string[]];
+  const tail = args.slice(-SERVER_WORDS.length);
+  if (tail.length !== SERVER_WORDS.length || tail.some((arg, index) => arg !== SERVER_WORDS[index])) {
+    refuse(`the project's ${SERVER_KEY} tool server entry does not end with \`${SERVER_WORDS.join(" ")}\`; ${fix}`);
   }
-  const serverSuffix = ["mcp", "--host", HOST_ID];
-  const tail = args.slice(-serverSuffix.length);
-  if (tail.length !== serverSuffix.length || tail.some((arg, index) => arg !== serverSuffix[index])) {
-    refuse(`the ${SERVER_KEY} entry in the project's .mcp.json does not end with \`${serverSuffix.join(" ")}\`; ${fix}`);
-  }
-  return { entry: { command, args: [...args] }, tmbCommand: [command, ...args.slice(0, -serverSuffix.length)] };
+  return { entry: { command, args }, tmbCommand: [command, ...args.slice(0, -SERVER_WORDS.length)] };
 }
 
 /** The base branch, branching strategy and checks, read from the project's record; a workspace's repos instead of its base branch. */
@@ -111,6 +111,11 @@ function scaffoldSettings(projectDir: string): ScaffoldSettings | WorkspaceScaff
 
 /** git's arguments for the commit a scaffold makes of a tree it extracted, so tmb init finds a repo with its base branch. */
 const SCAFFOLD_COMMIT = "-c user.name=tmb -c user.email=tmb@localhost commit -q --allow-empty -m 'tmb skill eval scaffold'";
+
+/** The lines that run tmb init in the copy, with a throwaway Claude Code config: the user's own must not keep an entry for a folder that goes away. */
+function initLines(tmb: string): string[] {
+  return ['claude_config="$(mktemp -d "${TMPDIR:-/tmp}/tmb-claude.XXXXXX")"', `trap 'rm -rf "$claude_config"' EXIT`, `CLAUDE_CONFIG_DIR="$claude_config" ${tmb} init --host ${shellQuote(HOST_ID)}`];
+}
 
 /** The line that runs the case's own scaffold, when it has one. */
 function ownScriptLine(ownScript: string): string {
@@ -193,7 +198,7 @@ function workspaceScaffoldScript(projectDir: string, tmbCommand: readonly string
     );
   }
   lines.push(
-    `${tmb} init --host ${shellQuote(HOST_ID)}`,
+    ...initLines(tmb),
     `mkdir -p ${shellQuote(PROJECT_DIR_NAME)}`,
     `cat > ${shellQuote(configFilePath(PROJECT_DIR_NAME))} <<'${CONFIG_END}'`,
     `${config}${CONFIG_END}`,
@@ -223,7 +228,7 @@ function scaffoldScript(projectDir: string, tmbCommand: readonly string[], setti
     `git init -q -b ${base}`,
     "git add -A",
     `git ${SCAFFOLD_COMMIT}`,
-    `${tmb} init --host ${shellQuote(HOST_ID)}`,
+    ...initLines(tmb),
     `mkdir -p ${shellQuote(PROJECT_DIR_NAME)}`,
     // The branching strategy copies the one set for the project, so the copy takes it as written.
     `cat > ${shellQuote(configFilePath(PROJECT_DIR_NAME))} <<'${CONFIG_END}'`,
@@ -411,7 +416,7 @@ function runFolder(runId: string): string | null {
 
 /** The Claude Code skill evaluator. A run's id is its folder's path, so `read` finds it after tmb's server restarts. */
 export class PluginEval implements SkillEvaluator {
-  constructor(private readonly toolServer: McpJsonFile) {}
+  constructor(private readonly toolServer: ToolServer) {}
 
   start(request: SkillEvalStart): { runId: string } {
     const projectDir = path.resolve(request.projectDir);

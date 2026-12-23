@@ -9,7 +9,11 @@ import {
   type FeatureTipOf,
   featureTipReader,
   FINISHED,
+  labelsInForce,
   OPEN_ISSUE_STATUSES,
+  readSettings,
+  SettingError,
+  triageMarks,
   memoisedTipOf,
   type ModelUsage,
   pendingExceptions,
@@ -500,7 +504,7 @@ export type FailingChecks = { commands: Listed<{ command: string; runs: number; 
 /** The tasks whose measured runs wrote the most output tokens; a task with no measured run is in none, and its runs are among `notMeasured`. */
 export type ExpensiveTasks = { tasks: Listed<{ id: string; title: string; outputTokens: number; runs: number; notMeasured: number }>; measuredTasks: number; notMeasured: number; withoutTask: number };
 /** One stopped run; its duration is null when it has no end, its cause when none was recorded. */
-export type StoppedRun = { runId: string; taskId: string | null; taskTitle: string | null; role: string; model: string | null; startedAt: string; durationMs: number | null; stopCause: string | null };
+export type StoppedRun = { runId: string; taskId: string | null; taskTitle: string | null; role: string; model: string | null; requestedModel: string | null; startedAt: string; durationMs: number | null; stopCause: string | null };
 /** The period's stopped runs, newest first, `stopped` of the `ended` ones. */
 export type StoppedRuns = { runs: Listed<StoppedRun>; stopped: number; ended: number; notMeasured: number };
 /** One refused gate decision; `reason` is its reason's first line. */
@@ -1590,7 +1594,7 @@ export class RecordQueries {
   }
 
   private stoppedRuns(window: InsightWindow, repo: string | undefined): StoppedRuns {
-    const runs = this.runsInWindow(window, repo, "r.id, r.task_id, t.title AS task_title, r.role, r.model, r.started_at, r.ended_at, r.outcome, r.stop_cause");
+    const runs = this.runsInWindow(window, repo, "r.id, r.task_id, t.title AS task_title, r.role, r.model, r.requested_model, r.started_at, r.ended_at, r.outcome, r.stop_cause");
     const stopped = runs.filter((run) => run.outcome === STOPPED).sort((a, b) => String(b.started_at).localeCompare(String(a.started_at)) || String(b.id).localeCompare(String(a.id)));
     const ended = stopped.length + runs.filter((run) => run.outcome === FINISHED).length;
     const rows = stopped.map((run) => ({
@@ -1599,6 +1603,7 @@ export class RecordQueries {
       taskTitle: run.task_title as string | null,
       role: String(run.role),
       model: run.model as string | null,
+      requestedModel: run.requested_model as string | null,
       startedAt: String(run.started_at),
       durationMs: durationMs(run.started_at, run.ended_at),
       stopCause: run.stop_cause as string | null,
@@ -1791,6 +1796,22 @@ export class RecordQueries {
    * passed review, feature branches with none open whose tip did, and open issues marked for triage.
    * A branch still at the commit it was cut from holds no work to wait on.
    */
+  /** Each repo's triage marks, by its list in force; `status/triage` alone while the settings cannot be read. */
+  private triageMarksReader(): (repoId: string) => ReadonlySet<string> {
+    let settings: ReturnType<typeof readSettings> | null = null;
+    try {
+      settings = readSettings(this.store);
+    } catch (error) {
+      if (!(error instanceof SettingError)) throw error;
+    }
+    const read = new Map<string, ReadonlySet<string>>();
+    return (repoId) => {
+      let marks = read.get(repoId);
+      if (marks === undefined) read.set(repoId, (marks = new Set(settings === null ? [TRIAGE_LABEL] : triageMarks(labelsInForce(this.store, settings, this.store.repoNameById(repoId)).list))));
+      return marks;
+    };
+  }
+
   private waitingOnHuman(projectDir: string, repo: string | undefined): WaitingOnHuman {
     let notMeasured = 0;
     const now = this.now();
@@ -1829,11 +1850,13 @@ export class RecordQueries {
       return since === null ? [] : [item("feature", feature.id, feature.name, since)];
     });
 
-    const marked = this.allIn(repo, "SELECT i.id, i.title FROM issues i", ISSUE_IN_REPO, ["i.state = 'open'", `EXISTS (SELECT 1 FROM json_each(i.labels) WHERE value = '${TRIAGE_LABEL}')`], "");
+    const marks = this.triageMarksReader();
+    const open = this.allIn(repo, "SELECT i.id, i.title, i.repo_id, i.labels FROM issues i", ISSUE_IN_REPO, ["i.state = 'open'"], "");
+    const marked = open.filter((issue) => (parseJson(issue.labels, []) as string[]).some((label) => marks(String(issue.repo_id)).has(label)));
     const issues = marked.flatMap((issue) => {
       let since: { at: string; atLeast: boolean } | null = null;
       for (const event of this.all("SELECT at, actor_kind, json_extract(data, '$.labels') AS labels FROM events WHERE record_id = ? AND json_extract(data, '$.labels') IS NOT NULL ORDER BY id", String(issue.id))) {
-        const held = (parseJson(event.labels, []) as string[]).includes(TRIAGE_LABEL);
+        const held = (parseJson(event.labels, []) as string[]).some((label) => marks(String(issue.repo_id)).has(label));
         since = held ? (since ?? { at: String(event.at), atLeast: event.actor_kind === "tmb" }) : null;
       }
       if (since === null) {

@@ -58,13 +58,13 @@ describe("feature_brief", () => {
 
   test("on a host that names starts, carries the reviewer's spawn name by the feature's record id", async () => {
     await landed();
-    const brief = OPERATIONS.feature_brief.run(store, PLANNER, { feature: FEATURE }, hostContext()) as FeatureBrief;
+    const brief = (await OPERATIONS.feature_brief.run(store, PLANNER, { feature: FEATURE }, hostContext())) as FeatureBrief;
     expect(brief.spawnName).toBe(`feature_${store.findFeature(FEATURE)!.id.toLowerCase()}`);
   });
 
   test("on any other host it carries none", async () => {
     await landed();
-    const brief = OPERATIONS.feature_brief.run(store, PLANNER, { feature: FEATURE }, context()) as FeatureBrief;
+    const brief = (await OPERATIONS.feature_brief.run(store, PLANNER, { feature: FEATURE }, context())) as FeatureBrief;
     expect("spawnName" in brief).toBe(false);
   });
 });

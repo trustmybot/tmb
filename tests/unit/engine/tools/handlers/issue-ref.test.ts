@@ -31,18 +31,16 @@ afterEach(() => {
   rmSync(project, { recursive: true, force: true });
 });
 
-/** A local issue published on github.com/owner/repo as number N. */
+/** An issue on github.com/owner/repo as number N. */
 function published(title: string, owner: string, repo: string, number: number): string {
-  const id = issueCreate(store, HUMAN, { title, body: `${title} body` }).id;
-  store.publishIssue(HUMAN, id, { remote: `github.com/${owner}/${repo}`, remoteId: `I_${owner}_${repo}_${number}`, remoteUrl: `https://github.com/${owner}/${repo}/issues/${number}` });
-  return id;
+  return mirrored(title, owner, repo, number, `${title} body`);
 }
 
 /** An issue the syncer mirrored from github.com/owner/repo as number N. */
-function mirrored(title: string, owner: string, repo: string, number: number): string {
+function mirrored(title: string, owner: string, repo: string, number: number, body = ""): string {
   return store.mirror.createMirrored(SYNCER, "issue", {
     title,
-    body: "",
+    body,
     state: "open",
     remote: `github.com/${owner}/${repo}`,
     remote_id: `I_m_${owner}_${repo}_${number}`,
@@ -152,7 +150,7 @@ describe("an input names an issue by its reference", () => {
       const refused = refusal(() => issueGet(store, PLANNER, { id: named }));
       expect(refused.code).toBe("invalid_input");
       expect(refused.message).toContain(named);
-      expect(refused.message).toContain("an issue's 26-character record id, or a published issue's reference such as owner/repo#12 or #12");
+      expect(refused.message).toContain("an issue's 26-character record id, or a GitHub issue's reference such as owner/repo#12 or #12");
     }
     expect(resolveIssueRef(store, id.toLowerCase())).toBe(id);
   });

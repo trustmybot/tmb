@@ -54,10 +54,11 @@ export function ownCommand(main: string = process.argv[1] ?? "", execPath: strin
 
 /**
  * The `tmb index` command a build runs: for the one repo `repo` names, or, null, for the project's
- * repo or every repo of the workspace, then with --json so each repo's outcome can be told apart.
+ * repo or every repo of the workspace. Always with --json: a run that leaves a graph as it is exits 0,
+ * and only the outcome tells that from a build.
  */
 export function indexCommand(repo: string | null, rebuild: boolean, self: readonly string[] = ownCommand()): string[] {
-  return [...self, "index", ...(repo === null ? ["--json"] : ["--repo", repo]), ...(rebuild ? ["--rebuild"] : [])];
+  return [...self, "index", ...(repo === null ? [] : ["--repo", repo]), "--json", ...(rebuild ? ["--rebuild"] : [])];
 }
 
 /** The last `count` lines of `output` that hold text. */
@@ -91,13 +92,13 @@ function outcomesOf(stdout: string): IndexOutcome[] | null {
 
 /**
  * The indexer that runs `tmb index` as a child process in `projectDir`, so the dashboard keeps
- * answering while it runs: with --repo for one repo, with --json for every repo so each repo's
- * outcome is told apart. A run that exits non-zero with no outcome for a repo fails it with its last lines.
+ * answering while it runs: with --repo for one repo, and with --json so each repo's outcome is told
+ * apart. A run that exits non-zero with no outcome for a repo fails it with its last lines.
  */
 export function childIndexer(projectDir: string, run: BuildRunner = runChild, self: () => readonly string[] = ownCommand): Indexer {
   return async (repo, rebuild) => {
     const { exitCode, stdout, stderr } = await run(indexCommand(repo, rebuild, self()), projectDir);
-    const outcomes = repo === null ? outcomesOf(stdout) : null;
+    const outcomes = outcomesOf(stdout);
     const whole: RepoOutcome = exitCode === 0 ? { ok: true } : { ok: false, reason: lastLines(`${stdout}\n${stderr}`) || `the build exited ${exitCode} and printed nothing` };
     return (name) => {
       const outcome = outcomes?.find((o) => o.repo === name);

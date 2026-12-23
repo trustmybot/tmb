@@ -6,6 +6,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync, writeFileSync, mkdtempSync } from "node:fs";
 import path from "node:path";
+import { excludeLines } from "../../lib/git.ts";
 import { tmbProcesses } from "../../lib/tmb-processes.ts";
 import { installPinnedTools } from "../../lib/pinned-tools.ts";
 
@@ -77,15 +78,18 @@ describe("tmb init", () => {
 });
 
 describe("tmb remove", () => {
-  test("undoes what init added, keeping the record and the .gitignore lines", () => {
+  test("undoes what init added, keeping the record and its exclude line", () => {
     const project = newProject();
     const before = snapshot(project);
     tmb(["init"], project);
     expect(snapshot(project)).not.toEqual(before);
     human(["remove", path.basename(project)], project);
     const after = snapshot(project);
-    // The record is the Human's data, and remove never edits .gitignore.
-    for (const kept of Object.keys(after).filter((file) => file === ".gitignore" || file.startsWith(".tmb"))) delete after[kept];
+    // The record is the Human's data; init and remove never edit .gitignore.
+    for (const kept of Object.keys(after).filter((file) => file.startsWith(".tmb"))) delete after[kept];
+    expect(excludeLines(project)).toEqual(["/.tmb/"]);
+    delete after[".git/info/exclude"];
+    delete before[".git/info/exclude"];
     expect(after).toEqual(before);
   });
 });

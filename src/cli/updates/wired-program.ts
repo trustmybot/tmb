@@ -4,38 +4,30 @@
 import { statSync } from "node:fs";
 import path from "node:path";
 import type { HostAdapter } from "../../adapters/index.ts";
-import { hostsSetUp, PROJECT_DIR_NAME, programName, programOf, readProjectSettings, type Settings, version } from "../../engine/index.ts";
+import { hostsSetUp, PROJECT_DIR_NAME, programOfCommand, readProjectSettings, type Settings } from "../../engine/index.ts";
 
 /** The program the project's wiring calls, by name, and the command it runs it with. */
 export type WiredProgram = { program: string; command: string[] };
 
-/** The name every tmb program's file starts with; another first word, such as `bun` from source, is plain tmb. */
-const PROGRAM_PREFIX = "tmb";
-
-/**
- * The program a wired command runs: its first word's program, named by its file name alone, or plain
- * tmb when that word is no tmb program. Never by the running tmb's version: under tmb-local, a
- * project wired to tmb is still tied to tmb.
- */
-function programNameOf(command: readonly string[]): string {
-  const file = command[0]!;
-  return path.basename(file).startsWith(PROGRAM_PREFIX) ? programOf(file, version).name : programName("stable");
-}
-
 /**
  * The program the project's wiring calls: from the first host the settings name, in `host_roles`
- * order, whose adapter reads a wired command. When the settings name no host, as in a
+ * order, whose adapter reads a wired command. A host whose entry other projects share counts only when
+ * no other host is wired: an init elsewhere changes that entry, and moves no project's own wiring. When the settings name no host, as in a
  * project wired before its hosts were set or not yet moved to config.toml, every adapter is asked
  * in `adapters` order. Null when none reads a command.
  */
 export function wiredProgram(projectDir: string, adapters: readonly HostAdapter[], settings: Settings): WiredProgram | null {
   const ids = hostsSetUp(settings);
   const asked = ids.length === 0 ? adapters : ids.flatMap((id) => adapters.filter((adapter) => adapter.id === id));
+  let shared: WiredProgram | null = null;
   for (const adapter of asked) {
     const command = adapter.wiredCommand?.(projectDir) ?? null;
-    if (command !== null && command.length > 0) return { program: programNameOf(command), command };
+    if (command === null || command.length === 0) continue;
+    const wired = { program: programOfCommand(command), command };
+    if (adapter.sharesWiring?.(projectDir) !== true) return wired;
+    shared ??= wired;
   }
-  return null;
+  return shared;
 }
 
 /**

@@ -1,6 +1,7 @@
 // Onboard's answers: each one checked against its question and as the setting it becomes, and
 // the checked answers sorted, by question id, into the settings they are for.
 import { type Answer, AnswerError, type Answers, checkAnswer, type Question, YES } from "./questionnaire.ts";
+import type { ListsAnswer } from "./onboard-lists.ts";
 import { onboardQuestionOf } from "./onboard-question-ids.ts";
 import { parseRoleModel } from "../team/index.ts";
 import { type IssueSync, type RoleModel, roleModelText, SettingError, validateSetting } from "../workspace/index.ts";
@@ -35,6 +36,7 @@ export type OnboardAnswers = {
   checks?: string[];
   shared_folders?: string[];
   issue_sync?: IssueSync;
+  lists?: ListsAnswer;
   /** Each role's model by the role's name: its pair, the session's included; the handler records them under the host that offered them. */
   role_models: Record<string, RoleModel>;
   /** In a workspace: each repo's answers, by the repo's name. */

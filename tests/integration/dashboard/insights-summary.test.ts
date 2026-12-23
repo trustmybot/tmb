@@ -50,8 +50,8 @@ beforeAll(async () => {
       const taskId = store.backdated(noon(daysAgo), () => store.appendTask(PLANNER, { issueId, title: "Work", state: "in_progress", kind: "code", repo, baseCommit: COMMIT, ...(featureId === undefined ? {} : { featureId }) }));
       const run = (role: string, tokens: number) => {
         const actor: Actor = { kind: "agent", role: role as "worker", host: "claude-code" };
-        const id = store.appendRun(actor, { role, taskId, startedAt: noon(daysAgo), model: "opus" });
-        store.endRun(actor, id, { endedAt: noon(daysAgo, 1), outcome: "finished", cost: [{ model: "opus", inputTokens: 1, outputTokens: tokens, cacheReadTokens: 0, cacheWriteTokens: 0 }], usage: { usageSource: "transcript" } });
+        const id = store.appendRun(actor, { role, taskId, startedAt: noon(daysAgo) });
+        store.endRun(actor, id, { endedAt: noon(daysAgo, 1), outcome: "finished", model: "opus", cost: [{ model: "opus", inputTokens: 1, outputTokens: tokens, cacheReadTokens: 0, cacheWriteTokens: 0 }], usage: { usageSource: "transcript" } });
       };
       run("worker", output);
       run("reviewer", 10);

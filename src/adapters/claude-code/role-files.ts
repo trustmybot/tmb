@@ -6,7 +6,7 @@ import path from "node:path";
 import { CAPABILITIES, type Capability, defaultPermissions, type HostAgentFile, inGitWorkTree, SESSION_MODEL, type SubagentRole, toolsOutOfReach } from "../../engine/index.ts";
 import { MarkedFiles, TmbMark } from "../common/index.ts";
 import { CACHE_TTLS, CHECKSUM_LINE_PREFIX, FILES, MARKERS, MODELS, pluginToolName, SERVER_KEY, SKILL_EVAL } from "./host.ts";
-import { McpJsonFile } from "./mcp-json.ts";
+import { ToolServer } from "./tool-server.ts";
 
 const ROLE_FILE_EXTENSION = ".md";
 
@@ -23,7 +23,7 @@ export const CAPABILITY_TOOLS: Readonly<Record<Capability, readonly string[]>> =
 
 /**
  * How tmb's tool server is installed where Claude Code reads the agent file, which sets the names
- * Claude Code gives tmb's tools: the project's own server from .mcp.json, a plugin's, or not known.
+ * Claude Code gives tmb's tools: the project's own server, private or from .mcp.json, a plugin's, or not known.
  */
 export type ToolServerInstall = { readonly kind: "project" } | { readonly kind: "plugin"; readonly plugin: string } | { readonly kind: "unknown" };
 
@@ -120,7 +120,7 @@ export function roleFileText(role: SubagentRole, options: RoleFileOptions = { ho
 
 /** tmb's agent files in the project's .claude/agents. */
 export class RoleFiles extends MarkedFiles<SubagentRole> {
-  constructor(private readonly toolServer: McpJsonFile = new McpJsonFile()) {
+  constructor(private readonly toolServer: ToolServer = new ToolServer()) {
     super("role");
   }
 
@@ -152,8 +152,8 @@ export class RoleFiles extends MarkedFiles<SubagentRole> {
   }
 
   /**
-   * The project server when the project's .mcp.json registers tmb's; otherwise not known, as before
-   * init registers it, or when the file cannot be read, so both forms are denied.
+   * The project server when tmb's is registered for the project; otherwise not known, as before
+   * init registers it, or when a file it may be in cannot be read, so both forms are denied.
    */
   install(projectDir: string): ToolServerInstall {
     try {

@@ -8,9 +8,10 @@
 // The folder is removed by a global afterAll, which bun runs once after the last test file. bun
 // test does not fire process "exit" handlers, so an exit handler alone left every folder behind.
 import { afterAll } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { fakeClaudeFolder } from "./fake-host.ts";
 
 if (process.env.TMB_STATE_DIR === undefined) {
   const stateDir = mkdtempSync(path.join(tmpdir(), "tmb-test-state-"));
@@ -21,6 +22,18 @@ if (process.env.TMB_STATE_DIR === undefined) {
   writeFileSync(path.join(stateDir, "tools.json"), JSON.stringify({ install: false }));
   afterAll(() => rmSync(stateDir, { recursive: true, force: true }));
 }
+// Setting up Claude Code runs `claude mcp add`, which writes the user's .claude.json: every test, and
+// every tmb it starts, finds a fake claude first on PATH and a scratch config folder instead of the
+// developer's own.
+const claudeDir = mkdtempSync(path.join(tmpdir(), "tmb-test-claude-"));
+process.env.CLAUDE_CONFIG_DIR = path.join(claudeDir, "config");
+mkdirSync(process.env.CLAUDE_CONFIG_DIR);
+process.env.PATH = `${fakeClaudeFolder(claudeDir)}${path.delimiter}${process.env.PATH ?? ""}`;
+afterAll(() => rmSync(claudeDir, { recursive: true, force: true }));
+// Setting up Codex writes tmb's entry into the user's Codex folder, which holds the developer's own config.
+const codexHome = mkdtempSync(path.join(tmpdir(), "tmb-test-codex-"));
+process.env.CODEX_HOME = codexHome;
+afterAll(() => rmSync(codexHome, { recursive: true, force: true }));
 process.env.TMB_NO_FEEDBACK ??= "1";
 // A test run looks for a project's record only in the folder it names, never in its parents, so a
 // test started inside a real tmb project cannot reach that project's record (trustmybot/tmb#444).

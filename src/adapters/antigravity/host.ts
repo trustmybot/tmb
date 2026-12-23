@@ -30,12 +30,12 @@ export const FILES = {
   agentsRoot: ".agents",
   /** The project's tool server config. */
   config: path.join(".agents", "mcp_config.json"),
-  /** The config as .gitignore names it. */
-  configGitignoreEntry: ".agents/mcp_config.json",
+  /** The config in `/` form. */
+  configPosixPath: ".agents/mcp_config.json",
   /** The project's hooks: named hook sets, tmb's under HOOK_SET_KEY beside the Human's. */
   hooks: path.join(".agents", "hooks.json"),
-  /** The hooks file as .gitignore names it. */
-  hooksGitignoreEntry: ".agents/hooks.json",
+  /** The hooks file in `/` form. */
+  hooksPosixPath: ".agents/hooks.json",
   /** Records what setup created, the config, the hooks file and the .agents folder, so remove deletes only what was tmb's. */
   createdMarker: path.join(PROJECT_DIR_NAME, "antigravity-created.json"),
   /** Which tmb role each subagent conversation runs, as its start named it: agy's later hooks of that conversation name no role. */
@@ -48,8 +48,8 @@ export const FILES = {
   skillFile: "SKILL.md",
 } as const;
 
-/** A file or folder of tmb's under the project as .gitignore names it: its parts joined by `/`. */
-export const gitignoreEntry = (relative: string): string => relative.split(path.sep).join("/");
+/** A file or folder of tmb's under the project in `/` form: its parts joined by `/`. */
+export const posixPath = (relative: string): string => relative.split(path.sep).join("/");
 
 /**
  * A YAML comment right after the frontmatter's `---` of an agent or skill file: agy ignores it, and it tells
@@ -67,6 +67,9 @@ export const CHECKSUM_LINE_PREFIX = "# checksum: ";
 /** The models an agent file's `model` takes besides `inherit`, the session's model; agy refuses any other. */
 export const ANTIGRAVITY_MODELS: readonly string[] = ["flash", "pro"];
 export const INHERIT_MODEL = "inherit";
+
+/** The levels a model's name in an agy transcript ends in, after a `-`: the effort the model ran at, as in `gemini-4-neon-medium`; those `agy models` of 1.6.1 lists. */
+export const EFFORT_LEVELS: readonly string[] = ["low", "medium", "high", "xhigh"];
 
 /** The agy model a role runs on when its header names a model agy does not know, by the name in tmb's shipped role headers. */
 export const MODEL_COUNTERPARTS: ReadonlyMap<string, string> = new Map([["opus", "pro"]]);

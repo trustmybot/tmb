@@ -1,0 +1,106 @@
+// The tokens a run or session used, per model, and how a stored cost is read back as them.
+
+/**
+ * The tokens of one model used on one UTC day under one set of conditions a price depends on. `tier`
+ * and `region` use the price file's words (docs/contributing/PRICE_LIST.md): a null tier is one the host
+ * did not say, a null region the vendor's default. The whole prompt of each request was over
+ * `promptOver` and up to `promptUpTo` tokens: null is no bound, and both null is not known.
+ * `cacheWrites` holds the written tokens by lifetime, `5m` or `1h`; any it leaves out are of an unknown one.
+ */
+export type UsagePart = {
+  /** The earliest use in the part; its UTC day is the part's. */
+  firstUsedAt: string;
+  tier: string | null;
+  region: string | null;
+  promptOver: number | null;
+  promptUpTo: number | null;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  cacheWrites?: Record<string, number>;
+};
+/** Tokens one model used in a run, as the host reported them (trustmybot/tmb#133); what they cost is a run's or session's Amount. Its parts add up to its four totals; none means the usage is not split. */
+export type ModelUsage = { model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; firstUsedAt?: string; lastUsedAt?: string; parts?: UsagePart[] };
+
+/** The model that did most of a cost's work: the one with the most output tokens, the first by name on a tie; null when the cost names none. */
+export function mainModelOf(cost: readonly ModelUsage[]): string | null {
+  let main: ModelUsage | null = null;
+  for (const usage of cost) {
+    if (main === null || usage.outputTokens > main.outputTokens || (usage.outputTokens === main.outputTokens && usage.model < main.model)) main = usage;
+  }
+  return main?.model ?? null;
+}
+
+const USAGE_COUNTS = ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] as const;
+/** The flat cost the plugin migration wrote, by the ModelUsage count each key holds. */
+const FLAT_COUNTS = { tokens_in: "inputTokens", tokens_out: "outputTokens", cache_read_tokens: "cacheReadTokens", cache_creation_tokens: "cacheWriteTokens" } as const;
+
+const isCount = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+
+function usageTimes(value: Record<string, unknown>): { firstUsedAt?: string; lastUsedAt?: string } {
+  return {
+    ...(typeof value.firstUsedAt === "string" ? { firstUsedAt: value.firstUsedAt } : {}),
+    ...(typeof value.lastUsedAt === "string" ? { lastUsedAt: value.lastUsedAt } : {}),
+  };
+}
+
+const isTokens = (value: unknown): value is number => isCount(value) && value >= 0;
+const isTextOrNull = (value: unknown): value is string | null => value === null || typeof value === "string";
+const isLimit = (value: unknown): value is number | null => value === null || isTokens(value);
+
+function cacheWritesOf(value: unknown, written: number): Record<string, number> | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return null;
+  const lifetimes = Object.entries(value);
+  if (!lifetimes.every(([, tokens]) => isTokens(tokens)) || lifetimes.reduce((sum, [, tokens]) => sum + tokens, 0) > written) return null;
+  return Object.fromEntries(lifetimes);
+}
+
+function usagePartOf(value: unknown): UsagePart | null {
+  if (typeof value !== "object" || value === null) return null;
+  const { firstUsedAt, tier, region, promptOver, promptUpTo, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, cacheWrites } = value as Record<string, unknown>;
+  if (typeof firstUsedAt !== "string" || !Number.isFinite(Date.parse(firstUsedAt)) || !isTextOrNull(tier) || !isTextOrNull(region) || !isLimit(promptOver) || !isLimit(promptUpTo)) return null;
+  if (!isTokens(inputTokens) || !isTokens(outputTokens) || !isTokens(cacheReadTokens) || !isTokens(cacheWriteTokens)) return null;
+  const part: UsagePart = { firstUsedAt, tier, region, promptOver, promptUpTo, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens };
+  if (cacheWrites === undefined) return part;
+  const lifetimes = cacheWritesOf(cacheWrites, cacheWriteTokens);
+  return lifetimes === null ? null : { ...part, cacheWrites: lifetimes };
+}
+
+/** A stored model's parts, or none when one is malformed or they do not add up to its totals: the usage is then not split. */
+function usagePartsOf(entry: Record<string, unknown>): { parts?: UsagePart[] } {
+  if (!Array.isArray(entry.parts) || entry.parts.length === 0) return {};
+  const parts = entry.parts.map(usagePartOf).filter((part) => part !== null);
+  const addUp = USAGE_COUNTS.every((key) => parts.reduce((sum, part) => sum + part[key], 0) === entry[key]);
+  return parts.length === entry.parts.length && addUp ? { parts } : {};
+}
+
+/**
+ * A stored run or session cost, as its JSON text or parsed, read as tokens per model: the v25 shape,
+ * one ModelUsage per model, or the flat shape the plugin migration wrote, `{tokens_in, tokens_out,
+ * cache_read_tokens, cache_creation_tokens, model?}`, as one model's usage with a missing count as 0.
+ * Null for null, for a flat cost with no token count, and for any other shape.
+ */
+export function runCostOf(value: unknown): ModelUsage[] | null {
+  let cost = value;
+  if (typeof cost === "string") {
+    try {
+      cost = JSON.parse(cost);
+    } catch {
+      return null;
+    }
+  }
+  if (Array.isArray(cost)) {
+    const valid = cost.every((entry) => typeof entry === "object" && entry !== null && typeof entry.model === "string" && USAGE_COUNTS.every((key) => isCount(entry[key])));
+    return valid ? cost.map((entry) => ({ model: entry.model, inputTokens: entry.inputTokens, outputTokens: entry.outputTokens, cacheReadTokens: entry.cacheReadTokens, cacheWriteTokens: entry.cacheWriteTokens, ...usageTimes(entry), ...usagePartsOf(entry) })) : null;
+  }
+  if (typeof cost !== "object" || cost === null) return null;
+  const flat = cost as Record<string, unknown>;
+  if (!Object.keys(FLAT_COUNTS).some((key) => isCount(flat[key]))) return null;
+  const usage: ModelUsage = { model: typeof flat.model === "string" && flat.model.trim() !== "" ? flat.model : "unknown", inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+  for (const [key, count] of Object.entries(FLAT_COUNTS)) {
+    const held = flat[key];
+    if (isCount(held)) usage[count] = held;
+  }
+  return [usage];
+}

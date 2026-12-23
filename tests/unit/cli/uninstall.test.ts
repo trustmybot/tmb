@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { adapter as codex } from "../../../src/adapters/codex/index.ts";
 import { type Detach, UninstallCommand, removeProgram, uninstallPlan, uninstallPlanLines, windowsDeferredDelete } from "../../../src/cli/commands/uninstall.ts";
 import { HumanGate } from "../../../src/cli/dispatch/human-gate.ts";
 import { isStateFolderEntry, STATE_FOLDER_ENTRIES, Updater } from "../../../src/cli/updates/index.ts";
@@ -12,9 +13,11 @@ import { keepLastError } from "../../../src/engine/feedback/last-error.ts";
 import { setFeedback } from "../../../src/engine/feedback/setting.ts";
 import { type ProcessPorts, Runtime } from "../../../src/cli/program/runtime.ts";
 import { humanOnlyStep } from "../../../src/engine/gates/human-only.ts";
+import { isolateCodexHome } from "../../lib/codex-home.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
+isolateCodexHome();
 
 let root: string;
 let program: string;
@@ -32,7 +35,7 @@ beforeEach(() => {
   stateDir = path.join(root, "state", "tmb");
   mkdirSync(path.join(stateDir, "builds", "1.2.3"), { recursive: true });
   writeFileSync(path.join(stateDir, "builds", "1.2.3", "tmb"), "old build");
-  mkdirSync(path.join(stateDir, "code-graph"));
+  mkdirSync(path.join(stateDir, "projects"));
 });
 
 afterEach(() => {
@@ -102,7 +105,7 @@ describe("tmb uninstall", () => {
     expect(shown).toContain(program);
     expect(shown).toContain(stateDir);
     expect(shown).toContain(path.join(stateDir, "builds", "1.2.3"));
-    expect(shown).toContain("keeps no list of the projects");
+    expect(shown).toContain("Each project wired to this program keeps tmb's files in it and its record");
     expect(shown).toMatch(/remove <project-name>/);
     expect(shown).toMatch(/purge <project-name>/);
   });
@@ -110,8 +113,48 @@ describe("tmb uninstall", () => {
   test("the plan lists only paths that exist", () => {
     rmSync(stateDir, { recursive: true });
     const found = uninstallPlan(runtimeFor().runtime);
-    expect(found).toEqual({ ok: true, plan: { program, stateDir: null, builds: [] } });
+    expect(found).toEqual({ ok: true, plan: { program, stateDir: null, builds: [], wiring: [] } });
     expect(uninstallPlanLines(found.ok ? found.plan : (undefined as never)).join("\n")).not.toContain("state folder");
+  });
+
+  /** Puts one project on tmb's shared Codex entry, which runs `command`, beside a config of the Human's; returns the entry's three files. */
+  function shareCodexEntry(command: string): string[] {
+    const home = process.env.CODEX_HOME!;
+    writeFileSync(path.join(home, "config.toml"), 'model = "o3"\n');
+    const project = path.join(root, "shared-project");
+    mkdirSync(project);
+    codex.setup(project, [command]);
+    return ["config.toml", "hooks.json", "tmb-projects.json"].map((name) => path.join(home, name));
+  }
+
+  test("a shared Codex entry that runs this program is named before the yes and taken out, and the rest of the config stays", async () => {
+    const [config, hooks, list] = shareCodexEntry(program) as [string, string, string];
+    const { runtime, out } = runtimeFor();
+    expect(await uninstall(runtime)).toBe(0);
+    const shown = out.join("");
+    const plan = shown.slice(0, shown.indexOf("Nothing else is deleted"));
+    for (const file of [config, hooks, list]) expect(plan).toContain(file);
+    expect(readFileSync(config, "utf8")).toBe('model = "o3"\n');
+    expect([existsSync(hooks), existsSync(list), existsSync(program)]).toEqual([false, false, false]);
+  });
+
+  test("a shared Codex entry that runs another program is neither named nor touched", async () => {
+    const files = shareCodexEntry(path.join(root, "bin", "tmb-dev"));
+    const before = files.map((file) => readFileSync(file, "utf8"));
+    const { runtime, out } = runtimeFor();
+    expect(await uninstall(runtime)).toBe(0);
+    for (const file of files) expect(out.join("")).not.toContain(file);
+    expect(files.map((file) => readFileSync(file, "utf8"))).toEqual(before);
+  });
+
+  test("a Codex config it cannot read is named before the yes, and nothing is deleted", async () => {
+    const [config] = shareCodexEntry(program) as [string];
+    writeFileSync(config, "not = = toml");
+    const { runtime, err, asked } = runtimeFor();
+    expect(await uninstall(runtime)).toBe(1);
+    expect(asked).toEqual([]);
+    expect(err.join("")).toContain(`${config} is not valid TOML`);
+    expect(existsSync(program)).toBe(true);
   });
 
   test("refuses without the typed yes, and deletes nothing", async () => {
@@ -198,7 +241,7 @@ describe("only tmb's own state folder is deleted", () => {
     expect(uninstallPlan(runtimeFor().runtime).ok).toBe(true);
     rmSync(stateDir, { recursive: true });
     mkdirSync(stateDir);
-    expect(uninstallPlan(runtimeFor().runtime)).toEqual({ ok: true, plan: { program, stateDir, builds: [] } });
+    expect(uninstallPlan(runtimeFor().runtime)).toEqual({ ok: true, plan: { program, stateDir, builds: [], wiring: [] } });
   });
 
   test("tmb's writers put into a state folder only entries in STATE_FOLDER_ENTRIES", () => {
@@ -215,7 +258,7 @@ describe("only tmb's own state folder is deleted", () => {
   test("every name the source joins onto a state folder is in STATE_FOLDER_ENTRIES", () => {
     const named = stateFolderNamesInSource(path.join(import.meta.dir, "..", "..", "..", "src"));
     // The scan must still see the writers it was written against, or it proves nothing.
-    for (const known of ["builds", "sessions", "projects", "staged", "staged.json", "update.lock", "check.json", "last-check.json", "feedback", "feedback.json", "explanation.json", "code-graph"]) {
+    for (const known of ["builds", "sessions", "projects", "staged", "staged.json", "update.lock", "check.json", "last-check.json", "feedback", "feedback.json", "explanation.json"]) {
       expect(named).toContain(known);
     }
     expect(named.filter((name) => !isStateFolderEntry(name))).toEqual([]);

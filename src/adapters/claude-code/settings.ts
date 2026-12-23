@@ -1,5 +1,5 @@
 // Claude Code's per-user, per-project settings file: the Human's own, never shared. tmb adds
-// its hooks and enables its tool server from the project's .mcp.json.
+// its hooks, and enables its tool server where that is in the project's .mcp.json.
 import { existsSync } from "node:fs";
 import path from "node:path";
 import {
@@ -7,7 +7,6 @@ import {
   commandOf,
   deleteFile,
   hookCommandLine,
-  ignoreInGit,
   isObject,
   type JsonObject,
   readJsonObject,
@@ -146,8 +145,23 @@ function removeStrayHooks(settings: JsonObject): string[] {
   return changed;
 }
 
+/**
+ * What the enabled servers from .mcp.json must say of tmb's: listed where the entry is in .mcp.json,
+ * unlisted where it is the user's private one, which needs no line, or left as it is.
+ */
+export type ServerListing = "listed" | "unlisted" | "as it is";
+
+/** Takes tmb's server off the enabled servers; returns whether it was there. */
+function unlistServer(settings: JsonObject, enabled: readonly unknown[]): boolean {
+  if (!enabled.includes(SERVER_KEY)) return false;
+  const remaining = enabled.filter((name) => name !== SERVER_KEY);
+  if (remaining.length > 0) settings[ENABLED_SERVERS_KEY] = remaining;
+  else delete settings[ENABLED_SERVERS_KEY];
+  return true;
+}
+
 /** `hooksAdded` and `hooksRemoved` name the Claude Code hook events tmb changed, in wiring order. */
-export type SetupResult = { settingsFile: string; hooksAdded: string[]; hooksRemoved: string[]; serverEnabled: boolean; gitignoreChanged: boolean };
+export type SetupResult = { settingsFile: string; hooksAdded: string[]; hooksRemoved: string[]; serverEnabled: boolean; serverDisabled: boolean };
 export type RemoveResult = { settingsFile: string; hooksRemoved: string[]; serverDisabled: boolean; fileDeleted: boolean };
 
 /** tmb's hooks and enabled tool server in the Human's own settings file for the project. */
@@ -173,18 +187,19 @@ export class SettingsFile {
     return TMB_HOOKS.some((hook) => this.wiresHook(projectDir, hook.name));
   }
 
-  install(projectDir: string, tmbCommand: readonly string[]): SetupResult {
+  install(projectDir: string, tmbCommand: readonly string[], listing: ServerListing = "listed"): SetupResult {
     const file = this.path(projectDir);
     const settings = readJsonObject(file);
     const enabled = enabledServers(settings, file);
 
     const hooksRemoved = removeStrayHooks(settings);
     const hooksAdded = [...new Set(TMB_HOOKS.filter((hook) => addHook(settings, hook, hookCommand(tmbCommand, hook.name))).map((hook) => hook.hookEvent))];
-    const serverEnabled = !enabled.includes(SERVER_KEY);
+    const serverEnabled = listing === "listed" && !enabled.includes(SERVER_KEY);
     if (serverEnabled) settings[ENABLED_SERVERS_KEY] = [...enabled, SERVER_KEY];
-    if (hooksAdded.length > 0 || hooksRemoved.length > 0 || serverEnabled) writeJsonObject(file, settings);
+    const serverDisabled = listing === "unlisted" && unlistServer(settings, enabled);
+    if (hooksAdded.length > 0 || hooksRemoved.length > 0 || serverEnabled || serverDisabled) writeJsonObject(file, settings);
 
-    return { settingsFile: file, hooksAdded, hooksRemoved, serverEnabled, gitignoreChanged: ignoreInGit(projectDir, FILES.settingsGitignoreEntry) };
+    return { settingsFile: file, hooksAdded, hooksRemoved, serverEnabled, serverDisabled };
   }
 
   remove(projectDir: string): RemoveResult {
@@ -196,12 +211,7 @@ export class SettingsFile {
     const enabled = enabledServers(settings, file);
     const stray = removeStrayHooks(settings);
     const hooksRemoved = [...new Set([...stray, ...TMB_HOOKS.filter((hook) => removeHook(settings, hook)).map((hook) => hook.hookEvent)])];
-    const serverDisabled = enabled.includes(SERVER_KEY);
-    if (serverDisabled) {
-      const remaining = enabled.filter((name) => name !== SERVER_KEY);
-      if (remaining.length > 0) settings[ENABLED_SERVERS_KEY] = remaining;
-      else delete settings[ENABLED_SERVERS_KEY];
-    }
+    const serverDisabled = unlistServer(settings, enabled);
     if (hooksRemoved.length === 0 && !serverDisabled) return unchanged;
 
     if (Object.keys(settings).length === 0) {
@@ -213,7 +223,7 @@ export class SettingsFile {
   }
 
   /** What `tmb doctor` finds wrong with tmb's hooks and tool server in the settings file: one line each, none when init would change nothing. Never writes. */
-  gaps(projectDir: string, tmbCommand: readonly string[]): string[] {
+  gaps(projectDir: string, tmbCommand: readonly string[], listing: ServerListing = "listed"): string[] {
     const file = this.path(projectDir);
     const shown = FILES.settings;
     try {
@@ -231,7 +241,9 @@ export class SettingsFile {
       if (missing.length > 0) gaps.push(`${shown} lacks tmb's current ${missing.join(", ")} hook${missing.length === 1 ? "" : "s"}`);
       const stray = removeStrayHooks(structuredClone(settings));
       if (stray.length > 0) gaps.push(`${shown} holds tmb hooks this version no longer wires under ${stray.join(", ")}`);
-      if (!enabledServers(settings, file).includes(SERVER_KEY)) gaps.push(`${shown} does not enable the tmb tool server`);
+      const isListed = enabledServers(settings, file).includes(SERVER_KEY);
+      if (listing === "listed" && !isListed) gaps.push(`${shown} does not enable the tmb tool server`);
+      if (listing === "unlisted" && isListed) gaps.push(`${shown} still enables a tmb tool server from ${FILES.mcpJson}`);
       return gaps;
     } catch (error) {
       return [`${shown} cannot be read: ${error instanceof Error ? error.message : String(error)}`];

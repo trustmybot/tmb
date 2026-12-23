@@ -2,9 +2,9 @@
 // with a note on stderr.
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { adapterById, conflictLogLine, DEFAULT_HOST_ID, type HostAdapter } from "../../adapters/index.ts";
-import { hostRole, markMissingProjectSkills, openProjectStore, pushGateOffLine, runningName } from "../../engine/index.ts";
-import { type BriefSync, renewListener, type SpawnListener, startListener, stopListener, syncBriefly, type SyncOutcome } from "../../syncer/index.ts";
+import { activityProbeOf, adapterById, conflictLogLine, DEFAULT_HOST_ID, HOST_ADAPTERS, type HostAdapter, refreshTmbFiles } from "../../adapters/index.ts";
+import { hasProject, hostRole, markMissingProjectSkills, openProjectStore, pushGateOffLine, runningName } from "../../engine/index.ts";
+import { type BriefSync, renewListener, type SpawnListener, startListener, startPriceCopy, stopListener, syncBriefly, type SyncOutcome } from "../../syncer/index.ts";
 import { unusedBuildsLine, type Updater } from "../updates/index.ts";
 import { HIDDEN, ParsedCommand, type Runtime } from "../program/index.ts";
 import { lastSynced, sessionStartLine } from "./doctor/index.ts";
@@ -22,10 +22,10 @@ export const SESSION_START_SYNC_WAIT_MS = 5_000;
 /** Polls the project's remote for a session start, waiting no longer than the cap. Never throws. */
 export type SessionStartSync = (projectDir: string, waitMs: number) => Promise<BriefSync>;
 
-/** The listener controls' process seams: how a listener is spawned, signalled and looked up, and the clock; the OS's unless a test stands in. */
+/** The process seams of the listener controls and the price copy: how a process is spawned, signalled and looked up, and the clock; the OS's unless a test stands in. */
 export type ListenerSeams = { spawn?: SpawnListener; kill?: (pid: number) => void; alive?: (pid: number) => boolean; now?: () => Date };
 
-type HookOptions = { readonly event: string; readonly host: string | undefined };
+type HookOptions = { readonly event: string; readonly host: string | undefined; readonly shared: boolean };
 
 export class HookCommand extends ParsedCommand<HookOptions> {
   readonly name = "hook";
@@ -41,9 +41,11 @@ export class HookCommand extends ParsedCommand<HookOptions> {
   }
 
   usage(): string {
-    return `  tmb hook <event> [--host <id>]
+    return `  tmb hook <event> [--host <id>] [--shared]
                             Answer a host event (the host runs this; reads JSON on stdin);
-                            with no host, the event is the first host's tmb wired`;
+                            with no host, the event is the first host's tmb wired;
+                            --shared marks the hook all projects share, silent
+                            where the project's own files wire tmb's hooks`;
   }
 
   override async run(args: readonly string[]): Promise<number> {
@@ -56,16 +58,21 @@ export class HookCommand extends ParsedCommand<HookOptions> {
   }
 
   protected parse(args: readonly string[]): HookOptions {
-    const { values, positionals } = parseArgs({ args: [...args], options: { host: { type: "string" } }, allowPositionals: true, strict: true });
+    const { values, positionals } = parseArgs({ args: [...args], options: { host: { type: "string" }, shared: { type: "boolean", default: false } }, allowPositionals: true, strict: true });
     const [event, ...extra] = positionals;
     if (!event) throw new Error("missing event name");
     if (extra.length > 0) throw new Error(`hook takes one event name, got ${positionals.join(" ")}`);
-    return { event, host: values.host };
+    return { event, host: values.host, shared: values.shared };
   }
 
-  protected async execute({ event, host }: HookOptions): Promise<number> {
+  protected async execute({ event, host, shared }: HookOptions): Promise<number> {
     const adapter = adapterById(host ?? DEFAULT_HOST_ID);
     const stdinText = await this.runtime.ports.readStdin();
+    if (shared && adapter.sharedHookStaysSilent?.(stdinText) === true) return 0;
+    if (inNoProject(adapter, stdinText)) {
+      if (adapter.nothingToSay !== undefined) this.runtime.out(adapter.nothingToSay);
+      return 0;
+    }
     // The state's hook brings the remote's changes in first, so the brief is fresh; the role's hook only reads.
     const sync = event === SESSION_START_EVENT ? await this.syncFirst(adapter, stdinText) : null;
     try {
@@ -94,6 +101,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
             feedback: this.runtime.feedbackEnvironment([adapter]),
             refresh: (projectDir: string) => this.sessionStartLines(projectDir, adapter, stdinText, sync),
             doctor: (projectDir: string, startingSession: string | null) => this.doctorLine(projectDir, startingSession),
+            activity: activityProbeOf(HOST_ADAPTERS),
           }
         : this.runtime.hookRun();
     const reply = adapter.answerHook(event, stdinText, run);
@@ -107,6 +115,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     // inherits TMB_HANDED_OVER=1 from a front's engine, so it too never moves the installed file;
     // the spawned process is the listener, whose pid the start's claim names.
     followSession(adapter, event, stdinText, this.runtime.ownCommand(), this.listenerSeams);
+    if (event === SESSION_START_EVENT && this.runtime.copiesPrices) followPrices(adapter, stdinText, this.runtime.ownCommand(), this.listenerSeams);
     // The adapter's exit code is part of its answer, such as a host that reads one code as its deny.
     return exitCode;
   }
@@ -115,7 +124,7 @@ export class HookCommand extends ParsedCommand<HookOptions> {
   private sessionStartLines(projectDir: string, adapter: HostAdapter, stdinText: string, sync: BriefSync | null): string | null {
     // A repo whose pre-push hook is another tool's has no push gate: said at every start until it has (trustmybot/tmb#184).
     // A file of tmb's the Human edited is named at every start while the conflict log, written after the refresh, holds it (trustmybot/tmb#461).
-    const lines = [this.runtime.hostFileRefresh(projectDir), missingSkillsLine(projectDir, adapter), conflictLogLine(projectDir), pushGateOffLine(projectDir), unreadRemoteLine(projectDir, sync)];
+    const lines = [this.runtime.hostFileRefresh(projectDir), tmbFilesLine(projectDir), missingSkillsLine(projectDir, adapter), conflictLogLine(projectDir), pushGateOffLine(projectDir), unreadRemoteLine(projectDir, sync)];
     try {
       const updater = this.runtime.updater();
       if (updater.tracksSessions) {
@@ -152,6 +161,16 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     } catch {
       return null;
     }
+  }
+}
+
+/** Whether the hook's input names a folder with no tmb project; false for an input that names none or that the adapter cannot read. Never throws. */
+function inNoProject(adapter: HostAdapter, stdinText: string): boolean {
+  try {
+    const projectDir = adapter.sessionProject?.(stdinText) ?? null;
+    return projectDir !== null && !hasProject(projectDir);
+  } catch {
+    return false;
   }
 }
 
@@ -202,6 +221,19 @@ export function followSession(adapter: HostAdapter, event: string, stdinText: st
 }
 
 /**
+ * After a session start's answer, starts the day's price copy in a process of its own, with the
+ * command of the build running the hook, on any host whose input names the project. Never throws.
+ */
+export function followPrices(adapter: HostAdapter, stdinText: string, command: readonly string[], { spawn, now }: ListenerSeams = {}): void {
+  try {
+    const projectDir = adapter.sessionProject?.(stdinText) ?? null;
+    if (projectDir !== null) startPriceCopy(projectDir, { command, spawn, now });
+  } catch {
+    // The copy is an extra: an input the adapter cannot read never fails the hook.
+  }
+}
+
+/**
  * At a session start, marks broken each installed project skill whose skill file is gone
  * (trustmybot/tmb#437), as the session's own role on the host, and returns the line saying so; null
  * when none was marked, the host reads no project skills, or there is no record. Never throws.
@@ -245,6 +277,16 @@ export function unreadRemoteLine(projectDir: string, sync: BriefSync | null): st
     } finally {
       if (opened.ok) opened.store.close();
     }
+  } catch {
+    return null;
+  }
+}
+
+/** What a hand edit of tmb_files in config.toml changed in git's view of tmb's files, put right at this start; null when the setting is as it was, which costs a read of two small files. Never throws. */
+function tmbFilesLine(projectDir: string): string | null {
+  try {
+    const lines = refreshTmbFiles(projectDir, HOST_ADAPTERS);
+    return lines.length === 0 ? null : lines.join("\n");
   } catch {
     return null;
   }
