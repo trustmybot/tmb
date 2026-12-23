@@ -105,9 +105,10 @@ function boxOf(host: HTMLElement, item: Element, spot: Element): Box {
   const originY = at.top + host.clientTop - host.scrollTop;
   let frameWidth = host.clientWidth;
   for (const child of host.children) if (child !== spot) frameWidth = Math.max(frameWidth, child.getBoundingClientRect().right - originX);
-  if (item === host) return { left: 0, top: 0, width: frameWidth, height: host.clientHeight, radius: 'inherit', frameWidth };
+  const radius = getComputedStyle(item).borderRadius;
+  if (item === host) return { left: 0, top: 0, width: frameWidth, height: host.clientHeight, radius, frameWidth };
   const r = item.getBoundingClientRect();
-  return { left: r.left - originX, top: r.top - originY, width: r.width, height: r.height, radius: getComputedStyle(item).borderRadius, frameWidth };
+  return { left: r.left - originX, top: r.top - originY, width: r.width, height: r.height, radius, frameWidth };
 }
 
 function bandsOf(spot: Element, item: Element, box: Box, origin: Point): string[][] {
@@ -230,7 +231,7 @@ export function Spotlight() {
           key={g.id}
           className={`tmb-spot-clip tmb-tone-${g.tone}`}
           data-lit={g.lit ? '' : undefined}
-          style={{ left: `${g.left}px`, top: `${g.top}px`, width: `${g.width}px`, height: `${g.height}px`, borderRadius: g.radius }}
+          style={{ left: `${g.left}px`, top: `${g.top}px`, width: `${g.width}px`, height: `${g.height}px`, '--tmb-spot-item-radius': g.radius } as CSSProperties}
           onAnimationEnd={(e) => e.animationName === FADE_OUT && lights.current?.faded(g.id)}
         >
           <span className="tmb-spot-breath">

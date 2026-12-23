@@ -1073,6 +1073,7 @@ html[data-tmb-reveal]::view-transition-new(root) {
     --tmb-spot-dark: light-dark(rgb(from var(--tone) r g b / 18%), rgb(from var(--tone) r g b / 15%));
     position: absolute;
     overflow: hidden;
+    border-radius: var(--tmb-spot-item-radius, 0);
   }
   .tmb-spot-clip:not([data-lit]) {
     opacity: 0;
