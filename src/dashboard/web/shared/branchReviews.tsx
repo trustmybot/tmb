@@ -14,7 +14,7 @@ const sharedSentence = (tasks: number, own: string) =>
 
 function SharedLine({ tasks, own, exact, children }: { tasks: number; own: string; exact: string; children: string }) {
   return (
-    <span data-branch-reviews title={`${exact}\n${sharedSentence(tasks, own)}`} className="block text-xs whitespace-nowrap text-fg-muted">
+    <span data-branch-reviews title={`${exact}\n${sharedSentence(tasks, own)}`} className="block text-[11px] tracking-tight whitespace-nowrap text-fg-muted">
       + {children} branch reviews
     </span>
   );
