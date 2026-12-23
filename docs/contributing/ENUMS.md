@@ -247,14 +247,14 @@ Owned by the code (`TASK_MOVE_CAUSES` in `src/engine/record/values.ts`; `REWORK_
 
 Owned by the code (`TASK_KINDS` in `src/engine/tools/handlers/task-inputs.ts`). NULL on a task started before kinds.
 
-### `tasks.review_mode` — the mode a task follows
+### `tasks.review_mode` — the mode an old task followed
 
 | Value | Meaning |
 |---|---|
-| `agile` | Reviewed with its feature branch as a whole. Every new task <!-- doc-review-ignore: retired_name --> |
+| `agile` | Old records only: reviewed with its feature branch as a whole <!-- doc-review-ignore: retired_name --> |
 | `truest` | Old records only: reviewed on its own before its pull request <!-- doc-review-ignore: retired_name --> |
 
-Owned by the code (`REVIEW_MODES` in `src/engine/record/tasks.ts`). NULL reads as the first. A task from before every task went on a feature branch keeps its value until its close.
+Owned by the code (`REVIEW_MODES` in `src/engine/record/tasks.ts`). NULL on every new task.
 
 ### `tasks.push_result` — the backup push at close
 

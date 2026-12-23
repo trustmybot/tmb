@@ -246,7 +246,7 @@ stateDiagram-v2
 | in_progress | Work may be done on it. The task's runs say whether an agent is on it. A stuck task stays in progress until the planner resumes or abandons it |
 | in_review | Old records only: a task from before every task went on a feature branch, waiting for its review or its pull request |
 | approved | Old records only: such a task, waiting for the Human's local merge |
-| done | Final. The task is fast-forward merged into its feature branch, with its mode recorded; the review or waiver is on the feature branch |
+| done | Final. The task is fast-forward merged into its feature branch; the review or waiver is on the feature branch |
 | abandoned | Final, with a reason in `abandon_reason`. The task that replaces it names it |
 | failed | Its worker marked it failed on a broken environment or a contradictory spec ([Retry and escalation](#retry-and-escalation)). Not final: the planner reopens it or abandons it, and abandoning its feature branch abandons it too |
 
