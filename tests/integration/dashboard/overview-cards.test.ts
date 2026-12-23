@@ -45,7 +45,7 @@ describe("Needs attention", () => {
     expect(engineEntries()).toEqual([]);
     expect(await api<AttentionEntry[]>("needs-attention")).toEqual([]);
     const [shown] = render([{ hash: "#/overview", texts: ["Needs Attention", EMPTY_TEXT, "Live Activity"] }]);
-    expect(shown!.text).toContain("No failed task, failed or stale review, or unmet outcome in the record.");
+    expect(shown!.text).toContain("No failed task or review, stale review, unmet or missing outcome, or missed close.");
   });
 
   test("a failed task appears as the engine's entry, with its cause and the task it links to", async () => {

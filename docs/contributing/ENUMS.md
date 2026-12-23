@@ -156,7 +156,7 @@ The engine checks it.
 | Value | Source | Meaning |
 |---|---|---|
 | `open` | GitHub | Still taking issues |
-| `closed` | GitHub | Closed on the remote |
+| `closed` | GitHub | Closed: a mirrored one on the remote, a local one by the Human |
 
 The engine checks it.
 

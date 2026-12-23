@@ -7,4 +7,4 @@ import type { EXCEPTION_CAUSES as CAUSES } from "../../../src/engine/index.ts";
 export const ISSUE_STATUSES: typeof STATUSES = ["draft", "backlog", "todo", "in_progress", "in_review", "done", "not_planned", "duplicate"];
 export const STARTED: typeof STARTED_VALUE = "started";
 export const ISSUE_STATUS_CATEGORIES: typeof CATEGORIES = ["backlog", "planned", STARTED, "completed", "not_planned", "duplicate"];
-export const EXCEPTION_CAUSES: typeof CAUSES = ["task_failed", "review_failed", "review_stale", "outcomes_unmet"];
+export const EXCEPTION_CAUSES: typeof CAUSES = ["task_failed", "review_failed", "review_stale", "close_missed", "outcomes_unmet", "outcomes_missing"];

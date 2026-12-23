@@ -202,8 +202,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   remote: { table: "remotes", columns: ["repo_id", "url", "remote_id"], updatable: ["repo_id"], hasUpdatedAt: true, searchable: false },
   milestone: {
     table: "milestones",
-    columns: ["title", "description", "state", "repo_id", ...REMOTE_COLUMNS],
-    updatable: ["title", "description", "state", ...REMOTE_COLUMNS],
+    columns: ["title", "description", "due_on", "state", "repo_id", ...REMOTE_COLUMNS],
+    updatable: ["title", "description", "due_on", "state", ...REMOTE_COLUMNS],
     hasUpdatedAt: true,
     searchable: false,
     lists: { state: MILESTONE_STATES },

@@ -176,6 +176,13 @@ export const ROLE_CHANGE_KINDS = ["grant", "revoke"] as const;
 /** Whether a role the project created is in use or was deleted. */
 export const ROLE_STATES = ["active", "deleted"] as const;
 
+/** Whether `text` is a real calendar day written YYYY-MM-DD. */
+export function isDay(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const ms = Date.parse(`${text}T00:00:00.000Z`);
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === text;
+}
+
 export class ValueError extends Error {
   override name = "ValueError";
 }

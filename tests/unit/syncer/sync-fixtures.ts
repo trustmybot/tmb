@@ -125,7 +125,7 @@ export const item = (remoteId: string, url: string, at = "2026-11-26T00:00:00Z")
 
 export function changes(overrides: Partial<Changes> = {}): Changes {
   return {
-    milestones: [{ ...item("M1", "https://github.com/trustmybot/tmb/milestone/1"), number: 1, title: "Level 1", description: "", state: "open" }],
+    milestones: [{ ...item("M1", "https://github.com/trustmybot/tmb/milestone/1"), number: 1, title: "Level 1", description: "", dueOn: null, state: "open" }],
     issues: [
       {
         ...item("I1", "https://github.com/trustmybot/tmb/issues/1"),

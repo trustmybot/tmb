@@ -46,14 +46,16 @@ describe("Needs attention", () => {
 
   test("each row is a badge with its icon and word and a link to its task, feature branch or issue page", () => {
     const html = renderToStaticMarkup(
-      createElement(NeedsAttention, { q: { data: [entry("task", "task_failed", "T1"), entry("feature", "review_stale", "F1"), entry("issue", "outcomes_unmet", "I1")], error: null } }),
+      createElement(NeedsAttention, { q: { data: [entry("task", "task_failed", "T1"), entry("feature", "review_stale", "F1"), entry("issue", "outcomes_unmet", "I1"), entry("issue", "outcomes_missing", "I2"), entry("issue", "close_missed", "I3")], error: null } }),
     );
     expect(html).toContain('href="#/tasks/T1"');
+    expect(html).toContain("outcomes missing");
+    expect(html).toContain("close missed");
     expect(html).toContain('href="#/tasks?feature=F1"');
     expect(html).toContain('href="#/issues/I1"');
     for (const word of ["task failed", "review stale", "outcomes unmet", "resolve with the tool"]) expect(textOf(html)).toContain(word);
-    expect(html.match(/data-status-tone="(bad|warn)"/g)).toHaveLength(3);
-    expect(html.match(/<svg/g)!.length).toBeGreaterThanOrEqual(4);
+    expect(html.match(/data-status-tone="(bad|warn)"/g)).toHaveLength(5);
+    expect(html.match(/<svg/g)!.length).toBeGreaterThanOrEqual(5);
     expect(html).toContain("<time");
   });
 

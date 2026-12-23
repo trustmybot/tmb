@@ -321,6 +321,8 @@ describe("a widening is found against what the last poll kept", () => {
     expect(commentIds()).not.toContain(9);
     expect(rowOf("comments")!.since).toBe(since);
     expect(rowOf("settings")!.resume).toContain('"milestones":{"enabled":true');
+    // Nor does the poll after it: the milestones were just read whole.
+    expect((await poll(items)).outcome).toMatchObject({ fullPass: false });
   });
 
   test("with nothing kept, the values in force are kept and no full pass is forced", async () => {

@@ -612,7 +612,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 49` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 50` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -774,22 +774,29 @@ One row per link between two issues (trustmybot/tmb#402). Record kind `issue_lin
 
 #### `milestones`
 
-One row per milestone, made by the syncer, or by issue_create or issue_update naming a title a local issue's repo has no milestone for, with no remote. Record kind `milestone`.
+One row per milestone. The syncer makes and changes the mirrored ones. A local one, with no remote, is made by the Human on the dashboard, or by issue_create or issue_update naming a title a local issue's repo has no milestone for; the Human changes its title, description and due date, closes it and reopens it on the dashboard. Each change is one event that names who made it. Record kind `milestone`.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
 | `id` | TEXT | PK |  |
 | `title` | TEXT | NOT NULL | UNIQUE with `repo_id` |
 | `description` | TEXT | NOT NULL | Default `''` |
+| `due_on` | TEXT | nullable | CHECK the shape `YYYY-MM-DD` when set. The day it is due, under GitHub's own name for it; NULL when it has none. The upgrade to version 50 left it NULL on every row, and the next poll reads every mirrored milestone again |
 | `state` | TEXT | NOT NULL | `open` or `closed` |
 | `repo_id` | TEXT | NOT NULL | FK → `repos.id`. A milestone belongs to exactly one repo |
 | `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns) |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
 - **One repo.** A goal that spans two repos is one milestone in each.
-- **No due date.** The record holds no schedule.
+- **The due date is optional, and nothing acts on it.** It is a day, past or coming, with no time. The syncer brings in GitHub's, and a date set, moved or cleared there follows at the next poll. The Human sets, changes and clears a local milestone's.
+- **Example, due date.** A person picks January 18, 2027 on GitHub, which answers `2027-01-18T08:00:00Z`. The record holds `2027-01-18`.
+- **Edge case, the day kept.** GitHub stores the picked day as an instant, at 00:00 to 08:00 UTC in nearly every case. The syncer keeps the day that instant names in UTC and drops the time. A date some other tool set late in the day, such as `2027-01-18T23:00:00Z`, is kept as `2027-01-18` too, whatever day it is where the reader sits.
+- **Edge case, no such day.** A local due date of `2027-02-30`, a timestamp or a word is refused, naming the form, and nothing is written.
+- **Example.** The Human makes the local milestone "v1", retitles it "First release", then closes it. Its issues show the new title, since they hold its id, and stay open.
+- **Edge case.** The Human changes a milestone mirrored from a remote. The change is refused and nothing is written: it is made on the remote, and comes in with the next sync.
+- **Edge case.** A new title is one another milestone of the repo has, local, mirrored or gone from its remote. The change is refused, naming the title.
 - **Edge case.** An upgrade finds issues that name a milestone by text. It makes one row per name and repo and points each issue at it.
-- **Edge case.** The remote has a milestone with the exact title of a row with no remote in the same repo. The syncer adopts that row, filling its remote columns, so its id and its issues stay.
+- **Edge case.** The remote has a milestone with the exact title of a row with no remote in the same repo. The syncer adopts that row, filling its remote columns, so its id and its issues stay. When GitHub instead renames a milestone the record already holds to that title, the local row becomes `<title> (local)`, or `<title> (local <short id>)` when that is taken, and keeps all else. Nothing is merged: one title need not mean one goal, and the Human can move the issues.
 
 #### `repos`
 
@@ -1183,7 +1190,8 @@ One row per remote repository and list. It is not folded from events: a poll tha
 | `last_error` | TEXT | nullable | Why the last poll failed, which `tmb doctor` shows. NULL after a good one. On the `details` row it also names each item the remote rejected even when asked for alone |
 
 - **Example.** A first read of a large repo is cut short. The row keeps where the read stopped, and the next read goes on from there. It never starts over.
-- **Edge case 1.** Milestones are few and come in no order of change. Every read lists them all, and no tag is kept.
+- **When a full pass is due.** A full pass reads the issues, pull requests and milestones from the start. A poll makes one when the remote never had one, when the newest one started a week ago, when the `sync` setting [takes more issues or pull requests](#widening-the-setting), or when one of these lists has a `synced_at` and no `full_pass_at`. An upgrade of the record clears a list's `full_pass_at` so that the next poll fills a new field on every item the pass lists, whatever the other lists' times say. A list whose kind is turned off makes none due. A pass that fails keeps the old `full_pass_at`, so the next poll past the two minutes, or past the remote's wait, tries again. A list read from the start by itself, as milestones just turned on, takes the other lists' newest `full_pass_at`.
+- **Edge case 1.** Milestones are few and come in no order of change, so every read that finds a change lists them all. Their tag is kept only when the whole list fits one page: the first page's tag says nothing of the later pages, so a longer list keeps none and is read whole each time.
 - **Edge case 2.** The remote cannot be read at all. `last_error` says why, and the project works as local. The reasons are told apart, because the fix differs: the host is not GitHub, the `gh` program is missing, no one is signed in, there is no network, or the remote asked for a wait.
 
 #### `meta`
@@ -1230,7 +1238,7 @@ One row per day of the published file's exchange rates, copied with the prices. 
 | Column | Holds |
 |---|---|
 | `remote` | FK → `remotes.id`: the remote repository the row is mirrored from. For a fork it is the upstream |
-| `remote_id` | The remote's own id for the item, which a rename does not change. UNIQUE with `remote`. NULL for a local row, which the syncer leaves alone |
+| `remote_id` | The remote's own id for the item, which a rename does not change. UNIQUE with `remote`. NULL for a local row, which the syncer leaves alone, but for a [milestone's title](#milestones) |
 | `remote_updated_at` | The remote's time of last change, so an unchanged item is skipped. When only this time moved, the syncer keeps the new one by one `updated` event carrying only this column, so the next poll does not ask for the item's details again and a rebuild gives the time back. Such an event leaves the row's `updated_at` as it was. Such an event is left out of the planner's list of changes made outside its chat |
 | `remote_gone_at` | When the syncer found it deleted or out of reach. NULL while it is there |
 
@@ -1240,7 +1248,7 @@ One row per day of the published file's exchange rates, copied with the prices. 
 - **Example 4.** A list answer leaves out who closed or merged an item, what a pull request closes, its review decision and checks, and an issue's parent and the issues it is blocked by. The syncer asks for these in a batched ask, only for the items a list showed as new or changed, for the [open pull requests whose checks are not known to have passed](#failed-checks-are-read-attempt-by-attempt), and once an open pull request held from before `closes_read`, so its closing issues are read, by the remote's id, at most 100 items an ask, one ask after another; a poll that changed nothing asks only for those open pull requests, and for nothing when there are none. An item the record already holds and the list showed as changed is asked for before the fold, so the `updated` event that writes a close or a merge names the account. A new issue or pull request is asked for after the fold and its keeping, with the items an earlier ask missed, and a pull request's closes, review decision and checks are filled in by one more `updated` event. So a first import folds every list before it asks anything. The links between issues are asked the same way: the syncer writes an issue's parent and blocked_by links as tmb's syncer, to the linked issues the record holds, and removes only the links of those two kinds it wrote that the remote no longer reports; a link anyone else wrote stays ([ISSUES.md](ISSUES.md#how-fields-and-labels-are-applied)). A linked issue the record does not hold, and a link the engine refuses, such as one closing a cycle of blocked_by links, is skipped and fails nothing. GitHub has no built-in issue priority, only a Projects field, which tmb leaves out, so where the priority comes from is the Human's call and is deferred. An ask that fails, or that the remote asks to wait, never holds the fold back: the `details` row of `sync_state` keeps the error, the wait and the items it missed, and the next poll asks for them again.
 - **Edge case 1.** An issue is transferred to another repo. The full pass asks for each held item its lists no longer show. Where the answer keeps the remote's id, the row is kept and its `remote` and address updated. Where it comes back under a new id, the old row is marked gone, the answer is held as its own row, new or found by its remote id, and the new row links to the old as `duplicate_of`, written by tmb's syncer. The new row is held even when it is closed and only the open issues are copied, because the old one was held. A pull request that comes back under a new id is handled the same way, with no link: `duplicate_of` links issues only.
 - **Edge case 2.** An issue is deleted on the remote. The full pass sets `remote_gone_at`; the row and its history stay.
-- **Edge case 2a.** A milestone gone from the remote still holds its title, and a new remote milestone of the repo takes the same title. One title per repo allows no second row, so the syncer first renames the gone row `<title> (gone)`, or `<title> (gone <short id>)` when that is taken too; it keeps its id and its issues. A gone row is never adopted as a local milestone of that title.
+- **Edge case 2a.** A milestone gone from the remote still holds its title, and a new remote milestone of the repo takes the same title. One title per repo allows no second row, so the syncer first renames the gone row `<title> (gone)`, or `<title> (gone <short id>)` when that is taken too; it keeps its id and its issues. A gone row is never adopted as a local milestone of that title. A row still on the remote that holds the title, as when two milestones swap titles, waits as `<title> (stand-in <short id>)` until a poll brings its own title, most often the same one; a full pass that finds it gone names it as above, or gives it its title back when that is free. A local row steps aside too ([`milestones`](#milestones)).
 - **Edge case 3.** GitHub rejects a batched ask whole, with no nodes in its answer, because of one item in it. The syncer splits the batch in halves and asks each again, one after another, until that item is alone, which costs at most 2·ceil(log2(batch)) asks more, 14 for a batch of 100. The others are answered; that item, rejected even alone, is not asked again, and the `details` row's `last_error` names it. GitHub also rejects a query whole for a timeout or its size: then no item is ever alone and rejected, the split stops within the same number of asks, and every item not answered is kept as missed for the next poll. A wait the remote asks for during the split ends the asking, and the items not answered are kept as missed.
 
 ### The read of a remote's lists
@@ -1260,13 +1268,13 @@ One row per day of the published file's exchange rates, copied with the prices. 
 | No built-in priority; only a Projects field, which tmb leaves out | `issues.priority`, the same four values, local only | The planner orders work by it. It stays in the record and is never synced |
 | Type | `issues.type` | One fact per issue, so a column. On the remote it is GitHub's issue type, not a `type/` label |
 | Labels | `issues.labels` | Free words a project chooses. The project's list of them is a setting, not in the record ([ISSUES.md](ISSUES.md#the-list-is-a-setting)) |
-| Milestone | A `milestones` row, named by `issues.milestone_id` | The syncer mirrors its state, and a misspelt name cannot make a second one |
+| Milestone | A `milestones` row, named by `issues.milestone_id` | The syncer mirrors its state and its due date, and a misspelt name cannot make a second one |
 | Relationships: parent, blocked by, duplicate | `issue_links` | The order of work depends on them |
 | Assignees | `issues.assignees` | On a shared repo the planner does not take work assigned to someone else |
 | Issue fields | `issues.fields` | A repo may require one, so tmb names the ones an issue lacks. A GitHub Enterprise Server too old to answer them leaves the column NULL |
 | Projects | Left out | A board is a view, and the dashboard is tmb's |
 | Status and its category | `issues.status`, `issues.status_category` | GitHub's words for where the issue stands, and the group it puts them in ([ISSUES.md](ISSUES.md#an-issues-status)) |
-| Effort, start and target dates as tmb's own | Left out | Effort belongs to a run, and the record holds no schedule. As issue fields they are kept in `issues.fields` like any other |
+| Effort, start and target dates as tmb's own | Left out | Effort belongs to a run, and the record schedules no issue: the one date it holds is a [milestone's due date](#milestones). As issue fields they are kept in `issues.fields` like any other |
 | "Relates to" | Left out | It changes no order of work |
 
 ### Proposed and left out
