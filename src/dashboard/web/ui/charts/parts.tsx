@@ -3,7 +3,7 @@
 import { useParentSize } from '@visx/responsive';
 import { BarRounded } from '@visx/shape';
 import { motion, useReducedMotion } from 'motion/react';
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import { BAR_GROW_MS, BAR_STAGGER_MS, CHIP_RADIUS, MAX_LEGEND_ENTRIES, patternId, type Series, type SeriesLook, seriesLook, type SeriesPattern, svgId, TOOLTIP_OFFSET } from './series.ts';
 
 const PATTERN_SIZE = 6;
@@ -191,10 +191,22 @@ export function useTip() {
   return { tip, show: setTip, hide };
 }
 
+const TIP_EDGE_GAP = 8;
+/** How far a tooltip moves sideways to stay whole inside a window of `width`. */
+export const shiftInside = (left: number, right: number, width: number) => Math.max(TIP_EDGE_GAP - left, Math.min(0, width - TIP_EDGE_GAP - right));
+
 export function ChartTip({ tip }: { tip: Tip | null }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!box.current) return;
+    box.current.style.marginLeft = '0px';
+    const { left, right } = box.current.getBoundingClientRect();
+    box.current.style.marginLeft = `${shiftInside(left, right, document.documentElement.clientWidth)}px`;
+  }, [tip]);
   if (!tip) return null;
   return (
     <div
+      ref={box}
       role="tooltip"
       className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full w-max max-w-xs break-words rounded-chip border border-(--tmb-line-strong) bg-(--tmb-popover) px-2 py-1 text-xs text-fg tabular-nums shadow-(--tmb-shadow)"
       style={{ left: tip.x, top: tip.y - TOOLTIP_OFFSET }}

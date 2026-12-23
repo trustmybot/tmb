@@ -15,6 +15,7 @@ const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "we
 // The web's .tsx is imported at run time, as the other dashboard tests do: the root typecheck has no JSX or DOM.
 const { BarList, BoxPlot, CalendarStrip, changeWords, ChartCard, ColumnChart, csvCell, Donut, Heatmap, Histogram, KpiTile, Legend, LineChart, logTicks, MAX_LEGEND_ENTRIES, MAX_NAMED_SERIES, MAX_SLICES, placeMarkers, RateTile, ScatterPlot, shortNames, SERIES_PATTERNS, seriesLook, Sparkline, squarify, StackedBar, tileLines, toCsv, Treemap } = await import(path.join(WEB, "ui", "index.ts"));
 const { foldSeries, seriesLooks } = await import(path.join(WEB, "ui", "charts", "series.ts"));
+const { shiftInside } = await import(path.join(WEB, "ui", "charts", "parts.tsx"));
 const { statusLook } = await import(path.join(WEB, "shared", "status.ts"));
 
 type Series = { key: string; label?: string; slot?: number; other?: boolean; kind?: "status" };
@@ -735,4 +736,8 @@ describe("CalendarStrip", () => {
   test("the key leaves out a strength no count can fall in", () => {
     expect([...strip([day("2026-12-08", 1, 1)]).matchAll(/data-step="(\d)"/g)].map((m) => m[1])).toEqual(["1", "3"]);
   });
+});
+
+test("a tooltip past either edge of the window moves back inside it, and one within stays", () => {
+  expect([shiftInside(1300, 1620, 1512), shiftInside(-40, 280, 1512), shiftInside(100, 420, 1512)]).toEqual([-116, 48, 0]);
 });

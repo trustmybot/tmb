@@ -49,6 +49,7 @@ describe("how the page says it", async () => {
     const [tokens, amount] = [usageView("tokens", used.amount), usageView("amount", used.amount)];
     expect([tokens.valueOf(used), tokens.other(used)]).toEqual([1200, "amount USD 4.50, 2 of 3 runs priced"]);
     expect([amount.valueOf(used), amount.format(4.5), amount.other(used)]).toEqual([4.5, "USD 4.50", "2 of 3 runs priced, 1,200 output tokens"]);
+    expect([tokens.otherBesideCoverage(used), amount.otherBesideCoverage(used)]).toEqual(["amount USD 4.50, 2 of 3 runs priced", "1,200 output tokens"]);
     expect(amountTip(unpriced(3))).toBe("no amount, 0 of 3 runs priced");
   });
 

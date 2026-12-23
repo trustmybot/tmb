@@ -90,6 +90,8 @@ export interface UsageView {
   shareOf: (used: Used) => number | null;
   /** The measure not drawn, and what the amount covers, as a tooltip adds them. */
   other: (used: Used) => string;
+  /** The same for a mark whose own words already say what the amount covers. */
+  otherBesideCoverage: (used: Used) => string;
   otherPerRun: (used: UsedPerRun) => string;
   /** What the card says of its amounts; nothing in tokens. */
   state: Partial<ReturnType<typeof amountState>>;
@@ -116,11 +118,13 @@ export function usageView(measure: UsageMeasure, whole: UsageAmount): UsageView 
       valueOf: (used) => used.outputTokens,
       shareOf: (used) => used.share ?? null,
       other: (used) => amountTip(used.amount),
+      otherBesideCoverage: (used) => amountTip(used.amount),
       otherPerRun: ({ amount }) => medianAmountTip(amount),
       state: {},
     };
   }
   const money = moneyFormat(whole.totals[0]?.currency ?? '');
+  const rangeWords = ({ amount }: Used) => (isRange(amount) ? [`from ${amountWords(amount)}`] : []);
   return {
     measure,
     key: 'amount',
@@ -130,7 +134,8 @@ export function usageView(measure: UsageMeasure, whole: UsageAmount): UsageView 
     exact: money,
     valueOf: ({ amount }) => amount.totals[0]?.low ?? null,
     shareOf: (used) => used.amountShare ?? null,
-    other: (used) => [...(isRange(used.amount) ? [`from ${amountWords(used.amount)}`] : []), coverageWords(used.amount), tokensWords(used.outputTokens)].join(', '),
+    other: (used) => [...rangeWords(used), coverageWords(used.amount), tokensWords(used.outputTokens)].join(', '),
+    otherBesideCoverage: (used) => [...rangeWords(used), tokensWords(used.outputTokens)].join(', '),
     otherPerRun: ({ outputTokens }) => medianTokensTip(outputTokens.median),
     state: amountState(whole),
   };
