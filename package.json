@@ -25,7 +25,6 @@
     "test:worker": "bun tests/agent-run/worker.ts",
     "test:scope": "bun tests/agent-run/scope.ts",
     "test:reviewer": "bun tests/agent-run/reviewer.ts",
-    "test:truest": "bun tests/agent-run/truest.ts",
     "test:hot-update": "bun tests/agent-run/hot-update.ts",
     "test:prompts": "bun tests/prompts/run.ts"
   },

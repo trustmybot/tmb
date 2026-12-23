@@ -10,7 +10,7 @@ const TEST_FILE = /(^|\/)(test|tests|__tests__)\/|\.(test|spec)\.[cm]?[jt]sx?$/;
 
 export default {
   skill: "tmb-programming",
-  setup: "agile",
+  setup: "set",
   preloadedBy: "worker",
   load: [],
   skip: [

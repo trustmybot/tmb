@@ -548,7 +548,6 @@ describe("per-repo pr_tests: a waiver runs the setting of the feature branch's r
     const { dir, own, command, runs } = workspace();
     try {
       writeSetting(own, HUMAN, "repos", { api: { base_branch: "main", checks: ["true"], pr_tests: command("api") }, web: { base_branch: "main", checks: ["true"] } });
-      writeSetting(own, HUMAN, "branching_strategy", "feature-branch");
       writeSetting(own, HUMAN, "pr_tests", command("project-wide"));
       expect((await prIn(own, dir, "api")).localMerge).not.toBeNull();
       expect(runs()).toEqual(["api", "api"]);
@@ -562,7 +561,6 @@ describe("per-repo pr_tests: a waiver runs the setting of the feature branch's r
     const { dir, own, command, runs } = workspace();
     try {
       writeSetting(own, HUMAN, "repos", { api: { base_branch: "main", checks: ["true"], pr_tests: command("api") }, web: { base_branch: "main", checks: ["true"] } });
-      writeSetting(own, HUMAN, "branching_strategy", "feature-branch");
       expect((await prIn(own, dir, "web")).localMerge).not.toBeNull();
       expect(own.findFeature(FEATURE)!.state).toBe("approved");
       expect(runs()).toEqual([]);
@@ -576,7 +574,6 @@ describe("per-repo pr_tests: a waiver runs the setting of the feature branch's r
     const { dir, own, command, runs } = workspace();
     try {
       writeSetting(own, HUMAN, "repos", { api: { base_branch: "main", checks: ["true"], pr_tests: command("api") }, web: { base_branch: "main", checks: ["true"] } });
-      writeSetting(own, HUMAN, "branching_strategy", "feature-branch");
       writeSetting(own, HUMAN, "pr_tests", command("project-wide"));
       expect((await prIn(own, dir, "web")).localMerge).not.toBeNull();
       expect(runs()).toEqual(["project-wide", "project-wide"]);

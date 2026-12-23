@@ -7,7 +7,7 @@
 // A record tmb cannot read denies, so nothing runs unguarded in a project whose record is broken.
 import { realpathSync } from "node:fs";
 import path from "node:path";
-import { adoptWorktree, featureNameInPrompt, IN_REVIEW, reviewGroupTaskIds, reviewTaskIdInPrompt, reviewTaskIdsInPrompt, taskIdInPrompt, taskStartLine, TRUEST, worktreeReady } from "../tools/handlers/index.ts";
+import { adoptWorktree, featureNameInPrompt, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
 import { frozenRefusal } from "../gates/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { hostRole } from "../workspace/index.ts";
@@ -40,8 +40,6 @@ export type TmbEvent = {
   /** The role of the agent starting or stopping; for any other event, MAIN_AGENT or the subagent the event came from. */
   role: string;
   task?: string;
-  /** A start exposing only the review group's first task through the host's spawn name. */
-  reviewGroupFromQueue?: boolean;
   /** For an agent stopping: the tokens it used, per model, when its host gives them (trustmybot/tmb#133). */
   cost?: ModelUsage[] | null;
   /** For an agent stopping: where its cost came from; a cost with none named is the host's own report (trustmybot/tmb#256). */
@@ -225,9 +223,6 @@ function bindableRun(store: Store, event: TmbEvent, session: string | null): Run
   return store.unboundOpenRun(event.role, event.host, session);
 }
 
-/** Fail reviews since a truest task's newest pass at which no worker starts until a newer decision is recorded (trustmybot/tmb#400). */
-const REWORK_BOUND = 2;
-
 function howToStart(): string {
   return `Start the task first with the task_start tool, then start the worker with the ${taskStartLine("<id>")} line from its brief in the start prompt.`;
 }
@@ -323,10 +318,7 @@ class EventRules {
     return taskId === null ? null : this.store.getTask(taskId);
   }
 
-  /**
-   * A worker starts only when its start prompt names a task in progress whose worktree is ready; the start is recorded as a run.
-   * In truest mode rework is bounded (trustmybot/tmb#400): see reworkBound.
-   */
+  /** A worker starts only when its start prompt names a task in progress whose worktree is ready; the start is recorded as a run. */
   private workerStart(): Decision {
     const frozen = this.frozen("a worker's start");
     if (frozen !== null) return frozen;
@@ -340,10 +332,6 @@ class EventRules {
     if (!task) return deny(`No task ${taskId} is in the record.`);
     if (task.state !== IN_PROGRESS) return deny(`Task ${taskId} is ${task.state}.`);
     if (!worktreeReady(task)) return deny(`Task ${taskId}'s worktree ${task.worktree ?? "(none)"} is missing.`);
-    if (task.reviewMode === TRUEST) {
-      const bound = this.reworkBound(task.id, task.issueId);
-      if (bound !== null) return { decision: "deny", reason: bound };
-    }
     const runId = startTaskRun(this.store, this.actor, taskId, WORKER, runStart(this.store, this.event));
     this.run = runId;
     return { decision: "allow", reason: `worker run ${runId} started on open task ${taskId}` };
@@ -353,27 +341,6 @@ class EventRules {
   private frozen(doing: string): Decision | null {
     const freeze = this.store.activeFreeze();
     return freeze === null ? null : { decision: "deny", reason: frozenRefusal(freeze, doing) };
-  }
-
-  /**
-   * Why no worker may start on a truest task, or null when one may (trustmybot/tmb#400): with two or
-   * more fail reviews since its newest pass, a worker starts only once a decision on the task's issue
-   * is newer than the latest fail. Records sort by id in the order they were made, so ids compare
-   * across reviews and comments; a waiver is not a review and counts for nothing.
-   */
-  private reworkBound(taskId: string, issueId: string): string | null {
-    const reviews = this.store.listTaskReviews(taskId);
-    const lastPass = reviews.findLastIndex((review) => review.verdict === "pass");
-    const fails = reviews.slice(lastPass + 1).filter((review) => review.verdict === "fail");
-    if (fails.length < REWORK_BOUND) return null;
-    const latestFail = fails.at(-1)!;
-    const decision = this.store.newestDecision(issueId);
-    if (decision !== null && decision.id > latestFail.id) return null;
-    const since = lastPass === -1 ? "with no pass yet" : "since its last pass";
-    return (
-      `Task ${taskId} has failed review ${fails.length} times ${since}, so no worker starts on it until the cause is recorded. ` +
-      `Record the root cause with issue_note kind=decision on issue ${issueId}, then start the worker again.`
-    );
   }
 
   /**
@@ -409,7 +376,7 @@ class EventRules {
   /**
    * The reviewer may start on any change; its start is recorded as a run, which a review needs. The
    * run names what the start prompt names (trustmybot/tmb#459): the feature branch of its
-   * feature= line, the task of its review_task= or task_id= line, or nothing, as for a name not in the record.
+   * feature= line, the task of its task_id= line, or nothing, as for a name not in the record.
    * A start that names something first stops this host's earlier open reviewer runs on it, as a
    * worker's does on its task: their agents are gone, and while two are open no stop there ends either.
    */
@@ -421,33 +388,18 @@ class EventRules {
     const sameTarget = (run: Run) =>
       target.featureId !== undefined ? run.featureId === target.featureId : target.taskId !== undefined && run.featureId === null && run.taskId === target.taskId;
     const earlier = (run: Run) => run.createdBy.kind === "agent" && run.createdBy.host === host && sameTarget(run);
-    const reviewTaskIds = target.taskId === undefined || target.featureId !== undefined ? undefined : this.assignedReviewTasks(target.taskId);
-    const runId = startRunAfter(this.store, this.actor, { role: REVIEWER, ...target, ...runStart(this.store, this.event), reviewTaskIds }, earlier);
+    const runId = startRunAfter(this.store, this.actor, { role: REVIEWER, ...target, ...runStart(this.store, this.event) }, earlier);
     this.run = runId;
     const names = target.featureId !== undefined ? ` on feature branch ${target.featureId}` : target.taskId !== undefined ? ` on task ${target.taskId}` : "";
     return { decision: "allow", reason: `reviewer run ${runId} started${names}` };
   }
 
-  private assignedReviewTasks(taskId: string): string[] {
-    if (this.event.reviewGroupFromQueue) return reviewGroupTaskIds(this.store, this.event.projectDir, taskId);
-    return reviewTaskIdsInPrompt(this.event.action).filter((id) => {
-      const task = this.store.getTask(id);
-      return task?.state === IN_REVIEW && task.reviewMode === TRUEST;
-    });
-  }
-
-  /**
-   * What a reviewer's start prompt names for its run: a feature branch or a task in the record, each
-   * by id. A group review, two or more review_task= lines, names its first task, as one line does
-   * (trustmybot/tmb#442), so the run ends when that task ends.
-   */
+  /** What a reviewer's start prompt names for its run: a feature branch or a task in the record, each by id. */
   private reviewTarget(prompt: string = this.event.action): { featureId?: string; taskId?: string } {
     const name = featureNameInPrompt(prompt);
     // A host that cannot pass a feature's name, as Codex's task_name cannot hold `/`, names its record id instead.
     const feature = name === null ? null : (this.store.findFeature(name) ?? this.store.getFeature(name.toUpperCase()));
-    // A truest task's review line names its task as a worker's start line does.
-    const taskId = reviewTaskIdInPrompt(prompt) ?? taskIdInPrompt(prompt);
-    const task = taskId === null ? null : this.store.getTask(taskId);
+    const task = this.promptTask(prompt);
     return { ...(feature ? { featureId: feature.id } : {}), ...(task ? { taskId: task.id } : {}) };
   }
 

@@ -59,7 +59,6 @@ function refusal(call: () => unknown): HandlerError {
 describe("feature_abandon", () => {
   let featureId: string;
   beforeEach(() => {
-    writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
     featureId = featureStart(store, HUMAN, { name: FEATURE }, context()).id;
   });
 

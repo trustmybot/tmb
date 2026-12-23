@@ -39,8 +39,6 @@ The other gates are in [ENGINE.md](../architecture/ENGINE.md#containment).
 | A worker | Only the task's worktree, on the task's branch |
 | Origin | The remote. The base branch is the branch pull requests merge into |
 
-Feature branch, the recommended strategy:
-
 | Where | Idle | Task started | Worker committed | Task closed | Topic done | After the merge |
 |---|---|---|---|---|---|---|
 | **Main folder** | its branch | unchanged | unchanged | unchanged | unchanged | unchanged |
@@ -48,11 +46,10 @@ Feature branch, the recommended strategy:
 | **Feature branch** | cut from the base branch | unchanged | unchanged | moved to the task's commit | base branch merged in, then reviewed | kept; recorded as merged |
 | **Origin** | base branch | same | same | feature branch pushed as a backup | reviewed tip pushed; one pull request | base branch advanced |
 
-- **Example 1.** A feature-branch task closes. The feature branch moves to the task's commit, the engine pushes the feature branch as a backup, until a pass or a waiver has covered a commit of it, and the main folder has not moved.
-- **Example 2.** With one branch per task there is no feature branch. The task branch is cut from the base branch and waits in review at its commit, with its worktree kept. The planner or the Human pushes it for its pull request, after a pass or a waiver.
+- **Example 1.** A task closes. The feature branch moves to the task's commit, the engine pushes the feature branch as a backup, until a pass or a waiver has covered a commit of it, and the main folder has not moved.
 - **Edge case.** git lets a branch be checked out in only one worktree at a time. The task's worktree owns the task branch and the main folder stays where it is, so there is never a second checkout to reconcile.
 
-Every case of both modes is in [3_WORKFLOW.md](3_WORKFLOW.md).
+Every case is in [3_WORKFLOW.md](3_WORKFLOW.md).
 
 ## Keeping the base fresh
 
@@ -66,17 +63,15 @@ That repository is origin's. On a fork, where [`issue_remote`](../architecture/C
 | A feature branch, when there is no origin, or, with no fork, origin lacks the base branch | The local base branch |
 | A feature branch, when the fetch fails | What git last fetched of the base |
 | Any branch on a fork whose upstream has no git remote or no fetched base branch | Nothing: the engine refuses and names what is missing |
-| A task on its own branch | The same as a feature branch |
-| A feature-branch task | The feature branch's tip |
+| A task | The feature branch's tip |
 
 - **Edge case 1.** A new branch never reuses a name. The engine refuses a feature branch whose name already exists.
 - **Edge case 3.** The local base branch holds commits the base lacks, ahead of it or diverged from it. They are left out, since they would sit below the branch's base commit, outside every review, yet ride in its pull request. `feature_start` names how many there are, the first few short SHAs and subjects, and that the Human pushes them through a reviewed branch if they are meant to land.
 
-**When the base branch moves later, a feature branch merges it in and a task on its own branch, with no remote, is rebased onto it.**
+**When the base branch moves later, the feature branch merges it in.**
 
-- **Example 1.** Feature branch: the planner merges the base branch into the feature branch before the review, with any git tool, and never rebases, since the branch is already pushed.
-- **Example 2.** One branch per task, with no remote: the engine rebases the reviewed task before it approves it ([below](#rebasing-a-reviewed-task)).
-- **Edge case 2.** The merge conflicts. The planner aborts it and settles it in a task on the branch, or raises it to the Human.
+- **Example.** The planner merges the base branch into the feature branch before the review, with any git tool, and never rebases, since the branch is already pushed.
+- **Edge case.** The merge conflicts. The planner aborts it and settles it in a task on the branch, or raises it to the Human.
 
 The code graph follows the branches; it comes from the [@trustmybot/code-graph](https://github.com/trustmybot/code-graph) package ([its design](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md)).
 
@@ -84,7 +79,7 @@ The code graph follows the branches; it comes from the [@trustmybot/code-graph](
 
 **Starting a task cuts its branch and adds its worktree in one step.**
 
-- **Example 1.** The planner starts a feature-branch task. The engine cuts the task branch from the feature branch's tip and adds the task's worktree on it.
+- **Example 1.** The planner starts a task. The engine cuts the task branch from the feature branch's tip and adds the task's worktree on it.
 - **Example 2.** Claude Code may start a worker in a worktree of its own making. When the worker first reads its brief there, the engine makes that folder the task's worktree, if it is clean and belongs to no other task. Otherwise the task keeps the worktree the engine cut ([ADAPTERS.md](../architecture/ADAPTERS.md)).
 - **Example 3.** The new worktree links the repo's shared folders from the main folder, whichever made it, the engine or the host ([CONFIG.md](../architecture/CONFIG.md#shared-folders-are-linked-not-installed)).
 - **Edge case.** git cannot add the worktree. Nothing is recorded, and the engine removes what was made.
@@ -94,7 +89,7 @@ The code graph follows the branches; it comes from the [@trustmybot/code-graph](
 **There is no planner-side merge. A fast-forward merge moves the feature branch to the task's commit, and the close then removes the task's worktree and branch.**
 
 - **Example 1.** Another task was merged first. The engine rebases the later task onto the new tip and runs every check again ([3_WORKFLOW.md](3_WORKFLOW.md#safe-close)).
-- **Example 2.** The worktree holds uncommitted changes. The close keeps the worktree and its branch and names what holds them. The engine tries again at the planner's session start, with no task in progress, and no task in review without a pull request yet (a task on its own branch waiting on its open pull request does not hold it back).
+- **Example 2.** The worktree holds uncommitted changes. The close keeps the worktree and its branch and names what holds them. The engine tries again at the planner's session start, with no task in progress.
 - **Edge case.** The worktree holds only files git ignores. They go with the worktree.
 
 What stays after a task is done or abandoned:
@@ -102,38 +97,13 @@ What stays after a task is done or abandoned:
 | Thing | Stays when |
 |---|---|
 | A task's worktree and its branch | The worktree holds uncommitted changes, untracked files git does not ignore, or a lock Claude Code set |
-| A task branch's branch | Always, for its pull request |
 | An abandoned task's worktree | It holds uncommitted work |
 | An abandoned task's branch | It holds commits |
 | A feature branch | Always: tmb deletes no feature branch |
 
-## Rebasing a reviewed task
-
-**One branch per task, in a repo with no remote. The engine rebases a reviewed task onto the local base branch before it approves it, in the task's own worktree.** With a remote, tmb rebases nothing: a base that moved needs no rebase unless it conflicts, and then the task reopens.
-
-```mermaid
-flowchart TD
-    A["A pass or a waiver covers the task"] --> B{"Base branch moved since the task was cut?"}
-    B -- no --> P["Task recorded approved, for the Human to merge"]
-    B -- yes --> R["Engine rebases the reviewed commit onto the base"]
-    R -- conflict --> X["Rebase undone; the task reopens for its worker"]
-    R -- "the base already holds the change" --> N["Task closed: nothing to merge"]
-    R --> C{"The checks pass on the rebased commit?"}
-    C -- no --> X
-    C -- yes --> S{"Same change as the reviewed one?"}
-    S -- yes --> K["The pass carries over, recorded as a review carried from the old commit"]
-    K --> P
-    S -- no --> V["Task stays in review at the rebased commit: a fresh review"]
-```
-
-- **Example 1.** The base moved, and the rebased commit is the same change. It keeps its pass, the way Gerrit carries a vote across a trivial rebase.
-- **Example 2.** The rebased commit is a different change. Like any other new commit, it needs a fresh review.
-- **Example 3.** The rebase fails. The engine leaves the worktree as it was.
-- **Edge case.** The approved task's worktree goes and its branch stays ([3_WORKFLOW.md](3_WORKFLOW.md#a-project-with-no-remote)).
-
 ## The push gate at git's own hook
 
-**The push gate guards the base branch, and keeps feature branches from being rewritten. It refuses a push to the base branch that brings a commit no pass or Human waiver covers, a squash of covered work aside ([below](#what-the-gate-counts)), and a push that does not fast-forward a feature branch the record holds ([below](#a-feature-branch-is-never-rewritten)). Every other push is a backup and goes freely, in both modes.** Review gates the merge, at [the pull request step](3_WORKFLOW.md#merge-gate).
+**The push gate guards the base branch, and keeps feature branches from being rewritten. It refuses a push to the base branch that brings a commit no pass or Human waiver covers, a squash of covered work aside ([below](#what-the-gate-counts)), and a push that does not fast-forward a feature branch the record holds ([below](#a-feature-branch-is-never-rewritten)). Every other push is a backup and goes freely.** Review gates the merge, at [the pull request step](3_WORKFLOW.md#merge-gate).
 
 git runs the repo's pre-push hook on every push and hands it the exact refs and commits. The gate reads no command text, so no shell form can hide a push from it. The hook runs inside the repo being pushed, so the policy is that repo's.
 
@@ -158,7 +128,6 @@ flowchart TD
 
 - **Example 1.** The engine pushes a feature branch as a backup. It fast-forwards the branch and no ref goes to the base branch, so the gate allows it.
 - **Example 2.** The Human types a push to the base branch that brings a commit no covered tip holds. The gate denies it and names the commits and the next step.
-- **Example 3.** The rule is the same with one branch per task: a task branch pushed before its review goes freely.
 - **Edge case.** The record file is there but empty. That counts as damaged, so the gate denies the push ([ENGINE.md](../architecture/ENGINE.md#gates-fail-closed)).
 
 ### A feature branch is never rewritten
@@ -173,7 +142,7 @@ flowchart TD
 
 ### What the gate counts
 
-**A commit is covered when a pass or a Human waiver sits on that exact commit.** That commit is a feature branch's tip on a feature branch, a task's commit with one branch per task, or a commit a pass was carried to by a rebase.
+**A commit is covered when a pass or a Human waiver sits on that exact commit.** That commit is a feature branch's tip, or, from before every task went on a feature branch, a task's commit.
 
 - **Example 1.** A pushed range holds a merge commit. The gate leaves it out: a merge commit brings no change of its own.
 - **A squash by hand.** A commit whose tree is that of a clean merge of a covered commit into its parent brings only reviewed work, so it goes through. With any other change in it, or only part of the covered work, it is refused. It needs git 2.38 or later.
@@ -222,17 +191,14 @@ The health check counts the commits on each base branch that went around tmb. It
 
 ```mermaid
 flowchart TD
-    A["The base moves while a pull request is open"] --> B{"Mode?"}
-    B -- one per task --> C["The task branch is left alone"]
-    B -- feature branch --> D["Planner merges the base into the local feature branch"]
+    A["The base moves while a pull request is open"] --> D["Planner merges the base into the local feature branch"]
     D -- conflict --> E["Merge aborted; settled in a task, or raised to the Human"]
     D --> F["Kept local"]
     F --> G["The new tip is reviewed or waived"]
     G --> H["The planner or the Human pushes it to the same pull request"]
 ```
 
-- **Example 1.** One branch per task: the task branch is left alone.
-- **Example 2.** Feature branch: the planner merges the base into the local feature branch and does not push it yet. Once the new tip is reviewed or waived, pushing it updates the same pull request.
+- **Example.** The planner merges the base into the local feature branch and does not push it yet. Once the new tip is reviewed or waived, pushing it updates the same pull request.
 
 ## Multi-repo workspaces
 
@@ -277,12 +243,12 @@ flowchart TD
 
 - **Example 1.** The workspace has one managed repo. A start may leave the repo out.
 - **Example 2.** The workspace has several managed repos. The engine refuses a start that names none, and lists them.
-- **Example 3.** A feature-branch task works in its feature branch's repo. Every later step runs there: the cut, the worktree, the checks, the fast-forward merge, the backup push and the pull request.
+- **Example 3.** A task works in its feature branch's repo. Every later step runs there: the cut, the worktree, the checks, the fast-forward merge, the backup push and the pull request.
 - **Edge case.** There is no default repo. A default would force one repo to be "the" repo, and it breaks as soon as a second joins. Recording the repo on the work lets sibling repos sit side by side.
 
 ### What is per repo, and what is shared
 
-**Each repo has its own policy, origin, hook, code graph and mode. The record is one.**
+**Each repo has its own policy, origin, hook and code graph. The record is one.**
 
 | Thing | Rule |
 |---|---|
@@ -291,16 +257,10 @@ flowchart TD
 | The record | One. Task worktrees stay under the workspace, so a worker finds the shared record. Feature names are unique in the record. Issues live in the record, each naming its repo |
 | The gate | Setup writes the pre-push hook into every managed repo. The hook names the workspace's folder: the gate reads the record there and judges the push against that repo's base branch |
 | The code graph | One per repo, built from its own base branch, with paths relative to that repo |
-| Branching strategy | One per repo, [below](#each-repo-has-a-branching-strategy) |
 
 - **Example 1.** A push comes from a repo the record does not register, or registers as exempt. The gate allows it, and the recorded reason says why.
 - **Edge case.** A repo cannot be indexed yet. It says why, and the other repos go on.
 
-### Each repo has a branching strategy
+### A repo can be exempt
 
-**A repo follows a branching strategy, or is exempt** ([3_WORKFLOW.md](3_WORKFLOW.md#where-the-branching-strategy-is-set)).
-
-- **Example 1.** A repo names none. It follows the workspace's.
-- **Example 2.** A repo holds fixtures that never ship, and tmb does no work in it. The Human marks it exempt: it is listed in the record and left untouched, with no task, no hook, no code graph and no push gate.
-- **Example 3.** Everything that reads the branching strategy reads the repo's: starting work, the session start and the health check. The settings and the planner's session start list each repo with its base branch and its branching strategy.
-- **Edge case.** A repo's is set and changed as the workspace's is. In unattended mode one already set is not changed.
+- **Example.** A repo holds fixtures that never ship, and tmb does no work in it. The Human marks it exempt: it is listed in the record and left untouched, with no task, no hook, no code graph and no push gate.

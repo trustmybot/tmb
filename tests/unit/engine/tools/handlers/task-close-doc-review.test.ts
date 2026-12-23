@@ -127,14 +127,4 @@ describe("the close's doc review", () => {
     const started = startWith({ "docs/guide.md": DEFECTS });
     expect(taskClose(store, WORKER, { id: started.id }, bareContext())).rejects.toThrow("needs the tool catalog in its operation context");
   });
-
-  test("refuses in the branch-per-task flow too", async () => {
-    seedDocs();
-    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
-    const started = startWith({ "docs/guide.md": DEFECTS });
-    expect(store.getTask(started.id)!.reviewMode).toBe("truest");
-    const refused = await asyncRefusal(() => taskClose(store, WORKER, { id: started.id }, context()));
-    expect(refused.message).toContain("retired_name: watcher at docs/guide.md:5");
-    expect(store.getTask(started.id)!.state).toBe("in_progress");
-  });
 });

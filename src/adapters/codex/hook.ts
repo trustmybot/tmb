@@ -159,7 +159,6 @@ export class CodexHookTranslator {
     const answer = decide({
       ...eventOf(input, "before-agent-start", action, role),
       runner: role,
-      ...(nameLine?.startsWith("review_task=") ? { reviewGroupFromQueue: true } : {}),
       ...(requestedModel === undefined ? {} : { requestedModel }),
     });
     return denyReply(answer.decision === "deny" ? { ...answer, reason: `${answer.reason} ${SPAWN_DENY_NOTE} ${validSpawnNames(projectDirOf(input))}` } : answer);

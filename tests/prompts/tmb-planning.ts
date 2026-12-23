@@ -5,7 +5,7 @@ type Brief = { spec: { intent: string; criteria: string[] } };
 
 export default {
   skill: "tmb-planning",
-  setup: "agile",
+  setup: "set",
   load: [
     { message: "@bro can we make the loyalty discount 15% instead of 10%?" },
     { message: "@bro the receipt adds tax before the discount, it should be the other way round" },

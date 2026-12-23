@@ -32,7 +32,6 @@ import skillCreatorPatterns from "../../../prompts/skills/tmb-skill-creator/refe
 import skillCreatorTemplates from "../../../prompts/skills/tmb-skill-creator/references/templates.md" with { type: "text" };
 import skillCreator from "../../../prompts/skills/tmb-skill-creator/SKILL.md" with { type: "text" };
 import systemReview from "../../../prompts/skills/tmb-system-review/SKILL.md" with { type: "text" };
-import truest from "../../../prompts/skills/tmb-truest/SKILL.md" with { type: "text" };
 import type { RoleFile, RuleFile, SkillFile } from "./prompt-types.ts";
 import { folderOf, mainFileOf, NAMING_FIELDS, namingOf, parseRuleFolder, parseSkillFolder, type PromptFolder, readHeader, referencesOf, roleHeaderOf, ROLE_HEADER_FIELDS } from "./prompt-headers.ts";
 
@@ -86,7 +85,6 @@ const RULE_SOURCES: readonly FolderSource[] = [
 const SKILL_SOURCES: readonly FolderSource[] = [
   { name: "tmb-planning", main: planning, references: { "references/acceptance.md": planningAcceptance, "references/rework-cause.md": planningReworkCause } },
   { name: "tmb-docs", main: docs, references: {} },
-  { name: "tmb-truest", main: truest, references: {} },
   { name: "tmb-recovery", main: recovery, references: {} },
   { name: "tmb-code-graph-knowledge", main: codeGraphKnowledge, references: {} },
   { name: "tmb-feedback", main: feedback, references: {} },

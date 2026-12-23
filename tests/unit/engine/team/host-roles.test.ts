@@ -47,7 +47,6 @@ beforeEach(() => {
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
-  writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
   writeSetting(store, HUMAN, "checks", ["true"]);
   writeSetting(store, HUMAN, "host_roles", { "host-a": "planner", [REVIEWER_HOST]: "reviewer" });
 });

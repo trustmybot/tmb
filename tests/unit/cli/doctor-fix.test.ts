@@ -141,7 +141,7 @@ describe("the planner's session start", () => {
 describe("a folder of repos the record does not name", () => {
   let folder: string;
   beforeEach(() => {
-    const made = newRecord({ host_roles: { "claude-code": "planner" }, base_branch: "dev", branching_strategy: "feature-branch", checks: ["bun test"] });
+    const made = newRecord({ host_roles: { "claude-code": "planner" }, base_branch: "dev", checks: ["bun test"] });
     folder = made.dir;
     for (const name of ["plugin", "tmb"]) {
       const dir = path.join(folder, name);

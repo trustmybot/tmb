@@ -33,7 +33,6 @@ function agileTask(state = "in_progress", name = "t1"): string {
   const tip = git(project, "rev-parse", FEATURE);
   git(project, "worktree", "add", "-q", "-b", branch, worktree, FEATURE);
   const id = store.appendTask(HUMAN, { issueId: issue, title: `Task ${name}`, state, branch, worktree, baseCommit: tip, featureId: feature });
-  store.updateTask(HUMAN, id, { reviewMode: "agile" });
   store.appendRun(HUMAN, { taskId: id, role: "worker" });
   return id;
 }
@@ -47,7 +46,6 @@ beforeEach(() => {
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeSetting(store, HUMAN, "base_branch", "main");
-  writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
   issue = store.createIssue(HUMAN, { title: "Drift" });
   feature = store.createFeature(HUMAN, { name: FEATURE, baseBranch: "main", baseCommit: git(project, "rev-parse", "main") });
 });
@@ -80,14 +78,7 @@ describe("each change under a task (trustmybot/tmb#69)", () => {
     expect(found!.line).toContain(`${version} at its start`);
   });
 
-  test("a changed review mode is information, as a task keeps its mode", () => {
-    agileTask();
-    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
-    const [found] = taskDrift(store, project);
-    expect(found!.line).toContain("the review mode is truest now; the task keeps agile (information only)");
-  });
-
-  test("an agile task's feature branch that moved gives: the close rebases it", () => {
+  test("a task's feature branch that moved gives: the close rebases it", () => {
     agileTask();
     git(project, "checkout", "-q", FEATURE);
     const moved = commit("another task folded");
@@ -96,30 +87,11 @@ describe("each change under a task (trustmybot/tmb#69)", () => {
     expect(found!.line).toContain("(the close rebases it)");
   });
 
-  test("a truest task's base branch that moved gives: the close rebases it", () => {
-    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
-    const base = git(project, "rev-parse", "main");
-    const id = store.appendTask(HUMAN, { issueId: issue, title: "Truest", state: "in_review", baseCommit: base });
+  test("an old task with a branch of its own is closed from its base commit, so a moved base changes nothing under it", () => {
+    const id = store.appendTask(HUMAN, { issueId: issue, title: "Old", state: "in_review", baseCommit: git(project, "rev-parse", "main") });
     store.updateTask(HUMAN, id, { reviewMode: "truest" });
+    commit("main moved");
     expect(taskDrift(store, project)).toEqual([]);
-    commit("main moved");
-    const [found] = taskDrift(store, project);
-    expect(found!.line).toContain("the base moved: the base branch main is at");
-    expect(found!.line).toContain(`the task was cut from ${base.slice(0, 12)} (the close rebases it)`);
-  });
-
-  test("a truest task in review whose pull request is open: a moved base is information only, with no close to rebase it", () => {
-    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
-    const base = git(project, "rev-parse", "main");
-    const id = store.appendTask(HUMAN, { issueId: issue, title: "Truest with a pull request", state: "in_review", baseCommit: base });
-    store.updateTask(HUMAN, id, { reviewMode: "truest" });
-    store.updateTask(HUMAN, id, { prUrl: "https://github.com/o/r/pull/7" });
-    commit("main moved");
-    const [found] = taskDrift(store, project);
-    expect(found!.line).toContain(`the base moved: the base branch main is at`);
-    expect(found!.line).toContain(`the task was cut from ${base.slice(0, 12)} (information only: the task's pull request is open, so no close follows)`);
-    expect(found!.line).not.toContain("the close rebases it");
-    expect(found!.changes.every((change) => !change.act)).toBe(true);
   });
 
   test("a missing worktree or branch gives: reopen it or abandon it with task_abandon", () => {
@@ -135,15 +107,14 @@ describe("each change under a task (trustmybot/tmb#69)", () => {
     expect(b!.line).toContain("its branch tmb/b is gone (reopen it");
   });
 
-  test("a ready truest task whose worktree was removed gives no finding; an open or in-review task's still does", () => {
-    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
+  test("a ready old task whose worktree was removed gives no finding; an open or in-review task's still does", () => {
     const base = git(project, "rev-parse", "main");
     const ids: Record<string, string> = {};
     for (const state of ["approved", "in_progress", "in_review"]) {
       const branch = `tmb/${state}`;
       const worktree = path.join(project, ".wt", state);
       git(project, "worktree", "add", "-q", "-b", branch, worktree, "main");
-      const id = store.appendTask(HUMAN, { issueId: issue, title: `Truest ${state}`, state, branch, worktree, baseCommit: base });
+      const id = store.appendTask(HUMAN, { issueId: issue, title: `Old ${state}`, state, branch, worktree, baseCommit: base });
       store.updateTask(HUMAN, id, { reviewMode: "truest" });
       store.appendRun(HUMAN, { taskId: id, role: "worker" });
       git(project, "worktree", "remove", "--force", worktree);
@@ -157,21 +128,16 @@ describe("each change under a task (trustmybot/tmb#69)", () => {
     }
   });
 
-  test("a ready task still reports its other changes: the base moved, its branch gone", () => {
-    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
-    const base = git(project, "rev-parse", "main");
-    const worktree = path.join(project, ".wt", "r");
-    git(project, "worktree", "add", "-q", "-b", "tmb/r", worktree, "main");
-    const id = store.appendTask(HUMAN, { issueId: issue, title: "Ready", state: "approved", branch: "tmb/r", worktree, baseCommit: base });
-    store.updateTask(HUMAN, id, { reviewMode: "truest" });
-    store.appendRun(HUMAN, { taskId: id, role: "worker" });
-    git(project, "worktree", "remove", "--force", worktree);
+  test("a task still reports its other changes: the base moved, its branch gone", () => {
+    const id = agileTask("approved", "r");
+    git(project, "worktree", "remove", "--force", path.join(project, ".wt", "r"));
     git(project, "branch", "-D", "tmb/r");
-    commit("main moved");
+    git(project, "checkout", "-q", FEATURE);
+    commit("another task folded");
     const [found, ...rest] = taskDrift(store, project);
     expect(rest).toEqual([]);
     expect(found!.task.id).toBe(id);
-    expect(found!.line).toContain("the base moved: the base branch main is at");
+    expect(found!.line).toContain(`the base moved: the feature branch ${FEATURE} is at`);
     expect(found!.line).toContain("its branch tmb/r is gone");
     expect(found!.line).not.toContain("its worktree");
   });
@@ -188,7 +154,6 @@ describe("each change under a task (trustmybot/tmb#69)", () => {
     const [found] = taskDrift(store, project);
     expect(found!.line).toContain(`its base cannot be read: git in ${project} has no feature branch ${FEATURE}`);
     const notGit = store.appendTask(HUMAN, { issueId: issue, title: "In a folder that is no repo", state: "in_progress", repo: "gone", baseCommit: "0".repeat(40) });
-    store.updateTask(HUMAN, notGit, { reviewMode: "truest" });
     expect(() => taskDrift(store, project)).not.toThrow();
     expect(taskDrift(store, project).map((each) => each.task.id)).toContain(notGit);
   });

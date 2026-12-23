@@ -65,7 +65,7 @@ describe("a feature branch collects its tasks", () => {
       expect(docs.brief).toMatchObject({ feature: FEATURE, kind: "docs", baseCommit: codeCommit });
       const docsCommit = commitFile(docs.worktree, DOCS_FILE, "# Greeting\n\nCall greet().\n", "document greet");
       const docsClosed = await callJson(client, "task_close", { id: docs.id });
-      expect(docsClosed.brief).toMatchObject({ state: "done", kind: "docs", reviewMode: "agile", commitSha: docsCommit });
+      expect(docsClosed.brief).toMatchObject({ state: "done", kind: "docs", commitSha: docsCommit });
 
       // The feature branch holds both commits, the code first, on top of the base it was cut from.
       expect(git(project, "rev-list", `${base}..${FEATURE}`).split("\n")).toEqual([docsCommit, codeCommit]);

@@ -24,7 +24,6 @@ describe("features and tasks in a workspace", () => {
     const opened = openProjectStore(workspace, { create: false });
     if (!opened.ok) throw opened.error;
     store = opened.store;
-    writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
     // In a workspace of several repos an issue names its repo (trustmybot/tmb#466).
     issueId = issueCreate(store, HUMAN, { title: "The goal", repo: "a" }, context()).id;
   });
@@ -112,16 +111,6 @@ describe("features and tasks in a workspace", () => {
     expect(git(a, "branch", "--list", "feat/b")).toBe("");
   }, 30_000);
 
-  test("a truest task names its repo and is cut there from that repo's base branch", () => {
-    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
-    const spec = { issue_id: issueId, kind: "code", intent: "Change b", files: ["src"], criteria: ["SC1"] };
-    expect(refusal(() => taskStart(store, PLANNER, spec, context())).message).toContain("name the one this works in with repo");
-    const started = taskStart(store, PLANNER, { ...spec, repo: "b" }, context());
-    expect(started.brief.repo).toBe("b");
-    expect(git(started.worktree, "rev-parse", "--path-format=absolute", "--git-common-dir")).toBe(path.join(b, ".git"));
-    expect(git(started.worktree, "rev-parse", "HEAD")).toBe(git(b, "rev-parse", "main"));
-    expect(started.brief.checks).toEqual(["false"]);
-  });
 });
 
 describe("the push gate in a workspace", () => {
@@ -136,7 +125,6 @@ describe("the push gate in a workspace", () => {
   }
 
   beforeEach(() => {
-    withStore((store) => writeSetting(store, HUMAN, "branching_strategy", "feature-branch"));
     for (const [dir, base] of [[a, "dev"], [b, "main"]] as const) {
       mkdirSync(path.join(dir, "nested", "deeper"), { recursive: true });
       writeFileSync(path.join(dir, "nested", "deeper", "hotfix.txt"), "fix\n");

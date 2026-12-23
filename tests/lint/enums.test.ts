@@ -46,7 +46,7 @@ import { PUSH_RESULTS } from "../../src/engine/tools/handlers/fold.ts";
 import { GRAPH_LOOKUPS } from "../../src/engine/tools/handlers/graph.ts";
 import { VERDICTS } from "../../src/engine/tools/handlers/review-inputs.ts";
 import { TASK_KINDS, TASK_LIST_STATES } from "../../src/engine/tools/handlers/task-inputs.ts";
-import { REVIEW_MODES } from "../../src/engine/workspace/setting-types.ts";
+import { REVIEW_MODES } from "../../src/engine/record/tasks.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);

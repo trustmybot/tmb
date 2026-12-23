@@ -30,7 +30,7 @@ export type Waiver = { id: string; feature: string; commit: string; reason: stri
 export type ReviewGroup = { task: string; title: string; kind: string | null; from: string; to: string; doc?: TaskDoc };
 
 /**
- * The commits a review judges, from..to, as tmb fixes them from the workflow mode and the record:
+ * The commits a review judges, from..to, as tmb fixes them from the record:
  * a first review reads from where the work leaves its base, a later one only the commits since the
  * last recorded verdict. `why` says which rule applied.
  */

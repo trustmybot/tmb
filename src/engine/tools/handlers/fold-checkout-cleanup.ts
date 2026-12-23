@@ -6,7 +6,8 @@ import { gitFailure, PROJECT_DIR_NAME, runGit } from "../../platform/index.ts";
 import { isManaged, workspaceRepos } from "../../workspace/index.ts";
 import type { Store, Task } from "../../record/index.ts";
 import { PLUGIN_IMPORT } from "../../workspace/index.ts";
-import { ABANDONED, DONE, TRUEST } from "./common.ts";
+import { ABANDONED, DONE } from "./common.ts";
+import { ownsBranch } from "./old-tasks.ts";
 import { branchRef } from "./fold.ts";
 import { WORKTREES_DIR } from "./task-brief.ts";
 
@@ -146,7 +147,7 @@ export function taskCheckoutBlocker(store: Store, task: Task, projectDir: string
 }
 
 /**
- * Removes task `task`'s worktree, then its branch unless `branch` is null (a truest task's branch
+ * Removes task `task`'s worktree, then its branch unless `branch` is null (an old task's branch
  * stays for its pull request), in the repository at `projectDir`. The one way tmb removes a task's
  * checkout: a task whose checkout tmb leaves alone (checkoutLeftAlone: migrated, or in a repo tmb does
  * no work in) keeps both, runs no git and says why in `leftAlone` (trustmybot/tmb#551). Otherwise
@@ -245,7 +246,7 @@ export function tasksToCleanUp(store: Store, tasks: readonly Task[]): Task[] {
 }
 
 /**
- * Tries again to remove what closed tasks kept: each worktree git still lists, and each agile task's
+ * Tries again to remove what closed tasks kept: each worktree git still lists, and each folded task's
  * branch still here. Run at a session start with no task open; returns what it removed, one line each.
  */
 export function retryKeptCheckouts(store: Store, projectDir: string, tasks: readonly Task[]): string[] {
@@ -258,8 +259,8 @@ export function retryKeptCheckouts(store: Store, projectDir: string, tasks: read
 }
 
 /**
- * What closed tasks left on disk: each worktree git still lists, and each agile task's branch still
- * here, with the worktree to remove and the branch to delete (null for a truest task's, which stays
+ * What closed tasks left on disk: each worktree git still lists, and each folded task's branch still
+ * here, with the worktree to remove and the branch to delete (null for an old task's, which stays
  * for its pull request). Reads only.
  */
 export function keptCheckouts(projectDir: string, tasks: readonly Task[]): { task: Task; worktree: string; branch: string | null; listed: boolean }[] {
@@ -269,8 +270,8 @@ export function keptCheckouts(projectDir: string, tasks: readonly Task[]): { tas
   const kept: { task: Task; worktree: string; branch: string | null; listed: boolean }[] = [];
   for (const task of tasks) {
     if (task.worktree === null) continue;
-    // A truest task's branch stays for its pull request, and a dropped task's while it holds commits; only the worktree goes.
-    const keepBranch = task.state === ABANDONED ? branchHoldsWork(projectDir, task) : task.reviewMode === TRUEST;
+    // An old task's branch stays for its pull request, and a dropped task's while it holds commits; only the worktree goes.
+    const keepBranch = task.state === ABANDONED ? branchHoldsWork(projectDir, task) : ownsBranch(task);
     const branch = keepBranch || task.branch === null || !branches.has(task.branch) ? null : task.branch;
     const isListed = listed.has(realPath(task.worktree));
     if (!isListed && branch === null) continue;

@@ -27,27 +27,25 @@ describe("writeSettings", () => {
   test("writes every kind of setting, and readConfigFile reads each one back", () => {
     writeSettings(projectDir, {
       base_branch: "main",
-      branching_strategy: "github-flow",
       checks: ["bun test", "bun run lint"],
       shared_folders: ["node_modules"],
       issue_sync: "off",
-      repos: { app: { base_branch: "trunk", checks: ["make"], branching_strategy: "feature-branch" }, docs: { exempt: true } },
+      repos: { app: { base_branch: "trunk", checks: ["make"] }, docs: { exempt: true } },
       role_models: { "host-a": { worker: { model: "claude-sonnet-5-5", effort: "high" } } },
     });
     const settings = readConfigFile(tmbDir);
     expect(settings.base_branch).toBe("main");
-    expect(settings.branching_strategy).toBe("github-flow");
     expect(settings.checks).toEqual(["bun test", "bun run lint"]);
     expect(settings.shared_folders).toEqual(["node_modules"]);
     expect(settings.issue_sync).toBe("off");
-    expect(settings.repos).toEqual({ app: { base_branch: "trunk", checks: ["make"], branching_strategy: "feature-branch" }, docs: { exempt: true } });
+    expect(settings.repos).toEqual({ app: { base_branch: "trunk", checks: ["make"] }, docs: { exempt: true } });
     expect(settings.role_models).toEqual({ "host-a": { worker: { model: "claude-sonnet-5-5", effort: "high" } } });
     expect(settings.host_roles).toBeNull();
   });
 
   test("creates the record folder and starts the file with tmb's header line", () => {
     expect(existsSync(tmbDir)).toBe(false);
-    writeSettings(projectDir, { branching_strategy: "feature-branch" });
+    writeSettings(projectDir, {});
     expect(readFileSync(configFilePath(tmbDir), "utf8").split("\n")[0]).toBe(CONFIG_FILE_HEADER);
   });
 

@@ -11,7 +11,7 @@ import type { Actor, ReviewMark, Store } from "../../record/index.ts";
 export const MARK_CONTEXT = "tmb/review";
 export type MarkKind = "pass" | "fail" | "waiver";
 export type MarkState = "success" | "failure";
-/** What a mark is for: one task's commit, or a feature branch's. */
+/** What a mark is for: a feature branch's commit, or, on an old record's mark, one task's. */
 export type MarkParent = { taskId: string } | { featureId: string };
 
 /** What became of a mark: set on GitHub or not, or skipped because origin is no GitHub repository. */

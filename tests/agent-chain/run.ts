@@ -27,7 +27,7 @@ try {
 }
 tmb.shown(["init"], `tmb init failed in ${project}`);
 // The project's branch is its base, as the Human would set it.
-writeSettings(project, { base_branch: git(project, "symbolic-ref", "--short", "HEAD"), branching_strategy: "feature-branch" });
+writeSettings(project, { base_branch: git(project, "symbolic-ref", "--short", "HEAD") });
 
 // Each session is a new claude with tmb's tools allowed.
 const recordLog = path.join(logs, "record.log");

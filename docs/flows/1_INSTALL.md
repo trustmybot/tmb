@@ -19,7 +19,7 @@ flowchart TD
     J -- no --> L["Normal planner turn"]
 ```
 
-An unattended first contact stores the base branch, the checks, the shared folders and the branching strategy, and leaves issue sync and the models to the Human. While issue sync is unanswered, each session start names it in one line, with how to answer it ([2_ONBOARD.md](2_ONBOARD.md#the-planner-onboards-by-itself)).
+An unattended first contact stores the base branch, the checks and the shared folders, and leaves issue sync and the models to the Human. While issue sync is unanswered, each session start names it in one line, with how to answer it ([2_ONBOARD.md](2_ONBOARD.md#the-planner-onboards-by-itself)).
 
 ## Install: one program, three channels
 
@@ -139,9 +139,9 @@ What else a session start does:
 | Which record | The nearest record in the session's folder or a folder above it. |
 | The remote first | Before the state is read, tmb reads what changed on the remote, so the open work is fresh ([TRAJECTORY.md](../architecture/TRAJECTORY.md#when-the-syncer-runs)). It waits a few seconds at most: a slow or unreachable remote leaves the record as it is, and the start goes on. The role's text never waits for it. |
 | One line per finding | The engine states, in one line each: a host-file refresh, what `tmb doctor` would find ("N things need a look"), each pull request that ended since the last session, and a repo whose push gate is off. It runs only doctor's quick checks, asks git and not GitHub, and says nothing when there is nothing to say. Each line is a fact; the planner's role says to tell the Human in one line, or to name it in its answer in an unattended run. |
-| Open tasks | For each task in progress, in review, approved or failed, one line when something changed since its newest run: the base moved, its worktree or branch is gone, or tmb's version or the branching strategy changed. Each line says what the planner may do. At most 5 lines, then "and N more: tmb doctor", which gives them all. It reads only ([3_TASKS.md](3_TASKS.md#debugging-a-stuck-task)). |
+| Open tasks | For each task in progress, in review, approved or failed, one line when something changed since its newest run: the base moved, its worktree or branch is gone, or tmb's version changed. Each line says what the planner may do. At most 5 lines, then "and N more: tmb doctor", which gives them all. It reads only ([3_TASKS.md](3_TASKS.md#debugging-a-stuck-task)). |
 | Runs that may have stalled | The open work names each run past its role's usual time that is quiet or unknown, at most 5 (fewer when the text must shrink to fit the host's budget) and then a count ([TRAJECTORY.md](../architecture/TRAJECTORY.md#10-stuck-work-is-listed-never-ended)). |
-| It tidies | With no task in progress, and no task in review without a pull request yet (a task on its own branch waiting on its open pull request does not hold it back), tmb tries again to remove the worktrees that done and abandoned tasks kept. |
+| It tidies | With no task in progress, tmb tries again to remove the worktrees that done and abandoned tasks kept. |
 | Unattended runs | A run with no one to answer is told so first; what the planner does then is in its role ([ENGINE.md](../architecture/ENGINE.md#unattended-mode)). |
 | Claude Code's own instruction file | tmb never writes it. |
 
@@ -306,7 +306,7 @@ flowchart TD
 **`tmb doctor` checks the machine and the project and names the fix for each finding.** It only reads; `--fix` asks before each change.
 
 - **Example 1.** The record is broken. Every check that does not need the record still runs, and the others say why they were skipped.
-- **Example 2.** Leftovers. Doctor lists what tmb left on disk: old builds no session uses, entries of ended sessions, and the worktrees of done and abandoned tasks, with their branches on a feature branch; a task's own branch stays. `--fix` removes each on the Human's yes.
+- **Example 2.** Leftovers. Doctor lists what tmb left on disk: old builds no session uses, entries of ended sessions, and the worktrees of done and abandoned tasks, with their branches. `--fix` removes each on the Human's yes.
 - **Edge case 1.** Doctor never touches a file tmb did not write, and deletes nothing without the Human's yes. A worktree holding work nobody committed stays. A tracked repo file is deleted through a task, like any other change.
 - **Edge case 2.** A check that fails by itself looks like tmb's own bug. Its line says so and names the bug report command.
 
@@ -317,7 +317,6 @@ flowchart TD
 | No role, tools or events in a session | Init has not run here, the session started before init, or the worktree is one the host files do not wire | `tmb init`, then start a new session; `tmb doctor` lists unwired worktrees |
 | Writes and agent starts denied: `tmb cannot read the project's record, so it allows nothing` | The record is damaged, empty, or not a tmb database | `tmb doctor --fix` repairs it on a yes and keeps the damaged file beside it |
 | `has schema version N, made by a newer tmb` | Another program, or a newer build, reshaped the record | Run the program the message names, or `tmb update` |
-| `task_start` is refused: no branching strategy | None is set yet | Ask the planner to set the one it recommends, or set `branching_strategy` in `.tmb/config.toml` |
 | Session start says the push gate is off in a repo | The repo's pre-push hook is another tool's, or the record names none of the folder's repos | `tmb init --add-push-gate`; or `tmb init` again in the project folder |
 | Host files are still an older version's | No session has started in the project since the update | The next session start refreshes them |
 | A session stays on an old build | It has not made its next tool call yet, or the move failed | `tmb update` says which and why; if the move failed, restart the host (in Claude Code: restart Claude) |

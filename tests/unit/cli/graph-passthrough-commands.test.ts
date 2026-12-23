@@ -56,7 +56,7 @@ beforeEach(async () => {
     "src/legacy.ts": "export function cartTotalOld(items: number[]): number {\n  return items.length;\n}\n",
     "tests/cart.test.ts": 'import { cartTotal } from "../src/cart";\n\nexport function testCart(): void {\n  cartTotal([1]);\n}\n',
   });
-  record = openRecord({ base_branch: "main", branching_strategy: "feature-branch", checks: ["true"] }, project);
+  record = openRecord({ base_branch: "main", checks: ["true"] }, project);
   await declareArea(record, { name: "pricing", purpose: "Prices and discounts.", include: ["src/pricing/**"] });
   await declareArea(record, { name: "cart", purpose: "The cart.", include: ["src/cart.ts", "src/checkout.ts"] });
 });

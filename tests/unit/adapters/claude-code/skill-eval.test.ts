@@ -93,7 +93,6 @@ beforeEach(() => {
   write(path.join(project, ".mcp.json"), JSON.stringify({ mcpServers: { tmb: serverEntry([fakeTmb, "--flag"]) } }));
   const opened = openRecord({}, project);
   opened.set("base_branch", "main");
-  opened.set("branching_strategy", "feature-branch");
   opened.set("checks", ["bun test", "bun run lint"]);
   opened.store.close();
 
@@ -260,9 +259,8 @@ describe("start", () => {
   test("refuses a project with no base branch set", () => {
     rmSync(path.join(project, ".tmb"), { recursive: true });
     const opened = openRecord({}, project);
-    opened.set("branching_strategy", "feature-branch");
     opened.store.close();
-    expect(() => evaluator.start({ projectDir: project, skillDir })).toThrow(/base branch or branching strategy is not set; ask the planner to set them with settings_set, or set them in \.tmb\/config\.toml/);
+    expect(() => evaluator.start({ projectDir: project, skillDir })).toThrow(/base branch is not set; ask the planner to set it with settings_set, or set it in \.tmb\/config\.toml/);
   });
 });
 
@@ -291,7 +289,6 @@ describe("the case scaffold", () => {
     expect(calls).toEqual(["--flag init --host claude-code"]);
     const config = Bun.TOML.parse(readFileSync(path.join(dir, ".tmb", "config.toml"), "utf8")) as Record<string, unknown>;
     expect(config.base_branch).toBe("main");
-    expect((config.repo_defaults as Record<string, unknown>).branching_strategy).toBe("feature-branch");
     expect(config.checks).toEqual(["bun test", "bun run lint"]);
     expect(config.host_roles).toEqual({ "claude-code": "planner" });
     // init writes the copy's private tool server into a throwaway config, never the user's own.
@@ -308,7 +305,7 @@ describe("the case scaffold", () => {
     const script = readFileSync(path.join(plugin(runId, "with-skill"), "evals", "case-a", "tmb-scaffold.sh"), "utf8");
     expect(script).not.toContain("onboard");
     expect(script).not.toContain("TMB_UNATTENDED");
-    for (const line of ['claude-code = "planner"', 'base_branch = "main"', 'branching_strategy = "feature-branch"', '"bun run lint"']) expect(script).toContain(line);
+    for (const line of ['claude-code = "planner"', 'base_branch = "main"', '"bun run lint"']) expect(script).toContain(line);
   });
 
   describe("in a workspace", () => {
@@ -326,7 +323,6 @@ describe("the case scaffold", () => {
 
     function record(repos: Record<string, unknown>): void {
       const opened = openRecord({}, workspace);
-      opened.set("branching_strategy", "feature-branch");
       opened.set("repos", repos);
       opened.store.close();
     }
@@ -387,7 +383,6 @@ describe("the case scaffold", () => {
       expect(calls).toEqual(["--flag init --host claude-code"]);
       const config = Bun.TOML.parse(readFileSync(path.join(dir, ".tmb", "config.toml"), "utf8")) as Record<string, unknown>;
       expect(config.repos).toEqual(REPOS);
-      expect((config.repo_defaults as Record<string, unknown>).branching_strategy).toBe("feature-branch");
       expect(config.host_roles).toEqual({ "claude-code": "planner" });
       expect(config.base_branch).toBeUndefined();
     });

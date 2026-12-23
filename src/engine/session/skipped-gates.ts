@@ -16,7 +16,7 @@ export function repoBaseBranch(projectDir: string, settings: Settings, repo: str
 
 /**
  * Every merged pull request whose head holds no passing review and no waiver and that merged into
- * its repo's base branch, oldest first. One whose base branch the record does not hold, as a truest
+ * its repo's base branch, oldest first. One whose base branch the record does not hold, as an old
  * task's can be, targets the base. A pull request merged into another branch is not named.
  * `baseOf` is asked once per repo, since it may run git when the repo's base branch is not set.
  */

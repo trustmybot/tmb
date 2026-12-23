@@ -3,9 +3,8 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
-import { checkDryRun, featureBrief, featureStart, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
+import { checkDryRun, featureBrief, featureStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
-import { taskDrift } from "../../../../../src/engine/session/task-drift.ts";
 import { commitFile, context, FEATURE, HUMAN, issueId, PLANNER, project, refusal, mergeInto, scratch, startTask, store, tip, useFeatureProject } from "./feature-branch-fixtures.ts";
 import { git } from "../../../../lib/git.ts";
 
@@ -79,14 +78,11 @@ describe("on a fork behind its upstream", () => {
     expect(tip()).toBe(upstream);
   });
 
-  test("a truest task is cut, and a dry run of the checks runs, at the upstream's base", async () => {
-    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
+  test("a dry run of the checks runs at the upstream's base", async () => {
     fork();
     const upstream = advance("upstream", "up.txt");
     advance("origin", "fork.txt");
-    const task = taskStart(store, PLANNER, { issue_id: issueId, kind: "code", intent: "i", files: ["a.txt"], criteria: ["c"] }, context());
-    expect(git(task.worktree, "rev-parse", "HEAD")).toBe(upstream);
-    expect(taskDrift(store, project).flatMap((each) => each.changes).filter((change) => change.what.includes("base"))).toEqual([]);
+    git(project, "fetch", "-q", "upstream");
     expect((await checkDryRun(store, PLANNER, {}, context())).tip.commit).toBe(upstream);
   });
 

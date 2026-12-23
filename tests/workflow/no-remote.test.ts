@@ -1,5 +1,5 @@
 // Workflow simulation: a project with no remote (trustmybot/tmb#183). Nothing is pushed and no
-// pull request opens: once the reviewer passes a feature branch, or a truest task, tmb records it
+// pull request opens: once the reviewer passes a feature branch, tmb records it
 // ready and tells the Human the merge command. The Human merges locally, and tmb records the
 // feature branch merged, or the task closed, once the base branch holds its tip. A fake `gh` on PATH
 // logs every call, so a step that reached GitHub would show.
@@ -35,7 +35,7 @@ function humanMerges(merge: { dir: string; command: string }): void {
 const ghCalled = (): boolean => existsSync(ghLog) && readFileSync(ghLog, "utf8").trim() !== "";
 
 describe("a project with no remote ends with a local merge by the Human", () => {
-  test("agile: the close skips the backup push, a passed branch is ready, and the Human's merge makes it merged", async () => {
+  test("the close skips the backup push, a passed branch is ready, and the Human's merge makes it merged", async () => {
     const project = setUpProject("true");
     const issue = tool(project, "issue_create", { title: "Greet the user" });
     const client = await connect(project, "claude-code");
@@ -87,56 +87,6 @@ describe("a project with no remote ends with a local merge by the Human", () => 
     }
   }, 60_000);
 
-  test("truest: a passed task is rebased onto the local base, ready, and closed once the Human merges it", async () => {
-    const project = setUpProject("true", { "README.md": "hello\n", "src/lines.txt": "one\ntwo\n" });
-    writeSettings(project, { branching_strategy: "github-flow" });
-    const issue = tool(project, "issue_create", { title: "Fix the lines" });
-    const client = await connect(project, "claude-code");
-    try {
-      const task = await callAnswer(client, "task_start", { issue_id: issue.id, kind: "code", intent: "Fix line two", files: ["src"], criteria: ["SC1: it works"] });
-      const commit = commitFile(task.worktree, "src/lines.txt", "one\nTWO\n", "fix two");
-      await callJson<TaskCloseResult>(client, "task_close", { id: task.id, role: "worker" });
-
-      // 1. The local base branch moved. The reviewer's pass rebases the task onto it, keeps the review, and records it ready.
-      commitFile(project, "OTHER.md", "other\n", "someone else's change");
-      expect(startSubagent(project, "reviewer", `review_task=${task.id}`)).toBeNull();
-      const passed = await callAnswer(client, "task_review", { id: task.id, commit, verdict: "pass", role: "reviewer" });
-      stopSubagent(project, "reviewer");
-      expect(passed.next).toContain("no remote");
-      expect(passed).toMatchObject({ state: "approved", localMerge: { dir: project, command: `git switch main && git merge --no-ff ${task.branch}` } });
-
-      // 2. The approved task's worktree is gone, its branch kept at the rebased commit.
-      const rebased = (await callAnswer(client, "task_brief", { id: task.id })).commitSha as string;
-      expect(rebased).not.toBe(commit);
-      expect(git(project, "merge-base", "main", rebased)).toBe(git(project, "rev-parse", "main"));
-      expect(existsSync(task.worktree)).toBe(false);
-      expect(git(project, "rev-parse", task.branch)).toBe(rebased);
-      expect(ghCalled()).toBe(false);
-
-      // 3. The Human merges; the task is closed at the next look.
-      expect((await callAnswer(client, "task_list", { state: "approved" })).map((t: { id: string }) => t.id)).toEqual([task.id]);
-      humanMerges(passed.localMerge!);
-      expect(await callAnswer(client, "task_list", { state: "approved" })).toEqual([]);
-      expect(await callAnswer(client, "task_brief", { id: task.id })).toMatchObject({ state: "done" });
-      expect(readFileSync(path.join(project, "src/lines.txt"), "utf8")).toBe("one\nTWO\n");
-
-      // 4. The merge closed the issue, so the next tasks work a new one. A ready task the Human will not merge as it is is dropped; its branch is kept.
-      expect(await callAnswer(client, "issue_get", { id: issue.id })).toMatchObject({ issue: { state: "closed" } });
-      const next = await callAnswer(client, "issue_create", { title: "Add more lines" });
-      const readyTask = async (intent: string, file: string): Promise<{ id: string; branch: string }> => {
-        const started = await callAnswer(client, "task_start", { issue_id: next.id, kind: "code", intent, files: ["src"], criteria: ["SC1: it works"] });
-        commitFile(started.worktree, file, `${intent}\n`, intent);
-        await callJson<TaskCloseResult>(client, "task_close", { id: started.id, role: "worker" });
-        expect(human(["task", "waive", started.id, "--reason", "The Human read it"], project)).toContain(`git merge --no-ff ${started.branch}`);
-        return { id: started.id, branch: started.branch };
-      };
-      const squashed = await readyTask("Add three", "src/three.txt");
-      expect((await callAnswer(client, "task_abandon", { id: squashed.id, reason: "The Human squashed it by hand" })).keptBranch).toContain(squashed.branch);
-      expect(await callAnswer(client, "task_brief", { id: squashed.id })).toMatchObject({ state: "abandoned" });
-    } finally {
-      await client.close();
-    }
-  }, 60_000);
   test("a squash or a rebase merge by hand counts as merged too (trustmybot/tmb#214)", async () => {
     const project = setUpProject("true");
     const issue = tool(project, "issue_create", { title: "Greet the user" });
@@ -202,23 +152,4 @@ describe("a project with no remote ends with a local merge by the Human", () => 
     }
   }, 60_000);
 
-  test("a truest task cherry-picked onto the base branch by hand is closed", async () => {
-    const project = setUpProject("true", { "README.md": "hello\n", "src/lines.txt": "one\ntwo\n" });
-    writeSettings(project, { branching_strategy: "github-flow" });
-    const issue = tool(project, "issue_create", { title: "Fix the lines" });
-    const client = await connect(project, "claude-code");
-    try {
-      const task = await callAnswer(client, "task_start", { issue_id: issue.id, kind: "code", intent: "Fix line two", files: ["src"], criteria: ["SC1: it works"] });
-      commitFile(task.worktree, "src/lines.txt", "one\nTWO\n", "fix two");
-      await callJson<TaskCloseResult>(client, "task_close", { id: task.id, role: "worker" });
-      human(["task", "waive", task.id, "--reason", "The Human read it"], project);
-      const approved = (await callAnswer(client, "task_brief", { id: task.id })).commitSha as string;
-      commitFile(project, "OTHER.md", "other\n", "someone else's change");
-      git(project, "cherry-pick", approved);
-      expect(await callAnswer(client, "task_list", { state: "approved" })).toEqual([]);
-      expect(await callAnswer(client, "task_brief", { id: task.id })).toMatchObject({ state: "done" });
-    } finally {
-      await client.close();
-    }
-  }, 60_000);
 });

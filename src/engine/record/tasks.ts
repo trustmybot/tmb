@@ -6,6 +6,9 @@ import { linkedPullRequestUrl, recordOpenedPullRequest } from "./pull-requests.t
 import { PROJECT_FOLDER_PATH, repoIdOfName, selectWithRepoName } from "./repos.ts";
 import { assertOneOf, DONE, NOTED_MOVE_CAUSES, RENAMED_STATES, TASK_MOVE_CAUSES, type TaskMoveCause, ValueError } from "./values.ts";
 
+/** The values a task's review_mode holds: history, as a task started before every task went on a feature branch stored the unit it was reviewed in. */
+export const REVIEW_MODES = ["agile", "truest"] as const;
+
 /** The state a task is recorded in when its start names none. */
 export const NEW_TASK_STATE = "pending";
 
@@ -48,7 +51,7 @@ export type Task = {
   reviewMode: string | null;
   pushResult: string | null;
   pushDetail: string | null;
-  /** A truest task's pull request, read from its linked `pull_requests` row; null until then. */
+  /** An old task's own pull request, read from its linked `pull_requests` row; null until then. */
   prUrl: string | null;
   /** The commit that holds the main folder as it was when the task started; null for a task started before tasks kept one. */
   mainSnapshot: string | null;
@@ -89,8 +92,9 @@ type TaskFields = {
   prHeadCommit?: string | null;
   /** On a fork, the repository its branch is in, origin, as host/owner/name: the pull request's head_remote. */
   prHeadRemote?: string | null;
-  /** A truest task rebased onto a moved base branch now leaves it at the new base. */
   baseCommit?: string | null;
+  /** The feature branch an old task with a branch of its own is put on at its close. */
+  featureId?: string | null;
   /** The worktree a worker's host made and tmb adopted as the task's. */
   worktree?: string | null;
   /** Why the planner or the Human abandoned the task. */
@@ -248,6 +252,7 @@ export class TaskRepository {
         push_result: changes.pushResult,
         push_detail: changes.pushDetail,
         base_commit: changes.baseCommit,
+        feature_id: changes.featureId,
         worktree: changes.worktree,
         abandon_reason: changes.abandonReason,
         repo_id: changes.repo === undefined ? undefined : repoIdOfName(this.log, actor, changes.repo),
