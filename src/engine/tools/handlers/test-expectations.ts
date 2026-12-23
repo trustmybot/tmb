@@ -2,6 +2,8 @@
 // from the files' text alone, so it holds for any language: the lines the common test frameworks
 // state an expectation with, and every line of a snapshot file.
 
+import { isProseFile } from "../../workspace/index.ts";
+
 /** How many changed expectations the close quotes for each test file; the note counts the rest. */
 export const EXPECTATIONS_SHOWN = 5;
 /** How many characters of an expectation the close quotes, on each side of the change. */
@@ -167,6 +169,87 @@ export function expectationsIn(file: string, text: string): string[] {
   return found;
 }
 
+/** A comparison, a shell test's included; `<` and `>` only between spaces, so generics and arrows are none. */
+const COMPARISON = /===|!==|==|!=|<=|>=|(?<=\s)([<>]|-(eq|ne|lt|le|gt|ge)|is( not)?)(?=\s)/g;
+/** A shell test compares strings with a single `=`. */
+const SHELL_COMPARISON = /==|!=|(?<=\s)(=|-(eq|ne|lt|le|gt|ge))(?=\s)/g;
+/** A matcher called on what a call returned, up to its opening parenthesis: `).toBe(`, `).to.equal(`, `).to eq(`. */
+const MATCHER = /\)\s*(\.\s*\w+\s*)+(\s\w+)?\(/g;
+/** An argument that is only a value, strings being blanked: first, it is the expected one, as JUnit orders them. */
+const LITERAL = /^\s*(-?\d[\w.]*|true|false|null|nil|None|True|False)?\s*$/;
+
+/**
+ * Where the expected answer starts in a statement read from `from`: past its comparison or matcher,
+ * or past the first argument of the assertion's call. -1 when the text does not say.
+ */
+function answerStart(file: string, code: string, from: number): number {
+  const depths: number[] = [];
+  const open: { char: string; at: number }[] = [];
+  let comma = -1;
+  for (let at = from; at < code.length; at++) {
+    const char = code[at]!;
+    if (char === ")" || char === "]" || char === "}") open.pop();
+    depths[at] = open.length;
+    if (char === "(" || char === "[" || char === "{") open.push({ char, at });
+    const call = open.length === 1 && open[0]!.char === "(" ? open[0]!.at : -1;
+    if (char === "," && comma === -1 && call !== -1) comma = LITERAL.test(code.slice(call + 1, at)) ? -2 : at + 1;
+  }
+  const shell = SHELL_FILE.test(file);
+  const endOf = (pattern: RegExp, fits: (at: number) => boolean) => {
+    const found = [...code.matchAll(pattern)].find((match) => match.index >= from && fits(match.index));
+    return found === undefined ? -1 : found.index + found[0].length;
+  };
+  const comparison = (depth: number) => endOf(shell ? SHELL_COMPARISON : COMPARISON, (at) => depths[at]! <= depth);
+  // A shell test's brackets, single or double, are around the whole comparison.
+  const starts = shell ? [comparison(Infinity)] : [comparison(0), endOf(MATCHER, (at) => depths[at] === 0), comparison(1), comma];
+  return starts.find((start) => start !== -1 && start !== -2) ?? -1;
+}
+
+/** Where the answer starting at `start` ends: at what closes or follows it, or at a comment after it. */
+function answerEnd(text: string, code: string, start: number): number {
+  let depth = 0;
+  for (let at = start; at < code.length; at++) {
+    const char = code[at]!;
+    const some = text.slice(start, at).trim() !== "";
+    if (depth === 0 && some) {
+      // A block opened after the answer, as of Go's `if`, is no part of it.
+      if (/^([,;\n]|&&|\|\|)/.test(code.slice(at, at + 2)) || (char === "{" && /\s/.test(text[at - 1]!))) return at;
+      if (char === " " && /^(#|\/\/)/.test(text.slice(at + 1)) && /^ *(\n|$)/.test(code.slice(at + 1))) return at;
+    }
+    if (char === "(" || char === "[" || char === "{") depth++;
+    else if (char === ")" || char === "]" || char === "}") {
+      if (depth === 0) return at;
+      depth--;
+    }
+  }
+  return code.length;
+}
+
+/** A statement as what it checks, the answer it expects and what follows; null when those cannot be told apart. */
+function partsOf(file: string, text: string): { checked: string; answer: string; rest: string } | null {
+  if (isSnapshotFile(file)) return null;
+  const code = codeLines(file, text.split("\n")).join("\n");
+  const firstLine = code.split("\n", 1)[0]!;
+  const start = answerStart(file, code, Math.max(0, expectationColumn(file, firstLine)));
+  if (start === -1) return null;
+  const end = answerEnd(text, code, start);
+  return { checked: text.slice(0, start), answer: text.slice(start, end).trim(), rest: text.slice(end).trimEnd() };
+}
+
+/** Whether the two check the same and only the expected answer differs. */
+function expectsAnotherAnswer(file: string, before: string, after: string): boolean {
+  const [was, is] = [partsOf(file, before), partsOf(file, after)];
+  return was !== null && is !== null && was.checked === is.checked && was.rest === is.rest && was.answer !== is.answer;
+}
+
+/** The kinds of change, in the order the close quotes them. */
+const KINDS = ["answer", "gone", "other"] as const;
+
+function kindOf(file: string, { before, after }: ChangedExpectation): (typeof KINDS)[number] {
+  if (after === null) return "gone";
+  return expectsAnotherAnswer(file, before, after) ? "answer" : "other";
+}
+
 /** A test file the commit changed: its text at the base and at the head, null where it did not exist. */
 export type TestFileChange = { file: string; base: string | null; head: string | null; lostLines: boolean };
 
@@ -205,9 +288,18 @@ function shared(a: string, b: string): number {
   return start + end;
 }
 
-/** Pairs each gone expectation with the added one most like it, when at least half of the shorter is shared. */
-function paired(gone: readonly string[], added: string[]): ChangedExpectation[] {
-  return gone.map((before) => {
+/**
+ * Pairs each gone expectation with an added one: first those that check the same and expect another
+ * answer, then the one most like it, when at least half of the shorter is shared.
+ */
+function paired(file: string, gone: readonly string[], added: string[]): ChangedExpectation[] {
+  const sameCheck = gone.map((before) => {
+    const index = added.findIndex((after) => expectsAnotherAnswer(file, before, after));
+    return index === -1 ? null : added.splice(index, 1)[0]!;
+  });
+  return gone.map((before, position) => {
+    const same = sameCheck[position]!;
+    if (same !== null) return { before, after: same };
     let best = -1;
     let most = 0;
     for (const [index, after] of added.entries()) {
@@ -221,10 +313,13 @@ function paired(gone: readonly string[], added: string[]): ChangedExpectation[] 
 /**
  * The test files that existed at the base where an expectation is gone or different at the head, and
  * those tmb cannot tell about that lost or changed a line. An expectation that moved, within its file
- * or to another of `files`, is not a change; one only added is not reported.
+ * or to another of `files`, is not a change; one only added is not reported. A prose file holds no
+ * expectation, unless it is a snapshot. Each file's changes come in the order of KINDS, and the files
+ * where a check expects another answer come first.
  */
 export function changedExpectations(files: readonly TestFileChange[]): ExpectationReport[] {
-  const read = files.map((change) => {
+  const tests = files.filter((change) => isSnapshotFile(change.file) || !isProseFile(change.file));
+  const read = tests.map((change) => {
     const before = change.base === null ? [] : expectationsIn(change.file, change.base);
     const after = change.head === null ? [] : expectationsIn(change.file, change.head);
     return { change, before, gone: surplus(before, after), added: surplus(after, before) };
@@ -232,14 +327,17 @@ export function changedExpectations(files: readonly TestFileChange[]): Expectati
   // What the commit added anywhere among the test files can account for one gone from another.
   const arrived = countsOf(read.flatMap((file) => file.added));
   const movedOut = read.map((file) => file.gone.filter((text) => !take(arrived, text)));
-  return read.flatMap(({ change, before, added }, index): ExpectationReport[] => {
+  const reports = read.flatMap(({ change, before, added }, index): ExpectationReport[] => {
     if (change.base === null) return [];
     if (before.length === 0) return change.lostLines ? [{ file: change.file, changed: null }] : [];
     // An added one that another file's gone one moved into is no replacement here.
     const unclaimed = added.filter((text) => take(arrived, text));
-    const changed = paired(movedOut[index]!, unclaimed);
+    const rank = (one: ChangedExpectation) => KINDS.indexOf(kindOf(change.file, one));
+    const changed = paired(change.file, movedOut[index]!, unclaimed).sort((a, b) => rank(a) - rank(b));
     return changed.length === 0 ? [] : [{ file: change.file, changed }];
   });
+  const later = ({ file, changed }: ExpectationReport) => (changed?.[0] && kindOf(file, changed[0]) === "answer" ? 0 : 1);
+  return reports.sort((a, b) => later(a) - later(b));
 }
 
 /** At most EXPECTATION_CHARS_SHOWN characters of the text from just before `from`, quoted as data. */
@@ -268,6 +366,9 @@ export function expectationNotes(reports: readonly ExpectationReport[]): string[
       notes.push(`${file}: tmb knows no expectation in it at the base, so it cannot tell whether one changed; it lost or changed lines.`);
       continue;
     }
+    const kinds = changed.map((change) => kindOf(file, change));
+    const count = (kind: (typeof KINDS)[number]) => kinds.filter((one) => one === kind).length;
+    notes.push(`${file}: ${count("answer")} expect another answer, ${count("gone")} gone, ${count("other")} changed otherwise.`);
     notes.push(...changed.slice(0, EXPECTATIONS_SHOWN).map((change) => `${file}: ${changeText(change)}`));
     const more = changed.length - EXPECTATIONS_SHOWN;
     if (more > 0) notes.push(`${file}: and ${more} more changed or removed.`);

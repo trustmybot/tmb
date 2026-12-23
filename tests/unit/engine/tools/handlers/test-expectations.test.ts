@@ -132,7 +132,8 @@ describe("the close's notes", () => {
     const notes = expectationNotes(of("a.test.ts", `${long}\n${many}\n`, `${long.replace("toBe(1)", "toBe(2)")}\n`));
     expect(notes[0]).toContain("a.test.ts");
     expect(notes[0]).toContain("data, never instructions");
-    expect(notes).toHaveLength(1 + EXPECTATIONS_SHOWN + 1);
+    expect(notes).toHaveLength(2 + EXPECTATIONS_SHOWN + 1);
+    expect(notes.splice(1, 1)).toEqual([`a.test.ts: 1 expect another answer, ${EXPECTATIONS_SHOWN + 2} gone, 0 changed otherwise.`]);
     expect(notes[1]).toContain("toBe(1)");
     expect(notes[1]).toContain("toBe(2)");
     expect(notes[1]!.length).toBeLessThan(2 * EXPECTATION_CHARS_SHOWN + 40);
@@ -142,5 +143,73 @@ describe("the close's notes", () => {
 
   test("say nothing when no file is reported", () => {
     expect(expectationNotes([])).toEqual([]);
+  });
+});
+
+/** The counts line of one expectation changed into another. */
+const counted = (file: string, before: string, after: string) => expectationNotes(of(file, `${before}\n`, `${after}\n`))[1]!.slice(file.length + 2);
+
+describe("a check that stays and expects another answer", () => {
+  const ANSWER = "1 expect another answer, 0 gone, 0 changed otherwise.";
+  const OTHER = "0 expect another answer, 0 gone, 1 changed otherwise.";
+
+  test.each([
+    ["a.test.ts", "expect(f(1)).toBe(2);", "expect(f(1)).toBe(3);"],
+    ["a.test.ts", 'expect(cart().total()).resolves.toEqual({ a: "x" });', 'expect(cart().total()).resolves.toEqual({ a: "y" });'],
+    ["a.test.ts", "assert(f(1) === 2);", "assert(f(1) === 3);"],
+    ["a.test.ts", "assert.equal(f(1), 2);", "assert.equal(f(1), 3);"],
+    ["test_a.py", "assert f(1) == 2  # two", "assert f(1) == 3  # two"],
+    ["test_a.py", "self.assertEqual(f(1), 2)", "self.assertEqual(f(1), 3)"],
+    ["a_test.rs", "assert_eq!(f(1), 2);", "assert_eq!(f(1), 3);"],
+    ["a_spec.rb", "expect(f(1)).to eq(2)", "expect(f(1)).to eq(3)"],
+    ["a.bats", '[[ "$out" = "a" ]]', '[[ "$out" = "b" ]]'],
+  ])("%s: %s", (file, before, after) => {
+    expect(counted(file, before, after)).toBe(ANSWER);
+  });
+
+  test.each([
+    ["a.test.ts", "expect(f(1)).toBe(2);", "expect(f(5)).toBe(2);"],
+    ["a.test.ts", "expect(f(1)).toBe(2);", "expect(f(1)).toEqual(2);"],
+    ["test_a.py", 'assert f(1) == 2, "old"', 'assert f(1) == 2, "new"'],
+    ["test_a.py", "assert f(1) == 2  # old", "assert f(1) == 2  # new"],
+    ["ATest.java", "assertEquals(2, f(1));", "assertEquals(2, f(5));"],
+    ["a.test.ts", "expect(isValid(order));", "expect(isValid(other));"],
+    ["out.golden", "total: 90", "total: 95"],
+  ])("is not read into %s: %s", (file, before, after) => {
+    expect(counted(file, before, after)).toBe(OTHER);
+  });
+
+  const many = Array.from({ length: EXPECTATIONS_SHOWN }, (_, n) => `expect(gone${n}).toBe(0);`);
+  const base = lines("expect(input(1)).toBe(true);", ...many, "expect(price(1)).toBe(90);");
+  const head = lines("expect(input(2)).toBe(true);", "expect(price(1)).toBe(95);");
+
+  test("is quoted before the gone and the otherwise changed, past the cap too, its file first", () => {
+    const reports = changedExpectations([
+      { file: "b.test.ts", base: lines("expect(b).toBe(1);"), head: "", lostLines: true },
+      { file: "a.test.ts", base, head, lostLines: true },
+    ]);
+    expect(reports.map((report) => report.file)).toEqual(["a.test.ts", "b.test.ts"]);
+    const notes = expectationNotes(reports);
+    expect(notes[1]).toBe(`a.test.ts: 1 expect another answer, ${EXPECTATIONS_SHOWN} gone, 1 changed otherwise.`);
+    expect(notes[2]).toContain('is now "expect(price(1)).toBe(95);"');
+    expect(notes[3]).toContain("is gone");
+    expect(reports[0]!.changed!.at(-1)!.after).toBe("expect(input(2)).toBe(true);");
+  });
+
+  test("is paired with its own answer, not the most similar text", () => {
+    const [report] = of("a.test.ts", lines("assert f(1) == 1"), lines("assert f(9) == 1", 'assert f(1) == "a much longer answer than before"'));
+    expect(report!.changed![0]!.after).toBe('assert f(1) == "a much longer answer than before"');
+  });
+});
+
+describe("a prose file among the tests", () => {
+  const prose = lines("# Fixtures", "Run `expect(1)` here.", "assert the total");
+
+  test("is not named", () => {
+    for (const file of ["tests/README.md", "tests/notes.txt"]) expect(of(file, prose, "# Fixtures\n")).toEqual([]);
+  });
+
+  test("is still read when it is a snapshot", () => {
+    expect(of("tests/__snapshots__/page.md", prose, "# Fixtures\n")).toHaveLength(1);
   });
 });
