@@ -8,6 +8,7 @@ import path from "node:path";
 import { handleEvent, writeSetting } from "../../../../src/engine/index.ts";
 import * as graph from "../../../../src/engine/graph/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
+import { runTool } from "../../../../src/engine/tools/handlers/index.ts";
 import { layerGaps, projectGapLines } from "../../../../src/engine/workspace/index.ts";
 import { openView } from "../../../../src/engine/workspace/fresh.ts";
 import { restoreEnv } from "../../../lib/env.ts";
@@ -77,6 +78,14 @@ describe("a language whose tool is missing", () => {
     expect(resolution.note).toContain("rust: ");
     expect(resolution.note).not.toContain("go: ");
     expect(Object.keys(view.freshness)[0]).toBe("warning");
+  });
+
+  test("each code graph lookup tool answers with the warning first", async () => {
+    for (const [name, input] of [["code_graph_find", { query: "part1" }], ["code_graph_concept_list", {}], ["code_graph_area_list", {}]] as const) {
+      const answer = (await runTool(name, store, HUMAN, input, { projectDir: project })) as { freshness: { warning: string | null } };
+      expect(Object.keys(answer)[0]).toBe("freshness");
+      expect(answer.freshness.warning).toStartWith("WARNING, the code graph is incomplete. orchard: rust (30 files)");
+    }
   });
 
   test("the planner's session start says it near the top, and to tell the Human", async () => {

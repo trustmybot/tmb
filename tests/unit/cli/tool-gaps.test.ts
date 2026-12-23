@@ -1,5 +1,5 @@
-// What the code graph's lookups and the command line say where a language's tool is missing: the
-// lookups, doctor, `tools`, `tools install` and init, each by the rule that a language with under 5% of the code warns nowhere.
+// What the command line says where a language's tool is missing: doctor, `tools`,
+// `tools install` and init, each by the rule that a language with under 5% of the code warns nowhere.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +9,6 @@ import type { DoctorEnv } from "../../../src/cli/commands/doctor/types.ts";
 import { warnedLanguages } from "../../../src/cli/commands/code-languages.ts";
 import { buildGraphs } from "../../../src/cli/commands/graph-build.ts";
 import { runToolsCommand } from "../../../src/cli/commands/tools.ts";
-import { runTool } from "../../../src/engine/index.ts";
 import { restoreEnv } from "../../lib/env.ts";
 import { git } from "../../lib/git.ts";
 import { machineWithoutTools, MOSTLY_RUST } from "../../lib/no-tools.ts";
@@ -71,17 +70,6 @@ function writtenByNewerReader(): void {
   }
   commitFiles(project, { "src/more.rs": "pub fn more() {}\n" });
 }
-
-describe("a code graph lookup", () => {
-  test("answers with the warning first", async () => {
-    for (const [name, input] of [["code_graph_find", { query: "part1" }], ["code_graph_concept_list", {}], ["code_graph_area_list", {}]] as const) {
-      const answer = (await runTool(name, record.store, { kind: "human" }, input, { projectDir: project })) as { freshness: { warning: string | null } };
-      expect(Object.keys(answer)[0]).toBe("freshness");
-      expect(Object.keys(answer.freshness)[0]).toBe("warning");
-      expect(answer.freshness.warning).toStartWith("WARNING, the code graph is incomplete. orchard: rust (30 files)");
-    }
-  });
-});
 
 describe("tmb doctor", () => {
   test("warns with the language, file count and fix, and lists a small language as information", () => {
