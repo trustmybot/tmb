@@ -126,8 +126,9 @@ describe("value lists in the engine, and tmb as an actor (trustmybot/tmb#404)", 
       // Version 37 moves the issue's milestone M1 into a milestones row of that repo.
       { record_kind: "milestone", type: "created", actor_kind: "tmb", data: JSON.stringify({ title: "M1", state: "open", repo_id: projectFolder.id }) },
       { record_kind: "issue", type: "updated", actor_kind: "tmb", data: JSON.stringify({ milestone_id: (upgraded.milestones as { id: string }[])[0]!.id }) },
-      // Version 43 gives the issue its status: a task of its is under way.
+      // Version 43 gives the issue its status, a task of its is under way, and version 49 that status's category.
       { record_kind: "issue", type: "updated", actor_kind: "tmb", data: JSON.stringify({ status: "in_progress" }) },
+      { record_kind: "issue", type: "updated", actor_kind: "tmb", data: JSON.stringify({ status_category: "started" }) },
     ]);
     expect(upgraded.issues).toMatchObject([{ milestone_id: (upgraded.milestones as { id: string }[])[0]!.id }]);
     expect(upgraded.features).toMatchObject([{ repo_id: projectFolder.id }]);

@@ -1,6 +1,6 @@
 // An issue's status in GitHub's words: the two name functions, the REST reader, and the fold into the record.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { ISSUE_STATUSES } from "../../../src/engine/index.ts";
+import { CATEGORY_OF_STATUS, ISSUE_STATUSES } from "../../../src/engine/index.ts";
 import { Folder } from "../../../src/syncer/index.ts";
 import { githubStatusName, statusFromGithub, toIssue } from "../../../src/syncer/github.ts";
 import { changes, setUpEachTest, withStore } from "./sync-fixtures.ts";
@@ -33,6 +33,19 @@ describe("GitHub's names for a status", () => {
     expect(toIssue(rawIssue({ status: null }), REMOTE).status).toBeNull();
     expect(toIssue(rawIssue({ status: {} }), REMOTE).status).toBeNull();
   });
+
+  test("the REST reader takes the status's category as GitHub wrote it, and gives a status it names none for the known one", () => {
+    const read = (status: unknown) => toIssue(rawIssue({ status }), REMOTE).statusCategory;
+    expect(read({ id: 1, name: "In progress", category: "started" })).toBe("started");
+    // GitHub's word wins over tmb's map, on the list or off it.
+    expect(read({ name: "In progress", category: "planned" })).toBe("planned");
+    expect(read({ name: "Building", category: "started" })).toBe("started");
+    expect(read({ name: "Building", category: "paused" })).toBe("paused");
+    // An older GitHub Enterprise Server may name no category.
+    for (const status of ISSUE_STATUSES) expect(read({ name: githubStatusName(status) })).toBe(CATEGORY_OF_STATUS[status]);
+    for (const name of ["Building", "constructor"]) expect(read({ name })).toBeNull();
+    for (const none of [undefined, null, {}, { category: "started" }]) expect(read(none)).toBeNull();
+  });
 });
 
 describe("folding an issue's status into the record", () => {
@@ -49,6 +62,35 @@ describe("folding an issue's status into the record", () => {
     withStore((store) => expect(store.getIssue(store.listIssues()[0]!.id)!.status).toBe("in_progress"));
     withStore((store) => new Folder(store, ".").fold(withStatus(null, "2026-11-28T00:00:00Z")));
     withStore((store) => expect(store.getIssue(store.listIssues()[0]!.id)!.status).toBeNull());
+  });
+
+  test("the category comes in with the status, follows a change of it, for a name off the list too, and goes when the status goes", () => {
+    const steps: [string | null, string | null, string | null, boolean][] = [
+      ["In progress", "started", "in_progress", true],
+      ["Todo", "planned", "todo", false],
+      ["Building", "started", "Building", true],
+      ["Building", "paused", "Building", false],
+      [null, null, null, false],
+    ];
+    for (const [index, [name, category, status, active]] of steps.entries()) {
+      const { status: read, statusCategory } = toIssue(rawIssue(name === null ? {} : { status: { id: 1, name, category } }), REMOTE);
+      const next = changes();
+      next.issues[0] = { ...next.issues[0]!, status: read, statusCategory, remoteUpdatedAt: `2026-11-2${index}T00:00:00Z` };
+      withStore((store) => new Folder(store, ".").fold(next));
+      withStore((store) => expect(store.getIssue(store.listIssues()[0]!.id)).toMatchObject({ status, statusCategory: category, active }));
+    }
+  });
+
+  test("a category first read on an issue that changed nothing else is folded, as after the upgrade to version 49", () => {
+    withStore((store) => new Folder(store, ".").fold(withStatus("in_review")));
+    const next = withStatus("in_review");
+    next.issues[0]!.statusCategory = "started";
+    withStore((store) => new Folder(store, ".").fold(next));
+    withStore((store) => {
+      const { id } = store.listIssues()[0]!;
+      expect(store.getIssue(id)).toMatchObject({ status: "in_review", statusCategory: "started", active: true });
+      expect(Object.keys(store.history(id).at(-1)!.data).sort()).toEqual(["remote_updated_at", "status_category"]);
+    });
   });
 
   test("a name off the list is kept unchanged", () => {

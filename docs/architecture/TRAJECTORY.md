@@ -581,7 +581,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 48` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 49` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -706,6 +706,7 @@ Table constraint: a `human` actor has no role and no host; an `agent` actor has 
 | `state` | TEXT | NOT NULL | Default `'open'`. `open` or `closed` |  |
 | `state_reason` | TEXT | nullable | Why it closed, in the remote's words, such as completed, not planned or duplicate |  |
 | `status` | TEXT | nullable | CHECK non-blank when set. Its status in GitHub's words, lower case with `_` for a space: `draft`, `backlog`, `todo`, `in_progress`, `in_review`, `done`, `not_planned`, `duplicate` ([ENUMS.md](../contributing/ENUMS.md)). The record's own writes are bound to that list, and `state` and `state_reason` agree with it; a name the syncer mirrors that is off the list is kept as it is. A local issue has one from the version-43 upgrade on, by its state and tasks; a mirrored issue stays NULL until the next poll reads every issue again |  |
+| `status_category` | TEXT | nullable | CHECK non-blank when set. The category GitHub puts `status` in, by its key: `backlog`, `planned`, `started`, `completed`, `not_planned` or `duplicate` ([ENUMS.md](../contributing/ENUMS.md)). It is stored, not derived, as an organization can define status names tmb does not list. It is set in the same event as `status`: by tmb from its own map, by the syncer as the remote's answer gives it, with the map's for a listed status when the answer names none. A key off the list is kept as it is. NULL when `status` is NULL, and for a status off tmb's list whose category the remote does not name. The upgrade to version 49 set each local issue's from its status, by one `updated` event at the row's own last change; a mirrored issue stays NULL until the next poll reads every issue again |  |
 | `milestone_id` | TEXT | nullable | FK → `milestones.id`. On a local issue the record sets it: issue_create and issue_update name the milestone by title, take the `milestones` row of the issue's repo with that title, made with no remote when there is none (the project folder's repo when the issue names none), and `""` clears it. On a mirrored issue the syncer sets it, as does a milestone change the remote took. The upgrade to version 37 moved each older issue's milestone text into it, by the same rules |  |
 | `priority` | TEXT | nullable | `urgent`, `high`, `medium` or `low`, checked by the engine on tmb's own writes. A remote's value outside the list, written by the syncer, is kept as it is and ordered after `low`; no priority comes last. NULL on an issue from before version 26 |  |
 | `type` | TEXT | nullable | The kind of work, such as bug or feature. Set in the record or mirrored from the remote |  |
@@ -1235,7 +1236,7 @@ One row per day of the published file's exchange rates, copied with the prices. 
 | Assignees | `issues.assignees` | On a shared repo the planner does not take work assigned to someone else |
 | Issue fields | `issues.fields` | A repo may require one, so tmb names the ones an issue lacks. A GitHub Enterprise Server too old to answer them leaves the column NULL |
 | Projects | Left out | A board is a view, and the dashboard is tmb's |
-| Status | `issues.status` | GitHub's words for where the issue stands ([ISSUES.md](ISSUES.md#an-issues-status)) |
+| Status and its category | `issues.status`, `issues.status_category` | GitHub's words for where the issue stands, and the group it puts them in ([ISSUES.md](ISSUES.md#an-issues-status)) |
 | Effort, start and target dates as tmb's own | Left out | Effort belongs to a run, and the record holds no schedule. As issue fields they are kept in `issues.fields` like any other |
 | "Relates to" | Left out | It changes no order of work |
 
