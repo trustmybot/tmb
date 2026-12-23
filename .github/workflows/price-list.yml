@@ -5,6 +5,7 @@ name: price-list
 # record of what each page said and when: it is its own branch with its own history, never dev or main, so a
 # daily commit never lands in the code's history or triggers its workflows. The job pushes without force, and it is
 # red when any source could not be read, changed implausibly or failed its check: the others are still published.
+# It is also red when a few OpenRouter prices jumped: only their models are held back, and its other prices are published.
 # Run it by hand with `accept` set to let one source through the plausibility rules after you looked at its page.
 
 on:

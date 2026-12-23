@@ -226,6 +226,117 @@ describe("a source that fails", () => {
   });
 });
 
+describe("OpenRouter prices that jump", () => {
+  const MODELS_URL = "https://openrouter.ai/api/v1/models";
+  const DAY_2 = "2026-12-22T17:17:00.000Z";
+  type Model = { id: string; pricing: Record<string, unknown> };
+  /** The saved model list after an edit to its models, by id. */
+  const edited = (edit: (models: Map<string, Model>) => void): Record<string, string> => {
+    const models = new Map((JSON.parse(OPENROUTER_MODELS) as { data: Model[] }).data.map((m) => [m.id, m]));
+    edit(models);
+    return { [MODELS_URL]: JSON.stringify({ data: [...models.values()] }) };
+  };
+  const price = (models: Map<string, Model>, id: string, pricing: Record<string, unknown>) => Object.assign(models.get(id)!.pricing, pricing);
+  const openrouterOf = (file: string) => rowsOf(file).prices.filter((r) => r.vendor === "openrouter");
+
+  /** One price of a model with prompt ranges jumps; its other prices change or go, another model changes and one is new. */
+  const oneJump = edited((models) => {
+    price(models, "openai/gpt-6.3-astra", { prompt: "0.0001", completion: "0.00005" });
+    delete models.get("openai/gpt-6.3-astra")!.pricing.input_cache_read;
+    price(models, "filler/m1", { prompt: "0.0000015" });
+    models.set("vendor/new", { id: "vendor/new", pricing: { prompt: "0.000003" } });
+  });
+
+  test("only the model that jumped gets no row, the jump is named and the exit code is 1; --accept writes it", async () => {
+    const t = setup();
+    await main([t.file], t.io());
+    const before = rowsOf(t.file).prices;
+    expect(await main([t.file], t.io(oneJump, DAY_2))).toBe(1);
+    expect(t.err).toEqual([
+      "openrouter: held back openai/gpt-6.3-astra input (standard, prompt up to 272000) 8 -> 100; nothing is written for this model: check the page, then run with --accept openrouter",
+    ]);
+    const held = rowsOf(t.file);
+    expect(held.prices.slice(before.length).map((r) => [r.vendor, r.model, r.kind, r.amount])).toEqual([
+      ["openrouter", "filler/m1", "input", 1.5],
+      ["openrouter", "vendor/new", "input", 3],
+    ]);
+    expect(held.vendors.openrouter?.checked_at).toBe(DAY_2);
+
+    t.err.length = 0;
+    expect(await main([t.file, "--accept", "openrouter"], t.io(oneJump, DAY_2))).toBe(0);
+    expect(t.err).toEqual([]);
+    expect(rowsOf(t.file).prices.slice(held.prices.length).map((r) => [r.model, r.kind, r.amount])).toEqual([
+      ["openai/gpt-6.3-astra", "input", 100],
+      ["openai/gpt-6.3-astra", "output", 50],
+      ["openai/gpt-6.3-astra", "cache_read", null],
+    ]);
+    t.done();
+  });
+
+  test("the run stays red while the jump lasts and is clean once the price moves back", async () => {
+    const t = setup();
+    await main([t.file], t.io());
+    const toZero = edited((models) => price(models, "filler/m0", { prompt: "0" }));
+    const before = openrouterOf(t.file);
+    expect(await main([t.file], t.io(toZero, DAY_2))).toBe(1);
+    expect(await main([t.file], t.io(toZero, "2026-12-23T17:17:00.000Z"))).toBe(1);
+    expect(t.err.length).toBe(2);
+    expect(t.err[1]).toMatch(/held back filler\/m0 input \(standard\) 1 -> 0;/);
+    expect(await main([t.file], t.io({}, "2026-12-24T17:17:00.000Z"))).toBe(0);
+    expect(openrouterOf(t.file)).toEqual(before);
+    t.done();
+  });
+
+  const fillers = (n: number, edit: (models: Map<string, Model>, id: string) => void) =>
+    edited((models) => {
+      for (let i = 0; i < n; i++) edit(models, `filler/m${i}`);
+    });
+  const refused: [string, Record<string, string>, RegExp][] = [
+    ["more than 1% jumped", fillers(3, (models, id) => price(models, id, { prompt: "0.00002" })), /openrouter: refused: 3 prices change by more than 10x/],
+    ["more than 20% gone, a jump among the rest", edited((models) => {
+      for (let i = 0; i < 100; i++) delete models.get(`filler/m${i}`)!.pricing.completion;
+      price(models, "filler/m0", { prompt: "0.00002" });
+    }), /openrouter: refused: 100 of \d+ listed prices are gone/],
+    ["more than 50% changed, a jump among them", edited((models) => {
+      for (let i = 0; i < 100; i++) price(models, `filler/m${i}`, { prompt: "0.0000015", completion: "0.000003" });
+      price(models, "filler/m0", { prompt: "0.00002" });
+    }), /openrouter: refused: 200 of \d+ listed prices change/],
+  ];
+  for (const [name, page, why] of refused) {
+    test(`a page with ${name} is refused whole`, async () => {
+      const t = setup();
+      await main([t.file], t.io());
+      const before = rowsOf(t.file);
+      expect(await main([t.file], t.io(page, DAY_2))).toBe(1);
+      expect(t.err.length).toBe(1);
+      expect(t.err[0]).toMatch(why);
+      expect(rowsOf(t.file).prices).toEqual(before.prices);
+      expect(rowsOf(t.file).vendors.openrouter).toEqual(before.vendors.openrouter);
+      t.done();
+    });
+  }
+});
+
+describe("one price that jumps on another vendor's page", () => {
+  const jumps: [string, string, string, string][] = [
+    ["anthropic", "https://platform.claude.com/docs/en/about-claude/pricing.md", ANTHROPIC_PRICING, ANTHROPIC_PRICING.replace("| Claude Opus 5.6 | $4 / MTok", "| Claude Opus 5.6 | $99 / MTok")],
+    ["openai", "https://developers.openai.com/api/docs/pricing.md", OPENAI_PRICING, OPENAI_PRICING.replace("| gpt-4.1 | $2.00 |", "| gpt-4.1 | $25.00 |")],
+    ["google", "https://aistudio.google.com/docs/pricing.md", GOOGLE_PRICING, GOOGLE_PRICING.replace("$1.50 starting January 1, 2027.", "$15.00 starting January 1, 2027.")],
+  ];
+  for (const [vendor, url, page, jumped] of jumps) {
+    test(`${vendor}: the source is refused and gets no row`, async () => {
+      const t = setup();
+      await main([t.file], t.io());
+      const before = rowsOf(t.file).prices;
+      expect(jumped).not.toBe(page);
+      expect(await main([t.file], t.io({ [url]: jumped }, "2026-12-22T17:17:00.000Z"))).toBe(1);
+      expect(t.err.join("\n")).toMatch(new RegExp(`^${vendor}: refused: \\d+ prices change by more than 10x`));
+      expect(rowsOf(t.file).prices).toEqual(before);
+      t.done();
+    });
+  }
+});
+
 describe("--check", () => {
   test("a file this script wrote passes", async () => {
     const t = setup();
