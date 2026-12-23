@@ -4,9 +4,8 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { askUserQuestion } from "../../../../src/adapters/claude-code/ask-user-question.ts";
 import { HandlerError } from "../../../../src/engine/tools/handlers/index.ts";
-import { type ModelAdvice, onboardQuestionnaire, openProjectStore, type Question, readSettings, type Settings } from "../../../../src/engine/index.ts";
+import { AnswerError, type Answers, foundSentence, type ModelAdvice, onboardQuestionnaire, openProjectStore, type Question, type QuestionUi, readSettings, type Settings } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 
 export const PLANNER: Actor = { kind: "agent", role: "planner", host: "test" };
@@ -16,7 +15,39 @@ export const HUMAN: Actor = { kind: "human" };
 export let project: string;
 export let store: Store;
 
-export const context = (more: { unattended?: boolean; ui?: boolean } = {}) => ({ projectDir: project, unattended: more.unattended, questionUi: more.ui === false ? undefined : askUserQuestion, host: "host-a" });
+/** What a made-up host's question UI lays a questionnaire out as: one card, and each question's id by its text. */
+export type CardLayout = {
+  tool: string;
+  cards: { questions: { header: string; question: string; options: { label: string; description: string }[] }[] }[];
+  ids: Record<string, string>;
+};
+
+const MARK = " (Recommended)";
+const textOf = (question: Question) => [question.leadIn, foundSentence(question), question.question].filter((part) => part !== "").join(" ");
+
+/** A made-up host's question UI: each question as it is worded, answered by its text or its id, with a label or a value. */
+export const questionUi: QuestionUi = {
+  layOut(questionnaire): CardLayout {
+    const cards = questionnaire.questions.map((question) => ({
+      header: question.topic,
+      question: textOf(question),
+      options: question.options.map((option) => ({ label: `${option.label}${option.recommended ? MARK : ""}`, description: option.detail })),
+    }));
+    return { tool: "made_up_question_tool", cards: [{ questions: cards }], ids: Object.fromEntries(questionnaire.questions.map((question) => [textOf(question), question.id])) };
+  },
+  readAnswers(questionnaire, given): Answers {
+    return Object.fromEntries(
+      Object.entries(given).map(([key, answer]) => {
+        const question = questionnaire.questions.find((each) => each.id === key || textOf(each) === key);
+        if (question === undefined) throw new AnswerError(`${JSON.stringify(key)} is no question on the cards`);
+        const picked = question.options.find((option) => answer === option.label || answer === `${option.label}${MARK}`);
+        return [question.id, picked?.value ?? String(answer)];
+      }),
+    );
+  },
+};
+
+export const context = (more: { unattended?: boolean; ui?: boolean } = {}) => ({ projectDir: project, unattended: more.unattended, questionUi: more.ui === false ? undefined : questionUi, host: "host-a" });
 export const questions = (settings: Settings = readSettings(store)) => onboardQuestionnaire(project, settings).questions;
 export const byId = (id: string, settings?: Settings) => questions(settings).find((question) => question.id === id)!;
 

@@ -5,7 +5,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Database } from "bun:sqlite";
-import { openProjectStore, projectDbPath } from "../../../../src/engine/index.ts";
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import { HookTranslator } from "../../../../src/adapters/claude-code/hook.ts";
@@ -13,6 +12,7 @@ import { SettingsFile } from "../../../../src/adapters/claude-code/settings.ts";
 import { subagentTranscriptFile, usageOfTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
 import { ATTENDED, breakRecord, createRecord, gateDecisions, preToolUse, project, subfolder, useTempProject } from "./hook-fixture.ts";
+import { openRecord } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -130,8 +130,7 @@ describe("hook pre-tool-use", () => {
     function openTask(name: string): { id: string; worktree: string } {
       const worktree = path.join(project, ".tmb", "worktrees", name);
       mkdirSync(worktree, { recursive: true });
-      const opened = openProjectStore(project, { create: true });
-      if (!opened.ok) throw opened.error;
+      const opened = openRecord({}, project);
       try {
         const issueId = opened.store.createIssue(PLANNER, { title: "goal" });
         return { id: opened.store.appendTask(PLANNER, { issueId, title: name, spec: "{}", state: "in_progress", worktree }), worktree };
@@ -179,7 +178,7 @@ describe("hook pre-tool-use", () => {
     test("lets task_brief and task_close go on when the gate cannot record its decision in a busy record", () => {
       const a = openTask("a");
       const b = openTask("b");
-      const holder = new Database(projectDbPath(project));
+      const holder = new Database(path.join(project, ".tmb", "trajectory.db"));
       holder.run("BEGIN IMMEDIATE");
       try {
         // A close from another task's worktree would be denied for ownership, but the gate never gets to its rules.
@@ -208,8 +207,7 @@ describe("hook post-tool-use-failure (trustmybot/tmb#285)", () => {
     mkdirSync(repo, { recursive: true });
     expect(spawnSync("git", ["init", "-q"], { cwd: repo, timeout: 10_000 }).status).toBe(0);
     const worktree = mkdtempSync(path.join(project, "wt-"));
-    const opened = openProjectStore(project, { create: true });
-    if (!opened.ok) throw opened.error;
+    const opened = openRecord({}, project);
     try {
       const issueId = opened.store.createIssue(PLANNER, { title: "goal" });
       return opened.store.appendTask(PLANNER, { issueId, title: "task", spec: "{}", state: "in_progress", worktree, repo: "api" });
@@ -219,8 +217,7 @@ describe("hook post-tool-use-failure (trustmybot/tmb#285)", () => {
   }
 
   function openWorkerRuns(): number {
-    const opened = openProjectStore(project, { create: false });
-    if (!opened.ok) throw opened.error;
+    const opened = openRecord({}, project);
     try {
       return opened.store.openRuns("worker").length;
     } finally {
@@ -275,8 +272,7 @@ describe("hook subagent-stop", () => {
   test("passes the transcript's first prompt on the stop, so the run of the task it names ends while another worker's stays open", () => {
     createRecord();
     const planner = { kind: "agent", role: "planner", host: "claude-code" } as const;
-    const opened = openProjectStore(project, { create: false });
-    if (!opened.ok) throw opened.error;
+    const opened = openRecord({}, project);
     const [first, second] = (() => {
       try {
         const issueId = opened.store.createIssue(planner, { title: "goal" });
@@ -297,13 +293,46 @@ describe("hook subagent-stop", () => {
     );
     const input = { hook_event_name: "SubagentStop", cwd: project, agent_type: "worker", agent_transcript_path: transcript };
     expect(adapter.answerHook("subagent-stop", JSON.stringify(input), ATTENDED)).toBe("");
-    const reopened = openProjectStore(project, { create: false });
-    if (!reopened.ok) throw reopened.error;
+    const reopened = openRecord({}, project);
     try {
       expect(reopened.store.openRuns("worker").map((run) => run.taskId)).toEqual([first]);
     } finally {
       reopened.store.close();
     }
+  });
+
+  /** The record's one reviewer run, as the hooks below leave it. */
+  function reviewerRun() {
+    const opened = openRecord({}, project);
+    try {
+      return opened.store.pageRuns({ role: "reviewer", limit: 1, offset: 0 }).runs[0]!;
+    } finally {
+      opened.store.close();
+    }
+  }
+  const reviewerStop = (file: string) => adapter.answerHook("subagent-stop", JSON.stringify({ cwd: project, agent_type: "reviewer", agent_transcript_path: file }), ATTENDED);
+
+  test("an Agent call's subagent_type, model and effort are the start's runner, requested model and effort", () => {
+    createRecord();
+    preToolUse("Agent", { subagent_type: "reviewer", model: "sonnet", effort: "max", prompt: "review it" });
+    expect(reviewerRun()).toMatchObject({ role: "reviewer", runner: "reviewer", requestedModel: "sonnet", effort: "max" });
+  });
+
+  test("a stop's transcript gives its run the usage, effort and tool calls", () => {
+    createRecord();
+    preToolUse("Agent", { subagent_type: "reviewer", prompt: "review it" });
+    const transcript = path.join(project, "agent.jsonl");
+    const content = [{ type: "tool_use", id: "t1", name: "Read", input: {} }];
+    writeFileSync(transcript, JSON.stringify({ type: "assistant", effort: "high", message: { id: "m1", model: "claude-opus-5-5", content, usage: { input_tokens: 10, output_tokens: 5 } } }));
+    reviewerStop(transcript);
+    expect(reviewerRun()).toMatchObject({ usageSource: "transcript", effort: "high", toolCalls: 1, tools: { Read: { calls: 1, resultChars: 0 } }, cost: [{ model: "claude-opus-5-5", inputTokens: 10, outputTokens: 5 }] });
+  });
+
+  test("a stop whose transcript file is missing gives no usage and no tool calls", () => {
+    createRecord();
+    preToolUse("Agent", { subagent_type: "reviewer", prompt: "review it" });
+    reviewerStop(path.join(project, "missing.jsonl"));
+    expect(reviewerRun()).toMatchObject({ usageSource: "not_measured", toolCalls: null, cost: null });
   });
 
   test("reads the subagent's transcript once per stop, for its usage, tool calls and prompt alike", () => {
@@ -350,8 +379,7 @@ describe("a subagent Claude Code resumes after its stop (trustmybot/tmb#736)", (
   const prompt = "Review the branch.\nfeature=feat/goal";
 
   function withStore<T>(use: (store: Store) => T): T {
-    const opened = openProjectStore(project, { create: true });
-    if (!opened.ok) throw opened.error;
+    const opened = openRecord({}, project);
     try {
       return use(opened.store);
     } finally {

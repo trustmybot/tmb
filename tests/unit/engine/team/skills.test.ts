@@ -11,6 +11,10 @@ setDefaultTimeout(30_000);
 const SKILLS_DIR = path.join(REPO_ROOT, "prompts", "skills");
 
 describe("tmb's own skills", () => {
+  test("the list holds each skill once, in the order tmb writes them", () => {
+    expect(SKILLS.map((skill) => skill.name)).toEqual(["tmb-planning", "tmb-docs", "tmb-truest", "tmb-recovery", "tmb-code-graph-knowledge", "tmb-feedback", "tmb-onboarding", "tmb-programming", "tmb-code-review", "tmb-parallel-sessions", "tmb-skill-creator", "tmb-doc-review", "tmb-system-review", "tmb-paper-review"]);
+  });
+
   test("each skill is named tmb-…, has a one-line description and its prompt from its SKILL.md's header and body", () => {
     for (const skill of SKILLS) {
       expect(skill.name).toMatch(/^tmb-[a-z0-9-]+$/);

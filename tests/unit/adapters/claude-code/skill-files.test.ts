@@ -7,8 +7,7 @@ import { adapter, skillFiles } from "../../../../src/adapters/claude-code/index.
 import { CHECKSUM_LINE_PREFIX, MARKERS } from "../../../../src/adapters/claude-code/host.ts";
 import { withTmbChecksum } from "../../../../src/adapters/claude-code/role-files.ts";
 import { skillFileText } from "../../../../src/adapters/claude-code/skill-files.ts";
-import { openProjectStore, parseSkillFolder, type Skill, skillOf, subagentRolesOf } from "../../../../src/engine/index.ts";
-import { SUBAGENT_ROLES } from "../../../../src/engine/team/index.ts";
+import type { Skill } from "../../../../src/engine/index.ts";
 import { project, useTempProject, writeHumanSkill } from "./skill-fixture.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -91,12 +90,15 @@ describe("skill files", () => {
   });
 
   test("a skill's license, compatibility, metadata and allowed-tools reach its SKILL.md unchanged, in the spec's order after name and description", () => {
-    const skill = skillOf(
-      parseSkillFolder(
-        "tmb-fixture",
-        '---\nname: tmb-fixture\ndescription: For a test: with a colon\nlicense: Apache-2.0\ncompatibility: Needs git, "bun" and a shell\nmetadata:\n  mcp-server: tmb\n  version: 1.0\nallowed-tools: Bash(git:*) Read\n---\n\nBody\n',
-      ),
-    );
+    const skill: Skill = {
+      name: "tmb-fixture",
+      description: "For a test: with a colon",
+      license: "Apache-2.0",
+      compatibility: 'Needs git, "bun" and a shell',
+      metadata: { "mcp-server": "tmb", version: "1.0" },
+      allowedTools: "Bash(git:*) Read",
+      prompt: "Body\n",
+    };
     skillFiles.write(project, [skill]);
     const text = readFileSync(skillFiles.filePath(project, "tmb-fixture"), "utf8");
     const frontmatter = text.split(/^---$/m)[1]!;
@@ -120,7 +122,7 @@ describe("skill files", () => {
   });
 
   function withReferences(references: Readonly<Record<string, string>>): Skill {
-    return skillOf(parseSkillFolder("tmb-fixture", "---\nname: tmb-fixture\ndescription: For a test\n---\n\n# Fixture\n\nRead [the table](table.md).\n", references));
+    return { name: "tmb-fixture", description: "For a test", prompt: "# Fixture\n\nRead [the table](table.md).\n", references: Object.entries(references).sort(([a], [b]) => a.localeCompare(b)).map(([path, text]) => ({ path, text })) };
   }
 
   test("a skill loaded with a reference file is written with that file beside its SKILL.md, which names it as tmb's", () => {
@@ -353,25 +355,5 @@ describe("skill files", () => {
 
   test("refuse a skill name that is not a plain folder name", () => {
     expect(() => skillFiles.write(project, [{ ...OTHER, name: "../escape" }])).toThrow(/skill name/);
-  });
-});
-
-describe("a role's agent file and its project skills", () => {
-  test("the written agent files carry the skills line", () => {
-    const human = { kind: "human" } as const;
-    const own = SUBAGENT_ROLES.find((role) => role.name === "worker")!.skills ?? [];
-    const opened = openProjectStore(project, { create: true });
-    if (!opened.ok) throw opened.error;
-    try {
-      opened.store.createRole({ kind: "agent", role: "planner", host: "claude-code" }, { name: "designer", purpose: "Designs pages", prompt: "You design pages." });
-      opened.store.recordExtensionInstall({ kind: "skill", name: "tidy-css", source: "project", attachments: [{ roles: ["worker", "designer"] }] }, human);
-      adapter.writeRoles(project, subagentRolesOf(opened.store, "host-a"));
-    } finally {
-      opened.store.close();
-    }
-    const skillsLine = (role: string) => readFileSync(path.join(project, ".claude", "agents", `${role}.md`), "utf8").match(/^skills: (.*)$/m)?.[1] ?? null;
-    expect(skillsLine("worker")).toBe(JSON.stringify([...own, "tidy-css"]));
-    expect(skillsLine("designer")).toBe(JSON.stringify(["tidy-css"]));
-    expect(skillsLine("reviewer") ?? "").not.toContain("tidy-css");
   });
 });

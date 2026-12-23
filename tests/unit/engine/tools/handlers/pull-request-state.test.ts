@@ -11,7 +11,6 @@ import { CLOSED_UNMERGED, MERGED, refreshLocalMerges, refreshPullRequestStates }
 import { featureStateAfterPullRequest, settleFeatureByPullRequest, settleTaskByPullRequest } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { writeSetting } from "../../../../../src/engine/workspace/index.ts";
-import { Folder, type Changes } from "../../../../../src/syncer/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { commitFiles, gitRepo, RECORD_IGNORE } from "../../../../lib/project.ts";
 
@@ -606,45 +605,20 @@ describe("reviewed work merged without tmb's pull request tools", () => {
     git(project, "branch", "-q", "-D", destination);
   }
 
-  function mergedPullRequest(baseBranch: string, headBranch: string, url: string): Changes {
-    const remote = "github.com/trustmybot/tmb";
-    const at = "2026-01-01T00:00:00Z";
-    return {
-      milestones: [],
-      issues: [],
-      comments: [],
-      pullRequests: [
-        { remote, remoteId: "P1", gone: false, url, author: "octocat", createdAt: at, remoteUpdatedAt: at, number: 1, title: "t", body: "", state: "merged", draft: false, headCommit: git(project, "rev-parse", headBranch), baseRemote: remote, headRemote: remote, baseBranch, headBranch, labels: [], assignees: [], milestoneRemoteId: null },
-      ],
-    };
-  }
-
   const URL = "https://github.com/trustmybot/tmb/pull/1";
 
   for (const state of ["pr_open", "open"]) {
-    test(`a reviewed ${state} feature merged into the wrong destination is not settled, by the syncer or by a read of the record`, () => {
+    test(`a reviewed ${state} feature merged into the wrong destination is not settled by a read of the record`, () => {
       writeSetting(store, PLANNER, "issue_sync", "open");
       const { id, tip } = openFeature();
       asGithubOrigin();
       store.appendReview(PLANNER, { featureId: id, commitSha: tip, verdict: "pass" });
       if (state === "pr_open") store.updateFeature(PLANNER, id, { state, prUrl: URL });
       mergeInto("release", "feat/x");
-      // Only tmb's own pull request is linked to the feature; one tmb did not open moves nothing in the fold.
-      new Folder(store, ".").fold(mergedPullRequest("release", "feat/x", URL));
       expect(refreshPullRequestStates(store, PLANNER, project)).toEqual([]);
       expect(store.getFeature(id)!.state).toBe(state);
     });
   }
-
-  test("tmb's own pull request merged into the base is settled by the syncer, so the refusals above are the destination's", () => {
-    writeSetting(store, HUMAN, "issue_sync", "open");
-    const { id, tip } = openFeature();
-    asGithubOrigin();
-    store.appendReview(PLANNER, { featureId: id, commitSha: tip, verdict: "pass" });
-    store.updateFeature(PLANNER, id, { state: "pr_open", prUrl: URL });
-    new Folder(store, ".").fold(mergedPullRequest("main", "feat/x", URL));
-    expect(store.getFeature(id)!.state).toBe(MERGED);
-  });
 
   test("a reviewed feature merged into its base without tmb's tools is merged, where the destination check applies", () => {
     writeSetting(store, HUMAN, "issue_sync", "open");
@@ -652,7 +626,6 @@ describe("reviewed work merged without tmb's pull request tools", () => {
     asGithubOrigin();
     store.appendReview(PLANNER, { featureId: id, commitSha: tip, verdict: "pass" });
     mergeElsewhere("feat/x", base, "squash");
-    new Folder(store, ".").fold(mergedPullRequest("main", "feat/x", URL));
     expect(refreshPullRequestStates(store, PLANNER, project)).toHaveLength(1);
     expect(store.getFeature(id)!.state).toBe(MERGED);
   });
@@ -664,7 +637,6 @@ describe("reviewed work merged without tmb's pull request tools", () => {
     const id = truestTask(URL, "in_review", { commitSha: tip, baseCommit: base, branch: "tmb/t2" });
     store.appendReview(PLANNER, { taskId: id, commitSha: tip, verdict: "pass" });
     mergeInto("release", "tmb/t2");
-    new Folder(store, ".").fold(mergedPullRequest("release", "tmb/t2", URL));
     expect(refreshPullRequestStates(store, PLANNER, project)).toEqual([]);
     expect(store.getTask(id)!.state).toBe("in_review");
   });

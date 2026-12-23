@@ -3,15 +3,13 @@ import { afterEach, beforeEach } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
-import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
 import type { DoctorEnv, Finding } from "../../../src/cli/commands/doctor/types.ts";
-import { buildLayer } from "../../../src/engine/graph/index.ts";
-import { BASE_LAYER, openGraphDb } from "../../../src/engine/graph/index.ts";
-import { baseCommit } from "../../../src/engine/platform/index.ts";
-import { installPushGate, openProjectStore, tieProgram, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { git } from "../../lib/git.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
+import { wireProject } from "../../lib/wired-project.ts";
+import { testHost, type TestHost } from "./doctor-host.ts";
+import { git as datedGit } from "./doctor-use-fixtures.ts";
 
 export const HUMAN: Actor = { kind: "human" };
 export const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
@@ -21,44 +19,46 @@ export let root: string;
 export let project: string;
 export let stateDir: string;
 export let binDir: string;
-export const savedEnv = { XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
+/** The healthy project's record. */
+export let record: TestRecord;
+/** The host the healthy project is set up for; fresh for each test. */
+export let host: TestHost;
+let records: TestRecord[] = [];
+export const savedEnv = { XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL, CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR };
 
-export function withStore<T>(dir: string, use: (store: Store) => T): T {
-  const opened = openProjectStore(dir, { create: true });
-  if (!opened.ok) throw new Error(opened.error.message);
-  try {
-    return use(opened.store);
-  } finally {
-    opened.store.close();
-  }
+/** Another record in a folder of its own, closed after the test. */
+export function newRecord(settings: Parameters<typeof openRecord>[0] = {}): TestRecord {
+  const made = openRecord(settings);
+  records.push(made);
+  return made;
 }
 
-/** A healthy project: a commit on main, wired for Claude Code, tied, every setting set, and indexed. */
-export async function healthyProject(dir: string): Promise<void> {
-  mkdirSync(dir, { recursive: true });
+/** Uses the open record of the project at `dir`, one `newRecord` or the healthy project made. */
+export function withStore<T>(dir: string, use: (store: Store) => T): T {
+  const found = records.find((candidate) => candidate.dir === dir);
+  if (found === undefined) throw new Error(`no record was made for ${dir}`);
+  return use(found.store);
+}
+
+const SETTINGS = { host_roles: { "claude-code": "planner" }, base_branch: "main", branching_strategy: "feature-branch", checks: ["bun test"] };
+
+/** A healthy project: a commit on main, wired for the test host, tied, every setting set, and a code graph at its tip. */
+function healthyProject(): TestRecord {
+  const made = newRecord(SETTINGS);
+  const dir = made.dir;
   git(dir, "init", "-q", "-b", "main");
   git(dir, "config", "user.email", "t@example.com");
   git(dir, "config", "user.name", "T");
   writeFileSync(path.join(dir, "a.ts"), "export function a(): number { return 1; }\n");
-  writeFileSync(path.join(dir, ".gitignore"), ".tmb/\n.claude/\n.mcp.json\n");
+  writeFileSync(path.join(dir, ".gitignore"), ".tmb/\n.test-host/\n");
   git(dir, "add", ".");
-  git(dir, "commit", "-q", "-m", "first");
+  // Made long before the record, so it is not work that went around it, as the second ticks over or not.
+  datedGit(dir, ["commit", "-q", "-m", "first"], { GIT_AUTHOR_DATE: "2020-01-01T00:00:00Z", GIT_COMMITTER_DATE: "2020-01-01T00:00:00Z" });
   const command = env().tmbCommand;
-  claudeCode.setup(dir, command);
-  installPushGate(dir, command);
-  withStore(dir, (store) => {
-    tieProgram(store, HUMAN, { program: "tmb", version: VERSION, command: [...command] });
-    writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner" });
-    writeSetting(store, HUMAN, "base_branch", "main");
-    writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
-    writeSetting(store, HUMAN, "checks", ["bun test"]);
-  });
-  const graph = openGraphDb(dir);
-  try {
-    await buildLayer(graph, dir, baseCommit(dir, "main")!, BASE_LAYER);
-  } finally {
-    graph.close();
-  }
+  host.setup(dir, command);
+  wireProject(made, { program: "tmb", version: VERSION, command });
+  made.builtAt(git(dir, "rev-parse", "main"));
+  return made;
 }
 
 export function env(overrides: Partial<DoctorEnv> = {}): DoctorEnv {
@@ -68,7 +68,7 @@ export function env(overrides: Partial<DoctorEnv> = {}): DoctorEnv {
     installed: null,
     stateDir,
     tmbCommand: [path.join(binDir, "tmb")],
-    adapters: HOST_ADAPTERS,
+    adapters: [host, testHost("codex", "Codex")],
     copiesPrices: false,
     cwd: project,
     path: binDir,
@@ -98,22 +98,23 @@ export function io(ask: ((prompt: string) => Promise<string | null>) | null) {
 
 /** Registers the per-test setup and cleanup in the calling test file. */
 export function setUpEachTest(): void {
-  beforeEach(async () => {
+  beforeEach(() => {
     root = mkdtempSync(path.join(tmpdir(), "tmb-doctor-"));
     process.env.XDG_CONFIG_HOME = path.join(root, ".no-xdg");
     process.env.GIT_CONFIG_GLOBAL = path.join(root, ".no-gitconfig");
     delete process.env.CLAUDE_PROJECT_DIR;
-    // Doctor asks the host when a session was last active: a folder of the test's own, never the machine's.
-    process.env.CLAUDE_CONFIG_DIR = path.join(root, "claude");
     stateDir = path.join(root, "state");
     mkdirSync(stateDir);
     binDir = path.join(root, "bin");
     mkdirSync(binDir);
-    project = path.join(root, "project");
-    await healthyProject(project);
+    host = testHost();
+    record = healthyProject();
+    project = record.dir;
   });
 
   afterEach(() => {
+    for (const made of records) made.close();
+    records = [];
     rmSync(root, { recursive: true, force: true });
     for (const [key, value] of Object.entries(savedEnv)) {
       if (value === undefined) delete process.env[key];

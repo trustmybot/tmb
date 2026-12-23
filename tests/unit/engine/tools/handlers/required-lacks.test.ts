@@ -107,6 +107,16 @@ describe("lacks on the issue tools", () => {
   });
 });
 
+describe("a pull request's development", () => {
+  test("is lacking only once its closing list was read as empty", () => {
+    require({ development: true });
+    const id = pullRequest(5, { labels: [], assignees: [] });
+    expect(lacksAtStart("https://github.com/o/r/pull/5")).toEqual([]);
+    store.mirror.updateMirrored(SYNCER, "pull_request", id, { closes: [], closes_read: true });
+    expect(lacksAtStart("https://github.com/o/r/pull/5")).toEqual(["development"]);
+  });
+});
+
 describe("a mapped label", () => {
   const mapped = () => {
     writeSetting(store, HUMAN, "labels", { groups: { area: { labels: { "area/billing": "Billing", "area/cli": "CLI" } } }, mapping: { "Billing Bug": "area/billing" } } as never);

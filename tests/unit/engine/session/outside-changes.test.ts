@@ -146,6 +146,13 @@ describe("what the planner is told", () => {
     expect(lines[0]).toContain(`${local} "Local": closed`);
   });
 
+  test("a change of only an issue's fields, as the syncer reads them, is not listed", () => {
+    const id = store.mirror.createMirrored(SYNCER, "issue", { title: "Synced", body: "", remote: "github.com/o/r", remote_id: "I1", remote_url: "https://github.com/o/r/issues/1" });
+    takeOutsideChanges(store);
+    store.mirror.updateMirrored(SYNCER, "issue", id, { fields: { Priority: "High" } });
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
   test("a long list is cut, and the rest is counted as told", () => {
     const id = store.createIssue(PLANNER, { title: "Busy" });
     takeOutsideChanges(store);

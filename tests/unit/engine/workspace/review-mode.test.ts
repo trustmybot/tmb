@@ -24,7 +24,6 @@ setUpEachTest({
   set workspace(value) {
     workspace = value;
   },
-  output: [],
 });
 
 describe("work follows its repo's review mode", () => {

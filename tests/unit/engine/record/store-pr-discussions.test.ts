@@ -2,11 +2,9 @@
 // exactly one, and a run names the configured agent that ran it and the model it ran on.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { adapter } from "../../../../src/adapters/claude-code/index.ts";
-import { HOST_ID } from "../../../../src/adapters/claude-code/host.ts";
 import { decide, openProjectStore } from "../../../../src/engine/index.ts";
 import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Actor, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
@@ -208,17 +206,23 @@ function openTask(): string {
   return withProject((s) => s.appendTask(PLANNER, { issueId: s.createIssue(PLANNER, { title: "Goal" }), title: "Work", spec: "{}", state: "in_progress", worktree }), true);
 }
 
-/** A transcript in Claude Code's JSON lines, one assistant message per model and output tokens given. */
-function transcript(models: [string, number][]): string {
-  const file = path.join(project, `agent-${newId()}.jsonl`);
-  writeFileSync(file, models.map(([model, output], n) => JSON.stringify({ type: "assistant", message: { id: `m${n}`, model, content: [], usage: { input_tokens: 1, output_tokens: output } } })).join("\n"));
-  return file;
-}
+/** The host the events come from: made up, as the engine knows none. */
+const HOST_ID = "host-a";
 
-const agentCall = (toolInput: Record<string, unknown>) =>
-  adapter.answerHook("pre-tool-use", JSON.stringify({ hook_event_name: "PreToolUse", cwd: project, tool_name: "Agent", tool_input: toolInput }), { unattended: false });
-const agentStop = (agentType: string, transcriptFile?: string) =>
-  adapter.answerHook("subagent-stop", JSON.stringify({ cwd: project, agent_type: agentType, ...(transcriptFile === undefined ? {} : { agent_transcript_path: transcriptFile }) }), { unattended: false });
+/** A start of the agent `runner`, with the model its start asks for when it names one. */
+const agentStart = (runner: string, action: string, requestedModel?: string) =>
+  decide({ type: "before-agent-start", projectDir: project, host: HOST_ID, role: runner, runner, action, ...(requestedModel === undefined ? {} : { requestedModel }) }).decision;
+/** The agent's stop, with the output tokens per model its host read. */
+const agentStop = (agentType: string, models: [string, number][]) =>
+  void decide({
+    type: "after-agent-stop",
+    projectDir: project,
+    host: HOST_ID,
+    role: agentType,
+    action: agentType,
+    cost: models.map(([model, outputTokens]) => ({ model, inputTokens: 1, outputTokens, cacheReadTokens: 0, cacheWriteTokens: 0 })),
+    usageSource: "transcript",
+  });
 
 describe("a run's runner and model (trustmybot/tmb#411)", () => {
   test("the store keeps a run's runner and model, refuses a blank one, and a rebuild gives the same rows", () => {
@@ -240,19 +244,19 @@ describe("a run's runner and model (trustmybot/tmb#411)", () => {
     expectRebuildEqual(s);
   });
 
-  test("a worker's run records its runner from subagent_type and the Agent call's model as requested_model when it opens; its model is empty until its transcript names it", () => {
+  test("a worker's run records its runner and the model asked for as requested_model when it opens; its model is empty until its stop's usage names it", () => {
     const taskId = openTask();
-    expect(agentCall({ subagent_type: "worker", model: "sonnet", prompt: `task_id=${taskId}` })).toBe("");
+    expect(agentStart("worker", `task_id=${taskId}`, "sonnet")).toBe("allow");
     withProject((s) => expect(s.listTaskRuns(taskId)[0]).toMatchObject({ runner: "worker", model: null, requestedModel: "sonnet", endedAt: null }));
-    expect(agentStop("worker", transcript([["claude-opus-5-5", 50]]))).toBe("");
+    agentStop("worker", [["claude-opus-5-5", 50]]);
     withProject((s) => expect(s.listTaskRuns(taskId)[0]).toMatchObject({ runner: "worker", model: "claude-opus-5-5", requestedModel: "sonnet", outcome: "stopped", usageSource: "transcript" }));
   });
 
-  test("a run whose Agent call names no model takes, at its stop, the transcript's model with the most output tokens", () => {
+  test("a run whose start names no model takes, at its stop, the model with the most output tokens", () => {
     withProject(() => undefined, true);
-    expect(agentCall({ subagent_type: "reviewer", prompt: "review it" })).toBe("");
+    expect(agentStart("reviewer", "review it")).toBe("allow");
     withProject((s) => expect(s.openRuns("reviewer")[0]).toMatchObject({ runner: "reviewer", model: null }));
-    expect(agentStop("reviewer", transcript([["claude-haiku-5", 10], ["claude-opus-5-5", 40], ["claude-haiku-5", 20]]))).toBe("");
+    agentStop("reviewer", [["claude-haiku-5", 30], ["claude-opus-5-5", 40]]);
     withProject((s) => expect(s.pageRuns({ role: "reviewer", limit: 1, offset: 0 }).runs[0]).toMatchObject({ runner: "reviewer", model: "claude-opus-5-5", outcome: "stopped" }));
   });
 
@@ -264,7 +268,7 @@ describe("a run's runner and model (trustmybot/tmb#411)", () => {
       const [run] = s.listTaskRuns(taskId);
       s.endRun(PLANNER, run!.id, { outcome: "finished", cost: null });
     });
-    expect(agentStop("worker", transcript([["claude-opus-5-5", 5]]))).toBe("");
+    agentStop("worker", [["claude-opus-5-5", 5]]);
     withProject((s) => expect(s.listTaskRuns(taskId)[0]).toMatchObject({ runner: "worker", model: "claude-opus-5-5", outcome: "finished" }));
   });
 
