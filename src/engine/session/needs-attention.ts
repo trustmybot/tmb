@@ -87,8 +87,8 @@ export function pendingExceptions(store: Store, tips: FeatureTips = memoisedTipO
   const tasks = store.listTasks();
   const found = [...failedTasks(store, tasks), ...featureReviews(store, tips), ...openIssues(store, tasks)];
   const unique = new Map(found.map((entry) => [`${entry.workId}\u0000${entry.cause}\u0000${entry.revision}`, entry]));
-  // A work id is a ULID, so descending ids are newest work first.
-  return [...unique.values()].sort((a, b) => EXCEPTION_CAUSES.indexOf(a.cause) - EXCEPTION_CAUSES.indexOf(b.cause) || (a.workId > b.workId ? -1 : a.workId < b.workId ? 1 : 0));
+  // Each source lists its work newest first, and the sort is stable, so that order holds within a cause.
+  return [...unique.values()].sort((a, b) => EXCEPTION_CAUSES.indexOf(a.cause) - EXCEPTION_CAUSES.indexOf(b.cause));
 }
 
 /**
@@ -127,9 +127,9 @@ function entry(workId: string, workName: string, cause: ExceptionCause, revision
   return { workId, workName, cause, revision, resolvedBy: RESOLVED_BY[cause] };
 }
 
-/** Each failed task, at the event that failed it. */
+/** Each failed task, at the event that failed it, newest first. */
 function failedTasks(store: Store, tasks: Task[]): PendingException[] {
-  return tasks.filter((task) => task.state === "failed").map((task) => {
+  return tasks.filter((task) => task.state === "failed").reverse().map((task) => {
     const failedAt = store.history(task.id).findLast((event) => event.data.state === "failed")?.id;
     return entry(task.id, task.title, "task_failed", failedAt ?? task.commitSha ?? task.id);
   });
@@ -137,11 +137,13 @@ function failedTasks(store: Store, tasks: Task[]): PendingException[] {
 
 /**
  * Each open feature branch whose tip a failed review holds, or that a pass covered before the tip moved; a Human waiver
- * at the tip clears both. A historical tip, the last recorded task commit standing in for one unread, shows no move.
+ * at the tip clears both; newest made first. A historical tip, the last recorded task commit standing in for one unread, shows no move.
  */
 function featureReviews(store: Store, tips: FeatureTips): PendingException[] {
   const waived = new Set(store.listWaivers().flatMap((waiver) => (waiver.featureId === null ? [] : [`${waiver.featureId}\u0000${waiver.commitSha}`])));
-  return OPEN_FEATURE_STATES.flatMap((state) => store.listFeatures(state)).flatMap((feature) => {
+  // A feature's id is a ULID made when the record made it, so descending ids are newest first across the states.
+  const open = OPEN_FEATURE_STATES.flatMap((state) => store.listFeatures(state)).sort((a, b) => (a.id > b.id ? -1 : 1));
+  return open.flatMap((feature) => {
     const { commit: tip, historical } = tips(feature);
     if (tip === null || waived.has(`${feature.id}\u0000${tip}`)) return [];
     const reviews = store.listFeatureReviews(feature.id);
@@ -153,11 +155,11 @@ function featureReviews(store: Store, tips: FeatureTips): PendingException[] {
 
 /**
  * Each open issue whose work is merged, at the issue's newest event: its required outcomes are unmet or not listed, or
- * they are settled and nothing closed it. One gone from its remote is left out, since nobody can act on it.
+ * they are settled and nothing closed it; newest opened first, by the record's own order of issues. One gone from its remote is left out, since nobody can act on it.
  */
 function openIssues(store: Store, tasks: Task[]): PendingException[] {
   const byIssue = Map.groupBy(tasks, (task) => task.issueId);
-  return store.listIssues({ state: "open" }).flatMap((summary) => {
+  return store.listIssues({ state: "open" }).reverse().flatMap((summary) => {
     const worked = byIssue.get(summary.id);
     const issue = worked === undefined ? null : store.getIssue(summary.id);
     if (worked === undefined || issue === null || issue.remoteGoneAt !== null) return [];

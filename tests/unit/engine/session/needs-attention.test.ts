@@ -198,6 +198,51 @@ describe("a missed close", () => {
   });
 });
 
+describe("newest first is by when the work was opened", () => {
+  const BODIES = { close_missed: "## Required outcomes\n\n- [x] done\n", outcomes_unmet: "## Required outcomes\n\n- [ ] owed\n", outcomes_missing: "No list." };
+
+  /** A mirrored issue with merged work, opened on the remote on day `day`, so the order they are made here is the order the syncer took them in. */
+  function mirrored(cause: keyof typeof BODIES, day: number): string {
+    const id = store.mirror.createMirrored(SYNCER, "issue", { title: `${cause} ${day}`, body: BODIES[cause], state: "open", repo_id: store.mirror.repoId(SYNCER, "."), remote: "github.com/o/r", remote_id: `${cause}${day}`, remote_url: `https://github.com/o/r/issues/${Object.keys(BODIES).indexOf(cause)}${day}`, remote_created_at: `2025-01-0${day}T00:00:00Z` });
+    mergedWork(id);
+    return id;
+  }
+
+  const taken = [
+    ["newest to oldest", [5, 4, 3, 2, 1]],
+    ["in a mixed order", [3, 5, 1, 4, 2]],
+  ] as const;
+
+  for (const [label, days] of taken) {
+    test(`mirrored issues taken ${label} are listed newest opened first, for every cause`, () => {
+      for (const cause of ["outcomes_missing", "outcomes_unmet", "close_missed"] as const) for (const day of days) mirrored(cause, day);
+      expect(pendingExceptions(store).map((each) => each.workName)).toEqual(["close_missed", "outcomes_unmet", "outcomes_missing"].flatMap((cause) => [5, 4, 3, 2, 1].map((day) => `${cause} ${day}`)));
+      expect(needsAttention(store, OPEN_WORK_MAX)).toMatch(/newest first \S+ outcomes_missing 5, \S+ outcomes_missing 4, \S+ outcomes_missing 3 and 2 more; /);
+    });
+  }
+
+  test("a local issue, opened when it was recorded, comes before mirrored issues opened earlier", () => {
+    const local = mergedIssue("No list.");
+    const older = mirrored("outcomes_missing", 1);
+    expect(named().map(([id]) => id)).toEqual([local, older]);
+  });
+
+  test("feature branches in different states are listed newest made first", () => {
+    const issueId = store.createIssue(PLANNER, { title: "Goal" });
+    const rejected = (name: string, n: number): string => {
+      const featureId = feature(name);
+      store.appendTask(PLANNER, { issueId, title: "t", state: "done", featureId, commitSha: sha(n) });
+      store.appendReview(HUMAN, { featureId, commitSha: sha(n), verdict: "fail" });
+      return featureId;
+    };
+    const first = rejected("feat/first", 1);
+    const second = rejected("feat/second", 2);
+    const third = rejected("feat/third", 3);
+    store.updateFeature(HUMAN, second, { state: "approved" });
+    expect(named().map(([id]) => id)).toEqual([third, second, first]);
+  });
+});
+
 describe("dedup, revisions and resolution", () => {
   test("two reads, and a read from the reopened store, give the same entries", () => {
     const issueId = store.createIssue(PLANNER, { title: "Goal" });
