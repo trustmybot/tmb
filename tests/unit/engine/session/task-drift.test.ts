@@ -134,7 +134,7 @@ describe("each change under a task (trustmybot/tmb#69)", () => {
     expect(b!.line).toContain("its branch tmb/b is gone (reopen it");
   });
 
-  test("a ready truest task whose worktree task_pr removed gives no finding; an open or in-review task's still does", () => {
+  test("a ready truest task whose worktree was removed gives no finding; an open or in-review task's still does", () => {
     writeSetting(store, HUMAN, "branching_strategy", "github-flow");
     const base = git(project, "rev-parse", "main");
     const ids: Record<string, string> = {};

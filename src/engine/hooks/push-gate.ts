@@ -1,8 +1,8 @@
 // The third layer of the gate: git's own pre-push hook asks the engine about every push, an
 // agent's or one the Human types. Review gates the merge, not the push: a push to the base branch
 // is refused while it carries a commit no covered commit holds (a feature branch tip the reviewer
-// passed or the Human waived in agile mode, a task commit in truest mode), and the base branch is
-// never deleted. A feature branch the record holds is never rewritten: a push that does not
+// passed or the Human waived in agile mode, a task commit in truest mode) and that is no squash of
+// one, and the base branch is never deleted. A feature branch the record holds is never rewritten: a push that does not
 // fast-forward it is refused, but for tmb's own lease push after a squash-merge reopen, and an open
 // one is never deleted. Every other push, a feature branch's fast-forward or a task branch's backup
 // among them, goes freely.
@@ -110,13 +110,38 @@ class PushJudge {
    * out: they bring no change of their own.
    */
   private uncovered(ref: PushRef): { lines: string[]; error: string | null } {
-    const known = [
-      ZERO_SHA.test(ref.remoteSha) ? null : this.commitOf(ref.remoteSha),
-      ...coveredCommits(this.store).map((commit) => this.commitOf(commit)),
-    ].filter((sha): sha is string => sha !== null);
-    const listed = this.git.run(this.dir, ["rev-list", "--no-merges", "--format=%h %s", ref.localSha, "--not", ...new Set(known)]);
+    const covered = [...new Set(coveredCommits(this.store).map((commit) => this.commitOf(commit)))].filter((sha): sha is string => sha !== null);
+    const remote = ZERO_SHA.test(ref.remoteSha) ? null : this.commitOf(ref.remoteSha);
+    const known = new Set([...(remote === null ? [] : [remote]), ...covered]);
+    const listed = this.git.run(this.dir, ["rev-list", "--no-merges", "--format=%H%x09%h %s", ref.localSha, "--not", ...known]);
     if (!listed.ok) return { lines: [], error: `git could not list the commits the push brings: ${listed.stderr || "no reason given"}` };
-    return { lines: listed.stdout.split("\n").filter((line) => line !== "" && !line.startsWith("commit ")), error: null };
+    const lines = listed.stdout
+      .split("\n")
+      .filter((line) => line !== "" && !line.startsWith("commit "))
+      .map((line) => line.split("\t"))
+      .filter(([sha]) => !this.isSquashOfCovered(sha!, covered))
+      .map(([, ...shown]) => shown.join("\t"));
+    return { lines, error: null };
+  }
+
+  /**
+   * Whether `commit` is a squash of covered work: it changes something, and its tree is that of a
+   * clean merge of a covered commit into its parent, so it holds nothing no review saw.
+   */
+  private isSquashOfCovered(commit: string, covered: readonly string[]): boolean {
+    const parent = this.commitOf(`${commit}^`);
+    if (parent === null) return false;
+    const tree = this.treeOf(commit);
+    if (tree === this.treeOf(parent)) return false;
+    return covered.some((tip) => {
+      // A conflict ends the merge non-zero; a git before 2.38 has no --write-tree, and passes nothing.
+      const merged = this.git.run(this.dir, ["merge-tree", "--write-tree", parent, tip]);
+      return merged.ok && merged.stdout.trim() === tree;
+    });
+  }
+
+  private treeOf(commit: string): string {
+    return this.git.run(this.dir, ["rev-parse", `${commit}^{tree}`]).stdout.trim();
   }
 
   private commitOf(rev: string): string | null {

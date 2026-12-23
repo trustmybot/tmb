@@ -161,19 +161,18 @@ describe("a change to a mirrored issue", () => {
     expect(store.history(id)).toHaveLength(events);
   });
 
-  test("the planner's change takes the same path and names the planner", async () => {
+  test("the planner's change is refused: nothing is sent and the record is unchanged", async () => {
     const id = mirrored();
     const remote = takingRemote();
     const session = new ToolSession(dir, "claude-code", false, undefined, undefined, undefined, undefined, writerOf(remote));
     try {
       const answer = await session.call("issue_update", { id, body: "a new body" });
-      expect(answer.isError).toBeUndefined();
+      expect(answer.isError).toBe(true);
     } finally {
       session.close();
     }
-    expect(remote.sent.map((change) => change.fields)).toEqual([{ body: "a new body" }]);
-    expect(store.getIssue(id)!.body).toBe("a new body");
-    expect(store.history(id).at(-1)!.actor).toEqual(PLANNER);
+    expect(remote.sent).toEqual([]);
+    expect(store.getIssue(id)!.body).toBe("bring it in");
   });
 
   test("a milestone is sent by its number on the remote, found by its id, and recorded by its row", async () => {

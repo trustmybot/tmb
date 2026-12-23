@@ -10,7 +10,6 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { HUMAN } from "../../../../src/cli/program/index.ts";
 import { openProjectStore, runningName, type Store, subagentRolesOf, writeSetting } from "../../../../src/engine/index.ts";
 import {
   extensionDrift,
@@ -24,6 +23,8 @@ import {
   type TeamFilesHost,
   vetPublishedSkill,
 } from "../../../../src/engine/team/index.ts";
+
+const HUMAN = { kind: "human" } as const;
 
 let root: string;
 let repo: string;

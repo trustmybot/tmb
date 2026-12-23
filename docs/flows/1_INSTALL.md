@@ -187,7 +187,7 @@ A front that stays passes messages on as before: the session has the new build's
 - **Example 1.** A worker has a task in progress and a live run, and `tmb update` installs a newer build. `tmb --version` in the project shows the update at once. At the worker's next tool call its tool server moves to the new build and says so.
 - **Example 2.** `tmb update` names each session still on an old build, with its folder, title and start time; several in one folder are counted in one line. The reason is that it moves at its next tool call, or that a move failed. It names the same way each session whose front stays, with how to reconnect. `tmb doctor` shows the same reasons; each clears once the session moves or reconnects.
 - **Example 3.** The Human quits every session and starts one again. A task is still in progress and its worker run has no end. The new session's tool server starts on the installed build, as does every call. tmb leaves the task and its run as they are.
-- **Example 4.** A session's tool call runs git, as `task_close` and `feature_pr` do when they push. git's pre-push hook calls the installed build.
+- **Example 4.** A session's tool call runs git, as `task_close` does when it pushes. git's pre-push hook calls the installed build.
 - **Example 5.** A subagent's `task_close` is running its checks when the update lands. The session's other calls move to the new build at once and write.
 - **Edge case 1.** The installed build cannot be started, does not answer its opening exchange or does not say its version. The old engine keeps serving, and the session gives the host's instructions for reconnecting the tool server when a move failed.
 - **Edge case 2.** Several sessions run in one project. Each moves at its own next tool call.

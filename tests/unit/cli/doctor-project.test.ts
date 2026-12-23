@@ -459,7 +459,7 @@ describe("the project", () => {
       const [finding] = of(runChecks(env({ gh: () => gh })), "gh");
       expect(finding!.status).toBe("ok");
       expect(finding!.summary).toContain("optional");
-      expect(finding!.summary).toContain("opens no pull request itself, syncs no issues and files no feedback");
+      expect(finding!.summary).toContain("without it tmb syncs no issues and files no feedback");
       expect(finding!.summary).toContain("the workflow runs without it");
       expect(finding!.summary).toContain(step);
     });

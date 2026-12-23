@@ -23,7 +23,7 @@ Not done yet (trustmybot/tmb#260): the [agent run](../agent-run/README.md) and [
 
 | Steps | Use a model | When they run |
 |---|---|---|
-| 0 to 4 (install, init, doctor, the branching strategies, index), 9 (a push typed by hand), 15 (update), 16 (the dashboard's Code page), 17 (the end check) | No | In CI on every pull request. |
+| 0 to 4 (install, init, doctor, the branching strategies, index), 9 (a push typed by hand), 15 (update), 16 (the dashboard's Code page), 17 (the end check) | No | In CI on every rc or stable tag. |
 | 5 to 8 and 10 to 14 (the session steps) | Yes, with `--with-model` | On request in the `agent run` workflow, which needs the `CLAUDE_CODE_OAUTH_TOKEN` repository secret, or on a developer's machine with that login in the environment. |
 
 - **Step 2 runs doctor after init,** which installs the tools of the languages it detects: the TypeScript compiler for api and pyright for tools. Their graphs are built type-based, so doctor finds all three graphs current and warns about no language tool; a warning that quotes the language tools' note, naming `tools install`, fails the step. Which repos need a language tool is `NEEDS_LANGUAGE_TOOL` in [world.ts](world.ts). Installing them needs the network (the npm registry and GitHub), so the chain's container is online. The tool server runs the TypeScript compiler through the script a compiled tmb extracts (`CODE_GRAPH_TYPESCRIPT_SCRIPT`), which the installed build proves. No finding may be a failure.
@@ -54,7 +54,7 @@ The chain saves a state before every step, in the work folder's `states`, as `be
 - Its paths are absolute, so it opens only in a work folder at the path it was saved in; the container's is always `/out/work`.
 - On opening, the build under test replaces the tmb the state was saved with, as an update would. A newer tmb opens an older state through its normal upgrade of the record.
 - A step run alone from its state uses the same prompt and the same checks. When a step fails in the chain and passes alone, the fault is in an earlier step's output.
-- CI keeps the states of the last passing run on `dev` as the `chain-states` artifact of that run, for 30 days. They are not in git.
+- CI keeps the states of a passing tag run as the `chain-states` artifact of that run, for 30 days. They are not in git.
 
 To run step N alone from CI's states:
 

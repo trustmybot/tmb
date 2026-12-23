@@ -16,7 +16,10 @@
 // milliseconds after its input closes, and the file STALL_ENGINE_CLOSING names gets its version at once.
 import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
-import { RERUN_KEY } from "../../../../src/engine/index.ts";
+
+// Written out, not imported: two builds share this name, so it may never change, and importing the
+// engine's source would make every stand-in slow to start.
+const RERUN_KEY = "trustmybot/rerun";
 
 const version = process.argv[2];
 if (version === undefined) throw new Error("usage: stall-engine.ts <version> [protocol version]");

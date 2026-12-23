@@ -9,24 +9,23 @@
 // moves on once the local base branch holds its tip (trustmybot/tmb#183), or the work of it, after a
 // squash or a rebase merge by hand (trustmybot/tmb#214). A truest task stays in review while its pull
 // request is open and is done when it merges: the syncer folds the merge, or, with issue sync off,
-// the fetched base branch holds the task's commit. A pull request tmb did not open has no link in the
-// record, so a reviewed feature branch or truest task still moves once the base branch holds its work. A task closed by a merge no pass or waiver
+// the fetched base branch holds the task's commit. A reviewed feature branch or truest task with no pull
+// request in the record still moves once the base branch holds its work. A task closed by a merge no pass or waiver
 // covered takes cause `merged_unreviewed`, the bypass (trustmybot/tmb#438); after each move that
 // can finish an issue's work, the issue closes itself once it is done (issue-close.ts).
 import path from "node:path";
-import { type GithubRepo, parseRemoteUrl, runGit } from "../../platform/index.ts";
+import { fetchedRefs, runGit } from "../../platform/index.ts";
 import { endTaskRuns, FINISHED } from "../../team/index.ts";
 import { ABANDONED, APPROVED, CLOSED_UNMERGED, DONE, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, MERGED, TRUEST } from "./common.ts";
-import { featureDir } from "./feature-branches.ts";
+import { baseRemotes, featureDir, fetchedBase } from "./feature-branches.ts";
 import { closeIssuesIfDone, lifecycleActor } from "./issue-close.ts";
 import { moveIssues } from "./issue-status.ts";
-import { pullRequestTargetOf } from "./review-pull-requests.ts";
 import { checkoutLeftAlone, removeTaskCheckout } from "./fold-checkout-cleanup.ts";
 import { branchRef, isAncestor } from "./fold.ts";
+import { trySendPendingMarks } from "./marks.ts";
 import { PR_OPEN } from "./review-inputs.ts";
 import { allWaivers, coverageAt } from "./review-coverage.ts";
 import { coveringRecordOf } from "./truest-coverage.ts";
-import { truestBase } from "./truest-base.ts";
 import { issueRemoteOf, issueSyncOn, readSettings, repoOfRow } from "../../workspace/index.ts";
 import { type Actor, type Feature, sessionOfActor, type StoredEvent, type Store, type Task } from "../../record/index.ts";
 import { removeEndedReviewWorktrees } from "./review-brief.ts";
@@ -60,11 +59,7 @@ export function featureStateAfterPullRequest(current: string, pullRequest: PullR
  * feature open instead: the event names the merged head, the tip and the commits not delivered
  * (`undelivered`), and the tasks the merged head holds close as after any merge. Returns the state
  * it moved to, or null when it stayed or the record does not hold it.
- * `eventData` goes into the update's event, as feature_merge names the merge it made there.
- * `mergedHead`, the head the caller saw merged (feature_merge's own merge), wins over the head the
- * pull request's row stores, which can lag behind a push.
- * Used by tmb's syncer (trustmybot/tmb#70), the one reader of a pull request's state, and by
- * feature_merge once its own merge succeeded (trustmybot/tmb#570).
+ * Used by tmb's syncer (trustmybot/tmb#70), the one reader of a pull request's state.
  */
 export function settleFeatureByPullRequest(
   store: Store,
@@ -73,8 +68,6 @@ export function settleFeatureByPullRequest(
   url: string,
   pullRequest: PullRequestEnd,
   remoteId: string | null = null,
-  eventData: Record<string, unknown> = {},
-  mergedHead: string | null = null,
 ): string | null {
   const feature = store.getFeature(featureId);
   if (feature === null) return null;
@@ -86,8 +79,7 @@ export function settleFeatureByPullRequest(
   let next = featureStateAfterPullRequest(feature.state, pullRequest);
   if (next === null) return null;
   const head = current ?? store.mirror.pullRequestAt(url);
-  const storedHead = typeof head?.head_commit === "string" && head.head_commit !== "" ? head.head_commit : null;
-  const headCommit = mergedHead !== null && mergedHead !== "" ? mergedHead : storedHead;
+  const headCommit = typeof head?.head_commit === "string" && head.head_commit !== "" ? head.head_commit : null;
   // A merge at an older commit than the tip delivers only part of the branch (trustmybot/tmb#548): it stays open for a new pull request.
   const stranded = next === MERGED && headCommit !== null ? undeliveredCommits(store, feature, headCommit) : null;
   if (stranded !== null) {
@@ -102,7 +94,7 @@ export function settleFeatureByPullRequest(
       .filter((task) => task.state === DONE && task.commitSha !== null && isAncestor(stranded.dir, task.commitSha, stranded.head))
       .map((task) => task.id),
   };
-  store.updateFeature(actor, feature.id, { state: next }, { ...eventData, ...delivery });
+  store.updateFeature(actor, feature.id, { state: next }, delivery);
   if (next === MERGED || stranded !== null) {
     // The merged head holds the task's commit; when git does not have that head, the local feature branch stands in for it.
     closeHeldTasks(store, actor, feature, head?.id ?? null, null, (dir, task) => {
@@ -137,12 +129,12 @@ function undeliveredCommits(store: Store, feature: Feature, head: string): { dir
 
 /**
  * Whether the feature `featureId`'s current pull request belongs to a round before its newest reopen
- * (feature_start on a merged or closed branch). Until feature_pr opens the new round's pull request
+ * (feature_start on a merged or closed branch). Until the new round's pull request is linked
  * the record still links the old one, the newest pull_requests row, and a syncer that folds that
  * pull request's end late (as after issue sync was off) would move the reopened feature back to
- * merged or closed. The record tells the rounds apart: only a feature_pr after the reopen moves
+ * merged or closed. The record tells the rounds apart: only a pull request linked after the reopen moves
  * the feature to pr_open, so with none since then, the linked pull request ended the previous round.
- * A pull request feature_pr links again after the reopen, one the Human reopened on GitHub, counts.
+ * A pull request linked again after the reopen, one the Human reopened on GitHub, counts.
  */
 function endsEarlierRound(store: Store, featureId: string): boolean {
   const history = store.history(featureId);
@@ -207,7 +199,7 @@ function repoOfWorktree(worktree: string): string | null {
  * Marks the task `task` done as merged (DONE), as `actor`, the move resting on `causeRef` (the pull
  * request's row, or the commit the base branch holds): cause `merged` when a pass or a waiver
  * covered its commit (`covered`), `merged_unreviewed` when none did. Its open runs end as a close
- * ends them, and its worktree goes, as when it closed at task_pr before; its branch stays. A
+ * ends them, and its worktree goes, its branch stays. A
  * removal that fails is kept as a note on the task's issue and never fails the caller. Then the
  * task's issue closes itself if its work is done.
  */
@@ -254,7 +246,7 @@ export function settleTaskByPullRequest(store: Store, actor: Actor, taskId: stri
  * What a read of the record moves at read time, as `actor`, without asking GitHub: with issue sync
  * off, each feature in pr_open whose tip the fetched copy of origin's base branch holds moves to
  * merged, then refreshLocalMerges runs. With issue sync on the syncer keeps the record true for the
- * pull requests tmb opened. Either way mergedElsewhere settles reviewed work merged without one.
+ * pull requests it linked. Either way mergedElsewhere settles reviewed work merged without one.
  * Never throws, and a fetch that fails changes nothing; returns one line per feature or task it moved.
  */
 export function refreshPullRequestStates(store: Store, actor: Actor, projectDir: string): string[] {
@@ -277,6 +269,28 @@ export function refreshPullRequestStates(store: Store, actor: Actor, projectDir:
     // A worktree that stays is removed at the next refresh, or by doctor.
   }
   return moved;
+}
+
+/**
+ * With issue sync off no syncer sends a waiting mark (marks.ts), so a tool call that refreshes the
+ * branches does, for each commit a remote-tracking branch holds: asking git costs less than asking
+ * GitHub about a commit nobody pushed. Never throws.
+ */
+export function sendArrivedMarks(store: Store, actor: Actor, projectDir: string): void {
+  try {
+    if (issueSyncOn(readSettings(store))) return;
+    const newest = new Map(store.listReviewMarks().map((mark) => [mark.commitSha, mark]));
+    const dirs = new Set(
+      [...newest.values()]
+        .filter((mark) => mark.sentAt === null)
+        .map((mark) => repoOfRow(store, projectDir, mark.featureId !== null ? store.getFeature(mark.featureId)! : store.getTask(mark.taskId!)!).dir),
+    );
+    for (const dir of dirs) {
+      trySendPendingMarks(store, actor, dir, (commit) => runGit(dir, ["for-each-ref", "--count=1", "--contains", commit, "refs/remotes"]).stdout !== "");
+    }
+  } catch {
+    // The marks stay recorded as not sent, for the next listing.
+  }
 }
 
 /**
@@ -309,39 +323,22 @@ function fetchedMerges(store: Store, actor: Actor, projectDir: string): string[]
 }
 
 /**
- * The commits that show what the base branch `baseBranch` of the repo a pull request would target
- * holds (pullRequestTargetOf, as feature_pr chooses it); work is delivered once one of them holds
- * it. For origin's own repository, truestBase. For a fork's upstream, the refs already fetched from
- * the remotes that name it, with no fetch here. None when the clone has no such ref, or
- * issue_remote is set and the target cannot be told: unknown is not merged. Throws when origin's
- * base branch cannot be read.
+ * The commits that show what the base branch `baseBranch` of the repository a pull request opens on
+ * holds (baseRemotes); work is delivered once one of them holds it. For origin's own repository,
+ * fetchedBase. For a fork's upstream, the refs already fetched from its remotes, with no fetch here:
+ * none when the clone has none, since unknown is not merged. Throws when the base cannot be read.
  */
 function deliveryBases(store: Store, dir: string, repo: string | null, baseBranch: string, cutting: string): string[] {
   const issueRemote = issueRemoteOf(readSettings(store), repo);
-  const target = pullRequestTargetOf(dir, issueRemote);
-  if (target.repo === undefined && issueRemote !== null) return [];
-  if (target.headOwner === undefined) return [truestBase(dir, baseBranch, cutting)];
-  return remotesNaming(dir, target.repo!).flatMap((remote) => {
-    const ref = runGit(dir, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remote}/${baseBranch}^{commit}`]);
-    return ref.ok ? [ref.stdout] : [];
-  });
-}
-
-/** The names of the git remotes in `dir` whose URL names the GitHub repository `repo`, case ignored. */
-function remotesNaming(dir: string, repo: GithubRepo): string[] {
-  const name = (found: GithubRepo) => `${found.host}/${found.owner}/${found.name}`.toLowerCase();
-  return runGit(dir, ["remote"]).stdout.split("\n").filter((remote) => {
-    const url = runGit(dir, ["config", "--get", `remote.${remote}.url`]);
-    const found = url.ok ? parseRemoteUrl(url.stdout) : null;
-    return found !== null && name(found) === name(repo);
-  });
+  const { fork, remotes } = baseRemotes(dir, issueRemote, baseBranch, cutting);
+  return fork ? fetchedRefs(dir, remotes, baseBranch) : [fetchedBase(dir, issueRemote, baseBranch, cutting)];
 }
 
 /**
- * Reviewed work whose pull request tmb did not open, or that was merged with none: an open feature
+ * Reviewed work with no pull request in the record: an open feature
  * branch whose tasks are all over, or a truest task in review with no pull request, moves once the
  * base branch of its pull request's target (deliveryBases) holds it. Work no pass or waiver covers
- * stays. No tmb pull request moved its issues to in_review, so this does before closing them. One
+ * stays. No pull request moved its issues to in_review, so this does before closing them. One
  * that cannot be read or written stays for the next read and does not stop the others.
  */
 function mergedElsewhere(store: Store, actor: Actor, projectDir: string): string[] {
@@ -428,7 +425,7 @@ function refHolds(dir: string, base: string, commit: string | null, from: string
 /**
  * In a repo with no remote (trustmybot/tmb#183) the Human merges a ready feature branch, or a ready
  * truest task, locally. Once the local base branch holds its work, a feature moves to merged and a
- * task to closed. With issue sync off, an in-review truest task with a pull request is done once
+ * task to closed. A ready feature branch whose tip no pass or waiver covers is open again. With issue sync off, an in-review truest task with a pull request is done once
  * the fetched base branch holds its commit (trustmybot/tmb#458). Never throws; returns one line per
  * one it moved, and a note when git is too old to see a squash or a rebase merge while something is
  * still ready.
@@ -443,6 +440,12 @@ export function refreshLocalMerges(store: Store, actor: Actor, projectDir: strin
       const dir = featureDir(store, projectDir, feature);
       const tip = runGit(dir, ["rev-parse", "--verify", "--quiet", `${branchRef(feature.name)}^{commit}`]);
       if (!tip.ok || !baseHolds(dir, feature.baseBranch, tip.stdout, feature.baseCommit)) {
+        // Approval holds only at a tip a pass or a waiver covers: a hand merge of the base moves past it, a fail takes it back.
+        if (tip.ok && !featureCoveredCommits(store, feature).includes(tip.stdout)) {
+          store.updateFeature(actor, feature.id, { state: FEATURE_OPEN });
+          moved.push(`${feature.name}: no pass or waiver covers its tip ${tip.stdout}, so the feature branch is ${FEATURE_OPEN} again`);
+          continue;
+        }
         stillReady = true;
         continue;
       }
@@ -512,7 +515,7 @@ function partialMergeLine(feature: Feature, data: Record<string, unknown>): stri
   const pullRequest = feature.prUrl === null ? "its pull request" : `its pull request ${feature.prUrl}`;
   return (
     `${feature.name}: ${pullRequest} merged at ${String(data.merged_head)}, an older commit than its tip ${String(data.tip)}, so ${commits.length} commit${commits.length === 1 ? " was" : "s were"} not delivered: ${commits.join(", ")}. ` +
-    `The feature branch stays ${FEATURE_OPEN}: open a new pull request for its tip with feature_pr.`
+    `The feature branch stays ${FEATURE_OPEN}: open a new pull request for its tip once a pass or a waiver covers it.`
   );
 }
 
@@ -531,7 +534,7 @@ export function recordedPullRequestEnds(store: Store, window: PullRequestEndWind
     lines.push(
       feature.state === MERGED
         ? `${feature.name}:${pullRequest === "" ? " its work" : pullRequest} merged, so the feature branch is ${MERGED}`
-        : `${feature.name}:${pullRequest === "" ? " its pull request" : pullRequest} was closed without a merge, so the feature branch is ${CLOSED_UNMERGED}. Start a task on it to rework it, or open a new pull request with feature_pr.`,
+        : `${feature.name}:${pullRequest === "" ? " its pull request" : pullRequest} was closed without a merge, so the feature branch is ${CLOSED_UNMERGED}. Start a task on it to rework it, or open a new pull request once a pass or a waiver covers its tip.`,
     );
   }
   for (const feature of store.listFeatures(FEATURE_OPEN)) {
@@ -550,8 +553,8 @@ export function recordedPullRequestEnds(store: Store, window: PullRequestEndWind
 
 /**
  * Each truest task in review whose current pull request the record holds as closed without a
- * merge, with its URL and how to take it up: a new task_pr while a pass or a waiver covers its
- * commit (task_pr's own rule), else a reopen to rework it or an abandon. One line each; empty when there is none.
+ * merge, with its URL and how to take it up: a new pull request while a pass or a waiver covers its
+ * commit, else a reopen to rework it or an abandon. One line each; empty when there is none.
  */
 export function closedUnmergedTasks(store: Store): string[] {
   const lines: string[] = [];
@@ -560,7 +563,7 @@ export function closedUnmergedTasks(store: Store): string[] {
     if (store.mirror.pullRequestAt(task.prUrl!)?.state !== "closed") continue;
     lines.push(
       `task ${task.id} ${quotedLine(task.title)}: its pull request ${task.prUrl} was closed without a merge, and the task waits in review. ` +
-        `While a pass or a waiver still covers its commit${task.commitSha === null ? "" : ` ${task.commitSha}`}, open a new pull request with task_pr; otherwise reopen the task with task_start and \`reopen\` to rework it, or abandon it with task_abandon.`,
+        `While a pass or a waiver still covers its commit${task.commitSha === null ? "" : ` ${task.commitSha}`}, open a new pull request; otherwise reopen the task with task_start and \`reopen\` to rework it, or abandon it with task_abandon.`,
     );
   }
   return lines;

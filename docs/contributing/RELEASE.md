@@ -78,11 +78,12 @@ Why the installer script is the only route on macOS, and the package-manager rou
 
 ## 4. A tag's checks do not hold the publish back
 
-**A version tag starts three workflows, and none of them gates the publish.** There is no separate gate workflow. The release run publishes once its own build passes.
+**A version tag starts four workflows, and none of them gates the publish.** There is no separate gate workflow. The release run publishes once its own build passes.
 
 | Workflow | On a tag it runs |
 |---|---|
-| `ci.yml` | `test` (typecheck, boundary lint, `bun test`, link lint), `chain` (the whole chain in a container, without its model steps) and `update-scenario` on macOS and Windows |
+| `ci.yml` | `test` (typecheck, boundary lint, link lint, the lint tests), `chain` (the whole chain in a container, without its model steps) and `update-scenario` on macOS and Windows |
+| `windows-hook.yml` | The pre-push hook line's test on Windows |
 | `packaging-probe.yml` | The packaging probe on macOS, Linux and Windows |
 | `release.yml` | The build, the publish and the install and update tests in section 3 |
 
@@ -99,7 +100,7 @@ Planned (trustmybot/tmb#260): a gate on GitHub that an rc must pass before it pu
 `bun run test:hot-update` also runs there, on a release candidate only, never on a pull request or on `dev`: a real Claude Code session goes through an update that changes the record's schema ([agent runs](https://github.com/trustmybot/tmb/blob/dev/tests/agent-run/README.md)).
 
 - **Example 1.** The chain passes locally on a `dev` commit. The maintainer may tag that commit.
-- **Example 2.** The `chain` job is green on GitHub, but nobody ran the chain locally. No rc is tagged: the GitHub job leaves out the model steps.
+- **Example 2.** An earlier tag's `chain` job was green on GitHub, but nobody ran the chain locally on this commit. No rc is tagged: the GitHub job runs only on a tag, and leaves out the model steps.
 - **Edge case.** A maintainer wants the model steps run on GitHub. `agent-run.yml` runs them, by hand only, and needs the `CLAUDE_CODE_OAUTH_TOKEN` secret. It does not replace the local run.
 
 ## 6. Cut an rc: tag the commit that passed

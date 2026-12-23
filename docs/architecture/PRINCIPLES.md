@@ -141,7 +141,7 @@ flowchart LR
 |---|---|---|
 | Guide an agent | Session-start text and role prompts | Weak: a prompt can be ignored |
 | Offer tools | Its tool server and command line | Strong where a step must go through the tool |
-| Refuse an outcome | Task close, review, pull request, a push to the base branch | Strong: the engine or git enforces it |
+| Refuse an outcome | Task close, review, a push to the base branch | Strong: the engine or git enforces it |
 | Remember | The record | Lets a new session carry on |
 
 - **Example 1.** A worker's change breaks a test. Nothing stops the edit. The close runs the task's checks on the commit and refuses it.
@@ -159,5 +159,4 @@ Where git can do the job, tmb uses git. tmb builds nothing of its own unless it 
 
 - **Example 1.** The push gate on the base branch is git's pre-push hook, so it holds for an agent's push and for a push typed by hand.
 - **Example 2.** Two tasks change the same file. There is no lock: each has its branch and worktree, and the merge decides.
-- **Example 3.** The engine does a task's git steps itself (branches, worktrees, fast-forward merges), and pushes and opens pull requests when an agent asks through tmb's tools, so those are recorded. It does not force an agent to use them.
 - **Edge case.** tmb needs a sandbox or a manager of parallel sessions. The host does that well, so tmb builds neither.

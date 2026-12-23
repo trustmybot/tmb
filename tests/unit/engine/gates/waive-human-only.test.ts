@@ -19,9 +19,9 @@ const WAIVERS = [
   { permission: "task.waive", operation: "task_waive", input: { id: "01KA0000000000000000000000", reason: "the Human said so" }, command: "task waive <id> --reason <text>" },
 ] as const;
 
-function refusalOf(call: () => unknown): HandlerError {
+async function refusalOf(call: () => unknown): Promise<HandlerError> {
   try {
-    call();
+    await call();
   } catch (error) {
     if (error instanceof HandlerError) return error;
     throw error;
@@ -46,14 +46,14 @@ describe("only the Human waives a review", () => {
 
   for (const waiver of WAIVERS) {
     for (const role of AGENT_ROLES) {
-      test(`the ${role} does not hold ${waiver.permission}, and its ${waiver.operation} is refused with the Human's command`, () => {
+      test(`the ${role} does not hold ${waiver.permission}, and its ${waiver.operation} is refused with the Human's command`, async () => {
         expect(mayTake(agent(role), waiver.permission)).toBe(false);
-        const refused = refusalOf(() => OPERATIONS[waiver.operation].run(store, agent(role), waiver.input, context()));
+        const refused = await refusalOf(() => OPERATIONS[waiver.operation].run(store, agent(role), waiver.input, context()));
         expect(refused.code).toBe("refused");
         expect(refused.message).toContain(`(${waiver.permission})`);
         expect(refused.message).toContain("only the Human waives");
         expect(refused.message).toContain(waiver.command);
-        expect(refusalOf(() => requirePermission(agent(role), waiver.permission)).message).toBe(refused.message);
+        expect((await refusalOf(() => requirePermission(agent(role), waiver.permission))).message).toBe(refused.message);
       });
     }
 
@@ -64,13 +64,13 @@ describe("only the Human waives a review", () => {
       }
     });
 
-    test(`the Human's ${waiver.operation} from the command line still passes the permission gate`, () => {
+    test(`the Human's ${waiver.operation} from the command line still passes the permission gate`, async () => {
       const step = humanOnlyStep(waiver.command.split(" ").slice(0, 2));
       expect(step?.permission).toBe(waiver.permission);
       expect(isHumanStep(waiver.permission)).toBe(true);
       expect(mayTake(HUMAN, waiver.permission)).toBe(true);
       // Past the gate, the operation looks for the branch or task, which this empty project lacks.
-      const refused = refusalOf(() => OPERATIONS[waiver.operation].run(store, HUMAN, waiver.input, context()));
+      const refused = await refusalOf(() => OPERATIONS[waiver.operation].run(store, HUMAN, waiver.input, context()));
       expect(refused.message).not.toContain(`(${waiver.permission})`);
     });
   }

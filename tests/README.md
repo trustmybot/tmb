@@ -41,6 +41,8 @@ One more folder runs beside the layers:
 - **Edge case 1.** The Workflow simulation layer is not split by component: each of its tests walks one flow through every component. Each built flow's scenario test there is named by its flow number, such as [workflow/flow-3.1-task.test.ts](workflow/flow-3.1-task.test.ts) ([flows](workflow/README.md#flows)).
 - **Edge case 2.** A test of another test's fixture tests no component, so it sits at its layer's root: [integration/worker-fixture.test.ts](integration/worker-fixture.test.ts).
 
+**A unit test imports the source of its own module only,** type imports aside, as a pull request runs the unit tests of the modules it changes alone ([below](#what-a-change-runs)). The `unit-tests-of-<module>` rules of [.dependency-cruiser.json](../.dependency-cruiser.json) hold it (`bun run lint:boundaries`). Move a test to the module it tests, or take its setup from `tests/lib`. The files that broke a rule when it came are listed in it as exceptions, and [lint/test-boundaries.test.ts](lint/test-boundaries.test.ts) fails on one that no longer needs its exception.
+
 Setup that more than one test needs lives once in [tests/lib](lib/), and a test imports it rather than keeping a copy:
 
 | Module | Gives |
@@ -49,6 +51,8 @@ Setup that more than one test needs lives once in [tests/lib](lib/), and a test 
 | [values.ts](lib/values.ts) | Fixed values, such as the author of every test commit |
 | [git.ts](lib/git.ts) | git run in a folder as that author |
 | [project.ts](lib/project.ts) | Files written and committed, and a new repo with its first commit |
+| [record.ts](lib/record.ts) | An open record in a fresh folder with given settings, for a test of a module above the engine |
+| [feedback.ts](lib/feedback.ts), [workspace.ts](lib/workspace.ts) | The feedback tests' fake environment and `gh`, and a workspace's repos and fake host |
 | [config.ts](lib/config.ts) | A project's settings written to `.tmb/config.toml` by tmb's own writer, as the Human sets them |
 | [env.ts](lib/env.ts) | An environment variable set for one test and put back after it |
 | [tmb-processes.ts](lib/tmb-processes.ts) | tmb, its tool server and its hooks run as separate processes on a prepared project |
@@ -62,13 +66,32 @@ Setup that more than one test needs lives once in [tests/lib](lib/), and a test 
 
 | When | Layers |
 |---|---|
-| Every pull request | Lint, Unit, Integration, Workflow simulation, and the whole chain's steps that use no model |
-| Before each pull request | Everything `bun test` runs, on Linux, in [one container](#the-whole-suite-in-a-linux-container) |
-| Every rc or stable release | Install, after the publish. Before it, everything `bun test` runs (Lint, Unit, Integration, Workflow simulation), on macOS and on Linux |
-| On request | Agent run, Agent chain, the whole chain with its session steps |
+| Every pull request | On Linux: the static checks, Lint, and the Unit tests of [the modules it changes](#what-a-change-runs). A break in another module that the type check does not see shows at the rc. |
+| Every push to `dev` | On Linux: the static checks and Lint |
+| Every rc or stable tag | Everything `bun test` runs (Lint, Unit, Integration, Workflow simulation) on macOS and on Linux, the whole chain's steps that use no model, the update scenario on macOS and Windows, the pre-push hook line's test on Windows, and Install after the publish |
+| On request | Agent run, Agent chain, the whole chain with its session steps, [the whole suite in a Linux container](#the-whole-suite-in-a-linux-container) |
 | On a release candidate only, by the maintainer | The [hot-update run](agent-run/README.md) (`bun run test:hot-update`): a real Claude Code session with a scripted model, so it needs no login |
 | Before `dev` becomes an rc | The prompt cases, and the whole chain, session steps included, run by the Human on their own machine with their own login. It must pass there first; the run on GitHub comes after ([contributing](../docs/contributing/README.md)). |
 | Before an rc or stable release | All of them. |
+
+## What a change runs
+
+**A pull request tests the modules it changes, and so can you: `bun run test:changed <base ref>`.** A module is a folder under `src/`, tested by `tests/unit/<module>`; `scripts/` and `prompts/` pair with their `tests/unit` folder the same way. [scripts/test-changed.ts](../scripts/test-changed.ts) takes the files changed since the merge base with that ref, committed or not. It never runs Integration or Workflow simulation, and `TMB_TEST_PARALLEL=<n>` lowers its number of workers on a busy machine.
+
+| Changed | Runs |
+|---|---|
+| Anything, or nothing | All of `tests/lint` |
+| A file in a module | Of that module's unit tests, those that import it, directly or not (`bun test --changed`), and every one that imports no file of the module, itself or through helpers under `tests/`, as such a test starts or reads its module by path |
+| A shell script of a module (`.sh`, `.ps1`), which no test imports | All of that module's unit tests, with a line that says why |
+| A file under `src/dashboard` | All of `tests/unit/dashboard`, whose tests build their import paths as they run |
+| A file of a module deleted or moved | All of that module's unit tests, with a line that says why |
+| A unit test file | That file |
+| A helper or fixture under `tests/unit` | The tests beside it |
+| `package.json`, `bun.lock`, `bunfig.toml`, a tsconfig, a file under `tests/lib`, or a file directly under `src` | All of `tests/unit`, with a line that says why |
+
+- **Example.** A change in `src/engine` runs engine unit tests only, though the CLI imports the engine.
+- **Edge case.** A test that imports one file of its module and starts or reads another by path is not selected by a change to that other file.
+- **Edge case.** A docs page changes. The pull request runs the lint tests and no unit test.
 
 ## Rules for every test
 
@@ -79,7 +102,7 @@ Setup that more than one test needs lives once in [tests/lib](lib/), and a test 
 
 ## The whole suite in a Linux container
 
-Everything `bun test` runs, run on Linux from any machine, so a test that passes on macOS and fails on Linux is caught before the pull request. [tests/container/suite.ts](container/suite.ts) builds an image from [tests/container/Dockerfile](container/Dockerfile) with the Linux dependencies installed, copies the checkout into the container without `node_modules` and `.git`, and runs `bun test` there; the checkout's own `node_modules` is never touched.
+Everything `bun test` runs, run on Linux from any machine, to find on request a test that passes on macOS and fails on Linux. [tests/container/suite.ts](container/suite.ts) builds an image from [tests/container/Dockerfile](container/Dockerfile) with the Linux dependencies installed, copies the checkout into the container without `node_modules` and `.git`, and runs `bun test` there; the checkout's own `node_modules` is never touched.
 
 ```sh
 bun run test:container                       # the JUnit report lands at .tmb-pr-tests.xml

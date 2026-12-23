@@ -71,7 +71,7 @@ The reference lists those steps in one place: [Steps only you may take](../refer
 flowchart LR
     W["An agent works in its worktree"] --> C1["Task close: the checks run on the commit"]
     C1 --> C2["Review: the reviewer judges what it did not write"]
-    C2 --> C3["Merge gate: a pull request opens only on a reviewed commit<br/>git's hook refuses an unreviewed push to the base branch"]
+    C2 --> C3["Merge gate: a pass or a waiver covers the commit<br/>git's hook refuses an unreviewed push to the base branch"]
     C3 --> C4["GitHub: a review mark that branch protection can require"]
 ```
 
@@ -83,12 +83,12 @@ flowchart LR
 | A docs task changes code | The close refuses, and names the file |
 | A task's commit writes a doc line with a mechanical defect, such as a retired name or a missing path | The close refuses, and names each finding with its page and line ([3_TASKS.md](../flows/3_TASKS.md#31-task)) |
 | The reviewer edits what it judges | Its role has no editing tool ([ROLES.md](ROLES.md#reviewer)) |
-| An unreviewed commit heads for the base branch | The merge gate refuses its pull request. git's pre-push hook refuses a push straight to the base branch, whoever typed it |
+| An unreviewed commit heads for the base branch | git's pre-push hook refuses a push straight to the base branch, whoever typed it. tmb checks no review before a pull request or its merge ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#merge-gate)) |
 | An agent takes a step its role holds no permission for | The permission check refuses it, and the command line's terminal check holds the Human's rows ([Ways into the engine](#ways-into-the-engine)) |
 | Two tasks change the same file | No lock. git settles it when the work is merged, and a clash holds back the later task's close. |
 
-- **The engine does the git steps of a task.** It cuts branches and worktrees and fast-forward merges. It also pushes and opens pull requests when asked through its tools, which records them. A push or a pull request made with other tools is not refused: git's pre-push hook still guards the base branch.
-- **A freeze stops all work in a project until the Human lifts it** (trustmybot/tmb#64). `tmb freeze --reason` and `tmb unfreeze` are the Human's alone. While a freeze is in force the gate denies every agent start whose role the host names (a worker's, a reviewer's, a created role's) and opens no run, and `task_start`, `task_close`, `task_pr` and `feature_pr` refuse, each with the one refusal text that names who froze, when, why and `tmb unfreeze`. Reads, `feature_abandon` and the other steps [3_TASKS.md](../flows/3_TASKS.md#31-task) lists stay allowed.
+- **The engine does a task's local git steps and backup push.** It cuts branches and worktrees and fast-forward merges. A push or a pull request made with other tools is not refused: git's pre-push hook still guards the base branch.
+- **A freeze stops tmb's own steps in a project until the Human lifts it; it does not stop a pull request opened or merged elsewhere** (trustmybot/tmb#64). `tmb freeze --reason` and `tmb unfreeze` are the Human's alone. While a freeze is in force the gate denies every agent start whose role the host names (a worker's, a reviewer's, a created role's) and opens no run, and `task_start` and `task_close` refuse, each with the one refusal text that names who froze, when, why and `tmb unfreeze`. Reads, `feature_abandon` and the other steps [3_TASKS.md](../flows/3_TASKS.md#31-task) lists stay allowed.
 - **Edge case: deliberate evasion.** It is out of the threat model. Agents make mistakes but do not attack tmb. The fences stop the plain path, and the record shows each deny.
 
 Planned:

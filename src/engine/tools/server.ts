@@ -7,7 +7,7 @@ import type { ActivityProbe, QuestionUi } from "../session/index.ts";
 import type { ModelAdvice } from "../team/index.ts";
 import type { FeedbackEnv } from "../feedback/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "./answer-cap.ts";
-import { type CodeGraphListing, codeGraphTools, HandlerError, inputFieldsOf, isToolName, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
+import { type CodeGraphListing, codeGraphTools, HandlerError, inputFieldsOf, isToolName, NO_GRAPH_LISTING, OPERATIONS, projectListing, type RemoteIssueReader, type RemoteIssueWriter, repeatsOutsideOf, type RoleChangeResult, runTool, type SkillEvaluator, type SpawnNamer } from "./handlers/index.ts";
 import { graphDbPath, TOOL_GROUP_KEY } from "../graph/index.ts";
 import { openProjectStore, type RemoteListsReader, resolveRepo } from "../workspace/index.ts";
 import { HUMAN_ROLE, isRoleName, projectElsewhereLine } from "../gates/index.ts";
@@ -180,6 +180,8 @@ export class ToolSession {
     private readonly onTmbFiles?: TmbFilesListener,
     /** Reads a repo's lists from its remote: the command line hands it the syncer's reader. */
     private readonly remoteLists?: RemoteListsReader,
+    /** Brings an issue the record lacks in from its remote: the command line hands it the syncer's reader. */
+    private readonly readRemoteIssue?: RemoteIssueReader,
   ) {
     if (host.trim() === "") throw new Error("the tool server needs a host id");
   }
@@ -250,6 +252,7 @@ export class ToolSession {
         unattended: this.unattended,
         feedback: this.feedback,
         remoteIssues: this.remoteIssues,
+        readRemoteIssue: this.readRemoteIssue,
         questionUi: this.questionUi,
         modelAdvice: this.modelAdvice,
         host: this.host,
@@ -374,6 +377,7 @@ export async function serveTools(options: {
   onRecordRead?: RecordReadListener;
   remoteIssues?: RemoteIssueWriter;
   remoteLists?: RemoteListsReader;
+  readRemoteIssue?: RemoteIssueReader;
   questionUi?: QuestionUi;
   modelAdvice?: ModelAdvice;
   skillEvaluator?: SkillEvaluator;
@@ -412,6 +416,7 @@ export async function serveTools(options: {
     options.activity,
     options.onTmbFiles,
     options.remoteLists,
+    options.readRemoteIssue,
   );
   // Every server built for the connection answers from the one session.
   const closed = serveUntilClosed(() => toolServer(session, options.version));

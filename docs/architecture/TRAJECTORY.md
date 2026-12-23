@@ -55,7 +55,7 @@ A person working with agents needs a memory that a remote has no place for: whic
 | Comments, milestones, pull requests | Notes and decisions, in the record | Mirrored from the remote |
 | Tasks, runs, check runs, reviews, gate decisions | In the record | In the record only, never on the remote |
 | Which side is the truth | The record | The remote for what it holds, the record for the rest |
-| What tmb sends to the remote | Nothing | A branch pushed as a backup, a pull request, a review mark on a commit, and a change to a mirrored issue's title, body, milestone or state |
+| What tmb sends to the remote | Nothing | A branch pushed as a backup, a review mark on a commit, and a change to a mirrored issue's title, body, milestone or state |
 
 - **A poll only reads.** It never writes to the remote, and it never changes a local issue.
 - **A row with no remote id is local, and stays local.** To put a local issue on GitHub, an agent or the Human creates it there with any GitHub tool, and the syncer brings it into the record as a mirrored issue of its own; the local one is not tied to it. An issue an older tmb published keeps its remote, remote id and address, and is followed like any mirrored one.
@@ -71,7 +71,7 @@ A person working with agents needs a memory that a remote has no place for: whic
 
 ### When the syncer runs
 
-**The syncer reads the remote when a session starts, when the planner reads the issues and when the dashboard reads a page's data, at most once in two minutes, and never holds the work up for it. The Human's `tmb sync` reads it at once: it skips the two minutes, never another poll's claim or the remote's wait.** While a session is open, one listener per project also waits for events on tmb's own pull requests and reads new comments every 2 minutes ([below](#the-listener-lives-only-while-a-session-is-open)). Nothing else runs between triggers, and no listener runs while no session is open; the dashboard and `tmb sync` still trigger polls then.
+**The syncer reads the remote when a session starts, when the planner reads the issues and when the dashboard reads a page's data, at most once in two minutes, and never holds the work up for it. The Human's `tmb sync` reads it at once: it skips the two minutes, never another poll's claim or the remote's wait.** While a session is open, one listener per project also waits for events on tmb's own pull requests and reads new comments every 2 minutes ([below](#the-listener-lives-only-while-a-session-is-open)). Nothing else runs between triggers, and no listener runs while no session is open; the dashboard and `tmb sync` still trigger polls then. Apart from polls, a tool naming an issue the record lacks asks for that one issue ([ISSUES.md](ISSUES.md#how-a-tool-names-an-issue)).
 
 ```mermaid
 flowchart LR
@@ -126,8 +126,8 @@ flowchart LR
 - **Open ones are read again.** A check that finishes does not mark its pull request as changed on GitHub. So each poll asks again about the open pull requests whose overall result is pending, failed or not read, whoever opened them. One batched ask brings the overall result of up to 100, for 1 point. Then their failures are read in turns, within the same 10. A turn ends early once the pull requests it read hold 100 commits in all: about 42 points a poll with one failed check name, more when the last one read is large or has more names. The `failed_checks_open` row of `sync_state` keeps whose turn comes next. One that passed and did not change is not asked, nor are the failures of one whose head commit has no check at all.
 - **Who goes first.** The new and changed ones, then the open ones read again, then the past. Two places of the 10 are kept for each of the last two while they have any. A row whose last ask failed goes after the others, so a pull request the remote always refuses holds none of them back.
 - **When it fails or is given up.** The ask runs after the lists and the details are kept, so it never costs either. The new and changed pull requests are kept in the `failed_checks` row of `sync_state` in the same transaction as the fold that wrote them, and each leaves it once read to its end. So a poll given up at any point after the fold, as a session start gives one up after 5 seconds, leaves them to the next poll. What was read is recorded. When the remote gives no answer at all, the asking stops there, so a server that does not know the query costs one request a poll.
-- **A first sync leaves the past of others alone.** A pull request that had ended before the first poll, and that tmb did not open, is not read, whichever poll brings it in. One that changes after that is read, whoever opened it.
-- **The past is read once.** The first poll lists the pull requests the record holds that tmb opened for a feature branch or a task, of any age, and polls ask about them newest first, after what each poll itself needs and within the same 10. The `failed_checks_past` row of `sync_state` keeps the ones still to ask. Once it is empty, nothing more is asked. A failure that ended before the first poll is marked `past` in its event, and the planner is not told of it.
+- **A first sync leaves the past of others alone.** A pull request that had ended before the first poll, and is linked to no feature branch or task, is not read, whichever poll brings it in. One that changes after that is read, whoever opened it.
+- **The past is read once.** The first poll lists the pull requests the record links to a feature branch or a task, of any age, and polls ask about them newest first, after what each poll itself needs and within the same 10. The `failed_checks_past` row of `sync_state` keeps the ones still to ask. Once it is empty, nothing more is asked. A failure that ended before the first poll is marked `past` in its event, and the planner is not told of it.
 - **What the planner reads.** The line that says a pull request's checks failed names each failed check the record holds on that head commit, with its record id, conclusion, link and the first 3 of the [names of what failed inside it](#what-failed-inside-a-failed-check), the rest counted, and says how to list them with [`failed_check_list`](../reference/README.md#tools). Any other new failure on an open pull request of a feature branch or task has a line of its own, told once, with its record id, name, commit, link and the same names. So a second failing check is told although the overall result stays `failure`. A failure on a pull request with no feature branch or task, on an ended one or on abandoned work is kept and not told.
 
 - **Example 1.** `test` fails on a commit, and a fix is pushed before the next poll. That poll reads the older commit too, and records the failure.
@@ -163,7 +163,7 @@ flowchart LR
 - **What is asked.** Only pull requests that hold a failure with no ending are asked, right after their failures are read, only for the names that failed, and only for successes. One query takes 5 names: about 21 rate-limit points for 100 commits and one name, and 20 more for each further name.
 - **What comes later.** A pass on a later commit of the pull request, whenever it ended, or on the same commit after the failure. A pass on an earlier commit that ended late fixes nothing. A failing commit that was pushed away has no place in the pull request, so there the time decides. The first later pass is the one that ended first; the last one before is on the furthest commit.
 - **When the asking stops.** Once a later pass is known, or once the pull request has ended and was read a last time. A pull request opened again is asked about again.
-- **No local work is needed.** A failure on a pull request that is closed unmerged ends as `closed`. That is a complete record, not a gap, whether tmb never worked on the pull request or opened it and abandoned it. An abandoned one keeps the tasks its failure may come from.
+- **No local work is needed.** A failure on a pull request that is closed unmerged ends as `closed`. That is a complete record, not a gap, whether tmb never worked on the pull request or abandoned the branch or task it is linked to. An abandoned one keeps the tasks its failure may come from.
 - **Repeats.** `failed_check_list` says under each failure on which other pull requests of the repo the same check failed the same way: the newest 5, and how many in all. When both failures hold [names](#what-failed-inside-a-failed-check), they must share at least one, and then it counts however it ended, fixed included; `sharedFailures` gives the names they share. When either holds none, the other counts when it was merged red or is still red. A pull request closed unmerged is not one, nor is an open one with no feature branch or task.
 
 - **Example.** `native` fails on a pull request that is merged anyway, as only `test` is required. The failure ends as `merged_red`, and the next `native` failure in the repo names it as a repeat.
@@ -176,25 +176,25 @@ flowchart LR
 
 **`failed_check_list` gives each failed check the tasks it may come from, their worker runs, the review that had passed its commit, and the tasks started to fix it. All of it is worked out from the record on each read, and none of it is stored.** The remote says which commit failed, not which task broke it, so the tasks are candidates and not blame.
 
-- **Which tasks.** On a feature branch's pull request: the tasks folded after the last tip on which this check passed, up to the failing commit. On a task's own pull request: that task.
-- **How commits are ordered.** By the events that moved the branch's tip: each task's fold, and each merge of the base branch. tmb puts each fold on the tip before it, so a commit holds every task folded up to it, and no commit of the pull request needs to be kept. A failing commit tmb did not make is placed by when the record first shows it.
-- **What counts as passed.** The last pass of the same check before the failure ([how it is read](#how-a-failed-check-ended)), when it was on a tip tmb made. Else the checks of the branch's pull requests as a whole, on the commit that was the head when the syncer read `success`. With no such commit, every task folded by then is a candidate.
+- **Which tasks.** On a feature branch's pull request: the tasks folded after the last known tip on which this check passed, up to the failing commit. On a task's own pull request: that task.
+- **How commits are ordered.** By each task's fold, and each move of the tip that `feature_start`, or the former `feature_update`, recorded. tmb puts each fold on the tip before it, so a commit holds every task folded up to it, and no commit of the pull request needs to be kept. The fold records that tip as `from`, so a commit made by hand, as a base merge is, comes right before the fold put on it. A failing commit that is none of these is a later tip than the folds recorded by the time it is first seen.
+- **What counts as passed.** The last pass of the same check before the failure ([how it is read](#how-a-failed-check-ended)), when it was on a tip named above; a pass on any other commit, such as a base merge made by hand with no fold on it yet, is not placed, so the list may name more tasks, never fewer. Else the checks of the branch's pull requests as a whole, on the commit that was the head when the syncer read `success`. With no such commit, every task folded by then is a candidate.
 - **Which runs.** Every worker run of those tasks. Each task comes with its `kind`: a docs task has no worker run, as the planner writes it.
 - **Which review.** The latest verdict on the failing commit, of the same feature branch or task, given before the check ended. It counts only when it is a pass. A review that a rebase carried counts through the one it came from. A waiver is no review.
 - **Which tasks fixed it.** `fixedBy` holds the tasks started or reopened with this failure as [their cause](../flows/3_TASKS.md#why-a-task-is-rework), with their worker runs. Unlike the candidates, this is certain.
 - **What the review let through.** `escaped_review: true` lists only the failures whose commit that review had passed. One that no task names is listed too, with an empty `fixedBy`.
 - **From the task's side.** `task_history` names, in `failedChecks`, the newest ten failures the task was started to fix and the newest ten it may have caused, each with the names of what failed inside it.
 - **Not tied to local work.** A pull request with no feature branch or task gives `linked: false`, no task and no review. The syncer records its failures all the same.
-- **Whose it is.** `ours` is a fact apart from `linked`: true when tmb opened the pull request or its author is the [`account`](CONFIG.md#account) setting, in any case of letters. It is false when the author is another account, and null when no account is set or the record names no author.
+- **Whose it is.** `ours` is a fact apart from `linked`: true when the pull request is linked to a feature branch or a task, or its author is the [`account`](CONFIG.md#account) setting, in any case of letters. It is false when the author is another account, and null when no account is set or the record names no author.
 
 - **Example.** Tasks A and B are folded and the checks pass. Task C is folded and `test` fails. The failure may come from C, not from A or B.
 - **Example 2.** You open a pull request by hand and `test` fails. It is `ours`, and it is not `linked`.
 - **Edge case 1.** `test` fails, task D is folded, and `test` fails again. The second failure may come from C or D, as nothing passed between.
-- **Edge case 2.** The checks passed, then only the base branch was merged in, and `test` fails. No task is a candidate: `mayComeFrom` is empty and `passedAt` names the commit that passed.
-- **Edge case 3.** `lint` passed on a commit where `test` failed. A later `lint` failure lists only the tasks folded since that commit, though the checks as a whole never passed. When `lint` last passed on a commit tmb did not make, the record cannot place it, and the list goes back to the last whole pass.
+- **Edge case 2.** The checks passed on a fold, then only the base branch was merged in, and `test` fails. No task is a candidate: `mayComeFrom` is empty and `passedAt` names the commit that passed.
+- **Edge case 3.** `lint` passed on a commit where `test` failed. A later `lint` failure lists only the tasks folded since that commit, though the checks as a whole never passed. When `lint` last passed on a commit the record cannot place, the list goes back to the last whole pass.
 - **Edge case 4.** A merged feature branch is started again. The tasks of the merged round are no candidates in the next one.
 - **Edge case 5.** A review passes a commit, a second one fails it, and then `test` fails on it. The failure did not escape the review: the latest verdict was a fail.
-- **Edge case 6.** `test` passed and then failed on the same commit. No task came between, so there is no candidate.
+- **Edge case 6.** `test` passed and then failed on the same known tip. No task came between, so there is no candidate.
 
 ### Prices are copied once a day
 
@@ -226,11 +226,11 @@ flowchart LR
 
 ### A change to a mirrored issue goes to the remote first
 
-**A change to a mirrored issue's title, body, milestone, state or [status](ISSUES.md#an-issues-status) is written to the remote first, through the user's own `gh`, and recorded only once the remote took it.** It is one path for whoever holds the issue permission, the Human on the dashboard or the planner in its chat ([PERMISSIONS.md](PERMISSIONS.md)), and the event names that one. A change the remote did not take is refused with the reason, and the record is unchanged.
+**The Human's change to a mirrored issue's title, body, milestone, state or [status](ISSUES.md#an-issues-status) is written to the remote first, through the user's own `gh`, and recorded only once the remote took it.** It comes from the dashboard or the command line, and the event names the Human. An agent's change to these is refused ([ISSUES.md](ISSUES.md#an-agent-writes-nothing-to-the-remote)). A change the remote did not take is refused with the reason, and the record is unchanged.
 
 ```mermaid
 flowchart LR
-    C["The Human or the planner changes an issue"] --> M{"Mirrored from the remote?"}
+    C["The Human changes an issue"] --> M{"Mirrored from the remote?"}
     M -->|no| L["Recorded only"]
     M -->|yes| W["Written to the remote first"]
     W -->|"taken"| R["Recorded as the remote now holds it"]
@@ -238,7 +238,7 @@ flowchart LR
 ```
 
 - **Example 1.** The Human closes a mirrored issue on the dashboard. It is closed on the remote, then in the record by an event that names the Human. The next poll finds the record already says what the remote says and writes no event.
-- **Example 2.** The planner retitles a mirrored issue. The same path runs, and the event names the planner.
+- **Example 2.** The planner retitles a mirrored issue. The call is refused and nothing is written; a title changed on the remote comes in with the next sync.
 - **Example 3.** The Human closes a local issue. It is recorded only; nothing is sent.
 - **Edge case 1.** The network is down, `gh` is missing or not signed in, the account has no write access, the remote's rate limit is reached, or the issue is gone. The close is refused and says which, and the issue stays open in the record.
 - **Edge case 2.** The milestone named is not one the record holds from that remote. The change is refused before anything is sent: a milestone is made on the remote first.
@@ -834,7 +834,7 @@ Named `discussions` before version 32, its indexes too; an older event names its
 
 #### `pull_requests`
 
-One row per pull request, made when tmb opens the pull request, linked to the feature branch or task it opened it for, or made by the syncer for one tmb did not open (trustmybot/tmb#405). A feature branch or task keeps no address of its own: its pull request is the newest row linked to it. The syncer finds tmb's row by `url`, which is unique, and fills in its remote columns; it never makes a second row for it. Once the row has a remote id, the pull request whose end settles a feature branch is matched to the feature's current row by that id, so a url changed by a rename or a transfer still settles it; the url is the fallback for a row with no remote id yet. An upgrade to version 21 made a row, or linked the syncer's, for each address a feature or task kept in its former `pr_url` column. Record kind `pull_request`. `closes`, `review_decision` and `checks` come from the syncer's batched ask, for a pull request a list showed as new or changed, or showed open for one held from before `closes_read`; a value that did not change writes nothing. Its comment is the `comments` rows that name it, oldest first, which search finds with no issue (trustmybot/tmb#411). The syncer mirrors the remote's comments on it, review comments on a line of the change included, onto it by `pull_request_id`; one whose pull request the record does not hold yet waits for a later poll and is never put under an issue (trustmybot/tmb#70).
+One row per pull request, made by the syncer (trustmybot/tmb#405), which links it to the work it delivers when it can ([3_WORKFLOW.md](../flows/3_WORKFLOW.md#merge-gate)). A feature branch or task keeps no address of its own: its pull request is the newest row linked to it. The syncer finds a row by `url`, which is unique, and fills in its remote columns; it never makes a second row for it. Once the row has a remote id, the pull request whose end settles a feature branch is matched to the feature's current row by that id, so a url changed by a rename or a transfer still settles it; the url is the fallback for a row with no remote id yet. An upgrade to version 21 made a row, or linked the syncer's, for each address a feature or task kept in its former `pr_url` column. Record kind `pull_request`. `closes`, `review_decision` and `checks` come from the syncer's batched ask, for a pull request a list showed as new or changed, or showed open for one held from before `closes_read`; a value that did not change writes nothing. Its comment is the `comments` rows that name it, oldest first, which search finds with no issue (trustmybot/tmb#411). The syncer mirrors the remote's comments on it, review comments on a line of the change included, onto it by `pull_request_id`; one whose pull request the record does not hold yet waits for a later poll and is never put under an issue (trustmybot/tmb#70).
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -842,8 +842,8 @@ One row per pull request, made when tmb opens the pull request, linked to the fe
 | `url` | TEXT | NOT NULL | UNIQUE |
 | `repo_id` | TEXT | NOT NULL | FK → `repos.id` |
 | `feature_id` | TEXT | nullable | FK → `features.id` |
-| `task_id` | TEXT | nullable | FK → `tasks.id`. At most one of `feature_id` and `task_id` is set; a teammate's pull request has neither |
-| `author` | TEXT | nullable | The remote account that opened it. NULL when tmb opened it |
+| `task_id` | TEXT | nullable | FK → `tasks.id`. At most one of `feature_id` and `task_id` is set; a pull request of no work of tmb's has neither |
+| `author` | TEXT | nullable | The remote account that opened it. NULL on a row an older tmb made when it opened the pull request itself |
 | `closes` | TEXT | NOT NULL | A JSON list of the numbers of the issues it closes, such as `[12, 15]`. Default `'[]'` |
 | `closes_read` | INTEGER | nullable | 1 once a read gave its closing issues, so an empty `closes` means it closes none. NULL means not read yet, or GitHub did not give the list. 0 once the pull request changed and the list could not be read again |
 | `remote_created_at` | TEXT | nullable | When it was opened on the remote. NULL until the syncer reads it |
@@ -857,7 +857,6 @@ One row per pull request, made when tmb opens the pull request, linked to the fe
 | `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns) |
 | `created_by`, `created_at`, `updated_at` | TEXT | NOT NULL |  |
 
-- **Example.** tmb opens a pull request and makes its row, linked to the feature branch, with no author and no remote id. The next poll finds the row by `url` and fills in its remote id. The Human merges it in the browser: an update made by tmb, from the syncer.
 - **Edge case.** A contributor opens a pull request from their fork. The row has their account as `author`, their fork as `head_remote`, and no task.
 
 #### `failed_checks`
@@ -891,7 +890,7 @@ One row per failed attempt of a check on a pull request (trustmybot/tmb#864), wr
 | `name` | TEXT | NOT NULL | UNIQUE; CHECK `length(trim(name)) > 0` |  |
 | `base_branch` | TEXT | NOT NULL |  |  |
 | `base_commit` | TEXT | NOT NULL | The commit the branch was cut from. It never changes |  |
-| `base_merged_commit` | TEXT | nullable | The base branch's commit last brought into the branch |  |
+| `base_merged_commit` | TEXT | nullable | The base branch's commit the last reopen through `feature_start` brought in |  |
 | `state` | TEXT | NOT NULL | Default `'open'`. `open`, `approved`, `pr_open`, `merged`, `closed` or `abandoned` ([ENUMS.md](../contributing/ENUMS.md)) |  |
 | `repo_id` | TEXT | NOT NULL | FK → `repos.id`. The repo it was cut in; the project folder itself is the row with path `.`. The upgrade to version 39 gives each row that named none the project folder's row, made by a `repo` event when the record holds none, by one `updated` event stamped at the row's own last change |  |
 | `abandon_reason` | TEXT | nullable | Why it was abandoned |  |
@@ -1059,7 +1058,7 @@ Named `guard_decisions` before version 32, its indexes too; an older event names
 | A setting change | A `setting_changes` row for its key |
 | How a branching strategy was chosen | The `how` of its `setting_changes` row |
 | Which tmb program the project is tied to, tmb moved, and tmb's wiring redone after an update | A `setting_changes` row with the key `program`. History only: the tie in force is the project's wiring |
-| A base branch brought into a feature branch | An `updated` event on the feature branch, which sets `base_merged_commit` |
+| A feature branch reopened by `feature_start` | An `updated` event on the feature branch, which sets `base_merged_commit` |
 | A freeze of every session's work, and its lifting | A `freezes` row, written by `tmb freeze` and closed by `tmb unfreeze`. A freeze does not pause the syncer ([3_TASKS.md](../flows/3_TASKS.md)) |
 | A feedback report filed or its form opened | A `feedback_reports` row |
 | A migration from the plugin | An `imports` row |
@@ -1142,7 +1141,7 @@ One row per remote repository and list. It is not folded from events: a poll tha
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
 | `remote` | TEXT | NOT NULL | FK → `remotes.id`: the remote repository. PK with `list`. A fork has two remotes, so two sets of rows |
-| `list` | TEXT | NOT NULL | Issues, comments, review comments, pull requests or milestones; or `listener`, the [session listener](#the-listener-lives-only-while-a-session-is-open)'s row on the origin remote, whose `claimed_by` names its process, `claim_until` the end of its lease, `synced_at` when it started and `last_error` why its stream failed; or `details`, the batched ask's row, whose `resume` holds the items it missed or has still to ask. A remote whose batched ask never had an item to ask after a fold, nor missed one, has no such row; or `failed_checks`, the [ask for failed checks](#failed-checks-are-read-attempt-by-attempt)' row, whose `resume` holds the pull requests still to ask; or `failed_checks_open`, the same for the open ones read again at each poll, whose turn comes next; or `failed_checks_past`, the same for the pull requests tmb had opened before the first such ask, whose `full_pass_at` says when they were listed; or `failed_check_failures`, the ask for [what failed inside them](#what-failed-inside-a-failed-check), whose `resume` holds the failed checks asked for and not read, the longest ago first; or `remote_lists`, the [last read of the remote's lists](#the-read-of-a-remotes-lists), in `resume` with the time read and the names that are new |
+| `list` | TEXT | NOT NULL | Issues, comments, review comments, pull requests or milestones; or `listener`, the [session listener](#the-listener-lives-only-while-a-session-is-open)'s row on the origin remote, whose `claimed_by` names its process, `claim_until` the end of its lease, `synced_at` when it started and `last_error` why its stream failed; or `details`, the batched ask's row, whose `resume` holds the items it missed or has still to ask. A remote whose batched ask never had an item to ask after a fold, nor missed one, has no such row; or `failed_checks`, the [ask for failed checks](#failed-checks-are-read-attempt-by-attempt)' row, whose `resume` holds the pull requests still to ask; or `failed_checks_open`, the same for the open ones read again at each poll, whose turn comes next; or `failed_checks_past`, the same for the pull requests linked to a feature branch or a task before the first such ask, whose `full_pass_at` says when they were listed; or `failed_check_failures`, the ask for [what failed inside them](#what-failed-inside-a-failed-check), whose `resume` holds the failed checks asked for and not read, the longest ago first; or `remote_lists`, the [last read of the remote's lists](#the-read-of-a-remotes-lists), in `resume` with the time read and the names that are new |
 | `tag` | TEXT | nullable | The tag the remote gave last time, sent back to ask "has anything changed?" |
 | `since` | TEXT | nullable | The time the next "what changed?" asks from. On the three rows of failed checks, when their last ask failed; NULL after a good one |
 | `resume` | TEXT | nullable | Where a read that was cut short stopped, as the remote's reader gave it. The next read goes on from there. NULL after a complete read |
@@ -1321,7 +1320,7 @@ It covers issues, comments, and a task's title and spec, with the task's issue i
 - **Current state is a fold.** The live write path and the rebuild apply the same function to each event, so a rebuilt projection matches the live one.
 - **Two event types.** An event is `created` or `updated`. Each record kind lists the columns a created event fills and the columns an updated event may change; `comments`, `reviews`, `waivers`, `setting_changes`, `feedback_reports`, `imports` and `role_changes` rows never change, except a mirrored comment, the one comment that may, and a note or a decision an older tmb published, which changed once, by the event that filled its remote columns. A `gate_decisions` row changes once, from `pending` to its answer. A `reviews` row changed once, by the upgrade to version 24's event that linked it to its task and its commit. A `runs` row's `requested_model` changes only by the upgrade to version 48's event.
 - **Every write has an actor.** The Human, or an agent named by its role and host. A human actor carries no role or host; an agent actor carries both. Or tmb, named by its source.
-- **The remote is the truth for what it holds.** A mirrored row changes only by an event the syncer wrote, or by a change tmb first wrote to the remote for whoever holds the issue permission ([A change to a mirrored issue goes to the remote first](#a-change-to-a-mirrored-issue-goes-to-the-remote-first)).
+- **The remote is the truth for what it holds.** A mirrored row changes only by an event the syncer wrote, or by a change tmb first wrote to the remote for the Human or for its own status moves and closes ([A change to a mirrored issue goes to the remote first](#a-change-to-a-mirrored-issue-goes-to-the-remote-first)).
 - **Verdicts are append-only.** A new review adds a row. A review names the exact commit it judged, so a later commit is never taken as reviewed.
 - **Checks are recorded, not re-run.** Each run of a task's checks is a `check_runs` row with each command it ran and the commit it ran at.
 - **Cost is metered, not stored as totals.** A run's `cost` holds the tokens it used per model, filled when the run ends, and its `amount` [the estimate of what they cost](#an-amount-is-an-estimate-at-list-prices). A total is a sum made when it is read.

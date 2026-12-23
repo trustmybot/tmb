@@ -685,6 +685,221 @@
       }
     },
     {
+      "name": "unit-tests-of-adapters",
+      "comment": "The unit tests of adapters import src/adapters only, type imports aside: a pull request runs only the unit tests of the modules it changes. Move a test to the module it tests, or take its setup from tests/lib. pathNot lists the files that broke this when the rule came; the list only shrinks (tests/lint/test-boundaries.test.ts).",
+      "severity": "error",
+      "from": {
+        "path": "^tests/unit/adapters/",
+        "pathNot": [
+          "tests/unit/adapters/antigravity/adapter.test.ts",
+          "tests/unit/adapters/antigravity/hook.test.ts",
+          "tests/unit/adapters/claude-code/adapter.test.ts",
+          "tests/unit/adapters/claude-code/ask-user-question.test.ts",
+          "tests/unit/adapters/claude-code/detect.test.ts",
+          "tests/unit/adapters/claude-code/git-exclude.test.ts",
+          "tests/unit/adapters/claude-code/hook-fixture.ts",
+          "tests/unit/adapters/claude-code/hook-session.test.ts",
+          "tests/unit/adapters/claude-code/hook.test.ts",
+          "tests/unit/adapters/claude-code/models.test.ts",
+          "tests/unit/adapters/claude-code/role-files.test.ts",
+          "tests/unit/adapters/claude-code/session-start.test.ts",
+          "tests/unit/adapters/claude-code/skill-eval.test.ts",
+          "tests/unit/adapters/claude-code/skill-files.test.ts",
+          "tests/unit/adapters/claude-code/skill-setup.test.ts",
+          "tests/unit/adapters/claude-code/tmb-files.test.ts",
+          "tests/unit/adapters/claude-code/usage.test.ts",
+          "tests/unit/adapters/codex/hook.test.ts",
+          "tests/unit/adapters/codex/role-skill-files.test.ts",
+          "tests/unit/adapters/codex/rollout.test.ts",
+          "tests/unit/adapters/codex/user-wide.test.ts",
+          "tests/unit/adapters/common/conflict-log.test.ts",
+          "tests/unit/adapters/host-refresh.test.ts",
+          "tests/unit/adapters/last-activity.test.ts",
+          "tests/unit/adapters/run-model.test.ts"
+        ]
+      },
+      "to": {
+        "path": "^src/",
+        "pathNot": "^src/adapters/",
+        "dependencyTypesNot": [
+          "type-only"
+        ]
+      }
+    },
+    {
+      "name": "unit-tests-of-cli",
+      "comment": "The unit tests of cli import src/cli only, type imports aside: a pull request runs only the unit tests of the modules it changes. Move a test to the module it tests, or take its setup from tests/lib. pathNot lists the files that broke this when the rule came; the list only shrinks (tests/lint/test-boundaries.test.ts).",
+      "severity": "error",
+      "from": {
+        "path": "^tests/unit/cli/",
+        "pathNot": [
+          "tests/unit/cli/codex-shared-hooks.test.ts",
+          "tests/unit/cli/doctor-area-less.test.ts",
+          "tests/unit/cli/doctor-config-keys.test.ts",
+          "tests/unit/cli/doctor-extensions.test.ts",
+          "tests/unit/cli/doctor-fix.test.ts",
+          "tests/unit/cli/doctor-fixtures.ts",
+          "tests/unit/cli/doctor-github-guard.test.ts",
+          "tests/unit/cli/doctor-graph-schema.test.ts",
+          "tests/unit/cli/doctor-layer-note.test.ts",
+          "tests/unit/cli/doctor-listener.test.ts",
+          "tests/unit/cli/doctor-machine.test.ts",
+          "tests/unit/cli/doctor-not-parsed.test.ts",
+          "tests/unit/cli/doctor-prices.test.ts",
+          "tests/unit/cli/doctor-project.test.ts",
+          "tests/unit/cli/doctor-review-worktrees.test.ts",
+          "tests/unit/cli/doctor-skipped-gate.test.ts",
+          "tests/unit/cli/doctor-use-fixtures.ts",
+          "tests/unit/cli/doctor-use-install.test.ts",
+          "tests/unit/cli/doctor-use-record.test.ts",
+          "tests/unit/cli/doctor.test.ts",
+          "tests/unit/cli/explain.test.ts",
+          "tests/unit/cli/feature.test.ts",
+          "tests/unit/cli/graph-passthrough-commands.test.ts",
+          "tests/unit/cli/graph-tools-server.test.ts",
+          "tests/unit/cli/hook-conflicts.test.ts",
+          "tests/unit/cli/hook-listener.test.ts",
+          "tests/unit/cli/hook-prices.test.ts",
+          "tests/unit/cli/hook-sync.test.ts",
+          "tests/unit/cli/index-headline.test.ts",
+          "tests/unit/cli/init-repo-rename.test.ts",
+          "tests/unit/cli/init-tools.test.ts",
+          "tests/unit/cli/issue-list.test.ts",
+          "tests/unit/cli/issue-old-publish.test.ts",
+          "tests/unit/cli/issue-show-progress.test.ts",
+          "tests/unit/cli/local-program.test.ts",
+          "tests/unit/cli/program-warning.test.ts",
+          "tests/unit/cli/refresh-no-host.test.ts",
+          "tests/unit/cli/refresh-push-gate-failure.test.ts",
+          "tests/unit/cli/remove-exclude-hosts.test.ts",
+          "tests/unit/cli/remove-exclude.test.ts",
+          "tests/unit/cli/role-after-run.test.ts",
+          "tests/unit/cli/setup-fixtures.ts",
+          "tests/unit/cli/setup-init.test.ts",
+          "tests/unit/cli/setup-program.test.ts",
+          "tests/unit/cli/shared-entry-programs.test.ts",
+          "tests/unit/cli/skill-published.test.ts",
+          "tests/unit/cli/skill.test.ts",
+          "tests/unit/cli/sync-command.test.ts",
+          "tests/unit/cli/tool-gaps.test.ts",
+          "tests/unit/cli/uninstall.test.ts",
+          "tests/unit/cli/update-compressed.test.ts",
+          "tests/unit/cli/update-pin.test.ts",
+          "tests/unit/cli/update-stages.test.ts",
+          "tests/unit/cli/updates/meta-engine.ts",
+          "tests/unit/cli/updates/tool-front-meta.test.ts",
+          "tests/unit/cli/updates/tool-front-modern.test.ts",
+          "tests/unit/cli/updates/tool-front-wait.test.ts"
+        ]
+      },
+      "to": {
+        "path": "^src/",
+        "pathNot": "^src/cli/",
+        "dependencyTypesNot": [
+          "type-only"
+        ]
+      }
+    },
+    {
+      "name": "unit-tests-of-dashboard",
+      "comment": "The unit tests of dashboard import src/dashboard only, type imports aside: a pull request runs only the unit tests of the modules it changes. Move a test to the module it tests, or take its setup from tests/lib. pathNot lists the files that broke this when the rule came; the list only shrinks (tests/lint/test-boundaries.test.ts).",
+      "severity": "error",
+      "from": {
+        "path": "^tests/unit/dashboard/",
+        "pathNot": [
+          "tests/unit/dashboard/code-graph.test.ts",
+          "tests/unit/dashboard/file-graph.test.ts",
+          "tests/unit/dashboard/function-link.test.ts",
+          "tests/unit/dashboard/graph-builds.test.ts",
+          "tests/unit/dashboard/graph-rebuild-answers.test.ts",
+          "tests/unit/dashboard/graph-status.test.ts",
+          "tests/unit/dashboard/labels.test.ts",
+          "tests/unit/dashboard/needs-attention-cache.test.ts",
+          "tests/unit/dashboard/remote-first.test.ts",
+          "tests/unit/dashboard/run-feature-branch.test.ts",
+          "tests/unit/dashboard/sub-issue-counts.test.ts",
+          "tests/unit/dashboard/task-agent-runs.test.ts",
+          "tests/unit/dashboard/task-timeline.test.ts",
+          "tests/unit/dashboard/triage-mapping.test.ts"
+        ]
+      },
+      "to": {
+        "path": "^src/",
+        "pathNot": "^src/dashboard/",
+        "dependencyTypesNot": [
+          "type-only"
+        ]
+      }
+    },
+    {
+      "name": "unit-tests-of-engine",
+      "comment": "The unit tests of engine import src/engine only, type imports aside: a pull request runs only the unit tests of the modules it changes. Move a test to the module it tests, or take its setup from tests/lib. pathNot lists the files that broke this when the rule came; the list only shrinks (tests/lint/test-boundaries.test.ts).",
+      "severity": "error",
+      "from": {
+        "path": "^tests/unit/engine/",
+        "pathNot": [
+          "tests/unit/engine/hooks/session-start-areas.test.ts",
+          "tests/unit/engine/record/store-gate-decisions.test.ts",
+          "tests/unit/engine/record/store-pr-discussions.test.ts",
+          "tests/unit/engine/record/store-pull-requests.test.ts",
+          "tests/unit/engine/record/store-repo-rows.test.ts",
+          "tests/unit/engine/record/store-run-measures.test.ts",
+          "tests/unit/engine/record/store-sessions.test.ts",
+          "tests/unit/engine/session/onboard-fixtures.ts",
+          "tests/unit/engine/tools/code-graph-passthrough.test.ts",
+          "tests/unit/engine/tools/handlers/issue-status-moves.test.ts",
+          "tests/unit/engine/tools/handlers/pull-request-state.test.ts",
+          "tests/unit/engine/tools/handlers/review-queue.test.ts",
+          "tests/unit/engine/tools/handlers/trail-tools.test.ts",
+          "tests/unit/engine/workspace/review-mode-fixtures.ts",
+          "tests/unit/engine/workspace/workspace-fixtures.ts"
+        ]
+      },
+      "to": {
+        "path": "^src/",
+        "pathNot": "^src/engine/",
+        "dependencyTypesNot": [
+          "type-only"
+        ]
+      }
+    },
+    {
+      "name": "unit-tests-of-syncer",
+      "comment": "The unit tests of syncer import src/syncer only, type imports aside: a pull request runs only the unit tests of the modules it changes. Move a test to the module it tests, or take its setup from tests/lib. pathNot lists the files that broke this when the rule came; the list only shrinks (tests/lint/test-boundaries.test.ts).",
+      "severity": "error",
+      "from": {
+        "path": "^tests/unit/syncer/",
+        "pathNot": [
+          "tests/unit/syncer/comment-trust.test.ts",
+          "tests/unit/syncer/follow-lists.test.ts",
+          "tests/unit/syncer/issue-lookup.test.ts",
+          "tests/unit/syncer/listener.test.ts",
+          "tests/unit/syncer/price-copy.test.ts",
+          "tests/unit/syncer/remote-lists.test.ts",
+          "tests/unit/syncer/sync-checks-told.test.ts",
+          "tests/unit/syncer/sync-details.test.ts",
+          "tests/unit/syncer/sync-failed-checks.test.ts",
+          "tests/unit/syncer/sync-failures.test.ts",
+          "tests/unit/syncer/sync-fetch-base.test.ts",
+          "tests/unit/syncer/sync-fixtures.ts",
+          "tests/unit/syncer/sync-listener-fold.test.ts",
+          "tests/unit/syncer/sync-lists-subset.test.ts",
+          "tests/unit/syncer/sync-poll.test.ts",
+          "tests/unit/syncer/sync-pull-request-end.test.ts",
+          "tests/unit/syncer/sync-required-reads.test.ts",
+          "tests/unit/syncer/sync-trigger.test.ts",
+          "tests/unit/syncer/writer.test.ts"
+        ]
+      },
+      "to": {
+        "path": "^src/",
+        "pathNot": "^src/syncer/",
+        "dependencyTypesNot": [
+          "type-only"
+        ]
+      }
+    },
+    {
       "name": "tests-lib-imports-no-tests",
       "comment": "tests/lib/ is the shared helper library every test folder uses: it imports no *.test.ts file and nothing from the other tests/ folders, so helpers never depend on the tests that use them.",
       "severity": "error",

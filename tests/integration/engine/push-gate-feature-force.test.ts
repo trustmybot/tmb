@@ -124,14 +124,14 @@ describe("the push gate on a feature branch", () => {
     try {
       const { head } = await squashMergedAndReopened(project, client);
       expect(remoteTip(project)).toBe(head);
-      // The base moves on, so feature_update moves the branch and pushes it as a backup: a plain push
-      // origin refuses, then the lease push over the old round's head.
-      const later = commitFile(project, "later.txt", "later\n", "later on main");
-      expect(push(project, "-q", "--no-verify", "origin", BASE_BRANCH).status).toBe(0);
-      const updated = await callJson(client, "feature_update", { feature: FEATURE });
-      expect(updated.to).toBe(later);
-      expect(updated.push).toMatchObject({ result: "pushed" });
-      expect(updated.push.detail).toContain(`replacing the previous round at ${head}`);
+      // A task's close folds its commit and pushes the branch: a plain push origin refuses, then the
+      // lease push over the old round's head.
+      const issue = await callJson(client, "issue_create", { title: "Round two", role: "planner" });
+      const task = await callJson(client, "task_start", { issue_id: issue.id, kind: "code", feature: FEATURE, intent: "Round two", files: ["later.txt"], criteria: ["SC1: it works"] });
+      const later = commitFile(task.worktree, "later.txt", "later\n", "round two");
+      const closed = await callJson(client, "task_close", { id: task.id, role: "worker" });
+      expect(closed.push).toMatchObject({ result: "pushed" });
+      expect(closed.push.detail).toContain(`replacing the previous round at ${head}`);
       expect(remoteTip(project)).toBe(later);
       expect(pushDecisions(project).every((decision) => decision.decision === "allow")).toBe(true);
     } finally {

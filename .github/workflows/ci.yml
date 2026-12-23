@@ -1,8 +1,9 @@
 name: ci
 
-# Pull requests and pushes to dev run the Linux `test` and `chain` jobs only. The heavy job
-# (`update-scenario`) runs on version tags (rc and stable), so CI never slows a lane
-# down (trustmybot/tmb#164). Needs no secret.
+# A pull request runs the static checks, tests/lint and the unit tests of the modules it changes; a push
+# to dev runs the static checks and tests/lint. `chain` and `update-scenario` run on version tags
+# (rc and stable), where release.yml runs the whole `bun test` on macOS and Linux, so CI never
+# slows a lane down (trustmybot/tmb#164). Needs no secret.
 
 on:
   pull_request:
@@ -17,7 +18,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
+      # The whole history, for the merge base of a pull request and its base.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4"
@@ -27,13 +31,19 @@ jobs:
       - run: bun scripts/code-graph-release.ts verify
       - run: bun run typecheck
       - run: bun run lint:boundaries
-      - run: bun test
       - run: bun tests/lint/links.ts
+      - if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: bun run test:changed "origin/$BASE_REF"
+      - if: github.event_name == 'push'
+        run: bun test ./tests/lint
 
   # The chained test's steps that use no model, in one empty Linux container: tmb installed by
   # the real install script, then init, doctor, the branching strategy gate and index on one record (trustmybot/tmb#260).
   # The session steps need the model login and run on a developer's machine until it is set.
   chain:
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -49,9 +59,9 @@ jobs:
           path: |
             ${{ runner.temp }}/chain/work/logs
             ${{ runner.temp }}/chain/work/states
-      # The states saved before each step of the last passing run on dev, to run a step alone
-      # from (tests/README.md says how).
-      - if: success() && github.ref == 'refs/heads/dev'
+      # The states saved before each step of a passing tag run, to run a step alone from
+      # (tests/chain/README.md says how).
+      - if: success()
         uses: actions/upload-artifact@v4
         with:
           name: chain-states
@@ -59,7 +69,7 @@ jobs:
           retention-days: 30
 
   # Each channel's install updating itself, against a local release repo, on the platforms
-  # the test job does not run on (trustmybot/tmb#57). Runs on version tags only, so a
+  # ubuntu is not (trustmybot/tmb#57). Runs on version tags only, so a
   # platform's update path is caught at the rc tag, not on a pull request (trustmybot/tmb#164).
   update-scenario:
     if: startsWith(github.ref, 'refs/tags/v')

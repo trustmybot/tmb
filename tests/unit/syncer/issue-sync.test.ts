@@ -2,12 +2,9 @@
 // answers as GitHub does, two items a page. No network, no `gh`.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { openProjectStore, type Store, writeSetting } from "../../../src/engine/index.ts";
 import { type Ask, type Request, syncProject } from "../../../src/syncer/index.ts";
 import { readGhOutput } from "../../../src/syncer/transport.ts";
+import { openRecord, type TestRecord } from "../../lib/record.ts";
 
 setDefaultTimeout(30_000);
 
@@ -80,16 +77,15 @@ function fakeRemote(issues: RawIssue[], options: FakeRemoteOptions = {}): { ask:
 
 const issue = (number: number, state: "open" | "closed", day: number): RawIssue => ({ node_id: `I_${number}`, number, title: `issue ${number}`, state, updated_at: `2026-11-${String(day).padStart(2, "0")}T00:00:00Z` });
 
+let record: TestRecord;
 let dir: string;
 let clock: number;
 
 beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), "tmb-issue-sync-"));
+  record = openRecord();
+  dir = record.dir;
   spawnSync("git", ["init", "-q", dir]);
   spawnSync("git", ["-C", dir, "remote", "add", "origin", "https://github.com/trustmybot/tmb.git"]);
-  const opened = openProjectStore(dir, { create: true });
-  if (!opened.ok) throw opened.error;
-  opened.store.close();
   // A day back, so the ids made under it never run ahead of the real clock for the tests after this file.
   clock = Date.now() - 24 * 60 * 60_000;
   setSystemTime(new Date(clock));
@@ -97,18 +93,10 @@ beforeEach(() => {
 
 afterEach(() => {
   setSystemTime();
-  rmSync(dir, { recursive: true, force: true });
+  record.close();
 });
 
-function withStore<T>(work: (store: Store) => T): T {
-  const opened = openProjectStore(dir, { create: false });
-  if (!opened.ok) throw opened.error;
-  try {
-    return work(opened.store);
-  } finally {
-    opened.store.close();
-  }
-}
+const withStore = <T>(work: (store: TestRecord["store"]) => T): T => work(record.store);
 
 /** The record's mirrored issues, by number, with their state. */
 const held = (): Record<number, string> =>
@@ -118,7 +106,7 @@ const held = (): Record<number, string> =>
 function choose(mode: "open" | "all" | "off"): void {
   clock += 60_000;
   setSystemTime(new Date(clock));
-  withStore((store) => writeSetting(store, { kind: "human" }, "issue_sync", mode));
+  record.set("issue_sync", mode);
 }
 
 /** One poll a floor after the last, as the session start or the planner's read starts it. */

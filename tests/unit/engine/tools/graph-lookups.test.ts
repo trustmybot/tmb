@@ -10,7 +10,7 @@ setDefaultTimeout(30_000);
 const accepts = (lookup: string) => validateInput("code_graph_feedback", graphMissSchema, { lookup, query: "q", detail: "d" });
 
 describe("code_graph_feedback's lookup", () => {
-  test.each(["code_graph_impact", "code_graph_tests_for", "code_graph_path", "code_graph_dead", "code_graph_unresolved", "code_graph_diff"])("%s is accepted", (lookup) => {
+  test.each(["code_graph_impact", "code_graph_path", "code_graph_dead", "code_graph_unresolved", "code_graph_diff"])("%s is accepted", (lookup) => {
     expect(() => accepts(lookup)).not.toThrow();
   });
 

@@ -11,9 +11,6 @@ import path from "node:path";
 import { HandlerError, issueList, issueUpdate, OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
-import { FeatureCommand } from "../../../../../src/cli/commands/feature.ts";
-import { IssueCommand } from "../../../../../src/cli/commands/issue.ts";
-import { TaskCommand } from "../../../../../src/cli/commands/task.ts";
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "test" };
 const HUMAN: Actor = { kind: "human" };
@@ -193,37 +190,5 @@ describe("issue_update with repo", () => {
     expect(error.message).toContain("Nothing was written.");
     expect(store.findRepo("mobile")).toBeNull();
     expect(repoRows()).toBe(before);
-  });
-});
-
-describe("the commands pass the filters through", () => {
-  async function run(command: { run(args: readonly string[]): Promise<number> }, args: string[], out: string[]): Promise<number> {
-    return command.run(args);
-  }
-  const output = (out: string[]) => ({ output: { out: (text: string) => out.push(text), err: (text: string) => out.push(text) }, cwd: () => workspace });
-
-  test("tmb issue list --repo --milestone, tmb task list --repo, tmb feature list --repo", async () => {
-    const { webIssues, apiIssue, tasks } = seed();
-    store.close();
-    try {
-      const issues: string[] = [];
-      expect(await run(new IssueCommand(output(issues)), ["list", "--repo", "web", "--milestone", "M1", "--json"], issues)).toBe(0);
-      const listed = JSON.parse(issues.join("\n")) as { issues: { id: string }[] };
-      expect(listed.issues.map((item) => item.id)).toEqual([webIssues[2], webIssues[0]]);
-      const plain: string[] = [];
-      expect(await run(new IssueCommand(output(plain)), ["list", "--repo", "api"], plain)).toBe(0);
-      expect(plain.join("\n")).toContain(apiIssue);
-      expect(plain.join("\n")).not.toContain("name no repo");
-      const taskOut: string[] = [];
-      expect(await run(new TaskCommand(output(taskOut)), ["list", "--repo", "api", "--json"], taskOut)).toBe(0);
-      expect((JSON.parse(taskOut.join("\n")) as { id: string }[]).map((task) => task.id)).toEqual([tasks.api]);
-      const featureOut: string[] = [];
-      expect(await run(new FeatureCommand(output(featureOut)), ["list", "--repo", "web", "--json"], featureOut)).toBe(0);
-      expect((JSON.parse(featureOut.join("\n")) as { name: string }[]).map((feature) => feature.name)).toEqual(["feat/web"]);
-    } finally {
-      const opened = openProjectStore(workspace, { create: false });
-      if (!opened.ok) throw opened.error;
-      store = opened.store;
-    }
   });
 });

@@ -1,14 +1,14 @@
-// The code graph: built from git at the base branch, parsed per language, references resolved
-// only on proof, concepts kept and marked broken, a task's commit laid on top, and every read
-// bringing the graph forward first. Runs against real git repositories.
+// tmb's use of the code graph: it lives in tmb's folder, a read brings it forward to tmb's base branch,
+// a task's and a feature branch's layer follow tmb's record, tmb's tools and session start word it, and a
+// graph an older tmb wrote is upgraded. How the graph is built and read is @trustmybot/code-graph's, and
+// its tests hold it. Runs against real git repositories.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import type { Database } from "bun:sqlite";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { BASE_LAYER, GRAPH_SCHEMA_VERSION, openGraphDb } from "../../../../src/engine/graph/index.ts";
+import { BASE_LAYER, GRAPH_SCHEMA_VERSION, graphDbPath, layerRow, machinePlaces, newerGraphRefusal, openGraphDb, openGraphDbReadOnly, recordMiss } from "../../../../src/engine/graph/index.ts";
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
-import { find, lookupSymbol, projectMap, scope } from "../../../../src/engine/graph/index.ts";
 import {
   featureStart,
   graphConcepts,
@@ -19,6 +19,7 @@ import {
   taskClose,
   taskStart,
 } from "../../../../src/engine/tools/handlers/index.ts";
+import { GRAPH_LOOKUPS } from "../../../../src/engine/tools/handlers/graph.ts";
 import { openProjectStore, writeSetting } from "../../../../src/engine/index.ts";
 import { PROJECT_MAP_HEADING, PROJECT_MAP_MAX_DIRS } from "../../../../src/engine/session/project-map.ts";
 import { sessionStartContext } from "../../../../src/engine/hooks/session-start.ts";
@@ -89,42 +90,19 @@ export class Cart {
   }
 }
 `,
-  "test/discount.test.ts": `import { applyDiscount } from "../src/pricing/discount";
-
-test("ten percent off", () => {
-  expect(applyDiscount(100, 10)).toBe(90);
-});
-`,
-  "src/view.tsx": `export function Badge(props: { label: string }) {
-  return <span>{props.label}</span>;
-}
-`,
-  "web/util.js": `export function formatPrice(cents) {
-  return "$" + (cents / 100).toFixed(2);
-}
-`,
-  "tools/report.py": `"""Sales reports."""
-
-def weekly_report(rows):
-    return summarize(rows)
-
-def summarize(rows):
-    return len(rows)
-`,
-  "scripts/deploy.sh": `#!/usr/bin/env bash
-deploy_site() {
-  echo deploying
-}
-deploy_site
-`,
-  "db/schema.sql": `CREATE TABLE orders (id INTEGER PRIMARY KEY, total INTEGER);
-`,
-  "scripts/legacy.pl": `use strict;
-sub legacy_total {
-  return 0;
-}
-`,
 };
+
+const concept = {
+  name: "Loyalty discount",
+  kind: "flow",
+  body: "The cart total takes the loyalty discount.",
+  anchors: ["src/cart.ts#Cart.total", "src/pricing/discount.ts#applyDiscount"],
+};
+
+/** A lookup's tool name before schema 16: the same name without the code_ prefix. */
+const nameBefore16 = (lookup: string): string => lookup.replace(/^code_/, "");
+
+const lookups = (db: Database): string[] => (db.query("SELECT lookup FROM misses ORDER BY id").all() as { lookup: string }[]).map((row) => row.lookup);
 
 beforeEach(() => {
   project = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-graph-")));
@@ -146,37 +124,6 @@ afterEach(() => {
 });
 
 describe("indexing", () => {
-  test("indexes every supported language from the base branch commit", async () => {
-    const stats = await indexProject(project, store, { rebuild: false });
-    expect(stats.baseBranch).toBe("main");
-    expect(stats.commit).toBe(git(project, "rev-parse", "main"));
-    expect(stats.parsed).toBeGreaterThan(0);
-    const view = await openView(project, store);
-    try {
-      const named = (name: string) => lookupSymbol(view.db, view.layer, name).cards.map((c) => `${c.symbol.kind} ${c.symbol.path}`);
-      expect(named("applyDiscount")).toEqual(["function src/pricing/discount.ts"]);
-      expect(named("Cart.total")).toEqual(["method src/cart.ts"]);
-      expect(named("Badge")).toEqual(["function src/view.tsx"]);
-      expect(named("formatPrice")).toEqual(["function web/util.js"]);
-      expect(named("weekly_report")).toEqual(["function tools/report.py"]);
-      expect(named("deploy_site")).toEqual(["function scripts/deploy.sh"]);
-      expect(named("orders")).toEqual(["data_source "]);
-      expect(named("legacy_total")[0]).toContain("scripts/legacy.pl");
-    } finally {
-      view.db.close();
-    }
-  });
-
-  test("is built from git, never from the working folder", async () => {
-    write(project, { "src/uncommitted.ts": "export function notYet() {}\n" });
-    const view = await openView(project, store);
-    try {
-      expect(lookupSymbol(view.db, view.layer, "notYet").cards).toEqual([]);
-    } finally {
-      view.db.close();
-    }
-  });
-
   test("a second index reuses every parse; a rebuild reparses", async () => {
     const first = await indexProject(project, store, { rebuild: false });
     const again = await indexProject(project, store, { rebuild: false });
@@ -187,126 +134,18 @@ describe("indexing", () => {
     expect(rebuilt.symbols).toBe(first.symbols);
   });
 
-  test("the graph lives in its own file beside the record", async () => {
+  test("the graph lives in tmb's folder, and its places are the running program's", async () => {
+    expect(graphDbPath(project)).toBe(path.join(project, ".tmb", "graph.db"));
     await indexProject(project, store, { rebuild: false });
-    const db = openGraphDb(project);
+    expect(existsSync(graphDbPath(project))).toBe(true);
+    const db = openGraphDbReadOnly(project);
     try {
-      const layer = db.query("SELECT commit_sha FROM layers WHERE layer = ?").get(BASE_LAYER) as { commit_sha: string };
-      expect(layer.commit_sha).toBe(git(project, "rev-parse", "main"));
+      expect(db.query("SELECT commit_sha FROM layers WHERE layer = ?").get(BASE_LAYER)).toEqual({ commit_sha: git(project, "rev-parse", "main") });
     } finally {
       db.close();
     }
-  });
-});
-
-describe("lookups", () => {
-  test("the map shows directories with their README summaries", async () => {
-    const view = await openView(project, store);
-    try {
-      const map = projectMap(view.db, view.layer, { path: "src", depth: 2 });
-      const pricing = map.dirs.find((d) => d.path === "src/pricing");
-      expect(pricing?.summary).toContain("discounts");
-      expect(map.dirs.find((d) => d.path === "src")?.files?.map((f) => f.path)).toContain("src/cart.ts");
-    } finally {
-      view.db.close();
-    }
-  });
-
-  test("find answers where a symbol, file or topic lives", async () => {
-    const view = await openView(project, store);
-    try {
-      expect(find(view.db, view.layer, "applyDiscount")[0]).toMatchObject({ kind: "symbol", path: "src/pricing/discount.ts" });
-      expect(find(view.db, view.layer, "src/cart.ts")[0]).toMatchObject({ kind: "file", path: "src/cart.ts" });
-      expect(find(view.db, view.layer, "loyal discount").map((h) => h.path)).toContain("src/pricing/discount.ts");
-      expect(find(view.db, view.layer, "zebra quantum")).toEqual([]);
-    } finally {
-      view.db.close();
-    }
-  });
-
-  test("a symbol's card names its callers, importers and tests", async () => {
-    const view = await openView(project, store);
-    try {
-      const [card] = lookupSymbol(view.db, view.layer, "applyDiscount").cards;
-      expect(card!.callers.map((c) => c.qualifiedName)).toContain("Cart.total");
-      expect(card!.importers.map((c) => c.path)).toContain("src/cart.ts");
-      expect(card!.tests).toContain("test/discount.test.ts");
-      const file = lookupSymbol(view.db, view.layer, "src/pricing/discount.ts").cards[0]!;
-      expect(file.symbol.kind).toBe("file");
-      expect(file.importers.map((c) => c.path)).toContain("src/cart.ts");
-    } finally {
-      view.db.close();
-    }
-  });
-
-  test("scope drafts a task's files and tests from an objective and anchors", async () => {
-    const view = await openView(project, store);
-    try {
-      const result = scope(view.db, view.layer, { objective: "change the loyalty discount", anchors: ["applyDiscount", "nowhere.ts"] });
-      expect(result.draft.files).toContain("src/pricing/discount.ts");
-      expect(result.draft.files).toContain("src/cart.ts");
-      expect(result.draft.tests).toContain("test/discount.test.ts");
-      expect(result.unresolvedAnchors).toEqual(["nowhere.ts"]);
-      expect(result.files.find((f) => f.path === "src/pricing/discount.ts")?.via).toContain("anchor");
-    } finally {
-      view.db.close();
-    }
-  });
-});
-
-describe("resolution never guesses", () => {
-  test("a call to a name defined in two unrelated files stays unresolved", async () => {
-    commit(project, {
-      "a/one.ts": "export function shared() { return 1; }\n",
-      "b/two.ts": "export function shared() { return 2; }\n",
-      "c/user.ts": "declare const shared: () => number;\nexport function useIt() { return shared(); }\n",
-    });
-    const view = await openView(project, store);
-    try {
-      const cards = lookupSymbol(view.db, view.layer, "shared").cards;
-      expect(cards.length).toBe(2);
-      for (const card of cards) expect(card.callers.map((c) => c.qualifiedName)).not.toContain("useIt");
-      const [user] = lookupSymbol(view.db, view.layer, "useIt").cards;
-      const call = user!.callees.find((c) => c.name === "shared");
-      expect(call?.target).toBeNull();
-      expect(call?.resolution).toBe("unresolved");
-    } finally {
-      view.db.close();
-    }
-  });
-
-  test("an import names the exact file, so its call resolves", async () => {
-    commit(project, {
-      "a/one.ts": "export function shared() { return 1; }\n",
-      "b/two.ts": "export function shared() { return 2; }\n",
-      "c/user.ts": 'import { shared } from "../b/two";\nexport function useIt() { return shared(); }\n',
-    });
-    const view = await openView(project, store);
-    try {
-      const [user] = lookupSymbol(view.db, view.layer, "useIt").cards;
-      expect(user!.callees.find((c) => c.name === "shared")?.target?.path).toBe("b/two.ts");
-    } finally {
-      view.db.close();
-    }
-  });
-});
-
-describe("a member call resolves only when its receiver's class is proven", () => {
-  test("a library type that shares a name with a class of the repo stays unresolved; an imported class resolves", async () => {
-    commit(project, {
-      "src/net/client.ts": "export class Client {\n  send() {}\n}\n",
-      "src/lib-user.ts": 'import { Client } from "some-npm-lib";\nexport function viaLibrary(c: Client) {\n  c.send();\n}\n',
-      "src/own-user.ts": 'import { Client } from "./net/client";\nexport function viaOwn(c: Client) {\n  c.send();\n}\n',
-    });
-    const view = await openView(project, store);
-    try {
-      const [send] = lookupSymbol(view.db, view.layer, "Client.send").cards;
-      expect(send!.callers.map((c) => c.qualifiedName)).toEqual(["viaOwn"]);
-      const [library] = lookupSymbol(view.db, view.layer, "viaLibrary").cards;
-      expect(library!.callees.find((c) => c.name === "send")).toMatchObject({ target: null, resolution: "unresolved" });
-    } finally {
-      view.db.close();
-    }
+    expect(machinePlaces({ TMB_STATE_DIR: "/somewhere/state" }).stateDir).toBe("/somewhere/state");
+    expect(newerGraphRefusal(graphDbPath(project), GRAPH_SCHEMA_VERSION + 1)).toContain("made by a newer tmb");
   });
 });
 
@@ -390,12 +229,6 @@ describe("freshness", () => {
     expect(current.freshness).toMatchObject({ broughtForwardFrom: null, readerChanged: false });
   });
 
-  test("a removed file is gone from the graph after the next read", async () => {
-    await graphFind(store, PLANNER, { query: "formatPrice" }, context());
-    commit(project, { "web/util.js": null });
-    expect((await graphFind(store, PLANNER, { query: "formatPrice" }, context())).hits.filter((h) => h.kind === "symbol")).toEqual([]);
-  });
-
   test("a project with no git is refused", async () => {
     const plain = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-graph-plain-")));
     try {
@@ -414,42 +247,17 @@ describe("freshness", () => {
 });
 
 describe("concepts", () => {
-  const concept = {
-    name: "Loyalty discount",
-    kind: "flow",
-    body: "The cart total takes the loyalty discount.",
-    anchors: ["src/cart.ts#Cart.total", "src/pricing/discount.ts#applyDiscount"],
-  };
-
-  test("a concept is anchored only to code in the graph", async () => {
-    const written = await graphConceptUpsert(store, PLANNER, concept, context());
-    expect(written.concept).toMatchObject({ name: "Loyalty discount", status: "verified" });
-    const error = await refusal(() => graphConceptUpsert(store, PLANNER, { ...concept, name: "Ghost", anchors: ["src/ghost.ts#nope"] }, context()));
+  test("a concept naming code or a page the base branch lacks is refused in tmb's words; a design page is stored, and an unknown name is not found", async () => {
+    commit(project, { "docs/cart.md": "# Cart\n\n## Discount\n" });
+    const error = await refusal(() => graphConceptUpsert(store, PLANNER, { ...concept, anchors: ["src/ghost.ts#nope"], design_page: "docs/gone.md" }, context()));
     expect(error.code).toBe("refused");
-    expect(error.message).toContain("src/ghost.ts#nope");
-  });
+    expect(error.message).toContain("a concept is anchored only to code in the graph, and these are not in the base branch: src/ghost.ts#nope");
+    expect(error.message).toContain("its design page must be a doc on the base branch, and there is no file docs/gone.md");
+    expect((await graphConcepts(store, PLANNER, {}, context())).concepts).toEqual([]);
 
-  test("a concept whose code is gone is marked broken, never dropped, and mends when rewritten", async () => {
-    await graphConceptUpsert(store, PLANNER, concept, context());
-    commit(project, { "src/pricing/discount.ts": "export function discountFor(total: number) { return total; }\n" });
-    const [broken] = (await graphConcepts(store, PLANNER, {}, context())).concepts;
-    expect(broken).toMatchObject({ name: "Loyalty discount", status: "broken" });
-    expect(broken!.statusReason).toContain("src/pricing/discount.ts#applyDiscount");
-    expect(broken!.anchors.map((a) => a.present)).toEqual([true, false]);
-
-    await indexProject(project, store, { rebuild: true });
-    expect((await graphConcepts(store, PLANNER, { name: "Loyalty discount" }, context())).concepts[0]!.status).toBe("broken");
-
-    const mended = await graphConceptUpsert(store, PLANNER, { ...concept, anchors: ["src/pricing/discount.ts#discountFor"] }, context());
-    expect(mended.concept.status).toBe("verified");
-  });
-
-  test("a symbol's card and a scope name the concepts on its file", async () => {
-    await graphConceptUpsert(store, PLANNER, concept, context());
-    const card = (await graphSymbol(store, PLANNER, { name: "applyDiscount" }, context())).cards[0]!;
-    expect(card.concepts).toEqual([{ name: "Loyalty discount", status: "verified" }]);
-    const scoped = await graphScope(store, PLANNER, { anchors: ["applyDiscount"] }, context());
-    expect(scoped.concepts.map((c) => c.name)).toEqual(["Loyalty discount"]);
+    const written = await graphConceptUpsert(store, PLANNER, { ...concept, design_page: "docs/cart.md#discount" }, context());
+    expect(written.concept).toMatchObject({ name: concept.name, status: "verified", designPage: "docs/cart.md#discount" });
+    expect((await refusal(() => graphConcepts(store, PLANNER, { name: "Ghost" }, context()))).code).toBe("not_found");
   });
 });
 
@@ -488,15 +296,13 @@ describe("a task's overlay", () => {
   });
 });
 
-describe("misses", () => {
-  test("empty finds, unknown symbols, unresolved anchors and reported misses are recorded", async () => {
-    await graphFind(store, PLANNER, { query: "zebra quantum" }, context());
-    await graphSymbol(store, PLANNER, { name: "noSuchThing" }, context());
-    await graphScope(store, PLANNER, { objective: "discount", anchors: ["missing.ts"] }, context());
+describe("tmb's own lookup tools", () => {
+  test("code_graph_feedback records the miss in the graph", async () => {
+    await graphMap(store, PLANNER, {}, context());
     graphMiss(store, PLANNER, { lookup: "code_graph_find", query: "tax", detail: "it was in src/pricing/tax.ts" }, context());
     const db = openGraphDb(project);
     try {
-      expect(countMisses(db)).toBe(4);
+      expect(db.query("SELECT lookup, query, detail FROM misses").all()).toEqual([{ lookup: "code_graph_find", query: "tax", detail: "it was in src/pricing/tax.ts" }]);
     } finally {
       db.close();
     }
@@ -572,5 +378,120 @@ describe("a feature branch", () => {
     expect((await refusal(() => graphMap(store, PLANNER, { feature: "feat/none" }, context()))).code).toBe("not_found");
     await foldedTax();
     expect((await refusal(() => graphMap(store, PLANNER, { feature: "feat/tax", task_id: "T-1" }, context()))).code).toBe("invalid_input");
+  });
+});
+
+// The migrations are code-graph's; these graphs are ones an older tmb wrote in its own folder.
+describe("a graph an older tmb wrote is upgraded", () => {
+  test("a graph of the schema before opens and keeps its concepts, each with no page", async () => {
+    await graphConceptUpsert(store, PLANNER, concept, context());
+    const before = openGraphDb(project, null);
+    before.run("ALTER TABLE concepts DROP COLUMN design_page");
+    before.run("PRAGMA user_version = 16");
+    before.close();
+
+    const db = openGraphDb(project, null);
+    try {
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: GRAPH_SCHEMA_VERSION });
+      expect(db.query("SELECT name, design_page FROM concepts").all()).toEqual([{ name: concept.name, design_page: null }]);
+    } finally {
+      db.close();
+    }
+    expect((await graphConcepts(store, PLANNER, { name: concept.name }, context())).concepts[0]).toMatchObject({ status: "verified", designPage: null });
+  });
+
+  test("a graph of schema 17 opens at 18, keeps its rows, and the next read fills each file's language at the same commit", async () => {
+    await indexProject(project, store, { rebuild: false });
+    const language = () => {
+      const db = openGraphDb(project);
+      try {
+        return db.query("SELECT language, language_type FROM files WHERE path = 'src/cart.ts'").get();
+      } finally {
+        db.close();
+      }
+    };
+    const before = openGraphDb(project);
+    before.run("ALTER TABLE files DROP COLUMN language");
+    before.run("ALTER TABLE files DROP COLUMN language_type");
+    before.run("PRAGMA user_version = 17");
+    const fileCount = (before.query("SELECT COUNT(*) AS n FROM files").get() as { n: number }).n;
+    before.close();
+
+    const db = openGraphDb(project);
+    try {
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: GRAPH_SCHEMA_VERSION });
+      expect(db.query("SELECT COUNT(*) AS n FROM files").get()).toEqual({ n: fileCount });
+      expect(db.query("SELECT COUNT(*) AS n FROM files WHERE language IS NOT NULL OR language_type IS NOT NULL").get()).toEqual({ n: 0 });
+    } finally {
+      db.close();
+    }
+
+    // No commit since: a read rebuilds the layer all the same, as one built by an older extractor.
+    (await openView(project, store)).db.close();
+    expect(language()).toEqual({ language: "TypeScript", language_type: "programming" });
+  });
+
+  test("a graph of schema 4 takes the new column and is rebuilt with the counts on the next read", async () => {
+    commit(project, { "Command.kt": "class Command { fun executeC(): Int = 0 }\n", "Args.kt": "class Args { fun noArgs(): Int = 0 }\n" });
+    await indexProject(project, store, { rebuild: false });
+    const old = openGraphDb(project);
+    old.run("ALTER TABLE layers DROP COLUMN not_read");
+    old.run("UPDATE layers SET extractor = extractor - 1");
+    old.run("PRAGMA user_version = 4");
+    old.close();
+    const view = await openView(project, store);
+    try {
+      expect(view.db.query("PRAGMA user_version").get()).toEqual({ user_version: GRAPH_SCHEMA_VERSION });
+      const row = view.db.query("SELECT not_read FROM layers WHERE layer = 'base'").get() as { not_read: string };
+      expect(JSON.parse(row.not_read).languages[0]).toEqual({ name: "Kotlin", files: 2 });
+    } finally {
+      view.db.close();
+    }
+  });
+
+  test("a miss stored under an old tool name reads under the new one, and still counts", () => {
+    const before = openGraphDb(project, null);
+    for (const lookup of GRAPH_LOOKUPS) recordMiss(before, WORKER, nameBefore16(lookup), "q");
+    before.run("PRAGMA user_version = 15");
+    expect(lookups(before)).not.toContain(GRAPH_LOOKUPS[0]);
+    before.close();
+
+    const db = openGraphDb(project, null);
+    try {
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: GRAPH_SCHEMA_VERSION });
+      expect(lookups(db)).toEqual([...GRAPH_LOOKUPS]);
+      expect(countMisses(db)).toBe(GRAPH_LOOKUPS.length);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("a miss already under a new name is left as it is, and a new miss takes the new name", () => {
+    const before = openGraphDb(project, null);
+    recordMiss(before, WORKER, "code_graph_find", "q");
+    before.run("PRAGMA user_version = 15");
+    before.close();
+
+    const db = openGraphDb(project, null);
+    try {
+      recordMiss(db, WORKER, "code_graph_symbol", "q");
+      expect(lookups(db)).toEqual(["code_graph_find", "code_graph_symbol"]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test("a graph that predates the strategy of each layer records it as built by name-based resolution, and is rebuilt", () => {
+    const file = graphDbPath(project, null);
+    mkdirSync(path.dirname(file), { recursive: true });
+    const old = new Database(file, { create: true });
+    old.run("CREATE TABLE layers (layer TEXT PRIMARY KEY, commit_sha TEXT NOT NULL, extractor INTEGER NOT NULL, built_at TEXT NOT NULL, files INTEGER NOT NULL DEFAULT 0, symbols INTEGER NOT NULL DEFAULT 0, edges INTEGER NOT NULL DEFAULT 0, unresolved INTEGER NOT NULL DEFAULT 0, unresolved_imports INTEGER NOT NULL DEFAULT 0, functions INTEGER NOT NULL DEFAULT 0, not_parsed INTEGER NOT NULL DEFAULT 0, not_read TEXT NOT NULL DEFAULT '{}')");
+    old.run("CREATE TABLE edges (layer TEXT NOT NULL, src_id INTEGER NOT NULL, dst_id INTEGER, dst_name TEXT NOT NULL, kind TEXT NOT NULL, resolution TEXT NOT NULL, line INTEGER, hint TEXT, call_state TEXT)");
+    old.run("INSERT INTO layers (layer, commit_sha, extractor, built_at) VALUES ('base', 'abc', 12, 'then')");
+    old.run("PRAGMA user_version = 6");
+    old.close();
+    const db = openGraphDb(project, null);
+    expect(layerRow(db, "base")?.strategy).toBe("name-based");
+    db.close();
   });
 });

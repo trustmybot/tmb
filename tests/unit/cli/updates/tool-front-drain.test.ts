@@ -4,14 +4,14 @@
 // protocols: a host that opens with `initialize`, and one that opens with `server/discover`.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
 import { createInterface } from "node:readline";
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY } from "@modelcontextprotocol/server";
 import { runFront } from "../../../../src/cli/updates/tool-front.ts";
-import { openProjectStore, projectDbPath, SCHEMA_VERSION } from "../../../../src/engine/index.ts";
+import { openRecord } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -285,24 +285,25 @@ for (const protocol of ["initialize", "server/discover"] as const) {
     });
 
     test("by tmb's own tool server is marked, so it runs again", async () => {
-      const project = path.join(scratch, "project");
-      mkdirSync(project);
-      const opened = openProjectStore(project, { create: true });
-      if (!opened.ok) throw opened.error;
-      opened.store.close();
-      const host = await session([process.execPath, TMB_ENGINE, project, OWN]);
-      expect((await host.call(2, "issue_create", { title: "before the update" })).result?.isError).toBeFalsy();
-      const db = new Database(projectDbPath(project));
-      db.run(`PRAGMA user_version = ${SCHEMA_VERSION + 1}`);
-      db.close();
-      const refused = await host.call(3, "issue_create", { title: "no newer build yet" });
-      expect(refused.result?.isError).toBe(true);
-      expect(texts(refused)[0]).toContain("This write was refused; anything written before it stays. Call issue_create again once this session runs a tmb that reads the record");
-      // The version the installed file reports is read once before the call, and once more when it is refused.
-      let asked = 0;
-      host.installAfter(() => asked++ > 0);
-      expect(texts(await host.call(4, "issue_create", { title: "after it" }))).toEqual([INSTALLED, ranTwice(INSTALLED)]);
-      await host.close();
+      const record = openRecord();
+      try {
+        const host = await session([process.execPath, TMB_ENGINE, record.dir, OWN]);
+        expect((await host.call(2, "issue_create", { title: "before the update" })).result?.isError).toBeFalsy();
+        const db = new Database(record.path);
+        const { user_version: version } = db.query("PRAGMA user_version").get() as { user_version: number };
+        db.run(`PRAGMA user_version = ${version + 1}`);
+        db.close();
+        const refused = await host.call(3, "issue_create", { title: "no newer build yet" });
+        expect(refused.result?.isError).toBe(true);
+        expect(texts(refused)[0]).toContain("This write was refused; anything written before it stays. Call issue_create again once this session runs a tmb that reads the record");
+        // The version the installed file reports is read once before the call, and once more when it is refused.
+        let asked = 0;
+        host.installAfter(() => asked++ > 0);
+        expect(texts(await host.call(4, "issue_create", { title: "after it" }))).toEqual([INSTALLED, ranTwice(INSTALLED)]);
+        await host.close();
+      } finally {
+        record.close();
+      }
     });
   });
 }

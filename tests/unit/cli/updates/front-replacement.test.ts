@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY, SUBSCRIPTION_ID_META_KEY } from "@modelcontextprotocol/server";
-import { openProjectStore } from "../../../../src/engine/index.ts";
+import { openRecord, type TestRecord } from "../../../lib/record.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -23,6 +23,7 @@ type Message = { id?: unknown; method?: string; params?: { _meta?: Record<string
 type Entry = { pid: number; startedAt: string; title: string | null; ancestors: number[]; build: string; front: string; frontError: string | null };
 
 let scratch: string;
+let record: TestRecord;
 let project: string;
 let installed: string;
 let sessions: string;
@@ -30,11 +31,8 @@ let child: ChildProcess | undefined;
 
 beforeEach(() => {
   scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-front-replace-")));
-  project = path.join(scratch, "project");
-  mkdirSync(project);
-  const opened = openProjectStore(project, { create: true });
-  if (!opened.ok) throw opened.error;
-  opened.store.close();
+  record = openRecord();
+  project = record.dir;
   installed = path.join(scratch, "bin", "tmb");
   mkdirSync(path.dirname(installed));
   sessions = path.join(scratch, "state", "sessions");
@@ -43,6 +41,7 @@ beforeEach(() => {
 afterEach(() => {
   child?.kill("SIGKILL");
   child = undefined;
+  record.close();
   rmSync(scratch, { recursive: true, force: true });
 });
 

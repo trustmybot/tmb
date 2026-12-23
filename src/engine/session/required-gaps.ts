@@ -79,19 +79,6 @@ export function issueLacks(store: Store, id: string): string[] {
   return lacking(requiredFor(store, requiredReader(store, settings), row), issueFacts(store, row, labelReader(store, settings)));
 }
 
-/** What the pull request at this address lacks, as the record has read it. */
-export function pullRequestLacks(store: Store, url: string): string[] {
-  const row = store.mirror.pullRequestAt(url);
-  if (row === null) return [];
-  const settings = readSettings(store);
-  return lacking(requiredFor(store, requiredReader(store, settings), row), pullRequestFacts(store, row, labelReader(store, settings)));
-}
-
-/** What a pull request tmb has just opened in `repo` lacks: it has no label, assignee or milestone yet. */
-export function openedPullRequestLacks(store: Store, repo: string | null): string[] {
-  return lacking(requiredReader(store, readSettings(store))(repo), { assignees: [], labels: [], type: null, fields: null, milestone: false, relationships: null, development: null });
-}
-
 type Gap = { opened: string; name: string; lacks: string[] };
 
 /** The remote numbers, per repo, of the issues the session's areas hold, as a pull request's `closes` names them. */
