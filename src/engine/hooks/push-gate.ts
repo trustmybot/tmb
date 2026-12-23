@@ -1,8 +1,8 @@
 // The third layer of the gate: git's own pre-push hook asks the engine about every push, an
 // agent's or one the Human types. Review gates the merge, not the push: a push to the base branch
 // is refused while it carries a commit no covered commit holds (a feature branch tip the reviewer
-// passed or the Human waived in agile mode, a task commit in truest mode) and that is no squash of
-// one, and the base branch is never deleted. A feature branch the record holds is never rewritten: a push that does not
+// passed or the Human waived, or a commit an old task's own review or waiver covers) and that is no
+// squash of one, and the base branch is never deleted. A feature branch the record holds is never rewritten: a push that does not
 // fast-forward it is refused, but for tmb's own lease push after a squash-merge reopen, and an open
 // one is never deleted. Every other push, a feature branch's fast-forward or a task branch's backup
 // among them, goes freely.
@@ -11,8 +11,7 @@ import { type Git, SYSTEM_GIT } from "../platform/index.ts";
 import { coveredCommits, lastTipTmbMade, replacedTip } from "../tools/handlers/index.ts";
 import { runningName } from "../platform/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
-import { TRUEST } from "../tools/handlers/index.ts";
-import { readSettings, repoOf, reviewModeOf } from "../workspace/index.ts";
+import { repoOf } from "../workspace/index.ts";
 import { ABANDONED, type Actor, CLOSED, type Feature, MERGED, type Store, sessionOfActor } from "../record/index.ts";
 
 /** One line git writes to the pre-push hook's stdin. */
@@ -41,7 +40,7 @@ export function parsePushRefs(stdin: string): PushRef[] | null {
 
 const short = (sha: string): string => sha.slice(0, 12);
 
-/** How one repo's push is judged: its record, its name and folder, the remote and the base branch, and whether it follows truest mode. */
+/** How one repo's push is judged: its record, its name and folder, the remote and the base branch. */
 class PushJudge {
   constructor(
     private readonly store: Store,
@@ -49,7 +48,6 @@ class PushJudge {
     private readonly dir: string,
     private readonly remote: string,
     private readonly base: string,
-    private readonly truest: boolean,
     private readonly git: Git = SYSTEM_GIT,
   ) {}
 
@@ -63,14 +61,10 @@ class PushJudge {
     if (found.lines.length === 0) return null;
     const shown = found.lines.slice(0, SHOWN_COMMITS).map((line) => `  ${line}`);
     if (found.lines.length > SHOWN_COMMITS) shown.push(`  and ${found.lines.length - SHOWN_COMMITS} more`);
-    const holder = this.truest ? "task commit" : "feature branch tip";
-    const how = this.truest
-      ? `In truest mode work reaches the base branch through a task's own pull request: the reviewer passes the task at its commit (or the Human runs \`${runningName()} task waive <id> --reason <text>\`), then its pull request can be opened.`
-      : `In agile mode work reaches the base branch through a feature branch: the reviewer passes it at its tip (or the Human runs \`${runningName()} feature waive <name> --reason <text>\`), then its pull request can be opened.`;
     return [
-      `it brings ${found.lines.length} commit${found.lines.length === 1 ? "" : "s"} onto the base branch ${base} at ${short(ref.localSha)} that no ${holder} the reviewer passed, or the Human waived, holds:`,
+      `it brings ${found.lines.length} commit${found.lines.length === 1 ? "" : "s"} onto the base branch ${base} at ${short(ref.localSha)} that no feature branch tip the reviewer passed, or the Human waived, holds:`,
       ...shown,
-      how,
+      `Work reaches the base branch through a feature branch: the reviewer passes it at its tip (or the Human runs \`${runningName()} feature waive <name> --reason <text>\`), then its pull request can be opened.`,
     ].join("\n");
   }
 
@@ -104,7 +98,7 @@ class PushJudge {
 
   /**
    * The commits a push to the base branch brings that no reviewed or waived commit holds: a
-   * feature branch tip, or a truest task's commit. Only what the remote says it holds, the sha git
+   * feature branch tip, or an old task's commit. Only what the remote says it holds, the sha git
    * read from it, counts as already there: a local ref, the remote-tracking one or the base a
    * feature was cut from, can hold commits that never reached the remote. Merge commits are left
    * out: they bring no change of their own.
@@ -210,15 +204,13 @@ function runOfPusher(store: Store, pusher: Actor): string | null {
   return pusher.kind === "agent" && session !== null ? store.openSessionRun(pusher.role, session) : null;
 }
 
-/** The push gate's answer to the ref lines git passed, by the repo's base branch and branching strategy. */
+/** The push gate's answer to the ref lines git passed, by the repo's base branch. */
 function judgeRefs(store: Store, remote: string, refs: ReturnType<typeof parsePushRefs>, repo: ReturnType<typeof repoOf>): Decision {
   const base = repo?.baseBranch ?? null;
-  // Each repo's push asks for what its own branching strategy requires (trustmybot/tmb#216).
-  const truest = repo !== null && reviewModeOf(readSettings(store), repo.name) === TRUEST;
   if (refs === null) return denied(remote, "git passed the hook a line that is not `<local-ref> <local-sha> <remote-ref> <remote-sha>`");
   if (repo === null) return { decision: "allow", reason: "the push is from a repo this workspace does not register, or registers as exempt, so tmb has no policy for it" };
   if (base === null) return { decision: "allow", reason: "no base branch is set, so no push is judged" };
-  const judge = new PushJudge(store, repo.name, repo.dir, remote, base, truest);
+  const judge = new PushJudge(store, repo.name, repo.dir, remote, base);
   const why = refs.map((ref) => judge.judge(ref)).find((reason) => reason !== null);
   return why === undefined ? { decision: "allow", reason: `no ref of the push brings unreviewed commits onto ${base}` } : denied(remote, why);
 }

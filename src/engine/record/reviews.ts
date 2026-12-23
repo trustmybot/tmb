@@ -187,7 +187,7 @@ export class ReviewRepository {
     return rows.map(toReview);
   }
 
-  /** The reviews of one task's commits (truest mode), oldest first. */
+  /** The reviews of an old per-task task's commits, oldest first. */
   listTaskReviews(taskId: string): Review[] {
     const rows = this.log.db.query("SELECT * FROM reviews WHERE task_id = ? ORDER BY id").all(taskId) as ReviewRow[];
     return rows.map(toReview);

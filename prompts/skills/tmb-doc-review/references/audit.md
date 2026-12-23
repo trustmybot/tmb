@@ -30,7 +30,7 @@ A key names one thing the docs and the code both talk about. Start from the page
 | Tool | `tool:task_close` | The tool catalog or registry |
 | State and lifecycle | `state:task.in_review`, `life:task` | The enums or state types |
 | Actor and action | `role:planner`, `act:task.abandon` | The roles and the permission list |
-| Setting | `setting:review_mode` | The settings schema |
+| Setting | `setting:base_branch` | The settings schema |
 | Hook, gate, command | `hook:session_start`, `gate:push`, `cmd:init` | The hook list, the gates, the CLI's commands |
 | Set | `set:hooks`, `set:gates` | Every set a page counts or lists |
 | Term | `term:feature-branch` | The glossary and each defined term |

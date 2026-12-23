@@ -129,7 +129,6 @@ export type NewRun = {
   requestedModel?: string | null;
   /** The name of the configured agent its host starts for it (trustmybot/tmb#411). */
   runner?: string | null;
-  reviewTaskIds?: readonly string[];
 };
 export type NewCheckRun = {
   id?: string;
@@ -279,7 +278,6 @@ export class RunRepository {
       ...(resumedFrom === null ? {} : { resumed_from: resumedFrom }),
       ...(session === null ? {} : { session_id: session }),
       task_id: run.taskId ?? null,
-      ...(run.reviewTaskIds === undefined ? {} : { review_task_ids: run.reviewTaskIds }),
       role: run.role,
       started_at: run.startedAt ?? nowIso(),
       ended_at: run.endedAt ?? null,

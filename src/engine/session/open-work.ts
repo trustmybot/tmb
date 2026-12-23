@@ -1,4 +1,4 @@
-// The open work in the record a new session is told: open issues, open tasks and tasks in review,
+// The open work in the record a new session is told: open issues and open tasks,
 // so the session resumes from the record rather than from any earlier conversation, and the extensions
 // whose wiring failed, so a broken install is never silent (trustmybot/tmb#468). Each open feature
 // branch is traced to its goal and its review state, so a resumed planner reads them from the record (IP-3),
@@ -14,7 +14,7 @@ export const OPEN_WORK_MAX = 20;
 
 /** `tips` reads each feature branch's tip once; with none, the newest done task's commit stands for each, as historical evidence only. A session that owns `areas` is given their open issues first. */
 export function openWork(store: Store, max: number, tipOf: FeatureTips = memoisedTipOf(store), areas: readonly string[] = []): string {
-  return `${OPEN_WORK_HEADING}\n\n${openIssues(store, max, areas)}${openTasks(store, max)}${openFeatures(store, max, tipOf)}${inReviewTasks(store, max)}${needsAttention(store, max, tipOf)}${brokenExtensions(store)}`;
+  return `${OPEN_WORK_HEADING}\n\n${openIssues(store, max, areas)}${openTasks(store, max)}${openFeatures(store, max, tipOf)}${needsAttention(store, max, tipOf)}${brokenExtensions(store)}`;
 }
 
 function openIssues(store: Store, max: number, areas: readonly string[]): string {
@@ -114,15 +114,6 @@ function reviewState(store: Store, feature: Feature, commit: string): string {
   const newest = store.listFeatureReviews(feature.id).filter((review) => review.commitSha === commit).at(-1);
   if (newest === undefined) return "not yet reviewed";
   return newest.verdict === "pass" ? "passed review" : "failed review";
-}
-
-/** Truest tasks waiting on their review or their pull request, oldest first; empty when none is. */
-function inReviewTasks(store: Store, max: number): string {
-  const waiting = store.listTasks("in_review");
-  if (waiting.length === 0) return "";
-  const lines = waiting.slice(0, max).map((task) => `- ${task.id} ${task.title} (issue ${task.issueId}, at ${task.commitSha?.slice(0, 12) ?? "no commit"})`);
-  if (waiting.length > max) lines.push(`- …and ${waiting.length - max} newer tasks in review; task_list shows them all.`);
-  return `\n\nTasks in review, oldest first (task_brief shows whether a review covers each; for a covered task, you push its branch and open its pull request into the base branch):\n\n${lines.join("\n")}`;
 }
 
 /** One line per broken extension, with its kind, name and source; empty when none is broken. */

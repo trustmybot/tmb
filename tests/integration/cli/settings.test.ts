@@ -64,19 +64,19 @@ describe("tmb init, then the settings in .tmb/config.toml", () => {
   test("init in a fresh git project finds the host; the settings written in its config file are what tmb config shows", () => {
     const project = newBunProject();
     expect(tmb(["init"], project)).toContain("Found Claude Code, the one supported host installed; setting tmb up for it.");
-    writeSettings(project, { base_branch: "trunk", branching_strategy: "feature-branch", checks: ["bun run lint", "bun run test"] });
-    expect(config(project)).toEqual({ host_roles: { "claude-code": "planner" }, base_branch: "trunk", branching_strategy: "feature-branch", checks: ["bun run lint", "bun run test"], shared_folders: null, graph_resolution: null, issue_sync: null, role_models: null, labels: null, account: null, issue_remote: null, pr_merger: null, pr_tests: null, tmb_files: null, types: null, fields: null, required: null });
-    expect(tmb(["config"], project)).toBe("host roles: claude-code planner\nbase branch: trunk\nbranching strategy: Feature branch (feature-branch)\nchecks: \"bun run lint\", \"bun run test\"\nshared folders: (not set)\ngraph resolution: (not set)\nissue sync: open (not set)\nrole models: each role on its own default (not set)\nlabels: status (at most 1): status/triage; decision (at most 1): decision/needs-human, decision/reviewed; theme: theme/design-gap, theme/docs-drift, theme/regression, theme/tech-debt; area: (none) (tmb's default, not set)\naccount: (not set; every issue is the user's)\nissue remote: origin (not set)\npull request merger: human (not set)\npull request tests: (not set; a pass or a waiver runs no tests)\ntmb files: private (not set)\n");
+    writeSettings(project, { base_branch: "trunk", checks: ["bun run lint", "bun run test"] });
+    expect(config(project)).toEqual({ host_roles: { "claude-code": "planner" }, base_branch: "trunk", checks: ["bun run lint", "bun run test"], shared_folders: null, graph_resolution: null, issue_sync: null, role_models: null, labels: null, account: null, issue_remote: null, pr_merger: null, pr_tests: null, tmb_files: null, types: null, fields: null, required: null });
+    expect(tmb(["config"], project)).toBe("host roles: claude-code planner\nbase branch: trunk\nchecks: \"bun run lint\", \"bun run test\"\nshared folders: (not set)\ngraph resolution: (not set)\nissue sync: open (not set)\nrole models: each role on its own default (not set)\nlabels: status (at most 1): status/triage; decision (at most 1): decision/needs-human, decision/reviewed; theme: theme/design-gap, theme/docs-drift, theme/regression, theme/tech-debt; area: (none) (tmb's default, not set)\naccount: (not set; every issue is the user's)\nissue remote: origin (not set)\npull request merger: human (not set)\npull request tests: (not set; a pass or a waiver runs no tests)\ntmb files: private (not set)\n");
   });
 
   test("a re-run of init keeps the settings and changes no file", () => {
     const project = newBunProject();
     tmb(["init", "--host", "claude-code"], project);
-    writeSettings(project, { base_branch: "release", branching_strategy: "feature-branch", checks: ["make lint", "make test"] });
+    writeSettings(project, { base_branch: "release", checks: ["make lint", "make test"] });
     const files = [userConfigFile(), ...[".claude/settings.local.json", ".git/info/exclude", ".tmb/config.toml"].map((file) => path.join(project, file))];
     const before = files.map((file) => readFileSync(file, "utf8"));
     tmb(["init"], project);
-    expect(config(project)).toEqual({ host_roles: { "claude-code": "planner" }, base_branch: "release", branching_strategy: "feature-branch", checks: ["make lint", "make test"], shared_folders: null, graph_resolution: null, issue_sync: null, role_models: null, labels: null, account: null, issue_remote: null, pr_merger: null, pr_tests: null, tmb_files: null, types: null, fields: null, required: null });
+    expect(config(project)).toEqual({ host_roles: { "claude-code": "planner" }, base_branch: "release", checks: ["make lint", "make test"], shared_folders: null, graph_resolution: null, issue_sync: null, role_models: null, labels: null, account: null, issue_remote: null, pr_merger: null, pr_tests: null, tmb_files: null, types: null, fields: null, required: null });
     expect(files.map((file) => readFileSync(file, "utf8"))).toEqual(before);
   }, 30_000);
 

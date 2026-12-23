@@ -7,10 +7,9 @@ import type { Tmb } from "../lib/driver.ts";
 /**
  * The project a case runs in, each a fresh copy of tests/agent-run/fixtures/shop:
  * - `fresh`: after tmb init only, so the session start says the settings are not set.
- * - `agile`: after init with the settings written in agile mode, base main, check `bun test`.
- * - `truest`: the same in truest mode, with a local origin and a fake gh standing in for GitHub.
+ * - `set`: after init with the settings written, base main, check `bun test`.
  */
-export type Setup = "fresh" | "agile" | "truest";
+export type Setup = "fresh" | "set";
 
 /** A message that should load the skill. */
 export type LoadCase = { message: string; setup?: Setup };

@@ -17,7 +17,7 @@ import {
 } from "../../../../../src/engine/tools/handlers/index.ts";
 import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import { newId } from "../../../../../src/engine/platform/ids.ts";
-import { writeSetting } from "../../../../../src/engine/index.ts";
+import { readSettings, writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
 import {
   HUMAN,
@@ -119,7 +119,7 @@ describe("task_start", () => {
       commitSha: null,
       featureId: store.findFeature(FEATURE)!.id,
       kind: "code",
-      reviewMode: "agile",
+      reviewMode: null,
       createdBy: PLANNER,
     });
     expect(started.brief).toMatchObject({
@@ -140,15 +140,18 @@ describe("task_start", () => {
     expect(started.brief.spec.files).toEqual(["src/a", "src/b"]);
   });
 
-  test("refuses with no base branch set, saying tmb init has not run, and writes nothing", () => {
+  test("works on the open feature branch", () => {
+    expect(store.getTask(taskStart(store, PLANNER, spec(), context()).id)!.featureId).not.toBeNull();
+  });
+
+  test("refuses with no base branch set, naming feature_start, and writes nothing", () => {
     const opened = openCopiedProjectStore(mkdtempSync(path.join(project, "fresh-")));
     if (!opened.ok) throw opened.error;
     try {
       const id = issueCreate(opened.store, HUMAN, { title: "x" }).id;
       const error = refusal(() => taskStart(opened.store, PLANNER, spec({ issue_id: id }), context()));
       expect(error.code).toBe("refused");
-      expect(error.message).toContain("no base branch is set");
-      expect(error.message).toContain("tmb init");
+      expect(error.message).toContain("feature_start");
       expect(opened.store.listTasks("in_progress")).toEqual([]);
     } finally {
       opened.store.close();
@@ -225,7 +228,6 @@ describe("task_start", () => {
     if (!fresh.ok) throw fresh.error;
     try {
       writeSetting(fresh.store, HUMAN, "base_branch", "main");
-      writeSetting(fresh.store, HUMAN, "branching_strategy", "feature-branch");
       const id = issueCreate(fresh.store, HUMAN, { title: "x" }).id;
       const none = refusal(() => taskStart(fresh.store, PLANNER, spec({ issue_id: id }), context()));
       expect(none.code).toBe("refused");
@@ -331,8 +333,8 @@ describe("spec paths and the start line", () => {
 });
 
 describe("task_start in a repo with no commit (trustmybot/tmb#464)", () => {
-  for (const mode of ["agile", "truest"]) {
-    test(`refuses in ${mode} mode before recording anything, naming the repo, the missing first commit and that the Human makes it`, () => {
+  {
+    test(`refuses before recording anything, naming the repo, the missing first commit and that the Human makes it`, () => {
       const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-no-commit-")));
       try {
         git(dir, "init", "-q", "-b", "main");
@@ -341,7 +343,6 @@ describe("task_start in a repo with no commit (trustmybot/tmb#464)", () => {
         if (!opened.ok) throw opened.error;
         try {
           writeSetting(opened.store, HUMAN, "base_branch", "main");
-          writeSetting(opened.store, HUMAN, "branching_strategy", mode === "agile" ? "feature-branch" : "github-flow");
           const issue = issueCreate(opened.store, HUMAN, { title: "The goal" }).id;
           const error = refusal(() => taskStart(opened.store, PLANNER, spec({ issue_id: issue }), { projectDir: dir }));
           expect(error.code).toBe("refused");
@@ -374,8 +375,7 @@ describe("task_start in a repo with no commit (trustmybot/tmb#464)", () => {
       const opened = openCopiedProjectStore(dir);
       if (!opened.ok) throw opened.error;
       try {
-        writeSetting(opened.store, HUMAN, "repos", { api: { base_branch: "main", checks: [] }, web: { base_branch: "main", checks: [], branching_strategy: "github-flow" } });
-        writeSetting(opened.store, HUMAN, "branching_strategy", "feature-branch");
+        writeSetting(opened.store, HUMAN, "repos", { api: { base_branch: "main", checks: [] }, web: { base_branch: "main", checks: [] } });
         const issue = issueCreate(opened.store, HUMAN, { title: "The goal" }).id;
         const error = refusal(() => taskStart(opened.store, PLANNER, spec({ issue_id: issue, repo: "web" }), { projectDir: dir }));
         expect(error.message).toContain("the repo web has no commit yet");

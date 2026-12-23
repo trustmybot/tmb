@@ -108,7 +108,7 @@ export async function world(name: string, bin: string, claude: string): Promise<
   git(project, "add", ".");
   git(project, "commit", "-q", "-m", "Add a");
   await typed(installed, "init", "--host", "claude-code");
-  writeSettings(project, { base_branch: "main", branching_strategy: "feature-branch" });
+  writeSettings(project, { base_branch: "main" });
 
   const mcpConfig = at("mcp.json");
   writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { tmb: { command: installed, args: ["mcp", "--host", "claude-code"], env } } }));

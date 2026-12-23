@@ -47,8 +47,7 @@ export const endCheck: Step = {
       console.log("   no session step ran, so there is no feature branch to check");
       return;
     }
-    // The branching strategy step abandons its probe feature branch in api, so abandoned ones are left
-    // out of the counts.
+    // Abandoned feature branches are left out of the counts.
     const liveFeatures = features(world).filter((feature) => feature.state !== "abandoned");
     const byRepo = (repo: string) => liveFeatures.filter((feature) => feature.repo === repo);
     checks.ok("api's feature branch ended merged, by its pull request", byRepo("api").length > 0 && byRepo("api").every((feature) => feature.state === "merged" && feature.pr_url !== null), show(byRepo("api")));

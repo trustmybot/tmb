@@ -43,11 +43,11 @@ function toolCall(cwd: string, tool: string, toolInput: Record<string, unknown>,
   };
 }
 
-const START_LINE = /^(task_id|review_task|feature)=(\S+)$/mu;
-const SPAWN_NAME_PREFIX = { task_id: "task", review_task: "review_task", feature: "feature" } as const;
+const START_LINE = /^(task_id|feature)=(\S+)$/mu;
+const SPAWN_NAME_PREFIX = { task_id: "task", feature: "feature" } as const;
 
 /**
- * The spawn's `task_name` for a prompt: `task_<id>`, `review_task_<id>` or `feature_<id>` in lowercase from
+ * The spawn's `task_name` for a prompt: `task_<id>` or `feature_<id>` in lowercase from
  * the start line the prompt holds, else a plain name for the role, as the planner names a subagent with no task.
  */
 function spawnName(role: string, prompt: string): string {

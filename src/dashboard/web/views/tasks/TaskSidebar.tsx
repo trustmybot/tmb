@@ -32,7 +32,6 @@ export function TaskSidebar({ task }: { task: TaskDetail['task'] }) {
           { term: 'Worktree', detail: mono(task['worktree']) },
           { term: 'Base Commit', detail: <Sha sha={task['base_commit']} /> },
           { term: 'Commit', detail: <Sha sha={task['commit_sha']} /> },
-          { term: 'Review Mode', detail: text(task['review_mode']) },
           {
             term: 'Push',
             detail: task['push_result'] ? (

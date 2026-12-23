@@ -45,12 +45,11 @@ function humanEntries(project: string): number {
 /** Each step, in the project whose home folder is named `name`. */
 const steps = (name: string): { args: string[]; command: string }[] => [
   { args: ["feature", "waive", "feat/wave", "--reason", "an agent says it is fine"], command: "tmb feature waive" },
-  { args: ["task", "waive", "T-1", "--reason", "an agent says it is fine"], command: "tmb task waive" },
   { args: ["remove", name], command: "tmb remove" },
   { args: ["remove", name, "--host", "claude-code"], command: "tmb remove" },
   { args: ["purge", name], command: "tmb purge" },
   { args: ["role", "grant", "worker", "task.abandon"], command: "tmb role grant" },
-  { args: ["role", "revoke", "planner", "task.waive"], command: "tmb role revoke" },
+  { args: ["role", "revoke", "planner", "feature.waive"], command: "tmb role revoke" },
   { args: ["freeze", "--reason", "an agent wants a pause"], command: "tmb freeze" },
   { args: ["unfreeze"], command: "tmb unfreeze" },
 ];

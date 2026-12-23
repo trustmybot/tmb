@@ -1,104 +1,26 @@
-# Branching strategies
+# The feature branch
 
-How a done task reaches the base branch: the branching strategy each repo follows, how it is set and changed, and how each kind of branch takes a done task through the review and the pull request. These are flows 3.9 and 3.10 in [FLOWS.md](FLOWS.md). A task's steps up to its close are in [3_TASKS.md](3_TASKS.md), and branches, worktrees and the push gate are in [3_GIT.md](3_GIT.md).
+How a done task reaches the base branch: through its feature branch, which is reviewed and then merged by one pull request. This is flow 3.9 in [FLOWS.md](FLOWS.md). A task's steps up to its close are in [3_TASKS.md](3_TASKS.md), and branches, worktrees and the push gate are in [3_GIT.md](3_GIT.md).
 
 ```mermaid
 flowchart TD
-    S["A task closes on its checks"] --> M{"What one branch holds, in the strategy the task started under"}
-    M -- "a topic or an issue" --> A1["Fast-forward merged into the feature branch, no review of its own"]
+    S["A task closes on its checks"] --> A1["Fast-forward merged into the feature branch, no review of its own"]
     A1 --> A2["Topic done: one review of the whole branch"]
     A2 --> A3["One pull request per feature branch"]
-    M -- "a task" --> T1["Waits in review at its commit"]
-    T1 --> T2["One review of the task"]
-    T2 --> T3["One pull request per task"]
     A3 --> H["Human merges, or the planner when pr_merger is planner"]
-    T3 --> H
 ```
-
-## Branching strategies
-
-**A branching strategy is a preset: a fixed value on each axis below.** The setting is `branching_strategy`, named after the term Atlassian, GitLab and Microsoft use for trunk-based development, GitHub Flow, GitFlow and the rest. The engine reads the axes, never a preset's name, so a preset behaves the same way every time, and a new one is one more row of data, not a code path.
-
-| Axis | Values |
-|---|---|
-| Base branches | One (`main`); two, one where work lands (`develop`) and one for releases (`main`); `main` with environment branches downstream of it (`pre-production`, `production`); a branch of another repo (a fork's upstream) |
-| What one branch holds | One task; one issue; one topic |
-| When its pull request opens | When its unit is done; at its first commit, as a draft; on top of the branch below it, as a stack |
-| Release branches | None; `release/*` and `hotfix/*`, each merged back into both bases; `release/x.y`, kept for fixes; promotion by merging into the next environment branch |
-| Merge style | Squash; merge commit; rebase |
-| Bringing the base in | Merge; rebase |
-
-One pull request is one review, so what one branch holds is also the unit of review; it has no axis of its own. Release branches are an axis because GitFlow, GitLab Flow and release branches differ mainly there.
-
-| Preset (`branching_strategy`) | Built | Base branches | One branch holds | Its pull request opens | Release branches | Merge style | Bringing the base in | Follows |
-|---|---|---|---|---|---|---|---|---|
-| **Feature branch** (`feature-branch`; was `agile`) | Yes | The repo's base | One topic | When the topic is done | None | Squash | Merge | Atlassian, "Feature branch workflow": a long-lived branch per topic |
-| **GitHub Flow** (`github-flow`; was `truest`) | Yes | One, the repo's base | One task | When the task's review passes | None: the base is always deployable | Merge commit | Rebase | GitHub Docs, "GitHub flow" |
-| **Trunk-based development** (`trunk-based`) | Yes | One, the trunk | One task, on a branch that lives a day or two | When the task's review passes | None | Squash | Rebase | trunkbaseddevelopment.com |
-| **GitFlow** (`gitflow`) | No: release and hotfix branches | Two, `develop` and `main` | One topic | When the topic is done | `release/*` from `develop`, `hotfix/*` from `main`, each merged into both | Merge commit (`--no-ff`) | Merge | Vincent Driessen, "A successful Git branching model" (2010) |
-| **GitLab Flow** (`gitlab-flow`) | No: environment branches and promotion | `main`, with environment branches downstream | One issue | When the issue is done | Promotion: `main` merged into each environment branch in turn | Merge commit | Merge | GitLab Docs, "GitLab Flow" |
-| **Release branches** (`release-branches`) | No: versioned release branches | One, `main` | One issue | When the issue is done | `release/x.y` cut from `main`; fixes land on `main` first and are cherry-picked onto it | Squash | Rebase | trunkbaseddevelopment.com, "Branch for release" |
-| **Forking** (`forking`) | No: a fork's upstream as base | The upstream repo's base | One issue | When the issue is done, from the fork into the upstream | The upstream's | The upstream's | Merge, from the upstream | GitHub Docs, "Contributing to a project" through a fork |
-| **Stacked pull requests** (`stacked`) | No: stacked pull requests | One, `main` | One task, each branch cut from the one below | As each is done, on top of the one below; merged from the bottom up | None | Rebase | Rebase, the whole stack | Stacked diffs, as in Phabricator and Graphite |
-
-**What the engine does with each axis:**
-- **One branch holds a topic or an issue:** a feature branch, its tasks fast-forward merged into it, reviewed once as a whole ([Feature branch](#feature-branch)). **A task:** no feature branch; each task is reviewed and opened as its own pull request ([One branch per task](#one-branch-per-task)).
-- **The pull request opens when the unit is done,** once a pass or a waiver covers the pushed tip. A feature branch opens one early only when another branch needs its code. On either path, the planner runs its product check and its risk check before it reports a goal met, after a waived review too, and gives the Human a delivery report: the outcomes met and open, the system-review status and one recommendation ([FLOWS.md](FLOWS.md#31-task)). A pull request that delivers a slice claims no goal met ([ROLES.md](../architecture/ROLES.md)).
-- **Merge style.** The pull request's body says how to merge it, as the preset's row says.
-- **Bringing the base in.** A feature branch merges the base in; a task branch is rebased onto it only when its pull request conflicts, or by tmb before a local merge ([3_GIT.md](3_GIT.md#rebasing-a-reviewed-task)).
-
-**A preset that is not built yet** is data the scan can recommend ([2_ONBOARD.md](2_ONBOARD.md#the-planner-recommends-the-branching-strategy)). The planner stores its nearest built preset and names the axis that differs: GitFlow, GitLab Flow, release branches and forking store Feature branch; stacked pull requests store GitHub Flow. Each missing axis value is its own issue.
-
-- **Example 1.** tmb's own repo runs Feature branch with `dev` as its base branch, where work lands; `main` is for releases, which the Human cuts by hand.
-- **Example 2.** A repo runs Trunk-based. Each task gets its own short-lived branch and pull request, squashed into the trunk, and the base is rebased in: the same path as GitHub Flow, with a different merge style.
-- **Example 3.** A repo runs Feature branch. A planner session works on one branch until its topic is done, then opens one pull request.
-- **Edge case.** The scan recommends GitFlow. The planner stores Feature branch, tells the Human that release and hotfix branches are not built yet, and the base branch it stores is `develop`, where work lands.
-
-## Where the branching strategy is set
-
-**A task takes its repo's branching strategy, else the workspace's, and keeps it from its start.** Every flow in group 3 runs under the strategy its task started in. The record keeps, on each task, the review unit it started under: `agile` for a branch that holds a topic or an issue, `truest` for one that holds a task (the stored values keep their old names).
-
-```mermaid
-flowchart TD
-    A["A task is about to start"] --> E{"Its repo is exempt, or not a repo?"}
-    E -- yes --> EX["Refused: tmb does no work there"]
-    E -- no --> R{"Its repo has its own branching strategy?"}
-    R -- yes --> RM["Use the repo's"]
-    R -- no --> P{"One is set for the workspace?"}
-    P -- yes --> PM["Use the workspace's"]
-    P -- no --> X["Refused: the planner sets one first"]
-    RM --> T["The task keeps it from its start"]
-    PM --> T
-```
-
-- **The planner sets it at onboarding,** to the preset it recommends from the repo, and tells the Human which and why ([2_ONBOARD.md](2_ONBOARD.md#the-planner-recommends-the-branching-strategy)). The Human is asked nothing.
-- **A change is the Human's,** in plain words ("switch to GitHub Flow"), which the planner applies through settings, or by editing `.tmb/config.toml` ([PERMISSIONS.md](../architecture/PERMISSIONS.md)).
-- **A repo that names none follows the workspace's,** and follows it when it changes ([3_GIT.md](3_GIT.md#multi-repo-workspaces)).
-- **It lives in `.tmb/config.toml`,** and every change made through tmb is kept in the record as a setting change ([CONFIG.md](../architecture/CONFIG.md)).
-
-- **Example 1.** The workspace runs Feature branch and the repo names none. The task starts on a feature branch.
-- **Example 2.** The workspace runs Feature branch and one repo names GitHub Flow. A task in that repo gets its own review and pull request.
-- **Edge case.** None is set anywhere. No task starts until the planner sets one.
-
-## Switching branching strategies
-
-**A change applies to tasks started after it.**
-
-- **Example 1.** The Human asks for GitHub Flow for the workspace. Tasks started later use it, in every repo that names none of its own.
-- **Example 2.** The Human changes one repo's. Tasks started later in that repo use it.
-- **Edge case.** A task is in progress when the strategy changes. It keeps the one it started under and finishes under it.
 
 ## Feature branch
 
-**One feature branch per topic, reviewed once.** A branching strategy whose branch holds a topic or an issue runs this way. Each task closes on its checks alone and is fast-forward merged into the branch locally. The checks replace the per-task review and CI run.
+**Every task goes on a feature branch, and the branch is reviewed once.** A pull request with one task is a feature branch that holds one task. Each task closes on its checks alone and is fast-forward merged into the branch locally. The checks replace the per-task review and CI run.
 
-A topic is a body of related work one planner session carries from start to end, such as one area's refactor. A milestone, such as a release, can hold many topics, each on its own branch.
+The planner decides, unless the Human says otherwise, which tasks share a branch and when its pull request opens. A team's own rule, such as one task per pull request, is read from its contributing guide or the Human's words; no code enforces it. A milestone, such as a release, can hold many branches.
 
-Agility is the one goal: the feature reaches a state the Human can try, change or drop sooner, with fewer reviews and CI runs on the way.
+A task from before every task went on a feature branch keeps its old reviews, and its close puts it on a feature branch of its own.
 
 ### The feature branch
 
-**One feature branch collects every task of a topic.**
+**One feature branch collects the tasks that share its pull request.**
 
 ```mermaid
 flowchart TD
@@ -116,7 +38,7 @@ flowchart TD
 
 - **No approval.** The planner names the branch and starts it without asking.
 - **Pushed only as a backup.** No pull request opens before the review, so no CI runs on the branch.
-- **One pull request, when the topic is done.** The branch does not open one per issue or per stage. The reviewer judges it when the topic is done and the base is brought in, and again at each new tip after a fail or a base merge; never mid-way. It opens early only when another branch needs its code, and still needs a pass or a Human waiver at the tip; `feature_review` is refused while a task on the branch is not done or abandoned, so an early pull request with such a task is covered by the Human's waiver.
+- **One pull request per branch.** The reviewer judges the branch when the topic is done and the base is brought in, and again at each new tip after a fail or a base merge; never mid-way. An early pull request still needs a pass or a Human waiver at the tip; `feature_review` is refused while a task on the branch is not done or abandoned, so an early pull request with such a task is covered by the Human's waiver.
 - **Several branches can be open.** A session may have several branches open, each with its own topic, and `task_start` then names one.
 - **A branch's area is information.** `feature_start` records the code graph area given as `area`, and refuses one the graph does not list, naming the areas. A reopened branch keeps its area.
 - **`task_start` warns about another branch's area.** When the main area of a file in the task's `files` is held by another feature branch of the repo, open, its pull request open or approved, the answer's `areaWarnings` names the area and that branch, as information. The task still starts. The `tests` area never warns, and no code graph, or one that cannot be read, adds nothing.
@@ -130,7 +52,7 @@ flowchart TD
 
 ### Safe close
 
-**Dropping the per-task review removes one gate and nothing else.** The close still refuses on its checks ([3_TASKS.md](3_TASKS.md#31-task)), and then the task is fast-forward merged.
+**A task has no review of its own.** Its close refuses on its checks ([3_TASKS.md](3_TASKS.md#31-task)), and then the task is fast-forward merged.
 
 ```mermaid
 flowchart TD
@@ -171,14 +93,14 @@ flowchart TD
     J --> P["One pull request into the base branch"]
 ```
 
-- **tmb fixes the range.** `feature_brief` returns `reviewRange`, from..to, with the rule that applied, and the reviewer judges that range and never chooses another. A first review reads from where the branch leaves the base branch. A later review reads from the commit of the newest recorded verdict, pass or fail, on the tip's history; a recorded commit a rebase took off that history is ignored, and a waiver is no verdict. With one branch per task, `task_brief` returns the task's range, from where it leaves the base branch to its commit. When a merge brought the base branch in after the last verdict, the range names each such merge in `baseMerges` and lists in `files` only the paths the branch itself changed, so the reviewer leaves the base's own commits out and reads only what each merge changed itself, its conflict resolutions and any edit made in it, which `files` lists too.
+- **tmb fixes the range.** `feature_brief` returns `reviewRange`, from..to, with the rule that applied, and the reviewer judges that range and never chooses another. A first review reads from where the branch leaves the base branch. A later review reads from the commit of the newest recorded verdict, pass or fail, on the tip's history; a recorded commit a rebase took off that history is ignored, and a waiver is no verdict. When a merge brought the base branch in after the last verdict, the range names each such merge in `baseMerges` and lists in `files` only the paths the branch itself changed, so the reviewer leaves the base's own commits out and reads only what each merge changed itself, its conflict resolutions and any edit made in it, which `files` lists too.
 - **A group per task.** On a first review, the branch's brief lists each done task's commits in the order they landed. The reviewer reads each group against its spec before it reads what the tasks break together.
 - **Whole diff.** A first review then reads what the feature branch adds to the base branch. A later review reads only the commits since the last recorded verdict, and checks that each blocking finding of an earlier fail is fixed.
 - **Doc findings in the brief.** `feature_brief` also returns `docFindings`: the close's doc review run over the lines the range changed, less those only a merge of the base branch brought in. They are information for the reviewer, never a refusal; when the doc review cannot run, `docReviewProblem` says why.
 - **Docs tasks are in the same review** ([3_TASKS.md](3_TASKS.md#docs-task)).
 - **What refuses a verdict.** `feature_review` records a verdict only on the branch's current tip, and refuses it while a task on the branch is not done or abandoned, when the tip does not hold [the base](3_GIT.md#keeping-the-base-fresh)'s tip as last fetched, when the tip is neither the last one tmb made (the commit the branch was cut at, before any) nor one reached from it by merges of the base branch alone, whoever ran them, and when the reviewer acts in a session that ran one of the branch's tasks. A reviewer whose session is unknown, or one in its planner's session, where subagents share the session and the record cannot tell them apart, is not refused on that last rule.
 - **The full test suite.** When the project sets `pr_tests` ([CONFIG.md](../architecture/CONFIG.md#pr_tests)), or the feature branch's repo sets its own, which wins ([the `repos` policy](../architecture/CONFIG.md#the-repos-policy)), a pass or a Human waiver is recorded only when no test newly fails. After every other check of the call, the suite runs in throwaway worktrees at the tip and at the base commit the tip holds, and the two JUnit XML reports are compared per test. A test that fails on the tip and passed on the base, or is new or missing, refuses, naming the tests; so does a report that is missing or does not parse. Nothing is recorded, and the planner fixes the tests in a task on the branch. The tip, the base it holds, the open tasks, the clean folder and the reviewer's run are checked again after the suite. A clean result is kept, so a call a host gave up on can be made again without a second run; a refused one is run again, as for a flaky test. A fail verdict runs no suite, and unset, nothing runs.
-- **No remote.** The pass or the waiver itself approves the branch, or the task on its own branch, moves its issues to `in_review` and answers with the local merge command. A frozen project approves nothing; once unfrozen, a pass or a waiver recorded again does.
+- **No remote.** The pass or the waiver itself approves the branch, moves its issues to `in_review` and answers with the local merge command. A frozen project approves nothing; once unfrozen, a pass or a waiver recorded again does.
 - **The planner judges the design fit once,** on the whole branch after the reviewer, not at each close. Each task is judged against the design doc its spec names, which `feature_brief` shows on that task's group; a task that names none is judged against the issue's decisions.
 
 - **Example 1.** A later task undid an earlier task's change. That change is never reviewed.
@@ -233,12 +155,13 @@ flowchart TD
 - **Waiting for CI.** Between the pull request and the merge, tmb's syncer follows the checks on the head of each open pull request of tmb's own work. It is read-only: it never merges, retries or comments. Each finished result, pass or fail, is told to the planner once, in the list of what changed outside its chat, at its next prompt or session start. tmb wakes no idle session: a result that comes while the planner is idle waits in the record until it next runs. The planner merges on a pass when it is the merger; a fail is its to sort into fix tasks on the branch.
   - **Example.** The planner opens the pull request and the checks start. At its next prompt it reads that the pull request's checks passed, and merges it.
   - **Edge case.** A pull request linked to no work of tmb's is not followed.
+- **How it is merged.** The pull request's body says how: as the remote allows, else squash.
 - **Who merges.** The Human, unless the project's `pr_merger` setting is `planner` ([CONFIG.md](../architecture/CONFIG.md#pr_merger)). Then the planner merges it, and only once every check passed, at the commit a pass or a waiver covers. This is a rule of the planner's, not a gate of tmb's. Sync mirrors each remote merge and credits delivery to features and tasks only when the repositories and branches match.
-- **Linking a pull request.** The syncer links one it reads to the feature branch, or the task on its own branch, whose branch is its head and whose base branch is its base, in the same repositories: never by branch name across forks, and never one closed without a merge or one from an earlier round of the branch. Linking moves a feature branch to `pr_open` and its issues to `in_review`; one already merged when first read then settles as a merge does, so a merge at an older head leaves the later work open. A linked pull request stays linked.
+- **Linking a pull request.** The syncer links one it reads to the feature branch whose branch is its head and whose base branch is its base, in the same repositories: never by branch name across forks, and never one closed without a merge or one from an earlier round of the branch. Linking moves a feature branch to `pr_open` and its issues to `in_review`; one already merged when first read then settles as a merge does, so a merge at an older head leaves the later work open. A linked pull request stays linked.
 - **What tmb does not gate.** A pull request and its merge: tmb checks no review before either, so `pr_tests` ran only if a pass or a waiver was recorded. The commit's mark on GitHub stops a merge only when the Human makes it a required check ([3_GIT.md](3_GIT.md#beyond-the-local-hook)).
-- **Merged with no pull request in the record.** When the record next refreshes (a session start, `feature_list`, the dashboard), an open feature branch whose tasks are all done or abandoned, and whose tip a pass or a waiver covers, is `merged` once the base branch of the repository its pull request would target (on a fork, the upstream) holds its work: the commit itself, or its changes after a squash or a rebase. origin's base branch is fetched first when there is an origin; on a fork the upstream's is not fetched here but read as the clone last fetched it, and with no such ref nothing is settled. A task on its own branch in review with no pull request in the record is `done` the same way. This holds with issue sync on or off. Work no pass or waiver covers stays as it is.
+- **Merged with no pull request in the record.** When the record next refreshes (a session start, `feature_list`, the dashboard), an open feature branch whose tasks are all done or abandoned, and whose tip a pass or a waiver covers, is `merged` once the base branch of the repository its pull request would target (on a fork, the upstream) holds its work: the commit itself, or its changes after a squash or a rebase. origin's base branch is fetched first when there is an origin; on a fork the upstream's is not fetched here but read as the clone last fetched it, and with no such ref nothing is settled. This holds with issue sync on or off. Work no pass or waiver covers stays as it is.
 - **Merged is final.** No task or pull request goes on a merged branch; only `feature_start` reopens it for a new round ([Feature branch](#feature-branch)). The sync with the remote (trustmybot/tmb#70) reads the pull request's state and records its end. The session start, `feature_list`, `feature_abandon` and the dashboard report it from the record without calling GitHub. With issue sync off nothing reads GitHub: a merge counts once the fetched base branch of the pull request's target holds the commit, and a fetch that fails changes nothing. The session start names each pull request that ended since the previous planner session, and the local merges it records itself.
-- **Abandoned is final.** The planner or the Human abandons a branch nobody will merge, with a reason, through `feature_abandon`. It is refused while a task on the branch is in progress, since its worker may still be running, or in review, and while tmb knows the branch's pull request is open, which the syncer tells it. A failed task on the branch is abandoned with it, with the same reason, so the session start stops naming it. The branch is kept in git.
+- **Abandoned is final.** The planner or the Human abandons a branch nobody will merge, with a reason, through `feature_abandon`. It is refused while a task on the branch is in progress, since its worker may still be running, and while tmb knows the branch's pull request is open, which the syncer tells it. A failed task on the branch is abandoned with it, with the same reason, so the session start stops naming it. The branch is kept in git.
 
 - **Example 1.** A pass covers the tip and no pull request is open. The planner or the Human pushes the branch and opens one pull request, with any tool.
 - **Edge case.** tmb knows the branch's pull request is open, so abandoning it is refused. The Human closes the pull request first.
@@ -263,8 +186,6 @@ flowchart TD
 - **Example 3.** An approved branch takes a fix task. The first one opens it again, and its new tip needs a new pass or waiver.
 - **Edge case.** The base changed the same lines again after the merge, so tmb cannot tell. The branch stays approved until it is abandoned with a reason that says where the work went.
 
-A task on its own branch is recorded approved the same way ([3_GIT.md](3_GIT.md#rebasing-a-reviewed-task)).
-
 ### A closed feature branch taken up again
 
 **A branch whose pull request closed without a merge is recorded as closed, and the planner's session start says so.** It can be taken up three ways:
@@ -274,54 +195,3 @@ A task on its own branch is recorded approved the same way ([3_GIT.md](3_GIT.md#
 | Opens a new pull request | Links it once the syncer reads it. A tip the earlier review covers needs no new review ([Merge gate](#merge-gate)) |
 | Starts a task that names the branch | Opens the branch again for rework |
 | Reopens the pull request on GitHub (the Human) | Records it. The record keeps the earlier pull request's link |
-
-## One branch per task
-
-**Every task is reviewed on its own.** GitHub Flow and trunk-based development run this way: their branch holds one task. There is no feature branch: every task is cut from the base branch and gets its own review and its own pull request.
-
-```mermaid
-flowchart TD
-    A["Engine cuts the task branch from the base branch"] --> B["Worker implements, or the planner writes docs"]
-    B --> C{"Checks pass at close?"}
-    C -- no --> B
-    C -- yes --> D["Task in review at its commit<br/>worktree kept, nothing pushed"]
-    D --> E{"Reviewer's verdict on that commit"}
-    E -- fail --> F["Task in progress again in the same worktree"]
-    F --> B
-    E -- "pass, or the Human waives this task" --> G{"The repo has a remote?"}
-    G -- yes --> P["The planner or the Human pushes the task branch and opens its pull request"]
-    G -- no --> M{"Base branch moved?"}
-    M -- no --> L["Task recorded approved; the Human gets the command to merge it locally"]
-    L --> H
-    M -- yes --> R["Engine rebases the reviewed commit, runs the checks again"]
-    R -- "conflict, or checks fail" --> F
-    R -- "same change" --> L
-    R -- "change differs" --> D
-    P --> H["Human merges, or the planner when pr_merger is planner; the task is done"]
-    P -- "a check or a comment asks for a fix" --> F
-```
-
-- **Example 1.** A task's checks pass at close. Nothing is pushed: the task waits at its commit, in its own worktree, for the reviewer.
-- **Example 2.** The reviewer passes the task's commit. The verdict is recorded for that exact commit; then the planner or the Human pushes the branch and opens the task's pull request, with any tool.
-- **Example 3.** The Human waives the review of one task. The Human decides it, and a waiver covers one task ([3_TASKS.md](3_TASKS.md#task-lifecycle)).
-
-The gates are the same as on a feature branch ([Merge gate](#merge-gate)). Every failure path is in [3_TASKS.md](3_TASKS.md#retry-and-escalation).
-
-The task stays in review, with its worktree, while its pull request is open, and is done when it merges: the sync with the remote (trustmybot/tmb#70) records the merge and who made it, and the task's worktree goes while its branch stays. With issue sync off, the task is done once the fetched base branch holds its commit. A fix reopens the same task on the same branch ([3_TASKS.md](3_TASKS.md#reopening-a-task)), and its new commit is reviewed or waived; pushing it updates the same pull request. A pull request closed without a merge leaves the task in review. The session start names it at every start while it stays so, with its pull request, and it is taken up like [a closed feature branch](#a-closed-feature-branch-taken-up-again): a new pull request while its commit is still covered by a pass or a waiver; otherwise a reopen with `task_start`, rework, or abandoning it with `task_abandon`.
-
-### The review queue
-
-**Tasks waiting for review are reviewed in groups by the files they changed, one reviewer per group, in parallel** (trustmybot/tmb#442). File overlap helps schedule reviews. Changes in different groups can still interact through shared APIs, configuration, or data contracts, so the planner and reviewers consider those dependencies as well.
-
-| Step | Owner | Method | What it guarantees |
-|---|---|---|---|
-| Group | engine | deterministic | `task_list` shows each task in review with `changedFiles`, the files its commit changed since its base commit, and `reviewGroup`. Tasks in review in one repo that share a changed file, directly or through another task in review, share a group. Groups are numbered from 1 by their oldest task, and the number is the same whatever state the list asked for |
-| Propose | planner | judgment | The planner starts from the engine's groups and can assign smaller sets when the host exposes the full review prompt. Codex exposes only the first task through its spawn name, so tmb assigns that task's entire queue group at the start |
-| Review | reviewer | judgment | One reviewer per group, started at once, with one `review_task=<id>` line per task in its group. It records a verdict for each task with `task_review`, at each task's own commit |
-
-- **Example 1.** Three tasks wait for review: two change `src/billing/invoice.ts` and the third changes only `src/auth/login.ts`. `task_list` shows two groups, and the planner starts two reviewers at once.
-- **Example 2.** Task A shares a file with B, and B with C, but A shares none with C. All three are one group.
-- **Example 3.** A group's reviewer passes one task and fails the other. Each verdict is that task's own: the passed task goes on to its pull request, the failed one reopens.
-- **Edge case 1.** git cannot read a task's commit. Its `changedFiles` is empty and it is a group of its own; `task_list` never fails over git.
-- **Edge case 2.** A group run names the first task for its lifecycle and records its assigned task IDs at startup. A verdict can use that run only from the same host. A failed verdict can reopen a task without removing the other tasks from the assignment. Tasks queued later require their own assignment.
-- **Edge case 3.** A task that renames a file counts both the old and the new path, so it shares a group with a task that edits the old one. `task_list` reads the changed files only when it lists tasks in review (`in_review` or `all`).

@@ -3,7 +3,7 @@
 // review whose pull request closed without a merge.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { handleEvent, PULL_REQUESTS_ENDED_HEADING, settleFeatureByPullRequest, settleTaskByPullRequest, writeSetting } from "../../../../src/engine/index.ts";
-import { CLOSED_UNMERGED_TASKS_HEADING, MERGED_DURING_REWORK_HEADING } from "../../../../src/engine/hooks/session-start.ts";
+import { CLOSED_UNMERGED_TASKS_HEADING, MERGED_DURING_REWORK_HEADING, OLD_TASKS_IN_REVIEW_HEADING } from "../../../../src/engine/hooks/session-start.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
 import { commitFiles, gitRepo, RECORD_IGNORE } from "../../../lib/project.ts";
@@ -53,6 +53,23 @@ function truestTask(store: Store, title: string, prUrl: string): string {
   store.updateTask(PLANNER, id, { prUrl });
   return id;
 }
+
+describe("an old task in review with no pull request", () => {
+  test("is named in one line with the way out, and one with a pull request is not", () => {
+    let ids = { bare: "", open: "" };
+    withStore((store) => {
+      const issueId = store.createIssue(PLANNER, { title: "old" });
+      const bare = store.appendTask(PLANNER, { issueId, title: "left in review", state: "in_review" });
+      store.updateTask(PLANNER, bare, { reviewMode: "truest" });
+      ids = { bare, open: truestTask(store, "waits on its pull request", "https://github.com/o/r/pull/9") };
+    });
+    const lines = linesUnder(start("s1"), OLD_TASKS_IN_REVIEW_HEADING);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain(ids.bare);
+    expect(lines[0]).toContain("reopen it with task_start `reopen`");
+    expect(lines[0]).not.toContain(ids.open);
+  });
+});
 
 describe("pull request ends since the previous planner session", () => {
   test("an end the syncer recorded before the previous session is not listed again; one after it is", () => {

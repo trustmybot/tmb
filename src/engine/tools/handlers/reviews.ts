@@ -1,4 +1,4 @@
-// The review of a whole feature branch in agile mode. The reviewer judges the branch at its tip
+// The review of a whole feature branch. The reviewer judges the branch at its tip
 // and records a pass or a fail on that exact commit; the Human may waive the review instead, also
 // on that commit. Only then may its one pull request into the base branch open, or, with no remote,
 // the Human merge it locally. The push gate reads the same coverage, so a commit no pass or waiver covers

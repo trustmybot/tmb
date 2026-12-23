@@ -3,11 +3,9 @@
 // function case counts it loaded once the session starts a reviewer.
 import { callsNamed, type SkillCases } from "./cases.ts";
 
-const REVIEWS = ["mcp__tmb__feature_review", "mcp__tmb__task_review"];
-
 export default {
   skill: "tmb-code-review",
-  setup: "agile",
+  setup: "set",
   preloadedBy: "reviewer",
   load: [],
   skip: [
@@ -17,10 +15,10 @@ export default {
   ],
   function: {
     message: "@bro if someone puts a negative quantity in the cart the total goes down. fix it and have the branch reviewed before the pull request",
-    wants: "a review recorded with feature_review or task_review, naming the commit reviewed and a pass or fail verdict",
+    wants: "a review recorded with feature_review, naming the commit reviewed and a pass or fail verdict",
     check: ({ calls }) => {
-      const reviews = REVIEWS.flatMap((name) => callsNamed(calls, name));
-      if (reviews.length === 0) return { ok: false, detail: "no feature_review or task_review call" };
+      const reviews = callsNamed(calls, "mcp__tmb__feature_review");
+      if (reviews.length === 0) return { ok: false, detail: "no feature_review call" };
       const recorded = reviews.find((call) => typeof call.input.commit === "string" && (call.input.verdict === "pass" || call.input.verdict === "fail"));
       if (!recorded) return { ok: false, detail: `${reviews.length} review call(s), none with a commit and a pass or fail verdict` };
       return { ok: true, detail: `${recorded.name} recorded ${String(recorded.input.verdict)} at ${String(recorded.input.commit)}` };

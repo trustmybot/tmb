@@ -1,6 +1,6 @@
 // The tree check at a verdict (trustmybot/tmb#303): the reviewer edits nothing, so a verdict is
 // taken only when the folder under review is clean, ignored files and tmb's own files aside, and its
-// HEAD is the tip the verdict names. In agile mode the feature branch's tip must also be the last one tmb made,
+// HEAD is the tip the verdict names. The feature branch's tip must also be the last one tmb made,
 // or one that only merges the base branch into it, so a commit the reviewer put on the branch itself is caught even where no folder holds it.
 import { readFileSync } from "node:fs";
 import path from "node:path";

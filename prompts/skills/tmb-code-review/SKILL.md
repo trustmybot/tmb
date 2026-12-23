@@ -1,6 +1,6 @@
 ---
 name: tmb-code-review
-description: Reviews a finished change the reviewer did not write, a whole feature branch or one task's commit, and records a pass or fail verdict. Use when a reviewer starts from a line that starts with feature= or review_task= and a name or id, or the user says "review this branch", "review the new commits", "is this safe to merge" or "review it again after the fix". Covers reading the brief, a later round that judges only the commits since the last verdict, callers and tests found through the code graph on every review, reporting its wrong answers, read-only probes, the checklist, and recording the verdict before the report. Do NOT use for checking docs for contradictions or drift (use tmb-doc-review instead) or for acting on a failed review (use tmb-recovery instead).
+description: Reviews a finished change the reviewer did not write, a whole feature branch, and records a pass or fail verdict. Use when a reviewer starts from a line that starts with feature= and a name, or the user says "review this branch", "review the new commits", "is this safe to merge" or "review it again after the fix". Covers reading the brief, a later round that judges only the commits since the last verdict, callers and tests found through the code graph on every review, reporting its wrong answers, read-only probes, the checklist, and recording the verdict before the report. Do NOT use for checking docs for contradictions or drift (use tmb-doc-review instead) or for acting on a failed review (use tmb-recovery instead).
 metadata:
   mcp-server: tmb
 ---
@@ -14,18 +14,12 @@ A review answers one question: does this diff break behaviour beyond what it mea
 ### Phase 1: Read what you judge
 
 #### Step 1: Read the brief
-For a `feature=<name>` line:
 Call MCP tool: `feature_brief`
 Parameters: feature (the name on the line)
 Wait for: the tip, `reviewRange`, `docFindings`, each task's group of commits, earlier reviews and `projectFolder`, a clean worktree at the tip. Work only in that folder.
 
-For a `review_task=<id>` line:
-Call MCP tool: `task_brief`
-Parameters: id (from the line)
-Wait for: the spec, the commit, `reviewRange`, earlier reviews and the task's worktree. Several such lines are one group: review each at its own commit, then how they meet.
-
 #### Step 2: Judge the brief's reviewRange
-The brief's `reviewRange` is what you judge: `from`..`to`, the tip or the task's commit. tmb fixes it from the workflow mode and the record, and its `why` says which rule applied; you never choose another. On a first round, judge each task's group of commits against its spec, then the whole range. On a later round, the range holds only the commits since the last recorded verdict: judge those and whatever they call, import or read, and check that each blocking finding of an earlier fail is fixed.
+The brief's `reviewRange` is what you judge: `from`..`to`. tmb fixes it from the record, and its `why` says which rule applied; you never choose another. On a first round, judge each task's group of commits against its spec, then the whole range. On a later round, the range holds only the commits since the last recorded verdict: judge those and whatever they call, import or read, and check that each blocking finding of an earlier fail is fixed.
 
 Run `git -C <projectFolder> log --oneline <from>..<to>` to see the range, then read its change with `git -C <projectFolder> diff <from>..<to> -- <the range's files>`. A feature branch's range lists in `baseMerges` each merge of the base branch inside it: for each one, read only what the merge changed itself, its conflict resolutions and any edit made in it, with `git -C <projectFolder> show --remerge-diff <commit>`. The base's own commits a merge brought in are not the branch's work and never a finding, a file outside the spec included. A prompt may highlight a risk. Review the entire assigned range before passing it. If you cannot finish, report the remaining work to the planner without recording a pass.
 
@@ -40,7 +34,7 @@ Wait for: the intent, the files, the success criteria and the kind (`code` or `d
 Run the first two lookups on every review, even when the diff looks small: they are how the reviewer finds what a change reaches, and their answers are checked in Step 6.
 
 Call MCP tool: `code_graph_diff`
-Parameters: feature (the branch's name) or task_id (for one task); tmb fills in both commits. On a later round, base and candidate instead (`from` and `to` of the brief's `reviewRange`), and repo in a workspace.
+Parameters: feature (the branch's name); tmb fills in both commits. On a later round, base and candidate instead (`from` and `to` of the brief's `reviewRange`), and repo in a workspace.
 Wait for: the symbols the change added, removed and changed, with the callers and tests of each removed or changed one and the calls it gained or lost. The first call on a commit can take minutes. When the answer has `answer_cut`, call it again with paths, a few of the range's files at a time, until you have read every changed symbol.
 Read each caller it names. A symbol listed as removed and as added in another file has moved: check that its old callers now reach the new one.
 
@@ -109,15 +103,9 @@ Style, naming, placement and design fit are the planner's call, not findings. A 
 
 #### Step 10: Record the verdict
 CRITICAL: record before you write the report, in the same turn.
-For a feature branch:
 Call MCP tool: `feature_review`
 Parameters: feature, commit (the tip from Step 1), verdict (`pass` when no finding blocks, `fail` when one does), blocking (each blocking finding), notes (each other finding)
 Wait for: the review's id. Where the project sets `pr_tests`, a pass also runs the full test suite before it is recorded, which can take many minutes: wait for it. When the call gives up first, make it again; a clean run is not repeated. A refusal that names failing tests is not a verdict: report it to the planner, who fixes them on the branch
-
-For one task:
-Call MCP tool: `task_review`
-Parameters: id, commit (from its brief), verdict, blocking, notes
-Wait for: the review's id; a fail reopens the task
 
 When the change cannot be judged, because the spec is ambiguous or evidence is missing, record nothing and say what you would need.
 
@@ -143,7 +131,6 @@ Result: a recorded pass in a fraction of the first round's reading.
 ## Troubleshooting
 
 Error: `no reviewer run is open: a review is recorded only by a reviewer the host started as a subagent, or by a host set up as the reviewer after it read the branch's feature_brief, and tmb records that start`
-For one task, `task_review` says it shorter: `no reviewer run is open: a review is recorded only by a reviewer the host started as a subagent, and tmb records that start`
 Cause: your run ended before the call, usually because the turn stopped while a background job ran.
 Solution: report the verdict and every finding to the planner in full and say it was not recorded; the planner starts a new review.
 

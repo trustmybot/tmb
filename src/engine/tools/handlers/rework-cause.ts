@@ -11,8 +11,8 @@ const RESTS_ON: Record<ReworkCause, string> = {
   human_feedback: "the id of the pull request, or of the comment or note on the task's issue that holds the Human's words, which issue_get gives",
 };
 
-/** The work a task belongs to; `taskId` is null for a new task, `featureId` for one on its own branch. */
-export type ReworkOwner = { taskId: string | null; featureId: string | null; issueId: string; repo: string | null };
+/** The work a task belongs to; `taskId` is null for a new task, `featureId` for an old task with a branch of its own. */
+export type ReworkOwner = { taskId: string | null; featureId: string | null; issueId: string };
 
 /** What a reference names: the one cause it goes with, and the pull request or the issue it is on. */
 type Evidence = { what: string; cause: ReworkCause; on: { pullRequest: string } | { issue: string } };
@@ -27,14 +27,11 @@ function evidenceAt(store: Store, ref: string): Evidence | null {
   return null;
 }
 
-/** Whether a pull request is of this work: its feature branch's, the reopened task's own, or, for a new task on its own branch, one of a task on the same issue and repo. */
+/** Whether a pull request is of this work: the reopened task's own, or its feature branch's. */
 function isOwnPullRequest(store: Store, pullRequestId: string, owner: ReworkOwner): boolean {
   const pullRequest = store.mirror.rowOf("pull_request", pullRequestId)!;
   if (owner.taskId !== null && pullRequest.task_id === owner.taskId) return true;
-  if (owner.featureId !== null) return pullRequest.feature_id === owner.featureId;
-  if (owner.taskId !== null || typeof pullRequest.task_id !== "string") return false;
-  const opener = store.getTask(pullRequest.task_id)!;
-  return opener.issueId === owner.issueId && opener.repo === owner.repo;
+  return owner.featureId !== null && pullRequest.feature_id === owner.featureId;
 }
 
 /** The move a given cause makes, or null when none is given; refuses half a cause, a reference of the wrong kind, and one of unrelated work. */
@@ -52,7 +49,7 @@ export function reworkMove(store: Store, given: { cause?: ReworkCause; cause_ref
     if (evidence.on.issue !== owner.issueId) throw new HandlerError("refused", `cause_ref ${ref} is ${evidence.what}, ${evidence.on.issue}, and the task is on issue ${owner.issueId}; pass a comment or note of the task's own issue, or leave cause and cause_ref out`);
   } else if (!isOwnPullRequest(store, evidence.on.pullRequest, owner)) {
     const url = String(store.mirror.rowOf("pull_request", evidence.on.pullRequest)!.url);
-    const own = owner.featureId !== null ? `the feature branch ${store.getFeature(owner.featureId)?.name ?? owner.featureId}` : owner.taskId !== null ? `task ${owner.taskId}` : `a task on issue ${owner.issueId}`;
+    const own = owner.featureId !== null ? `the feature branch ${store.getFeature(owner.featureId)?.name ?? owner.featureId}` : `task ${owner.taskId}`;
     const elsewhere = owner.featureId !== null && owner.taskId === null ? ", start the task on the feature branch that pull request is of," : "";
     throw new HandlerError("refused", `cause_ref ${ref} belongs to the pull request ${url}, which was not opened for ${own}; pass a reference on its own pull request${elsewhere} or leave cause and cause_ref out`);
   }

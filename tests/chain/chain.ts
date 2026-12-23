@@ -174,7 +174,7 @@ const REVIEWED_STATES = ["pr_open", "approved", "merged"];
  * - a closed code task with no run that ended and kept its tokens (a docs task is written by the
  *   planner itself, whose runs the record does not keep yet: trustmybot/tmb#254);
  * - a closed task with no check that ran, in a repo that has checks;
- * - a closed task with no review: in truest mode its own pass, in agile mode a pass of its feature
+ * - a closed task with no review: for an old task with no feature branch its own pass, else a pass of its feature
  *   branch once that branch is past its review;
  * - any change to a remote's branch that no push the gate allowed made.
  */
