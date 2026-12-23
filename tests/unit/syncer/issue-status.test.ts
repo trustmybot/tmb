@@ -1,8 +1,7 @@
-// An issue's status in GitHub's words: the two name functions, the REST reader, and the fold into the record.
+// An issue's status in GitHub's words: the name reader, the REST reader, and the fold into the record.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { CATEGORY_OF_STATUS, ISSUE_STATUSES } from "../../../src/engine/index.ts";
 import { Folder } from "../../../src/syncer/index.ts";
-import { githubStatusName, statusFromGithub, toIssue } from "../../../src/syncer/github.ts";
+import { statusFromGithub, toIssue } from "../../../src/syncer/github.ts";
 import { changes, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -13,15 +12,6 @@ const REMOTE = "github.com/trustmybot/tmb";
 const rawIssue = (over: Record<string, unknown> = {}) => ({ node_id: "I1", number: 1, html_url: "https://github.com/trustmybot/tmb/issues/1", title: "t", body: "", state: "open", ...over });
 
 describe("GitHub's names for a status", () => {
-  test("a name is the record's word in lower case with `_` for a space, and a word is the name again", () => {
-    expect(statusFromGithub("In progress")).toBe("in_progress");
-    expect(statusFromGithub("Not planned")).toBe("not_planned");
-    expect(statusFromGithub("Done")).toBe("done");
-    for (const status of ISSUE_STATUSES) expect(statusFromGithub(githubStatusName(status))).toBe(status);
-    expect(githubStatusName("in_progress")).toBe("In progress");
-    expect(githubStatusName("not_planned")).toBe("Not planned");
-  });
-
   test("a name off the list is kept as GitHub wrote it", () => {
     expect(statusFromGithub("Shipped")).toBe("Shipped");
     expect(statusFromGithub("Blocked on legal")).toBe("Blocked on legal");
@@ -42,7 +32,8 @@ describe("GitHub's names for a status", () => {
     expect(read({ name: "Building", category: "started" })).toBe("started");
     expect(read({ name: "Building", category: "paused" })).toBe("paused");
     // An older GitHub Enterprise Server may name no category.
-    for (const status of ISSUE_STATUSES) expect(read({ name: githubStatusName(status) })).toBe(CATEGORY_OF_STATUS[status]);
+    const known = { Draft: "backlog", Backlog: "backlog", Todo: "planned", "In progress": "started", "In review": "started", Done: "completed", "Not planned": "not_planned", Duplicate: "duplicate" };
+    for (const [name, category] of Object.entries(known)) expect(read({ name })).toBe(category);
     for (const name of ["Building", "constructor"]) expect(read({ name })).toBeNull();
     for (const none of [undefined, null, {}, { category: "started" }]) expect(read(none)).toBeNull();
   });

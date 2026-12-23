@@ -83,18 +83,19 @@ flowchart LR
 
 ## CI
 
-**A pull request runs only the fast Linux jobs, so CI never slows a parallel session down. The heavy jobs run later.**
+**A pull request runs only the fast Linux checks and the tests of the modules it changes, so CI never slows a parallel session down. Everything else runs at a version tag.**
 
 | When | What runs |
 |---|---|
-| A pull request, or a push to `dev` | `test` (typecheck, the component boundary lint, `bun test` and the link lint) and `chain` (the whole chain in a container, without its model steps, trustmybot/tmb#260). `test` is the one required check. |
+| A pull request | `test` (typecheck, the component boundary lint, the link lint, the lint tests and the unit tests of [the modules it changes](../../tests/README.md#what-a-change-runs)). It is the one required check. |
+| A push to `dev` | `test` without the unit tests. |
 | After each merge to `dev` | The dev channel's build. It does not block a pull request ([RELEASE.md](RELEASE.md)). |
 | Once a day | The price list's job. It does not touch `dev` or a pull request ([PRICE_LIST.md](PRICE_LIST.md)). |
-| A version tag | The heavy jobs. They do not block a pull request ([RELEASE.md](RELEASE.md)). |
+| A version tag | The whole `bun test` on macOS and Linux, and the jobs on containers and other systems. They do not block a pull request ([RELEASE.md](RELEASE.md)). |
 
-- **Example 1.** A docs pull request runs `test` and `chain` on Linux, and merges once `test` is green.
-- **Example 2.** A change breaks macOS or Windows. The break shows up in the dev build or at the rc tag, not on the pull request. That is the trade-off taken for speed. `packaging-probe` can also be run by hand from the Actions tab.
-- **Edge case.** A pull request changes the install smoke test itself. `install-smoke` runs on it: the one exception.
+- **Example 1.** A docs pull request runs `test` on Linux, and merges once it is green.
+- **Example 2.** A change breaks macOS or Windows. The break shows up at the rc tag, not on the pull request. That is the trade-off taken for speed. `packaging-probe` can also be run by hand from the Actions tab.
+- **Edge case.** A pull request changes the install smoke test itself. `install-smoke` does not run on it; run it by hand from the Actions tab.
 - **Before an rc.** An rc is tagged only after the whole chain passes on a maintainer's own machine. [RELEASE.md](RELEASE.md) holds the rule and the steps.
 
 ## Testing a branch on your machine

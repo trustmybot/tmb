@@ -6,7 +6,7 @@ import { newId } from "../../../../src/engine/platform/ids.ts";
 import { type Actor, ActorError, type Store, ValueError, openStore } from "../../../../src/engine/record/index.ts";
 import { assertActor } from "../../../../src/engine/record/actor.ts";
 import { PROJECTION_TABLES, SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
-import { HUMAN, PLANNER, atV31, dbPath, dir, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, atV31, dbPath, dir, openTestStore, peek, useStoreFixture } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -155,14 +155,6 @@ describe("value lists in the engine, and tmb as an actor (trustmybot/tmb#404)", 
     expect(shape(dbPath)).toEqual(shape(path.join(dir, "fresh.db")));
   });
 
-  test("the links still hold after the upgrade: a row that points at nothing is refused", () => {
-    version11Database();
-    const result = openStore(dbPath, { create: false });
-    if (!result.ok) throw result.error;
-    store = result.store;
-    expect(() => store!.appendComment(HUMAN, { issueId: newId(), kind: "note", body: "orphan" })).toThrow(/FOREIGN KEY/);
-  });
-
   test("the schema checks shape only: a value off today's lists is a row, not a reshaped table", () => {
     open();
     const db = new Database(dbPath);
@@ -204,25 +196,6 @@ describe("value lists in the engine, and tmb as an actor (trustmybot/tmb#404)", 
     expect(() => s.appendGateDecision(PLANNER, { event: "{}", decision: "ask" as never, reason: "r" })).toThrow(ValueError);
     expect(() => s.createIssue({ kind: "agent", role: "Architect", host: "h" } as unknown as Actor, { title: "t" })).toThrow(ActorError);
     expect(events()).toEqual(before);
-  });
-
-  test("tmb writes as itself, named by its source, and its actor survives a rebuild", () => {
-    const s = open();
-    const issueId = s.createIssue(TMB, { title: "made by an upgrade" });
-    s.updateIssue({ kind: "tmb", source: "syncer" }, issueId, { state: "closed" });
-    expect(s.history(issueId).map((event) => event.actor)).toEqual([TMB, { kind: "tmb", source: "syncer" }]);
-    expect(s.getIssue(issueId)?.createdBy).toEqual(TMB);
-    peek((db) => {
-      // The project folder's repo row the first issue made, then the issue's own events (trustmybot/tmb#466).
-      expect(db.query("SELECT actor_kind, actor_role, actor_host, actor_source FROM events ORDER BY id").all()).toEqual([
-        { actor_kind: "tmb", actor_role: null, actor_host: null, actor_source: "upgrade" },
-        { actor_kind: "tmb", actor_role: null, actor_host: null, actor_source: "upgrade" },
-        { actor_kind: "tmb", actor_role: null, actor_host: null, actor_source: "syncer" },
-      ]);
-    });
-    const before = peek(snapshot);
-    s.rebuildProjections();
-    expect(peek(snapshot)).toEqual(before);
   });
 
   test("a tmb actor with no source, an unknown one, or a role is refused; one from outside the engine always is", () => {

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { TOOLS, type ToolName } from "@trustmybot/code-graph/mcp";
 import { GraphCommand } from "../../../src/cli/commands/index.ts";
-import { openProjectStore, writeSetting } from "../../../src/engine/index.ts";
+import { graphDbPath, indexProject, openProjectStore, writeSetting } from "../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../src/engine/record/index.ts";
 import { featureStart, graphAreaUpsert, issueCreate, taskStart } from "../../../src/engine/tools/handlers/index.ts";
 import { actionUsage, UsageError } from "../../../src/cli/program/index.ts";
@@ -242,4 +242,16 @@ describe("usage", () => {
     expect(symbol.filter((line) => line.startsWith("  tmb graph "))).toHaveLength(1);
     expect(symbol.at(-1)).toBe("  Add --json for JSON output.");
   });
+});
+
+// A graph that cannot be used: the command prints the line a lookup is refused with.
+test("the graph commands print the lookups' line for a graph that cannot be built", async () => {
+  await indexProject(project, store, { rebuild: false });
+  const file = graphDbPath(project);
+  rmSync(`${file}-wal`, { force: true });
+  rmSync(`${file}-shm`, { force: true });
+  writeFileSync(file, "not a database at all ".repeat(200));
+  const result = await graph("find", "hello");
+  expect(result.code).not.toBe(0);
+  expect(result.err).toContain("The code graph of this project cannot be built");
 });

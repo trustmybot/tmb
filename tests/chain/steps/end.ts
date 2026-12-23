@@ -1,6 +1,6 @@
 // Step 17: the end check. Reads the whole record once the chain has run: every agent run ended
 // and kept its measures, no task is left unfinished, and each feature branch ended where it should.
-// Uses no model, so it runs on every pull request too, where it finds no session's work.
+// Uses no model, so it runs in CI too, where it finds no session's work.
 import { type Step, sessionStepsRan } from "../chain.ts";
 import { features, RECORD_BUGS, runs, show, strandedRuns, tasks } from "../record.ts";
 import { SESSION_STEPS } from "./session.ts";

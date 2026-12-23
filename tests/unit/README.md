@@ -1,6 +1,6 @@
 # Unit tests
 
-One engine rule at a time, called directly. They run with `bun test` on every pull request ([all layers](../README.md)). A test not listed here says what it proves in its header comment.
+One engine rule at a time, called directly. A pull request runs those of the modules it changes, and a version tag all of them ([when each runs](../README.md#when-each-layer-runs)). A test not listed here says what it proves in its header comment.
 
 ## Record and setup
 
@@ -32,14 +32,14 @@ One engine rule at a time, called directly. They run with `bun test` on every pu
 | [adapters/claude-code/role-files.test.ts](adapters/claude-code/role-files.test.ts) | The worker's Claude Code agent file asks for worktree isolation where the project is a git work tree; the reviewer's never does. |
 | [engine/gates/permissions.test.ts](engine/gates/permissions.test.ts) | The permission table: what every role may read, each shipped role's defaults, the Human's fixed steps, the record commands the command line keeps, a role tmb does not ship, and the refusal's words; a project's grants and revokes, who made each, the list that marks them, and the changes refused: a fixed step, reading, the Human's own permissions, an unknown permission. |
 | [adapters/claude-code/skill-files.test.ts](adapters/claude-code/skill-files.test.ts) | init writes each of tmb's skills to the project's `.claude/skills/<name>/SKILL.md`, marked as tmb's; it never touches a skill file tmb did not write, removes its own for a skill this version no longer has, doctor names each one that differs, and `tmb remove` deletes only tmb's. |
-| [engine/team/skills.test.ts](engine/team/skills.test.ts) | Every folder in `prompts/skills/` is a listed skill named `tmb-…` with a one-line description, and every skill the planner's role or a skill names exists. |
+| [engine/team/skills.test.ts](engine/team/skills.test.ts) | Every listed skill is named `tmb-…` with a one-line description and its prompt from its `SKILL.md`, and every skill the planner's role or a skill names exists. |
 | [adapters/claude-code/usage.test.ts](adapters/claude-code/usage.test.ts) | A Claude Code transcript gives tokens per model, each message counted once; an unreadable one gives no cost. |
 
 ## Code graph
 
 | Test | What it proves |
 |---|---|
-| [engine/graph/graph.test.ts](engine/graph/graph.test.ts) | Each language is parsed and looked up from the base branch commit, never the working folder; a reference links only on proof; a concept whose code is gone is marked broken and kept; a task's commit is laid on top for its reads and dropped once it closes; misses are recorded. |
+| [engine/graph/graph.test.ts](engine/graph/graph.test.ts) | tmb's use of the code graph: it lives in tmb's folder; a read brings it forward to tmb's base branch; a task's and a feature branch's layer follow tmb's record; tmb's tools and the session start word its refusals and map; a graph an older tmb wrote is upgraded. |
 
 The code graph's own tests, the ones that read public repos at a fixed commit among them, are in the [@trustmybot/code-graph](https://github.com/trustmybot/code-graph) package; the tests here cover tmb's use of it.
 

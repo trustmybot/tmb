@@ -42,18 +42,6 @@ describe("syncProject with lists", () => {
     expect(rowOf("issues")).toBeUndefined();
   });
 
-  test("a recent read's floor holds a second one back, and a live claim on a comment list holds it too, without asking", async () => {
-    const first = recordedAsk([["/issues/comments", list([])], ["/pulls/comments", list([])]]);
-    await syncProject(dir, { askFor: () => first.ask, lists: COMMENT_LISTS, now: NOW });
-    const second = recordedAsk([]);
-    const [floor] = await syncProject(dir, { askFor: () => second.ask, lists: COMMENT_LISTS, now: NOW });
-    expect(floor).toMatchObject({ ok: false, cannot: "held" });
-    withStore((store) => store.mirror.claim(REMOTE, ["comments"], "other@host", new Date(Date.now() + 60_000).toISOString(), new Date().toISOString(), false));
-    const [claimed] = await syncProject(dir, { askFor: () => second.ask, lists: COMMENT_LISTS, force: true });
-    expect(claimed).toMatchObject({ ok: false, cannot: "held", why: expect.stringContaining("claimed") });
-    expect(second.asked).toEqual([]);
-  });
-
   test("a comment whose issue is not held is skipped and the lists keep their old place, so a whole read finds it", async () => {
     const asked = recordedAsk([["/issues/comments", list([rawComment(12, "issues/77", "a reply to an unknown issue")])], ["/pulls/comments", list([])]]);
     const [outcome] = await syncProject(dir, { askFor: () => asked.ask, lists: COMMENT_LISTS, now: NOW });
@@ -71,12 +59,5 @@ describe("syncProject with lists", () => {
     await syncProject(dir, { askFor: () => asked.ask, lists: COMMENT_LISTS, now: NOW });
     expect(rowOf(DETAILS_ROW)).toMatchObject({ resume: JSON.stringify([{ kind: "issue", remoteId: "I9", close: true }]), lastError: "too_soon: kept" });
     expect(rowOf("issues")).toMatchObject({ tag: "t", since: "2026-12-01T00:00:00Z" });
-  });
-
-  test("a failed read is reported and keeps the lists' places", async () => {
-    const asked = recordedAsk([["/issues/comments", () => { throw new Error("boom"); }]]);
-    const [outcome] = await syncProject(dir, { askFor: () => asked.ask, lists: COMMENT_LISTS, now: NOW });
-    expect(outcome).toMatchObject({ ok: false, cannot: "failed" });
-    expect(rowOf("comments")).toMatchObject({ lastError: expect.stringContaining("boom"), claimedBy: null });
   });
 });

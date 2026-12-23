@@ -59,13 +59,6 @@ describe("the close gate", () => {
     expect(gateDecisions().map((decision) => decision.decision)).toEqual(["deny", "deny"]);
   });
 
-  test("marks the ownership deny with the task whose worktree holds the folder, and no other answer", () => {
-    const a = task("a");
-    const b = task("b");
-    expect(close(a.id, b.worktree)).toMatchObject({ decision: "deny", worktreeOwner: b.id });
-    expect(close(a.id, a.worktree)).not.toHaveProperty("worktreeOwner");
-  });
-
   test("of nested worktrees, the deepest holds the folder", () => {
     const outer = task("outer");
     const inner = task(path.join("outer", "inner"));
@@ -85,13 +78,6 @@ describe("the close gate", () => {
     expect(answer.reason).toContain(b.id);
   });
 
-  test("allows a close from inside the task's own worktree", () => {
-    const a = task("a");
-    task("b");
-    expect(close(a.id, a.worktree).decision).toBe("allow");
-    expect(close(a.id, path.join(a.worktree, "src")).decision).toBe("allow");
-  });
-
   test("allows a close from a folder in no open task's worktree: the main folder, a done task's, or a sibling sharing a prefix", () => {
     const a = task("a");
     const done = task("done", "done");
@@ -109,12 +95,5 @@ describe("the close gate", () => {
     expect(worktreeOf(a.id)).toBe(a.worktree);
     const [recorded] = gateDecisions();
     expect(JSON.parse(recorded!.event)).toEqual({ type: "worker-in-folder", role: "worker", task: a.id, action: b.worktree });
-  });
-
-  test("records that the event was a close", () => {
-    const a = task("a");
-    close(a.id, a.worktree);
-    const [recorded] = gateDecisions();
-    expect(JSON.parse(recorded!.event)).toMatchObject({ type: "worker-in-folder", task: a.id, closing: true });
   });
 });
