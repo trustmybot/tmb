@@ -3,6 +3,7 @@
 import { HTML_URL, isInHtmlTable, parseAnthropicHtml } from "./anthropic-html.ts";
 import { DEPRECATIONS_URL } from "./anthropic.ts";
 import { UnreadableCopy, isArchived, listCopies, type Copy } from "./archive.ts";
+import { FORMER_PRICING_URL as FORMER_GOOGLE_URL } from "./google.ts";
 import { listsThroughout, rowsByKey } from "./merge.ts";
 import { SOURCE_URL, readVendor, type Fetch } from "./sources.ts";
 import { keyId, type ParsedVendor, type Row, type Vendor } from "./types.ts";
@@ -11,6 +12,9 @@ export const HISTORY_VENDORS = ["anthropic", "openai", "google", "openrouter"] a
 
 export type HistoryIo = { fetchText: Fetch; fetchArchived: Fetch; out: (line: string) => void };
 export type History = { rows: Row[]; /** Why older copies were not looked at, or null. */ stopped: string | null };
+
+/** The addresses a vendor's page had before, whose archived copies are evidence as well. */
+const FORMER_URLS: Partial<Record<Vendor, readonly string[]>> = { google: [FORMER_GOOGLE_URL] };
 
 /** `endedAt`: the time of the copy that ended the walk back, null while none did. */
 type Candidate = { earliest: Row; oldestAgreeing: Copy | null; endedAt: string | null };
@@ -113,7 +117,8 @@ export async function historyRows(prices: readonly Row[], vendor: Vendor, since:
   const copiesOf = async (url: string, per?: "day" | "hour"): Promise<Copy[]> =>
     (await listCopies(url, since, firstRead.slice(0, 10), io.fetchArchived, per)).filter((c) => c.time < firstRead);
   const candidates = candidatesOf(byKey, firstRead);
-  const copies = await copiesOf(SOURCE_URL[vendor]);
+  const copies: Copy[] = [];
+  for (const url of [SOURCE_URL[vendor], ...(FORMER_URLS[vendor] ?? [])]) copies.push(...(await copiesOf(url)));
   const idPages = vendor === "anthropic" && copies.length > 0 ? await listCopies(DEPRECATIONS_URL, since, now.slice(0, 10), io.fetchArchived) : [];
   const walk = await walkBack({ vendor, candidates, firstRead, copies, read: copyReader(vendor, idPages, io), concerns: () => true, listsAll: true }, io);
   const stops = [walk.stopped];

@@ -8,9 +8,10 @@
 // The folder is removed by a global afterAll, which bun runs once after the last test file. bun
 // test does not fire process "exit" handlers, so an exit handler alone left every folder behind.
 import { afterAll } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { refusingGh } from "./fake-gh.ts";
 import { fakeClaudeFolder } from "./fake-host.ts";
 
 if (process.env.TMB_STATE_DIR === undefined) {
@@ -50,3 +51,14 @@ delete process.env.CLAUDE_CODE_SESSION_ID;
 delete process.env.CLAUDE_PROJECT_DIR;
 delete process.env.TMB_HANDED_OVER;
 delete process.env.TMB_INSTALLED_FILE;
+// No test reaches the developer's real gh, which holds their login: a gh that refuses every call is
+// first on PATH, and one call to it fails the run, also when the code under test took the refusal in
+// its stride. Registered last, so its error cannot stop another cleanup.
+const ghDir = mkdtempSync(path.join(tmpdir(), "tmb-test-gh-"));
+const gh = refusingGh(ghDir);
+process.env.PATH = `${gh.bin}${path.delimiter}${process.env.PATH}`;
+afterAll(() => {
+  const calls = existsSync(gh.log) ? readFileSync(gh.log, "utf8").trim() : "";
+  rmSync(ghDir, { recursive: true, force: true });
+  if (calls !== "") throw new Error(`a test ran gh without a stand-in (see tests/README.md):\n${calls}`);
+});
