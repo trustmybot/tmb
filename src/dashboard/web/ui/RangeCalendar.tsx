@@ -1,13 +1,14 @@
 // The dashboard's one date-range picker: four levels of ready-made ranges, two months side by side, and a numbered
 // list of the periods picked. Nothing is applied before Save. A period is told by its number, on its first day and
-// in the list, and by its pattern in the list, its colour only repeating them. Pointing changes the days' attributes, never the elements themselves.
+// in the list, and by its pattern, on its days and in the list, its colour only repeating them. Pointing changes the days' attributes, never the elements themselves.
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon, XIcon } from '@primer/octicons-react';
 import { type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Button } from './Button.tsx';
-import { Swatch } from './charts/parts.tsx';
+import { barStyle, SeriesPatterns, Swatch } from './charts/parts.tsx';
+import { svgId } from './charts/series.ts';
 import { addDays, addMonths, type DaySpan, daysIn, dayWords, firstOfMonth, monthAt, monthOf, monthWeeks, monthWords, quarterSpan, sameDayMonthsOn, spanWords, WEEKDAY_NAMES, weekStart, yearOf } from './days.ts';
 import { ListRoll, MonthYearRoll, QuarterRoll } from './MonthYearRoll.tsx';
-import { addPeriod, type DayPart, type FixedRange, levelPick, paintDay, partOn, periodColour, periodLook, type PickedPeriod, pickDay, pickPeriod, type Picking, QUARTER_LEVEL, RANGE_LEVELS, type RangeLevel, removePeriod, spanOf, startPicking, wholePeriods } from './rangePicking.ts';
+import { addPeriod, type DayPaint, type DayPart, type FixedRange, levelPick, paintDay, partOn, periodColour, periodLook, type PickedPeriod, pickDay, pickPeriod, type Picking, QUARTER_LEVEL, RANGE_LEVELS, type RangeLevel, removePeriod, spanOf, startPicking, wholePeriods } from './rangePicking.ts';
 
 export interface RangeCalendarProps {
   /** The last day that can be picked, as YYYY-MM-DD. */
@@ -58,6 +59,27 @@ function noteOn({ slots, active, pivot }: Picking, max: number, fullReason: stri
   return max > 1 && slots.length >= max ? fullReason : null;
 }
 
+/**
+ * The patterns of the periods on one day, over its band and clear of its number, `prefix` naming their fills. Each
+ * shape runs past the day's sides and foot, so an outlined period keeps the line along its head alone.
+ */
+function DayPattern({ paint, prefix }: { paint: readonly DayPaint[]; prefix: string }) {
+  const share = 100 / paint.length;
+  return (
+    <svg className="tmb-day-pattern" aria-hidden="true">
+      {paint.map(({ slot }, i) => {
+        const look = periodLook(slot);
+        if (look.pattern === 'solid') return null;
+        return (
+          <svg key={slot} data-day-pattern={look.pattern} y={`${i * share}%`} height={`${share}%`}>
+            <rect x="-10%" y={0.75} width="120%" height="200%" style={barStyle(prefix, slot, look)} />
+          </svg>
+        );
+      })}
+    </svg>
+  );
+}
+
 export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason, onSave }: RangeCalendarProps) {
   const [picking, setPicking] = useState<Picking>(() => startPicking(periods));
   const [pointed, setPointed] = useState<Pointed>(null);
@@ -72,6 +94,8 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
   const months = useRef<HTMLDivElement>(null);
   const cursorTakesFocus = useRef(false);
   const noteId = useId();
+  const patterns = svgId(useId());
+  const [onBand, onEnd] = [`${patterns}-band`, `${patterns}-end`];
 
   const shown = [left, addMonths(left, 1)];
   const earliest = [firstDay, ...spans.map((span) => span?.from), firstOfMonth(left)].reduce<string>((min, day) => (day && day < min ? day : min), today);
@@ -143,6 +167,7 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
   const dayButton = (day: string) => {
     const paint = paintDay(day, painted, highlighted);
     const [first, second = first] = paint;
+    const part = first && (first.part === second!.part ? first.part : 'single');
     const opening = day === firstOfMonth(shown[0]!);
     const numbered = painted.flatMap((span, slot) => {
       const part = span && partOn(day, span);
@@ -161,13 +186,14 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
         tabIndex={day === tabStop ? 0 : -1}
         aria-label={[dayWords(day), ...said].join(', ')}
         aria-current={day === today ? 'date' : undefined}
-        data-part={first && (first.part === second!.part ? first.part : 'single')}
+        data-part={part}
         data-top={first && periodColour(first.slot)}
         data-bottom={second && periodColour(second.slot)}
         data-faded={first?.faded || undefined}
         data-preview={(preview && partOn(day, preview)) ?? undefined}
         onClick={() => pick(day)}
       >
+        {first && <DayPattern paint={paint} prefix={part === 'between' || first.faded ? onBand : onEnd} />}
         <span className="tmb-day-number">{Number(day.slice(8, 10))}</span>
         <span className="tmb-day-period" aria-hidden="true">
           {numbered.join(' ')}
@@ -182,7 +208,10 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
     </button>
   );
 
+  const looks = slots.map((_, slot) => periodLook(slot));
   const picked = levelPick(slots[active], fixed, today);
+  const activePeriod = slots[active];
+  const activeFixed = activePeriod && 'fixed' in activePeriod ? activePeriod.fixed : null;
   const levelRoll = (level: RangeLevel) => {
     if (level === QUARTER_LEVEL) return <QuarterRoll today={today} firstYear={firstYear} onPick={(year, quarter) => choose(quarterSpan(year, quarter, today))} onClose={closeRoll} />;
     const ranges = fixed.filter((range) => range.level === level);
@@ -192,6 +221,10 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
 
   return (
     <div ref={calendar} className="tmb-calendar" data-calendar="" onKeyDown={(e) => e.key.startsWith('Arrow') && e.stopPropagation()}>
+      <svg className="tmb-calendar-patterns" width={0} height={0} aria-hidden="true">
+        <SeriesPatterns prefix={onBand} looks={looks} />
+        <SeriesPatterns prefix={onEnd} looks={looks.map((look) => ({ ...look, colour: 'var(--tmb-period-numeral)' }))} />
+      </svg>
       <div role="group" aria-label={slots.length > 1 ? `Fixed ranges for ${periodName(active)}` : 'Fixed ranges'} className="tmb-calendar-fixed">
         {RANGE_LEVELS.map((level) => (
           <div key={level} className="tmb-calendar-level">
@@ -273,6 +306,13 @@ export function RangeCalendar({ today, firstDay, fixed, periods, max, fullReason
             Add a period
           </Button>
         )}
+        {fixed
+          .filter(({ level }) => level === null)
+          .map(({ key, label }) => (
+            <Button key={key} size="small" aria-pressed={activeFixed === key} data-fixed-range={key} onClick={() => choose({ fixed: key })}>
+              {label}
+            </Button>
+          ))}
         <p id={noteId} role="status" className="tmb-calendar-note" data-calendar-note="">
           {note}
         </p>

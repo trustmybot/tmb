@@ -138,8 +138,9 @@ const DAYS_ITEMS: readonly RangeItem[] = [
   { key: '14', label: 'Last 14 days', span: lastDays(14) },
   { key: '30', label: 'Last 30 days', span: lastDays(30) },
   { key: '90', label: 'Last 90 days', span: lastDays(90) },
-  { key: 'all', label: 'All time', span: (today) => ({ from: null, to: today }) },
 ];
+
+const ALL_TIME: RangeItem = { key: 'all', label: 'All time', span: (today) => ({ from: null, to: today }) };
 
 const WEEK_ITEMS: readonly RangeItem[] = [
   { key: 'this-week', label: 'This week', span: (today) => ({ from: weekStart(today), to: today }) },
@@ -161,14 +162,12 @@ const MONTH_ITEMS: readonly RangeItem[] = [
 
 const LEVEL_ITEMS: Record<ListedLevel, readonly RangeItem[]> = { Days: DAYS_ITEMS, Week: WEEK_ITEMS, Month: MONTH_ITEMS };
 
-/** The ranges the calendar's Days, Week and Month offer, none past today; All time starts on `firstDay`, the record's first day, null until known. */
+/** The ranges the calendar's Days, Week and Month offer, none past today, then All time, of no level, which starts on `firstDay`, the record's first day, null until known. */
 export const fixedRanges = (today: string, firstDay: string | null): FixedRange[] =>
-  (Object.keys(LEVEL_ITEMS) as ListedLevel[]).flatMap((level) =>
-    LEVEL_ITEMS[level].map(({ key, label, span }) => {
-      const { from, to } = span(today);
-      return { level, key, label, span: { from: from ?? firstDay, to } };
-    }),
-  );
+  [...(Object.keys(LEVEL_ITEMS) as ListedLevel[]).flatMap((level) => LEVEL_ITEMS[level].map((item) => ({ level, ...item }))), { level: null, ...ALL_TIME }].map(({ level, key, label, span }) => {
+    const { from, to } = span(today);
+    return { level, key, label, span: { from: from ?? firstDay, to } };
+  });
 
 export const pickedOf = (period: InsightPeriod): PickedPeriod => (period.preset === 'custom' ? { from: period.from, to: period.to } : { fixed: period.preset });
 

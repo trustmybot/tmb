@@ -66,7 +66,7 @@ describe("picking a range", () => {
   });
 
   test("a click inside a fixed range shortens it to dates; All time with no known first day has none to keep", () => {
-    const fixed = (from: string | null) => [{ level: "Days", key: "all", label: "All time", span: { from, to: "2026-12-22" } }];
+    const fixed = (from: string | null) => [{ level: null, key: "all", label: "All time", span: { from, to: "2026-12-22" } }];
     const click = (from: string | null) => picking.pickDay(picking.startPicking([{ fixed: "all" }]), "2026-12-10", fixed(from));
     expect(click("2026-11-02").slots).toEqual([{ from: "2026-11-02", to: "2026-12-10" }]);
     expect(click(null)).toEqual({ slots: [null], active: 0, pivot: "2026-12-10" });
@@ -112,6 +112,15 @@ describe("several periods", () => {
     expect(six.rowPatterns).toEqual(["solid", "hatch", "dots", "outline", "crosshatch", "vertical"]);
     expect(six.numbers).toEqual([1, 3, 5, 7, 9, 11].map((from, i) => `2026-12-${String(from).padStart(2, "0")}: ${i + 1}`));
     expect((step("save the six").saved.at(-1) as unknown[]).length).toBe(6);
+  });
+
+  test("every day of Periods 2 to 6 is drawn in the pattern of its row, ends too, and Period 1's in none", () => {
+    const { dayPatterns, rowPatterns } = step("pick its last day");
+    expect(dayPatterns).toEqual(rowPatterns.flatMap((pattern, i) => [2 * i + 1, 2 * i + 2].map((day) => `2026-12-${String(day).padStart(2, "0")}: ${pattern === "solid" ? "" : pattern}`)));
+    const november = step("fill it with last month").dayPatterns.filter((d) => d.startsWith("2026-11"));
+    expect(november).toHaveLength(30);
+    expect(november.every((d) => d.endsWith(": hatch"))).toBe(true);
+    expect(step("point at Period 1 on the calendar").dayPatterns).toEqual(step("add a third").dayPatterns);
   });
 
   test("pointing at a period, on the calendar, in the list or by keyboard focus, fades every other one", () => {
@@ -160,9 +169,16 @@ describe("several periods", () => {
 describe("the rolls of ranges", () => {
   test("a level's button opens one roll of its ranges, the pick closes it, and one roll is open at a time", () => {
     expect(step("open Month")).toMatchObject({ rollItems: [["This month", "Last month"]], roll: ["This month"], focus: "Month" });
-    expect(step("open Days").rollItems).toEqual([["Last 7 days", "All time"]]);
+    expect(step("open Days").rollItems).toEqual([["Last 7 days"]]);
     expect(step("open Week instead").rollItems).toEqual([["Last week"]]);
     expect(step("press outside Week")).toMatchObject({ open: true, roll: null });
+  });
+
+  test("All time is a button right of Add a period that fills the period being edited, and no level names it", () => {
+    expect(step("opens").foot).toEqual(["Add a period", "All time", "Save"]);
+    expect(step("one period only").foot).toEqual(["All time", "Save"]);
+    expect(step("All time")).toMatchObject({ pressed: ["All time"], levels: ["Days", "Week", "Month", "Quarter"], focus: "All time", rows: ["1 | Period 1 | 1 Jul to 20 Aug 2026 | 51 days", "2 | Period 2 | Through 22 Dec 2026"] });
+    expect(picking.levelPick({ fixed: "all" }, [{ level: null, key: "all", label: "All time", span: { from: null, to: "2026-12-22" } }], "2026-12-22")).toBeNull();
   });
 
   test("Quarter opens on the current quarter, quarters on the left and years on the right", () => {
@@ -378,8 +394,20 @@ describe("the calendar's text over the page behind its glass", () => {
     }
   });
 
-  test("a marked range has no line along its foot", () => {
-    expect(SKIN).not.toContain(".tmb-day-pattern");
+  test("a pattern is cut away around the day's number, so the number stays on the band's own colour", () => {
+    expect(rule(".tmb-day-pattern")).toContain("mask-image: var(--tmb-calendar-number-clear);");
+    const [halfWidth, halfHeight] = read(/--tmb-calendar-number-clear: radial-gradient\(([\d.]+)rem ([\d.]+)rem, transparent 100%, black \d+%\);/).map(Number);
+    const text = Number(read(/--tmb-calendar-text: ([\d.]+)rem;/)[0]);
+    const twoDigits = { halfWidth: 0.6 * text, halfHeight: 0.37 * text };
+    expect((twoDigits.halfWidth / halfWidth!) ** 2 + (twoDigits.halfHeight / halfHeight!) ** 2).toBeLessThan(1);
+  });
+
+  test("a marked range has no line along its foot: a pattern fills the day and has no border, strip or shadow", () => {
+    const pattern = rule(".tmb-day-pattern");
+    expect(pattern).toContain("height: calc(100% - 2 * var(--tmb-calendar-day-inset));");
+    expect(pattern).toContain("overflow: hidden;");
+    expect(pattern).not.toMatch(/border-(block|bottom)|bottom:|box-shadow/);
+    expect(SKIN).not.toContain("--tmb-calendar-pattern:");
   });
 
   test("a faded period is dimmer than the highlighted one: a lighter fill, weaker text, and ends neither solid nor bold", () => {

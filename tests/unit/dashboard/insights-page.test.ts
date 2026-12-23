@@ -229,24 +229,24 @@ describe("the period", () => {
   const at = (query: string) => period.periodOf(new URLSearchParams(query), today);
 
   test("the calendar's ranges by level, in their order: weeks from Monday, this week and month ending today", () => {
-    type Range = { level: string; label: string; span: { from: string; to: string } };
+    type Range = { level: string | null; label: string; span: { from: string; to: string } };
     expect(period.fixedRanges("2026-12-23", "2026-12-08").map(({ level, label, span }: Range) => [level, label, span.from, span.to])).toEqual([
       ["Days", "Last 7 days", "2026-12-17", "2026-12-23"],
       ["Days", "Last 14 days", "2026-12-10", "2026-12-23"],
       ["Days", "Last 30 days", "2026-11-24", "2026-12-23"],
       ["Days", "Last 90 days", "2026-09-25", "2026-12-23"],
-      ["Days", "All time", "2026-12-08", "2026-12-23"],
       ["Week", "This week", "2026-12-21", "2026-12-23"],
       ["Week", "Last week", "2026-12-14", "2026-12-20"],
       ["Week", "Two weeks ago", "2026-12-07", "2026-12-13"],
       ["Month", "This month", "2026-12-01", "2026-12-23"],
       ["Month", "Last month", "2026-11-01", "2026-11-30"],
+      [null, "All time", "2026-12-08", "2026-12-23"],
     ]);
     const onNewYear = period.fixedRanges("2027-01-01", null);
     const spans = (level: string) => onNewYear.filter((r: Range) => r.level === level).map((r: Range) => r.span);
     expect(spans("Week")).toEqual([{ from: "2026-12-28", to: "2027-01-01" }, { from: "2026-12-21", to: "2026-12-27" }, { from: "2026-12-14", to: "2026-12-20" }]);
     expect(spans("Month")).toEqual([{ from: "2027-01-01", to: "2027-01-01" }, { from: "2026-12-01", to: "2026-12-31" }]);
-    expect(spans("Days").at(-1).from).toBeNull();
+    expect(onNewYear.at(-1)).toMatchObject({ key: "all", span: { from: null, to: "2027-01-01" } });
   });
 
   test("a preset picked stays a preset, and a week, a month or two days become dates", () => {

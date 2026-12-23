@@ -13,7 +13,8 @@ export const QUARTER_LEVEL = 'Quarter';
 export const RANGE_LEVELS = [...LISTED_LEVELS, QUARTER_LEVEL] as const;
 export type RangeLevel = (typeof RANGE_LEVELS)[number];
 
-export type FixedRange = { level: ListedLevel; key: string; label: string; span: DaySpan };
+/** A range of no level is in no roll: the calendar gives it a button of its own beside "Add a period". */
+export type FixedRange = { level: ListedLevel | null; key: string; label: string; span: DaySpan };
 
 /** `slots[i]` is Period i + 1, null while it has no days; `active` is the one a click or a fixed range fills, and `pivot` the first day clicked of it. */
 export type Picking = { slots: readonly (PickedPeriod | null)[]; active: number; pivot: string | null };
@@ -72,7 +73,10 @@ export const pickPeriod = ({ slots, active }: Picking, period: PickedPeriod): Pi
 /** Which level's button names `period`, and by what words; null for days that are no level's pick. */
 export function levelPick(period: PickedPeriod | null | undefined, fixed: readonly FixedRange[], today: string): { level: RangeLevel; label: string } | null {
   if (!period) return null;
-  if ('fixed' in period) return fixed.find((range) => range.key === period.fixed) ?? null;
+  if ('fixed' in period) {
+    const { level, label } = fixed.find((range) => range.key === period.fixed) ?? { level: null, label: '' };
+    return level && { level, label };
+  }
   const [year, quarter] = [yearOf(period.from), quarterNumber(period.from)];
   const { from, to } = quarterSpan(year, quarter, today);
   return period.from === from && period.to === to ? { level: QUARTER_LEVEL, label: `${QUARTER_NAMES[quarter - 1]} ${year}` } : null;

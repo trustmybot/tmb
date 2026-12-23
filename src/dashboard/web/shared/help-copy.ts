@@ -388,7 +388,7 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
         steps: [
           'Press the period button, the first one above the charts. It shows the days in use and opens a calendar.',
           'Press [Days], [Week], [Month] or [Quarter] and pick a range, such as [Last week] or [Last month].',
-          'Or pick your own days: press the first day, then the last day. Press the first day again to cancel it.',
+          'Or pick your own days: press the first day, then the last day. Press a day inside a marked range to shorten it to that day, or press its first or last day to clear it.',
           'Press [Save]. The charts keep the old days until you do.',
         ],
       },

@@ -33,8 +33,9 @@ const MARKED = `${CHOICES}[aria-pressed="true"]`;
 const day = (date: string) => `[data-day="${date}"]`;
 const level = (name: string) => `[data-range-level="${name}"]`;
 const rollItem = (nth: number) => `.tmb-roll-item:nth-of-type(${nth})`;
-const DAYS_ITEMS = ["Last 7 days", "Last 14 days", "Last 30 days", "Last 90 days", "All time"];
+const DAYS_ITEMS = ["Last 7 days", "Last 14 days", "Last 30 days", "Last 90 days"];
 const daysRange = (label: string) => [level("Days"), rollItem(DAYS_ITEMS.indexOf(label) + 1)];
+const ALL_TIME = ['[data-fixed-range="all"]'];
 const LAST_MONTH = [level("Month"), rollItem(2)];
 const SAVE = "[data-calendar-save]";
 const ADD = "[data-add-period]";
@@ -211,7 +212,7 @@ describe("the Insights page", () => {
   });
 
   test("six periods added on the calendar all reach the address on Save, a seventh cannot be added, and the address opens the six again", () => {
-    const ranges = [LAST_MONTH, ...["Last 7 days", "Last 30 days", "Last 90 days", "All time"].map(daysRange)];
+    const ranges = [LAST_MONTH, ...["Last 7 days", "Last 30 days", "Last 90 days"].map(daysRange), ALL_TIME];
     const added = ranges.flatMap((range) => [ADD, ...range]);
     const start = "#/insights/summary?by=week&from=2026-01-05&to=2026-01-11";
     const [saved, seventh] = render([

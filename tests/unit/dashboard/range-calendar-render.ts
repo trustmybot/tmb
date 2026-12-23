@@ -16,7 +16,11 @@ export type CalendarStep = {
   rows: string[];
   /** The patterns of the list, by its swatches. */
   rowPatterns: string[];
+  /** The patterns drawn on each marked day, as "2026-12-03: hatch". */
+  dayPatterns: string[];
   fadedRows: string[];
+  /** The words of the buttons under the list, left to right. */
+  foot: string[];
   /** The four level buttons' words. */
   levels: string[];
   pressed: string[];
@@ -60,7 +64,7 @@ const FIXED = [
   { level: "Month", key: "this-month", label: "This month", span: { from: "2026-12-01", to: TODAY } },
   { level: "Month", key: "last-month", label: "Last month", span: { from: "2026-11-01", to: "2026-11-30" } },
   { level: "Days", key: "7", label: "Last 7 days", span: { from: "2026-12-16", to: TODAY } },
-  { level: "Days", key: "all", label: "All time", span: { from: null, to: TODAY } },
+  { level: null, key: "all", label: "All time", span: { from: null, to: TODAY } },
 ];
 
 async function main(): Promise<void> {
@@ -140,9 +144,11 @@ async function main(): Promise<void> {
       numbers: days.flatMap((e) => (e.querySelector(".tmb-day-period")!.textContent ? [`${e.dataset["day"]}: ${e.querySelector(".tmb-day-period")!.textContent}`] : [])),
       rows: all("[data-period-row]").map((row) => Array.from(row.querySelectorAll("span"), (e) => e.textContent).filter(Boolean).join(" | ")),
       rowPatterns: all("[data-period-row]").map((row) => row.querySelector("[data-swatch]")!.dataset["swatch"]!),
+      dayPatterns: days.filter(({ dataset }) => dataset["part"]).map((e) => `${e.dataset["day"]}: ${Array.from(e.querySelectorAll("[data-day-pattern]"), (p) => p.dataset["dayPattern"]).join("+")}`),
+      foot: all(".tmb-calendar-foot button").map((e) => e.textContent ?? ""),
       fadedRows: all("[data-period-row][data-faded]").map((row) => row.dataset["periodRow"]!),
       levels: all("[data-range-level]").map((e) => e.textContent ?? ""),
-      pressed: all('[data-range-level][aria-pressed="true"]').map((e) => e.textContent ?? ""),
+      pressed: all('[data-calendar] [aria-pressed="true"]').map((e) => e.textContent ?? ""),
       note: document.querySelector("[data-calendar-note]")?.textContent ?? "",
       addDisabled: document.querySelector("[data-add-period]") && document.querySelector("[data-add-period]")!.getAttribute("aria-disabled") === "true",
       saveDisabled: document.querySelector("[data-calendar-save]")?.getAttribute("aria-disabled") === "true",
@@ -280,6 +286,8 @@ async function main(): Promise<void> {
   await run("open Days", click(level("Days")));
   await run("open Week instead", click(level("Week")));
   await run("press outside Week", click('[aria-label="Previous month"]'));
+  await run("add a period for All time", click("[data-add-period]"));
+  await run("All time", click('[data-fixed-range="all"]'));
   process.stdout.write(JSON.stringify(steps));
 }
 
