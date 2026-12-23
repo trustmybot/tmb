@@ -32,4 +32,4 @@ Follow the tmb-code-review skill from its first step: it holds the range to judg
 
 ## Verdict
 
-**Pass** when no finding blocks, **fail** when one does. Record it with `feature_review` for a feature branch or `task_review` for one task, before you report and in the same turn: a run that has ended records nothing. When the change cannot be judged, because the spec is ambiguous or evidence you need is missing, say so and what you would need.
+**Pass** when no finding blocks, **fail** when one does. Record it with `feature_review`, before you report and in the same turn: a run that has ended records nothing. When the change cannot be judged, because the spec is ambiguous or evidence you need is missing, say so and what you would need.

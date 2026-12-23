@@ -70,8 +70,3 @@ export function branchingStrategyChosenVia(store: Store): BranchingStrategyChoos
   const newest = changes.reduce((a, b) => (a === null || (b !== null && b.id > a.id) ? b : a), null);
   return (newest?.how ?? null) as BranchingStrategyChooser | null;
 }
-
-/** The refusal of a task start while no branching strategy is set; it names the scan, the setting tool and the config key. */
-export function noBranchingStrategy(): string {
-  return "no branching strategy is set; the planner applies the preset branching_strategy_scan recommends with settings_set, or set branching_strategy in .tmb/config.toml";
-}

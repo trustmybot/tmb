@@ -36,9 +36,9 @@ let project: string;
 let store: Store;
 let issueId: string;
 
-function setUp(mode: "agile" | "truest"): void {
-  writeSetting(store, HUMAN, "branching_strategy", mode === "agile" ? "feature-branch" : "github-flow");
-  if (mode === "agile") featureStart(store, HUMAN, { name: FEATURE }, context());
+function setUp(): void {
+  writeSetting(store, HUMAN, "branching_strategy", "feature-branch");
+  featureStart(store, HUMAN, { name: FEATURE }, context());
 }
 
 beforeEach(() => {
@@ -92,7 +92,7 @@ function commitWork(worktree: string): string {
 }
 
 describe("task_abandon", () => {
-  beforeEach(() => setUp("agile"));
+  beforeEach(() => setUp());
 
   test("the planner drops an open task with its reason; it is recorded as an event and its worktree and branch go", () => {
     const started = taskStart(store, PLANNER, spec(), context());
@@ -211,7 +211,7 @@ describe("task_abandon", () => {
 });
 
 describe("replaces", () => {
-  beforeEach(() => setUp("agile"));
+  beforeEach(() => setUp());
 
   test("a new task names the dropped task it replaces; both briefs show the link", () => {
     const old = taskStart(store, PLANNER, spec(), context());
@@ -232,19 +232,3 @@ describe("replaces", () => {
   });
 });
 
-describe("in truest mode", () => {
-  beforeEach(() => setUp("truest"));
-
-  test("a task in review is dropped; its worktree goes and its branch with the reviewed commit stays", async () => {
-    const started = taskStart(store, PLANNER, spec(), context());
-    const commit = commitWork(started.worktree);
-    await taskClose(store, WORKER, { id: started.id }, context());
-    expect(store.getTask(started.id)!.state).toBe("in_review");
-
-    const dropped = taskDrop(store, PLANNER, { id: started.id, reason: "nobody will finish it" }, context());
-    expect(dropped.brief.state).toBe("abandoned");
-    expect(existsSync(started.worktree)).toBe(false);
-    expect(git(project, "rev-parse", started.branch)).toBe(commit);
-    expect(store.listTasks("in_review")).toEqual([]);
-  });
-});

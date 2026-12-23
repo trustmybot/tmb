@@ -89,7 +89,7 @@ describe("empty settings", () => {
     withStore(() => {});
     const text = contextWith(false);
     expect(text).toContain(
-      `${EMPTY_SETTINGS_HEADING}\n\nNot set yet: base branch, branching strategy, checks. task_start is refused until the branching strategy is set. ` +
+      `${EMPTY_SETTINGS_HEADING}\n\nNot set yet: base branch, branching strategy, checks. ` +
         "Issue sync is not answered yet; until it is, it reads as open. The planner changes the settings when the Human asks, or the Human edits .tmb/config.toml.",
     );
     expect(text).toContain("What tmb found in the project:");
@@ -142,18 +142,13 @@ describe("empty settings", () => {
     expect(contextWith(false)).toContain("Not set yet: branching strategy, checks.");
   });
 
-  test("with only the branching strategy empty, name it and that task_start waits for it", () => {
+  test("with only the branching strategy empty, name it and say nothing of task_start, which does not wait for it", () => {
     withStore((store) => {
       writeSetting(store, HUMAN, "base_branch", "main");
       writeSetting(store, HUMAN, "checks", []);
     });
-    expect(contextWith(false)).toContain("Not set yet: branching strategy. task_start is refused until the branching strategy is set.");
-  });
-
-  test("with the review mode set, task_start is not said to wait", () => {
-    withStore((store) => writeSetting(store, HUMAN, "branching_strategy", "feature-branch"));
     const text = contextWith(false);
-    expect(text).toContain("Not set yet: base branch, checks.");
+    expect(text).toContain("Not set yet: branching strategy.");
     expect(text).not.toContain("task_start is refused");
   });
 

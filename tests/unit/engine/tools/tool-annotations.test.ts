@@ -44,10 +44,8 @@ const OPEN_WORLD: Record<string, string> = {
   feature_list: "fetches the base branch from origin, and sends a waiting review mark",
   feature_review: "sets the review mark on GitHub",
   feature_waive: "sets the review mark on GitHub",
-  task_start: "in truest mode, fetches the base branch from origin",
-  task_close: "pushes the feature branch; in truest mode, fetches the base branch",
-  task_review: "sets the review mark on GitHub",
-  task_waive: "sets the review mark on GitHub",
+  task_start: "moves a mirrored issue's status on its remote",
+  task_close: "pushes the feature branch",
   skill_eval: "runs the host's evaluation, which calls its model",
   feedback_draft: "reads tmb's bug form from GitHub",
   feedback_send: "opens an issue on tmb's repo through gh",
@@ -104,7 +102,7 @@ describe("tools out of a role's reach", () => {
     for (const kept of ["task_brief", "task_close", "code_graph_map", "code_graph_find", "code_graph_symbol", "code_graph_scope", "code_graph_concept_list", "code_graph_area_list", "issue_get"]) {
       expect(denied).not.toContain(kept);
     }
-    for (const lost of ["feature_review", "task_review", "task_start", "issue_create", "settings_set", "settings_answer"]) {
+    for (const lost of ["feature_review", "task_start", "issue_create", "settings_set", "settings_answer"]) {
       expect(denied).toContain(lost);
     }
   });
@@ -118,8 +116,8 @@ describe("tools out of a role's reach", () => {
       }
     }
     expect(toolsOutOfReach(defaultPermissions("reviewer"))).not.toContain("feature_review");
-    // Only the Human waives, so the planner holds neither waiver; the tools stay for the command line.
-    expect(toolsOutOfReach(defaultPermissions("planner"))).toEqual(["feature_review", "feature_waive", "task_review", "task_waive"]);
+    // Only the Human waives, so the planner does not hold the waiver; the tool stays for the command line.
+    expect(toolsOutOfReach(defaultPermissions("planner"))).toEqual(["feature_review", "feature_waive"]);
   });
 
   test("a role without code_graph.read is denied every code-graph tool tmb serves; one with it keeps them", () => {

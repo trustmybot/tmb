@@ -1,6 +1,6 @@
 // A feature branch after its pull request (trustmybot/tmb#131): `merged` when the pull request
 // merged, `closed` when it was closed without a merge. Nothing here reads GitHub (trustmybot/tmb#458):
-// tmb's syncer is the one reader of a pull request's state, and it settles the feature or the truest
+// tmb's syncer is the one reader of a pull request's state, and it settles the feature or the old per-task
 // task as it folds the pull request's end into the record. With issue sync off nothing reads GitHub,
 // so a feature in pr_open counts as merged once the fetched copy of the base branch holds its
 // tip (deliveryBases: on a fork, the upstream's); a pull request closed without a merge cannot be seen then, and the feature stays pr_open. The
@@ -24,8 +24,8 @@ import { checkoutLeftAlone, removeTaskCheckout } from "./fold-checkout-cleanup.t
 import { branchRef, isAncestor } from "./fold.ts";
 import { trySendPendingMarks } from "./marks.ts";
 import { PR_OPEN } from "./review-inputs.ts";
-import { allWaivers, coverageAt } from "./review-coverage.ts";
-import { ownsBranch, taskCoveringRecord } from "./old-tasks.ts";
+import { allWaivers, coverageAt, taskCoveringRecord } from "./review-coverage.ts";
+import { ownsBranch } from "./old-tasks.ts";
 import { issueRemoteOf, issueSyncOn, readSettings, repoOfRow } from "../../workspace/index.ts";
 import { type Actor, type Feature, sessionOfActor, type StoredEvent, type Store, type Task } from "../../record/index.ts";
 import { removeEndedReviewWorktrees } from "./review-brief.ts";

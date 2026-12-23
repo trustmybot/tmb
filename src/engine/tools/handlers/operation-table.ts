@@ -217,7 +217,7 @@ const DEFINITIONS = {
     title: "Start a task",
     permission: "task.start",
     description:
-      "Start a task on an open issue: tmb cuts its branch from the feature branch (the base for a branch per task), adds its worktree and returns the brief with the worker's task_id=<id> line, and tasks in progress sharing its files (a same-line clash reopens the later one). With reopen, reopens a task instead. Use it when an issue's spec is ready for a worker; for the planner.",
+      "Start a task on an open issue: tmb cuts its branch from the feature branch, adds its worktree and returns the brief with the worker's task_id=<id> line, and tasks in progress sharing its files (a same-line clash reopens the later one). With reopen, reopens a task instead. Use it when an issue's spec is ready for a worker; for the planner.",
     inputSchema: taskInputs.taskStartSchema,
     run: task.taskStartOnGraph,
     annotations: { readOnlyHint: false, openWorldHint: true },

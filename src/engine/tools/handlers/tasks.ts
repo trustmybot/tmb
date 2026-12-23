@@ -155,7 +155,7 @@ export class TaskService {
     if (wanted !== undefined && feature.repo !== wanted) {
       throw new HandlerError("refused", `the feature branch ${feature.name} is in the repo ${feature.repo ?? "(the project folder)"}, not ${wanted}; a task works in its feature branch's repo`);
     }
-    const move = reworkMove(store, request, { taskId: null, featureId: feature.id, issueId: request.issue_id, repo: repo.name });
+    const move = reworkMove(store, request, { taskId: null, featureId: feature.id, issueId: request.issue_id });
     if (repo.baseBranch === null) throw new HandlerError("refused", noBaseBranch(repo.name));
     const dir = repo.dir;
 
@@ -219,7 +219,7 @@ export class TaskService {
     const task = requireTask(store, id);
     requireReopenable(task);
     if (task.branch === null) throw new HandlerError("refused", `task ${id} has no branch in the record, so there is nothing to reopen it on; abandon it and start a new task`);
-    const move = reworkMove(store, request, { taskId: id, featureId: task.featureId, issueId: task.issueId, repo: task.repo }) ?? { cause: "reopened" as const, causeRef: id };
+    const move = reworkMove(store, request, { taskId: id, featureId: task.featureId, issueId: task.issueId }) ?? { cause: "reopened" as const, causeRef: id };
     const branch = task.branch;
     const old = specOf(task);
     const spec: TaskSpec = {

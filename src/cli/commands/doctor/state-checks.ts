@@ -54,7 +54,7 @@ export function settingsCheck(env: DoctorEnv, projectDir: string, store: Store, 
       fix: { say: "check gh is signed in and the repo has a GitHub remote; the next poll with issue sync on reads it" },
     }));
   }
-  if (empty.includes("branching_strategy")) findings.push(finding("settings", { status: "warn", summary: "the branching strategy is not set, so no task starts", fix: setIt }));
+  if (empty.includes("branching_strategy")) findings.push(finding("settings", { status: "warn", summary: "the branching strategy is not set", fix: setIt }));
   if (findings.length === 0) findings.push(finding("settings", { status: "ok", summary: `every setting is set, the branching strategy included${repoStrategies(settings)}` }));
   return findings;
 }

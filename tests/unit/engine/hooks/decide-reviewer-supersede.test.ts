@@ -73,7 +73,7 @@ describe("a reviewer's start stops its host's earlier open reviewer runs on its 
   test("a start on a task stops the earlier open run on that task", () => {
     const { taskId } = seed();
     const earlier = leftOpen(HOST, { taskId });
-    reviewerStart(`review_task=${taskId}`);
+    reviewerStart(`task_id=${taskId}`);
     withStore((store) => {
       expect(store.getRun(earlier)).toMatchObject({ outcome: "stopped" });
       expect(store.openRuns("reviewer").map((run) => run.taskId)).toEqual([taskId]);

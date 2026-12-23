@@ -1,8 +1,8 @@
 // Which commits the record lets through: a pass or a waiver on a feature branch's exact commit,
 // and each commit an old task's own review or waiver covers. The push gate reads the same coverage.
-import type { Review, Store } from "../../record/index.ts";
+import type { Review, Store, Task, WaiverEntry } from "../../record/index.ts";
+import { IN_PROGRESS, TRUEST } from "./common.ts";
 import type { Waiver } from "./review-inputs.ts";
-import { oldTaskCoveredCommits } from "./old-tasks.ts";
 
 /** Every waiver of a feature branch's review, oldest first, with the feature branch id it names. */
 export function allWaivers(store: Store): (Waiver & { featureId: string })[] {
@@ -40,6 +40,40 @@ export function coveredThisRound(store: Store, featureId: string): boolean {
   const reopened = store.history(featureId).findLast((event) => event.type === "updated" && event.data.reopened === true)?.id ?? "";
   const covers = [...store.listFeatureReviews(featureId).filter((review) => review.verdict === "pass"), ...allWaivers(store).filter((waiver) => waiver.featureId === featureId)];
   return covers.some((cover) => store.history(cover.id)[0]!.id > reopened);
+}
+
+// The next three read the reviews and waivers of old tasks' own commits, which only old records hold.
+
+/** coverageAt for one task's records: a fail on a commit undoes a pass or a waiver a rebase carried to it. */
+function taskCoverageAt(reviews: readonly Review[], waivers: readonly WaiverEntry[], commit: string): "review" | "waiver" | null {
+  const at = (rows: { carriedFrom: string | null; commitSha: string | null }) => rows.commitSha === commit && rows.carriedFrom === null;
+  const own = reviews.some(at) || waivers.some(at);
+  const here = <Row extends { carriedFrom: string | null }>(row: Row) => (row.carriedFrom === null) === own;
+  return coverageAt(reviews.filter(here), waivers.filter(here).map((waiver) => ({ commit: waiver.commitSha })), commit);
+}
+
+/** The id of the pass or the waiver that covers the task's commit, the newest when several do; null when none does or the task is reopened. */
+export function taskCoveringRecord(store: Store, task: Task): string | null {
+  const commit = task.commitSha;
+  if (commit === null || task.state === IN_PROGRESS) return null;
+  const waivers = store.listWaivers().filter((waiver) => waiver.taskId === task.id && waiver.commitSha === commit);
+  const reviews = store.listTaskReviews(task.id);
+  const covered = taskCoverageAt(reviews, waivers, commit);
+  if (covered === null) return null;
+  return covered === "waiver" ? waivers.at(-1)!.id : reviews.filter((review) => review.commitSha === commit).at(-1)!.id;
+}
+
+/** Every commit of such a task that a waiver or a pass covers: the push gate still lets these onto the base branch. */
+export function oldTaskCoveredCommits(store: Store): string[] {
+  const commits = new Set<string>();
+  const waivers = store.listWaivers();
+  for (const task of store.listTasks()) {
+    if (task.reviewMode !== TRUEST) continue;
+    const reviews = store.listTaskReviews(task.id);
+    const own = waivers.filter((waiver) => waiver.taskId === task.id);
+    for (const { commitSha } of [...reviews, ...own]) if (commitSha !== null && taskCoverageAt(reviews, own, commitSha) !== null) commits.add(commitSha);
+  }
+  return [...commits];
 }
 
 /** Every commit the record lets through the push gate: each feature branch commit a pass or a waiver covers, and each commit an old task's own review or waiver covers. */

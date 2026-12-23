@@ -144,7 +144,7 @@ describe("the project", () => {
     const other = newRecord({ base_branch: "main", checks: ["bun test"] }).dir;
     git(other, "init", "-q");
     const [settings] = notOk(of(runChecks(env({ cwd: other })), "settings"));
-    expect(settings!.summary).toBe("the branching strategy is not set, so no task starts");
+    expect(settings!.summary).toBe("the branching strategy is not set");
     expect(settings!.fix!.say).toBe(`ask the planner to set it, or edit ${path.join(other, ".tmb", "config.toml")}`);
     expect(settings!.fix!.say).not.toContain("onboard");
   });

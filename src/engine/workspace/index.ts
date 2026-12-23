@@ -9,7 +9,7 @@ export { countedLanguages, gapFix, gapLine, gapState, gapText, installsTool, joi
 export { bringGraphTools, type GraphToolsOptions } from "./graph-tools.ts";
 export { holdsProjectFiles, linkedWorktreeOf, openProjectStore, projectDbPath, projectHasOpenTask, projectRootOf, type WorktreeProject, worktreeProjectOf } from "./project.ts";
 export { inGitWorkTree, isManaged, type Repo, repoChecks, repoDirOf, repoOf, repoOfRow, resolveRepo, type Scan, scanRepos, scanWorkspace, unnamedRepos, unnamedReposFix, workingRepos, workspaceRepos } from "./repos.ts";
-export { BRANCHING_STRATEGY_COSTS, branchingStrategyChanges, branchingStrategyChosenVia, chooseBranchingStrategy, noBranchingStrategy, presetLabel, WORKSPACE_BRANCHING_STRATEGY, writeRepos } from "./branching-strategy-choice.ts";
+export { BRANCHING_STRATEGY_COSTS, branchingStrategyChanges, branchingStrategyChosenVia, chooseBranchingStrategy, presetLabel, WORKSPACE_BRANCHING_STRATEGY, writeRepos } from "./branching-strategy-choice.ts";
 export { countedLabels, AREA_GROUP, checkIssueLabels, type IssueLabelFacts, type LabelCheck, TRIAGE_LABEL, triageMarks, withTriageMark } from "./label-check.ts";
 export { type AreaOfGraph, DEFAULT_LABEL_LIST, labelListInForce, type LabelListInForce, withGraphAreas } from "./label-list.ts";
 export { followsRemote, keepRemoteLists, type KeptLists, keptListsOf, keptRemoteLists, type ListName, listRepos, listsSource, LISTS_EVERY_MS, listsReadDue, listsReadFailed, markNamesTold, type NewNames, REMOTE_LISTS_ROW, reposWithNoLabels, untoldRemoteNames } from "./kept-lists.ts";

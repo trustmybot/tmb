@@ -1,7 +1,7 @@
 // A record from before every task went on a feature branch holds tasks on a branch of their own
 // (review_mode truest), with their own reviews and waivers. These are the ways each one finishes.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
@@ -10,6 +10,7 @@ import {
   issueCreate,
   settleTaskByPullRequest,
   taskClose,
+  taskDrop,
   taskStart,
 } from "../../../../../src/engine/tools/handlers/index.ts";
 import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
@@ -122,6 +123,13 @@ describe("an old task on a branch of its own", () => {
     store.updateTask(PLANNER, task.id, { prUrl: PR, prHeadCommit: task.sha });
     expect(settleTaskByPullRequest(store, PLANNER, task.id, PR, "merged")).toBe(true);
     expect(store.getTask(task.id)).toMatchObject({ state: "done", featureId: null });
+  });
+
+  test("in review, it is dropped as any task is: its worktree goes and its branch with the commit stays", () => {
+    const task = oldInReview("gggg");
+    expect(taskDrop(store, PLANNER, { id: task.id, reason: "nobody will finish it" }, context()).brief.state).toBe("abandoned");
+    expect(existsSync(task.worktree)).toBe(false);
+    expect(git(project, "rev-parse", task.branch)).toBe(task.sha);
   });
 
   test("its earlier pass and waiver still cover their commits", () => {

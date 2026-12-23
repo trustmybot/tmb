@@ -8,12 +8,12 @@
 // notes, which has no remote, ended by the Human's local merge.
 //
 // The steps are in session-build.ts (5 to 8), session-pull-request.ts (10 and 11) and
-// session-other-repos.ts (12 to 14); the checks they share are in session-checks.ts.
+// session-other-repos.ts (13 and 14); the checks they share are in session-checks.ts.
 import type { Step } from "../chain.ts";
 import { drop, feature, hi, resume } from "./session-build.ts";
-import { humanOnly, notesTask, truestTask } from "./session-other-repos.ts";
+import { humanOnly, notesTask } from "./session-other-repos.ts";
 import { fixWhileOpen, reviewAndPr } from "./session-pull-request.ts";
 
-export { drop, feature, fixWhileOpen, hi, humanOnly, notesTask, resume, reviewAndPr, truestTask };
+export { drop, feature, fixWhileOpen, hi, humanOnly, notesTask, resume, reviewAndPr };
 
-export const SESSION_STEPS: Step[] = [hi, feature, resume, drop, reviewAndPr, fixWhileOpen, truestTask, humanOnly, notesTask];
+export const SESSION_STEPS: Step[] = [hi, feature, resume, drop, reviewAndPr, fixWhileOpen, humanOnly, notesTask];

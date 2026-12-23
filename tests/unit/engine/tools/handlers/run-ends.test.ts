@@ -1,9 +1,9 @@
 // Runs end with their task, and a verdict attaches to the run that reviewed it (trustmybot/tmb#459): a task's
-// close ends its open runs finished and its drop ends them stopped, and feature_review and task_review pick the
+// close ends its open runs finished and its drop ends them stopped, and feature_review picks the
 // open reviewer run naming the reviewed feature branch or task before one naming nothing.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { decide, writeSetting } from "../../../../../src/engine/index.ts";
-import { featureStart, reviewRecord, taskClose, taskDrop, taskReview } from "../../../../../src/engine/tools/handlers/index.ts";
+import { featureStart, reviewRecord, taskClose, taskDrop } from "../../../../../src/engine/tools/handlers/index.ts";
 import { openRunsOf } from "../../../../../src/engine/team/index.ts";
 import type { Actor, ModelUsage } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
@@ -70,15 +70,6 @@ describe("a task's runs end with the task", () => {
     const worker = store.appendRun(WORKER, { taskId: started.id, role: "worker" });
     taskDrop(store, HUMAN, { id: started.id, reason: "not needed" }, context());
     expect(store.getRun(worker)).toMatchObject({ outcome: "stopped", endedAt: expect.any(String) });
-  });
-
-  test("a truest close into review ends the task's worker run as finished", async () => {
-    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
-    const started = startTask(["a.txt"]);
-    const worker = store.appendRun(WORKER, { taskId: started.id, role: "worker" });
-    commitFile(started.worktree, "a.txt");
-    await taskClose(store, WORKER, { id: started.id }, context());
-    expect(store.getRun(worker)).toMatchObject({ outcome: "finished" });
   });
 
   test("the worker's stop after its task closed writes its cost onto the run the close ended", async () => {
@@ -251,46 +242,5 @@ describe("a verdict attaches to the run that reviewed it", () => {
 
     expect(store.getRun(named)).toMatchObject({ outcome: "finished", endedAt: expect.any(String) });
     expect(openRunsOf(store, reviewerHost).map((run) => run.id)).toEqual([older]);
-  });
-
-  test("a reviewer started with the truest close's review_task= line opens the run that takes the task's verdict", async () => {
-    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
-    const started = startTask(["a.txt"]);
-    const sha = commitFile(started.worktree, "a.txt");
-    const closed = await taskClose(store, WORKER, { id: started.id }, context());
-    const line = /review_task=\S+/.exec(closed.next ?? "")![0];
-
-    expect(decide({ type: "before-agent-start", projectDir: project, host: HOST, role: "reviewer", action: `Review it.\n${line}` }).decision).toBe("allow");
-    const [run] = store.openRuns("reviewer");
-    expect(run).toMatchObject({ taskId: started.id });
-    await taskReview(store, REVIEWER, { id: started.id, commit: sha, verdict: "pass" }, context());
-    expect(store.listRunReviews(run!.id)).toHaveLength(1);
-  });
-
-  test("a truest task review with only another task's reviewer run open is refused, naming the review_task= line", async () => {
-    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
-    const started = startTask(["a.txt"]);
-    const sha = commitFile(started.worktree, "a.txt");
-    await taskClose(store, WORKER, { id: started.id }, context());
-    const other = startTask(["b.txt"]);
-    store.appendRun(REVIEWER, { role: "reviewer", taskId: other.id });
-
-    const error = await asyncRefusal(() => taskReview(store, REVIEWER, { id: started.id, commit: sha, verdict: "pass" }, context()));
-    expect(error.message).toContain(`review_task=${started.id}`);
-    expect(error.message).not.toContain("task_id=");
-  });
-
-  test("a truest task review takes the run naming the task over an older run naming nothing", async () => {
-    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
-    const started = startTask(["a.txt"]);
-    const sha = commitFile(started.worktree, "a.txt");
-    await taskClose(store, WORKER, { id: started.id }, context());
-    const stale = store.appendRun(REVIEWER, { role: "reviewer" });
-    const named = store.appendRun(REVIEWER, { role: "reviewer", taskId: started.id });
-
-    await taskReview(store, REVIEWER, { id: started.id, commit: sha, verdict: "pass" }, context());
-
-    expect(store.listRunReviews(named)).toHaveLength(1);
-    expect(store.listRunReviews(stale)).toEqual([]);
   });
 });

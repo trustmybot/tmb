@@ -36,8 +36,8 @@ describe("the permission table", () => {
     expect(mayTake(agent("worker"), "task.close")).toBe(true);
     expect(mayTake(agent("worker"), "task.start")).toBe(false);
     expect(mayTake(agent("reviewer"), "review.record")).toBe(true);
-    expect(mayTake(agent("reviewer"), "task.waive")).toBe(false);
-    expect(mayTake(agent("planner"), "task.waive")).toBe(false);
+    expect(mayTake(agent("reviewer"), "feature.waive")).toBe(false);
+    expect(mayTake(agent("planner"), "feature.waive")).toBe(false);
     expect(mayTake(agent("planner"), "settings.branching-strategy")).toBe(true);
     expect(mayTake(agent("planner"), "review.record")).toBe(false);
   });
@@ -61,10 +61,8 @@ describe("the permission table", () => {
   });
 
   test("the Human and the planner share what they decide together: issues, feature branches, settings, roles and feedback, not the waivers", () => {
-    for (const action of ["feature.waive", "task.waive"] as const) {
-      expect(mayTake(HUMAN, action)).toBe(true);
-      expect(mayTake(agent("planner"), action)).toBe(false);
-    }
+    expect(mayTake(HUMAN, "feature.waive")).toBe(true);
+    expect(mayTake(agent("planner"), "feature.waive")).toBe(false);
     const shared = ["issue.create", "issue.update", "issue.note", "feature.start", "feature.abandon", "settings.set", "settings.branching-strategy", "team.role_create", "team.role_delete", "permissions.manage", "feedback.send"] as const;
     for (const action of shared) {
       expect(mayTake(HUMAN, action)).toBe(true);
@@ -114,7 +112,7 @@ describe("the permission table", () => {
   });
 
   test("only the Human's own steps ask for a typed yes on the command line", () => {
-    for (const action of [...FIXED_HUMAN_PERMISSIONS, "permissions.manage", "settings.branching-strategy", "feature.waive", "task.waive"] as const) expect(isHumanStep(action)).toBe(true);
+    for (const action of [...FIXED_HUMAN_PERMISSIONS, "permissions.manage", "settings.branching-strategy", "feature.waive"] as const) expect(isHumanStep(action)).toBe(true);
     for (const action of ["issue.update", "issue.note", "feature.start", "settings.set", "team.role_create"] as const) expect(isHumanStep(action)).toBe(false);
   });
 
@@ -206,7 +204,7 @@ describe("a project's grants and revokes", () => {
     expect(change("planner", "project.freeze")).toContain("is the Human's alone");
     expect(change("worker", "project.freeze")).toContain("is the Human's alone");
     expect(change("worker", "record.read", "revoke")).toContain("every role may do");
-    expect(change("human", "task.waive", "revoke")).toContain("the Human's own permissions");
+    expect(change("human", "feature.waive", "revoke")).toContain("the Human's own permissions");
     expect(change("worker", "task.anything")).toContain("is no permission");
     for (const old of ["task.drop", "feature.drop"]) {
       const refused = change("worker", old);

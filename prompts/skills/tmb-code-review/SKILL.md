@@ -109,15 +109,9 @@ Style, naming, placement and design fit are the planner's call, not findings. A 
 
 #### Step 10: Record the verdict
 CRITICAL: record before you write the report, in the same turn.
-For a feature branch:
 Call MCP tool: `feature_review`
 Parameters: feature, commit (the tip from Step 1), verdict (`pass` when no finding blocks, `fail` when one does), blocking (each blocking finding), notes (each other finding)
 Wait for: the review's id. Where the project sets `pr_tests`, a pass also runs the full test suite before it is recorded, which can take many minutes: wait for it. When the call gives up first, make it again; a clean run is not repeated. A refusal that names failing tests is not a verdict: report it to the planner, who fixes them on the branch
-
-For one task:
-Call MCP tool: `task_review`
-Parameters: id, commit (from its brief), verdict, blocking, notes
-Wait for: the review's id; a fail reopens the task
 
 When the change cannot be judged, because the spec is ambiguous or evidence is missing, record nothing and say what you would need.
 
@@ -143,7 +137,6 @@ Result: a recorded pass in a fraction of the first round's reading.
 ## Troubleshooting
 
 Error: `no reviewer run is open: a review is recorded only by a reviewer the host started as a subagent, or by a host set up as the reviewer after it read the branch's feature_brief, and tmb records that start`
-For one task, `task_review` says it shorter: `no reviewer run is open: a review is recorded only by a reviewer the host started as a subagent, and tmb records that start`
 Cause: your run ended before the call, usually because the turn stopped while a background job ran.
 Solution: report the verdict and every finding to the planner in full and say it was not recorded; the planner starts a new review.
 

@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { issueRemoteOf, issueSyncOf, prTestsOf, issueSyncOn, readSettings, registerHostModels, SettingError, settingLines, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
-import { chooseBranchingStrategy, noBranchingStrategy, presetOf, branchingStrategyChosenVia, reviewModeOf, type Settings, WORKFLOW_PRESETS, writeRepos } from "../../../../src/engine/workspace/index.ts";
+import { chooseBranchingStrategy, presetOf, branchingStrategyChosenVia, reviewModeOf, type Settings, WORKFLOW_PRESETS, writeRepos } from "../../../../src/engine/workspace/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { configFilePath, SETTING_NAMES } from "../../../../src/engine/workspace/index.ts";
@@ -641,10 +641,6 @@ describe("which way the branching strategy was chosen", () => {
     expect(branchingStrategyChosenVia(store)).toBe("planner");
     store.recordSettingChange(HUMAN, { key: "review_mode", oldValue: null, newValue: null, how: "init" });
     expect(branchingStrategyChosenVia(store)).toBe("init");
-  });
-
-  test("the refusal while none is set names the scan, settings_set and the config key", () => {
-    expect(noBranchingStrategy()).toBe("no branching strategy is set; the planner applies the preset branching_strategy_scan recommends with settings_set, or set branching_strategy in .tmb/config.toml");
   });
 });
 

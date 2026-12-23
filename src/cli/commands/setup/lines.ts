@@ -14,7 +14,7 @@ export function supportedHosts(adapters: readonly HostAdapter[]): string {
 
 /**
  * Init's line for a repo with no commit yet (trustmybot/tmb#464): the project's own repo when `repo`
- * is null, else the workspace repo it names. Its how-to is the task_start refusal's.
+ * is null, else the workspace repo it names.
  */
 export function noCommitYetLine(repo: string | null): string {
   const which = repo === null ? "This project's repo" : `The repo ${repo}`;
@@ -46,5 +46,5 @@ export function howEmptySettingsFill(role: HostRole): string {
  */
 export function howBranchingStrategyIsChosen(role: HostRole, config: string): string {
   const planner = role === "planner" ? "bro" : "the planner";
-  return `No branching strategy is set yet: ${planner} applies the preset it recommends at the first session and tells you which and why; to change it, ask ${planner} or edit ${config}. No task starts until it is set.`;
+  return `No branching strategy is set yet: ${planner} applies the preset it recommends at the first session and tells you which and why; to change it, ask ${planner} or edit ${config}.`;
 }

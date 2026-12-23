@@ -17,7 +17,7 @@ import {
 } from "../../../../../src/engine/tools/handlers/index.ts";
 import { OPERATIONS } from "../../../../../src/engine/tools/handlers/index.ts";
 import { newId } from "../../../../../src/engine/platform/ids.ts";
-import { openProjectStore, writeSetting } from "../../../../../src/engine/index.ts";
+import { openProjectStore, readSettings, writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
 import {
   HUMAN,
@@ -118,7 +118,7 @@ describe("task_start", () => {
       commitSha: null,
       featureId: store.findFeature(FEATURE)!.id,
       kind: "code",
-      reviewMode: "agile",
+      reviewMode: null,
       createdBy: PLANNER,
     });
     expect(started.brief).toMatchObject({
@@ -139,15 +139,26 @@ describe("task_start", () => {
     expect(started.brief.spec.files).toEqual(["src/a", "src/b"]);
   });
 
-  test("refuses with no base branch set, saying tmb init has not run, and writes nothing", () => {
+  for (const strategy of ["github-flow", "trunk-based", null] as const) {
+    test(`works on the open feature branch under ${strategy ?? "no branching strategy"}`, () => {
+      if (strategy !== null) writeSetting(store, HUMAN, "branching_strategy", strategy);
+      else {
+        const config = path.join(project, ".tmb", "config.toml");
+        writeFileSync(config, readFileSync(config, "utf8").replace(/^.*branching_strategy.*$/m, ""));
+      }
+      expect(readSettings(store).branching_strategy).toBe(strategy);
+      expect(store.getTask(taskStart(store, PLANNER, spec(), context()).id)!.featureId).not.toBeNull();
+    });
+  }
+
+  test("refuses with no base branch set, naming feature_start, and writes nothing", () => {
     const opened = openProjectStore(mkdtempSync(path.join(project, "fresh-")), { create: true });
     if (!opened.ok) throw opened.error;
     try {
       const id = issueCreate(opened.store, HUMAN, { title: "x" }).id;
       const error = refusal(() => taskStart(opened.store, PLANNER, spec({ issue_id: id }), context()));
       expect(error.code).toBe("refused");
-      expect(error.message).toContain("no base branch is set");
-      expect(error.message).toContain("tmb init");
+      expect(error.message).toContain("feature_start");
       expect(opened.store.listTasks("in_progress")).toEqual([]);
     } finally {
       opened.store.close();
@@ -330,8 +341,8 @@ describe("spec paths and the start line", () => {
 });
 
 describe("task_start in a repo with no commit (trustmybot/tmb#464)", () => {
-  for (const mode of ["agile", "truest"]) {
-    test(`refuses in ${mode} mode before recording anything, naming the repo, the missing first commit and that the Human makes it`, () => {
+  {
+    test(`refuses before recording anything, naming the repo, the missing first commit and that the Human makes it`, () => {
       const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-no-commit-")));
       try {
         git(dir, "init", "-q", "-b", "main");
@@ -340,7 +351,7 @@ describe("task_start in a repo with no commit (trustmybot/tmb#464)", () => {
         if (!opened.ok) throw opened.error;
         try {
           writeSetting(opened.store, HUMAN, "base_branch", "main");
-          writeSetting(opened.store, HUMAN, "branching_strategy", mode === "agile" ? "feature-branch" : "github-flow");
+          writeSetting(opened.store, HUMAN, "branching_strategy", "feature-branch");
           const issue = issueCreate(opened.store, HUMAN, { title: "The goal" }).id;
           const error = refusal(() => taskStart(opened.store, PLANNER, spec({ issue_id: issue }), { projectDir: dir }));
           expect(error.code).toBe("refused");

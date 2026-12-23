@@ -33,8 +33,8 @@ describe("onboarding at the first session", () => {
   });
 });
 
-describe("no task starts until the branching strategy is set (trustmybot/tmb#114)", () => {
-  test("in an unattended run the planner sets the branching strategy where none is set, a set one it cannot change, and the Human's branching_strategy in .tmb/config.toml can", async () => {
+describe("the branching strategy in an unattended run (trustmybot/tmb#114)", () => {
+  test("the planner sets it where none is set, a set one it cannot change, and the Human's branching_strategy in .tmb/config.toml can", async () => {
     const project = newProject();
     tmb(["init"], project);
     writeSettings(project, { base_branch: "trunk", checks: ["true"] });
@@ -45,11 +45,6 @@ describe("no task starts until the branching strategy is set (trustmybot/tmb#114
       const issue = await callJson(client, "issue_create", { title: "A goal" });
       await callJson(client, "feature_start", { name: "feat/goal" });
       const spec = { issue_id: issue.id, kind: "code", intent: "Do it", files: ["a.txt"], criteria: ["SC1: done"] };
-      const refused = await callRefused(client, "task_start", spec);
-      expect(refused).toContain("no branching strategy is set; ");
-      expect(refused).toContain("branching_strategy_scan");
-      expect(refused).toContain("set branching_strategy in .tmb/config.toml");
-
       // The planner applies the preset it recommends; a set strategy is the Human's to change.
       await callJson(client, "settings_set", { branching_strategy: "feature-branch" });
       expect(config(project).branching_strategy).toBe("feature-branch");

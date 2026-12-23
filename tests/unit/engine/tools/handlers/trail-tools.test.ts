@@ -224,7 +224,7 @@ describe("task_history", () => {
     const started = taskStart(store, PLANNER, spec(), context());
     const history = taskHistory(store, PLANNER, { id: started.id });
     expect(history).toMatchObject({ id: started.id, state: "in_progress" });
-    expect(history.trail.map((entry) => entry.what)).toEqual(["start", "change"]);
+    expect(history.trail.map((entry) => entry.what)).toEqual(["start"]);
     expect((history.trail[0] as { detail: Record<string, unknown> }).detail.spec).toBeUndefined();
   });
 

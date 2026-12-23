@@ -144,9 +144,9 @@ describe("feature_start in a repo with no commit (trustmybot/tmb#464)", () => {
     }
   }
 
-  for (const [mode, strategy] of [["agile", "feature-branch"], ["truest", "github-flow"]] as const) {
-    test(`refuses in ${mode} mode, naming the repo, the missing first commit and that the Human makes it, and records nothing`, () => {
-      withNoCommitRepo({ base_branch: "main", branching_strategy: strategy }, (fresh, dir) => {
+  {
+    test(`refuses, naming the repo, the missing first commit and that the Human makes it, and records nothing`, () => {
+      withNoCommitRepo({ base_branch: "main", branching_strategy: "github-flow" }, (fresh, dir) => {
         const error = refusal(() => featureStart(fresh, PLANNER, { name: FEATURE }, { projectDir: dir }));
         expect(error.code).toBe("refused");
         expect(error.message).toContain(`the repo at ${dir} has no commit yet`);

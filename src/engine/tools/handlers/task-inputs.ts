@@ -49,7 +49,7 @@ export const taskStartSchema: InputSchema = {
     },
     feature: {
       type: "string",
-      description: "Omit if one is open, or for branch per task.",
+      description: "Omit if one is open.",
       pattern: NOT_BLANK,
     },
     repo: {

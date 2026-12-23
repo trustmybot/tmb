@@ -226,7 +226,7 @@ describe("this release's supported hosts", () => {
 });
 
 describe("tmb init", () => {
-  test("with no terminal, asks nothing, sets only the host and its role, and ends saying how the settings get filled and that no task starts without a review mode", async () => {
+  test("with no terminal, asks nothing, sets only the host and its role, and ends saying how the settings get filled", async () => {
     writeFileSync(path.join(project, "go.mod"), "module x\n");
     await init();
     expect(settings()).toEqual({ account: null, pr_merger: null, pr_tests: null, tmb_files: null, issue_remote: null, host_roles: { a: "planner" }, base_branch: null, branching_strategy: null, checks: null, shared_folders: null, graph_resolution: null, repos: null, issue_sync: null, role_models: null, labels: null, types: null, fields: null, required: null });
@@ -236,7 +236,7 @@ describe("tmb init", () => {
       "  1. Run `host-a` in this folder.",
       "  2. Send `@bro`.",
       "The settings are still empty: base branch and checks; bro applies the ones it recommends. To set them yourself, ask the planner, or edit `.tmb/config.toml`.",
-      "No branching strategy is set yet: bro applies the preset it recommends at the first session and tells you which and why; to change it, ask bro or edit `.tmb/config.toml`. No task starts until it is set.",
+      "No branching strategy is set yet: bro applies the preset it recommends at the first session and tells you which and why; to change it, ask bro or edit `.tmb/config.toml`.",
     ]);
   });
 
@@ -278,7 +278,7 @@ describe("tmb init", () => {
       "The settings are still empty: base branch and checks; the planner's host applies the ones it recommends at its first session. To set them yourself, ask the planner, or edit `.tmb/config.toml`.",
     );
     expect(output.at(-1)).toBe(
-      "No branching strategy is set yet: the planner applies the preset it recommends at the first session and tells you which and why; to change it, ask the planner or edit `.tmb/config.toml`. No task starts until it is set.",
+      "No branching strategy is set yet: the planner applies the preset it recommends at the first session and tells you which and why; to change it, ask the planner or edit `.tmb/config.toml`.",
     );
   });
 
@@ -382,7 +382,7 @@ describe("a repo with no commit (trustmybot/tmb#464)", () => {
     expect(failed).toContain("user.email");
     expect(failed).toEndWith("so the Human makes the first commit.");
     expect(output).toContain(noCommitLine("This project's repo"));
-    expect(output.at(-1)).toContain("No task starts until it is set.");
+    expect(output.at(-1)).toContain("No branching strategy is set yet:");
   });
 });
 

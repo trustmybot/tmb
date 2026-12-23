@@ -1,10 +1,10 @@
-// The tree check at a verdict (trustmybot/tmb#303): feature_review and task_review are taken only
+// The tree check at a verdict (trustmybot/tmb#303): feature_review is taken only
 // when the folder under review is clean, ignored files and tmb's own files aside, and its HEAD is the tip the verdict
 // names; in agile mode the branch's tip must also be the last one tmb made. A refusal records nothing.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { featureStart, reviewRecord, taskClose, taskReview } from "../../../../../src/engine/tools/handlers/index.ts";
+import { featureStart, reviewRecord, taskClose } from "../../../../../src/engine/tools/handlers/index.ts";
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { asyncRefusal, commitFile, mergeInto, context, FEATURE, HUMAN, PLANNER, project, refusal, REVIEWER, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
@@ -158,68 +158,3 @@ describe("feature_review takes a verdict only on an untouched tree", () => {
   });
 });
 
-describe("task_review takes a verdict only on an untouched worktree", () => {
-  async function inReview(file = "t.txt") {
-    writeSetting(store, HUMAN, "branching_strategy", "github-flow");
-    const started = startTask([file]);
-    const sha = commitFile(started.worktree, file);
-    await taskClose(store, WORKER, { id: started.id }, context());
-    return { ...started, sha };
-  }
-
-  async function passTask(id: string, commit: string, ownFiles?: readonly string[]) {
-    store.appendRun(REVIEWER, { role: "reviewer" });
-    const hostOwnFiles = ownFiles === undefined ? undefined : () => [...ownFiles];
-    return await taskReview(store, REVIEWER, { id, commit, verdict: "pass" }, { ...context(), hostOwnFiles });
-  }
-
-  test("a clean worktree at the commit records the verdict as before", async () => {
-    const task = await inReview();
-    expect((await passTask(task.id, task.sha)).covered).toBe(true);
-  });
-
-  test("a dirty worktree is refused, names each dirty file, and records nothing", async () => {
-    const task = await inReview();
-    writeFileSync(path.join(task.worktree, "t.txt"), "edited\n");
-    writeFileSync(path.join(task.worktree, "extra.txt"), "new\n");
-    git(task.worktree, "add", "extra.txt");
-    const error = await asyncRefusal(() => passTask(task.id, task.sha));
-    expect(error.message).toContain("t.txt: put it back with `git checkout -- t.txt`");
-    expect(error.message).toContain("extra.txt (staged)");
-    expect(store.listTaskReviews(task.id)).toEqual([]);
-  });
-
-  test("a worktree whose HEAD moved off the commit is refused, naming both commits", async () => {
-    const task = await inReview();
-    const moved = commitFile(task.worktree, "review-note.txt");
-    const error = await asyncRefusal(() => passTask(task.id, task.sha));
-    expect(error.message).toContain(moved);
-    expect(error.message).toContain(task.sha);
-    expect(store.listTaskReviews(task.id)).toEqual([]);
-  });
-
-  test("an ignored file in the worktree never counts", async () => {
-    const task = await inReview();
-    mkdirSync(path.join(task.worktree, ".tmb"), { recursive: true });
-    writeFileSync(path.join(task.worktree, ".tmb", "x"), "ignored\n");
-    expect((await passTask(task.id, task.sha)).covered).toBe(true);
-  });
-
-  test("a worktree that differs only by tmb's own files records the verdict; another untracked file is refused", async () => {
-    const task = await inReview();
-    initLeftovers(task.worktree);
-    expect((await passTask(task.id, task.sha, HOST_OWN_FILES)).covered).toBe(true);
-    const other = await inReview("u.txt");
-    initLeftovers(other.worktree);
-    writeFileSync(path.join(other.worktree, "stray.txt"), "x\n");
-    const error = await asyncRefusal(() => passTask(other.id, other.sha, HOST_OWN_FILES));
-    expect(error.message).toContain("stray.txt (untracked): commit it, move it out of the folder, or add it to .gitignore");
-    expect(error.message).not.toContain("worker.md");
-  });
-
-  test("a worktree that is gone leaves the clean project folder as the folder under review", async () => {
-    const task = await inReview();
-    rmSync(task.worktree, { recursive: true, force: true });
-    expect((await passTask(task.id, task.sha)).covered).toBe(true);
-  });
-});

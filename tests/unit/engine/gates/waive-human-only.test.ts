@@ -2,7 +2,7 @@ setDefaultTimeout(30_000);
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 
 // Only the Human waives a review, from the command line after a typed yes: no agent role holds
-// feature.waive or task.waive, a project grants neither to one, and an agent's call is refused with
+// feature.waive, a project grants it to none, and an agent's call is refused with
 // the command the Human runs instead.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -16,7 +16,6 @@ const agent = (role: string): Actor => ({ kind: "agent", role, host: "host-a" })
 const AGENT_ROLES = ["planner", "worker", "reviewer"] as const;
 const WAIVERS = [
   { permission: "feature.waive", operation: "feature_waive", input: { feature: "feat/a", reason: "the Human said so" }, command: "feature waive <name> --reason <text>" },
-  { permission: "task.waive", operation: "task_waive", input: { id: "01KA0000000000000000000000", reason: "the Human said so" }, command: "task waive <id> --reason <text>" },
 ] as const;
 
 async function refusalOf(call: () => unknown): Promise<HandlerError> {

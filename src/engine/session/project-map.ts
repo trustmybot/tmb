@@ -3,7 +3,7 @@
 import { existsSync } from "node:fs";
 import { hasNoCommit, runningName } from "../platform/index.ts";
 import { type AreaFlags, areaFlags, BASE_LAYER, graphDbPath, layerRow, listConcepts, openGraphDb } from "../graph/index.ts";
-import { BRANCHING_STRATEGIES, presetLabel, readSettings, repoDirOf, type RepoPolicies, type Settings, WORKFLOW_PRESETS, workspaceRepos } from "../workspace/index.ts";
+import { presetLabel, readSettings, repoDirOf, type RepoPolicies, type Settings, workspaceRepos } from "../workspace/index.ts";
 import type { Store } from "../record/index.ts";
 
 export const PROJECT_MAP_HEADING = "## The project, from the code graph";
@@ -120,9 +120,6 @@ function projectStrategyText(settings: Settings): string {
   return id === null ? "No branching strategy is set yet." : `The project follows the branching strategy ${presetLabel(id)}.`;
 }
 
-/** The labels of the built presets whose branch holds one task, so they have no feature branches. */
-const TASK_BRANCH_PRESETS = BRANCHING_STRATEGIES.filter((id) => WORKFLOW_PRESETS[id].branchHolds === "task").map((id) => WORKFLOW_PRESETS[id].name);
-
 /** In a workspace: its repos, each with its base branch, branching strategy and graph, and that work names its repo. */
 function workspaceSection(projectDir: string, repos: RepoPolicies, settings: Settings): string {
   const names = Object.keys(repos);
@@ -135,7 +132,6 @@ function workspaceSection(projectDir: string, repos: RepoPolicies, settings: Set
   return (
     `\n\n${PROJECT_MAP_HEADING}\n\nThis project is a workspace of ${names.length} repo${names.length === 1 ? "" : "s"} sharing one record. ` +
     "feature_start, task_start and the graph tools take repo, the repo's name below; with several repos they refuse a call that names none. " +
-    `Each repo follows its own branching strategy, below: a repo on ${TASK_BRANCH_PRESETS.join(" or ")} has no feature branches. ` +
-    `A task works in its feature branch's repo.\n\n${lines.length === 0 ? `- none found; \`${runningName()} init\` finds them` : lines.join("\n")}`
+    `Each repo's branching strategy is below. A task works in its feature branch's repo.\n\n${lines.length === 0 ? `- none found; \`${runningName()} init\` finds them` : lines.join("\n")}`
   );
 }
