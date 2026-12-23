@@ -2,6 +2,7 @@
 // gate on tmb's tool calls answered as Codex reads a deny, the turn's and the end's hooks, and the
 // session a tool call's _meta names. The inputs are Codex's own, as codex-cli 0.179.0 sends them.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -362,6 +363,34 @@ describe("a subagent's start", () => {
     expect(adapter.answerHook("pre-tool-use", spawn({ agent_type: "reviewer", task_name: `review_task_${task.toLowerCase()}`, message: CIPHER }), RUN)).toBe("");
     expect(lastEvent()).toMatchObject({ action: `review_task=${task}` });
     expect(withStore((store) => store.openRuns("reviewer").map((run) => [run.taskId, run.featureId]))).toEqual([[task, null]]);
+  });
+
+  // A spawn name carries one task, so the group is the queue's: the tasks in review that share a changed file.
+  test("a review_task_<id> spawn assigns its run every task of that task's group in the review queue", () => {
+    const git = (...args: string[]) => {
+      const done = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: project, encoding: "utf8", timeout: 10_000 });
+      expect(done.status).toBe(0);
+      return done.stdout.trim();
+    };
+    git("init", "-q", "-b", "main");
+    git("commit", "-q", "--allow-empty", "-m", "start");
+    const base = git("rev-parse", "HEAD");
+    const inReview = (branch: string) => {
+      git("checkout", "-q", "-b", branch, base);
+      writeFileSync(path.join(project, "shared.txt"), `${branch}\n`);
+      git("add", "shared.txt");
+      git("commit", "-q", "-m", branch);
+      const commitSha = git("rev-parse", "HEAD");
+      return withStore((store) => {
+        const issueId = store.createIssue(PLANNER, { title: branch });
+        const id = store.appendTask(PLANNER, { issueId, title: branch, spec: "{}", state: "in_progress", baseCommit: base });
+        store.updateTask(PLANNER, id, { state: "in_review", reviewMode: "truest", commitSha, move: { cause: "checks_passed", causeRef: null } });
+        return id;
+      });
+    };
+    const [first, second] = [inReview("a"), inReview("b")];
+    adapter.answerHook("pre-tool-use", spawn({ agent_type: "reviewer", task_name: `review_task_${first.toLowerCase()}`, message: CIPHER }), RUN);
+    expect(withStore((store) => store.history(store.openRuns("reviewer")[0]!.id)[0]!.data.review_task_ids)).toEqual([first, second]);
   });
 
   test("feature_<feature id> starts a reviewer's run on that feature branch, as a feature= line does; an unknown id names none", () => {

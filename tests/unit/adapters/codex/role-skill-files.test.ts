@@ -39,6 +39,15 @@ const parsedAgent = (name: string) => Bun.TOML.parse(readFileSync(agentFile(name
 /** tmb's skills, by their folders in the repository. */
 const SKILL_NAMES = readdirSync(path.join(REPO_ROOT, "prompts", "skills")).sort();
 
+/** The reference files in the repository's folder of the skill `name`: every file but its SKILL.md and evals/. */
+function referenceFiles(name: string): string[] {
+  const folder = path.join(REPO_ROOT, "prompts", "skills", name);
+  return readdirSync(folder, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.relative(folder, path.join(entry.parentPath, entry.name)))
+    .filter((file) => file !== "SKILL.md" && !file.startsWith(`evals${path.sep}`));
+}
+
 /** The worker and the reviewer, made up as far as their role files need: each runs commands, as the shipped ones do. */
 const ROLES: SubagentRole[] = ["worker", "reviewer"].map((name) => ({ name, description: `The ${name}.`, prompt: `You are the ${name}.\n`, capabilities: ["read-files", "run-commands"], model: "opus", effort: "medium" }));
 
@@ -139,7 +148,11 @@ describe("skill files", () => {
       const text = readFileSync(skillFile(name), "utf8");
       expect(text.startsWith(`---\n${MARKER}\n# checksum: sha256:`)).toBe(true);
       expect(text).toContain(`name: ${JSON.stringify(name)}`);
+      for (const reference of referenceFiles(name)) {
+        expect(readFileSync(path.join(path.dirname(skillFile(name)), reference), "utf8")).toBe(readFileSync(path.join(REPO_ROOT, "prompts", "skills", name, reference), "utf8"));
+      }
     }
+    expect(SKILL_NAMES.flatMap(referenceFiles).length).toBeGreaterThan(0);
     expect(adapter.teamFiles.skillFolders(dir)).toEqual(SKILL_NAMES);
     expect(adapter.projectSkills.skillFile(dir, "tmb-planning")).toBe(skillFile("tmb-planning"));
     expect(adapter.projectSkills.isTmbSkill(skillFile("tmb-planning"))).toBe(true);

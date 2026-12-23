@@ -2,7 +2,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { adapter } from "../../../../src/adapters/claude-code/index.ts";
+import { adapter, settingsFile } from "../../../../src/adapters/claude-code/index.ts";
 import { START_ON_ANOTHER_MODEL } from "../../../../src/adapters/claude-code/models.ts";
 import { ATTENDED, breakRecord, createRecord, project, useTempProject } from "./hook-fixture.ts";
 import { openRecord } from "../../../lib/record.ts";
@@ -141,4 +141,45 @@ test("a main prompt records transcript usage before end", () => {
   } finally {
     opened.store.close();
   }
+});
+
+test("the hooks' session_id names the session: opened at its start, named by a subagent start's run, ended with the main transcript's tokens", () => {
+  createRecord();
+  const session_id = "cc-1";
+  const transcript_path = path.join(project, "main.jsonl");
+  writeFileSync(transcript_path, JSON.stringify({ type: "assistant", message: { id: "msg", model: "m", usage: { input_tokens: 100, output_tokens: 5 } } }));
+  const hook = (name: string, input: Record<string, unknown>) => adapter.answerHook(name, JSON.stringify({ cwd: project, session_id, ...input }), ATTENDED);
+  const read = () => {
+    const opened = openRecord({}, project);
+    try {
+      return { session: opened.store.sessionOf("claude-code", session_id), run: opened.store.openRuns("reviewer")[0] };
+    } finally {
+      opened.store.close();
+    }
+  };
+
+  hook("session-start", { hook_event_name: "SessionStart" });
+  const { session } = read();
+  expect(session).toMatchObject({ endedAt: null, cost: null });
+  hook("pre-tool-use", { hook_event_name: "PreToolUse", tool_name: "Agent", tool_input: { subagent_type: "reviewer", prompt: "review it" } });
+  expect(read().run).toMatchObject({ sessionId: session!.id });
+  hook("session-end", { hook_event_name: "SessionEnd", transcript_path, reason: "exit" });
+  expect(read().session).toMatchObject({ id: session!.id, endedAt: expect.any(String), cost: [{ model: "m", inputTokens: 100, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 }] });
+});
+
+test("the session-start hook runs the run's refresh for its project and passes the line on", () => {
+  createRecord();
+  // With the role in its own hook, as init wires it, the state keeps its whole budget.
+  settingsFile.install(project, ["/opt/tmb/bin/tmb"]);
+  const seen: string[] = [];
+  const line = "tmb refreshed this project's host files from tmb 1.0.0 to 1.1.0: 2 changes, kept in the record.";
+  const output = adapter.answerHook("session-start", JSON.stringify({ cwd: project }), {
+    unattended: false,
+    refresh: (projectDir) => {
+      seen.push(projectDir);
+      return line;
+    },
+  });
+  expect(seen).toEqual([project]);
+  expect(JSON.parse(output).hookSpecificOutput.additionalContext).toContain(line);
 });

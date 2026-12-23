@@ -1,6 +1,6 @@
 // Claude Code's session-start hook as the adapter answers it: the role, the project's state, and their budget.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter, settingsFile } from "../../../../src/adapters/claude-code/index.ts";
@@ -8,6 +8,7 @@ import { HOOK_TEXT_CAP, SESSION_TEXT_BUDGET } from "../../../../src/adapters/cla
 import { withinHookCap } from "../../../../src/adapters/claude-code/hook.ts";
 import { useParentClimb } from "../../../lib/test-flag.ts";
 import { ATTENDED, BINARY, project, tmbHooks, useTempProject } from "./adapter-fixture.ts";
+import { REPO_ROOT } from "../../../lib/paths.ts";
 import { openRecord } from "../../../lib/record.ts";
 
 /** The engine's headings these tests look for, and how its roles begin. */
@@ -133,7 +134,9 @@ describe("hook session-start", () => {
     test(`the ${host}'s role fits its session-start text's budget`, () => {
       openRecord({ host_roles: { "claude-code": host } }, project).close();
       const text = textOf("session-start-role");
-      expect(text).toStartWith("# You are ");
+      // The whole role file after its header, not only its start.
+      const file = readFileSync(path.join(REPO_ROOT, "prompts", "roles", host, "ROLE.md"), "utf8");
+      expect(text).toStartWith(file.slice(file.indexOf("\n---\n", 3) + 5).trim());
       expect(text.length).toBeLessThanOrEqual(SESSION_TEXT_BUDGET);
     });
   }
