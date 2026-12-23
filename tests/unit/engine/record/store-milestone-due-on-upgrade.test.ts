@@ -21,7 +21,6 @@ const milestones = (db: Database) => db.query("SELECT * FROM milestones ORDER BY
 const events = (db: Database) => db.query("SELECT * FROM events ORDER BY id").all();
 
 test("a v49 record keeps its milestones and events, each date NULL, and only the milestones list is read again", () => {
-  expect(SCHEMA_VERSION).toBe(50);
   const current = openTestStore();
   const repoId = current.mirror.repoId(SYNCER, ".");
   current.milestones.createMilestone(HUMAN, { title: "local", repoId });
@@ -43,7 +42,7 @@ test("a v49 record keeps its milestones and events, each date NULL, and only the
   store = result.store;
   const upgraded = old.milestones.map((row) => ({ ...row, due_on: null }));
   peek((now) => {
-    expect(now.query("PRAGMA user_version").get()).toEqual({ user_version: 50 });
+    expect(now.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
     expect(milestones(now)).toEqual(upgraded);
     expect(events(now)).toEqual(old.events);
     expect(now.query("SELECT list, tag, since, full_pass_at FROM sync_state ORDER BY list").all()).toEqual([
