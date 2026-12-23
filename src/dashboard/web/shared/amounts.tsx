@@ -40,7 +40,7 @@ export function RunAmount({ amount, stacked = false }: { amount: ShownAmount; st
   return <AmountFigure totals={amount.totals} notes={amount.partial ? ['partial'] : []} stacked={stacked} title={amount.gaps.map(gapText)} />;
 }
 
-/** A task's amount, with how many of its runs are priced when not all are. */
+/** The amount of several runs together, with how many of them are priced when not all are. */
 export function TaskAmount({ amount, stacked = false }: { amount: TaskAmountTotal; stacked?: boolean }) {
   const { totals, partial, runs, priced } = amount;
   const some = priced < runs;
@@ -52,8 +52,6 @@ export const runAmountCell = (r: Row) => {
   const amount = amountOf(r);
   return amount && <RunAmount amount={amount} stacked />;
 };
-
-export const taskAmountCell = (r: Row) => (r['amount'] ? <TaskAmount amount={r['amount'] as TaskAmountTotal} stacked /> : null);
 
 const totalsIn = (r: Row): AmountTotal[] => (r['amount'] as { totals: AmountTotal[] } | null | undefined)?.totals ?? [];
 

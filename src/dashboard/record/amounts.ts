@@ -11,7 +11,7 @@ export type AmountPrice = { model: string; kind: string; conditions: string; amo
 export type AmountGap = { day: string | null; reason: string };
 /** An amount as the pages show it. No `totals` means nothing was priced; `partial` means some tokens were priced and some were not. */
 export type ShownAmount = { totals: AmountTotal[]; partial: boolean; prices: AmountPrice[]; gaps: AmountGap[] };
-/** A task's amount over its agent runs, `priced` of the `runs` with one; `partial` when a priced run leaves tokens out. */
+/** The amount of a task's own runs, or of the branch reviews that covered it, `priced` of the `runs` with one; `partial` when a priced run leaves tokens out. */
 export type TaskAmountTotal = { totals: AmountTotal[]; partial: boolean; runs: number; priced: number };
 
 /** The price rows of one model, by id. */
@@ -29,11 +29,17 @@ function dayWords(time: string): string {
 const sum = (amounts: number[]): number => Number(amounts.sort((a, b) => a - b).reduce((total, amount) => total + amount, 0).toFixed(10));
 
 /** The total of each currency, by its code. */
-export function totalsOf(amounts: readonly AmountTotal[]): AmountTotal[] {
+function totalsOf(amounts: readonly AmountTotal[]): AmountTotal[] {
   return [...new Set(amounts.map(({ currency }) => currency))].sort().map((currency) => {
     const same = amounts.filter((amount) => amount.currency === currency);
     return { currency, low: sum(same.map(({ low }) => low)), high: sum(same.map(({ high }) => high)) };
   });
+}
+
+/** What runs with these amounts add up to, null for a run with none. */
+export function taskAmountOf(amounts: ReadonlyArray<ShownAmount | null>): TaskAmountTotal {
+  const priced = amounts.filter((amount) => amount !== null && amount.totals.length > 0) as ShownAmount[];
+  return { totals: totalsOf(priced.flatMap(({ totals }) => totals)), partial: priced.some(({ partial }) => partial), runs: amounts.length, priced: priced.length };
 }
 
 function conditionsOf({ cacheTtl, tier, promptOver, promptUpTo, region }: PriceRow): string {

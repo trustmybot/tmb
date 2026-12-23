@@ -1,6 +1,6 @@
 import { CloudIcon, GitBranchIcon, IssueOpenedIcon, PackageIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
 import { useMemo } from 'react';
-import type { Row } from '../../api/index.ts';
+import type { Row, TaskAmountTotal } from '../../api/index.ts';
 import {
   amountColumn,
   applyFilters,
@@ -18,8 +18,10 @@ import {
   matchesSearch,
   statusLook,
   statusText,
+  SharedAmountLine,
+  SharedTokensLine,
   type TableSort,
-  taskAmountCell,
+  TaskAmount,
   TaskTokens,
   taskState,
   textValues,
@@ -91,6 +93,8 @@ function StateCell({ task }: { task: Row }) {
   );
 }
 
+const SHOWN_APART = 'The branch reviews that covered the task are shown apart, on a second line with how many tasks share them, and are never added in.';
+
 export const TASK_COLUMNS: Column[] = [
   { key: 'state', header: 'State', sortValue: stateRank, cell: (r) => <StateCell task={r} /> },
   {
@@ -133,15 +137,25 @@ export const TASK_COLUMNS: Column[] = [
   {
     key: 'tokens',
     header: 'Tokens',
-    title: "Tokens of every kind, summed over the task's agent runs and the reviews of its whole feature branch. A branch review is counted on every task of its branch, so the totals of a branch's tasks add up to more than the branch used.",
+    title: `Tokens of every kind, summed over the task's own agent runs and the reviews of the task itself. ${SHOWN_APART}`,
     hideBelow: 'md',
     sortValue: (r) => (hasRuns(r['tokens']) ? r['tokens'].total : null),
-    cell: (r) => (hasRuns(r['tokens']) ? <span className="flex flex-col"><TaskTokens tokens={r['tokens']} /></span> : muted(null)),
+    cell: (r) => (
+      <span className="flex flex-col">
+        {hasRuns(r['tokens']) ? <TaskTokens tokens={r['tokens']} /> : muted(null)}
+        <SharedTokensLine task={r} />
+      </span>
+    ),
   },
   amountColumn({
-    title: "What the tokens of the task's own agent runs cost at the vendors' list prices, per currency. The reviews of its whole feature branch are left out, though Tokens counts them.",
+    title: `What the tokens of the same runs as under Tokens cost at the vendors' list prices, per currency: the task's own agent runs and the reviews of the task itself. ${SHOWN_APART}`,
     hideBelow: 'md',
-    cell: taskAmountCell,
+    cell: (r) => (
+      <span className="flex flex-col items-end">
+        {r['amount'] ? <TaskAmount amount={r['amount'] as TaskAmountTotal} stacked /> : null}
+        <SharedAmountLine task={r} />
+      </span>
+    ),
   }),
   { key: 'updated_at', header: 'Updated', cell: time('updated_at') },
 ];

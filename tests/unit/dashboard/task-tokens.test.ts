@@ -1,5 +1,5 @@
 // A task's tokens as the reads answer them: the list, the task's page and a pinned row give one
-// total over its own runs and its feature branch's reviews, and each run gives the kinds its record holds.
+// total over its own runs, with the branch reviews that covered it apart, and each run gives the kinds its record holds.
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
@@ -67,10 +67,11 @@ const reviewRun = (cost: unknown) => {
   return id;
 };
 const listed = (id: string) => queries.tasks().find((row) => row.id === id)!.tokens;
+const shared = (id: string) => queries.tasks().find((row) => row.id === id)!.branch_reviews;
 const detailOf = (id: string) => queries.taskDetail(id)! as { task: Row; runs: Row[]; reviews: Array<Row & { run: Row | null }> };
 
 describe("a task's total", () => {
-  test("sums every kind of its own runs and of its branch's reviews, which count on every task of the branch", () => {
+  test("sums every kind of its own runs, and holds the branch reviews that covered it apart with how many tasks share them", () => {
     const branch = feature("feat/one");
     const [first, second, elsewhere] = [task(branch), task(branch), task(feature("feat/other"))];
     work(first, [used(1, 2, 3, 4), used(10, 0, 0, 0, "haiku")]);
@@ -78,20 +79,42 @@ describe("a task's total", () => {
     work(second, [used(5)]);
     work(elsewhere, [used(7)]);
     reviewed({ featureId: branch }, reviewRun([used(1000)]));
-    expect(listed(first)).toEqual({ total: 1120, runs: 3, notMeasured: 0 });
-    expect(listed(second)).toEqual({ total: 1005, runs: 2, notMeasured: 0 });
+    const unstarted = task(branch);
+    expect(listed(first)).toEqual({ total: 120, runs: 2, notMeasured: 0 });
+    expect(listed(second)).toEqual({ total: 5, runs: 1, notMeasured: 0 });
     expect(listed(elsewhere)).toEqual({ total: 7, runs: 1, notMeasured: 0 });
+    for (const id of [first, second]) expect(shared(id)).toMatchObject({ tasks: 2, tokens: { total: 1000, runs: 1, notMeasured: 0 } });
+    for (const id of [elsewhere, unstarted]) expect(shared(id)).toBeNull();
   });
 
   test("counts a run once however many reviews it wrote, and a review of the task itself", () => {
     const branch = feature("feat/one");
     const id = task(branch);
+    work(id, [used(1)]);
     const twice = reviewRun([used(10)]);
     reviewed({ featureId: branch }, twice);
     reviewed({ featureId: branch }, twice);
     reviewed({ taskId: id }, reviewRun([used(200)]));
     reviewed({ taskId: id }, null);
-    expect(listed(id)).toEqual({ total: 210, runs: 2, notMeasured: 0 });
+    expect(listed(id)).toEqual({ total: 201, runs: 2, notMeasured: 0 });
+    expect(shared(id)).toMatchObject({ tasks: 1, tokens: { total: 10, runs: 1, notMeasured: 0 } });
+  });
+
+  test("never holds one run on both sides: a run on the task that wrote a branch review of it is shared", () => {
+    const branch = feature("feat/one");
+    const id = task(branch);
+    reviewed({ featureId: branch }, work(id, [used(30)]));
+    expect(listed(id)).toEqual({ total: null, runs: 0, notMeasured: 0 });
+    expect(shared(id)).toMatchObject({ tasks: 1, tokens: { total: 30, runs: 1 } });
+  });
+
+  test("leaves out a branch review made before the task's first run, as the timeline does", () => {
+    const branch = feature("feat/one");
+    const id = task(branch);
+    work(id, [used(5)]);
+    store.backdated("2026-01-01T09:00:00.000Z", () => reviewed({ featureId: branch }, reviewRun([used(1000)])));
+    expect(shared(id)).toBeNull();
+    expect(detailOf(id).reviews).toEqual([]);
   });
 
   test("counts the runs left out, is null when none was measured, and rests on no run for a task with none", () => {

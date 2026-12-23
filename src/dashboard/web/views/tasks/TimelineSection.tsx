@@ -1,7 +1,7 @@
 import { ChecklistIcon, CloudIcon, type Icon } from '@primer/octicons-react';
 import type { ComponentProps, ReactNode } from 'react';
 import type { Actor, CheckCommand, FailedRemoteCheck, ReviewFinding, Row, TaskDetail, TaskReview } from '../../api/index.ts';
-import { AmountBreakdown, amountOf, Avatar, Badge, durationText, endingStatus, pageHref, RUN_COLUMNS, RunAmount, runModelText, runTokenTotal, runUsage, Sha, statusText, TokenFigure, UsageBreakdown } from '../../shared/index.ts';
+import { AmountBreakdown, amountOf, Avatar, Badge, durationText, endingStatus, pageHref, RUN_COLUMNS, RunAmount, runModelText, runTokenTotal, runUsage, Sha, sharedWithText, statusText, TokenFigure, UsageBreakdown } from '../../shared/index.ts';
 import { CodeBlock, DescriptionList, Disclosure, Label, Markdown, RelativeTime } from '../../ui/index.ts';
 import { RemoteCheckDetails } from './RemoteChecks.tsx';
 import { InlineCode, Meta, Muted, Section } from './Section.tsx';
@@ -101,7 +101,7 @@ function drawnReview(number: number, review: TaskReview): Drawn {
       <>
         <span className="font-semibold">Review {number}</span>
         <Badge value={VERDICT_STATUS[verdict] ?? verdict} />
-        {review['feature_id'] ? <span>reviewed the whole branch</span> : null}
+        {review.shared_with === null ? null : <span>branch review, {sharedWithText(review.shared_with)}</span>}
       </>
     ),
     facts: [findingsText(review.findings), review['carried_from'] ? 'carried over from an earlier review by a rebase' : null, ...(review.run ? hostAndModel(review.run) : [])],

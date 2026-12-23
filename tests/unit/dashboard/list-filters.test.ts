@@ -170,11 +170,14 @@ describe("the Tasks page", () => {
       expect(cell(asc!, "Title").slice(2)).toEqual(["Alpha task", "Charlie task"]);
     });
 
-    test("the Tokens help says a branch review counts on every task of its branch, so the totals exceed the branch's use", () => {
-      const tokens = columns.find((c) => c.key === "tokens")!;
-      expect(tokens.title).toContain("counted on every task of its branch");
-      expect(tokens.title).toContain("add up to more than the branch used");
-      expect(tokens.hideBelow).toBeDefined();
+    test("the Tokens and Amount help say what is counted, and that branch reviews are shown apart and never added in", () => {
+      for (const key of ["tokens", "amount"]) {
+        const column = columns.find((c) => c.key === key)!;
+        expect(column.title).toContain("the task's own agent runs and the reviews of the task itself");
+        expect(column.title).toContain("branch reviews that covered the task are shown apart");
+        expect(column.title).toContain("never added in");
+        expect(column.hideBelow).toBeDefined();
+      }
     });
 
     test("Feature branch shows only on the widest cards, before Kind and Branch, so the list does not scroll sideways", () => {

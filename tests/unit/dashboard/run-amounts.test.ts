@@ -88,14 +88,15 @@ const shown = (amount: Amount | null) => {
 const listed = (id: string) => queries.tasks().find((row) => row.id === id)!.amount as TaskAmountTotal;
 const pageOf = (id: string): string => renderToStaticMarkup(createElement(TaskPage, { detail: queries.taskDetail(id) }));
 
-/** The Amount cells of a table's rows, tags left out, a space between two elements. */
-function amountCells(rows: Row[], columns: Array<{ key: string }>, desc?: boolean): string[] {
-  const sorting = desc === undefined ? {} : { sort: { key: "amount", desc }, onSort: () => {} };
+/** One column's cells of a table's rows, sorted by it when `desc` is given, tags left out, a space between two elements. */
+function columnCells(rows: Row[], columns: Array<{ key: string }>, column: string, desc?: boolean): string[] {
+  const sorting = desc === undefined ? {} : { sort: { key: column, desc }, onSort: () => {} };
   const html = renderToStaticMarkup(createElement(DataTable, { rows, columns, filter: false, ...sorting }));
-  const at = columns.findIndex(({ key }) => key === "amount");
+  const at = columns.findIndex(({ key }) => key === column);
   const body = /<tbody>(.*)<\/tbody>/s.exec(html)![1]!;
   return [...body.matchAll(/<tr.*?<\/tr>/gs)].map(([row]) => textOf([...row.matchAll(/<td[^>]*>(.*?)<\/td>/gs)][at]![1]!));
 }
+const amountCells = (rows: Row[], columns: Array<{ key: string }>, desc?: boolean) => columnCells(rows, columns, "amount", desc);
 const textOf = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 const runCells = (desc?: boolean, checks: Row[] = []) => amountCells(runsAndChecks(queries.runs(100), checks), RUN_LIST_COLUMNS, desc);
 
@@ -133,7 +134,7 @@ describe("a stored amount as the reads answer it", () => {
 });
 
 describe("a task's amount", () => {
-  test("adds its own runs and its own reviews per currency, and leaves out its branch's reviews", () => {
+  test("adds its own runs and its own reviews per currency, over the runs its tokens count, with its branch's reviews apart", () => {
     const branch = feature("feat/one");
     const id = task(branch);
     run(whole(line(1)), id);
@@ -141,6 +142,9 @@ describe("a task's amount", () => {
     review({ taskId: id }, run(whole(line(10)), undefined, REVIEWER));
     review({ featureId: branch }, run(whole(line(1000)), undefined, REVIEWER));
     expect(listed(id)).toEqual({ totals: [{ currency: "CNY", low: 5, high: 5 }, { currency: "USD", low: 13, high: 14 }], partial: false, runs: 3, priced: 3 });
+    const row = queries.tasks().find((each) => each.id === id)!;
+    expect(row.tokens).toMatchObject({ runs: 3 });
+    expect(row.branch_reviews).toMatchObject({ tasks: 1, amount: { totals: [{ currency: "USD", low: 1000, high: 1000 }], partial: false, runs: 1, priced: 1 } });
   });
 
   test("counts the runs with a priced line, and is the same on the task's page and its pinned row", () => {
@@ -164,6 +168,54 @@ describe("a task's amount", () => {
     expect(amountCells(queries.tasks(), TASK_COLUMNS)).toEqual(["USD 1,234.50", "USD 1.00 partial, 1 of 2 runs", "", ""]);
     expect(amountCells(queries.tasks(), TASK_COLUMNS, true)).toEqual(["USD 1,234.50", "USD 1.00 partial, 1 of 2 runs", "", ""]);
     expect(amountCells(queries.tasks(), TASK_COLUMNS, false)).toEqual(["USD 1.00 partial, 1 of 2 runs", "USD 1,234.50", "", ""]);
+  });
+});
+
+describe("the branch reviews that covered a task", () => {
+  const measured = (runId: string, input: number) =>
+    db.query("UPDATE runs SET cost = ? WHERE id = ?").run(JSON.stringify([{ model: "opus", inputTokens: input, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }]), runId);
+  /** Two tasks one branch review of 9M tokens and USD 90 covers, the second the larger, and one on no branch between them. */
+  const seed = () => {
+    const branch = feature("feat/one");
+    const [small, large, alone] = [task(branch), task(branch), task()] as const;
+    measured(run(whole(line(1)), small), 1_000);
+    measured(run(whole(line(3)), large), 3_000);
+    measured(run(whole(line(2)), alone), 2_000);
+    const reviewer = run(whole(line(90)), undefined, REVIEWER);
+    measured(reviewer, 9_000_000);
+    review({ featureId: branch }, reviewer);
+    return { small, large, alone };
+  };
+  const LABEL = "branch reviews, shared with 2 tasks";
+
+  test("stand on a second line of the Tokens and Amount cells, which sort by the task's own figure, and a task with none has no such line", () => {
+    seed();
+    const cells = (key: string, desc: boolean) => columnCells(queries.tasks(), TASK_COLUMNS, key, desc);
+    const tokens = [`1k plus 9M · ${LABEL}`, "2k", `3k plus 9M · ${LABEL}`];
+    const amounts = [`USD 1.00 plus USD 90.00 · ${LABEL}`, "USD 2.00", `USD 3.00 plus USD 90.00 · ${LABEL}`];
+    expect(cells("tokens", false)).toEqual(tokens);
+    expect(cells("tokens", true)).toEqual(tokens.toReversed());
+    expect(cells("amount", false)).toEqual(amounts);
+    expect(cells("amount", true)).toEqual(amounts.toReversed());
+  });
+
+  test("have one labelled line under the totals of the task's page, and none on a task without them", () => {
+    const { small, alone } = seed();
+    const page = pageOf(small);
+    const top = textOf(page.slice(0, page.indexOf("Tasks are written by the planner")));
+    expect(top).toContain("1k tokens USD 1.00 plus branch reviews, shared with 2 tasks: 9M tokens · USD 90.00");
+    expect(textOf(/<li[^>]*data-timeline="review".*?<\/summary>/s.exec(page)![0])).toMatch(/branch review, shared with 2 tasks.*9M tokens · USD 90\.00/);
+    expect(pageOf(alone)).not.toContain("branch review");
+  });
+
+  test("show no second line for a figure the record does not hold", () => {
+    const branch = feature("feat/one");
+    const id = task(branch);
+    run(whole(line(1)), id);
+    review({ featureId: branch }, run(null, undefined, REVIEWER));
+    expect(amountCells(queries.tasks(), TASK_COLUMNS)).toEqual(["USD 1.00"]);
+    expect(columnCells(queries.tasks(), TASK_COLUMNS, "tokens")).toEqual(["not measured"]);
+    expect(pageOf(id)).not.toContain("data-branch-reviews");
   });
 });
 

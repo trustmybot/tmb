@@ -33,7 +33,7 @@ import {
   type ToolUse,
   type UsageSource,
 } from "../../engine/index.ts";
-import { type ShownAmount, shownAmountOf, type TaskAmountTotal, totalsOf } from "./amounts.ts";
+import { type ShownAmount, shownAmountOf, taskAmountOf, type TaskAmountTotal } from "./amounts.ts";
 import { type FailedRemoteCheck, failedRemoteChecks, type LinkedTask } from "./failed-checks.ts";
 import {
   addDays,
@@ -284,27 +284,33 @@ const CHECK_RUN_SQL = `
 SELECT c.id, c.task_id, t.title AS task_title, t.feature_id, f.name AS feature_name, c.commit_sha, c.started_at, c.ended_at, c.result, c.commands, c.created_by, c.created_at
 FROM check_runs c JOIN tasks t ON t.id = c.task_id LEFT JOIN features f ON f.id = t.feature_id`;
 
-/** Each task's runs, once each: its own, those that reviewed it, and those that reviewed its whole feature branch. */
-const TASK_USAGE_SQL = `
-SELECT u.task_id, r.id, r.cost, r.usage_source FROM (
-  SELECT task_id, id AS run_id FROM runs
-  UNION SELECT task_id, run_id FROM reviews
-  UNION SELECT t.id, v.run_id FROM tasks t JOIN reviews v ON v.feature_id = t.feature_id
-) u JOIN runs r ON r.id = u.run_id
-WHERE u.task_id IN (SELECT value FROM json_each(?))`;
+/** The branch reviews that covered each task: those of its feature branch made after the task's first run started. */
+const COVERING_REVIEWS = `
+SELECT t.id AS task_id, t.feature_id, v.id AS review_id, v.run_id FROM tasks t
+JOIN (SELECT task_id, min(started_at) AS at FROM runs WHERE task_id IS NOT NULL GROUP BY task_id) first_run ON first_run.task_id = t.id
+JOIN reviews v ON v.feature_id = t.feature_id AND v.created_at > first_run.at`;
 
-/** Each task's runs that are its alone, once each: its own and those that reviewed it, without the reviews of its whole feature branch. */
-const TASK_AMOUNT_SQL = `
-SELECT u.task_id, r.amount FROM (
-  SELECT task_id, id AS run_id FROM runs
-  UNION SELECT task_id, run_id FROM reviews
+/**
+ * Each task's runs, once each. `shared_with` is null for a run that is the task's own: an agent run on it or a
+ * review of it. For a run that wrote a branch review covering the task, it is how many tasks of the feature
+ * branch such reviews cover, this one included.
+ */
+const TASK_RUNS_SQL = `
+WITH covering AS (${COVERING_REVIEWS} WHERE v.run_id IS NOT NULL)
+SELECT u.task_id, max(u.shared_with) AS shared_with, r.id, r.cost, r.usage_source, r.amount FROM (
+  SELECT task_id, id AS run_id, NULL AS shared_with FROM runs
+  UNION ALL SELECT task_id, run_id, NULL FROM reviews
+  UNION ALL SELECT c.task_id, c.run_id, n.tasks FROM covering c
+    JOIN (SELECT feature_id, count(DISTINCT task_id) AS tasks FROM covering GROUP BY feature_id) n ON n.feature_id = c.feature_id
 ) u JOIN runs r ON r.id = u.run_id
-WHERE u.task_id IN (SELECT value FROM json_each(?))`;
+WHERE u.task_id IN (SELECT value FROM json_each(?))
+GROUP BY u.task_id, r.id`;
 
-/** The reviews that name a task, and those of its feature branch made after the task's first run started. */
+/** The reviews that name a task, and the branch reviews that covered it, each of these with how many tasks it covered. */
 const TASK_REVIEW_SQL = `
-SELECT v.* FROM reviews v
-WHERE v.task_id = ? OR (v.feature_id = ? AND v.created_at > (SELECT min(started_at) FROM runs WHERE task_id = ?))
+WITH covering AS (${COVERING_REVIEWS})
+SELECT v.*, (SELECT nullif(count(*), 0) FROM covering c WHERE c.review_id = v.id) AS shared_with FROM reviews v
+WHERE v.task_id = ? OR v.id IN (SELECT review_id FROM covering WHERE task_id = ?)
 ORDER BY v.id`;
 
 /** A run's or a day's token counts, summed over its models; never money (trustmybot/tmb#133). */
@@ -346,6 +352,10 @@ function measuredCost(run: Row): ModelUsage[] | null {
 export type TokenUsage = { total: number; kinds: Array<{ kind: string; tokens: number }> };
 /** A task's tokens: null when none was measured, `notMeasured` of the `runs` left out. */
 export type TaskTokenTotal = { total: number | null; runs: number; notMeasured: number };
+type TaskUsage = { tokens: TaskTokenTotal; amount: TaskAmountTotal };
+/** What the branch reviews that covered a task used, whole and not divided; `tasks` is how many tasks share them, this one included. */
+export type BranchReviewUsage = TaskUsage & { tasks: number };
+type TaskRunSplit = { own: Row[]; shared: Row[]; sharedWith: number };
 
 /** The kinds in the order the pages list them, each under the key a per-model cost and the plugin's flat cost give it. */
 const TOKEN_KINDS = [
@@ -377,6 +387,11 @@ function usageOf(run: Row): TokenUsage | null {
   const known = TOKEN_KINDS.map(({ kind }) => kind).filter((kind) => held.has(kind));
   const kinds = [...new Set([...known, ...held.keys()])].map((kind) => ({ kind, tokens: held.get(kind)! }));
   return { total: kinds.reduce((sum, { tokens }) => sum + tokens, 0), kinds };
+}
+
+function tokenTotalOf(runs: Row[]): TaskTokenTotal {
+  const measured = runs.map(usageOf).filter((usage) => usage !== null);
+  return { total: measured.length === 0 ? null : measured.reduce((sum, { total }) => sum + total, 0), runs: runs.length, notMeasured: runs.length - measured.length };
 }
 
 /**
@@ -969,9 +984,30 @@ export class RecordQueries {
     });
   }
 
-  /** The tasks given, each with its token total and its amount total. */
+  /** The tasks given, each with the tokens and the amount of its own runs, and apart from them those of the branch reviews that covered it. */
   private withTotals(tasks: Row[]): Row[] {
-    return this.withAmountTotals(this.withTokens(tasks));
+    const runsOf = this.taskRunsOf(tasks);
+    const shown = this.amountReader();
+    const usage = (runs: Row[]): TaskUsage => ({ tokens: tokenTotalOf(runs), amount: taskAmountOf(runs.map((run) => shown(run.amount as string | null))) });
+    return tasks.map((task) => {
+      const { own, shared, sharedWith } = runsOf.get(task.id)!;
+      const branchReviews: BranchReviewUsage | null = shared.length === 0 ? null : { ...usage(shared), tasks: sharedWith };
+      return { ...task, ...usage(own), branch_reviews: branchReviews };
+    });
+  }
+
+  /** Which runs are each task's own and which are branch reviews it shares with other tasks; no run is both. */
+  private taskRunsOf(tasks: Row[]): Map<unknown, TaskRunSplit> {
+    const split = new Map<unknown, TaskRunSplit>(tasks.map((task) => [task.id, { own: [], shared: [], sharedWith: 0 }]));
+    for (const run of this.all(TASK_RUNS_SQL, JSON.stringify(tasks.map((task) => task.id)))) {
+      const held = split.get(run.task_id)!;
+      if (run.shared_with === null) held.own.push(run);
+      else {
+        held.shared.push(run);
+        held.sharedWith = run.shared_with as number;
+      }
+    }
+    return split;
   }
 
   /** The runs given, each with its stored amount as the pages show it in place of the column's text. */
@@ -990,33 +1026,6 @@ export class RecordQueries {
     return (stored) => shownAmountOf(stored, pricesOfModel);
   }
 
-  private withAmountTotals(tasks: Row[]): Row[] {
-    const shown = this.amountReader();
-    const amounts = new Map<unknown, Array<ShownAmount | null>>(tasks.map((task) => [task.id, []]));
-    for (const run of this.all(TASK_AMOUNT_SQL, JSON.stringify(tasks.map((task) => task.id)))) amounts.get(run.task_id)!.push(shown(run.amount as string | null));
-    return tasks.map((task) => {
-      const runs = amounts.get(task.id)!;
-      const priced = runs.filter((amount) => amount !== null && amount.totals.length > 0) as ShownAmount[];
-      const amount: TaskAmountTotal = { totals: totalsOf(priced.flatMap(({ totals }) => totals)), partial: priced.some(({ partial }) => partial), runs: runs.length, priced: priced.length };
-      return { ...task, amount };
-    });
-  }
-
-  /** The tasks given, each with its token total. */
-  private withTokens(tasks: Row[]): Row[] {
-    const totals = new Map<unknown, TaskTokenTotal>(tasks.map((task) => [task.id, { total: null, runs: 0, notMeasured: 0 }]));
-    const usages = new Map<unknown, TokenUsage | null>();
-    for (const run of this.all(TASK_USAGE_SQL, JSON.stringify(tasks.map((task) => task.id)))) {
-      if (!usages.has(run.id)) usages.set(run.id, usageOf(run));
-      const usage = usages.get(run.id)!;
-      const held = totals.get(run.task_id)!;
-      held.runs += 1;
-      if (usage === null) held.notMeasured += 1;
-      else held.total = (held.total ?? 0) + usage.total;
-    }
-    return tasks.map((task) => ({ ...task, tokens: totals.get(task.id) }));
-  }
-
   taskDetail(id: string): Row | null {
     const task = this.db.query(`${TASK_SQL} WHERE t.id = ?`).get(id) as Row | null;
     if (!task) return null;
@@ -1026,7 +1035,7 @@ export class RecordQueries {
       task: this.withTotals([taskRow(task)])[0],
       check_runs: this.all(`${CHECK_RUN_SQL} WHERE c.task_id = ? ORDER BY c.id DESC`, id).map(checkRow),
       runs: this.withAmounts(this.all(`${RUN_SQL} WHERE r.task_id = ? ORDER BY r.id DESC`, id).map(runRow)),
-      reviews: this.all(TASK_REVIEW_SQL, id, String(task.feature_id ?? ""), id).map((r) => ({ ...shape(r, { findings: [] }), run: this.runById(r.run_id) })),
+      reviews: this.all(TASK_REVIEW_SQL, id, id).map((r) => ({ ...shape(r, { findings: [] }), run: this.runById(r.run_id) })),
       failed_checks: checks.filter((check) => names(check.may_come_from)),
       fixes: checks.filter((check) => names(check.fixed_by)),
     };

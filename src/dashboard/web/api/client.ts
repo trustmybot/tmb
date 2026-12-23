@@ -103,8 +103,8 @@ export interface ReviewFinding {
   blocking: boolean;
 }
 
-/** A review with the reviewer's run that wrote it; it names its task in `task_id`, or its whole feature branch in `feature_id`. */
-export type TaskReview = Row & { findings: ReviewFinding[]; run: Row | null };
+/** A review with the reviewer's run that wrote it; `shared_with` is how many tasks a branch review covered, null for a review of the task itself. */
+export type TaskReview = Row & { findings: ReviewFinding[]; run: Row | null; shared_with: number | null };
 
 /** A run's measured tokens: each kind its record holds, and their sum. */
 export interface TokenUsage {
@@ -112,7 +112,7 @@ export interface TokenUsage {
   kinds: Array<{ kind: string; tokens: number }>;
 }
 
-/** A task's tokens over its own runs and its feature branch's reviews: null when none was measured, `notMeasured` of the `runs` left out. */
+/** The tokens of a task's own runs, or of the branch reviews that covered it: null when none was measured, `notMeasured` of the `runs` left out. */
 export interface TaskTokenTotal {
   total: number | null;
   runs: number;
@@ -134,12 +134,19 @@ export interface ShownAmount {
   gaps: Array<{ day: string | null; reason: string }>;
 }
 
-/** A task's amount over its own agent runs, without its feature branch's reviews: `priced` of the `runs` have one. */
+/** The amount of a task's own runs, or of the branch reviews that covered it: `priced` of the `runs` have one. */
 export interface TaskAmountTotal {
   totals: AmountTotal[];
   partial: boolean;
   runs: number;
   priced: number;
+}
+
+/** What the branch reviews that covered a task used, whole and never part of the task's own figures; `tasks` is how many tasks share them, this one included. */
+export interface BranchReviewUsage {
+  tasks: number;
+  tokens: TaskTokenTotal;
+  amount: TaskAmountTotal;
 }
 
 export interface LinkedTask {

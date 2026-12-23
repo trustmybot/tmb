@@ -37,7 +37,7 @@ const run = (id: string, start: string, end: string | null, more: Row = {}): Row
   ...more,
 });
 const reviewer = (id: string, start: string, end: string | null) => run(id, start, end, { role: "reviewer", host: "codex", model: "opus" });
-const review = (id: string, made: string, by: Row | null, more: Row = {}): Row => ({ id, verdict: "pass", findings: [], feature_id: "f", task_id: null, commit_sha: COMMIT, carried_from: null, created_at: at(made), run: by, ...more });
+const review = (id: string, made: string, by: Row | null, more: Row = {}): Row => ({ id, verdict: "pass", findings: [], feature_id: "f", task_id: null, commit_sha: COMMIT, carried_from: null, shared_with: 3, created_at: at(made), run: by, ...more });
 const check = (id: string, start: string, result: string, statuses: string[] = []): Row => ({
   id,
   started_at: at(start),
@@ -112,9 +112,10 @@ describe("the Timeline section", () => {
     expect(icon(failed)).not.toBe(icon(passed));
   });
 
-  test("says a branch's review judged the whole branch, and not so of a review of the task", () => {
-    expect(html({ reviews: [review("v1", "11:10", null)] })).toContain("reviewed the whole branch");
-    expect(html({ reviews: [review("v1", "11:10", null, { feature_id: null, task_id: "t" })] })).not.toContain("whole branch");
+  test("marks a branch review with how many tasks share it, and not so a review of the task", () => {
+    expect(html({ reviews: [review("v1", "11:10", null)] })).toContain("branch review, shared with 3 tasks");
+    expect(html({ reviews: [review("v1", "11:10", null, { shared_with: 1 })] })).toContain("branch review, shared with 1 task<");
+    expect(html({ reviews: [review("v1", "11:10", null, { feature_id: null, task_id: "t", shared_with: null })] })).not.toContain("branch review");
   });
 
   test("tells a failed check from a passed one by word and icon, and keeps its commands' output and its link", () => {
@@ -277,6 +278,19 @@ describe("the reviews a task's read answers", () => {
     reviewed("11:30", { featureId: feature("feat/other") });
     const onTask = reviewed("12:00", { taskId });
     expect(reviewsOf(taskId).map((r) => r.id).sort()).toEqual([onBranch, onTask].sort());
+  });
+
+  test("say how many tasks each branch review covered, and none for a review of the task", () => {
+    const branch = feature("feat/shared");
+    const [early, late] = [task(branch), task(branch)];
+    task(branch);
+    store.appendRun(WORKER, { taskId: early, role: "worker", startedAt: at("10:00") });
+    store.appendRun(WORKER, { taskId: late, role: "worker", startedAt: at("12:00") });
+    reviewed("11:00", { featureId: branch });
+    reviewed("13:00", { featureId: branch });
+    reviewed("14:00", { taskId: early });
+    expect(reviewsOf(early).map((r) => r.shared_with)).toEqual([1, 2, null]);
+    expect(reviewsOf(late).map((r) => r.shared_with)).toEqual([2]);
   });
 
   test("hold their findings and the reviewer's run", () => {

@@ -1,6 +1,6 @@
 import { GitBranchIcon, IssueOpenedIcon } from '@primer/octicons-react';
 import type { TaskAmountTotal, TaskDetail } from '../../api/index.ts';
-import { Badge, hasRuns, hrefFor, TaskAmount, TaskTokens } from '../../shared/index.ts';
+import { Badge, BranchReviewTotals, hasRuns, hrefFor, TaskAmount, TaskTokens } from '../../shared/index.ts';
 import { TaskSidebar } from './TaskSidebar.tsx';
 import { FixesRemoteChecks } from './RemoteChecks.tsx';
 import { SpecSection } from './sections.tsx';
@@ -32,6 +32,7 @@ export function TaskPage({ detail }: { detail: TaskDetail }) {
           ) : null}
           {task['amount'] ? <TaskAmount amount={task['amount'] as TaskAmountTotal} /> : null}
         </div>
+        <BranchReviewTotals task={task} />
         <FixesRemoteChecks checks={detail.fixes} />
         <p className="text-sm text-fg-muted">Tasks are written by the planner. To change this one, ask the planner.</p>
       </div>

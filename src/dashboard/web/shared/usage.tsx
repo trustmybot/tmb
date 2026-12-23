@@ -16,7 +16,7 @@ export function TokenFigure({ total, named = false, note }: { total: number | nu
 
 export const hasRuns = (tokens: unknown): tokens is TaskTokenTotal => typeof tokens === 'object' && tokens !== null && (tokens as TaskTokenTotal).runs > 0;
 
-/** A task's total, marked "not all measured" when it leaves runs out. */
+/** The total of several runs together, marked "not all measured" when it leaves runs out. */
 export function TaskTokens({ tokens, named }: { tokens: TaskTokenTotal; named?: boolean }) {
   const { total, runs, notMeasured } = tokens;
   return (
