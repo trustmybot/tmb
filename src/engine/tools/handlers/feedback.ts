@@ -3,7 +3,7 @@
 // in a run where no one can answer nothing is drafted for sending.
 import { runningName } from "../../platform/index.ts";
 import { addToMatch, BareIdError, channelFor, type Draft, draftReport, draftReportFile, draftText, type FeedbackEnv, readDraft, type ReportMatch, routeLine, sendDraft, sentLine, skippedLine, statusOf } from "../../feedback/index.ts";
-import type { Actor, Store } from "../../record/index.ts";
+import { type Actor, NewerRecordError, type Store } from "../../record/index.ts";
 import { type OperationContext } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { type InputSchema, NOT_BLANK, validateInput } from "../input.ts";
@@ -161,6 +161,8 @@ export class FeedbackService {
     try {
       result = sendDraft(env, draft, { store: this.store, actor: this.actor });
     } catch (error) {
+      // The report is out, and only the record's note of it was refused: never told as GitHub's refusal.
+      if (error instanceof NewerRecordError) throw error;
       if (error instanceof BareIdError) throw new HandlerError("refused", `feedback_send: ${error.message} The draft is kept at ${draft.id}.`);
       throw new HandlerError("refused", `feedback_send: GitHub did not take the report: ${error instanceof Error ? error.message : String(error)}. The draft is kept at ${draft.id}.`);
     }
@@ -190,6 +192,8 @@ export class FeedbackService {
     try {
       result = addToMatch(env, draft, target, { store: this.store, actor: this.actor });
     } catch (error) {
+      // The report is out, and only the record's note of it was refused: never told as GitHub's refusal.
+      if (error instanceof NewerRecordError) throw error;
       if (error instanceof BareIdError) throw new HandlerError("refused", `feedback_send: ${error.message} The draft is kept at ${draft.id}.`);
       throw new HandlerError("refused", `feedback_send: GitHub did not take the comment: ${error instanceof Error ? error.message : String(error)}. The draft is kept at ${draft.id}.`);
     }

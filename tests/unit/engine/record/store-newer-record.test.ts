@@ -27,13 +27,13 @@ const issues = (): number => peek((db) => (db.query("SELECT count(*) AS n FROM i
 const events = (): number => peek((db) => (db.query("SELECT count(*) AS n FROM events").get() as { n: number }).n);
 
 describe("a store open while a newer build reshapes the record", () => {
-  test("writes nothing and refuses, naming the newer record and asking to call again", () => {
+  test("writes nothing and refuses, naming the newer record and saying only this write was refused", () => {
     store = openTestStore();
     store.createIssue(HUMAN, { title: "before", body: "" });
     const eventsBefore = events();
     reshape();
     const refusal = (): unknown => store!.createIssue(HUMAN, { title: "after", body: "" });
-    expect(refusal).toThrow(new RegExp(`schema version ${SCHEMA_VERSION + 1}.*newer tmb.*reads up to version ${SCHEMA_VERSION}.*call the tool again`, "is"));
+    expect(refusal).toThrow(new RegExp(`schema version ${SCHEMA_VERSION + 1}.*newer tmb.*reads up to version ${SCHEMA_VERSION}.*This write was refused; anything written before it stays`, "is"));
     expect(issues()).toBe(1);
     expect(events()).toBe(eventsBefore);
   });

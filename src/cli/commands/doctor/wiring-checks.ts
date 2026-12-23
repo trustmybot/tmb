@@ -1,7 +1,7 @@
 // The project's wiring checks: the host files and git's push gate, and the program the project
 // is tied to, which its wiring names (trustmybot/tmb#160). Each reads only; a fix runs only after the Human's yes.
 import path from "node:path";
-import { sessionEntries, wiredProgram } from "../../updates/index.ts";
+import { lateFront, OLDER_FRONT_STAYS, sessionEntries, wiredProgram } from "../../updates/index.ts";
 import type { HostAdapter } from "../../../adapters/index.ts";
 import { addToForeignHook, FOREIGN_GAP, foreignHooks, handCallLine, hostsSetUp, programOfCommand, pushGateGaps, type ProgramTie, type Settings, sharedFoldersOf, type Store, tiedProgram, unnamedRepos, unnamedReposFix } from "../../../engine/index.ts";
 import { finding } from "./record-check.ts";
@@ -134,12 +134,17 @@ export function programTieCheck(env: DoctorEnv, projectDir: string, store: Store
     findings.push(finding("program tie", { status: "ok", summary: `tied to ${wiredWithVersion(wired.program, history)}` }));
   }
   const root = path.resolve(projectDir);
-  const lagging = sessionEntries(env.stateDir).filter((entry) => path.resolve(entry.project) === root && entry.build !== null && entry.build !== env.version && env.isRunning(entry.pid));
+  const lagging = sessionEntries(env.stateDir).filter((entry) => path.resolve(entry.project) === root && entry.build !== null && (entry.build !== env.version || entry.front !== env.version) && env.isRunning(entry.pid));
   for (const entry of lagging) {
-    // Why the session cannot move; else the reason it recorded for waiting (a call of its own still
-    // running); else it has not made its next tool call yet.
+    if (entry.build === env.version) {
+      const { front, reason } = lateFront(entry);
+      findings.push(finding("program tie", { status: "ok", summary: `a running session (process ${entry.pid}) runs this build, but its front stays on ${entry.front === null ? front : `${env.program.name} ${front}`}: ${reason}` }));
+      continue;
+    }
+    // Why the session cannot move; else the reason it recorded for waiting (the installed build
+    // did not say its version); else it has not made its next tool call yet.
     const waits = entry.waitReason === null ? "it moves to this build at its next tool call" : `${entry.waitReason}; it then moves to this build at its next tool call`;
-    const until = entry.moveError === null ? waits : `it could not move: ${entry.moveError}`;
+    const until = entry.moveError === null ? `${waits}${entry.front === null ? OLDER_FRONT_STAYS : ""}` : `it could not move: ${entry.moveError}`;
     findings.push(finding("program tie", { status: "ok", summary: `a running session (process ${entry.pid}) is still on ${env.program.name} ${entry.build}: ${until}` }));
   }
   return findings;
