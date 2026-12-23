@@ -1,7 +1,7 @@
 import { ChecklistIcon } from '@primer/octicons-react';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import type { Actor, CheckCommand, ReviewFinding, Row, TaskDetail, TaskReview } from '../../api/index.ts';
-import { Avatar, Badge, durationText, pageHref, RUN_COLUMNS, runModelText, runTokenTotal, runUsage, Sha, statusText, TokenFigure, UsageBreakdown } from '../../shared/index.ts';
+import { AmountBreakdown, amountOf, Avatar, Badge, durationText, pageHref, RUN_COLUMNS, RunAmount, runModelText, runTokenTotal, runUsage, Sha, statusText, TokenFigure, UsageBreakdown } from '../../shared/index.ts';
 import { CodeBlock, DescriptionList, Disclosure, Label, Markdown, RelativeTime } from '../../ui/index.ts';
 import { InlineCode, Meta, Muted, Section } from './Section.tsx';
 import { taskTimeline, type TimelineEntry } from './timeline.ts';
@@ -43,10 +43,21 @@ const RunsLink = ({ id, children }: { id: unknown; children: string }) => (
   </a>
 );
 
+/** A run's facts, its amount after its tokens when it has a priced line or a gap to explain. */
+function runDetails(run: Row): ComponentProps<typeof DescriptionList>['items'] {
+  const amount = amountOf(run);
+  const explained = amount !== null && amount.totals.length + amount.gaps.length > 0;
+  return RUN_DETAILS.flatMap((c) => {
+    if (c.key !== 'tokens') return [{ term: c.header, detail: c.cell?.(run) ?? String(run[c.key] ?? '—') }];
+    const tokens = { term: c.header, detail: <UsageBreakdown usage={runUsage(run)} /> };
+    return explained ? [tokens, { term: 'Amount', detail: <AmountBreakdown amount={amount} /> }] : [tokens];
+  });
+}
+
 function RunDetails({ run }: { run: Row }) {
   return (
     <div className="space-y-3">
-      <DescriptionList items={RUN_DETAILS.map((c) => ({ term: c.header, detail: c.key === 'tokens' ? <UsageBreakdown usage={runUsage(run)} /> : c.cell?.(run) ?? String(run[c.key] ?? '—') }))} />
+      <DescriptionList items={runDetails(run)} />
       <RunsLink id={run['id']}>Open this run on Runs & Gates</RunsLink>
     </div>
   );
@@ -176,6 +187,7 @@ function drawn(entry: TimelineEntry): Drawn {
 
 function Entry({ entry, last }: { entry: TimelineEntry; last: boolean }) {
   const { marker, head, facts, run, details } = drawn(entry);
+  const amount = run ? amountOf(run) : null;
   return (
     <li className="flex gap-3" data-timeline={entry.kind}>
       <div className="flex w-10 shrink-0 flex-col items-center">
@@ -192,6 +204,7 @@ function Entry({ entry, last }: { entry: TimelineEntry; last: boolean }) {
                 <RelativeTime value={entry.startedAt} />
                 {entry.endedAt ? ` · took ${durationText(Date.parse(entry.endedAt) - Date.parse(entry.startedAt))}` : null}
                 {run ? <> · <TokenFigure total={runTokenTotal(run)} named /></> : null}
+                {amount && amount.totals.length > 0 ? <> · <RunAmount amount={amount} /></> : null}
               </Meta>
             </>
           }

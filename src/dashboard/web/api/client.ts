@@ -119,6 +119,29 @@ export interface TaskTokenTotal {
   notMeasured: number;
 }
 
+/** What one currency's amounts add up to; `low` and `high` differ when more than one price may apply. */
+export interface AmountTotal {
+  currency: string;
+  low: number;
+  high: number;
+}
+
+/** A run's stored amount: no `totals` when nothing was priced, `partial` when only some of its tokens were. Days and reasons are in words, prices per million tokens. */
+export interface ShownAmount {
+  totals: AmountTotal[];
+  partial: boolean;
+  prices: Array<{ model: string; kind: string; conditions: string; amount: number; currency: string; validFrom: string }>;
+  gaps: Array<{ day: string | null; reason: string }>;
+}
+
+/** A task's amount over its own agent runs, without its feature branch's reviews: `priced` of the `runs` have one. */
+export interface TaskAmountTotal {
+  totals: AmountTotal[];
+  partial: boolean;
+  runs: number;
+  priced: number;
+}
+
 export interface TaskDetail {
   task: Row;
   check_runs: Array<Row & { commands: CheckCommand[] }>;

@@ -2,6 +2,7 @@ import { GitBranchIcon, IssueOpenedIcon, PackageIcon, PlayIcon, TasklistIcon } f
 import { useMemo } from 'react';
 import type { Row } from '../../api/index.ts';
 import {
+  amountColumn,
   applyFilters,
   Badge,
   type Column,
@@ -17,6 +18,7 @@ import {
   statusLook,
   statusText,
   type TableSort,
+  taskAmountCell,
   TaskTokens,
   taskState,
   textValues,
@@ -131,6 +133,11 @@ export const TASK_COLUMNS: Column[] = [
     sortValue: (r) => (hasRuns(r['tokens']) ? r['tokens'].total : null),
     cell: (r) => (hasRuns(r['tokens']) ? <span className="flex flex-col"><TaskTokens tokens={r['tokens']} /></span> : muted(null)),
   },
+  amountColumn({
+    title: "What the tokens of the task's own agent runs cost at the vendors' list prices, per currency. The reviews of its whole feature branch are left out, though Tokens counts them.",
+    hideBelow: 'md',
+    cell: taskAmountCell,
+  }),
   { key: 'updated_at', header: 'Updated', cell: time('updated_at') },
 ];
 

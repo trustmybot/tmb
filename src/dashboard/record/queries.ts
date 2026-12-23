@@ -22,6 +22,7 @@ import {
   type PinList,
   pinsByRepo,
   pinsIn,
+  type PriceRow,
   PINS_PER_LIST,
   RENAMED_STATES,
   runCostOf,
@@ -32,6 +33,7 @@ import {
   type ToolUse,
   type UsageSource,
 } from "../../engine/index.ts";
+import { type ShownAmount, shownAmountOf, type TaskAmountTotal, totalsOf } from "./amounts.ts";
 import {
   addDays,
   type BacklogBucket,
@@ -268,7 +270,7 @@ const ISSUE_KEY_COLUMNS = "r.id AS key_run_id, COALESCE(t.issue_id, vt.issue_id)
 const issueKeyOf = (run: Row) => String(run.key_issue_id ?? run.key_feature_id ?? run.key_run_id);
 const RUN_SQL = `
 SELECT r.id, r.task_id, t.title AS task_title, COALESCE(r.feature_id, t.feature_id, v.feature_id, vt.feature_id) AS feature_id, f.name AS feature_name,
-  r.role, r.started_at, r.ended_at, r.outcome, r.cost, r.host, r.model, r.requested_model, r.runner, r.stop_cause, r.usage_source, r.tool_calls,
+  r.role, r.started_at, r.ended_at, r.outcome, r.cost, r.amount, r.host, r.model, r.requested_model, r.runner, r.stop_cause, r.usage_source, r.tool_calls,
   r.created_by, r.created_at${RUN_FROM}`;
 /** A run is in its task's repo, else in the repo of the task its review judged, else in its feature branch's. */
 const RUN_IN_REPO = `COALESCE(t.repo_id, vt.repo_id, f.repo_id) = ${CHOSEN_ID}`;
@@ -286,6 +288,14 @@ SELECT u.task_id, r.id, r.cost, r.usage_source FROM (
   SELECT task_id, id AS run_id FROM runs
   UNION SELECT task_id, run_id FROM reviews
   UNION SELECT t.id, v.run_id FROM tasks t JOIN reviews v ON v.feature_id = t.feature_id
+) u JOIN runs r ON r.id = u.run_id
+WHERE u.task_id IN (SELECT value FROM json_each(?))`;
+
+/** Each task's runs that are its alone, once each: its own and those that reviewed it, without the reviews of its whole feature branch. */
+const TASK_AMOUNT_SQL = `
+SELECT u.task_id, r.amount FROM (
+  SELECT task_id, id AS run_id FROM runs
+  UNION SELECT task_id, run_id FROM reviews
 ) u JOIN runs r ON r.id = u.run_id
 WHERE u.task_id IN (SELECT value FROM json_each(?))`;
 
@@ -942,7 +952,40 @@ export class RecordQueries {
   }
 
   tasks(repo?: string): Row[] {
-    return this.withTokens(this.allIn(repo, TASK_LIST_SQL, TASK_IN_REPO, [], "ORDER BY t.id").map(taskRow));
+    return this.withTotals(this.allIn(repo, TASK_LIST_SQL, TASK_IN_REPO, [], "ORDER BY t.id").map(taskRow));
+  }
+
+  /** The tasks given, each with its token total and its amount total. */
+  private withTotals(tasks: Row[]): Row[] {
+    return this.withAmountTotals(this.withTokens(tasks));
+  }
+
+  /** The runs given, each with its stored amount as the pages show it in place of the column's text. */
+  private withAmounts(runs: Row[]): Row[] {
+    const shown = this.amountReader();
+    return runs.map((run) => ({ ...run, amount: shown(run.amount as string | null) }));
+  }
+
+  /** Reads stored amounts as the pages show them, each model's prices read once. */
+  private amountReader(): (stored: string | null) => ShownAmount | null {
+    const held = new Map<string, PriceRow[]>();
+    const pricesOfModel = (model: string): PriceRow[] => {
+      if (!held.has(model)) held.set(model, this.store.prices.pricesOf([model]));
+      return held.get(model)!;
+    };
+    return (stored) => shownAmountOf(stored, pricesOfModel);
+  }
+
+  private withAmountTotals(tasks: Row[]): Row[] {
+    const shown = this.amountReader();
+    const amounts = new Map<unknown, Array<ShownAmount | null>>(tasks.map((task) => [task.id, []]));
+    for (const run of this.all(TASK_AMOUNT_SQL, JSON.stringify(tasks.map((task) => task.id)))) amounts.get(run.task_id)!.push(shown(run.amount as string | null));
+    return tasks.map((task) => {
+      const runs = amounts.get(task.id)!;
+      const priced = runs.filter((amount) => amount !== null && amount.totals.length > 0) as ShownAmount[];
+      const amount: TaskAmountTotal = { totals: totalsOf(priced.flatMap(({ totals }) => totals)), partial: priced.some(({ partial }) => partial), runs: runs.length, priced: priced.length };
+      return { ...task, amount };
+    });
   }
 
   /** The tasks given, each with its token total. */
@@ -964,16 +1007,16 @@ export class RecordQueries {
     const task = this.db.query(`${TASK_SQL} WHERE t.id = ?`).get(id) as Row | null;
     if (!task) return null;
     return {
-      task: this.withTokens([taskRow(task)])[0],
+      task: this.withTotals([taskRow(task)])[0],
       check_runs: this.all(`${CHECK_RUN_SQL} WHERE c.task_id = ? ORDER BY c.id DESC`, id).map(checkRow),
-      runs: this.all(`${RUN_SQL} WHERE r.task_id = ? ORDER BY r.id DESC`, id).map(runRow),
+      runs: this.withAmounts(this.all(`${RUN_SQL} WHERE r.task_id = ? ORDER BY r.id DESC`, id).map(runRow)),
       reviews: this.all(TASK_REVIEW_SQL, id, String(task.feature_id ?? ""), id).map((r) => ({ ...shape(r, { findings: [] }), run: this.runById(r.run_id) })),
     };
   }
 
   private runById(id: unknown): Row | null {
     const run = this.db.query(`${RUN_SQL} WHERE r.id = ?`).get(id as string | null) as Row | null;
-    return run && runRow(run);
+    return run && this.withAmounts([runRow(run)])[0]!;
   }
 
   features(repo?: string): Row[] {
@@ -991,7 +1034,7 @@ export class RecordQueries {
   }
 
   runs(limit: number, repo?: string): Row[] {
-    return this.allIn(repo, RUN_SQL, RUN_IN_REPO, [], "ORDER BY r.id DESC LIMIT ?", limit).map(runRow);
+    return this.withAmounts(this.allIn(repo, RUN_SQL, RUN_IN_REPO, [], "ORDER BY r.id DESC LIMIT ?", limit).map(runRow));
   }
 
   /**
@@ -2322,7 +2365,7 @@ export class RecordQueries {
   liveActivity(repo?: string, limit: number = LIVE_ACTIVITY_ROWS): Row[] {
     const running = this.allIn(repo, RUN_SQL, RUN_IN_REPO, ["r.ended_at IS NULL"], "ORDER BY r.started_at DESC, r.id DESC LIMIT ?", limit);
     const ended = running.length < limit ? this.allIn(repo, RUN_SQL, RUN_IN_REPO, ["r.ended_at IS NOT NULL"], "ORDER BY r.ended_at DESC, r.id DESC LIMIT ?", limit - running.length) : [];
-    return [...running.map((r) => ({ ...runRow(r), running: true })), ...ended.map((r) => ({ ...runRow(r), running: false }))];
+    return this.withAmounts([...running.map((r) => ({ ...runRow(r), running: true })), ...ended.map((r) => ({ ...runRow(r), running: false }))]);
   }
 
   summary(repo?: string): Row {
@@ -2360,7 +2403,8 @@ export class RecordQueries {
         const found = this.db.query(read.sql).get(pin.id) as Row | null;
         if (found === null) return [];
         const row = read.row(found);
-        return [{ kind, ...pin, row: kind === "task" ? this.withTokens([row])[0]! : row }];
+        const complete = kind === "task" ? this.withTotals([row])[0]! : kind === "run" ? this.withAmounts([row])[0]! : row;
+        return [{ kind, ...pin, row: complete }];
       }),
     };
   }

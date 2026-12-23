@@ -2,6 +2,7 @@ import { ChecklistIcon, CpuIcon, PersonIcon, PlayIcon, ServerIcon, StackIcon, Ve
 import { useMemo } from 'react';
 import type { Actor, Row } from '../../api/index.ts';
 import {
+  amountColumn,
   applyFilters,
   Avatar,
   Badge,
@@ -16,6 +17,7 @@ import {
   type FilterField,
   matchesSearch,
   modelTokensCell,
+  runAmountCell,
   runDurationCell,
   runModelText,
   runTokensCell,
@@ -165,6 +167,7 @@ export const RUN_LIST_COLUMNS: Column[] = [
   { key: 'model', header: 'Model', cell: (r) => (isCheck(r) ? NOT_APPLICABLE : modelCell(r)), hideBelow: 'xl' },
   { key: 'host', header: 'Host', cell: (r) => muted(r['host']), hideBelow: '2xl' },
   { key: 'tokens', header: 'Tokens', sortValue: runTokenTotal, cell: (r) => (isCheck(r) ? NOT_APPLICABLE : runTokensCell(r)), hideBelow: 'xl' },
+  amountColumn({ title: "What an agent run's tokens cost at the vendors' list prices", cell: runAmountCell, hideBelow: 'xl' }),
   { key: 'duration', header: 'Duration', sortValue: durationMs, cell: runDurationCell, hideBelow: 'lg' },
   { key: 'started_at', header: 'Started', cell: time('started_at') },
 ];

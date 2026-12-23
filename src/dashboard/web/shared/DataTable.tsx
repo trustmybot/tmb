@@ -40,6 +40,11 @@ export interface Column {
   hideBelow?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl';
   /** What the column sorts by, when not the value it shows, such as a priority's rank. */
   sortValue?: (row: Row) => unknown;
+  /** Orders two rows that both have a sort value, when it is not one text or number. */
+  compare?: (a: Row, b: Row) => number;
+  /** Keeps rows with no sort value last in both directions; without it they count as the lowest. */
+  emptyLast?: boolean;
+  align?: 'end';
 }
 
 // Measured on the card, not the viewport: a section rail, a scrollbar or a narrow pane takes room the viewport still counts.
@@ -189,7 +194,8 @@ export function DataTable({
         // string, which would sort a number column's numbers as text. sortUndefined -1 puts empties
         // first ascending and last descending, where an empty value sorted before.
         accessorFn: (r) => (c.sortValue ? c.sortValue(r) : r[c.key]) ?? undefined,
-        sortUndefined: -1,
+        sortUndefined: c.emptyLast ? 'last' : -1,
+        ...(c.compare ? { sortFn: (a, b) => c.compare!(a.original, b.original) } : {}),
         header: c.header,
         cell: (ctx) => (c.cell ? c.cell(ctx.row.original) : formatCell(ctx.row.original[c.key])),
       })),
@@ -245,6 +251,7 @@ export function DataTable({
               'tmb-row-cell px-4 py-2 align-top transition-colors max-sm:px-2',
               rowBorder(row, afterPins),
               cellWidth(col),
+              col.align === 'end' && 'text-right',
               hideClass(col),
             )}
             title={col.truncate && value !== '' && value !== null && value !== undefined ? String(value) : undefined}
@@ -292,6 +299,7 @@ export function DataTable({
                         data-sort-target=""
                         className={cx(
                           `group flex h-(--tmb-table-head-h) w-full cursor-pointer items-center gap-1 border-b border-(--tmb-line) px-4 text-left font-semibold hover:text-fg focus-visible:text-fg max-sm:px-2 ${FOCUS_RING}`,
+                          byKey.get(h.column.id)?.align === 'end' && 'justify-end',
                           dir && 'text-fg',
                         )}
                         title={byKey.get(h.column.id)?.title}
