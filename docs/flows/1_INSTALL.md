@@ -27,7 +27,7 @@ An unattended first contact stores the base branch, the checks, the shared folde
 
 - **Example 1.** The program holds the engine, the command line, the tool server, the dashboard's pages and the host adapters. Nothing else is installed first: no Node, no package install.
 - **Example 2.** The script needs no login. It checks the download against the published checksums and refuses on a mismatch.
-- **Example 3.** One program serves the whole machine. Only the project's data (the record, its code graphs, the task worktrees and its config) and the host wiring are per project.
+- **Example 3.** One program serves the whole machine. Only the project's data (the record, its code graphs, the task worktrees and its config) and the host wiring are per project, except [the one entry Codex projects share](../architecture/ENGINE.md#one-program-one-build-one-engine).
 - **Edge case 1.** The packaging test comes first: one compiled file must run on all three platforms with no network, open the record, parse code and answer a tool call from Claude Code.
 
 **Each channel is its own program.** A program updates only from its own channel and keeps its machine-wide state in a folder of its own name. Channels live side by side, and one never swaps another.
@@ -48,7 +48,7 @@ An unattended first contact stores the base branch, the checks, the shared folde
 
 - **Example 1.** Every printed command names the running program. A project set up by `tmb-dev` is told to run `tmb-dev init`.
 - **Example 2.** A test builds tmb as `tmb-dev` and fails on any printed `tmb <command>`.
-- **Edge case 3.** Running another program's `init` moves the project, in either direction, whenever that program can read the record. The record keeps every move.
+- **Edge case 3.** Running another program's `init` moves the project, in either direction, whenever that program can read the record. The record keeps every move. It also changes the program Codex runs in every project on the shared entry ([ENGINE.md](../architecture/ENGINE.md#one-program-one-build-one-engine)).
 
 **Releases are plain downloads** from one public repo, separate from the source repo. What publishes each channel is in [RELEASE.md](../contributing/RELEASE.md).
 
@@ -92,6 +92,7 @@ An unattended first contact stores the base branch, the checks, the shared folde
 |---|---|
 | The record and one code graph per repo | `.tmb/` |
 | Each host's project files | The project |
+| The tool server for Claude Code, and the tool server and hooks for Codex | The user's own files of that host ([ADAPTERS.md](../architecture/ADAPTERS.md#where-codex-finds-the-tool-server-and-the-hooks)) |
 | git's pre-push hook | Each repo tmb works in |
 | Lines that keep tmb's files out of git | the repo's `.git/info/exclude`, never `.gitignore`, in a section between two comment lines that name tmb; tmb adds and removes lines only there, so a line of yours that reads the same stays; with `tmb_files = "shared"` in `.tmb/config.toml`, none for the agent and skill files, which git then shows ([CONFIG.md](../architecture/CONFIG.md#tmb_files)) |
 
@@ -199,13 +200,14 @@ Every tmb call there runs the installed build from the moment it is installed: H
 
 ### The host files follow at a session start
 
-**When another version of the same program last wired the project, a session start redoes init's wiring:** the host's project files and git's push hook. The wiring names the program; the record keeps the version that last wired it.
+**When the program in the project's wiring starts a session, and another version of it or another program last wired the project, the session start redoes init's wiring:** the host's project files and git's push hook. The wiring names the program; the record keeps the version that last wired it.
 
 - **Example 1.** The refresh changes only what tmb wrote. It asks nothing and changes no setting.
 - **Example 2.** An older version refreshes as a newer one does, so the files match the program that runs.
-- **Example 3.** The record keeps each refresh as a change of the program tie: the program, from which version to which, and what changed.
+- **Example 3.** A Codex project an earlier tmb wired in its own `.codex/` files is refreshed there, in place. Only `tmb init` moves it to the shared entry ([ADAPTERS.md](../architecture/ADAPTERS.md#where-codex-finds-the-tool-server-and-the-hooks)).
+- **Example 4.** The record keeps each refresh as a change of the program tie: the program, from which version to which, and what changed.
 - **Edge case 1.** A task is in progress, with a live run or not. The refresh does not wait for it (see "Hot update").
-- **Edge case 2.** The project's wiring calls another channel's program. The refresh does not run: moving a project stays the Human's `init`.
+- **Edge case 2.** The project's wiring calls another channel's program. The refresh does not run: moving a project stays the Human's `init`. For a project whose only host is Codex, that may be an init in another project on the shared entry: the wiring then calls the new program, so the refresh runs and its line names both programs. A refresh never changes the program that entry names ([ENGINE.md](../architecture/ENGINE.md#one-program-one-build-one-engine)).
 - **Edge case 3.** A refresh fails. It never stops the session: the line says what failed and names `init`.
 
 ### Switch channels
@@ -213,20 +215,22 @@ Every tmb call there runs the installed build from the moment it is installed: H
 **To switch, install the other channel's program and run its `init` in the project.**
 
 - **Example.** The record is per project, so the data carries over.
+- **Edge case.** Codex switches in every project on its shared entry, not only in this one ([ENGINE.md](../architecture/ENGINE.md#one-program-one-build-one-engine)).
 
 ## Uninstall
 
 **`tmb remove <project-name>` undoes what init added and leaves the Human's own settings alone.** It runs inside the project, takes the name of the project's home folder, and runs only on a terminal, after a typed yes. `tmb purge <project-name>` does the same, then deletes the record for good ([reference](../reference/README.md#remove)).
 
-After `tmb remove`, three things stay:
+After `tmb remove`, four things stay:
 
 - the record, which is the Human's data;
+- the Codex entry all projects share, while another project uses it;
 - the `.tmb/` line in `.git/info/exclude`, while the record stays (remove takes out every other line init added there, and keeps yours);
 - the repo from `git init` in a folder that had none.
 
-**`tmb uninstall` removes the program itself from the machine:** the program it runs as, from `~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`), and that program's state folder with its kept builds. It runs only on a terminal, after a typed yes, and lists each path it deletes before it asks ([reference](../reference/README.md#remove-tmb-from-the-machine)).
+**`tmb uninstall` removes the program itself from the machine:** the program it runs as, from `~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`), that program's state folder with its kept builds, and the Codex entry all projects share when it runs that program. It runs only on a terminal, after a typed yes, and lists each path it deletes before it asks ([reference](../reference/README.md#remove-tmb-from-the-machine)).
 
-- **Example.** tmb keeps no list of the projects wired to the program. Each keeps its wiring and its record, so run `tmb remove <project-name>` in each before you uninstall.
+- **Example.** Each project keeps tmb's files in it and its record, so run `tmb remove <project-name>` in each before you uninstall.
 - **Edge case 1.** Run from source, there is no installed program: it refuses and deletes nothing.
 - **Edge case 2.** Windows cannot delete a running program. It is renamed aside, and a hidden PowerShell deletes it once tmb exits.
 

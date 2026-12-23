@@ -7,7 +7,7 @@ import path from "node:path";
 /** The environment a host's own folder is found from. */
 export type HostEnv = Readonly<Record<string, string | undefined>>;
 
-/** The host's folder: the one its variable names, else `name` in the user's home folder. */
+/** The host's folder: the one its variable names, else `name` in the user's home folder, or that folder itself when `name` is empty. */
 export function hostFolder(env: HostEnv, variable: string, name: string): string {
   return env[variable]?.trim() || path.join(env.HOME || env.USERPROFILE || homedir(), name);
 }

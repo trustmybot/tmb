@@ -1,4 +1,4 @@
-// Worktrees a session can work in with none of tmb's wiring (trustmybot/tmb#257). It reads only
+// Worktrees a session can work in without all of tmb's wiring (trustmybot/tmb#257). It reads only
 // and is a warning at most.
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
@@ -35,8 +35,8 @@ function removeCommand(repoDir: string, dir: string): string {
 const LISTED_WORKTREES = 5;
 
 /**
- * Worktrees of the project's repos, wherever they sit, that the host's files do not wire: a session
- * started in one works with none of tmb's hooks or tool server. A repo's main folder, the record's
+ * Worktrees of the project's repos, wherever they sit, that the host's files do not wire in full: a
+ * session started in one works without tmb's hooks, its tool server or both. A repo's main folder, the record's
  * tasks' worktrees and its feature branches' review worktrees are left out.
  */
 export function unwiredWorktreesCheck(env: DoctorEnv, projectDir: string, store: Store, settings: Settings, command: readonly string[]): Finding {
@@ -62,7 +62,7 @@ export function unwiredWorktreesCheck(env: DoctorEnv, projectDir: string, store:
   const more = unwired.length - LISTED_WORKTREES;
   return finding("unwired sessions", {
     status: "warn",
-    summary: `${plural(unwired.length, "worktree")} of the project's repos ${unwired.length === 1 ? "has" : "have"} none of tmb's wiring: a session started there works without tmb's hooks or tool server`,
+    summary: `${plural(unwired.length, "worktree")} of the project's repos ${unwired.length === 1 ? "lacks" : "lack"} some or all of tmb's wiring: a session started there works without tmb's hooks, its tool server or both`,
     details: [...unwired.slice(0, LISTED_WORKTREES), ...(more > 0 ? [`and ${more} more`] : [])],
     fix: { say: "shown only: start sessions in the project folder, or let the planner start tasks, whose worktrees tmb makes; remove a worktree nobody works in with `git -C <repo> worktree remove <worktree>`, as each line names it" },
   });

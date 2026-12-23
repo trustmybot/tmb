@@ -5,10 +5,10 @@
 // channel defaults to TMB_CHANNEL, then dev; with an expected version (or TMB_EXPECTED_VERSION),
 // `tmb --version` must report it. The rc channel needs the expected version, to find that
 // release's installer.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { type Channel, CHANNELS, programName } from "../../src/engine/platform/program.ts";
-import { codexNotInstalledFolder } from "../lib/fake-host.ts";
+import { codexNotInstalledFolder, fakeClaudeFolder } from "../lib/fake-host.ts";
 import { IS_WINDOWS, pathOf, run, runToFile, tempDir, withEnv } from "../lib/driver.ts";
 
 const channel = process.argv[2] || process.env.TMB_CHANNEL || "dev";
@@ -51,6 +51,8 @@ const where = IS_WINDOWS ? `%USERPROFILE%\\.local\\bin\\${name}.exe` : `$HOME/.l
 const homeEnv = withEnv({
   HOME: home,
   ZDOTDIR: undefined,
+  CLAUDE_CONFIG_DIR: home,
+  CODEX_HOME: path.join(home, ".codex"),
   ...(IS_WINDOWS ? { USERPROFILE: home, LOCALAPPDATA: path.join(home, "AppData", "Local") } : {}),
 });
 
@@ -91,12 +93,10 @@ async function smoke(): Promise<void> {
   else if (!versionLine.includes(`on the ${channel} channel`)) fail(`${name} --version names the ${channel} channel: '${versionLine}'`);
   else pass(`tmb --version: ${versionLine}`);
 
-  // Init needs an installed host, and a clean machine has none: a copy of tmb named claude
-  // stands in, since init only needs `claude --version` to answer. A Codex that is not installed
-  // comes next, so init never runs a real Codex on the machine.
-  const fakeHost = path.join(work, "fake-host");
-  mkdirSync(fakeHost, { recursive: true });
-  copyFileSync(tmb, path.join(fakeHost, IS_WINDOWS ? "claude.exe" : "claude"));
+  // Init needs an installed host, and a clean machine has none: the tests' fake claude stands in,
+  // which answers its version and keeps the tool servers init adds in the throwaway home. A Codex
+  // that is not installed comes next, so init never runs a real Codex on the machine.
+  const fakeHost = fakeClaudeFolder(work);
   const initLog = path.join(work, "init.log");
   const gitInit = run("git", ["init", "-q"], { cwd: project, env: homeEnv });
   const initStatus =

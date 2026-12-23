@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { firstPromptOfTranscript, subagentTranscriptFile, toolsOfTranscript, usageOfTranscript, usageOfTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
+import { effortOfTranscript, firstPromptOfTranscript, subagentTranscriptFile, toolsOfTranscript, usageOfTranscript, usageOfTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
 import { runCostOf } from "../../../../src/engine/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -143,20 +143,38 @@ describe("firstPromptOfTranscript", () => {
   });
 });
 
+describe("effortOfTranscript", () => {
+  const line = (fields: Record<string, unknown>, model = "claude-opus-5-5") => JSON.stringify({ type: "assistant", message: { id: "m1", model }, ...fields });
+
+  test("gives the effort of the last assistant line that has one", () => {
+    expect(effortOfTranscript([line({ effort: "low" }), line({ effort: "xhigh" }), line({}), line({ effort: " " }), line({ effort: 3 }), "not json"].join("\n"))).toBe("xhigh");
+  });
+
+  test("skips a <synthetic> message and a line that is not the assistant's", () => {
+    expect(effortOfTranscript([line({ effort: "low" }), line({ effort: "max" }, "<synthetic>"), line({ effort: "max", type: "user" })].join("\n"))).toBe("low");
+  });
+
+  test("gives none when no assistant line has one", () => {
+    expect(effortOfTranscript("")).toBeNull();
+    expect(effortOfTranscript(line({}))).toBeNull();
+  });
+});
+
 describe("subagentTranscriptFile", () => {
   const user = (content: unknown) => JSON.stringify({ type: "user", message: { role: "user", content } });
-  const toolCall = JSON.stringify({ type: "assistant", message: { id: "m1", model: "claude-opus-5-5", content: [{ type: "tool_use", id: "t1", name: "Read" }], usage: { input_tokens: 5, output_tokens: 6 } } });
+  const toolCall = JSON.stringify({ type: "assistant", effort: "medium", message: { id: "m1", model: "claude-opus-5-5", content: [{ type: "tool_use", id: "t1", name: "Read" }], usage: { input_tokens: 5, output_tokens: 6 } } });
   const toolResult = user([{ type: "tool_result", tool_use_id: "t1", content: "abcd" }]);
 
-  test("gives the same usage, tool calls and first prompt as the text functions give for the file's text", () => {
+  test("gives the same usage, effort, tool calls and first prompt as the text functions give for the file's text", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "tmb-stop-"));
     try {
       const text = [user("task_id=A"), toolCall, toolResult, "not json", ""].join("\n");
       const file = path.join(dir, "agent.jsonl");
       writeFileSync(file, text);
-      expect(subagentTranscriptFile(file)).toEqual({ usage: usageOfTranscript(text), tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) });
+      expect(subagentTranscriptFile(file)).toEqual({ usage: usageOfTranscript(text), effort: effortOfTranscript(text), tools: toolsOfTranscript(text), prompt: firstPromptOfTranscript(text) });
       expect(subagentTranscriptFile(file)).toEqual({
         usage: [{ model: "claude-opus-5-5", inputTokens: 5, outputTokens: 6, cacheReadTokens: 0, cacheWriteTokens: 0 }],
+        effort: "medium",
         tools: { toolCalls: 1, tools: { Read: { calls: 1, resultChars: 4 } } },
         prompt: "task_id=A",
       });
@@ -166,7 +184,7 @@ describe("subagentTranscriptFile", () => {
   });
 
   test("gives none of them for no file, a missing file or an empty one", () => {
-    const none = { usage: null, tools: null, prompt: null };
+    const none = { usage: null, effort: null, tools: null, prompt: null };
     expect(subagentTranscriptFile(undefined)).toEqual(none);
     expect(subagentTranscriptFile("/no/such/transcript.jsonl")).toEqual(none);
     const dir = mkdtempSync(path.join(tmpdir(), "tmb-stop-"));

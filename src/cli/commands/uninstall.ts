@@ -1,23 +1,26 @@
 // `tmb uninstall`: removes the running program from this machine, with its state folder and the
 // builds kept there (trustmybot/tmb#498). It is the Human's alone: the command line's Human gate
-// prints the plan, then runs it only on a terminal after a typed yes. Projects keep their wiring
-// and their record: tmb keeps no list of them, so each is undone there with `tmb remove`.
+// prints the plan, then runs it only on a terminal after a typed yes. A host's entry shared by all
+// projects goes too when it runs this program. What is in a project stays: each is undone there with `tmb remove`.
 import { spawn } from "node:child_process";
 import { existsSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { HOST_ADAPTERS, type HostAdapter, type MachineWiring } from "../../adapters/index.ts";
 import { runningName } from "../../engine/index.ts";
 import { listed, ParsedCommand, type Runtime } from "../program/index.ts";
 import { buildsDir, isProcessRunning, keptBuilds, unknownStateEntries } from "../updates/index.ts";
 
-/** What an uninstall deletes: the program file and the state folder, which holds the kept builds. */
+/** What an uninstall deletes: the program file, the state folder, which holds the kept builds, and the hosts' shared wiring that runs the program. */
 export type UninstallPlan = {
   readonly program: string;
   /** The state folder, or null when there is none on disk. */
   readonly stateDir: string | null;
   /** Each kept build's folder inside the state folder, deleted with it. */
   readonly builds: readonly string[];
+  /** Each host whose wiring in the user's own files runs this program, with those files. */
+  readonly wiring: readonly { readonly adapter: HostAdapter; readonly files: MachineWiring["files"] }[];
 };
 
 const NOTHING_DELETED = "nothing was deleted";
@@ -70,7 +73,16 @@ export function uninstallPlan(runtime: Runtime): { ok: true; plan: UninstallPlan
     const uses = inUse.map((build) => `${build.version} by ${build.usedBy.map((entry) => `session ${entry.pid} in ${entry.project}`).join(", ")}`);
     return { ok: false, reason: `running sessions use builds kept in ${stateDir} (${uses.join("; ")}); end those sessions first, then run \`${name} uninstall\` again; ${NOTHING_DELETED}` };
   }
-  return { ok: true, plan: { program, stateDir: present ? stateDir : null, builds: builds.map((build) => build.dir) } };
+  const wiring: UninstallPlan["wiring"][number][] = [];
+  try {
+    for (const adapter of HOST_ADAPTERS) {
+      const found = adapter.machineWiring?.() ?? null;
+      if (found !== null && realPath(found.command[0]!) === realProgram) wiring.push({ adapter, files: found.files });
+    }
+  } catch (error) {
+    return { ok: false, reason: `${messageOf(error)}; ${NOTHING_DELETED}` };
+  }
+  return { ok: true, plan: { program, stateDir: present ? stateDir : null, builds: builds.map((build) => build.dir), wiring } };
 }
 
 /** `file` with every symlink resolved; for a path not on disk, its nearest existing folder's real path with the rest joined on. */
@@ -95,8 +107,11 @@ export function uninstallPlanLines(plan: UninstallPlan): string[] {
   const lines = ["tmb uninstall deletes:", `  ${plan.program} (the program)`];
   if (plan.stateDir !== null) lines.push(`  ${plan.stateDir} (its state folder, with the kept builds)`);
   for (const build of plan.builds) lines.push(`    ${build} (a kept build)`);
+  for (const { adapter, files } of plan.wiring) {
+    lines.push(`It takes out what every project shares in ${adapter.name}:`, ...files.map(({ file, part }) => `  ${file} (${part})`));
+  }
   lines.push(
-    "Nothing else is deleted. tmb keeps no list of the projects wired to this program: each keeps its wiring and its record.",
+    "Nothing else is deleted. Each project wired to this program keeps tmb's files in it and its record.",
     `To undo a project's wiring, run \`${name} remove <project-name>\` in it, or \`${name} purge <project-name>\` to delete its record too, before you uninstall: both need this program.`,
   );
   return lines;
@@ -172,8 +187,9 @@ export class UninstallCommand extends ParsedCommand<void> {
   }
 
   usage(): string {
-    return `  tmb uninstall             Remove this program from the machine, with its state folder and
-                            the builds kept there; projects keep their wiring and record.
+    return `  tmb uninstall             Remove this program from the machine, with its state folder,
+                            the builds kept there and the host entry all projects share;
+                            projects keep tmb's files in them and their record.
                             It lists each path, then runs only on a terminal after a typed yes`;
   }
 
@@ -181,7 +197,7 @@ export class UninstallCommand extends ParsedCommand<void> {
     parseArgs({ args: [...args], options: {}, allowPositionals: false, strict: true });
   }
 
-  /** The program first, then the state folder; a step that fails is reported, and the other still runs. */
+  /** The shared wiring first, so no host is left calling a program that is gone, then the program, then the state folder; a step that fails is reported, and the others still run. */
   protected async execute(): Promise<number> {
     const found = uninstallPlan(this.runtime);
     if (!found.ok) {
@@ -190,6 +206,13 @@ export class UninstallCommand extends ParsedCommand<void> {
     }
     const { plan } = found;
     const left: string[] = [];
+    for (const { adapter, files } of plan.wiring) {
+      try {
+        for (const line of adapter.removeMachineWiring?.() ?? []) this.runtime.out(line);
+      } catch (error) {
+        left.push(`  tmb's ${adapter.name} wiring in ${files.map(({ file }) => file).join(", ")}: ${messageOf(error)}`);
+      }
+    }
     try {
       this.runtime.out(await removeProgram(plan.program, this.runtime.ports.platform, this.runtime.ports.pid, this.start));
     } catch (error) {

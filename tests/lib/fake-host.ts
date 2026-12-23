@@ -1,16 +1,39 @@
 // A fake host program for the processes these tests start: setup looks for an installed
 // host on PATH, and a test machine need not have one.
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-/** Makes `<dir>/fake-host/claude`, which answers --version as Claude Code does; returns its folder. */
-export function fakeClaudeFolder(dir: string): string {
+/**
+ * Makes `<dir>/fake-host/claude` (and `claude.cmd` on Windows), which answers --version as Claude Code
+ * does, and `mcp add` and `mcp remove` through fake-claude.ts; returns its folder.
+ */
+export function fakeClaudeFolder(dir: string, platform: NodeJS.Platform = process.platform): string {
   const folder = path.join(dir, "fake-host");
   mkdirSync(folder, { recursive: true });
   const program = path.join(folder, "claude");
-  writeFileSync(program, `#!/bin/sh\n[ "$1" = "--version" ] || exit 9\necho '2.1.37 (Claude Code)'\n`);
+  const quoted = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`;
+  const servers = path.join(import.meta.dir, "fake-claude.ts");
+  writeFileSync(program, `#!/bin/sh\nif [ "$1" = "--version" ]; then echo '2.1.37 (Claude Code)'; exit 0; fi\n[ "$1" = "mcp" ] || exit 9\nexec ${quoted(process.execPath)} ${quoted(servers)} "$@"\n`);
   chmodSync(program, 0o755);
+  if (platform === "win32") {
+    const lines = ["@echo off", 'if "%~1"=="--version" (', "  echo 2.1.37 ^(Claude Code^)", "  exit /b 0", ")", 'if not "%~1"=="mcp" exit /b 9', `"${process.execPath}" "${servers}" %*`];
+    writeFileSync(`${program}.cmd`, `${lines.join("\r\n")}\r\n`);
+  }
   return folder;
+}
+
+/** The user's .claude.json, in the config folder the tests give Claude Code. */
+export function userConfigFile(configDir = process.env.CLAUDE_CONFIG_DIR!): string {
+  return path.join(configDir, ".claude.json");
+}
+
+/** tmb's private tool server entry for the repo whose main checkout is `repo`, as the user's .claude.json holds it. */
+export function privateTmbEntry(repo: string, configDir?: string): { command: string; args: string[] } | undefined {
+  const file = userConfigFile(configDir);
+  if (!existsSync(file)) return undefined;
+  // git, whose path names the repo there, writes it with forward slashes on every platform.
+  const folder = realpathSync.native(repo).replaceAll("\\", "/");
+  return JSON.parse(readFileSync(file, "utf8")).projects?.[folder]?.mcpServers?.tmb;
 }
 
 /** Makes `<dir>/<folderName>/<program>` (and `<program>.cmd` on Windows), which fails --version; returns its folder. */

@@ -8,7 +8,7 @@ import type { HookRun } from "../host-adapter.ts";
 import { isObject, type JsonObject, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_NAMING_TOOL_NAMES } from "../common/index.ts";
 import type { AntigravityAgentRoles } from "./agent-roles.ts";
 import type { HookName } from "./hooks-json.ts";
-import { readTranscriptUsage } from "./transcript.ts";
+import { effortOfUsage, readTranscriptUsage } from "./transcript.ts";
 import { CALL_TOOLS_NOTE, DEFINE_AGENT_DENY_REASON, DEFINE_AGENT_TOOL, EDIT_TOOLS, HOST_ID, MCP_FIELDS, MCP_TOOL, ROOT_CONVERSATION_META_KEY, SERVER_KEY, SPAWN_DENY_NOTE, SPAWN_FIELDS, SPAWN_RESULT_PREFIX, SPAWN_TOOL, START_SUBAGENT_NOTE } from "./host.ts";
 
 /**
@@ -22,7 +22,7 @@ const TASK_NAMING_TOOLS: readonly string[] = TASK_NAMING_TOOL_NAMES;
 const RUN_TOOLS: readonly string[] = RUN_TOOL_NAMES;
 
 /** The answer that changes nothing: an allow, no injected step, no rewritten result. */
-const NOTHING = "{}";
+export const NOTHING = "{}";
 
 function stringField(object: JsonObject, key: string): string | undefined {
   const value = object[key];
@@ -252,7 +252,7 @@ export class AntigravityHookTranslator {
   }
 
   /**
-   * An agent's turn ended, with its tokens read from the transcript the input names. A subagent's ends its
+   * An agent's turn ended, with its tokens, and a subagent's effort, read from the transcript the input names. A subagent's ends its
    * run, except when `fullyIdle` is false: it waits for a background command or another agent, and agy
    * raises Stop again. The main agent's ends no session, and agy has no session end event, so each one saves
    * the session's tokens so far. A subagent tmb saw no start of raises nothing.
@@ -262,10 +262,12 @@ export class AntigravityHookTranslator {
     const subagent = this.subagentOf(input);
     if (subagent === null || input.fullyIdle === false) return NOTHING;
     const cost = readTranscriptUsage(stringField(input, "transcriptPath"));
+    const effort = cost === null ? null : effortOfUsage(cost);
     decide({
       ...this.eventOf(input, "after-agent-stop", subagent.role, subagent.role, subagent.id),
       cost,
       ...(cost === null ? {} : { usageSource: "transcript" as const }),
+      ...(effort === null ? {} : { effort }),
     });
     return NOTHING;
   }

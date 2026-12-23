@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { withoutCompileLeftovers } from "../../../scripts/compile-leftovers.ts";
 import { writeSettings } from "../../lib/config.ts";
-import { codexNotInstalledFolder } from "../../lib/fake-host.ts";
+import { codexNotInstalledFolder, fakeClaudeFolder } from "../../lib/fake-host.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -124,9 +124,8 @@ describe(`a tmb installed as ${NAME}`, () => {
     git(repo, "commit", "-q", "--allow-empty", "-m", "start");
     git(repo, "remote", "add", "origin", origin);
     git(repo, "push", "-q", "origin", "main");
-    // A Claude Code on PATH that answers its version, so init finds a host.
-    writeFileSync(path.join(bin, "claude"), '#!/bin/sh\necho "2.1.0 (Claude Code)"\n', { mode: 0o755 });
-    const withHost = `${bin}${path.delimiter}${machinePath}`;
+    // A Claude Code on PATH, so init finds a host and registers the tool server through it.
+    const withHost = `${fakeClaudeFolder(root)}${path.delimiter}${bin}${path.delimiter}${machinePath}`;
     expect(run(repo, ["init"], withHost)).toContain(`This project runs ${NAME}:`);
     writeSettings(repo, { base_branch: "main", checks: ["true"] });
     run(repo, ["doctor"], withHost);

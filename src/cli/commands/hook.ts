@@ -3,7 +3,7 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { activityProbeOf, adapterById, conflictLogLine, DEFAULT_HOST_ID, HOST_ADAPTERS, type HostAdapter, refreshTmbFiles } from "../../adapters/index.ts";
-import { hostRole, markMissingProjectSkills, openProjectStore, pushGateOffLine, runningName } from "../../engine/index.ts";
+import { hasProject, hostRole, markMissingProjectSkills, openProjectStore, pushGateOffLine, runningName } from "../../engine/index.ts";
 import { type BriefSync, renewListener, type SpawnListener, startListener, startPriceCopy, stopListener, syncBriefly, type SyncOutcome } from "../../syncer/index.ts";
 import { unusedBuildsLine, type Updater } from "../updates/index.ts";
 import { HIDDEN, ParsedCommand, type Runtime } from "../program/index.ts";
@@ -25,7 +25,7 @@ export type SessionStartSync = (projectDir: string, waitMs: number) => Promise<B
 /** The process seams of the listener controls and the price copy: how a process is spawned, signalled and looked up, and the clock; the OS's unless a test stands in. */
 export type ListenerSeams = { spawn?: SpawnListener; kill?: (pid: number) => void; alive?: (pid: number) => boolean; now?: () => Date };
 
-type HookOptions = { readonly event: string; readonly host: string | undefined };
+type HookOptions = { readonly event: string; readonly host: string | undefined; readonly shared: boolean };
 
 export class HookCommand extends ParsedCommand<HookOptions> {
   readonly name = "hook";
@@ -41,9 +41,11 @@ export class HookCommand extends ParsedCommand<HookOptions> {
   }
 
   usage(): string {
-    return `  tmb hook <event> [--host <id>]
+    return `  tmb hook <event> [--host <id>] [--shared]
                             Answer a host event (the host runs this; reads JSON on stdin);
-                            with no host, the event is the first host's tmb wired`;
+                            with no host, the event is the first host's tmb wired;
+                            --shared marks the hook all projects share, silent
+                            where the project's own files wire tmb's hooks`;
   }
 
   override async run(args: readonly string[]): Promise<number> {
@@ -56,16 +58,21 @@ export class HookCommand extends ParsedCommand<HookOptions> {
   }
 
   protected parse(args: readonly string[]): HookOptions {
-    const { values, positionals } = parseArgs({ args: [...args], options: { host: { type: "string" } }, allowPositionals: true, strict: true });
+    const { values, positionals } = parseArgs({ args: [...args], options: { host: { type: "string" }, shared: { type: "boolean", default: false } }, allowPositionals: true, strict: true });
     const [event, ...extra] = positionals;
     if (!event) throw new Error("missing event name");
     if (extra.length > 0) throw new Error(`hook takes one event name, got ${positionals.join(" ")}`);
-    return { event, host: values.host };
+    return { event, host: values.host, shared: values.shared };
   }
 
-  protected async execute({ event, host }: HookOptions): Promise<number> {
+  protected async execute({ event, host, shared }: HookOptions): Promise<number> {
     const adapter = adapterById(host ?? DEFAULT_HOST_ID);
     const stdinText = await this.runtime.ports.readStdin();
+    if (shared && adapter.sharedHookStaysSilent?.(stdinText) === true) return 0;
+    if (inNoProject(adapter, stdinText)) {
+      if (adapter.nothingToSay !== undefined) this.runtime.out(adapter.nothingToSay);
+      return 0;
+    }
     // The state's hook brings the remote's changes in first, so the brief is fresh; the role's hook only reads.
     const sync = event === SESSION_START_EVENT ? await this.syncFirst(adapter, stdinText) : null;
     try {
@@ -154,6 +161,16 @@ export class HookCommand extends ParsedCommand<HookOptions> {
     } catch {
       return null;
     }
+  }
+}
+
+/** Whether the hook's input names a folder with no tmb project; false for an input that names none or that the adapter cannot read. Never throws. */
+function inNoProject(adapter: HostAdapter, stdinText: string): boolean {
+  try {
+    const projectDir = adapter.sessionProject?.(stdinText) ?? null;
+    return projectDir !== null && !hasProject(projectDir);
+  } catch {
+    return false;
   }
 }
 

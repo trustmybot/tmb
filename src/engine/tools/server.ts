@@ -321,6 +321,30 @@ export function toolServer(session: ToolSession, version: string): Server {
   return server;
 }
 
+/** An MCP server for a folder with no tmb project: it lists no tool and sends no instructions. */
+function emptyToolServer(version: string): Server {
+  const server = new Server({ name: SERVER_NAME, version }, { capabilities: { tools: {} } });
+  server.setRequestHandler("tools/list", async () => ({ tools: [] }));
+  server.setRequestHandler("tools/call", async (request) => {
+    throw new ProtocolError(ProtocolErrorCode.InvalidParams, `Unknown tool: ${request.params.name}`);
+  });
+  return server;
+}
+
+/** Serves what `makeServer` builds on stdin and stdout; resolves when stdin closes. `makeServer` may be called more than once for a connection, while the protocol revision settles. */
+function serveUntilClosed(makeServer: () => Server): Promise<void> {
+  const handle = serveStdio(makeServer);
+  return new Promise<void>((resolve) => {
+    // The transport stops at stdin's end; the session ends with it.
+    process.stdin.once("end", () => void handle.close().finally(resolve));
+  });
+}
+
+/** Serves an empty tool list on stdin and stdout until stdin closes; opens no record and writes nothing. */
+export function serveNoTools(version: string): Promise<void> {
+  return serveUntilClosed(() => emptyToolServer(version));
+}
+
 /** Serves the tools on stdin and stdout until stdin closes. */
 export async function serveTools(options: {
   projectDir: string;
@@ -374,13 +398,8 @@ export async function serveTools(options: {
     options.remoteLists,
     options.readRemoteIssue,
   );
-  // serveStdio may build more than one server for a connection while it settles the protocol
-  // revision, so each is built here; all answer from the one session.
-  const handle = serveStdio(() => toolServer(session, options.version));
-  const closed = new Promise<void>((resolve) => {
-    // The transport stops at stdin's end; the session ends with it.
-    process.stdin.once("end", () => void handle.close().finally(resolve));
-  });
+  // Every server built for the connection answers from the one session.
+  const closed = serveUntilClosed(() => toolServer(session, options.version));
   // The session starts: a poll of the remote begins in the background and holds up nothing.
   void session.recordRead();
   await closed;

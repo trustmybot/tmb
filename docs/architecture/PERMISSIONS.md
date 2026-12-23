@@ -85,7 +85,7 @@ flowchart LR
 
 | Limit | Why |
 |---|---|
-| The Human's fixed steps, remove, purge, uninstall, freeze, installing or removing an extension, and waiving a review, are never granted | Remove, purge, uninstall, freeze and the extension steps are command-line steps with no tool: remove and purge end tmb's work in a project; uninstall removes the program from the machine, and leaves each project's wiring and record alone; a freeze stops the agents' work; and an extension changes what the agents can run, so it waits on the Human's approval ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-humans-approval)). A waiver has a tool, but only the command line runs it, as the Human (§3) |
+| The Human's fixed steps, remove, purge, uninstall, freeze, installing or removing an extension, and waiving a review, are never granted | Remove, purge, uninstall, freeze and the extension steps are command-line steps with no tool: remove and purge end tmb's work in a project; uninstall removes the program from the machine, with the Codex entry all projects share when it runs that program, and leaves tmb's files in each project and its record alone; a freeze stops the agents' work; and an extension changes what the agents can run, so it waits on the Human's approval ([4_EXTENDING.md](../flows/4_EXTENDING.md#nothing-is-written-without-the-humans-approval)). A waiver has a tool, but only the command line runs it, as the Human (§3) |
 | The roles tmb ships are never deleted | The workflow is built on them |
 | The planner does not grant permissions to its own role, nor one it does not hold | An agent would widen its own reach; the Human grants those with `tmb role grant` |
 

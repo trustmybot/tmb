@@ -7,9 +7,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter, CodexAdapter } from "../../../../src/adapters/codex/index.ts";
 import { adapterById, DEFAULT_HOST_ID, HOST_ADAPTERS, SUPPORTED_HOST_IDS } from "../../../../src/adapters/index.ts";
+import { isolateCodexHome } from "../../../lib/codex-home.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
+isolateCodexHome();
 
 const COMMAND = ["/opt/tmb/bin/tmb"];
 const SRC = path.resolve(import.meta.dir, "../../../../src");
@@ -60,48 +62,49 @@ describe("setup and remove", () => {
     return files;
   }
 
-  test("setup creates the record and the config with tmb's table, and a second setup changes nothing", () => {
-    const lines = adapter.setup(dir, COMMAND);
-    expect(lines).toContain("Created .codex/config.toml with the tmb tool server.");
-    expect(lines).toContain("Created .codex/hooks.json with the SessionStart, UserPromptSubmit, PreToolUse, SubagentStart, SubagentStop and SessionEnd hooks.");
-    expect(existsSync(path.join(dir, ".tmb"))).toBe(true);
-    const config = Bun.TOML.parse(readFileSync(path.join(dir, ".codex", "config.toml"), "utf8"));
-    expect(config).toEqual({ mcp_servers: { tmb: { command: COMMAND[0], args: ["mcp", "--host", "codex"], default_tools_approval_mode: "approve" } } });
+  const user = (name: string) => path.join(process.env.CODEX_HOME!, name);
 
-    const after = snapshot(dir);
-    expect(adapter.setup(dir, COMMAND)).toEqual(expect.arrayContaining([".codex/config.toml already registers the tmb tool server; nothing to add.", ".codex/hooks.json already wires tmb's hooks; nothing to add."]));
-    expect(snapshot(dir)).toEqual(after);
+  test("setup creates the record and wires the user's Codex folder, not the project, and a second setup changes nothing", () => {
+    const lines = adapter.setup(dir, COMMAND);
+    expect(lines).toContain(`Created ${user("config.toml")} with the tmb tool server, for all your projects.`);
+    expect(lines).toContain(`Created ${user("hooks.json")} with the SessionStart, UserPromptSubmit, PreToolUse, SubagentStart, SubagentStop and SessionEnd hooks, for all your projects.`);
+    expect(existsSync(path.join(dir, ".tmb"))).toBe(true);
+    expect(Bun.TOML.parse(readFileSync(user("config.toml"), "utf8"))).toEqual({ mcp_servers: { tmb: { command: COMMAND[0], args: ["mcp", "--host", "codex"], default_tools_approval_mode: "approve" } } });
+    expect(readdirSync(path.join(dir, ".codex"))).toEqual(["agents"]);
+
+    const after = [snapshot(dir), snapshot(process.env.CODEX_HOME!)];
+    expect(adapter.setup(dir, COMMAND)).toEqual(
+      expect.arrayContaining([`${user("config.toml")} already registers the tmb tool server for all your projects; nothing to add.`, `${user("hooks.json")} already wires tmb's hooks for all your projects; nothing to add.`]),
+    );
+    expect([snapshot(dir), snapshot(process.env.CODEX_HOME!)]).toEqual(after);
   });
 
-  test("setup on the Human's config registers in it; remove gives back their files and keeps the record", () => {
+  test("setup leaves the Human's own config in the project alone; remove gives back their files and keeps the record", () => {
     const codexDir = path.join(dir, ".codex");
     mkdirSync(codexDir);
     writeFileSync(path.join(codexDir, "config.toml"), `model = "o3"\n\n[mcp_servers.mine]\ncommand = "mine"\n`);
     writeFileSync(path.join(codexDir, "AGENTS.md"), "mine\n");
     const before = snapshot(dir);
 
-    expect(adapter.setup(dir, COMMAND)).toContain("Registered the tmb tool server in .codex/config.toml.");
-    expect(adapter.ownFiles(dir)).toEqual(expect.arrayContaining([".codex/agents/worker.toml", ".codex/agents/reviewer.toml", ".agents/skills/tmb-planning/SKILL.md", ".codex/config.toml", ".codex/hooks.json"]));
-    expect(adapter.ownFiles(dir).slice(-2)).toEqual([".codex/config.toml", ".codex/hooks.json"]);
+    adapter.setup(dir, COMMAND);
+    expect(snapshot(dir)).toMatchObject(before);
+    const own = adapter.ownFiles(dir);
+    expect(own).toEqual(expect.arrayContaining([".codex/agents/worker.toml", ".codex/agents/reviewer.toml", ".agents/skills/tmb-planning/SKILL.md"]));
+    expect(own).not.toContain(".codex/config.toml");
+    expect(adapter.gitTargets(dir).machine).toEqual([]);
 
     const removed = adapter.remove(dir);
-    expect(removed).toContain("Removed the tmb tool server from .codex/config.toml.");
-    expect(removed).toContain("Removed the SessionStart, UserPromptSubmit, PreToolUse, SubagentStart, SubagentStop and SessionEnd hooks and the now-empty .codex/hooks.json.");
+    expect(removed).toContain(`Removed the tmb tool server and the now-empty ${user("config.toml")}.`);
     expect(removed.some((line) => line.startsWith("Kept the record at"))).toBe(true);
     expect(snapshot(dir)).toEqual(before);
     expect(adapter.ownFiles(dir)).toEqual([]);
   });
 
-  test("remove deletes the file and folder tmb created and left empty", () => {
+  test("remove deletes the folder tmb created and left empty", () => {
     adapter.setup(dir, COMMAND);
-    expect(adapter.remove(dir)).toEqual(
-      expect.arrayContaining([
-        "Removed the SessionStart, UserPromptSubmit, PreToolUse, SubagentStart, SubagentStop and SessionEnd hooks and the now-empty .codex/hooks.json.",
-        "Removed the tmb tool server and the now-empty .codex/config.toml.",
-        "Removed the now-empty .codex/ tmb created.",
-      ]),
-    );
+    expect(adapter.remove(dir)).toContain("Removed the now-empty .codex/ tmb created.");
     expect(existsSync(path.join(dir, ".codex"))).toBe(false);
+    expect(readdirSync(process.env.CODEX_HOME!)).toEqual([]);
   });
 
   test("remove where tmb set nothing up says so and changes nothing", () => {
@@ -123,7 +126,7 @@ describe("what is left to the Human, and what Codex can do", () => {
     expect(steps[0]).toContain("Trust this folder in Codex");
     expect(steps[0]).toContain(dir);
     expect(steps[1]).toContain("[sandbox_workspace_write]");
-    expect(steps[2]).toContain("Review the project's hooks in Codex");
+    expect(steps[2]).toContain("Review tmb's hooks in Codex and allow them: once on this machine");
   });
 
   test("the sandbox step names the absolute objects, refs, logs and worktrees folders under the git common dir, and why", () => {
@@ -132,7 +135,7 @@ describe("what is left to the Human, and what Codex can do", () => {
     const step = adapter.pendingSteps(dir)[1];
     const roots = ["objects", "refs", "logs", "worktrees"].map((folder) => JSON.stringify(path.join(common, folder))).join(", ");
     expect(step).toContain(`[sandbox_workspace_write]\nwritable_roots = [${roots}]`);
-    expect(step).toContain(".codex/config.toml");
+    expect(step).toContain(path.join(process.env.CODEX_HOME!, "config.toml"));
     expect(step).toContain("Codex keeps `.git` read-only");
   });
 
@@ -151,10 +154,25 @@ describe("what is left to the Human, and what Codex can do", () => {
     expect(adapter.pendingSteps(dir)[1]).toContain(JSON.stringify(path.join(dir, ".git", "refs")));
   });
 
-  test("pendingSteps writes no sandbox lines into .codex/config.toml", () => {
+  test("pendingSteps writes no sandbox lines into the user's config.toml", () => {
     adapter.setup(dir, COMMAND);
     adapter.pendingSteps(dir);
-    expect(readFileSync(path.join(dir, ".codex", "config.toml"), "utf8")).not.toContain("sandbox_workspace_write");
+    expect(readFileSync(path.join(process.env.CODEX_HOME!, "config.toml"), "utf8")).not.toContain("sandbox_workspace_write");
+  });
+
+  test("a config that already lists writable_roots gets the missing folders named for that list, and no step once it has them all", () => {
+    const config = path.join(process.env.CODEX_HOME!, "config.toml");
+    const folders = ["objects", "refs", "logs", "worktrees"].map((folder) => JSON.stringify(path.join(dir, ".git", folder)));
+    writeFileSync(config, `[sandbox_workspace_write]\nwritable_roots = ["/mine", ${folders[0]}]\n`);
+    const step = adapter.pendingSteps(dir)[1];
+    expect(step).toContain(`add these folders to the \`writable_roots\` list already in ${config}: ${folders.slice(1).join(", ")}`);
+    expect(step).not.toContain("[sandbox_workspace_write]");
+
+    writeFileSync(config, "[sandbox_workspace_write]\nnetwork_access = true\n");
+    expect(adapter.pendingSteps(dir)[1]).toContain(`add this line under \`[sandbox_workspace_write]\` in ${config}: writable_roots = [${folders.join(", ")}]`);
+
+    writeFileSync(config, `[sandbox_workspace_write]\nwritable_roots = [${folders.join(", ")}]\n`);
+    expect(adapter.pendingSteps(dir)).toHaveLength(2);
   });
 
   test("limits: denies tool calls, a model per role, names the agent; the session start, a subagent's start and stop and tmb tool calls are its events", () => {
@@ -171,14 +189,16 @@ describe("what is left to the Human, and what Codex can do", () => {
   });
 
   test("the parts are passed in, so a test can hand in its own", () => {
+    const nothing = { check: () => {}, takeOut: () => ({ file: path.join(dir, "x"), removed: false, hooksRemoved: [], fileDeleted: false, heldByGit: false }) };
     const parts = {
-      toolServer: { register: () => ({ file: path.join(dir, "x.toml"), changed: false, created: false, gitignoreChanged: false }) },
-      hooksFile: { install: () => ({ file: path.join(dir, "y.json"), hooksAdded: [], created: false, gitignoreChanged: false }) },
+      userWide: { check: () => {}, isInside: () => false, register: () => ["wired for all"] },
+      toolServer: nothing,
+      hooksFile: nothing,
       roleFiles: { setUp: () => ["roles set up"], owned: () => [] },
       skillFiles: { setUp: () => ["skills set up"], owned: () => [] },
     };
     const lines = new CodexAdapter(parts as never).setup(dir, COMMAND);
-    expect(lines).toContain("x.toml already registers the tmb tool server; nothing to add.");
+    expect(lines).toContain("wired for all");
     expect(lines).toEqual(expect.arrayContaining(["roles set up", "skills set up"]));
   });
 });

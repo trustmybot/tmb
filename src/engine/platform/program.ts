@@ -65,6 +65,19 @@ export function programOf(file: string | null, version: string): Program {
   return { name, channel: channelOf(version) };
 }
 
+/** The name every tmb program's file starts with; another first word, such as `bun` from source, is plain tmb. */
+const PROGRAM_PREFIX = "tmb";
+
+/**
+ * The program a wired command runs: its first word's program, named by its file name alone, or plain
+ * tmb when that word is no tmb program. Never by the running tmb's version: under tmb-local, a
+ * project wired to tmb is still tied to tmb.
+ */
+export function programOfCommand(command: readonly string[]): string {
+  const file = command[0]!;
+  return path.win32.basename(file).startsWith(PROGRAM_PREFIX) ? programOf(file, version).name : programName("stable");
+}
+
 /**
  * Whether Bun's entry point is a compiled tmb's embedded file rather than a source file. Compiled,
  * it is /$bunfs/root/... on macOS and Linux and B:/~BUN/root/... on Windows (seen with either slash).

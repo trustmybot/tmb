@@ -75,8 +75,10 @@ describe("tool server", () => {
     }
   });
 
-  test("tells the agent to run tmb init when the project has no record", async () => {
+  test("tells the agent to run tmb init when the project's config file has no record beside it", async () => {
     const project = newGitProject();
+    mkdirSync(path.join(project, ".tmb"));
+    writeFileSync(path.join(project, ".tmb", "config.toml"), "");
     const client = await connect(project);
     try {
       const result = await call(client, "issue_list", {});

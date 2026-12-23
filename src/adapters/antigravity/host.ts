@@ -68,6 +68,9 @@ export const CHECKSUM_LINE_PREFIX = "# checksum: ";
 export const ANTIGRAVITY_MODELS: readonly string[] = ["flash", "pro"];
 export const INHERIT_MODEL = "inherit";
 
+/** The levels a model's name in an agy transcript ends in, after a `-`: the effort the model ran at, as in `gemini-4-neon-medium`; those `agy models` of 1.6.1 lists. */
+export const EFFORT_LEVELS: readonly string[] = ["low", "medium", "high", "xhigh"];
+
 /** The agy model a role runs on when its header names a model agy does not know, by the name in tmb's shipped role headers. */
 export const MODEL_COUNTERPARTS: ReadonlyMap<string, string> = new Map([["opus", "pro"]]);
 

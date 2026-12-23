@@ -11,9 +11,11 @@ import { excludeLines, statusLines } from "../../../lib/git.ts";
 import { CODEX_MODELS } from "../../../../src/adapters/codex/host.ts";
 import { agentFileText, CodexRoleFiles } from "../../../../src/adapters/codex/role-files.ts";
 import { openProjectStore, SESSION_MODEL, SKILLS, SUBAGENT_ROLES, type SubagentRole, writeSetting } from "../../../../src/engine/index.ts";
+import { isolateCodexHome } from "../../../lib/codex-home.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
+isolateCodexHome();
 
 const COMMAND = ["/opt/tmb/bin/tmb"];
 const MARKER = "# Written by tmb init and deleted by tmb remove; tmb init keeps your edits.";
@@ -203,7 +205,8 @@ describe.skipIf(process.platform === "win32")(".git/info/exclude", () => {
     const lines = adapter.setup(dir, COMMAND);
     expect(lines.filter((line) => line.includes(".git/info/exclude"))).toHaveLength(1);
     const excluded = excludeLines(dir);
-    expect(excluded).toEqual(expect.arrayContaining(["/.tmb/", "/.codex/agents/worker.toml", "/.codex/agents/reviewer.toml", "/.codex/config.toml", "/.codex/hooks.json", "/.agents/skills/tmb-planning/"]));
+    expect(excluded).toEqual(expect.arrayContaining(["/.tmb/", "/.codex/agents/worker.toml", "/.codex/agents/reviewer.toml", "/.agents/skills/tmb-planning/"]));
+    expect(excluded.filter((line) => /config\.toml|hooks\.json/.test(line))).toEqual([]);
     expect(existsSync(path.join(dir, ".gitignore"))).toBe(false);
     expect(statusLines(dir)).toEqual(["?? .agents/skills/mine/SKILL.md", "?? .codex/agents/mine.toml"]);
 
@@ -214,15 +217,15 @@ describe.skipIf(process.platform === "win32")(".git/info/exclude", () => {
   test("a project an earlier tmb set up, with its lines in .gitignore, gets the missing ones and no change to .gitignore", () => {
     expect(spawnSync("git", ["init", "-q"], { cwd: dir }).status).toBe(0);
     adapter.setup(dir, COMMAND);
-    writeFileSync(path.join(dir, ".gitignore"), ".tmb/\n.codex/config.toml\n");
+    writeFileSync(path.join(dir, ".gitignore"), ".tmb/\n.codex/agents/worker.toml\n");
     writeFileSync(path.join(dir, ".git", "info", "exclude"), "/mine\n");
     expect(statusLines(dir)).toContain("?? .agents/skills/tmb-planning/SKILL.md");
     adapter.setup(dir, COMMAND);
     expect(statusLines(dir)).toEqual(["?? .gitignore"]);
-    expect(readFileSync(path.join(dir, ".gitignore"), "utf8")).toBe(".tmb/\n.codex/config.toml\n");
+    expect(readFileSync(path.join(dir, ".gitignore"), "utf8")).toBe(".tmb/\n.codex/agents/worker.toml\n");
     expect(excludeLines(dir)).not.toContain("/.tmb/");
-    expect(excludeLines(dir)).not.toContain("/.codex/config.toml");
-    expect(excludeLines(dir)).toContain("/.codex/hooks.json");
+    expect(excludeLines(dir)).not.toContain("/.codex/agents/worker.toml");
+    expect(excludeLines(dir)).toContain("/.codex/agents/reviewer.toml");
   });
 
   test("remove takes its lines out, keeps the Human's, and keeps the record's while the record stays", () => {
