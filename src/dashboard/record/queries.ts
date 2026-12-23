@@ -249,7 +249,7 @@ const COMMENT_SQL = "SELECT d.*, r.url AS remote FROM comments d LEFT JOIN remot
 
 /**
  * The pull requests of an issue: those of its tasks and their feature branches, and those that close
- * it by its number on the same remote. With issue sync off, a merge tmb finds itself is written on
+ * it by its number on the same remote. With sync off, a merge tmb finds itself is written on
  * the feature branch alone, so its newest pull request then reads as merged too.
  */
 const ISSUE_PULL_REQUEST_SQL = `
@@ -2373,7 +2373,7 @@ export class RecordQueries {
   /**
    * The pull requests of tmb's tasks merged in the period, by when the record learned of the merge. A
    * task's own carries it. A feature branch's carries the tasks first done by its merge and after the
-   * merge before it, so each task is in one. With issue sync off, a merge written on the feature branch
+   * merge before it, so each task is in one. With sync off, a merge written on the feature branch
    * alone counts for its newest pull request.
    */
   private mergedPullRequests(window: InsightWindow, repo: string | undefined, turns: ReadonlyMap<string, { doneAt: string | null }>): MergedPullRequest[] {

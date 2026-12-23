@@ -47,8 +47,8 @@ describe("polling the remote", () => {
     expect(asked.asked).toEqual([]);
   });
 
-  test("issue sync off: the syncer does nothing", async () => {
-    set("issue_sync", "off");
+  test("sync off: the syncer does nothing", async () => {
+    set("sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
     const asked = recordedAsk(everyList());
     const [outcome] = await syncProject(dir, { askFor: () => asked.ask, force: true });
     expect(outcome).toMatchObject({ ok: false, cannot: "off" });

@@ -210,6 +210,6 @@ test("with issue sync off, no poll refreshes the kept lists, so the setting hold
   require({ milestone: true });
   keepRemoteLists(store, "github.com/o/r", { labels: [], types: null, fields: null, openMilestone: false });
   expect(issueCreate(store, PLANNER, { title: "Read" }).lacks ?? []).toEqual([]);
-  writeSetting(store, HUMAN, "issue_sync", "off");
+  writeSetting(store, HUMAN, "sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
   expect(issueCreate(store, PLANNER, { title: "Kept" }).lacks).toEqual(["milestone"]);
 });

@@ -55,7 +55,7 @@ beforeAll(async () => {
   gitRepo(project, { "src/a.ts": "export const a = 1;\n" });
   ids = seedRecord(project);
   withStore((store) => {
-    writeSetting(store, HUMAN, "issue_sync", "off");
+    writeSetting(store, HUMAN, "sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
     writeSetting(store, HUMAN, "base_branch", "main");
     const issue = (title: string, state: "open" | "closed" = "open") => {
       made[title] = store.createIssue(HUMAN, { title, body: "" });

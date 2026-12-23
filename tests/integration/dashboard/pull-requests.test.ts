@@ -44,7 +44,7 @@ test("with issue sync off, a page read records the merge as the Human once origi
   git(project, "checkout", "-q", "main");
   const opened = openProjectStore(project, { create: true });
   if (!opened.ok) throw opened.error;
-  writeSetting(opened.store, HUMAN, "issue_sync", "off");
+  writeSetting(opened.store, HUMAN, "sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
   const id = opened.store.createFeature(PLANNER, { name: "feat/x", baseBranch: "main", baseCommit: base });
   opened.store.updateFeature(PLANNER, id, { state: "pr_open", prUrl: PR });
   opened.store.close();

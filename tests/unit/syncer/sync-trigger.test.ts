@@ -93,7 +93,7 @@ describe("when the syncer runs", () => {
   });
 
   test("with issue sync off a short-lived process's poll asks nothing", async () => {
-    set("issue_sync", "off");
+    set("sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
     const asked = recordedAsk(everyList());
     const sync = await syncBriefly(dir, 5_000, { askFor: () => asked.ask });
     expect(sync.ended()).toBe(true);

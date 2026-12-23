@@ -11,7 +11,9 @@ import {
   gitFailure,
   issueRemoteOf,
   issueRepoOf,
-  issueSyncOf,
+  allIssuesChosenAt,
+  syncerRuns,
+  syncOf,
   openProjectStore,
   readSettings,
   repoDirOf,
@@ -149,12 +151,6 @@ function laterWait(a: string | null, b: string | null): string | null {
   return a === null ? b : b === null || a >= b ? a : b;
 }
 
-/** When the Human last chose all issues, or null when the current choice is not all. */
-function allChosenAt(store: Store): string | null {
-  const change = store.newestSettingChange("issue_sync", null, true);
-  return change !== null && issueSyncOf(readSettings(store)) === "all" ? change.createdAt : null;
-}
-
 /** Polls every repo of the project tmb works in. Never throws. */
 export async function syncProject(projectDir: string, options: SyncOptions = {}): Promise<SyncOutcome[]> {
   let opened: ReturnType<typeof openProjectStore>;
@@ -167,15 +163,15 @@ export async function syncProject(projectDir: string, options: SyncOptions = {})
   const store = opened.store;
   try {
     const settings = readSettings(store);
-    const mode = issueSyncOf(settings);
-    if (mode === "off") return [{ repo: ".", remote: null, ok: false, cannot: "off", why: "issue sync is off" }];
+    if (!syncerRuns(settings)) return [{ repo: ".", remote: null, ok: false, cannot: "off", why: "sync is off" }];
+    const openOnly = syncOf(settings).issues.state === "open";
     const policies = workspaceRepos(store);
     const repos = policies === null ? [{ path: ".", dir: projectDir }] : workingRepos(policies).map((name) => ({ path: name, dir: repoDirOf(projectDir, name) }));
     const outcomes: SyncOutcome[] = [];
     for (const repo of repos) {
       const baseBranch = (): string | null => baseBranchOf(store, projectDir, repo.path, repo.dir);
       const issueRemote = issueRemoteOf(settings, policies === null ? null : repo.path);
-      outcomes.push(await syncRepo(store, repo.path, repo.dir, options, mode === "open", baseBranch, issueRemote));
+      outcomes.push(await syncRepo(store, repo.path, repo.dir, options, openOnly, baseBranch, issueRemote));
     }
     return outcomes;
   } catch (error) {
@@ -274,7 +270,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   if (refused !== null) return { repo: path, remote, ok: false, cannot: "held", why: `${refused.held} until ${refused.until}`, until: refused.until };
 
   const rows = store.mirror.syncRows(remote);
-  const chosenAt = allChosenAt(store);
+  const chosenAt = allIssuesChosenAt(store);
   const fullPass = !subset && fullPassDue(rows, started, chosenAt);
   const kept = keptOf(rows);
   if (fullPass) for (const list of FULL_PASS_LISTS) delete kept.lists[list];

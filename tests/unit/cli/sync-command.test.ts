@@ -63,13 +63,13 @@ describe("tmb sync", () => {
     withStore((store) => expect(store.mirror.syncRows(REMOTE).find((row) => row.list === "issues")).toMatchObject({ claimedBy: "other@host", claimUntil: until }));
   });
 
-  test("issue sync off says why and exits 0", async () => {
-    set("issue_sync", "off");
+  test("sync off says why and exits 0", async () => {
+    set("sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
     const asked = recordedAsk(everyList());
     const { code, lines } = await sync({ askFor: () => asked.ask });
     expect(code).toBe(0);
     expect(asked.asked).toEqual([]);
-    expect(lines).toEqual([".: off: issue sync is off"]);
+    expect(lines).toEqual([".: off: sync is off"]);
   });
 
   test("an origin not on GitHub says there is nothing to sync and exits 0", async () => {
@@ -169,11 +169,11 @@ describe("tmb sync listen", () => {
     withStore((store) => expect(store.mirror.syncRows(REMOTE)).toEqual([]));
   });
 
-  test("does nothing while issue sync is off", async () => {
-    set("issue_sync", "off");
+  test("does nothing while sync is off", async () => {
+    set("sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
     const { code, lines } = await sync({ listener: { gh: noGh, every: tickAtOnce } }, ["listen"]);
     expect(code).toBe(0);
-    expect(lines).toEqual(["listener ended (off): issue sync is off"]);
+    expect(lines).toEqual(["listener ended (off): sync is off"]);
   });
 
   test("takes no arguments of its own", async () => {

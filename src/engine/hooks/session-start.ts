@@ -37,7 +37,7 @@ function emptySettingsSection(store: Store, projectDir: string): string {
   const settings = readSettings(store);
   const empty = emptySettings(settings);
   const lists = askedReads(listsReads(store, projectDir, settings)).length > 0 ? [LISTS_UNANSWERED_LINE] : [];
-  if (empty.length === 0) return [...(settings.issue_sync === null ? [issueSyncUnansweredLine()] : []), ...lists].map((line) => `\n\n${line}`).join("");
+  if (empty.length === 0) return [...(settings.sync === null ? [issueSyncUnansweredLine()] : []), ...lists].map((line) => `\n\n${line}`).join("");
   const detected = detectedSettings(projectDir);
   const checks = detected.checks.length === 0 ? "none found" : detected.checks.map((check) => `\`${oneLineText(check)}\``).join(", ");
   const branch = (name: string | null) => (name === null ? "none found" : `\`${oneLineText(name)}\``);
@@ -45,10 +45,10 @@ function emptySettingsSection(store: Store, projectDir: string): string {
     ...(detected.repos === undefined
       ? [`base branch: ${detected.base_branch === null ? "none found, as this is not a git work tree" : branch(detected.base_branch)}`, `checks: ${checks}`]
       : Object.entries(detected.repos).map(([name, repo]) => `repo ${oneLineText(name)}: base branch ${branch(repo.base_branch)}`)),
-    ...(settings.issue_sync === null ? [`issue sync: ${ISSUE_SYNC_MODES.map((mode) => `${mode} (${ISSUE_SYNC_COSTS[mode]})`).join(", or ")}`] : []),
+    ...(settings.sync === null ? [`issue sync: ${ISSUE_SYNC_MODES.map((mode) => `${mode} (${ISSUE_SYNC_COSTS[mode]})`).join(", or ")}`] : []),
   ];
   const facts = [`Not set yet: ${empty.map((name) => SETTING_LABELS[name]).join(", ")}.`];
-  if (settings.issue_sync === null) facts.push(issueSyncUnansweredLine());
+  if (settings.sync === null) facts.push(issueSyncUnansweredLine());
   facts.push(...lists);
   facts.push("The planner changes the settings when the Human asks, or the Human edits .tmb/config.toml.");
   return `\n\n${EMPTY_SETTINGS_HEADING}\n\n${facts.join(" ")}\n\nWhat tmb found in the project:\n\n${found.map((line) => `- ${line}`).join("\n")}`;

@@ -191,8 +191,8 @@ describe("startListener and renewListener", () => {
     expect(renewListener(dir, { leaseMs: LEASE_MS, now: () => T0, spawn: fake.spawn, command: ["/bin/tmb"], alive: () => true })).toEqual({ started: true, pid: 4242 });
   });
 
-  test("nothing starts while issue sync is off", () => {
-    set("issue_sync", "off");
+  test("nothing starts while sync is off", () => {
+    set("sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
     const fake = fakeSpawn();
     expect(startListener(dir, { leaseMs: LEASE_MS, now: () => T0, spawn: fake.spawn, alive: () => true })).toMatchObject({ started: false, why: "off" });
     expect(fake.spawned).toHaveLength(0);
@@ -502,9 +502,9 @@ describe("runListener", () => {
     expect(listenerRow()).toMatchObject({ claimedBy: null, lastError: `${PR(3)}: gh event listen ended with 1: stream closed` });
   });
 
-  test("does nothing while issue sync is off, and clears a claim it held", async () => {
+  test("does nothing while sync is off, and clears a claim it held", async () => {
     holdRow();
-    set("issue_sync", "off");
+    set("sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
     const listener = listen();
     expect(await listener.run).toMatchObject({ end: "off" });
     expect(listener.gh.children).toHaveLength(0);

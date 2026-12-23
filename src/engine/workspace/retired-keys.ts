@@ -2,7 +2,7 @@
 // The loader still tolerates each one, `tmb doctor` warns about it, and `tmb doctor --fix`
 // removes it from the file (CONFIG.md, "Retired keys"). The ignored keys are retired too, but a
 // string one stays in the file.
-import { LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
+import { ISSUE_SYNC_BEFORE_TABLE, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
 import { DEFAULT_HOST_ROLE, REPO_DEFAULTS_KEY, SETTING_NAMES } from "./setting-types.ts";
 import { tomlKey, tomlKeyLines, tomlLines } from "./toml.ts";
 
@@ -50,7 +50,7 @@ export function ignoredLines(text: string): IgnoredLines {
 }
 
 /** The top-level keys a file may hold besides the settings: the repo defaults table and the settings' old names, which the loader still reads. */
-const KEYS_BESIDE_SETTINGS: readonly string[] = [REPO_DEFAULTS_KEY, RESOLUTION_KEY_BEFORE_RENAME, ...IGNORED_KEYS];
+const KEYS_BESIDE_SETTINGS: readonly string[] = [REPO_DEFAULTS_KEY, RESOLUTION_KEY_BEFORE_RENAME, ISSUE_SYNC_BEFORE_TABLE, ...IGNORED_KEYS];
 
 /** The retired key named `key`, or null. */
 export function retiredKey(key: string): RetiredKey | null {

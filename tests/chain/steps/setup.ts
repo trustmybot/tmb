@@ -133,7 +133,7 @@ export const repoSettings: Step = {
         tools: { ...before.tools, checks: ["python3 -m unittest"] },
         notes: { ...before.notes },
       },
-      issue_sync: "off",
+      sync: { issues: { enabled: false }, pull_requests: { enabled: false }, labels: { enabled: false }, milestones: { enabled: false } },
     });
     const gate = world.tmb(["init", "--add-push-gate"]);
     world.log("03-repo-settings.log", `${readFileSync(path.join(world.project, ".tmb", "config.toml"), "utf8")}\n${gate.output}`);

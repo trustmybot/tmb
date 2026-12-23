@@ -2,7 +2,7 @@
 // planner's session start name it. Nothing is refused here.
 import path from "node:path";
 import { clip, issueRefOf, type MirroredRow, type Store } from "../record/index.ts";
-import { keptListsOf, labelsInForce, readSettings, requiredOf, type RequiredInForce, type Settings } from "../workspace/index.ts";
+import { keptListsOf, labelsInForce, readSettings, requiredOf, type RequiredInForce, type Settings, syncerRuns } from "../workspace/index.ts";
 import { type CountedLabels, hasArea, inAreas, labelReader } from "./areas.ts";
 import { lacking, type RequiredFacts, requiredHere } from "./lacks.ts";
 import { oneLineText } from "./project-map.ts";
@@ -61,8 +61,8 @@ function requiredReader(store: Store, settings: Settings): (repo: string | null)
       const required = requiredOf(settings, repo);
       // Finding the repo's remote asks git, so only a repo that requires something is looked up.
       const asks = Object.values(required).some((value) => value !== false);
-      // With issue sync off no poll refreshes the lists, so kept ones are not relied on.
-      const lists = asks && settings.issue_sync !== "off" ? (keptListsOf(store, path.dirname(store.folder), settings, repo)?.lists ?? null) : null;
+      // With sync off no poll refreshes the lists, so kept ones are not relied on.
+      const lists = asks && syncerRuns(settings) ? (keptListsOf(store, path.dirname(store.folder), settings, repo)?.lists ?? null) : null;
       read.set(repo, (here = requiredHere(required, lists, labelsInForce(store, settings, repo).list)));
     }
     return here;

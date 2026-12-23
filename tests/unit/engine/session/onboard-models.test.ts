@@ -101,7 +101,7 @@ describe("the questions on each role's model", () => {
     const ui = { ...context({ ui: false }), modelAdvice: ADVICE };
     const refused = refusal(() => onboardAnswer(store, PLANNER, { answers: { issue_sync: "all", "role_model:worker": "model-a:" } }, ui));
     expect(refused.code).toBe("invalid_input");
-    expect(readSettings(store)).toMatchObject({ issue_sync: null, role_models: null });
+    expect(readSettings(store)).toMatchObject({ sync: null, role_models: null });
     expect(store.listSettingChanges()).toEqual([]);
   });
 

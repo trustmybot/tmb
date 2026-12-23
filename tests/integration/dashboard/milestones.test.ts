@@ -56,7 +56,7 @@ beforeAll(async () => {
   if (!opened.ok) throw opened.error;
   const store = opened.store;
   try {
-    writeSetting(store, HUMAN, "issue_sync", "off");
+    writeSetting(store, HUMAN, "sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
     writeSetting(store, HUMAN, "repos", { api: { base_branch: "main" }, shop: { base_branch: "main" } });
     seedIssues(store, "shop", "beta", 1, 2);
     seedIssues(store, "api", "Alpha", 1, 0);

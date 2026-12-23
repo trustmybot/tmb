@@ -124,7 +124,7 @@ describe("empty settings", () => {
   });
 
   test("once issue sync is chosen, it is not named again", () => {
-    withStore((store) => writeSetting(store, HUMAN, "issue_sync", "all"));
+    withStore((store) => writeSetting(store, HUMAN, "sync", { issues: { state: "all" } }));
     const text = contextWith(false);
     expect(text).toContain(EMPTY_SETTINGS_HEADING);
     expect(text).not.toContain("Issue sync");
@@ -177,7 +177,7 @@ describe("issue sync unanswered with the other settings set", () => {
   test("once answered, the line is gone", () => {
     withStore((store) => {
       setTheRest(store);
-      writeSetting(store, HUMAN, "issue_sync", "off");
+      writeSetting(store, HUMAN, "sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
     });
     const text = handleEvent({ type: "session-start", projectDir: project, unattended: false }).context;
     expect(text).not.toContain("Issue sync");

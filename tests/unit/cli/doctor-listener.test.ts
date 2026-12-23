@@ -36,7 +36,7 @@ const put = (list: string, fields: Partial<SyncRow>): void => withStore((store) 
 // remoteSyncCheck reads only the clock of doctor's environment.
 const DOCTOR_ENV = { now: () => new Date("2026-11-20T10:00:00Z") } as DoctorEnv;
 // Issue sync is on unless a setting turns it off.
-const SETTINGS = { repos: null, issue_sync: null } as Settings;
+const SETTINGS = { repos: null, sync: null } as Settings;
 const check = () => withStore((store) => remoteSyncCheck(DOCTOR_ENV, project, store, SETTINGS));
 
 test("a failed listener gives a session listener finding with its reason, and the poll reads as fine", () => {

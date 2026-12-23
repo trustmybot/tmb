@@ -2,7 +2,7 @@
 // the tool runs, so work on an issue just filed never waits for the next poll.
 import { issueRepoOf, type GithubRepo } from "../../platform/index.ts";
 import { type Actor, isConsultant, type Store } from "../../record/index.ts";
-import { issueRemoteOf, issueSyncOf, readSettings, repoDirOf, workingRepos, workspaceRepos } from "../../workspace/index.ts";
+import { issueRemoteOf, syncerRuns, syncOf, readSettings, repoDirOf, workingRepos, workspaceRepos } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { validateInput } from "../input.ts";
 import type { OperationContext } from "./common.ts";
@@ -58,8 +58,9 @@ function issueRemotes(store: Store, projectDir: string): { path: string; dir: st
 export async function bringNamedIssues(tool: string, store: Store, actor: Actor, input: unknown, context: OperationContext): Promise<string | null> {
   const { projectDir, readRemoteIssue } = context;
   if (readRemoteIssue === undefined) return null;
-  const mode = issueSyncOf(readSettings(store));
-  if (mode === "off") return null;
+  const settings = readSettings(store);
+  if (!syncerRuns(settings)) return null;
+  const openOnly = syncOf(settings).issues.state === "open";
   const missing = new Map<string, { repo: string; number: number }>();
   for (const named of namedIssues(tool, store, actor, input)) {
     const [, repo, number] = REFERENCE.exec(named) ?? [];
@@ -76,7 +77,7 @@ export async function bringNamedIssues(tool: string, store: Store, actor: Actor,
   const remotes = issueRemotes(store, projectDir);
   const lookups = [...missing.values()].map(({ repo, number }) => {
     const found = remotes.find(({ remote }) => `${remote.owner}/${remote.name}`.toLowerCase() === repo);
-    return found === undefined ? null : { repo: { path: found.path, dir: found.dir }, remote: found.remote, number, openOnly: mode === "open" };
+    return found === undefined ? null : { repo: { path: found.path, dir: found.dir }, remote: found.remote, number, openOnly };
   });
   if (lookups.includes(null)) return null;
   let why: string | null = null;

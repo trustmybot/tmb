@@ -39,7 +39,7 @@ beforeEach(async () => {
   folders.push(dir);
   gitRepo(dir, { "README.md": "one\n" });
   inStore((store) => {
-    writeSetting(store, HUMAN, "issue_sync", "off");
+    writeSetting(store, HUMAN, "sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
     writeSetting(store, HUMAN, "base_branch", "main");
     const repoId = store.registerRepo(HUMAN, null);
     issueId = store.createIssue(HUMAN, { title: "one", type: "Bug", repoId });

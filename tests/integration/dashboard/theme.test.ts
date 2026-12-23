@@ -42,7 +42,7 @@ beforeEach(() => {
   folders.push(dir);
   gitRepo(dir, { "README.md": "one\n" });
   inStore((store) => {
-    writeSetting(store, HUMAN, "issue_sync", "off");
+    writeSetting(store, HUMAN, "sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
     writeSetting(store, HUMAN, "base_branch", "main");
   });
 });

@@ -55,7 +55,7 @@ async function serve(dir: string, prepare: (store: Store) => void): Promise<stri
   const opened = openProjectStore(dir, { create: true });
   if (!opened.ok) throw opened.error;
   try {
-    writeSetting(opened.store, HUMAN, "issue_sync", "off");
+    writeSetting(opened.store, HUMAN, "sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
     prepare(opened.store);
   } finally {
     opened.store.close();

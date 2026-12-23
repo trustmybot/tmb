@@ -86,7 +86,7 @@ describe("nothing is asked", () => {
     await refused("issue_update", { id: "01MAFRKW5C5WWXB5EFPFRBRA5Y", link: [{ kind: "parent", target: REF }] });
   });
   test("with issue sync off", async () => {
-    record.set("issue_sync", "off");
+    record.set("sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
     await refused("issue_get", { id: REF });
   });
 });

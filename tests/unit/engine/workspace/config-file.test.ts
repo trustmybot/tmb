@@ -107,7 +107,7 @@ describe("writes go through tmb", () => {
   });
 
   test("the file starts with the line on who edits it and the pointers, then the keys in their groups", () => {
-    writeSetting(store, HUMAN, "issue_sync", "all");
+    writeSetting(store, HUMAN, "sync", { issues: { state: "all" } });
     writeSetting(store, HUMAN, "checks", ["bun test"]);
     writeSetting(store, HUMAN, "host_roles", { "claude-code": "planner" });
     expect(configText()).toBe(
@@ -119,13 +119,14 @@ describe("writes go through tmb", () => {
         "# Workflow",
         'checks = ["bun test"]',
         "",
-        "# Issues",
-        "# open | all | off",
-        'issue_sync = "all"',
-        "",
         "# Hosts",
         "# each host: planner | reviewer",
         'host_roles.claude-code = "planner"',
+        "",
+        "# Sync: what comes in from the remote, one table per kind",
+        "[sync.issues]",
+        "# open | closed | all",
+        'state = "all"',
         "",
       ].join("\n"),
     );
@@ -133,10 +134,10 @@ describe("writes go through tmb", () => {
   });
 
   test("every group comes in its order, scalar keys before the tables, each repo as its own table in name order", () => {
-    const settings = { ...defaultSettings(), pr_merger: "planner", base_branch: "main", issue_sync: "open", account: "octo", host_roles: { codex: "reviewer" }, role_models: { codex: { worker: { model: "gpt-6-luna", effort: "high" } }, "claude-code": { reviewer: { model: "claude-opus-5-5" } } }, labels: { groups: { area: { labels: {} } } }, graph_resolution: "type-based", issue_remote: "upstream", pr_tests: { command: "bun test", report: "r.xml" }, repos: { web: { base_branch: "main", checks: ["a"] }, api: { exempt: true }, "apps/x": { base_branch: "dev" } } } as Settings;
+    const settings = { ...defaultSettings(), pr_merger: "planner", base_branch: "main", sync: { issues: { state: "open" } }, account: "octo", host_roles: { codex: "reviewer" }, role_models: { codex: { worker: { model: "gpt-6-luna", effort: "high" } }, "claude-code": { reviewer: { model: "claude-opus-5-5" } } }, labels: { groups: { area: { labels: {} } } }, graph_resolution: "type-based", issue_remote: "upstream", pr_tests: { command: "bun test", report: "r.xml" }, repos: { web: { base_branch: "main", checks: ["a"] }, api: { exempt: true }, "apps/x": { base_branch: "dev" } } } as Settings;
     const text = configFileContents(settings);
     const headings = text.split("\n").filter((line) => /^# [A-Z]/.test(line) && !line.startsWith("# Only") && !line.startsWith("# For") && !line.startsWith("# Every"));
-    expect(headings).toEqual(["# Workflow", "# Issues", "# Hosts", "# Repo defaults: what a repo follows when it sets none", "# Repos"]);
+    expect(headings).toEqual(["# Workflow", "# Issues", "# Hosts", "# Sync: what comes in from the remote, one table per kind", "# Repo defaults: what a repo follows when it sets none", "# Repos"]);
     expect(text.indexOf("labels.groups")).toBeGreaterThan(text.indexOf("[repo_defaults]"));
     // One table per host, in id order, each role an inline table, after every scalar key of the file's groups.
     expect(text).toContain('[role_models.claude-code]\nreviewer = { model = "claude-opus-5-5" }\n\n[role_models.codex]\nworker = { model = "gpt-6-luna", effort = "high" }\n');
@@ -357,10 +358,10 @@ describe("a hand edit a write would refuse", () => {
     expect(inForce.problem).toContain("Bad");
   });
 
-  test("legacy values read as before: issue sync on as all, the resolution strategy's old key and values", () => {
+  test("legacy values read as before: issue_sync on as all, the resolution strategy's old key and values", () => {
     handEdit('issue_sync = "on"', 'graph_links = "built-in"', 'repos.api.base_branch = "main"', 'repos.api.graph_links = "language-tool"');
     const settings = readSettings(store);
-    expect(settings.issue_sync).toBe("all");
+    expect(settings.sync).toEqual({ issues: { state: "all" } });
     expect(settings.graph_resolution).toBe("name-based");
     expect(settings.repos).toEqual({ api: { base_branch: "main", graph_resolution: "type-based" } });
   });
@@ -498,7 +499,7 @@ describe("TOML", () => {
         "docs folder": { git: false },
         "empty.policy": {},
       },
-      issue_sync: "open",
+      sync: { issues: { enabled: true, direction: "pull", state: "closed", filter: ["assigned"] }, pull_requests: { filter: ["assigned", "review-requested"] }, labels: { enabled: false }, milestones: {} },
       role_models: { "claude-code": { worker: { model: "opus", effort: "high" }, "my-role": { model: "session" } }, codex: {} },
       labels: {
         groups: {

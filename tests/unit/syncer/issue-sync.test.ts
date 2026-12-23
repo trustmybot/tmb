@@ -2,6 +2,8 @@
 // answers as GitHub does, two items a page. No network, no `gh`.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import { spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import path from "node:path";
 import { type Ask, type Request, syncProject } from "../../../src/syncer/index.ts";
 import { readGhOutput } from "../../../src/syncer/transport.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
@@ -106,7 +108,7 @@ const held = (): Record<number, string> =>
 function choose(mode: "open" | "all" | "off"): void {
   clock += 60_000;
   setSystemTime(new Date(clock));
-  record.set("issue_sync", mode);
+  record.set("sync", mode === "off" ? { issues: { enabled: false }, pull_requests: { enabled: false } } : { issues: { state: mode } });
 }
 
 /** One poll a floor after the last, as the session start or the planner's read starts it. */
@@ -305,4 +307,21 @@ describe("a gone-check the remote refuses", () => {
     expect(issueReads.length).toBeGreaterThan(0);
     for (const read of issueReads) expect(read.path.includes("since=") || read.tag !== null).toBe(true);
   });
+});
+
+describe("a config file from before the sync tables", () => {
+  for (const [old, state] of [["open", "open"], ["all", "all"], ["on", "all"], ["off", null]] as const) {
+    test(`issue_sync = ${old} reads the same lists`, async () => {
+      withStore((store) => {
+        store.markConfigFileWritten();
+        writeFileSync(path.join(store.folder, "config.toml"), `issue_sync = "${old}"\n`);
+      });
+      const remote = fakeRemote([issue(1, "open", 1)]);
+      const outcome = await poll(remote.ask);
+      if (state === null) {
+        expect(outcome).toMatchObject({ ok: false, cannot: "off" });
+        expect(remote.asked).toEqual([]);
+      } else expect(remote.asked.find((request) => request.path.includes("/issues?"))!.path).toContain(`state=${state}`);
+    });
+  }
 });

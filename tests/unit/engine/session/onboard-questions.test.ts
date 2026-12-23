@@ -82,7 +82,7 @@ describe("onboard's questionnaire", () => {
     writeSetting(store, HUMAN, "base_branch", "release");
     writeSetting(store, HUMAN, "checks", ["make check"]);
     writeSetting(store, HUMAN, "shared_folders", []);
-    writeSetting(store, HUMAN, "issue_sync", "off");
+    writeSetting(store, HUMAN, "sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
     expect(byId("base_branch").options.map((option) => [option.value, option.stored ?? false])).toEqual([["release", true], ["trunk", false]]);
     expect(byId("issue_sync").options[0]).toMatchObject({ value: "off", stored: true });
     const checks = byId("checks");
