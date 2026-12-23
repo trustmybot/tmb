@@ -32,6 +32,7 @@ import {
   storedAmountOf,
   STOPPED,
   Store,
+  tasksOfBranchReviews,
   type ToolUse,
   type UsageSource,
 } from "../../engine/index.ts";
@@ -615,7 +616,7 @@ export type Rework = { tasks: ReworkRates; branches: ReworkRates; causes: Array<
  */
 export type RemoteFailures = { passedReview: ReworkRate; endings: Array<{ ending: FailedRemoteCheck["ending"]; failed: number; passedReview: number }>; tasks: TasksPastReview };
 /**
- * `failedAfter` are, of the tasks a review that passed in the period covers (TASK_COVERAGE), those that then had a failed
+ * `failedAfter` are, of the tasks a review that passed in the period covers (its own task, or tasksOfBranchReviews), those that then had a failed
  * remote check that may come from them, or went back to work to fix one, at any time since, their latest verdict before
  * it being a pass. Of the tasks it is out of, `reviewedAlone` passed a review of their own in the period and
  * `reviewedWithBranch` only one of their feature branch. `withoutReview` are the tasks finished in the period that no
@@ -755,49 +756,10 @@ const figureChange = (measure: CompareMeasure, before: ComparedFigure, after: Co
 
 /** A task being worked on, as the record names its state. */
 const IN_PROGRESS = "in_progress";
-/** The state a feature branch was reopened from when its reopen starts a new round. */
-const MERGED = "merged";
 
 /** The task states an event sets when it closes a task: done, and the name an older event used for it. */
 const DONE_NAMES = [DONE, ...Object.entries(RENAMED_STATES.task).flatMap(([old, now]) => (now === DONE ? [old] : []))];
 const DONE_NAMES_SQL = DONE_NAMES.map((name) => `'${name}'`).join(", ");
-
-/**
- * Each review with each task it covers: the task it names, or every task folded into its feature branch up to the
- * reviewed commit. The engine keeps its own rule for this private (candidates in failed-check-work.ts), so this repeats
- * it, and a unit test holds the two together. A branch's tips are its folds and its merges of the base branch in event
- * order, a commit made by hand coming right before the fold put on it, and a tip holds every fold up to it. A commit that
- * is no known tip is a later one than the folds recorded by the time it is first seen. A branch reopened after its merge
- * starts a new round, whose reviews cover none of the merged round's tasks.
- */
-export const TASK_COVERAGE = `(
-  WITH folds AS MATERIALIZED (
-    SELECT e.id, e.at, t.feature_id, t.id AS task_id, json_extract(e.data, '$.commit_sha') AS commit_sha, json_extract(e.data, '$.from') AS put_on FROM events e JOIN tasks t ON t.id = e.record_id
-    WHERE e.record_kind = 'task' AND t.feature_id IS NOT NULL AND json_extract(e.data, '$.state') IN (${DONE_NAMES_SQL}) AND json_extract(e.data, '$.commit_sha') IS NOT NULL
-  ), recorded AS MATERIALIZED (
-    SELECT id, at, feature_id, task_id, commit_sha, 0 AS new_round, 0 AS by_hand FROM folds
-    UNION ALL SELECT id, at, record_id, NULL, json_extract(data, '$.to'), json_extract(data, '$.reopened_from') IS '${MERGED}', 0 FROM events WHERE record_kind = 'feature' AND json_extract(data, '$.to') IS NOT NULL
-  ), tips AS MATERIALIZED (
-    SELECT *, row_number() OVER (ORDER BY id, by_hand DESC) AS place FROM (
-      SELECT * FROM recorded
-      UNION ALL SELECT id, at, feature_id, NULL, put_on, 0, 1 FROM folds WHERE put_on IS NOT NULL AND (feature_id, put_on) NOT IN (SELECT feature_id, commit_sha FROM recorded)
-    )
-  ), sightings AS MATERIALIZED (
-    SELECT p.feature_id, json_extract(e.data, '$.head_commit') AS commit_sha, e.at FROM events e JOIN pull_requests p ON p.id = e.record_id WHERE e.record_kind = 'pull_request' AND p.feature_id IS NOT NULL
-    UNION ALL SELECT p.feature_id, c.head_commit, coalesce(c.ended_at, c.created_at) FROM failed_checks c JOIN pull_requests p ON p.id = c.pull_request_id WHERE p.feature_id IS NOT NULL
-    UNION ALL SELECT NULL, commit_sha, created_at FROM reviews
-  ), reviewed AS MATERIALIZED (
-    SELECT v.id, v.feature_id, coalesce(
-      (SELECT min(place) FROM tips WHERE feature_id = v.feature_id AND commit_sha = v.commit_sha),
-      (SELECT max(place) FROM tips WHERE feature_id = v.feature_id AND julianday(at) <= (
-        SELECT min(julianday(s.at)) FROM sightings s WHERE s.commit_sha = v.commit_sha AND (s.feature_id IS NULL OR s.feature_id = v.feature_id)))
-    ) AS place FROM reviews v WHERE v.feature_id IS NOT NULL
-  )
-  SELECT id AS review_id, task_id, 0 AS with_branch FROM reviews WHERE task_id IS NOT NULL
-  UNION SELECT v.id, fold.task_id, 1 FROM reviewed v
-    JOIN tips fold ON fold.feature_id = v.feature_id AND fold.place <= v.place AND fold.task_id IS NOT NULL
-    WHERE NOT EXISTS (SELECT 1 FROM tips round WHERE round.feature_id = v.feature_id AND round.new_round AND round.place > fold.place AND round.place <= v.place)
-)`;
 
 /**
  * The days of an Insights read, the buckets a chart over time draws them in, `bucketOf` giving each
@@ -1741,13 +1703,23 @@ export class RecordQueries {
   }
 
   private tasksPastReview(window: InsightWindow, repo: string | undefined, checks: FailedRemoteCheck[]): TasksPastReview {
-    const reviews = this.allIn(repo, `SELECT c.task_id, c.with_branch, v.verdict, v.created_at FROM ${TASK_COVERAGE} c JOIN reviews v ON v.id = c.review_id JOIN tasks t ON t.id = c.task_id`, TASK_IN_REPO, ["v.carried_from IS NULL", `v.verdict IN ('${VERDICT_PASS}', '${VERDICT_FAIL}')`], "ORDER BY v.id").map((review) => ({
-      taskId: String(review.task_id),
-      alone: review.with_branch === 0,
-      at: Date.parse(String(review.created_at)),
-      passed: review.verdict === VERDICT_PASS,
-      passedInPeriod: review.verdict === VERDICT_PASS && isInWindow(window, String(review.created_at)),
-    }));
+    const ofReview = (taskId: string, alone: boolean, id: string, verdict: string, at: string) => ({
+      taskId,
+      alone,
+      id,
+      at: Date.parse(at),
+      passed: verdict === VERDICT_PASS,
+      passedInPeriod: verdict === VERDICT_PASS && isInWindow(window, at),
+    });
+    const tasksHere = new Set(this.allIn(repo, "SELECT t.id FROM tasks t", TASK_IN_REPO, [], "").map((task) => String(task.id)));
+    const reviews = [
+      ...this.allIn(repo, "SELECT v.id, v.task_id, v.verdict, v.created_at FROM reviews v JOIN tasks t ON t.id = v.task_id", TASK_IN_REPO, ["v.carried_from IS NULL", `v.verdict IN ('${VERDICT_PASS}', '${VERDICT_FAIL}')`], "").map((review) =>
+        ofReview(String(review.task_id), true, String(review.id), String(review.verdict), String(review.created_at)),
+      ),
+      ...tasksOfBranchReviews(this.store)
+        .filter(({ review }) => review.carriedFrom === null && [VERDICT_PASS, VERDICT_FAIL].includes(review.verdict))
+        .flatMap(({ review, tasks }) => tasks.filter((task) => tasksHere.has(task.id)).map((task) => ofReview(task.id, false, review.id, review.verdict, review.createdAt))),
+    ].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     const failures = Map.groupBy(
       [
         ...checks.flatMap((check) => check.may_come_from.map(({ id }) => ({ taskId: id, at: Date.parse(check.ended_at ?? check.recorded_at) }))),
@@ -1755,7 +1727,7 @@ export class RecordQueries {
       ],
       (failure) => failure.taskId,
     );
-    const passed = [...Map.groupBy(reviews.sort((a, b) => a.at - b.at), (review) => review.taskId)].filter(([, held]) => held.some((review) => review.passedInPeriod));
+    const passed = [...Map.groupBy(reviews, (review) => review.taskId)].filter(([, held]) => held.some((review) => review.passedInPeriod));
     const failedAfter = passed.filter(([id, held]) =>
       failures.get(id)?.some((failure) => {
         const before = held.filter((review) => review.at <= failure.at);
