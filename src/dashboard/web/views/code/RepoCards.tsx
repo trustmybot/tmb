@@ -168,7 +168,7 @@ const NO_GRAPH: Record<NoGraphState, { icon: Icon; title: string }> = {
 
 /** In place of a card's numbers: why it has none, as an icon and words, and what to do about it. */
 function NoGraph({ card, active }: { card: Extract<RepoCard, { state: NoGraphState }>; active: boolean }) {
-  const { icon: StateIcon, title } = active ? { icon: ClockIcon, title: 'No numbers yet' } : NO_GRAPH[card.state];
+  const { icon: StateIcon, title } = active ? { icon: ClockIcon, title: 'No graph yet' } : NO_GRAPH[card.state];
   return (
     <div data-no-graph={active ? 'building' : card.state} className="flex flex-col gap-1 text-sm text-fg-muted">
       <span className="inline-flex items-center gap-1.5 font-semibold text-fg">
@@ -176,7 +176,7 @@ function NoGraph({ card, active }: { card: Extract<RepoCard, { state: NoGraphSta
         {title}
       </span>
       {active ? (
-        <span>They show here once its build is done.</span>
+        <span>Its files and symbols show here once its build is done.</span>
       ) : card.state === 'old_place' ? (
         <span>
           An earlier tmb left this repo's graph at <span className="font-mono text-xs break-all">{card.file}</span>, which is no longer read. Index this repo to build a new one: the areas, concepts and databases written in the old one are copied into it.

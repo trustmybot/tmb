@@ -123,7 +123,7 @@ describe("the Code Graph home page", () => {
     const html = await home([{ repo: "docs", state: "queued", since: new Date().toISOString(), rebuild: false }]);
     const docs = text(cardOf(html, "docs"));
     expect(docs).toContain("queued");
-    expect(docs).toContain("They show here once its build is done.");
+    expect(docs).toContain("Its files and symbols show here once its build is done.");
     expect(docs).not.toContain("index it here");
   });
 
