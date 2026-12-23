@@ -12,11 +12,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fakeClaudeFolder } from "./fake-host.ts";
-import { usePrivateTmp } from "./private-tmp.ts";
-
-// Before any temporary folder is made.
-const privateTmp = usePrivateTmp();
-if (privateTmp !== null) afterAll(() => rmSync(privateTmp, { recursive: true, force: true }));
 
 if (process.env.TMB_STATE_DIR === undefined) {
   const stateDir = mkdtempSync(path.join(tmpdir(), "tmb-test-state-"));

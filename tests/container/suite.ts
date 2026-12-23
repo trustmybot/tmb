@@ -110,9 +110,6 @@ export function suiteRunArgs(options: { engine: string; root: string; out: strin
     ...(options.engine.endsWith("podman") ? ["--userns=keep-id"] : []),
     "--env",
     "HOME=/tmp",
-    // The container's /tmp is every user's: the tests' temporary folders go under this one (tests/lib/private-tmp.ts).
-    "--env",
-    "XDG_CACHE_HOME=/out/cache",
     // /work belongs to root in the image and the suite runs as the caller's uid, so git calls it
     // dubious; the setting rides in git's environment, so it holds whatever HOME a test sets.
     "--env",

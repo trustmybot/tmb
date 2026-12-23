@@ -32,12 +32,12 @@ function runWithPath(name: string, fakeEngine: string | null, report: string) {
 }
 
 describe("container suite", () => {
-  test("the engine gets the checkout read-only, the caller's uid and gid, HOME=/tmp, a private cache and the report's folder", () => {
+  test("the engine gets the checkout read-only, the caller's uid and gid, HOME=/tmp and the report's folder", () => {
     const args = suiteRunArgs({ engine: "docker", root: "/home/me/tmb", out: "/home/me/.cache/tmb-container/run-1", uid: 501, gid: 20 });
     expect(args.slice(0, 2)).toEqual(["run", "--rm"]);
     expect(args[args.indexOf("--user") + 1]).toBe("501:20");
     const envs = args.flatMap((arg, i) => (args[i - 1] === "--env" ? [arg] : []));
-    expect(envs).toEqual(["HOME=/tmp", "XDG_CACHE_HOME=/out/cache", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.directory", "GIT_CONFIG_VALUE_0=/work"]);
+    expect(envs).toEqual(["HOME=/tmp", "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=safe.directory", "GIT_CONFIG_VALUE_0=/work"]);
     const volumes = args.flatMap((arg, i) => (args[i - 1] === "--volume" ? [arg] : []));
     expect(volumes).toEqual(["/home/me/tmb:/src:ro", "/home/me/.cache/tmb-container/run-1:/out"]);
     expect(args).toContain(IMAGE);

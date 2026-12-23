@@ -8,7 +8,6 @@ import { spawnSync, type SpawnSyncOptions } from "node:child_process";
 import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { asHuman } from "./as-human.ts";
-import { usePrivateTmp } from "./private-tmp.ts";
 import path from "node:path";
 
 export const IS_WINDOWS = process.platform === "win32";
@@ -32,8 +31,6 @@ export function cannotRun(label: string, message: string): never {
 // Temp folders and logs
 
 const cleanups: string[] = [];
-const privateTmp = usePrivateTmp();
-if (privateTmp !== null) cleanups.push(privateTmp);
 /** What a driver undoes outside its temp folders, run before they are removed. */
 const undoSteps: (() => void)[] = [];
 process.on("exit", () => {
