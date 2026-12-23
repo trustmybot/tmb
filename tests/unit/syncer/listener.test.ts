@@ -24,6 +24,7 @@ import {
   type SyncOutcome,
 } from "../../../src/syncer/index.ts";
 import { changes, dir, graphqlStandIn, pullRequestNode, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore, dbPath, emptySyncRow, set } from "./sync-fixtures.ts";
+import { SYNC_OFF } from "../../lib/values.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -192,7 +193,7 @@ describe("startListener and renewListener", () => {
   });
 
   test("nothing starts while sync is off", () => {
-    set("sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
+    set("sync", SYNC_OFF);
     const fake = fakeSpawn();
     expect(startListener(dir, { leaseMs: LEASE_MS, now: () => T0, spawn: fake.spawn, alive: () => true })).toMatchObject({ started: false, why: "off" });
     expect(fake.spawned).toHaveLength(0);
@@ -504,7 +505,7 @@ describe("runListener", () => {
 
   test("does nothing while sync is off, and clears a claim it held", async () => {
     holdRow();
-    set("sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
+    set("sync", SYNC_OFF);
     const listener = listen();
     expect(await listener.run).toMatchObject({ end: "off" });
     expect(listener.gh.children).toHaveLength(0);

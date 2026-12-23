@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { type Actor, runTool, type Store } from "../../../../../src/engine/index.ts";
 import type { OperationContext } from "../../../../../src/engine/tools/handlers/common.ts";
 import { openRecord, type TestRecord } from "../../../../lib/record.ts";
+import { SYNC_OFF } from "../../../../lib/values.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -86,7 +87,7 @@ describe("nothing is asked", () => {
     await refused("issue_update", { id: "01MAFRKW5C5WWXB5EFPFRBRA5Y", link: [{ kind: "parent", target: REF }] });
   });
   test("with issue sync off", async () => {
-    record.set("sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
+    record.set("sync", SYNC_OFF);
     await refused("issue_get", { id: REF });
   });
   test("with issues off, pull requests still synced", async () => {

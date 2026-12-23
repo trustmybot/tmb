@@ -4,6 +4,7 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { EMPTY_SETTINGS_HEADING, handleEvent, OPEN_WORK_HEADING, plannerRole, SKILLS, UNATTENDED_SECTION, writeSetting } from "../../../../src/engine/index.ts";
 import { context, HUMAN, onboarded, setUpEachTest, withStore } from "./session-start-fixtures.ts";
+import { SYNC_OFF } from "../../../lib/values.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -177,7 +178,7 @@ describe("issue sync unanswered with the other settings set", () => {
   test("once answered, the line is gone", () => {
     withStore((store) => {
       setTheRest(store);
-      writeSetting(store, HUMAN, "sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
+      writeSetting(store, HUMAN, "sync", SYNC_OFF);
     });
     const text = handleEvent({ type: "session-start", projectDir: project, unattended: false }).context;
     expect(text).not.toContain("Issue sync");

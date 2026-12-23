@@ -12,6 +12,7 @@ import { gitRepo } from "../../lib/project.ts";
 import type { NewIssueAction, NewIssueView } from "./new-issue-render.ts";
 import { SEED, type SeededIds, seedRecord } from "./record.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
+import { SYNC_OFF } from "../../lib/values.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -55,7 +56,7 @@ beforeAll(async () => {
   gitRepo(project, { "src/a.ts": "export const a = 1;\n" });
   ids = seedRecord(project);
   withStore((store) => {
-    writeSetting(store, HUMAN, "sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
+    writeSetting(store, HUMAN, "sync", SYNC_OFF);
     writeSetting(store, HUMAN, "base_branch", "main");
     const issue = (title: string, state: "open" | "closed" = "open") => {
       made[title] = store.createIssue(HUMAN, { title, body: "" });

@@ -11,6 +11,7 @@ import { type Actor, openProjectStore, type Store, writeSetting } from "../../..
 import { gitRepo } from "../../lib/project.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
+import { SYNC_OFF } from "../../lib/values.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -56,7 +57,7 @@ beforeAll(async () => {
   if (!opened.ok) throw opened.error;
   const store = opened.store;
   try {
-    writeSetting(store, HUMAN, "sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
+    writeSetting(store, HUMAN, "sync", SYNC_OFF);
     writeSetting(store, HUMAN, "repos", { api: { base_branch: "main" }, shop: { base_branch: "main" } });
     seedIssues(store, "shop", "beta", 1, 2);
     seedIssues(store, "api", "Alpha", 1, 0);

@@ -14,6 +14,7 @@ import { writeSetting } from "../../../../../src/engine/workspace/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { commitFiles, gitRepo, RECORD_IGNORE } from "../../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
+import { SYNC_OFF } from "../../../../lib/values.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -179,7 +180,7 @@ describe("refreshPullRequestStates with issue sync off (trustmybot/tmb#458)", ()
     git(project, "checkout", "-q", "-b", "feat/x");
     const tip = commitFiles(project, { "b.txt": "b\n" }, "the feature's change");
     git(project, "checkout", "-q", "main");
-    writeSetting(store, HUMAN, "sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
+    writeSetting(store, HUMAN, "sync", SYNC_OFF);
     const id = store.createFeature(HUMAN, { name: "feat/x", baseBranch: "main", baseCommit: base });
     store.updateFeature(HUMAN, id, { state: "pr_open", prUrl: "https://github.com/o/r/pull/5" });
     return { id, base, tip };
@@ -359,7 +360,7 @@ describe("refreshLocalMerges with issue sync off (trustmybot/tmb#458)", () => {
 
   test("the task is done once the fetched base branch holds its commit, cause merged resting on the commit", () => {
     const { id, commit } = taskWithPullRequest();
-    writeSetting(store, HUMAN, "sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
+    writeSetting(store, HUMAN, "sync", SYNC_OFF);
     expect(refreshLocalMerges(store, HUMAN, project)).toEqual([]);
     expect(store.getTask(id)!.state).toBe("in_review");
     // The Human merges the pull request on GitHub; the local main is not pulled.
@@ -462,7 +463,7 @@ describe("a feature branch's merge closes the tasks on it whose commit it holds 
       const { featureId, a, b, c, commits } = featureWithTasks();
       git(project, "remote", "add", "origin", origin);
       git(project, "push", "-q", "origin", "main");
-      writeSetting(store, HUMAN, "sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
+      writeSetting(store, HUMAN, "sync", SYNC_OFF);
       store.updateFeature(HUMAN, featureId, { state: "pr_open", prUrl: FEATURE_PR });
       git(project, "push", "-q", "origin", `${commits.c!}:refs/heads/main`);
       refreshPullRequestStates(store, PLANNER, project);
@@ -494,7 +495,7 @@ describe("a squash merge on origin with issue sync off (trustmybot/tmb#438)", ()
     commitFiles(project, { "b.txt": "b\n" }, "first change");
     const tip = commitFiles(project, { "c.txt": "c\n" }, "second change");
     git(project, "checkout", "-q", "main");
-    writeSetting(store, HUMAN, "sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
+    writeSetting(store, HUMAN, "sync", SYNC_OFF);
     const id = store.createFeature(HUMAN, { name: "feat/squash", baseBranch: "main", baseCommit: base });
     store.updateFeature(HUMAN, id, { state: "pr_open", prUrl: "https://github.com/o/r/pull/9" });
 
@@ -558,7 +559,7 @@ describe("reviewed work merged without tmb's pull request tools", () => {
   for (const sync of ["off", "open"]) {
     for (const how of ["merge", "squash"] as const) {
       test(`an open feature whose reviewed tip is merged by ${how}, issue sync ${sync}, is merged`, () => {
-        writeSetting(store, HUMAN, "sync", sync === "off" ? { issues: { enabled: false }, pull_requests: { enabled: false } } : { issues: { state: "open" } });
+        writeSetting(store, HUMAN, "sync", sync === "off" ? SYNC_OFF : { issues: { state: "open" } });
         const { id, base, tip } = openFeature();
         store.appendReview(PLANNER, { featureId: id, commitSha: tip, verdict: "pass" });
         expect(refreshPullRequestStates(store, PLANNER, project)).toEqual([]);
@@ -796,7 +797,7 @@ describe("on a fork, only the base branch of the pull request's target delivers 
 
   test("with issue sync off, tmb's own pull requests too wait for the upstream base", () => {
     const { id, task } = reviewedWork();
-    writeSetting(store, HUMAN, "sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
+    writeSetting(store, HUMAN, "sync", SYNC_OFF);
     store.updateFeature(PLANNER, id, { state: "pr_open", prUrl: "https://github.com/octo/shop/pull/1" });
     store.updateTask(PLANNER, task, { prUrl: "https://github.com/octo/shop/pull/2" });
     mergeBothInto("origin");

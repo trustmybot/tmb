@@ -11,6 +11,7 @@ import { gitRepo } from "../../lib/project.ts";
 import type { NewIssueAction, NewIssueView } from "./new-issue-render.ts";
 import { SEED, seedRecord } from "./record.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
+import { SYNC_OFF } from "../../lib/values.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -55,7 +56,7 @@ async function serve(dir: string, prepare: (store: Store) => void): Promise<stri
   const opened = openProjectStore(dir, { create: true });
   if (!opened.ok) throw opened.error;
   try {
-    writeSetting(opened.store, HUMAN, "sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
+    writeSetting(opened.store, HUMAN, "sync", SYNC_OFF);
     prepare(opened.store);
   } finally {
     opened.store.close();

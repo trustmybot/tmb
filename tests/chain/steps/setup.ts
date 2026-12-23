@@ -10,6 +10,7 @@ import { FOREIGN_HOOK } from "../demo.ts";
 import { chainVersions } from "../release.ts";
 import { callTools } from "../tool-server.ts";
 import { NEEDS_LANGUAGE_TOOL, PROGRAM, REPOS, type World } from "../world.ts";
+import { SYNC_OFF } from "../../lib/values.ts";
 
 const hookOf = (world: World, repo: string) => path.join(world.repo(repo as (typeof REPOS)[number]), ".git", "hooks", "pre-push");
 const readIf = (file: string) => (existsSync(file) ? readFileSync(file, "utf8") : "");
@@ -133,7 +134,7 @@ export const repoSettings: Step = {
         tools: { ...before.tools, checks: ["python3 -m unittest"] },
         notes: { ...before.notes },
       },
-      sync: { issues: { enabled: false }, pull_requests: { enabled: false }, labels: { enabled: false }, milestones: { enabled: false } },
+      sync: SYNC_OFF,
     });
     const gate = world.tmb(["init", "--add-push-gate"]);
     world.log("03-repo-settings.log", `${readFileSync(path.join(world.project, ".tmb", "config.toml"), "utf8")}\n${gate.output}`);

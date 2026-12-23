@@ -7,6 +7,7 @@ import path from "node:path";
 import { type Ask, type Request, syncProject } from "../../../src/syncer/index.ts";
 import { readGhOutput } from "../../../src/syncer/transport.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
+import { SYNC_OFF } from "../../lib/values.ts";
 
 setDefaultTimeout(30_000);
 
@@ -108,7 +109,7 @@ const held = (): Record<number, string> =>
 function choose(mode: "open" | "all" | "off"): void {
   clock += 60_000;
   setSystemTime(new Date(clock));
-  record.set("sync", mode === "off" ? { issues: { enabled: false }, pull_requests: { enabled: false } } : { issues: { state: mode } });
+  record.set("sync", mode === "off" ? SYNC_OFF : { issues: { state: mode } });
 }
 
 /** One poll a floor after the last, as the session start or the planner's read starts it. */

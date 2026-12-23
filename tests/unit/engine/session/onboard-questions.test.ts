@@ -19,6 +19,7 @@ import {
   writeSetting,
 } from "../../../../src/engine/index.ts";
 import { byId, HUMAN, project, questions, setUpEachTest, shown, store } from "./onboard-fixtures.ts";
+import { SYNC_OFF } from "../../../lib/values.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -82,7 +83,7 @@ describe("onboard's questionnaire", () => {
     writeSetting(store, HUMAN, "base_branch", "release");
     writeSetting(store, HUMAN, "checks", ["make check"]);
     writeSetting(store, HUMAN, "shared_folders", []);
-    writeSetting(store, HUMAN, "sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
+    writeSetting(store, HUMAN, "sync", SYNC_OFF);
     expect(byId("base_branch").options.map((option) => [option.value, option.stored ?? false])).toEqual([["release", true], ["trunk", false]]);
     expect(byId("issue_sync").options[0]).toMatchObject({ value: "off", stored: true });
     const checks = byId("checks");
