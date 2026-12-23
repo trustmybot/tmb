@@ -154,7 +154,7 @@ describe("task_abandon", () => {
 
     expect(existsSync(started.worktree)).toBe(false);
     expect(git(project, "rev-parse", started.branch)).toBe(commit);
-    expect(dropped.keptBranch).toContain(`git branch -D ${started.branch}`);
+    expect(dropped.keptBranch).toEndWith(`needed: git -C ${project} branch -D ${started.branch}`);
     // The feature branch does not take the dropped work.
     expect(git(project, "rev-parse", FEATURE)).not.toBe(commit);
   });

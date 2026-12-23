@@ -513,7 +513,7 @@ tmb has no watcher of stuck work and no timer that ends it: besides the session 
 
 ```mermaid
 flowchart TD
-    A["A session start, or the health check"] --> B["List runs past their role's usual time, check runs with a start and no end<br/>and code tasks in progress with no run"]
+    A["A session start, or the health check"] --> B["List runs past their role's usual time, check runs with a start and no end<br/>whose task is still open and has no later check run that ended,<br/>and code tasks in progress with no run"]
     B --> C["Named to the planner in one line, and listed in full, with each open session, by the health check"]
     C --> D{The planner decides}
     D --> E["Leave it: still working"]

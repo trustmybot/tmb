@@ -65,7 +65,7 @@ describe("feature_abandon", () => {
   test("the planner drops an open feature branch with its reason; the branch is kept and named with how to delete it", () => {
     const dropped = featureDrop(store, PLANNER, { feature: FEATURE, reason: "  nobody will merge it  " }, context());
     expect(dropped.feature).toMatchObject({ name: FEATURE, state: "abandoned", abandonReason: "nobody will merge it" });
-    expect(dropped.keptBranch).toBe(`the branch ${FEATURE} was kept. Delete it once nothing there is needed: git branch -D ${FEATURE}`);
+    expect(dropped.keptBranch).toBe(`the branch ${FEATURE} was kept. Delete it once nothing there is needed: git -C ${project} branch -D ${FEATURE}`);
     expect(git(project, "branch", "--list", FEATURE)).toContain(FEATURE);
     const last = store.history(featureId).at(-1)!;
     expect(last.data).toEqual({ state: "abandoned", abandon_reason: "nobody will merge it" });

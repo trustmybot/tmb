@@ -52,8 +52,8 @@ export function unnamedFix(env: DoctorEnv): Finding["fix"] {
 function hostFilesFix(init: string, gaps: readonly string[]): string {
   const kept = gaps.filter(isKeptGap).length;
   if (kept === 0) return `\`${init}\``;
-  if (kept === gaps.length) return `to use tmb's version, move or delete the file, then run \`${init}\`; to keep yours, nothing to do`;
-  return `\`${init}\`, which changes no file a line says tmb leaves alone; to use tmb's version of such a file, move or delete it before you run that; to keep yours, nothing more to do`;
+  if (kept === gaps.length) return `to use tmb's version, move or delete the file, or for a skill its whole folder, then run \`${init}\`; to keep yours, nothing to do`;
+  return `\`${init}\`, which changes no file a line says tmb leaves alone; to use tmb's version of such a file, move or delete it, or for a skill its whole folder, before you run that; to keep yours, nothing more to do`;
 }
 
 export function hostFilesChecks(env: DoctorEnv, projectDir: string, state: { store: Store; settings: Settings }): Finding[] {

@@ -60,18 +60,20 @@ function realPath(file: string): string {
   }
 }
 
-/** The worktrees git lists for the repository at `projectDir`, by real path, with whether the host locked each. */
-export function listedWorktrees(projectDir: string): Map<string, { locked: boolean }> {
-  const listed = new Map<string, { locked: boolean }>();
+/** The worktrees git lists for the repository at `projectDir`, by real path, with whether the host locked each and the ref of the branch checked out there. */
+export function listedWorktrees(projectDir: string): Map<string, { locked: boolean; ref: string | null }> {
+  const listed = new Map<string, { locked: boolean; ref: string | null }>();
   const result = runGit(projectDir, ["worktree", "list", "--porcelain"]);
   if (!result.ok) return listed;
   let current: string | null = null;
   for (const line of result.stdout.split("\n")) {
     if (line.startsWith("worktree ")) {
       current = realPath(line.slice("worktree ".length));
-      listed.set(current, { locked: false });
+      listed.set(current, { locked: false, ref: null });
     } else if (current !== null && (line === "locked" || line.startsWith("locked "))) {
       listed.get(current)!.locked = true;
+    } else if (current !== null && line.startsWith("branch ")) {
+      listed.get(current)!.ref = line.slice("branch ".length);
     }
   }
   return listed;
@@ -82,7 +84,8 @@ function gitCommand(projectDir: string, ...args: string[]): string {
   return ["git", "-C", projectDir, ...args].map(shellWord).join(" ");
 }
 
-function deleteBranchCommand(projectDir: string, branch: string): string {
+/** The command that deletes `branch` of the repository at `projectDir`, with the commits only it holds. */
+export function deleteBranchCommand(projectDir: string, branch: string): string {
   return gitCommand(projectDir, "branch", "-D", branch);
 }
 
@@ -91,16 +94,29 @@ function forceRemoveCommand(projectDir: string, worktree: string, branch: string
   return branch === null ? remove : `${remove} && ${deleteBranchCommand(projectDir, branch)}`;
 }
 
+/**
+ * The step before the commands that delete `branch`, ending in "then ", when a folder other than the
+ * worktree they remove has it checked out, since git deletes no such branch; empty when none does.
+ */
+function switchFirst(projectDir: string, branch: string | null, removed: string | null): string {
+  if (branch === null) return "";
+  for (const [folder, { ref }] of listedWorktrees(projectDir)) {
+    if (ref === branchRef(branch) && (removed === null || folder !== realPath(removed))) return `switch the folder ${folder} to another branch first, then `;
+  }
+  return "";
+}
+
 /** Why the worktree stays, or how to remove it: with `force` when files git ignores are left in it. */
 function keepOrRemove(projectDir: string, worktree: string, branch: string | null): { kept: string; blocker: CheckoutBlocker } | { force: boolean; ignored: string[] } {
   if (realPath(worktree) === realPath(projectDir)) {
     const reason = `the worktree ${worktree} is the project's main folder, which tmb never removes`;
-    const settle = branch === null ? "leave the main folder as it is" : `leave the main folder as it is; delete the branch, and for good any commit only it holds, with: ${deleteBranchCommand(projectDir, branch)}`;
+    const settle = branch === null ? "leave the main folder as it is" : `keep the main folder; ${switchFirst(projectDir, branch, null)}delete the branch, and for good any commit only it holds, with: ${deleteBranchCommand(projectDir, branch)}`;
     return { kept: reason, blocker: { reason, settle } };
   }
   const listed = listedWorktrees(projectDir).get(realPath(worktree));
   if (listed === undefined) return { force: false, ignored: [] };
   const withBranch = branch === null ? "" : ` and the branch ${branch}`;
+  const before = switchFirst(projectDir, branch, worktree);
   if (listed.locked) {
     return {
       kept: `the worktree ${worktree}${withBranch} were kept: the host locked the worktree, so it may still be in use; tmb tries again at a session start with no task open`,
@@ -118,7 +134,7 @@ function keepOrRemove(projectDir: string, worktree: string, branch: string | nul
       kept: `the worktree ${worktree}${withBranch} were kept: it has changes that are not committed: ${named(files.changed)}`,
       blocker: {
         reason: `it has changes that are not committed: ${named(files.changed)}`,
-        settle: `commit or discard them in ${worktree}, or remove the worktree, which deletes its uncommitted changes and files for good, with: ${command}`,
+        settle: `commit or discard them in ${worktree}, or ${before}remove the worktree, which deletes its uncommitted changes and files for good, with: ${command}`,
       },
     };
   }
@@ -128,10 +144,10 @@ function keepOrRemove(projectDir: string, worktree: string, branch: string | nul
     return {
       kept:
         `the worktree ${worktree}${withBranch} were kept: it holds files git does not ignore, which may be work nobody committed: ${named(files.untracked)}. ` +
-        `Ignore them or remove them, or remove the worktree, which deletes those files for good, with: ${command}${branchNote}`,
+        `Ignore them or remove them, or ${before}remove the worktree, which deletes those files for good, with: ${command}${branchNote}`,
       blocker: {
         reason: `it holds files git does not ignore, which may be work nobody committed: ${named(files.untracked)}`,
-        settle: `ignore or remove them, or remove the worktree, which deletes those files for good, with: ${command}${branchNote}`,
+        settle: `ignore or remove them, or ${before}remove the worktree, which deletes those files for good, with: ${command}${branchNote}`,
       },
     };
   }
@@ -193,10 +209,15 @@ function pastFoldParts(projectDir: string, worktree: string, branch: string, tas
     count === null
       ? `commits tmb cannot compare with the task's commit ${task.commitSha ?? "(none recorded)"}`
       : `${count} commit${count === 1 ? "" : "s"} past the task's commit ${task.commitSha}`;
-  const listed = listedWorktrees(projectDir).has(realPath(worktree));
-  const discard = listed
-    ? `delete them for good, with any uncommitted changes and files in the worktree: ${forceRemoveCommand(projectDir, worktree, branch)}`
-    : `delete them for good with: ${deleteBranchCommand(projectDir, branch)}`;
+  const found = listedWorktrees(projectDir).get(realPath(worktree));
+  const listed = found !== undefined;
+  // git never removes the main folder, so there only the branch goes.
+  const removable = listed && realPath(worktree) !== realPath(projectDir);
+  const unlock = removable && found.locked ? `unlock the worktree, which the host locked as it may still be in use, with \`${gitCommand(projectDir, "worktree", "unlock", worktree)}\`, then ` : "";
+  const before = `${unlock}${switchFirst(projectDir, branch, removable ? worktree : null)}`;
+  const discard = removable
+    ? `${before}delete them for good, with any uncommitted changes and files in the worktree: ${forceRemoveCommand(projectDir, worktree, branch)}`
+    : `${before}delete them for good with: ${deleteBranchCommand(projectDir, branch)}`;
   return { held, listed, discard };
 }
 

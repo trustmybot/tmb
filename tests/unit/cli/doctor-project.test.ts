@@ -90,10 +90,10 @@ describe("the project", () => {
     };
     const init = "`tmb init --host claude-code`";
     expect(fixOf(missing, outdated)).toBe(init);
-    expect(fixOf(notOurs, edited)).toBe(`to use tmb's version, move or delete the file, then run ${init}; to keep yours, nothing to do`);
+    expect(fixOf(notOurs, edited)).toBe(`to use tmb's version, move or delete the file, or for a skill its whole folder, then run ${init}; to keep yours, nothing to do`);
     const both = fixOf(notOurs, outdated);
     expect(both).toStartWith(`${init}, which changes no file a line says tmb leaves alone`);
-    expect(both).toContain("move or delete it before you run that; to keep yours, nothing more to do");
+    expect(both).toContain("move or delete it, or for a skill its whole folder, before you run that; to keep yours, nothing more to do");
   });
 
   test("git's push hook that is missing is found", () => {

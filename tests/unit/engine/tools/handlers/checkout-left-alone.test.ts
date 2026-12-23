@@ -4,7 +4,7 @@
 // folders under .tmb/worktrees that hold only the host's write marker (trustmybot/tmb#575).
 // Runs against real git repositories in a temporary folder.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { featureStart, taskClose } from "../../../../../src/engine/tools/handlers/index.ts";
 import { adoptWorktree } from "../../../../../src/engine/tools/handlers/adopt.ts";
@@ -139,6 +139,58 @@ describe("the forced removal tmb offers for a checkout it keeps", () => {
       expect(git(repo, "branch", "--list", "tmb/kept")).toBe("");
     });
   }
+
+  /** Runs a printed command in the workspace folder, which is no git repo, and expects it to succeed. */
+  function runPrinted(command: string): void {
+    const ran = Bun.spawnSync(["sh", "-c", command], { cwd: scratch });
+    expect(ran.stderr.toString()).not.toContain("fatal");
+    expect(ran.exitCode).toBe(0);
+  }
+
+  test("with commits past the fold in a locked worktree, names the unlock first, and the commands in order remove both", () => {
+    const { repo, worktree, task } = keptTask();
+    commitFile(worktree, "late.txt");
+    git(repo, "worktree", "lock", worktree);
+    const { settle } = taskCheckoutBlocker(store, task, repo, worktree, task.branch)!;
+    expect(removeTaskCheckout(store, task, repo, worktree, task.branch).problems[0]).toContain("worktree unlock");
+
+    const [, unlock, remove] = /`(git -C .* worktree unlock .*)`, then .*?: (git -C .* branch -D tmb\/kept)$/.exec(settle)!;
+    runPrinted(unlock!);
+    runPrinted(remove!);
+    expect(existsSync(worktree)).toBe(false);
+    expect(git(repo, "branch", "--list", "tmb/kept")).toBe("");
+  });
+
+  for (const [what, late] of [["commits past the fold", true], ["no commit past the fold", false]] as const) {
+    test(`with ${what} and the main folder as the worktree, says to switch branch first, and only the branch goes`, () => {
+      const { repo, worktree, task: made } = keptTask();
+      git(repo, "worktree", "remove", worktree);
+      git(repo, "switch", "-q", "tmb/kept");
+      if (late) commitFile(repo, "late.txt");
+      const task = store.getTask(store.appendTask(PLANNER, { issueId, title: "In the main folder", branch: "tmb/kept", worktree: repo, state: "done", commitSha: made.commitSha }))!;
+      const { settle } = taskCheckoutBlocker(store, task, repo, repo, task.branch)!;
+      expect(settle).toContain(`switch the folder ${realpathSync(repo)} to another branch first, then delete`);
+      expect(settle).not.toContain("worktree remove");
+
+      git(repo, "switch", "-q", "main");
+      runPrinted(/git -C .* branch -D tmb\/kept$/.exec(settle)![0]);
+      expect(existsSync(repo)).toBe(true);
+      expect(git(repo, "branch", "--list", "tmb/kept")).toBe("");
+      expect(taskCheckoutBlocker(store, task, repo, repo, null)!.settle).not.toContain("switch the folder");
+    });
+  }
+
+  test("with the task's worktree gone and its branch checked out in the main folder, says to switch branch first", () => {
+    const { repo, worktree, task } = keptTask();
+    git(repo, "worktree", "remove", worktree);
+    git(repo, "switch", "-q", "tmb/kept");
+    commitFile(repo, "late.txt");
+    const { settle } = taskCheckoutBlocker(store, task, repo, worktree, task.branch)!;
+    expect(settle).toContain(`switch the folder ${realpathSync(repo)} to another branch first, then delete`);
+    git(repo, "switch", "-q", "main");
+    runPrinted(/git -C .* branch -D tmb\/kept$/.exec(settle)![0]);
+    expect(git(repo, "branch", "--list", "tmb/kept")).toBe("");
+  });
 });
 
 describe("the sweep of folders that hold only the host's write marker (trustmybot/tmb#575)", () => {

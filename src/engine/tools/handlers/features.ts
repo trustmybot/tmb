@@ -12,6 +12,7 @@ import { type Actor, type Feature, type Store } from "../../record/index.ts";
 import { ABANDONED, APPROVED, CLOSED_UNMERGED, FAILED, FEATURE_OPEN, IN_PROGRESS, IN_REVIEW, MERGED, type OperationContext, PR_OPEN, requireFirstCommit, TASK_BRANCH_PREFIX } from "./common.ts";
 import { HandlerError } from "../errors.ts";
 import { branchRef, isAncestor, moveFeature } from "./fold.ts";
+import { deleteBranchCommand } from "./fold-checkout-cleanup.ts";
 import { validateInput } from "../input.ts";
 import { namedRepoOf } from "./operations.ts";
 import { featureDir, featureTip, fetchedBase, localOnlyBaseWarning, noBaseBranch } from "./feature-branches.ts";
@@ -241,7 +242,7 @@ export class FeatureService {
     moveIssues(store, lifecycleActor(actor), issueIds, "backlog", this.context?.remoteIssues);
     const dir = featureDir(store, this.projectDir(), feature);
     const exists = this.git.run(dir, ["rev-parse", "--verify", "--quiet", `${branchRef(feature.name)}^{commit}`]).ok;
-    const keptBranch = exists ? `the branch ${feature.name} was kept. Delete it once nothing there is needed: git branch -D ${feature.name}` : null;
+    const keptBranch = exists ? `the branch ${feature.name} was kept. Delete it once nothing there is needed: ${deleteBranchCommand(dir, feature.name)}` : null;
     // The branch ended, so its review worktree goes; one that stays is removed at the next refresh, or by doctor.
     removeReviewWorktree(store, this.projectDir(), feature);
     return { feature: summaryOf(store, feature), keptBranch };

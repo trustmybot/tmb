@@ -15,7 +15,7 @@ import { HandlerError } from "../errors.ts";
 import { graphDbPath, mainAreasOfPaths, openGraphDb, TESTS_AREA } from "../../graph/index.ts";
 import { featureForTask, featureTip, noBaseBranch } from "./feature-branches.ts";
 import { backupPush, isAncestor, moveFeature, rebaseOnto } from "./fold.ts";
-import { branchHoldsWork, checkoutLeftAlone, removeTaskCheckout } from "./fold-checkout-cleanup.ts";
+import { branchHoldsWork, checkoutLeftAlone, deleteBranchCommand, removeTaskCheckout } from "./fold-checkout-cleanup.ts";
 import { validateInput } from "../input.ts";
 import { reviewLine } from "./review-brief.ts";
 import { namedRepoOf, resolveIssueRef } from "./operations.ts";
@@ -455,7 +455,7 @@ export class TaskService {
     dropMainFolderSnapshot(dir, id);
     const holdsWork = branchHoldsWork(dir, task);
     const keptBranch = holdsWork
-      ? `the branch ${task.branch} was kept: it holds the abandoned task's commits. Delete it once nothing there is needed: git branch -D ${task.branch}`
+      ? `the branch ${task.branch} was kept: it holds the abandoned task's commits. Delete it once nothing there is needed: ${deleteBranchCommand(dir, task.branch!)}`
       : null;
     const cleanup = task.worktree === null ? { problems: [], dropped: [] } : removeTaskCheckout(store, task, dir, task.worktree, holdsWork ? null : task.branch);
     return { brief: briefOf(store, task, this.projectDir()), cleanupProblems: cleanup.problems, cleanedUp: cleanup.dropped, keptBranch, leftAlone: null };
