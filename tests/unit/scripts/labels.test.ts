@@ -98,6 +98,16 @@ describe("parseLabelsFile", () => {
     expect(() => parseLabelsFile(SMALL.replace('description = "Docs only", ', ""))).toThrow("description");
     expect(() => parseLabelsFile(SMALL.replace('"Web" = "area/web"', '"Web" = "area/api"'))).toThrow('mapping."Web"');
   });
+
+  test("reads the priority answers, and refuses an unknown priority, Urgent and a bad field id", () => {
+    const withPriority = (value: string, id = "7") => parseLabelsFile(`${SMALL}\n[priority]\nfield_id = ${id}\n[priority.answers]\n"Cosmetic" = "${value}"\n`);
+    expect(withPriority("Low").priority).toEqual({ fieldId: 7, answers: { Cosmetic: "Low" } });
+    expect(parseLabelsFile(SMALL).priority).toBeNull();
+    expect(() => withPriority("Huge")).toThrow('priority.answers."Cosmetic" must be one of High, Medium, Low');
+    expect(() => withPriority("Urgent")).toThrow("only a maintainer sets");
+    expect(() => withPriority("Low", '"7"')).toThrow("priority.field_id");
+    expect(() => withPriority("Low", "0")).toThrow("priority.field_id");
+  });
 });
 
 describe("the issue forms and the labels file", () => {
@@ -125,14 +135,25 @@ describe("the issue forms and the labels file", () => {
     }
   });
 
-  test("each Area option on the bug form maps to an area label in the file", () => {
-    const bug = Bun.YAML.parse(readFileSync(join(FORMS_DIR, "bug.yml"), "utf8")) as { body: { id?: string; attributes: { options?: string[] } }[] };
-    const options = bug.body.find((field) => field.id === "area")?.attributes.options ?? [];
+  const dropdownOptions = (form: string, id: string): string[] => {
+    const parsed = Bun.YAML.parse(readFileSync(join(FORMS_DIR, form), "utf8")) as { body: { id?: string; attributes: { options?: string[] } }[] };
+    return parsed.body.find((field) => field.id === id)?.attributes.options ?? [];
+  };
+
+  for (const form of forms) {
+    test(`each Area option on ${form} maps to an area label in the file`, () => {
+      const options = dropdownOptions(form, "area");
+      expect(options.length).toBeGreaterThan(0);
+      const file = readLabelsFile();
+      const areaLabels = new Set(file.groups.find((group) => group.name === "area")!.labels.map((label) => label.name));
+      expect(options.filter((option) => !areaLabels.has(file.mapping[option] ?? ""))).toEqual([]);
+    });
+  }
+
+  test("the bug form's Impact options are exactly the ones mapped to a priority", () => {
+    const options = dropdownOptions("bug.yml", "impact");
     expect(options.length).toBeGreaterThan(0);
-    const file = readLabelsFile();
-    const areaLabels = new Set(file.groups.find((group) => group.name === "area")!.labels.map((label) => label.name));
-    const unmapped = options.filter((option) => !areaLabels.has(file.mapping[option] ?? ""));
-    expect(unmapped).toEqual([]);
+    expect(Object.keys(readLabelsFile().priority!.answers).sort()).toEqual([...options].sort());
   });
 });
 

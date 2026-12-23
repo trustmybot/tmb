@@ -33,7 +33,8 @@ note = "What the planner decided for the Human."
 labels."decision/needs-human" = { description = "bro decided something on the Human's behalf; the body lists those decisions in one section", color = "d93f0b" }
 labels."decision/human-reviewed" = { description = "The Human answered the decisions bro listed", color = "0e8a16" }
 
-# The bug form's Area answers (.github/ISSUE_TEMPLATE/bug.yml), each to the area label it means.
+# The forms' Area answers (.github/ISSUE_TEMPLATE/), each to the area label it means.
+# scripts/form-answers.ts sets it, and the priority below, on a new issue that has none.
 [mapping]
 "Workflow" = "area/workflow"
 "Record" = "area/trajectory"
@@ -42,3 +43,13 @@ labels."decision/human-reviewed" = { description = "The Human answered the decis
 "Host setup" = "area/adapters"
 "Dashboard" = "area/dashboard"
 "Install and update" = "area/distribution"
+
+# GitHub's id of the organization's Priority field, which its REST API asks for.
+[priority]
+field_id = 41722582
+
+# The bug form's Impact answers, each to the priority it means. Never Urgent: a maintainer sets that.
+[priority.answers]
+"Blocks all work with tmb" = "High"
+"Blocks one task, has a workaround" = "Medium"
+"Annoying or cosmetic" = "Low"
