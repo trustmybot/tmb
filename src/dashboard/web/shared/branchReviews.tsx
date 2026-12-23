@@ -14,7 +14,7 @@ const sharedSentence = (tasks: number, own: string) =>
 
 function SharedLine({ tasks, own, children }: { tasks: number; own: string; children: ReactNode }) {
   return (
-    <span data-branch-reviews title={sharedSentence(tasks, own)} className="block max-w-44 text-xs text-fg-muted">
+    <span data-branch-reviews title={sharedSentence(tasks, own)} className="block w-max max-w-[20ch] text-xs whitespace-normal text-fg-muted">
       plus {children} · branch reviews, {sharedWithText(tasks)}
     </span>
   );
