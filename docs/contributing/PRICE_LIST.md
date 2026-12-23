@@ -84,9 +84,11 @@ A published date without a time starts at 00:00 UTC.
 
 ## 6. An earlier start, from archived pages
 
-**A price that did not change before the job's first read can start earlier, with an archived copy of the vendor's page as the evidence.** `bun scripts/price-list/index.ts <file> --history-since <YYYY-MM-DD>` reads the [Wayback Machine](https://web.archive.org)'s copies of the Anthropic, OpenAI and Google pages since that date, at most one a day, and only adds rows. To run it on the published file, start the workflow by hand with that date as `history_since`: it runs before the daily read.
+**A price that did not change before the job's first read can start earlier, with an archived copy of the vendor's page as the evidence.** `bun scripts/price-list/index.ts <file> --history-since <YYYY-MM-DD>` reads the [Wayback Machine](https://web.archive.org)'s copies of the vendors' pages in [section 5](#5-the-daily-job) since that date, at most one a day, and only adds rows. To run it on the published file, start the workflow by hand with that date as `history_since`: it runs before the daily read.
 
 From the newest copy back, it stops at the first one that shows another amount or lacks the price. The row starts at the oldest copy that agreed.
+
+Anthropic's [HTML pricing page](https://platform.claude.com/docs/en/about-claude/pricing) is archived more often than its markdown page, so its copies are read too, up to one an hour, where they can take a price further back. Its first table shows standard prices only: a price it does not list is no evidence either way.
 
 - **Example.** Copies of December 1, 6 and 11 all list $4. One row is added, valid from the copy of December 1.
 - **Edge case 1.** The copy of December 1 lists $5 instead. The row starts at the copy of December 6.

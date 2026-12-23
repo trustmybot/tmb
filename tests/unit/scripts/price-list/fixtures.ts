@@ -87,6 +87,59 @@ export const ANTHROPIC_DEPRECATIONS_NOVEMBER = `## Model status
 | claude-opus-4-8 | Active | N/A | Not sooner than May 28, 2027 |
 `;
 
+const htmlCell = (text: string, caption = ""): string => `<td class="docs-nowrap"><div>${text.replace(" / MTok", "<!-- --> <small>/ MTok</small>")}${caption && `<small data-caption="">${caption}</small>`}</div></td>`;
+const htmlName = (name: string, description: string, rows = 1): string =>
+  `<td rowSpan="${rows}" data-featured=""><div><a class="cds-text-link" href="/docs/en/models/overview">${name}</a>${description && `<span class="text-caption">${description}</span>`}</div></td>`;
+
+/** The first table of the HTML page archived on 2026-12-21 at 20:39, cut down to four models and the attributes that matter. */
+export const ANTHROPIC_PRICING_HTML = `<!DOCTYPE html><html><body><h2>Model pricing</h2><table class="docs-table"><colgroup></colgroup><thead><tr><th scope="colgroup">Model</th><th scope="colgroup" colSpan="2">Base tokens</th><th scope="colgroup" colSpan="3">Prompt caching</th></tr><tr><th scope="col">Name</th><th scope="col">Input</th><th scope="col">Output</th><th scope="col"><button type="button">5m writes</button></th><th scope="col"><button type="button">1h writes</button></th><th scope="col"><button type="button">Hits and refreshes</button></th></tr></thead><tbody><tr>${[
+  htmlName("Claude Opus 5.6", "For long-running agentic coding and knowledge work"),
+  ...["$4 / MTok", "$20 / MTok", "$5 / MTok", "$8 / MTok", "<button type=\"button\">$0.20</button> / MTok"].map((c) => htmlCell(c)),
+].join("")}</tr><tr>${[
+  htmlName("Claude Haiku 5.5", "For high-volume, latency-sensitive tasks", 2),
+  htmlCell("$0.10 / MTok", "for prompts up to 100,000 tokens"),
+  ...["$0.50 / MTok", "$0.125 / MTok", "$0.20 / MTok", "$0.01 / MTok"].map((c) => htmlCell(c)),
+].join("")}</tr><tr>${[
+  htmlCell("$0.50 / MTok", "for prompts over 100,000 tokens"),
+  ...["$2.50 / MTok", "$0.625 / MTok", "$1 / MTok", "$0.05 / MTok"].map((c) => htmlCell(c)),
+].join("")}</tr></tbody><tbody><tr><th scope="rowgroup" colSpan="6"><button type="button">Additional models</button></th></tr><tr>${[
+  htmlName("Claude Opus 4.5", ""),
+  ...["$5 / MTok", "$25 / MTok", "$6.25 / MTok", "$10 / MTok", "$0.50 / MTok"].map((c) => htmlCell(c)),
+].join("")}</tr></tbody></table><table><tr><td>Claude Opus 5.6</td><td>$99 / MTok</td></tr></table></body></html>`;
+
+/** Two sections of the copy archived on 2026-10-04, whose tables are pipe tables under "### <tier>" headings. */
+export const GOOGLE_PRICING_OCTOBER = `## Gemini 3.8 Flash
+
+*[\`gemini-3.8-flash\`](https://ai.google.dev/gemini-api/docs/models/gemini-3.8-flash)*
+
+
+[Try it in Google AI Studio](https://aistudio.google.com/prompts/new_chat?model=gemini-3.8-flash)
+
+### Standard
+
+|   | Free Tier | Paid Tier, per 1M tokens in USD |
+|---|---|---|
+| Input price | Free of charge | $0.75 through December 31, 2026. $1.50 starting January 1, 2027. |
+| Output price (including thinking tokens) | Free of charge | $3.75 through December 31, 2026. $7.50 starting January 1, 2027. |
+| Context caching price | Free of charge | $0.075 through December 31, 2026. $0.15 starting January 1, 2027. $0.50 / 1,000,000 tokens per hour (storage price) through December 31, 2026. $1.00 / 1,000,000 tokens per hour (storage price) starting January 1, 2027. |
+| Grounding with Google Search^\\*^ | Not available | 5,000 free search requests per month (shared across all Gemini 3.x models), then $14 per 1,000 requests. |
+
+### Batch
+
+|   | Free Tier | Paid Tier, per 1M tokens in USD |
+|---|---|---|
+| Input price | Not available | $0.375 through December 31, 2026. $0.75 starting January 1, 2027. |
+| Output price (including thinking tokens) | Not available | $1.875 through December 31, 2026. $3.75 starting January 1, 2027. |
+
+## Veo 3.1
+
+*[\`veo-3.1-generate-preview\`](https://ai.google.dev/gemini-api/docs/models/veo)*
+
+|   | Free Tier | Paid Tier, per second in USD |
+|---|---|---|
+| Input price | Not available | $0.40 |
+`;
+
 export const OPENAI_PRICING = `# Pricing
 
 Flagship models

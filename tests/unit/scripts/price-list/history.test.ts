@@ -8,11 +8,13 @@ import { UnreadableCopy, fetchArchived } from "../../../../scripts/price-list/ar
 import { parseFile } from "../../../../scripts/price-list/file.ts";
 import { main, type Io } from "../../../../scripts/price-list/index.ts";
 import type { Row } from "../../../../scripts/price-list/types.ts";
-import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_PRICING, ECB_FEED, GOOGLE_PRICING, OPENAI_PRICING, OPENROUTER_MODELS } from "./fixtures.ts";
+import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_PRICING, ANTHROPIC_PRICING_HTML, ECB_FEED, GOOGLE_PRICING, GOOGLE_PRICING_OCTOBER, OPENAI_PRICING, OPENROUTER_MODELS } from "./fixtures.ts";
 
 setDefaultTimeout(30_000);
 
 const ANTHROPIC = "https://platform.claude.com/docs/en/about-claude/pricing.md";
+const ANTHROPIC_HTML = "https://platform.claude.com/docs/en/about-claude/pricing";
+const OPENROUTER = "https://openrouter.ai/api/v1/models";
 const DEPRECATIONS = "https://platform.claude.com/docs/en/about-claude/model-deprecations.md";
 const OPENAI = "https://developers.openai.com/api/docs/pricing.md";
 const GOOGLE = "https://ai.google.dev/gemini-api/docs/pricing.md.txt";
@@ -21,7 +23,7 @@ const CURRENT: Record<string, string> = {
   [DEPRECATIONS]: ANTHROPIC_DEPRECATIONS,
   [OPENAI]: OPENAI_PRICING,
   [GOOGLE]: GOOGLE_PRICING,
-  "https://openrouter.ai/api/v1/models": OPENROUTER_MODELS,
+  [OPENROUTER]: OPENROUTER_MODELS,
   "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml": ECB_FEED("2026-12-19"),
 };
 const FIRST_READ = "2026-12-21T17:17:00.000Z";
@@ -96,7 +98,7 @@ describe("--history-since", () => {
       },
     ]);
     expect(added).toHaveLength(prices().filter((r) => r.vendor === "openai").length / 2);
-    expect(out.filter((l) => l.startsWith("openai: skipped the copy of"))).toEqual([expect.stringContaining("2026-12-05T00:00:00.000Z")]);
+    expect(out.filter((l) => l.startsWith("openai: skipped the copy "))).toEqual([expect.stringContaining(link(OPENAI, "20261205000000"))]);
   });
 
   test("a price that differs on a copy, or is missing from it, gets no row at or before that copy, even when an older one agrees", async () => {
@@ -163,7 +165,7 @@ describe("--history-since", () => {
       [GOOGLE]: { "20261201000000": GOOGLE_PRICING },
     });
     expect(code).toBe(1);
-    expect(err).toEqual([expect.stringMatching(/^openai: stopped at the copy of 2026-12-05T00:00:00.000Z.*answered 503 twice$/)]);
+    expect(err).toEqual([expect.stringMatching(/^openai: stopped at the copy .*20261205000000id_.*answered 503 twice$/)]);
     expect(new Set(added.filter((r) => r.vendor === "openai").map((r) => r.valid_from))).toEqual(new Set(["2026-12-10T00:00:00.000Z"]));
     expect(added.some((r) => r.vendor === "google")).toBe(true);
   });
@@ -175,6 +177,73 @@ describe("--history-since", () => {
     expect(readFileSync(file, "utf8")).toBe(text);
     expect(asked.every((url) => url.startsWith("https://web.archive.org/"))).toBe(true);
     expect(out).toContain("openai: 0 earlier rows added; 1 archived copies since 2026-11-01, 0 read");
+  });
+
+  describe("Anthropic's HTML page", () => {
+    const WITHOUT_OPUS_56 = ANTHROPIC_PRICING.split("\n").filter((l) => !l.startsWith("| Claude Opus 5.6")).join("\n");
+    const HTML_WITHOUT_OPUS_56 = ANTHROPIC_PRICING_HTML.replace("Claude Opus 5.6", "Claude Opus 5.7");
+    const markdown = { [ANTHROPIC]: { "20261210000000": WITHOUT_OPUS_56, "20261221000000": ANTHROPIC_PRICING }, [DEPRECATIONS]: { "20261211000000": ANTHROPIC_DEPRECATIONS } };
+
+    test("gives a standard price an earlier start, reads only copies that can, and one that does not list a price does not end it", async () => {
+      await firstRead();
+      const { added, code } = await backfill({
+        ...markdown,
+        [ANTHROPIC_HTML]: { "20261209000000": ANTHROPIC_PRICING_HTML, "20261215000000": ANTHROPIC_PRICING_HTML, "20261218000000": HTML_WITHOUT_OPUS_56, "20261219000000": HTML, "20261221080000": ANTHROPIC_PRICING_HTML },
+      });
+      expect(code).toBe(0);
+      const opus = added.filter((r) => r.model === "claude-opus-5-6" && r.kind === "input");
+      expect(opus.map((r) => [r.tier, r.region, r.valid_from])).toEqual([
+        ["standard", null, "2026-12-15T00:00:00.000Z"],
+        ["standard", "us", "2026-12-21T00:00:00.000Z"],
+        ["fast", null, "2026-12-21T00:00:00.000Z"],
+        ["fast", "us", "2026-12-21T00:00:00.000Z"],
+        ["batch", null, "2026-12-21T00:00:00.000Z"],
+        ["batch", "us", "2026-12-21T00:00:00.000Z"],
+      ]);
+      expect(opus[0]!.source).toBe(link(ANTHROPIC_HTML, "20261215000000"));
+      expect(asked).not.toContain(link(ANTHROPIC_HTML, "20261221080000"));
+      expect(out).toContainEqual(expect.stringMatching(/^anthropic: skipped the copy .*20261219000000id_.*first table is not the model prices/));
+    });
+
+    test("another amount ends the walk", async () => {
+      await firstRead();
+      const { added } = await backfill({
+        ...markdown,
+        [ANTHROPIC_HTML]: { "20261212000000": ANTHROPIC_PRICING_HTML, "20261215000000": ANTHROPIC_PRICING_HTML.replace("<div>$4<", "<div>$3<"), "20261218000000": ANTHROPIC_PRICING_HTML },
+      });
+      const start = (kind: string) => added.find((r) => r.model === "claude-opus-5-6" && r.tier === "standard" && r.region === null && r.kind === kind)!.valid_from;
+      expect(start("input")).toBe("2026-12-18T00:00:00.000Z");
+      expect(start("output")).toBe("2026-12-12T00:00:00.000Z");
+    });
+
+    test("a second run adds nothing", async () => {
+      await firstRead();
+      const archive = { ...markdown, [ANTHROPIC_HTML]: { "20261215000000": ANTHROPIC_PRICING_HTML } };
+      expect((await backfill(archive)).added.length).toBeGreaterThan(0);
+      expect(await backfill(archive, "2026-11-01", "2026-12-23T09:00:00.000Z")).toEqual({ added: [], code: 0 });
+    });
+  });
+
+  test("OpenRouter's unchanged prices start earlier, and one that changed does not", async () => {
+    await firstRead();
+    const all = JSON.parse(OPENROUTER_MODELS) as { data: { id: string; pricing: Record<string, unknown> }[] };
+    all.data.find((m) => m.id === "anthropic/claude-opus-5")!.pricing.prompt = "0.000123";
+    const { added } = await backfill({ [OPENROUTER]: { "20261201000000": JSON.stringify(all) } });
+    expect(inputOf(added, "filler/m0").map((r) => r.valid_from)).toEqual(["2026-12-01T00:00:00.000Z"]);
+    expect(inputOf(added, "anthropic/claude-opus-5")).toEqual([]);
+  });
+
+  test("a copy that announced a price step starts a price only when the step comes after the first read", async () => {
+    await firstRead();
+    const flash = (rows: Row[]) => rows.filter((r) => r.model === "gemini-3.8-flash" && r.kind === "input" && r.tier === "standard").map((r) => [r.amount, r.valid_from]);
+    const early = GOOGLE_PRICING_OCTOBER.replaceAll("December 31, 2026", "October 31, 2026").replaceAll("January 1, 2027", "November 1, 2026");
+    expect(flash((await backfill({ [GOOGLE]: { "20261004194537": early } }, "2026-10-01")).added)).toEqual([]);
+    expect(flash((await backfill({ [GOOGLE]: { "20261004194537": GOOGLE_PRICING_OCTOBER } }, "2026-10-01")).added)).toEqual([[0.75, "2026-10-04T19:45:37.000Z"]]);
+    expect(flash(prices())).toEqual([
+      [0.75, FIRST_READ],
+      [1.5, "2027-01-01T00:00:00.000Z"],
+      [0.75, "2026-10-04T19:45:37.000Z"],
+    ]);
   });
 
   test("a file that does not exist is an error", async () => {
