@@ -1,7 +1,6 @@
 // Flow 2.2, Index and code-graph refresh (docs/flows/FLOWS.md): this file is its scenario test.
-// The code graph driven as separate processes: the dashboard's build and the Human's `tmb graph`
-// commands, and an agent's graph tools over stdio. The graph is current after a change lands
-// on the base branch, with no one running an index.
+// The code graph driven as separate processes: the dashboard's build and an agent's graph tools over
+// stdio. The graph is current after a change lands on the base branch, with no one running an index.
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { RULES } from "../../src/engine/index.ts";
 import { PROJECT_MAP_HEADING } from "../../src/engine/session/project-map.ts";
@@ -10,7 +9,7 @@ import { callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
-const { git, run, tmb, tmbJson, setUpProject, commitFile, sessionStart, connect, cleanup } = tmbProcesses("tmb-code-graph-");
+const { git, run, tmb, setUpProject, commitFile, sessionStart, connect, cleanup } = tmbProcesses("tmb-code-graph-");
 afterAll(cleanup);
 
 const FILES = {
@@ -21,30 +20,27 @@ const FILES = {
   "cart.ts": 'import { applyDiscount } from "./discount";\nexport function cartTotal(sum: number) {\n  return applyDiscount(sum);\n}\n',
 };
 
-describe("the code graph from the command line", () => {
-  test("setup indexes; a build from the dashboard reuses the parses; the Human looks up the code; a later commit is seen with no index", () => {
+describe("the code graph from the dashboard's build", () => {
+  test("setup indexes; a build from the dashboard reuses the parses; a later commit is seen with no index", async () => {
     const project = setUpProject("true", FILES);
     // Setup indexed the graph already, so a build reparses nothing, and a rebuild reparses every file.
     const built = JSON.parse(tmb(["dashboard", "--build-graph"], project));
     expect(built).toMatchObject({ parsed: 0, baseBranch: "main", commit: git(project, "rev-parse", "main") });
     expect(JSON.parse(tmb(["dashboard", "--build-graph", "--rebuild"], project))).toMatchObject({ parsed: 2, baseBranch: "main" });
 
-    expect(tmb(["graph", "find", "applyDiscount"], project)).toContain("applyDiscount  discount.ts:2");
-    const card = tmb(["graph", "symbol", "applyDiscount"], project);
-    expect(card).toContain("called by:");
-    expect(card).toContain("cartTotal  cart.ts:");
-    expect(tmb(["graph", "symbol", "cartTotal"], project)).toContain("calls written: 1 (1 resolved, 0 external, 0 unresolved)");
-    expect(tmb(["graph", "map"], project)).toContain("discount.ts");
-    expect(tmb(["graph", "scope", "loyal discount", "--anchor", "applyDiscount"], project)).toContain("cart.ts  (caller:applyDiscount");
+    const client = await connect(project);
+    try {
+      expect((await callJson(client, "code_graph_symbol", { name: "cartTotal" })).cards[0].calls).toMatchObject({ resolved: 1, external: 0, unresolved: 0 });
 
-    commitFile(project, "tax.ts", "export function addTax(total: number) {\n  return total * 1.2;\n}\n", "tax");
-    const found = tmbJson(["graph", "find", "addTax"], project);
-    expect(found.hits[0]).toMatchObject({ kind: "symbol", path: "tax.ts" });
-    expect(found.freshness.commit).toBe(git(project, "rev-parse", "main"));
-    expect(found.freshness.broughtForwardFrom).not.toBeNull();
+      commitFile(project, "tax.ts", "export function addTax(total: number) {\n  return total * 1.2;\n}\n", "tax");
+      const found = await callJson(client, "code_graph_find", { query: "addTax" });
+      expect(found.hits[0]).toMatchObject({ kind: "symbol", path: "tax.ts" });
+      expect(found.freshness.commit).toBe(git(project, "rev-parse", "main"));
+      expect(found.freshness.broughtForwardFrom).not.toBeNull();
+    } finally {
+      await client.close();
+    }
 
-    expect(run(["graph"], project).status).toBe(2);
-    expect(run(["graph", "fly"], project).stderr).toContain("unrecognized command 'fly'");
     expect(run(["index"], project).status).toBe(1);
   });
 });

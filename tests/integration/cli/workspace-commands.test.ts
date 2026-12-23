@@ -1,6 +1,6 @@
-// The record and graph commands in a workspace, typed by hand (trustmybot/tmb#262): a folder
-// `todo/` that is not a repo holds the repos api, tools and notes. Each command runs as its own
-// process, from the workspace folder and from a repo folder below it.
+// The record commands typed by hand and the code graph's lookup tools in a workspace
+// (trustmybot/tmb#262): a folder `todo/` that is not a repo holds the repos api, tools and notes. Each
+// command and each tool server runs as its own process, from the workspace folder or a repo folder.
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -31,11 +31,18 @@ function run(args: string[], cwd: string) {
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
+/** One tool call on the workspace's tool server, run in `cwd`. */
+function callTool(tool: string, input: Record<string, unknown>, cwd = workspace): { isError: boolean; text: string } {
+  const call = path.join(REPO_ROOT, "tests", "lib", "call-tool.ts");
+  const result = spawnSync(process.execPath, [call, CLI, workspace, tool, JSON.stringify(input)], { cwd, env, encoding: "utf8", timeout: 60_000 });
+  if (result.status !== 0) throw new Error(`${tool}: ${result.stdout}${result.stderr}`);
+  return JSON.parse(result.stdout) as { isError: boolean; text: string };
+}
+
 /** Records an issue of the repo api in the workspace's record as the planner does, with its tool; a workspace's issue names its repo. */
 function createIssue(title: string): void {
-  const call = path.join(REPO_ROOT, "tests", "lib", "call-tool.ts");
-  const result = spawnSync(process.execPath, [call, CLI, workspace, "issue_create", JSON.stringify({ title, repo: "api" })], { cwd: workspace, env, encoding: "utf8", timeout: 60_000 });
-  if (result.status !== 0 || (JSON.parse(result.stdout) as { isError: boolean }).isError) throw new Error(`issue_create: ${result.stdout}${result.stderr}`);
+  const answer = callTool("issue_create", { title, repo: "api" });
+  if (answer.isError) throw new Error(`issue_create: ${answer.text}`);
 }
 
 function tmb(args: string[], cwd: string): string {
@@ -44,10 +51,10 @@ function tmb(args: string[], cwd: string): string {
   return result.stdout;
 }
 
-/** The repo a graph lookup read, as its JSON answer names the file that defines `handle`. */
-function symbolPaths(args: string[], cwd: string): string[] {
-  const answer = JSON.parse(tmb(["graph", "symbol", "handle", ...args, "--json"], cwd)) as { cards: { symbol: { path: string } }[] };
-  return answer.cards.map((card) => card.symbol.path);
+/** The repo a lookup read, as its answer names the file that defines `handle`. */
+function symbolPaths(repo: string, cwd = workspace): string[] {
+  const answer = callTool("code_graph_symbol", { name: "handle", repo, role: "planner" }, cwd);
+  return (JSON.parse(answer.text) as { cards: { symbol: { path: string } }[] }).cards.map((card) => card.symbol.path);
 }
 
 beforeAll(() => {
@@ -97,42 +104,36 @@ describe("record commands in a workspace", () => {
   });
 });
 
-describe("graph commands in a workspace", () => {
-  test("in the workspace folder, a lookup that names no repo is refused with the --repo option", () => {
-    const result = run(["graph", "symbol", "handle"], workspace);
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain("this workspace has 3 repos (api, notes, tools)");
-    expect(result.stderr).toContain("--repo");
+describe("code graph lookups in a workspace", () => {
+  test("a lookup that names no repo is refused with the repos", () => {
+    const result = callTool("code_graph_symbol", { name: "handle", role: "planner" });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain("this workspace has 3 repos (api, notes, tools); name the one this works in with repo");
   });
 
-  test("--repo names the repo, from the workspace folder or from another repo's folder", () => {
-    expect(symbolPaths(["--repo", "api"], workspace)).toEqual(["src/api.ts"]);
-    expect(symbolPaths(["--repo", "tools"], workspace)).toEqual(["src/tools.ts"]);
-    expect(symbolPaths(["--repo", "notes"], path.join(workspace, "api"))).toEqual(["src/notes.ts"]);
+  test("repo names the repo, from the workspace folder or from another repo's folder", () => {
+    expect(symbolPaths("api")).toEqual(["src/api.ts"]);
+    expect(symbolPaths("tools")).toEqual(["src/tools.ts"]);
+    expect(symbolPaths("notes", path.join(workspace, "api"))).toEqual(["src/notes.ts"]);
   });
 
-  test("in a repo folder, or one below it, a lookup reads that repo without being asked", () => {
-    expect(symbolPaths([], path.join(workspace, "api"))).toEqual(["src/api.ts"]);
-    expect(symbolPaths([], path.join(workspace, "tools", "src"))).toEqual(["src/tools.ts"]);
-  });
-
-  test("every lookup takes --repo", () => {
-    for (const args of [
-      ["graph", "map"],
-      ["graph", "find", "handle"],
-      ["graph", "scope", "change handle"],
-      ["graph", "concepts"],
-      ["graph", "areas"],
-    ]) {
-      expect(run([...args, "--repo", "notes"], workspace).status).toBe(0);
+  test("every lookup takes repo", () => {
+    for (const [tool, input] of [
+      ["code_graph_map", {}],
+      ["code_graph_find", { query: "handle" }],
+      ["code_graph_scope", { objective: "change handle" }],
+      ["code_graph_concept_list", {}],
+      ["code_graph_area_list", {}],
+    ] as const) {
+      expect(callTool(tool, { ...input, repo: "notes", role: "planner" }).isError).toBe(false);
     }
-    expect(tmb(["graph", "find", "handle", "--repo", "notes"], workspace)).toContain("src/notes.ts");
+    expect(callTool("code_graph_find", { query: "handle", repo: "notes", role: "planner" }).text).toContain("src/notes.ts");
   });
 
   test("an unknown repo is refused with the workspace's repos", () => {
-    const result = run(["graph", "map", "--repo", "web"], workspace);
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain('no repo "web" in this workspace');
+    const result = callTool("code_graph_map", { repo: "web", role: "planner" });
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain('no repo "web" in this workspace');
   });
 });
 
