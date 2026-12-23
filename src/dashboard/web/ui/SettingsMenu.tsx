@@ -194,7 +194,7 @@ function SettingRow({
               id={faceId}
               className="tmb-theme-face"
               initial={still ? { opacity: 0 } : { opacity: 0, clipPath: hidden }}
-              animate={still ? { opacity: 1 } : { opacity: 1, clipPath: 'inset(0% 0% 0% 0%)' }}
+              animate={still ? { opacity: 1 } : { opacity: 1, clipPath: 'inset(0% 0% 0% 0%)', transitionEnd: { clipPath: 'none' } }}
               transition={still ? FADE : { duration: 0.24, ease: [0.22, 1, 0.36, 1], opacity: { duration: 0.08 } }}
             >
               <span className="tmb-theme-label">

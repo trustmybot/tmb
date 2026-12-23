@@ -94,7 +94,7 @@ function CustomDates({ from, to, today, names, label }: { from: string; to: stri
     }
   };
   const input = (key: 'from' | 'to', label: string) => (
-    <label className="flex items-center gap-2 text-sm text-fg-muted">
+    <label className="grid w-full grid-cols-[2.5rem_1fr] items-center gap-2 text-sm text-fg-muted">
       {label}
       <input
         type="date"
@@ -106,13 +106,13 @@ function CustomDates({ from, to, today, names, label }: { from: string; to: stri
         onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.value }))}
         onBlur={apply}
         onKeyDown={onKeyDown}
-        className={`${FIELD} w-auto`}
+        className={`${FIELD} min-w-0`}
       />
     </label>
   );
   return (
     <>
-      <div role="group" aria-label={`${label}: custom dates`} className="flex w-0 min-w-full flex-wrap items-center gap-x-3 gap-y-2" data-custom-dates="">
+      <div role="group" aria-label={`${label}: custom dates`} className="flex w-0 min-w-full flex-col gap-2 px-2" data-custom-dates="">
         {input('from', 'From')}
         {input('to', 'To')}
       </div>
