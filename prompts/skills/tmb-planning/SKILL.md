@@ -119,6 +119,7 @@ Call MCP tool: `task_start`
 Parameters: issue_id, kind (`code` or `docs`), feature, intent, files, criteria, checks, doc, review, review_reason (from Step 5), replaces (an abandoned task this one takes over), and for rework cause and cause_ref (`references/rework-cause.md`)
 Wait for: the task id, its worktree, and the open tasks that share a file with this one, as information: git settles an overlap at the fast-forward merge.
 Leave `repo` out: the task works in its feature branch's repo; always name that branch in `feature`, since one left out may land on another. An open pull request on the branch changes nothing: the reviewed tip, pushed, updates it, so say the pull request grows and don't ask whether to stack.
+On the issue's first task, assign the issue when it has no assignee: to the `account` in `settings_get`, else to the login your GitHub tool is signed in with. A remote's issue is assigned on the remote, with whatever you have; a local one with `issue_update`, only when `account` is set. Never change an assignee that is there.
 A code task: its worktree links the main folder's dependency folders, so keep those installed and current, after onboarding and after a merge that changed them. Start the worker with the brief's `task_id=<id>` line at the head of its prompt. A docs task: write it yourself with the tmb-docs skill.
 
 ### Phase 2: While the task runs
@@ -156,6 +157,7 @@ Then run the product check in `references/acceptance.md`, check the pick once mo
 
 #### Step 13: Get the pull request open, and merged when the project allows
 One pull request per feature branch. Unless the Human or the team's contributing guide says otherwise, you group tasks by judgement and decide when it opens. It opens into the base branch once a pass, or a waiver the Human recorded, holds the pushed tip, its body saying how to merge it (as the remote allows, else squash) and naming no record id. Give the Human its link.
+When it opens, ask for a review when nobody is asked yet (a CODEOWNERS file asks by itself): from the same account an issue is assigned to. GitHub refuses a request to the pull request's author, so when that account opened it, tell the Human it has no review request. Never change a request that is there.
 Its checks run on the remote, and tmb tells you each finished result, pass or fail, at your next prompt or session start. While they are pending, do other work or end your turn; do not poll them. On a fail, start a fix task on the branch for the failing check.
 The Human merges it. You merge it only when `settings_get` shows `pr_merger` as `planner`, once every check passed, at the commit a pass or waiver covers.
 
