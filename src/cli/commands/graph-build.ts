@@ -15,8 +15,9 @@ export type GraphBuildOptions = { readonly rebuild: boolean; readonly repo: stri
  * language tools. The answer on stdout is one outcome, or a workspace's list of them: the build's
  * stats, `skipped` with why, or `error`. Resolves to the exit code.
  */
-export async function buildGraphs({ cwd, output }: ProjectContext, { rebuild, repo: named }: GraphBuildOptions): Promise<number> {
-  const projectDir = projectRootOf(cwd());
+export async function buildGraphs(context: ProjectContext, { rebuild, repo: named }: GraphBuildOptions): Promise<number> {
+  const { output } = context;
+  const projectDir = projectRootOf(context.cwd());
   const answer = (outcome: unknown) => output.out(JSON.stringify(outcome, null, 2));
   const opened = openProjectStore(projectDir, { create: false });
   if (!opened.ok) {

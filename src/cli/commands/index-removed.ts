@@ -14,7 +14,7 @@ export class RemovedIndexCommand implements Command {
   constructor(private readonly context: { readonly output: Output }) {}
 
   usage(): string {
-    return `  ${replaced("tmb")}`;
+    return `  ${replaced(runningName())}`;
   }
 
   /** Every call, `--help` too, gets the one line. */
