@@ -20,7 +20,7 @@ afterEach(() => rmSync(home, { recursive: true, force: true }));
 async function install(answer: string): Promise<{ status: number; stdout: string }> {
   const build = `#!/bin/sh\ncase "$1" in\n  --version) echo "tmb-dev 1.0.0-dev.1" ;;\n  place-code-graph) ${answer} ;;\nesac\n`;
   const sum = createHash("sha256").update(build).digest("hex");
-  using server = Bun.serve({
+  const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
     fetch(request) {
@@ -35,7 +35,9 @@ async function install(answer: string): Promise<{ status: number; stdout: string
     stderr: "pipe",
   });
   const stdout = await new Response(child.stdout).text();
-  return { status: await child.exited, stdout };
+  const status = await child.exited;
+  server.stop(true);
+  return { status, stdout };
 }
 
 describe.skipIf(process.platform === "win32")("install.sh and the code-graph command", () => {
