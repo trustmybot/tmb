@@ -51,7 +51,7 @@ function runDetails(run: Row): ComponentProps<typeof DescriptionList>['items'] {
   return RUN_DETAILS.flatMap((c) => {
     if (c.key !== 'tokens') return [{ term: c.header, detail: c.cell?.(run) ?? String(run[c.key] ?? '—') }];
     const tokens = { term: c.header, detail: <UsageBreakdown usage={runUsage(run)} /> };
-    return explained ? [tokens, { term: 'Amount', detail: <AmountBreakdown amount={amount} /> }] : [tokens];
+    return explained ? [tokens, { term: 'Amount', detail: <AmountBreakdown amount={amount} cost={run['cost']} /> }] : [tokens];
   });
 }
 

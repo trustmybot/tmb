@@ -22,6 +22,9 @@ export type FailedRemoteCheck = {
   fixed_by: LinkedTask[];
 };
 
+/** How many failed checks `pullRequestIds` have, or every pull request when left out. */
+export const failedRemoteCheckCount = (store: Store, pullRequestIds?: string[]): number => pageFailedCheckWork(store, { pullRequestIds, limit: 0, offset: 0 }).total;
+
 /** The failed checks of `pullRequestIds`, or of every pull request when left out, the newest failure first. */
 export function failedRemoteChecks(store: Store, { pullRequestIds, limit = Number.MAX_SAFE_INTEGER }: { pullRequestIds?: string[]; limit?: number } = {}): FailedRemoteCheck[] {
   const linked = ({ task }: { task: LinkedTask }): LinkedTask => ({ id: task.id, title: task.title });

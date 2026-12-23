@@ -37,7 +37,7 @@ import {
 } from "../../engine/index.ts";
 import { type HeldAmount, heldAmountOf, type ShownAmount, shownAmountOf, taskAmountOf, type TaskAmountTotal } from "./amounts.ts";
 import { type CostRun, COST_TOKENS, type CostTask, type MergedPullRequest, type ModelCost, modelCostsOf, type PullRequestCosts, pullRequestCostsOf, type ReworkCosts, reworkCostsOf, type RoleCosts, roleCostsOf, type TaskCosts, taskCostsOf, type TaskTurns } from "./cost.ts";
-import { type FailedRemoteCheck, failedRemoteChecks, type LinkedTask } from "./failed-checks.ts";
+import { type FailedRemoteCheck, failedRemoteCheckCount, failedRemoteChecks, type LinkedTask } from "./failed-checks.ts";
 import {
   addDays,
   amountChange,
@@ -146,6 +146,8 @@ const RECENT_RUNS = 10;
 export const TIP_CACHE_MS = 1500;
 /** The most runs the Overview's Live activity card lists: the running ones first, then the newest ended. */
 export const LIVE_ACTIVITY_ROWS = 8;
+/** GET /api/run-totals. */
+export type RunTotals = { runs: number; sessions: number; checks: number; failedChecks: number; gateDecisions: number };
 export const LIST_LIMIT_MAX = 1000;
 const LIST_LIMIT_DEFAULT = 300;
 
@@ -293,6 +295,7 @@ SELECT r.id, r.task_id, t.title AS task_title, COALESCE(r.feature_id, t.feature_
 const RUN_IN_REPO = `COALESCE(t.repo_id, vt.repo_id, f.repo_id) = ${CHOSEN_ID}`;
 /** The runs of the chosen repo, for a row that names its run. */
 const RUNS_IN_REPO = `(SELECT r.id${RUN_FROM} WHERE ${RUN_IN_REPO})`;
+const GATE_IN_REPO = `g.run_id IN ${RUNS_IN_REPO}`;
 
 // A check run's row names no feature branch, so it is its task's.
 const CHECK_RUN_SQL = `
@@ -1161,6 +1164,20 @@ export class RecordQueries {
     if (!hasRunFilters(filters)) return { conditions: [], params: [] };
     const kept = this.all(RUN_FILTER_SQL).filter((run) => passesRunFilters(filteredRunOf(run), filters));
     return { conditions: [`r.id IN ${LISTED}`], params: [JSON.stringify(kept.map((run) => run.id))] };
+  }
+
+  /** How many rows each list of Runs & Gates has before its limit cuts it: the runs and sessions the filters keep, and every check, failed remote check and gate decision. */
+  runTotals(repo?: string, filters: RunFilters = NO_RUN_FILTERS): RunTotals {
+    const kept = this.keptRuns(filters);
+    const [runs] = this.allIn(repo, `SELECT count(*) AS n, count(DISTINCT r.session_id) AS sessions${RUN_FROM}`, RUN_IN_REPO, kept.conditions, "", ...kept.params) as [{ n: number; sessions: number }];
+    const every = repo === undefined && !hasRunFilters(filters);
+    return {
+      runs: runs.n,
+      sessions: every ? (this.db.query("SELECT count(*) AS n FROM sessions").get() as { n: number }).n : runs.sessions,
+      checks: this.countIn(repo, "FROM check_runs c JOIN tasks t ON t.id = c.task_id", TASK_IN_REPO, []),
+      failedChecks: failedRemoteCheckCount(this.store, this.pullRequestIdsIn(repo)),
+      gateDecisions: this.countIn(repo, "FROM gate_decisions g", GATE_IN_REPO, []),
+    };
   }
 
   /**
@@ -2583,13 +2600,16 @@ export class RecordQueries {
 
   /** The failed remote checks, newest failure first; narrowed to a repo, those of its pull requests. */
   failedChecks(limit: number, repo?: string): FailedRemoteCheck[] {
-    const pullRequestIds = repo === undefined ? undefined : this.allIn(repo, "SELECT p.id FROM pull_requests p", PULL_REQUEST_IN_REPO, [], "").map((r) => String(r.id));
-    return failedRemoteChecks(this.store, { pullRequestIds, limit });
+    return failedRemoteChecks(this.store, { pullRequestIds: this.pullRequestIdsIn(repo), limit });
+  }
+
+  private pullRequestIdsIn(repo?: string): string[] | undefined {
+    return repo === undefined ? undefined : this.allIn(repo, "SELECT p.id FROM pull_requests p", PULL_REQUEST_IN_REPO, [], "").map((r) => String(r.id));
   }
 
   /** The gate's decisions, newest first; narrowed to a repo, those made in one of its runs. */
   gateDecisions(limit: number, repo?: string): Row[] {
-    return this.allIn(repo, "SELECT g.* FROM gate_decisions g", `g.run_id IN ${RUNS_IN_REPO}`, [], "ORDER BY g.id DESC LIMIT ?", limit).map((r) => shape(r));
+    return this.allIn(repo, "SELECT g.* FROM gate_decisions g", GATE_IN_REPO, [], "ORDER BY g.id DESC LIMIT ?", limit).map((r) => shape(r));
   }
 
   /**

@@ -1,7 +1,12 @@
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import type { AmountTotal, Row, ShownAmount, TaskAmountTotal } from '../api/index.ts';
 import type { Column } from './DataTable.tsx';
 
 const MONEY = 'font-mono text-xs tabular-nums';
+
+/** The words for a figure that could have a price and has none; never zero, never blank. */
+const NOT_PRICED = <span className="text-fg-muted">not priced</span>;
 
 /** An amount to the cent; one under a cent keeps two digits, so it never reads as zero. */
 const shortFigure = (value: number) =>
@@ -22,7 +27,7 @@ const amountTitle = (totals: AmountTotal[], notes: string[]) => [totals.map((tot
 function AmountFigure({ totals, notes, stacked, title }: { totals: AmountTotal[]; notes: string[]; stacked: boolean; title: string[] }) {
   if (totals.length === 0) return null;
   return (
-    <span data-amount title={amountTitle(totals, title)} className={stacked ? 'inline-flex flex-col items-end' : 'inline-flex flex-wrap items-baseline gap-x-1.5'}>
+    <span data-amount title={amountTitle(totals, title)} className={stacked ? 'inline-flex max-w-32 flex-col items-end whitespace-normal' : 'inline-flex flex-wrap items-baseline gap-x-1.5'}>
       {totals.map((total) => (
         <span key={total.currency} className={MONEY}>
           {`${moneyText(total, shortFigure)} `}
@@ -56,16 +61,98 @@ export const moneyFormat = (currency: string) => (value: number) => moneyText({ 
 /** That amount with every digit the record holds, and what it leaves out. */
 export const taskAmountTitle = (amount: TaskAmountTotal) => amountTitle(amount.totals, gapNotes(amount));
 
-/** The amount of several runs together, with how many of them are priced when not all are. */
+/** The amount of several runs together, with how many of them are priced and how many are left out when not all are. */
 export function TaskAmount({ amount, stacked = false }: { amount: TaskAmountTotal; stacked?: boolean }) {
   const { totals, partial, runs, priced } = amount;
-  const some = priced < runs;
-  return <AmountFigure totals={totals} notes={[...(partial ? ['partial'] : []), ...(some ? [`${priced} of ${runs} runs`] : [])]} stacked={stacked} title={gapNotes(amount)} />;
+  const left = runs - priced;
+  return <AmountFigure totals={totals} notes={[...(partial ? ['partial'] : []), ...(left > 0 ? [`${priced} of ${runs} runs`, `${left} not priced`] : [])]} stacked={stacked} title={gapNotes(amount)} />;
 }
 
+/** The same in a list's cell, or "not priced" when none of the runs is. */
+export const TaskAmountOrNone = ({ amount }: { amount: TaskAmountTotal | null | undefined }) => (amount && amount.totals.length > 0 ? <TaskAmount amount={amount} stacked /> : NOT_PRICED);
+
+const PANEL_GAP_PX = 4;
+const PANEL_MARGIN_PX = 12;
+
+/** Beside the button on the side of the window with more room, its right edge under the button's. */
+function panelPlace(button: DOMRect): CSSProperties {
+  const above = button.top;
+  const below = window.innerHeight - button.bottom;
+  const room = Math.max(above, below) - PANEL_GAP_PX - PANEL_MARGIN_PX;
+  const side = below >= above ? { top: button.bottom + PANEL_GAP_PX } : { bottom: window.innerHeight - button.top + PANEL_GAP_PX };
+  return { ...side, right: Math.max(PANEL_MARGIN_PX, window.innerWidth - button.right), maxHeight: room, maxWidth: `calc(100vw - ${2 * PANEL_MARGIN_PX}px)` };
+}
+
+/** A run's amount as a button that opens the prices behind it, outside the table's box, which would cut the panel off. */
+function PricedAmount({ amount, cost }: { amount: ShownAmount; cost: unknown }) {
+  const [place, setPlace] = useState<CSSProperties | null>(null);
+  const id = useId();
+  const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const open = place !== null;
+  useEffect(() => {
+    if (!open) return;
+    panel.current?.focus({ preventScroll: true });
+    const close = () => setPlace(null);
+    const closeOutside = (e: Event) => {
+      const target = e.target as Node;
+      if (!panel.current?.contains(target) && !button.current?.contains(target)) close();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' && e.key !== 'Tab') return;
+      e.preventDefault();
+      close();
+      button.current?.focus();
+    };
+    document.addEventListener('pointerdown', closeOutside);
+    document.addEventListener('scroll', closeOutside, true);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('resize', close);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutside);
+      document.removeEventListener('scroll', closeOutside, true);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', close);
+    };
+  }, [open]);
+  return (
+    <>
+      <button
+        ref={button}
+        type="button"
+        data-amount-open
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onClick={() => setPlace(open ? null : panelPlace(button.current!.getBoundingClientRect()))}
+        className="cursor-pointer rounded-sm text-right [&_span]:underline [&_span]:decoration-dotted [&_span]:underline-offset-4 hover:[&_span]:decoration-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)"
+      >
+        {amount.totals.length > 0 ? <RunAmount amount={amount} stacked /> : NOT_PRICED}
+      </button>
+      {open &&
+        createPortal(
+          <div
+            ref={panel}
+            id={id}
+            role="dialog"
+            data-amount-panel
+            aria-label="The prices behind this amount"
+            tabIndex={-1}
+            style={place}
+            className="fixed z-50 overflow-auto rounded-card border border-(--tmb-line-strong) bg-(--tmb-popover) p-4 text-left text-sm text-fg shadow-(--shadow-floating-small) outline-none"
+          >
+            <AmountBreakdown amount={amount} cost={cost} />
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
+
+/** A run's amount, which opens the prices or the reasons behind it; "not priced" when nothing of it was. Keyed by the run, so an open panel never passes to another run's row. */
 export const runAmountCell = (r: Row) => {
   const amount = amountOf(r);
-  return amount && <RunAmount amount={amount} stacked />;
+  return amount !== null && amount.totals.length + amount.gaps.length > 0 ? <PricedAmount key={String(r['id'])} amount={amount} cost={r['cost']} /> : NOT_PRICED;
 };
 
 const totalsIn = (r: Row): AmountTotal[] => (r['amount'] as { totals: AmountTotal[] } | null | undefined)?.totals ?? [];
@@ -93,12 +180,47 @@ export const amountColumn = (more: Pick<Column, 'cell' | 'title' | 'hideBelow'>)
   ...more,
 });
 
-/** A run's amount, the prices behind it and each gap's reason. */
-export function AmountBreakdown({ amount }: { amount: ShownAmount }) {
+/** The count of a model's stored usage that each priced token kind reads. */
+const COUNT_OF_KIND: Record<string, string> = { input: 'inputTokens', output: 'outputTokens', 'cache read': 'cacheReadTokens', 'cache write': 'cacheWriteTokens' };
+const TOKENS_PER_PRICE = 1_000_000;
+/** The most a sum of the kinds may differ from the stored total by rounding alone. */
+const ROUNDING = 1e-6;
+
+type KindAmount = { prices: ShownAmount['prices']; total: AmountTotal };
+
+/** The price rows of each model's token kinds, together, with what the kind's tokens cost at them. */
+function kindAmounts({ prices }: ShownAmount, cost: unknown): KindAmount[] {
+  const usage = Array.isArray(cost) ? (cost as Row[]) : [];
+  const kinds = new Map<string, ShownAmount['prices']>();
+  for (const price of prices) {
+    const key = JSON.stringify([price.model, price.kind, price.currency]);
+    kinds.set(key, [...(kinds.get(key) ?? []), price]);
+  }
+  return [...kinds.values()].map((rows) => {
+    const { model, kind, currency } = rows[0]!;
+    const tokens = usage.filter((used) => used['model'] === model).reduce((sum, used) => sum + Number(used[COUNT_OF_KIND[kind] ?? ''] ?? 0), 0);
+    const at = (price: number) => (tokens * price) / TOKENS_PER_PRICE;
+    const each = rows.map(({ amount }) => amount);
+    return { prices: rows, total: { currency, low: at(Math.min(...each)), high: at(Math.max(...each)) } };
+  });
+}
+
+/** Whether the kinds add up to the stored total. They do not when a day has no price or a price changed between days, as the page holds no tokens per price. */
+const addsUp = ({ totals }: ShownAmount, kinds: KindAmount[]) =>
+  totals.every(({ currency, low, high }) => {
+    const same = kinds.filter(({ total }) => total.currency === currency);
+    const off = (end: 'low' | 'high', whole: number) => Math.abs(same.reduce((sum, { total }) => sum + total[end], 0) - whole);
+    return off('low', low) < ROUNDING && off('high', high) < ROUNDING;
+  });
+
+/** A run's amount, the prices behind it with what each token kind comes to, and each gap's reason. */
+export function AmountBreakdown({ amount, cost }: { amount: ShownAmount; cost: unknown }) {
   const { prices, gaps } = amount;
+  const kinds = kindAmounts(amount, cost);
+  const split = addsUp(amount, kinds);
   return (
     <div data-amount-breakdown className="space-y-1.5">
-      <RunAmount amount={amount} />
+      {amount.totals.length > 0 ? <RunAmount amount={amount} /> : NOT_PRICED}
       {prices.length > 0 ? (
         <div className="overflow-x-auto">
           <table className="tabular-nums">
@@ -106,21 +228,24 @@ export function AmountBreakdown({ amount }: { amount: ShownAmount }) {
               <tr className="text-left text-fg-muted">
                 <th scope="col" className="pr-4 font-normal">Model</th>
                 <th scope="col" className="pr-4 font-normal">Token kind</th>
+                {split ? <th scope="col" className="pr-4 text-right font-normal">Amount</th> : null}
                 <th scope="col" className="pr-4 text-right font-normal">Price per million tokens</th>
                 <th scope="col" className="font-normal">Valid from</th>
               </tr>
             </thead>
             <tbody>
-              {prices.map(({ model, kind, conditions, amount: price, currency, validFrom }, i) => (
-                <tr key={i} data-price>
+              {kinds.flatMap(({ prices: rows, total }, k) => rows.map(({ model, kind, conditions, amount: price, currency, validFrom }, i) => (
+                <tr key={`${k}:${i}`} data-price className="align-top">
                   <td className="pr-4">{model}</td>
                   <td className="pr-4">{conditions ? `${kind}, ${conditions}` : kind}</td>
+                  {split && i === 0 ? <td rowSpan={rows.length} title={moneyText(total, exactFigure)} className={`pr-4 text-right whitespace-nowrap ${MONEY}`}>{moneyText(total, shortFigure)}</td> : null}
                   <td className={`pr-4 text-right ${MONEY}`}>{moneyText({ currency, low: price, high: price }, exactFigure)}</td>
                   <td className="whitespace-nowrap">{validFrom}</td>
                 </tr>
-              ))}
+              )))}
             </tbody>
           </table>
+          {split ? null : <p className="pt-1.5 text-fg-muted">The amount of each token kind is not known: this page does not hold which tokens each price applied to.</p>}
         </div>
       ) : null}
       {gaps.length > 0 ? (

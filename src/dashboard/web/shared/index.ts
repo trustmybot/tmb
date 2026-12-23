@@ -1,5 +1,5 @@
 // The entry point to what the pages share: tables, columns, labels, help, routes and the list. Other web folders import this folder only through this file.
-export { amountColumn, AmountBreakdown, amountOf, amountWords, exactAmountWords, moneyFormat, RunAmount, runAmountCell, TaskAmount } from './amounts.tsx';
+export { amountColumn, AmountBreakdown, amountOf, amountWords, exactAmountWords, moneyFormat, RunAmount, runAmountCell, TaskAmount, TaskAmountOrNone } from './amounts.tsx';
 export { BranchReviewTotals, SharedAmountLine, sharedWithText, SharedTokensLine } from './branchReviews.tsx';
 export { Avatar } from './Avatar.tsx';
 export { BackToIssues } from './BackToIssues.tsx';

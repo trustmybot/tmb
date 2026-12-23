@@ -134,6 +134,15 @@ export interface ShownAmount {
   gaps: Array<{ day: string | null; reason: string }>;
 }
 
+/** GET /api/run-totals: how many rows each list of Runs & Gates has before its limit cuts it. */
+export interface RunTotals {
+  runs: number;
+  sessions: number;
+  checks: number;
+  failedChecks: number;
+  gateDecisions: number;
+}
+
 /** The amount of a task's own runs, or of the branch reviews that covered it: `priced` of the `runs` have one. */
 export interface TaskAmountTotal {
   totals: AmountTotal[];

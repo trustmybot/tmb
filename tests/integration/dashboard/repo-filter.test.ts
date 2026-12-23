@@ -116,6 +116,7 @@ describe.each(REPOS)("narrowed to %s", (repo) => {
     expect(ids(await read<Row[]>("runs?limit=50", repo))).toEqual(sorted([mine().run, mine().recentRun]));
     expect(ids(await read<Row[]>("checks?limit=50", repo))).toEqual(sorted([mine().check, mine().recentCheck]));
     expect(ids(await read<Row[]>("gate-decisions?limit=50", repo))).toEqual([mine().gate]);
+    expect(await read<Row>("run-totals", repo)).toEqual({ runs: 2, sessions: 1, checks: 2, failedChecks: 0, gateDecisions: 1 });
     const [session, ...more] = await read<Row[]>("run-measures/sessions?limit=50", repo);
     expect(more).toEqual([]);
     expect(session).toMatchObject({ runs: 2 });
@@ -165,6 +166,7 @@ describe("without a repo", () => {
     expect(ids(await read<Row[]>("runs?limit=50"))).toEqual(sorted([...all("run"), ...all("recentRun"), unattributed.plannerRun]));
     expect(ids(await read<Row[]>("checks?limit=50"))).toEqual(sorted([...all("check"), ...all("recentCheck")]));
     expect(ids(await read<Row[]>("gate-decisions?limit=50"))).toEqual(sorted([...all("gate"), unattributed.gate]));
+    expect(await read<Row>("run-totals")).toMatchObject({ runs: 5, checks: 4, failedChecks: 0, gateDecisions: 3 });
     expect(await read<Row>("summary")).toMatchObject({ issues: { open: 3, closed: 2 }, open_features: 2, open_runs: 3 });
     expect((await read<Array<{ work_id: string }>>("needs-attention")).map((e) => e.work_id).sort()).toEqual(sorted(all("failedTask")));
     expect(await read<Row[]>("live-activity")).toHaveLength(5);
@@ -183,7 +185,7 @@ describe("without a repo", () => {
 const INSIGHTS = ["summary", "flow", "tokens", "time", "quality", "throughput", "tools", "outcomes", "checks", "work-mix", "models", "hosts", "prompts"].map((read) => `insights/${read}`);
 
 test("a repo the workspace does not have is refused, with its repos named", async () => {
-  for (const route of ["issues", "tasks", "features", "runs", "checks", "gate-decisions", "summary", "needs-attention", "live-activity", "run-measures/sessions", "run-measures/days", ...INSIGHTS]) {
+  for (const route of ["issues", "tasks", "features", "runs", "run-totals", "checks", "gate-decisions", "summary", "needs-attention", "live-activity", "run-measures/sessions", "run-measures/days", ...INSIGHTS]) {
     const res = await fetch(new URL(`api/${route}?repo=nope`, dashboard.url));
     expect(res.status).toBe(404);
     expect(((await res.json()) as { message: string }).message).toContain("its repos are shop, tools/lint");

@@ -13,7 +13,7 @@ export function TokenFigure({ total, named = false, note }: { total: number | nu
   const words = total === null ? `${named ? 'tokens ' : ''}not measured` : `${shortCount(total)}${named ? ' tokens' : ''}`;
   return (
     <span data-usage className="inline-flex items-baseline gap-x-2">
-      <span title={exactTokens(total, note)}>{words}</span>
+      <span title={exactTokens(total, note)} className={total === null ? 'text-fg-muted' : undefined}>{words}</span>
     </span>
   );
 }

@@ -87,17 +87,15 @@ export function durationText(ms: number): string {
   return `${(ms / 3_600_000).toLocaleString(undefined, digits)} h`;
 }
 
-/** A run's total over every kind of token, with each kind in the title; a dash when it was not measured. */
+/** A run's total over every kind of token, with each kind in the title, or "not measured". */
 export const runTokensCell = (r: Row) => {
-  const total = runTokenTotal(r);
-  if (total === null) return MUTED_DASH;
-  return <TokenFigure total={total} note={runUsage(r)!.kinds.map(({ kind, tokens }) => `${kind} ${exactCount(tokens)}`).join(', ')} />;
+  return <TokenFigure total={runTokenTotal(r)} note={runUsage(r)?.kinds.map(({ kind, tokens }) => `${kind} ${exactCount(tokens)}`).join(', ')} />;
 };
 
-/** Tokens per model as one input + output total, with each model's split in the title; a dash when none was measured. */
+/** Tokens per model as one input + output total, with each model's split in the title, or "not measured". */
 export const modelTokensCell = (key: string) => (r: Row) => {
   const perModel = Array.isArray(r[key]) ? (r[key] as ModelTokens[]) : [];
-  if (perModel.length === 0) return MUTED_DASH;
+  if (perModel.length === 0) return <TokenFigure total={null} />;
   const total = perModel.reduce((sum, t) => sum + t.input + t.output, 0);
   const split = perModel.map((t) => `${t.model}: input ${count(t.input)}, output ${count(t.output)}, ${cacheText(t)}`).join('\n');
   return <span title={split}>{count(total)}</span>;

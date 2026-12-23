@@ -165,7 +165,7 @@ describe("the Tasks page", () => {
       const [desc] = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks?sort=tokens&order=desc");
       const inOrder = cell(desc!, "Title").map((title, i) => [title, cell(desc!, "Tokens")[i]]);
       expect(inOrder.slice(0, 2)).toEqual([["Charlie task", "1.2M"], ["Alpha task", "9.5knot all measured"]]);
-      expect(Object.fromEntries(inOrder.slice(2))).toEqual({ "Delta task": "not measured", "Bravo task": "—" });
+      expect(Object.fromEntries(inOrder.slice(2))).toEqual({ "Delta task": "not measured", "Bravo task": "not measured" });
       const [asc] = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks?sort=tokens&order=asc");
       expect(cell(asc!, "Title").slice(2)).toEqual(["Alpha task", "Charlie task"]);
     });
@@ -409,6 +409,65 @@ describe("the Runs & Gates page", () => {
     expect(searched!.chips).toEqual(["Ended as: Merged while failing|Remove filter Ended as: Merged while failing"]);
   });
 
+  // The card's width in rem at each window's width, as a browser lays it out; the columns fit it only without the ones named.
+  test.each([
+    ["1280 px", 80, ["Feature branch", "Model", "Host", "Duration"]],
+    ["1512 px", 88, ["Feature branch", "Model", "Host"]],
+    ["1920 px", 85, ["Feature branch", "Model", "Host"]],
+    ["2560 px", 102, ["Feature branch", "Host"]],
+  ])("at a %s window the table hides only the columns that do not fit, Model before Duration, Tokens and Amount", async (_window, cardRem, hidden) => {
+    const [view] = await render("views/runs/RunsView.tsx", "RunList", { runs: RUNS, checks: CHECKS }, "#/runs");
+    expect(view!.headers.filter((h) => h.hiddenBelow !== null && parseInt(h.hiddenBelow) > cardRem).map((h) => h.text)).toEqual(hidden);
+  });
+
+  test("at a 1512 px window the columns shown are no wider together than their card", async () => {
+    // Each column's least width with its longest usual content, measured in Chrome at 1512 px in the widest font, JetBrains Mono.
+    const LEAST_PX: Record<string, number> = { Kind: 143, Role: 116, Outcome: 220, Task: 363, "Feature branch": 180, Model: 216, Host: 118, Tokens: 123, Amount: 149, Duration: 109, Started: 140 };
+    const [PIN_PX, CARD_PX, CARD_REM] = [37, 1436, 88];
+    const [view] = await render("views/runs/RunsView.tsx", "RunList", { runs: RUNS, checks: CHECKS }, "#/runs");
+    const shown = view!.headers.filter((h) => h.hiddenBelow === null || parseInt(h.hiddenBelow) <= CARD_REM);
+    expect(shown.length).toBe(8);
+    expect(shown.reduce((sum, h) => sum + LEAST_PX[h.text]!, PIN_PX)).toBeLessThanOrEqual(CARD_PX);
+  });
+
+  describe("a list cut at its limit", () => {
+    const WHOLE = { runs: 1000, sessions: 1, checks: 300, failedChecks: 300, gateDecisions: 0 };
+    const said = async (totals: object, hash = "#/runs") => (await render("views/runs/RunsView.tsx", "RunList", { runs: RUNS, checks: CHECKS, remoteChecks: REMOTE_CHECKS, totals }, hash))[0]!.cutLists;
+
+    test("says how many of how many rows it shows and what the filters reach, for each kind shown", async () => {
+      const cut = { ...WHOLE, runs: 1234, checks: 301, failedChecks: 400 };
+      const checks = "Shown: the newest 300 of 301 check runs. The filters narrow only these 300.";
+      expect(await said(cut)).toEqual([
+        "Shown: the newest 1,000 of 1,234 agent runs. The filters narrow the list and reach the older ones too.",
+        checks,
+        "Shown: the newest 300 of 400 failed remote checks. The filters narrow only these 300.",
+      ]);
+      expect(await said(cut, "#/runs?kind=check")).toEqual([checks]);
+    });
+
+    test("says nothing when the limit holds every row", async () => {
+      expect(await said(WHOLE)).toEqual([]);
+    });
+  });
+
+  test("a run's amount opens the price of each token kind with what the kind comes to and since when; Escape closes it", async () => {
+    const price = (kind: string, amount: number, conditions = "") => ({ model: "opus", kind, conditions, amount, currency: "USD", validFrom: "22 Dec 2026" });
+    const priced = {
+      ...RUNS[0]!,
+      cost: [{ model: "opus", inputTokens: 1_000_000, outputTokens: 100_000, cacheReadTokens: 0, cacheWriteTokens: 50_000 }],
+      amount: { totals: [{ currency: "USD", low: 6.4, high: 6.4 }], partial: false, prices: [price("input", 4), price("output", 20), price("cache write", 8, "kept 1h")], gaps: [] },
+    };
+    const [loaded, open, closed] = await render("views/runs/RunsView.tsx", "RunList", { runs: [priced], checks: CHECKS }, "#/runs", [{ openAmount: 0 }, { key: "Escape" }]);
+    expect(loaded!.amountPanel).toBeNull();
+    expect(open!.amountPanel).toEqual([
+      ["Model", "Token kind", "Amount", "Price per million tokens", "Valid from"],
+      ["opus", "input", "USD 4.00", "USD 4.00", "22 Dec 2026"],
+      ["opus", "output", "USD 2.00", "USD 20.00", "22 Dec 2026"],
+      ["opus", "cache write, kept 1h", "USD 0.40", "USD 8.00", "22 Dec 2026"],
+    ]);
+    expect(closed!.amountPanel).toBeNull();
+  });
+
   describe("in a browser", () => {
     let steps: ListView[];
     const step = (name: string) => steps.find((s) => s.step === name)!;
@@ -428,15 +487,17 @@ describe("the Runs & Gates page", () => {
       expect(loaded.headers.find((h) => h.text === "Started")!.ariaSort).toBe("descending");
     });
 
-    test("a check run's Model and Tokens show nothing, and an agent run missing them keeps its dash", () => {
+    test("a check run's Model and Tokens show nothing, and an agent run missing them says so", () => {
       expect(visibleCell(step("loaded"), "Model")).toEqual(["", "gpt", "—", "opus"]);
-      expect(visibleCell(step("loaded"), "Tokens")).toEqual(["", "—", "—", "15"]);
+      expect(visibleCell(step("loaded"), "Tokens")).toEqual(["", "not measured", "not measured", "15"]);
+      expect(visibleCell(step("loaded"), "Amount")).toEqual(["", "not priced", "not priced", "not priced"]);
     });
 
-    test("a screen reader is told a check run's blank Model and Tokens do not apply", () => {
+    test("a screen reader is told a check run's blank Model, Tokens and Amount do not apply", () => {
       const NOT_APPLICABLE = "not applicable to a check run";
       expect(cell(step("loaded"), "Model")).toEqual([NOT_APPLICABLE, "gpt", "—", "opus"]);
-      expect(cell(step("loaded"), "Tokens")).toEqual([NOT_APPLICABLE, "—", "—", "15"]);
+      expect(cell(step("loaded"), "Tokens")).toEqual([NOT_APPLICABLE, "not measured", "not measured", "15"]);
+      expect(cell(step("loaded"), "Amount")[0]).toBe(NOT_APPLICABLE);
     });
 
     test("the feature branch shows, is searched and sorts the same for a check run as for an agent run", async () => {

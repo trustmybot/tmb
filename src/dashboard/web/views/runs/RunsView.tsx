@@ -1,6 +1,6 @@
 import { ChecklistIcon, CloudIcon, IterationsIcon, PersonIcon, PlayIcon, ServerIcon, StackIcon, VerifiedIcon, type Icon } from '@primer/octicons-react';
 import { useMemo } from 'react';
-import type { Actor, FailedRemoteCheck, InsightFilterOptions, Row } from '../../api/index.ts';
+import type { Actor, FailedRemoteCheck, InsightFilterOptions, Row, RunTotals } from '../../api/index.ts';
 import {
   amountColumn,
   applyFilters,
@@ -239,12 +239,12 @@ export const RUN_LIST_COLUMNS: Column[] = [
   }),
   { key: 'status', header: 'Outcome', cell: (r) => <OutcomeCell row={r} /> },
   { key: 'task_title', header: 'Task', main: true, truncate: true, cell: (r) => (isRemoteCheck(r) ? remoteCheckCell(r) : taskCell(r)) },
-  localOnly({ key: 'feature_name', header: 'Feature branch', cell: (r) => <span className="block max-w-40 truncate font-mono text-xs">{entityLink('feature', 'feature_id', 'feature_name')(r)}</span>, hideBelow: '2xl' }),
-  localOnly({ key: 'model', header: 'Model', cell: (r) => (isCheck(r) ? NOT_APPLICABLE : modelCell(r)), hideBelow: 'xl' }),
-  localOnly({ key: 'host', header: 'Host', cell: (r) => muted(r['host']), hideBelow: '2xl' }),
+  localOnly({ key: 'feature_name', header: 'Feature branch', cell: (r) => <span className="block max-w-40 truncate font-mono text-xs">{entityLink('feature', 'feature_id', 'feature_name')(r)}</span>, hideBelow: '3xl' }),
+  localOnly({ key: 'model', header: 'Model', cell: (r) => (isCheck(r) ? NOT_APPLICABLE : modelCell(r)), hideBelow: 'monitor' }),
+  localOnly({ key: 'host', header: 'Host', cell: (r) => muted(r['host']), hideBelow: '3xl' }),
   localOnly({ key: 'tokens', header: 'Tokens', sortValue: runTokenTotal, cell: (r) => (isCheck(r) ? NOT_APPLICABLE : runTokensCell(r)), hideBelow: 'xl' }),
-  localOnly(amountColumn({ title: "What an agent run's tokens cost at the vendors' list prices", cell: runAmountCell, hideBelow: 'xl' })),
-  localOnly({ key: 'duration', header: 'Duration', sortValue: durationMs, cell: runDurationCell, hideBelow: 'lg' }),
+  localOnly(amountColumn({ title: "What an agent run's tokens cost at the vendors' list prices", cell: (r) => (isCheck(r) ? NOT_APPLICABLE : runAmountCell(r)), hideBelow: 'xl' })),
+  localOnly({ key: 'duration', header: 'Duration', sortValue: durationMs, cell: runDurationCell, hideBelow: 'laptop' }),
   { key: 'started_at', header: 'Started', title: 'When a run started; for a remote check, when it ended', cell: (r) => (isRemoteCheck(r) && r['started_at'] === null ? null : time('started_at')(r)) },
 ];
 
@@ -259,12 +259,35 @@ const RUN_PINS: PinShape = {
   nameOf: (r) => `${KIND_NAME[r['kind'] as RunKind] ?? String(r['kind'])} of ${String(r['task_title'] || r['role'] || 'no task')}, started ${String(r['started_at'] ?? 'at no time')}`,
 };
 
+/** The most rows each read of runs answers, the server's own cap: the list must hold every run Per Session and Per Day count. */
+const RUN_LIMIT = 1000;
+/** The most rows the reads of checks, failed remote checks and gate decisions answer. */
+const CHECK_LIMIT = 300;
+
+/** Each kind's list: its total's name, its limit, its rows in words, and whether the page's filters choose its rows before the limit cuts them. */
+const KIND_LIST: Record<RunKind, { list: keyof RunTotals; limit: number; noun: string; filteredFirst: boolean }> = {
+  run: { list: 'runs', limit: RUN_LIMIT, noun: 'agent runs', filteredFirst: true },
+  check: { list: 'checks', limit: CHECK_LIMIT, noun: 'check runs', filteredFirst: false },
+  remote_check: { list: 'failedChecks', limit: CHECK_LIMIT, noun: 'failed remote checks', filteredFirst: false },
+};
+
+/** Says that a list is cut at its limit, how many rows it has in all and what the filters can reach; nothing for a whole list. */
+function CutNote({ total, limit, noun, filteredFirst }: { total: number; limit: number; noun: string; filteredFirst: boolean }) {
+  if (total <= limit) return null;
+  const shown = limit.toLocaleString();
+  return (
+    <p data-cut-list className="text-sm text-fg-muted">
+      Shown: the newest {shown} of {total.toLocaleString()} {noun}. The filters narrow {filteredFirst ? 'the list and reach the older ones too' : `only these ${shown}`}.
+    </p>
+  );
+}
+
 /**
  * The runs, check runs and failed remote checks in one list. `runs` are those the runs' read keeps under every filter,
  * filtered here again only so that a new choice applies at once, before its read answers. `offered` are the runs the
  * menus count, those the search and the Model menu leave, `runs` when left out; `modelOptions` is what that menu offers.
  */
-export function RunList({ runs, offered = runs, checks, remoteChecks, pins, modelOptions }: { runs: Row[]; offered?: Row[]; checks: Row[]; remoteChecks?: FailedRemoteCheck[]; pins?: TablePins; modelOptions?: InsightFilterOptions }) {
+export function RunList({ runs, offered = runs, checks, remoteChecks, totals, pins, modelOptions }: { runs: Row[]; offered?: Row[]; checks: Row[]; remoteChecks?: FailedRemoteCheck[]; totals?: RunTotals; pins?: TablePins; modelOptions?: InsightFilterOptions }) {
   const query = useListQuery(RUN_FILTERS, RUN_DEFAULT_SORT);
   const rows = useMemo(() => runsAndChecks(runs, checks, remoteChecks), [runs, checks, remoteChecks]);
   const offeredRows = useMemo(() => (offered === runs ? rows : runsAndChecks(offered, checks, remoteChecks)), [offered, runs, rows, checks, remoteChecks]);
@@ -280,15 +303,16 @@ export function RunList({ runs, offered = runs, checks, remoteChecks, pins, mode
       <p className="sr-only" aria-live="polite">
         {counted} {counted === 1 ? 'run' : 'runs'}
       </p>
-      <DataTable rows={shown} columns={columns} filter={false} sort={sort} onSort={query.setSort} pins={pins} empty={<FilteredEmpty list={query} noun="runs" />} />
+      {totals && kinds.map((kind) => {
+        const { list, ...cut } = KIND_LIST[kind];
+        return <CutNote key={kind} total={totals[list]} {...cut} />;
+      })}
+      <DataTable rows={shown} columns={columns} filter={false} compact sort={sort} onSort={query.setSort} pins={pins} empty={<FilteredEmpty list={query} noun="runs" />} />
     </div>
   );
 }
 
-/** The most rows each read of runs answers, the server's own cap: the list must hold every run Per Session and Per Day count. */
-const RUN_LIMIT = 1000;
-
-const withParams = (path: string, params: Array<[string, string]>) => (params.length === 0 ? path : `${path}&${new URLSearchParams(params)}`);
+const withParams = (path: string, params: Array<[string, string]>) => (params.length === 0 ? path : `${path}${path.includes('?') ? '&' : '?'}${new URLSearchParams(params)}`);
 
 /** Mounted afresh for each repo, so that the rows kept while a filter's read loads are never another repo's. */
 export function RunsView() {
@@ -310,9 +334,10 @@ function RunsPage() {
   const offered = useRepoRead<Row[]>(withParams(`runs?limit=${RUN_LIMIT}`, offeredFilters), { keepPrevious: true });
   const sessions = useRepoRead<Row[]>(withParams(`run-measures/sessions?limit=${RUN_LIMIT}`, everyFilter), { keepPrevious: true });
   const days = useRepoRead<Row[]>(withParams(`run-measures/days?tz_offset=${tzOffset}&limit=${RUN_LIMIT}`, everyFilter), { keepPrevious: true });
-  const checks = useRepoRead<Row[]>('checks?limit=300');
-  const remoteChecks = useRepoRead<FailedRemoteCheck[]>('failed-checks?limit=300');
-  const guards = useRepoRead<Row[]>('gate-decisions?limit=300');
+  const checks = useRepoRead<Row[]>(`checks?limit=${CHECK_LIMIT}`);
+  const remoteChecks = useRepoRead<FailedRemoteCheck[]>(`failed-checks?limit=${CHECK_LIMIT}`);
+  const guards = useRepoRead<Row[]>(`gate-decisions?limit=${CHECK_LIMIT}`);
+  const totals = useRepoRead<RunTotals>(withParams('run-totals', everyFilter), { keepPrevious: true }).data;
   const pins = useListPins('runs', RUN_PINS);
   const noneMatch = (rows: Row[], noun: string) => (rows.length === 0 && query.active ? <FilteredEmpty list={query} noun={noun} /> : undefined);
   return (
@@ -322,13 +347,14 @@ function RunsPage() {
         <Loading q={runs}>
           {(runRows) => (
             <Loading q={checks}>
-              {(checkRows) => <Loading q={remoteChecks}>{(remoteRows) => <RunList runs={runRows} offered={offered.data} checks={checkRows} remoteChecks={remoteRows} pins={pins} modelOptions={options.data} />}</Loading>}
+              {(checkRows) => <Loading q={remoteChecks}>{(remoteRows) => <RunList runs={runRows} offered={offered.data} checks={checkRows} remoteChecks={remoteRows} totals={totals} pins={pins} modelOptions={options.data} />}</Loading>}
             </Loading>
           )}
         </Loading>
       </section>
       <section>
         <Subhead>Per Session</Subhead>
+        {totals && <CutNote total={totals.sessions} limit={RUN_LIMIT} noun="sessions" filteredFirst />}
         <Loading q={sessions}>{(rows) => <DataTable rows={rows} columns={SESSION_MEASURE_COLUMNS} empty={noneMatch(rows, 'sessions')} />}</Loading>
       </section>
       <section>
@@ -337,6 +363,7 @@ function RunsPage() {
       </section>
       <section>
         <Subhead>Gate Decisions</Subhead>
+        {totals && <CutNote total={totals.gateDecisions} limit={CHECK_LIMIT} noun="gate decisions" filteredFirst={false} />}
         <Loading q={guards}>{(rows) => <DataTable rows={rows} columns={GATE_DECISION_COLUMNS} />}</Loading>
       </section>
     </div>

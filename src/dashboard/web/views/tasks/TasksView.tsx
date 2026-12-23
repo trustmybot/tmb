@@ -21,8 +21,9 @@ import {
   SharedAmountLine,
   SharedTokensLine,
   type TableSort,
-  TaskAmount,
+  TaskAmountOrNone,
   TaskTokens,
+  TokenFigure,
   taskState,
   textValues,
   time,
@@ -142,7 +143,7 @@ export const TASK_COLUMNS: Column[] = [
     sortValue: (r) => (hasRuns(r['tokens']) ? r['tokens'].total : null),
     cell: (r) => (
       <span className="flex flex-col">
-        {hasRuns(r['tokens']) ? <TaskTokens tokens={r['tokens']} /> : muted(null)}
+        {hasRuns(r['tokens']) ? <TaskTokens tokens={r['tokens']} /> : <TokenFigure total={null} />}
         <SharedTokensLine task={r} />
       </span>
     ),
@@ -152,7 +153,7 @@ export const TASK_COLUMNS: Column[] = [
     hideBelow: 'md',
     cell: (r) => (
       <span className="flex flex-col items-end">
-        {r['amount'] ? <TaskAmount amount={r['amount'] as TaskAmountTotal} stacked /> : null}
+        <TaskAmountOrNone amount={r['amount'] as TaskAmountTotal | null | undefined} />
         <SharedAmountLine task={r} />
       </span>
     ),

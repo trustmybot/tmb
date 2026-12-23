@@ -21,6 +21,7 @@ const WEB = path.join(REPO_ROOT, "src", "dashboard", "web");
 const { TaskPage } = await import(path.join(WEB, "views", "tasks", "TaskPage.tsx"));
 const { TASK_COLUMNS } = await import(path.join(WEB, "views", "tasks", "TasksView.tsx"));
 const { RUN_LIST_COLUMNS, runsAndChecks } = await import(path.join(WEB, "views", "runs", "RunsView.tsx"));
+const { AmountBreakdown } = await import(path.join(WEB, "shared", "amounts.tsx"));
 const { DataTable } = await import(path.join(WEB, "shared", "DataTable.tsx"));
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };
@@ -158,16 +159,16 @@ describe("a task's amount", () => {
     expect(queries.pins("tasks").pins.map((pin) => pin.row.amount)).toEqual([listed(id)]);
   });
 
-  test("shows on the Tasks list with how many runs are priced only when not all are, and nothing when none is", () => {
+  test("shows on the Tasks list with how many runs are priced and how many are not only when not all are, and not priced when none is", () => {
     const [all, some, none] = [task(), task(), task()];
     run(whole(line(1234.5)), all);
     run({ lines: [line(1)], missing: [EARLY] }, some);
     run(null, some);
     run(NOTHING_PRICED, none);
     task();
-    expect(amountCells(queries.tasks(), TASK_COLUMNS)).toEqual(["USD 1,234.50", "USD 1.00 partial, 1 of 2 runs", "", ""]);
-    expect(amountCells(queries.tasks(), TASK_COLUMNS, true)).toEqual(["USD 1,234.50", "USD 1.00 partial, 1 of 2 runs", "", ""]);
-    expect(amountCells(queries.tasks(), TASK_COLUMNS, false)).toEqual(["USD 1.00 partial, 1 of 2 runs", "USD 1,234.50", "", ""]);
+    expect(amountCells(queries.tasks(), TASK_COLUMNS)).toEqual(["USD 1,234.50", "USD 1.00 partial, 1 of 2 runs, 1 not priced", "not priced", "not priced"]);
+    expect(amountCells(queries.tasks(), TASK_COLUMNS, true)).toEqual(["USD 1,234.50", "USD 1.00 partial, 1 of 2 runs, 1 not priced", "not priced", "not priced"]);
+    expect(amountCells(queries.tasks(), TASK_COLUMNS, false)).toEqual(["USD 1.00 partial, 1 of 2 runs, 1 not priced", "USD 1,234.50", "not priced", "not priced"]);
   });
 });
 
@@ -232,10 +233,10 @@ describe("the Amount column of Runs & Gates", () => {
     expect(queries.pins("runs").pins.map((pin) => pin.row.amount)).toEqual([queries.runs(1)[0]!.amount]);
   });
 
-  test("is empty, never zero, for a run with no amount, one with no priced line and a check run", () => {
+  test("says not priced, never zero, for a run with no amount and one with no priced line, and that it does not apply to a check run", () => {
     run(null);
     run(NOTHING_PRICED);
-    expect(runCells(undefined, [{ id: "c", started_at: STARTED, ended_at: STARTED, result: "passed", commands: [] }])).toEqual(["", "", ""]);
+    expect(runCells(undefined, [{ id: "c", started_at: STARTED, ended_at: STARTED, result: "passed", commands: [] }])).toEqual(["not priced", "not priced", "not applicable to a check run"]);
   });
 
   test("writes the currency's code, a range, the word partial, and an amount under a cent as more than zero", () => {
@@ -246,10 +247,34 @@ describe("the Amount column of Runs & Gates", () => {
     expect(runCells()).toEqual(["USD 3.71", "USD 1.20 to 3.40", "USD 2.00 partial", "USD 0.0012"]);
   });
 
-  test("sorts by currency, then by the low end and the high end, with empty cells last in both directions", () => {
+  test("sorts by currency, then by the low end and the high end, with runs not priced last in both directions", () => {
     for (const amount of [whole(line(10)), null, whole(line(2)), whole(line(2, { high: 3 })), NOTHING_PRICED, whole(line(50, { currency: "CNY" }))]) run(amount);
-    expect(runCells(false)).toEqual(["CNY 50.00", "USD 2.00", "USD 2.00 to 3.00", "USD 10.00", "", ""]);
-    expect(runCells(true)).toEqual(["USD 10.00", "USD 2.00 to 3.00", "USD 2.00", "CNY 50.00", "", ""]);
+    expect(runCells(false)).toEqual(["CNY 50.00", "USD 2.00", "USD 2.00 to 3.00", "USD 10.00", "not priced", "not priced"]);
+    expect(runCells(true)).toEqual(["USD 10.00", "USD 2.00 to 3.00", "USD 2.00", "CNY 50.00", "not priced", "not priced"]);
+  });
+});
+
+describe("the amount of each token kind", () => {
+  const COST = [{ model: "opus", inputTokens: 500_000, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 2_000_000 }];
+  const breakdown = (amount: Amount, cost: unknown = COST) => textOf(renderToStaticMarkup(createElement(AmountBreakdown, { amount: shown(amount), cost })));
+  const NOT_KNOWN = "The amount of each token kind is not known";
+
+  test("is its tokens at its price, and the kinds add up to the run's amount", () => {
+    const text = breakdown(whole(line(2.15, { prices: [1, 2] })));
+    expect(text).toContain("opus input USD 2.00 USD 4.00 22 Dec 2026");
+    expect(text).toContain("opus cache write, kept 1h USD 0.15 USD 0.075 22 Dec 2026");
+    expect(text).not.toContain(NOT_KNOWN);
+  });
+
+  test("is said to be not known, with no figure, when the kinds do not add up to the run's amount or the tokens are not held", () => {
+    for (const text of [breakdown(whole(line(9, { prices: [1, 2] }))), breakdown(whole(line(2.15, { prices: [1, 2] })), null)]) {
+      expect(text).toContain("opus input USD 4.00 22 Dec 2026");
+      expect(text).toContain(NOT_KNOWN);
+    }
+  });
+
+  test("reads not priced above the reasons when nothing was priced", () => {
+    expect(breakdown(NOTHING_PRICED)).toBe("not priced 10 Dec 2026: no price published before 22 Dec 2026 for opus");
   });
 });
 

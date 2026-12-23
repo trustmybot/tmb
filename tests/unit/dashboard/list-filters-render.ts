@@ -5,7 +5,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
-export type ListStep = { menu: string; item: string } | { header: string } | { removeChip: number } | { modelMenu: true } | { type: string; text: string } | { clear: true };
+export type ListStep = { menu: string; item: string } | { header: string } | { removeChip: number } | { modelMenu: true } | { type: string; text: string } | { clear: true } | { openAmount: number } | { key: string };
 
 export type ListView = {
   step: string;
@@ -16,7 +16,11 @@ export type ListView = {
   chips: string[];
   selects: number;
   sortWords: boolean;
-  headers: Array<{ text: string; ariaSort: string | null; button: boolean }>;
+  headers: Array<{ text: string; hiddenBelow: string | null; ariaSort: string | null; button: boolean }>;
+  /** What each list cut at its limit says above the table. */
+  cutLists: string[];
+  /** The rows of the panel that holds the prices behind an amount, null while none is open. */
+  amountPanel: string[][] | null;
   menus: Record<string, { trigger: string; items: Array<{ name: string; role: string | null; checked: string | null; checkShown: boolean }> }>;
   /** The folded Model menu's button, null on a page without one. */
   modelMenu: { text: string; disabled: string | null; tooltip: string | null; open: string | null } | null;
@@ -40,7 +44,7 @@ type El = {
   remove(): void;
   classList: { contains(name: string): boolean };
 };
-type Dom = { document: { body: { appendChild(child: El): void }; createElement(tag: string): El }; location: { hash: string }; HTMLInputElement: { prototype: object } };
+type Dom = { document: { body: El & { appendChild(child: El): void }; createElement(tag: string): El }; location: { hash: string }; HTMLInputElement: { prototype: object } };
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 40));
 
@@ -66,6 +70,7 @@ async function main(): Promise<void> {
     return copy.textContent ?? "";
   };
   const modelMenuOf = (button: El | null) => button && { text: button.textContent ?? "", disabled: button.getAttribute("aria-disabled"), tooltip: button.getAttribute("title"), open: button.getAttribute("aria-expanded") };
+  const amountPanelOf = (panel: El | null) => panel && all(panel, "tr").map((tr) => all(tr, "th, td").map((each) => each.textContent ?? ""));
   const view = (step: string): ListView => ({
     step,
     hash: dom.location.hash,
@@ -74,7 +79,9 @@ async function main(): Promise<void> {
     chips: all(root, "[data-filter-chip]").map((c) => `${c.textContent}|${c.querySelector("button")?.getAttribute("aria-label")}`),
     selects: all(bar(), "select").length,
     sortWords: /\bSort\b/.test(bar().textContent ?? ""),
-    headers: all(root, "th").map((th) => ({ text: th.textContent ?? "", ariaSort: th.getAttribute("aria-sort"), button: th.querySelector("button") !== null })),
+    headers: all(root, "th").map((th) => ({ text: th.textContent ?? "", hiddenBelow: /@max-\[(\w+)\]:hidden/.exec(th.getAttribute("class") ?? "")?.[1] ?? null, ariaSort: th.getAttribute("aria-sort"), button: th.querySelector("button") !== null })),
+    cutLists: all(root, "[data-cut-list]").map((p) => p.textContent ?? ""),
+    amountPanel: amountPanelOf(dom.document.body.querySelector("[data-amount-panel]")),
     menus: Object.fromEntries(
       all(root, "[data-filter-menu]").map((m) => [
         m.getAttribute("data-filter-menu")!,
@@ -138,6 +145,13 @@ async function main(): Promise<void> {
       input.dispatchEvent(new Event("input", { bubbles: true }));
       await settle();
       out.push(view(`type ${step.text}`));
+    } else if ("openAmount" in step) {
+      await click(all(root, "[data-amount-open]")[step.openAmount], `amount ${step.openAmount}`);
+      out.push(view(`amount ${step.openAmount}`));
+    } else if ("key" in step) {
+      dom.document.body.dispatchEvent(Object.assign(new Event("keydown", { bubbles: true }), { key: step.key }));
+      await settle();
+      out.push(view(`key ${step.key}`));
     } else if ("clear" in step) {
       const link = all(bar(), "a").find((a) => a.textContent === "Clear filters");
       if (!link) throw new Error("no Clear filters link");
