@@ -5,7 +5,7 @@ export { NewerRecordError } from "./newer-record.ts";
 export { type RecordKind, recordSchemaNames, type StoredEvent } from "./projections.ts";
 export { SCHEMA_VERSION } from "./schema.ts";
 export { type FeatureDependency, featureDependencies, type FeaturePrerequisites, featurePrerequisites, OPEN_FEATURE_STATES, type UnverifiedPrerequisite, type UnverifiedWhy } from "./feature-dependencies.ts";
-export { type CandidateTask, type FailedCheckPage, type FailedCheckWork, failedChecksOfTask, pageFailedCheckWork } from "./failed-check-work.ts";
+export { type BranchReviewTasks, type CandidateTask, type FailedCheckPage, type FailedCheckWork, failedChecksOfTask, pageFailedCheckWork, tasksOfBranchReviews } from "./failed-check-work.ts";
 export { type BaseHeldBy, type IntegrationEntry, type IntegrationGroup, integrationOrder, type TipOf } from "./integration-order.ts";
 export {
   type EntryDetail,

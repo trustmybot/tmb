@@ -1,8 +1,10 @@
 // What a failed check belongs to (trustmybot/tmb#886): the tasks it may come from, their worker runs and
 // the review that had passed its commit. Worked out from the record on each read and never stored. The
-// tasks are candidates, not blame: the remote does not say which task of a branch broke a check.
+// tasks are candidates, not blame: the remote does not say which task of a branch broke a check. The tasks
+// a branch review covers are worked out here too, by the same order of the branch's commits.
 import { endOf, fixTasks, passBefore } from "./ci-rework.ts";
 import { endingOf, type FailedCheck, type FailedCheckFilter, type RepeatedFailure } from "./failed-checks.ts";
+import type { Review } from "./reviews.ts";
 import type { Run } from "./runs.ts";
 import type { Store } from "./store.ts";
 import type { Task } from "./tasks.ts";
@@ -70,23 +72,66 @@ function tipMoves(store: Store, featureId: string): TipMove[] {
     });
 }
 
-/** The commits on which the checks of the feature branch's pull requests are recorded as passed, as a whole. */
-function passedCommits(store: Store, featureId: string): Set<string> {
+/**
+ * What the record holds of a feature branch: its tips in order, the commits on which its pull requests' checks are
+ * recorded as passed as a whole, and when its pull requests first showed each commit, as a head or with a failed check ended on it.
+ */
+type Branch = { moves: TipMove[]; passed: Set<string>; shown: Map<string, number> };
+
+function readBranch(store: Store, featureId: string): Branch {
   const passed = new Set<string>();
+  const shown = new Map<string, number>();
+  const show = (commit: string, at: number) => shown.set(commit, Math.min(at, shown.get(commit) ?? at));
   for (const pullRequestId of store.failedChecks.pullRequestsOfFeature(featureId)) {
     let head: unknown = null;
-    for (const { data } of store.history(pullRequestId)) {
+    for (const { at, data } of store.history(pullRequestId)) {
+      if (typeof data.head_commit === "string") show(data.head_commit, Date.parse(at));
       head = data.head_commit ?? head;
       if (data.checks === CHECKS_PASSED && typeof head === "string") passed.add(head);
     }
+    for (const check of store.listFailedChecks(pullRequestId)) show(check.headCommit, endOf(check));
   }
-  return passed;
+  return { moves: tipMoves(store, featureId), passed, shown };
 }
 
-/** The first moment the record shows the failing commit at all: as a pull request's head, reviewed, or with its check ended. */
-function firstSeen(store: Store, check: FailedCheck): number {
-  const asHead = store.history(check.pullRequestId).filter((event) => event.data.head_commit === check.headCommit);
-  return Math.min(endOf(check), ...[...asHead.map((event) => event.at), ...store.listCommitReviews(check.headCommit).map((review) => review.createdAt)].map((at) => Date.parse(at)));
+/**
+ * Where a commit stands among the branch's moves, -1 for before them all. A known tip stands at the first move to it,
+ * so the tip a merged branch was reopened at is still the merged round's. Any other commit is a later one than the
+ * moves recorded by the time the record first shows it: on any of the branch's pull requests, or reviewed.
+ */
+function placeOf(store: Store, { moves, shown }: Branch, commit: string): { place: number; known: boolean } {
+  const tip = moves.findIndex((move) => move.commit === commit);
+  if (tip !== -1) return { place: tip, known: true };
+  const seen = Math.min(shown.get(commit) ?? Infinity, ...store.listCommitReviews(commit).map((review) => Date.parse(review.createdAt)));
+  return { place: moves.findLastIndex((move) => Date.parse(move.at) <= seen), known: false };
+}
+
+/** The move that started the round the move at `place` is in; -1 in the branch's first round. */
+const roundStart = (moves: TipMove[], place: number): number => moves.findLastIndex((move, index) => index <= place && move.newRound);
+
+/** The tasks folded after the move at `after`, up to the one at `place`, each once, oldest fold first. */
+function tasksFolded(moves: TipMove[], after: number, place: number): Task[] {
+  const tasks = new Map<string, Task>();
+  for (const { task } of moves.slice(after + 1, place + 1)) if (task !== null) tasks.set(task.id, task);
+  return [...tasks.values()];
+}
+
+/** A review of a feature branch, and the tasks it covers. */
+export type BranchReviewTasks = { review: Review; tasks: Task[] };
+
+/**
+ * Each review of a feature branch with the tasks folded into the branch up to the reviewed commit, in the review's own
+ * round: a merged round's tasks are on the base branch already, so a review of the next round does not cover them.
+ */
+export function tasksOfBranchReviews(store: Store): BranchReviewTasks[] {
+  const branches = new Map<string, Branch>();
+  return store.listReviews().flatMap((review) => {
+    if (review.featureId === null) return [];
+    let branch = branches.get(review.featureId);
+    if (branch === undefined) branches.set(review.featureId, (branch = readBranch(store, review.featureId)));
+    const { place } = placeOf(store, branch, review.commitSha);
+    return [{ review, tasks: tasksFolded(branch.moves, roundStart(branch.moves, place), place) }];
+  });
 }
 
 function passedReviewsOf(store: Store, check: FailedCheck): PassedReview[] {
@@ -103,7 +148,7 @@ function passedReviewsOf(store: Store, check: FailedCheck): PassedReview[] {
 
 /** Reads the work behind failed checks; a branch's tips and passes are read once for all of its checks. */
 class WorkReader {
-  private readonly branches = new Map<string, { moves: TipMove[]; passed: Set<string> }>();
+  private readonly branches = new Map<string, Branch>();
 
   private readonly fixes: Map<string, Task[]>;
 
@@ -141,26 +186,19 @@ class WorkReader {
   /**
    * The branch's tasks folded after the last tip known to have passed, up to the failing commit: by this check's own last
    * pass when that was on a known tip, else by the pull request's whole result; a pass on any other
-   * commit is not placed. A failing commit that is no known tip is a later one than the folds recorded
-   * by the time it is first seen, so a pass on the last of them counts. A merged round's
+   * commit is not placed. A failing commit that is no known tip is later than the move it is placed at
+   * (placeOf), so a pass on that move counts. A merged round's
    * tasks are on the base branch already, so a failure of the next round does not come from them.
    */
   private candidates(featureId: string, check: FailedCheck): { tasks: Task[]; passedAt: string | null } {
     let branch = this.branches.get(featureId);
-    if (branch === undefined) this.branches.set(featureId, (branch = { moves: tipMoves(this.store, featureId), passed: passedCommits(this.store, featureId) }));
+    if (branch === undefined) this.branches.set(featureId, (branch = readBranch(this.store, featureId)));
     const { moves, passed } = branch;
-    let failing = moves.findIndex((move) => move.commit === check.headCommit);
-    const known = failing !== -1;
-    if (!known) {
-      const seen = firstSeen(this.store, check);
-      failing = moves.findLastIndex((move) => Date.parse(move.at) <= seen);
-    }
+    const { place: failing, known } = placeOf(this.store, branch, check.headCommit);
     const ownPass = moves.findLastIndex((move, index) => index <= failing && move.commit === check.lastPass?.commit);
     const passing = ownPass !== -1 ? ownPass : moves.findLastIndex((move, index) => index < (known ? failing : failing + 1) && passed.has(move.commit));
-    const round = moves.findLastIndex((move, index) => index <= failing && move.newRound);
-    const tasks = new Map<string, Task>();
-    for (const { task } of moves.slice(Math.max(passing, round) + 1, failing + 1)) if (task !== null) tasks.set(task.id, task);
-    return { tasks: [...tasks.values()], passedAt: passing > round ? moves[passing]!.commit : null };
+    const round = roundStart(moves, failing);
+    return { tasks: tasksFolded(moves, Math.max(passing, round), failing), passedAt: passing > round ? moves[passing]!.commit : null };
   }
 }
 

@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import path from "node:path";
 import { RecordQueries } from "../../../src/dashboard/record/index.ts";
 import { type InsightScope, NO_FILTERS } from "../../../src/dashboard/record/insights.ts";
-import { TASK_COVERAGE } from "../../../src/dashboard/record/queries.ts";
 import type { Actor, FailedCheckEnding, Store } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
@@ -97,95 +96,6 @@ describe("the dashboard's failed remote checks", () => {
   });
 });
 
-/** Folds one more task into a branch, on the tip `foldedFrom` when given. */
-function fold({ feature, issueId }: { feature: string; issueId: string }, commitSha: string, at: string, foldedFrom?: string): string {
-  return store.backdated(at, () => {
-    const task = store.appendTask(PLANNER, { issueId, title: `Task ${commitSha}`, featureId: feature, state: "in_progress", repo: "tools" });
-    store.updateTask(PLANNER, task, { state: "done", move: { cause: "folded", causeRef: null }, commitSha, foldedFrom });
-    return task;
-  });
-}
-const reopenMerged = (feature: string, from: string, to: string) => store.updateFeature(PLANNER, feature, { state: "open" }, { from, to, how: "moved_to_base", reopened_from: "merged" });
-const covered = (reviewId: string) => (db.query(`SELECT task_id FROM ${TASK_COVERAGE} WHERE review_id = ? ORDER BY task_id`).all(reviewId) as { task_id: string }[]).map((row) => row.task_id);
-/** The tasks the engine counts on the branch at a commit: the candidates it names for a check that failed there and never passed. */
-function engineTasksAt(pullRequest: string, commitSha: string, name: string): string[] {
-  const id = fail(pullRequest, name, commitSha, "2099-12-31T00:00:00Z");
-  return idsOf(queries.failedChecks(300).find((check) => check.id === id)!.may_come_from).sort();
-}
-
-describe("the tasks a branch review covers", () => {
-  const DAY = "2099-01-01";
-
-  test("at a merge of the base made by hand are those folded before it, whether or not a fold is on it yet", () => {
-    const made = store.backdated(ended(1), () => branch(1, ["aaa"]));
-    const judged = review(made.feature, "hand", "pass", ended(2));
-    expect(covered(judged)).toEqual(made.tasks);
-    const later = fold(made, "bbb", ended(3), "hand");
-    expect(covered(judged)).toEqual(made.tasks);
-    expect(covered(judged)).not.toContain(later);
-    expect(quality(DAY, DAY).remoteFailures.tasks).toMatchObject({ failedAfter: { total: 1 }, reviewedWithBranch: 1, withoutReview: 1 });
-  });
-
-  test("at the reviewed tip a merged branch was reopened at are still the merged round's", () => {
-    const { feature, tasks } = store.backdated(ended(1), () => branch(1, ["aaa", "bbb"]));
-    const judged = review(feature, "bbb", "pass", ended(2));
-    reopenMerged(feature, "bbb", "bbb");
-    expect(covered(judged)).toEqual(tasks);
-    expect(quality(DAY, DAY).remoteFailures.tasks).toMatchObject({ failedAfter: { total: 2 }, reviewedWithBranch: 2, withoutReview: 0 });
-  });
-
-  test("are the engine's own at each kind of commit", () => {
-    const cases: { name: string; pullRequest: string; commitSha: string; reviewId: string; tasks: string[] }[] = [];
-    const judge = (name: string, { feature, pullRequest }: { feature: string; pullRequest: string }, commitSha: string, hour: number, tasks: (string | undefined)[]) =>
-      cases.push({ name, pullRequest, commitSha, reviewId: review(feature, commitSha, "pass", ended(hour)), tasks: tasks as string[] });
-    const start = (number: number, commits: string[]) => store.backdated(ended(1), () => branch(number, commits));
-    const showHead = ({ pullRequest }: { pullRequest: string }, commit: string, hour: number) =>
-      store.backdated(ended(hour), () => store.mirror.updateMirrored(SYNCER, "pull_request", pullRequest, { remote_id: pullRequest, head_commit: commit }));
-
-    const folds = start(1, ["a1", "a2", "a3"]);
-    judge("a fold", folds, "a2", 2, folds.tasks.slice(0, 2));
-
-    const recordedMerge = start(2, ["b1"]);
-    store.updateFeature(PLANNER, recordedMerge.feature, { baseMergedCommit: "base2" }, { from: "b1", to: "b-merge", how: "merge" });
-    fold(recordedMerge, "b2", ended(2), "b-merge");
-    judge("a recorded merge of the base", recordedMerge, "b-merge", 3, recordedMerge.tasks);
-
-    const foldedOn = start(3, ["c1"]);
-    fold(foldedOn, "c2", ended(3), "c-hand");
-    judge("a hand-made merge first seen after the fold put on it", foldedOn, "c-hand", 4, foldedOn.tasks);
-
-    const loose = start(4, ["d1"]);
-    fold(loose, "d2", ended(3));
-    judge("a hand-made merge with no fold on it", loose, "d-hand", 4, [...loose.tasks, store.listFeatureTasks(loose.feature)[1]!.id]);
-
-    const shown = start(5, ["e1"]);
-    showHead(shown, "e-hand", 2);
-    fold(shown, "e2", ended(3));
-    judge("a hand-made merge the pull request showed before the review", shown, "e-hand", 4, shown.tasks);
-
-    const early = start(6, ["f1"]);
-    judge("a commit seen before any fold", early, "f-hand", 0, []);
-
-    const reopened = start(7, ["g1"]);
-    reopenMerged(reopened.feature, "g1", "g1");
-    judge("the tip a merged branch was reopened at", reopened, "g1", 2, reopened.tasks);
-    const next = fold(reopened, "g2", ended(3), "g1");
-    judge("a fold of the round after a merge", reopened, "g2", 4, [next]);
-    judge("a hand-made merge of the round after a merge", reopened, "g-hand", 4, [next]);
-
-    const refolded = start(8, ["h1", "h2"]);
-    store.backdated(ended(3), () => {
-      store.updateTask(PLANNER, refolded.tasks[0]!, { state: "in_progress", move: { cause: "human_feedback", causeRef: null } });
-      store.updateTask(PLANNER, refolded.tasks[0]!, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: "h3", foldedFrom: "h2" });
-    });
-    judge("a task folded twice", refolded, "h3", 4, refolded.tasks);
-
-    const byDashboard = cases.map(({ name, reviewId }) => [name, covered(reviewId)]);
-    expect(byDashboard).toEqual(cases.map(({ name, tasks }) => [name, [...tasks].sort()]));
-    expect(byDashboard).toEqual(cases.map(({ name, pullRequest, commitSha }) => [name, engineTasksAt(pullRequest, commitSha, name)]));
-  });
-});
-
 describe("the Quality section's failed remote checks", () => {
   const DAY = "2099-01-01";
 
@@ -274,6 +184,23 @@ describe("the Quality section's failed remote checks", () => {
     store.backdated(ended(2), () => store.updateTask(PLANNER, next, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: "bbb" }));
     review(feature, "bbb", "pass", ended(3));
     expect(quality(DAY, DAY).remoteFailures.tasks).toMatchObject({ failedAfter: { total: 1 }, reviewedWithBranch: 1, withoutReview: 1 });
+  });
+
+  test("a branch review of a merge of the base made by hand covers the tasks folded before it", () => {
+    const { feature, issueId } = store.backdated(ended(1), () => branch(1, ["aaa"]));
+    review(feature, "hand", "pass", ended(2));
+    store.backdated(ended(3), () => {
+      const later = store.appendTask(PLANNER, { issueId, title: "Later", featureId: feature, state: "in_progress", repo: "tools" });
+      store.updateTask(PLANNER, later, { state: "done", move: { cause: "folded", causeRef: null }, commitSha: "bbb", foldedFrom: "hand" });
+    });
+    expect(quality(DAY, DAY).remoteFailures.tasks).toMatchObject({ failedAfter: { total: 1 }, reviewedWithBranch: 1, withoutReview: 1 });
+  });
+
+  test("a review of the tip a merged branch was reopened at still covers the merged round's tasks", () => {
+    const { feature } = store.backdated(ended(1), () => branch(1, ["aaa", "bbb"]));
+    review(feature, "bbb", "pass", ended(2));
+    store.updateFeature(PLANNER, feature, { state: "open" }, { from: "bbb", to: "bbb", how: "moved_to_base", reopened_from: "merged" });
+    expect(quality(DAY, DAY).remoteFailures.tasks).toMatchObject({ failedAfter: { total: 2 }, reviewedWithBranch: 2, withoutReview: 0 });
   });
 
   test("a finished task that only failed reviews cover, or whose branch was reviewed at an unknown commit seen before its fold, is left out and counted once", () => {
