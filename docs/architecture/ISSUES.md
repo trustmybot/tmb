@@ -98,6 +98,19 @@ A value tmb has not read or cannot read is never named: a column still NULL, fie
 - **Example.** A repo requires `type` and a `theme` label. issue_create with neither answers with `lacks: ["theme label", "type"]`, and the issue is recorded.
 - **Edge case.** `required.projects = true` alone names nothing; a session start that lists other gaps says projects is not checked.
 
+## Who is assigned, and who is asked to review
+
+**An issue tmb works on is assigned to the Human's account, and that account is asked to review the pull request.** Roles have no account on the remote, so neither names one. The account is the [`account`](CONFIG.md#account) setting; when it is unset, the planner asks the Human for their login once and stores it. The planner writes both on the remote with whatever tool it has, reads them back, and tells the Human when the remote did not keep one. The syncer brings the assignee into the record.
+
+| What | When | Left alone when |
+|---|---|---|
+| The issue's assignee | A task of it starts | It has one |
+| The pull request's review request | The pull request opens | Someone is asked already, such as by a CODEOWNERS file |
+
+- **Example.** `account` is `ana`, and the planner's tool is signed in as `ana-bot`. The issue is assigned to `ana`, `ana-bot` opens the pull request, and `ana` is asked to review it.
+- **Edge case 1.** The Human's account opened the pull request. GitHub refuses a request to its author, so nobody is asked, and the planner says so.
+- **Edge case 2.** `account` is unset and nobody can answer. Nobody is assigned or asked: the login the planner's tool is signed in with may be an agent's own.
+
 ## Fields before labels
 
 **tmb adds nothing a remote already has.** Where the remote has a field for a fact, the fact is that field, in the record and on the remote.

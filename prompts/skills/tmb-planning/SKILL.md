@@ -119,6 +119,7 @@ Call MCP tool: `task_start`
 Parameters: issue_id, kind (`code` or `docs`), feature, intent, files, criteria, checks, doc, review, review_reason (from Step 5), replaces (an abandoned task this one takes over), and for rework cause and cause_ref (`references/rework-cause.md`)
 Wait for: the task id, its worktree, and the open tasks that share a file with this one, as information: git settles an overlap at the fast-forward merge.
 Leave `repo` out: the task works in its feature branch's repo; always name that branch in `feature`, since one left out may land on another. An open pull request on the branch changes nothing: the reviewed tip, pushed, updates it, so say the pull request grows and don't ask whether to stack.
+When the issue has no assignee, assign it to the Human's login, `account` in `settings_get`: a remote's issue on the remote, a local one with `issue_update`. With `account` unset, ask the Human once and store it; until they answer, assign nobody. Never change an assignee.
 A code task: its worktree links the main folder's dependency folders, so keep those installed and current, after onboarding and after a merge that changed them. Start the worker with the brief's `task_id=<id>` line at the head of its prompt. A docs task: write it yourself with the tmb-docs skill.
 
 ### Phase 2: While the task runs
@@ -156,6 +157,7 @@ Then run the product check in `references/acceptance.md`, check the pick once mo
 
 #### Step 13: Get the pull request open, and merged when the project allows
 One pull request per feature branch. Unless the Human or the team's contributing guide says otherwise, you group tasks by judgement and decide when it opens. It opens into the base branch once a pass, or a waiver the Human recorded, holds the pushed tip, its body saying how to merge it (as the remote allows, else squash) and naming no record id. Give the Human its link.
+When it opens with nobody asked for a review (CODEOWNERS asks by itself), ask `account`; GitHub refuses its author, so when `account` opened it, tell the Human nobody is asked. Never change a request. Read back an assignee or request you wrote, and tell the Human when the remote did not keep it.
 Its checks run on the remote, and tmb tells you each finished result, pass or fail, at your next prompt or session start. While they are pending, do other work or end your turn; do not poll them. On a fail, start a fix task on the branch for the failing check.
 The Human merges it. You merge it only when `settings_get` shows `pr_merger` as `planner`, once every check passed, at the commit a pass or waiver covers.
 
