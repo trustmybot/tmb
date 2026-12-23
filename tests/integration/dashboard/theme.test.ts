@@ -80,7 +80,7 @@ describe("the route", () => {
     expect(await post(url, { key: "font", value: "geist" })).toMatchObject({ status: 200, body: { background: "rain", font: "geist" } });
     expect(configText()).toContain('[dashboard]\n# static | rain | aurora | stars\nbackground = "rain"\n# jetbrains-mono | geist | system\nfont = "geist"\n');
     inStore((store) => {
-      expect(settingsGet(store, HUMAN, {}, { projectDir: dir }).settings).toMatchObject({ dashboard: { background: "rain", font: "geist" }, base_branch: "main", issue_sync: "off" });
+      expect(settingsGet(store, HUMAN, {}, { projectDir: dir }).settings).toMatchObject({ dashboard: { background: "rain", font: "geist" }, base_branch: "main", sync: SYNC_OFF });
       const change = store.newestSettingChange("dashboard", null)!;
       expect(change).toMatchObject({ key: "dashboard", createdBy: HUMAN });
       expect(JSON.parse(change.oldValue!)).toEqual({ background: "rain" });

@@ -145,7 +145,7 @@ describe("the page", () => {
   });
 
   test("shows a hand-edited list's problem at the top, with the default in force", async () => {
-    writeFileSync(configFile(), `${readFileSync(configFile(), "utf8")}\nlabels.groups.theme.labels."theme/x" = ""\n`);
+    writeFileSync(configFile(), `${readFileSync(configFile(), "utf8")}\n[repo_defaults]\nlabels.groups.theme.labels."theme/x" = ""\n`);
     const { problem } = await read();
     expect(problem).toContain("the label theme/x has no description");
     const [view] = await page([{ wait: problem! }]);
@@ -259,7 +259,7 @@ describe("back to tmb's defaults", () => {
   });
 
   test("removes a list that breaks a rule, though the defaults are in force meanwhile", async () => {
-    writeFileSync(configFile(), `${readFileSync(configFile(), "utf8")}\nlabels.groups.theme.labels."theme/x" = ""\n`);
+    writeFileSync(configFile(), `${readFileSync(configFile(), "utf8")}\n[repo_defaults]\nlabels.groups.theme.labels."theme/x" = ""\n`);
     const views = await page([{ click: RESET }, { click: REMOVE }, { wait: "The project's own list of labels was removed." }]);
     expect(views[0]!.text).toContain("the one that breaks a rule");
     expect((await read()).problem).toBeNull();
