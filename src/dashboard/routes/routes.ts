@@ -158,12 +158,11 @@ export class DashboardRoutes {
         const repos = workspaceRepos(this.store);
         return { repos: repos === null ? [] : workingRepos(repos) };
       }),
-      // The commit the graph is at and whether a read is rebuilding it: answered at once, never
-      // behind that read, so the page can say what it waits for.
+      // The commit the graph is at and whether a build of it runs, so the page can say what it waits for.
       "/api/graph/status": (req: RouteRequest) => this.graph.status(req),
-      // Each repo's card on the Code Graph's first screen, from its graph as last indexed: never a rebuild.
+      // Each repo's card on the Code Graph's first screen, from its graph as last indexed: asks for no build.
       "/api/graph/repo-cards": (req: RouteRequest) => this.graph.repoCards(req),
-      // Each repo's build the Human started here: queued, running since when, or how it ended.
+      // Each repo's build here, whoever asked for it: queued, running since when, or how it ended.
       "/api/graph/builds": (req: RouteRequest) => this.graph.buildList(req),
       "/api/graph/build": { POST: this.write((_, body) => this.graph.builds.start(body), { build: true }) },
       "/api/graph/tree": this.graph.route((graph, req) => graph.tree(param(req, "path") ?? ".")),

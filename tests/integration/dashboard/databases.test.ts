@@ -13,7 +13,7 @@ import { openGraphDb, openProjectStore } from "../../../src/engine/index.ts";
 import { upsertDatabase } from "../../../src/engine/graph/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
-import type { ApiFailure, GraphRead } from "./server.ts";
+import { type ApiFailure, type GraphRead, onceBuilt } from "./server.ts";
 import type { DiagramResult } from "../../../src/dashboard/graph/code-graph-types.ts";
 import type { DatabaseOverview } from "../../../src/engine/index.ts";
 import { gitRepo, RECORD_IGNORE } from "../../lib/project.ts";
@@ -97,6 +97,7 @@ beforeAll(async () => {
   if (!opened.ok) throw opened.error;
   opened.store.close();
   base = await startDashboard(scratch);
+  await onceBuilt(() => get("graph/databases"));
 }, 60_000);
 
 afterAll(() => {

@@ -960,8 +960,8 @@ export const liveRefreshes = (key: readonly unknown[]) => key[0] !== '__version'
 export const graphRefreshes = (key: readonly unknown[]) => isGraphRead(key) && !String(key[0]).startsWith(GRAPH_STATUS);
 
 /**
- * What GET /api/graph/status answers: the commit the graph is at, whether a read is rebuilding it, to
- * `target`, since when (`since`, null when none runs), and whether the next read rebuilds it (`due`).
+ * What GET /api/graph/status answers: the commit the graph is at, whether a build of it runs, to
+ * `target`, since when (`since`, null when none runs), and whether the next read asks for one (`due`).
  */
 export type GraphStatus = { commit: string | null; rebuilding: boolean; since: string | null; target: string | null; due: boolean };
 
@@ -996,7 +996,7 @@ export function useLiveRefresh(): void {
 
 /**
  * Polls the graph's status, with `query` naming the repo, and refetches the graph reads when the
- * graph moves; the answer, so the page can say a rebuild is running.
+ * graph moves; the answer, so the page can say a build is running.
  */
 export function useGraphStatus(query: string): GraphStatus | undefined {
   const client = useQueryClient();
@@ -1011,24 +1011,35 @@ export function useGraphStatus(query: string): GraphStatus | undefined {
   return data;
 }
 
-/** What GET /api/graph/builds answers for one repo: the build the Human started here, `idle` when none; `repo` null in a project of one repo. */
+/** What GET /api/graph/builds answers for one repo: its last build here, whoever asked for it, `idle` when none; `repo` null in a project of one repo. */
 export type GraphBuild =
   | { repo: string | null; state: 'idle' }
-  | { repo: string | null; state: 'queued' | 'running'; since: string; rebuild: boolean }
+  | { repo: string | null; state: 'queued'; since: string; rebuild: boolean }
+  | { repo: string | null; state: 'running'; since: string; rebuild: boolean; target: string | null }
   | { repo: string | null; state: 'succeeded'; endedAt: string }
   | { repo: string | null; state: 'failed'; endedAt: string; reason: string };
 
 const GRAPH_BUILDS = 'graph/builds';
 
-/** Whether a build is under way: queued behind another, or running. */
-export const buildActive = (build: GraphBuild | undefined) => build?.state === 'queued' || build?.state === 'running';
+/** A build under way: queued behind another, or running. */
+export type ActiveBuild = Extract<GraphBuild, { state: 'queued' | 'running' }>;
+export const buildActive = (build: GraphBuild | undefined): build is ActiveBuild => build?.state === 'queued' || build?.state === 'running';
 
-/** The repos whose build was under way in `seen` and has ended in `now`. */
+const endOf = (build: GraphBuild | undefined) => (build?.state === 'succeeded' || build?.state === 'failed' ? build.endedAt : null);
+
+/** The repos with a build that ended between `seen` and `now`, one that began and ended between them included. */
 export const endedBuilds = (seen: readonly GraphBuild[] | null, now: readonly GraphBuild[]) =>
-  seen === null ? [] : now.filter((b) => !buildActive(b) && buildActive(seen.find((s) => s.repo === b.repo))).map((b) => b.repo);
+  seen === null
+    ? []
+    : now
+        .filter((b) => {
+          const before = seen.find((s) => s.repo === b.repo);
+          return !buildActive(b) && (buildActive(before) || (endOf(b) !== null && endOf(b) !== endOf(before)));
+        })
+        .map((b) => b.repo);
 
 /**
- * Polls the builds the Human started here and refetches the graph reads, the cards among them, when
+ * Polls the builds and refetches the graph reads, the cards among them, when
  * one ends, so the page shows the graph or the failure without a reload; each repo's build by name.
  */
 export function useGraphBuilds(): GraphBuild[] | undefined {
