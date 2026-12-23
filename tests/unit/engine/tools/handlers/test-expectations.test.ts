@@ -3,11 +3,16 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   changedExpectations,
   EXPECTATION_CHARS_SHOWN,
+  EXPECTATION_FILES_NAMED,
+  EXPECTATION_FILES_QUOTED,
+  FILE_BYTES_READ,
+  LINE_CHARS_READ,
   EXPECTATIONS_SHOWN,
   expectationNotes,
   expectationsIn,
   isSnapshotFile,
 } from "../../../../../src/engine/tools/handlers/test-expectations.ts";
+import { TOOL_ANSWER_CAP } from "../../../../../src/engine/tools/index.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -65,7 +70,7 @@ describe("a changed or removed expectation is named with its lines before and af
   test("a Go test, whose expected value stands in the if around the failure", () => {
     const base = lines("func TestPrice(t *testing.T) {", "\tif got := Price(100); got != 90 {", '\t\tt.Errorf("got %d", got)', "\t}", "}");
     expect(of("price_test.go", base, base.replace("90", "95"))[0]!.changed).toEqual([
-      { before: 'if got := Price(100); got != 90 {\nt.Errorf("got %d", got)\n}', after: 'if got := Price(100); got != 95 {\nt.Errorf("got %d", got)\n}' },
+      { before: 'if got != 90 {\nt.Errorf("got %d", got)\n}', after: 'if got != 95 {\nt.Errorf("got %d", got)\n}' },
     ]);
   });
 
@@ -206,10 +211,123 @@ describe("a prose file among the tests", () => {
   const prose = lines("# Fixtures", "Run `expect(1)` here.", "assert the total");
 
   test("is not named", () => {
-    for (const file of ["tests/README.md", "tests/notes.txt"]) expect(of(file, prose, "# Fixtures\n")).toEqual([]);
+    for (const file of ["tests/README.md", "tests/notes.rst"]) expect(of(file, prose, "# Fixtures\n")).toEqual([]);
+  });
+
+  test("is named when it is plain text, which often holds expected output", () => {
+    expect(of("tests/expected.txt", lines("assert the total", "total: 90"), lines("assert the total", "total: 95"))).toEqual([{ file: "tests/expected.txt", changed: null }]);
   });
 
   test("is still read when it is a snapshot", () => {
     expect(of("tests/__snapshots__/page.md", prose, "# Fixtures\n")).toHaveLength(1);
+  });
+});
+
+describe("the common forms of an expectation", () => {
+  const go = (...body: string[]) => lines("func TestPrice(t *testing.T) {", ...body, "}");
+  test.each([
+    ["a_spec.rb", "it { should eq 90 }"],
+    ["a_spec.rb", "it { should_not eq(90) }"],
+    ["a_spec.rb", "it { is_expected.to eq(90) }"],
+    ["a_spec.rb", "it { is_expected.to eq 90 }"],
+    ["ASpec.scala", "price should be (90)"],
+    ["a_test.go", "s.Equal(90, got)"],
+    ["a_test.go", "s.Require().Equal(90, got)"],
+    ["a_test.go", 'if got != 90 {\nlog(got)\nt.Errorf("got %d", got)\n}'],
+  ])("%s: %s", (file, text) => {
+    // Another expectation of the file, so a form that is not read is missed rather than reported as unreadable.
+    const other = file.endsWith("_test.go") ? "t.Fatal(1)\n" : "expect(a).to eq(1)\n";
+    expect(of(file, `${other}${text}\n`, `${other}${text.replace("90", "95")}\n`)[0]!.changed).toHaveLength(1);
+  });
+
+  test("Go's setup before a condition is no expectation", () => {
+    const base = go("\tif err := setup(1); err != nil {", "\t\tt.Fatal(err)", "\t}");
+    expect(of("a_test.go", base, base.replace("setup(1)", "setup(2)"))).toEqual([]);
+    expect(of("a_test.go", base, base.replace("err != nil", "err == nil"))[0]!.changed).toHaveLength(1);
+  });
+
+  test("an if is not read for the failure of a block inside it", () => {
+    const base = go("\tif runtime.GOOS == host(1) {", "\t\tif got != 90 {", "\t\t\tt.Fatal(got)", "\t\t}", "\t}");
+    expect(of("a_test.go", base, base.replace("host(1)", "host(2)"))).toEqual([]);
+  });
+
+  test.each([
+    ["ATest.java", "assertEquals(90, price(1));"],
+    ["a_test.cc", "EXPECT_EQ(90, Price(1));"],
+    ["a_test.go", "assert.Equal(t, 90, Price(1))"],
+    ["a_test.go", "s.Equal(90, got)"],
+  ])("%s: an expected value written first is quoted first: %s", (file, check) => {
+    const gone = Array.from({ length: EXPECTATIONS_SHOWN }, (_, n) => `assertTrue(gone${n});`);
+    const notes = expectationNotes(of(file, lines(...gone, check), lines(check.replace("90", "95"))));
+    expect(notes[1]).toContain("1 expect another answer");
+    expect(notes[2]).toContain("95");
+  });
+
+  test("a literal first argument of another call is no expected value", () => {
+    expect(counted("a_test.go", 't.Errorf("a %d", got)', 't.Errorf("b %d", got)')).toBe("0 expect another answer, 0 gone, 1 changed otherwise.");
+  });
+});
+
+describe("a file tmb cannot read", () => {
+  test.each([
+    ["a multi-line expectation with no end", "expect(run({", "multi-line expectation"],
+    ["a line over the size", `const a = "${"x".repeat(LINE_CHARS_READ)}";`, "more than tmb reads"],
+    ["a file over the size", "const a = 1;\n".repeat(FILE_BYTES_READ / 10), "more than tmb reads"],
+  ])("is named and said so: %s", (_, extra, why) => {
+    const base = lines("expect(1).toBe(1);", extra);
+    for (const [before, after] of [[base, "expect(1).toBe(1);\n"], ["expect(1).toBe(1);\n", base]] as const) {
+      const reports = of("a.test.ts", before, after);
+      expect(reports).toEqual([{ file: "a.test.ts", changed: null, why: expect.stringContaining(why) }]);
+      expect(expectationNotes(reports)[1]).toContain(why);
+    }
+  });
+
+  test("so is one the close did not read for its size", () => {
+    const reports = changedExpectations([{ file: "a.test.ts", base: "", head: "", lostLines: true, oversize: true }]);
+    expect(reports[0]!.why).toContain("more than tmb reads");
+  });
+});
+
+// Far above the time the work takes, so a busy machine passes: the unbounded work took about 20 s for each.
+const SLOW_MS = 5_000;
+
+describe("the close's report is bounded", () => {
+  const took = (work: () => unknown) => {
+    const start = performance.now();
+    work();
+    return performance.now() - start;
+  };
+
+  test("in time for a snapshot with thousands of changed lines", () => {
+    const snapshot = (mark: string) => Array.from({ length: 8_000 }, (_, n) => `line ${n} ${mark}`).join("\n");
+    expect(took(() => expectationNotes(of("a.snap", snapshot("old"), snapshot("new"))))).toBeLessThan(SLOW_MS);
+  });
+
+  test("in time for a very long line", () => {
+    const line = (value: number) => `expect(a).toBe(${value});${"a=/b/;".repeat(53_000)}`;
+    expect(took(() => of("a.test.js", line(1), line(2)))).toBeLessThan(SLOW_MS);
+  });
+
+  test("in time for slashes on the longest line it reads, and for thousands of changes", () => {
+    const code = (mark: string) => Array.from({ length: 3_000 }, (_, n) => `expect(a${n}${mark}).toBe(/b/);`).join("\n");
+    expect(took(() => expectationNotes(of("a.test.js", code("x"), code("y"))))).toBeLessThan(SLOW_MS);
+    const slashes = `expect(1).toBe(1); ${"x = /y/; ".repeat(1_000)}`;
+    expect(took(() => of("a.test.js", slashes, ""))).toBeLessThan(SLOW_MS);
+  });
+
+  test("in the files it quotes and names", () => {
+    const count = EXPECTATION_FILES_NAMED + 20;
+    const files = Array.from({ length: count }, (_, i) => ({
+      file: `tests/f${i}.test.ts`,
+      base: Array.from({ length: 8 }, (_, n) => `expect(computeTheTotalPrice(order${i}, ${n})).toBe(${n});`).join("\n"),
+      head: Array.from({ length: 8 }, (_, n) => `expect(computeTheTotalPrice(order${i}, ${n})).toBe(${n + 100});`).join("\n"),
+      lostLines: true,
+    }));
+    const notes = expectationNotes(changedExpectations(files));
+    expect(notes[0]).toContain(`tests/f${EXPECTATION_FILES_NAMED - 1}.test.ts and 20 more.`);
+    expect(notes).toHaveLength(1 + EXPECTATION_FILES_QUOTED * (EXPECTATIONS_SHOWN + 2) + 1);
+    expect(notes.at(-1)).toBe(`${count - EXPECTATION_FILES_QUOTED} more test files are not quoted; testsChanged lists them all.`);
+    // The close's other notes and testsChanged keep their room in the answer.
+    expect(JSON.stringify(notes).length).toBeLessThan(TOOL_ANSWER_CAP / 2);
   });
 });

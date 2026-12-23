@@ -2,7 +2,7 @@
 export { CONFIG_FILE_HEADER, configFileContents, configFilePath, configFileText, defaultSettings, readProjectSettings, restoreConfigFile } from "./config-file.ts";
 export { isKnownKey, removeRetiredKey, RETIRED_KEYS, type RetiredKey, retiredKey } from "./retired-keys.ts";
 export { detectBaseBranch, detectBaseBranchWithEvidence, FALLBACK_BASE_BRANCH } from "./base-branch.ts";
-export { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile, isProseFile } from "./docs-files.ts";
+export { DOCS_EXTENSIONS, DOCS_FILENAMES, isDocsFile, isMarkupFile } from "./docs-files.ts";
 export { type OldGraph, oldGraphs } from "./old-graph.ts";
 export { baseBranchOf, baseLayerState, type Freshness, graphFault, type GraphView, indexProject, LeftToNewerReader, openView, type ViewTarget } from "./fresh.ts";
 export { GraphUnusable, graphProblem, graphUnusable, openUsableGraph, readFault } from "./graph-unusable.ts";

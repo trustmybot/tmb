@@ -26,7 +26,7 @@ import {
   type TestGraph,
   testFilesAtClose,
 } from "./close-reports.ts";
-import { changedExpectations, type ExpectationReport, expectationNotes, isSnapshotFile } from "./test-expectations.ts";
+import { changedExpectations, type ExpectationReport, expectationNotes, FILE_BYTES_READ, isSnapshotFile } from "./test-expectations.ts";
 import { briefOf, pathsOverlap, projectInWorktree, projectPrefix, requireTask, specOf, type TaskBrief } from "./task-brief.ts";
 
 const DIRTY_LINES_SHOWN = 10;
@@ -182,12 +182,22 @@ function existingTestsChanged(task: Task, base: string, head: string, repoDir: s
   const tests = testFilesAtClose(graph, changes.map((change) => change.file));
   const isTest = (file: string) => tests.has(file) || isSnapshotFile(file);
   if (!changes.some((change) => !isTest(change.file))) return [];
-  const textAt = (commit: string, file: string) =>
-    runGit(worktree, ["cat-file", "-e", `${commit}:${file}`]).ok ? gitOut(worktree, ["cat-file", "blob", `${commit}:${file}`]) : null;
+  // A text over the size tmb reads is not read at all, so one too large for git's answer cannot refuse the close.
+  const textsAt = (file: string) => {
+    const sizes = [base, head].map((commit) => {
+      const size = runGit(worktree, ["cat-file", "-s", `${commit}:${file}`]);
+      return size.ok ? Number(size.stdout) : null;
+    });
+    const oversize = sizes.some((size) => size !== null && size > FILE_BYTES_READ);
+    const [before = null, after = null] = [base, head].map((commit, side) =>
+      sizes[side] === null ? null : oversize ? "" : gitOut(worktree, ["cat-file", "blob", `${commit}:${file}`]),
+    );
+    return { base: before, head: after, oversize };
+  };
   return changedExpectations(
     changes
       .filter((change) => isTest(change.file) && change.deleted !== "-")
-      .map((change) => ({ file: change.file, base: textAt(base, change.top), head: textAt(head, change.top), lostLines: Number(change.deleted) > 0 })),
+      .map((change) => ({ file: change.file, ...textsAt(change.top), lostLines: Number(change.deleted) > 0 })),
   );
 }
 
@@ -213,10 +223,11 @@ export async function closeFindings(store: Store, task: Task, head: string, repo
   const mainFolder = mainFolderReport(repoDir, task.mainSnapshot);
   const notes = [
     ...(outsideSpec.length === 0 ? [] : [`The commit changed files outside the task's declared files, for the planner or the reviewer to check: ${outsideSpec.join(", ")}.`]),
-    ...expectationNotes(tests),
     ...closeReportNotes(changelog, stale),
     ...callersNotes(callers),
     ...mainFolderNotes(mainFolder),
+    // Last: it is the longest, and an answer over its cap loses the notes at the end.
+    ...expectationNotes(tests),
   ];
   return {
     outsideSpec,

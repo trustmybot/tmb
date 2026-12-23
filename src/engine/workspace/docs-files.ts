@@ -3,8 +3,10 @@
 // type tmb has not listed counts as code (trustmybot/tmb#185). The same list is in the
 // reference, docs/reference/README.md, and a test keeps the two equal.
 
-/** The extensions of running text: Markdown, plain text and the markup of the like. */
-const PROSE_EXTENSIONS: readonly string[] = [".md", ".markdown", ".txt", ".rst", ".adoc"];
+/** The extensions of marked-up prose: Markdown and the like. */
+const MARKUP_EXTENSIONS: readonly string[] = [".md", ".markdown", ".rst", ".adoc"];
+/** The extensions of running text: marked-up prose and plain text. */
+const PROSE_EXTENSIONS: readonly string[] = [...MARKUP_EXTENSIONS, ".txt"];
 
 /** Extensions, lowercase and with their dot. */
 export const DOCS_EXTENSIONS: readonly string[] = [
@@ -43,7 +45,7 @@ export function isDocsFile(filePath: string): boolean {
   return isNamedOrListed(filePath, DOCS_EXTENSIONS);
 }
 
-/** Whether the file is running text to read, not data or an image: a docs file of a prose type. */
-export function isProseFile(filePath: string): boolean {
-  return isNamedOrListed(filePath, PROSE_EXTENSIONS);
+/** Whether the file is prose to read, never data: marked-up prose, or a listed name such as README. Plain text may be data. */
+export function isMarkupFile(filePath: string): boolean {
+  return isNamedOrListed(filePath, MARKUP_EXTENSIONS);
 }
