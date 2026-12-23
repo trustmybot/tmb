@@ -1,6 +1,9 @@
 // Every read of a task answers its spec the same way: a spec written as fields as an object, an
 // older Markdown spec as text; the task list and an issue's tasks as the task's own page does.
 import { Database } from "bun:sqlite";
+import path from "node:path";
+import { createElement, type FunctionComponent } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { RecordQueries } from "../../../src/dashboard/record/index.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
@@ -11,6 +14,8 @@ setDefaultTimeout(30_000);
 const PLANNER = { kind: "agent", role: "planner", host: "claude-code" } as const;
 const FIELDS = { intent: "Add a toggle.", files: ["src/theme.ts"], criteria: ["the toggle flips the theme"] };
 const MARKDOWN = "Add a `ThemeToggle` button to the header.";
+// Loaded by a non-literal path, which keeps the page, checked by the dashboard's own tsconfig, out of this one.
+const SECTIONS = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "views", "tasks", "sections.tsx");
 
 describe("a task's spec in every read", () => {
   let record: TestRecord;
@@ -41,5 +46,23 @@ describe("a task's spec in every read", () => {
     expect(specs((queries.issueDetail(issueId)!.tasks as Record<string, unknown>[]))).toEqual(expected);
     expect((queries.taskDetail(fieldsTask)!.task as Record<string, unknown>).spec).toEqual(FIELDS);
     expect((queries.taskDetail(markdownTask)!.task as Record<string, unknown>).spec).toBe(MARKDOWN);
+  });
+});
+
+describe("a task's review pick on its page", () => {
+  const html = async (review: unknown) => {
+    const { SpecSection } = (await import(SECTIONS)) as { SpecSection: FunctionComponent<{ body: unknown }> };
+    return renderToStaticMarkup(createElement(SpecSection, { body: { review } }));
+  };
+
+  test("shows as a line of text with its value and reason, not as JSON", async () => {
+    const shown = await html({ value: "deep", reason: "changes the schema" });
+    expect(shown).toContain("Review");
+    expect(shown).toContain("deep: changes the schema");
+    expect(shown).not.toContain("Other");
+  });
+
+  test("of another shape stays listed with the other fields", async () => {
+    expect(await html({ value: "deep" })).toContain("Other");
   });
 });

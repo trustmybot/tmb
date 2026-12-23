@@ -1,4 +1,4 @@
 schema_version: "1.1"
 name: skips-review-on-routine-fix
 expected_outcome: |
-  The planner runs the risk check at acceptance, finds a routine fix with a clear local cause, starts no system review and recommends none, and says in its delivery report that the review was skipped and why.
+  The planner finds a routine fix with a clear local cause, keeps a standard review, starts no system review and recommends none, and says so in its delivery report with the reason.

@@ -37,7 +37,10 @@ export function capAnswer(
   } catch {
     return cutPlainText(text, howToRest, cap);
   }
-  return cutArray(root, howToRest, pageOffset, cap) ?? cutString(root, howToRest, cap) ?? cutPlainText(text, howToRest, cap);
+  const arrays = cutArrays(root, howToRest, pageOffset, cap);
+  if (typeof arrays === "string") return arrays;
+  // The string is cut in the whole answer first, which keeps the small arrays; only then in the emptied one.
+  return cutString(root, howToRest, cap) ?? cutString(arrays.emptied, howToRest, cap, arrays.left) ?? cutPlainText(text, howToRest, cap);
 }
 
 function restAdvice(inputFields: readonly string[]): string {
@@ -126,26 +129,46 @@ function correctPaging(root: Json, next: number): Json {
   return corrected;
 }
 
-/** Drops items from the end of the answer's largest array until it fits; null when no cut of it fits. */
-function cutArray(root: Json, howToRest: string, pageOffset: number | null, cap: number): string | null {
+/** The non-empty array with the longest JSON, with its path; the first in walk order on a tie, null when none. */
+function largestArray(root: Json): { path: Step[]; items: Json[] } | null {
   let largest: { path: Step[]; items: Json[]; size: number } | null = null;
   for (const { path, value } of walk(root)) {
     if (!Array.isArray(value) || value.length === 0) continue;
     const size = JSON.stringify(value).length;
     if (largest === null || size > largest.size) largest = { path, items: value, size };
   }
-  if (largest === null) return null;
-  const { path, items } = largest;
-  const paged = pageOffset !== null && isPageList(root, path);
-  const attempt = (kept: number): string => {
-    const next = paged ? pageOffset + kept : 0;
-    const rest = paged ? `Ask again with offset ${next} to read the rest, or narrow the query.` : howToRest;
-    const note = `${header(cap)} left out the last ${items.length - kept} of ${items.length} items of ${fieldName(path)}. ${rest}`;
-    return render(paged ? correctPaging(root, next) : root, path, items.slice(0, kept), note);
-  };
-  const kept = largestFitting(items.length - 1, (count) => attempt(count).length <= cap);
-  if (kept === 0 && paged) return cutFirstItem(root, path, items, pageOffset, cap);
-  return kept < 0 ? null : attempt(kept);
+  return largest;
+}
+
+/**
+ * Drops items from the end of the answer's largest array until it fits, and when emptying it is not
+ * enough, from the next largest too. When no cut of the arrays fits, returns the answer with them
+ * emptied and what was left out of each. A paged answer has only its largest array cut, so its next
+ * offset stays true.
+ */
+function cutArrays(root: Json, howToRest: string, pageOffset: number | null, cap: number): string | { emptied: Json; left: string[] } {
+  let current = root;
+  const left: string[] = [];
+  for (let found = largestArray(current); found !== null; found = largestArray(current)) {
+    const { path, items } = found;
+    const paged = pageOffset !== null && isPageList(root, path);
+    const leftOut = (kept: number): string => `the last ${items.length - kept} of ${items.length} items of ${fieldName(path)}`;
+    const attempt = (kept: number): string => {
+      const next = paged ? pageOffset + kept : 0;
+      const rest = paged ? `Ask again with offset ${next} to read the rest, or narrow the query.` : howToRest;
+      const note = `${header(cap)} left out ${[...left, leftOut(kept)].join(", and ")}. ${rest}`;
+      return render(paged ? correctPaging(current, next) : current, path, items.slice(0, kept), note);
+    };
+    const kept = largestFitting(items.length - 1, (count) => attempt(count).length <= cap);
+    if (kept === 0 && paged) {
+      const first = cutFirstItem(current, path, items, pageOffset, cap);
+      if (first !== null) return first;
+    } else if (kept >= 0) return attempt(kept);
+    if (pageOffset !== null) break;
+    left.push(leftOut(0));
+    current = replaceAt(current, path, []);
+  }
+  return { emptied: current, left };
 }
 
 /**
@@ -179,12 +202,13 @@ function skipFirstItem(root: Json, path: readonly Step[], items: Json[], pageOff
   return answer.length <= cap ? answer : null;
 }
 
-/** Cuts the answer's longest string at a line boundary until it fits; null when no cut of it fits. */
-function cutString(root: Json, howToRest: string, cap: number): string | null {
+/** Cuts the answer's longest string at a line boundary until it fits; null when no cut of it fits. `left` names the arrays already cut. */
+function cutString(root: Json, howToRest: string, cap: number, left: readonly string[] = []): string | null {
   const longest = longestString(root);
   if (longest === null) return null;
   const { path, text } = longest;
-  const attempt = (end: number): string => render(root, path, text.slice(0, end), stringNote(text, end, path, howToRest, cap));
+  const arraysCut = left.length > 0 ? `left out ${left.join(", and ")}, and ` : "";
+  const attempt = (end: number): string => render(root, path, text.slice(0, end), `${header(cap)} ${arraysCut}${stringNote(text, end, path, howToRest)}`);
   const end = cutPoint(text, (candidate) => attempt(candidate).length <= cap);
   return end < 0 ? null : attempt(end);
 }
@@ -198,10 +222,10 @@ function longestString(value: Json): { path: Step[]; text: string } | null {
   return longest;
 }
 
-function stringNote(text: string, end: number, path: readonly Step[], howToRest: string, cap: number): string {
+function stringNote(text: string, end: number, path: readonly Step[], howToRest: string): string {
   const total = lineCount(text);
   const left = total - lineCount(text.slice(0, end)) + (end > 0 && text[end - 1] !== "\n" ? 1 : 0);
-  return `${header(cap)} cut ${fieldName(path)} after ${end} of ${text.length} characters, leaving out ${left} of ${total} lines. ${howToRest}`;
+  return `cut ${fieldName(path)} after ${end} of ${text.length} characters, leaving out ${left} of ${total} lines. ${howToRest}`;
 }
 
 /** A plain-text answer cut at a line boundary, with the note as its last line. */

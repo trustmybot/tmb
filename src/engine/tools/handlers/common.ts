@@ -218,3 +218,6 @@ export function docOf(store: Store, task: Task): { doc?: TaskDoc } {
 
 /** `lacks` as an answer holds it: left out when nothing is lacked. */
 export const lacksEntry = (lacks: string[]): { lacks?: string[] } => (lacks.length === 0 ? {} : { lacks });
+
+/** A task's picked review, one of REVIEW_STRATEGIES, as its stored spec holds it. */
+export type ReviewPick = { value: string; reason: string };

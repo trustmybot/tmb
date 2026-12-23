@@ -24,6 +24,7 @@ Take the first row that fits:
 |---|---|---|
 | `task_close` was refused with "the doc review finds defects" | The change: Phase 2 | None |
 | The Human asks about one rule, lifecycle or page ("model the review states") | Focused: Phases 4 and 5 | None |
+| A deep review, before its reviewer starts | The rules the branch changed, by the planner: Step 3 on every page that states one, changed or not; no model checker | None |
 | The Human asks for the docs as a whole ("audit the docs", "are the docs consistent") | Audit: Phases 4 and 6 | Up to 4 |
 
 Never start an audit on your own: it reads every page with agents, and the close and the review's brief already cover each change as it lands (Phase 3).
@@ -48,7 +49,7 @@ Commit, then call `task_close` again.
 
 ### Phase 3: A feature branch's review
 
-The reviewer runs this phase when the review range changes a doc, prompt or skill page. The brief already carries the scan's findings for the range, so run no scan, model checker or agent.
+The reviewer runs this phase when the review range changes a doc, prompt or skill page; in a deep review the planner runs it first, on the rules the branch changed. The brief already carries the scan's findings for the range, so run no scan, model checker or agent.
 
 #### Step 3: Judge each changed claim
 For each claim a changed line makes:

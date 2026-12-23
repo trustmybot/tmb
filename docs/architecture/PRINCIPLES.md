@@ -75,12 +75,12 @@ Each role owns one level of quality. No role repeats another's check: a repeated
 | Role | Owns | Example |
 |---|---|---|
 | Human | Intent | "Default to dark." |
-| Planner | The environment, the spec, the architecture and product acceptance | Judges whether the change fits the whole system and whether it delivers each outcome the issue requires, with an observable example and its evidence per outcome. It reuses the evidence workers and check runs recorded while it still applies, and runs only the product check that evidence lacks, such as a representative run or a benchmark, on every delivery path and after a waived review. An intermediate pull request claims no goal met. It does not re-run the workers' tests or re-read the diff. It also judges design risk at planning, after a close and at acceptance, and starts or recommends a system review only when the risk calls for one. |
+| Planner | The environment, the spec, the architecture and product acceptance | Judges whether the change fits the whole system and whether it delivers each outcome the issue requires, with an observable example and its evidence per outcome. It reuses the evidence workers and check runs recorded while it still applies, and runs only the product check that evidence lacks, such as a representative run or a benchmark, on every delivery path and after a waived review. An intermediate pull request claims no goal met. It does not re-run the workers' tests or re-read the diff. It also picks a standard or a deep review at planning, and changes it as the work turns out. |
 | Worker | Functionality | Before closing, confirms every criterion has a change behind it, every file changed outside the spec is named in its report, and the tests pass. |
 | Reviewer | The diff | Reads it cold and probes what depends on it. It is strict: a missed bug costs more than a rework. |
 
 - **Edge case.** The spec contradicts itself or a fact is missing. The worker stops and reports. It does not guess.
-- **System review is a fifth question, not a fifth gate.** Whether the design and its assumptions can reach the goal belongs to no role above; the planner routes it to the tmb-system-review skill by risk, reuses a review that still applies, and labels a review it ran in its own context a self-assessment.
+- **System review is a fifth question, not a fifth gate.** Whether the design and its assumptions can reach the goal belongs to no role above; the planner runs the tmb-system-review skill in every deep review, reuses a review that still applies, and labels a review it ran in its own context a self-assessment.
 - **Why planner and reviewer both.** The planner knows the whole picture but reads a line for what it was meant to do. The reviewer did not write the change, so it catches the local bug the planner would explain away.
 
 ## 5. Code enforces, prompts judge

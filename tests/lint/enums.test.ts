@@ -45,7 +45,7 @@ import { STALL_JUDGMENTS } from "../../src/engine/session/index.ts";
 import { PUSH_RESULTS } from "../../src/engine/tools/handlers/fold.ts";
 import { GRAPH_LOOKUPS } from "../../src/engine/tools/handlers/graph.ts";
 import { VERDICTS } from "../../src/engine/tools/handlers/review-inputs.ts";
-import { TASK_KINDS, TASK_LIST_STATES } from "../../src/engine/tools/handlers/task-inputs.ts";
+import { REVIEW_STRATEGIES, TASK_KINDS, TASK_LIST_STATES } from "../../src/engine/tools/handlers/task-inputs.ts";
 import { REVIEW_MODES } from "../../src/engine/record/tasks.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -85,6 +85,7 @@ const SOURCES: ReadonlyArray<{ section: string; column?: string; source: Source 
   { section: "`tasks.state` — task lifecycle", source: TASK_LIST_STATES.filter((state) => state !== "all") },
   { section: "Task move causes", source: TASK_MOVE_CAUSES },
   { section: "`tasks.kind` — who writes the task", source: TASK_KINDS },
+  { section: "`tasks.spec` `review.value` — how the change is reviewed", source: REVIEW_STRATEGIES },
   { section: "`tasks.review_mode` — the mode a task follows", source: REVIEW_MODES },
   { section: "`tasks.push_result` — the backup push at close", source: PUSH_RESULTS },
   { section: "`features.state` — feature branch lifecycle", source: FEATURE_STATES },
