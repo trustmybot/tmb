@@ -471,7 +471,7 @@ export class Folder {
   private pullRequest(pullRequest: RemotePullRequest): void {
     const opener = this.store.mirror.openerOf(pullRequest.url);
     const ours = opener.featureId !== null || opener.taskId !== null;
-    // The row tmb made when it opened the pull request has no remote id yet: it is found by its address (trustmybot/tmb#405).
+    // A row an older tmb made when it opened the pull request has no remote id yet: it is found by its address (trustmybot/tmb#405).
     const held = this.store.mirror.findMirrored("pull_request", pullRequest.remoteId) ?? this.store.mirror.pullRequestAt(pullRequest.url);
     // A pull request is linked once to the feature branch or task it belongs to, and stays linked.
     const unlinked = held === null || (held.feature_id === null && held.task_id === null);
@@ -500,7 +500,7 @@ export class Folder {
       },
       {
         repo_id: this.repo(),
-        // tmb's own pull request names no author: the feature branch or task says who opened it.
+        // A pull request of tmb's own work names no author: the feature branch or task says whose it is.
         author: ours ? null : pullRequest.author,
         // Kept in the event only: what the remote said the pull request was when it came in.
         number: pullRequest.number,
@@ -538,9 +538,9 @@ export class Folder {
   }
 
   /**
-   * What opening the pull request through tmb would have moved, for one just linked: its feature
+   * What a pull request just linked moves: its feature
    * branch to pr_open, and, while it is open, the issues of the work to in review. A merged one is
-   * settled after, as a merge of tmb's own pull request is.
+   * settled after.
    */
   private opened(work: Work, state: RemotePullRequest["state"]): void {
     const feature = work.featureId === null ? null : this.store.getFeature(work.featureId);

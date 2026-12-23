@@ -120,7 +120,7 @@ flowchart TD
 - **One open feature branch per planner session, in each repo.** A session carries one topic to its end. `feature_start` is refused while the same session has an open feature branch in that repo; the refusal names it. Parallel sessions each carry their own.
 - **One open feature branch per code graph area.** Each feature branch belongs to one area of its repo's code graph, by the area's name. In a Feature branch repo with areas, `feature_start` takes `area`: a new branch without one, or with an area the graph does not list, is refused, and the refusal lists the areas. It is refused while another branch of that area is open, its pull request open or approved; the refusal names that branch. A new name for an area whose newest branch merged or closed is refused too, pointing to reopening that branch with `feature_start <its name>`. A reopened branch keeps its area, and one with none must be given one. A repo with no code graph, or no areas yet, starts a branch with no area and a warning, so a project before onboarding is not blocked. A branch open with no area keeps working.
 - **`task_start` warns about another branch's area.** When the main area of a file in the task's `files` is held by another feature branch of the repo, open, its pull request open or approved, the answer's `areaWarnings` names the area and that branch: the work belongs on that branch, or should be split. The task still starts. The `tests` area never warns, and no code graph, or one that cannot be read, adds nothing.
-- **The base branch is brought in before the review.** The planner asks the engine for it when the topic is done, and earlier whenever the base moved ([3_GIT.md](3_GIT.md#keeping-the-base-fresh)).
+- **The base branch is brought in before the review.** The planner does it when the topic is done, and earlier whenever the base moved ([3_GIT.md](3_GIT.md#keeping-the-base-fresh)).
 - **How it ends.** Merged, closed or abandoned ([Merge gate](#merge-gate)). tmb never deletes the branch. `feature_start` on a merged or closed one reopens the same branch for a new round: it takes the base branch in, (a conflict refuses and names the files). A merged one whose tip is still its pull request's merged head holds no unmerged work, so it moves to the base tip instead of merging: after a squash merge the base holds that work as a new commit, and a merge would conflict. The next pull request is a new one; the old one no longer moves the branch. `feature_start` still refuses an abandoned branch (a new name is needed), one still open, with its pull request open or approved (its next task goes on it), and a name only git holds.
 
 - **Example 1.** A task closes. Its branch was cut from the feature branch's tip and is fast-forward merged back into it, so the next task builds on the last.
@@ -154,7 +154,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    A["Topic done"] --> B["Planner has the engine bring the base branch into the feature branch"]
+    A["Topic done"] --> B["Planner brings the base branch into the feature branch"]
     B -- "a conflict" --> BH["Nothing changes; settled in a task, or raised to the Human"]
     BH --> B
     B --> D["Planner starts the reviewer on the branch"]

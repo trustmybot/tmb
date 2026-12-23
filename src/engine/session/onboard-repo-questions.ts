@@ -23,7 +23,7 @@ export function baseBranchQuestion(dir: string, repo: string | null, stored: str
   return {
     id: onboardQuestionId("base_branch", repo),
     topic: repo === null ? "Base branch" : `${repo} base`,
-    leadIn: `tmb starts every piece of work${where} from one branch and opens its pull requests into the same branch: the base branch.`,
+    leadIn: `tmb starts every piece of work${where} from one branch, and its pull requests go into the same branch: the base branch.`,
     question: `Which branch do pull requests${where} merge into?`,
     kind: "pick_one",
     options: inOrder(options),

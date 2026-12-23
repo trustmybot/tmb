@@ -9,8 +9,8 @@
 // moves on once the local base branch holds its tip (trustmybot/tmb#183), or the work of it, after a
 // squash or a rebase merge by hand (trustmybot/tmb#214). A truest task stays in review while its pull
 // request is open and is done when it merges: the syncer folds the merge, or, with issue sync off,
-// the fetched base branch holds the task's commit. A pull request tmb did not open has no link in the
-// record, so a reviewed feature branch or truest task still moves once the base branch holds its work. A task closed by a merge no pass or waiver
+// the fetched base branch holds the task's commit. A reviewed feature branch or truest task with no pull
+// request in the record still moves once the base branch holds its work. A task closed by a merge no pass or waiver
 // covered takes cause `merged_unreviewed`, the bypass (trustmybot/tmb#438); after each move that
 // can finish an issue's work, the issue closes itself once it is done (issue-close.ts).
 import path from "node:path";
@@ -245,7 +245,7 @@ export function settleTaskByPullRequest(store: Store, actor: Actor, taskId: stri
  * What a read of the record moves at read time, as `actor`, without asking GitHub: with issue sync
  * off, each feature in pr_open whose tip the fetched copy of origin's base branch holds moves to
  * merged, then refreshLocalMerges runs. With issue sync on the syncer keeps the record true for the
- * pull requests tmb opened. Either way mergedElsewhere settles reviewed work merged without one.
+ * pull requests it linked. Either way mergedElsewhere settles reviewed work merged without one.
  * Never throws, and a fetch that fails changes nothing; returns one line per feature or task it moved.
  */
 export function refreshPullRequestStates(store: Store, actor: Actor, projectDir: string): string[] {
@@ -312,10 +312,10 @@ function deliveryBases(store: Store, dir: string, repo: string | null, baseBranc
 }
 
 /**
- * Reviewed work whose pull request tmb did not open, or that was merged with none: an open feature
+ * Reviewed work with no pull request in the record: an open feature
  * branch whose tasks are all over, or a truest task in review with no pull request, moves once the
  * base branch of its pull request's target (deliveryBases) holds it. Work no pass or waiver covers
- * stays. No tmb pull request moved its issues to in_review, so this does before closing them. One
+ * stays. No pull request moved its issues to in_review, so this does before closing them. One
  * that cannot be read or written stays for the next read and does not stop the others.
  */
 function mergedElsewhere(store: Store, actor: Actor, projectDir: string): string[] {

@@ -109,7 +109,7 @@ describe("truest tasks in review at session start (trustmybot/tmb#71)", () => {
     const second = store.appendTask(HUMAN, { issueId, title: "second in review", state: "in_review" });
 
     const told = openWork(store, OPEN_WORK_MAX);
-    expect(told).toContain(`${HEADING} (task_brief shows whether a review covers each; a covered task's branch is pushed, and its pull request opens into the base branch):`);
+    expect(told).toContain(`${HEADING} (task_brief shows whether a review covers each; for a covered task, you push its branch and open its pull request into the base branch):`);
     expect(reviewLines(told)).toEqual([`- ${first} first in review (issue ${issueId}, at ${"a".repeat(12)})`, `- ${second} second in review (issue ${issueId}, at no commit)`]);
   });
 

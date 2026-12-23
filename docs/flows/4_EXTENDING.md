@@ -65,7 +65,7 @@ The procedures tmb's skills hold:
 |---|---|---|
 | Agent search: several word queries, then follow the code graph | Planner | It must find where a thing lives or what depends on it (flow 2.2) |
 | Doc review | Planner, reviewer | Grading a docs or prompts change ([3_TASKS.md](3_TASKS.md#docs-task)) |
-| Pull request comment triage | Planner | Review comments reach a pull request tmb opened (flow 3.5; depends on trustmybot/tmb#70) |
+| Pull request comment triage | Planner | Review comments reach an open pull request of tmb's work (flow 3.5; depends on trustmybot/tmb#70) |
 | Installing a published extension | Planner | A task needs a capability the project lacks (flow 4.1; depends on trustmybot/tmb#112) |
 | Creating an agent or a skill | Planner | Routing hits a role with no agent, or a recurring pattern needs encoding (flow 4.2) |
 | The review procedure: what to read, what to probe, findings and the verdict | Reviewer | It is started on a feature branch or on a task's commit (flows 3.9 and 3.10) |

@@ -55,7 +55,7 @@ A person working with agents needs a memory that a remote has no place for: whic
 | Comments, milestones, pull requests | Notes and decisions, in the record | Mirrored from the remote |
 | Tasks, runs, check runs, reviews, gate decisions | In the record | In the record only, never on the remote |
 | Which side is the truth | The record | The remote for what it holds, the record for the rest |
-| What tmb sends to the remote | Nothing | A branch pushed as a backup, a pull request, a review mark on a commit, and a change to a mirrored issue's title, body, milestone or state |
+| What tmb sends to the remote | Nothing | A branch pushed as a backup, a review mark on a commit, and a change to a mirrored issue's title, body, milestone or state |
 
 - **A poll only reads.** It never writes to the remote, and it never changes a local issue.
 - **A row with no remote id is local, and stays local.** To put a local issue on GitHub, an agent or the Human creates it there with any GitHub tool, and the syncer brings it into the record as a mirrored issue of its own; the local one is not tied to it. An issue an older tmb published keeps its remote, remote id and address, and is followed like any mirrored one.
@@ -763,7 +763,7 @@ One row per pull request, made by the syncer (trustmybot/tmb#405), which links i
 | `repo_id` | TEXT | NOT NULL | FK → `repos.id` |
 | `feature_id` | TEXT | nullable | FK → `features.id` |
 | `task_id` | TEXT | nullable | FK → `tasks.id`. At most one of `feature_id` and `task_id` is set; a pull request of no work of tmb's has neither |
-| `author` | TEXT | nullable | The remote account that opened it. NULL on a row tmb made when it opened the pull request itself |
+| `author` | TEXT | nullable | The remote account that opened it. NULL on a row an older tmb made when it opened the pull request itself |
 | `closes` | TEXT | NOT NULL | A JSON list of the numbers of the issues it closes, such as `[12, 15]`. Default `'[]'` |
 | `closes_read` | INTEGER | nullable | 1 once a read gave its closing issues, so an empty `closes` means it closes none. NULL means not read yet, or GitHub did not give the list. 0 once the pull request changed and the list could not be read again |
 | `remote_created_at` | TEXT | nullable | When it was opened on the remote. NULL until the syncer reads it |

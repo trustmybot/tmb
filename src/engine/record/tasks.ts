@@ -46,7 +46,7 @@ export type Task = {
   reviewMode: string | null;
   pushResult: string | null;
   pushDetail: string | null;
-  /** The pull request the engine opened for a truest task, read from its linked `pull_requests` row; null until then. */
+  /** A truest task's pull request, read from its linked `pull_requests` row; null until then. */
   prUrl: string | null;
   /** The commit that holds the main folder as it was when the task started; null for a task started before tasks kept one. */
   mainSnapshot: string | null;
@@ -79,7 +79,7 @@ type TaskFields = {
   reviewMode?: string | null;
   pushResult?: string | null;
   pushDetail?: string | null;
-  /** The pull request tmb opened for the task: recorded as its `pull_requests` row (trustmybot/tmb#405); null records none. */
+  /** The address of the task's pull request: recorded as its `pull_requests` row (trustmybot/tmb#405); null records none. */
   prUrl?: string | null;
   /** The commit the pull request opened at, when known. */
   prHeadCommit?: string | null;

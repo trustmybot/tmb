@@ -1,9 +1,9 @@
 // Truest mode: every task is reviewed before its own pull request opens. A task is cut from the base branch, and
 // its close runs the checks and leaves it in review at that commit, with its worktree kept. The
 // reviewer passes or fails that exact commit; a fail reopens the task for rework. Once a pass or
-// a Human waiver covers the commit, the engine pushes the task's branch and opens its own pull
-// request into the base branch. When the base branch moved since the task was cut, the engine
-// rebases the reviewed commit first: an unchanged patch keeps its review once the checks pass
+// a Human waiver covers the commit, the planner or the Human pushes the task's branch and opens its
+// pull request into the base branch; with no remote the task is approved for a local merge, its
+// commit rebased first when the base moved: an unchanged patch keeps its review once the checks pass
 // again, a changed one needs a new review, and a conflict reopens the task.
 // TruestService, the one class here, is what makes this file long; the review coverage, the
 // base branch reads and the tool schemas are in the truest-*.ts files beside it.

@@ -94,7 +94,7 @@ function pullRequestCommentLine(store: Store, event: StoredEvent, pullRequestId:
   return `- ${pullRequestNamed(store, pullRequestId)}: ${what}, by ${commentWriter(store, event)} at ${event.at}`;
 }
 
-/** Whether a pull request's event sets its checks to a finished run, on a pull request tmb opened for a feature branch or a task. */
+/** Whether a pull request's event sets its checks to a finished run, on a pull request of a feature branch or a task. */
 function finishedChecks(store: Store, event: StoredEvent): boolean {
   if (!("checks" in event.data) || UNFINISHED_CHECKS.includes(event.data.checks)) return false;
   const pullRequest = store.mirror.rowOf("pull_request", event.recordId);

@@ -1,6 +1,6 @@
-// The pull request a feature branch or a task opened is a `pull_requests` row linked to it, not an
-// address it keeps (trustmybot/tmb#405). tmb makes the row when it opens the pull request; the
-// syncer later finds it by its address, which is unique, and fills in what the remote says.
+// The pull request of a feature branch or a task is a `pull_requests` row linked to it, not an
+// address it keeps (trustmybot/tmb#405). The syncer makes and links the row, and finds one an older
+// tmb made when it opened the pull request by its address, which is unique.
 import type { Actor } from "./actor.ts";
 import type { EventLog } from "./event-log.ts";
 import { PROJECT_FOLDER_PATH } from "./repos.ts";
@@ -30,8 +30,8 @@ function remoteOfUrl(log: EventLog, url: string): string | null {
 }
 
 /**
- * Records the pull request tmb opened for a feature branch or a task: makes its row, or, when the
- * record holds one at that address, links it to the opener and marks it open. Its author is NULL:
+ * Records the pull request of a feature branch or a task at `url`: makes its row, or, when the
+ * record holds one at that address, links it to that work and marks it open. Its author is NULL:
  * the feature branch or task says who opened it. On a fork, `headRemote` names origin, the repository
  * its branch is in, as host/owner/name: the text the syncer keeps in head_remote (trustmybot/tmb#411).
  */
@@ -77,7 +77,7 @@ export type UngatedPullRequest = {
   /**
    * The branch it merged into: what the syncer recorded when it came in, else the base of the
    * feature branch that opened it, directly or through its task. Null when the record holds none,
-   * as for a pull request tmb opened for a truest task, which always targets the repo's base.
+   * as for a row an older tmb made for a truest task, which always targets the repo's base.
    */
   baseBranch: string | null;
 };

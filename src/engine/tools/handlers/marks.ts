@@ -1,7 +1,7 @@
 // The mark on GitHub: when tmb records a review's verdict or a Human waiver, it sets a commit
 // status on that exact commit, so the repo's own branch protection can require it before a merge.
 // A mark that could not be sent is recorded as not sent and sent at the next occasion (a review,
-// a waiver or a pull request); it never fails the review. Only the newest mark of a commit is
+// a waiver, or once the syncer reads its pull request); it never fails the review. Only the newest mark of a commit is
 // ever sent, so an old one never overwrites a newer verdict. tmb only reads branch protection.
 import { githubRepoOf, setCommitStatus } from "../../platform/index.ts";
 import type { Actor, ReviewMark, Store } from "../../record/index.ts";

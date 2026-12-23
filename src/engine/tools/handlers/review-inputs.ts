@@ -9,7 +9,7 @@ import { type InputSchema, NOT_BLANK } from "../input.ts";
 export const VERDICTS = ["pass", "fail"] as const;
 export type Verdict = (typeof VERDICTS)[number];
 
-/** The state of a feature branch once the engine has opened its pull request. */
+/** The state of a feature branch once its pull request is linked. */
 export { PR_OPEN };
 
 export type Finding = { text: string; blocking: boolean };

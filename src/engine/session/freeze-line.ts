@@ -1,5 +1,5 @@
 // The session start's one line while the project is frozen (trustmybot/tmb#64): the planner learns
-// at once that starts, closes and pull requests are refused, and that only the Human lifts it.
+// at once that starts and closes are refused, and that only the Human lifts it.
 import { runningName } from "../platform/index.ts";
 import type { Actor, Store } from "../record/index.ts";
 import { oneLineText } from "./project-map.ts";

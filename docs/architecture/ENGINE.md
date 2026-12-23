@@ -71,7 +71,7 @@ The reference lists those steps in one place: [Steps only you may take](../refer
 flowchart LR
     W["An agent works in its worktree"] --> C1["Task close: the checks run on the commit"]
     C1 --> C2["Review: the reviewer judges what it did not write"]
-    C2 --> C3["Merge gate: a pull request is opened on a reviewed commit<br/>git's hook refuses an unreviewed push to the base branch"]
+    C2 --> C3["Merge gate: a pass or a waiver covers the commit<br/>git's hook refuses an unreviewed push to the base branch"]
     C3 --> C4["GitHub: a review mark that branch protection can require"]
 ```
 
