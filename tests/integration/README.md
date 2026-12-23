@@ -1,6 +1,6 @@
 # Integration tests
 
-The real engine process through a real entry point: the tool server, the command line, a host event passed through the adapter. They use no model and run with `bun test` on every pull request ([all layers](../README.md)). A test not listed here says what it proves in its header comment.
+The real engine process through a real entry point: the tool server, the command line, a host event passed through the adapter. They use no model and run with `bun test` on every rc or stable tag ([all layers](../README.md)). A test not listed here says what it proves in its header comment.
 
 ## Setup and the record's entry points
 

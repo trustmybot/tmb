@@ -1,6 +1,6 @@
 # Unit tests
 
-One engine rule at a time, called directly. They run with `bun test` on every pull request ([all layers](../README.md)). A test not listed here says what it proves in its header comment.
+One engine rule at a time, called directly. A pull request runs those its change can reach, and a version tag all of them ([when each runs](../README.md#when-each-layer-runs)). A test not listed here says what it proves in its header comment.
 
 ## Record and setup
 

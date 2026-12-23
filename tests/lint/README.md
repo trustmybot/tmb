@@ -1,6 +1,6 @@
 # Lint tests
 
-Static checks on code and docs. They run on every pull request ([all layers](../README.md)).
+Static checks on code and docs. They run on every pull request and every push to `dev` ([all layers](../README.md)).
 
 | Test | What it proves |
 |---|---|

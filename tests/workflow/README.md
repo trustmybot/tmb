@@ -1,6 +1,6 @@
 # Workflow simulation tests
 
-A whole flow as a scripted sequence of tool calls through the tool server, with no model. They run with `bun test` on every pull request ([all layers](../README.md)).
+A whole flow as a scripted sequence of tool calls through the tool server, with no model. They run with `bun test` on every rc or stable tag ([all layers](../README.md)).
 
 ## Flows
 
