@@ -36,7 +36,7 @@ function taking(held: Partial<RemoteIssueState> = {}): { writer: RemoteIssueWrit
     const state = edit.state ?? "open";
     return {
       ok: true,
-      issue: { title: edit.title ?? "From the remote", body: edit.body ?? "", state, stateReason: state === "closed" ? "completed" : null, status: null, milestoneRemoteId: edit.milestone?.remoteId ?? null, remoteUpdatedAt: "2026-12-01T00:00:00Z", ...held },
+      issue: { title: edit.title ?? "From the remote", body: edit.body ?? "", state, stateReason: state === "closed" ? "completed" : null, status: null, statusCategory: null, milestoneRemoteId: edit.milestone?.remoteId ?? null, remoteUpdatedAt: "2026-12-01T00:00:00Z", ...held },
     };
   };
   return { writer, edits };

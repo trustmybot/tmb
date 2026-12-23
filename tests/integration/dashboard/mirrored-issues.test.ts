@@ -67,7 +67,7 @@ function recorded(): { state: string; actor: Actor; events: number } {
 test("a close the remote took is recorded as the Human's", async () => {
   const answer: RemoteIssueAnswer = {
     ok: true,
-    issue: { title: "Mirrored", body: "", state: "closed", stateReason: "completed", status: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-11-28T00:00:00Z" },
+    issue: { title: "Mirrored", body: "", state: "closed", stateReason: "completed", status: null, statusCategory: null, milestoneRemoteId: null, remoteUpdatedAt: "2026-11-28T00:00:00Z" },
   };
   const { status, sent } = await close(answer);
   expect(status).toBe(200);

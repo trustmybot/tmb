@@ -36,7 +36,7 @@ const polled = (closed: boolean) => ({
   comments: [],
   pullRequests: [],
   issues: [
-    { remote: REMOTE, remoteId: "I1", remoteUpdatedAt: closed ? "2026-11-28T00:00:00Z" : "2026-11-26T00:00:00Z", gone: false, url: `${URL}/issues/1`, author: "octocat", createdAt: "2026-11-26T00:00:00Z", number: 1, title: "Mirror the remote", body: "", state: closed ? ("closed" as const) : ("open" as const), stateReason: closed ? ("completed" as const) : null, status: null, type: null, labels: [], assignees: [], fields: null, milestoneRemoteId: null },
+    { remote: REMOTE, remoteId: "I1", remoteUpdatedAt: closed ? "2026-11-28T00:00:00Z" : "2026-11-26T00:00:00Z", gone: false, url: `${URL}/issues/1`, author: "octocat", createdAt: "2026-11-26T00:00:00Z", number: 1, title: "Mirror the remote", body: "", state: closed ? ("closed" as const) : ("open" as const), stateReason: closed ? ("completed" as const) : null, status: null, statusCategory: null, type: null, labels: [], assignees: [], fields: null, milestoneRemoteId: null },
   ],
 });
 

@@ -59,13 +59,13 @@ describe("an upgrade from v25 (trustmybot/tmb#472)", () => {
     if (!result.ok) throw result.error;
     const s = (store = result.store);
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 48 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 49 });
       // Version 37 moves the closed issue's milestone into a milestones row and drops the `milestone` column.
       const levelOne = db.query("SELECT id FROM milestones WHERE title = 'Level 1'").get() as { id: string };
       // Version 39 gives each issue the project folder's repo row, the one version 37 made.
       const folder = (db.query("SELECT id FROM repos WHERE path = '.'").get() as { id: string }).id;
-      // Version 43 gives a local issue its status by its state: open reads backlog, closed reads done.
-      const upgraded = oldIssues.map(({ milestone, ...row }) => ({ ...row, priority: null, repo_id: folder, milestone_id: milestone === null ? null : levelOne.id, fields: null, status: row.state === "closed" ? "done" : "backlog" }));
+      // Version 43 gives a local issue its status by its state: open reads backlog, closed reads done; version 49 gives that status's category.
+      const upgraded = oldIssues.map(({ milestone, ...row }) => ({ ...row, priority: null, repo_id: folder, milestone_id: milestone === null ? null : levelOne.id, fields: null, status: row.state === "closed" ? "done" : "backlog", status_category: row.state === "closed" ? "completed" : "backlog" }));
       expect(db.query("SELECT * FROM issues ORDER BY id").all()).toEqual(upgraded);
       expect(db.query("SELECT * FROM issue_links").all()).toEqual([]);
       // No row changed at version 26, so it wrote no event; version 37's follow the old ones.
@@ -237,7 +237,7 @@ describe("the issue tools only gain fields (trustmybot/tmb#402)", () => {
     expect(Object.keys(detail).sort()).toEqual(["comments", "intent", "issue", "newestDecision", "progress"]);
     const list = issueList(s, HUMAN, {});
     expect(list.issues.map((issue) => issue.id)).toEqual([b, a]);
-    expect(list.issues[1]).toEqual({ id: a, ref: null, title: "A", state: "open", milestone: null, snippet: "", priority: "urgent", type: "bug", status: "backlog", labels: ["ui"], assignees: ["octocat"], links: [expect.objectContaining({ id: link })], blocked: false });
+    expect(list.issues[1]).toEqual({ id: a, ref: null, title: "A", state: "open", milestone: null, snippet: "", priority: "urgent", type: "bug", status: "backlog", statusCategory: "backlog", active: false, labels: ["ui"], assignees: ["octocat"], links: [expect.objectContaining({ id: link })], blocked: false });
     expect(Object.keys(issueListSchema.properties ?? {}).sort()).toEqual(["limit", "milestone", "offset", "order", "repo", "state", "status"]);
     expect(Object.keys(issueGetSchema.properties ?? {})).toEqual(["id"]);
     const names = Object.keys(OPERATIONS);

@@ -62,6 +62,23 @@ describe("Claude Code", () => {
     expect(claudeCodeActivity(target("s1", "a1"), { HOME: "/nowhere", CLAUDE_CONFIG_DIR: path.join(home, ".claude") })).toEqual(EARLY);
   });
 
+  test("lists the projects once for the lookups made without a pause, and again for the next ones", async () => {
+    expect(claudeCodeActivity(target("s1"), { HOME: home })).toEqual(LATE);
+    written(LATE, ".claude", "projects", "-work-app", "s2.jsonl");
+    written(LATE, ".claude", "projects", "-work-new", "s3", "subagents", "agent-a1.jsonl");
+    expect(claudeCodeActivity(target("s2"), { HOME: home })).toBeNull();
+    expect(claudeCodeActivity(target("s3", "a1"), { HOME: home })).toBeNull();
+    expect(claudeCodeActivity(target("s1", "a1"), { HOME: home })).toEqual(EARLY);
+    await Promise.resolve();
+    expect(claudeCodeActivity(target("s2"), { HOME: home })).toEqual(LATE);
+    expect(claudeCodeActivity(target("s3", "a1"), { HOME: home })).toEqual(LATE);
+  });
+
+  test("a session found in two projects' folders is as active as the newest of them", () => {
+    written(new Date("2026-12-01T13:00:00.000Z"), ".claude", "projects", "-work-app-moved", "s1.jsonl");
+    expect(claudeCodeActivity(target("s1"), { HOME: home })).toEqual(new Date("2026-12-01T13:00:00.000Z"));
+  });
+
   test("gives null for an unknown subagent, session or folder, and for an id that is no file name", () => {
     for (const [session, agent] of [["s1", "a3"], ["s2", "a1"], ["s2", null], ["../-work-app/s1", "a1"], ["s1", "x/../agent-a1"]] as const) {
       expect(claudeCodeActivity(target(session, agent), { HOME: home })).toBeNull();

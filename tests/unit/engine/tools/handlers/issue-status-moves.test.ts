@@ -8,7 +8,7 @@ import { featureWaive, featureDrop, featureStart, issueCreate, issueGet, taskClo
 import type { RemoteIssueWriter } from "../../../../../src/engine/tools/handlers/common.ts";
 import { closeIssuesIfDone } from "../../../../../src/engine/tools/handlers/issue-close.ts";
 import { moveIssues } from "../../../../../src/engine/tools/handlers/issue-status.ts";
-import { openProjectStore, settleFeatureByPullRequest, writeSetting } from "../../../../../src/engine/index.ts";
+import { CATEGORY_OF_STATUS, type IssueStatus, openProjectStore, settleFeatureByPullRequest, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { refreshPullRequestStates } from "../../../../../src/engine/tools/handlers/pull-request-state.ts";
 import { git } from "../../../../lib/git.ts";
@@ -26,6 +26,10 @@ let store: Store;
 let issueId: string;
 const context = (remoteIssues?: RemoteIssueWriter) => ({ projectDir: project, remoteIssues });
 const statusOfIssue = () => issueGet(store, HUMAN, { id: issueId }).issue.status;
+const categoryOfIssue = () => {
+  const { statusCategory, active } = issueGet(store, HUMAN, { id: issueId }).issue;
+  return { statusCategory, active };
+};
 const spec = () => ({ issue_id: issueId, kind: "code", intent: "Do it", files: ["a.txt"], criteria: ["SC1: it works"] });
 
 function commit(cwd: string, file: string, text: string): string {
@@ -59,8 +63,10 @@ afterEach(() => {
 describe("the issue's status follows its tasks", () => {
   test("starting a task moves the issue to in_progress, and approving a local merge moves it to in_review", async () => {
     expect(statusOfIssue()).toBe("backlog");
+    expect(categoryOfIssue()).toEqual({ statusCategory: "backlog", active: false });
     const started = taskStart(store, PLANNER, spec(), context());
     expect(statusOfIssue()).toBe("in_progress");
+    expect(categoryOfIssue()).toEqual({ statusCategory: "started", active: true });
     const sha = commit(started.worktree, "a.txt", "work\n");
     await taskClose(store, WORKER, { id: started.id }, context());
     expect(statusOfIssue()).toBe("in_progress");
@@ -69,6 +75,7 @@ describe("the issue's status follows its tasks", () => {
     store.endRun(REVIEWER, run);
     expect(store.getTask(started.id)!.state).toBe("approved");
     expect(statusOfIssue()).toBe("in_review");
+    expect(categoryOfIssue()).toEqual({ statusCategory: "started", active: true });
   });
 
   test("abandoning the only live task moves the issue back to backlog; another live task keeps it in_progress", async () => {
@@ -78,6 +85,7 @@ describe("the issue's status follows its tasks", () => {
     expect(statusOfIssue()).toBe("in_progress");
     taskDrop(store, PLANNER, { id: second.id, reason: "wrong" }, context());
     expect(statusOfIssue()).toBe("backlog");
+    expect(categoryOfIssue()).toEqual({ statusCategory: "backlog", active: false });
   });
 
   test("a failed remote write never fails the task call, and the mirrored issue keeps its status", async () => {
@@ -117,10 +125,12 @@ describe("a move on the remote", () => {
    * `change` is a change a person makes there.
    */
   function fakeRemote(meanwhile: () => void = () => {}) {
-    let held = { title: "From the remote", body: "", state: "open" as "open" | "closed", stateReason: null as string | null, status: "in_progress" as string | null, milestoneRemoteId: null, remoteUpdatedAt: BEFORE };
+    let held = { title: "From the remote", body: "", state: "open" as "open" | "closed", stateReason: null as string | null, status: "in_progress" as string | null, statusCategory: "started" as string | null, milestoneRemoteId: null, remoteUpdatedAt: BEFORE };
     let writes = 0;
     const change = (fields: Partial<typeof held>) => {
-      held = { ...held, ...fields, remoteUpdatedAt: `2026-02-0${++writes}T00:00:00Z` };
+      const status = fields.status === undefined ? held.status : fields.status;
+      const statusCategory = status === null ? null : CATEGORY_OF_STATUS[status as IssueStatus];
+      held = { ...held, ...fields, statusCategory, remoteUpdatedAt: `2026-02-0${++writes}T00:00:00Z` };
     };
     const writer: RemoteIssueWriter = async (target, edit) => {
       if (edit.onlyFrom !== undefined && (held.state === "closed" || !edit.onlyFrom.includes(held.status))) return { ok: true, issue: held, remoteUpdatedAtBeforeWrite: held.remoteUpdatedAt };
@@ -144,7 +154,7 @@ describe("a move on the remote", () => {
     await settle();
     const events = store.history(id).slice(earlier);
     expect(events).toHaveLength(1);
-    expect(events[0]!.data).toEqual({ status: "in_review", remote_updated_at: "2026-02-01T00:00:00Z" });
+    expect(events[0]!.data).toEqual({ status: "in_review", status_category: "started", remote_updated_at: "2026-02-01T00:00:00Z" });
   });
 
   test("does not undo a close a poll recorded while the write was out", async () => {
@@ -165,8 +175,7 @@ describe("a move on the remote", () => {
     store.updateTask(PLANNER, task, { reviewMode: "truest" });
     store.updateTask(PLANNER, task, { state: "done", move: { cause: "merged", causeRef: null } });
     await closeIssuesIfDone(store, LIFECYCLE, [id], remote);
-    expect(store.getIssue(id)!.state).toBe("closed");
-    expect(statusOf(id)).toBe("done");
+    expect(store.getIssue(id)).toMatchObject({ state: "closed", status: "done", statusCategory: "completed", active: false });
   });
 
   const statusOf = (id: string) => store.getIssue(id)!.status;

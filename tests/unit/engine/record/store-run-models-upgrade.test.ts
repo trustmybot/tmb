@@ -128,14 +128,14 @@ test("a rebuild keeps an emptied model empty, and opening the upgraded record ag
 test.each([
   [45, { effort: "high" }],
   [46, { effort: "high", effort_source: "asked" }],
-])("a v%i record opens at v48 with an empty failed_checks table, the exact run model, and its effort kept with a source, and a rebuild agrees", (version, effort) => {
+])("a v%i record opens at the current version with an empty failed_checks table, the exact run model, and its effort kept with a source, and a rebuild agrees", (version, effort) => {
   const [id] = recordAt(version, [{ model: "opus", cost: [usage("claude-opus-5-5", 400)], effort }]);
   const columns = (table: string) => peek((db) => (db.query(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((column) => column.name));
   expect(columns("failed_checks")).toEqual([]);
   expect(columns("runs").includes("effort_source")).toBe(version === 46);
 
   const s = open();
-  expect(peek((db) => db.query("PRAGMA user_version").get())).toEqual({ user_version: 48 });
+  expect(peek((db) => db.query("PRAGMA user_version").get())).toEqual({ user_version: 49 });
   expect(columns("failed_checks")).toContain("failures");
   expect(peek((db) => db.query("SELECT * FROM failed_checks").all())).toEqual([]);
   // The step to 46 runs once: it marks a v45 record's effort, and never touches the source a v46 record holds.

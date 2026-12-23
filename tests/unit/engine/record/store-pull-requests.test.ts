@@ -82,7 +82,7 @@ describe("a pull request is a pull_requests row linked to its feature branch or 
     const s = (store = result.store);
 
     peek((db) => {
-      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 48 });
+      expect(db.query("PRAGMA user_version").get()).toEqual({ user_version: 49 });
       expect(columnsOf(db, "features")).not.toContain("pr_url");
       expect(columnsOf(db, "tasks")).not.toContain("pr_url");
       expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
@@ -100,8 +100,8 @@ describe("a pull request is a pull_requests row linked to its feature branch or 
       expect(
         db.query("SELECT record_kind, type, count(*) AS n FROM events WHERE actor_source = 'upgrade' GROUP BY record_kind, type ORDER BY record_kind, type").all(),
       ).toEqual([
-        // Version 30 names the repo of the issue that named none, and version 43 gives it its status.
-        { record_kind: "issue", type: "updated", n: 2 },
+        // Version 30 names the repo of the issue that named none, version 43 gives it its status and version 49 that status's category.
+        { record_kind: "issue", type: "updated", n: 3 },
         { record_kind: "pull_request", type: "created", n: 3 },
         { record_kind: "pull_request", type: "updated", n: 1 },
       ]);

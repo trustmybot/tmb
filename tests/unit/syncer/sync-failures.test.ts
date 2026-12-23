@@ -10,7 +10,7 @@ import { FAILED_CHECKS_ROW } from "../../../src/syncer/failed-checks.ts";
 import { askFailures, failedTestsIn, FAILURE_NAME_CHARS_MAX, FAILURE_NAMES_MAX, FAILURES_ASKS_MAX, FAILURES_ROW } from "../../../src/syncer/failures.ts";
 import { jobLogPath } from "../../../src/syncer/github.ts";
 import { askThroughGh, ghArgs } from "../../../src/syncer/transport.ts";
-import { annotationsAnswer, asksAnnotations, dir, failedChecksAnswer, graphqlStandIn, openedStore, pullRequestNode, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { annotationsAnswer, asksAnnotations, dir, eventCount, failedChecksAnswer, graphqlStandIn, openedStore, pullRequestNode, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -133,7 +133,7 @@ describe("what is asked and kept", () => {
   });
 
   test("a log not found is asked for again while its check ended under an hour ago, then read as naming none; with no end time, at once", async () => {
-    failed([{ ...jobs(1)[0]!, endedAt: "2026-12-21T23:00:01Z" }, { ...jobs(2)[0]!, endedAt: null }, { ...jobs(3)[0]!, endedAt: "2026-12-21T23:00:01Z" }]);
+    failed([{ ...jobs(1)[0]!, endedAt: "2026-12-21T23:00:01Z" }, { ...jobs(2)[0]!, endedAt: null }, { ...jobs(3)[0]!, endedAt: "2026-12-21T23:00:00.500Z" }]);
     const missing = () => answered(404, '{"message":"Not Found"}');
     await run(missing);
     expect(names()).toEqual({ CR1: null, CR2: [], CR3: null });
@@ -144,7 +144,7 @@ describe("what is asked and kept", () => {
 
   test("the newest are asked first, at most ten a poll; a listener's event asks for its own pull request's alone", async () => {
     failed(jobs(...Array.from({ length: FAILURES_ASKS_MAX + 2 }, (_, index) => index + 1)));
-    failed(jobs(90), 3);
+    failed(jobs(90).map((each) => ({ ...each, headCommit: "bbb2222" })), 3);
     expect(await run(() => log(RUST_LOG), { pullRequest: "P3" })).toEqual(["90"]);
     expect(await run(() => log(RUST_LOG))).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"]);
     expect(await run(() => log(RUST_LOG))).toEqual(["11", "12"]);
@@ -256,14 +256,14 @@ describe("a log through gh", () => {
 });
 
 describe("in a poll", () => {
-  const failedRun = (id: number) => ({ id: `CR${id}`, name: "test", conclusion: "FAILURE", completedAt: "2026-12-21T10:00:00Z", detailsUrl: job(id) });
-  const failures = (...ids: number[]) => failedChecksAnswer([{ id: "C1", oid: "aaa1111", status: { contexts: [{ id: "SC1", context: "deploy", state: "ERROR", createdAt: "2026-12-21T11:00:00Z", targetUrl: job(77) }] }, checkSuites: { pageInfo: {}, nodes: [{ id: "S1", checkRuns: { pageInfo: {}, nodes: ids.map((id) => failedRun(id)) } }] } }]);
+  const failedRun = (id: number, name = `test ${id}`) => ({ id: `CR${id}`, name, conclusion: "FAILURE", completedAt: "2026-12-21T10:00:00Z", detailsUrl: job(id) });
+  const failures = (...runs: ReturnType<typeof failedRun>[]) => failedChecksAnswer([{ id: "C1", oid: "aaa1111", status: { contexts: [{ id: "SC1", context: "deploy", state: "ERROR", createdAt: "2026-12-21T11:00:00Z", targetUrl: job(77) }] }, checkSuites: { pageInfo: {}, nodes: [{ id: "S1", checkRuns: { pageInfo: {}, nodes: runs } }] } }]);
   const pull = { html_url: "https://github.com/trustmybot/tmb/pull/2", node_id: "P2", number: 2, title: "Work", body: "", state: "open", merged_at: null, draft: false, user: { login: "octocat" }, head: { sha: "aaa1111", ref: "feat/2", repo: { full_name: "trustmybot/tmb" } }, base: { sha: "def5678", ref: "dev", repo: { full_name: "trustmybot/tmb" } }, labels: [], assignees: [], created_at: "2026-12-20T00:00:00Z", updated_at: "2026-12-21T00:00:00Z" };
-  /** The remote with one open pull request whose jobs 1 and 2 failed, and whose logs `logs` answers. */
-  const remote = (logs: (job: string) => Answer | Promise<Answer>) => {
+  /** The remote with one open pull request whose jobs 1 and 2 failed, unless `runs` says otherwise, and whose logs `logs` answers. */
+  const remote = (logs: (job: string) => Answer | Promise<Answer>, runs = [failedRun(1), failedRun(2)]) => {
     const details = graphqlStandIn({ P2: pullRequestNode({ checks: "FAILURE" }) });
     const answers = recordedAsk([
-      ["graphql", (request) => (typeof request.graphql?.variables.id !== "string" || asksAnnotations(request) ? details(request) : request.graphql.query.includes("SUCCESS") ? failedChecksAnswer([]) : failures(1, 2))],
+      ["graphql", (request) => (typeof request.graphql?.variables.id !== "string" || asksAnnotations(request) ? details(request) : request.graphql.query.includes("SUCCESS") ? failedChecksAnswer([]) : failures(...runs))],
       ["/pulls/2", graphql(pull)],
       ["/pulls?", graphql([pull])],
       ["repos/", graphql([])],
@@ -283,6 +283,17 @@ describe("in a poll", () => {
     });
     await syncProject(dir, { askFor: () => remote(() => log(RUST_LOG)), force: true, now: () => NOW });
     expect(names().CR1).toEqual(["graph::tests::paths_are_named_once"]);
+  });
+
+  test("a job copied into a later attempt of its run is not asked for, in its first poll or the next, and writes nothing", async () => {
+    const asked: string[] = [];
+    const poll = (...runs: ReturnType<typeof failedRun>[]) => syncProject(dir, { askFor: () => remote((id) => (asked.push(id), log(BUN_LOG)), runs), force: true, now: () => NOW });
+    await poll(failedRun(1, "test"));
+    const before = eventCount();
+    for (let again = 0; again < 2; again += 1) expect(await poll(failedRun(1, "test"), failedRun(2, "test"))).toMatchObject([{ ok: true }]);
+    expect(asked).toEqual(["1"]);
+    expect(names()).toEqual({ CR1: [TIMEOUTS, "a name with [brackets]"], SC1: [] });
+    expect(eventCount()).toBe(before);
   });
 
   test("a poll given up during a log keeps what was read by then, and the next asks for the rest", async () => {

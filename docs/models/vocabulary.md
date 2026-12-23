@@ -84,6 +84,7 @@ The docs task that renames a thing adds the old name to the retired column in th
 | state:issue.closed | closed issue, closed issues, issue is closed |  |
 | life:issue | issue lifecycle, issues.state |  |
 | term:issue_status | issues.status, issue status, issue statuses, issue's status |  |
+| term:issue_status_category | issues.status_category, status category, status categories |  |
 | state:pull_request.open | open pull request, pull request is open, open pull requests |  |
 | state:pull_request.merged | merged pull request, pull request merged, pull request is merged |  |
 | state:pull_request.closed | pull request closed without a merge |  |
