@@ -89,4 +89,8 @@ describe("nothing is asked", () => {
     record.set("sync", { issues: { enabled: false }, pull_requests: { enabled: false } });
     await refused("issue_get", { id: REF });
   });
+  test("with issues off, pull requests still synced", async () => {
+    record.set("sync", { issues: { enabled: false } });
+    await refused("issue_get", { id: REF });
+  });
 });

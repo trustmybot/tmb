@@ -194,7 +194,7 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 - **Type:** object: one table per kind, `issues`, `pull_requests`, `labels` and `milestones`, in the file `[sync.<kind>]`
 - **Default:** unset: every key reads as its default in the table below, and a key left out of a set table does too
 - **Set by:** the Human, by the planner's issue sync card; the planner via `settings_set` on the Human's word, which replaces the tables of the kinds it gives and keeps the others
-- **Effect:** What comes in from the remote ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). Today the syncer reads nothing when `sync.issues.enabled` and `sync.pull_requests.enabled` are both false, called sync off below, and copies only the open issues when `sync.issues.state` is `open`; the other values are stored and checked, not yet acted on. The Human's change to a mirrored issue is written to the remote first whatever these say.
+- **Effect:** What comes in from the remote ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). Both `sync.issues.enabled` and `sync.pull_requests.enabled` false is called sync off below. The Human's change to a mirrored issue is written to the remote first whatever these say.
 
 | Key | Values | Default |
 |---|---|---|

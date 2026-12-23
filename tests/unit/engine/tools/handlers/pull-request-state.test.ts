@@ -208,6 +208,14 @@ describe("refreshPullRequestStates with issue sync off (trustmybot/tmb#458)", ()
     expect(store.history(id).at(-1)).toMatchObject({ actor: PLANNER, data: { state: MERGED } });
   });
 
+  test("with pull requests off and issues on, tmb still settles its own merge", () => {
+    const { id, base, tip } = featureWithPullRequest();
+    writeSetting(store, HUMAN, "sync", { pull_requests: { enabled: false } });
+    mergeOnOrigin(tip, base);
+    expect(refreshPullRequestStates(store, PLANNER, project)).toHaveLength(1);
+    expect(store.getFeature(id)!.state).toBe(MERGED);
+  });
+
   test("a fetch that fails changes nothing and never throws", () => {
     const { id, base, tip } = featureWithPullRequest();
     mergeOnOrigin(tip, base);

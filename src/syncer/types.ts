@@ -69,6 +69,8 @@ export type RemotePullRequest = RemoteItem & {
   headBranch: string | null;
   labels: string[];
   assignees: string[];
+  /** The accounts asked to review it; left out reads as none. */
+  requestedReviewers?: string[];
   milestoneRemoteId: string | null;
 };
 

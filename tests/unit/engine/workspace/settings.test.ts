@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { issueRemoteOf, syncOf, prTestsOf, syncerRuns, allIssuesChosenAt, readSettings, registerHostModels, SettingError, settingLines, themeOf, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
+import { issueRemoteOf, syncOf, prTestsOf, syncerRuns, syncWidenedAt, readSettings, registerHostModels, SettingError, settingLines, themeOf, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { configFilePath, SETTING_NAMES } from "../../../../src/engine/workspace/index.ts";
@@ -538,18 +538,18 @@ describe("sync", () => {
     expect(readSettings(store).sync).toEqual({});
   });
 
-  test("all issues were chosen when the history last changed to it, under either name", () => {
-    expect(allIssuesChosenAt(store)).toBeNull();
+  test("the last widening is when the history last changed to take more, under either name", () => {
+    expect(syncWidenedAt(store)).toBeNull();
     store.recordSettingChange(HUMAN, { key: "issue_sync", oldValue: null, newValue: JSON.stringify("all"), how: null });
     const first = store.listSettingChanges("issue_sync")[0]!.createdAt;
-    expect(allIssuesChosenAt(store)).toBe(first);
-    // A later change of another kind is no new choice.
+    expect(syncWidenedAt(store)).toBe(first);
+    // A later change that takes nothing more is no widening, nor is a narrowing.
     writeSetting(store, HUMAN, "sync", { issues: { state: "all" }, labels: { enabled: false } });
-    expect(allIssuesChosenAt(store)).toBe(first);
+    expect(syncWidenedAt(store)).toBe(first);
     writeSetting(store, HUMAN, "sync", { issues: { state: "open" } });
-    expect(allIssuesChosenAt(store)).toBeNull();
+    expect(syncWidenedAt(store)).toBe(first);
     writeSetting(store, HUMAN, "sync", { issues: { state: "all" } });
-    expect(allIssuesChosenAt(store)).toBe(store.listSettingChanges("sync").at(-1)!.createdAt);
+    expect(syncWidenedAt(store)).toBe(store.listSettingChanges("sync").at(-1)!.createdAt);
   });
 
   test("the settings lines say each kind", () => {

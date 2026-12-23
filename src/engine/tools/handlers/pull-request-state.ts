@@ -26,7 +26,7 @@ import { trySendPendingMarks } from "./marks.ts";
 import { PR_OPEN } from "./review-inputs.ts";
 import { allWaivers, coverageAt, taskCoveringRecord } from "./review-coverage.ts";
 import { ownsBranch } from "./old-tasks.ts";
-import { issueRemoteOf, syncerRuns, readSettings, repoOfRow } from "../../workspace/index.ts";
+import { issueRemoteOf, syncOf, readSettings, repoOfRow } from "../../workspace/index.ts";
 import { type Actor, type Feature, sessionOfActor, type StoredEvent, type Store, type Task } from "../../record/index.ts";
 import { removeEndedReviewWorktrees } from "./review-brief.ts";
 
@@ -243,8 +243,8 @@ export function settleTaskByPullRequest(store: Store, actor: Actor, taskId: stri
 }
 
 /**
- * What a read of the record moves at read time, as `actor`, without asking GitHub: with sync
- * off, each feature in pr_open whose tip the fetched copy of origin's base branch holds moves to
+ * What a read of the record moves at read time, as `actor`, without asking GitHub: with pull requests
+ * not synced, each feature in pr_open whose tip the fetched copy of origin's base branch holds moves to
  * merged, then refreshLocalMerges runs. With sync on the syncer keeps the record true for the
  * pull requests it linked. Either way mergedElsewhere settles reviewed work merged without one.
  * Never throws, and a fetch that fails changes nothing; returns one line per feature or task it moved.
@@ -252,7 +252,7 @@ export function settleTaskByPullRequest(store: Store, actor: Actor, taskId: stri
 export function refreshPullRequestStates(store: Store, actor: Actor, projectDir: string): string[] {
   const moved: string[] = [];
   try {
-    if (!syncerRuns(readSettings(store))) moved.push(...fetchedMerges(store, actor, projectDir));
+    if (!syncOf(readSettings(store)).pull_requests.enabled) moved.push(...fetchedMerges(store, actor, projectDir));
   } catch {
     // A read or a write that fails leaves the feature as it was; the next read tries again.
   }
@@ -278,7 +278,7 @@ export function refreshPullRequestStates(store: Store, actor: Actor, projectDir:
  */
 export function sendArrivedMarks(store: Store, actor: Actor, projectDir: string): void {
   try {
-    if (syncerRuns(readSettings(store))) return;
+    if (syncOf(readSettings(store)).pull_requests.enabled) return;
     const newest = new Map(store.listReviewMarks().map((mark) => [mark.commitSha, mark]));
     const dirs = new Set(
       [...newest.values()]
@@ -464,7 +464,7 @@ export function refreshLocalMerges(store: Store, actor: Actor, projectDir: strin
       moved.push(`task ${task.id}: the base branch ${repo.baseBranch} holds the work of its commit ${task.commitSha}, so the task is ${DONE}`);
     }
     // With sync off nothing reads GitHub, so an old task's pull request counts as merged once the fetched base branch holds its commit.
-    if (!syncerRuns(readSettings(store))) {
+    if (!syncOf(readSettings(store)).pull_requests.enabled) {
       for (const task of store.listTasks(IN_REVIEW)) {
         if (!waitsOnPullRequest(task, null)) continue;
         const repo = repoOfRow(store, projectDir, task);

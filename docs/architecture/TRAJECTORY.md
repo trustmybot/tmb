@@ -115,7 +115,7 @@ flowchart LR
 - **Example 2.** The Human merges the pull request in the browser. The event makes the syncer read it, and the feature branch is merged in the record within seconds instead of at the next poll.
 - **Edge case 1.** The account is not in the preview, the remote is GitHub Enterprise Server, or `gh` is missing. The listener keeps the reason in its row's `last_error` and exits. `tmb doctor` names the reason, and the syncer polls only, as before.
 - **Edge case 2.** The host is killed, so the session's end hook never runs. The lease runs out and the listener exits by itself. Nothing restarts it until a session's hook runs again.
-- **Edge case 3.** The Human turns sync off. No listener starts.
+- **Edge case 3.** The Human turns pull requests off in `sync`. No listener starts.
 
 ### Failed checks are read attempt by attempt
 
@@ -213,18 +213,40 @@ flowchart LR
 
 ### How much of the remote comes in
 
-**The Human chooses the open issues, all of them, or none ([2_ONBOARD.md](../flows/2_ONBOARD.md#issue-sync-is-the-humans-choice)), stored in the [`sync`](CONFIG.md#sync) setting. Under open, the first import asks the remote for its open issues only; every later poll asks for every issue changed since the last, copies a change to a held issue, and copies in a new open one; it never copies in a closed issue the record doesn't hold.** So a held issue that closes on the remote is closed in the record by the next poll, and a closed issue the record never held is never copied in.
+**The Human chooses, in the [`sync`](CONFIG.md#sync) setting, which kinds come in, and which issues and pull requests the record takes that it does not hold yet: by their state and by a filter on whose they are. An item the record holds keeps following the remote whatever its state, and narrowing the setting deletes nothing.** The defaults take open issues, every pull request, labels and milestones. Onboarding asks only about issues: open, all, or nothing at all ([2_ONBOARD.md](../flows/2_ONBOARD.md#issue-sync-is-the-humans-choice)).
 
-| Choice | First import | Later polls | The weekly whole read |
-|---|---|---|---|
-| Open | The open issues | Changes to held issues; new open issues | The open issues; a held open one it no longer lists is asked after alone |
-| All | Every issue, a few pages each poll, carrying on where the last stopped | Every change | Every issue |
-| Off | Nothing | Nothing | Nothing |
+#### Each kind
 
-- **Example 1.** A repo has 200 open and 9,000 closed issues. Under open the import brings in 200; under all it brings in 9,200 over several polls, the record answering with what it has meanwhile.
-- **Example 2.** The Human changes open to all. The next poll reads whole and brings the closed issues in.
-- **Edge case 1.** The Human changes all to open. Nothing is removed; the closed issues already held stay.
-- **Edge case 2.** Comments, pull requests and milestones are read as before under open and all. A comment on an issue the record does not hold is not copied.
+| Kind off | Not read | What stays |
+|---|---|---|
+| `issues` | The issues list, and an issue a tool names that the record lacks | Held issues, unchanged |
+| `pull_requests` | The pull requests, their review comments and failed checks; no listener starts | Held pull requests, unchanged. tmb settles its own merges from git, as with sync off |
+| `labels` | The repo's list of labels | The labels last read. Issue types, issue fields and the open milestone count are still read, and an item's own labels come in with it |
+| `milestones` | The milestones list | Held milestones, and a held item's milestone that the record cannot name |
+
+Comments on issues and on pull requests are one list on GitHub: it is read while either kind is on, and a comment of a kind that is off is not copied.
+
+- **Example, issues.** With `issues` off, a pull request still comes in, and an issue retitled on the remote keeps its old title in the record.
+- **Example, pull requests.** With `pull_requests` off, the Human merges a feature branch's pull request. tmb records the merge once the fetched base branch holds the branch's work.
+- **Example, labels.** With `labels` off, a label added to the repo is not in the list tmb keeps, and an issue that carries it shows it.
+- **Example, milestones.** With `milestones` off, an issue moves to a milestone made since. The record keeps the milestone it had.
+
+#### State and filter
+
+- `state` is `open`, `closed` or `all`. A merged pull request is closed.
+- `filter` takes an item when any of its values matches the [`account`](CONFIG.md#account) setting, ignoring case: `assigned` when it is among the assignees, `review-requested` when it is among the reviewers asked. An empty filter takes every item. An item that comes to match comes in with the change that made it match.
+- A pull request of tmb's own feature branch or task comes in whatever `state` and `filter` say.
+- A tool that names an issue the record lacks takes it whatever the filter. It is refused under `open` when the issue is closed, and under `closed` when it is open.
+
+- **Example, state.** A repo has 200 open and 9,000 closed issues. Under `open` the first import asks for the open ones only and brings in 200; under `all` it brings in 9,200 over several polls, the record answering with what it has meanwhile. An issue held under `open` that closes on the remote is closed in the record by the next poll.
+- **Example, filter.** `account` is `ann` and `sync.pull_requests.filter` is `["review-requested"]`. A pull request comes in when someone asks ann to review it, and stays after her review.
+
+#### Widening the setting
+
+**A change that takes more brings in what was skipped:** a kind turned on, a `state` that takes more, a filter loosened or emptied, or `account` changed while a filter is set. The next poll reads the issues, pull requests, milestones and comments whole, once.
+
+- **Example.** The Human changes `sync.issues.state` from `open` to `all`. The next poll brings the closed issues in, with their comments.
+- **Edge case.** The Human changes it back. No list is read again, and the closed issues already held stay.
 
 ### A change to a mirrored issue goes to the remote first
 

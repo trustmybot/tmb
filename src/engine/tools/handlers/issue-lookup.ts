@@ -2,7 +2,7 @@
 // the tool runs, so work on an issue just filed never waits for the next poll.
 import { issueRepoOf, type GithubRepo } from "../../platform/index.ts";
 import { type Actor, isConsultant, type Store } from "../../record/index.ts";
-import { issueRemoteOf, syncerRuns, syncOf, readSettings, repoDirOf, workingRepos, workspaceRepos } from "../../workspace/index.ts";
+import { issueRemoteOf, syncOf, readSettings, repoDirOf, workingRepos, workspaceRepos } from "../../workspace/index.ts";
 import { HandlerError } from "../errors.ts";
 import { validateInput } from "../input.ts";
 import type { OperationContext } from "./common.ts";
@@ -59,8 +59,9 @@ export async function bringNamedIssues(tool: string, store: Store, actor: Actor,
   const { projectDir, readRemoteIssue } = context;
   if (readRemoteIssue === undefined) return null;
   const settings = readSettings(store);
-  if (!syncerRuns(settings)) return null;
-  const openOnly = syncOf(settings).issues.state === "open";
+  const { enabled, state } = syncOf(settings).issues;
+  if (!enabled) return null;
+  const openOnly = state === "open";
   const missing = new Map<string, { repo: string; number: number }>();
   for (const named of namedIssues(tool, store, actor, input)) {
     const [, repo, number] = REFERENCE.exec(named) ?? [];

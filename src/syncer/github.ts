@@ -171,6 +171,7 @@ export function toPullRequest(raw: Json, remote: string): RemotePullRequest {
     headBranch: textOrNull(raw.head?.ref),
     labels: names(raw.labels, "name"),
     assignees: names(raw.assignees, "login"),
+    requestedReviewers: names(raw.requested_reviewers, "login"),
     milestoneRemoteId: textOrNull(raw.milestone?.node_id),
   };
 }

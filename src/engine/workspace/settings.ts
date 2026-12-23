@@ -160,22 +160,40 @@ export function issueSyncAnswerOf(settings: Settings): IssueSync | null {
   return enabled && state !== "closed" ? state : null;
 }
 
-/** Whether a value the history holds, under `sync` or the setting it replaced, chose all issues. */
-function choseAllIssues(key: string, stored: string | null): boolean {
-  if (stored === null) return false;
-  const settings = normalisedSettings({ [key]: JSON.parse(stored) });
-  return syncerRuns(settings) && syncOf(settings).issues.state === "all";
+/** Whether `after` takes something `before` did not: a kind enabled, a state that takes more, a filter loosened or emptied. */
+function takesMore(before: SyncInForce, after: SyncInForce): boolean {
+  // Labels are not here: the label list is read on its own, and nothing is skipped while it is off.
+  if ((["issues", "pull_requests", "milestones"] as const).some((kind) => after[kind].enabled && !before[kind].enabled)) return true;
+  return (["issues", "pull_requests"] as const).some((kind) => {
+    const was = before[kind];
+    const is = after[kind];
+    if (is.state !== was.state && was.state !== "all") return true;
+    return was.filter.length > 0 && (is.filter.length === 0 || is.filter.some((value) => !was.filter.includes(value)));
+  });
 }
 
-/** When all issues were last chosen over something else, or null when the current choice is not all. */
-export function allIssuesChosenAt(store: Store): string | null {
+/**
+ * When what comes in from the remote last widened: the `sync` setting took more (takesMore), or the
+ * account changed while a filter is set. Null when the history holds no widening.
+ */
+export function syncWidenedAt(store: Store): string | null {
   const settings = readSettings(store);
-  if (!syncerRuns(settings) || syncOf(settings).issues.state !== "all") return null;
-  const switches = [ISSUE_SYNC_BEFORE_TABLE, "sync"]
-    .flatMap((key) => store.listSettingChanges(key).filter((change) => choseAllIssues(key, change.newValue) && !choseAllIssues(key, change.oldValue)))
-    .map((change) => change.createdAt)
-    .sort();
-  return switches.at(-1) ?? null;
+  const widened: string[] = [];
+  const changes = [ISSUE_SYNC_BEFORE_TABLE, "sync"].flatMap((key) => store.listSettingChanges(key).map((change) => ({ key, change })));
+  let inForce = syncOf({ ...settings, sync: null });
+  for (const { key, change } of changes.sort((a, b) => a.change.createdAt.localeCompare(b.change.createdAt))) {
+    const parsed = (stored: string): SyncInForce => syncOf(normalisedSettings({ [key]: JSON.parse(stored) }));
+    const before = change.oldValue === null ? inForce : parsed(change.oldValue);
+    inForce = change.newValue === null ? syncOf({ ...settings, sync: null }) : parsed(change.newValue);
+    if (takesMore(before, inForce)) widened.push(change.createdAt);
+  }
+  const sync = syncOf(settings);
+  if (sync.issues.filter.length > 0 || sync.pull_requests.filter.length > 0) {
+    for (const change of store.listSettingChanges("account")) {
+      if (change.oldValue?.toLowerCase() !== change.newValue?.toLowerCase()) widened.push(change.createdAt);
+    }
+  }
+  return widened.sort().at(-1) ?? null;
 }
 
 /** Who merges a feature branch's pull request: the setting, else the Human (trustmybot/tmb#570). */

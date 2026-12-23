@@ -164,7 +164,9 @@ function withProjectStore<T>(projectDir: string, work: (store: Store) => T): T |
 
 /** The origin remote whose sync_state keeps the listener's row, or why the project has no listener. */
 function listenerRemote(store: Store, projectDir: string): { remote: string } | { why: "off" | "not_github"; detail: string } {
-  if (!syncerRuns(readSettings(store))) return { why: "off", detail: "sync is off" };
+  const settings = readSettings(store);
+  if (!syncerRuns(settings)) return { why: "off", detail: "sync is off" };
+  if (!syncOf(settings).pull_requests.enabled) return { why: "off", detail: "pull requests are not synced" };
   const origin = githubRepoOf(projectDir);
   if (origin === null) return { why: "not_github", detail: "origin names no GitHub repository" };
   return { remote: remoteName(origin) };
@@ -406,11 +408,10 @@ export async function runListener(projectDir: string, options: RunListenerOption
   const fold = async (child: Followed): Promise<void> => {
     let result: PullRequestFold | null = null;
     try {
-      const openOnly = withProjectStore(projectDir, (store) => syncOf(readSettings(store)).issues.state === "open") ?? false;
       const opened = openProjectStore(projectDir, { create: false });
       if (!opened.ok) return;
       try {
-        result = await foldPullRequest(opened.store, child.path, child.repo, askFor(child.dir), child.number, { now: clock, openOnly, issueWriter: options.askFor === undefined ? remoteIssueWriter(child.dir) : undefined });
+        result = await foldPullRequest(opened.store, child.path, child.repo, askFor(child.dir), child.number, { now: clock, issueWriter: options.askFor === undefined ? remoteIssueWriter(child.dir) : undefined });
       } finally {
         opened.store.close();
       }
