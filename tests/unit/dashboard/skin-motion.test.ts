@@ -142,7 +142,7 @@ describe("the spotlight", () => {
     }
   });
 
-  test("names its wave, highlight, breath and fade in one place, and animates opacity alone", () => {
+  test("names its waves, highlight, breath and fade in one place, and animates opacity and the ring of a mask, never layout", () => {
     const rule = spotCss();
     const token = (name: string) => Number.parseFloat(rule(".tmb-spot").match(new RegExp(`--tmb-spot-${name}:\\s*([\\d.]+)`))?.[1] ?? "NaN");
     expect(token("rise")).toBeLessThan(token("wave"));
@@ -156,11 +156,22 @@ describe("the spotlight", () => {
     expect(rule(".tmb-spot-breath")).toContain("tmb-spot-breathe var(--tmb-spot-breath) ease-in-out var(--tmb-spot-wave) infinite");
     expect(rule(".tmb-spot-clip:not([data-lit])")).toContain("tmb-spot-out var(--tmb-spot-fade)");
     const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
-    for (const name of ["wave", "breathe", "out"]) {
+    for (const name of ["wave", "breathe", "out", "in", "spread"]) {
       const frames = css.match(new RegExp(`@keyframes tmb-spot-${name} \\{([^]*?)\\n\\}`))?.[1] ?? "";
       const properties = [...frames.matchAll(/([\w-]+):/g)].map((m) => m[1]);
-      expect(new Set(properties), name).toEqual(new Set(["opacity"]));
+      expect(new Set(properties), name).toEqual(new Set(name === "spread" ? ["--tmb-spot-front", "opacity"] : ["opacity"]));
     }
+  });
+
+  test("repeats the pointer's wave from named tokens, never stronger than the squares' own colours, and stops it once the item is left", () => {
+    const rule = spotCss();
+    const token = (name: string) => Number.parseFloat(rule(".tmb-spot").match(new RegExp(`--tmb-spot-${name}:\\s*([\\d.]+)`))?.[1] ?? "NaN");
+    for (const name of ["period", "speed", "strength", "ring"]) expect(token(name), name).toBeGreaterThan(0);
+    expect(token("lit") + token("strength")).toBeLessThanOrEqual(1);
+    expect(rule(".tmb-spot")).toContain("--tmb-spot-reach: calc(var(--tmb-spot-speed) * var(--tmb-spot-period))");
+    expect(rule(".tmb-spot-ring")).toMatch(/animation: tmb-spot-spread calc\(var\(--tmb-spot-period\) \* 1s\) linear .* infinite;/);
+    expect(rule(".tmb-spot-ring")).toMatch(/\n\s*opacity: 0;/);
+    expect(rule(".tmb-spot-clip:not([data-lit]) .tmb-spot-ring")).toContain("animation-play-state: paused");
   });
 
   test("gives each square a level at random that stays the same for its grid position, and uses every level", async () => {
@@ -180,7 +191,7 @@ describe("the spotlight", () => {
   });
 
   const GRID = { cell: 11, gap: 3, radius: 2 };
-  type Spots = { mosaicBands(w: number, h: number, origin: { x: number; y: number }, grid: typeof GRID, seed?: number, shown?: { top: number; bottom: number }): string[][]; bandStyle(band: number): Record<string, number>; SPOT_BANDS: number };
+  type Spots = { SPOT_WAVE_GROUPS: number; mosaicWaveGroups(w: number, h: number, grid: typeof GRID): string[][]; mosaicBands(w: number, h: number, origin: { x: number; y: number }, grid: typeof GRID, seed?: number, shown?: { top: number; bottom: number }): string[][]; bandStyle(band: number): Record<string, number>; SPOT_BANDS: number };
   const spots = async () => (await import(path.join(WEB, "ui", "Spotlight.tsx"))) as Spots;
   const squaresOf = (paths: string[]) => paths.flatMap((d) => [...d.matchAll(/M(-?[\d.]+) (-?[\d.]+)/g)].map((m) => ({ x: Number(m[1]) - GRID.radius, y: Number(m[2]) })));
 
@@ -191,6 +202,18 @@ describe("the spotlight", () => {
     expect(new Set(all.map((s) => `${s.x} ${s.y}`)).size).toBe(all.length);
     for (const s of all) expect(s.x + 11 > 0 && s.x < 600 && s.y + 11 > 0 && s.y < 40).toBe(true);
     for (const empty of [mosaicBands(0, 40, { x: 0, y: 0 }, GRID), mosaicBands(600, 40, { x: 0, y: 0 }, { cell: 0, gap: 0, radius: 0 })]) expect(empty.flat().join("")).toBe("");
+  });
+
+  test("splits the same squares at random into the pointer's wave groups, each spread over the whole item", async () => {
+    const { mosaicBands, mosaicWaveGroups, SPOT_WAVE_GROUPS } = await spots();
+    const groups = mosaicWaveGroups(600, 40, GRID).map(squaresOf);
+    const keys = (squares: { x: number; y: number }[]) => squares.map((s) => `${s.x} ${s.y}`).sort();
+    expect(groups.length).toBe(SPOT_WAVE_GROUPS);
+    expect(keys(groups.flat())).toEqual(keys(mosaicBands(600, 40, { x: 100, y: 20 }, GRID).flatMap(squaresOf)));
+    for (const group of groups) {
+      expect(Math.min(...group.map((s) => s.x))).toBeLessThan(60);
+      expect(Math.max(...group.map((s) => s.x))).toBeGreaterThan(540);
+    }
   });
 
   test("lights the squares band by band outward from the entry point, and is brightest there", async () => {
@@ -254,15 +277,25 @@ describe("the spotlight", () => {
       expect(lit.steps.before).toEqual({ hidden: true, glows: [] });
       expect(lit.steps.entered.hidden).toBe(false);
       expect(lit.steps.entered.glows).toMatchObject([{ tone: "run", lit: true, top: "40px", height: "40px" }]);
-      const first = squaresOf([lit.steps.entered.glows[0]!.bands[0]!]);
-      for (const s of first) expect(Math.abs(s.x + 5.5 - 100)).toBeLessThan(120);
+      expect(lit.steps.entered.glows[0]!.rings).toBeGreaterThan(0);
+      expect(lit.steps.entered.glows[0]!.source).toBe("translate3d(100px, 20px, 0)");
     });
 
-    test("does nothing as the pointer moves inside the row, and no pointermove listener drives it", () => {
-      expect(lit.listeners).toContain("pointerover");
-      expect(lit.listeners.filter((type) => /move/.test(type))).toEqual([]);
-      expect(lit.mutationsInside).toBe(0);
-      expect(lit.steps.moved).toEqual(lit.steps.entered);
+    test("moves the wave's origin with the pointer inside the row, once per frame, by transforms and with no React render", () => {
+      expect(lit.inside).toEqual({ renders: 0, framesAsked: 1, framesWaiting: 1, sourceBeforeFrame: "translate3d(100px, 20px, 0)", mutations: 0 });
+      const [moved] = lit.steps.moved.glows;
+      expect(moved!.source).toBe("translate3d(590px, 30px, 0)");
+      expect(new Set(moved!.squares)).toEqual(new Set(["translate3d(-590px, -30px, 0)"]));
+      expect(moved!.groups).toEqual(lit.steps.entered.glows[0]!.groups);
+    });
+
+    test("keeps the wave under a still pointer while the page scrolls", () => {
+      expect(lit.steps.scrolled.glows[0]!.source).toBe("translate3d(590px, 35px, 0)");
+    });
+
+    test("follows no pointer outside an item, and leaves the wave of a left row where it was", () => {
+      expect(lit.framesAfterLeaving).toBe(0);
+      expect(lit.steps.left.glows[0]!.source).toBe(lit.steps.scrolled.glows[0]!.source);
     });
 
     test("fades the row it leaves while the next one lights, then drops it", () => {
@@ -274,9 +307,15 @@ describe("the spotlight", () => {
     test("lights a row on keyboard focus from its centre, not on a click's focus, and fades on blur", () => {
       expect(lit.steps.clicked.glows).toEqual([]);
       expect(lit.steps.focused.glows).toMatchObject([{ lit: true, top: "120px" }]);
-      const xs = squaresOf([lit.steps.focused.glows[0]!.bands[0]!]).map((s) => s.x + 5.5);
+      const xs = squaresOf([lit.steps.focused.glows[0]!.groups[0]!]).map((s) => s.x + 5.5);
+      expect(lit.steps.focused.glows[0]!.rings).toBe(0);
       expect(Math.abs((Math.min(...xs) + Math.max(...xs)) / 2 - 300)).toBeLessThan(20);
       expect(lit.steps.blurred.glows.map((g) => g.lit)).toEqual([false]);
+    });
+
+    test("runs the wave in a focused row only while the pointer is in it", () => {
+      expect(lit.steps.hoveredFocus.glows).toMatchObject([{ lit: true, top: "120px", source: "translate3d(40px, 10px, 0)" }]);
+      expect(lit.steps.focusKept.glows).toEqual(lit.steps.focused.glows);
     });
 
     test("drops a lit row the page removes, and keeps few fading in a fast sweep", async () => {
@@ -286,8 +325,8 @@ describe("the spotlight", () => {
       expect(lit.steps.swept.glows.length).toBe(SPOT_TRAIL + 1);
     });
 
-    test("under reduced motion lights at once and goes at once, with every animation off", () => {
-      expect(lit.steps.calmEntered.glows).toMatchObject([{ lit: true, top: "40px" }]);
+    test("under reduced motion lights at once with no wave and goes at once, with every animation off", () => {
+      expect(lit.steps.calmEntered.glows).toMatchObject([{ lit: true, top: "40px", rings: 0 }]);
       expect(lit.steps.calmLeft).toEqual({ hidden: true, glows: [] });
       const css = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
       expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\*,\s*\*::before,\s*\*::after \{\s*animation: none !important;/);

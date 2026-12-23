@@ -1158,6 +1158,13 @@ html[data-tmb-reveal]::view-transition-new(root) {
     --tmb-spot-breath: 4s;
     --tmb-spot-breath-depth: 0.3;
     --tmb-spot-fade: 0.45s;
+    /* The pointer's wave: seconds between waves, how far its front travels in a second, how much it adds to a square at rest, how wide its lit ring is, and how late its last squares light. */
+    --tmb-spot-period: 1.6;
+    --tmb-spot-speed: 450px;
+    --tmb-spot-strength: 0.7;
+    --tmb-spot-ring: 170px;
+    --tmb-spot-ragged: 0.09s;
+    --tmb-spot-reach: calc(var(--tmb-spot-speed) * var(--tmb-spot-period));
     position: absolute;
     top: 0;
     left: 0;
@@ -1195,6 +1202,42 @@ html[data-tmb-reveal]::view-transition-new(root) {
     height: 100%;
     opacity: calc(var(--tmb-spot-lit) + (var(--tmb-spot-highlight) - var(--tmb-spot-lit)) * var(--tmb-spot-near));
     animation: tmb-spot-wave var(--tmb-spot-rise) ease-in-out calc((var(--tmb-spot-wave) - var(--tmb-spot-rise)) * var(--tmb-spot-turn)) backwards;
+  }
+  .tmb-spot-base {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: var(--tmb-spot-lit);
+    animation: tmb-spot-in var(--tmb-spot-rise) ease-out;
+  }
+  .tmb-spot-source {
+    position: absolute;
+    top: 0;
+    left: 0;
+    will-change: transform;
+  }
+  .tmb-spot-ring {
+    position: absolute;
+    top: calc(-1 * var(--tmb-spot-reach));
+    left: calc(-1 * var(--tmb-spot-reach));
+    width: calc(2 * var(--tmb-spot-reach));
+    height: calc(2 * var(--tmb-spot-reach));
+    overflow: hidden;
+    opacity: 0;
+    mask-image: radial-gradient(circle, transparent calc(var(--tmb-spot-front) - var(--tmb-spot-ring)), #000 calc(var(--tmb-spot-front) - 0.3 * var(--tmb-spot-ring)), transparent var(--tmb-spot-front));
+    animation: tmb-spot-spread calc(var(--tmb-spot-period) * 1s) linear calc(var(--tmb-spot-ragged) * var(--tmb-spot-late)) infinite;
+  }
+  .tmb-spot-clip:not([data-lit]) .tmb-spot-ring {
+    animation-play-state: paused;
+  }
+  .tmb-spot-squares {
+    position: absolute;
+    top: var(--tmb-spot-reach);
+    left: var(--tmb-spot-reach);
+    width: var(--tmb-spot-item-width);
+    height: var(--tmb-spot-item-height);
+    will-change: transform;
   }
 
   .tmb-shimmer {
@@ -1750,6 +1793,32 @@ html[data-tmb-reveal]::view-transition-new(root) {
   }
   55% {
     opacity: var(--tmb-spot-crest);
+  }
+}
+
+@property --tmb-spot-front {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes tmb-spot-spread {
+  from {
+    --tmb-spot-front: 0px;
+    opacity: 0;
+  }
+  15% {
+    opacity: var(--tmb-spot-strength);
+  }
+  to {
+    --tmb-spot-front: var(--tmb-spot-reach);
+    opacity: 0;
+  }
+}
+
+@keyframes tmb-spot-in {
+  from {
+    opacity: 0;
   }
 }
 

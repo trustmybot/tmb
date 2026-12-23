@@ -5,7 +5,7 @@
 // With calm, the DOM prefers reduced motion, and it prints what the counting numbers, the running
 // badge, the clock, the running times and how often each rendered, and the spotlight show then. With spotlight, it prints the tone and item the
 // spotlight takes for each point in a page of cards and rows. With lit, it prints the spotlight's state as a mouse enters a
-// card's row, moves inside it, goes to the next row and leaves, as the keyboard focuses a row, and all again under reduced motion.
+// card's row, moves inside it frame by frame, scrolls, goes to the next row and leaves, as the keyboard focuses a row, and all again under reduced motion.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
@@ -20,12 +20,13 @@ export type SearchStep = {
 export type CalmReport = { count: string | null; countLater: string | null; shimmer: boolean; badgeText: string; slidingClock: boolean; clock: string | null; spotLitOnEnter: boolean; slidingElapsed: boolean; elapsed: string | null; elapsedLater: string | null; steadyElapsed: string | null; renders: { turning: number; steady: number } };
 export type SkinMotionReport = { steps: SearchStep[] };
 export type SpotReport = Record<string, { tone: string; item: string } | null>;
-export type LitGlow = { tone: string | null; lit: boolean; top: string; height: string; bands: string[] };
+export type LitGlow = { tone: string | null; lit: boolean; top: string; height: string; groups: string[]; rings: number; source: string; squares: string[] };
 export type LitStep = { hidden: boolean; glows: LitGlow[] };
 export type LitReport = {
   listeners: string[];
-  mutationsInside: number;
-  steps: Record<"before" | "entered" | "moved" | "nextRow" | "left" | "faded" | "clicked" | "focused" | "blurred" | "removed" | "swept" | "calmEntered" | "calmLeft", LitStep>;
+  inside: { renders: number; framesAsked: number; framesWaiting: number; sourceBeforeFrame: string; mutations: number };
+  framesAfterLeaving: number;
+  steps: Record<"before" | "entered" | "moved" | "scrolled" | "nextRow" | "left" | "faded" | "clicked" | "focused" | "blurred" | "hoveredFocus" | "focusKept" | "removed" | "swept" | "calmEntered" | "calmLeft", LitStep>;
 };
 
 type El = {
@@ -146,14 +147,22 @@ async function lit(): Promise<void> {
   const listeners: string[] = [];
   const target = (globalThis as unknown as { Element: { prototype: { addEventListener(type: string, ...rest: unknown[]): void } } }).Element.prototype;
   const listen = target.addEventListener;
+  const frames: (() => void)[] = [];
+  const win = globalThis as unknown as { requestAnimationFrame(f: () => void): number; cancelAnimationFrame(id: number): void };
+  let framesAsked = 0;
+  win.requestAnimationFrame = (f) => {
+    frames.push(f);
+    return ++framesAsked;
+  };
+  win.cancelAnimationFrame = () => {};
   target.addEventListener = function (this: { className?: unknown }, type: string, ...rest: unknown[]) {
     if (this?.className === "tmb-card") listeners.push(type);
     return listen.call(this, type, ...rest);
   };
   const web = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
   const [{ Box, BoxRow }, { createRoot }, react] = await Promise.all([import(path.join(web, "ui", "Box.tsx")), import("react-dom/client"), import("react")]);
-  const { act, createElement } = react;
-  type Found = El & { id: string; hidden: boolean; className: string; style: { top: string; height: string }; hasAttribute(name: string): boolean; focus(): void; blur(): void; matches(s: string): boolean; querySelectorAll(s: string): Iterable<Found>; getBoundingClientRect(): object };
+  const { act, createElement, Profiler } = react;
+  type Found = El & { id: string; hidden: boolean; className: string; style: { top: string; height: string; transform: string }; hasAttribute(name: string): boolean; focus(): void; blur(): void; matches(s: string): boolean; querySelectorAll(s: string): Iterable<Found>; getBoundingClientRect(): object };
   type Mouse = EventInit & { clientX?: number; clientY?: number; relatedTarget?: unknown };
   const dom = globalThis as unknown as Dom & {
     document: { head: El & { innerHTML: string }; querySelector(s: string): Found | null };
@@ -164,7 +173,12 @@ async function lit(): Promise<void> {
   const { document } = dom;
   document.head.innerHTML = "<style>.tmb-spot { --tmb-spot-cell: 11px; --tmb-spot-gap: 3px; --tmb-spot-radius: 2px; }</style>";
   const ROW = 40;
+  let scrolled = 0;
   dom.Element.prototype.getBoundingClientRect = function (this: Found) {
+    if (this.className === "tmb-spot-clip" || this.className?.startsWith?.("tmb-spot-clip ")) {
+      const top = Number.parseFloat(this.style.top) - scrolled;
+      return { left: 0, right: 600, width: 600, top, bottom: top + ROW, height: ROW, x: 0, y: top };
+    }
     const row = this.id.startsWith("row") ? Number(this.id.slice(3)) : null;
     const top = row === null ? 0 : row * ROW;
     const height = row === null ? 10 * ROW : ROW;
@@ -179,7 +193,8 @@ async function lit(): Promise<void> {
   const mount = document.createElement("div");
   document.body.appendChild(mount);
   const root = createRoot(mount);
-  const page = (rows: number) => createElement(Box, { tone: "run" }, Array.from({ length: rows }, (_, i) => createElement(BoxRow, { key: i, id: `row${i}`, tabIndex: 0 }, createElement("span", { id: `a${i}` }, "a"), createElement("span", { id: `b${i}` }, "b"))));
+  let renders = 0;
+  const page = (rows: number) => createElement(Profiler, { id: "card", onRender: () => renders++ }, createElement(Box, { tone: "run" }, Array.from({ length: rows }, (_, i) => createElement(BoxRow, { key: i, id: `row${i}`, tabIndex: 0 }, createElement("span", { id: `a${i}` }, "a"), createElement("span", { id: `b${i}` }, "b")))));
   await act(async () => root.render(page(10)));
 
   const step = (): LitStep => {
@@ -191,7 +206,10 @@ async function lit(): Promise<void> {
         lit: g.hasAttribute("data-lit"),
         top: g.style.top,
         height: g.style.height,
-        bands: [...g.querySelectorAll(".tmb-spot-band")].map((band) => [...band.querySelectorAll("path")].map((p) => p.getAttribute("d")).join("")),
+        groups: [...g.querySelectorAll(".tmb-spot-band, .tmb-spot-base > g")].map((group) => [...group.querySelectorAll("path")].map((p) => p.getAttribute("d")).join("")),
+        rings: [...g.querySelectorAll(".tmb-spot-ring")].length,
+        source: (g.querySelector(".tmb-spot-source") as Found | null)?.style.transform ?? "",
+        squares: [...g.querySelectorAll(".tmb-spot-squares")].map((s) => s.style.transform),
       })),
     };
   };
@@ -212,16 +230,30 @@ async function lit(): Promise<void> {
   steps.entered = step();
   const watch = new dom.MutationObserver(() => {});
   watch.observe(document.querySelector(".tmb-card"), { subtree: true, childList: true, attributes: true });
+  const paint = () => act(async () => frames.splice(0).forEach((f) => f()));
+  const before = { renders, framesAsked };
   for (let i = 0; i < 50; i++) {
-    await point("pointermove", "#a1", 100 + i * 10, 60);
-    await point("pointerover", i % 2 ? "#a1" : "#b1", 100 + i * 10, 60);
+    await point("pointermove", "#a1", 100 + i * 10, 70);
+    await point("pointerover", i % 2 ? "#a1" : "#b1", 100 + i * 10, 70);
   }
-  const mutationsInside = watch.takeRecords().length;
+  const sourceBeforeFrame = step().glows[0]!.source;
+  const framesWaiting = frames.length;
+  await paint();
+  const mutations = watch.takeRecords().length;
+  const inside = { renders: renders - before.renders, framesAsked: framesAsked - before.framesAsked, framesWaiting, sourceBeforeFrame, mutations };
   steps.moved = step();
+  scrolled = 5;
+  await act(async () => void document.body.dispatchEvent(new dom.Event("scroll", { bubbles: false })));
+  await paint();
+  scrolled = 0;
+  steps.scrolled = step();
   await point("pointerover", "#a2", 300, 100);
   steps.nextRow = step();
   await point("pointerleave", ".tmb-card");
   steps.left = step();
+  const askedOnLeaving = framesAsked;
+  await point("pointermove", "#a5", 200, 210);
+  const framesAfterLeaving = framesAsked - askedOnLeaving;
   await fadeAll();
   steps.faded = step();
   await act(async () => document.querySelector("#row3")!.focus());
@@ -230,6 +262,10 @@ async function lit(): Promise<void> {
   keyboard = true;
   await act(async () => document.querySelector("#row3")!.focus());
   steps.focused = step();
+  await point("pointerover", "#a3", 40, 130);
+  steps.hoveredFocus = step();
+  await point("pointerleave", ".tmb-card");
+  steps.focusKept = step();
   await act(async () => document.querySelector("#row3")!.blur());
   steps.blurred = step();
   await fadeAll();
@@ -245,7 +281,7 @@ async function lit(): Promise<void> {
   steps.calmEntered = step();
   await point("pointerleave", ".tmb-card");
   steps.calmLeft = step();
-  process.stdout.write(JSON.stringify({ listeners, mutationsInside, steps } satisfies LitReport));
+  process.stdout.write(JSON.stringify({ listeners, inside, framesAfterLeaving, steps } satisfies LitReport));
   process.exit(0);
 }
 
