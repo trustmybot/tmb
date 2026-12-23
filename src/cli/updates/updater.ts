@@ -9,11 +9,14 @@
 import { createHash } from "node:crypto";
 import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import path from "node:path";
-import { type KeptBuild, keptBuilds } from "./builds.ts";
+import { type KeptBuild, keptBuilds, lateFront, OLDER_FRONT_STAYS } from "./builds.ts";
 import { assetName, CHECK_INTERVAL_MS, checksumOf, compareVersions, fetchBuild, fetchText, type OnUpdateProgress, parseVersion, RC_TAG, type Release, streamToFile } from "./release-channel.ts";
 import { IS_WINDOWS, isRunning, type Lease, readdirSafe, readFileSafe, readJson, sha256Of, type Staged, writeJson } from "./update-state.ts";
 import type { UpdaterOptions } from "./updater-options.ts";
 import { type Channel, channelOf, type Program, runningProgramOf } from "../../engine/index.ts";
+
+/** What ends the name of a hand-over's file, beside the session's entry. */
+const HAND_OVER_SUFFIX = ".hand-over";
 
 export class Updater {
   readonly program: Program;
@@ -40,6 +43,11 @@ export class Updater {
 
   private get leaseDir(): string {
     return this.file("sessions");
+  }
+
+  /** Where the front of process `pid` leaves what the build that takes it over needs; `leases` clears one nobody read. */
+  handOverFile(pid: number): string {
+    return path.join(this.leaseDir, `${pid}${HAND_OVER_SUFFIX}`);
   }
 
   /** False when this tmb cannot update itself: run from source, pinned to one version or tmb-local, updates turned off, or a kept build serving a handed-over call. */
@@ -221,14 +229,14 @@ export class Updater {
 
   /** Marks a session as running in `projectDir` on build `version` (this tmb's unless given) until `endSession`, and remembers the project. */
   startSession(projectDir: string, pid: number = process.pid, info: { build?: string; ancestors?: number[] } = {}): void {
-    const lease: Lease = { pid, project: projectDir, startedAt: new Date().toISOString(), build: info.build ?? this.options.version, title: null, ancestors: info.ancestors ?? [], moveError: null, waitReason: null };
+    const lease: Lease = { pid, project: projectDir, startedAt: new Date().toISOString(), build: info.build ?? this.options.version, front: info.build ?? this.options.version, title: null, ancestors: info.ancestors ?? [], moveError: null, waitReason: null, frontError: null };
     writeJson(path.join(this.leaseDir, `${pid}.json`), lease);
     // One file per project, so sessions starting together never lose one another's project.
     const name = createHash("sha256").update(projectDir).digest("hex").slice(0, 32);
     writeJson(path.join(this.file("projects"), `${name}.json`), { project: projectDir });
   }
 
-  /** Changes a running session's lease: the build it moved to, its title, why a move failed. */
+  /** Changes a running session's lease: the build it moved to, its front's, its title, why a move failed. */
   updateSession(pid: number, change: Partial<Omit<Lease, "pid" | "project" | "startedAt">>): void {
     const file = path.join(this.leaseDir, `${pid}.json`);
     const lease = readJson<Lease>(file);
@@ -244,6 +252,10 @@ export class Updater {
     if (!existsSync(this.leaseDir)) return [];
     const live: Lease[] = [];
     for (const name of readdirSync(this.leaseDir)) {
+      if (name.endsWith(HAND_OVER_SUFFIX)) {
+        if (!isRunning(Number.parseInt(name, 10))) rmSync(path.join(this.leaseDir, name), { force: true });
+        continue;
+      }
       const lease = readJson<Lease>(path.join(this.leaseDir, name));
       if (!lease || typeof lease.pid !== "number") continue;
       if (lease.pid === except) continue;
@@ -272,15 +284,17 @@ export class Updater {
    * The sessions still on a build other than the installed `version`, each with why: a move
    * failed, the reason its tool server recorded for waiting (the installed build did not say its version), or
    * that it has not made its next tool call yet, when it moves. Nothing else holds a session:
-   * open tasks and their runs never do.
+   * open tasks and their runs never do. A session whose engine runs `version` and whose front does
+   * not is among them, with what its front runs in `front`.
    */
-  waiting(version: string): { lease: Lease; reason: string }[] {
+  waiting(version: string): { lease: Lease; reason: string; front?: string }[] {
     return this.leases(-1)
-      .filter((lease) => lease.build !== undefined && lease.build !== version)
+      .filter((lease) => lease.build !== undefined && (lease.build !== version || lease.front !== version))
       .map((lease) => {
+        if (lease.build === version) return { lease, ...lateFront(lease) };
         if (lease.moveError) return { lease, reason: `it could not move: ${lease.moveError}` };
-        if (lease.waitReason) return { lease, reason: lease.waitReason };
-        return { lease, reason: "it moves at its next tool call" };
+        const reason = lease.waitReason ? lease.waitReason : "it moves at its next tool call";
+        return { lease, reason: lease.front === undefined ? `${reason}${OLDER_FRONT_STAYS}` : reason };
       });
   }
 

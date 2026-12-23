@@ -3,7 +3,7 @@
 // the update scenario test covers the whole story with real builds.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawn } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { adapter as claudeCode } from "../../../src/adapters/claude-code/index.ts";
@@ -93,6 +93,43 @@ describe("a running session on an old build (trustmybot/tmb#159)", () => {
     expect(installed.waiting("0.1.0-dev.2").map((entry) => entry.reason)).toEqual(["the installed build did not say its version"]);
     installed.updateSession(pid, { moveError: "no answer to initialize within 30s" });
     expect(installed.waiting("0.1.0-dev.2").map((entry) => entry.reason)).toEqual(["it could not move: no answer to initialize within 30s"]);
+  });
+});
+
+describe("a running session's front (docs/flows/1_INSTALL.md, \"Hot update\")", () => {
+  test("tmb update names a session whose engine moved and whose front did not, with why and how to reconnect", () => {
+    const installed = updater("0.1.0-dev.2");
+    const pid = liveProcess();
+    installed.startSession(path.join(scratch, "a"), pid, { build: "0.1.0-dev.1" });
+    installed.updateSession(pid, { build: "0.1.0-dev.2" });
+    const named = () => installed.waiting("0.1.0-dev.2").map(({ front, reason }) => ({ front, reason }));
+    expect(named()).toEqual([{ front: "0.1.0-dev.1", reason: "it moves once no call is running" }]);
+    installed.updateSession(pid, { frontError: "no way; to move it, restart it" });
+    expect(named()).toEqual([{ front: "0.1.0-dev.1", reason: "it could not move: no way; to move it, restart it" }]);
+    installed.updateSession(pid, { front: "0.1.0-dev.2", frontError: null });
+    expect(named()).toEqual([]);
+  });
+
+  test("tmb update claims no version for a front whose entry records none", () => {
+    const installed = updater("0.1.0-dev.2");
+    const pid = liveProcess();
+    installed.startSession(path.join(scratch, "a"), pid, { build: "0.1.0-dev.1" });
+    installed.updateSession(pid, { front: undefined });
+    expect(installed.waiting("0.1.0-dev.2").map(({ reason }) => reason)).toEqual(["it moves at its next tool call; its front stays on an older build even then: to move it, reconnect the tool server in its host, or restart the session"]);
+    installed.updateSession(pid, { build: "0.1.0-dev.2" });
+    expect(installed.waiting("0.1.0-dev.2").map(({ front, reason }) => ({ front, reason }))).toEqual([{ front: "an older build", reason: "it cannot move by itself; to move it, reconnect the tool server in its host, or restart the session" }]);
+  });
+
+  test("a hand-over nobody read is cleared once its process ended, and is never taken for a session", () => {
+    const installed = updater("0.1.0-dev.2");
+    const pid = liveProcess();
+    installed.startSession(path.join(scratch, "a"), pid);
+    const ended = installed.handOverFile(2 ** 22 + 1);
+    writeFileSync(ended, "{}");
+    writeFileSync(installed.handOverFile(pid), "{}");
+    expect(installed.leases(-1).map((lease) => lease.pid)).toEqual([pid]);
+    expect(existsSync(ended)).toBe(false);
+    expect(existsSync(installed.handOverFile(pid))).toBe(true);
   });
 });
 

@@ -5,12 +5,15 @@
 // - `refuse` is refused after `ms` as one a newer record stopped, unless this build is `reads`;
 //   with `mark: false` the refusal carries no rerun mark;
 // - `ask` asks the host for input under the id 1, and is answered with what the host said;
+// - `big` is answered with its version and `size` more characters;
 // - `die` ends the engine after `ms`, unanswered.
 // It says which cancels it hears in a `notifications/message`, and appends its version to the file
 // STALL_ENGINE_LOG names once its input closes. It answers `server/discover` only when argv[3]
 // names the protocol version it offers, and refuses any other request as an unknown method.
 // Offering a protocol version, it also ends a `subscriptions/listen` right after acknowledging it,
-// which shows the host under which id it was opened.
+// which shows the host under which id it was opened; with STALL_ENGINE_LISTENS=1 it keeps it open
+// until its input closes, as tmb's engine does. With STALL_ENGINE_LINGERS it ends that many
+// milliseconds after its input closes, and the file STALL_ENGINE_CLOSING names gets its version at once.
 import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { RERUN_KEY } from "../../../../src/engine/index.ts";
@@ -20,15 +23,17 @@ if (version === undefined) throw new Error("usage: stall-engine.ts <version> [pr
 
 const protocol = process.argv[3];
 
-type Arguments = { ms?: number; reads?: string; mark?: boolean };
+type Arguments = { ms?: number; size?: number; reads?: string; mark?: boolean };
 type Incoming = { id?: string | number; method?: string; result?: unknown; params?: { name?: string; arguments?: Arguments; protocolVersion?: string; requestId?: unknown } };
 
 const send = (message: Record<string, unknown>) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
 const say = (id: string | number, text: string, rest: Record<string, unknown> = {}) => send({ id, result: { content: [{ type: "text", text }], ...rest } });
+const endListen = (id: string | number) => send({ id, result: { resultType: "complete", _meta: { "stand-in": version } } });
+const listening: (string | number)[] = [];
 /** The call waiting for the host's answer to this engine's own request. */
 let asking: string | number | null = null;
 
-async function call(id: string | number, name: string | undefined, { ms = 0, reads, mark = true }: Arguments): Promise<void> {
+async function call(id: string | number, name: string | undefined, { ms = 0, size = 0, reads, mark = true }: Arguments): Promise<void> {
   if (name === "stall") return;
   if (name === "ask") {
     asking = id;
@@ -38,7 +43,7 @@ async function call(id: string | number, name: string | undefined, { ms = 0, rea
   if (name === "slow" || name === "refuse" || name === "die") await Bun.sleep(ms);
   if (name === "die") process.exit(3);
   if (name === "refuse" && version !== reads) say(id, `${version} refuses`, { isError: true, ...(mark ? { _meta: { [RERUN_KEY]: true } } : {}) });
-  else say(id, version!);
+  else say(id, name === "big" ? version + "x".repeat(size) : version!);
 }
 
 const lines = createInterface({ input: process.stdin });
@@ -54,14 +59,18 @@ lines.on("line", (line) => {
     send({ id: message.id, result: { supportedVersions: [protocol], capabilities: { tools: {} }, _meta: { "io.modelcontextprotocol/serverInfo": { name: "tmb", version } } } });
   } else if (message.method === "subscriptions/listen" && protocol !== undefined) {
     send({ method: "notifications/subscriptions/acknowledged", params: { notifications: {}, _meta: { "io.modelcontextprotocol/subscriptionId": message.id } } });
-    send({ id: message.id, result: { resultType: "complete", _meta: { "stand-in": version } } });
+    if (process.env.STALL_ENGINE_LISTENS === "1") listening.push(message.id);
+    else endListen(message.id);
   } else if (message.method !== "tools/call") {
     send({ id: message.id, error: { code: -32601, message: "Method not found" } });
   } else {
     void call(message.id, message.params?.name, message.params?.arguments ?? {});
   }
 });
-lines.once("close", () => {
+lines.once("close", async () => {
+  if (process.env.STALL_ENGINE_CLOSING) appendFileSync(process.env.STALL_ENGINE_CLOSING, `${version}\n`);
+  for (const id of listening) endListen(id);
+  await Bun.sleep(Number(process.env.STALL_ENGINE_LINGERS ?? 0));
   try {
     if (process.env.STALL_ENGINE_LOG) appendFileSync(process.env.STALL_ENGINE_LOG, `${version}\n`);
   } catch {

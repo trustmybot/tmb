@@ -32,6 +32,14 @@ test("another project or another reason is its own line", () => {
   expect(lines[1]).toStartWith("The session in /q (started ");
 });
 
+test("a session whose front alone stays is named by both versions, alone and counted", () => {
+  const reason = "it could not move: this system cannot replace a running process; to move it, restart it";
+  const alone = waitingLines([{ lease: lease(1, "/p"), front: "0.9.0", reason }]);
+  expect(alone[0]).toEndWith(`runs 1.0.0-dev.1, but its front stays on 0.9.0: ${reason}.`);
+  const waiting = [1, 2].map((pid) => ({ lease: lease(pid, "/p"), front: "0.9.0", reason: "it moves once no call is running" }));
+  expect(waitingLines(waiting)).toEqual(["2 sessions in /p run 1.0.0-dev.1, but their fronts stay on 0.9.0: they move once no call is running."]);
+});
+
 test("no line names a task as what holds a session", () => {
   const waiting = [1, 2].map((pid) => ({ lease: lease(pid, "/p"), reason: NEXT_CALL }));
   expect(waitingLines(waiting)).toEqual(["2 sessions in /p stay on 1.0.0-dev.1: they move at their next tool call."]);

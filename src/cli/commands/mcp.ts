@@ -7,7 +7,7 @@ import { activityProbeOf, applyTmbFiles, HOST_ADAPTERS } from "../../adapters/in
 import { readListsThroughGh, remoteIssueWriter, syncTrigger } from "../../syncer/index.ts";
 import { bringGraphTools, type GraphToolsOptions, hasProject, openProjectStore, projectRootOf, recordProgramMove, runningProgram, SCHEMA_VERSION, serveNoTools, serveTools, type SubagentRole } from "../../engine/index.ts";
 import { HIDDEN, HUMAN, ParsedCommand, type Runtime } from "../program/index.ts";
-import { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedVersionOf, runFront, type Updater } from "../updates/index.ts";
+import { type HandOver, HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, installedVersionOf, readHandOver, replacementBy, runFront, TAKE_OVER_FLAG, TAKES_OVER_FLAG, takesOverAnswer, type Updater } from "../updates/index.ts";
 
 /** Set by a front for the engine it starts in place of an older build's: the version it moved from. */
 const MOVED_FROM_VARIABLE = "TMB_MOVED_FROM";
@@ -26,8 +26,8 @@ const RECONNECT_FALLBACK = "restart this session";
  * server takes over its claim.
  */
 const INSTALL_GRACE_MS = 1500;
-/** The host that runs the server, the project it serves, and whether this is the engine behind a front. */
-type McpOptions = { readonly host: string; readonly projectDir: string; readonly engine: boolean };
+/** The host that runs the server, the project it serves, whether this is the engine behind a front, and the file of the session it goes on with in place of another front, or null. */
+type McpOptions = { readonly host: string; readonly projectDir: string; readonly engine: boolean; readonly takeOver: string | null };
 /** A session start's look for an update: in the background, with no progress hook, so it stays silent. */
 export function checkAtSessionStart(updater: Updater, signal: AbortSignal): Promise<unknown> {
   return updater.active ? updater.check({ signal }) : Promise.resolve();
@@ -44,6 +44,8 @@ export function applyAtSessionEnd(updater: Updater, err: (line: string) => void)
 
 /** The hidden probe `--schema-version`: print this build's record schema version, open nothing. Fronts of earlier builds ask it of the installed build before they move. */
 type SchemaProbe = { readonly schemaVersion: true };
+/** The hidden probe `--takes-over <format>`: say whether this build goes on with a front's session handed over in that format. */
+type TakesOverProbe = { readonly takesOver: string };
 
 /** Whether `work` ends within `ms`. */
 async function endsWithin(work: Promise<void>, ms: number): Promise<boolean> {
@@ -58,7 +60,7 @@ async function endsWithin(work: Promise<void>, ms: number): Promise<boolean> {
   }
 }
 
-export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
+export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOverProbe> {
   readonly name = "mcp";
   readonly summary = "Serve the record's tools to a host";
   readonly listing = HIDDEN;
@@ -76,27 +78,34 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
                             Serve the record's tools over stdio (the host runs this)`;
   }
 
-  protected parse(args: readonly string[]): McpOptions | SchemaProbe {
+  protected parse(args: readonly string[]): McpOptions | SchemaProbe | TakesOverProbe {
     const { values, positionals } = parseArgs({
       args: [...args],
-      options: { host: { type: "string" }, project: { type: "string" }, engine: { type: "boolean" }, "schema-version": { type: "boolean" } },
+      options: { host: { type: "string" }, project: { type: "string" }, engine: { type: "boolean" }, "schema-version": { type: "boolean" }, [TAKES_OVER_FLAG]: { type: "string" }, [TAKE_OVER_FLAG]: { type: "string" } },
       allowPositionals: true,
       strict: true,
     });
     if (positionals.length > 0) throw new Error(`mcp takes no arguments, got ${positionals.join(" ")}`);
     if (values["schema-version"] === true) return { schemaVersion: true };
+    if (values[TAKES_OVER_FLAG] !== undefined) return { takesOver: values[TAKES_OVER_FLAG] };
     if (values.host === undefined || values.host.trim() === "") throw new Error("mcp needs --host <id>, the host that runs it");
     // A host may start the server in a subfolder; the record is in the project that holds it.
     const projectDir = values.project === undefined ? projectRootOf(this.runtime.cwd()) : path.resolve(values.project);
-    return { host: values.host, projectDir, engine: values.engine === true };
+    return { host: values.host, projectDir, engine: values.engine === true, takeOver: values[TAKE_OVER_FLAG] ?? null };
   }
 
-  protected async execute(options: McpOptions | SchemaProbe): Promise<number> {
+  protected async execute(options: McpOptions | SchemaProbe | TakesOverProbe): Promise<number> {
     // A front asks an installed build this before it starts its engine, which may upgrade the record.
     if ("schemaVersion" in options) {
       this.runtime.out(String(SCHEMA_VERSION));
       return 0;
     }
+    if ("takesOver" in options) {
+      this.runtime.out(takesOverAnswer(options.takesOver, this.runtime.version));
+      return 0;
+    }
+    // The session it goes on with had its project and its entry; a hand-over it cannot read ends it here.
+    if (options.takeOver !== null) return this.goOnWith(options, options.takeOver);
     if (!hasProject(options.projectDir)) {
       await serveNoTools(this.runtime.version);
       return 0;
@@ -146,15 +155,34 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
     if (!(await endsWithin(installing, INSTALL_GRACE_MS))) this.runtime.ports.exit(0);
   }
 
-  /** A session's front: its engine serves the tools; a session start looks for an update in the background, and the session's end may apply it. */
-  private async front({ host, projectDir }: McpOptions, updater: Updater): Promise<number> {
+  /** Goes on with the session another build's front left to this process in `file`. */
+  private async goOnWith(options: McpOptions, file: string): Promise<number> {
+    const updater = this.runtime.updater();
+    let handOver: HandOver;
+    try {
+      handOver = readHandOver(file);
+    } catch (error) {
+      updater.endSession(this.runtime.ports.pid);
+      throw error;
+    }
+    return this.front(options, updater, handOver);
+  }
+
+  /**
+   * A session's front: its engine serves the tools; a session start looks for an update in the background,
+   * and the session's end may apply it. With `takeOver` the session started in another build's front, in
+   * this same process: its entry stays, and it had its look for an update.
+   */
+  private async front({ host, projectDir }: McpOptions, updater: Updater, takeOver?: HandOver): Promise<number> {
     const { runtime } = this;
     const pid = runtime.ports.pid;
-    if (updater.active) updater.tidy();
     const adapter = HOST_ADAPTERS.find((candidate) => candidate.id === host);
-    updater.startSession(projectDir, pid, { build: runtime.version, ancestors: runtime.ancestors() });
+    if (takeOver === undefined) {
+      if (updater.active) updater.tidy();
+      updater.startSession(projectDir, pid, { build: runtime.version, ancestors: runtime.ancestors() });
+    } else updater.updateSession(pid, { build: takeOver.engineVersion, front: runtime.version, moveError: null, waitReason: null, frontError: null });
     const abort = new AbortController();
-    const checking = checkAtSessionStart(updater, abort.signal);
+    const checking = takeOver === undefined ? checkAtSessionStart(updater, abort.signal) : Promise.resolve();
     let ended = false;
     const end = async () => {
       if (ended) return;
@@ -180,6 +208,15 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe> {
         onMoveFailed: (reason) => updater.updateSession(pid, { moveError: reason }),
         reconnect: adapter?.reconnectToolServer ?? RECONNECT_FALLBACK,
         program: updater.program.name,
+        takeOver,
+        replacement: replacementBy({
+          file: installed,
+          args: [this.name, "--host", host, PROJECT_FLAG, projectDir],
+          env: runtime.env,
+          handOverFile: updater.handOverFile(pid),
+          ready: checking,
+          onStays: (reason) => updater.updateSession(pid, { frontError: reason }),
+        }),
       });
     } finally {
       await end();
