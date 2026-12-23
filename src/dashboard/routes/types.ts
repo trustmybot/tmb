@@ -1,6 +1,6 @@
 // The Types page's read and write: the project's issue types in force, and the Human's edit of them,
 // written through the engine's own setting write, which checks them and keeps their history.
-import { type Actor, FROM_REMOTE, listsInForce, readSettings, type Store, typesOf, workingRepos, writeSetting } from "../../engine/index.ts";
+import { type Actor, FROM_REMOTE, listsInForce, readSettings, type Store, typesOf, unsetSetting, workingRepos, writeSetting } from "../../engine/index.ts";
 import { HttpError, type Json } from "../http/index.ts";
 import type { RecordQueries } from "../record/index.ts";
 import { inEnginesWords } from "./setting-refusal.ts";
@@ -30,7 +30,7 @@ function listOf(store: Store, repo: string | null) {
   return { ...list, remote: types !== null ? "read" : unread.includes("types") ? "unread" : "each" };
 }
 
-/** Writes `body.list` whole as the project's types, unless the types in force are no longer `body.read`, the ones the page read. */
+/** Writes `body.list` whole as the project's types, or removes them when it is null, unless the types in force are no longer `body.read`, the ones the page read. */
 export function saveTypes(store: Store, actor: Actor, body: Json): { changed: boolean } {
   if (body.list === undefined || body.read === undefined) throw new HttpError(400, "invalid_input", "send the whole list of types as list, and the list the page read as read");
   return inEnginesWords(() =>
@@ -40,7 +40,7 @@ export function saveTypes(store: Store, actor: Actor, body: Json): { changed: bo
       if (!Bun.deepEquals(types ?? {}, body.read)) {
         throw new HttpError(409, "stale", "the list of types changed since this page read it; discard the draft to see the change");
       }
-      return { changed: writeSetting(store, actor, "types", body.list) };
+      return { changed: body.list === null ? unsetSetting(store, actor, "types") : writeSetting(store, actor, "types", body.list) };
     }),
   );
 }

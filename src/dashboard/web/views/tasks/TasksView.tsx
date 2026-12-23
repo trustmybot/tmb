@@ -1,6 +1,7 @@
 import { CloudIcon, GitBranchIcon, IssueOpenedIcon, PackageIcon, PlayIcon, TasklistIcon } from '@primer/octicons-react';
 import { useMemo } from 'react';
 import type { Row, TaskAmountTotal } from '../../api/index.ts';
+import { railStops } from '../../ui/index.ts';
 import {
   amountColumn,
   applyFilters,
@@ -170,7 +171,7 @@ export function TaskList({ rows, pins }: { rows: Row[]; pins?: TablePins }) {
   const shown = applyFilters(searched, fields, query.choice);
   const counted = unpinned(shown, pins).length;
   return (
-    <div className="space-y-4">
+    <div className="space-y-4" {...railStops('Task')}>
       <FilterBar list={query} rows={searched} searchLabel="Search tasks" searchPlaceholder="Search by title, branch, feature branch, issue or id" />
       <p className="sr-only" aria-live="polite">
         {counted} {counted === 1 ? 'task' : 'tasks'}

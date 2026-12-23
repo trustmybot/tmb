@@ -1186,20 +1186,20 @@ export interface ProjectLabels extends ListSource {
   open_issues: Record<string, number>;
 }
 
-/** Saves the whole label list; `read` is the list the page read, so a list changed since is refused, never overwritten. */
+/** Saves the whole label list, or with a null `list` removes the project's own; `read` is the list the page read, so a list changed since is refused, never overwritten. */
 export function useLabelsSave() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (body: { list: LabelList; read: LabelList }) => postJson('labels', body),
+    mutationFn: (body: { list: LabelList | null; read: LabelList }) => postJson('labels', body),
     onSuccess: () => refetchRecordReads(client),
   });
 }
 
-/** Saves the whole list of types; `read` is the list the page read, as for the labels. */
+/** Saves the whole list of types, or with a null `list` removes the project's own; `read` is the list the page read, as for the labels. */
 export function useTypesSave() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (body: { list: ProjectTypes['list']; read: ProjectTypes['list'] }) => postJson('types', body),
+    mutationFn: (body: { list: ProjectTypes['list'] | null; read: ProjectTypes['list'] }) => postJson('types', body),
     onSuccess: () => refetchRecordReads(client),
   });
 }

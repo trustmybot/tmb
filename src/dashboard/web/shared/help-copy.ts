@@ -73,7 +73,8 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
       {
         name: 'Find an issue',
         steps: [
-          'Press the [Open] or the [Closed] tab above the list. The number on each tab is how many issues it holds.',
+          'Press the [Open], [Active] or [Closed] tab above the list. The number on each tab is how many issues it holds.',
+          'Look under [Active] for the open issues someone is working on now, in progress or in review.',
           'Press [Search] and type part of a title, a label, a milestone or an id. The list shortens as you type.',
         ],
       },
@@ -178,7 +179,7 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
       },
       {
         name: 'Find an issue in a milestone',
-        steps: ['Press the name of a milestone.', 'Press a column name, such as [Priority] or [State], to sort the issues.', 'Press a row to open the issue.'],
+        steps: ['Press the name of a milestone.', 'Press a column name, such as [Priority] or [Status], to sort the issues.', 'Press a row to open the issue.'],
       },
       {
         name: 'Make a new milestone',
@@ -212,6 +213,10 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
         steps: ['Press [Discard] at the bottom of the page. It shows only while you have unsaved changes.'],
       },
       {
+        name: "Go back to tmb's defaults",
+        steps: ["Press [Back to tmb's defaults] at the bottom of the page.", 'Read which labels the list being removed holds.', "Press [Remove the project's own list]. Issues that already have a label keep it."],
+      },
+      {
         name: 'When there are no buttons',
         steps: [
           'Read the line at the top of the page. It says when the list comes from somewhere else and is read only here.',
@@ -240,6 +245,10 @@ export const HELP: Record<HelpKey, Required<HelpEntry>> = {
       {
         name: 'Drop all your changes',
         steps: ['Press [Discard] at the bottom of the page. It shows only while you have unsaved changes.'],
+      },
+      {
+        name: "Go back to tmb's defaults",
+        steps: ["Press [Back to tmb's defaults] at the bottom of the page.", 'Read which types the list being removed holds.', "Press [Remove the project's own list]. Issues that already have a type keep it."],
       },
       {
         name: 'When there are no buttons',

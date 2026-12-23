@@ -31,11 +31,11 @@ const valueNames = (field: { order: string[]; name: (value: string) => string })
 /** Each page's own source and the shared pieces it draws, and the labels its code puts together from data. */
 const PAGES: Record<string, { source: string[]; composed?: string[] }> = {
   overview: { source: ["views/overview", "views/insights/OverviewCharts.tsx"] },
-  issues: { source: ["views/issues/IssuesView.tsx", "views/issues/IssueList.tsx", "views/issues/NewIssue.tsx", ...LIST], composed: valueNames(ISSUE_TABS) },
+  issues: { source: ["views/issues/IssuesView.tsx", "views/issues/IssueList.tsx", "views/issues/issueColumns.tsx", "views/issues/NewIssue.tsx", ...LIST], composed: valueNames(ISSUE_TABS) },
   issue: { source: ["IssuePage", "IssueEditor", "Timeline", "Composer", "Sidebar", "EditableField", "Relationships", "Development"].map((name) => `views/issues/${name}.tsx`) },
-  milestones: { source: ["views/milestones", BACK_LINK] },
+  milestones: { source: ["views/milestones", "views/issues/issueColumns.tsx", BACK_LINK] },
   labels: { source: ["views/labels", BACK_LINK] },
-  types: { source: ["views/types", "views/labels/LabelGroup.tsx", "views/labels/SaveBar.tsx", BACK_LINK] },
+  types: { source: ["views/types", "views/labels/LabelGroup.tsx", "views/labels/SaveBar.tsx", "views/labels/ResetToDefaults.tsx", BACK_LINK] },
   tasks: { source: ["views/tasks/TasksView.tsx", "shared/amounts.tsx", ...LIST] },
   task: { source: ["views/tasks/TaskPage.tsx", "views/tasks/TaskSidebar.tsx", "views/tasks/TimelineSection.tsx", "views/tasks/sections.tsx"] },
   runs: { source: ["views/runs", ...LIST], composed: [MODEL_BUTTON, ...valueNames(RUN_FILTERS.find((f: { key: string }) => f.key === "kind"))] },
