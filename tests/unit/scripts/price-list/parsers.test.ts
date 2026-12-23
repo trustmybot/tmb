@@ -1,12 +1,13 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { parseAnthropic } from "../../../../scripts/price-list/anthropic.ts";
+import { parseAnthropicHtml } from "../../../../scripts/price-list/anthropic-html.ts";
 import { parseEcb } from "../../../../scripts/price-list/ecb.ts";
 import { parseCell, parseGoogle } from "../../../../scripts/price-list/google.ts";
 import { perMillion } from "../../../../scripts/price-list/amounts.ts";
 import { parseOpenAI } from "../../../../scripts/price-list/openai.ts";
 import { parseOpenRouter } from "../../../../scripts/price-list/openrouter.ts";
 import type { Key, ParsedVendor, Step } from "../../../../scripts/price-list/types.ts";
-import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_DEPRECATIONS_NOVEMBER, ANTHROPIC_PRICING, ANTHROPIC_PRICING_NOVEMBER, ECB_FEED, GOOGLE_PRICING, OPENAI_PRICING, OPENROUTER_MODELS, googleTable, openRouterModels } from "./fixtures.ts";
+import { ANTHROPIC_DEPRECATIONS, ANTHROPIC_DEPRECATIONS_NOVEMBER, ANTHROPIC_PRICING, ANTHROPIC_PRICING_HTML, ANTHROPIC_PRICING_NOVEMBER, ECB_FEED, GOOGLE_PRICING, GOOGLE_PRICING_OCTOBER, OPENAI_PRICING, OPENROUTER_MODELS, googleTable, openRouterModels } from "./fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -80,6 +81,32 @@ describe("anthropic", () => {
   });
 });
 
+describe("anthropic's HTML table", () => {
+  const ids = ["claude-opus-5-6", "claude-opus-4-5-20251101", "claude-haiku-5-5"];
+
+  test("a model's name at the start of its cell gives its id, and its row the five standard prices", () => {
+    const parsed = parseAnthropicHtml(ANTHROPIC_PRICING_HTML, ids);
+    expect(parsed.listed.filter((l) => l.key.model === "claude-opus-5-6").map((l) => [l.key.kind, l.key.cache_ttl, l.steps[0]!.amount])).toEqual([
+      ["input", null, 4], ["output", null, 20], ["cache_write", "5m", 5], ["cache_write", "1h", 8], ["cache_read", null, 0.2],
+    ]);
+    expect(amount(parsed, { model: "claude-opus-4-5-20251101", kind: "output", tier: "standard" })).toBe(25);
+    expect(new Set(parsed.listed.map((l) => l.key.tier))).toEqual(new Set(["standard"]));
+  });
+
+  test("prices per prompt size are not read, and a model without a known id is left out", () => {
+    const parsed = parseAnthropicHtml(ANTHROPIC_PRICING_HTML, ["claude-opus-5-6", "claude-haiku-5-5"]);
+    expect(new Set(parsed.listed.map((l) => l.key.model))).toEqual(new Set(["claude-opus-5-6"]));
+    expect(parsed.skipped).toEqual([{ model: "Claude Haiku 5.5", reason: "a price for some prompt sizes only" }]);
+  });
+
+  test("another table first, an unknown name and an unknown price form throw", () => {
+    expect(() => parseAnthropicHtml("<html><title>Redirecting</title></html>", ids)).toThrow(/first table is not the model prices/);
+    expect(() => parseAnthropicHtml(ANTHROPIC_PRICING_HTML.replace(">5m writes<", ">Writes<"), ids)).toThrow(/first table is not the model prices/);
+    expect(() => parseAnthropicHtml(ANTHROPIC_PRICING_HTML.replace(">Claude Opus 5.6<", ">New: Claude Opus 5.6<"), ids)).toThrow(/cannot read the row/);
+    expect(() => parseAnthropicHtml(ANTHROPIC_PRICING_HTML.replace("<div>$4<", "<div>$4 until May<"), ids)).toThrow(/cannot read a price/);
+  });
+});
+
 describe("openai", () => {
   const parsed = parseOpenAI(OPENAI_PRICING);
 
@@ -115,6 +142,34 @@ describe("openai", () => {
     expect(parsed.listed.some((l) => l.key.model === "gpt-image-2" || l.key.model === "Web")).toBe(false);
   });
 
+  const SENTENCE = "use **Short** for requests with up to 272,000 input tokens";
+  const OLDER = "Short context: ≤272K input tokens. Long context: >272K input tokens.";
+
+  test("the limit sentence of older copies gives the same keys and prices", () => {
+    expect(parseOpenAI(OPENAI_PRICING.replace(SENTENCE, OLDER))).toEqual(parsed);
+    expect(parseOpenAI(OPENAI_PRICING.replace(SENTENCE, `${SENTENCE}. ${OLDER}`))).toEqual(parsed);
+  });
+
+  test("limits that differ throw", () => {
+    expect(() => parseOpenAI(OPENAI_PRICING.replace(SENTENCE, `${SENTENCE}. ${OLDER.replaceAll("272", "200")}`))).toThrow(/different short and long context limits: 272000, 200000/);
+    expect(() => parseOpenAI(OPENAI_PRICING.replace(SENTENCE, OLDER.replace(">272K", ">200K")))).toThrow(/different/);
+  });
+
+  const table = (model: string, input: string): string => `| Model | Input | Output |\n| --- | --- | --- |\n| ${model} | ${input} | $9.00 |\n`;
+
+  test("a promotion's own table is the price in force, and the list price after it is not read", () => {
+    const older = OPENAI_PRICING.replace(/^(#### )?Batch$/m, (label) => `### Ultrafast promotion pricing data\n\n${table("gpt-promoted", "$24.00")}\n### Ultrafast list pricing data\n\n${table("gpt-promoted", "$48.00")}\n${label}`);
+    expect(amount(parseOpenAI(older), { model: "gpt-promoted", kind: "input", tier: "ultrafast" })).toBe(24);
+  });
+
+  test("the sections older copies have after the flagship tiers are not read as one of those tiers", () => {
+    for (const heading of ["Cyber models", "Life sciences models", "Legal model configurations"]) {
+      const older = OPENAI_PRICING.replace("Multimodal models", `${heading}\n\n### Standard pricing data\n\n${table("gpt-other", "$5.00")}\nMultimodal models`);
+      expect(older).not.toBe(OPENAI_PRICING);
+      expect(parseOpenAI(older)).toEqual(parsed);
+    }
+  });
+
   test("a missing tier table, an unknown column and the lost limit sentence throw", () => {
     expect(() => parseOpenAI(OPENAI_PRICING.replace("\nFlex\n", "\nSomething\n").replace("#### Flex", "#### Else"))).toThrow(/no flex table/);
     expect(() => parseOpenAI(OPENAI_PRICING.replace("| Model | Input | Output | Cached input |\n| --- | --- | --- | --- |\n| gpt-4.1 | $3.50", "| Model | Input | Output | Cached input | Extra |\n| --- | --- | --- | --- | --- |\n| gpt-4.1 | $3.50"))).toThrow();
@@ -131,6 +186,14 @@ describe("google", () => {
     expect(amount(parsed, { model: "gemini-4-carbon", kind: "cache_read", tier: "standard" })).toBe(0.2);
     expect(amount(parsed, { model: "gemini-4-carbon", kind: "input", tier: "batch" })).toBe(2);
     expect(amount(parsed, { model: "gemini-3.1-pro-preview", kind: "input", tier: "flex", prompt_up_to: 200000 })).toBe(1);
+  });
+
+  test("the pipe tables of older copies give the same prices and dates as the HTML ones", () => {
+    const october = parseGoogle(GOOGLE_PRICING_OCTOBER);
+    expect(steps(october, { model: "gemini-3.8-flash", kind: "input", tier: "standard" })).toEqual([{ from: null, amount: 0.75 }, { from: "2027-01-01", amount: 1.5 }]);
+    expect(steps(october, { model: "gemini-3.8-flash", kind: "cache_read", tier: "standard" })).toEqual([{ from: null, amount: 0.075 }, { from: "2027-01-01", amount: 0.15 }]);
+    expect(steps(october, { model: "gemini-3.8-flash", kind: "output", tier: "batch" })).toEqual([{ from: null, amount: 1.875 }, { from: "2027-01-01", amount: 3.75 }]);
+    expect(october.listed.some((l) => l.key.model.startsWith("veo"))).toBe(false);
   });
 
   test("several ids under a heading share its prices", () => {
