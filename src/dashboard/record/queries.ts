@@ -764,21 +764,39 @@ const DONE_NAMES_SQL = DONE_NAMES.map((name) => `'${name}'`).join(", ");
 
 /**
  * Each review with each task it covers: the task it names, or every task folded into its feature branch up to the
- * reviewed commit. As in the engine's failed-check-work.ts, a branch's tips are its folds and its merges of the base
- * branch in event order, and a tip holds every fold up to it. A branch reopened after its merge starts a new round, whose
- * reviews cover none of the merged round's tasks. A review of a commit that is no recorded tip covers no task.
+ * reviewed commit. The engine keeps its own rule for this private (candidates in failed-check-work.ts), so this repeats
+ * it, and a unit test holds the two together. A branch's tips are its folds and its merges of the base branch in event
+ * order, a commit made by hand coming right before the fold put on it, and a tip holds every fold up to it. A commit that
+ * is no known tip is a later one than the folds recorded by the time it is first seen. A branch reopened after its merge
+ * starts a new round, whose reviews cover none of the merged round's tasks.
  */
-const TASK_COVERAGE = `(
-  WITH tips AS (
-    SELECT e.id, t.feature_id, t.id AS task_id, json_extract(e.data, '$.commit_sha') AS commit_sha, 0 AS new_round FROM events e JOIN tasks t ON t.id = e.record_id
-    WHERE e.record_kind = 'task' AND json_extract(e.data, '$.state') IN (${DONE_NAMES_SQL}) AND json_extract(e.data, '$.commit_sha') IS NOT NULL
-    UNION ALL SELECT id, record_id, NULL, json_extract(data, '$.to'), json_extract(data, '$.reopened_from') IS '${MERGED}' FROM events WHERE record_kind = 'feature' AND json_extract(data, '$.to') IS NOT NULL
-  ), last_tips AS (SELECT feature_id, commit_sha, max(id) AS id FROM tips GROUP BY feature_id, commit_sha)
+export const TASK_COVERAGE = `(
+  WITH folds AS MATERIALIZED (
+    SELECT e.id, e.at, t.feature_id, t.id AS task_id, json_extract(e.data, '$.commit_sha') AS commit_sha, json_extract(e.data, '$.from') AS put_on FROM events e JOIN tasks t ON t.id = e.record_id
+    WHERE e.record_kind = 'task' AND t.feature_id IS NOT NULL AND json_extract(e.data, '$.state') IN (${DONE_NAMES_SQL}) AND json_extract(e.data, '$.commit_sha') IS NOT NULL
+  ), recorded AS MATERIALIZED (
+    SELECT id, at, feature_id, task_id, commit_sha, 0 AS new_round, 0 AS by_hand FROM folds
+    UNION ALL SELECT id, at, record_id, NULL, json_extract(data, '$.to'), json_extract(data, '$.reopened_from') IS '${MERGED}', 0 FROM events WHERE record_kind = 'feature' AND json_extract(data, '$.to') IS NOT NULL
+  ), tips AS MATERIALIZED (
+    SELECT *, row_number() OVER (ORDER BY id, by_hand DESC) AS place FROM (
+      SELECT * FROM recorded
+      UNION ALL SELECT id, at, feature_id, NULL, put_on, 0, 1 FROM folds WHERE put_on IS NOT NULL AND (feature_id, put_on) NOT IN (SELECT feature_id, commit_sha FROM recorded)
+    )
+  ), sightings AS MATERIALIZED (
+    SELECT p.feature_id, json_extract(e.data, '$.head_commit') AS commit_sha, e.at FROM events e JOIN pull_requests p ON p.id = e.record_id WHERE e.record_kind = 'pull_request' AND p.feature_id IS NOT NULL
+    UNION ALL SELECT p.feature_id, c.head_commit, coalesce(c.ended_at, c.created_at) FROM failed_checks c JOIN pull_requests p ON p.id = c.pull_request_id WHERE p.feature_id IS NOT NULL
+    UNION ALL SELECT NULL, commit_sha, created_at FROM reviews
+  ), reviewed AS MATERIALIZED (
+    SELECT v.id, v.feature_id, coalesce(
+      (SELECT min(place) FROM tips WHERE feature_id = v.feature_id AND commit_sha = v.commit_sha),
+      (SELECT max(place) FROM tips WHERE feature_id = v.feature_id AND julianday(at) <= (
+        SELECT min(julianday(s.at)) FROM sightings s WHERE s.commit_sha = v.commit_sha AND (s.feature_id IS NULL OR s.feature_id = v.feature_id)))
+    ) AS place FROM reviews v WHERE v.feature_id IS NOT NULL
+  )
   SELECT id AS review_id, task_id, 0 AS with_branch FROM reviews WHERE task_id IS NOT NULL
-  UNION SELECT v.id, fold.task_id, 1 FROM reviews v
-    JOIN last_tips tip ON tip.feature_id = v.feature_id AND tip.commit_sha = v.commit_sha
-    JOIN tips fold ON fold.feature_id = v.feature_id AND fold.id <= tip.id AND fold.task_id IS NOT NULL
-    WHERE NOT EXISTS (SELECT 1 FROM tips round WHERE round.feature_id = v.feature_id AND round.new_round AND round.id > fold.id AND round.id <= tip.id)
+  UNION SELECT v.id, fold.task_id, 1 FROM reviewed v
+    JOIN tips fold ON fold.feature_id = v.feature_id AND fold.place <= v.place AND fold.task_id IS NOT NULL
+    WHERE NOT EXISTS (SELECT 1 FROM tips round WHERE round.feature_id = v.feature_id AND round.new_round AND round.place > fold.place AND round.place <= v.place)
 )`;
 
 /**
