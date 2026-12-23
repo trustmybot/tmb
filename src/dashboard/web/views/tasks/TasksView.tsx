@@ -113,13 +113,13 @@ export const TASK_COLUMNS: Column[] = [
   {
     key: 'issue_title',
     header: 'Issue',
-    hideBelow: 'lg',
+    hideBelow: '2xl',
     cell: (r) => (r['issue_id'] ? narrowLink(hrefFor('issue', r['issue_id']), String(r['issue_title'] ?? r['issue_id'])) : muted(null)),
   },
   {
     key: 'feature_name',
     header: 'Feature branch',
-    hideBelow: '2xl',
+    hideBelow: 'monitor',
     cell: (r) => (r['feature_id'] ? narrowLink(hrefFor('feature', r['feature_id']), String(r['feature_name'] ?? r['feature_id']), true) : muted(null)),
   },
   {
@@ -182,6 +182,7 @@ export function TaskList({ rows, pins }: { rows: Row[]; pins?: TablePins }) {
         rows={shown}
         columns={TASK_COLUMNS}
         filter={false}
+        compact
         sort={query.sort}
         onSort={query.setSort}
         pins={pins}

@@ -1,5 +1,5 @@
 import { ChecklistIcon, CloudIcon, IterationsIcon, PersonIcon, PlayIcon, ServerIcon, StackIcon, VerifiedIcon, type Icon } from '@primer/octicons-react';
-import { useMemo } from 'react';
+import { type ReactNode, useMemo } from 'react';
 import type { Actor, FailedRemoteCheck, InsightFilterOptions, Row, RunTotals } from '../../api/index.ts';
 import {
   amountColumn,
@@ -312,6 +312,16 @@ export function RunList({ runs, offered = runs, checks, remoteChecks, totals, pi
   );
 }
 
+/** The runs per day, saying above the table when its limit cuts it. */
+export function DayList({ rows, total = rows.length, empty }: { rows: Row[]; total?: number; empty?: ReactNode }) {
+  return (
+    <>
+      <CutNote total={total} limit={RUN_LIMIT} noun="days" filteredFirst />
+      <DataTable rows={rows} columns={DAY_MEASURE_COLUMNS} empty={empty} />
+    </>
+  );
+}
+
 const withParams = (path: string, params: Array<[string, string]>) => (params.length === 0 ? path : `${path}${path.includes('?') ? '&' : '?'}${new URLSearchParams(params)}`);
 
 /** Mounted afresh for each repo, so that the rows kept while a filter's read loads are never another repo's. */
@@ -337,7 +347,7 @@ function RunsPage() {
   const checks = useRepoRead<Row[]>(`checks?limit=${CHECK_LIMIT}`);
   const remoteChecks = useRepoRead<FailedRemoteCheck[]>(`failed-checks?limit=${CHECK_LIMIT}`);
   const guards = useRepoRead<Row[]>(`gate-decisions?limit=${CHECK_LIMIT}`);
-  const totals = useRepoRead<RunTotals>(withParams('run-totals', everyFilter), { keepPrevious: true }).data;
+  const totals = useRepoRead<RunTotals>(withParams(`run-totals?tz_offset=${tzOffset}`, everyFilter), { keepPrevious: true }).data;
   const pins = useListPins('runs', RUN_PINS);
   const noneMatch = (rows: Row[], noun: string) => (rows.length === 0 && query.active ? <FilteredEmpty list={query} noun={noun} /> : undefined);
   return (
@@ -359,7 +369,7 @@ function RunsPage() {
       </section>
       <section>
         <Subhead>Per Day</Subhead>
-        <Loading q={days}>{(rows) => <DataTable rows={rows} columns={DAY_MEASURE_COLUMNS} empty={noneMatch(rows, 'agent runs')} />}</Loading>
+        <Loading q={days}>{(rows) => <DayList rows={rows} total={totals?.days} empty={noneMatch(rows, 'agent runs')} />}</Loading>
       </section>
       <section>
         <Subhead>Gate Decisions</Subhead>

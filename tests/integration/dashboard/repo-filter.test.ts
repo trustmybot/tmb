@@ -116,7 +116,7 @@ describe.each(REPOS)("narrowed to %s", (repo) => {
     expect(ids(await read<Row[]>("runs?limit=50", repo))).toEqual(sorted([mine().run, mine().recentRun]));
     expect(ids(await read<Row[]>("checks?limit=50", repo))).toEqual(sorted([mine().check, mine().recentCheck]));
     expect(ids(await read<Row[]>("gate-decisions?limit=50", repo))).toEqual([mine().gate]);
-    expect(await read<Row>("run-totals", repo)).toEqual({ runs: 2, sessions: 1, checks: 2, failedChecks: 0, gateDecisions: 1 });
+    expect(await read<Row>("run-totals", repo)).toEqual({ runs: 2, sessions: 1, days: 2, checks: 2, failedChecks: 0, gateDecisions: 1 });
     const [session, ...more] = await read<Row[]>("run-measures/sessions?limit=50", repo);
     expect(more).toEqual([]);
     expect(session).toMatchObject({ runs: 2 });

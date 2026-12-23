@@ -106,9 +106,9 @@ describe("the three reads", () => {
     expect(runsIn(days)).toBe(kept.length);
   });
 
-  test.each(CASES)("under %p the totals count the runs and the sessions the lists hold, whatever their limit", async (query) => {
-    const [totals, list, sessions] = await Promise.all([read("run-totals", `${query}&limit=1`), read("runs", query), read("run-measures/sessions", query)]);
-    expect(totals).toMatchObject({ runs: list.length, sessions: sessions.length });
+  test.each(CASES)("under %p the totals count the runs, the sessions and the days the lists hold, whatever their limit", async (query) => {
+    const [totals, list, sessions, days] = await Promise.all([read("run-totals", `${query}&limit=1`), read("runs", query), read("run-measures/sessions", query), read("run-measures/days", query)]);
+    expect(totals).toMatchObject({ runs: list.length, sessions: sessions.length, days: days.length });
   });
 
   test("a run is found by its own id, as the list names it", async () => {

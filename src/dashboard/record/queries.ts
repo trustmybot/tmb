@@ -147,7 +147,7 @@ export const TIP_CACHE_MS = 1500;
 /** The most runs the Overview's Live activity card lists: the running ones first, then the newest ended. */
 export const LIVE_ACTIVITY_ROWS = 8;
 /** GET /api/run-totals. */
-export type RunTotals = { runs: number; sessions: number; checks: number; failedChecks: number; gateDecisions: number };
+export type RunTotals = { runs: number; sessions: number; days: number; checks: number; failedChecks: number; gateDecisions: number };
 export const LIST_LIMIT_MAX = 1000;
 const LIST_LIMIT_DEFAULT = 300;
 
@@ -1177,18 +1177,25 @@ export class RecordQueries {
     return { conditions: [`r.id IN ${LISTED}`], params: [JSON.stringify(kept.map((run) => run.id))] };
   }
 
-  /** How many rows each list of Runs & Gates has before its limit cuts it: the runs and sessions the filters keep, and every check, failed remote check and gate decision. */
-  runTotals(repo?: string, filters: RunFilters = NO_RUN_FILTERS): RunTotals {
+  /** How many rows each list of Runs & Gates has before its limit cuts it: the runs the filters keep, their sessions and their days at `tzOffset` minutes east of UTC, and every check, failed remote check and gate decision. */
+  runTotals(tzOffset: number, repo?: string, filters: RunFilters = NO_RUN_FILTERS): RunTotals {
     const kept = this.keptRuns(filters);
     const [runs] = this.allIn(repo, `SELECT count(*) AS n, count(DISTINCT r.session_id) AS sessions${RUN_FROM}`, RUN_IN_REPO, kept.conditions, "", ...kept.params) as [{ n: number; sessions: number }];
     const every = repo === undefined && !hasRunFilters(filters);
     return {
       runs: runs.n,
       sessions: every ? (this.db.query("SELECT count(*) AS n FROM sessions").get() as { n: number }).n : runs.sessions,
+      days: this.runDays(tzOffset, repo, kept).size,
       checks: this.countIn(repo, "FROM check_runs c JOIN tasks t ON t.id = c.task_id", TASK_IN_REPO, []),
       failedChecks: failedRemoteCheckCount(this.store, this.pullRequestIdsIn(repo)),
       gateDecisions: this.countIn(repo, "FROM gate_decisions g", GATE_IN_REPO, []),
     };
+  }
+
+  /** The days the kept runs started on, as Per Day lists them. */
+  private runDays(tzOffset: number, repo: string | undefined, kept: { conditions: string[]; params: string[] }): Set<string> {
+    const runs = this.allIn(repo, `SELECT DISTINCT r.started_at${RUN_FROM}`, RUN_IN_REPO, kept.conditions, "", ...kept.params);
+    return new Set(runs.map((run) => dayAt(String(run.started_at), tzOffset)).filter((day) => day !== null));
   }
 
   /**

@@ -17,6 +17,8 @@ export type ListView = {
   selects: number;
   sortWords: boolean;
   headers: Array<{ text: string; hiddenBelow: string | null; ariaSort: string | null; button: boolean }>;
+  /** Whether every cell of the table has the narrower padding. */
+  compact: boolean;
   /** What each list cut at its limit says above the table. */
   cutLists: string[];
   /** The rows of the panel that holds the prices behind an amount, null while none is open. */
@@ -63,7 +65,8 @@ async function main(): Promise<void> {
   createRoot(root).render(react.createElement(mod[exportName], JSON.parse(propsJson)));
 
   const all = (el: El, selector: string) => Array.from(el.querySelectorAll(selector));
-  const bar = () => root.querySelector("[data-filter-bar]")!;
+  /** The page's filter bar, or the whole root on a part of a page that has none. */
+  const bar = () => root.querySelector("[data-filter-bar]") ?? root;
   const visibleText = (el: El) => {
     const copy = el.cloneNode(true);
     for (const hidden of all(copy, ".sr-only")) hidden.remove();
@@ -80,6 +83,7 @@ async function main(): Promise<void> {
     selects: all(bar(), "select").length,
     sortWords: /\bSort\b/.test(bar().textContent ?? ""),
     headers: all(root, "th").map((th) => ({ text: th.textContent ?? "", hiddenBelow: /@max-\[(\w+)\]:hidden/.exec(th.getAttribute("class") ?? "")?.[1] ?? null, ariaSort: th.getAttribute("aria-sort"), button: th.querySelector("button") !== null })),
+    compact: all(root, "tbody tr[data-spot-row] td:not(.tmb-pin-cell)").every((td) => td.classList.contains("px-2.5")),
     cutLists: all(root, "[data-cut-list]").map((p) => p.textContent ?? ""),
     amountPanel: amountPanelOf(dom.document.body.querySelector("[data-amount-panel]")),
     menus: Object.fromEntries(

@@ -107,6 +107,15 @@ describe("the days read", () => {
   });
 });
 
+test("the totals count the days at the same time zone the days read uses, before any limit", async () => {
+  const total = async (query: string) => ((await (await fetch(new URL(`api/run-totals?${query}`, dashboard.url))).json()) as Row)["days"];
+  expect(await days("limit=1")).toHaveLength(1);
+  expect(await total("limit=1")).toBe(2);
+  expect(await total("effort=high")).toBe(1);
+  for (const offset of [-840, 0, 840]) expect(await total(`tz_offset=${offset}`)).toBe((await days(`tz_offset=${offset}`)).length);
+  expect((await fetch(new URL("api/run-totals?tz_offset=841", dashboard.url))).status).toBe(400);
+});
+
 describe("the page", () => {
   const NONE = "No agent runs match these filters";
 
@@ -117,6 +126,8 @@ describe("the page", () => {
     ]);
     const read = filtered!.reads.filter((url) => url.includes("run-measures/days")).at(-1)!;
     expect(["role", "model", "host"].map((key) => new URL(read, dashboard.url).searchParams.getAll(key))).toEqual([["worker"], ["opus"], ["claude-code"]]);
+    const totals = filtered!.reads.filter((url) => url.includes("run-totals")).at(-1)!;
+    expect(new URL(totals, dashboard.url).searchParams.get("tz_offset")).toBe(new URL(read, dashboard.url).searchParams.get("tz_offset"));
     expect(filtered!.text).not.toContain(NONE);
     expect(mixed!.text).not.toContain(NONE);
   });

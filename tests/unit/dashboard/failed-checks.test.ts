@@ -82,7 +82,7 @@ describe("the dashboard's failed remote checks", () => {
     expect(first).toMatchObject({ name: "test", pull_request_url: url(1), url: null, ended_at: ended(2), ending: "open", fixed_by: [] });
     expect(second).toMatchObject({ ending: "fixed", may_come_from: [{ id: tasks[0], title: "Task aaa" }, { id: tasks[1], title: "Task bbb" }], fixed_by: [{ id: fix, title: "The fix" }] });
     expect(queries.failedChecks(1)).toHaveLength(1);
-    expect(queries.runTotals().failedChecks).toBe(queries.failedChecks(300).length);
+    expect(queries.runTotals(0).failedChecks).toBe(queries.failedChecks(300).length);
 
     expect(remoteChecks()).toEqual({ [tasks[0]!]: ["may_come_from"], [tasks[1]!]: ["may_come_from"], [tasks[2]!]: ["may_come_from"], [fix]: ["fixes"] });
     expect(idsOf(queries.taskDetail(tasks[0]!)!.failed_checks)).toEqual([newer, older]);

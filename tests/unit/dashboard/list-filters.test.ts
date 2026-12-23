@@ -180,10 +180,42 @@ describe("the Tasks page", () => {
       }
     });
 
-    test("Feature branch shows only on the widest cards, before Kind and Branch, so the list does not scroll sideways", () => {
+    test("Issue, then Feature branch, then Kind and Branch show only on wider cards, so the list does not scroll sideways", () => {
       const shownFrom = Object.fromEntries(columns.map((c) => [c.header, c.hideBelow]));
-      expect(shownFrom).toMatchObject({ "Feature branch": "2xl", Kind: "3xl", Branch: "3xl" });
+      expect(shownFrom).toMatchObject({ Issue: "2xl", "Feature branch": "monitor", Kind: "3xl", Branch: "3xl" });
       for (const always of ["State", "Title", "Agent runs", "Updated"]) expect(shownFrom[always]).toBeUndefined();
+    });
+
+    // The card's width in rem at each window's width, as a browser lays it out.
+    test.each([
+      ["1280 px", 80, ["Kind", "Issue", "Feature branch", "Branch"]],
+      ["1512 px", 88, ["Kind", "Issue", "Feature branch", "Branch"]],
+      ["1920 px", 85, ["Kind", "Issue", "Feature branch", "Branch"]],
+      ["2560 px", 102, ["Kind", "Branch"]],
+      ["3000 px", 121, []],
+    ])("at a %s window the table hides only the columns that do not fit, Issue last", async (_window, cardRem, hidden) => {
+      const [view] = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks");
+      expect(view!.headers.filter((h) => h.hiddenBelow !== null && parseInt(h.hiddenBelow) > cardRem).map((h) => h.text)).toEqual(hidden);
+    });
+
+    test("at a 1512 px window the columns shown are no wider together than their card", async () => {
+      // Every width is measured in Chrome at 1512 px in the widest font, JetBrains Mono, rounded up: a row was given the
+      // longest usual content (tokens not all measured, a partial amount, branch reviews under both), and the columns
+      // hidden at that width were shown for the measurement. None is worked out.
+      const LEAST_PX: Record<string, number> = { State: 137, Title: 363, Kind: 76, Issue: 184, "Feature branch": 184, Branch: 109, "Last check": 127, "Agent runs": 127, Tokens: 154, Amount: 192, Updated: 149 };
+      const [PIN_PX, CARD_PX, CARD_REM] = [37, 1436, 88];
+      const [view] = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks");
+      const widthOf = (headers: ListView["headers"]) => headers.reduce((sum, h) => sum + LEAST_PX[h.text]!, PIN_PX);
+      const shown = view!.headers.filter((h) => h.hiddenBelow === null || parseInt(h.hiddenBelow) <= CARD_REM);
+      expect(view!.compact).toBe(true);
+      expect(shown.map((h) => h.text)).toEqual(["State", "Title", "Last check", "Agent runs", "Tokens", "Amount", "Updated"]);
+      expect(widthOf(shown)).toBeLessThanOrEqual(CARD_PX);
+      expect(widthOf([...shown, view!.headers.find((h) => h.text === "Issue")!])).toBeGreaterThan(CARD_PX);
+    });
+
+    test("a task's issue is found by the search while its column is hidden", async () => {
+      const [found] = await render("views/tasks/TasksView.tsx", "TaskList", { rows: TASKS }, "#/tasks?q=Issue%20Two");
+      expect(cell(found!, "Title")).toEqual(["Delta task", "Charlie task"]);
     });
 
     test("a typed number of agent runs filters with the repo, the search and the other filters, in a chip and the address", async () => {
@@ -421,8 +453,10 @@ describe("the Runs & Gates page", () => {
   });
 
   test("at a 1512 px window the columns shown are no wider together than their card", async () => {
-    // Each column's least width with its longest usual content, measured in Chrome at 1512 px in the widest font, JetBrains Mono.
-    const LEAST_PX: Record<string, number> = { Kind: 143, Role: 116, Outcome: 220, Task: 363, "Feature branch": 180, Model: 216, Host: 118, Tokens: 123, Amount: 149, Duration: 109, Started: 140 };
+    // Every width is measured in Chrome at 1512 px in the widest font, JetBrains Mono, rounded up: rows were given the
+    // longest usual content (a remote check, a run that stopped before it started, a start in an earlier year), and the
+    // columns hidden at that width were shown for the measurement. None is worked out.
+    const LEAST_PX: Record<string, number> = { Kind: 144, Role: 116, Outcome: 213, Task: 363, "Feature branch": 184, Model: 217, Host: 115, Tokens: 124, Amount: 106, Duration: 115, Started: 149 };
     const [PIN_PX, CARD_PX, CARD_REM] = [37, 1436, 88];
     const [view] = await render("views/runs/RunsView.tsx", "RunList", { runs: RUNS, checks: CHECKS }, "#/runs");
     const shown = view!.headers.filter((h) => h.hiddenBelow === null || parseInt(h.hiddenBelow) <= CARD_REM);
@@ -431,7 +465,7 @@ describe("the Runs & Gates page", () => {
   });
 
   describe("a list cut at its limit", () => {
-    const WHOLE = { runs: 1000, sessions: 1, checks: 300, failedChecks: 300, gateDecisions: 0 };
+    const WHOLE = { runs: 1000, sessions: 1, days: 1, checks: 300, failedChecks: 300, gateDecisions: 0 };
     const said = async (totals: object, hash = "#/runs") => (await render("views/runs/RunsView.tsx", "RunList", { runs: RUNS, checks: CHECKS, remoteChecks: REMOTE_CHECKS, totals }, hash))[0]!.cutLists;
 
     test("says how many of how many rows it shows and what the filters reach, for each kind shown", async () => {
@@ -443,6 +477,14 @@ describe("the Runs & Gates page", () => {
         "Shown: the newest 300 of 400 failed remote checks. The filters narrow only these 300.",
       ]);
       expect(await said(cut, "#/runs?kind=check")).toEqual([checks]);
+    });
+
+    test("Per Day says it too, and nothing while its days are whole or their total is not read yet", async () => {
+      const rows = [{ day: "2026-01-02", runs: 1, unmeasured: 0, tokens: [], duration_ms: 1000 }];
+      const ofDays = async (total?: number) => (await render("views/runs/RunsView.tsx", "DayList", { rows, total }, "#/runs", []))[0]!.cutLists;
+      expect(await ofDays(1001)).toEqual(["Shown: the newest 1,000 of 1,001 days. The filters narrow the list and reach the older ones too."]);
+      expect(await ofDays(1000)).toEqual([]);
+      expect(await ofDays()).toEqual([]);
     });
 
     test("says nothing when the limit holds every row", async () => {

@@ -141,6 +141,7 @@ export interface ShownAmount {
 export interface RunTotals {
   runs: number;
   sessions: number;
+  days: number;
   checks: number;
   failedChecks: number;
   gateDecisions: number;
