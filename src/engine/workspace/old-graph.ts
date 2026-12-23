@@ -18,15 +18,18 @@ type Left = Said & { why: string };
 /** `graph` names the shared graph the mark was made with; `said` is what each declaration said when it was copied or settled; `at` is what the last comparison read. */
 type Mark = { graph: string; said: Record<string, string>; left: Left[]; at: string };
 
+/** One declaration of an old graph the shared graph does not hold with the same text; `differs` when it holds another under that name. */
+type Lacked = { key: string; what: string; reads: string; differs: boolean };
+
 /**
- * An old graph file and the bytes it and its side files take. `left` is what it declares that is not
- * carried over, or all it declares when it belongs to no repo of the project (`orphan`); null when
- * that is not known, as before its first copy. `gone` names what was carried over and the shared graph
- * no longer holds.
+ * An old graph file and the bytes it and its side files take. `lacks` is what it declares that the
+ * shared graph does not hold with the same text, all of it for one of no repo of the project (`orphan`);
+ * null before a copy is made with that shared graph, or when `problem` says why it is not known.
  */
-export type OldGraph = { repo: string | null; file: string; bytes: number; orphan: boolean; left: Left[] | null; gone: string[] };
+export type OldGraph = { repo: string | null; file: string; bytes: number; orphan: boolean; lacks: Lacked[] | null; problem: string | null };
 
 const CHANGED = "changed in the old graph after its copy";
+const reasonOf = (error: unknown): string => (error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim();
 const filesOf = (file: string): string[] => [file, `${file}-wal`, `${file}-shm`];
 const markFile = (file: string): string => `${file}.copied.json`;
 
@@ -58,8 +61,13 @@ const stampOf = (file: string): string =>
     })
     .join(" ");
 
-/** A declaration and how it is written into another graph: `write` returns why code-graph refused it, or null. */
-type Declared = Said & { write: (db: Database, repoDir: string, commit: string) => string | null };
+/** The fields that say something, one after the other. */
+const readable = (fields: [string, string | readonly string[] | null][]): string =>
+  fields.flatMap(([label, value]) => (value === null || value.length === 0 ? [] : [`${label} ${typeof value === "string" ? value : value.join(", ")}`])).join("; ");
+const symbols = (list: { path: string; qualifiedName: string | null }[]): string[] => list.map(({ path, qualifiedName }) => (qualifiedName === null ? path : `${path}#${qualifiedName}`));
+
+/** A declaration, as a person reads it and how it is written into another graph: `write` returns why code-graph refused it, or null. */
+type Declared = Said & { reads: string; write: (db: Database, repoDir: string, commit: string) => string | null };
 type MissRow = { actor: string; lookup: string; query: string; detail: string };
 
 /** All that `db` declares, parents before the areas nested in them. */
@@ -75,6 +83,7 @@ function declared(db: Database): Declared[] {
         key: `area:${name}`,
         what: `area ${name}`,
         said: JSON.stringify([purpose, parent, include, exclude, placed]),
+        reads: readable([["purpose", purpose], ["parent", parent], ["include", include], ["exclude", exclude], ["placed", symbols(placed)]]),
         write: (to, _repoDir, commit) => {
           const result = upsertArea(to, actor, { name, purpose, include, exclude, parent: parent ?? undefined, placements: placed }, commit);
           return "reason" in result ? result.reason : null;
@@ -87,6 +96,7 @@ function declared(db: Database): Declared[] {
       key: `concept:${name}`,
       what: `concept ${name}`,
       said: JSON.stringify([kind, body, designPage, anchored]),
+      reads: readable([["kind", kind], ["body", body], ["design page", designPage], ["anchors", symbols(anchored)]]),
       write: (to, repoDir, commit) => {
         const result = upsertConcept(to, actor, { name, kind, body, anchors: anchored, designPage: designPage ?? undefined }, { repoDir, commit });
         if (result.concept !== null) return null;
@@ -99,6 +109,7 @@ function declared(db: Database): Declared[] {
     key: `database:${name}`,
     what: `database ${name}`,
     said: JSON.stringify([purpose, include, exclude]),
+    reads: readable([["purpose", purpose], ["include", include], ["exclude", exclude]]),
     write: (to) => {
       const result = upsertDatabase(to, actor, { name, purpose, include, exclude });
       return "reason" in result ? result.reason : null;
@@ -113,6 +124,7 @@ function declared(db: Database): Declared[] {
       key: `miss:${said}#${times.get(said)}`,
       what: `miss ${miss.lookup} ${miss.query}`,
       said,
+      reads: miss.detail,
       write: (to) => {
         recordMiss(to, JSON.parse(miss.actor) as Actor, miss.lookup, miss.query, miss.detail);
         return null;
@@ -138,19 +150,11 @@ function compare(old: readonly Said[], shared: Map<string, string>, mark: Mark):
       said[key] = says;
       continue;
     }
-    const why = before ? `${CHANGED}, which now says ${says}` : (mark.left.find((entry) => entry.key === key && entry.said === says)?.why ?? "not copied yet");
+    // One neither settled nor changed since is one code-graph refused, listed with why.
+    const why = before ? `${CHANGED}, which now says ${says}` : mark.left.find((entry) => entry.key === key && entry.said === says)!.why;
     left.push({ key, what, said: says, why });
   }
   return { said, left };
-}
-
-/** What of `old` was carried over, so is not `left`, and `shared` holds no more: by name, and the misses, which have none, by their number. */
-function goneFrom(old: readonly Said[], shared: Map<string, string>, left: readonly Left[]): string[] {
-  const waiting = new Set(left.map(({ key }) => key));
-  const gone = old.filter(({ key }) => !shared.has(key) && !waiting.has(key));
-  const named = gone.filter(({ key }) => !key.startsWith("miss:")).map(({ what }) => what);
-  const misses = gone.length - named.length;
-  return misses === 0 ? named : [...named, `${misses} recorded ${misses === 1 ? "miss" : "misses"}`];
 }
 
 /** Writes into `db` what `old` declares and neither the mark nor `db` has, and reads each write back; throws when one differs. */
@@ -216,34 +220,38 @@ export function copyOldGraph(projectDir: string, repo: Repo, db: Database): stri
     ];
     return notCopied(file, db, `${list}. ${advice.join(" ")}`);
   } catch (error) {
-    return notCopied(file, db, `${(error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim()}. The next lookup tries again.`);
+    return notCopied(file, db, `${reasonOf(error)}. The next lookup tries again.`);
   }
 }
 
-/** Compares the old graph with the shared one as both are now; null when that cannot be told. */
-function leftIn(projectDir: string, repo: string | null, orphan: boolean): Pick<OldGraph, "left" | "gone"> {
-  const unknown = { left: null, gone: [] };
+/** Compares what the old graph declares with what the shared one holds, as both are now. */
+function lacking(projectDir: string, repo: string | null, orphan: boolean): Pick<OldGraph, "lacks" | "problem"> {
+  let problem = "cannot be read";
   try {
-    if (!orphan && !existsSync(graphDbPath(projectDir, repo))) return unknown;
     const old = openOldGraphDbReadOnly(projectDir, repo);
+    let theirs: Declared[];
     try {
-      if (orphan) return { left: declared(old).map(({ key, what, said }) => ({ key, what, said, why: "no repo to copy it to" })), gone: [] };
-      const shared = openGraphDbReadOnly(projectDir, repo);
-      try {
-        const mark = readMark(oldGraphDbPath(projectDir, repo), graphId(shared));
-        if (mark === null) return unknown;
-        const theirs = declared(old);
-        const held = saidBy(shared);
-        const { left } = compare(theirs, held, mark);
-        return { left, gone: goneFrom(theirs, held, left) };
-      } finally {
-        shared.close();
-      }
+      theirs = declared(old);
     } finally {
       old.close();
     }
-  } catch {
-    return unknown;
+    let held = new Map<string, string>();
+    if (!orphan) {
+      const target = graphDbPath(projectDir, repo);
+      if (!existsSync(target)) return { lacks: null, problem: null };
+      problem = `cannot be compared with ${target}`;
+      const shared = openGraphDbReadOnly(projectDir, repo);
+      try {
+        if (readMark(oldGraphDbPath(projectDir, repo), graphId(shared)) === null) return { lacks: null, problem: null };
+        held = saidBy(shared);
+      } finally {
+        shared.close();
+      }
+    }
+    const lacks = theirs.filter(({ key, said }) => held.get(key) !== said).map(({ key, what, reads }) => ({ key, what, reads, differs: held.has(key) }));
+    return { lacks, problem: null };
+  } catch (error) {
+    return { lacks: null, problem: `${problem}: ${reasonOf(error)}` };
   }
 }
 
@@ -256,6 +264,6 @@ export function oldGraphs(projectDir: string, repos: readonly string[] | null): 
     if (!existsSync(file)) return [];
     const bytes = filesOf(file).reduce((sum, part) => sum + (statSync(part, { throwIfNoEntry: false })?.size ?? 0), 0);
     const orphan = repos === null ? repo !== null : repo === null || !repos.includes(repo);
-    return [{ repo, file, bytes, orphan, ...leftIn(projectDir, repo, orphan) }];
+    return [{ repo, file, bytes, orphan, ...lacking(projectDir, repo, orphan) }];
   });
 }

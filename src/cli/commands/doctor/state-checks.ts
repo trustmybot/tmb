@@ -221,18 +221,26 @@ function oldGraphFinding(env: DoctorEnv, projectDir: string, settings: Settings,
       graph.repo !== null && settings.repos?.[graph.repo]?.exempt === true
         ? `is of the exempt repo ${graph.repo}: tmb reads no graph for it, so no lookup copies it`
         : "belongs to no repo of this project any more, so no lookup copies it";
-    const summary = `an old code graph, ${name}, ${why}; ${graph.left?.length === 0 ? "it declares nothing, and " : ""}it stays`;
-    return finding("code graph", { status: "warn", summary, ...(graph.left === null ? {} : { details: graph.left.map(({ what }) => what) }) });
+    const summary = `an old code graph, ${name}, ${why}; ${graph.lacks?.length === 0 ? "it declares nothing, and " : ""}it stays`;
+    const details = graph.problem === null ? graph.lacks?.map(({ what }) => what) : [`it ${graph.problem}`];
+    return finding("code graph", { status: "warn", summary, ...(details === undefined ? {} : { details }) });
   }
-  if (graph.left?.length !== 0 || graph.gone.length > 0) {
-    const old = path.relative(projectDir, graph.file);
-    const says: string[] = [];
-    if (graph.left === null || (graph.left.length > 0 && graph.left.every(({ why }) => why === "not copied yet"))) says.push(`the next lookup of the code graph copies it, or \`${env.program.name} index\``);
-    else if (graph.left.length > 0) says.push(`write each again under the same name with the code_graph_*_set tools, a changed one as the old graph says it, or, to keep the shared graph's version of it, delete ${old} by hand`);
-    if (graph.gone.length > 0) says.push(`what was copied and is not there now was removed there since, or lost with an earlier state of that graph: where it was removed on purpose, delete ${old} by hand, else write it again with the code_graph_*_set tools`);
-    const details = [...(graph.left ?? []).map(({ what, why }) => `${what}: ${why}`), ...graph.gone.map((what) => `${what}: copied before, not there now`)];
-    const summary = graph.left?.length === 0 ? `what it declares was copied into ${target}, which no longer holds all of it` : `what it declares is not all copied into ${target}`;
-    return finding("code graph", { status: "warn", summary: `an old code graph, ${name}, stays: ${summary}`, details, fix: { say: says.join("; ") } });
+  const stays = `an old code graph, ${name}, stays:`;
+  if (graph.problem !== null) return finding("code graph", { status: "warn", summary: `${stays} it ${graph.problem}` });
+  if (graph.lacks === null) {
+    return finding("code graph", { status: "warn", summary: `${stays} what it declares is not copied into ${target} yet`, fix: { say: `the next lookup of the code graph copies it, or \`${env.program.name} index\`` } });
+  }
+  if (graph.lacks.length > 0) {
+    const named = graph.lacks.filter(({ key }) => !key.startsWith("miss:"));
+    const misses = graph.lacks.length - named.length;
+    const details = named.map(({ what, reads, differs }) => `${what} (${differs ? "different" : "missing"}): ${reads.replaceAll("\n", "\n        ")}`);
+    if (misses > 0) details.push(`${misses} recorded ${misses === 1 ? "miss" : "misses"} (missing): ${misses === 1 ? "it goes" : "they go"} with the file`);
+    return finding("code graph", {
+      status: "warn",
+      summary: `${stays} ${target} does not hold all it declares`,
+      details,
+      fix: { say: `write what you want to keep in ${target} with the code_graph_*_set tools, then delete ${path.relative(projectDir, graph.file)} by hand; that drops the rest named here` },
+    });
   }
   const files = ["", "-wal", "-shm"].map((suffix) => shellWord(`${graph.file}${suffix}`)).join(" ");
   return finding("code graph", {

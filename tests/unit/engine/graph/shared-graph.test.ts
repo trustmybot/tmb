@@ -133,8 +133,8 @@ async function olderTmb<T>(use: (db: Db) => T | Promise<T>): Promise<T> {
   }
 }
 
-/** What doctor finds left to carry over in the project's one old graph. */
-const leftOver = () => oldGraphs(project, null)[0]!.left;
+/** What doctor finds the shared graph lacks of the project's one old graph, each by name. */
+const lacked = () => oldGraphs(project, null)[0]!.lacks?.map(({ what, differs }) => (differs ? `${what} differs` : what)) ?? null;
 const names = (db: Db) => listAreas(db).map((area) => area.name).sort();
 const writeArea = (db: Db, name: string, purpose: string) => refusedNot(upsertArea(db, HUMAN, { name, purpose, include: ["src/pricing"], exclude: [], placements: [{ path: "src/cart.ts", qualifiedName: "cartTotal" }] }, git(project, "rev-parse", "main")));
 
@@ -176,7 +176,7 @@ describe("an earlier tmb's graph", () => {
     const was = await makeOldGraph();
     expect(await copyWarning()).toBe("");
     expect(withGraph(declared)).toEqual(was);
-    expect(oldGraphs(project, null)).toMatchObject([{ repo: null, orphan: false, left: [] }]);
+    expect(oldGraphs(project, null)).toMatchObject([{ repo: null, orphan: false, lacks: [] }]);
     expect(existsSync(oldGraphDbPath(project, null))).toBe(true);
 
     withGraph((db) => refusedNot(removeArea(db, "discounts")));
@@ -200,11 +200,11 @@ describe("an earlier tmb's graph", () => {
     } finally {
       db.close();
     }
-    expect(leftOver()).toBeNull();
+    expect(lacked()).toBeNull();
 
     expect(await copyWarning()).toBe("");
     expect(withGraph(declared)).toEqual(was);
-    expect(leftOver()).toEqual([]);
+    expect(lacked()).toEqual([]);
   });
 
   test("of an older schema is upgraded and copied", async () => {
@@ -228,7 +228,7 @@ describe("an earlier tmb's graph", () => {
     const now = withGraph(declared);
     expect(now.databases).toEqual([["shop", "Ours.", ["other/**"], []]]);
     expect(now.areas.find(([name]) => name === "tests")).toContainEqual(["docs/**"]);
-    expect(leftOver()).toEqual([]);
+    expect(lacked()).toEqual(["database shop differs"]);
   });
 
   test("a refused declaration is named with why, the rest are copied, and the copy is not done until it is written", async () => {
@@ -238,13 +238,14 @@ describe("an earlier tmb's graph", () => {
     expect(warning).toContain("concept Loyalty (not in the base branch: src/cart.ts#gone)");
     expect(warning).toContain(oldGraphDbPath(project, null));
     expect(withGraph(declared).areas.map(([name]) => name)).toEqual(["discounts", "pricing", "tests"]);
-    expect(leftOver()).toMatchObject([{ what: "concept Loyalty" }]);
+    expect(lacked()).toEqual(["concept Loyalty"]);
 
     // A copied area removed while the copy is unfinished stays removed.
     withGraph((db) => refusedNot(removeArea(db, "discounts")));
     withGraph((db) => upsertConcept(db, HUMAN, { name: "Loyalty", kind: "rule", body: "New.", anchors: [{ path: "src/cart.ts", qualifiedName: "cartTotal" }] }, { repoDir: project, commit: git(project, "rev-parse", "main") }));
     expect(await copyWarning()).toBe("");
-    expect(leftOver()).toEqual([]);
+    // Doctor names what the shared graph does not hold as the old one says it, settled or not.
+    expect(lacked()).toEqual(["area discounts", "concept Loyalty differs"]);
     expect(withGraph(declared).areas.map(([name]) => name)).toEqual(["pricing", "tests"]);
     expect(withGraph(declared).concepts[0]).toContain("New.");
   });
@@ -259,7 +260,7 @@ describe("an earlier tmb's graph", () => {
       upsertConcept(db, HUMAN, { name: "Refunds", kind: "rule", body: "No refunds.", anchors: [{ path: "src/cart.ts", qualifiedName: "cartTotal" }] }, { repoDir: project, commit: git(project, "rev-parse", "main") });
       recordMiss(db, HUMAN, "code_graph_find", "coupon", "nothing");
     });
-    expect(leftOver()!.map((entry) => entry.what)).toEqual(["area late", "concept Refunds", "database audit", "miss code_graph_find coupon"]);
+    expect(lacked()).toEqual(["area late", "concept Refunds", "database audit", "miss code_graph_find coupon"]);
 
     expect(await copyWarning()).toBe("");
     const now = withGraph(declared);
@@ -267,7 +268,7 @@ describe("an earlier tmb's graph", () => {
     expect(now.databases.map(([name]) => name)).toContain("audit");
     expect(now.concepts.map(([name]) => name)).toContain("Refunds");
     expect(now.misses).toHaveLength(3);
-    expect(leftOver()).toEqual([]);
+    expect(lacked()).toEqual([]);
   });
 
   test("names one changed there after its copy, keeps the file, and writes it over nothing", async () => {
@@ -291,7 +292,7 @@ describe("an earlier tmb's graph", () => {
     // Written in the shared graph as the old one says it, it is carried over.
     withGraph((db) => writeArea(db, "pricing", "Changed."));
     expect(await copyWarning()).not.toContain("area pricing");
-    expect(leftOver()!.map((entry) => entry.what)).toEqual(["area discounts"]);
+    expect(lacked()).toEqual(["area discounts"]);
   });
 
   test("names what the shared graph, restored from before the copy, no longer holds, and no lookup brings it back", async () => {
@@ -307,7 +308,7 @@ describe("an earlier tmb's graph", () => {
     copyFileSync(graphDbPath(project), backup);
     await read();
     expect(withGraph(declared)).toEqual(was);
-    expect(oldGraphs(project, null)).toMatchObject([{ left: [], gone: [] }]);
+    expect(lacked()).toEqual([]);
 
     for (const suffix of ["-wal", "-shm"]) rmSync(`${graphDbPath(project)}${suffix}`, { force: true });
     copyFileSync(backup, graphDbPath(project));
@@ -316,7 +317,30 @@ describe("an earlier tmb's graph", () => {
     expect(await copyWarning()).toBe("");
     expect(withGraph(names)).toEqual(["tests"]);
     expect(withGraph(declared).concepts).toEqual([]);
-    expect(oldGraphs(project, null)).toMatchObject([{ left: [], gone: ["area tests", "area pricing", "area discounts", "concept Loyalty", "database shop", "2 recorded misses"] }]);
+    expect(lacked()).toEqual(["area tests", "area pricing", "area discounts", "concept Loyalty", "database shop", "miss code_graph_find coupon", "miss code_graph_find coupon"]);
+  });
+
+  test("has doctor name one written in both graphs after the copy, with another text in each", async () => {
+    newProject();
+    await makeOldGraph();
+    await read();
+    withGraph((db) => writeArea(db, "late", "Shared."));
+    await olderTmb((db) => writeArea(db, "late", "Old."));
+    expect(lacked()).toEqual(["area late differs"]);
+  });
+
+  test("has doctor name one the shared graph, put back to a point after the copy, holds as before", async () => {
+    newProject();
+    await makeOldGraph();
+    await read();
+    const aside = path.join(project, "aside.db");
+    copyFileSync(graphDbPath(project), aside);
+    await olderTmb((db) => writeArea(db, "pricing", "Changed."));
+    withGraph((db) => writeArea(db, "pricing", "Changed."));
+    expect(await copyWarning()).toBe("");
+    for (const suffix of ["-wal", "-shm"]) rmSync(`${graphDbPath(project)}${suffix}`, { force: true });
+    copyFileSync(aside, graphDbPath(project));
+    expect(lacked()).toEqual(["area pricing differs"]);
   });
 
   test("made again after it was deleted is compared afresh, and what was removed from the shared graph stays removed", async () => {
@@ -331,10 +355,10 @@ describe("an earlier tmb's graph", () => {
       declare(db, project);
       writeArea(db, "late", "Late.");
     });
-    expect(leftOver()!.map((entry) => entry.what)).toEqual(["area late"]);
+    expect(lacked()).toEqual(["area late", "area discounts"]);
     expect(await copyWarning()).toBe("");
     expect(withGraph(names)).toEqual(["late", "pricing", "tests"]);
-    expect(leftOver()).toEqual([]);
+    expect(lacked()).toEqual(["area discounts"]);
   });
 
   test("is not opened by a lookup while neither it nor the base has moved", async () => {
@@ -361,7 +385,7 @@ describe("an earlier tmb's graph", () => {
     mkdirSync(path.join(project, ".tmb"), { recursive: true });
     writeFileSync(oldGraphDbPath(project, null), "not a database ".repeat(500));
     expect((await read()).warning).toContain("are not all copied");
-    expect(leftOver()).toBeNull();
+    expect(lacked()).toBeNull();
   });
 
   test("is copied once by two processes at once", async () => {
@@ -380,7 +404,7 @@ describe("an earlier tmb's graph", () => {
     const ended = await Promise.all(runs.map(async (run) => [await new Response(run.stdout).text(), await run.exited]));
     expect(ended).toEqual([["false", 0], ["false", 0]]);
     expect(withGraph(declared)).toEqual(was);
-    expect(leftOver()).toEqual([]);
+    expect(lacked()).toEqual([]);
   });
 
   test("in a workspace goes to each repo's own folder, and no tracked file changes", async () => {
@@ -403,7 +427,7 @@ describe("an earlier tmb's graph", () => {
       }
       expect(withGraph(declared, "two")).toEqual(was);
       expect(withGraph(declared, "one").concepts).toEqual([]);
-      expect(oldGraphs(project, names)).toMatchObject([{ repo: "two", orphan: false, left: [] }]);
+      expect(oldGraphs(project, names)).toMatchObject([{ repo: "two", orphan: false, lacks: [] }]);
     } finally {
       project = scratch;
     }

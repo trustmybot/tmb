@@ -3,8 +3,8 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { listAreas, openGraphDb, upsertDatabase } from "@trustmybot/code-graph";
-import { runChecks, runDoctorCommand, sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
+import { listAreas, openGraphDb, recordMiss, upsertDatabase } from "@trustmybot/code-graph";
+import { runChecks, runDoctorCommand } from "../../../src/cli/commands/doctor/index.ts";
 import { answering, env, io, of, project, record, setUpEachTest } from "./doctor-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -23,8 +23,8 @@ function inGraph(dataDir: string | undefined, repo: string | null, use: (db: Db)
   }
 }
 
-const database = (name: string) => (db: Db) => {
-  upsertDatabase(db, { kind: "human" }, { name, purpose: "The shop.", include: ["db/**"] });
+const database = (name: string, purpose = "The shop.") => (db: Db) => {
+  upsertDatabase(db, { kind: "human" }, { name, purpose, include: ["db/**"] });
 };
 
 /** An old graph that declares the database `declares`, or nothing. */
@@ -53,42 +53,44 @@ describe("an old code graph", () => {
     expect(JSON.stringify(found())).not.toContain("rm -f");
 
     compared(old);
-    expect(found()[0]!.details).toEqual(["database shop: not copied yet"]);
+    expect(found()[0]!.details).toEqual(["database shop (missing): purpose The shop.; include db/**"]);
     expect(JSON.stringify(found())).not.toContain("rm -f");
 
     inGraph(undefined, null, database("shop"));
     expect(found()).toMatchObject([{ status: "ok", summary: expect.stringMatching(/\(\d+ kB\), is all carried over into/) }]);
     expect(found()[0]!.details).toEqual([`once no session on an older tmb is open, delete it with: rm -f -- ${old} ${old}-wal ${old}-shm`]);
-    // Information, not a fault: no line at a session start.
-    expect(sessionStartLine(env())).toBeNull();
-
     await runDoctorCommand(["--fix"], env(), io(answering("y").ask).io);
     expect(existsSync(old)).toBe(true);
   });
 
-  // As after the shared graph is restored from a copy made before the carry-over: the mark says copied.
-  test("is not all carried over while the shared graph lacks what was copied, and gets no command", () => {
+  test("names what the shared graph lacks or holds with another text, whatever the mark says, and gets no command", () => {
     const old = oldGraph(null, "shop");
-    compared(old, { "database:shop": JSON.stringify(["The shop.", ["db/**"], []]) });
+    inGraph(".tmb", null, database("audit", "Old."));
+    inGraph(".tmb", null, (db) => {
+      for (const query of ["coupon", "refund"]) recordMiss(db, { kind: "human" }, "code_graph_find", query, "nothing");
+    });
+    inGraph(undefined, null, database("audit", "Shared."));
+    // Both settled by the mark, as after the shared graph is put back to an earlier state.
+    compared(old, { "database:shop": JSON.stringify(["The shop.", ["db/**"], []]), "database:audit": JSON.stringify(["Old.", ["db/**"], []]) });
 
     const [finding] = found();
-    expect(finding).toMatchObject({ status: "warn", summary: expect.stringContaining("was copied into"), details: ["database shop: copied before, not there now"] });
-    expect(finding!.fix?.say).toContain("removed there since, or lost with an earlier state of that graph");
-    expect(finding!.fix?.say).toContain("delete .tmb/graph.db by hand");
-    expect(finding!.fix?.say).toContain("code_graph_*_set tools");
+    expect(finding).toMatchObject({
+      status: "warn",
+      summary: expect.stringContaining("does not hold all it declares"),
+      details: ["database audit (different): purpose Old.; include db/**", "database shop (missing): purpose The shop.; include db/**", "2 recorded misses (missing): they go with the file"],
+    });
+    expect(finding!.fix?.say).toContain("code_graph_*_set tools, then delete .tmb/graph.db by hand; that drops the rest named here");
     expect(JSON.stringify(finding)).not.toContain("all carried over");
     expect(JSON.stringify(finding)).not.toContain("rm -f");
   });
 
-  test("names what was copied and is gone beside what is not copied yet", () => {
-    const old = oldGraph(null, "shop");
-    inGraph(".tmb", null, database("audit"));
-    compared(old, { "database:shop": JSON.stringify(["The shop.", ["db/**"], []]) });
+  test("that cannot be read is named with the reason, not as one a lookup copies", () => {
+    writeFileSync(path.join(project, ".tmb", "graph.db"), "not a database ".repeat(500));
 
     const [finding] = found();
-    expect(finding!.details).toEqual(["database audit: not copied yet", "database shop: copied before, not there now"]);
-    expect(finding!.fix?.say).toContain("the next lookup");
-    expect(finding!.fix?.say).toContain("removed there since, or lost");
+    expect(finding).toMatchObject({ status: "warn", summary: expect.stringMatching(/stays: it cannot be read: .*not a database/) });
+    expect(finding!.fix).toBeUndefined();
+    expect(JSON.stringify(finding)).not.toContain("the next lookup");
   });
 
   test("in a folder with a space in its name gets a command that deletes it and its side files", () => {
@@ -100,16 +102,6 @@ describe("an old code graph", () => {
     const command = found()[0]!.details![0]!.split("delete it with: ")[1]!;
     expect(Bun.spawnSync(["sh", "-c", command], { cwd: project }).exitCode).toBe(0);
     for (const suffix of ["", "-wal", "-shm"]) expect(existsSync(`${old}${suffix}`)).toBe(false);
-  });
-
-  test("shows what a declaration changed after its copy says there, and both ways out", () => {
-    const old = oldGraph(null, "shop");
-    compared(old, { "database:shop": "as it was" });
-
-    const [finding] = found();
-    expect(finding!.details).toEqual(['database shop: changed in the old graph after its copy, which now says ["The shop.",["db/**"],[]]']);
-    expect(finding!.fix?.say).toContain("a changed one as the old graph says it");
-    expect(finding!.fix?.say).toContain("delete .tmb/graph.db by hand");
   });
 
   test("of an exempt repo is said to be read by no lookup of tmb, and gets no command", () => {
