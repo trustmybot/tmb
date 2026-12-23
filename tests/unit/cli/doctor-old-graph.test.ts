@@ -1,7 +1,8 @@
 // `tmb doctor` and a graph an earlier tmb kept under .tmb/: it names each with its size and deletes none;
 // only for one all carried over into the repo's graph does it give the command that does.
+import { Database } from "bun:sqlite";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import path from "node:path";
 import { listAreas, openGraphDb, recordMiss, upsertDatabase } from "@trustmybot/code-graph";
 import { runChecks, runDoctorCommand } from "../../../src/cli/commands/doctor/index.ts";
@@ -41,6 +42,13 @@ function compared(file: string, said: Record<string, string> = {}, repo: string 
     graph = listAreas(db).find((area) => area.name === "tests")!.id;
   }, repo === null ? project : path.join(project, repo));
   writeFileSync(`${file}.copied.json`, JSON.stringify({ graph, said, left: [], at: "" }));
+}
+
+/** Gives a graph file the schema version `version`, as one a tmb of that schema made. */
+function atSchema(file: string, version: number): void {
+  const db = new Database(file);
+  db.run(`PRAGMA user_version = ${version}`);
+  db.close();
 }
 
 const found = () => of(runChecks(env()), "code graph").filter((finding) => finding.summary.includes("old code graph"));
@@ -91,6 +99,69 @@ describe("an old code graph", () => {
     expect(finding).toMatchObject({ status: "warn", summary: expect.stringMatching(/stays: it cannot be read: .*not a database/) });
     expect(finding!.fix).toBeUndefined();
     expect(JSON.stringify(finding)).not.toContain("the next lookup");
+  });
+
+  test("of an older schema, never copied, is one the next lookup copies, and stays as it was", () => {
+    const old = oldGraph(null, "shop");
+    atSchema(old, 17);
+    // As a graph at rest is: all in the one file.
+    for (const suffix of ["-wal", "-shm"]) rmSync(`${old}${suffix}`, { force: true });
+    const was = readFileSync(old);
+    const copies = () => {
+      expect(found()).toMatchObject([{ status: "warn", fix: { say: expect.stringContaining("the next lookup") } }]);
+      expect(JSON.stringify(found())).not.toContain("cannot be");
+    };
+
+    // No shared graph yet; then one of the older schema too; then a current one.
+    copies();
+    inGraph(undefined, null, () => {});
+    const shared = path.join(project, ".code-graph", "graph.db");
+    atSchema(shared, 17);
+    copies();
+    atSchema(shared, 28);
+    copies();
+    expect(readFileSync(old)).toEqual(was);
+    expect(statSync(`${old}-wal`, { throwIfNoEntry: false })?.size ?? 0).toBe(0);
+  });
+
+  test("of an older schema its -wal alone holds is one the next lookup copies", () => {
+    const old = oldGraph(null, "shop");
+    // An older tmb's session still open: what it wrote is not yet in the file itself.
+    const writer = new Database(old);
+    try {
+      writer.run("PRAGMA user_version = 17");
+      expect(statSync(`${old}-wal`).size).toBeGreaterThan(0);
+      expect(found()).toMatchObject([{ fix: { say: expect.stringContaining("the next lookup") } }]);
+    } finally {
+      writer.close();
+    }
+  });
+
+  test("of an older schema whose copy was made cannot be read", () => {
+    const old = oldGraph(null, "shop");
+    compared(old);
+    atSchema(old, 17);
+
+    expect(found()).toMatchObject([{ status: "warn", summary: expect.stringContaining("it cannot be read: ") }]);
+    expect(JSON.stringify(found())).not.toContain("the next lookup");
+  });
+
+  test("damaged, or a database that is no graph, is not taken for one of an older schema", () => {
+    const damaged = oldGraph(null, "shop");
+    atSchema(damaged, 17);
+    // The last page only, so its header and table list still read.
+    const file = openSync(damaged, "r+");
+    writeSync(file, Buffer.alloc(4096, 0x5a), 0, 4096, statSync(damaged).size - 4096);
+    closeSync(file);
+    mkdirSync(path.join(project, ".tmb", "graphs"));
+    const other = new Database(path.join(project, ".tmb", "graphs", "api.db"), { create: true });
+    other.run("CREATE TABLE notes (body TEXT)");
+    other.close();
+    expect(found()[0]!.summary).toMatch(/graph\.db .*it cannot be read: /);
+    expect(found()[0]!.fix).toBeUndefined();
+
+    record.set("repos", { api: { base_branch: "main", checks: ["true"] } });
+    expect(found().find((finding) => finding.summary.includes("api.db"))!.summary).toContain("cannot be read: ");
   });
 
   test("in a folder with a space in its name gets a command that deletes it and its side files", () => {

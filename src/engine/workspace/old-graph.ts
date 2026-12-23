@@ -8,7 +8,7 @@ import type { Database } from "bun:sqlite";
 import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { PROJECT_DIR_NAME, runningName } from "../platform/index.ts";
-import { type Actor, BASE_LAYER, graphDbPath, layerRow, listAreas, listConcepts, listDatabases, oldGraphDbPath, openGraphDbReadOnly, openOldGraphDb, openOldGraphDbReadOnly, recordMiss, TESTS_AREA, upsertArea, upsertConcept, upsertDatabase } from "../graph/index.ts";
+import { type Actor, BASE_LAYER, graphDbPath, isOlderGraph, layerRow, listAreas, listConcepts, listDatabases, oldGraphDbPath, openGraphDbReadOnly, openOldGraphDb, openOldGraphDbReadOnly, recordMiss, TESTS_AREA, upsertArea, upsertConcept, upsertDatabase } from "../graph/index.ts";
 import type { Repo } from "./repos.ts";
 
 /** A declaration a graph holds: the key that names it, and everything it says. */
@@ -228,12 +228,21 @@ export function copyOldGraph(projectDir: string, repo: Repo, db: Database): stri
 function lacking(projectDir: string, repo: string | null, orphan: boolean): Pick<OldGraph, "lacks" | "problem"> {
   let problem = "cannot be read";
   try {
-    const old = openOldGraphDbReadOnly(projectDir, repo);
-    let theirs: Declared[];
+    const file = oldGraphDbPath(projectDir, repo);
+    let theirs: Declared[] = [];
+    let unread: unknown = null;
     try {
-      theirs = declared(old);
-    } finally {
-      old.close();
+      const old = openOldGraphDbReadOnly(projectDir, repo);
+      try {
+        theirs = declared(old);
+      } finally {
+        old.close();
+      }
+    } catch (error) {
+      if (orphan || !isOlderGraph(file)) throw error;
+      // No mark: no copy was made, and the next lookup upgrades the file and copies it.
+      if (!existsSync(markFile(file))) return { lacks: null, problem: null };
+      unread = error;
     }
     let held = new Map<string, string>();
     if (!orphan) {
@@ -242,7 +251,11 @@ function lacking(projectDir: string, repo: string | null, orphan: boolean): Pick
       problem = `cannot be compared with ${target}`;
       const shared = openGraphDbReadOnly(projectDir, repo);
       try {
-        if (readMark(oldGraphDbPath(projectDir, repo), graphId(shared)) === null) return { lacks: null, problem: null };
+        if (readMark(file, graphId(shared)) === null) return { lacks: null, problem: null };
+        if (unread !== null) {
+          problem = "cannot be read";
+          throw unread;
+        }
         held = saidBy(shared);
       } finally {
         shared.close();
