@@ -1,13 +1,13 @@
 // Renders the Issues page's help in a DOM of its own process, as header-and-table-render.ts does, and
-// prints as JSON which guides are open as a user opens and folds them, and whether the panel stays as
-// they use the page; then the whole app's, across a filter and a page change.
+// prints as JSON whether the panel stays open as they use the page; then the whole app's, across a filter
+// and a page change.
 //
 // Usage: bun help-guide-render.ts
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import path from "node:path";
 
-export type GuideReport = { atFirst: number[]; afterThird: number[]; afterThirdAgain: number[]; openAfterLeaving: boolean; openAfterPressElsewhere: boolean; openAfterFocusElsewhere: boolean; openAfterEscapeTakenByAField: boolean; openAfterEscape: boolean; openAfterButton: boolean[]; termOpenAfterPressElsewhere: boolean; page: { onIssues: boolean; afterFilter: boolean; afterPageChange: boolean } };
+export type GuideReport = { openAfterLeaving: boolean; openAfterPressElsewhere: boolean; openAfterFocusElsewhere: boolean; openAfterEscapeTakenByAField: boolean; openAfterEscape: boolean; openAfterButton: boolean[]; termOpenAfterPressElsewhere: boolean; page: { onIssues: boolean; afterFilter: boolean; afterPageChange: boolean } };
 
 type El = {
   hidden: boolean;
@@ -47,9 +47,6 @@ async function main(): Promise<void> {
 
   const trigger = root.querySelector("[aria-controls]")!;
   const panel = root.querySelector('[role="region"]')!;
-  const guides = () => Array.from(root.querySelectorAll("[data-guide]"));
-  const open = () => guides().flatMap((guide, at) => (guide.querySelector("ol")!.parentElement.hidden ? [] : [at]));
-  const press = (at: number) => act(async () => guides()[at]!.querySelector("button")!.click());
   const point = (target: El, type: string) => act(async () => target.dispatchEvent(new dom.PointerEvent(type, { bubbles: true, pointerType: "mouse" })));
   const wait = (ms: number) => act(async () => Bun.sleep(ms * 2));
   const isOpen = () => trigger.getAttribute("aria-expanded") === "true";
@@ -57,11 +54,6 @@ async function main(): Promise<void> {
   await point(trigger, "pointerover");
   await wait(HOVER_OPEN_MS);
   if (!isOpen()) throw new Error("the panel did not open on hover");
-  const atFirst = open();
-  await press(2);
-  const afterThird = open();
-  await press(2);
-  const afterThirdAgain = open();
   await point(panel, "pointerdown");
   await point(panel, "pointerout");
   await wait(HOVER_GRACE_MS);
@@ -117,7 +109,7 @@ async function main(): Promise<void> {
   await goTo("#/tasks");
   const page = { onIssues, afterFilter, afterPageChange: pageHelpOpen() };
 
-  const report: GuideReport = { atFirst, afterThird, afterThirdAgain, openAfterLeaving, openAfterPressElsewhere, openAfterFocusElsewhere, openAfterEscapeTakenByAField, openAfterEscape, openAfterButton, termOpenAfterPressElsewhere, page };
+  const report: GuideReport = { openAfterLeaving, openAfterPressElsewhere, openAfterFocusElsewhere, openAfterEscapeTakenByAField, openAfterEscape, openAfterButton, termOpenAfterPressElsewhere, page };
   process.stdout.write(JSON.stringify(report));
   process.exit(0);
 }

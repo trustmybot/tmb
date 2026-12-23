@@ -1,6 +1,6 @@
-// The help button's guides: every page has some, each a name over ordered steps, and each control a
-// step names in square brackets is a visible label in that page's source, so a renamed control fails
-// here instead of leaving a wrong guide.
+// The help panel's steps: every page has a short list of them, and each control a step names in square
+// brackets is a visible label in that page's source, so a renamed control fails here instead of leaving
+// a wrong step.
 import { beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
@@ -14,13 +14,13 @@ setDefaultTimeout(30_000);
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 const load = (...file: string[]) => import(path.join(WEB, ...file));
 
-type Guide = { name: string; steps: string[] };
-type Entry = { intro: string; guides: Guide[] };
+type Entry = { intro: string; steps: string[] };
 const { HELP, stepParts } = (await load("shared", "help-copy.ts")) as { HELP: Record<string, Entry>; stepParts: (step: string) => { text: string; control: boolean }[] };
-const { HelpToggletip, GUIDES_OPEN_TOGETHER } = await load("shared", "HelpToggletip.tsx");
+const { HelpToggletip } = await load("shared", "HelpToggletip.tsx");
 const { ISSUE_TABS } = await load("views", "issues", "IssueList.tsx");
 const { RUN_FILTERS } = await load("views", "runs", "RunsView.tsx");
 const { PRESET_GROUPS } = await load("ui", "rangePicking.ts");
+const { MAX_PERIODS } = await load("views", "insights", "period.ts");
 const { modelSummary } = await load("shared", "filters", "modelFilters.ts");
 
 const LIST = ["shared/DataTable.tsx", "shared/filters", "ui/ExpandingSearch.tsx"];
@@ -31,7 +31,7 @@ const valueNames = (field: { order: string[]; name: (value: string) => string })
 
 /** Each page's own source and the shared pieces it draws, and the labels its code puts together from data. */
 const PAGES: Record<string, { source: string[]; composed?: string[] }> = {
-  overview: { source: ["views/overview", "views/insights/OverviewCharts.tsx"] },
+  overview: { source: ["ui/ThemeMenu.tsx", "views/overview", "views/insights/OverviewCharts.tsx"] },
   issues: { source: ["views/issues/IssuesView.tsx", "views/issues/IssueList.tsx", "views/issues/issueColumns.tsx", "views/issues/NewIssue.tsx", ...LIST], composed: valueNames(ISSUE_TABS) },
   issue: { source: ["IssuePage", "IssueEditor", "Timeline", "Composer", "Sidebar", "EditableField", "Relationships", "Development"].map((name) => `views/issues/${name}.tsx`) },
   milestones: { source: ["views/milestones", "views/issues/issueColumns.tsx", BACK_LINK] },
@@ -40,7 +40,7 @@ const PAGES: Record<string, { source: string[]; composed?: string[] }> = {
   tasks: { source: ["views/tasks/TasksView.tsx", "shared/amounts.tsx", ...LIST] },
   task: { source: ["views/tasks/TaskPage.tsx", "views/tasks/TaskSidebar.tsx", "views/tasks/TimelineSection.tsx", "views/tasks/sections.tsx"] },
   runs: { source: ["views/runs", ...LIST], composed: [MODEL_BUTTON, ...valueNames(RUN_FILTERS.find((f: { key: string }) => f.key === "kind"))] },
-  insights: { source: ["views/insights", "ui/RangeCalendar.tsx", "ui/charts/ChartCard.tsx", "shared/filters"], composed: [MODEL_BUTTON, ...PRESET_GROUPS] },
+  insights: { source: ["ui/ThemeMenu.tsx", "views/insights", "ui/RangeCalendar.tsx", "ui/charts/ChartCard.tsx", "shared/filters"], composed: [MODEL_BUTTON, ...PRESET_GROUPS] },
   code: { source: ["views/code", "ui/ExpandingSearch.tsx"] },
 };
 
@@ -95,34 +95,47 @@ function visibleLabels(text: string): string[] {
 const labelsOf = (page: string) =>
   new Set([...PAGES[page]!.source.flatMap(sources).flatMap((file) => visibleLabels(readFileSync(file, "utf8"))), ...(PAGES[page]!.composed ?? [])]);
 
-const namedIn = (steps: string[]) => steps.flatMap(stepParts).filter((part) => part.control).map((part) => part.text);
+const sentencesIn = (text: string) => text.split(/[.!?](?:\s|$)/).filter(Boolean).length;
+const MOST_STEPS = 5;
 
-describe("the guides' copy", () => {
-  test("every page with a help button has guides, and each guide has a name and steps", () => {
+describe("the help panel's copy", () => {
+  test("every page with a help button has one sentence on what it is and a short list of steps, each a sentence or two", () => {
     expect(Object.keys(HELP).sort()).toEqual(Object.keys(PAGES).sort());
-    for (const [page, { intro, guides }] of Object.entries(HELP)) {
-      expect({ page, sentences: intro.split(/[.!?](?:\s|$)/).filter(Boolean).length }).toEqual({ page, sentences: 1 });
-      expect(guides.length).toBeGreaterThan(0);
-      expect(new Set(guides.map((g) => g.name)).size).toBe(guides.length);
-      for (const { name, steps } of guides) expect({ page, name, named: name !== "", steps: steps.length > 0 }).toEqual({ page, name, named: true, steps: true });
+    for (const [page, { intro, steps }] of Object.entries(HELP)) {
+      expect({ page, sentences: sentencesIn(intro) }).toEqual({ page, sentences: 1 });
+      expect({ page, short: steps.length > 0 && steps.length <= MOST_STEPS }).toEqual({ page, short: true });
+      expect({ page, long: steps.filter((step) => sentencesIn(step) > 2) }).toEqual({ page, long: [] });
     }
+  });
+
+  test("on Insights the steps are the hidden docks, the period calendar, comparing periods, and the Measure and Model menus", () => {
+    const { steps } = HELP["insights"]!;
+    const topics = [/page dock.*sections dock.*\[Docks\]/, /period button.*calendar.*presets/, new RegExp(`compare up to ${MAX_PERIODS} periods.*outside a marked range`), /Measure menu.*Model menu/];
+    expect(steps).toHaveLength(topics.length);
+    topics.forEach((topic, at) => expect(steps[at]).toMatch(topic));
+    expect(steps.join(" ")).not.toMatch(/first day|last day|shorten|clear|\bcross\b|\[Save\]/i);
+  });
+
+  test("no step explains a common pattern: creating, searching, sorting or clearing filters", () => {
+    const steps = Object.values(HELP).flatMap(({ steps }) => steps).join(" ");
+    expect(steps).not.toMatch(/\[(?:New issue|Create issue|Search|Clear filters|Cancel|Add a label|Add a type)\]|\bsort\b|column name/i);
   });
 
   test.each(Object.keys(HELP))("on %s, every control a step names is a visible label in the page's source", (page) => {
     const labels = labelsOf(page);
-    const named = HELP[page]!.guides.flatMap((guide) => namedIn(guide.steps).map((control) => ({ guide: guide.name, control })));
+    const named = HELP[page]!.steps.flatMap(stepParts).filter((part) => part.control).map((part) => part.text);
     expect(named.length).toBeGreaterThan(0);
-    expect(named.filter(({ control }) => !labels.has(control))).toEqual([]);
+    expect(named.filter((control) => !labels.has(control))).toEqual([]);
   });
 
   test("every bracket in a step is one closed pair around a name", () => {
-    for (const step of Object.values(HELP).flatMap(({ guides }) => guides.flatMap((guide) => guide.steps))) {
+    for (const step of Object.values(HELP).flatMap(({ steps }) => steps)) {
       expect({ step, stray: stepParts(step).some(({ text }) => /[[\]]/.test(text)) }).toEqual({ step, stray: false });
     }
   });
 
   test("no step tells a control by its colour", () => {
-    const text = Object.values(HELP).flatMap(({ intro, guides }) => [intro, ...guides.flatMap((guide) => [guide.name, ...guide.steps])]).join(" ");
+    const text = Object.values(HELP).flatMap(({ intro, steps }) => [intro, ...steps]).join(" ");
     expect(text).not.toMatch(/\b(?:colou?r(?:ed)?|green|red|teal|blue|yellow|orange|purple|gr[ea]y|shade)\b/i);
   });
 });
@@ -143,47 +156,26 @@ describe("what counts as a visible label", () => {
   });
 });
 
-describe("the open guide", () => {
-  const html = (guides: Guide[]) => renderToStaticMarkup(createElement(HelpToggletip, { page: "Page", help: { intro: "What it is.", guides }, defaultOpen: true }));
-  const guides = (count: number): Guide[] => Array.from({ length: count }, (_, i) => ({ name: `Guide ${i}`, steps: ["Press [Save & go].", "Read it."] }));
-
-  test("draws each guide's steps as an ordered list under its name, with a control's name set apart and no brackets", () => {
-    const drawn = html(guides(1));
-    expect(drawn).toMatch(/<h3[^>]*>Guide 0<\/h3>/);
-    expect(drawn).toMatch(/<ol[^>]*><li>Press <strong>Save &amp; go<\/strong>\.<\/li><li>Read it\.<\/li><\/ol>/);
+describe("the open help panel", () => {
+  test("draws every step in one list, with a control's name set apart and no brackets", () => {
+    const drawn = renderToStaticMarkup(createElement(HelpToggletip, { page: "Page", help: { intro: "What it is.", steps: ["Press [Save & go].", "Read it."] }, defaultOpen: true }));
+    expect(drawn).toMatch(/<ul[^>]*><li>Press <strong>Save &amp; go<\/strong>\.<\/li><li>Read it\.<\/li><\/ul>/);
   });
 
-  test("shows every guide while there are few, and folds them past that", () => {
-    const few = html(guides(GUIDES_OPEN_TOGETHER));
-    expect(few.match(/<ol/g)).toHaveLength(GUIDES_OPEN_TOGETHER);
-    expect(few).not.toContain('hidden=""');
-    const many = html(guides(GUIDES_OPEN_TOGETHER + 1));
-    expect(many.match(/hidden=""/g)).toHaveLength(GUIDES_OPEN_TOGETHER);
-  });
-
-  test("a term's help has a sentence and no guide", () => {
+  test("a term's help has a sentence and no steps", () => {
     const drawn = renderToStaticMarkup(createElement(HelpToggletip, { term: true, page: "Symbols", help: { intro: "What it counts." } }));
     expect(drawn).toContain("What it counts.");
-    expect(drawn).not.toContain("<ol");
+    expect(drawn).not.toContain("<ul");
   });
 });
 
-describe("folded guides", () => {
+describe("opening and closing the help panel", () => {
   let report: GuideReport;
   beforeAll(async () => {
     const proc = Bun.spawn(["bun", path.join(import.meta.dir, "help-guide-render.ts")], { stdout: "pipe", stderr: "pipe" });
     const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
     if (code !== 0) throw new Error(`help-guide-render.ts exited ${code}: ${err}`);
     report = JSON.parse(out) as GuideReport;
-  });
-
-  test("the first is open at first, and opening another closes it", () => {
-    expect(report.atFirst).toEqual([0]);
-    expect(report.afterThird).toEqual([2]);
-  });
-
-  test("pressing the open one folds it", () => {
-    expect(report.afterThirdAgain).toEqual([]);
   });
 
   test("a press inside the panel keeps it open once the pointer leaves, and Escape closes it", () => {
@@ -213,9 +205,9 @@ describe("folded guides", () => {
   });
 });
 
-test.each(["tasks", "task"])("the %s guide on what a task used says a branch review is counted in each task of its branch", (page) => {
-  const steps = HELP[page]!.guides.find(({ name }) => /used$/.test(name))!.steps.join(" ");
-  expect(steps).toContain("the reviews of its whole feature branch");
-  expect(steps).toContain("A branch review is counted in each task of its branch");
-  expect(steps).not.toMatch(/not added in|alone/);
+test.each(["tasks", "task"])("the %s step on what a task used says a branch review is counted in each task of its branch", (page) => {
+  const step = HELP[page]!.steps.find((text) => /add up the work/.test(text));
+  expect(step).toContain("the reviews of its whole feature branch");
+  expect(step).toContain("A branch review is counted in each task of its branch");
+  expect(step).not.toMatch(/not added in|alone/);
 });

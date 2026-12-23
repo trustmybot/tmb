@@ -67,12 +67,8 @@ export function pickDay(picking: Picking, day: string, presets: readonly PresetR
   return slots.length >= max ? picking : { slots: [...slots, null], active: slots.length, pivot: day };
 }
 
-/** Chooses a preset: it fills the period being edited while that one is not whole, else keeps it and adds the next period, unless there are `max` already. */
-export function pickPreset(picking: Picking, preset: PickedPeriod, max: number): Picking {
-  const { slots, active } = picking;
-  if (!slots[active]) return { slots: setSlot(slots, active, preset), active, pivot: null };
-  return slots.length >= max ? picking : startPicking([...wholePeriods(picking), preset]);
-}
+/** Chooses a preset: it replaces the period being edited, whole or not, and never starts another. */
+export const pickPreset = ({ slots, active }: Picking, preset: PickedPeriod): Picking => ({ slots: setSlot(slots, active, preset), active, pivot: null });
 
 /** Which group's button names `period`, and by what words; null for days that are no group's pick. */
 export function presetGroupPick(period: PickedPeriod | null | undefined, presets: readonly PresetRange[], today: string): { group: PresetGroup; label: string } | null {

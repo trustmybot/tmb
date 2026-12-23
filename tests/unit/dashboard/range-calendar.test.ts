@@ -119,25 +119,27 @@ describe("several periods", () => {
     const { days, rows } = step("complete elsewhere");
     expect(step("click a third at the most")).toMatchObject({ days, rows, note: "Two at most." });
     expect(step("click outside both").rows).toEqual(step("fill it with last month").rows);
-    expect(step("remove the first range").note).toBe("Press a day outside a range, or choose a preset, to add another period.");
+    expect(step("remove the first range").note).toBe("Press a day outside a range to add another period, or choose a preset to change Period 1.");
   });
 
-  test("a preset chosen while the period being edited is whole keeps it and is the next period, and Save hands both over", () => {
-    expect(step("choose Last week")).toMatchObject({ rows: ["1 | Period 1 | 1 Dec to 7 Dec 2026 | 7 days", "2 | Period 2 | 14 Dec to 20 Dec 2026 | 7 days"], pressed: ["Week: Last week"], wheelPicker: null, focus: "Week: Last week", saveDisabled: false });
-    expect(step("save the presets").saved.at(-1)).toEqual([{ from: "2026-12-01", to: "2026-12-07" }, { preset: "last-week" }, { from: "2026-10-01", to: "2026-12-22", quarter: true }]);
+  test("a preset replaces a whole period, and after a click outside it fills the new one, leaving the first, and Save hands both over", () => {
+    expect(step("choose Last week")).toMatchObject({ rows: ["1 | Period 1 | 14 Dec to 20 Dec 2026 | 7 days"], pressed: ["Week: Last week"], wheelPicker: null, focus: "Week: Last week", saveDisabled: false });
+    expect(step("choose this quarter").rows).toEqual(["1 | Period 1 | 14 Dec to 20 Dec 2026 | 7 days", "2 | Period 2 | 1 Oct to 22 Dec 2026 | 83 days"]);
+    expect(step("save the presets").saved.at(-1)).toEqual([{ preset: "last-week" }, { from: "2026-10-01", to: "2026-12-22", quarter: true }]);
   });
 
-  test("a preset fills a period that is empty or has only a first day, even at the most periods", () => {
+  test("a preset replaces the period being edited, whether empty, half picked or whole, and leaves the others", () => {
     const week = { from: "2026-12-01", to: "2026-12-07" };
     const preset = { preset: "7" };
-    expect(picking.pickPreset(picking.startPicking([]), preset, 6)).toEqual({ slots: [preset], active: 0, pivot: null });
-    expect(picking.pickPreset({ slots: [null], active: 0, pivot: "2026-12-03" }, preset, 6)).toEqual({ slots: [preset], active: 0, pivot: null });
-    expect(picking.pickPreset({ slots: [week, null], active: 1, pivot: "2026-12-10" }, preset, 2)).toEqual({ slots: [week, preset], active: 1, pivot: null });
+    expect(picking.pickPreset(picking.startPicking([]), preset)).toEqual({ slots: [preset], active: 0, pivot: null });
+    expect(picking.pickPreset({ slots: [null], active: 0, pivot: "2026-12-03" }, preset)).toEqual({ slots: [preset], active: 0, pivot: null });
+    expect(picking.pickPreset({ slots: [week, null], active: 1, pivot: "2026-12-10" }, preset)).toEqual({ slots: [week, preset], active: 1, pivot: null });
+    expect(picking.pickPreset(picking.startPicking([{ preset: "30" }]), preset)).toEqual({ slots: [preset], active: 0, pivot: null });
+    expect(picking.pickPreset(picking.startPicking([week, { preset: "30" }]), preset)).toEqual({ slots: [week, preset], active: 1, pivot: null });
   });
 
-  test("at the most periods a preset changes nothing, closes its wheel picker and leaves the hint that says why", () => {
-    const { rows, days, months } = step("Enter picks this quarter");
-    for (const name of ["choose All time at the most", "choose Last month at the most"]) expect(step(name)).toMatchObject({ rows, days, months, wheelPicker: null, note: "Two at most." });
+  test("at the most periods a preset still replaces the one being edited, and the hint says why no other can be added", () => {
+    expect(step("choose Last month at the most")).toMatchObject({ rows: [step("All time").rows[0]!, "2 | Period 2 | 1 Nov to 30 Nov 2026 | 30 days"], wheelPicker: null, note: "Two at most." });
   });
 
   test("a range cleared while another stands leaves no empty row", () => {
@@ -236,7 +238,7 @@ describe("the wheel pickers of ranges", () => {
     expect(step("turn the year")).toMatchObject({ wheelPicker: ["Q3", "2025"], afterToday: [], rows: NONE.rows });
     expect(step("pick Q2")).toMatchObject({ wheelPicker: null, focus: "Quarter: Q2 2025", pressed: ["Quarter: Q2 2025"], months: ["May 2025", "June 2025"], rows: ["1 | Period 1 | 1 Apr to 30 Jun 2025 | 91 days"] });
     expect(step("Escape leaves the quarter")).toMatchObject({ open: true, wheelPicker: null, rows: step("pick Q2").rows });
-    expect(step("Enter picks this quarter")).toMatchObject({ pressed: ["Quarter: Q3 2026"], rows: ["1 | Period 1 | 1 Apr to 30 Jun 2025 | 91 days", "2 | Period 2 | 1 Jul to 20 Aug 2026 | 51 days"] });
+    expect(step("Enter picks this quarter")).toMatchObject({ pressed: ["Quarter: Q3 2026"], rows: ["1 | Period 1 | 1 Jul to 20 Aug 2026 | 51 days"] });
   });
 });
 

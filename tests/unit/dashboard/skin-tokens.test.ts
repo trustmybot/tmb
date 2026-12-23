@@ -621,7 +621,6 @@ describe("the help guide", () => {
     const panel = readFileSync(path.join(WEB, "shared", "HelpToggletip.tsx"), "utf8");
     expect(panel).toMatch(/const PANEL =\s*'[^']*\bbg-\(--tmb-popover\)/);
     expect(/\.tmb-guide-steps \{[^}]*\}/.exec(SKIN)?.[0]).toContain("color: var(--fgColor-default);");
-    expect(/\.tmb-guide-name \{[^}]*\}/.exec(SKIN)?.[0]).toContain("color: var(--fgColor-default);");
     const under = tokens().get("--tmb-popover")!;
     for (const [mode, theme] of [["day", "light"], ["night", "dark"]] as const) {
       for (const name of ["--fgColor-default", "--fgColor-muted"]) expect(contrast(primerText(name, theme), hex(under[mode]))).toBeGreaterThanOrEqual(4.5);

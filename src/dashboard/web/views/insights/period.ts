@@ -210,15 +210,24 @@ export function periodWords(period: InsightPeriod, today: string): string {
   return period.preset === 'custom' ? dates : `The last ${period.preset} days, ${dates}`;
 }
 
-/** The period as a control names it: "last 7 days", "all time", "1 Dec to 14 Dec 2026". */
-export function periodName(period: InsightPeriod): string {
-  if (period.preset === 'all') return 'all time';
-  if (period.preset === 'custom') return spanWords(period.from, period.to);
-  return `last ${period.preset} days`;
+/** The preset `key` names, as said within a sentence: "last week", "Q4 2026". */
+function presetName(key: string): string {
+  const quarter = QUARTER_KEY.exec(key);
+  if (quarter) return `Q${quarter[2]} ${quarter[1]}`;
+  const item = [...Object.values(PRESET_GROUP_ITEMS).flat(), ALL_TIME].find((range) => range.key === key);
+  if (!item) throw new Error(`no preset is named "${key}"`);
+  return item.label.replace(/^\w/, (c) => c.toLowerCase());
 }
 
-/** Period 1 as Period 2's control names it: "the 30 before" when it is as long as Period 2 and ends the day before it, else its own name. */
+/** The period as a control names it: a preset by its name, "last 7 days", "last week", "Q4 2026"; other days by their dates, "1 Dec to 14 Dec 2026". */
+export function periodName(period: InsightPeriod): string {
+  if (period.preset !== 'custom') return presetName(period.preset);
+  return period.savedAs === undefined ? spanWords(period.from, period.to) : presetName(period.savedAs);
+}
+
+/** Period 1 as Period 2's control names it: "the 30 before" when it is as long as Period 2 and ends the day before it, else its own name, as a preset always has. */
 export function baselineName(period1: InsightPeriod, period2: InsightPeriod, today: string): string {
+  if (period1.preset === 'custom' && period1.savedAs !== undefined) return periodName(period1);
   const first = periodSpan(period1, today);
   const second = periodSpan(period2, today);
   if (first.from === null || second.from === null || first.to !== addDays(second.from, -1)) return periodName(period1);

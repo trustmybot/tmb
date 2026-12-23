@@ -1626,6 +1626,15 @@ describe("compare periods", () => {
     expect(compare.periodSummary(chosen, mode === "single" ? [] : [period.baselineOf(params(""), today), chosen], today, by)).toBe(words);
   });
 
+  test("the collapsed button names every saved preset by its name, and other days by their dates", () => {
+    const saved = (picked: object) => period.periodOfPick(picked, today);
+    const words = (picked: object) => compare.periodSummary(saved(picked), [], today, undefined);
+    for (const { key, label } of period.presetRanges(today, null)) expect(words({ preset: key })).toBe(label);
+    expect(words({ from: "2026-10-01", to: today, quarter: true })).toBe("Q4 2026");
+    expect(words({ from: "2026-12-14", to: "2026-12-20" })).toBe("14 Dec to 20 Dec 2026");
+    expect(compare.periodSummary(saved({ preset: "last-week" }), [saved({ preset: "two-weeks-ago" }), saved({ preset: "last-week" })], today, undefined)).toBe("Compare: last week with two weeks ago");
+  });
+
   test("the collapsed button names three periods or more in words, and counts them once the names are too long", () => {
     const [week, month, all] = [{ preset: "7" }, { preset: "30" }, { preset: "all" }];
     const custom = { preset: "custom", from: "2025-12-29", to: "2026-01-04" };

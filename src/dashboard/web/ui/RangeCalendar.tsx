@@ -18,7 +18,7 @@ export interface RangeCalendarProps {
   presets: readonly PresetRange[];
   /** The periods in force, in their order. */
   periods: readonly PickedPeriod[];
-  /** The most periods that can be picked; at that many, a click outside them or a preset changes nothing. */
+  /** The most periods that can be picked; at that many, a click outside them changes nothing. */
   max: number;
   /** Said once `max` periods are picked: why no other can be added. */
   fullReason: string;
@@ -55,7 +55,7 @@ const dayUnder = (target: EventTarget) => (target as Element).closest<HTMLButton
 function noteOn({ slots, active, pivot }: Picking, max: number, fullReason: string): string {
   if (pivot !== null) return `Pick the other end of ${periodName(active)} to save it, or ${dayWords(pivot)} again to cancel.`;
   if (slots[active] === null) return 'Pick a first day, or press Days, Week, Month or Quarter.';
-  return slots.length >= max ? fullReason : 'Press a day outside a range, or choose a preset, to add another period.';
+  return slots.length >= max ? fullReason : `Press a day outside a range to add another period, or choose a preset to change ${periodName(active)}.`;
 }
 
 /** How far down a day a pattern's shape starts: half its stroke, so an outline runs along the band's head. */
@@ -131,9 +131,7 @@ export function RangeCalendar({ today, firstDay, presets, periods, max, fullReas
   };
   const choose = (preset: PickedPeriod) => {
     closeWheelPicker(true);
-    const next = pickPreset(picking, preset, max);
-    if (next === picking) return;
-    setPicking(next);
+    setPicking(pickPreset(picking, preset));
     const last = monthOf(spanOf(preset, presets).to);
     if (!shown.includes(last)) showLeft(addMonths(last, -1));
   };

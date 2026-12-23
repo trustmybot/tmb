@@ -960,46 +960,16 @@ html[data-tmb-reveal]::view-transition-new(root) {
   .tmb-guide-panel {
     --tmb-guide-max-h: min(46rem, 80dvh);
     --tmb-guide-indent: 1.5rem;
-    --tmb-guide-row-h: 2rem;
     --tmb-guide-step-gap: 0.375rem;
     max-height: var(--tmb-guide-max-h);
     overflow-y: auto;
     overscroll-behavior: contain;
   }
-  .tmb-guide-name {
-    font-weight: 600;
-    color: var(--fgColor-default);
-  }
-  .tmb-guide-name button {
-    display: flex;
-    width: 100%;
-    min-height: var(--tmb-guide-row-h);
-    align-items: center;
-    gap: calc(var(--tmb-guide-indent) - 1rem);
-    border-radius: var(--radius-inner);
-    text-align: left;
-    cursor: pointer;
-  }
-  .tmb-guide-name button:hover {
-    background: var(--tmb-surface-hover);
-  }
-  .tmb-guide-name button:focus-visible {
-    outline: 2px solid var(--tmb-teal);
-    outline-offset: -2px;
-  }
-  .tmb-guide-name svg {
-    flex-shrink: 0;
-    color: var(--fgColor-muted);
-    transition: transform 0.12s;
-  }
-  .tmb-guide-name button[aria-expanded="true"] svg {
-    transform: rotate(90deg);
-  }
   .tmb-guide-steps {
     display: grid;
     gap: var(--tmb-guide-step-gap);
-    padding: 0.25rem 0 0.5rem var(--tmb-guide-indent);
-    list-style: decimal;
+    padding: 0.25rem 0 0 var(--tmb-guide-indent);
+    list-style: disc;
     color: var(--fgColor-default);
   }
   .tmb-guide-steps strong {

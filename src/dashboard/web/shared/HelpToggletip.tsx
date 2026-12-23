@@ -1,8 +1,8 @@
 // Forked from Primer CSS Popover (github.com/primer/css, MIT), rebuilt as a toggletip on tmb's glass control and popover without Primer CSS.
-import { ChevronRightIcon, QuestionIcon } from '@primer/octicons-react';
+import { QuestionIcon } from '@primer/octicons-react';
 import { useEffect, useId, useRef, useState, type FocusEvent, type PointerEvent } from 'react';
 import { useThemeMenuOpen } from '../ui/index.ts';
-import { type HelpEntry, type HelpGuide, stepParts } from './help-copy.ts';
+import { type HelpEntry, stepParts } from './help-copy.ts';
 
 export const HOVER_OPEN_MS = 150;
 export const HOVER_GRACE_MS = 200;
@@ -59,47 +59,13 @@ const TERM_TRIGGER =
 const PANEL =
   'z-20 space-y-2 rounded-card border border-(--tmb-line-strong) bg-(--tmb-popover) p-4 text-left text-sm text-fg shadow-(--shadow-floating-small) transition-[opacity,visibility] duration-[120ms] motion-reduce:transition-none max-sm:fixed max-sm:inset-x-3 max-sm:max-h-[60vh] max-sm:overflow-y-auto sm:absolute sm:top-full sm:mt-1 sm:w-max sm:max-w-[22rem]';
 
-/** The most guides shown open together; a page with more shows one at a time, so that the panel stays short. */
-export const GUIDES_OPEN_TOGETHER = 3;
-
-const Steps = ({ steps }: Pick<HelpGuide, 'steps'>) => (
-  <ol className="tmb-guide-steps">
+const Steps = ({ steps }: { steps: readonly string[] }) => (
+  <ul className="tmb-guide-steps">
     {steps.map((step) => (
       <li key={step}>{stepParts(step).map(({ text, control }, i) => (control ? <strong key={i}>{text}</strong> : text))}</li>
     ))}
-  </ol>
+  </ul>
 );
-
-/** Each guide's name over its numbered steps; past GUIDES_OPEN_TOGETHER each name is a button that opens its guide and closes the one that was open. */
-function Guides({ guides, idPrefix }: { guides: readonly HelpGuide[]; idPrefix: string }) {
-  const [openAt, setOpenAt] = useState<number | null>(0);
-  const folds = guides.length > GUIDES_OPEN_TOGETHER;
-  return (
-    <div>
-      {guides.map(({ name, steps }, at) => {
-        const open = !folds || openAt === at;
-        const stepsId = `${idPrefix}-guide-${at}`;
-        return (
-          <section key={name} data-guide="">
-            <h3 className="tmb-guide-name">
-              {folds ? (
-                <button type="button" aria-expanded={open} aria-controls={stepsId} onClick={() => setOpenAt(open ? null : at)}>
-                  <ChevronRightIcon size={16} aria-hidden="true" />
-                  {name}
-                </button>
-              ) : (
-                name
-              )}
-            </h3>
-            <div id={stepsId} hidden={!open}>
-              <Steps steps={steps} />
-            </div>
-          </section>
-        );
-      })}
-    </div>
-  );
-}
 
 const now = () => performance.now();
 
@@ -189,15 +155,15 @@ export function HelpToggletip({
         data-scrollspy-skip=""
         role="region"
         aria-labelledby={headingId}
-        // A press inside keeps the panel open: a guide that folds away can leave the pointer outside it.
+        // A press inside keeps the panel open: its steps are followed on the page, with the pointer outside it.
         onPointerDown={() => {
           if (!current.current.pinned) dispatch({ type: 'click' });
         }}
-        className={`${PANEL} ${help.guides ? 'tmb-guide-panel' : ''} ${term ? 'font-normal sm:left-0' : 'sm:right-0'} ${state.open ? 'visible opacity-100' : 'invisible opacity-0'}`}
+        className={`${PANEL} ${help.steps ? 'tmb-guide-panel' : ''} ${term ? 'font-normal sm:left-0' : 'sm:right-0'} ${state.open ? 'visible opacity-100' : 'invisible opacity-0'}`}
       >
         <h2 id={headingId} className="text-sm font-semibold">{page}</h2>
         <p className="text-fg-muted">{help.intro}</p>
-        {help.guides && <Guides guides={help.guides} idPrefix={id} />}
+        {help.steps && <Steps steps={help.steps} />}
       </div>
     </div>
   );

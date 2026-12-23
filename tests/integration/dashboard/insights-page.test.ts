@@ -188,7 +188,7 @@ describe("the Insights page", () => {
     const [opened, unsaved, saved, group] = render([
       { hash: at, texts: ["Calls per tool"], press: [PERIOD_BUTTON], selectors: ["[data-calendar]", "[data-preset-group]", PRESSED_RANGE, 'input[type="date"]', '[data-setting="mode"]'] },
       { hash: at, texts: ["Calls per tool"], press: [...daysRange("Last 7 days"), PERIOD_BUTTON], selectors: ["[data-calendar]"] },
-      { hash: at, texts: ["Calls per tool"], press: [PERIOD_BUTTON, '[aria-label="Remove Period 1"]', ...daysRange("Last 7 days"), SAVE], selectors: ["[data-calendar]", PERIOD_BUTTON] },
+      { hash: at, texts: ["Calls per tool"], press: [PERIOD_BUTTON, ...daysRange("Last 7 days"), SAVE], selectors: ["[data-calendar]", PERIOD_BUTTON] },
       { hash: `${at}&days=7`, texts: ["Calls per tool"], press: [PERIOD_BUTTON, tile("by"), choice("by", 1)], selectors: [CHOICES, MARKED] },
     ]);
     expect(opened!.found).toMatchObject({ "[data-preset-group]": ["Days: Last 30 days", "Week", "Month", "Quarter"], [PRESSED_RANGE]: ["Days: Last 30 days"], 'input[type="date"]': [], '[data-setting="mode"]': [] });
@@ -212,8 +212,9 @@ describe("the Insights page", () => {
     expect(chosen(removed!)).toEqual({ by: "week", days: "7" });
   });
 
-  test("dates kept while Last week is chosen save as two periods, and the reopened Week button names Last week", () => {
-    const [saved] = render([{ hash: "#/insights/models?by=week&from=2026-01-01&to=2026-01-07", texts: ["Calls per tool"], press: [PERIOD_BUTTON, presetGroup("Week"), wheelPickerItem(2), SAVE] }]);
+  test("a click outside dates and then Last week save as two periods, and the period button and the reopened Week button name Last week", () => {
+    const [saved] = render([{ hash: "#/insights/models?by=week&from=2026-01-01&to=2026-01-07", texts: ["Calls per tool"], press: [PERIOD_BUTTON, ...START_NEXT, presetGroup("Week"), wheelPickerItem(2), SAVE], selectors: [PERIOD_BUTTON] }]);
+    expect(saved!.found[PERIOD_BUTTON]).toEqual(["Period: Compare: last week with 1 Jan to 7 Jan 2026 · by week"]);
     expect(chosen(saved!)).toEqual({ by: "week", compare: "1", p1_from: "2026-01-01", p1_to: "2026-01-07", days: "last-week" });
     const [reopened] = render([{ hash: saved!.hash, texts: ["Calls per tool"], press: [PERIOD_BUTTON], selectors: [PERIOD_ROWS, PRESSED_RANGE] }]);
     expect(reopened!.found[PERIOD_ROWS]).toHaveLength(2);
