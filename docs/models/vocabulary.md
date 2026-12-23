@@ -32,6 +32,7 @@ The docs task that renames a thing adds the old name to the retired column in th
 | tool:task_abandon | abandon a task, abandon the task, abandons the task, abandons a task, abandoning a task |  |
 | tool:task_list | list the tasks, task list |  |
 | tool:run_list |  |  |
+| tool:failed_check_list | list the failed checks |  |
 | tool:task_history | a task's whole trail |  |
 | tool:check_dry_run | dry-run the checks, dry run of the checks |  |
 | tool:settings_get | read the settings |  |
@@ -127,6 +128,9 @@ The docs task that renames a thing adds the old name to the retired column in th
 | term:cause.review_failed | `review_failed` |  |
 | term:cause.rebase_conflict | `rebase_conflict` |  |
 | term:cause.rebase_checks_failed | `rebase_checks_failed` |  |
+| term:cause.failed_check |  |  |
+| term:cause.review_comment | `review_comment` |  |
+| term:cause.human_feedback | `human_feedback` |  |
 | term:cause.pull_request_fix | `pull_request_fix` |  |
 | term:cause.passed_no_remote | `passed_no_remote` |  |
 | term:cause.merged |  |  |
@@ -341,6 +345,7 @@ The docs task that renames a thing adds the old name to the retired column in th
 | term:table.extensions |  |  |
 | term:table.comments |  |  |
 | term:table.pull_requests | `pull_requests` |  |
+| term:failed_checks | failed_checks |  |
 | term:table.features |  |  |
 | term:table.tasks |  |  |
 | term:table.sessions |  |  |

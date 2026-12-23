@@ -77,7 +77,7 @@ describe("a listener's fold of a pull request not yet held", () => {
     seedResume();
     let seen: unknown = undefined;
     const { done } = fold((request) => {
-      seen = resume();
+      seen ??= resume();
       return graphqlStandIn({ P2: pullRequestNode() })(request);
     });
     expect(await done).toEqual({ ok: true, state: "open" });

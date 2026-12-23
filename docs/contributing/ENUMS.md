@@ -46,6 +46,7 @@ A vocabulary is owned in one of three places:
 | `issue_link` | `issue_links` |
 | `doc` | `docs` |
 | `extension` | `extensions` |
+| `failed_check` | `failed_checks` |
 
 The engine checks it. Before schema version 32 a comment was a `discussion`, in the `discussions` table, and a gate decision a `guard_decision`, in `guard_decisions`; an older event keeps its kind as written and reads as the new one.
 
@@ -54,7 +55,7 @@ The engine checks it. Before schema version 32 a comment was a `discussion`, in 
 | Value | Meaning |
 |---|---|
 | `created` | The record's first event; it makes the projection row |
-| `updated` | A change to the columns the record kind allows to change. A `gate_decision` changes once, from `pending` to its answer. A `session` changes its end and its cost. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `comment` changes only when it is mirrored, or once when an older tmb published a note or a decision ([TRAJECTORY.md](../architecture/TRAJECTORY.md#comments)) |
+| `updated` | A change to the columns the record kind allows to change. A `gate_decision` changes once, from `pending` to its answer. A `session` changes its end and its cost. An `issue_link` changes only its `removed_at`: set when the link is removed, cleared when it is added again. A `doc` changes its location, body, title, purpose or state; retiring it sets its state and keeps its row. An `extension` changes its state and attachments; an uninstall sets its state to `removed` and keeps its row. A `review` changed only once, by the upgrade to version 24, which linked it to its task and its commit (trustmybot/tmb#406). `repo`, `waiver`, `setting_change`, `feedback_report`, `import` and `role_change` have none; a `failed_check` changes its pull request, when another one that holds its commit is tied closer to local work, the passes that say how it ended, and once the names of what failed inside it; a `comment` changes only when it is mirrored, or once when an older tmb published a note or a decision ([TRAJECTORY.md](../architecture/TRAJECTORY.md#comments)) |
 
 Owned by the code (`src/engine/record/projections.ts`); no `CHECK`.
 
@@ -156,6 +157,32 @@ The engine checks it.
 
 The engine checks it.
 
+### `failed_checks.conclusion` — how a failed check ended
+
+| Value | Source | Meaning |
+|---|---|---|
+| `failure` | GitHub | The check run or the commit status failed |
+| `timed_out` | GitHub | The check run ran out of time |
+| `startup_failure` | GitHub | The check run never started |
+| `action_required` | GitHub | The check run ended asking for someone to act |
+| `error` | GitHub | The commit status is an error |
+
+These are GitHub's words in lowercase. The syncer records an attempt that ended with one of them (`src/syncer/github.ts`); a canceled, skipped or neutral run is no failure. No `CHECK`.
+
+### A failed check's ending
+
+How a failure ended, worked out on each read from its row's passes and its pull request's state; there is no column. [TRAJECTORY.md](../architecture/TRAJECTORY.md#how-a-failed-check-ended) holds the rule.
+
+| Value | Meaning |
+|---|---|
+| `fixed` | The same check passed on a later commit of the pull request |
+| `rerun` | The same check passed on the same commit |
+| `merged_red` | The pull request merged with no later pass |
+| `closed` | The pull request was closed unmerged with no later pass |
+| `open` | The pull request is open and no later pass is known |
+
+Owned by the code (`FAILED_CHECK_ENDINGS` in `src/engine/record/values.ts`); no `CHECK`. It is null while the pull request has ended and its last read is still to come.
+
 ### `tasks.state` — task lifecycle
 
 | Value | Source | Meaning |
@@ -175,23 +202,26 @@ Each move of a task's state names one cause and the id of the record it rests on
 
 | Value | Move | Rests on |
 |---|---|---|
-| `started` | to `in_progress` | the issue |
+| `started` | to `in_progress`, a new task with no cause given: new work | the issue |
 | `folded` | `in_progress` to `done`, on a feature branch | the check run |
 | `checks_passed` | `in_progress` to `in_review`, on its own branch | the check run |
 | `review_failed` | `in_review` to `in_progress` | the review |
 | `rebase_conflict` | `in_review` to `in_progress` | the task's base commit |
 | `rebase_checks_failed` | `in_review` to `in_progress` | the check run |
-| `pull_request_fix` | `in_review` to `in_progress`, by a reopen of a task on its own branch whose pull request is open | the pull request, with the note saying why |
+| `failed_check` | to `in_progress`, by a new task or a reopen that fixes a check which failed on a pull request | the `failed_checks` row |
+| `review_comment` | to `in_progress`, by a new task or a reopen that acts on a comment on a pull request | the comment |
+| `human_feedback` | to `in_progress`, by a new task or a reopen the Human's words asked for | the pull request, or the comment, note or decision on the task's issue that holds the words |
+| `pull_request_fix` | `in_review` to `in_progress`, only on events written before the three above took its place: a reopen of a task on its own branch whose pull request was open | the pull request, with the note saying why |
 | `passed_no_remote` | `in_review` to `approved` | the review or the waiver |
 | `merged` | to `done`: its pull request merged, or the base branch holds a covered commit | the pull request, or the commit |
 | `merged_unreviewed` | to `done`, a merge no pass or waiver covered: a bypass | the pull request, or the commit |
 | `merged_locally` | `approved` to `done` | the commit |
 | `base_holds_change` | `in_review` to `done` | the commit |
 | `environment_broken`, `spec_contradictory` | `in_progress` to `failed` | the worker's run |
-| `reopened` | `in_review`, `failed` or `in_progress` to `in_progress`, by any other reopen | the task itself, with the note saying why |
+| `reopened` | `in_review`, `failed` or `in_progress` to `in_progress`, by a reopen with no cause given | the task itself, with the note saying why |
 | `abandoned` | to `abandoned`, by `task_abandon` | none; `abandon_reason` is its note |
 
-Owned by the code (`TASK_MOVE_CAUSES` in `src/engine/record/values.ts`). An event written before the cause took the name `abandoned` carries `dropped`; it stays as written and reads as `abandoned`, with no schema step since no column holds the cause. [`3_TASKS.md`](../flows/3_TASKS.md#task-lifecycle) holds the moves.
+Owned by the code (`TASK_MOVE_CAUSES` in `src/engine/record/values.ts`; `REWORK_CAUSES` there are the three `task_start` takes). An event written before the cause took the name `abandoned` carries `dropped`; it stays as written and reads as `abandoned`, with no schema step since no column holds the cause. [`3_TASKS.md`](../flows/3_TASKS.md#task-lifecycle) holds the moves.
 
 ### `tasks.kind` — who writes the task
 

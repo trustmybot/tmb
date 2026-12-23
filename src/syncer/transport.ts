@@ -17,6 +17,8 @@ export type Request = {
    * this as JSON on stdin; GraphQL reads with a POST, so it is still only an ask.
    */
   graphql?: { query: string; variables: Record<string, unknown> };
+  /** The answer is a job's log, plain text with colour codes, which gh holds back unless told to print them. */
+  log?: boolean;
 };
 
 export type Answer =
@@ -26,17 +28,24 @@ export type Answer =
 /** Asks the remote one thing. Tests pass their own, which answers from recordings. */
 export type Ask = (request: Request) => Promise<Answer>;
 
+/** Lets `gh api` print a log's colour codes. A gh older than the flag refuses the call. */
+const LOG_FLAG = "--allow-escape-sequences";
+
+/** Whether an answer is that of a gh too old to know the flag a log's ask needs. */
+export const lacksLogFlag = (answer: Answer): boolean => !answer.sent && answer.said.includes(`unknown flag: ${LOG_FLAG}`);
+
 export function ghArgs(request: Request): string[] {
   if (request.graphql !== undefined) return ["api", "--include", "--hostname", request.host, "--method", "POST", "--input", "-", request.path];
   const args = ["api", "--include", "--hostname", request.host, "--method", "GET"];
   if (request.tag) args.push("-H", `If-None-Match: ${request.tag}`);
+  if (request.log === true) args.push(LOG_FLAG);
   args.push(request.path);
   return args;
 }
 
 /** `stop` ends the `gh` an ask is waiting on; that ask then never answers, as its poll was given up. */
 export function askThroughGh(cwd: string, stop?: AbortSignal): Ask {
-  return (request) => runGh(cwd, ghArgs(request), request.graphql === undefined ? undefined : JSON.stringify(request.graphql), stop);
+  return (request) => runGh(cwd, ghArgs(request), request.graphql === undefined ? undefined : JSON.stringify(request.graphql), stop, request.log);
 }
 
 /** One change sent to the remote: the fields of one item, as JSON. */
@@ -54,7 +63,7 @@ export function sendThroughGh(cwd: string): Send {
   return (change) => runGh(cwd, ghSendArgs(change), JSON.stringify(change.fields));
 }
 
-function runGh(cwd: string, args: string[], input?: string, stop?: AbortSignal): Promise<Answer> {
+function runGh(cwd: string, args: string[], input?: string, stop?: AbortSignal, log = false): Promise<Answer> {
   return new Promise((resolve) => {
     const child = execFile(
       "gh",
@@ -65,7 +74,11 @@ function runGh(cwd: string, args: string[], input?: string, stop?: AbortSignal):
         const code = error === null ? null : (error as NodeJS.ErrnoException).code;
         if (code === "ENOENT") return resolve({ sent: false, why: "no_client", said: "gh is not installed" });
         if (error !== null && error.killed) return resolve({ sent: false, why: "no_network", said: "gh timed out" });
-        resolve(readGhOutput(stdout, stderr));
+        const answer = readGhOutput(stdout, stderr);
+        // gh prints the headers before it holds a body back or loses the connection, and only its exit code tells.
+        // GraphQL's errors exit non-zero too, with a whole body, so this is for a log alone.
+        if (log && error !== null && answer.sent && answer.status === 200) return resolve(readGhOutput("", stderr));
+        resolve(answer);
       },
     );
     // A gh that is missing closes stdin at once; the answer comes from the callback either way.

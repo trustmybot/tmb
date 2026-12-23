@@ -21,6 +21,7 @@ const READ_ONLY = [
   "task_list",
   "task_history",
   "run_list",
+  "failed_check_list",
   "settings_get",
   "branching_strategy_scan",
   "team_role_list",

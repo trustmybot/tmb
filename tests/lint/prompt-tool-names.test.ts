@@ -12,7 +12,7 @@ setDefaultTimeout(30_000);
 const ROOT = path.resolve(import.meta.dir, "../..");
 const FOLDERS = ["prompts/roles", "prompts/skills", "prompts/rules"];
 const SKILL_EVALS = /^prompts\/skills\/[^/]+\/evals\//;
-const TOOL_PREFIXES = ["graph_", "code_graph_", "task_", "feature_", "issue_", "settings_", "run_", "team_role_", "skill_eval", "feedback_", "check_dry_run", "branching_strategy_"];
+const TOOL_PREFIXES = ["graph_", "code_graph_", "task_", "feature_", "issue_", "settings_", "run_", "team_role_", "skill_eval", "feedback_", "check_dry_run", "failed_check_", "branching_strategy_"];
 const TOOL_SHAPED = new RegExp(`^(?:doc|(?:${TOOL_PREFIXES.join("|")})[a-z_]*)$`);
 // A tool's input field, such as task_id, shares a tool prefix without being a tool.
 const INPUT_FIELDS = new Set(Object.values(OPERATIONS).flatMap((operation) => Object.keys(operation.inputSchema.properties)));

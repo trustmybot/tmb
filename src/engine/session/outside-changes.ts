@@ -1,27 +1,35 @@
 // What changed in the record outside the planner's chat since the planner was last told: the
 // Human's issue changes on the dashboard, and the syncer's, comments it mirrors onto pull requests
-// included, and the finished checks the syncer reads on the pull requests of tmb's own work, as the
+// included, and the finished checks and new failed checks the syncer reads on the pull requests of tmb's own work, as the
 // record's events show them. The
 // planner is told at its session start and before its next turn, only when there is something new,
 // and each change once: the record keeps the newest event it was told of.
-import type { Actor, RecordKind, StoredEvent, Store } from "../record/index.ts";
+import { ABANDONED, type Actor, type FailedCheck, type RecordKind, type StoredEvent, type Store } from "../record/index.ts";
 
 export const OUTSIDE_CHANGES_HEADING = "## Issues and pull requests changed outside this chat";
 /** The most changes listed one by one; the rest are counted. */
 export const OUTSIDE_CHANGES_MAX = 20;
-/** The record kinds the planner is told of: an issue, its notes and decisions, the comments on issues and pull requests, and a pull request's finished checks. */
-const TOLD_KINDS: readonly RecordKind[] = ["issue", "comment", "pull_request"];
+/** The record kinds the planner is told of: an issue, its notes and decisions, the comments on issues and pull requests, a pull request's finished checks, and each new failed check. */
+const TOLD_KINDS: readonly RecordKind[] = ["issue", "comment", "pull_request", "failed_check"];
 /** The remote's words for checks still running or not yet started; any other value is a finished run. */
 const UNFINISHED_CHECKS: readonly unknown[] = [null, undefined, "", "pending", "expected"];
+/** The remote's word for checks that all passed. */
+const CHECKS_PASSED = "success";
 const TEXT_MAX = 80;
+/** A link is quoted whole up to this length: cut short, it opens nothing. */
+const LINK_MAX = 300;
+/** The most failed checks one line names, the newest; the rest are counted. */
+const FAILED_CHECKS_MAX = 10;
+/** The most names of what failed inside a check a line gives, the first; the rest are counted. */
+const FAILURES_MAX = 3;
 /** Below every event id, so a record that had none when the planner was first told misses nothing written later. */
 const BEFORE_ANY_EVENT = "0";
 
 /** Text from the record on one line, cut short and quoted, so it cannot forge a heading or a line of this list. */
-function quoted(text: unknown): string {
+function quoted(text: unknown, max: number = TEXT_MAX): string {
   const flat = String(text ?? "").replace(/[\s\p{Cc}]+/gu, " ").trim();
   const chars = Array.from(flat);
-  return JSON.stringify(chars.length <= TEXT_MAX ? flat : `${chars.slice(0, TEXT_MAX - 1).join("")}…`);
+  return JSON.stringify(chars.length <= max ? flat : `${chars.slice(0, max - 1).join("")}…`);
 }
 
 function who(actor: Actor): string {
@@ -87,11 +95,11 @@ function pullRequestNamed(store: Store, pullRequestId: string): string {
   return `${named} (${feature === null ? "no feature branch is open for it" : `feature branch ${feature}`})`;
 }
 
-/** A comment on a pull request as a line: the pull request, its feature branch, what changed, who and when. */
+/** A comment on a pull request as a line: the pull request, its feature branch, what changed, who, when, and the ids task_start takes as cause_ref. */
 function pullRequestCommentLine(store: Store, event: StoredEvent, pullRequestId: string): string {
   const { data } = event;
   const what = event.type === "created" ? `comment added: ${quoted(data.body)}` : "body" in data ? `comment edited: ${quoted(data.body)}` : "comment changed";
-  return `- ${pullRequestNamed(store, pullRequestId)}: ${what}, by ${commentWriter(store, event)} at ${event.at}`;
+  return `- ${pullRequestNamed(store, pullRequestId)}: ${what}, by ${commentWriter(store, event)} at ${event.at} (comment ${event.recordId}; pull request ${pullRequestId})`;
 }
 
 /** Whether a pull request's event sets its checks to a finished run, on a pull request tmb opened for a feature branch or a task. */
@@ -101,15 +109,63 @@ function finishedChecks(store: Store, event: StoredEvent): boolean {
   return pullRequest !== null && (typeof pullRequest.feature_id === "string" || typeof pullRequest.task_id === "string");
 }
 
-/** A pull request's finished checks as a line: the pull request, its feature branch, passed or failed with the remote's word, and when. */
+/** The pull request's head commit as of one of its events: the last one an event up to it set; null when none did. */
+function headCommitAt(store: Store, event: StoredEvent): string | null {
+  const setting = store.history(event.recordId).filter((each) => each.id <= event.id && typeof each.data.head_commit === "string");
+  return (setting.at(-1)?.data.head_commit as string | undefined) ?? null;
+}
+
+/** Whether an event records a failure to tell: not a past one, on an open pull request of work not abandoned, and not one that a checks-failed line of the same telling names or counts already. */
+function newFailedCheck(store: Store, event: StoredEvent, named: ReadonlySet<string>): boolean {
+  if (event.type !== "created" || event.data.past === true || named.has(event.recordId)) return false;
+  const pullRequest = store.mirror.rowOf("pull_request", store.getFailedCheck(event.recordId)?.pullRequestId ?? "");
+  if (pullRequest === null || pullRequest.state !== "open") return false;
+  const work = typeof pullRequest.task_id === "string" ? store.getTask(pullRequest.task_id) : typeof pullRequest.feature_id === "string" ? store.getFeature(pullRequest.feature_id) : null;
+  return work !== null && work.state !== ABANDONED;
+}
+
+/** A failed check in a line: its record id, name, conclusion and the first of the names of what failed inside it. */
+function failedCheckNamed({ id, name, conclusion, failures }: FailedCheck): string {
+  const inside = failures ?? [];
+  const more = inside.length - FAILURES_MAX;
+  const named = inside.length === 0 ? "" : ` in ${inside.slice(0, FAILURES_MAX).map((each) => quoted(each)).join(", ")}${more > 0 ? ` and ${more} more` : ""}`;
+  return `failed check ${id} ${quoted(name)}: ${quoted(conclusion)}${named}`;
+}
+
+/** A new failed check as a line: its pull request, record id, name, conclusion, what failed inside it, commit and link, and the later pass when the same check has one by now. */
+function failedCheckLine(store: Store, event: StoredEvent): string {
+  const check = store.getFailedCheck(event.recordId)!;
+  const passed = check.nextPass === null ? "" : `, passed since on commit ${quoted(check.nextPass.commit)}`;
+  return `- ${pullRequestNamed(store, check.pullRequestId)}: ${failedCheckNamed(check)} on commit ${quoted(check.headCommit)}, ${check.url === null ? "no link" : quoted(check.url, LINK_MAX)}${passed}, read by tmb's syncer at ${event.at}`;
+}
+
+/** The failed checks the record holds on the event's head commit, which its line names or counts. */
+function failedOnHead(store: Store, event: StoredEvent): FailedCheck[] {
+  const head = headCommitAt(store, event);
+  return head === null ? [] : store.listFailedChecks(event.recordId, head);
+}
+
+/** The failed checks on the event's head commit, each with its record id, name, conclusion and link; empty when none is read yet. */
+function failedChecksNamed(store: Store, event: StoredEvent): string {
+  const failed = failedOnHead(store, event);
+  if (failed.length === 0) return "";
+  const named = failed.slice(-FAILED_CHECKS_MAX).map((check) => `${failedCheckNamed(check)}, ${check.url === null ? "no link" : quoted(check.url, LINK_MAX)}`);
+  if (failed.length > named.length) named.push(`and ${failed.length - named.length} earlier`);
+  return ` (${named.join("; ")})`;
+}
+
+/** A pull request's finished checks as a line: the pull request, its feature branch, passed or failed with the remote's word, each failed check, when, and how to list what failed: the line can be told before the failed checks are read. */
 function checksLine(store: Store, event: StoredEvent): string {
-  const result = event.data.checks === "success" ? "checks passed" : `checks failed: ${quoted(event.data.checks)}`;
-  return `- ${pullRequestNamed(store, event.recordId)}: ${result}, read by tmb's syncer at ${event.at}`;
+  const result = event.data.checks === CHECKS_PASSED ? "checks passed" : `checks failed: ${quoted(event.data.checks)}${failedChecksNamed(store, event)}`;
+  const url = String(store.mirror.rowOf("pull_request", event.recordId)?.url ?? "");
+  const howToList = event.data.checks === CHECKS_PASSED ? "" : `; failed_check_list with pull_request ${quoted(pullRequestNumber(url) ?? url, LINK_MAX)} lists every failure read so far, with the tasks and runs each may come from`;
+  return `- ${pullRequestNamed(store, event.recordId)}: ${result}, read by tmb's syncer at ${event.at}${howToList}`;
 }
 
 /** One change as a line: the issue, or the pull request a comment is on, what changed, who and when. */
 function changeLine(store: Store, event: StoredEvent): string {
   if (event.recordKind === "pull_request") return checksLine(store, event);
+  if (event.recordKind === "failed_check") return failedCheckLine(store, event);
   const { data } = event;
   // An edit of a mirrored comment carries only what changed, so its issue is read from its row.
   const comment = event.recordKind === "comment" && event.type !== "created" ? store.mirror.rowOf("comment", event.recordId) : null;
@@ -152,7 +208,9 @@ export function takeOutsideChanges(store: Store, max: number = OUTSIDE_CHANGES_M
     }
     if (newest === null || newest <= told) return "";
     // A pull request's event is told only for its finished checks; its other columns are not the planner's news here.
-    const events = store.outsideEvents(told, TOLD_KINDS).filter((event) => !onlyRemoteTime(event) && (event.recordKind !== "pull_request" || finishedChecks(store, event)));
+    const changed = store.outsideEvents(told, TOLD_KINDS).filter((event) => !onlyRemoteTime(event) && (event.recordKind !== "pull_request" || finishedChecks(store, event)));
+    const named = new Set(changed.filter((event) => event.recordKind === "pull_request" && event.data.checks !== CHECKS_PASSED).flatMap((event) => failedOnHead(store, event).map((check) => check.id)));
+    const events = changed.filter((event) => event.recordKind !== "failed_check" || newFailedCheck(store, event, named));
     store.setPlannerToldThrough(newest);
     if (events.length === 0) return "";
     const lines = events.slice(0, max).map((event) => changeLine(store, event));

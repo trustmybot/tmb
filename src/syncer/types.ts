@@ -143,6 +143,8 @@ export type RemoteDetails = {
   reviewDecision?: string | null;
   /** The result of the checks on a pull request's head commit, in the remote's words, such as success. */
   checks?: string | null;
+  /** How many commits a pull request holds, so the ask for its checks is no larger than it. */
+  commitCount?: number;
   /** An issue's: the remote id of its parent issue, or null when it has none. */
   parent?: string | null;
   /** An issue's: the remote ids of the issues it is blocked by. */

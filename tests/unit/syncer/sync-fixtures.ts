@@ -4,8 +4,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openProjectStore, type Store } from "../../../src/engine/index.ts";
-import { type Answer, type Ask, type Changes, type Request } from "../../../src/syncer/index.ts";
+import { openProjectStore, type Store, type SyncRow } from "../../../src/engine/index.ts";
+import { type Answer, type Ask, type Changes, LISTS, type Request } from "../../../src/syncer/index.ts";
 import { readGhOutput } from "../../../src/syncer/transport.ts";
 
 export const REMOTE = "github.com/trustmybot/tmb";
@@ -48,12 +48,40 @@ export function recordedAsk(answers: [string, Recording][]): { ask: Ask; asked: 
  */
 export function graphqlStandIn(nodes: Record<string, Record<string, unknown>> = {}): (request: Request) => Answer {
   return (request) => {
+    if (asksAnnotations(request)) return annotationsAnswer();
+    // The ask for one pull request's failed checks names it by `id`; here none has any.
+    if (typeof request.graphql?.variables.id === "string") return failedChecksAnswer([]);
     const ids = (request.graphql?.variables.ids ?? []) as string[];
     const answered = ids.map((id) => (id in nodes ? { id, ...nodes[id] } : null));
     const errors = ids.filter((id) => !(id in nodes)).map((id) => ({ type: "NOT_FOUND", message: `Could not resolve to a node with the global id of '${id}'` }));
     return { sent: true, status: 200, headers: {}, body: JSON.stringify(errors.length === 0 ? { data: { nodes: answered } } : { data: { nodes: answered }, errors }) };
   };
 }
+
+/** Whether a request asks for a check run's annotations, to name what failed inside it; it names the check run by `id`, as the ask for failed checks does a pull request. */
+export const asksAnnotations = (request: Request): boolean => request.graphql?.query.includes("annotations(") === true;
+
+/** The remote's answer to that ask: each annotation's title and level. */
+export const annotationsAnswer = (...annotations: [title: string | null, level: string][]): Answer => ({
+  sent: true,
+  status: 200,
+  headers: {},
+  body: JSON.stringify({ data: { node: { annotations: { nodes: annotations.map(([title, annotationLevel]) => ({ title, annotationLevel })) } } } }),
+});
+
+/** The batched asks among the requests made, without the asks for one pull request's failed checks. */
+export const batchedAsks = (asked: readonly Request[]): Request[] => asked.filter((request) => request.graphql?.variables.ids !== undefined);
+
+/** The rows of the lists a poll reads, without those of the asks that follow it. */
+export const listRows = (store: Store): SyncRow[] => store.mirror.syncRows(REMOTE).filter((row) => (LISTS as readonly string[]).includes(row.list));
+
+/** The remote's answer to the ask for a pull request's failed checks: its commits, each in GitHub's GraphQL shape. */
+export const failedChecksAnswer = (commits: Record<string, unknown>[], more: Record<string, unknown> = {}): Answer => ({
+  sent: true,
+  status: 200,
+  headers: {},
+  body: JSON.stringify({ data: { node: { commits: { pageInfo: { hasPreviousPage: false, startCursor: null }, nodes: commits.map((commit) => ({ commit })) } } }, ...more }),
+});
 
 /** An issue node as GitHub's GraphQL gives it: closed by `closer`, or open when null. */
 export const issueNode = (closer: string | null) =>
@@ -74,8 +102,8 @@ export function pullRequestNode(fields: { state?: "OPEN" | "MERGED" | "CLOSED"; 
 /** The batched ask's answer when the remote holds none of the items asked for, as gh prints it. */
 export const noDetails = 'HTTP/2.0 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n\r\n{"data":{"nodes":[]}}';
 
-export const everyList = (): [string, string][] => [
-  ["graphql", noDetails],
+export const everyList = (): [string, Recording][] => [
+  ["graphql", (request) => (typeof request.graphql?.variables.id === "string" ? failedChecksAnswer([]) : readGhOutput(noDetails, ""))],
   ["/issues/comments", onePage(recorded("comments"))],
   ["/pulls/comments", recorded("review")],
   ["/issues?", onePage(recorded("issues"))],

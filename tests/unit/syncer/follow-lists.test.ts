@@ -9,7 +9,7 @@ import { openedPullRequestLacks } from "../../../src/engine/session/index.ts";
 import { capAnswer, TOOL_ANSWER_CAP } from "../../../src/engine/tools/answer-cap.ts";
 import { settingsGet, settingsSet } from "../../../src/engine/tools/handlers/settings.ts";
 import { labelsInForce, listsInForce, settingLines, settingsFromRemoteLists, unreadLists } from "../../../src/engine/workspace/index.ts";
-import { type Request, syncProject } from "../../../src/syncer/index.ts";
+import { type Answer, type Request, syncProject } from "../../../src/syncer/index.ts";
 import { dir, everyList, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
@@ -31,9 +31,9 @@ const BEFORE = lists(["area/web", "needs design", "needs-triage"]);
 async function poll(now: RemoteLists | null, options: { at?: Date; lists?: ("comments" | "review_comments")[]; during?: () => void; force?: false } = {}): Promise<number> {
   let reads = 0;
   const answers = everyList();
-  const details = answers[0]![1] as string;
+  const others = answers[0]![1] as (request: Request) => Answer;
   const graphql: Recording = (request: Request) => {
-    if (!request.graphql!.query.includes("labels(")) return { sent: true, status: 200, headers: {}, body: details.slice(details.indexOf("{")) };
+    if (!request.graphql!.query.includes("labels(")) return others(request);
     reads += 1;
     options.during?.();
     if (now === null) return { sent: true, status: 500, headers: {}, body: "no" };

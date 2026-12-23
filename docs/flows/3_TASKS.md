@@ -204,7 +204,7 @@ Every failure and its path, in the order a task meets them:
 | Checks fail after a task branch's rebase | The rebase is undone and the task is in progress again; the worker fixes and closes again |
 | Rebased task commit whose change differs | The task stays in review: one new review of the rebased commit |
 | A push to the base branch carries a commit no pass or waiver covers | git refuses the push; the gate decision is recorded |
-| A check or a comment fails an open pull request | Feature branch: the planner starts fix tasks on the branch. One branch per task: the planner reopens the same task on its branch ([Reopening a task](#reopening-a-task)), a move with cause `pull_request_fix`, and `task_pr` updates the same pull request once the new commit is reviewed or waived. The syncer brings the comments in onto the pull request, and the session start names each new one with its feature branch for the planner to sort ([3.5](#35-pull-request-comment-triage)) |
+| A check or a comment fails an open pull request | Either way the start names [its cause](#why-a-task-is-rework). Feature branch: the planner starts fix tasks on the branch. One branch per task: the planner reopens the same task on its branch ([Reopening a task](#reopening-a-task)), and `task_pr` updates the same pull request once the new commit is reviewed or waived. The syncer brings the comments in onto the pull request, and the session start names each new one with its feature branch for the planner to sort ([3.5](#35-pull-request-comment-triage)) |
 | Pull request closed without a merge | The branch is recorded as closed and named at session start; a new pull request or a rework task reopens it. One branch per task: the task stays in review and is named at every session start; a new `task_pr` while its commit is still covered by a pass or a waiver, otherwise a reopen, rework or abandoning it takes it up |
 | Task branch's pull request merged during rework | The task was reopened, or its new commit never reached the pull request, when the pull request merged, so the merge does not make it done. A task on its own branch in progress, in review or failed whose merged pull request does not hold its current commit stays so and is named at every session start: carry its work into a new task, or abandon it with `task_abandon` |
 | Work merged outside the flow | The push gate refuses an uncovered push to the base branch. A merge the Human makes by hand on GitHub is the Human's own. When the syncer records the merge, or with issue sync off the fetched base branch holds the feature's tip, each task on the merged branch that is still in progress or in review and whose commit the merge holds goes done: with cause `merged_unreviewed`, the bypass, when no gate's pass or waiver covered that commit, and `merged` when one did. A reviewed feature branch or task merged by a pull request the record does not hold moves once the base branch holds its work ([Merge gate](3_WORKFLOW.md#merge-gate)). A task on its own branch whose merged pull request holds its current commit with no pass or waiver goes done `merged_unreviewed` too. A task the merge left in progress, in review, approved or failed stays so and is named at every session start under its merged feature branch: carry its work into a task on a new feature branch, or abandon it with `task_abandon` |
@@ -315,7 +315,23 @@ A task on its own branch stays in review while its pull request is open, with it
 - **Example 3.** A task in progress drifted from its design. The planner reopens it with a new intent; the task stays in progress.
 - **Edge case 1.** The task's worktree is gone. The reopen adds it again at its path from the task's branch, which a task on its own branch always keeps ([3_GIT.md](3_GIT.md#closing-a-task)). When the branch is gone too, the reopen is refused and names it.
 - **Edge case 2.** A reopen with no note is refused.
-- **Its cause.** A reopen of a task on its own branch in review whose pull request is open has cause `pull_request_fix` and rests on the pull request; any other reopen has cause `reopened` and rests on the task.
+- **Its cause.** The one given ([why a task is rework](#why-a-task-is-rework)); with none, `reopened`, resting on the task.
+
+### Why a task is rework
+
+**A task that fixes something found on earlier work says what asked for it: `task_start` takes `cause` and `cause_ref`, for a new task and for a reopen. With neither, a new task is new work.** So the record can answer which work passed the local review and then failed in CI ([TRAJECTORY.md](../architecture/TRAJECTORY.md#a-failed-check-leads-to-the-work-it-may-come-from)).
+
+| `cause` | `cause_ref` |
+|---|---|
+| `failed_check` | The failed check's id |
+| `review_comment` | The id of the comment on the pull request |
+| `human_feedback` | The pull request's id, or the id of the comment, note or decision on the task's issue that holds the Human's words |
+
+- **Given together or not at all.** One without the other is refused, and so is an id of another kind of record. The refusal says what to pass.
+- **Of the same work.** The pull request must be the one of the task's feature branch, or the reopened task's own. For a new task on its own branch, it is one of a task on the same issue and repo. Anything else is refused.
+- **Example.** `test` fails on the pull request of `feat/login`. The planner starts a task on that branch with cause `failed_check` and the check's id.
+- **Edge case 1.** A check fails on a pull request that no feature branch or task of the record opened. No task can name it as its cause; the task starts without one.
+- **Edge case 2.** One task fixes two failed checks. It names one of them.
 
 ## Debugging a stuck task
 
