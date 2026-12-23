@@ -24,7 +24,7 @@ import {
 import { indexProject, openView } from "../../../../src/engine/workspace/fresh.ts";
 import { oldGraphs } from "../../../../src/engine/workspace/old-graph.ts";
 import { writeSetting } from "../../../../src/engine/index.ts";
-import type { Actor, Store } from "../../../../src/engine/record/index.ts";
+import type { Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
@@ -32,7 +32,7 @@ import { makeWorkspaceRepo } from "../../../lib/workspace.ts";
 
 setDefaultTimeout(60_000);
 
-const HUMAN: Actor = { kind: "human" };
+const HUMAN = { kind: "human" } as const;
 const FILES = {
   ".gitignore": ".tmb/\n",
   "docs/design.md": "# Design\n\n## Discounts\n\nHow a discount works.\n",
