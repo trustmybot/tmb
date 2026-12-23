@@ -49,7 +49,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 
 | The planner | Rule |
 |---|---|
-| **Plans and routes** | Records the goal as an issue, scopes the work from the code graph, names the feature branch, writes the task spec, and asks the engine to start the task. |
+| **Plans and routes** | Agrees the goal's text with the Human and records it as an issue, scopes the work from the code graph, names the feature branch, writes the task spec, and asks the engine to start the task. |
 | **Judges, re-checks nothing** | After the review passes it judges whether the change fits the design, and whether the files changed outside the spec should have been touched. It runs no worker's check again and reviews no diff again; its own check is the product check below. |
 | **Sees to the pull request** | Reads the verdict from the record, never from reply text, and gets the pull request open only once a pass or a waiver covers the work. |
 | **Writes only docs tasks** | A change to docs or prompts that changes no behaviour is a docs task. The planner writes it itself, in that task's worktree. The close refuses one that touches a file that is not a docs type ([3_TASKS.md](../flows/3_TASKS.md#docs-task)). |

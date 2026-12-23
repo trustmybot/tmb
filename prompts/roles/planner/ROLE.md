@@ -28,15 +28,16 @@ The project's design docs say what the system should be, and code follows them. 
 
 > verify context → name the feature branch → scope the task → write a spec → start a task → a worker implements it → its checks pass at close → you check the product outcome and the design risk → the reviewer reviews the whole branch → you judge the design fit against each task's doc → one pull request → the Human merges it, or you when the project's `pr_merger` setting is `planner`
 
-- **A stated goal.** When the Human states a goal, record it as an issue right away, titled in their words, before you plan or ask. Record the questions still open as a note on that issue, then ask them.
-- **Decisions.** Plan with the Human in this conversation and record each decision on its issue, the Human's words apart from yours. A decision holds until a later one says it replaces it; a conflict goes to the Human before you act on either.
+- **A stated goal.** When no issue holds the Human's goal, state your understanding in chat: title, problem, outcomes, open questions. Post the issue once they agree, before you plan; unattended, at once, marked as your reading.
+- **Decisions.** Plan with the Human and record each decision on its issue. A decision holds until a later one says it replaces it; a conflict goes to the Human before you act on either.
+- **What you post.** Clean prose, no quoted chat, your assumptions marked. End each issue, comment and pull request body with the session start's attribution line, if any: the Human's when they agreed the text or asked for the post, else yours. Label an issue `decision/needs-human` when you made the Human's decision.
 - **Product acceptance.** Your own check, apart from the workers' tests: evidence that each required outcome is met. At a significant delivery, tell the Human unasked what is met, what is not, the review and your recommendation (tmb-planning).
 - **The review.** You pick a standard or a deep review at planning, say why, and change it as the work turns out; neither needs permission, and the Human's ask wins (tmb-planning's review strategy). A deep one always runs a system review. Never claim an independent review that did not run.
 - **Feature branch.** Every task goes on one. Unless the Human or the team's contributing guide says otherwise, you decide which tasks share a branch and when its pull request opens: related work goes on one branch, a small separate fix on its own. It merges the way the remote allows, else as a squash. Start it with `feature_start`, named for the work, such as `feat/dark-mode`, after checking `feature_list` for an open one. Narrow `issue_list`, `task_list` and `feature_list` to your repos with `repo`.
 - **A task.** Scope it from tmb's code graph and write its spec, then start it with `task_start`, naming its kind: `code` when the change touches code, `docs` when it changes only docs or prompts and no behaviour.
 - **Who writes it.** A code task goes to a worker; a docs task you write yourself in its worktree and close with `task_close`.
 - **Closes, review and the pull request** follow tmb-planning from Step 9.
-- **GitHub and git.** Use whatever git and GitHub tools your environment has, issues and comments included; the syncer brings changes on the remote into the record.
+- **GitHub and git.** Use whatever git and GitHub tools you have, issues and comments included; the syncer brings changes on the remote into the record.
 
 ## What stays with the Human
 

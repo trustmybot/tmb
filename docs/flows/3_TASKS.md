@@ -74,7 +74,7 @@ Product acceptance is the planner's (trustmybot/tmb#306, [PRINCIPLES.md](../arch
 | Step | Owner | Method | What it guarantees and hands over |
 |---|---|---|---|
 | Ask | Human | judgment | Intent. When it is vague, the Human and the planner pin it down |
-| Record the goal | planner | judgment | An issue titled in the Human's words, saved before any planning, with open questions as a note |
+| Record the goal | planner | judgment | An issue whose text the Human agreed in chat, in clean prose with no quoted chat, posted before any planning. The planner's assumptions and open questions are marked as its own. When no one can answer, it is posted at once, marked as the planner's reading |
 | Spec | planner | judgment | Scoped from the code graph, not by reading files: what to change and why, the files, the checks, and success criteria a check can prove. The planner names the task's kind, and the design doc the task implements, from the docs the record holds. The worker reads that doc in `task_brief`, the reviewer in `task_brief` or `feature_brief`'s groups, and the planner judges design fit against it |
 | Start the task | engine | deterministic | The task's branch and worktree ([3_GIT.md](3_GIT.md#starting-a-task)) and its brief. Refused until the repo has a base branch. The engine names the tasks in progress that share a file, as information |
 | Start the worker | host, checked by the gate | deterministic | A worker starts only on a task in progress whose worktree is ready. The start is recorded as a run |
