@@ -101,3 +101,10 @@ test("the last error of a list turned off is no warning", () => {
   expect(status(null)).toBe("warn");
   expect(status({ pull_requests: { enabled: false } })).toBe("ok");
 });
+
+test("with no list polled, the remote is not reported as never synced", () => {
+  const sync = { issues: { enabled: false }, pull_requests: { enabled: false }, milestones: { enabled: false } };
+  const [poll] = withStore((store) => remoteSyncCheck(DOCTOR_ENV, project, store, { ...SETTINGS, sync }));
+  expect(poll!.status).toBe("ok");
+  expect(poll!.summary).toBe(`the project: ${REMOTE}: the sync setting polls no list`);
+});

@@ -72,8 +72,12 @@ type World = {
   broken: string[];
   /** The issues list has one more page than a read of one page takes. */
   cut: boolean;
+  /** A request naming one of these throws, so the poll is given up there. A batched ask reads as `graphql` and its ids. */
+  dropped: string[];
+  /** A request naming one of these is refused with a wait of ten minutes. */
+  limited: string[];
 };
-const world = (over: Partial<World> = {}): World => ({ issues: [], pulls: [], comments: [], review: [], blockedBy: {}, parent: {}, broken: [], cut: false, ...over });
+const world = (over: Partial<World> = {}): World => ({ issues: [], pulls: [], comments: [], review: [], blockedBy: {}, parent: {}, broken: [], cut: false, dropped: [], limited: [], ...over });
 
 const ok = (body: unknown, headers: Record<string, string> = {}): Answer => ({ sent: true, status: 200, headers, body: JSON.stringify(body) });
 const failure: Answer = { sent: true, status: 500, headers: {}, body: "{}" };
@@ -106,7 +110,7 @@ function remote(held: World) {
     const item = (kind === "issues" ? held.issues : held.pulls).find((each) => each.number === Number(number));
     return item === undefined ? { sent: true, status: 404, headers: {}, body: "{}" } : ok(item);
   };
-  return recordedAsk([
+  const recorded = recordedAsk([
     ["graphql", graphql],
     ["/issues/comments", () => ok(held.comments)],
     ["/pulls/comments", () => ok(held.review)],
@@ -117,6 +121,13 @@ function remote(held: World) {
     ["/issues/", own],
     ["/pulls/", own],
   ]);
+  const ask = async (request: Request): Promise<Answer> => {
+    const answer = await recorded.ask(request);
+    const named = request.path === "graphql" ? `graphql ${((request.graphql!.variables.ids ?? []) as string[]).join(" ")}` : request.path;
+    if (held.dropped.some((part) => named.includes(part))) throw new Error("given up");
+    return held.limited.some((part) => named.includes(part)) ? { sent: true, status: 429, headers: { "retry-after": "600" }, body: "{}" } : answer;
+  };
+  return { ask, asked: recorded.asked };
 }
 
 async function poll(held: World, options: { lists?: ("comments" | "review_comments")[]; pageLimit?: number } = {}) {
@@ -124,7 +135,8 @@ async function poll(held: World, options: { lists?: ("comments" | "review_commen
   const { ask, asked } = remote(held);
   const [outcome] = await syncProject(dir, { askFor: () => ask, ...options });
   const paths = asked.map((request) => request.path).filter((path) => path !== "graphql");
-  return { outcome: outcome!, paths, own: paths.filter((path) => /\/(issues|pulls)\/\d+\/comments/.test(path)), single: paths.filter((path) => /\/issues\/\d+$/.test(path)) };
+  const batched = asked.flatMap((request) => (request.path === "graphql" ? [(request.graphql!.variables.ids ?? []) as string[]] : [])).filter((ids) => ids.length > 0);
+  return { outcome: outcome!, paths, batched, own: paths.filter((path) => /\/(issues|pulls)\/\d+\/comments/.test(path)), single: paths.filter((path) => /\/issues\/\d+$/.test(path)) };
 }
 const sync = (value: SyncSettings): void => {
   tick(60_000);
@@ -203,6 +215,51 @@ describe("an open blocker or parent the setting leaves out", () => {
     expect(linksOf(1)).toEqual(["blocked_by 2", "parent 3"]);
   });
 
+  test("a first import brings a taken blocker's comments", async () => {
+    await poll(world({ issues: [mine, issue(2)], blockedBy: { 1: [2] }, comments: [comment(2, "issues/2", 5)] }));
+    expect(linksOf(1)).toEqual(["blocked_by 2"]);
+    expect(commentIds()).toEqual([2]);
+  });
+
+  test("a poll given up after a take leaves the taken one's comments and blockers owed", async () => {
+    const held = world({ issues: [mine, issue(2), issue(3), issue(4)], blockedBy: { 1: [2, 4], 2: [3] }, comments: [comment(2, "issues/2", 5)] });
+    expect((await poll({ ...held, dropped: ["/issues/4"] })).outcome).toMatchObject({ ok: false });
+    await poll(held);
+    expect(commentIds()).toEqual([2]);
+    expect(linksOf(2)).toEqual(["blocked_by 3"]);
+    expect(rowOf("details")!.resume).toBeNull();
+  });
+
+  test.each([
+    ["the read of a blocker", "/issues/3"],
+    ["the batched ask for a taken one", "graphql I_2"],
+  ])("a wait the remote asks for at %s stops the later asks until it ends", async (_, at) => {
+    const held = world({ issues: [mine, issue(2), issue(3)], blockedBy: { 1: [2, 3] }, comments: [comment(2, "issues/2", 5)] });
+    const refused = await poll({ ...held, limited: [at] });
+    expect(refused.own).toEqual([]);
+    expect(refused.batched.at(-1)).toEqual(at === "/issues/3" ? ["I_1"] : ["I_2", "I_3"]);
+    expect(rowOf("details")).toMatchObject({ waitUntil: expect.any(String), lastError: expect.stringContaining("rate_limited") });
+    const during = await poll(held);
+    expect([during.single, during.own, during.batched]).toEqual([[], [], []]);
+    tick(10 * 60_000);
+    await poll(held);
+    expect(heldIssue(3)).not.toBeNull();
+    expect(commentIds()).toEqual([2]);
+    expect(rowOf("details")!.resume).toBeNull();
+  });
+
+  test("a row that replaces a transferred blocker arrives with its comments, asked of the repository it moved to", async () => {
+    await poll(world({ issues: [mine, issue(2)], blockedBy: { 1: [2] } }));
+    const moved = { ...issue(2), node_id: "I_9", number: 9, html_url: "https://github.com/trustmybot/other/issues/9" };
+    const { ask, asked } = remote(world({ issues: [mine], comments: [] }));
+    sync({ issues: { filter: [] } });
+    tick();
+    const there: Answer = ok([{ ...comment(2, "issues/9", 5), html_url: "https://github.com/trustmybot/other/issues/9#issuecomment-2" }]);
+    await syncProject(dir, { askFor: () => async (request) => (request.path.endsWith("/issues/2") ? ok(moved) : request.path.startsWith("repos/trustmybot/other/issues/9/comments") ? there : ask(request)) });
+    expect(commentIds()).toEqual([2]);
+    expect(asked.some((request) => request.path.startsWith("repos/trustmybot/tmb/issues/9"))).toBe(false);
+  });
+
   test("a blocker itself blocked by one left out is followed to the bound, and the rest the next poll", async () => {
     const chain = Array.from({ length: LINKED_TAKES_MAX + 3 }, (_, n) => n + 2);
     const held = world({ issues: [mine, ...chain.map((n) => issue(n))], blockedBy: Object.fromEntries([1, ...chain.slice(0, -1)].map((n) => [n, [n + 1]])) });
@@ -278,6 +335,12 @@ test("labels and milestones are read with issues and pull requests off", async (
   const { outcome, paths } = await poll(world());
   expect(outcome).toMatchObject({ ok: true });
   expect(paths).toEqual(["repos/trustmybot/tmb/milestones?state=all&per_page=100"]);
+});
+
+test("with only labels on, a full pass is not due at every poll", async () => {
+  sync({ issues: { enabled: false }, pull_requests: { enabled: false }, milestones: { enabled: false } });
+  expect((await poll(world())).outcome).toMatchObject({ ok: true, fullPass: false });
+  expect((await poll(world())).outcome).toMatchObject({ ok: true, fullPass: false });
 });
 
 test("an issues list cut short keeps a comment the listener's tick cannot place yet", async () => {

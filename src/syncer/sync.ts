@@ -33,7 +33,7 @@ import { askFailedChecks, keepFailedChecksToAsk, openToReadAgain } from "./faile
 import { askFailures } from "./failures.ts";
 import { type DetailsWanted, Folder, type FoldCount, numberInUrl, syncerActor } from "./fold.ts";
 import { DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
-import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweComments, takeLinked } from "./late.ts";
+import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweComments, takeLinked, takeOwing } from "./late.ts";
 import { followLists } from "./lists.ts";
 import { FLOOR_MS, readDetails, readItem, readRemote } from "./reader.ts";
 import { remoteIssueWriter } from "./writer.ts";
@@ -311,7 +311,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
 
   const rows = store.mirror.syncRows(remote);
   const wider = widening(store, rows, settings);
-  const fullPass = !subset && fullPassDue(rows, started, wider.items);
+  const fullPass = !subset && lists.some((list) => FULL_PASS_LISTS.includes(list)) && fullPassDue(rows, started, wider.items);
   // What takes more is kept only once a poll read it all; anything else is kept at once.
   const keepSettingsLater = !subset && (wider.items || wider.milestones);
   // A remote with nothing kept gets its row only from a poll that read it.
@@ -364,7 +364,6 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
     });
     await folder.closeSettledIssues(options.issueWriterFor?.(dir) ?? (options.askFor === undefined ? remoteIssueWriter(dir) : undefined));
     if (fullPass && !FULL_PASS_LISTS.some((list) => answer.incomplete.includes(list))) lookupRefused = await checkGone(store, folder, repo, remote, ask, lists, answer, iso(clock()), openOnly);
-    oweComments(store, remote, folder, kept);
   } catch (error) {
     lastError = `failed: ${error instanceof Error ? error.message : String(error)}`;
   }
@@ -408,7 +407,6 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
       const late = { store, remote, repo, ask, folder, clock };
       if (leavesOpenOut) {
         await takeLinked(late, details, askLater);
-        oweComments(store, remote, folder, kept);
       }
       await askOwedComments(late, { issue: sync.issues.enabled, pull_request: pulls });
       await folder.closeSettledIssues(options.issueWriterFor?.(dir) ?? (options.askFor === undefined ? remoteIssueWriter(dir) : undefined));
@@ -757,7 +755,7 @@ async function checkGone(store: Store, folder: Folder, repo: Repo, remote: strin
         continue;
       }
       if (item.gone) folder.markGone(kind, held.id, at);
-      else if (item.item.remote !== remote && item.item.remoteId !== held.remoteId) folder.replaced(kind, held.id, item.item, at);
+      else if (item.item.remote !== remote && item.item.remoteId !== held.remoteId) takeOwing(store, remote, folder, () => folder.replaced(kind, held.id, item.item, at));
       else if (item.item.remote !== remote) folder.moved(kind, held.id, item.item);
       else if (kind === "issue") folder.fold({ issues: [item.item as RemoteIssue], comments: [], pullRequests: [], milestones: [] });
     }

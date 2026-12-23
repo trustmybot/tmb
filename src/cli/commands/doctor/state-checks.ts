@@ -374,10 +374,13 @@ export function remoteSyncCheck(env: DoctorEnv, projectDir: string, store: Store
     const error = rows.find((row) => row.lastError !== null && !off.includes(row.list))?.lastError ?? null;
     const synced = lastSynced(rows);
     const wait = rows.map((row) => row.waitUntil).filter((at): at is string => at !== null && at > now).sort().at(-1) ?? null;
-    const last = synced === null ? "never synced" : `last synced ${synced}`;
+    // With no list polled, no row ever says synced.
+    const polled = listsSynced(settings, LISTS).length > 0;
+    const last = synced !== null ? `last synced ${synced}` : polled ? "never synced" : "no list is polled";
     const poll = (() => {
       if (error !== null) return finding("remote sync", { status: "warn", summary: `${label}: the last read of ${remote} did not run (${error}); the record is used as it is, ${last}`, fix: syncFix(error) });
       if (wait !== null) return finding("remote sync", { status: "ok", summary: `${label}: ${remote} asked tmb to wait until ${wait}; ${last}` });
+      if (synced === null && !polled) return finding("remote sync", { status: "ok", summary: `${label}: ${remote}: the sync setting polls no list` });
       if (synced === null) return finding("remote sync", { status: "ok", summary: `${label}: ${remote} is not synced yet; the next session start brings it in` });
       return finding("remote sync", { status: "ok", summary: `${label}: ${remote} ${last}` });
     })();

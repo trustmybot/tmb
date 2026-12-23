@@ -76,6 +76,20 @@ export function oweComments(store: Store, remote: string, folder: Folder, kept: 
   if (owed.length > 0) changeMissed(store, remote, (entries) => mergeWanted([...entries, ...owed]));
 }
 
+/**
+ * Runs `take`, which folds items the poll's read passed over, and keeps each one it made a row for as
+ * owing its comments and its details, in the same transaction: the read skipped its comments as
+ * those of an item not held.
+ */
+export function takeOwing(store: Store, remote: string, folder: Folder, take: () => void): void {
+  store.transaction(() => {
+    const before = folder.taken.length;
+    take();
+    const owed = folder.taken.slice(before).map(({ kind, remoteId, number }): DetailsWanted => ({ kind, remoteId, close: false, comments: number }));
+    if (owed.length > 0) changeMissed(store, remote, (entries) => mergeWanted([...entries, ...owed]));
+  });
+}
+
 type Late = { store: Store; remote: string; repo: Repo; ask: Ask; folder: Folder; clock: () => Date };
 
 /**
@@ -87,7 +101,9 @@ export async function askOwedComments({ store, remote, repo, ask, folder, clock 
   if (row.waitUntil !== null && Date.parse(row.waitUntil) > clock().getTime()) return;
   const owed = missedOf(row).filter((entry) => entry.comments !== undefined && kinds[entry.kind]).slice(0, COMMENT_ASKS_MAX);
   for (const { kind, remoteId, comments: number } of owed) {
-    const read = await readItemComments({ repo, ask, kind, number: number!, now: clock() });
+    // A transferred item's comments are in the repository it moved to.
+    const [host, owner, name] = String(store.mirror.findMirrored(kind, remoteId)?.remote ?? remote).split("/") as [string, string, string];
+    const read = await readItemComments({ repo: { host, owner, name }, ask, kind, number: number!, now: clock() });
     if (!read.ok) {
       const last = (entries: DetailsWanted[]) => [...entries.filter((entry) => entry.remoteId !== remoteId), ...entries.filter((entry) => entry.remoteId === remoteId)];
       changeMissed(store, remote, last, { lastError: `${read.cannot}: the comments of ${kind} ${number}: ${read.why}`.slice(0, 1000), waitUntil: read.waitUntil });
@@ -118,7 +134,12 @@ export async function takeLinked({ store, remote, repo, ask, folder, clock }: La
   const lacking = (remoteId: string) => (found.get(remoteId)?.openLinks ?? []).filter((link) => link.repository.toLowerCase() === own && store.mirror.findMirrored("issue", link.remoteId) === null);
   let referrers = [...found.keys()].filter((remoteId) => lacking(remoteId).length > 0);
   let takes = 0;
-  let waiting = false;
+  const { waitUntil } = detailsRowOf(store, remote);
+  let waiting = waitUntil !== null && Date.parse(waitUntil) > clock().getTime();
+  const keepWait = (why: string, until: string): void => {
+    waiting = true;
+    changeMissed(store, remote, (entries) => entries, { lastError: why.slice(0, 1000), waitUntil: until });
+  };
   while (referrers.length > 0) {
     // Kept before the asks, so a poll given up during them follows these at the next one.
     changeMissed(store, remote, (entries) => mergeWanted([...entries, ...referrers.map(issue)]));
@@ -134,7 +155,7 @@ export async function takeLinked({ store, remote, repo, ask, folder, clock }: La
         const read = await readItem({ repo, ask, kind: "issue", number: link.number, now: clock() });
         if (!read.ok) {
           left.add(referrer);
-          waiting = read.waitUntil !== null;
+          if (read.waitUntil !== null) keepWait(`${read.cannot}: the issue ${link.number}: ${read.why}`, read.waitUntil);
           continue;
         }
         if (read.gone) continue;
@@ -142,13 +163,13 @@ export async function takeLinked({ store, remote, repo, ask, folder, clock }: La
         // One that closed, moved or is another item since the batched ask blocks nothing here.
         if (item.state !== "open" || item.remoteId !== link.remoteId || item.remote.toLowerCase() !== remoteName(repo).toLowerCase()) continue;
         folder.takeAnyway(item.remoteId);
-        folder.fold({ issues: [item], comments: [], pullRequests: [], milestones: [] });
+        takeOwing(store, remote, folder, () => folder.fold({ issues: [item], comments: [], pullRequests: [], milestones: [] }));
         fresh.push(item.remoteId);
       }
     }
-    changeMissed(store, remote, (entries) => mergeWanted([...entries, ...fresh.map(issue)]));
     folder.settle(referrers.map(issue), found);
-    const answer = await askFor(fresh);
+    const answer = waiting ? { found: new Map(), missed: fresh, failure: null } : await askFor(fresh);
+    if (answer.failure?.waitUntil != null) keepWait(`${answer.failure.cannot}: ${answer.failure.why}`, answer.failure.waitUntil);
     for (const [remoteId, details] of answer.found) found.set(remoteId, details);
     folder.settle(fresh.map(issue), answer.found);
     const done = new Set([...referrers.filter((remoteId) => !left.has(remoteId)), ...fresh].filter((remoteId) => !answer.missed.includes(remoteId)));
