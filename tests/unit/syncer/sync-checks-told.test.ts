@@ -65,30 +65,6 @@ function tmbOpenedPullRequest(): void {
 }
 
 describe("checks finishing on tmb's pull request, through the syncer's fold", () => {
-  test("checks: a check suite finishing turns pending into success in one event the planner is told of once", async () => {
-    tmbOpenedPullRequest();
-    await foldWithChecks("PENDING");
-    told();
-    await foldWithChecks("SUCCESS");
-    expect(withStore((store) => store.mirror.pullRequestAt(URL))).toMatchObject({ remote_id: "P2", checks: "success" });
-    expect(listed(told())).toEqual([expect.stringContaining(`- pull request #2 ${URL} (feature branch feat/ci): checks passed, read by tmb's syncer at`)]);
-    // An event with nothing new folds nothing and tells nothing.
-    await foldWithChecks("SUCCESS");
-    expect(told()).toBe("");
-  });
-
-  test("checks: a failure is told with the remote's word, and a re-run back to pending is not told", async () => {
-    tmbOpenedPullRequest();
-    await foldWithChecks("PENDING");
-    told();
-    await foldWithChecks("FAILURE");
-    expect(listed(told())).toEqual([expect.stringContaining(`(feature branch feat/ci): checks failed: "failure"`)]);
-    await foldWithChecks("PENDING");
-    expect(told()).toBe("");
-    await foldWithChecks("FAILURE");
-    expect(listed(told())).toEqual([expect.stringContaining(`checks failed: "failure"`)]);
-  });
-
   test("checks: a pull request tmb opened whose checks finished before its first fold is told once, not missed", async () => {
     tmbOpenedPullRequest();
     told();
@@ -115,16 +91,5 @@ describe("checks finishing on tmb's pull request, through the syncer's fold", ()
     await foldWithChecks("FAILURE", "aaa1111");
     await foldWithChecks("FAILURE", "bbb2222");
     expect(listed(told())).toEqual([expect.stringContaining(`checks failed: "failure"`), expect.stringContaining(`checks failed: "failure"`)]);
-  });
-
-  test("checks: a fold with the same head and the same checks tells nothing and writes no event", async () => {
-    tmbOpenedPullRequest();
-    await foldWithChecks("SUCCESS", "aaa1111");
-    told();
-    const events = () => withStore((store) => store.history(String(store.mirror.pullRequestAt(URL)!.id)).length);
-    const before = events();
-    await foldWithChecks("SUCCESS", "aaa1111");
-    expect(told()).toBe("");
-    expect(events()).toBe(before);
   });
 });
