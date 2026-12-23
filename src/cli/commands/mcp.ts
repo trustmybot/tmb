@@ -138,16 +138,16 @@ export class McpCommand extends ParsedCommand<McpOptions | SchemaProbe | TakesOv
   }
 
   /**
-   * At a session start, has the installed program put its code-graph command in place when it is not, as
-   * after an update from a build that knew nothing of it. Only file sizes are read here; the unpacking
-   * runs in a process of its own, so neither the server's start nor its answers wait for it.
+   * At a session start, has the installed program put its code-graph in place when it is not, as after
+   * an update from a build that knew nothing of it. Only file sizes and small files are read here; the
+   * download runs in a process of its own, so neither the server's start nor its answers wait for it.
    */
   private bringCodeGraph(updater: Updater): void {
     const { runtime } = this;
     const failed = (problem: string) => runtime.err(codeGraphFailure(problem, updater.program.name));
     try {
       const { state } = codeGraphState(updater.options, { ...runtime.codeGraphPorts(), ...this.codeGraph });
-      if (state === "missing" || state === "damaged") startPlacing(updater.options.target!, runtime.env, failed);
+      if (state === "missing" || state === "damaged" || state === "unusable") startPlacing(updater.options.target!, runtime.env, failed);
     } catch (error) {
       failed(error instanceof Error ? error.message : String(error));
     }

@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { refusingGh } from "./fake-gh.ts";
 import { fakeClaudeFolder } from "./fake-host.ts";
+import { NO_CODE_GRAPH_RELEASES } from "./values.ts";
 
 if (process.env.TMB_STATE_DIR === undefined) {
   const stateDir = mkdtempSync(path.join(tmpdir(), "tmb-test-state-"));
@@ -36,6 +37,9 @@ const codexHome = mkdtempSync(path.join(tmpdir(), "tmb-test-codex-"));
 process.env.CODEX_HOME = codexHome;
 afterAll(() => rmSync(codexHome, { recursive: true, force: true }));
 process.env.TMB_NO_FEEDBACK ??= "1";
+// No tmb a test starts looks for code-graph releases on the network: nothing listens on this port. A test
+// that wants a release serves its own (code-graph-release.ts), and one that hands a tmb an environment of its own names this too.
+process.env.TMB_CODE_GRAPH_RELEASES_URL = NO_CODE_GRAPH_RELEASES;
 // A test run looks for a project's record only in the folder it names, never in its parents, so a
 // test started inside a real tmb project cannot reach that project's record (trustmybot/tmb#444).
 process.env.TMB_TEST ??= "1";

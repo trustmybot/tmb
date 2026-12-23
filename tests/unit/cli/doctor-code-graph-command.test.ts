@@ -1,26 +1,32 @@
 // `tmb doctor` on the code-graph command that comes with tmb (trustmybot/tmb#922): whole, missing,
 // damaged and put back; another tmb program's, the user's, and one earlier on the PATH, all left alone.
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { placeCodeGraph } from "../../../src/cli/code-graph-command/index.ts";
 import { runChecks, runDoctorCommand, sessionStartLine } from "../../../src/cli/commands/doctor/index.ts";
 import type { DoctorEnv } from "../../../src/cli/commands/doctor/types.ts";
-import { embeddedCodeGraph } from "./code-graph-command/embedded.ts";
+import { CodeGraphReleases } from "../../lib/code-graph-release.ts";
 import { binDir, env, io, of, root, setUpEachTest, stateDir, VERSION } from "./doctor-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
 
+let releases: CodeGraphReleases;
+beforeEach(() => {
+  releases = new CodeGraphReleases("0.1.2");
+});
+afterEach(() => releases.stop());
+
 const CHECK = "code-graph command";
 const link = () => path.join(binDir, "code-graph");
 
-/** Doctor's environment for a program installed in the folder on the PATH, which carries code-graph 0.2.0. */
+/** Doctor's environment for a program installed in the folder on the PATH, for which code-graph 0.1.2 is the newest. */
 function installed(overrides: Partial<DoctorEnv> = {}): DoctorEnv {
   const program = path.join(binDir, "tmb");
   writeFileSync(program, "#!/bin/sh\n");
   chmodSync(program, 0o755);
-  return env({ installed: program, codeGraph: { env: { HOME: root }, embedded: embeddedCodeGraph(root, "0.2.0", process.platform) }, ...overrides });
+  return env({ installed: program, codeGraph: { env: { HOME: root, ...releases.env() }, check: async () => null }, ...overrides });
 }
 
 const place = (doctor: DoctorEnv) => placeCodeGraph({ version: VERSION, target: doctor.installed, stateDir, program: doctor.program }, doctor.codeGraph);
@@ -39,26 +45,26 @@ function usersIn(dir: string): string {
 }
 
 describe.skipIf(process.platform === "win32")("the code-graph command", () => {
-  test("a run from source carries none, which is fine", () => {
-    expect(check(env())).toMatchObject({ status: "ok", summary: "this tmb runs from source and carries no code-graph command" });
+  test("a run from source installs none, which is fine", () => {
+    expect(check(env())).toMatchObject({ status: "ok", summary: "this tmb runs from source and installs no code-graph command" });
   });
 
-  test("whole is fine, with its version and place", () => {
+  test("whole is fine, with its version and place", async () => {
     const doctor = installed();
-    place(doctor);
-    expect(check(doctor)).toEqual({ check: CHECK, scope: "machine", status: "ok", summary: `code-graph 0.2.0 is in place at ${link()}` });
+    await place(doctor);
+    expect(check(doctor)).toEqual({ check: CHECK, scope: "machine", status: "ok", summary: `code-graph 0.1.2 is in place at ${link()}` });
   });
 
   test.each<[string, string, () => void]>([
     ["missing", "missing", () => rmSync(link())],
-    ["damaged", "damaged", () => truncateSync(path.join(stateDir, "code-graph", "0.2.0", "code-graph"), 3)],
+    ["damaged", "damaged", () => truncateSync(path.join(stateDir, "code-graph", "0.1.2", "code-graph"), 3)],
   ])("%s is a warning, and --fix puts it back without asking", async (_, state, damage) => {
     const doctor = installed();
-    place(doctor);
+    await place(doctor);
     damage();
     const found = check(doctor);
     expect(found.status).toBe("warn");
-    expect(found.summary).toContain(`code-graph 0.2.0, which comes with tmb, is ${state}: `);
+    expect(found.summary).toContain(`code-graph 0.1.2, which comes with tmb, is ${state}: `);
     expect(found.fix!.say).toBe("put it back with `tmb doctor --fix`");
     const { io: streams } = io(null);
     await runDoctorCommand(["--fix"], doctor, streams);
@@ -66,28 +72,38 @@ describe.skipIf(process.platform === "win32")("the code-graph command", () => {
     expect(existsSync(link())).toBe(true);
   });
 
-  test("a newer one of another tmb program is fine, with whose it is", () => {
-    const binary = path.join(root, ".local", "state", "tmb-dev", "code-graph", "0.3.0", "code-graph");
+  test("none yet is a warning without a version, and --fix downloads it", async () => {
+    const doctor = installed();
+    expect(check(doctor).summary).toStartWith("code-graph, which comes with tmb, is missing: ");
+    await runDoctorCommand(["--fix"], doctor, io(null).io);
+    expect(check(doctor)).toMatchObject({ status: "ok", summary: `code-graph 0.1.2 is in place at ${link()}` });
+  });
+
+  test("a newer one of another tmb program is fine, with whose it is", async () => {
+    const binary = path.join(root, ".local", "state", "tmb-dev", "code-graph", "0.1.3", "code-graph");
     mkdirSync(path.dirname(binary), { recursive: true });
     writeFileSync(binary, "");
     symlinkSync(binary, link());
     const doctor = installed();
-    place(doctor);
-    expect(check(doctor)).toMatchObject({ status: "ok", summary: `${link()} runs code-graph 0.3.0 of tmb-dev, no older than this program's own` });
+    await place(doctor);
+    expect(check(doctor)).toMatchObject({ status: "ok", summary: `${link()} runs code-graph 0.1.3 of tmb-dev, no older than this program's own` });
   });
 
-  test("the user's own at the link's place is fine, named with its version beside tmb's", () => {
+  test("the user's own at the link's place is fine, named with its version beside tmb's", async () => {
     usersIn(binDir);
-    const { status, summary, details } = check(installed());
+    const doctor = installed();
+    await place(doctor);
+    const { status, summary, details } = check(doctor);
     expect(status).toBe("ok");
-    expect(summary).toContain("is a code-graph you installed, version 0.0.9; tmb leaves it alone and did not link its own 0.2.0");
+    expect(summary).toContain("is a code-graph you installed, version 0.0.9; tmb leaves it alone and did not link its own 0.1.2");
     expect(details).toBeUndefined();
   });
 
   test("the user's own earlier on the PATH is named with its version beside tmb's, and --fix changes nothing of it", async () => {
     const theirs = usersIn(path.join(root, "their-bin"));
     const doctor = installed({ path: [path.dirname(theirs), binDir].join(path.delimiter) });
-    const line = `the code-graph on the PATH is another one, ${theirs}, version 0.0.9; tmb's is 0.2.0. tmb leaves it alone`;
+    await place(doctor);
+    const line = `the code-graph on the PATH is another one, ${theirs}, version 0.0.9; tmb's is 0.1.2. tmb leaves it alone`;
     expect(check(doctor).details).toEqual([line]);
     const { io: streams } = io(null);
     await runDoctorCommand(["--fix"], doctor, streams);

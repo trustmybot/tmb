@@ -13,7 +13,7 @@ import { assetName, type UpdateProgress } from "../../../src/cli/updates/release
 import { Updater } from "../../../src/cli/updates/updater.ts";
 import { updateLeftovers } from "../../../src/cli/commands/doctor/update-checks.ts";
 import type { DoctorEnv } from "../../../src/cli/commands/doctor/types.ts";
-import { embeddedCodeGraph } from "./code-graph-command/embedded.ts";
+import { CodeGraphReleases } from "../../lib/code-graph-release.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -23,14 +23,17 @@ const { version } = new Runtime({ main: "/src/main.ts", env: {}, stderr: { isTTY
 
 let scratch: string;
 let server: ReturnType<typeof Bun.serve> | undefined;
+let codeGraphs: CodeGraphReleases;
 
 beforeEach(() => {
   scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-stages-")));
+  codeGraphs = new CodeGraphReleases("0.1.2");
 });
 
 afterEach(() => {
   server?.stop(true);
   server = undefined;
+  codeGraphs.stop();
   rmSync(scratch, { recursive: true, force: true });
 });
 
@@ -39,7 +42,7 @@ type ChannelName = keyof typeof NEXT;
 const PROGRAM: Record<ChannelName, string> = { stable: "tmb", rc: "tmb-rc", dev: "tmb-dev" };
 
 /** What a build starts with, so the installed file runs: a script that answers its first argument by the variables of the test, and else does nothing. */
-const RUNS = new TextEncoder().encode('#!/bin/sh\n[ -z "$PLACE_LOG" ] || echo "$1 ${TMB_HANDED_OVER:-own}" >>"$PLACE_LOG"\n[ -z "$PLACE_SAYS" ] || echo "$PLACE_SAYS"\n[ -z "$PLACE_FAILS" ] || echo "$PLACE_FAILS" >&2\nexit ${PLACE_EXIT:-0}\n');
+const RUNS = new TextEncoder().encode('#!/bin/sh\n[ -z "$PLACE_LOG" ] || echo "$* ${TMB_HANDED_OVER:-own}" >>"$PLACE_LOG"\n[ -z "$PLACE_SAYS" ] || echo "$PLACE_SAYS"\n[ -z "$PLACE_FAILS" ] || echo "$PLACE_FAILS" >&2\nexit ${PLACE_EXIT:-0}\n');
 
 /** A build's bytes: big enough to arrive in more than one read. */
 function buildBytes(size = 3 * 1024 * 1024): Uint8Array {
@@ -109,10 +112,10 @@ function updater(program = "tmb-dev"): Updater {
 }
 
 /** Runs `tmb update` as `program`; what it wrote to stdout and stderr, and the requests made when the first stderr line was written. */
-async function runUpdate(program: string, args: string[], options: { tty: boolean; seen: string[]; keepTarget?: boolean; env?: Record<string, string>; codeGraph?: CodeGraphPorts }) {
+async function runUpdate(program: string, args: string[], options: { tty: boolean; seen: string[]; keepTarget?: boolean; env?: Record<string, string>; check?: CodeGraphPorts["check"] }) {
   const file = options.keepTarget ? path.join(scratch, "bin", program) : target(program);
   const { releasesUrl, releasesApi } = releaseUrls();
-  const env = { TMB_UPDATE_FILE: file, TMB_STATE_DIR: path.join(scratch, "state"), TMB_RELEASES_URL: releasesUrl, TMB_RELEASES_API: releasesApi, PATH: process.env.PATH, ...options.env };
+  const env = { TMB_UPDATE_FILE: file, TMB_STATE_DIR: path.join(scratch, "state"), TMB_RELEASES_URL: releasesUrl, TMB_RELEASES_API: releasesApi, ...codeGraphs.env(), PATH: process.env.PATH, ...options.env };
   let stdout = "";
   let stderr = "";
   let requestsAtFirstLine = null as number | null;
@@ -126,7 +129,7 @@ async function runUpdate(program: string, args: string[], options: { tty: boolea
     isTTY: options.tty,
   };
   const ports = { env, stdout: out, stderr: err, stdin: { isTTY: false }, cwd: () => scratch, main: "/src/main.ts", pid: process.pid, ppid: process.ppid, platform: process.platform, execPath: process.execPath } as unknown as ProcessPorts;
-  const status = await new UpdateCommand(new Runtime(ports), options.codeGraph).run(args);
+  const status = await new UpdateCommand(new Runtime(ports), { check: options.check ?? (async () => null) }).run(args);
   return { status, stdout, stderr, requestsAtFirstLine, file };
 }
 
@@ -179,7 +182,7 @@ describe("tmb update prints each stage to stderr", () => {
     const seen = serveRelease({ version, build: buildBytes(16) });
     const run = await runUpdate("tmb", [], { tty: false, seen });
     expect(run.stderr).toBe("Checking the stable channel…\n");
-    expect(run.stdout).toBe(`tmb ${version} is the newest on the stable channel.\n`);
+    expect(run.stdout).toStartWith(`tmb ${version} is the newest on the stable channel.\n`);
   });
 });
 
@@ -224,7 +227,7 @@ describe.skipIf(process.platform === "win32")("an update and the code-graph comm
     const seen = serveRelease({ version: NEXT.dev, build: buildBytes(1024) });
     const run = await runUpdate("tmb-dev", [], { tty: false, seen, env: { PLACE_LOG: log(), PLACE_SAYS: "code-graph is in place", TMB_INSTALLED_FILE: "/x/tmb-dev" } });
     expect(run.status).toBe(0);
-    expect(readFileSync(log(), "utf8")).toBe("place-code-graph own\n");
+    expect(readFileSync(log(), "utf8")).toBe("place-code-graph --newest own\n");
     expect(run.stdout).toBe(`Updated tmb-dev from ${version} to ${NEXT.dev}.\ncode-graph is in place\n`);
   });
 
@@ -260,28 +263,37 @@ describe.skipIf(process.platform === "win32")("an update and the code-graph comm
     const tmb = updater();
     await tmb.check({ force: true });
     applyAtSessionEnd(tmb, { PATH: process.env.PATH, PLACE_LOG: log() }, () => {});
-    expect(readFileSync(log(), "utf8")).toBe("place-code-graph own\n");
+    expect(readFileSync(log(), "utf8")).toBe("place-code-graph --newest own\n");
   });
 
-  test("with nothing newer, tmb update puts back a missing one of its own and --check does not", async () => {
+  test("an exit of 0 with a line on stderr, why no newer code-graph is in use, is told too", async () => {
+    const seen = serveRelease({ version: NEXT.dev, build: buildBytes(1024) });
+    const run = await runUpdate("tmb-dev", [], { tty: false, seen, env: { PLACE_FAILS: "0.1.2 stays in use" } });
+    expect(run.stdout).toBe(`Updated tmb-dev from ${version} to ${NEXT.dev}.\n0.1.2 stays in use\n`);
+  });
+
+  test("with nothing newer, tmb update brings the newest code-graph and --check does not", async () => {
     const seen = serveRelease({ version, build: buildBytes(16) });
-    const codeGraph: CodeGraphPorts = { env: { HOME: scratch }, embedded: embeddedCodeGraph(scratch, "0.2.0", process.platform) };
-    await runUpdate("tmb", ["--check"], { tty: false, seen, codeGraph });
-    expect(existsSync(link())).toBe(false);
-    const run = await runUpdate("tmb", [], { tty: false, seen, codeGraph });
+    await runUpdate("tmb", ["--check"], { tty: false, seen });
+    expect(codeGraphs.requests).toEqual([]);
+    const run = await runUpdate("tmb", [], { tty: false, seen });
     expect(run.status).toBe(0);
-    expect(run.stdout).toContain(`${link()} now runs code-graph 0.2.0`);
-    expect(existsSync(link())).toBe(true);
-    const again = await runUpdate("tmb", [], { tty: false, seen, codeGraph });
+    expect(run.stdout).toContain(`${link()} now runs code-graph 0.1.2`);
+    const again = await runUpdate("tmb", [], { tty: false, seen });
     expect(again.stdout).toBe(`tmb ${version} is the newest on the stable channel.\n`);
+    codeGraphs.versions.push("0.1.3");
+    expect((await runUpdate("tmb", [], { tty: false, seen })).stdout).toContain(`${link()} now runs code-graph 0.1.3`);
+    codeGraphs.versions.push("0.1.4");
+    const refused = await runUpdate("tmb", [], { tty: false, seen, check: async () => "it is broken" });
+    expect(refused.status).toBe(0);
+    expect(refused.stderr).toContain("tmb update: a newer code-graph does not work with tmb");
   });
 
   test("with nothing newer and a folder that cannot be written, it names the fix and exits 0", async () => {
     const seen = serveRelease({ version, build: buildBytes(16) });
-    const codeGraph: CodeGraphPorts = { env: { HOME: scratch }, embedded: embeddedCodeGraph(scratch, "0.2.0", process.platform) };
     mkdirSync(path.join(scratch, "state"));
     writeFileSync(path.join(scratch, "state", "code-graph"), "a file in the folder's place");
-    const run = await runUpdate("tmb", [], { tty: false, seen, codeGraph });
+    const run = await runUpdate("tmb", [], { tty: false, seen });
     expect(run.status).toBe(0);
     expect(run.stderr).toMatch(/tmb update: the code-graph command was not put in place: could not write .+ Run `tmb doctor --fix` to try again\.\n$/);
   });

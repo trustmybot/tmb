@@ -1,6 +1,6 @@
 // `tmb update`: look for a newer build on this program's channel now, and apply it when it may.
 import { parseArgs } from "node:util";
-import { type CodeGraphPorts, codeGraphState, placeCodeGraph } from "../code-graph-command/index.ts";
+import { type CodeGraphPorts, placeCodeGraph } from "../code-graph-command/index.ts";
 import { applyUpdate, formatBytes, type OnUpdateProgress, type UpdateProgress, unusedBuildsLine, type Updater } from "../updates/index.ts";
 import { listed, ParsedCommand, type Runtime } from "../program/index.ts";
 
@@ -22,8 +22,8 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
 
   usage(): string {
     return `  tmb update [--check]      Look for a newer build on this program's channel now and install
-                            it; a running session moves to it at its next tool call. With
-                            --check, only report. tmb follows stable, tmb-rc rc and tmb-dev
+                            it, with the newest code-graph it takes; a running session moves
+                            to it at its next tool call. With --check, only report. tmb follows stable, tmb-rc rc and tmb-dev
                             dev; tmb-<version> never updates`;
   }
 
@@ -52,7 +52,7 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
     const staged = checked.outcome === "current" ? null : updater.staged();
     if (!staged) {
       out(`${name} ${version} is the newest on the ${updater.channel} channel.`);
-      if (!checkOnly) this.repairCodeGraph(updater);
+      if (!checkOnly) await this.updateCodeGraph(updater);
       return 0;
     }
     if (checkOnly) {
@@ -78,14 +78,12 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
     return 1;
   }
 
-  /** Puts this program's own code-graph command back when it is missing or damaged. */
-  private repairCodeGraph(updater: Updater): void {
-    const ports = { ...this.runtime.codeGraphPorts(), ...this.codeGraph };
+  /** Brings the newest code-graph this program takes, and puts its command back when it is not in place. */
+  private async updateCodeGraph(updater: Updater): Promise<void> {
     try {
-      const { state } = codeGraphState(updater.options, ports);
-      if (state !== "missing" && state !== "damaged") return;
-      const done = placeCodeGraph(updater.options, ports);
+      const { done, problem } = await placeCodeGraph(updater.options, { ...this.runtime.codeGraphPorts(), ...this.codeGraph }, { newest: true });
       if (done !== null) this.runtime.out(done);
+      if (problem !== null) this.runtime.err(`${updater.program.name} update: ${problem}`);
     } catch (error) {
       this.sayCodeGraphFailed(updater.program.name, error instanceof Error ? error.message : String(error));
     }

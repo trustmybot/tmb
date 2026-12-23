@@ -1,0 +1,200 @@
+// Brings a code-graph this tmb can use into its state folder and makes it the one in use: the newest
+// release the program takes that passes the check. The one in use stays until another has passed. One
+// process at a time does this for a state folder.
+import { mkdirSync, renameSync, type Stats, statSync } from "node:fs";
+import path from "node:path";
+import { codeGraphDir, codeGraphInUse, type CodeGraphInUse, codeGraphRangeOf, putCodeGraphInUse, runningProgramOf } from "../../engine/index.ts";
+import { compareVersions, PLACE_TIMEOUT_MS, type PlacedCodeGraph, readJson, takeLock, type UpdaterOptions, writeJson } from "../updates/index.ts";
+import { checkInOwnProcess } from "./check.ts";
+import { binaryName, discard, namesIn } from "./link.ts";
+import { codeGraphUrl, download, type Files, taggedVersions } from "./releases.ts";
+
+/** Which install, as `updaterOptions` answers it. */
+export type Install = Pick<UpdaterOptions, "version" | "target" | "stateDir" | "program" | "handedOver">;
+
+export type CodeGraphPorts = {
+  env?: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
+  /** The command that runs this tmb, which checks a new code-graph in a process of its own. */
+  command?: readonly string[];
+  /** The check itself, in a test: why the code-graph in a folder cannot be used, or null. */
+  check?: (dir: string) => Promise<string | null>;
+};
+
+/** A version this tmb's check refused, so it is not downloaded again by the same tmb. */
+type Refusal = { version: string; reason: string; tmb: string };
+
+const LOCK_FILE = "bring.lock";
+const REFUSED_FILE = "refused.json";
+const LOCK_POLL_MS = 200;
+/** How many releases one call downloads that then fail the check, before it gives up on finding an older one that works. */
+const MOST_REFUSED = 3;
+
+/** What is wrong with the code-graph in use, so another is brought; `unchecked` when only this tmb's check of it is missing. */
+export type Flaw = { state: "missing" | "damaged" | "unusable"; detail: string; unchecked?: true };
+
+export const programNameOf = (install: Install): string => (install.program ?? runningProgramOf(install.target, install.version)).name;
+
+function rangeOf(install: Install): string | null {
+  return codeGraphRangeOf(install.program ?? runningProgramOf(install.target, install.version));
+}
+
+function takes(install: Install, version: string): boolean {
+  const range = rangeOf(install);
+  return range === null || Bun.semver.satisfies(version, range);
+}
+
+const refusedFile = (install: Install): string => path.join(codeGraphDir(install.stateDir), REFUSED_FILE);
+
+/** The refusals of this very tmb; another version of it checks anew. */
+function refusals(install: Install): Refusal[] {
+  const kept = readJson<Refusal[]>(refusedFile(install));
+  return Array.isArray(kept) ? kept.filter((refusal) => refusal.tmb === install.version) : [];
+}
+
+function refuse(install: Install, version: string, reason: string): void {
+  writeJson(refusedFile(install), [...refusals(install).filter((refusal) => refusal.version !== version), { version, reason, tmb: install.version }]);
+}
+
+/** Null when nothing can be read there; writing then says why. */
+function statOf(file: string): Stats | null {
+  try {
+    return statSync(file);
+  } catch {
+    return null;
+  }
+}
+
+/** The files of a copy that are not there, cut short, or a command that cannot be run. */
+function badFiles(dir: string, files: Files, platform: NodeJS.Platform): string[] {
+  const runs = (name: string, stat: Stats) => name !== binaryName(platform) || process.platform === "win32" || (stat.mode & 0o111) !== 0;
+  return Object.entries(files).filter(([name, size]) => {
+    const stat = statOf(path.join(dir, name));
+    return stat === null || !stat.isFile() || stat.size !== size || !runs(name, stat);
+  }).map(([name]) => name);
+}
+
+/** What is wrong with `copy`, the code-graph in use, for this install; null when it is usable. Reads file sizes and two small files: cheap enough for every session start. */
+export function flawOf(install: Install, copy: CodeGraphInUse | null, platform: NodeJS.Platform): Flaw | null {
+  if (copy === null) return { state: "missing", detail: `${codeGraphDir(install.stateDir)} holds none` };
+  const bad = badFiles(copy.dir, copy.files, platform);
+  if (bad.length > 0) return statOf(copy.dir) === null ? { state: "missing", detail: `${copy.dir} is not there` } : { state: "damaged", detail: `in ${copy.dir}, ${bad.join(", ")} is missing or damaged` };
+  if (!takes(install, copy.version)) return { state: "unusable", detail: `it is outside ${rangeOf(install)}, the versions ${programNameOf(install)} takes` };
+  const refusal = refusals(install).find(({ version }) => version === copy.version);
+  if (refusal !== undefined) return { state: "unusable", detail: `it does not work with ${programNameOf(install)} ${install.version}: ${refusal.reason}` };
+  if (copy.checkedBy !== install.version) return { state: "unusable", detail: `${programNameOf(install)} ${install.version} has not checked it yet`, unchecked: true };
+  return null;
+}
+
+/** Runs `work` alone among the processes that bring a code-graph into this state folder, waiting for the one at it. */
+export async function whileAlone<T>(install: Install, work: () => Promise<T>): Promise<T> {
+  const lock = path.join(codeGraphDir(install.stateDir), LOCK_FILE);
+  let release: (() => void) | null = null;
+  for (const stop = Date.now() + PLACE_TIMEOUT_MS; release === null; ) {
+    release = writing(lock, () => takeLock(lock));
+    if (release !== null) break;
+    if (Date.now() > stop) throw new Error(`another ${programNameOf(install)} has been bringing a code-graph for ${PLACE_TIMEOUT_MS / 60_000} minutes; try again later`);
+    await Bun.sleep(LOCK_POLL_MS);
+  }
+  try {
+    return await work();
+  } finally {
+    release();
+  }
+}
+
+/** Runs what writes `file`, saying which one could not be written. */
+function writing<T>(file: string, write: () => T): T {
+  try {
+    return write();
+  } catch (error) {
+    throw new Error(`could not write ${file} (${(error as Error).message}); check the disk's free space and the folder's permissions, then try again`);
+  }
+}
+
+/**
+ * Makes sure a usable code-graph is in use, and with `newest` that it is the newest usable one. Call it
+ * in `whileAlone`. Its `problem` says what failed while the one in use stays; throws when none is usable.
+ */
+export async function bringCopy(install: Install, ports: CodeGraphPorts, newest: boolean): Promise<PlacedCodeGraph> {
+  const platform = ports.platform ?? process.platform;
+  const { command } = ports;
+  const check = ports.check ?? (command === undefined ? null : (dir: string) => checkInOwnProcess(command, dir));
+  if (check === null) throw new Error("no command was given to check a code-graph with");
+  const current = codeGraphInUse(install.stateDir);
+  let flaw = flawOf(install, current, platform);
+  if (current !== null && flaw?.unchecked) {
+    const reason = await check(current.dir);
+    if (reason === null) putCodeGraphInUse(install.stateDir, { ...current, checkedBy: install.version });
+    else refuse(install, current.version, reason);
+    flaw = flawOf(install, codeGraphInUse(install.stateDir), platform);
+  }
+  if (flaw === null && !newest) return { done: null, problem: null };
+
+  /** The version that stays when nothing newer is brought; null when it cannot be used. */
+  const stays = flaw === null ? current!.version : null;
+  const refused: string[] = [];
+  let done: string | null = null;
+  try {
+    const url = codeGraphUrl(ports.env ?? process.env);
+    const candidates = (await taggedVersions(url)).filter((version) => takes(install, version));
+    const known = refusals(install);
+    for (const version of candidates) {
+      if (stays !== null && compareVersions(version, stays) <= 0) break;
+      const before = known.find((refusal) => refusal.version === version);
+      if (before !== undefined) {
+        // Told when it was refused; again only when it leaves no code-graph to use.
+        if (stays === null) refused.push(`${version}: ${before.reason}`);
+        continue;
+      }
+      const files = await bringVersion(install, url, version, platform);
+      if (files === null) continue;
+      const dir = path.join(codeGraphDir(install.stateDir), version);
+      const reason = await check(dir);
+      if (reason === null) {
+        const previous = current?.version === version ? current.previous : (current?.version ?? null);
+        putCodeGraphInUse(install.stateDir, { version, previous, checkedBy: install.version, files });
+        done = `installed code-graph ${version} in ${dir}`;
+        break;
+      }
+      refuse(install, version, reason);
+      discard(dir);
+      if (refused.push(`${version}: ${reason}`) >= MOST_REFUSED) break;
+    }
+    if (done === null && stays === null) {
+      const range = rangeOf(install);
+      const which = `code-graph release${range === null ? "" : ` in ${range}`}`;
+      throw new Error(refused.length > 0 ? `no ${which} works with ${programNameOf(install)} ${install.version} (${refused.join("; ")})` : `${url} has no ${which} with files for this machine`);
+    }
+  } catch (error) {
+    if (stays === null) throw error;
+    return { done, problem: `could not bring a newer code-graph, so ${stays} stays in use: ${(error as Error).message}` };
+  }
+  const inUse = codeGraphInUse(install.stateDir)!.version;
+  return { done, problem: refused.length === 0 ? null : `a newer code-graph does not work with ${programNameOf(install)} ${install.version}, so ${inUse} is in use (${refused.join("; ")})` };
+}
+
+/** Downloads `version` beside the others and renames it into place whole; null when its release has no files for this machine. */
+async function bringVersion(install: Install, url: string, version: string, platform: NodeJS.Platform): Promise<Files | null> {
+  const dir = path.join(codeGraphDir(install.stateDir), version);
+  const partial = path.join(codeGraphDir(install.stateDir), `.${version}.${process.pid}.tmp`);
+  try {
+    const files = await download(url, version, partial, platform);
+    // A whole one that is there already may be in use by a session, and stays.
+    if (files === null || badFiles(dir, files, platform).length === 0) return files;
+    discard(dir);
+    writing(dir, () => renameSync(partial, dir));
+    return files;
+  } finally {
+    discard(partial);
+  }
+}
+
+/** Deletes every copy but the one in use and the one before it, and what a download cut short left. Call it in `whileAlone`. */
+export function removeOldCopies(install: Install): void {
+  const inUse = codeGraphInUse(install.stateDir);
+  if (inUse === null) return;
+  const dir = codeGraphDir(install.stateDir);
+  const kept = [LOCK_FILE, inUse.version, inUse.previous];
+  for (const name of namesIn(dir)) if (!kept.includes(name) && !name.endsWith(".json")) discard(path.join(dir, name));
+}

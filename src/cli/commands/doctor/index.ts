@@ -78,9 +78,9 @@ export function findingsJson(findings: readonly Finding[]): string {
 
 export type Ask = (prompt: string) => Promise<string | null>;
 
-function runFix(fix: Fix, out: (text: string) => void): boolean {
+async function runFix(fix: Fix, out: (text: string) => void): Promise<boolean> {
   try {
-    out(`  ${fix.apply!()}`);
+    out(`  ${await fix.apply!()}`);
     return true;
   } catch (error) {
     out(`  The fix failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -97,10 +97,10 @@ function fixDescription(finding: Finding, fix: Fix): string {
  * remaining fixes, listing them first when two or more remain. Returns how many it did.
  */
 export async function applyFixes(findings: readonly Finding[], ask: Ask | null, out: (text: string) => void): Promise<number> {
-  const actionable = findings.filter((finding): finding is Finding & { fix: Fix & { apply: () => string } } => finding.status !== "ok" && finding.fix?.apply !== undefined);
+  const actionable = findings.filter((finding): finding is Finding & { fix: Fix } => finding.status !== "ok" && finding.fix?.apply !== undefined);
   let done = 0;
   for (const { fix } of actionable.filter((finding) => finding.fix.confirm === false)) {
-    if (runFix(fix, out)) done++;
+    if (await runFix(fix, out)) done++;
   }
   const toAsk = actionable.filter((finding) => finding.fix.confirm !== false);
   if (toAsk.length === 0) return done;
@@ -123,7 +123,7 @@ export async function applyFixes(findings: readonly Finding[], ask: Ask | null, 
     return done;
   }
   for (const { fix } of toAsk) {
-    if (runFix(fix, out)) done++;
+    if (await runFix(fix, out)) done++;
   }
   return done;
 }

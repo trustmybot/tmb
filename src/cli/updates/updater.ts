@@ -7,11 +7,11 @@
 // state folder and lock; the rest of updating lives beside it in updates/.
 
 import { createHash } from "node:crypto";
-import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { type KeptBuild, keptBuilds, lateFront, OLDER_FRONT_STAYS } from "./builds.ts";
 import { assetName, CHECK_INTERVAL_MS, checksumOf, compareVersions, fetchBuild, fetchText, type OnUpdateProgress, parseVersion, RC_TAG, type Release, streamToFile } from "./release-channel.ts";
-import { IS_WINDOWS, isRunning, type Lease, readdirSafe, readFileSafe, readJson, sha256Of, type Staged, writeJson } from "./update-state.ts";
+import { IS_WINDOWS, isRunning, type Lease, readdirSafe, readJson, sha256Of, type Staged, takeLock, writeJson } from "./update-state.ts";
 import type { UpdaterOptions } from "./updater-options.ts";
 import { type Channel, channelOf, type Program, runningProgramOf } from "../../engine/index.ts";
 
@@ -108,31 +108,13 @@ export class Updater {
    * holds the lock; a lock left by an ended process is taken over.
    */
   private withLock<T>(work: () => T): T | null {
-    const lock = this.file("update.lock");
-    mkdirSync(this.options.stateDir, { recursive: true });
-    for (let attempt = 0; attempt < 2; attempt++) {
-      let fd: number;
-      try {
-        fd = openSync(lock, "wx");
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-        const holder = Number.parseInt(readFileSafe(lock), 10);
-        if (Number.isInteger(holder) && isRunning(holder)) return null;
-        rmSync(lock, { force: true });
-        continue;
-      }
-      try {
-        writeSync(fd, String(process.pid));
-      } finally {
-        closeSync(fd);
-      }
-      try {
-        return work();
-      } finally {
-        rmSync(lock, { force: true });
-      }
+    const release = takeLock(this.file("update.lock"));
+    if (release === null) return null;
+    try {
+      return work();
+    } finally {
+      release();
     }
-    return null;
   }
 
   /**

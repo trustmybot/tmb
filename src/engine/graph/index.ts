@@ -18,6 +18,8 @@ import { PROJECT_DIR_NAME, programStateDir, runningName } from "../platform/inde
 import { withBuiltinRuntime } from "./typescript-runtime.ts";
 import { provideTypescriptScript } from "./typescript-script.ts";
 
+export { checkCodeGraph, makeCodeGraphSample } from "./check-copy.ts";
+export { CODE_GRAPH_RANGE, codeGraphAddonFile, codeGraphDir, codeGraphInUse, type CodeGraphInUse, codeGraphRangeOf, codeGraphTarget, putCodeGraphInUse } from "./copy.ts";
 export { hasJsRuntime } from "./typescript-runtime.ts";
 export type * from "@trustmybot/code-graph";
 export type { JsonValue, Tool, ToolGroup, ToolName } from "@trustmybot/code-graph/mcp";

@@ -21,7 +21,7 @@ export const STATE_FOLDER_ENTRIES: readonly string[] = [
   "tools", // code-graph's tools folder (@trustmybot/code-graph, TOOLS_FOLDER)
   "tools.json", // code-graph's tool path and install settings (@trustmybot/code-graph)
   "scratch", // where code-graph's type tools work (@trustmybot/code-graph, SCRATCH_FOLDER)
-  "code-graph", // the code-graph command, one folder per version (cli/code-graph-command, CODE_GRAPH_DIR)
+  "code-graph", // the downloaded code-graph, one folder per version, and which is in use (cli/code-graph-command, engine/graph/copy.ts)
   "typescript-process", // code-graph's TypeScript process script, one folder per version (engine/graph/typescript-script.ts)
 ];
 

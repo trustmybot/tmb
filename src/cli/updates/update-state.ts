@@ -1,7 +1,7 @@
 // The updater's files on disk: the shapes of a kept build's record and a session's lease, their
 // checksum, and reads and writes that never leave a half-written file behind.
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import path from "node:path";
 import { isProcessRunning } from "./builds.ts";
 import type { Channel } from "../../engine/index.ts";
@@ -71,3 +71,34 @@ export function readdirSafe(dir: string): string[] {
 }
 
 export const isRunning = isProcessRunning;
+
+/** How long a lock that names no process yet is taken for one just made. */
+const LOCK_WRITE_MS = 5_000;
+
+/**
+ * Takes the lock `file`, which names this process while it is held; returns what lets it go, or null
+ * while another live process holds it. A lock left by an ended process is taken over.
+ */
+export function takeLock(file: string): (() => void) | null {
+  mkdirSync(path.dirname(file), { recursive: true });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let fd: number;
+    try {
+      fd = openSync(file, "wx");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      const holder = Number.parseInt(readFileSafe(file), 10);
+      // Between its making and its writing, a lock names no one.
+      if (Number.isInteger(holder) ? isRunning(holder) : Date.now() - (statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0) < LOCK_WRITE_MS) return null;
+      rmSync(file, { force: true });
+      continue;
+    }
+    try {
+      writeSync(fd, String(process.pid));
+    } finally {
+      closeSync(fd);
+    }
+    return () => rmSync(file, { force: true });
+  }
+  return null;
+}

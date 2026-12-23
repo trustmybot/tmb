@@ -1,4 +1,4 @@
-// A session's start has the installed program put its code-graph command in place, in a process of
+// A session's start has the installed program put its code-graph in place, in a process of
 // its own that neither the server's answers nor its end wait for (trustmybot/tmb#922).
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawn } from "node:child_process";
@@ -33,9 +33,9 @@ function install(then: string): void {
   chmodSync(installed, 0o755);
 }
 
-/** Starts `tmb mcp` as the installed program, opens a session, and ends it; `carries` false embeds no code-graph. */
-async function session(options: { carries?: boolean; env?: Record<string, string> } = {}) {
-  const child = spawn(process.execPath, [path.join(import.meta.dir, "code-graph-command", "session.ts"), record.dir, root, options.carries === false ? "none" : "carries"], {
+/** Starts `tmb mcp` as the installed program, which has no code-graph yet, opens a session, and ends it; with an empty TMB_UPDATE_FILE, as a run from source. */
+async function session(options: { env?: Record<string, string> } = {}) {
+  const child = spawn(process.execPath, [path.join(import.meta.dir, "code-graph-command", "session.ts"), record.dir], {
     env: { ...process.env, HOME: root, TMB_STATE_DIR: path.join(root, "state"), TMB_UPDATE_FILE: installed, TMB_NO_UPDATE: "1", ...options.env },
   });
   let stdout = "";
@@ -82,7 +82,7 @@ describe.skipIf(process.platform === "win32")("a session start", () => {
   });
 
   test.each<[string, Parameters<typeof session>[0]]>([
-    ["a run from source", { carries: false }],
+    ["a run from source", { env: { TMB_UPDATE_FILE: "" } }],
     ["a kept build", { env: { TMB_HANDED_OVER: "1", TMB_INSTALLED_FILE: "/x/tmb" } }],
   ])("%s places none", async (_, options) => {
     install("");
