@@ -3,7 +3,7 @@
 // answering with tmb's freshness, the issues on each symbol card, and the misses recorded.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Database } from "bun:sqlite";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { GraphSession } from "@trustmybot/code-graph/mcp";
@@ -29,6 +29,7 @@ import { listTools, ToolSession } from "../../../../src/engine/tools/server.ts";
 import { git } from "../../../lib/git.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { makeWorkspaceRepo } from "../../../lib/workspace.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -128,18 +129,27 @@ describe("tools/list serves code-graph's read tools", () => {
     }
   });
 
-  test("the listing reads the base layer, not one the code-graph command built", async () => {
-    await call("code_graph_map", {});
-    await fullGraph();
-    expect(servedListing().map((tool) => tool.name)).toContain("code_graph_edges");
-    const db = openGraphDb(project);
+  test("a workspace of two repos, neither indexed, lists code_graph_edges", () => {
+    const scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-code-graph-listing-")));
     try {
-      // With no layer named, code-graph would answer from this one.
-      db.run("UPDATE layers SET layer = 'checkout:main' WHERE layer = 'base'");
+      const workspace = path.join(scratch, "workspace");
+      mkdirSync(workspace);
+      makeWorkspaceRepo(scratch, workspace, "a", "main");
+      makeWorkspaceRepo(scratch, workspace, "b", "main");
+      const opened = openCopiedProjectStore(workspace);
+      if (!opened.ok) throw opened.error;
+      writeSetting(opened.store, HUMAN, "repos", { a: { base_branch: "main", checks: ["true"] }, b: { base_branch: "main", checks: ["true"] } });
+      opened.store.close();
+      const session = new ToolSession(workspace, "host-a");
+      try {
+        expect(listTools(session.listing()).map((tool) => tool.name)).toContain("code_graph_edges");
+      } finally {
+        session.close();
+      }
+      for (const repo of ["a", "b"]) expect(existsSync(graphDbPath(workspace, repo))).toBe(false);
     } finally {
-      db.close();
+      rmSync(scratch, { recursive: true, force: true });
     }
-    expect(servedListing().map((tool) => tool.name)).not.toContain("code_graph_edges");
   });
 
   test("the contract: no read-only tool of code-graph is neither served nor excluded, and no tool is named twice", async () => {

@@ -282,10 +282,10 @@ The skill files tmb ships follow the same table; a skill whose SKILL.md is kept 
 | Where | Holds |
 |---|---|
 | The user's program folder | The program, under its channel's name. The installer adds the folder to PATH unless told not to. |
-| The program's state folder | Kept builds, the time of the last look for an update, a marker per running session, the person's feedback setting, drafts of bug reports and the last error |
+| The program's state folder | Kept builds, the time of the last look for an update, a marker per running session, the person's feedback setting, drafts of bug reports and the last error, and code-graph's language tools, their settings and its scratch folder |
 
 - **Edge case 2.** Nothing is deleted by itself. An old build goes only on the Human's yes ([1_INSTALL.md](../flows/1_INSTALL.md#upgrade)).
-- **Edge case 3.** Scratch files go to the system's temp folder and are removed when the step ends.
+- **Edge case 3.** tmb's own scratch files go to the system's temp folder and are removed when the step ends. code-graph's type tools work in the state folder's `scratch` folder, which stays.
 
 ### Tests never touch the live record
 

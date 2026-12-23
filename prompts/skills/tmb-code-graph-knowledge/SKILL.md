@@ -7,7 +7,7 @@ metadata:
 
 # The code graph's areas, databases and concepts
 
-An area is a logical part of the project, a named group of files by path patterns with a one-line purpose; "tests" is there from the start, and it decides what the code graph calls test code. An area is worth writing when a task would want to keep to it or leave it out. You write, redraw and remove the areas yourself and ask the Human nothing: the code graph gives the signal and you judge. Write them after the first index, after a task that adds or moves code, and when the session start names files in no area or an area or concept marked broken or for review.
+An area is a logical part of the project, a named group of files by path patterns with a one-line purpose; "tests" is there from the start, and it says which files the code graph calls test code. An area is worth writing when a task would want to keep to it or leave it out. You write, redraw and remove the areas yourself and ask the Human nothing: the code graph gives the signal and you judge. Write them after the first index, after a task that adds or moves code, and when the session start names files in no area or an area or concept marked broken or for review.
 
 ## Instructions
 
@@ -30,11 +30,17 @@ Wait for: the areas, the files in no area, and each area marked broken or for re
 - An area marked broken or for review: fix its patterns (Step 2).
 - An area that no longer fits: Call MCP tool: `code_graph_area_remove`, Parameters: name.
 
+Then check the links between the areas:
+Call MCP tool: `code_graph_edges`
+Parameters: none for every pair of areas; from and to (two area names) for the calls and imports behind one pair
+Wait for: how many calls and imports go from each area to each other one.
+A link the design does not allow is either a file in the wrong area (Step 2) or a real break of the design: tell the Human about the second.
+
 ### Step 4: Mark the test code
-The tests area decides what the code graph calls test code; everything else is production code. It starts with the files the built-in rule matches, such as `tests/` folders and `*.test.*` files. Compare it with the map and judge three things:
+The code graph calls code test code when the tests area holds it, or when the language marks it, which it reads in Rust only: a function with a test attribute such as `#[test]`, and what stands inside an item under `#[cfg(test)]`, unless it is placed by name in another area. Everything else is production code. The area starts with the files the built-in rule matches, such as `tests/` folders and `*.test.*` files. Compare it with the map and judge three things:
 - A folder of tests the rule misses, such as `qa/`: add its pattern to include.
 - A file the rule matches that production code runs, such as fixtures a server loads: add it to exclude.
-- Tests written inside a production file, such as a Rust `mod tests` or a test class beside the code: place each by name. Its file stays production code.
+- Tests written inside a production file with no such mark, such as a Python test class beside the code: place each by name. Its file stays production code. Rust's marked tests need no placement; the helpers in a file that `#[cfg(test)] mod checks;` loads do, or add that file to include.
 
 Stop when the three are answered; a project whose tests the rule already finds needs no write.
 Call MCP tool: `code_graph_area_set`
@@ -94,9 +100,9 @@ Actions: `code_graph_database_list` shows 14 tables in no named database → the
 Result: `code_graph_database_diagram` answers each database's own diagram.
 
 Example 4: tests the rule misses
-User says: "the qa folder is tests too, and our Rust tests live next to the code"
-Actions: `code_graph_find` "tests" lists the module `tests` in `src/money.rs` → `code_graph_area_set` name `tests`, include `qa/**`, placements `src/money.rs` with `tests`.
-Result: the files in `qa/` and the functions in that module answer lane `test`; `src/money.rs` and its other functions answer `product`.
+User says: "the qa folder is tests too, and our Python tests live next to the code"
+Actions: `code_graph_find` "TestMoney" lists the class `TestMoney` in `src/money.py` → `code_graph_area_set` name `tests`, include `qa/**`, placements `src/money.py` with `TestMoney`.
+Result: the files in `qa/` and the methods of that class answer lane `test`; `src/money.py` and its other functions answer `product`.
 
 ## Troubleshooting
 

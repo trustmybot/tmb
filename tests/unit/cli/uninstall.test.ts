@@ -291,6 +291,16 @@ describe("only tmb's own state folder is deleted", () => {
     expect(uninstallPlan(runtimeFor().runtime)).toEqual({ ok: true, plan: { program, stateDir, builds: [], codeGraph: null, wiring: [] } });
   });
 
+  // code-graph writes these from its native code, which the source scan below cannot read.
+  test("a state folder holding what code-graph leaves there is not refused, and an unknown entry beside it still is", () => {
+    mkdirSync(path.join(stateDir, "tools"));
+    writeFileSync(path.join(stateDir, "tools.json"), "{}");
+    mkdirSync(path.join(stateDir, "scratch"));
+    expect(uninstallPlan(runtimeFor().runtime).ok).toBe(true);
+    writeFileSync(path.join(stateDir, "notes.txt"), "mine");
+    expect(refusal(runtimeFor().runtime)).toContain("holds notes.txt, which tmb does not write there");
+  });
+
   test("tmb's writers put into a state folder only entries in STATE_FOLDER_ENTRIES", () => {
     const state = path.join(root, "written");
     new Updater({ version: "1.2.3", target: null, stateDir: state, releasesUrl: "http://127.0.0.1:9", releasesApi: "http://127.0.0.1:9", enabled: true }).startSession(root, 4242);

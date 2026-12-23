@@ -51,7 +51,7 @@ afterAll(() => {
 describe("code_graph_scope follows table edges", () => {
   test("the description says the draft follows table edges to the file that defines a table, and names the reason", () => {
     const { description, inputSchema } = listTools().find((tool) => tool.name === "code_graph_scope")!;
-    expect(description).toContain("file that defines the table");
+    expect(description).toContain("file that defines a table");
     expect(description).toContain("defines:<table>");
     expect(inputSchema.additionalProperties).toBe(false);
   });
