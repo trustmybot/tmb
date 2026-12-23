@@ -191,8 +191,8 @@ describe("the branch reviews that covered a task", () => {
   test("stand on a second line of the Tokens and Amount cells, which sort by the task's own figure, and a task with none has no such line", () => {
     seed();
     const cells = (key: string, desc: boolean) => columnCells(queries.tasks(), TASK_COLUMNS, key, desc);
-    const tokens = [`1k plus 9M · ${LABEL}`, "2k", `3k plus 9M · ${LABEL}`];
-    const amounts = [`USD 1.00 plus USD 90.00 · ${LABEL}`, "USD 2.00", `USD 3.00 plus USD 90.00 · ${LABEL}`];
+    const tokens = [`1k plus 9M in ${LABEL}`, "2k", `3k plus 9M in ${LABEL}`];
+    const amounts = [`USD 1.00 plus USD 90.00 in ${LABEL}`, "USD 2.00", `USD 3.00 plus USD 90.00 in ${LABEL}`];
     expect(cells("tokens", false)).toEqual(tokens);
     expect(cells("tokens", true)).toEqual(tokens.toReversed());
     expect(cells("amount", false)).toEqual(amounts);

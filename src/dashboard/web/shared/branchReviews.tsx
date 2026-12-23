@@ -15,7 +15,8 @@ const sharedSentence = (tasks: number, own: string) =>
 function SharedLine({ tasks, own, children }: { tasks: number; own: string; children: ReactNode }) {
   return (
     <span data-branch-reviews title={sharedSentence(tasks, own)} className="block w-max max-w-[20ch] text-xs whitespace-normal text-fg-muted">
-      plus {children} · branch reviews, {sharedWithText(tasks)}
+      <span className="inline-flex items-baseline gap-x-1.5">plus {children}</span>{' '}
+      <span className="block">in branch reviews, {sharedWithText(tasks)}</span>
     </span>
   );
 }
@@ -26,13 +27,13 @@ const hasAmount = ({ amount }: BranchReviewUsage) => amount.totals.length > 0;
 /** The second line of a Tokens cell; nothing when no branch review with measured tokens covered the task. */
 export function SharedTokensLine({ task }: { task: Row }) {
   const shared = branchReviewsOf(task);
-  return shared && hasTokens(shared) ? <SharedLine tasks={shared.tasks} own="tokens"><TaskTokens tokens={shared.tokens} /></SharedLine> : null;
+  return shared && hasTokens(shared) ? <SharedLine tasks={shared.tasks} own="tokens"><span className="inline-flex flex-col"><TaskTokens tokens={shared.tokens} /></span></SharedLine> : null;
 }
 
 /** The second line of an Amount cell; nothing when no branch review with an amount covered the task. */
 export function SharedAmountLine({ task }: { task: Row }) {
   const shared = branchReviewsOf(task);
-  return shared && hasAmount(shared) ? <SharedLine tasks={shared.tasks} own="amount"><TaskAmount amount={shared.amount} /></SharedLine> : null;
+  return shared && hasAmount(shared) ? <SharedLine tasks={shared.tasks} own="amount"><TaskAmount amount={shared.amount} stacked /></SharedLine> : null;
 }
 
 /** The tokens and the amount of the branch reviews that covered a task, on one labelled line. */
