@@ -17,6 +17,9 @@ export const FAILURES_ASKS_MAX = 10;
 export const FAILURE_NAMES_MAX = 100;
 export const FAILURE_NAME_CHARS_MAX = 300;
 
+/** How long after its check ended a log that is not found may still come. */
+const LOG_LATE_MS = 60 * 60_000;
+
 const LOG_TIME = /^\uFEFF?\d{4}-\d{2}-\d{2}T[\d:.]+Z /;
 const COLOUR_CODES = /\u001B\[[0-9;:?]*[ -/]*[@-~]/g;
 /** Bun's line for a failed test; its time is no part of the name. */
@@ -59,8 +62,9 @@ function refused(answer: Answer, repo: Repo, now: Date): FailuresRead | null {
   return answer.sent && refusal.waitUntil === null && GONE_STATUSES.includes(answer.status) ? { names: [] } : { refusal };
 }
 
-function readLog(answer: Answer, repo: Repo, now: Date): FailuresRead {
+function readLog(answer: Answer, repo: Repo, now: Date, endedAt: string | null): FailuresRead {
   if (lacksLogFlag(answer)) return noAnswer("this gh is too old to print a job's log; update gh");
+  if (answer.sent && answer.status === 404 && endedAt !== null && now.getTime() - Date.parse(endedAt) < LOG_LATE_MS) return noAnswer("the job's log is not there yet");
   const none = refused(answer, repo, now);
   if (none !== null) return none;
   const { body } = answer as Extract<Answer, { sent: true }>;
@@ -132,7 +136,7 @@ export async function askFailures({ store, repo, ask, pullRequest, clock }: AskF
 async function readOne(check: FailedCheck, log: string | null, repo: Repo, ask: Ask, clock: () => Date): Promise<{ read: FailuresRead; answer: Answer | null }> {
   try {
     const answer = await ask(log === null ? { host: repo.host, path: GRAPHQL_PATH, graphql: { query: ANNOTATIONS_QUERY, variables: { id: check.remoteId } } } : { host: repo.host, path: log, log: true });
-    return { read: (log === null ? readAnnotations : readLog)(answer, repo, clock()), answer };
+    return { read: log === null ? readAnnotations(answer, repo, clock()) : readLog(answer, repo, clock(), check.endedAt), answer };
   } catch (error) {
     return { read: noAnswer(error instanceof Error ? error.message : String(error)), answer: null };
   }

@@ -4,7 +4,7 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type NewFailedCheck, openProjectStore, type Store } from "../../../src/engine/index.ts";
+import { keepRemoteLists, keptRemoteLists, type NewFailedCheck, openProjectStore, type Store } from "../../../src/engine/index.ts";
 import { type Answer, type Ask, foldPullRequest, type Request, syncBriefly, syncProject } from "../../../src/syncer/index.ts";
 import { FAILED_CHECKS_ROW } from "../../../src/syncer/failed-checks.ts";
 import { askFailures, failedTestsIn, FAILURE_NAME_CHARS_MAX, FAILURE_NAMES_MAX, FAILURES_ASKS_MAX, FAILURES_ROW } from "../../../src/syncer/failures.ts";
@@ -137,10 +137,20 @@ describe("what is asked and kept", () => {
   });
 
   test("one that can no longer be read is read as naming none: a log gone or refused, a check run gone", async () => {
-    failed([...jobs(404, 410, 403), { remoteId: "GONE" }, { remoteId: "REFUSED" }]);
+    failed([{ ...jobs(404)[0]!, endedAt: "2026-12-21T23:00:00Z" }, ...jobs(410, 403), { remoteId: "GONE" }, { remoteId: "REFUSED" }]);
     await run((request) => (jobOf(request) !== undefined ? answered(Number(jobOf(request)), '{"message":"Not here"}') : graphql({ data: { node: null }, errors: [{ type: request.graphql!.variables.id === "GONE" ? "NOT_FOUND" : "FORBIDDEN", message: "no" }] })));
     expect(names()).toEqual({ CR404: [], CR410: [], CR403: [], GONE: [], REFUSED: [] });
     expect(row()!.lastError).toBeNull();
+  });
+
+  test("a log not found is asked for again while its check ended under an hour ago, then read as naming none; with no end time, at once", async () => {
+    failed([{ ...jobs(1)[0]!, endedAt: "2026-12-21T23:00:01Z" }, { ...jobs(2)[0]!, endedAt: null }, { ...jobs(3)[0]!, endedAt: "2026-12-21T23:00:01Z" }]);
+    const missing = () => answered(404, '{"message":"Not Found"}');
+    await run(missing);
+    expect(names()).toEqual({ CR1: null, CR2: [], CR3: null });
+    expect(row()!.waitUntil).toBeNull();
+    await run((request) => (jobOf(request) === "1" ? log(RUST_LOG) : missing()), { now: new Date("2026-12-22T00:00:01Z") });
+    expect(names()).toEqual({ CR1: ["graph::tests::paths_are_named_once"], CR2: [], CR3: [] });
   });
 
   test("the newest are asked first, at most ten a poll; a listener's event asks for its own pull request's alone", async () => {
@@ -297,6 +307,42 @@ describe("in a poll", () => {
     // The one it hung on is behind a failure found since.
     failed([{ remoteId: "NEW", url: job(9), endedAt: "2020-01-01T00:00:00Z" }]);
     expect(await run(() => log(RUST_LOG))).toEqual(["9", left.slice(2)]);
+  });
+
+  describe("beside the read of the remote's lists", () => {
+    const LISTS_READ = { labels: [{ name: "area/api", description: null }], types: [], fields: [], openMilestone: false };
+    /** `remote`, whose labels, types and fields `lists` answers. */
+    const withLists = (logs: (job: string) => Answer | Promise<Answer>, lists: () => Answer): Ask => {
+      const others = remote(logs);
+      return (request) => (request.graphql?.query.includes("labels(") ? Promise.resolve(lists()) : others(request));
+    };
+    const listsAnswer = () => graphql({ data: { repository: { labels: { nodes: LISTS_READ.labels, pageInfo: { hasNextPage: false, endCursor: null } }, issueTypes: { nodes: [] }, issueFields: { nodes: [] }, milestones: { totalCount: 0 } } } });
+    const labels = () => withStore((store) => keptRemoteLists(store, REMOTE)?.lists.labels.map((label) => label.name));
+    const keepOldLists = () => withStore((store) => keepRemoteLists(store, REMOTE, { ...LISTS_READ, labels: [] }, new Date(NOW.getTime() - 2 * 60 * 60_000)));
+
+    test("a poll given up while it reads names has read the lists already", async () => {
+      keepOldLists();
+      let asked = 0;
+      const slow = withLists(() => (asked++, new Promise<Answer>(() => {})), listsAnswer);
+      const brief = await syncBriefly(dir, 500, { askFor: () => slow, force: true, now: () => NOW, by: "hook" });
+      expect(brief.giveUp()).toBe(true);
+      expect(asked).toBe(1);
+      expect(labels()).toEqual(["area/api"]);
+    });
+
+    test("a wait asked for by either stops the other", async () => {
+      keepOldLists();
+      const limited = () => answered(403, '{"message":"secondary rate limit"}');
+      let logs = 0;
+      let lists = 0;
+      const poll = (ask: Ask, now: Date) => syncProject(dir, { askFor: () => ask, force: true, now: () => now });
+      await poll(withLists(() => (logs++, log(RUST_LOG)), limited), NOW);
+      expect(logs).toBe(0);
+      const later = new Date(NOW.getTime() + 2 * 60 * 60_000);
+      withStore((store) => store.mirror.putSyncRow({ ...store.mirror.syncRows(REMOTE)[0]!, list: FAILURES_ROW, claimedBy: null, claimUntil: null, resume: null, waitUntil: new Date(later.getTime() + 60_000).toISOString() }));
+      await poll(withLists(() => log(RUST_LOG), () => (lists++, listsAnswer())), later);
+      expect(lists).toBe(0);
+    });
   });
 
   test("a listener's event reads those of its pull request", async () => {
