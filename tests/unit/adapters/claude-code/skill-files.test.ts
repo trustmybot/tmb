@@ -7,7 +7,7 @@ import { isKeptGap, keptFile } from "../../../../src/adapters/index.ts";
 import { adapter, skillFiles } from "../../../../src/adapters/claude-code/index.ts";
 import { CHECKSUM_LINE_PREFIX, MARKERS } from "../../../../src/adapters/claude-code/host.ts";
 import { withTmbChecksum } from "../../../../src/adapters/claude-code/role-files.ts";
-import { skillFileText } from "../../../../src/adapters/claude-code/skill-files.ts";
+import { skillFileText } from "../../../lib/claude-skill-text.ts";
 import type { Skill } from "../../../../src/engine/index.ts";
 import { project, useTempProject, writeHumanSkill } from "./skill-fixture.ts";
 

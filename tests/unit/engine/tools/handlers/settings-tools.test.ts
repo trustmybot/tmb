@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { HandlerError, OPERATIONS, settingsGet, settingsSet } from "../../../../../src/engine/tools/handlers/index.ts";
-import { prMergerOf, readSettings, writeSetting } from "../../../../../src/engine/index.ts";
+import { readSettings, writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
@@ -128,13 +128,11 @@ describe("settings_set: account and issue_remote (trustmybot/tmb#411)", () => {
 });
 
 describe("settings_set: pr_merger (trustmybot/tmb#570)", () => {
-  test("unset, it reads as null and means the Human merges; settings_set changes it and settings_get shows it", () => {
+  test("unset, it reads as null; settings_set changes it and settings_get shows it", () => {
     expect(settingsGet(store, PLANNER, {}, context()).settings.pr_merger).toBeNull();
-    expect(prMergerOf(readSettings(store))).toBe("human");
     const set = settingsSet(store, PLANNER, { pr_merger: "planner" }, context());
     expect(set.changed).toEqual(["pr_merger"]);
     expect(settingsGet(store, PLANNER, {}, context()).settings.pr_merger).toBe("planner");
-    expect(prMergerOf(readSettings(store))).toBe("planner");
     expect(settingsSet(store, PLANNER, { pr_merger: "human" }, context()).settings.pr_merger).toBe("human");
   });
 

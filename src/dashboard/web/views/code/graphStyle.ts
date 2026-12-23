@@ -59,11 +59,6 @@ export function edgeOpacity(sharing: number): number {
   return Math.min(EDGE_OPACITY_CEILING, Math.max(EDGE_OPACITY_FLOOR, each));
 }
 
-/** The opacity of `sharing` edges overlaid, each drawn at edgeOpacity(sharing). */
-export function bundleOpacity(sharing: number): number {
-  const n = Math.max(1, sharing);
-  return 1 - Math.pow(1 - edgeOpacity(n), n);
-}
 export const SEG = `tmb-control inline-flex overflow-hidden p-0.5 gap-0.5`;
 export const SEG_BTN = `cursor-pointer rounded-inner border border-transparent bg-transparent ${MUTED} hover:text-fg aria-pressed:tmb-selected aria-pressed:font-semibold aria-pressed:text-fg`;
 /** A graph's frame: a glass card, its header a band on the card, not a grey bar. */

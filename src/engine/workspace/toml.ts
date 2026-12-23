@@ -35,16 +35,6 @@ function lines(prefix: string, value: TomlValue): string[] {
   return keys.flatMap((key) => lines(`${prefix}.${tomlKey(key)}`, value[key]!));
 }
 
-/**
- * The table as TOML text, one line per value and in the table's key order: a nested table is
- * written as dotted keys, such as `repos."apps/web".checks = ["bun test"]`, so the order holds
- * wherever a table falls among the keys; an empty table is `{}`. Throws on a value of another shape.
- */
-export function emitToml(table: TomlTable): string {
-  const text = Object.keys(table).flatMap((key) => lines(tomlKey(key), table[key]!));
-  return text.length === 0 ? "" : `${text.join("\n")}\n`;
-}
-
 /** A table's values as dotted-key lines, in its key order: the lines under a `[header]`, or at the top of the file. */
 export function tomlLines(table: TomlTable): string[] {
   return Object.keys(table).flatMap((key) => lines(tomlKey(key), table[key]!));
