@@ -4,14 +4,16 @@
 //   bun scripts/price-list/index.ts --check <file>                      check that the file is whole and in the written form
 // Each source is read on its own: one that cannot be read, or changes implausibly, changes nothing, prints
 // "<source>: <reason>" on stderr and makes the exit code 1, while the others are still written. --accept lets a named
-// source through the plausibility rules only. Nothing from a page is run or put in a command.
+// source through the plausibility rules only. When only a few OpenRouter prices jump, the models they belong to are held
+// back instead: they get no row, each jump is named on stderr and the exit code is 1, while its other prices are
+// written. Nothing from a page is run or put in a command.
 import { existsSync, readFileSync } from "node:fs";
 import { fetchArchived } from "./archive.ts";
 import { dayOf } from "./ecb.ts";
 import { emptyFile, parseFile, problems, readFile, serialize, writeAtomic } from "./file.ts";
 import { HISTORY_VENDORS, historyRows } from "./history.ts";
 import { rowsToAdd } from "./merge.ts";
-import { ecbImplausible, vendorImplausible } from "./plausibility.ts";
+import { ecbImplausible, vendorImplausible, type Jump } from "./plausibility.ts";
 import { SOURCE_NAMES, SOURCE_URL, fetchText, readEcb, readVendor, type Fetch, type SourceName } from "./sources.ts";
 import type { PriceFile } from "./types.ts";
 
@@ -68,11 +70,20 @@ async function readAll(io: Io): Promise<Outcome[]> {
   );
 }
 
-/** The file after one source's read, or the reason it changes nothing. */
-function apply(file: PriceFile, outcome: Outcome, accepted: boolean, now: string, io: Io): PriceFile | string {
+/** A held price as stderr names it, with the cache lifetime and prompt sizes that tell it from the model's others. */
+function describeJump({ key, was, is, from }: Jump): string {
+  const ttl = key.cache_ttl ? ` ${key.cache_ttl}` : "";
+  const over = key.prompt_over === null ? "" : `, prompt over ${key.prompt_over}`;
+  const upTo = key.prompt_up_to === null ? "" : `, prompt up to ${key.prompt_up_to}`;
+  return `${key.model} ${key.kind}${ttl} (${key.tier}${over}${upTo}) ${was} -> ${is}${from ? ` from ${from}` : ""}`;
+}
+
+/** The file after one source's read and the jumps whose models it holds back, or the reason it changes nothing. */
+function apply(file: PriceFile, outcome: Outcome, accepted: boolean, now: string, io: Io): { file: PriceFile; held: Jump[] } | string {
   if ("error" in outcome) return outcome.error;
   const { name, value } = outcome;
   let next: PriceFile;
+  let held: Jump[] = [];
   if (name === "ecb") {
     const feed = value as Awaited<ReturnType<typeof readEcb>>;
     const days = file.exchange_rates.days;
@@ -88,16 +99,21 @@ function apply(file: PriceFile, outcome: Outcome, accepted: boolean, now: string
   } else {
     const parsed = value as Awaited<ReturnType<typeof readVendor>>;
     if (!accepted) {
-      const why = vendorImplausible(file.prices, name, parsed, now);
-      if (why) return `refused: ${why}; check the page, then run with --accept ${name}`;
+      const found = vendorImplausible(file.prices, name, parsed, now);
+      if (typeof found === "string") return `refused: ${found}; check the page, then run with --accept ${name}`;
+      held = found ?? [];
     }
-    const added = rowsToAdd(file.prices, parsed, { vendor: name, currency: "USD", source: SOURCE_URL[name], now });
+    // A held model leaves both sides: listed on one only, it would get a row, a null one when the page's side is gone.
+    const heldModels = new Set(held.map((j) => j.key.model));
+    const prices = file.prices.filter((r) => !heldModels.has(r.model));
+    const listed = parsed.listed.filter((l) => !heldModels.has(l.key.model));
+    const added = rowsToAdd(prices, { ...parsed, listed }, { vendor: name, currency: "USD", source: SOURCE_URL[name], now });
     next = { ...file, vendors: { ...file.vendors, [name]: { source: SOURCE_URL[name], checked_at: now } }, prices: [...file.prices, ...added] };
     io.out(`${name}: ${added.length} rows added, ${parsed.listed.length} prices listed, ${parsed.skipped.length} models skipped`);
     for (const s of parsed.skipped) io.out(`${name}: skipped ${s.model}: ${s.reason}`);
   }
   const found = problems(next);
-  return found.length > 0 ? `the result is not a whole price file, nothing written for it:\n${found.join("\n")}` : next;
+  return found.length > 0 ? `the result is not a whole price file, nothing written for it:\n${found.join("\n")}` : { file: next, held };
 }
 
 /** Adds the earlier rows archived pages give, vendor by vendor so the archive gets one request at a time. */
@@ -158,7 +174,7 @@ export async function main(argv: string[], io: Io = realIo): Promise<number> {
   let failed = false;
   let anyRead = false;
   for (const outcome of await readAll(io)) {
-    let result: PriceFile | string;
+    let result: ReturnType<typeof apply>;
     try {
       result = apply(file, outcome, args.accept.has(outcome.name), now, io);
     } catch (e) {
@@ -168,8 +184,12 @@ export async function main(argv: string[], io: Io = realIo): Promise<number> {
       io.err(`${outcome.name}: ${result}`);
       failed = true;
     } else {
-      file = result;
+      file = result.file;
       anyRead = true;
+      for (const jump of result.held) {
+        io.err(`${outcome.name}: held back ${describeJump(jump)}; nothing is written for this model: check the page, then run with --accept ${outcome.name}`);
+        failed = true;
+      }
     }
   }
   const after = serialize(file);

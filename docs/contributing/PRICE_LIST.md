@@ -6,7 +6,7 @@ What tokens cost at each vendor, and since when: the file's format, and the dail
 flowchart LR
     V["Vendors' price pages<br/>and the ECB's rates"] --> J["Daily job"]
     J -->|"readable and plausible"| F["prices.json,<br/>branch prices"]
-    J -->|"anything else"| R["Nothing changes for that source,<br/>and the run is red"]
+    J -->|"anything else"| R["Not written,<br/>and the run is red"]
     F --> T["Any tmb, without a login"]
 ```
 
@@ -100,18 +100,20 @@ Google's page was at [another address](https://ai.google.dev/gemini-api/docs/pri
 
 ## 7. A source that looks wrong changes nothing
 
-**A page the job cannot read, or whose prices moved implausibly, changes nothing for that source, and the run is red.** The job never writes a guess.
+**A page the job cannot read, or whose prices moved implausibly, changes nothing for that source, and the run is red.** The job never writes a guess. The exception is OpenRouter: when only a few of its prices jump, the job holds back just the models that jumped and writes the rest, and the run is still red.
 
 | Implausible, against the prices the file holds now | Limit |
 |---|---|
 | Prices gone | More than 20% |
 | Prices changed at once | More than 50% |
-| One price's change | More than 10 times, or to or from zero; a price announced for a later date counts, against the one in force just before it |
+| One price's change | More than 10 times, or to or from zero; a price announced for a later date counts, against the one in force just before it. On OpenRouter, up to 1% of its prices may jump with only their models held back |
 | A price of a model still on Google's page that the job can no longer read | Any |
 
 - **Example 1.** A page renames a column. The run is red and names the source: fix its reader in `scripts/price-list/`.
 - **Example 2.** A vendor really did retire many models. Check the page, then start the workflow by hand from the Actions tab with that vendor as `accept`.
-- **Edge case.** `accept` skips the limits above, never a page that cannot be read.
+- **Example 3.** Another provider becomes the cheapest for one OpenRouter model, and its input price goes from $0.10 to $2. The model gets no row, and all its prices stay as the file has them, because they come from one provider. The run names the jump; it stays red until the price moves back or you start the workflow with `openrouter` as `accept`.
+- **Edge case 1.** More than 1% of OpenRouter's prices jump at once. The whole page is refused, as for any other vendor.
+- **Edge case 2.** `accept` skips the limits above, never a page that cannot be read.
 
 ## 8. What has no row
 
