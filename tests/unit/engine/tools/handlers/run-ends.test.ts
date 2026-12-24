@@ -8,6 +8,7 @@ import { openRunsOf } from "../../../../../src/engine/team/index.ts";
 import type { Actor, ModelUsage } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { asyncRefusal, commitFile, context, HUMAN, project, refusal, REVIEWER, startTask, store, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
+import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -20,7 +21,7 @@ async function featureWithWork(name: string): Promise<{ featureId: string; tip: 
   featureStart(store, HUMAN, { name }, context());
   const started = startTask([`${name.replace(/\W/g, "-")}.txt`], { feature: name });
   commitFile(started.worktree, `${name.replace(/\W/g, "-")}.txt`);
-  await taskClose(store, WORKER, { id: started.id }, context());
+  await taskClose(store, WORKER, allDone(store, started.id), context());
   return { featureId: store.findFeature(name)!.id, tip: git(project, "rev-parse", name) };
 }
 
@@ -47,7 +48,7 @@ describe("a task's runs end with the task", () => {
     const otherRun = store.appendRun(WORKER, { taskId: other.id, role: "worker" });
     commitFile(started.worktree, "a.txt");
 
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
 
     for (const id of [worker, reviewer]) expect(store.getRun(id)).toMatchObject({ outcome: "finished", endedAt: expect.any(String) });
     expect(store.getRun(otherRun)).toMatchObject({ outcome: null, endedAt: null });
@@ -59,7 +60,7 @@ describe("a task's runs end with the task", () => {
     const started = startTask(["a.txt"], { feature: "feat/goal" });
     const worker = store.appendRun(WORKER, { taskId: started.id, role: "worker" });
     commitFile(started.worktree, "a.txt");
-    await asyncRefusal(() => taskClose(store, WORKER, { id: started.id }, context()));
+    await asyncRefusal(() => taskClose(store, WORKER, allDone(store, started.id), context()));
     expect(store.getRun(worker)).toMatchObject({ outcome: null, endedAt: null });
   });
 
@@ -76,7 +77,7 @@ describe("a task's runs end with the task", () => {
     const started = startTask(["a.txt"], { feature: "feat/goal" });
     const worker = startedWorkerRun(started.id);
     commitFile(started.worktree, "a.txt");
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
 
     const answer = workerStop(COST);
     expect(answer).toEqual({ decision: "allow", reason: `worker run ${worker} had ended with its task, so the stop's cost was written to it` });
@@ -88,7 +89,7 @@ describe("a task's runs end with the task", () => {
     const started = startTask(["a.txt"], { feature: "feat/goal" });
     const worker = startedWorkerRun(started.id);
     commitFile(started.worktree, "a.txt");
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
     const before = store.getRun(worker);
 
     expect(workerStop()).toEqual({ decision: "allow", reason: "no open worker run to end" });
@@ -102,9 +103,9 @@ describe("a task's runs end with the task", () => {
     const firstRun = startedWorkerRun(first.id);
     const secondRun = startedWorkerRun(second.id);
     commitFile(first.worktree, "a.txt");
-    await taskClose(store, WORKER, { id: first.id }, context());
+    await taskClose(store, WORKER, allDone(store, first.id), context());
     commitFile(second.worktree, "b.txt");
-    await taskClose(store, WORKER, { id: second.id }, context());
+    await taskClose(store, WORKER, allDone(store, second.id), context());
 
     const answer = workerStop(COST);
     expect(answer.decision).toBe("allow");
@@ -119,9 +120,9 @@ describe("a task's runs end with the task", () => {
     const firstRun = startedWorkerRun(first.id);
     const secondRun = startedWorkerRun(second.id);
     commitFile(first.worktree, "a.txt");
-    await taskClose(store, WORKER, { id: first.id }, context());
+    await taskClose(store, WORKER, allDone(store, first.id), context());
     commitFile(second.worktree, "b.txt");
-    await taskClose(store, WORKER, { id: second.id }, context());
+    await taskClose(store, WORKER, allDone(store, second.id), context());
 
     workerStop(COST, first.id);
     expect(store.getRun(firstRun)).toMatchObject({ cost: COST });
@@ -133,11 +134,11 @@ describe("a task's runs end with the task", () => {
     const first = startTask(["a.txt"], { feature: "feat/goal" });
     const older = startedWorkerRun(first.id);
     commitFile(first.worktree, "a.txt");
-    await taskClose(store, WORKER, { id: first.id }, context());
+    await taskClose(store, WORKER, allDone(store, first.id), context());
     const second = startTask(["b.txt"], { feature: "feat/goal" });
     const newer = startedWorkerRun(second.id);
     commitFile(second.worktree, "b.txt");
-    await taskClose(store, WORKER, { id: second.id }, context());
+    await taskClose(store, WORKER, allDone(store, second.id), context());
 
     workerStop(COST);
     expect(store.getRun(newer)).toMatchObject({ cost: COST });
@@ -149,7 +150,7 @@ describe("a task's runs end with the task", () => {
     const started = startTask(["a.txt"], { feature: "feat/goal" });
     const worker = startedWorkerRun(started.id);
     commitFile(started.worktree, "a.txt");
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
 
     const answer = decide({ type: "after-agent-stop", projectDir: project, host: "host-b", role: "worker", action: "worker", cost: COST });
     expect(answer.reason).toBe("no open worker run to end");
@@ -163,7 +164,7 @@ describe("a task's runs end with the task", () => {
     store.appendRun(WORKER, { taskId: first.id, role: "worker" });
     const parallel = store.appendRun(WORKER, { taskId: second.id, role: "worker" });
     commitFile(first.worktree, "a.txt");
-    await taskClose(store, WORKER, { id: first.id }, context());
+    await taskClose(store, WORKER, allDone(store, first.id), context());
 
     const answer = workerStop();
     expect(answer.decision).toBe("allow");

@@ -7,6 +7,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { callJson, tmbProcesses } from "../lib/tmb-processes.ts";
+import { closing } from "../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -46,7 +47,7 @@ describe("concurrent sibling tasks: each folds into the feature branch as it sta
       const bHead = commitFile(b.worktree, "src/b/two.ts", "export const b = 2;\n", "add b");
 
       // Closing the first folds it by a fast-forward and leaves the second open with its worktree intact.
-      const aClosed = await callJson(client, "task_close", { id: a.id, role: "worker" });
+      const aClosed = await callJson(client, "task_close", { ...closing(a), role: "worker" });
       expect(aClosed.fold).toEqual({ feature: FEATURE, from: base, to: aHead, rebased: false });
       expect(git(project, "rev-parse", FEATURE)).toBe(aHead);
       expect(existsSync(a.worktree)).toBe(false);
@@ -56,7 +57,7 @@ describe("concurrent sibling tasks: each folds into the feature branch as it sta
       expect(git(project, "worktree", "list", "--porcelain")).toContain(`branch refs/heads/${b.branch}`);
 
       // Closing the second rebases it onto the moved feature branch, checks only the rebased commit and folds it.
-      const bClosed = await callJson(client, "task_close", { id: b.id, role: "worker" });
+      const bClosed = await callJson(client, "task_close", { ...closing(b), role: "worker" });
       const folded = git(project, "rev-parse", FEATURE);
       expect(folded).not.toBe(bHead);
       expect(bClosed.fold).toEqual({ feature: FEATURE, from: aHead, to: folded, rebased: true });

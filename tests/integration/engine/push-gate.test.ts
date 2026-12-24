@@ -10,6 +10,7 @@ import path from "node:path";
 import { writeSettings } from "../../lib/config.ts";
 import { BASE_BRANCH, callJson } from "../../lib/tmb-processes.ts";
 import { pushGateProcesses } from "./push-gate-harness.ts";
+import { closing } from "../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -88,7 +89,7 @@ describe("the push gate", () => {
       });
       const tip = commitFile(task.worktree, "src/greet.ts", "export const greet = () => 'hi';\n", "add greet");
       // The close pushes the feature branch to origin as a backup, through the same hook.
-      expect((await callJson(client, "task_close", { id: task.id, role: "worker" })).push).toMatchObject({ result: "pushed" });
+      expect((await callJson(client, "task_close", { ...closing(task), role: "worker" })).push).toMatchObject({ result: "pushed" });
       expect(git(project, "ls-remote", "origin", "refs/heads/feat/greet")).toStartWith(tip);
 
       git(project, "merge", "-q", "--ff-only", "feat/greet");

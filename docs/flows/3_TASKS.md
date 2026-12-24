@@ -78,23 +78,41 @@ Product acceptance is the planner's (trustmybot/tmb#306, [PRINCIPLES.md](../arch
 | Spec | planner | judgment | Scoped from the code graph, not by reading files: what to change and why, the files, the checks, and success criteria a check can prove. The planner names the task's kind, and the design doc the task implements, from the docs the record holds. The worker reads that doc in `task_brief`, the reviewer in `task_brief` or `feature_brief`'s groups, and the planner judges design fit against it |
 | Start the task | engine | deterministic | The task's branch and worktree ([3_GIT.md](3_GIT.md#starting-a-task)) and its brief. Refused until the repo has a base branch. The engine names the tasks in progress that share a file, as information |
 | Start the worker | host, checked by the gate | deterministic | A worker starts only on a task in progress whose worktree is ready. The start is recorded as a run |
-| Implement | worker | judgment | The spec exactly, in the task's worktree. No edit or command is checked on the way |
-| Close | engine | deterministic | The task's and the repo's checks pass on the committed work, or the close is refused and names what failed |
+| Implement | worker | judgment | The spec exactly, in the task's worktree. No edit or command is checked on the way. The worker ticks each criterion as it is met |
+| Close | engine | deterministic | Each criterion is marked done, and the task's and the repo's checks pass on the committed work, or the close is refused and names what failed |
 | Fast-forward merge, review, design fit, pull request, merge | engine, reviewer, planner and Human | | [3_WORKFLOW.md](3_WORKFLOW.md) |
 
-**A close refuses only on its checks, its commit, a clash and a defect on a doc line it wrote.**
+**A close refuses only on its [checklist](#the-checklist-at-the-close), its checks, its commit, a clash and a defect on a doc line it wrote.**
 
 - **Example 1.** A check fails. The close is refused and names the check.
 - **Example 2.** The worktree holds uncommitted work, or the task has no commit past where it was cut. The close is refused.
 - **Example 3.** The fast-forward merge conflicts ([3_WORKFLOW.md](3_WORKFLOW.md#safe-close)), or a docs task's commit holds a file that is not a docs type ([Docs task](#docs-task)). The close is refused.
 - **Example 4.** The commit adds or changes a line of a doc or prompt page, and the rules scan's mechanical checks find a defect on that line: a retired name, a missing path, an unknown tool name, a Planned mark on a closed issue, or a count its list misses. The close is refused, for a task of any kind, and names each finding's type, subject, page and line and detail. The worker fixes the line, or, when the line is right as written, adds `<!-- doc-review-ignore: retired_name -->` to it, naming the finding's type (several comma-separated). The review reads the commit through git, with the vocabulary committed at docs/models/vocabulary.md, or none when that file is absent or its table does not parse, so a malformed vocabulary never refuses the close. An unknown tool name is raised only on prompt and skill pages (`prompts/**`, `**/SKILL.md`, `**/ROLE.md`, `**/references/**`), since a project's own names elsewhere share tmb's generic tool prefixes; a requested `rules_scan` still checks every page. It is one in-process call of the scan's code, starting no agent and calling no model, and a change that touches no doc or prompt page is not scanned. A defect on a line the commit did not add or change does not refuse the close.
-- **Edge case.** A refused close changes nothing. The task stays in progress, and the feature branch and the worktree stay as they were.
+- **Edge case.** A refused close merges nothing. The task stays in progress, and the feature branch and the worktree stay as they were.
+
+### The checklist at the close
+
+**Whoever closes a task marks each of its success criteria: done, with one line of proof, or not finished, with why. A task closes only when every one is done.** The marks are `task_close`'s `checklist`: one entry per criterion, with `item` (its number in the brief, from 1), `done` and `note`. It holds for a worker, for the planner's docs task and for the planner closing a worker's task with a reason. How the list fits between the issue's and the review is in [PRINCIPLES.md](../architecture/PRINCIPLES.md#the-chain-of-checklists).
+
+| The checklist | What the close does |
+|---|---|
+| Every criterion marked once, all done | Goes on to the checks. The marks are kept with the close |
+| A criterion unmarked or marked twice, or a number the list lacks | Refused before any check runs, naming each. Nothing is written |
+| An item not finished | No check runs and nothing is merged. The marks are kept, the task stays in progress, and the answer names each unfinished item with its reason |
+
+The marks are kept in the task's spec beside its criteria. `task_brief`, `tmb task brief` and the dashboard's task page show each criterion with its mark and note.
+
+- **Example 1.** A worker marks both criteria done, each with the test that proves it. The checks run, and the task closes.
+- **Example 2.** A worker cannot finish the second criterion: the library does not write that format. It marks the item not finished with that reason and reports to the planner, who [reopens the task](#reopening-a-task) with new criteria. The task then closes on the new list.
+- **Edge case 1.** A reopen drops the marks, with new criteria or without: the list or the work changes. So a close is also refused when the task was reopened with another spec while its checks ran.
+- **Edge case 2.** Marking a task failed needs no checklist, and neither does an old task whose spec has no criteria.
+- **Known limit.** tmb does not judge whether a note is true.
 
 ### Who closes a task
 
 **A code task's worker closes it, and the planner closes its own docs task. The planner may also close any task, with a reason, and the record names who closed each one.** The reason is kept as a note on the task's issue, so no recovery is silent. Who may close is in [PERMISSIONS.md](../architecture/PERMISSIONS.md#6-every-close-is-signed).
 
-- **Example 1.** A worker closes its task. Nothing more is asked, and the record names the worker.
+- **Example 1.** A worker closes its task. No reason is asked, and the record names the worker.
 - **Example 2.** A worker's run ended with its work committed but the task in progress. The planner closes it with the reason "its worker ended before closing", and the issue shows that note.
 - **Edge case 1.** The planner closes a worker's task with no reason. The close is refused and says to pass one; the task stays in progress.
 
@@ -186,6 +204,7 @@ Every failure and its path, in the order a task meets them:
 | The host fails to make the worker | The run ends as stopped, in the record |
 | Worker runs out of turns | The brief lists the commits since the base, so the next run resumes. **Planned (trustmybot/tmb#438):** it commits its work so far in its worktree and hands back, and its run ends `max_turns`. This waits on a Claude Code signal: a subagent that hits its turn limit gets no SubagentStop and no stop reason; until then the next start on the task, or its close, ends the run |
 | Broken environment or contradictory spec | The worker stops and marks the task failed with `task_close`, naming the cause and what failed; no check runs and the worktree stays. The planner abandons it with `task_abandon`, or reopens it, with a new spec when the spec was wrong ([Reopening a task](#reopening-a-task)) |
+| A criterion the worker cannot finish | The close keeps the task in progress with the marks, and names the item and its reason. The planner changes or removes the criterion by reopening the task ([The checklist at the close](#the-checklist-at-the-close)) |
 | A check fails at close | The close is refused and names the check, and the failing check run is recorded. The task stays in progress; the worker fixes and closes again |
 | Uncommitted work at close | The close is refused and names the files; then as for a failed check |
 | A doc line the commit wrote has a mechanical defect | The close is refused and names each finding by type, subject, page:line and detail, before any check runs. The worker fixes the line, or adds the doc-review-ignore comment when the line is right ([3.1 Task](#31-task)) |

@@ -16,7 +16,7 @@ Code is read far more often than it is written, by people and agents who never s
 #### Step 1: Read the brief
 Call MCP tool: `task_brief`
 Parameters: id (the `task_id=` line at the head of your prompt)
-Wait for: the intent, the files in scope, the success criteria, the checks and the worktree. Each criterion becomes a unit test in Step 5. A criterion no test could prove: report it before you start.
+Wait for: the intent, the files in scope, the success criteria, the checks and the worktree. The criteria are your checklist, numbered from 1 in the brief's order: each becomes a unit test in Step 5 and a mark in Step 8. A criterion no test could prove: report it before you start.
 
 #### Step 2: Find what already does part of the work
 Call MCP tool: `code_graph_find`
@@ -48,7 +48,7 @@ Before each commit, check the change against each row; a row it breaks is a chan
 ### Phase 3: After you code, before you close
 
 #### Step 5: Write the unit tests
-One unit test or more for each success criterion, beside the tests Step 2 found. Assert what a caller sees, never private details. Cover the edge cases the change creates: the empty input, the boundary value, the error path.
+One unit test or more for each success criterion, beside the tests Step 2 found. When it passes, tick the criterion and keep the test's name as its proof. Assert what a caller sees, never private details. Cover the edge cases the change creates: the empty input, the boundary value, the error path.
 When an existing test fails, decide which side is wrong before you touch either: a test asserting behaviour the spec changed is stale, so update it in this task; a test asserting behaviour the spec kept means your code is wrong.
 
 #### Step 6: Run the checks
@@ -73,9 +73,9 @@ Wait for: its callers at every depth, nearest first, and the tests that cover th
 
 #### Step 8: Close the task
 Call MCP tool: `task_close`
-Parameters: id (from Step 1)
+Parameters: id (from Step 1), checklist (one entry per criterion: item, its number; done, true or false; note, one line: the test or output that proves it, or why it could not be finished)
 Wait for: the checks to pass and the task to land: fast-forward merged into the feature branch
-A refusal is yours: read it (see Troubleshooting), fix, commit and close again. Then report what changed, each criterion with the test that proves it, any file the close names outside the spec and why, and what you did not verify.
+A refusal is yours: read it (see Troubleshooting), fix, commit and close again. An item marked not done keeps the task in progress with your marks: report it to the planner instead of closing again. Then report what changed, any file the close names outside the spec and why, and what you did not verify.
 
 ## Examples
 
@@ -86,7 +86,7 @@ Actions:
 2. Change the threshold logic.
 3. Unit tests beside the existing ones: $50.01 ships free, $50.00 and $49.99 do not.
 4. Run the checks, commit, `code_graph_symbol` on the rule shows the invoice calls it and its test still passes, `task_close`.
-Result: a comparison against the configured threshold, three tests that pin the boundary, and a report that maps the criterion to them.
+Result: a comparison against the configured threshold, three tests that pin the boundary, and a close whose checklist names them as the criterion's proof.
 
 Example 2: a bug fix
 User says: "Exporting an order with a comma in its note splits the row" (the spec).

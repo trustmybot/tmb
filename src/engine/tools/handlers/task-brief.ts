@@ -12,14 +12,18 @@ import { HandlerError } from "../errors.ts";
 import { type PushOutcome } from "./fold.ts";
 import { runGit } from "../../platform/index.ts";
 import type { HostStart, StartOn } from "./start-on.ts";
+import { type CriterionMark, marksOf, storedSpec } from "./task-checklist.ts";
 
 export const WORKTREES_DIR = "worktrees";
 const SHORT_ID_LENGTH = 8;
 /** The kind of a task the planner writes itself. */
 const DOCS = "docs";
 
-/** What a task is to do. Paths are relative to the project, with `.` for the whole project. */
-export type TaskSpec = { intent: string; files: string[]; checks: string[]; criteria: string[]; review?: ReviewPick };
+/**
+ * What a task is to do. Paths are relative to the project, with `.` for the whole project.
+ * `checklist` holds the mark of each criterion once a close gave them; a reopen drops it.
+ */
+export type TaskSpec = { intent: string; files: string[]; checks: string[]; criteria: string[]; checklist?: CriterionMark[]; review?: ReviewPick };
 
 export type TaskBrief = {
   id: string;
@@ -116,18 +120,13 @@ function textList(value: unknown): string[] {
 
 /** The task's spec as task_start stored it; a task recorded another way reads as its text alone, holding no files. */
 export function specOf(task: Task): TaskSpec {
-  let stored: unknown;
-  try {
-    stored = JSON.parse(task.spec);
-  } catch {
-    stored = null;
-  }
-  const fields = typeof stored === "object" && stored !== null ? (stored as Record<string, unknown>) : {};
+  const fields = storedSpec(task);
   return {
     intent: typeof fields.intent === "string" ? fields.intent : task.spec,
     files: textList(fields.files),
     checks: textList(fields.checks),
     criteria: textList(fields.criteria),
+    ...marksOf(fields.checklist),
     ...reviewOf(fields.review),
   };
 }

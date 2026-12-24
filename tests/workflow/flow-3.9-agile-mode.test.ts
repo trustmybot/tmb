@@ -9,6 +9,7 @@ import path from "node:path";
 import { callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
 import { pointGithubOrigin } from "../lib/github-stand-in.ts";
 import { fakeGh } from "../lib/fake-gh.ts";
+import { closing } from "../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -32,7 +33,7 @@ describe("the review of a feature branch", () => {
       await callJson(client, "feature_start", { name: "feat/greet" });
       const first = await startTask("Add the greeting");
       const firstTip = commitFile(first.worktree, "src/greet.ts", "export const greet = (name) => 'hi ' + name;\n", "add greet");
-      await callJson(client, "task_close", { id: first.id, role: "worker" });
+      await callJson(client, "task_close", { ...closing(first), role: "worker" });
 
       let brief = await callJson(client, "feature_brief", { feature: "feat/greet" });
       expect(brief).toMatchObject({ tip: firstTip, covered: false, coveredBy: null, reviewLine: "feature=feat/greet", reviews: [] });
@@ -64,7 +65,7 @@ describe("the review of a feature branch", () => {
       // 3. Rework lands as a task; the old verdict no longer names the tip.
       const rework = await startTask("Fix greet(undefined)");
       const reworkTip = commitFile(rework.worktree, "src/greet.ts", "export const greet = (name = 'there') => 'hi ' + name;\n", "default the name");
-      await callJson(client, "task_close", { id: rework.id, role: "worker" });
+      await callJson(client, "task_close", { ...closing(rework), role: "worker" });
       brief = await callJson(client, "feature_brief", { feature: "feat/greet" });
       expect(brief).toMatchObject({ tip: reworkTip, covered: false });
       expect(brief.groups.map((group: { task: string }) => group.task)).toEqual([first.id, rework.id]);
@@ -88,7 +89,7 @@ describe("the review of a feature branch", () => {
       await callJson(client, "feature_start", { name: "feat/wave" });
       const wave = await callJson(client, "task_start", { issue_id: issue.id, kind: "code", feature: "feat/wave", intent: "Add a wave", files: ["src"], criteria: ["SC1: it works"] });
       const waveTip = commitFile(wave.worktree, "src/wave.ts", "export const wave = () => 'o/';\n", "add wave");
-      await callJson(client, "task_close", { id: wave.id, role: "worker" });
+      await callJson(client, "task_close", { ...closing(wave), role: "worker" });
       expect(await callRefused(client, "feature_waive", { feature: "feat/wave", reason: "tiny", role: "worker" })).toContain("the worker may not waive a feature branch's review (feature.waive)");
       expect(human(["feature", "waive", "feat/wave", "--reason", "A one-line change the Human read"], project)).toContain(`at ${waveTip}`);
       expect(await callJson(client, "feature_brief", { feature: "feat/wave" })).toMatchObject({

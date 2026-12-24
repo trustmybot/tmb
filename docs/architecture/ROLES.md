@@ -74,7 +74,7 @@ A project may add agents of its own ([Agents a project creates](#agents-a-projec
 | **Is started for one open task** | The gate denies a start whose prompt names no task in progress whose worktree is present. The worker reads its brief first. |
 | **Works in the worktree only** | It edits, tests and commits on the task branch, never in the main folder. |
 | **Keeps to the spec, and says when it could not** | When the work needs a file outside the spec, it changes the file and names it in its report. The close names every such file for the planner or the reviewer to check. |
-| **Closes with the checks** | It runs the brief's checks, commits, and asks the engine to close. A refused close names what failed. The worker fixes it and closes again. |
+| **Closes with the checks** | It runs the brief's checks, commits, and asks the engine to close, marking each success criterion done with its proof, or not finished with why ([3_TASKS.md](../flows/3_TASKS.md#the-checklist-at-the-close)). Its report does not repeat the marks. A refused close names what failed. The worker fixes it and closes again. |
 | **Reports against every success criterion** | With the command or output that shows it, what it did not verify, and what the planner must decide. |
 | **Stops and reports instead of guessing** | On a contradictory spec, a missing fact, or three failed attempts at one approach. |
 | **Hands back** | Planned (trustmybot/tmb#438): when the work will not fit its turns, it commits its work so far so the next run resumes. |

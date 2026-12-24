@@ -11,6 +11,7 @@ import { writeSettings } from "../lib/config.ts";
 import type { FeatureSummary, TaskCloseResult } from "../../src/engine/index.ts";
 import { callAnswer, callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
 import { fakeGh } from "../lib/fake-gh.ts";
+import { closing } from "../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -44,7 +45,7 @@ describe("a project with no remote ends with a local merge by the Human", () => 
       commitFile(task.worktree, "src/greet.ts", "export const greet = () => 'hi';\n", "add greet");
 
       // 1. The close folds the task and skips the backup push, with no error.
-      const closed = await callJson<TaskCloseResult>(client, "task_close", { id: task.id, role: "worker" });
+      const closed = await callJson<TaskCloseResult>(client, "task_close", { ...closing(task), role: "worker" });
       expect(closed.push).toMatchObject({ result: "skipped" });
       const brief = await callAnswer(client, "feature_brief", { feature: "feat/greet" });
 
@@ -65,7 +66,7 @@ describe("a project with no remote ends with a local merge by the Human", () => 
       const fix = await callAnswer(client, "task_start", { issue_id: issue.id, kind: "code", feature: "feat/greet", intent: "Greet by name", files: ["src"], criteria: ["SC1: x"] });
       expect((await callAnswer(client, "feature_brief", { feature: "feat/greet" })).state).toBe("open");
       const fixed = commitFile(fix.worktree, "src/greet.ts", "export const greet = (name) => 'hi ' + name;\n", "greet by name");
-      await callJson<TaskCloseResult>(client, "task_close", { id: fix.id, role: "worker" });
+      await callJson<TaskCloseResult>(client, "task_close", { ...closing(fix), role: "worker" });
       expect(await callAnswer(client, "feature_brief", { feature: "feat/greet" })).toMatchObject({ tip: fixed, covered: false });
       expect(human(["feature", "waive", "feat/greet", "--reason", "The Human read the fix"], project)).toContain(passed.localMerge!.command);
 
@@ -95,7 +96,7 @@ describe("a project with no remote ends with a local merge by the Human", () => 
       for (const [file, text] of [["src/a.ts", "export const a = 1;\n"], ["src/b.ts", "export const b = 2;\n"]] as const) {
         const task = await callAnswer(client, "task_start", { issue_id: issue.id, kind: "code", feature: "feat/squash", intent: `Add ${file}`, files: ["src"], criteria: ["SC1: x"] });
         commitFile(task.worktree, file, text, `add ${file}`);
-        await callJson<TaskCloseResult>(client, "task_close", { id: task.id, role: "worker" });
+        await callJson<TaskCloseResult>(client, "task_close", { ...closing(task), role: "worker" });
       }
       human(["feature", "waive", "feat/squash", "--reason", "The Human read it"], project);
 
@@ -112,7 +113,7 @@ describe("a project with no remote ends with a local merge by the Human", () => 
       await callAnswer(client, "feature_start", { name: "feat/part" });
       const part = await callAnswer(client, "task_start", { issue_id: second.id, kind: "code", feature: "feat/part", intent: "Add c", files: ["src"], criteria: ["SC1: x"] });
       commitFile(part.worktree, "src/c.ts", "export const c = 3;\n", "add c");
-      await callJson<TaskCloseResult>(client, "task_close", { id: part.id, role: "worker" });
+      await callJson<TaskCloseResult>(client, "task_close", { ...closing(part), role: "worker" });
       human(["feature", "waive", "feat/part", "--reason", "The Human read it"], project);
       commitFile(project, "src/c.ts", "export const c = 4;\n", "a different c on main");
       expect((await callJson<FeatureSummary[]>(client, "feature_list", {})).find((f) => f.name === "feat/part")).toMatchObject({ state: "approved" });
@@ -129,7 +130,7 @@ describe("a project with no remote ends with a local merge by the Human", () => 
       await callAnswer(client, "feature_start", { name: "feat/limit" });
       const task = await callAnswer(client, "task_start", { issue_id: issue.id, kind: "code", feature: "feat/limit", intent: "Add greet", files: ["src"], criteria: ["SC1: x"] });
       commitFile(task.worktree, "src/greet.ts", "export const greet = () => 'hi';\n", "add greet");
-      await callJson<TaskCloseResult>(client, "task_close", { id: task.id, role: "worker" });
+      await callJson<TaskCloseResult>(client, "task_close", { ...closing(task), role: "worker" });
       human(["feature", "waive", "feat/limit", "--reason", "The Human read it"], project);
       // The list that names the ready branch says how to end it when tmb cannot see its merge.
       expect(tmb(["feature", "list"], project)).toContain("abandons feat/limit with feature_abandon");

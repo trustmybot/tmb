@@ -16,6 +16,7 @@ import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 import { asyncRefusal as refusal } from "../../../../lib/refusal.ts";
 import { codeSpec, commitWork } from "./tasks-fixtures.ts";
+import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -219,10 +220,10 @@ describe("task_history", () => {
     commitWork(started.worktree);
 
     writeSetting(store, HUMAN, "checks", ["echo it broke here && exit 3"]);
-    const refused = await refusal(() => taskClose(store, WORKER, { id: started.id }, context()));
+    const refused = await refusal(() => taskClose(store, WORKER, allDone(store, started.id), context()));
     expect(refused.message).toContain("exited 3");
     writeSetting(store, HUMAN, "checks", ["echo project check"]);
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
     store.endRun(WORKER, run, { outcome: "finished" });
     store.appendReview(REVIEWER, { taskId: started.id, verdict: "pass", commitSha: "abc" });
 
@@ -278,7 +279,7 @@ describe("check_dry_run", () => {
   test("checks a feature branch's tip, runs every command after a failure, and removes its worktree", async () => {
     const started = taskStart(store, PLANNER, spec(), context());
     commitWork(started.worktree);
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
     const tip = git(project, "rev-parse", FEATURE);
 
     const result = await checkDryRun(store, PLANNER, { feature: FEATURE, commands: ["echo bad && exit 4", "test -f src/a/work.ts"] }, context());
@@ -307,7 +308,7 @@ describe("check_dry_run", () => {
     writeFileSync(path.join(started.worktree, "deps"), "a file\n");
     git(started.worktree, "add", "-f", "deps");
     git(started.worktree, "commit", "-q", "-m", "a file named deps");
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
     mkdirSync(path.join(project, "deps", "inner"), { recursive: true });
     writeSetting(store, HUMAN, "shared_folders", ["deps/inner"]);
 

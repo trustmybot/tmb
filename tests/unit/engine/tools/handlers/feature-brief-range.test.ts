@@ -8,6 +8,7 @@ import { featureWaive, taskClose, taskStart } from "../../../../../src/engine/to
 import { docReviewOf, featureBriefOf } from "../../../../../src/engine/tools/handlers/review-brief.ts";
 import { git } from "../../../../lib/git.ts";
 import { FEATURE, HUMAN, PLANNER, REVIEWER, WORKER, commitWork, context, featureBriefNow as featureBrief, project, spec, store, useTaskProject } from "./tasks-fixtures.ts";
+import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -18,7 +19,7 @@ async function landTask(file: string): Promise<string> {
   // Named: with no remote a waiver approves the branch, and only a named task opens it again.
   const started = taskStart(store, PLANNER, spec({ feature: FEATURE }), context());
   commitWork(started.worktree, file);
-  await taskClose(store, WORKER, { id: started.id }, context());
+  await taskClose(store, WORKER, allDone(store, started.id), context());
   return git(project, "rev-parse", FEATURE);
 }
 

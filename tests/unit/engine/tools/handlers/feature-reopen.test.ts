@@ -10,6 +10,7 @@ import { refreshLocalMerges, settleFeatureByPullRequest } from "../../../../../s
 import { type Actor, featurePrerequisites, issueWorkDone } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { branches, commitFile, context, FEATURE, HUMAN, issueId, PLANNER, project, asyncRefusal, refusal, scratch, startTask, store, tip, useFeatureProject, WORKER, passFeature } from "./feature-branch-fixtures.ts";
+import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -47,7 +48,7 @@ async function foldedRound(how: "merged" | "closed"): Promise<string> {
   const id = featureStart(store, PLANNER, { name: FEATURE }, context()).id;
   const started = startTask(["src/round1.ts"], { feature: FEATURE });
   commitFile(started.worktree, "src/round1.ts");
-  await taskClose(store, WORKER, { id: started.id }, context());
+  await taskClose(store, WORKER, allDone(store, started.id), context());
   store.updateFeature(PLANNER, id, { state: "pr_open", prUrl: OLD_PR, prHeadCommit: tip() });
   if (how === "merged") git(project, "merge", "-q", "--no-ff", "-m", "merge the first round", FEATURE);
   store.updateFeature(SYNCER, id, { state: how });
@@ -146,7 +147,7 @@ describe("delivery across feature rounds", () => {
     store.updateIssue(HUMAN, issueId, { state: "open" });
     const next = startTask(["src/round2.ts"], { feature: FEATURE });
     commitFile(next.worktree, "src/round2.ts");
-    await taskClose(store, WORKER, { id: next.id }, context());
+    await taskClose(store, WORKER, allDone(store, next.id), context());
     expect(issueWorkDone(store, issueId)).toBe(false);
     expect(featurePrerequisites(store, store.getFeature(dependent)!).ordered).toEqual([
       { feature: store.getFeature(id)!.name, issueId: dependentIssue, blockedById: issueId, stage: "validation" },
@@ -172,13 +173,13 @@ describe("delivery across feature rounds", () => {
     const id = featureStart(store, PLANNER, { name: FEATURE }, context()).id;
     const first = startTask(["src/round1.ts"], { feature: FEATURE });
     commitFile(first.worktree, "src/round1.ts");
-    await taskClose(store, WORKER, { id: first.id }, context());
+    await taskClose(store, WORKER, allDone(store, first.id), context());
     const head = commitOn(FEATURE, "src/other-delivered-work.ts");
     store.updateFeature(PLANNER, id, { state: "pr_open", prUrl: OLD_PR, prHeadCommit: head });
     const undeliveredIssue = store.createIssue(HUMAN, { title: "Work beyond the merged head" });
     const second = startTask(["src/round2.ts"], { feature: FEATURE, issue_id: undeliveredIssue });
     commitFile(second.worktree, "src/round2.ts");
-    await taskClose(store, WORKER, { id: second.id }, context());
+    await taskClose(store, WORKER, allDone(store, second.id), context());
     git(project, "merge", "-q", "--no-ff", "-m", "merge the PR head", head);
 
     expect(settleFeatureByPullRequest(store, SYNCER, id, OLD_PR, "merged")).toBe("open");
@@ -284,7 +285,7 @@ describe("after a reopen, the previous round's end", () => {
     const id = featureStart(store, PLANNER, { name: FEATURE }, context()).id;
     const started = startTask(["src/round1.ts"], { feature: FEATURE });
     commitFile(started.worktree, "src/round1.ts");
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
     const oldTip = tip();
     store.updateFeature(PLANNER, id, { state: "pr_open", prUrl: OLD_PR, prHeadCommit: oldTip });
     git(project, "merge", "-q", "--no-ff", "-m", "merge the first round", FEATURE);

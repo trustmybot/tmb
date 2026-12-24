@@ -7,6 +7,7 @@ import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { writeSettings } from "../../lib/config.ts";
 import { githubStandIn } from "../../lib/github-stand-in.ts";
 import { callJson, tmbProcesses } from "../../lib/tmb-processes.ts";
+import { closing } from "../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -26,7 +27,7 @@ describe("the mark on GitHub, in agile mode", () => {
       await callJson(client, "feature_start", { name: "feat/mark" });
       const task = await callJson(client, "task_start", { issue_id: issue, kind: "code", intent: "Add a file", files: ["src"], criteria: ["SC1: it is there"] });
       const tip = commitFile(task.worktree, "src/a.txt", "a\n", "add a");
-      await callJson(client, "task_close", { id: task.id, role: "worker" });
+      await callJson(client, "task_close", { ...closing(task), role: "worker" });
       expect(startSubagent(project, "reviewer", "feature=feat/mark")).toBeNull();
       const passed = await callJson(client, "feature_review", { feature: "feat/mark", commit: tip, verdict: "pass", role: "reviewer" });
       stopSubagent(project, "reviewer");
@@ -37,7 +38,7 @@ describe("the mark on GitHub, in agile mode", () => {
       await callJson(client, "feature_start", { name: "feat/late" });
       const late = await callJson(client, "task_start", { issue_id: issue, kind: "code", feature: "feat/late", intent: "Add b", files: ["lib"], criteria: ["SC1: it is there"] });
       const lateTip = commitFile(late.worktree, "lib/b.txt", "b\n", "add b");
-      await callJson(client, "task_close", { id: late.id, role: "worker" });
+      await callJson(client, "task_close", { ...closing(late), role: "worker" });
       github.down(true);
       expect(startSubagent(project, "reviewer", "feature=feat/late")).toBeNull();
       const failed = await callJson(client, "feature_review", { feature: "feat/late", commit: lateTip, verdict: "fail", blocking: ["lib/b.txt:1 b"], role: "reviewer" });

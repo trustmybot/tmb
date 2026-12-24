@@ -23,6 +23,7 @@ import {
   FEATURE,
 } from "./tasks-fixtures.ts";
 import { git } from "../../../../lib/git.ts";
+import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -32,12 +33,12 @@ describe("task_close", () => {
   test("refuses a dirty tree, then a tree with no new commit, and keeps the task open", async () => {
     const started = taskStart(store, PLANNER, spec(), context());
     writeFileSync(path.join(started.worktree, "stray.txt"), "not committed");
-    const dirty = await asyncRefusal(() => taskClose(store, WORKER, { id: started.id }, context()));
+    const dirty = await asyncRefusal(() => taskClose(store, WORKER, allDone(store, started.id), context()));
     expect(dirty.message).toContain("not committed");
     expect(dirty.message).toContain("stray.txt");
 
     rmSync(path.join(started.worktree, "stray.txt"));
-    const noCommit = await asyncRefusal(() => taskClose(store, WORKER, { id: started.id }, context()));
+    const noCommit = await asyncRefusal(() => taskClose(store, WORKER, allDone(store, started.id), context()));
     expect(noCommit.message).toContain("no commit past the base commit");
     expect(store.getTask(started.id)!.state).toBe("in_progress");
     expect(store.listCheckRuns(started.id)).toEqual([]);
@@ -47,7 +48,7 @@ describe("task_close", () => {
     writeSetting(store, HUMAN, "checks", []);
     const started = taskStart(store, PLANNER, spec(), context());
     commitWork(started.worktree);
-    const error = await asyncRefusal(() => taskClose(store, WORKER, { id: started.id }, context()));
+    const error = await asyncRefusal(() => taskClose(store, WORKER, allDone(store, started.id), context()));
     expect(error.message).toContain("no checks are set");
     expect(error.message).toContain("the planner sets the project's with settings_set, or the Human sets checks in .tmb/config.toml");
     expect(error.message).not.toContain("onboard");
@@ -60,7 +61,7 @@ describe("task_close", () => {
     const started = taskStart(store, PLANNER, spec({ checks: ["test -f src/a/work.ts"] }), context());
     const head = commitWork(started.worktree);
 
-    const closed = await taskClose(store, WORKER, { id: started.id }, context());
+    const closed = await taskClose(store, WORKER, allDone(store, started.id), context());
     expect(closed.checks.map((check) => [check.command, check.status, check.exitCode])).toEqual([
       ["pwd", "passed", 0],
       ["test -f src/a/work.ts", "passed", 0],
@@ -81,7 +82,7 @@ describe("task_close", () => {
       expect(check.endedAt).toBeString();
     }
 
-    const again = await asyncRefusal(() => taskClose(store, WORKER, { id: started.id }, context()));
+    const again = await asyncRefusal(() => taskClose(store, WORKER, allDone(store, started.id), context()));
     expect(again.message).toContain("is done");
   });
 
@@ -90,7 +91,7 @@ describe("task_close", () => {
     const started = taskStart(store, PLANNER, spec(), context());
     const head = commitWork(started.worktree);
 
-    const error = await asyncRefusal(() => taskClose(store, WORKER, { id: started.id }, context()));
+    const error = await asyncRefusal(() => taskClose(store, WORKER, allDone(store, started.id), context()));
     expect(error.code).toBe("refused");
     expect(error.message).toContain("`echo first; echo boom-output >&2; exit 3` exited 3");
     expect(error.message).toContain("boom-output");
@@ -106,7 +107,7 @@ describe("task_close", () => {
     ]);
 
     writeSetting(store, HUMAN, "checks", ["true"]);
-    await taskClose(store, PLANNER, { id: started.id, reason: "the worker ended without closing" }, context());
+    await taskClose(store, PLANNER, { ...allDone(store, started.id), reason: "the worker ended without closing" }, context());
     expect(store.getTask(started.id)!.state).toBe("done");
     expect(store.listCheckRuns(started.id).map((run) => run.result)).toEqual(["failed", "passed"]);
   });
@@ -115,12 +116,12 @@ describe("task_close", () => {
     const started = taskStart(store, PLANNER, spec(), context());
     commitWork(started.worktree);
     for (const reason of [undefined, "  "]) {
-      const error = await asyncRefusal(() => taskClose(store, PLANNER, { id: started.id, ...(reason === undefined ? {} : { reason }) }, context()));
+      const error = await asyncRefusal(() => taskClose(store, PLANNER, { ...allDone(store, started.id), ...(reason === undefined ? {} : { reason }) }, context()));
       expect(error.message).toContain(`the planner closes a worker's task only with a reason: pass reason, saying why you close task ${started.id}`);
     }
     expect(store.getTask(started.id)!.state).toBe("in_progress");
 
-    await taskClose(store, PLANNER, { id: started.id, reason: "its worker ended without closing it" }, context());
+    await taskClose(store, PLANNER, { ...allDone(store, started.id), reason: "its worker ended without closing it" }, context());
     expect(store.history(started.id).find((event) => event.data.state === "done")).toMatchObject({ actor: PLANNER });
     expect(store.listComments(started.brief.issueId).at(-1)).toMatchObject({
       kind: "note",
@@ -131,7 +132,7 @@ describe("task_close", () => {
     // The worker closes its own task with nothing more, and the record names the worker.
     const other = taskStart(store, PLANNER, spec(), context());
     commitWork(other.worktree, "src/a/more.ts");
-    await taskClose(store, WORKER, { id: other.id }, context());
+    await taskClose(store, WORKER, allDone(store, other.id), context());
     expect(store.history(other.id).find((event) => event.data.state === "done")).toMatchObject({ actor: WORKER });
   });
 
@@ -139,7 +140,7 @@ describe("task_close", () => {
     writeSetting(store, HUMAN, "checks", ["sleep 5"]);
     const started = taskStart(store, PLANNER, spec(), context());
     commitWork(started.worktree);
-    const error = await asyncRefusal(() => taskClose(store, WORKER, { id: started.id }, { projectDir: project, checkTimeoutMs: 200 }));
+    const error = await asyncRefusal(() => taskClose(store, WORKER, allDone(store, started.id), { projectDir: project, checkTimeoutMs: 200 }));
     expect(error.message).toContain("time limit");
     expect(store.listCheckRuns(started.id)[0]).toMatchObject({ result: "failed" });
   });
@@ -148,7 +149,7 @@ describe("task_close", () => {
     const started = taskStart(store, PLANNER, spec(), context());
     expect((await asyncRefusal(() => OPERATIONS.task_close.run(store, REVIEWER, { id: started.id }, context()))).message).toContain("the reviewer may not close a task (task.close)");
     rmSync(started.worktree, { recursive: true, force: true });
-    expect((await asyncRefusal(() => taskClose(store, WORKER, { id: started.id }, context()))).message).toContain("is missing");
+    expect((await asyncRefusal(() => taskClose(store, WORKER, allDone(store, started.id), context()))).message).toContain("is missing");
   });
 
   test("while the project is frozen, refuses naming who froze it, when, why and unfreeze, and runs nothing; after unfreeze it closes (trustmybot/tmb#64)", async () => {
@@ -168,7 +169,7 @@ describe("task_close", () => {
     expect(git(project, "rev-parse", "feat/goal")).toBe(tip);
 
     store.liftFreeze(HUMAN, freezeId, new Date().toISOString());
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
     expect(store.getTask(started.id)).toMatchObject({ state: "done", commitSha: head });
   });
 });
@@ -219,7 +220,7 @@ function commitChange(worktree: string, change: Record<string, string | null>): 
 async function closeWith(change: Record<string, string | null>, fields: Record<string, unknown> = {}) {
   const started = taskStart(store, PLANNER, spec(fields), context());
   commitChange(started.worktree, change);
-  const closed = await taskClose(store, WORKER, { id: started.id }, context());
+  const closed = await taskClose(store, WORKER, allDone(store, started.id), context());
   expect(store.getTask(started.id)!.state).toBe("done");
   return closed;
 }

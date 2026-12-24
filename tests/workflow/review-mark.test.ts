@@ -7,6 +7,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { writeSettings } from "../lib/config.ts";
 import { githubStandIn } from "../lib/github-stand-in.ts";
 import { callJson, tmbProcesses } from "../lib/tmb-processes.ts";
+import { closing } from "../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -26,7 +27,7 @@ describe("a new commit has no mark until it is reviewed", () => {
     const landTask = async (intent: string, file: string) => {
       const task = await callJson(client, "task_start", { issue_id: issue, kind: "code", intent, files: ["src"], criteria: ["SC1: it works"] });
       const sha = commitFile(task.worktree, file, `${intent}\n`, intent);
-      await callJson(client, "task_close", { id: task.id, role: "worker" });
+      await callJson(client, "task_close", { ...closing(task), role: "worker" });
       return sha;
     };
     const pass = async (commit: string) => {

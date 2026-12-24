@@ -15,8 +15,9 @@ export const RECORD_ID = "^[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}$";
 export const ISSUE_REF = "^(\\w{26}|([\\w.-]+/[\\w.-]+)?#\\d+)$";
 
 type TextSchema = { type: "string"; description: string; enum?: readonly string[]; pattern?: string };
-/** A list item that is a small object of text fields, such as an issue link's kind and target. */
-type ItemObjectSchema = { type: "object"; properties: Record<string, Omit<TextSchema, "description">>; required: readonly string[]; additionalProperties: false };
+type ItemFieldSchema = Omit<TextSchema, "description"> | { type: "integer"; minimum: number } | { type: "boolean" };
+/** A list item that is a small object, such as an issue link's kind and target. */
+type ItemObjectSchema = { type: "object"; properties: Record<string, ItemFieldSchema>; required: readonly string[]; additionalProperties: false };
 
 export type FieldSchema =
   | TextSchema
@@ -48,8 +49,13 @@ function describeText(field: Omit<TextSchema, "description">): string {
 
 function describeItem(item: Omit<TextSchema, "description"> | ItemObjectSchema): string {
   if (item.type === "string") return describeText(item);
-  const fields = Object.entries(item.properties).map(([name, field]) => `${name} (${describeText(field)})`);
+  const fields = Object.entries(item.properties).map(([name, field]) => `${name} (${describeItemField(field)})`);
   return `an object with ${fields.join(" and ")}`;
+}
+
+function describeItemField(field: ItemFieldSchema): string {
+  if (field.type === "integer") return `an integer from ${field.minimum}`;
+  return field.type === "boolean" ? "true or false" : describeText(field);
 }
 
 type TextOrListSchema = Extract<FieldSchema, { type: readonly ["string", "array"] }>;
@@ -109,14 +115,20 @@ function fieldValue(name: string, field: FieldSchema, value: unknown): unknown {
 }
 
 /** An object item with exactly its schema's fields, each matching, and ids in upper case. */
-function objectItem(schema: ItemObjectSchema, item: unknown, refuse: () => HandlerError): Record<string, string> {
+function objectItem(schema: ItemObjectSchema, item: unknown, refuse: () => HandlerError): Record<string, unknown> {
   if (typeof item !== "object" || item === null || Array.isArray(item)) throw refuse();
   const given = item as Record<string, unknown>;
   if (Object.keys(given).some((key) => !Object.hasOwn(schema.properties, key))) throw refuse();
   if (schema.required.some((key) => given[key] === undefined)) throw refuse();
-  const checked: Record<string, string> = {};
+  const checked: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(given)) {
     const field = schema.properties[key]!;
+    if (field.type === "integer" || field.type === "boolean") {
+      const fits = field.type === "boolean" ? typeof value === "boolean" : typeof value === "number" && Number.isInteger(value) && value >= field.minimum;
+      if (!fits) throw refuse();
+      checked[key] = value;
+      continue;
+    }
     if (!textMatches(field, value)) throw refuse();
     checked[key] = field.pattern === RECORD_ID ? value.toUpperCase() : value;
   }

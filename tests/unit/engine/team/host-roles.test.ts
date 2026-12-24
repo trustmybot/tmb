@@ -24,6 +24,7 @@ import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { git } from "../../../lib/git.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
+import { allDone } from "../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -67,7 +68,7 @@ async function featureWithWork(): Promise<string> {
   writeFileSync(path.join(started.worktree, "src", "a.ts"), "export const a = 1;\n");
   git(started.worktree, "add", ".");
   git(started.worktree, "commit", "-q", "-m", "add a");
-  await taskClose(store, WORKER, { id: started.id }, context());
+  await taskClose(store, WORKER, allDone(store, started.id), context());
   return git(project, "rev-parse", FEATURE);
 }
 

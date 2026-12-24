@@ -13,6 +13,7 @@ import { git } from "../../../lib/git.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 import { readSessionId } from "../../../lib/session-meta.ts";
+import { allDone } from "../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -64,7 +65,7 @@ function commitWork(worktree: string): void {
 async function branchToReview(): Promise<string> {
   const task = startTask();
   commitWork(task.worktree);
-  await taskClose(store, WORKER, { id: task.id }, context());
+  await taskClose(store, WORKER, allDone(store, task.id), context());
   return git(project, "rev-parse", FEATURE);
 }
 
@@ -101,7 +102,7 @@ describe("a main session's claim of a task", () => {
     expect(session().role).toBe("worker");
 
     commitWork(task.worktree);
-    expect(await call("task_close", { id: task.id })).toMatchObject({ isError: false });
+    expect(await call("task_close", allDone(store, task.id))).toMatchObject({ isError: false });
     expect(store.getTask(task.id)!.state).toBe("done");
     stop(usage(10));
     expect(runsOf(task.id)[0]).toMatchObject({ outcome: "finished", model: "model-x", cost: usage(10), effort: "high" });

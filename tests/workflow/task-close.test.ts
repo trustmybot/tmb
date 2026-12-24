@@ -5,6 +5,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
+import { closing } from "../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -36,7 +37,7 @@ describe("closing a task", () => {
         files: [VALUE_FILE],
         criteria: ["SC1: the value is right"],
       });
-      const worker = { id: started.id, role: "worker" };
+      const worker = { ...closing(started), role: "worker" };
 
       // 1. The worker commits a change that keeps the check failing: the close is refused and the task stays open.
       const stillWrong = commitValue(started.worktree, "still wrong");

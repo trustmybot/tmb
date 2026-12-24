@@ -15,6 +15,7 @@ import { PLUGIN_IMPORT, writeSetting } from "../../../../../src/engine/index.ts"
 import { git } from "../../../../lib/git.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
 import { HUMAN, PLANNER, WORKER, FEATURE, scratch, project, store, issueId, useFeatureProject, context, branches, startTask, commitFile, tip } from "./feature-branch-fixtures.ts";
+import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -38,7 +39,7 @@ describe("closing a task whose checkout tmb leaves alone keeps its branch and wo
     const head = commitFile(started.worktree, "src/a/one.ts");
     markMigrated(started.id);
 
-    const closed = await taskClose(store, WORKER, { id: started.id }, context());
+    const closed = await taskClose(store, WORKER, allDone(store, started.id), context());
     expect(tip()).toBe(head);
     expect(store.getTask(started.id)).toMatchObject({ state: "done", commitSha: head });
     expect(closed.cleanupProblems).toEqual([]);
@@ -52,7 +53,7 @@ describe("closing a task whose checkout tmb leaves alone keeps its branch and wo
     moveFeature(project, FEATURE, tip(), head, "a fold that stopped before it recorded the close");
     markMigrated(started.id);
 
-    const closed = await taskClose(store, WORKER, { id: started.id }, context());
+    const closed = await taskClose(store, WORKER, allDone(store, started.id), context());
     expect(closed.fold).toEqual({ feature: FEATURE, from: head, to: head, rebased: false });
     expect(store.getTask(started.id)).toMatchObject({ state: "done", commitSha: head });
     expect(existsSync(started.worktree)).toBe(true);

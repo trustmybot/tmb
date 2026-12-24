@@ -6,6 +6,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
+import { closing } from "../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -39,7 +40,7 @@ describe("a docs task is checked by file type at its close", () => {
 
       // 1. The commit slips in a source file next to the docs: the close is refused, naming it, and the task stays open.
       commitFiles(docs.worktree, { "docs/greeting.md": "# Greeting\n", "src/greet.ts": "export const greet = () => 'hi';\n" }, "docs and code");
-      const refused = await callRefused(client, "task_close", { id: docs.id });
+      const refused = await callRefused(client, "task_close", closing(docs));
       expect(refused).toContain(`task ${docs.id} is a docs task, but its change touches files that are not prose, data or images`);
       expect(refused).toContain("src/greet.ts");
       expect(refused).not.toContain("docs/greeting.md");
@@ -48,7 +49,7 @@ describe("a docs task is checked by file type at its close", () => {
       // 2. Markup and query files are refused too: they are not on the list (trustmybot/tmb#185).
       git(docs.worktree, "rm", "-q", "src/greet.ts");
       commitFiles(docs.worktree, { "docs/site.html": "<p>hi</p>\n", "web/App.vue": "<template/>\n", "web/Card.svelte": "<p/>\n", "db/q.sql": "select 1;\n" }, "markup");
-      const markup = await callRefused(client, "task_close", { id: docs.id });
+      const markup = await callRefused(client, "task_close", closing(docs));
       for (const file of ["docs/site.html", "web/App.vue", "web/Card.svelte", "db/q.sql"]) expect(markup).toContain(file);
       expect(markup).not.toContain("docs/greeting.md");
       expect(await callJson(client, "task_brief", { id: docs.id })).toMatchObject({ state: "in_progress", commitSha: null });
@@ -60,7 +61,7 @@ describe("a docs task is checked by file type at its close", () => {
         { "docs/greeting.json": "{}\n", "docs/greeting.yaml": "a: 1\n", "docs/flow.svg": "<svg/>\n", LICENSE: "MIT\n" },
         "docs only",
       );
-      const closed = await callJson(client, "task_close", { id: docs.id });
+      const closed = await callJson(client, "task_close", closing(docs));
       expect(closed.brief).toMatchObject({ state: "done", kind: "docs", commitSha: clean });
 
       // 4. A code task touching the same kind of file is never checked this way.
@@ -72,7 +73,7 @@ describe("a docs task is checked by file type at its close", () => {
         criteria: ["SC1: greet() exists"],
       });
       const codeCommit = commitFiles(code.worktree, { "src/greet.ts": "export const greet = () => 'hi';\n" }, "add greet");
-      const codeClosed = await callJson(client, "task_close", { id: code.id, role: "worker" });
+      const codeClosed = await callJson(client, "task_close", { ...closing(code), role: "worker" });
       expect(codeClosed.brief).toMatchObject({ state: "done", kind: "code", commitSha: codeCommit });
     } finally {
       await client.close();
