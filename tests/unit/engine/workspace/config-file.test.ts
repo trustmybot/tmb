@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Actor, type Store } from "../../../../src/engine/record/index.ts";
-import { CONFIG_FILE_HEADER, configFileContents, configFilePath, defaultSettings, DEFAULT_LABEL_LIST, labelListInForce, openProjectStore, readProjectSettings, readSettings, registerHostModels, SETTING_NAMES, SettingError, type Settings, writeSetting } from "../../../../src/engine/workspace/index.ts";
+import { CONFIG_FILE_HEADER, configFileContents, configFilePath, defaultSettings, DEFAULT_LABEL_LIST, labelListInForce, openProjectStore, readProjectSettings, readSettings, registerHostModels, SETTING_NAMES, SettingError, type Settings, settingsOf, writeSetting } from "../../../../src/engine/workspace/index.ts";
 import { isSyncList, type RepoPolicies, type RepoPolicy, MENTIONS_FROM, SYNC_PRESETS, SYNC_VALUES, type SyncSettings } from "../../../../src/engine/workspace/setting-types.ts";
 import { writeConfigFile } from "../../../../src/engine/workspace/config-file.ts";
 import { type TomlTable, tomlKeyLines } from "../../../../src/engine/workspace/toml.ts";
@@ -951,4 +951,15 @@ sync.issues.state = "all" # open | closed | all
     expect(refusalOf(...web, 'pr_merger = "nobody"')).toBe(`${file}:3: in the repo apps/web, pr_merger must be human or planner, got "nobody"`);
     expect(refusalOf('account = "ann"', 'sync.issues.direction = "bidirectional"', ...web, 'sync.issues.push = ["fields"]', "sync.issues.filter = [\"assigned\"]")).toBe("");
   });
+});
+
+test("exempt = true added by hand beside a repo's own four settings leaves the file readable, keeps them and takes them out of force (trustmybot/tmb#1048)", () => {
+  // Its sync leans on an account and a direction that nothing sets, which only a repo in force is refused for.
+  const own = ['account = "bob"', "attribution = false", 'pr_merger = "planner"', 'sync.preset = "participating"', 'sync.issues.push = ["fields"]'];
+  writeFileSync(configFilePath(tmbDir), `${['account = "ann"', "[repos.web]", 'base_branch = "main"', ...own, "exempt = true"].join("\n")}\n`);
+  const settings = readSettings(store);
+  expect(settings.repos!.web).toMatchObject({ exempt: true, account: ["bob"], attribution: false, pr_merger: "planner", sync: { preset: "participating", issues: { push: ["fields"] } } });
+  expect(settingsOf(settings, "web")).toBe(settings);
+  writeSetting(store, HUMAN, "base_branch", "main");
+  expect(readSettings(store).repos).toEqual(settings.repos);
 });

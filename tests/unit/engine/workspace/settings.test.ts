@@ -1278,9 +1278,11 @@ describe("a repo's own sync, account, attribution and pr_merger (trustmybot/tmb#
     }
   });
 
-  test("an exempt repo and a folder that is no repo take none of the four", () => {
-    for (const field of [{ account: "ann" }, { attribution: true }, { pr_merger: "human" }, { sync: {} }]) {
-      expect(() => validateSetting("repos", { web: { exempt: true, ...field } })).toThrow("the repo web is exempt, so it takes no account, attribution, pr_merger or sync");
+  test("an exempt repo keeps the four with no effect, and a folder that is no repo takes none", () => {
+    for (const field of [{ account: ["ann"] }, { attribution: false }, { pr_merger: "planner" as const }, { sync: { enabled: false } }]) {
+      given({ account: ["zax"] }, { web: { exempt: true, ...field } });
+      expect(readSettings(store).repos!.web).toEqual({ exempt: true, ...field, base_branch: "main" });
+      expect(inForce("web")).toEqual(readSettings(store));
       expect(() => validateSetting("repos", { web: { git: false, ...field } })).toThrow("the folder web is not a repo, so it takes no ");
     }
   });

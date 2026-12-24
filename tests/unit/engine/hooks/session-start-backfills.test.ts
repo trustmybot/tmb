@@ -62,3 +62,22 @@ describe("the session start", () => {
     expect(lines).toEqual([expect.stringContaining("in the folder api: 1 item written by anyone")]);
   });
 });
+
+test("in a workspace, only a repo that syncs has its backfills told (trustmybot/tmb#1048)", () => {
+  withStore(onboarded);
+  for (const name of ["web", "api"]) {
+    spawnSync("git", ["init", "-q", `${shared.project}/${name}`]);
+    spawnSync("git", ["-C", `${shared.project}/${name}`, "remote", "add", "origin", `https://github.com/trustmybot/${name}.git`]);
+  }
+  const folders = (web: boolean, api?: boolean): string[] => {
+    const own = (enabled?: boolean) => ({ base_branch: "dev", ...(enabled === undefined ? {} : { sync: { enabled } }) });
+    const told = started((store) => {
+      for (const name of ["web", "api"]) keepBackfill(store, `github.com/trustmybot/${name}`, "github-fields", { owed: 1, requests: 1, what: "sizes", everyAuthor: false });
+      writeSetting(store, HUMAN, "repos", { web: own(web), api: own(api) });
+    });
+    return [...told.matchAll(/in the folder (\w+)/g)].map(([, folder]) => folder!);
+  };
+  expect(folders(false)).toEqual(["api"]);
+  withStore((store) => writeSetting(store, HUMAN, "sync", { enabled: false }));
+  expect(folders(true)).toEqual(["web"]);
+});

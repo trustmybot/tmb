@@ -101,7 +101,7 @@ Planned:
 
 | tmb event | Raised when | The engine's answer | Raised by | In Claude Code |
 |---|---|---|---|---|
-| Session start | A host session opens in a tmb project | The role, the rules and the open work, and for the planner, unless `attribution` is `false`, [the two attribution lines](ISSUES.md#whose-decision-a-post-carries). Never a deny. | Host | Its session start event |
+| Session start | A host session opens in a tmb project | The role, the rules and the open work, and for the planner, unless `attribution` is `false` in every repo, [the two attribution lines](ISSUES.md#whose-decision-a-post-carries). Never a deny. | Host | Its session start event |
 | Before an agent start | The host is about to start a subagent | A worker needs an open task with a ready worktree; a reviewer's run is opened | Host | Before a call of its agent tool |
 | An agent start that failed | The host could not start the subagent | The run that was opened is ended | Host | After a failed call of its agent tool |
 | A worker in its folder | A worker reads its brief or closes its task, which tells the engine which folder it works in | That folder becomes the task's worktree | Host | Before a call of tmb's brief or close tool |

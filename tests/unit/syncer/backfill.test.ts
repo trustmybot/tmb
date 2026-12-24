@@ -389,3 +389,33 @@ describe("list-fields", () => {
     expect(held()).toMatchObject({ issues: [{ author_association: "MEMBER" }], pulls: [{ body: null, locked: null }] });
   });
 });
+
+describe("a backfill in a workspace (trustmybot/tmb#1048)", () => {
+  test("goes by the settings of its folder's repo: its account's items, its sync off, its pull requests off", async () => {
+    const other = "github.com/trustmybot/web";
+    for (const [name, url] of [["api", REMOTE], ["web", other]] as const) {
+      mkdirSync(join(dir, name));
+      spawnSync("git", ["init", "-q", join(dir, name)]);
+      spawnSync("git", ["-C", join(dir, name), "remote", "add", "origin", `https://${url}.git`]);
+    }
+    const repos = (web: Record<string, unknown>) => set("repos", { api: { base_branch: "dev" }, web: { base_branch: "dev", ...web } });
+    set("account", "ann");
+    set("sync", { issues: { state: "all" } });
+    repos({ account: "bob" });
+    withStore((store) => {
+      new Folder(store, "api").fold(changes({ milestones: [], pullRequests: [], comments: [], issues: [toIssue(issue("A1", 1, "ann"), REMOTE), toIssue(issue("A2", 2, "bob"), REMOTE)] }));
+      new Folder(store, "web").fold(changes({ milestones: [], pullRequests: [], comments: [], issues: [toIssue(issue("W1", 1, "ann", other), other), toIssue(issue("W2", 2, "bob", other), other)] }));
+    });
+    const asks = remote([], []);
+    for (const [name, id] of [["api", "A1"], ["web", "W2"]] as const) {
+      await run(asks, {}, join(dir, name));
+      expect(asks.asked.at(-1)!.graphql!.variables.ids).toEqual([id]);
+    }
+    repos({ sync: { enabled: false } });
+    expect(await listBackfills(dir, join(dir, "web"))).toEqual({ refused: "sync is off" });
+    expect(await listBackfills(dir, join(dir, "api"))).toBeArray();
+    repos({ sync: { pull_requests: { enabled: false } } });
+    expect(await runBackfill(dir, join(dir, "web"), "pull-request-links", { dryRun: true })).toEqual({ refused: expect.stringContaining("pull request sync is off") });
+    expect(await runBackfill(dir, join(dir, "api"), "pull-request-links", { dryRun: true })).not.toHaveProperty("refused");
+  });
+});

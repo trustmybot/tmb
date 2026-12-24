@@ -433,3 +433,55 @@ test("a change to a local issue is recorded only: nothing is sent", async () => 
   expect(edits).toEqual([]);
   expect(store.getIssue(id)).toMatchObject({ state: "closed", title: "Still mine" });
 });
+
+describe("a mirrored issue in a workspace follows its own repo's settings (trustmybot/tmb#1048)", () => {
+  const FIELDS: SyncSettings = { issues: { direction: "bidirectional", push: ["fields"] } };
+  const repos = (web: Record<string, unknown>, api: Record<string, unknown> = {}) => writeSetting(store, HUMAN, "repos", { web: { base_branch: "main", ...web }, api: { base_branch: "main", ...api } });
+  const issueIn = (repo: string, data: Record<string, unknown> = {}) => store.mirror.createMirrored(SYNCER, "issue", { title: "From the remote", body: "", state: "open", repo_id: store.mirror.repoId(SYNCER, repo), remote: `github.com/o/${repo}`, remote_id: `I_${repo}`, remote_url: `https://github.com/o/${repo}/issues/1`, ...data });
+  const assign = (id: string, writer: RemoteIssueWriter) => run("issue_update", HUMAN, { id, assignees: ["octocat"] }, writer);
+  const advice = async (id: string) => /changed: (.*?) tmb does not.*?, or (set .*?) to change them/.exec((await refusal(assign(id, taking().writer))).message)!.slice(1);
+
+  test("its direction and push decide whether a field is sent, whatever the workspace or another repo says", async () => {
+    repos({ sync: FIELDS });
+    const { writer, edits } = taking({ assignees: ["octocat"] });
+    await assign(issueIn("web"), writer);
+    expect(edits).toEqual([{ assignees: ["octocat"] }]);
+    const api = issueIn("api");
+    expect(await advice(api)).toEqual(['under sync.issues.direction = "pull"', 'set sync.issues.direction = "bidirectional" and sync.issues.push = ["fields"]']);
+    expect(store.getIssue(api)!.assignees).toEqual([]);
+  });
+
+  test("a refusal names the repo whose own value holds the write back, and what to set there", async () => {
+    writeSetting(store, HUMAN, "sync", FIELDS);
+    repos({ sync: { issues: { direction: "pull" } } });
+    const web = issueIn("web");
+    expect(await advice(web)).toEqual([`under the repo web's sync.issues.direction = "pull"`, 'set sync.issues.direction = "bidirectional" for the repo web']);
+    repos({ sync: { issues: { push: [] } } });
+    expect(await advice(web)).toEqual([`while the repo web's sync.issues.push does not hold "fields"`, 'set sync.issues.push = ["fields"] for the repo web']);
+    repos({ sync: { enabled: false } });
+    expect(await advice(web)).toEqual(["while the repo web's sync.enabled is false", "set sync.enabled = true for the repo web"]);
+    const { writer, edits } = taking({ assignees: ["octocat"] });
+    await assign(issueIn("api"), writer);
+    expect(edits).toHaveLength(1);
+  });
+
+  test("what a refusal says to set has the write sent", async () => {
+    writeSetting(store, HUMAN, "sync", { enabled: false });
+    repos({ sync: { issues: { state: "all" } } });
+    const web = issueIn("web");
+    expect(await advice(web)).toEqual(["while sync.enabled is false", 'set sync.enabled = true, sync.issues.direction = "bidirectional" and sync.issues.push = ["fields"]']);
+    repos({ sync: { enabled: true, ...FIELDS } });
+    await assign(web, taking({ assignees: ["octocat"] }).writer);
+    expect(store.getIssue(web)!.assignees).toEqual(["octocat"]);
+  });
+
+  test("a new body carries its attribution line, and the answer's line is read, by the account of its repo", async () => {
+    repos({ account: "ann" });
+    const { writer, edits } = taking();
+    const line = { remote_author: "ann", author_association: "NONE", decided_by: "planner", agent_family: "Claude" };
+    for (const repo of ["web", "api"]) await run("issue_update", HUMAN, { id: issueIn(repo, line), body: "New words" }, writer);
+    expect(edits[0]!.body).toStartWith("New words\n");
+    expect(edits[0]!.body).toContain("Posted by Claude via");
+    expect(edits[1]!.body).toBe("New words");
+  });
+});

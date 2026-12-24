@@ -4,11 +4,11 @@ import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTi
 import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { basename, join } from "node:path";
-import { type RepoPolicy, syncOf, type SyncSettings } from "../../../src/engine/workspace/index.ts";
+import type { RepoPolicy, SyncSettings } from "../../../src/engine/workspace/index.ts";
 import { type Answer, foldPullRequest, remoteIssueReader, type Request, startListener, syncProject } from "../../../src/syncer/index.ts";
 import { keepRemoteLists, keptRemoteLists } from "../../../src/syncer/index.ts";
 import { annotationsAnswer, asksAnnotations, dir, emptySyncRow, failedChecksAnswer, graphqlStandIn, type Recording, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
-import { runTool, syncRowOf, unsetSetting } from "../../lib/record.ts";
+import { runTool, syncOf, syncRowOf, unsetSetting } from "../../lib/record.ts";
 import { jsonAnswer as ok } from "../../lib/sync-answer.ts";
 
 setDefaultTimeout(30_000);
@@ -632,7 +632,7 @@ describe("two repos of one workspace, each by its own settings", () => {
 
   test("a filter, a state, kinds off and the account of one never reach the other in one poll", async () => {
     set("account", "zax");
-    policies({ account: "ann", sync: { preset: "participating" } }, { sync: { issues: { state: "closed" }, pull_requests: { enabled: false }, milestones: { enabled: false } } });
+    policies({ account: ["ann"], sync: { preset: "participating" } }, { sync: { issues: { state: "closed" }, pull_requests: { enabled: false }, milestones: { enabled: false } } });
     const { web, api, lists } = await pollBoth(items);
     expect([web, api]).toMatchObject([{ ok: true }, { ok: true }]);
     expect({ issues: issuesIn("web"), pulls: pullsIn("web") }).toEqual({ issues: [1], pulls: [5] });
@@ -647,7 +647,7 @@ describe("two repos of one workspace, each by its own settings", () => {
     set("account", "ann");
     await pollBoth(items);
     expect([isOwn("web", "ann"), isOwn("api", "ann")]).toEqual([true, true]);
-    policies({}, { account: "zax" });
+    policies({}, { account: ["zax"] });
     tick();
     await syncProject(dir, { askFor: () => async () => ({ sent: true, status: 500, headers: {}, body: "{}" }) });
     expect([isOwn("web", "ann"), isOwn("api", "ann"), isOwn("api", "zax"), isOwn("web", "zax")]).toEqual([true, false, true, false]);
@@ -705,7 +705,7 @@ describe("two repos of one workspace, each by its own settings", () => {
 
   test("an exempt repo, and a repo renamed since, follow no value of their own", async () => {
     set("account", "zax");
-    policies({ exempt: true, account: "ann", sync: { issues: { state: "all" } } }, {});
+    policies({ exempt: true, account: ["ann"], sync: { issues: { state: "all" } } }, {});
     const { outcomes } = await pollBoth(items);
     expect(outcomes.map(({ repo }) => repo)).toEqual(["api"]);
     expect([issuesIn("web"), issuesIn("api")]).toEqual([[], [1, 2, 4]]);
@@ -713,7 +713,7 @@ describe("two repos of one workspace, each by its own settings", () => {
 
   test("an issue asked for by its number, and a pull request a listener folds, go by their repo", async () => {
     set("account", "zax");
-    policies({ account: "ann", sync: { issues: { state: "all" }, pull_requests: { filter: ["authored"] } } }, { sync: { issues: { state: "closed" } } });
+    policies({ account: ["ann"], sync: { issues: { state: "all" }, pull_requests: { filter: ["authored"] } } }, { sync: { issues: { state: "closed" } } });
     const target = (name: Name) => ({ host: "github.com", owner: "trustmybot", name: FOLDERS[name].split("/")[1]! });
     const read = remoteIssueReader({ askFor: (repoDir) => remote(basename(repoDir) === "api" ? onApi(items) : items).ask });
     const ask = (name: Name, number: number) => withStore((store) => read(store, { repo: { path: name, dir: join(dir, name) }, remote: target(name), number, openOnly: false }));

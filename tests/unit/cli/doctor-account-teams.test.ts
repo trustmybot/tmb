@@ -61,3 +61,48 @@ describe("tmb doctor", () => {
     expect(findings()).toEqual([]);
   });
 });
+
+describe("in a workspace, each repo by its own settings (trustmybot/tmb#1048)", () => {
+  const remoteOf = (name: string): string => `github.com/octo/${name}`;
+  const lacks = (name: string): void => record.putSyncRow(remoteOf(name), "project_scope", { resume: "read:project" });
+  const signedInAs = (name: string, login: string): void => record.putSyncRow(remoteOf(name), "backfills", { resume: JSON.stringify({ account: login, kinds: {} }) });
+  const repos = (web: Record<string, unknown>, api: Record<string, unknown> = {}): void => record.set("repos", { web: { base_branch: "main", ...web }, api: { base_branch: "main", ...api } });
+  const said = (check: string): string[] => of(runChecks(env()), check).map((finding) => finding.summary);
+
+  beforeEach(() => {
+    for (const name of ["web", "api"]) {
+      git(project, "init", "-q", `${project}/${name}`);
+      git(`${project}/${name}`, "remote", "add", "origin", `https://${remoteOf(name)}.git`);
+      signedInAs(name, "Zax");
+      lacks(name);
+      refused(SCOPE, remoteOf(name));
+    }
+  });
+
+  test("with no repo value, one finding speaks for both and names no repo", () => {
+    record.set("account", "ann");
+    repos({});
+    expect(said("account")).toEqual([`account is ann, but the sync signs in to ${remoteOf("api")}, ${remoteOf("web")} as Zax`]);
+    expect(said("github projects")).toEqual([`the sync leaves out the GitHub Projects of the issues of ${remoteOf("api")}, ${remoteOf("web")}: gh's sign-in lacks the scope read:project`]);
+    expect(said("account teams")).toEqual([expect.stringContaining(`the teams the account is in for ${remoteOf("api")}, ${remoteOf("web")}, and goes on`)]);
+    record.set("account", "zax");
+    record.set("sync", { enabled: false });
+    expect(said("remote sync")).toEqual(["sync is off: the remote's changes are not brought in"]);
+    for (const check of ["account", "github projects", "account teams"]) expect(said(check)).toEqual([]);
+  });
+
+  test("a repo's own account and sync are judged for it alone, and it is named", () => {
+    repos({ account: "ann", sync: { issues: { filter: ["team-mentioned"] } } }, { sync: { enabled: false } });
+    expect(said("account")).toEqual([`the repo web's account is ann, but the sync signs in to ${remoteOf("web")} as Zax`]);
+    expect(said("github projects")).toEqual([`the sync leaves out the GitHub Projects of the issues of ${remoteOf("web")} (the repo web): gh's sign-in lacks the scope read:project`]);
+    expect(said("account teams")).toEqual([expect.stringContaining(`for ${remoteOf("web")} (the repo web), and goes on`)]);
+    expect(said("remote sync")).toEqual(["api: sync is off: the remote's changes are not brought in", expect.stringContaining(`web: ${remoteOf("web")} is not synced yet`)]);
+  });
+
+  test("with the workspace's sync off, a repo that turns it on is still checked", () => {
+    record.set("sync", { enabled: false });
+    repos({ account: "ann", sync: { enabled: true } });
+    expect(said("account")).toHaveLength(1);
+    expect(said("remote sync")).toHaveLength(2);
+  });
+});

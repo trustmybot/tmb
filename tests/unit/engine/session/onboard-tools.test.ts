@@ -284,6 +284,11 @@ describe("whose mentions tmb recommends", () => {
     expect(await recommended()).toEqual(MEMBERS);
     seen("web", "octo", "NONE");
     expect(await recommended()).toEqual(OUTSIDE);
+    // The repo's own account is the one that belongs there (trustmybot/tmb#1048).
+    writeSetting(store, HUMAN, "repos", { api: { base_branch: "dev" }, web: { base_branch: "main", account: "sam" } });
+    expect(await recommended()).toEqual(MEMBERS);
+    seen("web", "sam", "NONE");
+    expect(await recommended()).toEqual(OUTSIDE);
   });
 });
 

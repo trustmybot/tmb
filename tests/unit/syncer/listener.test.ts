@@ -7,6 +7,7 @@ import { Database } from "bun:sqlite";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { type Actor, type Store, type SyncRow } from "../../../src/engine/index.ts";
+import type { SyncSettings } from "../../../src/engine/workspace/index.ts";
 import {
   type Answer,
   Folder,
@@ -625,5 +626,40 @@ describe("runListener reading comments", () => {
     expect(listener.logs.some((line) => line.includes("comments read, 1 new"))).toBe(true);
     listener.stop.abort();
     await listener.run;
+  });
+});
+
+describe("in a workspace (trustmybot/tmb#1048)", () => {
+  const FOLDERS = { web: "trustmybot/tmb", api: "trustmybot/api" };
+  const repos = (web: SyncSettings, api: SyncSettings) => set("repos", { web: { base_branch: "main", sync: web }, api: { base_branch: "main", sync: api } });
+  const OFF = { pull_requests: { enabled: false } } satisfies SyncSettings;
+  const starts = () => startListener(dir, { leaseMs: LEASE_MS, now: () => T0, spawn: fakeSpawn().spawn, command: ["/bin/tmb"], alive: () => true });
+
+  test("a listener starts while one repo has pull requests on, and follows that repo's alone", async () => {
+    for (const [name, url] of Object.entries(FOLDERS)) {
+      spawnSync("git", ["init", "-q", join(dir, name)]);
+      spawnSync("git", ["-C", join(dir, name), "remote", "add", "origin", `https://github.com/${url}.git`]);
+    }
+    repos({}, OFF);
+    expect(starts()).toMatchObject({ started: true });
+    withStore((store) => {
+      featureWithPullRequest(store, "feat/web", PR(2));
+      featureWithPullRequest(store, "feat/api", "https://github.com/trustmybot/api/pull/3");
+    });
+    putListenerRow({ claimedBy: OWN_ID, claimUntil: new Date(T0.getTime() + LEASE_MS).toISOString(), syncedAt: T0.toISOString() });
+    const listener = listen();
+    expect(listener.gh.children.map(listener.gh.urlOf)).toEqual([PR(2)]);
+    listener.stop.abort();
+    await listener.run;
+  });
+
+  test("none starts once no repo has pull requests on, or none syncs; the workspace's own values off stop none a repo turns on", () => {
+    repos(OFF, OFF);
+    expect(starts()).toMatchObject({ started: false, why: "off", detail: "pull requests are not synced" });
+    repos({ enabled: false }, { enabled: false });
+    expect(starts()).toMatchObject({ started: false, why: "off", detail: "sync is off" });
+    set("sync", { enabled: false });
+    repos({}, { enabled: true });
+    expect(starts()).toMatchObject({ started: true });
   });
 });

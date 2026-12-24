@@ -507,7 +507,7 @@ A repo is named by its path inside the workspace, relative and with forward slas
 | `attribution` | `true` \| `false` | Whether posts on the repo's remote end with an attribution line, as the workspace key [`attribution`](#attribution). |
 | `pr_merger` | `human` \| `planner` | Who merges the repo's pull requests, as the workspace key [`pr_merger`](#pr_merger). |
 | `sync` | object, as the workspace key `sync` | What comes in from the repo's remote, [over the workspace's key by key](#a-repos-own-sync). |
-| `exempt` | `true` | tmb does no work in the repo and wires nothing in it. It takes no `account`, `attribution`, `pr_merger` or `sync`. |
+| `exempt` | `true` | tmb does no work in the repo and wires nothing in it. Its own `account`, `attribution`, `pr_merger` and `sync` stay in the file with no effect, as its `checks` do: the workspace's are in force there. |
 | `git` | `false` only | The folder is not a repo: tmb records it and leaves it alone. It takes no other field. |
 
 ### Which value wins
@@ -515,6 +515,9 @@ A repo is named by its path inside the workspace, relative and with forward slas
 **The repo's value wins, then the workspace's, which is only the default, then tmb's own default** (trustmybot/tmb#1048). It holds for every setting both levels take. `labels`, `types`, `fields`, `account`, `attribution`, `pr_merger` and the other single values are replaced whole; `required` and `sync` are read key by key.
 
 - **Example.** The workspace has `account = ["ann"]` and `pr_merger = "planner"`, and `[repos.shop]` has `account = ["ann-work"]`. In `shop` the user is `ann-work` alone and the planner merges; in every other repo the user is `ann`.
+- **Where it holds.** Every reader takes the value in force for the repo it acts on: a poll, a backfill, the listener, a change to a mirrored issue, whose post an issue, a comment or a pull request is, what the planner is told, and `tmb doctor`. A login of one repo's `account` is a stranger in a repo whose `account` does not hold it.
+- **An item with no repo in the record,** or whose repo is not in `repos`, as after a rename, goes by the workspace's values.
+- **What the planner is told.** Its session start names the repos where `attribution` differs, and the news names who merges in each repo where `pr_merger` differs. A workspace whose repos do not differ reads the same text as a project of one repo.
 - **What a repo cannot set.** `host_roles`, `role_hosts`, `role_models`, `tmb_files` and `dashboard` are the workspace's alone, because one session works across its repos: it runs on one host, with one set of role models and one dashboard.
 
 ### A repo's own `sync`
