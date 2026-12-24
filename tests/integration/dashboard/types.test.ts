@@ -194,12 +194,13 @@ describe("the page", () => {
     expect((await read()).list).toEqual(OWN);
   });
 
-  test("goes back to tmb's defaults after a yes that names the types, and is off while there is no list", async () => {
-    const reset = "Back to tmb's defaults";
+  test("removes the project's list after a yes that names the types, never naming defaults tmb lacks, and is off while there is no list", async () => {
+    const reset = "Remove the project's list";
     setTypes(OWN);
     const views = await page([{ wait: "It is broken." }, { click: reset }, { click: "Remove the project's own list" }, { wait: "The project's own list of types was removed." }]);
     expect(views[1]!.text).toContain("This removes the project's own list of 2 types from its settings: Bug, New feature.");
     expect(views[1]!.text).not.toContain("next session start");
+    for (const view of views) expect(`${view.text} ${view.buttons.join(" ")}`).not.toContain("tmb's defaults");
     expect(views.at(-1)!.text).toContain("The project has no list of its own.");
     expect(views.at(-1)!.disabled).toContain(reset);
     expect(await read()).toMatchObject({ list: {}, unset: true });

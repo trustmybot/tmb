@@ -69,7 +69,7 @@ export const HELP: Record<HelpKey, readonly HelpStep[]> = {
   ],
   types: [
     { target: 'entry-buttons', title: 'Change a type', text: 'Your changes wait in a bar at the bottom of the page until you press [Save]. Issues that already have a type keep it.' },
-    { target: 'reset-defaults', title: 'Start over', text: "[Back to tmb's defaults] removes the project's own list of types. tmb has no types of its own, so an issue takes any type again." },
+    { target: 'reset-defaults', title: 'Start over', text: "[Remove the project's list] removes the project's own list of types. tmb has no types of its own, so an issue takes any type again." },
   ],
   pulls: [
     { target: 'filter-linked_to', title: 'What it belongs to', text: '[Linked to] tells apart the pull requests of a task, of a feature branch, and those that only close an issue. [Nothing] finds the ones tied to no work in this record.' },

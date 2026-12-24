@@ -60,18 +60,28 @@ type Graph = ReadonlyMap<string, readonly string[]>;
 
 const linesOf = (output: string): string[] => (output === "" ? [] : output.split("\n"));
 
-/** The commit whose history the pull request's commits are not in; null when the clone cannot tell. */
-async function baseOf(pull: StoredPull, head: string, git: (...args: string[]) => Promise<string | null>): Promise<string | null> {
+/**
+ * The commits whose history the pull request's commits are not in; none when the clone cannot tell. An open pull
+ * request leaves out what the local base branch or origin's fetched copy of it holds: the newer of the two holds
+ * the other, and two that have diverged are both left out.
+ */
+async function basesOf(pull: StoredPull, head: string, git: (...args: string[]) => Promise<string | null>): Promise<string[]> {
   const merged = pull.state === "merged";
   const merge = merged ? fullHash(pull.merge_commit) : null;
   if (merge !== null) {
     const [, first, second] = ((await git("rev-list", "--parents", "--max-count=1", merge, "--")) ?? "").split(" ");
-    if (first !== undefined && second !== undefined) return first;
+    if (first !== undefined && second !== undefined) return [first];
   }
-  if (pull.base_branch === null) return null;
+  if (pull.base_branch === null) return [];
   const commitOf = (ref: string) => git("rev-parse", "--verify", "--quiet", `${ref}^{commit}`);
-  const tip = (await commitOf(`refs/heads/${pull.base_branch}`)) ?? (await commitOf(`refs/remotes/origin/${pull.base_branch}`));
-  return tip !== null && merged ? git("merge-base", head, tip) : tip;
+  const local = await commitOf(`refs/heads/${pull.base_branch}`);
+  if (merged) {
+    const tip = local ?? (await commitOf(`refs/remotes/origin/${pull.base_branch}`));
+    const fork = tip === null ? null : await git("merge-base", head, tip);
+    return fork === null ? [] : [fork];
+  }
+  const fetched = await commitOf(`refs/remotes/origin/${pull.base_branch}`);
+  return [...new Set([local, fetched].filter((tip) => tip !== null))];
 }
 
 type TaskRange = { id: string; title: string; tip: string; from: string | null };
@@ -135,10 +145,10 @@ export async function pullRequestCommits(db: Database, projectDir: string, id: s
   if (head === null) return without("not_stored");
   const git = (...args: string[]) => read(repoDirOf(projectDir, pull.repo), args);
   if ((await git("cat-file", "-e", `${head}^{commit}`)) === null) return without("not_in_clone");
-  const base = await baseOf(pull, head, git);
-  if (base === null) return without(pull.base_branch === null ? "not_stored" : "not_in_clone");
+  const bases = await basesOf(pull, head, git);
+  if (bases.length === 0) return without(pull.base_branch === null ? "not_stored" : "not_in_clone");
 
-  const range = [head, `^${base}`, "--"];
+  const range = [head, ...bases.map((base) => `^${base}`), "--"];
   const listed = await git("rev-list", "--topo-order", "--reverse", "--parents", ...range);
   if (listed === null) return without("not_in_clone");
   const graph: Graph = new Map(linesOf(listed).map((line): [string, string[]] => {

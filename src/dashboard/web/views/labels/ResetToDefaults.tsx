@@ -37,11 +37,11 @@ export function ResetToDefaults({ noun, names, isDefault, hasDefaults, after, un
     <div className="space-y-3">
       {step.at === 'refused' && <Flash variant="danger">{step.message}</Flash>}
       {step.at === 'asking' && reason === null ? (
-        <Confirm noun={noun} names={names} after={after} busy={busy} onConfirm={remove} onCancel={() => setStep({ at: 'idle' })} />
+        <Confirm label={hasDefaults ? "Confirm going back to tmb's defaults" : "Confirm removing the project's list"} noun={noun} names={names} after={after} busy={busy} onConfirm={remove} onCancel={() => setStep({ at: 'idle' })} />
       ) : (
         <div className="flex flex-wrap items-center gap-2">
           <Button data-tour="reset-defaults" leadingVisual={HistoryIcon} disabled={busy || reason !== null} aria-describedby={reason === null ? undefined : reasonId} onClick={() => setStep({ at: 'asking' })}>
-            Back to tmb's defaults
+            {hasDefaults ? "Back to tmb's defaults" : "Remove the project's list"}
           </Button>
           {reason !== null && (
             <span id={reasonId} className="text-sm text-fg-muted">
@@ -57,11 +57,11 @@ export function ResetToDefaults({ noun, names, isDefault, hasDefaults, after, un
   );
 }
 
-function Confirm({ noun, names, after, busy, onConfirm, onCancel }: { noun: string; names: readonly string[] | null; after: string; busy: boolean; onConfirm: () => void; onCancel: () => void }) {
+function Confirm({ label, noun, names, after, busy, onConfirm, onCancel }: { label: string; noun: string; names: readonly string[] | null; after: string; busy: boolean; onConfirm: () => void; onCancel: () => void }) {
   const region = useRef<HTMLDivElement>(null);
   useEffect(() => region.current?.focus(), []);
   return (
-    <div ref={region} tabIndex={-1} role="group" aria-label="Confirm going back to tmb's defaults" className="rounded-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)">
+    <div ref={region} tabIndex={-1} role="group" aria-label={label} className="rounded-control focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--tmb-teal)">
       <Flash variant="warning">
         <div className="space-y-3">
           <p className="wrap-anywhere">

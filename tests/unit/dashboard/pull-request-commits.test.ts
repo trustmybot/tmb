@@ -91,6 +91,37 @@ test("a base branch with no local copy is read from origin's fetched one", async
   expect(await subjects(pullRequest({ head_commit: head, base_branch: "dev" }))).toEqual(["one"]);
 });
 
+test("an open pull request whose local base branch is behind origin's fetched one lists its own commits alone", async () => {
+  const own = change("own");
+  git(clone, "checkout", "-q", "--detach", base);
+  const newer = change("newer base");
+  git(clone, "update-ref", "refs/remotes/origin/main", newer);
+  git(clone, "checkout", "-q", "feat/x");
+  git(clone, "merge", "-q", "--no-ff", "-m", "merge the base", newer);
+  const head = git(clone, "rev-parse", "HEAD");
+  expect(git(clone, "rev-parse", "main")).toBe(base);
+  expect(await subjects(pullRequest({ head_commit: head }))).toEqual(["own", "merge the base"]);
+});
+
+test("an open pull request whose local base branch is ahead of origin's fetched one leaves out the local one's commits", async () => {
+  git(clone, "update-ref", "refs/remotes/origin/main", base);
+  git(clone, "checkout", "-q", "main");
+  change("local base");
+  git(clone, "checkout", "-q", "-b", "feat/y");
+  expect(await subjects(pullRequest({ head_commit: change("own") }))).toEqual(["own"]);
+});
+
+test("an open pull request whose local and fetched base branches have diverged leaves out the commits of both", async () => {
+  git(clone, "checkout", "-q", "--detach", base);
+  const fetched = change("fetched base");
+  git(clone, "update-ref", "refs/remotes/origin/main", fetched);
+  git(clone, "checkout", "-q", "main");
+  change("local base");
+  git(clone, "checkout", "-q", "-b", "feat/y");
+  git(clone, "merge", "-q", "--no-ff", "-m", "merge the fetched base", fetched);
+  expect(await subjects(pullRequest({ head_commit: change("own") }))).toEqual(["merge the fetched base", "own"]);
+});
+
 test("each commit is tied to the task that recorded it or whose branch contains it, and to none otherwise", async () => {
   const second = task("Second", base);
   const first = task("First", base);
