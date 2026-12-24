@@ -2,9 +2,8 @@
 // `account` setting's logins after an at sign, read as GitHub reads a mention. Only that account
 // counts: a team such as `@org/team` is no mention of it. The text is only ever searched, never
 // followed: what it asks for is data.
+import { CODE_FENCE } from "../engine/index.ts";
 
-/** A fence that opens or closes a code block: up to three spaces, then three or more backticks or tildes. */
-const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 /** An inline code span: a run of backticks, closed by the next run of the same length. */
 const CODE_SPAN = /(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)/g;
 /** A name after an at sign; GitHub's logins are letters, digits and hyphens, so the name ends where they do. */
@@ -18,7 +17,7 @@ function withoutCode(text: string): string {
   const paragraphs: string[][] = [[]];
   let fence: { mark: string; length: number } | null = null;
   for (const line of text.split(/\r?\n/)) {
-    const found = FENCE.exec(line);
+    const found = CODE_FENCE.exec(line);
     const [run, rest] = [found?.[1] ?? "", found?.[2] ?? ""];
     if (fence !== null) {
       if (run[0] === fence.mark && run.length >= fence.length && rest.trim() === "") fence = null;

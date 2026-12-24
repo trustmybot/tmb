@@ -132,13 +132,14 @@ export const NO_COMMITS = { pull_request_commits: [], pull_request_tasks: [], re
 /** What the upgrade to version 55 adds to a record of the version before: no label read. */
 export const NO_LABELS = { labels: [] };
 
-/** Rows from before version 52 as the upgrade leaves them where no event gave a pull request its title or branches: each new column NULL; a pull request also as version 53 leaves it, its link marked `tmb`, and as version 54 does, its commits not read. */
+/** Rows from before version 52 as the upgrade leaves them where no event gave a pull request its title or branches: each new column NULL; a pull request also as version 53 leaves it, its link marked `tmb`, and as version 54 does, its commits not read; an issue, a pull request and a comment as version 59 does, mentioning no one. */
 export function atV52(kind: keyof typeof V52_COLUMNS, rows: readonly unknown[]): Record<string, unknown>[] {
   const added = Object.fromEntries((kind === "pull_request" ? [...V52_COLUMNS[kind], ...V52_FROM_EVENTS] : V52_COLUMNS[kind]).map((column) => [column, null]));
   return (rows as Record<string, unknown>[]).map((row) => ({
     ...row,
     ...added,
     ...(kind === "pull_request" ? { link_source: (row.feature_id ?? null) === null && (row.task_id ?? null) === null ? null : "tmb", commits_cut: null } : {}),
+    ...(kind === "milestone" ? {} : { mentioned: 0 }),
   }));
 }
 

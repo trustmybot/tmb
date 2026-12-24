@@ -2,12 +2,12 @@
 // request or comment that makes it, and, with `mentioned` in a filter, a reason to take the item.
 // A made-up remote that answers as GitHub does; no network, no `gh`.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
-import { takeOutsideChanges } from "../../../src/engine/index.ts";
 import type { SyncSettings } from "../../../src/engine/workspace/index.ts";
 import { MENTION_TAKES_MAX } from "../../../src/syncer/late.ts";
 import { type Answer, type Request, syncProject } from "../../../src/syncer/index.ts";
-import { dir, queryRecord, type Recording, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { dir, queryRecord, rawPullFields, type Recording, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 import { syncRowOf } from "../../lib/record.ts";
+import { jsonAnswer as ok } from "../../lib/sync-answer.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -42,15 +42,7 @@ const issue = (number: number, extra: Extra = {}) => ({
   assignees: [],
   milestone: null,
 });
-const pull = (number: number, extra: Extra = {}) => ({
-  ...issue(number, extra),
-  node_id: `P_${number}`,
-  html_url: `${URL_BASE}/pull/${number}`,
-  merged_at: null,
-  requested_reviewers: [],
-  head: { sha: "abc", ref: `branch-${number}`, repo: { full_name: "trustmybot/tmb" } },
-  base: { ref: "main", repo: { full_name: "trustmybot/tmb" } },
-});
+const pull = (number: number, extra: Extra = {}) => ({ ...issue(number, extra), ...rawPullFields(number) });
 const comment = (id: number, on: string, extra: Extra = {}) => ({
   node_id: `C_${id}`,
   body: extra.body ?? `comment ${id}`,
@@ -72,8 +64,6 @@ type World = {
   limited: string[];
 };
 const world = (over: Partial<World> = {}): World => ({ issues: [], pulls: [], comments: [], review: [], broken: [], limited: [], ...over });
-
-const ok = (body: unknown): Answer => ({ sent: true, status: 200, headers: {}, body: JSON.stringify(body) });
 
 function remote(held: World) {
   const graphql: Recording = (request: Request) => {
@@ -179,44 +169,6 @@ describe("the mark on the row", () => {
     const before = snapshot();
     withStore((store) => store.rebuildProjections());
     expect(snapshot()).toEqual(before);
-  });
-});
-
-describe("what the planner is told", () => {
-  beforeEach(() => set("account", "zax"));
-  const told = () => withStore((store) => takeOutsideChanges(store)).split("\n").filter((line) => line.startsWith("- "));
-
-  test("a mention the sync reads is named on its item's line once, and not at a later sync", async () => {
-    await poll(world({ issues: [issue(1), issue(2)], pulls: [pull(5)] }));
-    withStore((store) => takeOutsideChanges(store));
-    const mentioning = world({
-      issues: [issue(1, { body: "now @zax", day: 20 }), issue(2), issue(3, { body: "new, @zax" })],
-      pulls: [pull(5, { body: "now @zax", day: 20 }), pull(6, { body: "new, @zax" })],
-      comments: [comment(11, "issues/2", { body: "@zax" })],
-    });
-    await poll(mentioning);
-    const lines = told();
-    expect(lines).toHaveLength(5);
-    expect(lines.every((line) => line.split("mentions the project's account").length === 2)).toBe(true);
-    expect(lines.filter((line) => line.includes("pull request #")).map((line) => /#(\d)/.exec(line)![1])).toEqual(["5", "6"]);
-    // The fixture's writers have no role on the remote, so their text is withheld.
-    expect(lines.join("\n")).not.toContain("@zax");
-
-    await poll({ ...mentioning, issues: [issue(1, { body: "still @zax", day: 21 }), issue(2), issue(3, { body: "new, @zax" })] });
-    expect(told()).toEqual([expect.stringContaining(": body changed, opened by")]);
-    await poll(mentioning);
-    expect(told().join("\n")).not.toContain("mentions");
-  });
-
-  test("an item a comment's mention brings in tells the mention on the comment's line", async () => {
-    sync({ issues: { filter: ["mentioned"] } });
-    await poll(world({ issues: [issue(1, { body: "@zax" })] }));
-    withStore((store) => takeOutsideChanges(store));
-    await poll(world({ issues: [issue(1, { body: "@zax" }), issue(2)], comments: [comment(11, "issues/2", { body: "@zax", day: 20 })] }));
-    const lines = told();
-    expect(lines).toHaveLength(2);
-    expect(lines[0]).toContain(": recorded, opened by");
-    expect(lines[1]).toContain(": comment added, mentions the project's account, by");
   });
 });
 

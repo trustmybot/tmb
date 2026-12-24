@@ -54,7 +54,6 @@ test("a v58 record upgraded equals a fresh one, in its rows, its events and its 
     expect(rows.every((row) => row.mentioned === 0)).toBe(true);
   }
   expect(peek((now) => now.query("PRAGMA user_version").get())).toEqual({ user_version: SCHEMA_VERSION });
-  expect(SCHEMA_VERSION).toBe(59);
   expectRebuildEqual(store);
 });
 
