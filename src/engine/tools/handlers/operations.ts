@@ -317,7 +317,7 @@ export function resolveReadTarget(store: Store, named: string): ReadTarget {
     const id = resolveIssueRef(store, named);
     if (store.getIssue(id) !== null) return { issue: id };
     if (store.getPullRequest(id) !== null) return { pullRequest: id };
-    throw new HandlerError("not_found", `no issue and no pull request ${id} in the record; issue_list lists the issues, and issue_search finds a pull request by the words of its reviews and comments`);
+    throw new HandlerError("not_found", `no issue ${id} in the record, and no pull request with that id; issue_list lists the issues, and issue_search finds a pull request by the words of its reviews and comments`);
   }
   try {
     return { issue: resolveIssueRef(store, named) };
@@ -330,7 +330,7 @@ export function resolveReadTarget(store: Store, named: string): ReadTarget {
       .map((id) => store.getPullRequest(id)!)
       .filter(({ url }) => wanted === null || pullRequestRefOf(url)?.toLowerCase() === wanted);
     if (matches.length === 0) {
-      throw new HandlerError("not_found", `no issue and no pull request ${named} in the record: neither is on GitHub under that reference. A local issue is named by its record id.`);
+      throw new HandlerError("not_found", `no issue ${named} in the record, and no pull request: the record holds neither under that reference. A local issue is named by its record id.`);
     }
     if (matches.length > 1) {
       throw new HandlerError("invalid_input", `${named} could mean ${matches.map(({ url }) => url).join(", ")}; name the pull request by its full reference, or by its record id.`);
