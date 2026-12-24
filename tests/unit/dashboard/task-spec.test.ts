@@ -8,7 +8,6 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { RecordQueries } from "../../../src/dashboard/record/index.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const PLANNER = { kind: "agent", role: "planner", host: "claude-code" } as const;

@@ -21,7 +21,6 @@ import { gitRepo } from "../../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 import { asyncRefusal as refusal } from "../../../../lib/refusal.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const HUMAN: Actor = { kind: "human" };

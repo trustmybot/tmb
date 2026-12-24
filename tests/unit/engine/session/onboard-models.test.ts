@@ -6,7 +6,6 @@ import { defaultAnswer, type ModelAdvice, onboardQuestionnaire, readSettings, se
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { ADVICE, context, HUMAN, PLANNER, project, questions, refusal, setUpEachTest, store } from "./onboard-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

@@ -10,7 +10,6 @@ import path from "node:path";
 import { plannerRole, reviewerRole, SKILLS, SUBAGENT_ROLES } from "../../src/engine/index.ts";
 import { LOCAL_PROGRAM, namingProgram, programName } from "../../src/engine/platform/program.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const ROOT = path.resolve(import.meta.dir, "../..");

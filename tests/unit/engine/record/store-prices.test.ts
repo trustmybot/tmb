@@ -6,7 +6,6 @@ import { type ExchangeDay, type PublishedPrice, SCHEMA_VERSION, type Store, open
 import { openSplitSession, PRICED_AT, splitUsage } from "../../../lib/prices.ts";
 import { atV52, NO_COMMITS, NO_LABELS, BACKFILLED_EFFORT, EVENTS_SQL, HUMAN, PLANNER, WORKER, dbPath, downgradePricesToV43, openTestStore, peek, snapshot, useStoreFixture, UNREAD_ATTRIBUTION } from "./store-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 let store: Store | undefined;

@@ -7,7 +7,6 @@ import { configFilePath, decide, registerHostModels, SESSION_MODEL, writeSetting
 import type { Run } from "../../../../src/engine/record/index.ts";
 import { createRecord, event, project, useDecideProject, withStore } from "./decide-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useDecideProject();

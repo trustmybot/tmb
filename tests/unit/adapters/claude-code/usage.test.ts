@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { effortOfTranscript, firstPromptOfTranscript, subagentTranscriptFile, toolsOfTranscript, usageOfTranscript, usageOfTranscriptFile } from "../../../../src/adapters/claude-code/usage.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const line = (id: string, model: string, input: number, output: number, cacheRead = 0, cacheWrite = 0) =>

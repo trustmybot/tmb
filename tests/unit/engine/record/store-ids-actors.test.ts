@@ -6,7 +6,6 @@ import { type Actor, ActorError, SCHEMA_VERSION, type Store, openStore } from ".
 import { upgradeAdvice } from "../../../../src/engine/platform/program.ts";
 import { HUMAN, PLANNER, WORKER, dbPath, openTestStore, peek, useStoreFixture } from "./store-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 let store: Store | undefined;

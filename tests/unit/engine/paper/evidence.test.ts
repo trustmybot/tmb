@@ -3,7 +3,6 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readCsv, resolveEvidence } from "../../../../src/engine/paper/index.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const RATES = ["model,effort,rate,note", "opus,low,0.5,plain", "opus,high,0.25,plain", 'haiku,high,0.75,"a, ""quoted"" note"', "sonnet,high,n/a,", ""].join("\r\n");

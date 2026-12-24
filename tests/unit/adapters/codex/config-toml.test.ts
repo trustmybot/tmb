@@ -7,7 +7,6 @@ import path from "node:path";
 import { CodexConfigFile, serverEntry } from "../../../../src/adapters/codex/config-toml.ts";
 import { writeText } from "../../../lib/project.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const COMMAND = ["/opt/tmb/bin/tmb"];

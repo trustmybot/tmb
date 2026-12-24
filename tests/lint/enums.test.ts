@@ -53,7 +53,6 @@ import { REVIEW_STRATEGIES } from "../../src/engine/tools/handlers/common.ts";
 import { TASK_KINDS, TASK_LIST_STATES } from "../../src/engine/tools/handlers/task-inputs.ts";
 import { REVIEW_MODES } from "../../src/engine/record/tasks.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const ROOT = path.resolve(import.meta.dir, "../..");

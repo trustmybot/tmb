@@ -7,7 +7,6 @@ import type { RunEnd } from "../../../src/engine/record/index.ts";
 import { COMMAND, commit, env, git, HUMAN, LATER, newRecord, PLANNER, repo, setUpEachTest, withStore } from "./doctor-use-fixtures.ts";
 import { testHost } from "./doctor-host.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

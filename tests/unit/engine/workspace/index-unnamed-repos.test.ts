@@ -7,7 +7,6 @@ import { indexProject } from "../../../../src/engine/workspace/fresh.ts";
 import { git } from "../../../lib/git.ts";
 import { openRecord, type TestRecord } from "../../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 let record: TestRecord;

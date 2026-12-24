@@ -7,7 +7,6 @@ import path from "node:path";
 import { installPushGates, PUSH_GATE_NOT_WRITTEN } from "../../../../src/engine/gates/push-gate-hooks.ts";
 import { HOOK_MARK, hookPath } from "../../../../src/engine/gates/pre-push-hook.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const REPOS = { a: {}, b: {}, c: {} };

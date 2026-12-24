@@ -6,7 +6,6 @@ import { createInterface } from "node:readline";
 import { PassThrough } from "node:stream";
 import { runFront } from "../../../../src/cli/updates/tool-front.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const KEPT = "0.1.0-dev.1";

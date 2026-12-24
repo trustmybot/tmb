@@ -1,5 +1,4 @@
 setDefaultTimeout(30_000);
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 // The bound on the code graph read behind a close's callers report (trustmybot/tmb#439).
 // Runs against a real git repository and an indexed code graph; a slow read is simulated by an injected opener.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";

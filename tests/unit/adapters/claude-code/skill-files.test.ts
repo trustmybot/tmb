@@ -12,7 +12,6 @@ import type { Skill } from "../../../../src/engine/index.ts";
 import { project, useTempProject, writeHumanSkill } from "./skill-fixture.ts";
 import { withoutChecksum } from "./checksum-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useTempProject();

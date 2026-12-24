@@ -9,7 +9,6 @@ import { OPERATIONS } from "../../../../src/engine/tools/handlers/operation-tabl
 import { search, searchSchema } from "../../../../src/engine/tools/handlers/operations.ts";
 import { HUMAN, PLANNER, atV31, dbPath, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL, expectRebuildEqual } from "./store-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 let store: Store | undefined;

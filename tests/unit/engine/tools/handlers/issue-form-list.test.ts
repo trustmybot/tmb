@@ -1,5 +1,4 @@
 setDefaultTimeout(30_000);
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 
 // issue_form_list: the project's issue forms with their fields, read from the base branch tip with
 // git, so the planner drafts an issue by the field list a person's web form uses.

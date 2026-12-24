@@ -6,7 +6,6 @@ import { BACKFILLS_HEADING, declineBackfill, keepBackfill, runningName, writeSet
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { context, HUMAN, onboarded, setUpEachTest, type Shared, withStore } from "./session-start-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 const shared: Shared = { project: "" };
 setUpEachTest(shared);

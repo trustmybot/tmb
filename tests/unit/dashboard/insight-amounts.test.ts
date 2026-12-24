@@ -6,7 +6,6 @@ import { amountChange, amountValues, usageAmountOf } from "../../../src/dashboar
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { pricedAt, unpriced } from "./usage-amounts.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const held = (low: number, currency = "USD", high = low, partial = false) => ({ totals: [{ currency, low, high }], partial });

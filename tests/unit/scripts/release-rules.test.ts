@@ -15,7 +15,6 @@ import {
 } from "../../../scripts/release-rules.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const SHA = "a".repeat(40);

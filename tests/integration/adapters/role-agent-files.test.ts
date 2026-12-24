@@ -12,7 +12,6 @@ import { adapter } from "../../../src/adapters/claude-code/index.ts";
 import { defaultPermissions, openProjectStore, type Permission, PERMISSIONS, type Store, subagentRolesOf, toolsOutOfReach } from "../../../src/engine/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 let project: string;

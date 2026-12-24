@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { BUN_BUILD_LEFTOVER, withoutCompileLeftovers } from "../../../scripts/compile-leftovers.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 // A real compile can take longer than the default on a busy machine.

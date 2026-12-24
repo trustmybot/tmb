@@ -6,7 +6,6 @@ import type { Actor, Store } from "../../../../src/engine/record/index.ts";
 import { MISSING_REQUIRED_HEADING, MISSING_REQUIRED_MAX, missingRequiredSection, OPEN_WORK_MAX, openWork, STALLED_RUNS_MAX } from "../../../../src/engine/session/index.ts";
 import { HUMAN, onboarded, setUpEachTest, type Shared, withStore } from "./session-start-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 /** A host\'s budget for the session start\'s text: Claude Code\'s. */

@@ -13,7 +13,6 @@ const HOST_NOTE_HEADING = "## On this host";
 const OUTSIDE_CHANGES_HEADING = "## Issues and pull requests changed outside this chat";
 const UNATTENDED_SECTION = "## Unattended run\n\nNo one can answer in this run.";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useTempProject();

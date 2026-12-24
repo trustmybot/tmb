@@ -5,7 +5,6 @@ import { listTools } from "../../../../src/engine/tools/server.ts";
 import { CODE_GRAPH_TITLES, isOperationName, OPERATIONS, possiblePermissionsOf, servedCodeGraphToolNames, toolsOutOfReach, WRITING_CODE_GRAPH_TOOLS } from "../../../../src/engine/tools/handlers/index.ts";
 import { type Permission, defaultPermissions } from "../../../../src/engine/gates/index.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 /** tmb's own tools that only read; every code-graph tool tmb serves only reads too. */

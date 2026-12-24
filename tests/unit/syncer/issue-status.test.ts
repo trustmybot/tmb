@@ -4,7 +4,6 @@ import { Folder } from "../../../src/syncer/index.ts";
 import { statusFromGithub, toIssue } from "../../../src/syncer/github.ts";
 import { changes, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

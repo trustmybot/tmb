@@ -12,7 +12,6 @@ import { installPushGate, openProjectStore, tieProgram, writeSetting } from "../
 import { git } from "../../lib/git.ts";
 import { gitRepo } from "../../lib/project.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const saved = { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME };

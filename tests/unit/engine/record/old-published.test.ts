@@ -6,7 +6,6 @@ import { history, issueGet, roleList } from "../../../../src/engine/tools/handle
 import { ISSUE_URL, NOTE_URL, writeOldPublishedRecord } from "../../../lib/old-publish.ts";
 import { openRecord } from "../../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const HUMAN = { kind: "human" } as const;

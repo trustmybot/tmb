@@ -9,7 +9,6 @@ import { git } from "../../lib/git.ts";
 import { TMB_COMMAND } from "../../lib/paths.ts";
 import { a, HUMAN, PLANNER, setUpEachTest, WORKER, workspace } from "../../unit/engine/workspace/workspace-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest(TMB_COMMAND);
 

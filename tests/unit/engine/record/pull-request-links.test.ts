@@ -6,7 +6,6 @@ import { failedChecksOfTask, type LinkedTask, pageFailedCheckWork, type Store } 
 import type { LinkCandidate, TaskLinkCandidate } from "../../../../src/engine/record/pull-request-links.ts";
 import { dbPath, openTestStore, PLANNER, useStoreFixture } from "./store-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const SYNCER = { kind: "tmb", source: "syncer" } as const;

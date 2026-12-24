@@ -5,7 +5,6 @@ import { type Answer, type Request, syncProject } from "../../../src/syncer/inde
 import saved from "./fixtures/releases.json";
 import { dir, everyList, openedStore, queryRecord, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

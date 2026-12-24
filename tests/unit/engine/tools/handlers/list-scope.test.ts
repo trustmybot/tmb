@@ -1,5 +1,4 @@
 setDefaultTimeout(30_000);
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 
 // A planner that works on some repos of a workspace narrows issue_list, task_list and feature_list
 // to them with repo, and issue_list by milestone; issue_update's repo takes only the issue's own repo.

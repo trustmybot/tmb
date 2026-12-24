@@ -5,7 +5,6 @@ import type { ModelUsage, NewRun, Store } from "../../../../src/engine/record/in
 import { forgetAmounts, totals } from "../../../lib/older-usage.ts";
 import { dbPath, openTestStore, peek, useStoreFixture, WORKER } from "./store-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const START = "2026-12-10T10:00:00.000Z";

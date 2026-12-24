@@ -11,7 +11,6 @@ import { gitRepo } from "../../lib/project.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { built, graphDashboard, heldRunner, SELF } from "./graph-dashboard.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 let record: TestRecord;

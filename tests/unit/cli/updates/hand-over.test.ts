@@ -11,7 +11,6 @@ import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_ME
 import { type Execve, type FrontReplacement, type HandOver, readHandOver, replacementBy, type Successor, takesOverAnswer, writeHandOver } from "../../../../src/cli/updates/hand-over.ts";
 import { runFront } from "../../../../src/cli/updates/tool-front.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const STAND_IN = path.join(import.meta.dir, "stall-engine.ts");

@@ -11,7 +11,6 @@ import { writeSettings } from "../../lib/config.ts";
 import { BASE_BRANCH, callJson } from "../../lib/tmb-processes.ts";
 import { pushGateProcesses } from "./push-gate-harness.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const { git, tmb, human, setUpProject, commitFile, startSubagent, hook, connect, cleanup, tool, push, hookFile, pushDecisions } = pushGateProcesses("tmb-push-gate-");

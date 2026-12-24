@@ -10,7 +10,6 @@ import { Readable } from "node:stream";
 import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const WORDS: Record<string, string> = {

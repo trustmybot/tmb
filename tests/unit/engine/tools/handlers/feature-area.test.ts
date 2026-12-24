@@ -11,7 +11,6 @@ import { graphDbPath } from "../../../../../src/engine/graph/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { context, FEATURE, HUMAN, PLANNER, project, refusal, store, useFeatureProject } from "./feature-branch-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useFeatureProject();

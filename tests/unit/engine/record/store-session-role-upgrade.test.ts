@@ -6,7 +6,6 @@ import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/re
 import { upgradeHostReport } from "../../../../src/engine/record/upgrade-host-report.ts";
 import { PLANNER, dbPath, downgradeAttributionToV50, downgradeLabelsToV54, downgradeMentionsToV58, downgradeRunHostReportToV60, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 let store: Store | undefined;

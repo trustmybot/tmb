@@ -14,7 +14,6 @@ import { useParentClimb } from "../../../lib/test-flag.ts";
 import { ATTENDED, breakRecord, createRecord, gateDecisions, preToolUse, project, subfolder, useTempProject } from "./hook-fixture.ts";
 import { openRecord } from "../../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useTempProject();

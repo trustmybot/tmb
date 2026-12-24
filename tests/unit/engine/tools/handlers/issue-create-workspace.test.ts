@@ -1,5 +1,4 @@
 setDefaultTimeout(30_000);
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 
 // issue_create in a workspace of several repos (trustmybot/tmb#742): repo names the repo whose
 // issue form fills the body and whose row the issue keeps, resolved as issue_form_list resolves it.

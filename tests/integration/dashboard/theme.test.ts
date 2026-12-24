@@ -12,7 +12,6 @@ import type { ThemeAction, ThemeView } from "./theme-render.ts";
 import { SYNC_OFF } from "../../lib/values.ts";
 import { usingStore } from "../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const HUMAN: Actor = { kind: "human" };

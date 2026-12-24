@@ -9,7 +9,6 @@ import { isolateCodexHome } from "../../../lib/codex-home.ts";
 import { excludeLines, git, statusLines } from "../../../lib/git.ts";
 import { newRepoIn } from "../../../lib/project.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 isolateCodexHome();
 

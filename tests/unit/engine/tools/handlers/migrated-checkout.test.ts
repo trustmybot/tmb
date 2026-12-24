@@ -1,5 +1,4 @@
 setDefaultTimeout(30_000);
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 
 // A task migrated from the plugin is history: tmb did not make its branch or its worktree, so the
 // cleanup after a close never removes them (trustmybot/tmb#454). An imports row names those tasks.

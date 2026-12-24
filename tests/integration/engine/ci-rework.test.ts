@@ -8,7 +8,6 @@ import { type Ask, foldPullRequest } from "../../../src/syncer/index.ts";
 import { context, FEATURE, PLANNER, REVIEWER, spec, store, useTaskProject } from "../../unit/engine/tools/handlers/tasks-fixtures.ts";
 import { failedChecksAnswer, graphqlStandIn, pullRequestNode } from "../../unit/syncer/sync-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 useTaskProject();
 

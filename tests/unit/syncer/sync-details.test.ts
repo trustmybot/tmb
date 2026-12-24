@@ -7,7 +7,6 @@ import type { DetailsWanted } from "../../../src/syncer/fold.ts";
 import { DETAILS_ROW } from "../../../src/syncer/sync.ts";
 import { batchedAsks, changes, dir, eventCount, graphqlStandIn, issueNode, listRows, nothingChanged, pullRequestNode, type Recording, recordedAsk, REMOTE, setUpEachTest, withStore, emptySyncRow } from "./sync-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

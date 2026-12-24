@@ -9,7 +9,6 @@ import type { Store } from "../../../../src/engine/record/index.ts";
 import { project, useDecideProject, event, createRecord, gateDecisions } from "./decide-fixtures.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useDecideProject();

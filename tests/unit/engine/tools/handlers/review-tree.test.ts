@@ -9,7 +9,6 @@ import { writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { asyncRefusal, commitFile, mergeInto, context, FEATURE, PLANNER, project, refusal, REVIEWER, scratch, store, tip, useFeatureProject, featureWithWork } from "./feature-branch-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useFeatureProject();

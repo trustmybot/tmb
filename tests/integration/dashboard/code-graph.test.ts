@@ -11,7 +11,6 @@ import { lookupSymbol } from "../../../src/engine/graph/index.ts";
 import { FUNCTION_KINDS, openProjectStore, openView, type Store, writeSetting } from "../../../src/engine/index.ts";
 import { gitRepo, RECORD_IGNORE } from "../../lib/project.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const PROJECT: Record<string, string> = {

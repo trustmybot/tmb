@@ -6,7 +6,6 @@ import { type Changes, Folder } from "../../../src/syncer/index.ts";
 import { runTool } from "../../lib/record.ts";
 import { changes, dir, eventCount, set, settings, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

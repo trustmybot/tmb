@@ -5,7 +5,6 @@ import { type Answer, foldPullRequest } from "../../../src/syncer/index.ts";
 import { DETAILS_ROW } from "../../../src/syncer/sync.ts";
 import { dir, graphqlStandIn, pullRequestNode, recordedAsk, REMOTE, setUpEachTest, withStore, emptySyncRow, openedStore } from "./sync-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

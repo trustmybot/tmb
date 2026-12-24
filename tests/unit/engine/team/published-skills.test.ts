@@ -1,5 +1,4 @@
 setDefaultTimeout(30_000);
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 
 // trustmybot/tmb#112, docs/flows/4_EXTENDING.md "A published skill from git": the Human vets a skill
 // published in a git repository, installs it pinned to a commit, and removes it. Every source here is

@@ -13,7 +13,6 @@ import { openProjectStore } from "../../../src/engine/workspace/project.ts";
 import type { FileResult } from "../../../src/dashboard/graph/code-graph-types.ts";
 import type { IssueDetail, TaskDetail } from "../../../src/dashboard/web/api/index.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 beforeAll(startServer, 60_000);

@@ -9,7 +9,6 @@ import path from "node:path";
 import { REPO_ROOT } from "../lib/paths.ts";
 import { type Copy, copiedConstants, type Sources } from "./one-definition.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 /** The names that may be defined twice, each with the files that define it and why. Sorted. */

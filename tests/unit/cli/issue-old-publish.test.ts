@@ -7,7 +7,6 @@ import { git } from "../../lib/git.ts";
 import { ISSUE_URL, writeOldPublishedRecord } from "../../lib/old-publish.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 function command(dir: string): { run: (args: string[]) => Promise<number>; out: string[] } {

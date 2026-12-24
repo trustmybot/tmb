@@ -6,7 +6,6 @@ import { writeSetting } from "../../../../../src/engine/index.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
 import { branches, context, expectNothingWritten, FEATURE, HUMAN, issueId, PLANNER, refusal, spec, store, useTaskProject } from "./tasks-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 useTaskProject();
 

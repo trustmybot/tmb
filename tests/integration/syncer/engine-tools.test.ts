@@ -16,7 +16,6 @@ import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { jsonAnswer as json } from "../../lib/sync-answer.ts";
 import { downgradeGithubFieldsToV51 } from "../../unit/engine/record/store-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const HUMAN: Actor = { kind: "human" };

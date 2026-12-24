@@ -5,7 +5,6 @@ import path from "node:path";
 import { channelOf, programName, programOf, programStateDir } from "../../../../src/engine/index.ts";
 import { runningProgramOf, upgradeAdvice } from "../../../../src/engine/platform/program.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const LOCAL_VERSION = "0.1.0-local.abc1234";

@@ -7,7 +7,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { HAND_OVER_VARIABLES, runGit, withoutHandOverVariables } from "../../../../src/engine/platform/git.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const SET = { TMB_HANDED_OVER: "1", TMB_INSTALLED_FILE: "/opt/tmb/installed", TMB_TEST_KEPT: "kept" };

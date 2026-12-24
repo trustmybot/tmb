@@ -7,7 +7,6 @@ import path from "node:path";
 import { addExcludeLine, keepOutOfGit, releaseFromGit, removeExcludeLine } from "../../../../src/engine/platform/index.ts";
 import { excludeLines, git } from "../../../lib/git.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const START = "# tmb: start of the lines tmb added; tmb takes them out again";

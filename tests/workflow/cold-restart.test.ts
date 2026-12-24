@@ -6,7 +6,6 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { EMPTY_SETTINGS_HEADING, OPEN_WORK_HEADING, plannerRole } from "../../src/engine/index.ts";
 import { callJson, tmbProcesses } from "../lib/tmb-processes.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const { tmbJson, setUpProject, sessionStart, connect, cleanup } = tmbProcesses("tmb-cold-restart-");

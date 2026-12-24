@@ -6,7 +6,6 @@ import { fakeEnv, project, setUpEachTest, stateDir } from "../feedback/feedback-
 import { HUMAN, onboarded } from "./session-start-fixtures.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 setUpEachTest();

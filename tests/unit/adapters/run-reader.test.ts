@@ -5,7 +5,6 @@ import { adapterById, HOST_ADAPTERS } from "../../../src/adapters/index.ts";
 import type { HostRunReading } from "../../../src/engine/index.ts";
 import { hostRunLines, hostRunSession } from "../../lib/host-runs/index.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 function readingOf(host: string, lines: readonly (string | object)[]): HostRunReading {

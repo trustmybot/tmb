@@ -6,7 +6,6 @@ import path from "node:path";
 import { detectBaseBranch, FALLBACK_BASE_BRANCH } from "../../../../src/engine/index.ts";
 import { git } from "../../../lib/git.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const GIT_ENV = ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_CEILING_DIRECTORIES"] as const;

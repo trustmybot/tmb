@@ -1,5 +1,4 @@
 setDefaultTimeout(30_000);
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 
 // task_start warns when a task's files belong to an area another feature branch holds (decision
 // 01M8ZM09EFGR7EFPDXQRCV1MXR, item 4). It only warns: the task always starts, and a missing or

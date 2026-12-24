@@ -27,7 +27,6 @@ import { changes, dir, graphqlStandIn, pullRequestNode, type Recording, recorded
 import { SYNC_OFF } from "../../lib/values.ts";
 import { syncRowOf } from "../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

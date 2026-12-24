@@ -9,7 +9,6 @@ import { githubStandIn, REMOTE } from "../../lib/github-stand-in.ts";
 import { CLI, tmbProcesses } from "../../lib/tmb-processes.ts";
 import { usingStore } from "../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const { scratch, env, git, setUpProject, cleanup } = tmbProcesses("tmb-syncer-offline-start-");

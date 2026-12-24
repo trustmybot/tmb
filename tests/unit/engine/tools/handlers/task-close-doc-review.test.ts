@@ -9,7 +9,6 @@ import { writeSetting } from "../../../../../src/engine/index.ts";
 import { asyncRefusal, FEATURE, HUMAN, PLANNER, WORKER, context, project, spec, store, useTaskProject } from "./tasks-fixtures.ts";
 import { git } from "../../../../lib/git.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useTaskProject();

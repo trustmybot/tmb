@@ -6,7 +6,6 @@ import { featureStart, featureWaive, taskClose } from "../../../../src/engine/to
 import { git } from "../../../lib/git.ts";
 import { commitFile, context, FEATURE, HUMAN, project, startTask, store, tip, useFeatureProject, WORKER } from "../tools/handlers/feature-branch-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useFeatureProject();

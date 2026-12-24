@@ -7,7 +7,6 @@ import { FeatureCommand } from "../../../src/cli/commands/feature.ts";
 import { git } from "../../lib/git.ts";
 import { answering, env, HUMAN, io, of, project, setUpEachTest, withStore } from "./doctor-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

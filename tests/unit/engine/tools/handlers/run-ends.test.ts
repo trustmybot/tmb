@@ -9,7 +9,6 @@ import type { Actor, ModelUsage } from "../../../../../src/engine/record/index.t
 import { git } from "../../../../lib/git.ts";
 import { asyncRefusal, commitFile, context, HUMAN, project, refusal, REVIEWER, startTask, store, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useFeatureProject();

@@ -8,7 +8,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { addedLine } from "../../../../src/engine/gates/foreign-hooks.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const root = mkdtempSync(path.join(tmpdir(), "tmb-push-line-"));

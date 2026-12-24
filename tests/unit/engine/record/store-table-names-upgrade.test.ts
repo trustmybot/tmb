@@ -7,7 +7,6 @@ import { type Actor, SCHEMA_VERSION, type Store, openStore } from "../../../../s
 import { currentRecordKind, storedRecordKinds } from "../../../../src/engine/record/projections.ts";
 import { atV52, HUMAN, PLANNER, WORKER, dbPath, downgradeTableNamesToV31, openTestStore, peek, snapshot, useStoreFixture, publishedByOlderTmb, EVENTS_SQL, UNREAD_ATTRIBUTION } from "./store-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 let store: Store | undefined;

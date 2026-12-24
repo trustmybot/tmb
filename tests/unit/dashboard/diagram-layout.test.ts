@@ -19,7 +19,6 @@ import {
 } from "../../../src/dashboard/web/views/code/diagramLayout.ts";
 import { DIAGRAM_MARKS, type Diagram, type DiagramTable } from "../../../src/dashboard/web/views/code/types.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const column = (name: string, type = "INTEGER", primaryKey = false, notNull = false) => ({ name, type, notNull, primaryKey });

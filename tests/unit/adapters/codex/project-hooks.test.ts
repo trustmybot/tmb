@@ -9,7 +9,6 @@ import { HooksJson } from "../../../../src/adapters/codex/hooks-json.ts";
 import { isolateCodexHome } from "../../../lib/codex-home.ts";
 import { git } from "../../../lib/git.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 isolateCodexHome();
 
