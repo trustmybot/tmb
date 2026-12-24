@@ -951,7 +951,7 @@ One row per pull request, made by the syncer (trustmybot/tmb#405), which links i
 
 #### `pull_request_reviews`
 
-**One row per review of a pull request on the remote, with its verdict and text**, written by the syncer from the batched ask. Rows are never removed. Record kind `pull_request_review`. The verdict of tmb's own reviewer is in [`reviews`](#reviews), never here. A review's comments on lines of the change are `comments` rows. It is a table of its own because a review has a verdict and may have no text, and a comment has no verdict and never a blank text.
+**One row per review of a pull request on the remote, with its verdict and text**, written by the syncer from the batched ask. Rows are never removed. Record kind `pull_request_review`. The verdict of tmb's own reviewer is in [`reviews`](#reviews), never here. A review's comments on lines of the change are `comments` rows. The planner is not told of a review, only of those comments ([ENGINE.md](ENGINE.md#tmbs-own-events)). It is a table of its own because a review has a verdict and may have no text, and a comment has no verdict and never a blank text.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
