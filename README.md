@@ -32,7 +32,7 @@ You talk to one planner. It writes the spec, workers write the code, and a revie
 - **Checks before opinions.** A reviewer alone is not a gate: [our study](https://arxiv.org/abs/2611.33639v2) ran 1,800 reviews across 20 AI reviewer settings, and none was reliable by itself. They accepted from 10% to 80% of the wrong patches, and the strictest also rejected about a third of the correct ones. So tmb runs your project's own checks first, then reviews the whole feature branch.
 - **Fewer tokens on reading.** The planner scopes a task from the code graph, and each worker starts from a spec that names the files in scope.
 - **A heavier model plans, cheaper ones do the work.**
-- **Your code stays with you.** The engine and its record run on your machine and work offline. Two things go online: your host's model calls, as without tmb, and, for a repo on GitHub, what tmb puts there, such as feature branches, review marks and the issue changes you let it sync. macOS, Windows and Linux.
+- **Your code stays with you.** The engine and its record run on your machine and keep working offline. Your host's model calls go online, as without tmb. tmb also pushes feature branches to your repo's remote, and on GitHub it reads issues and pull requests, marks reviewed commits and updates issues, such as their status. It downloads its own updates, tools and model prices; those downloads send none of your code. macOS, Windows and Linux.
 
 ## Who is tmb for
 
