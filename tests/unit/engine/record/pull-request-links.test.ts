@@ -1,9 +1,10 @@
 // The rule that links a pull request to its work by the record's evidence: its head commit first, then its head
 // branch in the same repo, and none when several tasks or feature branches are named.
 import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { pageFailedCheckWork, type Store } from "../../../../src/engine/record/index.ts";
-import type { LinkCandidate } from "../../../../src/engine/record/pull-request-links.ts";
-import { openTestStore, PLANNER, useStoreFixture } from "./store-fixtures.ts";
+import { Database } from "bun:sqlite";
+import { failedChecksOfTask, type LinkedTask, pageFailedCheckWork, type Store } from "../../../../src/engine/record/index.ts";
+import type { LinkCandidate, TaskLinkCandidate } from "../../../../src/engine/record/pull-request-links.ts";
+import { dbPath, openTestStore, PLANNER, useStoreFixture } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -144,5 +145,96 @@ describe("a link by evidence only traces", () => {
     const goal = store.createFeature(PLANNER, { name: "feat/a", baseBranch: "release", baseCommit: "ba5e000" });
     byEvidence(2, goal, "merged", { head_commit: "aaa1111" });
     expect(store.ungatedMergedPullRequests()).toMatchObject([{ url: url(2), baseBranch: null }]);
+  });
+});
+
+describe("the tasks a pull request is linked to", () => {
+  const T = (minute: number): string => new Date(Date.UTC(2026, 11, 1, 0, minute)).toISOString();
+  const at = <R>(minute: number, work: () => R): R => store.backdated(T(minute), work);
+  const tasksOf = (commits: string[], fields: Partial<TaskLinkCandidate> = {}) =>
+    store.mirror.linkEvidence().tasksOf({ id: "PR", repo_id, head_commit: null, head_branch: null, head_remote: REMOTE, feature_id: null, task_id: null, link_source: null, base_branch: "dev", opened_at: T(10), ended_at: null, ...fields }, commits);
+  const byCommit = (...tasks: string[]): LinkedTask[] => tasks.map((id) => ({ task: id, linkSource: "commit" }));
+  const byTmb = (...tasks: string[]): LinkedTask[] => tasks.map((id) => ({ task: id, linkSource: "tmb" }));
+
+  test("each task with a commit in the list or at the head, an earlier fold and two tasks of one commit included, and none by a guess", () => {
+    const [a, b, c, other] = [task({ featureId: feature("feat/a") }), task({ featureId: feature("feat/b") }), task(), store.appendTask(PLANNER, { issueId, title: "work", repo: "web" })];
+    folded(a, "aaa1111");
+    folded(a, "aaa2222");
+    folded(b, "bbb1111");
+    folded(c, "bbb1111");
+    folded(other, "eee1111");
+    expect(tasksOf(["aaa1111", "bbb1111"])).toEqual(byCommit(a, b, c));
+    expect(tasksOf(["zzz"], { head_commit: "aaa2222" })).toEqual(byCommit(a));
+    expect(tasksOf(["zzz", "eee1111"], { head_branch: "feat/a" })).toEqual([]);
+  });
+
+  test("a commit the record holds on the pull request's own base branch names none, but for one it brought there itself or that came after its end", () => {
+    const id = task({ featureId: feature("feat/a") });
+    at(1, () => folded(id, "aaa1111"));
+    at(20, () => store.createFeature(PLANNER, { name: "feat/next", baseBranch: "dev", baseCommit: "aaa1111" }));
+    expect(tasksOf(["aaa1111"])).toEqual([]);
+    expect(tasksOf(["aaa1111"], { base_branch: "main" })).toEqual(byCommit(id));
+    expect(tasksOf(["aaa1111"], { ended_at: T(15) })).toEqual(byCommit(id));
+    folded(id, "ccc1111");
+    const merged = store.mirror.createMirrored(SYNCER, "pull_request", { repo_id, url: `https://${REMOTE}/pull/9`, state: "merged", remote: REMOTE, remote_id: "P9", base_branch: "dev", merge_commit: "ccc1111", remote_merged_at: T(30) });
+    expect(tasksOf(["ccc1111"])).toEqual([]);
+    expect(tasksOf(["ccc1111"], { id: merged, ended_at: T(30) })).toEqual(byCommit(id));
+  });
+
+  test("the pull request tmb linked: its own task, or those folded into its feature branch in its own round, up to its end", () => {
+    const goal = at(0, () => feature("feat/a"));
+    const [first, late, second] = [1, 2, 3].map(() => task({ featureId: goal })) as [string, string, string];
+    at(5, () => folded(first, "aaa1111"));
+    at(12, () => folded(late, "aaa2222"));
+    at(20, () => store.updateFeature(PLANNER, goal, { state: "open", baseCommit: "ba5e111" }, { reopened: true, reopened_from: "merged", from: "aaa1111", to: "ba5e111", how: "moved_to_base" }));
+    at(25, () => folded(second, "ccc1111"));
+    const own = { feature_id: goal, link_source: "tmb" } as const;
+    expect(tasksOf([], own)).toEqual(byTmb(first, late));
+    expect(tasksOf(["aaa2222"], { ...own, ended_at: T(11) })).toEqual([...byTmb(first), ...byCommit(late)]);
+    expect(tasksOf([], { ...own, opened_at: T(22) })).toEqual(byTmb(second));
+    expect(tasksOf([], { ...own, link_source: "commit" })).toEqual([]);
+    expect(tasksOf([], { task_id: first, link_source: "tmb" })).toEqual(byTmb(first));
+  });
+
+  test("a fold written with the task state's older name counts", () => {
+    const id = task({ featureId: feature("feat/a") });
+    folded(id, "aaa1111");
+    folded(id, "aaa2222");
+    const db = new Database(dbPath);
+    const triggers = db.query("SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'events'").all() as { name: string }[];
+    for (const { name } of triggers) db.run(`DROP TRIGGER ${name}`);
+    db.run("UPDATE events SET data = json_set(data, '$.state', 'closed') WHERE json_extract(data, '$.commit_sha') = 'aaa1111'");
+    db.close();
+    expect(tasksOf(["aaa1111"])).toEqual(byCommit(id));
+  });
+
+  test("are replaced whole but for a tmb link, by one event that changes no row of the pull request, and rebuilt from it", () => {
+    const [a, b] = [task(), task()];
+    const id = store.mirror.createMirrored(SYNCER, "pull_request", { repo_id, url: `https://${REMOTE}/pull/9`, state: "open", remote: REMOTE, remote_id: "P9" });
+    const row = store.mirror.rowOf("pull_request", id);
+    store.pullRequestTasks.recordTasks(SYNCER, id, [{ task: b, linkSource: "commit" }, { task: a, linkSource: "tmb" }]);
+    const links = [...byTmb(a), ...byCommit(b)];
+    expect(store.pullRequestTasks.list(id)).toEqual(links);
+    const events = store.history(id).length;
+    store.pullRequestTasks.recordTasks(SYNCER, id, [{ task: a, linkSource: "commit" }, { task: b, linkSource: "commit" }]);
+    expect(store.history(id)).toHaveLength(events);
+    store.pullRequestTasks.recordTasks(SYNCER, id, []);
+    expect(store.pullRequestTasks.list(id)).toEqual(byTmb(a));
+    expect(store.mirror.rowOf("pull_request", id)).toEqual(row);
+    store.rebuildProjections();
+    expect(store.pullRequestTasks.list(id)).toEqual(byTmb(a));
+    expect(() => store.pullRequestTasks.recordTasks(SYNCER, id, [{ task: b, linkSource: "branch_name" as never }])).toThrow("must be one of tmb, commit");
+  });
+
+  test("lead a failed check of a pull request linked to no single work to those tasks, and no other's", () => {
+    const [a, b, c] = [task(), task(), task()];
+    const [both, none] = [1, 2].map((n) => store.mirror.createMirrored(SYNCER, "pull_request", { repo_id, url: `https://${REMOTE}/pull/${n}`, state: "open", remote: REMOTE, remote_id: `P${n}` })) as [string, string];
+    for (const [index, id] of [both, none].entries()) store.recordFailedChecks(SYNCER, id, [{ remoteId: `CR${index}`, name: "test", headCommit: `f${index}`, conclusion: "failure", endedAt: "2099-01-01T00:00:00Z", url: null }]);
+    store.pullRequestTasks.recordTasks(SYNCER, both, [{ task: a, linkSource: "commit" }, { task: b, linkSource: "commit" }]);
+    const workOf = (id: string) => pageFailedCheckWork(store, { pullRequestIds: [id], limit: 1, offset: 0 }).checks[0]!;
+    expect(workOf(both)).toMatchObject({ linked: true, mayComeFrom: [{ task: { id: a } }, { task: { id: b } }] });
+    expect(workOf(none)).toMatchObject({ linked: false, mayComeFrom: [] });
+    const caused = (id: string) => failedChecksOfTask(store, store.getTask(id)!).mayHaveCaused.map(({ check }) => check.pullRequestId);
+    expect([caused(a), caused(c)]).toEqual([[both], []]);
   });
 });

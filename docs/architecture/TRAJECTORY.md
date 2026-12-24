@@ -132,9 +132,23 @@ flowchart LR
 - **The same repo.** Each step compares only with work of the pull request's own repo. A branch name counts only when `head_remote` is a remote of that repo, since a fork may name a branch anything.
 - **Never guessed.** The first step that matches decides. One that names several tasks, or several feature branches, links none. A task and its own feature branch are one match. `tmb sync backfill pull-request-links` names each such pull request.
 - **It only traces.** A link by evidence, `commit` or `branch_name`, says which feature branch or task a pull request or a failed check belongs to, and no more. It never counts as the work's own delivery: it moves no feature branch, task or issue, and is never the feature branch's current pull request. It takes nothing away from the pull request tmb linked. It is never a reason to tell the planner something, nor to leave out what the planner would be told without it. Only a `tmb` link delivers work, and nothing changes one. One linked by evidence becomes `tmb` if it later meets the delivery rule.
-- **When.** The syncer applies it, whoever the author is, when a fold brings in a pull request with no link or changes one. One held from before waits for the [backfill](#a-backfill-runs-only-on-the-humans-yes).
+- **When.** The syncer applies it, whoever the author is, when a fold brings in a pull request with no link or changes one, and only while the `sync` setting takes pull requests. The delivery link of step 0 does not depend on that setting. One held from before waits for the [backfill](#a-backfill-runs-only-on-the-humans-yes).
 - **Example.** Someone merges a pull request by hand from `feat/login` into `release`. Its head is the last task's commit, so it is linked to `feat/login` by `commit`, and the branch stays open.
 - **Edge case.** A pull request says "Closes #12" and nothing else ties it. It is shown with issue 12 through `closes`, and has no task.
+
+**Beside that one link, a pull request is linked to every task whose commit it holds, in [`pull_request_tasks`](#pull_request_tasks).** So one that brings the work of two feature branches leads to the tasks of both. Each row says how it was made:
+
+| `link_source` | The task is |
+|---|---|
+| `tmb` | One the pull request delivers: the task tmb linked it to, or one folded into the feature branch tmb linked it to. Only folds of the branch's round the pull request was opened in count, up to the pull request's end; a new round starts when a merged branch is started again |
+| `commit` | One whose commit, or an earlier fold's when it was reopened, is in the pull request's [commit list](#pull_request_commits) or is its head commit, in the same repo |
+
+- **Several are no problem.** Each task that matches gets its row, also two tasks of one commit. Both reasons at once give one row, `tmb`. A branch name gives none: it is the one link's alone.
+- **A commit of the base branch links nothing.** The record holds it as one of the pull request's own base branch when a feature branch with that base started at it or took it in, or when another pull request merged it there, before this pull request ended.
+- **It only traces**, as a link by evidence does: no delivery figure counts a `commit` row, and the planner is told of none. `issue_get` shows the rows as `linkedTasks`, and a failed check of a pull request with no one link [may come from](#a-failed-check-leads-to-the-work-it-may-come-from) these tasks.
+- **When.** At each fold that changes the pull request or reads its commit list, after the list is written, while the `sync` setting takes pull requests; a pull request held from before waits for the backfill. A `commit` row that no longer holds is removed, a `tmb` row never.
+- **Example.** A pull request into `release` holds the commits of a task on `feat/login` and of one on `feat/logout`. Its head commit is of the second, so its one link is `feat/logout`, and it has a row for each task.
+- **Edge case.** A pull request has 250 commits, of which the record holds the first 100. A task whose commit is the 200th gets no row; one whose commit is the head does.
 
 ### A backfill runs only on the Human's yes
 
@@ -152,9 +166,10 @@ flowchart LR
 - **Its scope.** The repo of the folder it runs in, and the items the user's own account wrote: the `account` setting. With none set, it is the login the sync signs in as, which a poll's batched ask says; when no poll has, the run asks the remote once and keeps the answer. Until then the count holds everyone's items and says so. A pull request of tmb's own work counts as the user's. `--author <login>`, repeatable, adds another account. The run says how many items it read, how many it left as another account wrote them, and how many it still owes.
 - **`github-fields`.** It reads the fields only the [batched ask](#the-remote-columns) gives, for each issue and pull request held from before the record kept them, closed and merged ones included, with a pull request's reviews, its commit ids and its comments' thread marks. The items are listed once, before the first poll's fold, so a fresh import owes nothing. The upgrade to version 54 added each pull request it held to a list already made, since none had its commit ids read. An item the lists show as changed is read by the poll and is then owed no more. A pull request's `checks` stay as they are, since a finished run is news that a poll tells.
   - **Its cost.** One request for each 100 items, about 36 rate-limit points when all are pull requests.
-- **`pull-request-links`.** It applies [the rule above](#a-pull-request-is-linked-to-its-work-by-evidence) to the held pull requests with no link, and says how many it linked by commit and by branch name, how many are ambiguous, with each one's address and what it names, and how many have no evidence. It costs zero requests, but for the one that asks who is signed in when no account is known.
-  - **What it owes.** The pull requests with no link held before the first poll that knew this kind, until the rule judges them, in a run or in a fold. Their ids wait in the `resume` of the `backfill_pull_request_links` row. One judged and left unlinked is off that list, and is owed again only once the rule, tried at each count, finds a link for it.
-  - **Again.** A run judges every pull request in its scope with no link, so it can be run at any time: with nothing new it changes nothing and names the ambiguous ones again.
+- **`pull-request-links`.** It applies [the rule above](#a-pull-request-is-linked-to-its-work-by-evidence) to the held pull requests: the one link to those with none, and the links to tasks to all. It says how many are linked by tmb, by commit and by branch name, those linked before included and each counted once, by the first of the three; how many are ambiguous, with each one's address and what it names; and how many have no evidence. A pull request whose commit list was never read is matched by its head commit and branch name only: it says how many those are, and that `github-fields` reads the lists. It costs zero requests, but for the one that asks who is signed in when no account is known.
+  - **What it owes.** The pull requests with no link held before the first poll that knew this kind, until the rule judges them, in a run or in a fold. Their ids wait in the `resume` of the `backfill_pull_request_links` row. One judged and left unlinked is off that list, and is owed again only once the rule, tried at each count, finds a link for it. A linked one is owed while it has no row in `pull_request_tasks` and the rule finds one.
+  - **Again.** A run judges every pull request in its scope, so it can be run at any time: with nothing new it changes nothing and reports the same.
+- **Pull requests off.** While the `sync` setting takes no pull requests, no backfill touches one: `pull-request-links` says so, changes nothing and exits 1, and `github-fields` reads the issues alone and says so.
 - **`--dry-run`.** It says what a run would do, sends nothing and writes nothing to the record.
 - **Once.** An item `github-fields` got an answer for is never owed again for the same fields, also when the remote no longer has it, gave no value or lacks the field. What it fills is not told to the planner.
 - **Example.** The record holds 230 pull requests and issues by the user and 40 by others. The session start names 230 items and 3 requests. The Human says yes, and the run reads 230 and leaves 40.
@@ -228,7 +243,8 @@ flowchart LR
 - **Which tasks fixed it.** `fixedBy` holds the tasks started or reopened with this failure as [their cause](../flows/3_TASKS.md#why-a-task-is-rework), with their worker runs. Unlike the candidates, this is certain.
 - **What the review let through.** `escaped_review: true` lists only the failures whose commit that review had passed. One that no task names is listed too, with an empty `fixedBy`.
 - **From the task's side.** `task_history` names, in `failedChecks`, the newest ten failures the task was started to fix and the newest ten it may have caused, each with the names of what failed inside it.
-- **Not tied to local work.** A pull request with no feature branch or task gives `linked: false`, no task and no review. The syncer records its failures all the same.
+- **Linked to no single work.** A pull request with no feature branch or task of its own that holds commits of tasks gives each of [those tasks](#a-pull-request-is-linked-to-its-work-by-evidence), with `passedAt` null.
+- **Not tied to local work.** A pull request with no feature branch or task, and no task's commit, gives `linked: false`, no task and no review. The syncer records its failures all the same.
 - **Whose it is.** `ours` is a fact apart from `linked`: true when the pull request is linked to a feature branch or a task, by [evidence](#a-pull-request-is-linked-to-its-work-by-evidence) too and whoever opened it, or its author is a login of the [`account`](CONFIG.md#account) setting, in any case of letters. With no link, it is false when the author is another account, and null when no account is set or the record names no author.
 
 - **Example.** Tasks A and B are folded and the checks pass. Task C is folded and `test` fails. The failure may come from C, not from A or B.
@@ -664,7 +680,7 @@ The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and
 The record is tmb's cold memory ([`MEMORY.md`](MEMORY.md)): the only source of truth for workflow state. Its tables fall into four groups:
 
 - **Events** — `events`, the one append-only table. Every write to the record is one event; nothing else is the source of truth.
-- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `pull_request_reviews`, `pull_request_commits`.
+- **Projections** — each row is the current state of one record, folded from its events. They can be emptied and rebuilt from `events`. Built: `issues`, `comments`, `features`, `tasks`, `runs`, `check_runs`, `reviews`, `gate_decisions`, `waivers`, `review_marks`, `setting_changes`, `freezes`, `feedback_reports`, `imports`, `role_changes`, `roles`, `pull_requests`, `milestones`, `repos`, `remotes`, `sessions`, `issue_links`, `docs`, `extensions`, `failed_checks`, `pull_request_reviews`, `pull_request_commits`, `pull_request_tasks`.
 - **Search** — `search`, one full-text index.
 - **Not folded from events** — `meta`, the record's own facts, `sync_state`, where each poll of the remote stopped, and `prices` and `exchange_rates`, copied from the public price file. A rebuild leaves them alone.
 
@@ -727,6 +743,8 @@ erDiagram
     pull_requests ||--o{ failed_checks : "failed"
     pull_requests ||--o{ pull_request_reviews : "reviewed in"
     pull_requests ||--o{ pull_request_commits : "holds"
+    pull_requests ||--o{ pull_request_tasks : "traced by"
+    tasks ||--o{ pull_request_tasks : "traced to"
     features |o--o{ pull_requests : "carried by"
     tasks |o--o{ pull_requests : "carried by"
     sessions |o--o{ sessions : "started"
@@ -1032,6 +1050,20 @@ One row per pull request, made by the syncer (trustmybot/tmb#405), which links i
 - **Example.** A force-push turns three commits into two. The next ask gives two ids, and the three rows become two. The older list stays in `events`.
 - **Edge case.** A pull request has 250 commits. Its rows are the first 100, and `commits_cut` is 1, so its head commit is not among them: `pull_requests.head_commit` has that one.
 - **The upgrade to version 54** made the table empty and asked the remote for nothing. It put each pull request held then on the list of what the `github-fields` [backfill](#a-backfill-runs-only-on-the-humans-yes) owes, when that list was already made.
+
+#### `pull_request_tasks`
+
+**One row per task a pull request is linked to, saying how the link was made** ([the rule](#a-pull-request-is-linked-to-its-work-by-evidence)). A pull request may have many, and a task may be on many. The syncer writes a pull request's rows whole: one `updated` event of the pull request holds them all in `linked_tasks`, and they take the place of those held. So it has no record kind, id or times of its own, and the event changes no column of the pull request, `updated_at` included. Links that did not change write nothing.
+
+| Column | Type | Null | Holds and constraints |
+|---|---|---|---|
+| `pull_request_id` | TEXT | NOT NULL | FK → `pull_requests.id`. PRIMARY KEY together with `task_id` |
+| `task_id` | TEXT | NOT NULL | FK → `tasks.id` |
+| `link_source` | TEXT | NOT NULL | How the link was made: `tmb` or `commit`, checked by the engine |
+
+- **Example.** A force-push drops a task's commit from the pull request. The next ask gives the new list, and the task's `commit` row is removed; it stays in `events`.
+- **Edge case.** The same happens to a task the pull request delivers. Its row is `tmb`, so it stays.
+- **The upgrade to version 54** made the table empty; the `pull-request-links` backfill fills it for the pull requests held then.
 
 #### `failed_checks`
 
@@ -1472,6 +1504,7 @@ A search takes one or more phrasings of a question, and its words, each repeat c
 | `idx_failed_checks_pull_request` | `failed_checks` | `pull_request_id, id` | no |
 | `idx_pull_request_reviews_pull_request` | `pull_request_reviews` | `pull_request_id, id` | no |
 | `idx_pull_request_commits_commit` | `pull_request_commits` | `commit_sha, pull_request_id` | no |
+| `idx_pull_request_tasks_task` | `pull_request_tasks` | `task_id, pull_request_id` | no |
 | `idx_waivers_task`, `idx_waivers_feature`, `idx_waivers_commit` | `waivers` | `task_id`, `feature_id` or `commit_sha`, then `id` | no |
 | `idx_review_marks_commit` | `review_marks` | `commit_sha, id` | no |
 | `idx_prices_model` | `prices` | `model, id` | no |

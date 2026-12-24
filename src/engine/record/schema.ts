@@ -64,6 +64,7 @@ export const PROJECTION_TABLES = [
   "failed_checks",
   "pull_request_reviews",
   "pull_request_commits",
+  "pull_request_tasks",
   "pull_requests",
   "check_runs",
   "reviews",
@@ -159,7 +160,8 @@ export type ProjectionTable = (typeof PROJECTION_TABLES)[number];
 // Version 53: a pull request linked to a feature branch or a task says how the link was made in `link_source`, `tmb` on
 // each row linked before, NULL with no link; upgrade-link-source.ts.
 // Version 54: a `pull_request_commits` table holds the ids of a pull request's commits in order, and `commits_cut` says whether
-// the remote has more, both empty until read; upgrade-pull-request-commits.ts.
+// the remote has more, both empty until read; a `pull_request_tasks` table links a pull request to each task it delivers or holds
+// a commit of, empty until a fold or a backfill fills it; upgrade-pull-request-commits.ts.
 
 /** One step: SQL, or code for a step SQL alone cannot take. A step's code is frozen with it and never reads today's projections. */
 export type SchemaStep = string | ((db: Database) => void);

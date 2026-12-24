@@ -1,6 +1,7 @@
 // Schema version 54: a `pull_request_commits` table, the ids of each pull request's commits in the order the
 // remote lists them, and `pull_requests.commits_cut`, which says whether the remote has more: NULL until the list is
-// read. Both start empty. This step asks the remote for nothing: a held pull request's list is owed to the
+// read; and a `pull_request_tasks` table, the tasks each pull request is linked to and how, which a fold or the
+// `pull-request-links` backfill fills. All start empty. This step asks the remote for nothing: a held pull request's list is owed to the
 // `github-fields` backfill, whose items are listed once, so a record that listed them before gets its pull
 // requests put on that list again. Nothing here reads today's projection code or lists.
 import type { Database } from "bun:sqlite";
@@ -15,11 +16,19 @@ CREATE TABLE pull_request_commits (
   PRIMARY KEY (pull_request_id, position)
 );
 CREATE INDEX idx_pull_request_commits_commit ON pull_request_commits(commit_sha, pull_request_id);
+
+CREATE TABLE pull_request_tasks (
+  pull_request_id TEXT NOT NULL REFERENCES pull_requests(id),
+  task_id         TEXT NOT NULL REFERENCES tasks(id),
+  link_source     TEXT NOT NULL,
+  PRIMARY KEY (pull_request_id, task_id)
+);
+CREATE INDEX idx_pull_request_tasks_task ON pull_request_tasks(task_id, pull_request_id);
 `;
 
 type Owed = { kind: string; remoteId: string; close: boolean };
 
-/** Adds the table and the column, and owes each held pull request's list where the owed items were listed before. */
+/** Adds the tables and the column, and owes each held pull request's list where the owed items were listed before. */
 export function upgradePullRequestCommits(db: Database): void {
   db.run(VERSION_54_SQL);
   const listed = db.query("SELECT remote, resume FROM sync_state WHERE list = 'backfill_github_fields' AND full_pass_at IS NOT NULL").all() as { remote: string; resume: string | null }[];

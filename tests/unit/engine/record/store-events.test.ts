@@ -94,6 +94,7 @@ describe("events", () => {
     s.recordFailedChecks(synced, pullRequestId, [{ remoteId: "CR1", name: "test", headCommit: "abc1234", conclusion: "failure", endedAt: "2026-11-18T00:00:00Z", url: null }]);
     s.pullRequestReviews.recordReviews(synced, pullRequestId, [{ remoteId: "R1", state: "approved", body: "", author: "ann", authorAssociation: "MEMBER", commit: "abc1234", submittedAt: null, url: null }], true, () => synced);
     s.pullRequestCommits.recordCommits(synced, pullRequestId, ["abc1234", "def5678"], false);
+    s.pullRequestTasks.recordTasks(synced, pullRequestId, [{ task: taskId, linkSource: "commit" }]);
     s.linkIssues(issueId, "blocked_by", other, PLANNER);
     s.linkIssues(issueId, "parent", mirrored, PLANNER);
     s.unlinkIssues(issueId, "parent", mirrored, HUMAN);

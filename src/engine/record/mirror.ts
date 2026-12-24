@@ -12,7 +12,7 @@ import type { Actor } from "./actor.ts";
 import type { EventLog } from "./event-log.ts";
 import { assertCommentParent } from "./issues.ts";
 import { tableOf } from "./projections.ts";
-import { type LinkCandidate, LinkEvidence } from "./pull-request-links.ts";
+import { LinkEvidence, type TaskLinkCandidate } from "./pull-request-links.ts";
 import { PROJECT_FOLDER_PATH, repoIdOfPath } from "./repos.ts";
 import { ValueError } from "./values.ts";
 
@@ -22,8 +22,10 @@ export type MirrorKind = "issue" | "comment" | "milestone" | "pull_request";
 /** A mirrored row as stored: its columns by name. */
 export type MirroredRow = Record<string, string | number | null> & { id: string };
 
-/** A pull request with no link, as the rule that links by evidence reads it, and the remote account that opened it. */
-export type UnlinkedPullRequest = LinkCandidate & { id: string; url: string; author: string | null };
+/** A pull request as the rule that links by evidence reads it, the remote account that opened it, and whether its commit list was read (`commits_cut` is null until then). */
+export type HeldPullRequest = TaskLinkCandidate & { url: string; author: string | null; commits_cut: number | null };
+const HELD_PULL_REQUEST = `SELECT id, url, author, repo_id, feature_id, task_id, link_source, head_commit, head_branch, head_remote, base_branch, commits_cut,
+  coalesce(remote_created_at, created_at) AS opened_at, CASE WHEN state = 'open' THEN NULL ELSE coalesce(remote_merged_at, remote_closed_at) END AS ended_at FROM pull_requests`;
 
 /** One list of one remote, as the syncer keeps it between polls. */
 export type SyncRow = {
@@ -258,14 +260,14 @@ export class MirrorRepository {
     ];
   }
 
-  /** The pull requests of one repo linked to no feature branch or task and not gone from their remote, oldest first. */
-  unlinkedPullRequests(repoId: string): UnlinkedPullRequest[] {
-    return this.log.db
-      .query(
-        `SELECT id, url, author, repo_id, head_commit, head_branch, head_remote FROM pull_requests
-         WHERE repo_id = ? AND feature_id IS NULL AND task_id IS NULL AND remote_id IS NOT NULL AND remote_gone_at IS NULL ORDER BY id`,
-      )
-      .all(repoId) as UnlinkedPullRequest[];
+  /** The pull requests of one repo not gone from their remote, linked or not, oldest first. */
+  heldPullRequests(repoId: string): HeldPullRequest[] {
+    return this.log.db.query(`${HELD_PULL_REQUEST} WHERE repo_id = ? AND remote_id IS NOT NULL AND remote_gone_at IS NULL ORDER BY id`).all(repoId) as HeldPullRequest[];
+  }
+
+  /** The pull request with this remote id, as the link rule reads it; null when the record holds none. */
+  heldPullRequest(remoteId: string): HeldPullRequest | null {
+    return this.log.db.query(`${HELD_PULL_REQUEST} WHERE remote_id = ? ORDER BY id LIMIT 1`).get(remoteId) as HeldPullRequest | null;
   }
 
   /** What the record holds now to link a pull request by; one is read for all the pull requests judged together. */

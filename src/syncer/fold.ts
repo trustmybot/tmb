@@ -8,7 +8,7 @@
 import { dirname } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { attributionColumns, closeIssuesIfDone, moveIssues, pendingIssueClose, readOwnAttribution, trySendPendingMarks, type Feature, type RemoteIssueWriter, type Actor, type GithubRepo, type LinkEvidence, githubRepoOf, issueRemoteOf, issueRepoOf, loginsOf, type MirroredRow, outcomeState, readSettings, repoOfRow, type Settings, syncOf, settleFeatureByPullRequest, settleTaskByPullRequest, type Store, ValueError } from "../engine/index.ts";
-import { keepJudged, linkByEvidence } from "./pull-request-links.ts";
+import { keepJudged, linkByEvidence, linkTasks } from "./pull-request-links.ts";
 import type { Changes, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest } from "./types.ts";
 
 /**
@@ -225,6 +225,8 @@ export class Folder {
   private evidence: LinkEvidence | null = null;
   /** The pull requests this fold applied the evidence rule to. */
   private judged: string[] = [];
+  /** The remote ids of the pull requests to link to their tasks, once their commits are written. */
+  private readonly toLink = new Set<string>();
   /** The issues and pull requests this folder made rows for. */
   readonly taken: Taken[] = [];
 
@@ -330,6 +332,7 @@ export class Folder {
       for (const pullRequest of changes.pullRequests) this.pullRequest(pullRequest);
       for (const comment of changes.comments) this.comment(comment);
       for (const pullRequest of changes.pullRequests) this.reviewsAndThreads(pullRequest.remoteId, details.get(pullRequest.remoteId));
+      this.linkToTasks();
       for (const remote of new Set(changes.pullRequests.map((pullRequest) => pullRequest.remote))) keepJudged(this.store, remote, this.judged);
     });
     this.sendMarks(changes.pullRequests);
@@ -344,6 +347,7 @@ export class Folder {
    * a value already held.
    */
   settle(missed: readonly DetailsWanted[], details: ReadonlyMap<string, RemoteDetails>): void {
+    this.evidence = null;
     this.store.transaction(() => {
       for (const entry of missed) {
         const found = details.get(entry.remoteId);
@@ -358,6 +362,7 @@ export class Folder {
         this.store.mirror.updateMirrored(syncerActor(account), entry.kind, held.id, data);
         this.count.updated += 1;
       }
+      this.linkToTasks();
     });
   }
 
@@ -374,6 +379,7 @@ export class Folder {
       this.count.created += created;
       this.count.updated += updated;
     }
+    if (found.commits !== undefined) this.toLink.add(remoteId);
     if (found.commits !== undefined && this.store.pullRequestCommits.recordCommits(syncerActor(null), held.id, found.commits.items, found.commits.cut)) this.count.updated += 1;
     for (const [commentId, columns] of threadColumns(found)) {
       this.threadMarks.set(commentId, columns);
@@ -755,7 +761,10 @@ export class Folder {
       held,
     );
     if (held === null) this.taken.push({ kind: "pull_request", remoteId: pullRequest.remoteId, number: pullRequest.number, createdAt: pullRequest.createdAt });
-    if (written) this.linkIfUnlinked(pullRequest);
+    if (written) {
+      this.linkIfUnlinked(pullRequest);
+      this.toLink.add(pullRequest.remoteId);
+    }
     // A merge or a close the syncer learns of moves the feature branch it belongs to, by the rule
     // `tmb feature list` applies, only while it is the feature's current pull request; one already
     // folded is not applied again. A merge makes the truest task it belongs to done, naming who merged
@@ -782,21 +791,29 @@ export class Folder {
     }
   }
 
+  /** Whether pull requests are linked by evidence and to their tasks: not while the `sync` setting takes none. The link that delivers work is made all the same. */
+  private get linksOn(): boolean {
+    return this.sync?.pull_requests.enabled !== false;
+  }
+
   /** Links a pull request this fold brought in or changed, when nothing links it yet, by the record's evidence. It moves no work. */
   private linkIfUnlinked(pullRequest: RemotePullRequest): void {
-    const held = this.store.mirror.findMirrored("pull_request", pullRequest.remoteId);
+    const held = this.linksOn ? this.store.mirror.heldPullRequest(pullRequest.remoteId) : null;
     if (held === null || held.feature_id !== null || held.task_id !== null) return;
     this.evidence ??= this.store.mirror.linkEvidence();
-    linkByEvidence(this.store, syncerActor(null), this.evidence, {
-      id: held.id,
-      url: pullRequest.url,
-      author: pullRequest.author,
-      repo_id: String(held.repo_id),
-      head_commit: pullRequest.headCommit,
-      head_branch: pullRequest.headBranch,
-      head_remote: pullRequest.headRemote,
-    });
+    linkByEvidence(this.store, syncerActor(null), this.evidence, held);
     this.judged.push(held.id);
+  }
+
+  /** Links each pull request written, or whose commits were read, to its tasks. It moves no work. */
+  private linkToTasks(): void {
+    for (const remoteId of this.linksOn ? this.toLink : []) {
+      const held = this.store.mirror.heldPullRequest(remoteId);
+      if (held === null) continue;
+      this.evidence ??= this.store.mirror.linkEvidence();
+      linkTasks(this.store, syncerActor(null), this.evidence, held);
+    }
+    this.toLink.clear();
   }
 
   /**

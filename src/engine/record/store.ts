@@ -30,6 +30,7 @@ import { type EntryDetail, EventLog } from "./event-log.ts";
 import { type Extension, type ExtensionFilter, ExtensionRepository, type NewExtensionInstall } from "./extensions.ts";
 import { type FailedCheck, FailedCheckRepository, type NewFailedCheck } from "./failed-checks.ts";
 import { PullRequestCommitRepository } from "./pull-request-commits.ts";
+import { PullRequestTaskRepository } from "./pull-request-tasks.ts";
 import { PullRequestReviewRepository } from "./pull-request-reviews.ts";
 import { type Feature, type FeatureChanges, FeatureRepository, type NewFeature } from "./features.ts";
 import {
@@ -112,6 +113,8 @@ export class Store {
   readonly pullRequestReviews: PullRequestReviewRepository;
   /** The commit ids of pull requests on the remote: the syncer writes them. */
   readonly pullRequestCommits: PullRequestCommitRepository;
+  /** The tasks each pull request is linked to, and how: the syncer writes them. */
+  readonly pullRequestTasks: PullRequestTaskRepository;
   /** Host sessions, opened and ended by the host's session hooks (trustmybot/tmb#63). */
   readonly sessions: SessionRepository;
   /** A repo's design documents (trustmybot/tmb#302). */
@@ -139,6 +142,7 @@ export class Store {
     this.failedChecks = new FailedCheckRepository(this.log);
     this.pullRequestReviews = new PullRequestReviewRepository(this.log);
     this.pullRequestCommits = new PullRequestCommitRepository(this.log);
+    this.pullRequestTasks = new PullRequestTaskRepository(this.log);
     this.sessions = new SessionRepository(this.log, this.prices);
     this.docs = new DocRepository(this.log);
     this.extensions = new ExtensionRepository(this.log);

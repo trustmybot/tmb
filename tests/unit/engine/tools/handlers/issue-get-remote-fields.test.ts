@@ -117,6 +117,15 @@ describe("issue_get and the issue's pull requests", () => {
     expect(detail.untrusted).toBe(UNTRUSTED_COMMENTS_NOTE);
   });
 
+  test("shows the tasks each is linked to and how", () => {
+    const id = mirroredIssue();
+    const [delivered, held] = ["one", "two"].map((title) => store.appendTask(HUMAN, { issueId: id, title })) as [string, string];
+    const links = [{ task: delivered, linkSource: "tmb" }, { task: held, linkSource: "commit" }] as const;
+    store.pullRequestTasks.recordTasks(SYNCER, pullRequest(1), links);
+    pullRequest(2);
+    expect(read(id).pullRequests!.map(({ linkedTasks }) => linkedTasks)).toEqual([undefined, [...links]]);
+  });
+
   test("leaves out the empty ones", () => {
     const id = mirroredIssue();
     pullRequest(1, { requested_reviewers: [], reviews_cut: false, review_threads_cut: false });

@@ -2,8 +2,8 @@
 // for those held from before, by the pull-request-links backfill, which runs only when asked. No network.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Store } from "../../../src/engine/index.ts";
-import { type BackfillOptions, type BackfillOutcome, Folder, listBackfills, PULL_REQUEST_LINKS_ROW, runBackfill, syncProject } from "../../../src/syncer/index.ts";
-import { changes, dir, eventCount, queryRecord, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { type BackfillOptions, type BackfillOutcome, Folder, listBackfills, PULL_REQUEST_LINKS_ROW, type RemoteDetails, runBackfill, syncProject } from "../../../src/syncer/index.ts";
+import { changes, dir, eventCount, queryRecord, recordedAsk, REMOTE, set, settings, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -52,6 +52,14 @@ const run = async (options: BackfillOptions = {}): Promise<BackfillOutcome> => {
   expect(asks.asked).toEqual([]);
   return outcome;
 };
+/** What the batched ask says of a pull request's commits. */
+const commitsOf = (number: number, items: string[], cut = false): [string, RemoteDetails] => [`P${number}`, { remoteId: `P${number}`, closedBy: null, commits: { items, cut } }];
+const foldWith = (details: [string, RemoteDetails][], ...pullRequests: ReturnType<typeof pull>[]) =>
+  withStore((store) => new Folder(store, ".", false, settings()).fold({ issues: [], comments: [], milestones: [], pullRequests }, new Map(details)));
+const settleWith = (...details: [string, RemoteDetails][]) =>
+  withStore((store) => new Folder(store, ".", false, settings()).settle(details.map(([remoteId]) => ({ kind: "pull_request", remoteId, close: false })), new Map(details)));
+const taskLinks = () => queryRecord("SELECT p.remote_id AS pull, t.title AS task, l.link_source AS by FROM pull_request_tasks l JOIN pull_requests p ON p.id = l.pull_request_id JOIN tasks t ON t.id = l.task_id ORDER BY p.url, t.title");
+const taskLink = (number: number, task: string, by = "commit") => ({ pull: `P${number}`, task, by });
 const owed = async () => ((await listBackfills(dir, dir)) as { kind: string; owed: number; requests: number }[]).find((each) => each.kind === KIND)!;
 
 describe("a fold", () => {
@@ -99,6 +107,60 @@ describe("a fold", () => {
   });
 });
 
+describe("a fold links a pull request to each task whose commit it holds", () => {
+  test("two tasks of two feature branches, by commit, moving nothing and telling nothing, and a rebuild gives the same rows", () => {
+    work("feat/a", "aaa1111");
+    work("feat/b", "bbb2222");
+    const states = () => queryRecord("SELECT state FROM tasks UNION ALL SELECT state FROM features UNION ALL SELECT state FROM issues");
+    const before = states();
+    fold(pull(1));
+    settleWith(commitsOf(1, ["zzz", "aaa1111", "bbb2222"]));
+    // The one key of its event, which outside-changes keeps quiet.
+    expect(queryRecord("SELECT DISTINCT key FROM events, json_each(events.data) WHERE json_type(events.data, '$.linked_tasks') IS NOT NULL")).toEqual([{ key: "linked_tasks" }]);
+    expect(taskLinks()).toEqual([taskLink(1, "feat/a"), taskLink(1, "feat/b")]);
+    expect(links()).toEqual([nolink("P1")]);
+    expect(states()).toEqual(before);
+    withStore((store) => {
+      for (const { id } of queryRecord("SELECT id FROM features")) expect(store.mirror.currentPullRequestOf(id)).toBeNull();
+      expect(store.mirror.openPullRequestsOfOpenWork()).toEqual([]);
+      store.rebuildProjections();
+    });
+    expect(taskLinks()).toEqual([taskLink(1, "feat/a"), taskLink(1, "feat/b")]);
+  });
+
+  test("with the list read in the fold itself, replaced after a force-push, and by the head commit when it is cut", () => {
+    for (const [name, commit] of [["a", "aaa1111"], ["b", "bbb2222"], ["c", "ccc3333"]] as const) work(name, commit);
+    foldWith([commitsOf(1, ["aaa1111", "bbb2222"])], pull(1));
+    expect(taskLinks()).toEqual([taskLink(1, "a"), taskLink(1, "b")]);
+    foldWith([commitsOf(1, ["bbb2222"], true)], pull(1, { headCommit: "ccc3333", remoteUpdatedAt: "2026-11-27T00:00:00Z" }));
+    expect(taskLinks()).toEqual([taskLink(1, "b"), taskLink(1, "c")]);
+    const events = eventCount();
+    settleWith(commitsOf(1, ["bbb2222"], true));
+    expect(eventCount()).toBe(events);
+  });
+
+  test("the pull request tmb linked keeps its tasks as tmb's when the list no longer holds them, and gets the others by commit", () => {
+    const a = work("feat/a", "aaa1111");
+    work("feat/b", "bbb2222");
+    withStore((store) => store.updateFeature(PLANNER, a, { state: "pr_open", prUrl: `https://${REMOTE}/pull/1` }));
+    foldWith([commitsOf(1, ["aaa1111", "bbb2222"])], pull(1, { state: "open", baseBranch: "dev" }));
+    expect(taskLinks()).toEqual([taskLink(1, "feat/a", "tmb"), taskLink(1, "feat/b")]);
+    settleWith(commitsOf(1, ["zzz"]));
+    expect(taskLinks()).toEqual([taskLink(1, "feat/a", "tmb")]);
+  });
+
+  test("none while pull requests are not synced, nor when nothing matches", () => {
+    work("feat/a", "aaa1111");
+    foldWith([commitsOf(1, ["zzz"])], pull(1));
+    holdBefore([{ number: 2 }]);
+    set("sync", { pull_requests: { enabled: false } });
+    foldWith([commitsOf(2, ["aaa1111"])], pull(2, { headCommit: "aaa1111", remoteUpdatedAt: "2026-11-28T00:00:00Z" }));
+    settleWith(commitsOf(2, ["aaa1111"]));
+    expect(taskLinks()).toEqual([]);
+    expect(links()).toEqual([nolink("P1"), nolink("P2")]);
+  });
+});
+
 describe("the backfill", () => {
   const poll = async () => {
     const empty = { sent: true as const, status: 200, headers: {}, body: "[]" };
@@ -125,7 +187,7 @@ describe("the backfill", () => {
     });
     holdBefore([{ number: 1, head_commit: "aaa1111" }, { number: 2, head_branch: "feat/b" }, { number: 3, head_branch: "old/b" }, { number: 4, closes: [7] }, { number: 5, author: "bob", head_commit: "aaa1111" }]);
     const ambiguous = [{ url: `https://${REMOTE}/pull/3`, by: "branch_name", ambiguous: { tasks: [expect.any(String), expect.any(String)], features: [] } }];
-    const found = { commit: 1, branchName: 1, ambiguous, unlinked: 1 };
+    const found = { tmb: 0, commit: 1, branchName: 1, ambiguous, unlinked: 1, unreadLists: 4 };
     const events = eventCount();
     expect(await run({ dryRun: true })).toMatchObject({ read: 0, requests: 0, owed: 4, left: 1, links: found });
     expect(eventCount()).toBe(events);
@@ -135,9 +197,9 @@ describe("the backfill", () => {
     expect(await owed()).toMatchObject({ owed: 0 });
 
     const after = eventCount();
-    expect(await run()).toMatchObject({ owed: 0, links: { commit: 0, branchName: 0, ambiguous, unlinked: 1 } });
+    expect(await run()).toMatchObject({ owed: 0, links: found });
     expect(eventCount()).toBe(after);
-    expect(await run({ authors: ["BOB"] })).toMatchObject({ left: 0, links: { commit: 1 } });
+    expect(await run({ authors: ["BOB"] })).toMatchObject({ left: 0, links: { commit: 2 } });
     const rows = links();
     withStore((store) => store.rebuildProjections());
     expect(links()).toEqual(rows);
@@ -168,5 +230,43 @@ describe("the backfill", () => {
     expect(await owed()).toMatchObject({ owed: 0 });
     set("sync", {});
     expect(await run()).toMatchObject({ read: 1, links: { unlinked: 1 } });
+  });
+
+  test("links held pull requests to their tasks, tmb's own included, reports each by its surest link, and says the same again", async () => {
+    set("account", "ann");
+    const a = work("feat/a", "aaa1111");
+    work("feat/b", "bbb2222");
+    holdBefore([{ number: 1 }, { number: 2 }, { number: 3 }, { number: 4, head_branch: "feat/b" }]);
+    withStore((store) => {
+      const idOf = (number: number) => store.mirror.pullRequestAt(`https://${REMOTE}/pull/${number}`)!.id;
+      store.pullRequestCommits.recordCommits(SYNCER, idOf(1), ["aaa1111", "bbb2222"], false);
+      store.pullRequestCommits.recordCommits(SYNCER, idOf(3), ["zzz"], false);
+      store.mirror.updateMirrored(SYNCER, "pull_request", idOf(2), { feature_id: a, link_source: "tmb", author: null });
+    });
+    const found = { tmb: 1, commit: 1, branchName: 1, ambiguous: [], unlinked: 1, unreadLists: 2 };
+    const events = eventCount();
+    expect(await run({ dryRun: true })).toMatchObject({ owed: 4, links: found });
+    expect(eventCount()).toBe(events);
+    expect(await run()).toMatchObject({ read: 4, owed: 0, left: 0, links: found });
+    const rows = [taskLink(1, "feat/a"), taskLink(1, "feat/b"), taskLink(2, "feat/a", "tmb")];
+    expect(taskLinks()).toEqual(rows);
+    const after = eventCount();
+    expect(await run()).toMatchObject({ read: 4, owed: 0, links: found });
+    expect(eventCount()).toBe(after);
+    withStore((store) => store.rebuildProjections());
+    expect(taskLinks()).toEqual(rows);
+  });
+
+  test("says that pull requests are not synced and changes nothing, in its dry run too", async () => {
+    set("account", "ann");
+    work("feat/a", "aaa1111");
+    holdBefore([{ number: 1, head_commit: "aaa1111" }]);
+    set("sync", { pull_requests: { enabled: false } });
+    const state = () => ({ events: eventCount(), rows: withStore((store) => store.mirror.syncRows(REMOTE)) });
+    const before = state();
+    for (const dryRun of [true, false]) expect(await runBackfill(dir, dir, KIND, { dryRun })).toEqual({ refused: expect.stringContaining("pull request sync is off") });
+    expect(state()).toEqual(before);
+    expect(await runBackfill(dir, dir, "github-fields", { askFor: () => recordedAsk([]).ask })).toMatchObject({ read: 0, requests: 0, skipped: expect.stringContaining("pull request sync is off") });
+    expect(links()).toEqual([nolink("P1")]);
   });
 });

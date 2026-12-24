@@ -6,6 +6,7 @@ import type { EventLog } from "./event-log.ts";
 import { type AttributionRow, authorField } from "./issues.ts";
 import { flagOf, type Given, given, jsonOf } from "./remote-fields.ts";
 import { PROJECT_FOLDER_PATH } from "./repos.ts";
+import { type LinkedTask, PullRequestTaskRepository } from "./pull-request-tasks.ts";
 import type { PullRequestLinkSource, PullRequestState } from "./values.ts";
 
 /** Who opened the pull request: one feature branch or one task, and the repo it was cut in. */
@@ -83,6 +84,8 @@ export type PullRequest = {
   remoteAuthor?: string | null;
   /** How its link to a feature branch or a task was made; left out with no link. */
   linkSource?: PullRequestLinkSource;
+  /** Each task it is linked to and how: `tmb` on one it delivers, `commit` on one whose commit it holds; left out with none. */
+  linkedTasks?: LinkedTask[];
 } & Given<{
   title: string | null;
   body: string | null;
@@ -146,7 +149,11 @@ export function pullRequestsOfIssue(log: EventLog, issueId: string): PullRequest
       ORDER BY coalesce(p.remote_created_at, p.created_at) DESC, p.id DESC`,
     )
     .all(issueId) as PullRequestRow[];
-  return rows.map(toPullRequest);
+  const links = new PullRequestTaskRepository(log);
+  return rows.map((row) => {
+    const linkedTasks = links.list(row.id);
+    return { ...toPullRequest(row), ...(linkedTasks.length === 0 ? {} : { linkedTasks }) };
+  });
 }
 
 function toPullRequest(row: PullRequestRow): PullRequest {

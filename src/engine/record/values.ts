@@ -124,6 +124,9 @@ export type PullRequestState = (typeof PULL_REQUEST_STATES)[number];
 /** How a pull request's link to its feature branch or task was made: by tmb, as the pull request that delivers the work, or by the evidence of its head commit or its head branch's name. */
 export const PULL_REQUEST_LINK_SOURCES = ["tmb", "commit", "branch_name"] as const;
 export type PullRequestLinkSource = (typeof PULL_REQUEST_LINK_SOURCES)[number];
+/** How a pull request's link to each of its tasks was made: by tmb, as the pull request that delivers the task, or because it holds a commit of the task. */
+export const PULL_REQUEST_TASK_LINK_SOURCES = ["tmb", "commit"] as const satisfies readonly PullRequestLinkSource[];
+export type PullRequestTaskLinkSource = (typeof PULL_REQUEST_TASK_LINK_SOURCES)[number];
 /** A gate decision is `pending` from the moment the gate starts its work until it is answered once (trustmybot/tmb#445). */
 export const GATE_DECISIONS = ["pending", "allow", "deny"] as const;
 /** What a review mark is for, and what the remote is told (trustmybot/tmb#408). */
