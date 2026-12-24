@@ -111,7 +111,7 @@ const DEFINITIONS = {
     title: "Read an issue",
     permission: "record.read",
     description:
-      "Read an issue with its notes and decisions, and each parent's body and decisions, oldest first; read the decisions together: an earlier one stays in force unless a later one says it replaces it, and a conflict goes to the Human. Use it before working on it.",
+      "Read an issue with its notes and decisions, its pull requests with their reviews and comments, newest first, and each parent's body and decisions, oldest first; read the decisions together: an earlier one stays in force unless a later one says it replaces it, and a conflict goes to the Human. Use it before working on it.",
     inputSchema: op.issueGetSchema,
     run: op.issueGet,
     annotations: { readOnlyHint: true, openWorldHint: true },

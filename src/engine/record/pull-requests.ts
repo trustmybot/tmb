@@ -3,7 +3,10 @@
 // tmb made when it opened the pull request by its address, which is unique.
 import type { Actor } from "./actor.ts";
 import type { EventLog } from "./event-log.ts";
+import { type AttributionRow, authorField } from "./issues.ts";
+import { flagOf, type Given, given, jsonOf } from "./remote-fields.ts";
 import { PROJECT_FOLDER_PATH } from "./repos.ts";
+import type { PullRequestState } from "./values.ts";
 
 /** Who opened the pull request: one feature branch or one task, and the repo it was cut in. */
 export type PullRequestOpener = { featureId: string; taskId?: undefined; repoId: string } | { taskId: string; featureId?: undefined; repoId: string };
@@ -65,6 +68,117 @@ export function recordOpenedPullRequest(log: EventLog, actor: Actor, opener: Pul
   if (headRemote !== null && held.head_remote?.toLowerCase() !== headRemote.toLowerCase()) changes.head_remote = headRemote;
   if (Object.keys(changes).length > 0) log.update(actor, "pull_request", held.id, changes);
   return held.id;
+}
+
+/** A pull request as the record reads it; a field the remote gave nothing for, or the syncer has not read, is left out. */
+export type PullRequest = {
+  id: string;
+  url: string;
+  state: PullRequestState;
+  draft: boolean;
+  /** As a comment's `author`. */
+  author?: string;
+} & Given<{
+  title: string | null;
+  body: string | null;
+  baseBranch: string | null;
+  headBranch: string | null;
+  /** The remote account that opened it, left out on one of tmb's own work, and that account's role there. */
+  remoteAuthor: string | null;
+  authorAssociation: string | null;
+  requestedReviewers: string[] | null;
+  requestedTeams: string[] | null;
+  reviewDecision: string | null;
+  checks: string | null;
+  remoteClosedAt: string | null;
+  remoteMergedAt: string | null;
+  mergeCommit: string | null;
+  /** How it merges by itself once it may, such as squash. */
+  autoMerge: string | null;
+  locked: boolean | null;
+  lockReason: string | null;
+  commits: number | null;
+  additions: number | null;
+  deletions: number | null;
+  changedFiles: number | null;
+  /** Whether it can merge and how it stood when the syncer last asked, which may no longer hold. */
+  mergeAsLastRead: Given<{ mergeable: string | null; state: string | null }> | null;
+  inMergeQueue: boolean | null;
+  mergeQueuePosition: number | null;
+  reactions: Record<string, number> | null;
+  remoteGoneAt: string | null;
+  /** What of it the syncer did not read, in words. */
+  notRead: string[] | null;
+}>;
+
+/** Said of a pull request with more reviews, or more review threads, than the syncer reads. */
+const REVIEWS_CUT = "It has more reviews than the syncer reads: only the newest are in the record, and the older ones are at its url.";
+const THREADS_CUT = "It has more review threads or replies than the syncer reads: a review comment with no threadResolved may be in a resolved or outdated thread, which its url shows.";
+
+type PullRequestRow = AttributionRow & { id: string; url: string; state: PullRequestState } & Record<
+    "title" | "body" | "base_branch" | "head_branch" | "author" | "author_association" | "requested_reviewers" | "requested_teams" | "review_decision" | "checks" | "remote_closed_at" | "remote_merged_at" | "merge_commit" | "auto_merge" | "lock_reason" | "mergeable" | "merge_state" | "reactions" | "remote_gone_at",
+    string | null
+  > &
+  Record<"draft" | "locked" | "commit_count" | "additions" | "deletions" | "changed_files" | "in_merge_queue" | "merge_queue_position" | "reviews_cut" | "review_threads_cut", number | null>;
+
+/**
+ * The pull requests of an issue, the newest first: those of its tasks and their feature branches, and
+ * those that close it by its number on the same remote. With sync off, a merge tmb finds itself is
+ * written on the feature branch alone, so its newest pull request then reads as merged too.
+ */
+export function pullRequestsOfIssue(log: EventLog, issueId: string): PullRequest[] {
+  const rows = log.db
+    .query(
+      `SELECT p.*,
+        CASE WHEN p.state = 'open' AND f.state = 'merged' AND p.id = (SELECT max(n.id) FROM pull_requests n WHERE n.feature_id = f.id) THEN 'merged' ELSE p.state END AS state
+      FROM pull_requests p
+      JOIN issues i ON i.id = ?
+      LEFT JOIN features f ON f.id = p.feature_id
+      WHERE p.task_id IN (SELECT t.id FROM tasks t WHERE t.issue_id = i.id)
+        OR p.feature_id IN (SELECT t.feature_id FROM tasks t WHERE t.issue_id = i.id)
+        OR (p.remote = i.remote AND EXISTS (SELECT 1 FROM json_each(p.closes) c WHERE i.remote_url LIKE '%/issues/' || c.value))
+      ORDER BY coalesce(p.remote_created_at, p.created_at) DESC, p.id DESC`,
+    )
+    .all(issueId) as PullRequestRow[];
+  return rows.map(toPullRequest);
+}
+
+function toPullRequest(row: PullRequestRow): PullRequest {
+  return {
+    id: row.id,
+    url: row.url,
+    state: row.state,
+    draft: row.draft === 1,
+    ...authorField(row),
+    ...given({
+      title: row.title,
+      body: row.body,
+      baseBranch: row.base_branch,
+      headBranch: row.head_branch,
+      remoteAuthor: row.author,
+      authorAssociation: row.author_association,
+      requestedReviewers: jsonOf<string[]>(row.requested_reviewers),
+      requestedTeams: jsonOf<string[]>(row.requested_teams),
+      reviewDecision: row.review_decision,
+      checks: row.checks,
+      remoteClosedAt: row.remote_closed_at,
+      remoteMergedAt: row.remote_merged_at,
+      mergeCommit: row.merge_commit,
+      autoMerge: row.auto_merge,
+      locked: flagOf(row.locked),
+      lockReason: row.lock_reason,
+      commits: row.commit_count,
+      additions: row.additions,
+      deletions: row.deletions,
+      changedFiles: row.changed_files,
+      mergeAsLastRead: given({ mergeable: row.mergeable, state: row.merge_state }),
+      inMergeQueue: flagOf(row.in_merge_queue),
+      mergeQueuePosition: row.merge_queue_position,
+      reactions: jsonOf<Record<string, number>>(row.reactions),
+      remoteGoneAt: row.remote_gone_at,
+      notRead: [...(row.reviews_cut === 1 ? [REVIEWS_CUT] : []), ...(row.review_threads_cut === 1 ? [THREADS_CUT] : [])],
+    }),
+  };
 }
 
 /** A merged pull request whose head commit holds no passing review and no waiver in the record. */

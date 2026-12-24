@@ -1,7 +1,8 @@
-// The reviews of pull requests on the remote: one row per review, written by the syncer and never removed.
+// The reviews of pull requests on the remote: one row per review, written by the syncer and never removed, and the read of them.
 // A review by tmb's own reviewer is a `reviews` row and never one of these.
 import type { Actor } from "./actor.ts";
 import type { EventLog } from "./event-log.ts";
+import { type Given, given } from "./remote-fields.ts";
 
 /** One review of a pull request, as the remote gives it. */
 export type RemoteReview = {
@@ -20,10 +21,33 @@ export type RemoteReview = {
   url: string | null;
 };
 
+/** A review of a pull request as the record reads it; a field the remote gave nothing for is left out. */
+export type PullRequestReview = {
+  id: string;
+  pullRequestId: string;
+  state: string;
+  /** The remote account that wrote it, and that account's role there; null when the remote names none. */
+  remoteAuthor: string | null;
+  authorAssociation: string | null;
+} & Given<{ body: string | null; commit: string | null; submittedAt: string | null; url: string | null; remoteGoneAt: string | null }>;
+
 type ReviewRow = Record<string, string | null> & { id: string; remote_id: string };
 
 export class PullRequestReviewRepository {
   constructor(private readonly log: EventLog) {}
+
+  /** A pull request's reviews, oldest first; one not submitted yet comes last. */
+  list(pullRequestId: string): PullRequestReview[] {
+    const rows = this.log.db.query("SELECT * FROM pull_request_reviews WHERE pull_request_id = ? ORDER BY submitted_at IS NULL, submitted_at, id").all(pullRequestId) as ReviewRow[];
+    return rows.map((row) => ({
+      id: row.id,
+      pullRequestId,
+      state: row.state!,
+      remoteAuthor: row.remote_author ?? null,
+      authorAssociation: row.author_association ?? null,
+      ...given({ body: row.body === "" ? null : row.body!, commit: row.commit_sha!, submittedAt: row.submitted_at!, url: row.url!, remoteGoneAt: row.remote_gone_at! }),
+    }));
+  }
 
   /**
    * Keeps a pull request's reviews as the remote gives them: a new one is a row, made as `authored` says for
