@@ -1,53 +1,40 @@
-// Whose dashboard this is, in the header: the selected remote account and the machine it runs on,
-// unless the Theme menu hides them. An account setting of several logins shows the selected one in a
-// menu that chooses another, in the Repo menu's look. A narrow window leaves the plain text out
-// before the Repo filter, and keeps the menu.
-import { DeviceDesktopIcon, type Icon, PersonIcon } from '@primer/octicons-react';
+// Whose dashboard this is, folded into the header's Live control: its popover names the remote
+// account and the machine the dashboard runs on, unless the Theme menu hides them. With an account
+// set, its row chooses among the setting's logins and every account at once; with none set there is
+// no such row.
+import { DeviceDesktopIcon, PersonIcon } from '@primer/octicons-react';
+import { ALL_ACCOUNTS } from '../../../account-choice.ts';
+import type { Identity } from '../api/index.ts';
 import { IDENTITY } from '../theme/index.ts';
-import { ChoiceMenu } from '../ui/index.ts';
-import { hrefSelecting, showsAccountMenu, useSelectedAccount } from './account.ts';
+import { ChoiceMenu, LiveControl, type LiveDetail } from '../ui/index.ts';
+import { hrefSelecting, useSelectedAccount } from './account.ts';
 
 const ACCOUNT_LABEL = 'Remote account';
+const ALL_ACCOUNTS_NAME = 'All accounts';
 
-function Named({ icon: NamedIcon, label, text }: { icon: Icon; label: string; text: string }) {
+function AccountChoice({ logins, chosen }: { logins: readonly string[]; chosen: string }) {
   return (
-    <span className="inline-flex items-center gap-1.5" title={`${label}: ${text}`}>
-      <NamedIcon size={14} className="shrink-0" aria-label={label} />
-      <span className="max-w-48 truncate">{text}</span>
-    </span>
+    <ChoiceMenu
+      label={ACCOUNT_LABEL}
+      options={[...logins.map((login) => ({ value: login, name: login })), { value: ALL_ACCOUNTS, name: ALL_ACCOUNTS_NAME }]}
+      chosen={[chosen]}
+      onChange={([choice]) => {
+        if (choice !== undefined && choice !== chosen) window.location.hash = hrefSelecting(choice, logins);
+      }}
+    />
   );
 }
 
-function AccountMenu({ logins, selected }: { logins: readonly string[]; selected: string }) {
-  return (
-    <div data-account-menu="" className="flex shrink-0 items-center gap-1.5 text-fg-muted" title={`${ACCOUNT_LABEL}: ${selected}`}>
-      <PersonIcon size={14} className="shrink-0" aria-hidden="true" />
-      <div className="w-44">
-        <ChoiceMenu
-          label={ACCOUNT_LABEL}
-          options={logins.map((login) => ({ value: login, name: login }))}
-          chosen={[selected]}
-          onChange={([login]) => {
-            if (login !== undefined && login !== selected) window.location.hash = hrefSelecting(login, logins);
-          }}
-        />
-      </div>
-    </div>
-  );
+function details({ account, all, logins, machine }: Identity): LiveDetail[] {
+  const chosen = all ? ALL_ACCOUNTS : account;
+  return [
+    ...(chosen === null ? [] : [{ label: ACCOUNT_LABEL, icon: PersonIcon, content: <AccountChoice logins={logins} chosen={chosen} /> }]),
+    { label: 'Machine', icon: DeviceDesktopIcon, content: machine },
+  ];
 }
 
 export function ProjectIdentity() {
   const shown = IDENTITY.use() === 'shown';
   const { data } = useSelectedAccount();
-  if (!shown || data === undefined) return null;
-  const menu = data.account !== null && showsAccountMenu(data.logins);
-  return (
-    <>
-      {menu && <AccountMenu logins={data.logins} selected={data.account!} />}
-      <span data-project-identity="" className="hidden items-center gap-x-3.5 text-[0.8125rem] whitespace-nowrap text-fg-muted lg:inline-flex">
-        {!menu && <Named icon={PersonIcon} label={ACCOUNT_LABEL} text={data.account ?? 'No account set'} />}
-        <Named icon={DeviceDesktopIcon} label="Machine" text={data.machine} />
-      </span>
-    </>
-  );
+  return <LiveControl details={shown && data !== undefined ? details(data) : []} />;
 }

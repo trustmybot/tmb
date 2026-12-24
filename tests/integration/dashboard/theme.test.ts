@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, setDefaultTimeout, t
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import path from "node:path";
+import { ALL_ACCOUNTS } from "../../../src/account-choice.ts";
 import { type Actor, openProjectStore, SETTING_NAMES, type Store, writeSetting } from "../../../src/engine/index.ts";
 import { settingsGet } from "../../../src/engine/tools/handlers/index.ts";
 import { gitRepo } from "../../lib/project.ts";
@@ -145,11 +146,13 @@ describe("the page", () => {
     expect(Bun.TOML.parse(configText())).toMatchObject({ dashboard: { color_mode: "auto", docks: "hide" } });
   });
 
-  test("the header names the project's account and this machine, and Hidden removes both, kept in config.toml across a restart", async () => {
+  test("the Live control's popover names the project's account and this machine, and Hidden removes both, kept in config.toml across a restart", async () => {
     const machine = hostname().replace(/\.local$/i, "");
     const first = await launch();
-    expect(await (await fetch(new URL("api/identity", first))).json()).toEqual({ account: null, logins: [], machine });
-    expect((await browser(first, [{ waitText: "No account set" }])).at(-1)!.identity).toEqual(["Remote account: No account set", `Machine: ${machine}`]);
+    expect(await (await fetch(new URL("api/identity", first))).json()).toEqual({ account: null, all: false, logins: [], machine });
+    expect(await (await fetch(new URL("api/identity?account=*", first))).json()).toEqual({ account: null, all: false, logins: [], machine });
+    const unset = (await browser(first, [{ waitText: machine }])).at(-1)!;
+    expect([unset.identity, unset.accounts]).toEqual([[`Machine: ${machine}`], null]);
 
     inStore((store) => writeSetting(store, HUMAN, "account", "octo-cat"));
     const views = await browser(first, [{ waitText: "octo-cat" }, { pick: "identity", choice: "Hidden" }, { saved: { ...DEFAULTS, identity: "hidden" } }]);
@@ -163,26 +166,27 @@ describe("the page", () => {
     expect(again[1]!.identity).toEqual([]);
     expect(again.at(-1)!.identity).toEqual(["Remote account: octo-cat", `Machine: ${machine}`]);
 
-    inStore((store) => writeSetting(store, HUMAN, "account", ["octo-cat", "Mona"]));
-    expect(again.at(-1)!.accounts).toBeNull();
+    expect(again.at(-1)!.accounts).toEqual({ selected: "Remote account: octo-cat", listed: [["octo-cat", "true"], ["All accounts", "false"]], hash: "" });
   });
 
-  test("an account of several logins shows one selected login in a menu that chooses another, kept in the address, and Hidden removes the menu", async () => {
+  test("an account of several logins shows one selected login in a menu that chooses another or all of them, kept in the address, and Hidden removes the menu", async () => {
     const machine = hostname().replace(/\.local$/i, "");
     inStore((store) => writeSetting(store, HUMAN, "account", ["octo-cat", "Mona"]));
     const url = await launch();
     const identity = async (query: string) => (await fetch(new URL(`api/identity${query}`, url))).json();
-    expect(await identity("")).toEqual({ account: "octo-cat", logins: ["octo-cat", "Mona"], machine });
-    expect(await identity("?account=mona")).toEqual({ account: "Mona", logins: ["octo-cat", "Mona"], machine });
-    expect(await identity("?account=ann")).toEqual({ account: "octo-cat", logins: ["octo-cat", "Mona"], machine });
+    expect(await identity("")).toEqual({ account: "octo-cat", all: false, logins: ["octo-cat", "Mona"], machine });
+    expect(await identity("?account=mona")).toEqual({ account: "Mona", all: false, logins: ["octo-cat", "Mona"], machine });
+    expect(await identity("?account=ann")).toEqual({ account: "octo-cat", all: false, logins: ["octo-cat", "Mona"], machine });
+    expect(await identity(`?account=${encodeURIComponent(ALL_ACCOUNTS)}`)).toEqual({ account: null, all: true, logins: ["octo-cat", "Mona"], machine });
     const assignees = async (query: string) => ((await (await fetch(new URL(`api/issues/new${query}`, url))).json()) as { assignees: string[] }).assignees;
-    expect([await assignees(""), await assignees("?account=Mona")]).toEqual([["octo-cat"], ["Mona"]]);
+    expect([await assignees(""), await assignees("?account=Mona"), await assignees(`?account=${encodeURIComponent(ALL_ACCOUNTS)}`)]).toEqual([["octo-cat"], ["Mona"], ["Mona", "octo-cat"]]);
 
-    const views = await browser(url, [{ waitText: machine }, { account: "Mona" }, { account: "octo-cat" }, { pick: "identity", choice: "Hidden" }, { wait: { identity: "hidden" } }]);
-    expect(views[1]!.identity).toEqual([`Machine: ${machine}`]);
-    expect(views[1]!.accounts).toEqual({ selected: "Remote account: octo-cat", listed: [["octo-cat", "true"], ["Mona", "false"]], hash: "" });
-    expect(views[2]!.accounts).toEqual({ selected: "Remote account: Mona", listed: [["octo-cat", "false"], ["Mona", "true"]], hash: "#/?account=Mona" });
-    expect(views[3]!.accounts).toMatchObject({ selected: "Remote account: octo-cat", hash: "#/" });
+    const views = await browser(url, [{ waitText: machine }, { account: "Mona" }, { account: "All accounts" }, { account: "octo-cat" }, { pick: "identity", choice: "Hidden" }, { wait: { identity: "hidden" } }]);
+    expect(views[1]!.identity).toEqual(["Remote account: octo-cat", `Machine: ${machine}`]);
+    expect(views[1]!.accounts).toEqual({ selected: "Remote account: octo-cat", listed: [["octo-cat", "true"], ["Mona", "false"], ["All accounts", "false"]], hash: "" });
+    expect(views[2]!.accounts).toEqual({ selected: "Remote account: Mona", listed: [["octo-cat", "false"], ["Mona", "true"], ["All accounts", "false"]], hash: "#/?account=Mona" });
+    expect(views[3]!.accounts).toEqual({ selected: "Remote account: All accounts", listed: [["octo-cat", "false"], ["Mona", "false"], ["All accounts", "true"]], hash: `#/?account=${ALL_ACCOUNTS}` });
+    expect(views[4]!.accounts).toMatchObject({ selected: "Remote account: octo-cat", hash: "#/" });
     expect([views.at(-1)!.accounts, views.at(-1)!.identity]).toEqual([null, []]);
   });
 

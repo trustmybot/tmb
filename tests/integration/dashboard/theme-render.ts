@@ -13,7 +13,7 @@ import path from "node:path";
 import { inlineScript } from "../../unit/dashboard/html-text.ts";
 
 export type ThemeAction = { pick: string; choice: string } | { account: string } | { wait: Record<string, string> } | { waitText: string } | { saved: Record<string, string> } | { write: string; text: string } | { open: true } | { unreachable: true } | { restart: string } | { wrongToken: true };
-export type ThemeView = { attributes: Record<string, string | null>; stored: Record<string, string | null>; alert: string | null; /** What the header says of the account and the machine, each after its label. */ identity: string[]; /** The header's menu of accounts, when it shows one: what its control says, each login it lists with whether it is checked, and the address. */ accounts: { selected: string; listed: Array<[login: string, checked: string | null]>; hash: string } | null };
+export type ThemeView = { attributes: Record<string, string | null>; stored: Record<string, string | null>; alert: string | null; /** What the Live control's popover says of the account and the machine, each after its label; nothing when the control opens none. */ identity: string[]; /** The popover's menu of accounts, when it shows one: what its control says, each choice it lists with whether it is checked, and the address. */ accounts: { selected: string; listed: Array<[login: string, checked: string | null]>; hash: string } | null };
 
 type El = { textContent: string | null; getAttribute(name: string): string | null; querySelector(selector: string): El | null; querySelectorAll(selector: string): ArrayLike<El>; appendChild(child: El): void; click(): void; id: string };
 type Dom = { location: { hash: string }; document: { documentElement: El; head: El & { innerHTML: string }; body: El; querySelector(selector: string): El | null; querySelectorAll(selector: string): ArrayLike<El>; createElement(tag: string): El }; localStorage: { getItem(key: string): string | null; setItem(key: string, value: string): void } };
@@ -32,8 +32,13 @@ async function main(): Promise<void> {
   root.id = "root";
   document.body.appendChild(root);
   const html = document.documentElement;
-  const accountControl = () => document.querySelector('[data-account-menu] button[aria-haspopup="menu"]');
-  const accountItems = () => Array.from(document.querySelectorAll('[data-account-menu] [role="menuitemradio"]'));
+  // The Live control's popover is kept open, as by a person reading it.
+  const openLive = () => {
+    const control = document.querySelector('[data-live] > button[aria-expanded="false"]');
+    control?.click();
+  };
+  const accountControl = () => document.querySelector('[data-live] [data-choice-menu="Remote account"] button[aria-haspopup="menu"]');
+  const accountItems = () => Array.from(document.querySelectorAll('[data-live] [data-choice-menu="Remote account"] [role="menuitemradio"]'));
   const accounts = (): ThemeView["accounts"] => {
     const control = accountControl();
     return control === null ? null : { selected: control.textContent ?? "", listed: accountItems().map((item) => [item.textContent ?? "", item.getAttribute("aria-checked")]), hash: location.hash };
@@ -43,7 +48,7 @@ async function main(): Promise<void> {
     attributes: Object.fromEntries(NAMES.map((name) => [name, html.getAttribute(`data-${name}`)])),
     stored: Object.fromEntries(NAMES.map((name) => [name, localStorage.getItem(`tmb-${name}`)])),
     alert: document.querySelector('.tmb-settings-menu-panel [role="alert"]')?.textContent ?? null,
-    identity: Array.from(document.querySelectorAll("[data-project-identity] > span"), (el) => `${el.querySelector("svg")?.getAttribute("aria-label")}: ${el.textContent}`),
+    identity: Array.from(document.querySelectorAll("[data-live] [data-live-detail]"), (row) => row.querySelector('button[aria-haspopup="menu"]')?.textContent ?? `${row.getAttribute("data-live-detail")}: ${row.querySelector("dd")?.textContent}`),
   });
   const served = await (await fetch(base)).text();
   document.head.innerHTML = /<head>([\s\S]*?)<\/head>/.exec(served)![1]!.replace(/<(?:link|script)\b[^>]*\b(?:href|src)=[^>]*>/g, "");
@@ -58,12 +63,15 @@ async function main(): Promise<void> {
   const until = async <T>(what: string, find: () => T | null | undefined | false): Promise<T> => {
     const deadline = Date.now() + 10_000;
     for (;;) {
+      openLive();
       const found = find();
       if (found) return found;
       if (Date.now() > deadline) throw new Error(`the page never showed ${what}; it shows ${JSON.stringify(view())}`);
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
   };
+  // Whether the account and machine are shown is settled once the Live control, a button only when it has something to name, has been opened.
+  const settled = () => until("the Live control settled", () => document.querySelector('[data-live] > button[aria-expanded="false"]') === null);
   for (const action of actions) {
     if ("pick" in action) {
       const button = await until("the Theme button", () => document.querySelector(".tmb-settings-menu-trigger"));
@@ -97,6 +105,7 @@ async function main(): Promise<void> {
       const served = globalThis.fetch;
       globalThis.fetch = ((...args: Parameters<typeof fetch>) => (args[0] === "/api/token" ? Promise.resolve(Response.json({ token: "0".repeat(64) })) : served(...args))) as unknown as typeof fetch;
     } else loseServer();
+    await settled();
     views.push(view());
   }
   process.stdout.write(JSON.stringify(views));

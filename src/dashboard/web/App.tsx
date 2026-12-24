@@ -60,7 +60,7 @@ export function App() {
     <>
       <Backdrop />
       <div className="tmb-column">
-        <AppHeader home={pageHref('overview')} help={<PageHelp key={help} steps={HELP[help]} />} filter={<RepoFilter />} identity={<ProjectIdentity />} />
+        <AppHeader home={pageHref('overview')} help={<PageHelp key={help} steps={HELP[help]} />} filter={<RepoFilter />} live={<ProjectIdentity />} />
         <main ref={main} className="tmb-pane min-w-0 space-y-4">
           {tab === 'issues' && id ? (
             <IssueView id={id} />

@@ -1,5 +1,5 @@
 // The entry point to the page's building blocks, which know nothing of tmb. Other web folders import this folder only through this file.
-export { AppHeader, clockText } from './AppHeader.tsx';
+export { AppHeader } from './AppHeader.tsx';
 export { Backdrop } from './Backdrop.tsx';
 export { Blankslate } from './Blankslate.tsx';
 export { Box, BoxHeader, BoxRow } from './Box.tsx';
@@ -16,6 +16,7 @@ export { ExpandingSearch, searchButtonName } from './ExpandingSearch.tsx';
 export { Flash } from './Flash.tsx';
 export { DOCK_EDGE_STRIP_PX, DOCK_LEAVE_DELAY_MS, DOCK_SLIDE_MS, HidingDock } from './HidingDock.tsx';
 export { Label, LABEL_COLORS, type LabelVariant } from './Label.tsx';
+export { clockText, LIVE_CONTROL_NAME, LiveControl, type LiveDetail } from './LiveControl.tsx';
 export { Markdown } from './Markdown.tsx';
 export { MoreCues, useOverflow } from './MoreCue.tsx';
 export { type NavTab, PageDock, PageNav, PageTabBar, type TabHref } from './PageNav.tsx';

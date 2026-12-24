@@ -101,8 +101,25 @@ describe("the Theme menu", () => {
     const button = /<button[^>]*tmb-settings-menu-trigger[^>]*>/.exec(html)?.[0] ?? "";
     expect(button).toContain('aria-label="Theme settings"');
     expect(button).toContain('aria-expanded="false"');
-    expect(button).toMatch(/class="[^"]*tmb-control[^"]*tmb-glass/);
+    expect(button).toMatch(/class="[^"]*tmb-control/);
     expect(html).not.toContain("Colour mode");
+  });
+
+  test("the closed Theme button takes its fill from tmb-control alone, as the Help button beside it does, not the darker fill of tmb-glass", async () => {
+    const { AppHeader } = await import(path.join(WEB, "ui", "index.ts"));
+    const { PageHelp } = await import(path.join(WEB, "shared", "index.ts"));
+    const html = renderToStaticMarkup(createElement(AppHeader, { home: "#/overview", help: createElement(PageHelp, { steps: [] }) }));
+    const classes = (button: RegExp) => (/class="([^"]*)"/.exec(button.exec(html)?.[0] ?? "")?.[1] ?? "").split(" ");
+    const theme = classes(/<button[^>]*tmb-settings-menu-trigger[^>]*>/);
+    const help = classes(/<button[^>]*data-tour="tour-button"[^>]*>/);
+    for (const control of [theme, help]) {
+      expect(control).toContain("tmb-control");
+      expect(control).not.toContain("tmb-glass");
+    }
+    const skin = readFileSync(path.join(WEB, "theme", "skin.css"), "utf8");
+    const rules = [...skin.matchAll(/([^{}]*\.tmb-settings-menu-trigger[^{}]*)\{([^}]*)\}/g)].filter(([, selector]) => !selector!.includes("scrim"));
+    expect(rules.length).toBeGreaterThan(0);
+    for (const [, , body] of rules) expect(body).not.toMatch(/background|backdrop-filter|(?<![-\w])filter/);
   });
 });
 
