@@ -261,7 +261,7 @@ test("run and session reads preserve arbitrary models and optional usage times, 
   withProject((s) => {
     const old = { model: "vendor/new-model", inputTokens: 1, outputTokens: 2, cacheReadTokens: 3, cacheWriteTokens: 4 };
     const timed = { ...old, model: "vendor/timed-model", firstUsedAt: "2026-01-01T00:00:00.000Z", lastUsedAt: "2026-01-02T00:00:00.000Z" };
-    const run = s.appendRun(WORKER, { role: "worker", cost: [old, timed] });
+    const run = s.appendRun(WORKER, { role: "worker", startedAt: "2026-01-01T00:00:00.000Z", cost: [old, timed] });
     expect(s.getRun(run)?.cost).toEqual([old, timed]);
     const legacy = s.appendRun(WORKER, { role: "worker", cost: { model: "legacy", tokens_in: 7 } });
     expect(s.getRun(legacy)?.cost).toEqual([{ model: "legacy", inputTokens: 7, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }]);

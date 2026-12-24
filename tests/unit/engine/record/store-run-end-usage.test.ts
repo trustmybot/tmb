@@ -177,4 +177,60 @@ describe("a run's start and the usage it holds", () => {
     s.setRunCost(WORKER, setFlat, flat as unknown as ModelUsage[]);
     expect(s.history(setFlat).at(-1)!.data.cost).toEqual(flat);
   });
+
+  test("appendRun stores firstUsedAt and lastUsedAt earlier than the run's start as the start without moving it", () => {
+    const s = (store = openTestStore());
+    const id = s.appendRun(PLANNER, {
+      role: "worker",
+      startedAt: RUN_STARTED,
+      cost: [
+        { model: "gemini-3-pro", inputTokens: 100, outputTokens: 25, cacheReadTokens: 10, cacheWriteTokens: 5, firstUsedAt: BEFORE_START, lastUsedAt: AFTER_START },
+        { model: "model-b", inputTokens: 8, outputTokens: 4, cacheReadTokens: 0, cacheWriteTokens: 0, lastUsedAt: BEFORE_START },
+      ],
+    });
+
+    const run = s.getRun(id)!;
+    expect(run.startedAt).toBe(RUN_STARTED);
+    expect(run.cost).toEqual([
+      { model: "gemini-3-pro", inputTokens: 100, outputTokens: 25, cacheReadTokens: 10, cacheWriteTokens: 5, firstUsedAt: RUN_STARTED, lastUsedAt: AFTER_START },
+      { model: "model-b", inputTokens: 8, outputTokens: 4, cacheReadTokens: 0, cacheWriteTokens: 0, lastUsedAt: RUN_STARTED },
+    ]);
+    expect("firstUsedAt" in run.cost![1]!).toBe(false);
+
+    const defaulted = s.appendRun(PLANNER, {
+      role: "worker",
+      cost: [
+        { model: "gemini-3-pro", inputTokens: 10, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0, firstUsedAt: "2020-01-01T00:00:00.000Z", lastUsedAt: "2020-01-01T00:00:01.000Z" },
+      ],
+    });
+    const defaultedRun = s.getRun(defaulted)!;
+    expect(defaultedRun.cost).toEqual([
+      { model: "gemini-3-pro", inputTokens: 10, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0, firstUsedAt: defaultedRun.startedAt, lastUsedAt: defaultedRun.startedAt },
+    ]);
+  });
+
+  test("appendRun keeps usage times at or after its start, no cost, and non-array cost as given", () => {
+    const s = (store = openTestStore());
+    const entries: ModelUsage[] = [
+      { model: "at-start", inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0, firstUsedAt: RUN_STARTED, lastUsedAt: RUN_STARTED },
+      { model: "after-start", inputTokens: 20, outputTokens: 10, cacheReadTokens: 0, cacheWriteTokens: 0, firstUsedAt: AFTER_START, lastUsedAt: RUN_ENDED },
+      { model: "no-times", inputTokens: 30, outputTokens: 15, cacheReadTokens: 0, cacheWriteTokens: 0 },
+    ];
+    const withCost = s.appendRun(PLANNER, { role: "worker", startedAt: RUN_STARTED, cost: entries });
+    const runWithCost = s.getRun(withCost)!;
+    expect(runWithCost.startedAt).toBe(RUN_STARTED);
+    expect(runWithCost.cost).toEqual(entries);
+    expect("firstUsedAt" in runWithCost.cost![2]!).toBe(false);
+    expect("lastUsedAt" in runWithCost.cost![2]!).toBe(false);
+
+    const noCost = s.appendRun(PLANNER, { role: "worker", startedAt: RUN_STARTED });
+    expect(s.getRun(noCost)).toMatchObject({ startedAt: RUN_STARTED, cost: null });
+
+    const nullCost = s.appendRun(PLANNER, { role: "worker", startedAt: RUN_STARTED, cost: null });
+    expect(s.getRun(nullCost)).toMatchObject({ startedAt: RUN_STARTED, cost: null });
+
+    const flat = { tokens_in: 12, tokens_out: 3, model: "legacy" };
+    const flatRun = s.appendRun(PLANNER, { role: "worker", startedAt: RUN_STARTED, cost: flat });
+    expect(s.history(flatRun).at(-1)!.data.cost).toEqual(flat);
+  });
 });

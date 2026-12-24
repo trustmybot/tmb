@@ -346,6 +346,7 @@ export class RunRepository {
     const extensionId = installedAgentOf(this.log, run.runner);
     const host = run.host ?? (actor.kind === "agent" ? actor.host : null);
     const resumedFrom = run.resumedFrom === undefined ? this.stoppedRunBefore(run.role, run.taskId ?? null, run.featureId ?? null) : run.resumedFrom;
+    const startedAt = run.startedAt ?? nowIso();
     return this.log.transaction(() => this.log.create(actor, "run", {
       ...(host === null ? {} : { host }),
       ...effortData(run.effort, "asked"),
@@ -356,10 +357,10 @@ export class RunRepository {
       ...(session === null ? {} : { session_id: session }),
       task_id: run.taskId ?? null,
       role: run.role,
-      started_at: run.startedAt ?? nowIso(),
+      started_at: startedAt,
       ended_at: run.endedAt ?? null,
       outcome: run.outcome ?? null,
-      ...(run.cost === undefined || run.cost === null ? { cost: null } : this.costData(run.cost)),
+      ...(run.cost === undefined || run.cost === null ? { cost: null } : this.costData(costNotBefore(run.cost, startedAt))),
       feature_id: run.featureId ?? null,
       tmb_version: version,
     }, run.id));
