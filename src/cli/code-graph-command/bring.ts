@@ -322,7 +322,7 @@ async function tryVersion(install: Install, ports: CodeGraphPorts, version: stri
   const dir = path.join(codeGraphDir(install.stateDir), version);
   const refused = await checkOf(ports)(dir);
   if (refused === null) {
-    putCodeGraphInUse(install.stateDir, { version, newestWhenChosen, replacedRefused: replacedRefusedBy(install, current, version), left: leftFor(install, current, version), checkedBy: install.version, files });
+    putCodeGraphInUse(install.stateDir, { version, newestWhenChosen, replacedNewer: replacedNewerBy(current, version), left: leftFor(install, current, version), checkedBy: install.version, files });
     // One asked for by name may have been refused before.
     if (refusals(install).some((refusal) => refusal.version === version)) writeJson(refusedFile(install), refusals(install).filter((refusal) => refusal.version !== version));
     return { refused, done: `installed code-graph ${version} in ${dir}` };
@@ -349,12 +349,9 @@ async function bringVersion(install: Install, url: string, version: string, plat
   }
 }
 
-/** `CodeGraphInUse.replacedRefused` once `version` takes the place of `current`: the newest one refused, over later changes too, while `version` is older. */
-function replacedRefusedBy(install: Install, current: CodeGraphInUse | null, version: string): string | undefined {
-  if (current === null) return undefined;
-  const refused = refusals(install).some((refusal) => refusal.version === current.version) ? [current.version] : [];
-  if (current.replacedRefused !== undefined) refused.push(current.replacedRefused);
-  return refused.filter((other) => compareVersions(other, version) > 0).sort(compareVersions).at(-1);
+/** `CodeGraphInUse.replacedNewer` once `version` takes the place of `current`: the newest one replaced, over later changes too, while `version` is older. */
+function replacedNewerBy(current: CodeGraphInUse | null, version: string): string | undefined {
+  return [current?.version, current?.replacedNewer].filter((other) => other !== undefined && compareVersions(other, version) > 0).sort((a, b) => compareVersions(a!, b!)).at(-1);
 }
 
 /** `CodeGraphInUse.left` once `version` takes the place of `current`. */

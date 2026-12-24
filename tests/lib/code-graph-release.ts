@@ -89,12 +89,12 @@ export function chooseCodeGraph(chosen: string, loaded: string = chosen): () => 
   return useCodeGraph({ version: chosen, newestWhenChosen: "0.1.0-dev.33.gh105" }, loaded);
 }
 
-/** As `chooseCodeGraph`, with `version` in the place of a newer one tmb refused instead of chosen. */
-export function replaceRefusedCodeGraph(version: string): () => void {
-  return useCodeGraph({ version, replacedRefused: "0.1.0-dev.33.gh105" }, version);
+/** As `chooseCodeGraph`, with `version` in the place of a newer one instead of chosen. */
+export function replaceNewerCodeGraph(version: string): () => void {
+  return useCodeGraph({ version, replacedNewer: "0.1.0-dev.33.gh105" }, version);
 }
 
-function useCodeGraph(inUse: Pick<copy.CodeGraphInUse, "version" | "newestWhenChosen" | "replacedRefused">, loaded: string): () => void {
+function useCodeGraph(inUse: Pick<copy.CodeGraphInUse, "version" | "newestWhenChosen" | "replacedNewer">, loaded: string): () => void {
   const stateDir = programStateDir(runningName());
   copy.putCodeGraphInUse(stateDir, { ...inUse, left: {}, checkedBy: "", files: {} });
   const running = spyOn(copy, "loadedCodeGraph").mockReturnValue(loaded);

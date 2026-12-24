@@ -187,7 +187,7 @@ export function reviewWorktreeChecks(env: DoctorEnv, projectDir: string, store: 
 
 const LOOKUP_UPDATES = "the next lookup of the code graph brings it up to date";
 
-/** How a repo's graph is fixed: never by a lookup or a build when it is left to a newer reader. `newerReplaced`: the next lookup rebuilds a newer reader's graph, as an older code-graph was chosen by name or replaced one tmb refused. */
+/** How a repo's graph is fixed: never by a lookup or a build when it is left to a newer reader. `newerReplaced`: the next lookup rebuilds a newer reader's graph, as an older code-graph was chosen by name or took the place of a newer one. */
 function graphFix(program: string, projectDir: string, repo: string | null, gaps: LayerGaps, actionable: string | null, unparsed: boolean, newerReplaced: boolean): string {
   if (gaps.newer) return `this ${program} is older than the graph's writer: \`${program} update\`, or restart the session`;
   // A note's cause lies outside the graph, such as packages not installed: a build alone keeps it.

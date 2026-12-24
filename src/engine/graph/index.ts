@@ -165,14 +165,14 @@ function codeGraphInUseHere(): CodeGraphInUse | null {
 }
 /** Whether the code-graph this process loaded is the one in use and was chosen by name. */
 export const runsChosenCodeGraph = (): boolean => codeGraphInUseHere()?.newestWhenChosen !== undefined;
-/** Whether it rebuilds what a newer reader wrote: it is the one in use, and was chosen by name or took the place of a newer one tmb refused. */
+/** Whether it rebuilds what a newer reader wrote: it is the one in use, and was chosen by name or took the place of a newer one. */
 function replacesNewerReader(): boolean {
   const inUse = codeGraphInUseHere();
-  return inUse?.newestWhenChosen !== undefined || inUse?.replacedRefused !== undefined;
+  return inUse?.newestWhenChosen !== undefined || inUse?.replacedNewer !== undefined;
 }
 /**
  * Whether a layer is left as it is, stale or not, because a newer reader than this build's wrote it: two builds
- * would else rebuild it in turns. Not when the code-graph loaded was chosen by name or replaced a refused one: this
+ * would else rebuild it in turns. Not when the code-graph loaded was chosen by name or took the place of a newer one: this
  * program then has no newer one that would bring the layer up to date. code-graph only raises the number, so comparing it is enough.
  */
 export const isLeftToNewerReader = (layer: Pick<CodeGraph.LayerRow, "extractor">): boolean => layer.extractor > EXTRACTOR_VERSION && !replacesNewerReader();

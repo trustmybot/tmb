@@ -1,5 +1,5 @@
 // Two tmb builds share one graph file: a layer a newer reader wrote is never rebuilt by this build,
-// unless its own code-graph was chosen by name or replaced a newer one tmb refused, and an older reader's layer is rebuilt once.
+// unless its own code-graph was chosen by name or took the place of a newer one, and an older reader's layer is rebuilt once.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -169,17 +169,20 @@ describe("a layer a newer reader wrote, once an older code-graph was chosen by n
   });
 });
 
-describe("a layer a newer reader wrote, once tmb refused that code-graph and put an older one in use", () => {
+describe.each([
+  { cause: "refused that code-graph", refuses: ["0.2.0"], program: "tmb-dev" },
+  { cause: "found that code-graph outside its range", refuses: [], program: "tmb" },
+])("a layer a newer reader wrote, once tmb $cause and put an older one in use", ({ refuses, program }) => {
   let releases: CodeGraphReleases;
   let undo = () => {};
   beforeEach(async () => {
-    releases = new CodeGraphReleases("0.1.1", "0.1.2");
+    releases = new CodeGraphReleases("0.1.1", "0.2.0");
     const stateDir = path.join(scratch, "state");
     await bringCheckedCodeGraph(releases, stateDir, "1.0.0", []);
-    expect(graph.codeGraphInUse()?.version).toBe("0.1.2");
+    expect(graph.codeGraphInUse()?.version).toBe("0.2.0");
     leaveNewerLayer();
     commitFiles(project, { "other.ts": "export function other() {}\n" });
-    await bringCheckedCodeGraph(releases, stateDir, "2.0.0", ["0.1.2"]);
+    await bringCheckedCodeGraph(releases, stateDir, "2.0.0", refuses, program);
     expect(graph.codeGraphInUse()?.version).toBe("0.1.1");
   });
   afterEach(() => {

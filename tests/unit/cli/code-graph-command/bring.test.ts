@@ -338,43 +338,51 @@ describe("a refused one", () => {
   });
 });
 
-describe("the record that the one in use replaced a newer one tmb refused", () => {
-  const refusedNewer = () => codeGraphInUse(path.join(root, "state", "tmb-dev"))?.replacedRefused;
+describe("the record that the one in use replaced a newer one", () => {
+  const replacedNewer = () => codeGraphInUse(path.join(root, "state", "tmb-dev"))?.replacedNewer;
   const place = (tmb: string, refuses: string[] = []) => placeCodeGraph(install("tmb-dev", tmb), ports(refuses), { newest: true });
 
   beforeEach(async () => {
     releases.versions = ["0.1.1", "0.1.2", "0.1.3"];
     await place("1.0.0");
-    expect(refusedNewer()).toBeUndefined();
+    expect(replacedNewer()).toBeUndefined();
   });
 
-  test("names the newest one refused over later fallbacks and choices, is no choice, and ends with a newer one", async () => {
+  test("names the newest one replaced over later fallbacks and choices, is no choice, and ends with a newer one", async () => {
     await place("2.0.0", ["0.1.3"]);
-    expect([inUse(), refusedNewer()]).toEqual(["0.1.2", "0.1.3"]);
+    expect([inUse(), replacedNewer()]).toEqual(["0.1.2", "0.1.3"]);
     expect(codeGraphStanding(install("tmb-dev", "2.0.0"), ports())).toMatchObject({ chosen: null, refused: ["code-graph 0.1.3 is newer, but does not work with tmb-dev 2.0.0: it is broken"] });
     await place("3.0.0", ["0.1.3", "0.1.2"]);
-    expect([inUse(), refusedNewer()]).toEqual(["0.1.1", "0.1.3"]);
+    expect([inUse(), replacedNewer()]).toEqual(["0.1.1", "0.1.3"]);
     await installCodeGraph(install("tmb-dev", "3.0.0"), ports(), "0.1.2");
-    expect([inUse(), refusedNewer()]).toEqual(["0.1.2", "0.1.3"]);
+    expect([inUse(), replacedNewer()]).toEqual(["0.1.2", "0.1.3"]);
     releases.versions.push("0.1.4");
     await place("3.0.0");
-    expect([inUse(), refusedNewer()]).toEqual(["0.1.4", undefined]);
+    expect([inUse(), replacedNewer()]).toEqual(["0.1.4", undefined]);
   });
 
-  test("ends when the refused one itself is in use again", async () => {
+  test("ends when the replaced one itself is in use again", async () => {
     await place("2.0.0", ["0.1.3"]);
     await place("3.0.0");
-    expect([inUse(), refusedNewer()]).toEqual(["0.1.3", undefined]);
+    expect([inUse(), replacedNewer()]).toEqual(["0.1.3", undefined]);
   });
 
-  test("is not made when a newer one takes the refused one's place, or an older one that of a lost one", async () => {
+  test("is not made when a newer one takes the refused one's place, and is when an older one takes that of a lost one", async () => {
     releases.versions.push("0.1.4");
     await placeCodeGraph(install("tmb-dev", "2.0.0"), ports(["0.1.3"]));
-    expect([inUse(), refusedNewer()]).toEqual(["0.1.4", undefined]);
+    expect([inUse(), replacedNewer()]).toEqual(["0.1.4", undefined]);
     rmSync(path.join(copies(), "0.1.4"), { recursive: true });
     releases.versions = ["0.1.1"];
     await place("2.0.0");
-    expect([inUse(), refusedNewer()]).toEqual(["0.1.1", undefined]);
+    expect([inUse(), replacedNewer()]).toEqual(["0.1.1", "0.1.4"]);
+  });
+
+  test("is made when an older one inside the program's range takes the place of one outside it", async () => {
+    releases.versions.push("0.2.0");
+    await place("1.0.0");
+    // The same state folder, for a program that takes a range.
+    await placeCodeGraph({ ...install(), program: { name: "tmb", channel: "stable" } }, ports());
+    expect([inUse(), replacedNewer()]).toEqual(["0.1.3", "0.2.0"]);
   });
 });
 

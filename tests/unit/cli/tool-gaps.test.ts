@@ -9,7 +9,7 @@ import type { DoctorEnv } from "../../../src/cli/commands/doctor/types.ts";
 import { warnedLanguages } from "../../../src/cli/commands/code-languages.ts";
 import { buildGraphs } from "../../../src/cli/commands/graph-build.ts";
 import { runToolsCommand } from "../../../src/cli/commands/tools.ts";
-import { chooseCodeGraph, replaceRefusedCodeGraph } from "../../lib/code-graph-release.ts";
+import { chooseCodeGraph, replaceNewerCodeGraph } from "../../lib/code-graph-release.ts";
 import { restoreEnv } from "../../lib/env.ts";
 import { git } from "../../lib/git.ts";
 import { machineWithoutTools, MOSTLY_RUST } from "../../lib/no-tools.ts";
@@ -110,8 +110,8 @@ describe("tmb doctor", () => {
     }
   });
 
-  test("says the same, and not that it was chosen, once the code-graph in use took the place of one tmb refused", () => {
-    const undo = replaceRefusedCodeGraph("0.1.0-dev.30.gh101");
+  test("says the same, and not that it was chosen, once the code-graph in use took the place of a newer one", () => {
+    const undo = replaceNewerCodeGraph("0.1.0-dev.30.gh101");
     try {
       writtenByNewerReader();
       const [warning] = doctor();
