@@ -218,7 +218,7 @@ describe("the page's help under the open Theme menu", () => {
     expect(closing.closing).toMatchObject({ open: "false", rootMarked: true, helpInert: true });
     expect(Number(closing.closing.gooOpacity)).toBeGreaterThan(0);
     expect(closing.closing.tileOpacities.some((o) => Number(o) > 0)).toBe(true);
-    expect(closing.released).toMatchObject({ open: "false", rootMarked: false, helpInert: false, gooOpacity: "0", tileOpacities: ["0", "0", "0", "0"] });
+    expect(closing.released).toMatchObject({ open: "false", rootMarked: false, helpInert: false, gooOpacity: "0", tileOpacities: ["0", "0", "0", "0", "0"] });
     expect(closing.releasedAfterMs).toBeGreaterThan(0);
   });
 
