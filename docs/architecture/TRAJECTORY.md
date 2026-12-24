@@ -940,7 +940,7 @@ Named `discussions` before version 32, its indexes too; an older event names its
 | `kind` | TEXT | NOT NULL | `note`, `decision`, or `comment` for one mirrored from the remote. Only the syncer writes a comment |  |
 | `body` | TEXT | NOT NULL | CHECK `length(trim(body)) > 0`. A note's and a decision's body never changes; a comment's body follows the remote's |  |
 | `remote_author` | TEXT | nullable | The remote account that wrote a comment |  |
-| `author_association` | TEXT | nullable | That account's role on the remote, in the remote's words (OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, FIRST_TIME_CONTRIBUTOR, FIRST_TIMER, NONE, MANNEQUIN). Only OWNER, MEMBER and COLLABORATOR comments may be sorted into fix tasks; NULL reads as unknown, on every comment from before version 42 and where the remote names none | |
+| `author_association` | TEXT | nullable | That account's role on the remote, in the remote's words (OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, FIRST_TIME_CONTRIBUTOR, FIRST_TIMER, NONE, MANNEQUIN). With the login it decides what the planner is told of a post ([ISSUES.md](ISSUES.md#who-wrote-a-post-decides-what-the-planner-does-with-it)); NULL reads as unknown, on every comment from before version 42 and where the remote names none | |
 | `remote`, `remote_id`, `remote_updated_at`, `remote_gone_at` | TEXT | nullable | [The remote columns](#the-remote-columns). All NULL for a note and a decision, but one an older tmb published |  |
 | `remote_created_at` | TEXT | nullable | When a comment was written on the remote. NULL for a note and a decision |  |
 | `url` | TEXT | nullable | A comment's page on the remote. NULL for a note and a decision |  |

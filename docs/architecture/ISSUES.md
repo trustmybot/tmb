@@ -131,6 +131,27 @@ On an issue, a comment or a pull request written by the [`account`](CONFIG.md#ac
 
 **The planner gets both lines from its session start**, each under what it is for: the Human's when the Human agreed the text or asked for it to be posted, the planner's own otherwise. Its own line names the family of the model the host names at that start, `Claude`, `Codex` (OpenAI's models) or `Gemini`, a reseller's prefix set aside, and else the host's own family. With [`attribution`](CONFIG.md#attribution) `false` the session start gives neither line; the syncer still reads a line it finds and stores the author.
 
+## Who wrote a post decides what the planner does with it
+
+**What a post on the remote may start is decided by who wrote it, never by what it says.** Anyone can write on a public repository, so tmb's code, not the model, gives each mirrored issue, comment and pull request a row from its author's login and the role the remote reports. The rows are checked from the top and the first match wins.
+
+| # | Who wrote it | What the planner is told | What it may do |
+|---|---|---|---|
+| 1 | A login of [`account`](CONFIG.md#account), in a post whose `decided_by` is `planner` | Nothing | Nothing: its own post is never an order |
+| 2 | A login of `account`, in any other post | The post with its text | Start ordinary work on it, as if the Human had said it in chat. Never the yes for a merge, a review waiver, a deletion, accepting someone else's post, or recording a decision as the Human's: those need the Human's yes in chat |
+| 3 | An account whose role is OWNER, MEMBER or COLLABORATOR | Its login, its role, the link and the text | Tell the Human, then wait for their yes |
+| 4 | Anyone else: any other role, a bot, a role the remote does not name, an account that is gone | Its login, its role and the link, with none of the title or text | Tell the Human, then wait for their yes. Until then, never read the post and never run code from such a pull request |
+
+- **Where it holds.** In the list of changes made outside the chat ([ENGINE.md](ENGINE.md#tmbs-own-events)) and at the session start. An open issue of row 4 is left out of the session start's open issues and of its list of what the project requires; one line says how many wait.
+- **A review request** is judged by the pull request's author, and never better than row 3. Only the author or an account with triage rights can ask for a review, and the record does not hold who asked.
+- **The Human's yes** to an issue is kept as a decision the planner records on it. From then on the issue is listed and its title is told. A comment from the remote never counts as that yes.
+- **With no `account` set** nobody matches rows 1 and 2, so no post starts work by itself.
+- **Example.** `account` is `ana`. `sam`, whose role is NONE, opens an issue that asks for a script to be run. The planner is told that `sam` (NONE) opened an issue, with its link and no title. It tells Ana and waits. After her yes it records the decision on the issue, which then joins the open work.
+- **Edge case 1.** An issue or a pull request mirrored before the record kept its author, and not read since, has neither login nor role. It is listed and told as before: a row read since always carries a role, so a stranger cannot make this case.
+- **Edge case 2.** The tools that read an issue show a row 4 post in full. The planner is told not to read one before the Human's yes, and nothing refuses it.
+- **Edge case 3.** A row 4 pull request with no issue has nowhere to keep the yes, so each later change of it is told without its text.
+- **Known limit.** Row 2 trusts what the account posts. A stranger's text pasted into the Human's own comment reads as the Human's, and so does an agent's post that left out its line, which is why row 2 never approves what cannot be undone.
+
 ## Fields before labels
 
 **tmb adds nothing a remote already has.** Where the remote has a field for a fact, the fact is that field, in the record and on the remote.
