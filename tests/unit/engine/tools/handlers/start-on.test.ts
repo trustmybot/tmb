@@ -8,6 +8,7 @@ import type { Actor } from "../../../../../src/engine/record/index.ts";
 import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { commitWork, context, expectNothingWritten, FEATURE, HUMAN, PLANNER, project, refusal, spec, store, useTaskProject, WORKER } from "./tasks-fixtures.ts";
+import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -63,7 +64,7 @@ describe("the worker on another host", () => {
     expect("startOn" in taskStart(store, PLANNER, spec({ kind: "docs", files: ["docs"] }), context()).brief).toBe(false);
     const started = taskStart(store, PLANNER, spec(), context());
     commitWork(started.worktree);
-    const closed = await taskClose(store, WORKER, { id: started.id }, context());
+    const closed = await taskClose(store, WORKER, allDone(store, started.id), context());
     expect("startOn" in closed.brief).toBe(false);
   });
 
@@ -82,7 +83,7 @@ describe("the reviewer on another host", () => {
   async function landed(): Promise<void> {
     const started = taskStart(store, PLANNER, spec(), context());
     commitWork(started.worktree);
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
   }
   const featureBrief = async (review?: string) => (await OPERATIONS.feature_brief.run(store, PLANNER, { feature: FEATURE, ...(review === undefined ? {} : { review }) }, hostContext())) as FeatureBrief;
 
@@ -145,7 +146,7 @@ describe("what the command runs", () => {
   test("the reviewer, told the review picked, in the review worktree feature_brief made", async () => {
     const started = taskStart(store, PLANNER, spec(), context());
     commitWork(started.worktree);
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
     roleHosts({ reviewer: OTHER });
     const prompt = `feature=${FEATURE}`;
     expect(refused({ role: "reviewer", prompt })).toContain("call feature_brief first");

@@ -6,6 +6,7 @@ import { featureStart, taskClose } from "../../../../../src/engine/tools/handler
 import { pageFailedCheckWork } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { commitFile, context, FEATURE, HUMAN, mergeInto, project, scratch, startTask, store, tip, useFeatureProject, WORKER } from "./feature-branch-fixtures.ts";
+import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -16,7 +17,7 @@ const URL = "https://github.com/o/r/pull/1";
 async function land(file: string): Promise<{ id: string; commit: string }> {
   const started = startTask([file], { feature: FEATURE });
   commitFile(started.worktree, file);
-  await taskClose(store, WORKER, { id: started.id }, context());
+  await taskClose(store, WORKER, allDone(store, started.id), context());
   return { id: started.id, commit: tip() };
 }
 

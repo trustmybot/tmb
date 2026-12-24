@@ -8,6 +8,7 @@ import { featureBrief, featureDrop, featureStart, refreshPullRequestStates, revi
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { asyncRefusal, commitFile, context, FEATURE, HUMAN, PLANNER, project, refusal, REVIEWER, startTask, store, tip, useFeatureProject, WORKER, passFeature as pass } from "./feature-branch-fixtures.ts";
+import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -18,7 +19,7 @@ async function featureWithWork(): Promise<void> {
   featureStart(store, HUMAN, { name: FEATURE }, context());
   const started = startTask(["a.txt"], { feature: FEATURE });
   commitFile(started.worktree, "a.txt");
-  await taskClose(store, WORKER, { id: started.id }, context());
+  await taskClose(store, WORKER, allDone(store, started.id), context());
 }
 
 function brief() {
@@ -60,7 +61,7 @@ describe("feature_brief hands the reviewer a worktree at the tip", () => {
     writeFileSync(path.join(first.worktree!, "left-behind.txt"), "a reviewer's leftover\n");
     const started = startTask(["b.txt"], { feature: FEATURE });
     commitFile(started.worktree, "b.txt");
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
     const second = brief();
     expect(second.worktree).toBe(first.worktree);
     expect(git(second.worktree!, "rev-parse", "HEAD")).toBe(tip());

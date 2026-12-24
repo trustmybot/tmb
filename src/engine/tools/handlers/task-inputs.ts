@@ -4,6 +4,7 @@ import { DONE, ABANDONED, FAILED, FAILURE_CAUSES, IN_REVIEW, IN_PROGRESS, APPROV
 import { REWORK_CAUSES } from "../../record/index.ts";
 import { type InputSchema, ISSUE_REF, NOT_BLANK, RECORD_ID } from "../input.ts";
 import type { SharedFile, TaskBrief } from "./task-brief.ts";
+import type { CriterionMark } from "./task-checklist.ts";
 
 /** Who writes a task: a worker writes code, the planner writes docs. The planner names it at start. */
 export const TASK_KINDS = ["code", "docs"] as const;
@@ -64,7 +65,7 @@ export const taskStartSchema: InputSchema = {
       items: TEXT_ITEM,
       minItems: 1,
     },
-    criteria: { type: "array", description: "One per item.", items: TEXT_ITEM, minItems: 1 },
+    criteria: { type: "array", description: "The worker's checklist: one item each, naming the issue's item it serves.", items: TEXT_ITEM, minItems: 1 },
     checks: {
       type: "array",
       description: "Added to the project's checks.",
@@ -147,12 +148,25 @@ export const taskCloseSchema: InputSchema = {
   properties: {
     id: { type: "string", description: "The task's id.", pattern: RECORD_ID },
     reason: { type: "string", description: "The planner's, for a worker's task." },
+    checklist: {
+      type: "array",
+      description: "One entry per criterion: item, its number in the brief from 1; done, true only when the criterion is met; note, one line: the proof, or why it could not be finished. Not with failed.",
+      items: {
+        type: "object",
+        properties: { item: { type: "integer", minimum: 1 }, done: { type: "boolean" }, note: { type: "string", pattern: NOT_BLANK } },
+        required: ["item", "done", "note"],
+        additionalProperties: false,
+      },
+    },
     failed: { type: "string", description: "Mark it failed instead; no check runs, the worktree stays. Needs detail.", enum: FAILURE_CAUSES },
     detail: { type: "string", description: "What failed.", pattern: NOT_BLANK },
   },
   required: ["id"],
   additionalProperties: false,
 };
+
+/** task_close's input; failed and detail mark the task failed instead of closing it. */
+export type TaskCloseRequest = { id: string; reason?: string; checklist?: CriterionMark[]; failed?: (typeof FAILURE_CAUSES)[number]; detail?: string };
 
 // --- task_abandon ----------------------------------------------------------------------------
 

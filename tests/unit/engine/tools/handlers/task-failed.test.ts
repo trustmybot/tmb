@@ -6,6 +6,7 @@ import { existsSync } from "node:fs";
 import { OPERATIONS, taskBrief, taskDrop, taskHistory, taskList, taskStart } from "../../../../../src/engine/tools/handlers/index.ts";
 import type { Actor } from "../../../../../src/engine/record/index.ts";
 import { asyncRefusal, commitWork, context, HUMAN, PLANNER, refusal, spec, store, useTaskProject, WORKER } from "./tasks-fixtures.ts";
+import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -80,7 +81,7 @@ describe("each task move names its cause", () => {
   test("the start rests on the issue, the fold on its check run, and task_history shows both", async () => {
     const started = taskStart(store, PLANNER, spec(), context());
     commitWork(started.worktree);
-    await close(WORKER, { id: started.id });
+    await close(WORKER, allDone(store, started.id));
     const [check] = store.listCheckRuns(started.id);
     const events = store.history(started.id);
     expect(events[0]!.data).toMatchObject({ state: "in_progress", cause: "started", cause_ref: started.brief.issueId });

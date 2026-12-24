@@ -145,7 +145,7 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     table: "tasks",
     // The doc it implements is named when it is made (trustmybot/tmb#302).
     columns: ["issue_id", "title", "spec", "state", "branch", "commit_sha", "worktree", "base_commit", "feature_id", "kind", "main_snapshot", "repo_id", "replaces", "session_id", "doc_id"],
-    // A reopen amends its title and spec (trustmybot/tmb#438).
+    // A reopen amends its title and spec (trustmybot/tmb#438), and a close keeps the checklist's marks in the spec.
     updatable: ["state", "title", "spec", "commit_sha", "review_mode", "push_result", "push_detail", "base_commit", "feature_id", "worktree", "abandon_reason", "repo_id"],
     // Before version 18 a task named its repo by path; an update that set only that changes nothing now.
     // Before version 21 it kept its pull request's address, now a pull_requests row (trustmybot/tmb#405).
@@ -494,7 +494,7 @@ function syncSearch(db: Database, event: StoredEvent): void {
     return;
   }
   if (event.recordKind === "task") {
-    // A task's title and spec are set when it is made, and change only when a reopen amends them.
+    // A task's title and spec are set when it is made. A reopen amends them, and a close keeps the checklist's marks in the spec.
     if (event.type !== "created" && !("title" in event.data) && !("spec" in event.data)) return;
     const task = db.query("SELECT issue_id, title, spec FROM tasks WHERE id = ?").get(event.recordId) as { issue_id: string; title: string; spec: string };
     if (event.type === "created") {

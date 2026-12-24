@@ -47,7 +47,7 @@ export type TaskCloseResult = {
   cleanedUp: string[];
   /** What comes next, when the close moved an old task onto a feature branch of its own. */
   next?: string;
-  /** Files the task's commit touched outside its declared files, from git; the spec stays as the planner wrote it. */
+  /** Files the task's commit touched outside its declared files, from git; the spec's own files stay as the planner wrote them. */
   outsideSpec: string[];
   /** True when a code task's commit changed code but not the CHANGELOG.md at its repo's root, in a repo that has one. */
   changelogUntouched: boolean;
@@ -187,7 +187,7 @@ export async function closeFindings(store: Store, task: Task, head: string, repo
   };
 }
 
-/** Once the close is recorded: lets go of the main folder's copy. The spec stays as the planner wrote it. */
+/** Once the close is recorded: lets go of the main folder's copy. */
 export function recordFindings(task: Task, projectDir: string): void {
   dropMainFolderSnapshot(projectDir, task.id);
 }

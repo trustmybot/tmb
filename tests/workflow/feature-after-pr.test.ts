@@ -12,6 +12,7 @@ import { syncerActor } from "../../src/syncer/index.ts";
 import { callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
 import { pointGithubOrigin } from "../lib/github-stand-in.ts";
 import { fakeGh } from "../lib/fake-gh.ts";
+import { closing } from "../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -59,7 +60,7 @@ describe("a feature branch after its pull request", () => {
       await callJson(client, "feature_start", { name: "feat/greet" });
       const first = await callJson(client, "task_start", { issue_id: issue.id, kind: "code", intent: "Add greet", files: ["src"], criteria: ["SC1: it greets"] });
       const tip = commitFile(first.worktree, "src/greet.ts", "export const greet = () => 'hi';\n", "add greet");
-      await callJson(client, "task_close", { id: first.id, role: "worker" });
+      await callJson(client, "task_close", { ...closing(first), role: "worker" });
       human(["feature", "waive", "feat/greet", "--reason", "The Human read it"], project);
 
       // 1. The first pull request opens, then closes without a merge.
@@ -78,7 +79,7 @@ describe("a feature branch after its pull request", () => {
       const rework = await callJson(client, "task_start", { issue_id: issue.id, kind: "code", feature: "feat/greet", intent: "Rework", files: ["src"], criteria: ["SC1: it greets by name"] });
       expect(await brief()).toMatchObject({ state: "open" });
       const reworked = commitFile(rework.worktree, "src/greet.ts", "export const greet = (name) => 'hi ' + name;\n", "greet by name");
-      await callJson(client, "task_close", { id: rework.id, role: "worker" });
+      await callJson(client, "task_close", { ...closing(rework), role: "worker" });
       expect(await brief()).toMatchObject({ tip: reworked, covered: false });
       human(["feature", "waive", "feat/greet", "--reason", "The Human read the rework"], project);
 
@@ -109,7 +110,7 @@ describe("a feature branch after its pull request", () => {
       await callJson(client, "feature_start", { name: "feat/wave" });
       const first = await callJson(client, "task_start", { issue_id: issue.id, kind: "code", intent: "Add wave", files: ["src"], criteria: ["SC1: it waves"] });
       const opened = commitFile(first.worktree, "src/wave.ts", "export const wave = () => 'o/';\n", "add wave");
-      await callJson(client, "task_close", { id: first.id, role: "worker" });
+      await callJson(client, "task_close", { ...closing(first), role: "worker" });
       human(["feature", "waive", "feat/wave", "--reason", "The Human read it"], project);
       pullRequestOpened(project, "feat/wave", PR_1, opened);
       expect(onOrigin()).toBe(opened);
@@ -121,7 +122,7 @@ describe("a feature branch after its pull request", () => {
 
       // 2. It folds as any task does, but the unreviewed tip is not pushed to the pull request.
       const fixed = commitFile(fix.worktree, "src/wave.ts", "export const wave = () => '\\o/';\n", "wave both hands");
-      const closed = await callJson(client, "task_close", { id: fix.id, role: "worker" });
+      const closed = await callJson(client, "task_close", { ...closing(fix), role: "worker" });
       expect(closed.push).toMatchObject({ result: "skipped" });
       expect(closed.push.detail).toContain("pull request of feat/wave is open");
       expect(await brief()).toMatchObject({ state: "pr_open", tip: fixed, covered: false });
@@ -147,7 +148,7 @@ describe("a feature branch after its pull request", () => {
       await callJson(client, "feature_start", { name: "feat/nod" });
       const first = await callJson(client, "task_start", { issue_id: issue.id, kind: "code", intent: "Add nod", files: ["src/nod.ts"], criteria: ["SC1: it nods"] });
       const opened = commitFile(first.worktree, "src/nod.ts", "export const nod = () => 'yes';\n", "add nod");
-      await callJson(client, "task_close", { id: first.id, role: "worker" });
+      await callJson(client, "task_close", { ...closing(first), role: "worker" });
       const late = await callJson(client, "task_start", { issue_id: issue.id, kind: "code", intent: "Add shake", files: ["src/shake.ts"], criteria: ["SC1: it shakes"] });
       human(["feature", "waive", "feat/nod", "--reason", "The Human read it"], project);
       // A pull request opened early, with a task still open.
@@ -155,7 +156,7 @@ describe("a feature branch after its pull request", () => {
       expect(onOrigin()).toBe(opened);
 
       commitFile(late.worktree, "src/shake.ts", "export const shake = () => 'no';\n", "add shake");
-      const closed = await callJson(client, "task_close", { id: late.id, role: "worker" });
+      const closed = await callJson(client, "task_close", { ...closing(late), role: "worker" });
       expect(closed.push).toMatchObject({ result: "skipped" });
       expect(onOrigin()).toBe(opened);
       expect(await callJson(client, "feature_brief", { feature: "feat/nod" })).toMatchObject({ state: "pr_open", covered: false });

@@ -5,6 +5,7 @@ import { judgePush } from "../../../../src/engine/hooks/push-gate.ts";
 import { featureStart, featureWaive, taskClose } from "../../../../src/engine/tools/handlers/index.ts";
 import { git } from "../../../lib/git.ts";
 import { commitFile, context, FEATURE, HUMAN, project, startTask, store, tip, useFeatureProject, WORKER } from "../tools/handlers/feature-branch-fixtures.ts";
+import { allDone } from "../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -16,7 +17,7 @@ async function coveredBranch(): Promise<string> {
   const started = startTask(["a.txt", "b.txt"], { feature: FEATURE });
   commitFile(started.worktree, "a.txt");
   commitFile(started.worktree, "b.txt");
-  await taskClose(store, WORKER, { id: started.id }, context());
+  await taskClose(store, WORKER, allDone(store, started.id), context());
   await featureWaive(store, HUMAN, { feature: FEATURE, reason: "the Human waived it" }, context());
   const covered = tip();
   commitFile(project, "moved.txt");

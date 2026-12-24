@@ -34,10 +34,40 @@ The planner looks at every idea from these angles and raises only the ones that 
 | Done | How will we know it works? |
 | Priority | Why now, and before what? |
 
-**Goal to tasks.** The planner splits the goal into tasks. Each task has a spec: the intent, numbered success criteria, the files it may touch and the checks that prove it.
+**Goal to tasks.** The planner splits the goal into tasks. Each task has a spec: the intent, numbered success criteria (its checklist), the files it may touch and the checks that prove it.
 
 - **Example 1.** The theme goal becomes three tasks: the colour tokens, the toggle, and saving the choice.
 - **Edge case 2.** A spec too large for one worker run is split into linked tasks, so each run fits in one context.
+
+### The chain of checklists
+
+**The planner writes the issue's list and each task's, and tmb the review's. The worker owns the task's, the reviewer the review's, the planner the issue's, and a fully ticked list is not questioned.** One issue often has several tasks, so its checklist is the wider one, and each task's is a breakdown of part of it. The issue's depends on the tasks': an item is ticked only once the task items that serve it are.
+
+```mermaid
+flowchart LR
+    I["Issue's checklist<br/>the planner, when the issue is created"] --> T["Task's checklist<br/>the planner, when the task starts"]
+    T --> W["The worker verifies each item is actionable,<br/>does the work and marks each at the close"]
+    W -- "all done" --> R["The reviewer judges the branch<br/>and marks the review's checklist with the verdict"]
+    R -- "fail: a fix task" --> T
+    R -- pass --> V["The planner verifies the issue's checklist<br/>and ticks it with evidence"]
+    W -- "an item is not actionable, or cannot be finished" --> A["The planner judges the reason<br/>and changes or removes the item"]
+    A --> T
+    V --> C["The issue closes"]
+```
+
+| List | Where it is | Who writes it | Who owns and ticks it | What holds on it |
+|---|---|---|---|---|
+| The issue's | Its [Required outcomes](ISSUES.md#closing-an-issue) | Planner, with the Human's agreement on the text | Planner, once the task items that serve an item are ticked and its own check shows it | tmb keeps the issue open while an item is unmet |
+| A task's | Its spec's `criteria`, each naming the issue's item or the decision it serves | Planner | Worker, with one line of proof each; the planner on a docs task or when it closes a worker's | The close refuses while an item is unmarked or not done ([3_TASKS.md](../flows/3_TASKS.md)) |
+| The review's | `feature_brief`'s `checklist`, numbered; a later round adds the last fail's blocking findings and each item that fail left undone | tmb, from the record, so the brief and the verdict at one tip hold the same list | Reviewer, in `feature_review`'s `checklist`: one entry per item, an item that does not apply counting as done | A verdict is refused while an item is unmarked, and a pass while one is not done. A fail keeps each undone item, with why and the range it judged, as a finding that does not block, and the next round's list carries it until it is done. The planner does not question a full one |
+
+- **Example.** The issue asks that finance can open the report's rows in a spreadsheet. One task's list says the file holds the filtered rows, another's that a comma stays inside its cell. Both close fully ticked. The planner checks neither again; it opens a downloaded file in a spreadsheet, then ticks the issue's item.
+- **Edge case 1.** The worker cannot finish an item: the library cannot write that format. The planner agrees and changes the item. The issue's item still needs the format, so a new task takes it, or the Human removes it.
+- **Edge case 2.** Every task is ticked and the issue's item is still not met: the parts do not work together. That is what the planner's own check is for, and the fix is a new task.
+- **Edge case 3.** The reviewer cannot finish an item and finds nothing that blocks. It records no verdict and reports what is left to the planner, who removes what stopped it and starts the review again, or asks the Human for a waiver.
+- **Known limit.** tmb checks that each item is marked, never that the mark is true. The task's checks catch a wrong one they test, the review one whose code breaks something, and the planner's check of the issue's checklist a behaviour that is missing. A missing behaviour that no check and no issue item names is caught by none of them.
+
+### Decisions on an issue
 
 **Decisions are recorded, and a conflict goes to the Human.** Every choice on an issue is recorded as a decision. Later checks are judged against the record, not against what someone remembers.
 
@@ -76,7 +106,7 @@ Each role owns one level of quality. No role repeats another's check: a repeated
 |---|---|---|
 | Human | Intent | "Default to dark." |
 | Planner | The environment, the spec, the architecture and product acceptance | Judges whether the change fits the whole system and whether it delivers each outcome the issue requires, with an observable example and its evidence per outcome. It reuses the evidence workers and check runs recorded while it still applies, and runs only the product check that evidence lacks, such as a representative run or a benchmark, on every delivery path and after a waived review. An intermediate pull request claims no goal met. It does not re-run the workers' tests or re-read the diff. It also picks a standard or a deep review at planning, and changes it as the work turns out. |
-| Worker | Functionality | Before closing, confirms every criterion has a change behind it, every file changed outside the spec is named in its report, and the tests pass. |
+| Worker | Functionality | At the close, marks every criterion done with one line of proof, or not finished with why; before it, confirms every file changed outside the spec is named in its report, and the tests pass. |
 | Reviewer | The diff | Reads it cold and probes what depends on it. It is strict: a missed bug costs more than a rework. |
 
 - **Edge case.** The spec contradicts itself or a fact is missing. The worker stops and reports. It does not guess.

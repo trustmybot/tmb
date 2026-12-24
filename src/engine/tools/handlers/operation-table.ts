@@ -195,7 +195,7 @@ const DEFINITIONS = {
     title: "Read a feature's brief",
     permission: "record.read",
     description:
-      "Read a feature branch's review brief: base, tip, each task's commits as review groups, reviews, waivers and whether one covers the tip. Use it when you start reviewing a feature branch: the reviewer reads it first.",
+      "Read a feature branch's review brief: base, tip, each task's commits as review groups, reviews, waivers, whether one covers the tip, and the review's checklist. Use it when you start reviewing a feature branch: the reviewer reads it first, then judges what the diff breaks, not the tasks' ticked checklists.",
     inputSchema: reviewInputs.featureBriefSchema,
     run: review.featureBriefOnGraph,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -204,7 +204,7 @@ const DEFINITIONS = {
     title: "Review a feature branch",
     permission: "review.record",
     description:
-      "Record your verdict on a feature branch at the tip you reviewed: pass when no finding blocks, fail with each blocking finding. It counts only for that commit. Use it when you finish reviewing a feature branch; for the reviewer.",
+      "Record your verdict on a feature branch at the tip you reviewed: pass when no finding blocks, fail with each blocking finding, each item of the brief's checklist marked. It counts only for that commit. Use it when you finish reviewing a feature branch; for the reviewer.",
     inputSchema: reviewInputs.reviewRecordSchema,
     run: review.reviewRecord,
     annotations: { readOnlyHint: false, openWorldHint: true },
@@ -233,7 +233,7 @@ const DEFINITIONS = {
     title: "Read a task's brief",
     permission: "record.read",
     description:
-      "A task's spec, worktree, branch, project folder and close checks. Use it when you start a task: a worker reads it before anything else and works only in that folder.",
+      "A task's spec, worktree, branch, project folder and close checks. Use it when you start a task: a worker reads it before anything else, verifies each criterion is actionable before it starts, and works only in that folder.",
     inputSchema: taskInputs.taskBriefSchema,
     run: task.taskBrief,
     annotations: { readOnlyHint: true, openWorldHint: false },
@@ -242,7 +242,7 @@ const DEFINITIONS = {
     title: "Close a task",
     permission: "task.close",
     description:
-      "Close a committed task: tmb runs the checks on the commit, refusing on failure; a pass fast-forward merges it into the feature branch (rebased and rechecked if moved), drops the worktree and pushes. With failed, fails a task in progress instead. Use it when the work is committed; workers close their own, the planner docs tasks.",
+      "Close a committed task, marking each of its criteria in checklist: tmb runs the checks on the commit, refusing on failure; a pass fast-forward merges it into the feature branch (rebased and rechecked if moved), drops the worktree and pushes. With failed, fails a task in progress instead. Use it when the work is committed; workers close their own, the planner docs tasks.",
     inputSchema: taskInputs.taskCloseSchema,
     run: task.taskCloseOrFail,
     annotations: { readOnlyHint: false, openWorldHint: true },

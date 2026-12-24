@@ -5,6 +5,7 @@ import { OPERATIONS, taskBrief, taskClose, taskStart } from "../../../../../src/
 import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
 import type { Doc } from "../../../../../src/engine/record/index.ts";
 import { FEATURE, PLANNER, REVIEWER, WORKER, commitWork, context, spec, store, useTaskProject } from "./tasks-fixtures.ts";
+import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -20,7 +21,7 @@ function addDoc(): Doc {
 async function landTask(file: string, fields: Record<string, unknown> = {}): Promise<string> {
   const started = taskStart(store, PLANNER, spec(fields), context());
   commitWork(started.worktree, file);
-  await taskClose(store, WORKER, { id: started.id }, context());
+  await taskClose(store, WORKER, allDone(store, started.id), context());
   return started.id;
 }
 

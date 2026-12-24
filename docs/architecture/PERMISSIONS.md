@@ -94,6 +94,6 @@ flowchart LR
 
 **The planner may close any task, and every close names who closed it. A planner's close of a worker's task carries a reason, kept as a note on the task's issue.** The close rule is in [3_TASKS.md](../flows/3_TASKS.md#who-closes-a-task).
 
-- **Example 1.** A worker closes its own task. The record names the worker; nothing more is asked.
+- **Example 1.** A worker closes its own task. The record names the worker; no reason is asked.
 - **Example 2.** A worker's run ended before it closed. The planner closes the task with the reason, and the issue shows the planner's note.
 - **Edge case.** The planner closes a worker's task with no reason. The close is refused and says to pass one.

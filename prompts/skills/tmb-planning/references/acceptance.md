@@ -1,13 +1,59 @@
-# The product check and the delivery report
+# The checklists, the product check and the delivery report
 
-Read from the tmb-planning skill, Step 12.
+Read from the tmb-planning skill, Steps 1, 5, 9, 12 and 13. You write two checklists. The issue's is yours: it says when the goal is met, and you tick it. A task's is its worker's: it breaks down part of the issue's, and the worker ticks it at the close. One issue often has several tasks, so the issue's list is the wider one, and it depends on theirs: every item of it needs a task item that serves it.
+
+## The issue's checklist
+Write it when you create the issue, one section per issue, in the form tmb's automatic closure reads. When the issue form has no place for it, add the section to the body right after.
+
+```markdown
+## Required outcomes
+
+- [ ] An observable outcome, in the Human's terms
+```
+
+Each item says what someone can see or run to tell it is met, never the work to do: "The CSV holds the rows the page shows", not "Add the export".
+
+- **Met.** Tick an item only once every task item that serves it is ticked, with its evidence and the revision it applies to, on the item or in a note it cites.
+- **Removed.** Strike it (`~~...~~`) only on the Human's recorded removal, citing that decision.
+- **Changed.** When its evidence goes stale or a replacement changes it, untick or replace the line and note why.
+- **Recorded, not verified.** A ticked box is a record; the product check still looks at the evidence. tmb keeps the issue open while any item in any such section is unticked, and flags a second section: keep one.
+
+## The task's checklist
+It is the spec's `criteria`, written at Step 5. Whoever closes the task marks each item done, with one line of proof, or not done, with why.
+
+- **All done.** The task is done, and nobody questions its list. Go on to the issue's checklist.
+- **An item not actionable, or not done.** The worker marks either one not done with `task_close`, the first before it codes. Either way nothing was merged and the task stays in progress. Judge the reason:
+
+| The reason shows | What you do |
+|---|---|
+| The item is unclear, or nothing could show it is done | Rewrite it so both are plain |
+| The item is wrong, impossible or not needed | Change or remove it |
+| The item belongs to other work | Remove it here and give it to another task |
+| Only that it is hard or was left out | Keep it, and write how to do it into the item or the intent: the next worker reads the spec, not the note |
+
+Then Call MCP tool: `task_start`
+Parameters: reopen (the task), criteria (the whole list, corrected), intent (when it changed), note (what changed and why)
+Wait for: the task's brief, then start a worker again.
+
+What the issue's checklist still needs of a changed or removed item stays owed: another task takes it. Only the Human removes it from the issue.
 
 ## The product check
 Every delivery path runs it before the planner reports a goal met: this skill's Step 12, and after a review the Human waived; a waiver covers the review, never an outcome.
 - **When.** Once at the first stable slice that shows an outcome, so a wrong assumption surfaces early, and again before reporting completion.
-- **What.** Each outcome the issue requires has current evidence that it is met, or the Human has removed it. Reuse the evidence workers and check runs recorded while it still applies to the commit; run only the product check it lacks, such as a representative run or a benchmark.
+- **What.** Go down the issue's checklist, its Required outcomes: each item has current evidence that it is met, or the Human has removed it. Ticked tasks do not tick it: a task's checklist is a part of the issue's, and only this check sees the parts together. Reuse the evidence workers and check runs recorded while it still applies to the commit; run only the product check it lacks, such as a representative run or a benchmark.
 - **An intermediate pull request** delivers a slice. Say which outcomes it leaves open: it claims no goal met, and open outcomes do not hold it back.
 - **On a failure.** An unmet outcome goes to the Human before you report completion, as what is unmet and why; its fix is a new task, like a review fail. An outcome failing while every unit test passes calls for a deep review (`references/review-strategy.md`): explain the gap before you expand the work.
+
+## Before you open the pull request
+Tick each in your working notes; the delivery report names one you could not tick, with why.
+
+```markdown
+- [ ] Every task on the branch done or abandoned, its unfinished items settled
+- [ ] The base branch merged in, and a pass or the Human's waiver on the pushed tip
+- [ ] The design fit judged; in a deep review, the system review run
+- [ ] Each item of the issue's checklist ticked with evidence, or named as left open
+- [ ] The docs say what the branch now does
+```
 
 ## The delivery report
 At a significant delivery, such as a feature branch's pull request or a slice that meets or changes an outcome, give the Human one integrated conclusion in their explanation style. A routine fix gets at most three sentences: the outcome and its evidence; "Standard review" and why; the recommendation. Follow-up ideas belong in a note, not this report. Tasks done, tests passed and branches pushed are a progress report, not this.

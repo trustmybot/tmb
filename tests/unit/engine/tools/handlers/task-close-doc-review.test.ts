@@ -8,6 +8,7 @@ import { OPERATIONS, taskClose, taskStart } from "../../../../../src/engine/tool
 import { writeSetting } from "../../../../../src/engine/index.ts";
 import { asyncRefusal, FEATURE, HUMAN, PLANNER, WORKER, context, project, spec, store, useTaskProject } from "./tasks-fixtures.ts";
 import { git } from "../../../../lib/git.ts";
+import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -49,7 +50,7 @@ describe("the close's doc review", () => {
   test("refuses a code task whose commit adds doc lines with defects, keeps it in progress, and names each finding and both ways out", async () => {
     seedDocs();
     const started = startWith({ "docs/guide.md": DEFECTS, "src/a.ts": "export const a = 1;\n" });
-    const refused = await asyncRefusal(() => taskClose(store, WORKER, { id: started.id }, context()));
+    const refused = await asyncRefusal(() => taskClose(store, WORKER, allDone(store, started.id), context()));
     expect(refused.code).toBe("refused");
     expect(refused.message).toContain("stays in progress");
     expect(refused.message).toContain("retired_name: watcher at docs/guide.md:5");
@@ -67,7 +68,7 @@ describe("the close's doc review", () => {
   test("names a finding's detail, and refuses a docs task the same way", async () => {
     seedDocs();
     const started = startWith({ "docs/guide.md": `${GUIDE}\nThe two steps:\n\n- one\n- two\n- three\n` }, "docs");
-    const refused = await asyncRefusal(() => taskClose(store, PLANNER, { id: started.id }, context()));
+    const refused = await asyncRefusal(() => taskClose(store, PLANNER, allDone(store, started.id), context()));
     expect(refused.message).toContain("count_mismatch: two steps at docs/guide.md:5 (says 2, lists 3)");
     expect(store.getTask(started.id)!.state).toBe("in_progress");
   });
@@ -76,7 +77,7 @@ describe("the close's doc review", () => {
     seedDocs();
     const lines = Array.from({ length: 12 }, (_, at) => `See [page ${at}](gone-${at}.md).`).join("\n");
     const started = startWith({ "docs/guide.md": `${GUIDE}\n${lines}\n` });
-    const refused = await asyncRefusal(() => taskClose(store, WORKER, { id: started.id }, context()));
+    const refused = await asyncRefusal(() => taskClose(store, WORKER, allDone(store, started.id), context()));
     expect(refused.message.match(/^missing_path: /gm)).toHaveLength(10);
     expect(refused.message).toContain("…and 2 more");
   });
@@ -84,21 +85,21 @@ describe("the close's doc review", () => {
   test("a defect on a doc line the task did not add or change does not refuse the close", async () => {
     seedDocs();
     const started = startWith({ "docs/guide.md": `${GUIDE}\nA clean line about the listener.\n` });
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
     expect(store.getTask(started.id)!.state).toBe("done");
   });
 
   test("a changed line carrying the opt-out for the finding's type does not refuse the close", async () => {
     seedDocs();
     const started = startWith({ "docs/guide.md": `${GUIDE}\nThe watcher reads the plan. <!-- doc-review-ignore: retired_name -->\n` });
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
     expect(store.getTask(started.id)!.state).toBe("done");
   });
 
   test("a change with no doc page is not reviewed, even with a defect already in the docs, and needs no tool catalog", async () => {
     seedDocs();
     const started = startWith({ "src/a.ts": "export const a = 1;\n" });
-    await taskClose(store, WORKER, { id: started.id }, bareContext());
+    await taskClose(store, WORKER, allDone(store, started.id), bareContext());
     expect(store.getTask(started.id)!.state).toBe("done");
   });
 
@@ -108,7 +109,7 @@ describe("the close's doc review", () => {
     git(project, "commit", "-q", "-m", "no vocabulary");
     git(project, "branch", "-f", FEATURE, "main");
     const started = startWith({ "docs/guide.md": DEFECTS });
-    const refused = await asyncRefusal(() => taskClose(store, WORKER, { id: started.id }, context()));
+    const refused = await asyncRefusal(() => taskClose(store, WORKER, allDone(store, started.id), context()));
     expect(refused.message).toContain("missing_path: docs/plan.md at docs/guide.md:5");
     expect(refused.message).not.toContain("retired_name");
   });
@@ -116,7 +117,7 @@ describe("the close's doc review", () => {
   test("through the operation table, the close gets the tool catalog with no load order: on a skill page a known tool passes, an unknown one refuses", async () => {
     seedDocs();
     const started = startWith({ "docs/skills/x/SKILL.md": "# X\n\nCall MCP tool: `task_close`, then Call MCP tool: `task_gone`\n" });
-    const refused = await asyncRefusal(() => Promise.resolve(OPERATIONS.task_close.run(store, WORKER, { id: started.id }, bareContext())));
+    const refused = await asyncRefusal(() => Promise.resolve(OPERATIONS.task_close.run(store, WORKER, allDone(store, started.id), bareContext())));
     expect(refused.message).toContain("unknown_tool: task_gone at docs/skills/x/SKILL.md:3");
     expect(refused.message).not.toContain("task_close at");
   });
@@ -124,6 +125,6 @@ describe("the close's doc review", () => {
   test("called directly with doc lines to review and no tool catalog, the close names the wiring defect", async () => {
     seedDocs();
     const started = startWith({ "docs/guide.md": DEFECTS });
-    expect(taskClose(store, WORKER, { id: started.id }, bareContext())).rejects.toThrow("needs the tool catalog in its operation context");
+    expect(taskClose(store, WORKER, allDone(store, started.id), bareContext())).rejects.toThrow("needs the tool catalog in its operation context");
   });
 });

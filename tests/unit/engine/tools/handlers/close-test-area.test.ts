@@ -18,6 +18,7 @@ import { FEATURE, HUMAN, PLANNER, WORKER, context, project, spec, store, useTask
 import { git } from "../../../../lib/git.ts";
 import { holdLocked } from "../../../../lib/locked-writer.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
+import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -62,7 +63,7 @@ async function closeWith(change: Record<string, string>) {
   for (const [file, text] of Object.entries(change)) writeFileSync(path.join(started.worktree, file), text);
   git(started.worktree, "add", "-A");
   git(started.worktree, "commit", "-q", "-m", "change");
-  const closed = await taskClose(store, WORKER, { id: started.id }, context());
+  const closed = await taskClose(store, WORKER, allDone(store, started.id), context());
   expect(store.getTask(started.id)!.state).toBe("done");
   return closed;
 }
@@ -229,7 +230,7 @@ async function closeIn(own: Store, projectDir: string, fields: Record<string, un
   for (const [file, text] of Object.entries(change)) writeFileSync(path.join(folder, file), text);
   git(started.worktree, "add", "-A");
   git(started.worktree, "commit", "-q", "-m", "change");
-  const closed = await taskClose(own, WORKER, { id: started.id }, { projectDir });
+  const closed = await taskClose(own, WORKER, allDone(own, started.id), { projectDir });
   expect(own.getTask(started.id)!.state).toBe("done");
   return closed;
 }

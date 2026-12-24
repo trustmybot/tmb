@@ -24,6 +24,7 @@ import { cannotRun, git, IS_WINDOWS, tempDir } from "../lib/driver.ts";
 import { buildPair, CHANGED_TOOL } from "./hot-update-builds.ts";
 import { canListProcesses, endProcesses, processesLeft } from "./hot-update-processes.ts";
 import { type Answer, Session, world, type World } from "./hot-update-session.ts";
+import { doneMarks } from "../lib/checklist.ts";
 
 const LABEL = "hot-update run";
 /** How long a call that runs across the update takes: longer than the install and the calls made meanwhile. */
@@ -150,7 +151,8 @@ function scenarios(old: Build, updated: Build): Scenario[] {
       };
       const { id: issueId } = JSON.parse(await succeeds("issue_create", issue("a doc"))) as { id: string };
       await succeeds("feature_start", { name: "docs/a" });
-      const started = await succeeds("task_start", { issue_id: issueId, kind: "docs", intent: "Write R.md.", criteria: ["R.md exists"], files: ["R.md"], checks: [check.command], feature: "docs/a" });
+      const criteria = ["R.md exists"];
+      const started = await succeeds("task_start", { issue_id: issueId, kind: "docs", intent: "Write R.md.", criteria, files: ["R.md"], checks: [check.command], feature: "docs/a" });
       const id = /task_id=(\w{26})/.exec(started)?.[1];
       if (id === undefined) throw new Error(`task_start named no task: ${started}`);
       const brief = async () => JSON.parse(await at.typed(at.installed, "task", "brief", id, "--json")) as { state: string; worktree: string };
@@ -159,7 +161,7 @@ function scenarios(old: Build, updated: Build): Scenario[] {
       git(worktree, "add", ".");
       git(worktree, "commit", "-q", "-m", "📝 docs: add R");
 
-      const closing = await session.start("task_close", { id });
+      const closing = await session.start("task_close", { id, checklist: doneMarks(criteria) });
       await check.started();
       await update(at, updated);
       report.check(!closing.answered, "the close was still running when the update had landed", at.evidence());

@@ -11,6 +11,7 @@ import { openProjectStore, type Store } from "../../../src/engine/index.ts";
 import { BASE_BRANCH, callJson } from "../../lib/tmb-processes.ts";
 import { pushGateProcesses } from "./push-gate-harness.ts";
 import { usingStore } from "../../lib/record.ts";
+import { closing } from "../../lib/checklist.ts";
 
 const { git, commitFile, connect, cleanup, push, pushDecisions, setUpProject } = pushGateProcesses("tmb-push-gate-force-");
 afterAll(cleanup);
@@ -123,7 +124,7 @@ describe("the push gate on a feature branch", () => {
       const issue = await callJson(client, "issue_create", { title: "Round two", role: "planner" });
       const task = await callJson(client, "task_start", { issue_id: issue.id, kind: "code", feature: FEATURE, intent: "Round two", files: ["later.txt"], criteria: ["SC1: it works"] });
       const later = commitFile(task.worktree, "later.txt", "later\n", "round two");
-      const closed = await callJson(client, "task_close", { id: task.id, role: "worker" });
+      const closed = await callJson(client, "task_close", { ...closing(task), role: "worker" });
       expect(closed.push).toMatchObject({ result: "pushed" });
       expect(closed.push.detail).toContain(`replacing the previous round at ${head}`);
       expect(remoteTip(project)).toBe(later);

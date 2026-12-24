@@ -30,7 +30,7 @@ export type IssueProgress = {
 export const NO_EVIDENCE = "no evidence given";
 export const NO_OUTCOMES = "no required outcomes listed; acceptance is the Human's";
 export const OUTCOMES_RECORDED = "outcome states are the checkboxes recorded in the issue body, not verified product acceptance";
-const SETTLE = "tick it with that evidence or get the Human's recorded removal";
+const SETTLE = "tick it with that evidence once the task items that serve it are ticked, or get the Human's recorded removal";
 
 const STRIKE = /^~~(.*)~~$/;
 
@@ -75,7 +75,7 @@ function nextActionOf(state: string, delivery: IssueDelivery, outcomes: IssueOut
   if (tasks.approved > 0) return `merge ${plural(tasks.approved, "approved task")}`;
   if (tasks.done === 0) return "plan and start a task for it";
   if (!merged) return "merge the finished work into the base branch";
-  if (outcomes === null || noneListed) return "list its required outcomes and tick each with its evidence, or close the issue by hand";
+  if (outcomes === null || noneListed) return "list its required outcomes and tick each, with its evidence, once the task items that serve it are ticked, or close the issue by hand";
   const blocked = outcomes.filter((each) => each.status === "blocked").length;
   const unmet = outcomes.filter((each) => each.status === "unmet").length;
   if (unmet > 0) return `check the evidence for ${unmet === 1 ? "the" : "each of the"} ${plural(unmet, "unmet outcome")}, then ${SETTLE}; tmb closes the issue once every outcome is ticked or struck out`;

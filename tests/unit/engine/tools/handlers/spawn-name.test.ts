@@ -5,6 +5,7 @@ import { OPERATIONS, taskBrief, taskClose, taskStart } from "../../../../../src/
 import { withSpawnNames, type TaskBrief } from "../../../../../src/engine/tools/handlers/task-brief.ts";
 import type { FeatureBrief } from "../../../../../src/engine/tools/handlers/review-inputs.ts";
 import { FEATURE, PLANNER, WORKER, commitWork, context, spec, store, useTaskProject } from "./tasks-fixtures.ts";
+import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -29,7 +30,7 @@ describe("task_start and task_brief", () => {
   test("a closed task's brief offers no worker to start", async () => {
     const started = taskStart(store, PLANNER, spec(), hostContext());
     commitWork(started.worktree);
-    const closed = await taskClose(store, WORKER, { id: started.id }, hostContext());
+    const closed = await taskClose(store, WORKER, allDone(store, started.id), hostContext());
     expect("spawnName" in closed.brief).toBe(false);
   });
 });
@@ -47,7 +48,7 @@ describe("feature_brief", () => {
   async function landed(): Promise<void> {
     const started = taskStart(store, PLANNER, spec(), context());
     commitWork(started.worktree);
-    await taskClose(store, WORKER, { id: started.id }, context());
+    await taskClose(store, WORKER, allDone(store, started.id), context());
   }
 
   test("on a host that names starts, carries the reviewer's spawn name by the feature's record id", async () => {

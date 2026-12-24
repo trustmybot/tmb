@@ -18,6 +18,7 @@ import {
   commitFile,
   tip,
 } from "./feature-branch-fixtures.ts";
+import { allDone } from "../../../../lib/checklist.ts";
 
 setDefaultTimeout(30_000);
 
@@ -38,7 +39,7 @@ describe("pushing the feature branch as a backup", () => {
   async function closeOne(file: string): Promise<{ closed: TaskCloseResult; id: string; head: string }> {
     const started = startTask([path.dirname(file)]);
     const head = commitFile(started.worktree, file);
-    return { closed: await taskClose(store, WORKER, { id: started.id }, context()), id: started.id, head };
+    return { closed: await taskClose(store, WORKER, allDone(store, started.id), context()), id: started.id, head };
   }
 
   test("pushes the folded feature branch to origin, never forced, and records it", async () => {
