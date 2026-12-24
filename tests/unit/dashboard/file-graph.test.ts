@@ -12,7 +12,6 @@ import { gitRepo } from "../../lib/project.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { type HandGraph, insertGraph, LAYER } from "./graph-rows.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const PORT = 4321;

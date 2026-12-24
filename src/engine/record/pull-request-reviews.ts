@@ -53,8 +53,10 @@ export class PullRequestReviewRepository {
    * Keeps a pull request's reviews as the remote gives them: a new one is a row, made as `authored` says for
    * its author, and a held one takes only what changed, by one event of `actor`. When `complete`, a held one
    * the remote no longer gives is marked gone. Returns how many rows it made and how many it changed, and the remote ids of the reviews made or changed.
+   * `past` says a backfill reads them: each event it writes for a review is marked `past`, which is no column, so the planner is not told of it.
    */
-  recordReviews(actor: Actor, pullRequestId: string, reviews: readonly RemoteReview[], complete: boolean, authored: (author: string | null) => Actor): { created: number; updated: number; news: ReadonlySet<string> } {
+  recordReviews(actor: Actor, pullRequestId: string, reviews: readonly RemoteReview[], complete: boolean, authored: (author: string | null) => Actor, past = false): { created: number; updated: number; news: ReadonlySet<string> } {
+    const mark = past ? { past: true } : {};
     return this.log.transaction(() => {
       const news = new Set<string>();
       const count = { created: 0, updated: 0, news };
@@ -71,14 +73,14 @@ export class PullRequestReviewRepository {
         };
         const held = this.log.db.query("SELECT * FROM pull_request_reviews WHERE remote_id = ?").get(review.remoteId) as ReviewRow | null;
         if (held === null) {
-          this.log.create(authored(review.author), "pull_request_review", { pull_request_id: pullRequestId, remote_id: review.remoteId, ...next });
+          this.log.create(authored(review.author), "pull_request_review", { pull_request_id: pullRequestId, remote_id: review.remoteId, ...next, ...mark });
           count.created += 1;
           news.add(review.remoteId);
           continue;
         }
         const changed = Object.fromEntries(Object.entries(next).filter(([column, value]) => held[column] !== value));
         if (Object.keys(changed).length === 0) continue;
-        this.log.update(actor, "pull_request_review", held.id, changed);
+        this.log.update(actor, "pull_request_review", held.id, { ...changed, ...mark });
         count.updated += 1;
         news.add(review.remoteId);
       }

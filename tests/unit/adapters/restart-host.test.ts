@@ -2,7 +2,6 @@
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { HOST_ADAPTERS } from "../../../src/adapters/index.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 test("each host names its own restart, and none a reconnect of the tool server", () => {

@@ -10,7 +10,6 @@ import { forgetAmounts, totals } from "../../lib/older-usage.ts";
 import { openSplitSession, price, priceFetch, splitUsage } from "../../lib/prices.ts";
 import { dir, eventCount, setUpEachTest, withStore, dbPath } from "./sync-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

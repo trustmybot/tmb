@@ -11,7 +11,6 @@ import { RUN_PAGE_SIZE } from "../../../src/dashboard/record/run-filters.ts";
 import type { ListStep, ListView } from "./list-filters-render.ts";
 import { answers } from "./run-list-harness.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");

@@ -12,7 +12,6 @@ import { updaterOptions } from "../../../src/cli/updates/updater-options.ts";
 import { wireProject } from "../../lib/wired-project.ts";
 import { binDir, env, host, of, project, record, setUpEachTest } from "./doctor-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

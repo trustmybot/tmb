@@ -7,9 +7,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { type Store } from "../../../../src/engine/index.ts";
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
+import { writeSettings } from "../../../lib/config.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 let project: string;
@@ -17,6 +17,10 @@ let store: Store;
 let session: ToolSession;
 /** The error the agent-file listener throws, or null for a write that succeeds. */
 let writeError: Error | null;
+/** The lines the agent-file listener answers with, one for each host it could not write. */
+let unwritten: string[];
+/** How many times the server told the listener to rewrite the agent files. */
+let rewrites: number;
 
 const DESIGNER = { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", permissions: [] as string[] };
 
@@ -26,8 +30,12 @@ beforeEach(() => {
   if (!opened.ok) throw opened.error;
   store = opened.store;
   writeError = null;
+  unwritten = [];
+  rewrites = 0;
   session = new ToolSession(project, "claude-code", false, undefined, undefined, () => {
+    rewrites += 1;
     if (writeError !== null) throw writeError;
+    return unwritten;
   });
 });
 
@@ -122,5 +130,51 @@ describe("a failed agent-file write", () => {
     const deleted = await session.call("team_role_delete", { name: "designer" });
     expect(deleted.isError).toBeFalsy();
     expect(agents()[0]!.state).toBe("removed");
+  });
+});
+
+describe("a host whose agent files could not be written", () => {
+  const OTHER_HOST = "the change is recorded, but Other Host's agent files were not rewritten: disk full.";
+  const answerOf = (result: Awaited<ReturnType<ToolSession["call"]>>) => JSON.parse((result.content[0] as { text: string }).text) as { notes?: string[] };
+
+  test("is named in the answer of a tool that still succeeds, and the created agent's row is broken with it", async () => {
+    unwritten = [OTHER_HOST];
+    const created = await session.call("team_role_create", DESIGNER);
+    expect(created.isError).toBeFalsy();
+    expect(answerOf(created).notes).toEqual([OTHER_HOST]);
+    const row = agents()[0]!;
+    expect(row.state).toBe("broken");
+    expect(store.history(row.id).at(-1)!.data).toEqual({ detail: OTHER_HOST, state: "broken" });
+  });
+
+  test("a listener that throws is told in the answer too", async () => {
+    writeError = new Error("disk full");
+    const created = await session.call("team_role_create", DESIGNER);
+    expect(created.isError).toBeFalsy();
+    expect(answerOf(created).notes).toEqual(["the change is recorded, but the agent files were not rewritten: disk full"]);
+  });
+
+  test("every host written leaves the answer without notes", async () => {
+    expect(answerOf(await session.call("team_role_create", DESIGNER)).notes).toBeUndefined();
+  });
+});
+
+describe("a change of the settings that say where and on what a role runs", () => {
+  beforeEach(() => writeSettings(project, { host_roles: { "claude-code": "planner", "host-b": "planner" } }));
+
+  test("role_models for another host than the caller's rewrites the agent files", async () => {
+    const set = await session.call("settings_set", { role_models: { "host-b": { worker: { model: "model-b" } } } });
+    expect(set.isError).toBeFalsy();
+    expect(rewrites).toBe(1);
+    await session.call("settings_set", { role_models: { "host-b": { worker: { model: "model-b" } } } });
+    expect(rewrites).toBe(1);
+  });
+
+  test("role_hosts rewrites the agent files, and a setting that names neither does not", async () => {
+    const set = await session.call("settings_set", { role_hosts: { worker: "host-b" } });
+    expect(set.isError).toBeFalsy();
+    expect(rewrites).toBe(1);
+    await session.call("settings_set", { shared_folders: ["node_modules"] });
+    expect(rewrites).toBe(1);
   });
 });

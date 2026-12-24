@@ -1,5 +1,4 @@
 setDefaultTimeout(30_000);
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 // formIssueBody (#417): any issue form's answers written as the issue body GitHub writes for the
 // submitted form, with the required fields left empty and the answers the form cannot take.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";

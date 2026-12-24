@@ -1,6 +1,7 @@
 // Evidence as a query over the paper's committed data (PAPER_REVIEW.md section 2): a CSV file, the
 // rows whose columns equal the given values, one column and an aggregate over it. A query that cannot
 // be answered leaves its evidence unresolved, with the reason.
+import { isObject } from "../platform/index.ts";
 import { type CsvTable, readCsv } from "./csv.ts";
 import type { RegistryEntry } from "./registry.ts";
 
@@ -14,10 +15,6 @@ export type EvidenceValue = ResolvedEvidence | UnresolvedEvidence;
 
 /** The data files a paper's evidence reads, by the path the registry names, as text. */
 export type DataFiles = ReadonlyMap<string, string>;
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 function queryOf(query: unknown): { ok: true; query: EvidenceQuery } | { ok: false; reason: string } {
   if (!isObject(query)) return { ok: false, reason: `its query must be an object with file, where, column and aggregate, got ${JSON.stringify(query)}` };

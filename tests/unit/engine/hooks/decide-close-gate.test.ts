@@ -1,5 +1,4 @@
 setDefaultTimeout(30_000);
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 
 // The close gate: a worker closes only the task it was started for, so a task_close from inside
 // another open task's worktree is denied; every other worker-in-folder event is allowed as before.

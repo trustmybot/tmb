@@ -6,7 +6,6 @@ import type { IssueForm, IssueOptions } from "../../../src/dashboard/web/api/ind
 import type { Draft } from "../../../src/dashboard/web/views/issues/draft.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const { createRequest, emptyRequired, saveBlocker, triageNotice } = (await import(

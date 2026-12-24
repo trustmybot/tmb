@@ -247,11 +247,6 @@ export class Updater {
     return live;
   }
 
-  /** Projects of the tmb sessions still running, other than the one of process `except`. */
-  liveSessions(except: number = process.pid): string[] {
-    return this.leases(except).map((lease) => lease.project);
-  }
-
   /**
    * What the running tool servers of `projectDir` say of its sessions, this process's own included; null when this tmb
    * keeps no lease for a session, so nothing can be told from one.

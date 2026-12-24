@@ -4,7 +4,6 @@ import { isId, newId } from "../../../../src/engine/platform/ids.ts";
 import { SNIPPET_MAX, type Store } from "../../../../src/engine/record/index.ts";
 import { HUMAN, PLANNER, WORKER, openTestStore, peek, snapshot, useStoreFixture } from "./store-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 let store: Store | undefined;

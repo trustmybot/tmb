@@ -1,7 +1,7 @@
 // `tmb role`: list each role's permissions in this project, grant or revoke one, and start a role on its own host.
 import { parseArgs } from "node:util";
-import { HOST_ADAPTERS, type HostAdapter } from "../../adapters/index.ts";
-import { hostsSetUp, readSettings, type RoleChangeResult, type RoleStartRequest, type RoleView, REVIEW_STRATEGIES, runningName, type Store, type SubagentRole, subagentRolesOf } from "../../engine/index.ts";
+import { HOST_ADAPTERS, type HostAdapter, roleFilesNotWritten, type RoleFilesWrite, writeRoleFiles } from "../../adapters/index.ts";
+import { type RoleChangeResult, type RoleStartRequest, type RoleView, REVIEW_STRATEGIES, REVIEWER, type Store, WORKER } from "../../engine/index.ts";
 import { listed, parseWithJson, UsageError } from "../program/index.ts";
 import { type RoleStartPorts, RoleStarter } from "./role-start.ts";
 import { JSON_NOTE, RecordCommand, type RecordContext, type RecordRequest } from "./record.ts";
@@ -14,13 +14,21 @@ function roleLine(view: RoleView): string {
   return `${view.role}${changed}\n  ${[...permissions, ...revoked].join(" ")}`;
 }
 
-function startRequest(args: readonly string[]): RoleStartRequest {
+/** The roles whose brief holds their work, so their start takes a start line and nothing after it. */
+const BRIEFED_ROLES: readonly string[] = [WORKER, REVIEWER];
+
+/** The argument that stands for what standard input holds. */
+const STDIN_ARGUMENT = "-";
+
+/** A start's request, its prompt the start line alone, and the instructions typed after the start line. */
+function startRequest(args: readonly string[]): { request: RoleStartRequest; instructions: string[] } {
   const { values, positionals } = parseArgs({ args: [...args], options: { review: { type: "string" } }, allowPositionals: true, strict: true });
-  const [role, prompt, ...extra] = positionals;
-  if (role === undefined || prompt === undefined || extra.length > 0) throw new UsageError("role start needs a role and its start line");
+  const [role, prompt, ...instructions] = positionals;
+  if (role === undefined || prompt === undefined) throw new UsageError("role start needs a role and its start line");
+  if (BRIEFED_ROLES.includes(role) && instructions.length > 0) throw new UsageError(`the ${role} starts with its start line alone, as its brief holds its work, got ${JSON.stringify(instructions.join(" "))} after it`);
   const review = REVIEW_STRATEGIES.find((strategy) => strategy === values.review);
   if (values.review !== undefined && review === undefined) throw new UsageError(`--review takes ${REVIEW_STRATEGIES.join(" or ")}, got ${JSON.stringify(values.review)}`);
-  return { role, prompt, ...(review === undefined ? {} : { review }) };
+  return { request: { role, prompt, ...(review === undefined ? {} : { review }) }, instructions };
 }
 
 export class RoleCommand extends RecordCommand {
@@ -33,7 +41,7 @@ export class RoleCommand extends RecordCommand {
     context: RecordContext,
     /** The hosts tmb knows; the project's own come from its settings. */
     private readonly adapters: readonly HostAdapter[] = HOST_ADAPTERS,
-    private readonly ports: RoleStartPorts = { env: process.env, once: (signal, listener) => void process.once(signal, listener) },
+    private readonly ports: RoleStartPorts = { env: process.env, stdin: process.stdin, readStdin: () => Bun.stdin.text(), once: (signal, listener) => void process.once(signal, listener) },
   ) {
     super(context);
   }
@@ -45,17 +53,35 @@ export class RoleCommand extends RecordCommand {
                             Give a role a permission (the Human only, on a terminal)
   tmb role revoke <role> <permission>
                             Take a permission away from a role (the Human only, on a terminal)
-  tmb role start <role> <start line> [--review <standard|deep>]
+  tmb role start <role> <start line> [<instructions>...] [--review <standard|deep>]
                             Run a role on the host role_hosts names for it, in the folder of its
                             work, and record what that host reports; prints its final answer and
-                            exits with its exit code. A brief's startOn holds the whole command
+                            exits with its exit code. A brief's startOn holds the whole command.
+                            The start line is the prompt's first line. For a role the project
+                            created, what it is to do comes after the start line, as further
+                            arguments; tmb puts it on the lines after the start line. A lone -
+                            among them stands for what standard input holds, which is read
+                            only then
 ${JSON_NOTE}`;
   }
 
   override async run(args: readonly string[]): Promise<number> {
     const [action, ...rest] = args;
     if (action !== "start") return super.run(args);
-    return new RoleStarter(this.context.output, this.adapters, this.ports).start(this.context.cwd(), startRequest(rest));
+    const { request, instructions } = startRequest(rest);
+    const prompt = [request.prompt, ...(await this.instructionLines(instructions))].filter((part) => part.trim() !== "").join("\n");
+    return new RoleStarter(this.context.output, this.adapters, this.ports).start(this.context.cwd(), { ...request, prompt });
+  }
+
+  /**
+   * The lines after the start line: the arguments joined with spaces, and what standard input holds where a lone
+   * `-` stands among them. With no `-` standard input is not read, as a planner's shell may leave it open for good.
+   */
+  private async instructionLines(instructions: readonly string[]): Promise<string[]> {
+    const at = instructions.indexOf(STDIN_ARGUMENT);
+    if (at === -1) return [instructions.join(" ")];
+    if (instructions.includes(STDIN_ARGUMENT, at + 1)) throw new UsageError(`role start reads standard input once, got more than one ${STDIN_ARGUMENT} argument`);
+    return [instructions.slice(0, at).join(" "), (await this.ports.readStdin()).trim(), instructions.slice(at + 1).join(" ")];
   }
 
   protected parse(args: readonly string[]): RecordRequest {
@@ -84,33 +110,24 @@ ${JSON_NOTE}`;
 
   /**
    * A grant or revoke that changed the role's permissions rewrites the agent files of each host the
-   * project is set up for, through the adapter's writeRoles, as the tool server does after
-   * team_role_change, so the host offers the role the tools its permissions now allow.
+   * project is set up for, as the tool server does after team_role_change, so the host offers the role
+   * the tools its permissions now allow.
    */
   protected override afterRun(store: Store, projectDir: string, request: RecordRequest, result: unknown): void {
     if (request.operation !== "team_role_change" || !(result as RoleChangeResult).changed) return;
-    let ids: Set<string>;
-    // Each host's roles carry that host's own models.
-    const roles = new Map<string, SubagentRole[]>();
+    let writes: RoleFilesWrite[];
     try {
-      ids = new Set(hostsSetUp(readSettings(store)));
-      for (const adapter of this.adapters.filter((candidate) => ids.has(candidate.id))) roles.set(adapter.id, subagentRolesOf(store, adapter.id));
+      writes = writeRoleFiles(store, projectDir, this.adapters);
     } catch (error) {
       // The change is recorded and printed already, so a failed read must not fail the command.
-      const message = error instanceof Error ? error.message : String(error);
-      this.context.output.err(`tmb role: the change is recorded, but the agent files were not rewritten: ${message}. Run \`${runningName()} init\` to write them again.`);
+      this.context.output.err(`tmb role: ${roleFilesNotWritten(error instanceof Error ? error.message : String(error))}`);
       return;
     }
-    for (const adapter of this.adapters.filter((candidate) => ids.has(candidate.id))) {
-      try {
-        const lines = adapter.writeRoles?.(projectDir, roles.get(adapter.id)!) ?? [];
-        // Only the files the change rewrote are named; the rest already matched.
-        if (!request.json) for (const line of lines.filter((line) => !line.endsWith("nothing to change."))) this.context.output.out(line);
-      } catch (error) {
-        // The change is recorded either way; the Human learns which files did not follow it.
-        const message = error instanceof Error ? error.message : String(error);
-        this.context.output.err(`tmb role: the change is recorded, but ${adapter.name}'s agent files were not rewritten: ${message}. Run \`${runningName()} init\` to write them again.`);
-      }
+    for (const write of writes) {
+      // The change is recorded either way; the Human learns which files did not follow it.
+      if ("error" in write) this.context.output.err(`tmb role: ${roleFilesNotWritten(write.error, write.host)}`);
+      // Only the files the change rewrote are named; the rest already matched.
+      else if (!request.json) for (const line of write.lines.filter((line) => !line.endsWith("nothing to change."))) this.context.output.out(line);
     }
   }
 }

@@ -11,7 +11,6 @@ import { excludeLines } from "../../lib/git.ts";
 import { tmbProcesses } from "../../lib/tmb-processes.ts";
 import { installPinnedTools } from "../../lib/pinned-tools.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 // A machine with tmb's pinned tools installed: init then names no missing tool.

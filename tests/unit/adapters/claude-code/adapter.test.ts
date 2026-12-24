@@ -12,7 +12,6 @@ import { openRecord } from "../../../lib/record.ts";
 /** A made-up role as the engine hands one to an adapter. */
 const role = (name: string): SubagentRole => ({ name, description: `Does the ${name}'s work`, prompt: `You are the ${name}.\n`, capabilities: [] });
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useTempProject();

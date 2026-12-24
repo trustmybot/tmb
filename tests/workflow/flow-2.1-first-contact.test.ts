@@ -4,7 +4,6 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { callJson, tmbProcesses } from "../lib/tmb-processes.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const { tmb, human, newProject, config, sessionStart, connect, cleanup } = tmbProcesses("tmb-flow-first-contact-");

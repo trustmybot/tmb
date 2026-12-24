@@ -19,7 +19,6 @@ import { existingRecord, type TestRecord } from "../../lib/record.ts";
 import { HOST, makeWorkspaceRepo } from "../../lib/workspace.ts";
 import { init, output, project, settings, setUpEachTest } from "./setup-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 // `tmb remove` asks every host, and Codex keeps its entry in the user's folder.

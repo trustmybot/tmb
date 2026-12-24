@@ -1,6 +1,6 @@
 // The front with tmb's own tool server as its engines (meta-engine.ts), where the unit tests under
 // tests/unit/cli/updates/ use stand-ins: a call's `_meta` records it under the host's session, a
-// session moves to another build with its subscription, and a call the engine refuses for a newer
+// session moves to another build with its subscription and is told which tools changed, and a call the engine refuses for a newer
 // record runs once more (docs/flows/1_INSTALL.md, "Hot update").
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
@@ -11,7 +11,6 @@ import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_ME
 import { runFront } from "../../../src/cli/updates/tool-front.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const ENGINE = path.join(import.meta.dir, "meta-engine.ts");
@@ -70,6 +69,7 @@ function front(ownEngine: string[], installedEngine: string[] | null, installedV
     onWait: () => {},
     onMoveFailed: (reason) => failures.push(reason),
     restartHost: "restart it",
+    reloadTools: "a new chat",
     program: "tmb",
     input,
     output,
@@ -124,7 +124,7 @@ describe("the front with tmb's own tool server", () => {
     expect(host.failures).toEqual([]);
     expect(moved.result!.isError).toBeFalsy();
     expect((moved.result!._meta![SERVER_INFO_META_KEY] as { version: string }).version).toBe(INSTALLED);
-    expect(text(moved)).toContain(movedLine(OWN, INSTALLED));
+    expect(texts(moved).at(-1)).toBe(movedLine(OWN, INSTALLED));
     expect(host.versions).toEqual([OWN, INSTALLED]);
     // A later call reaches the host after everything the new engine said about the subscription.
     await call(3, "one more");
@@ -139,6 +139,32 @@ describe("the front with tmb's own tool server", () => {
   // In both protocols: a host that opens with `initialize`, and one that opens with `server/discover`.
   for (const protocol of ["initialize", "server/discover"] as const) {
     const modern = protocol === "server/discover";
+
+    test(`a move between builds that differ in one tool's input tells the call that made it (${protocol})`, async () => {
+      let installed = OWN;
+      const host = front(engine(OWN), [...engine(INSTALLED), "new-input"], () => installed);
+      const ask = (id: number, method: string, params: Record<string, unknown>) => host.ask(id, method, modern ? { ...params, _meta: META } : params);
+      if (modern) await ask(1, protocol, {});
+      else {
+        await ask(1, protocol, { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
+        host.send({ method: "notifications/initialized" });
+      }
+      const call = (id: number, more: Record<string, unknown> = {}) => ask(id, "tools/call", { name: "issue_create", arguments: { title: `call ${id}`, ...more } });
+      expect(texts(await call(2))).toHaveLength(1);
+      installed = INSTALLED;
+      expect(texts(await call(3))[1]).toBe(
+        `${movedLine(OWN, INSTALLED)} The tool definitions changed:
+- issue_create:
+  - new input urgency (integer, optional): How soon it is needed, in days.
+The host may still show the old definition of a tool this conversation already loaded; a call may use the inputs named here all the same. a new chat loads the full new definitions.`,
+      );
+      // The input the line names is taken, and the change is told once.
+      const after = await call(4, { urgency: 2 });
+      expect(after.result?.isError).toBeFalsy();
+      expect(texts(after)).toHaveLength(1);
+      expect(host.failures).toEqual([]);
+      expect(await host.end()).toBe(0);
+    });
 
     test(`a call refused for a newer record is marked, so it runs again (${protocol})`, async () => {
       let installed = OWN;

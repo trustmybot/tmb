@@ -9,7 +9,6 @@ import { privateTmbEntry } from "../lib/fake-host.ts";
 import { installPinnedTools } from "../lib/pinned-tools.ts";
 import { CLI, tmbProcesses } from "../lib/tmb-processes.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 // A machine with tmb's pinned tools installed: init then names no missing tool.

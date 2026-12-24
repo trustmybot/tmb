@@ -7,7 +7,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { RepoAddressReport } from "./repo-cards-render.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 // Loaded by a non-literal path, as render-page.ts loads the page, which keeps the pages, checked by

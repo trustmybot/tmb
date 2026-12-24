@@ -9,7 +9,6 @@ import type { ComparedMeasure, InsightChecks, InsightCompare, InsightFlow, Insig
 import { textOf } from "./html-text.ts";
 import { unpriced } from "./usage-amounts.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 // The web's .tsx is imported at run time, as the other dashboard tests do: the root typecheck has no JSX or DOM.

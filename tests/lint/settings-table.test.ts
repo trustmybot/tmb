@@ -15,7 +15,6 @@ import { DEFAULT_PR_MERGER, HOST_ROLES, PR_MERGERS, REPO_POLICY_FIELDS, SETTING_
 import { THEME_SETTINGS } from "../../src/theme-settings.ts";
 import { backticked, section, tablesIn } from "./schema-doc.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const ROOT = path.resolve(import.meta.dir, "../..");

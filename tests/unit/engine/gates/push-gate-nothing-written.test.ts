@@ -9,7 +9,6 @@ import { hookPath } from "../../../../src/engine/gates/pre-push-hook.ts";
 import { openRecord } from "../../../lib/record.ts";
 import { installPushGate, installPushGates, PUSH_GATE_NOT_WRITTEN, pushGateNothingWritten, removePushGate } from "../../../../src/engine/gates/push-gate-hooks.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 let repo: string;

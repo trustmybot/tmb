@@ -6,7 +6,6 @@ import path from "node:path";
 import type { MenuView, RepoFilterReport } from "./repo-filter-render.ts";
 import { stepNamed } from "./steps-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const RENDER = path.join(import.meta.dir, "repo-filter-render.ts");

@@ -7,7 +7,6 @@ import path from "node:path";
 import { REPO_ROOT } from "../lib/paths.ts";
 import { againstExceptions, duplicateHelpers, type Exception, MIN_TOKENS } from "./duplicate-helpers.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 /** Copies that stay, each with its reason. */

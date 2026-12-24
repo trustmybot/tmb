@@ -1,5 +1,4 @@
 setDefaultTimeout(30_000);
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 
 // issue_create with form and fields: the body is the project's own issue form filled in, as GitHub's
 // web form writes it, from the form on the base branch tip (ISSUES.md "One board, two authors").

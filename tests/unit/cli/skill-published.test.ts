@@ -1,5 +1,4 @@
 setDefaultTimeout(30_000);
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 
 // `tmb skill vet` and `tmb skill install --from` (trustmybot/tmb#112): the vet reads only and asks
 // nothing; an install from git is always pinned to a commit, so --from without --commit is refused.

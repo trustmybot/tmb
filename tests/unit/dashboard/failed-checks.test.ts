@@ -11,7 +11,6 @@ import type { Actor, FailedCheckEnding, Store } from "../../../src/engine/index.
 import { REPO_ROOT } from "../../lib/paths.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "h" };

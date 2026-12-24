@@ -7,7 +7,6 @@ import { setFeedback } from "../../../../src/engine/feedback/setting.ts";
 import { handleEvent, SKILLS } from "../../../../src/engine/index.ts";
 import { fakeEnv, project, setUpEachTest, STABLE, stateDir } from "./feedback-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

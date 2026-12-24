@@ -6,7 +6,6 @@ import { RULES } from "../../src/engine/index.ts";
 import { PROJECT_MAP_HEADING } from "../../src/engine/session/project-map.ts";
 import { callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const { git, run, tmb, setUpProject, commitFile, sessionStart, connect, cleanup } = tmbProcesses("tmb-code-graph-");

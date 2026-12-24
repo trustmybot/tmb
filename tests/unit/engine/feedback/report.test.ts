@@ -7,7 +7,6 @@ import { builtInBugForm, cleanText, feedbackRepoFrom, FORM_LINK_MAX, formLink, i
 import { feedbackDraft } from "../../../../src/engine/tools/handlers/index.ts";
 import { DRAFT_INPUT, fakeEnv, HOME, PLANNER, project, ROOT, setUpEachTest, stateDir, withStore } from "./feedback-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

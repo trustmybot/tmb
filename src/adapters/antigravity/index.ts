@@ -22,6 +22,7 @@ import {
   HOST_NAME,
   LISTENER_LEASE_MS,
   MARKERS,
+  RELOAD_TOOLS,
   RESTART_HOST,
   USER_SETTINGS,
 } from "./host.ts";
@@ -72,6 +73,7 @@ export class AntigravityAdapter implements HostAdapter {
   readonly name = HOST_NAME;
   readonly command = HOST_COMMAND;
   readonly restartHost = RESTART_HOST;
+  readonly reloadTools = RELOAD_TOOLS;
   readonly limits: HostLimits = {
     canDenyToolCall: true,
     modelPerRole: true,

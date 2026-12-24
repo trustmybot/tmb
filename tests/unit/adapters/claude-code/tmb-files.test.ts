@@ -8,7 +8,6 @@ import { excludeLines, git, statusLines } from "../../../lib/git.ts";
 import { BINARY, gitInit, project, useTempProject } from "./adapter-fixture.ts";
 import { openRecord } from "../../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useTempProject();

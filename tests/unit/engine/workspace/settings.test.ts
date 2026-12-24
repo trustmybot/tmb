@@ -9,7 +9,6 @@ import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers
 import { configFilePath, configFileText, SETTING_NAMES, type SyncSettings, withIssueSync } from "../../../../src/engine/workspace/index.ts";
 import { copyEmptyRecord } from "../../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const HUMAN: Actor = { kind: "human" };
@@ -558,7 +557,8 @@ describe("sync", () => {
     [{ issues: { filter: "assigned" } }, "sync.issues.filter takes a list of assigned, authored and mentioned"],
     [{ issues: { filter: ["review-requested"] } }, "sync.issues.filter takes a list of assigned, authored and mentioned"],
     [{ pull_requests: { filter: ["written"] } }, "sync.pull_requests.filter takes a list of assigned, authored, mentioned and review-requested"],
-    [{ issues: { direction: "bidirectional" } }, "not built yet (trustmybot/tmb#948)"],
+    [{ issues: { direction: "push" } }, 'sync.issues.direction must be pull or bidirectional, got "push"'],
+    ...(["pull_requests", "labels", "milestones", "releases"] as const).map((kind) => [{ [kind]: { direction: "bidirectional" } }, `sync.${kind}.direction must be pull, got "bidirectional"`] as [unknown, string]),
   ];
   for (const [value, message] of refused) {
     test(`refuses ${JSON.stringify(value)}, naming what it takes`, () => {
@@ -626,6 +626,16 @@ describe("sync", () => {
     );
     writeSetting(store, HUMAN, "sync", {});
     expect(readSettings(store).sync).toEqual({});
+  });
+
+  test("issues take the direction bidirectional: it is in force once set, and the file is written with both values and read back", () => {
+    writeSetting(store, HUMAN, "sync", { issues: { direction: "bidirectional" } });
+    expect(syncOf(readSettings(store)).issues).toEqual({ enabled: true, direction: "bidirectional", state: "open", filter: [] });
+    expect(readFileSync(configFilePath(dir), "utf8")).toContain(["[sync.issues]", "# pull | bidirectional", 'direction = "bidirectional"'].join("\n"));
+    writeFileSync(configFilePath(dir), readFileSync(configFilePath(dir), "utf8").replace('direction = "bidirectional"', 'direction = "pull"'));
+    expect(syncOf(readSettings(store)).issues.direction).toBe("pull");
+    writeFileSync(configFilePath(dir), readFileSync(configFilePath(dir), "utf8").replace('direction = "pull"', 'direction = "bidirectional"'));
+    expect(syncOf(readSettings(store)).issues.direction).toBe("bidirectional");
   });
 
   test("only issues or pull requests that take more are a widening; labels and milestones turned on, and narrowing, are not", () => {

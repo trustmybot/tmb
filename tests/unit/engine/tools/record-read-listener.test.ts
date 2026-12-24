@@ -5,7 +5,6 @@ import { RECORD_READ_WAIT_MS, type RecordReadListener, SYNC_RUNNING_NOTE } from 
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { openRecord, type TestRecord } from "../../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 let record: TestRecord;

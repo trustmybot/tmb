@@ -14,7 +14,6 @@ import { useParentClimb } from "../../../lib/test-flag.ts";
 import { ATTENDED, breakRecord, createRecord, gateDecisions, preToolUse, project, subfolder, useTempProject } from "./hook-fixture.ts";
 import { openRecord } from "../../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useTempProject();
@@ -154,6 +153,21 @@ describe("hook pre-tool-use", () => {
       });
       expect(output.hookSpecificOutput.permissionDecisionReason).toContain(b.id);
       expect(JSON.parse(gateDecisions()[0]!.event)).toMatchObject({ type: "worker-in-folder", task: a.id, closing: true });
+    });
+
+    // `claude --agent worker`: the main agent's hooks name the agent's type and no agent_id.
+    test("judges a main session started with --agent worker as the worker, and one started as no agent not at all", () => {
+      const a = openTask("a");
+      const b = openTask("b");
+      process.env.CLAUDE_PROJECT_DIR = project;
+      const close = (extra: Record<string, unknown>) => preToolUse("mcp__tmb__task_close", { id: a.id }, { ...extra, session_id: "s-1", cwd: b.worktree });
+      expect(close({})).toBe("");
+      expect(gateDecisions()).toEqual([]);
+      const output = JSON.parse(close({ agent_type: "worker" }));
+      expect(output.hookSpecificOutput).toMatchObject({ permissionDecision: "deny", permissionDecisionReason: expect.stringContaining(b.id) });
+      const [decision] = gateDecisions();
+      expect(JSON.parse(decision!.event)).toEqual({ type: "worker-in-folder", role: "worker", task: a.id, action: b.worktree, closing: true });
+      expect(decision!.createdBy).toMatchObject({ kind: "agent", role: "worker", host: "claude-code" });
     });
 
     test("allows a close from the task's own worktree or from the main folder, with no output", () => {

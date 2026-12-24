@@ -27,7 +27,7 @@ import {
 } from "../engine/index.ts";
 import { NAMED_COLUMNS, nameHeldChanges } from "./change-accounts.ts";
 import { type DetailsWanted, Folder, syncerActor } from "./fold.ts";
-import { ALL_BUT_TIMELINE, DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
+import { ALL_BUT_LIST_FIELDS, ALL_BUT_TIMELINE, DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
 import { missedOf } from "./late.ts";
 import { keepJudged, linkByEvidence, linksListed, linkTasks, notJudged, PULL_REQUEST_LINKS_ROW, tasksByEvidence } from "./pull-request-links.ts";
 import { readDetailsInScope } from "./project-scope.ts";
@@ -68,6 +68,8 @@ type BackfillKind = {
 export const GITHUB_FIELDS_ROW = "backfill_github_fields";
 /** The sync_state row of `change-accounts`. */
 export const CHANGE_ACCOUNTS_ROW = "backfill_change_accounts";
+/** The sync_state row of `list-fields`. */
+export const LIST_FIELDS_ROW = "backfill_list_fields";
 
 type HeldItem = ReturnType<Store["mirror"]["detailsUnread"]>[number];
 
@@ -84,6 +86,8 @@ type ReadKind = {
   lacking: (store: Store, repoId: string) => HeldItem[];
   /** The field groups its ask leaves out. */
   without?: ReadDetailsOptions["without"];
+  /** Whether its ask is also for what the lists give of an item. */
+  listFields?: boolean;
   /** Keeps what a batch's answer found, in the batch's transaction. */
   keep: (scope: BackfillScope, batch: readonly DetailsWanted[], found: DetailsAnswer["found"]) => void;
 };
@@ -144,7 +148,7 @@ const readBackfill = (kind: ReadKind): BackfillKind => ({
     const ran: Ran = { read: 0, requests: 0, stopped: null };
     for (let at = 0; at < mine.length && ran.stopped === null; at += DETAILS_BATCH) {
       const batch = mine.slice(at, at + DETAILS_BATCH);
-      const answer = await readDetailsInScope(scope.store, { repo, ask, ids: batch.map((entry) => entry.remoteId), now: clock(), without: kind.without });
+      const answer = await readDetailsInScope(scope.store, { repo, ask, ids: batch.map((entry) => entry.remoteId), now: clock(), without: kind.without, listFields: kind.listFields });
       scope.store.transaction(() => {
         kind.keep(scope, batch, answer.found);
         keepAnswered(scope, kind.row, new Set(batch.map((entry) => entry.remoteId)), new Set(answer.missed));
@@ -166,7 +170,8 @@ const GITHUB_FIELDS = readBackfill({
   keep({ store, path, settings }, batch, found) {
     // A finished run of checks is news, told where a poll reads it, so a pull request's checks are left as they are.
     const quiet = new Map([...found].map(([remoteId, details]) => [remoteId, { ...details, checks: undefined }]));
-    new Folder(store, path, false, settings).settle(batch, quiet);
+    // Its reviews are from before the record kept them, so they are marked past and the planner is not told of them.
+    new Folder(store, path, false, settings).settle(batch, quiet, true);
   },
 });
 
@@ -186,6 +191,17 @@ const CHANGE_ACCOUNTS = readBackfill({
       store.accounts.recordSeen(syncerActor(null), String(held.repo_id), seen, loginsOf(settings.account));
     }
   },
+});
+
+const LIST_FIELDS = readBackfill({
+  name: "list-fields",
+  what: "the description, title, branches, author's role, times, lock and review requests of pull requests, and the author, role, times, lock, reactions and sub-issue counts of issues, held from before the record kept what a list gives",
+  row: LIST_FIELDS_ROW,
+  lacking: (store, repoId) => store.mirror.listFieldsLacking(repoId),
+  without: ALL_BUT_LIST_FIELDS,
+  listFields: true,
+  // Written by the fold a poll writes through, which fills only what a row lacks: old data, so the planner is told nothing of it.
+  keep: ({ store, path, settings }, batch, found) => new Folder(store, path, false, settings).fillListed(batch, found),
 });
 
 const isUnlinked = ({ feature_id, task_id }: HeldPullRequest): boolean => feature_id === null && task_id === null;
@@ -275,7 +291,7 @@ const PULL_REQUEST_LINKS: BackfillKind = {
 };
 
 /** Every kind; a new one is one entry. */
-const BACKFILLS: readonly BackfillKind[] = [GITHUB_FIELDS, PULL_REQUEST_LINKS, CHANGE_ACCOUNTS];
+const BACKFILLS: readonly BackfillKind[] = [GITHUB_FIELDS, PULL_REQUEST_LINKS, CHANGE_ACCOUNTS, LIST_FIELDS];
 export const BACKFILL_KINDS: readonly string[] = BACKFILLS.map((kind) => kind.name);
 
 /** The user's own logins on the remote, in lower case: the `account` setting's, else the sign-in a poll or an earlier run read; null when neither is known. */

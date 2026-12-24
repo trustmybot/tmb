@@ -5,7 +5,6 @@ import { RecordQueries } from "../../../src/dashboard/record/index.ts";
 import { NO_FILTERS } from "../../../src/dashboard/record/insights.ts";
 import { openRecord } from "../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 test("an issue marked with the mapped label is waiting for triage, one with another label is not", () => {

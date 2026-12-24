@@ -189,9 +189,16 @@ flowchart LR
   - **What it writes.** One `accounts_named` event for each issue or pull request with a match. It changes no stored event, count of changes or item, and a login named for the first time gets its row of [`accounts`](#accounts).
   - **Its cost.** One request for each 100 items, which leaves out what the timeline does not need.
   - **What it cannot name.** A change older than the item's 30 newest timeline items, and one whose timeline the remote does not give.
-- **Pull requests off.** While the `sync` setting takes no pull requests, no backfill touches one: `pull-request-links` says so, changes nothing and exits 1, and `github-fields` and `change-accounts` read the issues alone and say so.
+- **`list-fields`.** It reads what a list gives, for each issue and pull request held from before the record kept it (version 52), and fills only the columns the row holds nothing in. A poll reads a list down to the last change it kept, so an item that never changes again, as a merged pull request, would never get them. The items are listed once, before the first poll that knew this kind.
+  - **What it fills.** Of a pull request: `title`, `body` with its attribution, `base_branch`, `head_branch`, `author_association`, `requested_reviewers`, `requested_teams`, `auto_merge`, `remote_created_at`, `remote_closed_at`, `remote_merged_at`, `merge_commit`, `locked` and `lock_reason`. Of an issue: `remote_author`, `author_association`, `remote_created_at`, `remote_closed_at`, `locked`, `lock_reason`, `reactions` and `sub_issues`. It never changes a held value, the state or `remote_updated_at`, so the next poll still takes an item changed since as changed.
+  - **Which rows.** A pull request with no `locked`; an issue with neither `author_association` nor `locked`, or with no `remote_created_at`: every fold since writes these. A pull request's `title`, `base_branch` and `head_branch` do not mark it: the version 52 step started them as its events left them, and its `remote_created_at` was kept before. An issue from before names no author in its row, so its author is the account its `created` event names.
+  - **What it leaves.** A pull request's `labels`, `assignees` and milestone, which a poll asks for once by its own rule; an issue's `status`, `fields` and `pinned_comment`, which only the REST list gives; and a review request to an app.
+  - **Its cost.** One request for each 100 items, which leaves out every field group a poll's ask reads.
+  - **Example.** The record holds 531 pull requests from before version 52, each with its title and branches and no `locked`. The run sends 6 requests, and each row gets its description and keeps its title.
+  - **Edge case.** A pull request's description is empty on GitHub. Its `body` stays NULL and its `locked` is filled, so it is no longer such a row. One a fold stored since has a `locked` already, and is never listed.
+- **Pull requests off.** While the `sync` setting takes no pull requests, no backfill touches one: `pull-request-links` says so, changes nothing and exits 1, and `github-fields`, `change-accounts` and `list-fields` read the issues alone and say so.
 - **`--dry-run`.** It says what a run would do, sends nothing and writes nothing to the record.
-- **Once.** An item `github-fields` or `change-accounts` got an answer for is never owed again for the same data, also when the remote no longer has it, gave no value or lacks the field. What it fills is not told to the planner.
+- **Once.** An item `github-fields`, `change-accounts` or `list-fields` got an answer for is never owed again for the same data, also when the remote no longer has it, gave no value or lacks the field. What it fills is not told to the planner.
 - **Example.** The record holds 230 pull requests and issues by the user and 40 by others. The session start names 230 items and 3 requests. The Human says yes, and the run reads 230 and leaves 40.
 - **Edge case 1.** The remote refuses the second request, as at a rate limit. The run stops, keeps the 100 it read, says 130 are still owed and exits 1. The same command goes on from there. The wait it asked for is kept in the `wait_until` of the `backfill_github_fields` row, and a run before that time sends nothing and says when it may run. The polls of the lists do not wait on it.
 - **Edge case 2.** The Human says no at 230. The count falls to 200 as items change on the remote, and nothing is said. Were it to grow to 201, the next session start names it again.
@@ -363,7 +370,7 @@ Comments on issues and on pull requests are one list on GitHub: it is read while
 
 ### A change to a mirrored issue goes to the remote first
 
-**The Human's change to a mirrored issue's title, body, milestone, state or [status](ISSUES.md#an-issues-status) is written to the remote first, through the user's own `gh`, and recorded only once the remote took it.** It comes from the dashboard or the command line, and the event names the Human. An agent's change to these is refused ([ISSUES.md](ISSUES.md#an-agent-writes-nothing-to-the-remote)). A change the remote did not take is refused with the reason, and the record is unchanged.
+**The Human's change to a mirrored issue's title, body, milestone, state or [status](ISSUES.md#an-issues-status) is written to the remote first, through the user's own `gh`, and recorded only once the remote took it.** It comes from the dashboard or the command line, and the event names the Human. An agent's change to these is refused ([ISSUES.md](ISSUES.md#an-agent-writes-nothing-to-the-remote)). A change the remote did not take is refused with the reason, and the record is unchanged. With `sync.issues.direction = "bidirectional"` ([CONFIG.md](CONFIG.md#sync)) the Human's change to its labels, type or assignees goes the same way; under `pull`, the default, it is refused and the refusal names that value. Its priority is never written to the remote.
 
 ```mermaid
 flowchart LR
@@ -381,6 +388,8 @@ flowchart LR
 - **Edge case 2.** The milestone named is not one the record holds from that remote. The change is refused before anything is sent: a milestone is made on the remote first.
 - **Edge case 3.** Sync is off. Off stops the polls only, so a change to a mirrored issue is still written to the remote first.
 - **Edge case 4.** tmb itself moves an issue's status as a task starts or a pull request opens. The same path runs in the background, and a move the remote did not take is left out: it never holds up the work.
+- **Edge case 5.** Under `bidirectional`, GitHub answers a change to labels, type or assignees without an error but drops it, as it does for an account with no push access. The record takes what the remote answered, and the call says the remote did not take the change and what it holds. Links the same call carried are not written, and the call says so. Of a field the answer leaves out nothing is recorded, and the call says the record keeps what it held.
+- **Edge case 6.** Under `bidirectional`, the Human changes the labels or assignees of an issue whose row holds no `remote_updated_at`. GitHub takes each list whole, so with no time to compare, the write could remove what was added there since the last sync. It is refused before anything is sent, the record is unchanged, and the refusal says to run `tmb sync` and make the change again. A change to any other field is written as before.
 - **Not sent.** A note or a decision stays local on every issue. To comment on a mirrored issue, comment on the remote; the syncer brings the comment into the record.
 
 ### Every kind of repo
@@ -460,7 +469,7 @@ flowchart TD
 
 | Work | In the record | On the remote |
 |---|---|---|
-| A remote issue | Issue and tasks | Read into the record. A change to its title, body, milestone or state is written to the remote first |
+| A remote issue | Issue and tasks | Read into the record. A change to its title, body, milestone, state or status is written to the remote first; one to its labels, type or assignees too under `sync.issues.direction = "bidirectional"` |
 | A local issue | Issue and tasks | Nothing |
 | Ad hoc work in the chat | Nothing | Nothing |
 
@@ -723,7 +732,7 @@ The planner can also dry-run the checks on a branch tip before it starts a task 
 
 Everything above is the high level: what the record is for and its rules. From here down is the detail: every table, column, index and trigger, and the rules the data keeps.
 
-The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 61` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
+The record is one SQLite file, `.tmb/trajectory.db`, in the workspace folder and left out of git. Its schema is `src/engine/record/schema.ts`, at `SCHEMA_VERSION = 62` (`PRAGMA user_version`). The code graph has its own file and schema ([CODE_GRAPH.md](https://github.com/trustmybot/code-graph/blob/main/docs/CODE_GRAPH.md#schema)); no foreign key crosses between the two.
 
 **This section is the one schema the record is built to.** A table or column marked Planned, with its issue, is not built yet; one marked "goes" is built and will be removed. Everything unmarked is built. A schema change updates this section in the same pull request. [tests/lint/record-schema.test.ts](../../tests/lint/record-schema.test.ts) checks this section against a fresh store in both directions: every table, column with its type and null-ness, index and `SCHEMA_VERSION`, honouring the Planned and Goes marks.
 
@@ -1100,7 +1109,7 @@ One row per pull request, made by the syncer (trustmybot/tmb#405), which links i
 
 #### `pull_request_reviews`
 
-**One row per review of a pull request on the remote, with its verdict and text**, written by the syncer from the batched ask. Rows are never removed. Record kind `pull_request_review`. The verdict of tmb's own reviewer is in [`reviews`](#reviews), never here. A review's comments on lines of the change are `comments` rows. The planner is not told of a review, only of those comments ([ENGINE.md](ENGINE.md#tmbs-own-events)). It is a table of its own because a review has a verdict and may have no text, and a comment has no verdict and never a blank text.
+**One row per review of a pull request on the remote, with its verdict and text**, written by the syncer from the batched ask. Rows are never removed. Record kind `pull_request_review`. The verdict of tmb's own reviewer is in [`reviews`](#reviews), never here. A review's comments on lines of the change are `comments` rows. The planner is told of a submitted review once, on a pull request tmb linked to a feature branch or a task: who reviewed, their role, the verdict, the address, and the text unless its writer's is withheld ([ISSUES.md](ISSUES.md#who-wrote-a-post-decides-what-the-planner-does-with-it)). A later change of its verdict, such as a dismissal, is told once too. It is not told of a review by the project's own account, one begun and not submitted (`pending`), one on a pull request [linked by evidence](#a-pull-request-is-linked-to-its-work-by-evidence) or to no work, one whose text alone changed, or one a [backfill](#a-backfill-runs-only-on-the-humans-yes) read: that one's event is marked `past`, which is no column ([ENGINE.md](ENGINE.md#tmbs-own-events)). It is a table of its own because a review has a verdict and may have no text, and a comment has no verdict and never a blank text.
 
 | Column | Type | Null | Holds and constraints |
 |---|---|---|---|
@@ -1299,10 +1308,10 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `id` | TEXT | PK | A ULID, stable across a compaction and a resume |
 | `host` | TEXT | NOT NULL | The host's id |
 | `host_session_id` | TEXT | NOT NULL | The host's own id for the session, an opaque text. UNIQUE with `host` |
-| `role` | TEXT | NOT NULL | The role the host's main agent took: the host's role in the settings when the row was made. A session that [claims a worker's or reviewer's run](ADAPTERS.md#a-worker-or-reviewer-on-another-host) takes that run's role, once |
+| `role` | TEXT | NOT NULL | The role the host's main agent took: the one `tmb role start` started the host for, else the host's role in the settings when the row was made. A session that [claims a worker's or reviewer's run](ADAPTERS.md#a-worker-or-reviewer-on-another-host) takes that run's role, once |
 | `parent_id` | TEXT | nullable | FK → `sessions.id`. The session that started this one. NULL on Claude Code, which names no parent |
 | `started_at` | TEXT | NOT NULL |  |
-| `ended_at` | TEXT | nullable | NULL while active. A resume clears it |
+| `ended_at` | TEXT | nullable | NULL while active. A resume clears it. On a host with no session end event it is the end of the session's last turn ([ADAPTERS.md](ADAPTERS.md#where-a-runs-model-effort-and-usage-come-from)) |
 | `cost` | TEXT | nullable | Tokens per model, the session's own, without its runs', updated on prompt submission and at end, or at each turn's end on Antigravity. NULL until usage is read |
 | `amount` | TEXT | nullable | As [`runs.amount`](#runs), for the session's own `cost`. CHECK `amount IS NULL OR json_valid(amount)` |
 | `tmb_version` | TEXT | NOT NULL | The tmb program that served it |
@@ -1331,7 +1340,7 @@ One row per host session, by the host's own id for it (trustmybot/tmb#63). The h
 | `effort` | TEXT | nullable | The effort it ran at. Set when the run opens to the one its start asked for: the start call's own, such as the Agent call's `effort`, else the one its role runs at on that host, the project's `role_models` pair over the role's header. The stop's transcript replaces it when it names one ([how each host's is read](ADAPTERS.md#where-a-runs-model-effort-and-usage-come-from)). NULL when nothing says: a role on the session's model, a pair with no effort, or a host whose agent files take none, when its transcript names none either |  |
 | `effort_source` | TEXT | nullable | Where `effort` came from: `asked`, `transcript` or `backfilled`, checked by the engine. NULL exactly when `effort` is. The upgrade to version 46 marked each effort already there `transcript`, and gave each ended run with none its host and role's effort in the newest `role_models` change made at or before its start, else `medium`, as `backfilled`. A run then open kept NULL |  |
 | `started_at` | TEXT | NOT NULL |  |  |
-| `ended_at` | TEXT | nullable |  |  |
+| `ended_at` | TEXT | nullable | Never before the latest `lastUsedAt` of its `cost`: usage a host stamps after the time the end was read at moves the end to it |  |
 | `outcome` | TEXT | nullable | `finished` or `stopped` |  |
 | `stop_cause` | TEXT | nullable | Set only on a stopped run, when tmb knows it: `failed`, `max_turns`, `canceled`, `escalated`, `stuck` or `not_started`, checked by the engine. The engine refuses one on a finished run. `out_of_turns` and `killed` before version 34, and an older event's `out_of_turns` reads as `max_turns` and its `killed` as `canceled` |  |
 | `stop_detail` | TEXT | nullable | The cause in words |  |
@@ -1638,9 +1647,9 @@ One FTS5 virtual table.
 |---|---|---|---|
 | `search` | `title`, `body` | `record_kind`, `record_id`, `issue_id` | `porter unicode61 remove_diacritics 2` |
 
-It covers issues, comments, and a task's title and spec, with the task's issue in `issue_id`; the upgrade to version 24 indexed every task it found. A doc's title is its `title` and its purpose and body its `body`, with `issue_id` NULL (trustmybot/tmb#302). A comment on a pull request has `issue_id` NULL, and its hit names its pull request (trustmybot/tmb#411). A mirrored comment is searched like any comment. There are no embedding tables: search is ranked word search plus the code graph.
+It covers issues, comments, and a task's title and spec, with the task's issue in `issue_id`; the upgrade to version 24 indexed every task it found. A doc's title is its `title` and its purpose and body its `body`, with `issue_id` NULL (trustmybot/tmb#302). A comment on a pull request has `issue_id` NULL, and its hit names its pull request (trustmybot/tmb#411). A mirrored comment is searched like any comment. A pull request review is searched by its body, with an empty `title` and `issue_id` NULL: the search finds its issue when it reads, the oldest of the issues whose `pullRequests` in issue_get hold its pull request, since a pull request can be linked after its review is written. Its hit names its pull request, its writer and that account's role, and leaves the text out when the writer is on [row 4](ISSUES.md#who-wrote-a-post-decides-what-the-planner-does-with-it). The upgrade to version 62 indexed every review it found, and asked the remote for nothing. There are no embedding tables: search is ranked word search plus the code graph.
 
-A search takes one or more phrasings of a question, and its words, each repeat counted once, make one query: an entry matches when it holds any of them. Each word is quoted, so no text is read as FTS5 query syntax, and a query with no word finds nothing. FTS5's `bm25` ranks the matches, so an entry holding more of the words, or rarer ones, comes first, with a match in `title` weighted 10 and one in `body` 1. The result is one list with at most one hit per issue: the best-ranked of its matching entries, the issue's own row, its comments and its tasks, in the order of those best entries. Each hit's `more` counts the other entries of its issue that matched. An entry with no issue, a doc or a comment on a pull request, is a hit of its own with `more` 0. The list is cut at the limit after this grouping, so it counts issues: 10 by default, 50 at most. `issue_search` takes the phrasings as `query`, `queries` (1 to 8) or both.
+A search takes one or more phrasings of a question, and its words, each repeat counted once, make one query: an entry matches when it holds any of them. Each word is quoted, so no text is read as FTS5 query syntax, and a query with no word finds nothing. FTS5's `bm25` ranks the matches, so an entry holding more of the words, or rarer ones, comes first, with a match in `title` weighted 10 and one in `body` 1. The result is one list with at most one hit per issue: the best-ranked of its matching entries, the issue's own row, its comments, its tasks and the reviews of its pull requests, in the order of those best entries. Each hit's `more` counts the other entries of its issue that matched. An entry with no issue, a doc, or a comment or a review on a pull request that is on no issue, is a hit of its own with `more` 0. The list is cut at the limit after this grouping, so it counts issues: 10 by default, 50 at most. `issue_search` takes the phrasings as `query`, `queries` (1 to 8) or both.
 
 ### Indexes
 

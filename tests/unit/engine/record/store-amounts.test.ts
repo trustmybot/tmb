@@ -5,7 +5,6 @@ import { Database } from "bun:sqlite";
 import { type Amount, type CostGap, type CostLine, type ModelUsage, type PublishedPrice, type Store, type UsagePart } from "../../../../src/engine/record/index.ts";
 import { WORKER, dbPath, openTestStore, peek, useStoreFixture } from "./store-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const M = 1_000_000;

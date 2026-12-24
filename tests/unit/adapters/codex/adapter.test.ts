@@ -9,7 +9,6 @@ import { adapter, CodexAdapter } from "../../../../src/adapters/codex/index.ts";
 import { adapterById, DEFAULT_HOST_ID, HOST_ADAPTERS, SUPPORTED_HOST_IDS } from "../../../../src/adapters/index.ts";
 import { isolateCodexHome } from "../../../lib/codex-home.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 isolateCodexHome();
 

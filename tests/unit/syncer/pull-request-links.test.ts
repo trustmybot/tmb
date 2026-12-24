@@ -5,7 +5,6 @@ import type { Store } from "../../../src/engine/index.ts";
 import { type BackfillOptions, type BackfillOutcome, Folder, listBackfills, PULL_REQUEST_LINKS_ROW, type RemoteDetails, runBackfill, syncProject } from "../../../src/syncer/index.ts";
 import { changes, dir, eventCount, queryRecord, recordedAsk, REMOTE, set, settings, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

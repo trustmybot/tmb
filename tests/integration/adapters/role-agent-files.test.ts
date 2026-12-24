@@ -12,7 +12,6 @@ import { adapter } from "../../../src/adapters/claude-code/index.ts";
 import { defaultPermissions, openProjectStore, type Permission, PERMISSIONS, type Store, subagentRolesOf, toolsOutOfReach } from "../../../src/engine/index.ts";
 import { ToolSession } from "../../../src/engine/tools/server.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 let project: string;
@@ -34,9 +33,10 @@ beforeEach(() => {
   adapter.writeRoles(project, subagentRolesOf(store, "claude-code"));
   rewrites = 0;
   // The same listener tmb mcp hands the server for the Claude Code host, counting its calls.
-  session = new ToolSession(project, "claude-code", false, undefined, undefined, (dir, roles) => {
+  session = new ToolSession(project, "claude-code", false, undefined, undefined, (dir, record) => {
     rewrites += 1;
-    void adapter.writeRoles(dir, roles);
+    void adapter.writeRoles(dir, subagentRolesOf(record, "claude-code"));
+    return [];
   });
 });
 

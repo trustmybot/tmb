@@ -6,7 +6,6 @@ import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import type { StarryNightReport } from "./starry-night-render.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");

@@ -8,7 +8,6 @@ import path from "node:path";
 import { fakeGh } from "../lib/fake-gh.ts";
 import { callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const ISSUE_URL = "https://github.com/trustmybot/tmb/issues/901";

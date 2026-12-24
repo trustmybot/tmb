@@ -7,7 +7,6 @@ import { toComment, toIssue, toPullRequest } from "../../../src/syncer/github.ts
 import { readGhOutput } from "../../../src/syncer/transport.ts";
 import { changes, dbPath, dir, everyList, type Recording, queryRecord, recordedAsk, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

@@ -9,7 +9,6 @@ import { openView, type Store, writeSetting } from "../../../../src/engine/index
 import { gitRepo, RECORD_IGNORE } from "../../../lib/project.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const SOURCE = `export function parse(x: string): number;

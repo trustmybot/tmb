@@ -17,6 +17,7 @@ import {
   NO_VERDICT,
   OPEN_WORK_HEADING,
   projectDbPath,
+  subagentRolesOf,
   writeSetting,
 } from "../../../../src/engine/index.ts";
 import type { Actor, Store } from "../../../../src/engine/record/index.ts";
@@ -24,7 +25,6 @@ import { git } from "../../../lib/git.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const HUMAN: Actor = { kind: "human" };
@@ -123,7 +123,7 @@ describe("host roles", () => {
 
   test("the tool server checks a created role's calls, reads only for an unknown one, refuses the Human's, and tells the adapter", async () => {
     const told: string[][] = [];
-    const session = new ToolSession(project, "host-a", false, undefined, undefined, (_dir, roles) => told.push(roles.map((role) => role.name)));
+    const session = new ToolSession(project, "host-a", false, undefined, undefined, (_dir, record) => (told.push(subagentRolesOf(record, "host-a").map((role) => role.name)), []));
     const text = (result: Awaited<ReturnType<ToolSession["call"]>>) => (result.content[0] as { text: string }).text;
     try {
       const created = await session.call("team_role_create", { name: "designer", purpose: "Draws screens.", prompt: "You draw screens.", permissions: ["issue.create"] });

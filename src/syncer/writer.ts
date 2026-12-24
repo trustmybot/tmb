@@ -83,6 +83,9 @@ const stateOf = (issue: ReturnType<typeof toIssue>): RemoteIssueState => ({
   status: issue.status,
   statusCategory: issue.statusCategory,
   milestoneRemoteId: issue.milestoneRemoteId,
+  type: issue.type,
+  labels: issue.labels,
+  assignees: issue.assignees,
   remoteUpdatedAt: issue.remoteUpdatedAt,
 });
 
@@ -93,6 +96,11 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
   const repo = repoOf(target.remote);
   const number = numberInUrl(target.url);
   if (repo === null || number === null) return { ok: false, why: "the record holds no address for it on the remote" };
+  // GitHub takes each of these lists whole, so with no update time to compare, a write could remove what was added there since the last sync.
+  const lists = [edit.labels === undefined ? null : "labels", edit.assignees === undefined ? null : "assignees"].filter((name) => name !== null);
+  if (lists.length > 0 && target.remoteUpdatedAt === null) {
+    return { ok: false, why: `the record holds no update time for it from the remote, so tmb cannot tell whether its ${lists.join(" or ")} changed there since the last sync; run \`tmb sync\`, then make the change again` };
+  }
   const fields: Record<string, unknown> = {};
   if (edit.title !== undefined) fields.title = edit.title;
   if (edit.body !== undefined) fields.body = edit.body;
@@ -104,6 +112,10 @@ export async function writeIssue(options: { ask: Ask; send: Send; target: Remote
     fields.milestone = found.number;
   }
   if (edit.status !== undefined) fields.status = githubStatusName(edit.status);
+  // GitHub's "Update an issue" takes each list whole, replacing what the issue held, and the type by its name, null for none.
+  if (edit.labels !== undefined) fields.labels = [...edit.labels];
+  if (edit.assignees !== undefined) fields.assignees = [...edit.assignees];
+  if (edit.type !== undefined) fields.type = edit.type;
   const path = `repos/${repo.owner}/${repo.name}/issues/${number}`;
   let remoteUpdatedAtBeforeWrite: RemoteIssueState["remoteUpdatedAt"] | undefined;
   if (target.remoteUpdatedAt !== null || edit.onlyFrom !== undefined) {

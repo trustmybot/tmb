@@ -452,15 +452,10 @@ function dashboardSettings(value: unknown): DashboardSettings {
   return settings as DashboardSettings;
 }
 
-/** The values proposed for `sync` and not built yet, each with the issue that tracks it. */
-const SYNC_NOT_BUILT: Readonly<Record<string, string>> = { "issues.direction.bidirectional": "trustmybot/tmb#948" };
-
 /** Checks one value of a kind's key against the values it takes, and returns it. Throws SettingError. */
 function syncValue(kind: SyncKind, key: string, value: unknown, allowed: readonly string[]): string {
   const at = ["sync", kind, key];
   if (typeof value === "string" && allowed.includes(value)) return value;
-  const tracked = SYNC_NOT_BUILT[`${kind}.${key}.${String(value)}`];
-  if (tracked !== undefined) throw new SettingError(`sync.${kind}.${key} ${JSON.stringify(value)} is not built yet (${tracked}); use ${listed(allowed, "or")}`, at);
   throw new SettingError(`sync.${kind}.${key} ${key === "filter" ? "takes a list of" : "must be"} ${listed(allowed, key === "filter" ? "and" : "or")}, got ${JSON.stringify(value)}`, at);
 }
 

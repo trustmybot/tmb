@@ -11,7 +11,6 @@ import { createInterface } from "node:readline";
 import { CLIENT_CAPABILITIES_META_KEY, CLIENT_INFO_META_KEY, PROTOCOL_VERSION_META_KEY, SERVER_INFO_META_KEY, SUBSCRIPTION_ID_META_KEY } from "@modelcontextprotocol/server";
 import { runFront } from "../../../../src/cli/updates/tool-front.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const STALL_ENGINE = path.join(import.meta.dir, "stall-engine.ts");
@@ -83,6 +82,7 @@ function session(installedEngine = listening(INSTALLED), ownEngine = listening(O
     onWait: (reason) => (entry.waitReason = reason),
     onMoveFailed: (reason) => failures.push((entry.moveError = reason)),
     restartHost: "restart it",
+    reloadTools: "a new chat",
     program: "tmb",
     input,
     output,

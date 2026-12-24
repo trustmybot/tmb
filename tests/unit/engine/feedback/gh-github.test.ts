@@ -7,7 +7,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { FEEDBACK_ISSUE_TYPE, GH_FEEDBACK_GITHUB } from "../../../../src/engine/feedback/index.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const REPO = { owner: "trustmybot", name: "tmb" };

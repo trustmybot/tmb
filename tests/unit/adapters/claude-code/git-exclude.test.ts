@@ -8,7 +8,6 @@ import type { SubagentRole } from "../../../../src/engine/index.ts";
 import { excludeLines, git, statusLines } from "../../../lib/git.ts";
 import { BINARY, gitInit, project, useTempProject } from "./adapter-fixture.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useTempProject();

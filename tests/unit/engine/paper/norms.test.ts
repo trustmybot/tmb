@@ -5,7 +5,6 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { checkNorms, evaluateClaims, NORM_PRECEDENCE, type NormCheck, type NormFinding } from "../../../../src/engine/paper/index.ts";
 import { claim, reviewed as built } from "./paper-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 type Entry = Record<string, unknown>;

@@ -7,7 +7,6 @@ import path from "node:path";
 import { call, callAnswer, connect, env, newGitProject, openScratch, removeScratch, tmb, TOOLS, writeBaseBranch } from "./entry-points-harness.ts";
 import { runningName } from "../../../src/engine/index.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 beforeAll(openScratch);
@@ -41,7 +40,7 @@ describe("tool server", () => {
       expect((await callAnswer(client, "issue_list", {})).issues.map((summary: { id: string }) => summary.id)).toEqual([issue.id]);
       const decision = await callAnswer(client, "issue_note", { issue_id: issue.id, kind: "decision", body: "Serve over stdio" });
       expect(decision.createdBy).toEqual({ kind: "agent", role: "planner", host: "test" });
-      expect((await callAnswer(client, "issue_get", { id: issue.id })).newestDecision!.id).toBe(decision.id);
+      expect(await callAnswer(client, "issue_get", { id: issue.id })).toMatchObject({ newestDecision: { id: decision.id } });
       expect((await callAnswer(client, "issue_update", { id: issue.id, milestone: "Level 1" })).changed).toEqual(["milestone"]);
       expect((await callAnswer(client, "issue_search", { query: "stdio" }))[0]!.id).toBe(decision.id);
       expect((await callAnswer(client, "issue_history", { id: issue.id })).map((event) => event.type)).toEqual(["created", "updated"]);

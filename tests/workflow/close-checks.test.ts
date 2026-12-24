@@ -9,7 +9,6 @@ import path from "node:path";
 import type { TaskCloseResult } from "../../src/engine/index.ts";
 import { CLI, callAnswer, callJson, tmbProcesses } from "../lib/tmb-processes.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const { env, git, tmbJson, setUpProject, commitFile, connect, cleanup, tool } = tmbProcesses("tmb-close-checks-");

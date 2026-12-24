@@ -10,7 +10,6 @@ import { runStepTo } from "../../lib/older-record.ts";
 import { downgradeGithubFieldsToV51 } from "../engine/record/store-fixtures.ts";
 import { dir, eventCount, everyList, recordedAsk, recordFile, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 
@@ -207,6 +206,7 @@ test("the first poll after the upgrade to version 52 reads each list again and f
     runStepTo(db, 59);
     runStepTo(db, 60);
     runStepTo(db, 61);
+    runStepTo(db, 62);
   } finally {
     db.close();
   }

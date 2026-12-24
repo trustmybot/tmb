@@ -9,7 +9,6 @@ import { skillFileText } from "../../lib/claude-skill-text.ts";
 import { parseRoleFolder, parseSkillFolder, SKILLS, skillOf, SUBAGENT_ROLES, withRules } from "../../../src/engine/index.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const BINARY = [path.join(tmpdir(), "tmb bin", "tmb")];

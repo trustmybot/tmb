@@ -6,7 +6,6 @@ import path from "node:path";
 import { withThemeValues } from "../../../src/dashboard/routes/theme.ts";
 import { inlineScript } from "./html-text.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const PAGE = readFileSync(path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web", "index.html"), "utf8");

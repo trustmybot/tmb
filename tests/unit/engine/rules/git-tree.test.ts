@@ -4,7 +4,6 @@ import { rmSync } from "node:fs";
 import { readFilesAt } from "../../../../src/engine/rules/index.ts";
 import { makeFixtureRepo, PAGES } from "./fixture.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 let repo: string | undefined;

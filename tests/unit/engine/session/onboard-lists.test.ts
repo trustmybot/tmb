@@ -8,7 +8,6 @@ import { DEFAULT_LABEL_LIST, type LabelList, labelsInForce, handleEvent, keptRem
 import { onboardAnswer, onboardQuestions, settingsGet, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
 import { context, HUMAN, PLANNER, project, setUpEachTest, store } from "./onboard-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

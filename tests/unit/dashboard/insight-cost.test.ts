@@ -10,7 +10,6 @@ import type { InsightCost } from "../../../src/dashboard/record/index.ts";
 import { usageAmountOf, useOfRun } from "../../../src/dashboard/record/insights.ts";
 import { pricedAt, unpriced } from "./usage-amounts.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");

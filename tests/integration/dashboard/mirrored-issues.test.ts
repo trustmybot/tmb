@@ -10,7 +10,6 @@ import { openProjectStore, type RemoteIssueAnswer, type RemoteIssueWriter } from
 import type { Actor } from "../../../src/engine/record/index.ts";
 import type { NewIssueView } from "./new-issue-render.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const SYNCER: Actor = { kind: "tmb", source: "syncer" };

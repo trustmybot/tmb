@@ -11,7 +11,6 @@ import { git } from "../../../lib/git.ts";
 import * as real from "./branch-lines.ts";
 import { makeFixtureRepo, RECORD, VOCABULARY } from "./fixture.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 /** tmb's tool prefixes the lines use, and the current tools they name. */

@@ -49,4 +49,5 @@ export { CONFLICT_LOG_SHOWN, conflictLogLine, readConflictLog, writeConflictLog 
 // Which of doctor's gap lines, and of setup's own lines, name a file that setup leaves alone.
 export { isKeptGap, keptFile } from "./common/index.ts";
 export { applyTmbFiles, refreshTmbFiles } from "./git-files.ts";
+export { roleFilesFailures, roleFilesNotWritten, type RoleFilesWrite, writeRoleFiles } from "./role-files.ts";
 export { HostRegistry } from "./registry.ts";

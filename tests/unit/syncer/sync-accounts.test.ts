@@ -8,7 +8,6 @@ import { runStepTo } from "../../lib/older-record.ts";
 import { downgradeAccountsToV57 } from "../engine/record/store-fixtures.ts";
 import { changes, dir, emptySyncRow, eventCount, everyList, graphqlStandIn, openedStore, pullRequestNode, queryRecord, recordedAsk, recordFile, REMOTE, set, settings, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 
@@ -159,6 +158,9 @@ test("a record upgraded holds the accounts its rows name, equal to the fresh one
     downgradeAccountsToV57(db);
     runStepTo(db, 58);
     runStepTo(db, 59);
+    runStepTo(db, 60);
+    runStepTo(db, 61);
+    runStepTo(db, 62);
   } finally {
     db.close();
   }

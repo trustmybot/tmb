@@ -4,7 +4,6 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import path from "node:path";
 import type { RevealReport, RevealVariant } from "./color-mode-reveal-render.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 function render(variant: RevealVariant): RevealReport {

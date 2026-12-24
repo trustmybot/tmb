@@ -8,7 +8,6 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { openProjectStore, projectDbPath } from "../../../src/engine/index.ts";
 import { CLI, callJson, tmbProcesses } from "../../lib/tmb-processes.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const t = tmbProcesses("tmb-two-hosts-");

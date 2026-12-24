@@ -5,7 +5,6 @@ import { canStandUnder, checkGranularity, placeAt, dimensionValuesOf, type Insig
 import type { HeldAmount } from "../../../src/dashboard/record/amounts.ts";
 import { unpriced } from "./usage-amounts.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 describe("percentile, by nearest rank", () => {

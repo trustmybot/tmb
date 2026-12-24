@@ -10,7 +10,6 @@ import { git } from "../../lib/git.ts";
 import { wireProject } from "../../lib/wired-project.ts";
 import { answering, env, host, HUMAN, io, newRecord, notOk, of, PLANNER, project, record as healthy, root, setUpEachTest, stateDir, withStore } from "./doctor-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

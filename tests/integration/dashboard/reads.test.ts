@@ -13,7 +13,6 @@ import type { IssueDetail, Row, Summary, TaskDetail } from "../../../src/dashboa
 /** One day of the run measures, as the days read answers it; the record's queries type it as a plain row. */
 type DayMeasure = { day: string; runs: number; unmeasured: number };
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 beforeAll(startServer, 60_000);

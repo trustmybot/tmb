@@ -400,9 +400,9 @@ export async function readItemComments(options: { repo: Repo; ask: Ask; kind: "i
  * its errors name, and so is every later batch of this call; what those hold is then left out. So are the
  * Projects when the sign-in lacks their scope. With `lacksProjectScope` they are left out from the first ask, until an
  * answer's headers say the scope is granted: that batch is then asked once more with them.
- * `without` names groups the caller does not want. Never throws.
+ * `without` names groups the caller does not want, and `listFields` asks also for what the lists give of an item. Never throws.
  */
-export type ReadDetailsOptions = { repo: Repo; ask: Ask; ids: readonly string[]; now?: Date; linkState?: boolean; lacksProjectScope?: boolean; without?: ReadonlySet<FieldGroupName> };
+export type ReadDetailsOptions = { repo: Repo; ask: Ask; ids: readonly string[]; now?: Date; linkState?: boolean; lacksProjectScope?: boolean; without?: ReadonlySet<FieldGroupName>; listFields?: boolean };
 export async function readDetails(options: ReadDetailsOptions): Promise<DetailsAnswer> {
   const { repo, ask } = options;
   const now = options.now ?? new Date();
@@ -418,7 +418,7 @@ export async function readDetails(options: ReadDetailsOptions): Promise<DetailsA
 
   const askOnce = async (batch: readonly string[]): Promise<{ nodes: unknown[] } | { refusal: Refusal; whole: boolean; namesNode: boolean }> => {
     try {
-      const answer = await ask({ host: repo.host, path: GRAPHQL_PATH, graphql: { query: detailsQuery(options.linkState, without), variables: { ids: batch } } });
+      const answer = await ask({ host: repo.host, path: GRAPHQL_PATH, graphql: { query: detailsQuery(options.linkState, without, options.listFields), variables: { ids: batch } } });
       requests += 1;
       const refusal = refusalOf(answer, repo, now);
       if (refusal !== null) return { refusal, whole: answer.sent && (answer.status === 502 || answer.status === 504), namesNode: false };

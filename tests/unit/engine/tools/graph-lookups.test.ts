@@ -4,7 +4,6 @@ import { graphMissSchema, GRAPH_LOOKUPS } from "../../../../src/engine/tools/han
 import { servedCodeGraphToolNames, WRITING_CODE_GRAPH_TOOLS } from "../../../../src/engine/tools/handlers/index.ts";
 import { validateInput } from "../../../../src/engine/tools/input.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const accepts = (lookup: string) => validateInput("code_graph_feedback", graphMissSchema, { lookup, query: "q", detail: "d" });

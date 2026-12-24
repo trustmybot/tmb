@@ -13,7 +13,6 @@ import { githubStandIn } from "../../lib/github-stand-in.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { changes } from "./sync-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "h" };

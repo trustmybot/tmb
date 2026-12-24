@@ -207,6 +207,13 @@ export type ReviewThread = {
 export type TimelineItem = { kind: string; account: string | null; at: string };
 
 /**
+ * What a list gives of an issue or a pull request, read by the batched ask instead, for a row held from before the
+ * record kept these: each field as `RemoteIssue` and `RemotePullRequest` name it. A field left out was not asked for or
+ * not given; null is the remote naming none.
+ */
+export type ListFields = Partial<Pick<RemoteItem, "author" | "authorAssociation" | "createdAt"> & Pick<RemoteIssue, "reactions" | "subIssues"> & Pick<RemotePullRequest, "title" | "body" | "baseBranch" | "headBranch" | "closedAt" | "mergedAt" | "mergeCommit" | "autoMerge" | "requestedReviewers" | "requestedTeams">> & Lock;
+
+/**
  * What a list leaves out of an issue or a pull request, asked for in one batched ask for the items
  * a list showed as changed. A field left out was not asked for; null is the remote naming none.
  */
@@ -252,6 +259,8 @@ export type RemoteDetails = {
   projects?: Record<string, Record<string, string>>;
   /** An issue's: its parent, its blocked-by issues and the one it duplicates that are open, with what asking for one by itself needs. */
   openLinks?: { remoteId: string; number: number; repository: string }[];
+  /** What a list gives of it; left out unless the ask was for the list's fields, as only a backfill's is. */
+  listed?: ListFields;
 };
 
 /**

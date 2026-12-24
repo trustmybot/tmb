@@ -13,7 +13,6 @@ import { writeSettings } from "../../lib/config.ts";
 import { signedOutGh } from "../../lib/fake-gh.ts";
 import { codexNotInstalledFolder, fakeClaudeFolder } from "../../lib/fake-host.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const WINDOWS = process.platform === "win32";

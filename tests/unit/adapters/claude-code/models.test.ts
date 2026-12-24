@@ -5,7 +5,6 @@ import { MODELS } from "../../../../src/adapters/claude-code/host.ts";
 import { adapter } from "../../../../src/adapters/claude-code/index.ts";
 import { START_ON_ANOTHER_MODEL } from "../../../../src/adapters/claude-code/models.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 describe("the models Claude Code recommends", () => {

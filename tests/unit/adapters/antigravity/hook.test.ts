@@ -18,7 +18,6 @@ const OPEN_WORK_HEADING = "## Open work in the record";
 const OUTSIDE_CHANGES_HEADING = "## Issues and pull requests changed outside this chat";
 const FINISHED = "finished";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const FIXTURES = JSON.parse(readFileSync(path.join(import.meta.dir, "fixtures", "agy-1.6.1-hooks.json"), "utf8")) as Record<string, Record<string, unknown>>;
@@ -193,7 +192,7 @@ describe("a subagent's start", () => {
     expect(boundRun()!.endedAt).not.toBeNull();
   });
 
-  test("the main agent's Stop saves its session's tokens whatever fullyIdle says, once per reading, and ends no run or session", () => {
+  test("the main agent's Stop saves its session's tokens whatever fullyIdle says, and ends no run", () => {
     adapter.answerHook("session-start", payload("sessionStartMain"), RUN);
     boundWorker();
     const session = () => withStore((store) => store.sessionOf("antigravity", ROOT)!);
@@ -206,9 +205,23 @@ describe("a subagent's start", () => {
     for (const transcriptPath of [TRANSCRIPT, path.join(import.meta.dir, "absent.jsonl")]) {
       expect(adapter.answerHook("stop", payload("stopMain", { fullyIdle: true, transcriptPath }), RUN)).toBe("{}");
     }
-    expect(session()).toMatchObject({ endedAt: null, cost: TRANSCRIPT_USAGE });
-    expect(events()).toBe(unmeasured + 1);
+    expect(session()).toMatchObject({ endedAt: expect.any(String), cost: TRANSCRIPT_USAGE });
     expect(boundRun()!.endedAt).toBeNull();
+  });
+
+  // `agy --print` raises no event at its end but its last Stop, which no field tells from a turn's end of a session that goes on.
+  test("the main agent's Stop with nothing left running ends its session's row, as the last one of an `agy --print` run must", () => {
+    adapter.answerHook("session-start", payload("sessionStartMain"), RUN);
+    const session = () => withStore((store) => store.sessionOf("antigravity", ROOT)!);
+    adapter.answerHook("stop", payload("stopMain", { fullyIdle: false, transcriptPath: TRANSCRIPT }), RUN);
+    expect(session().endedAt).toBeNull();
+    for (const idle of [{ fullyIdle: true }, { fullyIdle: undefined }]) {
+      adapter.answerHook("pre-tool-use", mcpCall("feature_brief", { name: "x" }, "preToolUseCallMcpToolMain", { conversationId: ROOT, rootConversationId: ROOT }), RUN);
+      expect(session().endedAt).toBeNull();
+      adapter.answerHook("stop", payload("stopMain", { ...idle, transcriptPath: TRANSCRIPT }), RUN);
+      expect(session()).toMatchObject({ endedAt: expect.any(String), cost: TRANSCRIPT_USAGE, role: "planner" });
+    }
+    expect(withStore((store) => store.unendedSessions())).toEqual([]);
   });
 
   test("the main agent's Stop leaves a pending outside change for the next session start to tell", () => {

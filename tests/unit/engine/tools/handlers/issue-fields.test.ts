@@ -14,7 +14,6 @@ import type { Actor, Store } from "../../../../../src/engine/record/index.ts";
 import { git } from "../../../../lib/git.ts";
 import { openCopiedProjectStore } from "../../../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const HUMAN: Actor = { kind: "human" };
@@ -131,7 +130,7 @@ describe("the label check", () => {
     const id = mirroredIssue(["area/billing"]);
     const error = await refused(update({ id, labels: ["area/billing", "theme/regression"] }));
     expect(error.code).toBe("refused");
-    expect(error.message).toContain("cannot write its labels to the remote yet");
+    expect(error.message).toContain('sync.issues.direction = "bidirectional"');
     expect(issueGet(store, HUMAN, { id }).issue.labels).toEqual(["area/billing"]);
   });
 
@@ -233,8 +232,7 @@ describe("a mirrored issue", () => {
     for (const change of [{ priority: "high" }, { type: "bug" }, { labels: [] }, { assignees: ["octocat"] }, { title: "new", labels: ["bug", "theme/regression"] }]) {
       const error = await refused(update({ id, ...change }));
       expect(error.code).toBe("refused");
-      expect(error.message).toContain("cannot write its");
-      expect(error.message).toContain("to the remote yet");
+      expect(error.message).toContain("priority" in change ? "cannot write its priority to the remote yet" : 'sync.issues.direction = "bidirectional"');
     }
     expect(issueGet(store, HUMAN, { id }).issue).toMatchObject({ title: "From the remote", priority: null, type: null, labels: ["bug"], assignees: [] });
     expect(history(store, HUMAN, { id })).toHaveLength(1);

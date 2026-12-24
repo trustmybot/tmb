@@ -6,7 +6,6 @@ import { RecordQueries, TIP_CACHE_MS } from "../../../src/dashboard/record/index
 import type { Actor, Store } from "../../../src/engine/index.ts";
 import { openRecord, type TestRecord } from "../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const PLANNER: Actor = { kind: "agent", role: "planner", host: "claude-code" };

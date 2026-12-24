@@ -3,7 +3,7 @@
 // program: a running Claude Code rewrites the file itself, so a write of tmb's could lose the user's data.
 import { spawnSync } from "node:child_process";
 import path from "node:path";
-import { runGit, withoutHandOverVariables } from "../../engine/index.ts";
+import { messageOf, runGit, withoutHandOverVariables } from "../../engine/index.ts";
 import { hostFolder, isObject, type JsonObject, readJsonObject } from "../common/index.ts";
 import { HOST_COMMAND, SERVER_KEY, USER_CONFIG_FILE } from "./host.ts";
 
@@ -24,8 +24,6 @@ export function commandOfEntry(entry: JsonObject): string[] | null {
 export function runsCommand(entry: JsonObject | null, command: readonly string[]): boolean {
   return entry !== null && JSON.stringify(commandOfEntry(entry)) === JSON.stringify(command);
 }
-
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Runs `claude <args>` in the project, with no shell; throws naming the command and what it said when it fails. */
 function runClaude(projectDir: string, args: readonly string[]): void {

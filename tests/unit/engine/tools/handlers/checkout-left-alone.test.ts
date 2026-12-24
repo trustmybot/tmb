@@ -16,7 +16,6 @@ import { git } from "../../../../lib/git.ts";
 import { gitRepo, OWN_IDENTITY } from "../../../../lib/project.ts";
 import { HUMAN, PLANNER, WORKER, FEATURE, scratch, project, store, issueId, useFeatureProject, context, branches, startTask, commitFile, tip } from "./feature-branch-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 /** The folders a host writes into a worktree of its own accord, as an adapter lists them. */

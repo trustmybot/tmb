@@ -387,9 +387,9 @@ export class Folder {
    * an earlier ask missed, and the new pull requests asked for after this fold. A pull request gets
    * its changed columns, its reviews and its comments' thread marks, and an issue its columns and links. A close or a merge written with no account gets
    * one event naming it, which changes no state: events are never rewritten. Nothing is written for
-   * a value already held.
+   * a value already held. `past` says a backfill asked, so the reviews it brings are marked as no news.
    */
-  settle(missed: readonly DetailsWanted[], details: ReadonlyMap<string, RemoteDetails>): void {
+  settle(missed: readonly DetailsWanted[], details: ReadonlyMap<string, RemoteDetails>, past = false): void {
     this.evidence = null;
     this.store.transaction(() => {
       for (const entry of missed) {
@@ -397,7 +397,7 @@ export class Folder {
         const held = found === undefined ? null : this.store.mirror.findMirrored(entry.kind, entry.remoteId);
         if (found === undefined || held === null) continue;
         if (entry.kind === "issue") this.links(entry.remoteId, found);
-        else this.reviewsAndThreads(entry.remoteId, found);
+        else this.reviewsAndThreads(entry.remoteId, found, past);
         const changed = differences(held, { ...detailColumns(found), ...(entry.kind === "issue" ? fieldsColumn(held, null, found.projects) : {}) });
         const closer = entry.close && !this.named.has(entry.remoteId) && held.state !== "open" ? found.closedBy : null;
         // A pin never read before is this item's first read of it.
@@ -414,15 +414,58 @@ export class Folder {
   }
 
   /**
+   * Fills, on rows held from before the record kept them, the columns a list gives, from what a backfill's batched ask
+   * read of them: only a column the row holds nothing in, so no held value changes, nor the state, nor the remote's
+   * time, and the next poll still takes an item changed since as changed. A pull request's text is stored as a poll
+   * stores it, its attribution line read apart; a mention in it is marked by an event of its own, as old text read again.
+   * No event names an account: a fill is no one's change.
+   */
+  fillListed(wanted: readonly DetailsWanted[], details: ReadonlyMap<string, RemoteDetails>): void {
+    this.store.transaction(() => {
+      for (const { kind, remoteId } of wanted) {
+        const listed = details.get(remoteId)?.listed;
+        const held = listed === undefined ? null : this.store.mirror.findMirrored(kind, remoteId);
+        if (listed === undefined || held === null) continue;
+        const post = kind === "pull_request" && listed.body !== undefined ? { author: listed.author ?? null, body: listed.body } : null;
+        const { body = "", ...attribution } = post === null ? {} : this.attributed(post);
+        const own =
+          kind === "issue"
+            ? { remote_author: listed.author, reactions: listed.reactions, sub_issues: listed.subIssues }
+            : {
+                title: listed.title,
+                body: body === "" ? null : body,
+                ...attribution,
+                base_branch: listed.baseBranch,
+                head_branch: listed.headBranch,
+                requested_reviewers: listed.requestedReviewers,
+                requested_teams: listed.requestedTeams,
+                remote_merged_at: listed.mergedAt,
+                merge_commit: listed.mergeCommit,
+                auto_merge: listed.autoMerge,
+              };
+        const next = { ...own, author_association: listed.authorAssociation, remote_created_at: listed.createdAt, remote_closed_at: listed.closedAt, locked: listed.locked, lock_reason: listed.lockReason };
+        const filled = Object.fromEntries(Object.entries(next).filter(([column, value]) => (held[column] ?? null) === null && (value ?? null) !== null));
+        if (Object.keys(filled).length > 0) {
+          this.store.mirror.updateMirrored(syncerActor(null), kind, held.id, filled);
+          this.count.updated += 1;
+        }
+        if (post !== null && "body" in filled && held.mentioned !== 1 && isMention(post, this.logins)) this.store.mirror.updateMirrored(syncerActor(null), kind, held.id, { mentioned: true });
+        this.see(listed.author ?? null, listed.createdAt ?? held.remote_updated_at, { role: listed.authorAssociation ?? null, readAt: String(held.remote_updated_at ?? ""), news: false });
+      }
+      this.keepSeen();
+    });
+  }
+
+  /**
    * Writes a held pull request's reviews and commit ids as the remote reports them, and what its threads say of the
    * comments the record holds. A list the answer left out changes nothing, and one it cut changes only
    * what was read: a held review past the cut stays, never marked gone.
    */
-  private reviewsAndThreads(remoteId: string, found: RemoteDetails | undefined): void {
+  private reviewsAndThreads(remoteId: string, found: RemoteDetails | undefined, past = false): void {
     const held = found === undefined ? null : this.store.mirror.findMirrored("pull_request", remoteId);
     if (found === undefined || held === null) return;
     if (found.reviews !== undefined) {
-      const { created, updated, news } = this.store.pullRequestReviews.recordReviews(syncerActor(null), held.id, found.reviews.items, !found.reviews.cut, syncerActor);
+      const { created, updated, news } = this.store.pullRequestReviews.recordReviews(syncerActor(null), held.id, found.reviews.items, !found.reviews.cut, syncerActor, past);
       this.count.created += created;
       this.count.updated += updated;
       for (const review of found.reviews.items) {
@@ -601,7 +644,7 @@ export class Folder {
   }
 
   /** A post's text and attribution columns, the line read only as `readOwnAttribution` allows. */
-  private attributed(item: RemoteItem & { body: string }): { body: string } & ReturnType<typeof attributionColumns> {
+  private attributed(item: { author: string | null; body: string }): { body: string } & ReturnType<typeof attributionColumns> {
     const read = readOwnAttribution(item, this.logins);
     return { body: read?.text ?? item.body, ...attributionColumns(read) };
   }

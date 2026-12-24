@@ -12,7 +12,9 @@ export function script(steps: ToolCall[][]): string {
 
 type Block = { type: string; text?: string };
 type Message = { role: string; content: string | Block[] };
-type Request = { model: string; stream?: boolean; messages: Message[]; tools?: { name: string }[] };
+/** A tool as a request offers it to the model. */
+export type SentTool = { name: string; input_schema?: { properties?: Record<string, unknown> } };
+type Request = { model: string; stream?: boolean; messages: Message[]; tools?: SentTool[] };
 
 export type ScriptedModel = {
   url: string;
@@ -21,6 +23,8 @@ export type ScriptedModel = {
    * the messages, where a host that defers tools lists it.
    */
   offers(tool: string): boolean;
+  /** The `tools` of every request that carried some, oldest first. */
+  readonly toolsSent: readonly SentTool[][];
   stop(): void;
 };
 
@@ -71,6 +75,7 @@ function answer(request: Request): Response {
 /** Starts the model on a free local port. */
 export function scriptedModel(): ScriptedModel {
   let last: Request | null = null;
+  const toolsSent: SentTool[][] = [];
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -80,13 +85,17 @@ export function scriptedModel(): ScriptedModel {
       if (pathname.endsWith("/count_tokens")) return Response.json({ input_tokens: 10 });
       if (!pathname.endsWith("/v1/messages")) return Response.json({}, { status: 404 });
       const request = (await req.json()) as Request;
-      if (request.tools?.length) last = request;
+      if (request.tools?.length) {
+        last = request;
+        toolsSent.push(request.tools);
+      }
       return answer(request);
     },
   });
   return {
     url: `http://127.0.0.1:${server.port}`,
     offers: (tool) => last !== null && (last.tools!.some(({ name }) => name === tool) || new RegExp(`${tool}(?!\\w)`).test(JSON.stringify(last.messages))),
+    toolsSent,
     stop: () => void server.stop(true),
   };
 }

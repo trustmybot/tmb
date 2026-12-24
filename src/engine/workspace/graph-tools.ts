@@ -3,7 +3,7 @@
 // tmb installs a tool, never a language; nothing is downloaded when installs are turned off.
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { PROJECT_DIR_NAME } from "../platform/index.ts";
+import { messageOf, PROJECT_DIR_NAME } from "../platform/index.ts";
 import { BASE_LAYER, baseLanguages, type CopyPlaces, graphDbPath, installsOff, hasJsRuntime, layerRow, machinePlaces, missingTools, openGraphDb, toolRows, TYPE_BASED } from "../graph/index.ts";
 import { indexProject, LeftToNewerReader } from "./fresh.ts";
 import { type Claim, claim, failureOf, recordFailure, RETRY_AFTER_MS } from "./graph-tools-state.ts";
@@ -185,5 +185,3 @@ function needOf(projectDir: string, repo: Repo, places: CopyPlaces, version: str
     db.close();
   }
 }
-
-const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));

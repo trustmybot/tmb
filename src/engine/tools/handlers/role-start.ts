@@ -17,11 +17,18 @@ export type HostStartPlan = HostCommand & { host: string; folder: string };
 
 const refused = (why: string): HandlerError => new HandlerError("refused", why);
 
+/** The refusal of a prompt whose first line is not the role's start line: what it is, and the forms one takes. */
+function notStartLine(role: string, prompt: string): HandlerError {
+  const forms = `${taskStartLine("<id>")} for a worker, ${reviewLine("<name>")} for the reviewer, ${agentStartLine("<role>")} for a role the project created`;
+  const own = role === WORKER ? `a worker starts with the line ${taskStartLine("<id>")}` : role === REVIEWER ? `the reviewer starts with the line ${reviewLine("<name>")}` : `the ${role} starts with the line ${agentStartLine(role)}`;
+  return refused(`${own}, got ${JSON.stringify(prompt.split("\n", 1)[0])}. A start line is ${forms}; what a created role is to do follows it as further arguments`);
+}
+
 /** The folder of the work the prompt's start line names. Refuses a line that is not the role's, and work that takes no start now, which the started session could not claim. */
 function folderOf(store: Store, projectDir: string, role: string, prompt: string): string {
   if (role === WORKER) {
     const id = taskIdInPrompt(prompt);
-    if (id === null || !prompt.startsWith(taskStartLine(""))) throw refused(`a worker starts with the line ${taskStartLine("<id>")}`);
+    if (id === null || !prompt.startsWith(taskStartLine(""))) throw notStartLine(role, prompt);
     const task = store.getTask(id);
     if (task === null) throw refused(`no task ${id} is in this project's record`);
     if (task.state !== IN_PROGRESS || task.worktree === null) throw refused(`task ${id} is ${task.state}, so no worker starts on it; reopen it with task_start first`);
@@ -30,7 +37,7 @@ function folderOf(store: Store, projectDir: string, role: string, prompt: string
   }
   if (role === REVIEWER) {
     const name = featureNameInPrompt(prompt);
-    if (name === null || !prompt.startsWith(reviewLine(""))) throw refused(`the reviewer starts with the line ${reviewLine("<name>")}`);
+    if (name === null || !prompt.startsWith(reviewLine(""))) throw notStartLine(role, prompt);
     const feature = store.findFeature(name);
     if (feature === null) throw refused(`no feature branch ${name} is in this project's record`);
     const worktree = reviewWorktreePath(projectDir, feature);
@@ -38,7 +45,7 @@ function folderOf(store: Store, projectDir: string, role: string, prompt: string
     if (!existsSync(worktree)) throw refused(`feature branch ${name} has no review worktree yet; call feature_brief first, which makes it`);
     return worktree;
   }
-  if (agentNameInPrompt(prompt) !== role) throw refused(`the ${role} starts with the line ${agentStartLine(role)}`);
+  if (agentNameInPrompt(prompt) !== role) throw notStartLine(role, prompt);
   return projectDir;
 }
 

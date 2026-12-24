@@ -16,7 +16,6 @@ const OPEN_WORK_HEADING = "## Open work in the record";
 const UNATTENDED_SECTION = "## Unattended run\n\nNo one can answer in this run.";
 const PLANNER_ROLE_START = "# You are bro, the planner";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useTempProject();

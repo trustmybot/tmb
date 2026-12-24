@@ -8,7 +8,6 @@ import type { SyncOutcome } from "../../../src/syncer/index.ts";
 import { existingRecord, openRecord, type TestRecord } from "../../lib/record.ts";
 import { wireRoleHook } from "../../lib/wired-project.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const PLANNER = { kind: "agent", role: "planner", host: "host-a" } as const;

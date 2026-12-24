@@ -6,7 +6,6 @@ import { BACKFILLS_HEADING, declineBackfill, keepBackfill, runningName, writeSet
 import type { Store } from "../../../../src/engine/record/index.ts";
 import { context, HUMAN, onboarded, setUpEachTest, type Shared, withStore } from "./session-start-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 const shared: Shared = { project: "" };
 setUpEachTest(shared);
@@ -31,6 +30,16 @@ describe("the session start", () => {
     const line = `- \`${runningName()} sync backfill github-fields\`: 120 items written by the user's account, 2 requests to the remote. It reads the size of held pull requests.`;
     expect(told.split("\n")).toContain(line);
     expect(context().split("\n")).toContain(line);
+  });
+
+  test("names each kind that owes something by its own command", () => {
+    project();
+    const told = started((store) => {
+      owes(store, 120);
+      keepBackfill(store, REMOTE, "list-fields", { owed: 531, requests: 6, what: "the description of held pull requests", everyAuthor: false });
+    });
+    expect(told.split("\n")).toContain(`- \`${runningName()} sync backfill list-fields\`: 531 items written by the user's account, 6 requests to the remote. It reads the description of held pull requests.`);
+    expect(told).toContain("sync backfill github-fields");
   });
 
   test("says nothing once nothing is owed, after a no until the count grows, or with sync off", () => {

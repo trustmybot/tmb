@@ -6,7 +6,6 @@ import { OPERATIONS, onboardAnswer, onboardQuestions } from "../../../../src/eng
 import { type Question, readSettings, writeSetting } from "../../../../src/engine/index.ts";
 import { type CardLayout, context, HUMAN, PLANNER, refusal, setUpEachTest, store, WORKER } from "./onboard-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   allLabels,
   type Gh,
+  groupSection,
   LABELS_FILE,
   LABELS_PAGE,
   main,
@@ -16,7 +17,6 @@ import {
   syncLabels,
 } from "../../../scripts/labels.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const FORMS_DIR = join(ROOT, ".github", "ISSUE_TEMPLATE");
@@ -88,6 +88,22 @@ describe("the labels file and LABELS.md", () => {
     expect([groups.area!.atLeast, groups.area!.atMost]).toEqual([1, 1]);
     expect(groups.status).toBeUndefined();
     expect([groups.theme!.atLeast, groups.theme!.atMost]).toEqual([null, null]);
+  });
+});
+
+describe("groupSection", () => {
+  const section = (description: string): string =>
+    groupSection({ name: "g", title: "G", atLeast: null, atMost: null, note: null, labels: [{ name: "g/a", description, color: "000000" }] });
+
+  test("a backslash in a description is escaped before the pipe, so neither ends the cell", () => {
+    expect(section("a\\|b")).toContain("| `g/a` | a\\\\\\|b |");
+    expect(section("ends in \\")).toContain("| `g/a` | ends in \\\\ |");
+  });
+
+  test("a pipe is escaped and plain text is unchanged", () => {
+    expect(section("a|b")).toContain("| `g/a` | a\\|b |");
+    expect(section("plain")).toContain("| `g/a` | plain |");
+    expect(section("")).toContain("| `g/a` |  |");
   });
 });
 

@@ -7,7 +7,6 @@ import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { CardReport, MotionReport } from "./charts-render.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const RENDER = path.join(import.meta.dir, "charts-render.ts");

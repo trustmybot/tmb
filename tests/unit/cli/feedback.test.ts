@@ -7,7 +7,6 @@ import path from "node:path";
 import { runFeedbackCommand } from "../../../src/cli/commands/feedback.ts";
 import { fakeEnv, fakeGithub, feedbackStatus, keepLastError, project, readFeedbackState, setUpEachTest, stateDir } from "../../lib/feedback.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

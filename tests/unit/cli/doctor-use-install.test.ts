@@ -11,7 +11,6 @@ import { COMMAND, env, git, HUMAN, newRecord, PLANNER, repo, root, setUpEachTest
 import { testHost } from "./doctor-host.ts";
 import type { TestRecord } from "../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 
@@ -53,6 +52,7 @@ describe("tasks that name no repo once the project is a workspace", () => {
       name: "Host A",
       command: "host-a",
       restartHost: "restart Host A",
+      reloadTools: "A new session",
       limits: { canDenyToolCall: true, modelPerRole: true, namesAgentOnToolCall: true, events: [] },
       detect: () => ({ installed: true }),
       setup: () => ["wired a"],

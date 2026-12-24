@@ -10,7 +10,6 @@ import { signedOutGh } from "../../lib/fake-gh.ts";
 import { BASE_BRANCH, CLI } from "../../lib/tmb-processes.ts";
 import { pushGateProcesses } from "./push-gate-harness.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const { scratch, env, git, run, tmb, human, commitFile, sessionStart, cleanup, hookFile } = pushGateProcesses("tmb-push-gate-foreign-");

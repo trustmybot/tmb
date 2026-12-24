@@ -8,7 +8,6 @@ import { ANSWER_CUT_FIELD, capAnswer, TOOL_ANSWER_CAP } from "../../../../src/en
 import { ToolSession } from "../../../../src/engine/tools/server.ts";
 import { openCopiedProjectStore } from "../../../lib/record.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const item = (index: number) => ({ id: `item-${index}`, title: `Item number ${index} with some words in it` });

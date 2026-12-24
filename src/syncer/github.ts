@@ -2,7 +2,7 @@
 // file and in the paths below; nothing past it names the vendor.
 import { CATEGORY_OF_STATUS, ISSUE_STATUSES, type IssueStatus, type CheckPass, MARK_CONTEXT, type NewFailedCheck, type NewPassedCheck, type RemoteLabel, type RemoteRelease, type RemoteReview, type RemoteTag } from "../engine/index.ts";
 import { RELEASE_LISTS } from "./types.ts";
-import type { ListName, Reactions, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest, ReviewPlace, ReviewThread, TimelineItem } from "./types.ts";
+import type { ListFields, ListName, Reactions, RemoteComment, RemoteDetails, RemoteIssue, RemoteItem, RemoteMilestone, RemotePullRequest, ReviewPlace, ReviewThread, TimelineItem } from "./types.ts";
 
 type Json = Record<string, any>;
 
@@ -368,21 +368,47 @@ const FIELD_GROUPS = {
     ask: () => `reviewThreads(last: ${THREADS_PAGE}) { totalCount nodes { isResolved isOutdated resolvedBy { login } comments(first: ${THREAD_COMMENTS_PAGE}) { totalCount nodes { id isMinimized minimizedReason } } } }`,
   },
 } satisfies Record<string, FieldGroup>;
-export type FieldGroupName = keyof typeof FIELD_GROUPS;
+
+/** How many of a pull request's review requests one batched ask reads; past them its list is left as the row has it. */
+export const REVIEW_REQUESTS_PAGE = 100;
+const REACTION_GROUPS = "reactionGroups { content reactors { totalCount } }";
+/**
+ * What the REST lists give of an item, as groups of the same kind: asked for only by an ask for the list's fields, which
+ * no poll's is, since a poll has them from its list. An issue's title and text are left out: no row is without them.
+ */
+const LIST_FIELD_GROUPS = {
+  issueList: { on: "Issue", fields: [], ask: () => `author { login } authorAssociation createdAt closedAt locked activeLockReason ${REACTION_GROUPS}` },
+  subIssues: { on: "Issue", fields: ["subIssuesSummary"], types: ["SubIssuesSummary"], ask: () => "subIssuesSummary { total completed }" },
+  pullRequestList: { on: "PullRequest", fields: [], ask: () => "title body author { login } authorAssociation createdAt closedAt mergedAt mergeCommit { oid } baseRefName headRefName locked activeLockReason" },
+  reviewRequests: {
+    on: "PullRequest",
+    fields: ["reviewRequests"],
+    types: ["ReviewRequest"],
+    ask: () => `reviewRequests(first: ${REVIEW_REQUESTS_PAGE}) { totalCount nodes { requestedReviewer { __typename ... on User { login } ... on Mannequin { login } ... on Team { slug } } } }`,
+  },
+  autoMerge: { on: "PullRequest", fields: ["autoMergeRequest"], types: ["AutoMergeRequest"], ask: () => "autoMergeRequest { mergeMethod }" },
+} satisfies Record<string, FieldGroup>;
+
+export type FieldGroupName = keyof typeof FIELD_GROUPS | keyof typeof LIST_FIELD_GROUPS;
 const GROUPS = Object.entries(FIELD_GROUPS) as [FieldGroupName, FieldGroup][];
+const LIST_GROUPS = Object.entries(LIST_FIELD_GROUPS) as [FieldGroupName, FieldGroup][];
 /** Every group but the timelines, for an ask that wants only who made each change. */
 export const ALL_BUT_TIMELINE: ReadonlySet<FieldGroupName> = new Set(GROUPS.map(([name]) => name).filter((name) => name !== "issueTimeline" && name !== "pullRequestTimeline"));
+/** Every group a poll's ask reads, for an ask that wants only the list's fields. */
+export const ALL_BUT_LIST_FIELDS: ReadonlySet<FieldGroupName> = new Set(GROUPS.map(([name]) => name));
 
 /**
  * What a list leaves out, for up to DETAILS_BATCH items by the REST lists' `node_id`: who closed an issue or merged
  * or closed a pull request, the issues a pull request closes, its review decision and the state of the checks on its
  * head commit, the ids of its first commits, and the field groups but those `without` names. With `linkState` it also reads each linked issue's
  * number, state and repository, which taking one by itself needs: asked only where the `sync` setting leaves open issues out.
- * `viewer` is the login the ask is signed in as (signed-in.ts).
+ * `viewer` is the login the ask is signed in as (signed-in.ts). With `listFields` it also reads what the REST lists give of an item, in
+ * groups that `without` leaves out as any other.
  */
-export function detailsQuery(linkState = false, without: ReadonlySet<FieldGroupName> = new Set()): string {
+export function detailsQuery(linkState = false, without: ReadonlySet<FieldGroupName> = new Set(), listFields = false): string {
   const linked = linkState ? "{ id number state repository { nameWithOwner } }" : "{ id }";
-  const groups = (on: FieldGroup["on"]): string => GROUPS.filter(([name, group]) => group.on === on && !without.has(name)).map(([, group]) => `\n      ${group.ask(linked)}`).join("");
+  const read = listFields ? [...GROUPS, ...LIST_GROUPS] : GROUPS;
+  const groups = (on: FieldGroup["on"]): string => read.filter(([name, group]) => group.on === on && !without.has(name)).map(([, group]) => `\n      ${group.ask(linked)}`).join("");
   return `query($ids: [ID!]!) {
   viewer { login }
   nodes(ids: $ids) {
@@ -431,7 +457,7 @@ export function lackedGroups(errors: readonly unknown[]): FieldGroupName[] {
     return said === null ? [] : [{ type: said[2]!, field: said[1]! }];
   });
   const outOfScope = refusesProjectScope(errors);
-  return GROUPS.filter(([name, group]) => (name === "projects" && outOfScope) || lacked.some(({ type = "", field = "", argument }) => (type === group.on && group.fields.includes(field)) || group.types?.includes(type) === true || (argument !== undefined && group.argument === argument))).map(([name]) => name);
+  return [...GROUPS, ...LIST_GROUPS].filter(([name, group]) => (name === "projects" && outOfScope) || lacked.some(({ type = "", field = "", argument }) => (type === group.on && group.fields.includes(field)) || group.types?.includes(type) === true || (argument !== undefined && group.argument === argument))).map(([name]) => name);
 }
 
 /** The remote's enum words as the record keeps the remote's words elsewhere: lowercase, as `state_reason`. */
@@ -538,13 +564,58 @@ function toThread(raw: Json): ThreadRead {
   return { resolved: flagOrNull(raw.isResolved), resolvedBy: login(raw.resolvedBy), outdated: flagOrNull(raw.isOutdated), comments: comments?.items ?? [], cut: comments?.cut ?? true };
 }
 
+/** A node's reactions that have a count, as the REST lists give them; null when the answer has none. */
+const reactionGroupsOf = (raw: Json): Reactions | null =>
+  Array.isArray(raw.reactionGroups) ? reactionsOf(Object.fromEntries((raw.reactionGroups as Json[]).map((group) => [reactionName(text(group?.content)), group?.reactors?.totalCount]))) : null;
+
+/** GraphQL's word for why a conversation is locked as the REST lists give it: `off-topic` for OFF_TOPIC, `too heated` for TOO_HEATED. */
+const lockReasonName = (reason: unknown): string | null => (reason === "OFF_TOPIC" ? "off-topic" : (word(reason)?.replace(/_/g, " ") ?? null));
+
+/** `value` under `key` when the answer holds the field `asked`, null included; nothing when the ask left it out. */
+const asked = <Key extends string, Value>(field: unknown, key: Key, value: () => Value): Partial<Record<Key, Value>> => (field === undefined ? {} : ({ [key]: value() } as Record<Key, Value>));
+
+/**
+ * The accounts and the teams a pull request node says are asked to review it. Nothing when the answer has no such
+ * list, or one cut short or with a reviewer it did not let us read, as an app: not read, not none.
+ */
+function reviewRequestsOf(raw: Json): Pick<ListFields, "requestedReviewers" | "requestedTeams"> {
+  const nodes = raw.reviewRequests?.nodes;
+  if (!Array.isArray(nodes)) return {};
+  const named = (nodes as (Json | null)[]).map((node) => {
+    const reviewer = node?.requestedReviewer as Json | null | undefined;
+    return reviewer?.__typename === "Team" ? { team: text(reviewer.slug), account: null } : { team: null, account: text(reviewer?.login) };
+  });
+  if (named.some((one) => (one.team ?? one.account) === "") || (wholeOrNull(raw.reviewRequests.totalCount) ?? 0) > nodes.length) return {};
+  return { requestedReviewers: named.flatMap((one) => one.account ?? []), requestedTeams: named.flatMap((one) => one.team ?? []) };
+}
+
+/** What a node says of the fields a REST list gives, each as that list's reader words it; nothing when the ask was not for them. */
+function listFieldsOf(raw: Json): Pick<RemoteDetails, "listed"> {
+  const listed: ListFields = {
+    ...asked(raw.title, "title", () => text(raw.title)),
+    ...asked(raw.body, "body", () => text(raw.body)),
+    ...asked(raw.author, "author", () => login(raw.author)),
+    ...asked(raw.authorAssociation, "authorAssociation", () => textOrNull(raw.authorAssociation)),
+    ...given("createdAt", textOrNull(raw.createdAt)),
+    ...asked(raw.closedAt, "closedAt", () => textOrNull(raw.closedAt)),
+    ...asked(raw.mergedAt, "mergedAt", () => textOrNull(raw.mergedAt)),
+    ...asked(raw.mergeCommit, "mergeCommit", () => textOrNull(raw.mergeCommit?.oid)),
+    ...asked(raw.baseRefName, "baseBranch", () => textOrNull(raw.baseRefName)),
+    ...asked(raw.headRefName, "headBranch", () => textOrNull(raw.headRefName)),
+    ...asked(raw.autoMergeRequest, "autoMerge", () => word(raw.autoMergeRequest?.mergeMethod)),
+    ...given("locked", flagOrNull(raw.locked)),
+    ...asked(raw.activeLockReason, "lockReason", () => lockReasonName(raw.activeLockReason)),
+    ...given("subIssues", subIssuesOf(raw.subIssuesSummary)),
+    ...reviewRequestsOf(raw),
+  };
+  return Object.keys(listed).length === 0 ? {} : { listed };
+}
+
 /** What a pull request node says of its size, its merge, its reactions, its reviews and their threads; a field the answer leaves out is left out. */
 function pullRequestMarks(raw: Json): Partial<RemoteDetails> {
   const queued = flagOrNull(raw.isInMergeQueue);
   const threads = pageOf(raw.reviewThreads, toThread);
-  const reactions = Array.isArray(raw.reactionGroups)
-    ? reactionsOf(Object.fromEntries((raw.reactionGroups as Json[]).map((group) => [reactionName(text(group?.content)), group?.reactors?.totalCount])))
-    : null;
+  const reactions = reactionGroupsOf(raw);
   return {
     ...given("additions", wholeOrNull(raw.additions)),
     ...given("deletions", wholeOrNull(raw.deletions)),
@@ -565,7 +636,10 @@ export function toDetails(node: unknown): RemoteDetails | null {
   const remoteId = text(raw.id);
   if (remoteId === "") return null;
   if (raw.reviewDecision === undefined && raw.closingIssuesReferences === undefined) {
-    return { remoteId, closedBy: raw.state === "CLOSED" ? lastCloser(raw) : null, ...timelineOf(raw), ...issueLinks(raw), ...issueMarks(raw), ...given("projects", projectsOf(raw)) };
+    const { listed } = listFieldsOf(raw);
+    // An issue's reactions come with its list, so they are a field of it; a pull request's come only from this ask.
+    const reactions = listed === undefined ? null : reactionGroupsOf(raw);
+    return { remoteId, closedBy: raw.state === "CLOSED" ? lastCloser(raw) : null, ...timelineOf(raw), ...issueLinks(raw), ...issueMarks(raw), ...given("projects", projectsOf(raw)), ...(listed === undefined ? {} : { listed: { ...listed, ...given("reactions", reactions) } }) };
   }
   const closedBy = raw.state === "MERGED" ? login(raw.mergedBy) : raw.state === "CLOSED" ? lastCloser(raw) : null;
   const references = raw.closingIssuesReferences?.nodes;
@@ -584,6 +658,7 @@ export function toDetails(node: unknown): RemoteDetails | null {
     ...(Number.isInteger(raw.commits?.totalCount) ? { commitCount: raw.commits.totalCount as number } : {}),
     ...given("commits", pageOf(raw.commitIds, (one) => textOrNull(one.commit?.oid))),
     ...pullRequestMarks(raw),
+    ...listFieldsOf(raw),
   };
 }
 

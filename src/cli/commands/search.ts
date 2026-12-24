@@ -1,4 +1,4 @@
-// `tmb search`: search issues, notes and decisions.
+// `tmb search`: search issues, notes, decisions and pull request reviews.
 import type { SearchHit } from "../../engine/index.ts";
 import { listed, parseWithJson, words } from "../program/index.ts";
 import { JSON_NOTE, RecordCommand, type RecordRequest } from "./record.ts";
@@ -21,6 +21,12 @@ ${JSON_NOTE}`;
 
 function formatHits(hits: SearchHit[]): string {
   if (hits.length === 0) return "No matches.";
-  // A doc names no issue, so its own id leads its line.
-  return hits.map((hit) => `${hit.issueId ?? hit.id}  ${hit.state.padEnd(6)}  ${hit.title}${hit.more === 0 ? "" : `  (+${hit.more} more)`}\n  ${hit.kind === "issue" ? "" : `${hit.kind} ${hit.id}: `}${hit.snippet}`).join("\n");
+  // A doc names no issue, so its own id leads its line; a pull request's comment or review with no issue is led by its pull request, which `tmb issue show` reads.
+  return hits.map((hit) => `${hit.issueId ?? ("pullRequestId" in hit ? hit.pullRequestId : hit.id)}  ${hit.state.padEnd(6)}  ${hit.title}${hit.more === 0 ? "" : `  (+${hit.more} more)`}\n  ${hit.kind === "issue" ? "" : `${hit.kind} ${hit.id}: `}${hitText(hit)}`).join("\n");
+}
+
+/** The hit's matching text; for a review whose text is left out, who wrote it and that it is left out. */
+function hitText(hit: SearchHit): string {
+  if (hit.kind !== "pull_request_review" || hit.textWithheld === undefined) return hit.snippet;
+  return `(text left out: written by ${hit.remoteAuthor ?? "an unnamed account"}, ${hit.authorAssociation ?? "unknown"})`;
 }

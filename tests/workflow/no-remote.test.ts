@@ -12,7 +12,6 @@ import type { FeatureSummary, TaskCloseResult } from "../../src/engine/index.ts"
 import { callAnswer, callJson, callRefused, tmbProcesses } from "../lib/tmb-processes.ts";
 import { fakeGh } from "../lib/fake-gh.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const { scratch, env, git, tmb, human, tmbJson, setUpProject, commitFile, startSubagent, stopSubagent, connect, sessionStart, cleanup, tool } = tmbProcesses("tmb-workflow-no-remote-");

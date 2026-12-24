@@ -16,7 +16,6 @@ import { openRecord, type TestRecord } from "../../lib/record.ts";
 import { jsonAnswer as json } from "../../lib/sync-answer.ts";
 import { downgradeGithubFieldsToV51 } from "../../unit/engine/record/store-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const HUMAN: Actor = { kind: "human" };
@@ -117,6 +116,7 @@ describe("the engine's tools with the syncer", () => {
       runStepTo(db, 59);
       runStepTo(db, 60);
       runStepTo(db, 61);
+      runStepTo(db, 62);
     } finally {
       db.close();
     }
@@ -169,6 +169,27 @@ describe("the engine's tools with the syncer", () => {
     expect(outcome).toMatchObject({ read: 2, left: 0, owed: 0 });
     expect(store.mirror.findMirrored("pull_request", node.pull_request.id)).toMatchObject({ commit_count: 3, checks: null });
     expect(store.mirror.findMirrored("comment", commentId)).toMatchObject({ thread_resolved: 1 });
+    expect(takeOutsideChanges(store)).toBe("");
+  });
+
+  test("what the list-fields backfill fills tells the planner nothing, also a description that mentions the project's account", async () => {
+    const { store, dir } = record;
+    record.set("sync", { issues: { state: "all" } });
+    record.set("account", "octocat");
+    // Held as a record from before version 52 holds them once upgraded: the pull request with when it was opened, and the title and
+    // branches the version 52 step copied from its events, and neither with a lock or the other columns a list fills since.
+    const syncer: Actor = { kind: "tmb", source: "syncer", remote: "ann" };
+    store.mirror.createMirrored(syncer, "issue", { title: "t", body: "words", state: "closed", remote: REMOTE, remote_id: "I1", remote_url: `${URL}/issues/1`, remote_updated_at: "2026-11-27T00:00:00Z" });
+    store.mirror.createMirrored(syncer, "pull_request", { repo_id: store.mirror.repoId(syncer, "."), url: `${URL}/pull/2`, state: "merged", draft: false, head_commit: "abc1234", author: "ann", remote: REMOTE, remote_id: "P2", remote_updated_at: "2026-11-27T00:00:00Z", number: 2, remote_created_at: "2026-11-26T00:00:00Z", title: "Mirror the lists", base_branch: "dev", head_branch: "feat/ci" });
+    expect(store.mirror.findMirrored("pull_request", "P2")).toMatchObject({ title: "Mirror the lists", body: null, locked: null });
+    takeOutsideChanges(store);
+    const listed = { author: { login: "ann" }, authorAssociation: "MEMBER", createdAt: "2026-11-26T00:00:00Z", closedAt: "2026-11-27T00:00:00Z", locked: true, activeLockReason: "RESOLVED" };
+    const issue = { id: "I1", state: "CLOSED", ...listed, reactionGroups: [{ content: "HEART", reactors: { totalCount: 1 } }], subIssuesSummary: { total: 2, completed: 2 } };
+    const pull = { id: "P2", state: "MERGED", ...listed, title: "Mirror", body: "cc @octocat", mergedAt: "2026-11-27T00:00:00Z", mergeCommit: { oid: "fedcba9" }, baseRefName: "dev", headRefName: "feat/ci", autoMergeRequest: { mergeMethod: "SQUASH" }, reviewRequests: { totalCount: 1, nodes: [{ requestedReviewer: { __typename: "User", login: "bob" } }] } };
+    const outcome = await runBackfill(dir, dir, "list-fields", { authors: ["ann"], askFor: () => async () => json({ data: { nodes: [pull, issue] } }) });
+    expect(outcome).toMatchObject({ read: 2, left: 0, owed: 0 });
+    expect(store.mirror.findMirrored("pull_request", "P2")).toMatchObject({ title: "Mirror the lists", body: "cc @octocat", mentioned: 1, head_branch: "feat/ci", locked: 1, requested_reviewers: '["bob"]' });
+    expect(store.mirror.findMirrored("issue", "I1")).toMatchObject({ remote_author: "ann", author_association: "MEMBER", locked: 1 });
     expect(takeOutsideChanges(store)).toBe("");
   });
 });

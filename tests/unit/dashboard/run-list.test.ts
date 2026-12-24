@@ -3,7 +3,6 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type ListedRun, pageOfRuns, parseRunFilters, parseRunSort, RUN_PAGE_SIZE } from "../../../src/dashboard/record/run-filters.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const row = (id: string, day: number | null, more: Partial<ListedRun> = {}): ListedRun => ({

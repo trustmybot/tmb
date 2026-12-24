@@ -15,7 +15,6 @@ import { gitRepo } from "../../lib/project.ts";
 import { openRecord } from "../../lib/record.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const CLI = path.join(REPO_ROOT, "src", "cli", "index.ts");

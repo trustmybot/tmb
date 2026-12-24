@@ -4,7 +4,6 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { type Decision, decide } from "../../../../src/engine/index.ts";
 import { useDecideProject, event, createRecord, gateDecisions, withStore, openTaskInFolder } from "./decide-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 useDecideProject();

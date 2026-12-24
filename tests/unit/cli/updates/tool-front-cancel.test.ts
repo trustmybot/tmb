@@ -7,7 +7,6 @@ import { PassThrough } from "node:stream";
 import { createInterface } from "node:readline";
 import { runFront } from "../../../../src/cli/updates/tool-front.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const ENGINE = path.join(import.meta.dir, "stall-engine.ts");
@@ -39,6 +38,7 @@ function session() {
     onWait: (reason) => waits.push(reason),
     onMoveFailed: () => {},
     restartHost: "restart it",
+    reloadTools: "a new chat",
     program: "tmb",
     input,
     output,

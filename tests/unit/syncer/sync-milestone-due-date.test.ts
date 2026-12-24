@@ -8,7 +8,6 @@ import { runStepTo } from "../../lib/older-record.ts";
 import { downgradeMilestoneDueOnToV49 } from "../engine/record/store-fixtures.ts";
 import { dir, everyList, recordedAsk, recordFile, REMOTE, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 setUpEachTest();
 

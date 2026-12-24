@@ -23,7 +23,7 @@ A field is named as GitHub's REST API names it, in `snake_case`, or as its Graph
 | An API address | It says where to ask GitHub next, and is built from the number |
 | One request per item | No list and no batched ask gives it, so each item would cost a request of its own |
 
-**An item held from before tmb kept a field is filled when it next changes on GitHub, or by a backfill, never on its own.** The fields only the batched ask gives, such as `isPinned`, `additions` and `reviews`, need one: `tmb sync backfill github-fields` reads them once, after the Human's yes, for one request per 100 items ([the rule, scope and cost](TRAJECTORY.md#a-backfill-runs-only-on-the-humans-yes)).
+**An item held from before tmb kept a field is filled when it next changes on GitHub, or by a backfill, never on its own.** The fields only the batched ask gives, such as `isPinned`, `additions` and `reviews`, need one: `tmb sync backfill github-fields` reads them once, after the Human's yes, for one request per 100 items ([the rule, scope and cost](TRAJECTORY.md#a-backfill-runs-only-on-the-humans-yes)). The fields a list gives are filled by `tmb sync backfill list-fields` ([which rows and which fields](TRAJECTORY.md#a-backfill-runs-only-on-the-humans-yes)).
 
 - **Example.** `html_url` on a comment is kept, in `comments.url`.
 - **Edge case.** A field is kept in part, such as `auto_merge`: the cell names the column, then says what is lost.
@@ -148,7 +148,7 @@ A review is a verdict with a text. A thread groups the comments on one place of 
 | `reviews` | Each review of a pull request | A row each, tied by `pull_request_reviews.pull_request_id`: the 50 newest. `pull_requests.reviews_cut` says there are more |
 | `reviews.id` | GitHub's lasting id | `pull_request_reviews.remote_id` |
 | `reviews.state` | The verdict | `pull_request_reviews.state` |
-| `reviews.body` | Its text | `pull_request_reviews.body` |
+| `reviews.body` | Its text | `pull_request_reviews.body`, and the record's [word search](TRAJECTORY.md#search) |
 | `reviews.author`, `reviews.authorAssociation` | Who wrote it, and that account's role | `pull_request_reviews.remote_author`, `pull_request_reviews.author_association` |
 | `reviews.commit` | The commit it was made on | `pull_request_reviews.commit_sha` |
 | `reviews.submittedAt` | When it was submitted | `pull_request_reviews.submitted_at` |

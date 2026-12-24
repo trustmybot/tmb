@@ -7,7 +7,6 @@ import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/re
 import { currentEventData } from "../../../../src/engine/record/projections.ts";
 import { HUMAN, dbPath, downgradeAbandonPermissionsToV34, openTestStore, peek, snapshot, useStoreFixture, EVENTS_SQL } from "./store-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 let store: Store | undefined;

@@ -11,7 +11,6 @@ import { assetName, type UpdateProgress } from "../../../src/cli/updates/release
 import { Updater } from "../../../src/cli/updates/updater.ts";
 import { partFiles } from "./update-fixtures.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 /** The version the updater is told it runs: any dev build older than the release's. */

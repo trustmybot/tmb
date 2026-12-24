@@ -4,7 +4,6 @@ import { DEFAULT_LABEL_LIST, requiredOf, type RemoteLists } from "../../../../sr
 import { requiredHere } from "../../../../src/engine/session/lacks.ts";
 import { defaultSettings } from "../../../../src/engine/workspace/config-file.ts";
 
-// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
 
 const required = { ...requiredOf(defaultSettings(), null), type: true, milestone: true, assignees: true, fields: ["Size", "Due"], labels: ["status", "kind", "area"] };
