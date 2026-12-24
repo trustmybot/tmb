@@ -438,6 +438,7 @@ describe("the calendar's text over the page behind its glass", () => {
     expect(rule(".tmb-calendar-week")).not.toContain("gap");
     for (const selector of [".tmb-day::before", ".tmb-day[data-part]::before", '.tmb-day[data-part="between"]::before']) expect(rule(selector)).not.toMatch(/border(-(?!radius)\w+)*:|box-shadow|outline|repeating/);
     expect(rule('.tmb-day[data-part="between"]::before')).toContain("border-radius: 0;");
+    expect(rule('[role="gridcell"]:not(:first-child) > .tmb-day[data-part="end"]:not([data-faded])::before')).toContain("inset-inline-start: calc(-1 * var(--tmb-calendar-day-inset));");
     expect(SKIN).not.toContain("tmb-day-pattern");
   });
 

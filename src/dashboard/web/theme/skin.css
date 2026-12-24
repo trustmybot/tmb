@@ -1627,6 +1627,10 @@ html[data-tmb-reveal]::view-transition-new(root) {
     border-start-start-radius: 0;
     border-end-start-radius: 0;
   }
+  /* A rounded fill's straight side is antialiased where the days meet at part of a pixel: the last day overlaps the one before it, so no seam shows. */
+  [role="gridcell"]:not(:first-child) > .tmb-day[data-part="end"]:not([data-faded])::before {
+    inset-inline-start: calc(-1 * var(--tmb-calendar-day-inset));
+  }
   .tmb-day[data-faded]::before {
     opacity: var(--tmb-period-faded);
   }
