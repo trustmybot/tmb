@@ -44,9 +44,9 @@ const workspace = (): Settings => ({ ...readSettings(store), repos: { api: { bas
 /** The project's settings with `sync` as given, and an account, which `participating` needs. */
 const synced = (sync: Settings["sync"]): Settings => ({ ...readSettings(store), account: ["octo"], sync });
 
-/** Every card a session shows: issue sync, whose mentions count and each role's model, in a project of one repo and in a workspace, under each preset. */
+/** Every card a session shows: issue sync, whose mentions count, each role's model and how each host is billed, in a project of one repo and in a workspace, under each preset. */
 function sessionCards(): Question[] {
-  const states = [readSettings(store), workspace(), ...SYNC_PRESETS.map((preset) => synced({ preset })), synced({ issues: { state: "all" } }), synced({ issues: { state: "closed" } })];
+  const states = [readSettings(store), workspace(), ...SYNC_PRESETS.map((preset) => synced({ preset })), synced({ issues: { state: "all" } }), synced({ issues: { state: "closed" } }), { ...readSettings(store), host_roles: { "claude-code": "planner", antigravity: "planner" } } as Settings];
   const belongs = [true, false, null].map((accountBelongs) => onboardQuestionnaire(project, synced({ preset: "participating" }), { accountBelongs }));
   return [...states.map((settings) => cards(settings)), ...belongs].flatMap((whole) => sessionQuestions(whole).questions);
 }
@@ -138,10 +138,10 @@ describe("onboard's questionnaire", () => {
   });
 
   test("its answers hold no review mode: a workflow or review_mode id is no question of onboard's", () => {
-    expect(() => onboardAnswers({ workflow: "one-per-topic" })).toThrow('"workflow" is not one of onboard\'s questions');
-    expect(() => onboardAnswers({ "workflow:api": "one-per-task" })).toThrow('"workflow:api" is not one of onboard\'s questions');
-    expect(() => onboardAnswers({ review_mode: "agile" })).toThrow('"review_mode" is not one of onboard\'s questions');
-    expect(() => onboardAnswers({ repo_modes: ["api"] })).toThrow('"repo_modes" is not one of onboard\'s questions');
+    expect(() => onboardAnswers({ workflow: "one-per-topic" })).toThrow("an answer is under an id that is not one of onboard's questions");
+    expect(() => onboardAnswers({ "workflow:api": "one-per-task" })).toThrow("an answer is under an id that is not one of onboard's questions");
+    expect(() => onboardAnswers({ review_mode: "agile" })).toThrow("an answer is under an id that is not one of onboard's questions");
+    expect(() => onboardAnswers({ repo_modes: ["api"] })).toThrow("an answer is under an id that is not one of onboard's questions");
   });
 });
 
@@ -172,6 +172,7 @@ describe("the issue sync question", () => {
 
   test("says of ignore what it brings in, not that it brings in nothing", () => {
     expect(card("issue_sync").options.find((option) => option.value === "ignore")!.detail).toBe("Your pull requests, and the issues tmb works on");
+    expect(card("issue_sync").options.find((option) => option.value === "participating")!.detail).toBe("What you opened, joined, or were asked or named in");
   });
 
   test("says of all activity whether closed issues come in, by the state in force", () => {

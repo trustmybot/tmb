@@ -8,10 +8,10 @@ import type { FeedbackEnv } from "../feedback/index.ts";
 import { baseHeldReader, closedUnmergedTasks, detectedSettings, emptySettings, featureBriefOf, featureTipReader, oldTasksInReview, ownsBranch, recordedPullRequestEnds, refreshPullRequestStates, retryKeptCheckouts, reviewLine, sweepMarkerOnlyFolders, tasksToCleanUp } from "../tools/handlers/index.ts";
 import { launchFolderOf, type MainPrompt, type MainSession, ownSessionRole, ownSessionStart } from "./main-session.ts";
 import { ensureHostReviewerRun, PLANNER_FILE, REVIEWER_FILE, withRules } from "../team/index.ts";
-import { type ActivityProbe, askedReads, backfillsSection, fitted, frozenLine, hasWithheldTitle, joined, type ListSizes, listSizes, listsReads, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, reviewsHere, skippedGatesEnded, stalledRunsPart, newRemoteNames, takeOutsideChanges, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
+import { type ActivityProbe, askedReads, backfillsSection, fitted, frozenLine, hasWithheldTitle, joined, type ListSizes, listSizes, listsReads, memoisedTipOf, missingRequiredSection, oneLineText, openWork, projectMapSection, reviewsHere, skippedGatesEnded, stalledRunsPart, newRemoteNames, unreadTeamsNote, takeOutsideChanges, taskDriftSection, titleOf, TITLES_WITHHELD_LINE } from "../session/index.ts";
 import { openProjectStore, projectGapLines, SETTING_LABELS } from "../workspace/index.ts";
 import { repoDirOf } from "../workspace/index.ts";
-import { attributionOn, hostRole, loginsOf, NAMED_PRESETS, readSettings, syncAnswered, syncPresetOf, type SyncSettings } from "../workspace/index.ts";
+import { attributionOn, billingOf, hostNameOf, hostRole, hostsWithNoBilling, loginsOf, NAMED_PRESETS, readSettings, syncAnswered, syncPresetOf, type Settings, type SyncSettings } from "../workspace/index.ts";
 import { type Actor, attributionLines, CLOSED, MERGED, type Store, type StoreOpenError, type Task, PLANNER_ROLE } from "../record/index.ts";
 
 export const AWAITING_REVIEW_HEADING = "## Feature branches waiting for your review";
@@ -31,14 +31,15 @@ export const DOCTOR_HEADING = "## What `tmb doctor` finds";
 /**
  * When the project's settings are not set, as `tmb init` leaves them: which are not set and what tmb
  * found in the project. Facts only; what the planner does with them is the onboarding skill's. When
- * all are set, only the issue sync line while the Human has not answered it, else empty.
+ * all are set, only the lines of the questions the Human has not answered, else empty.
  */
 function emptySettingsSection(store: Store, projectDir: string): string {
   const settings = readSettings(store);
   const empty = emptySettings(settings);
   const sync = syncAnswered(settings.sync) ? [] : [issueSyncUnansweredLine(settings.sync)];
   const lists = askedReads(listsReads(store, projectDir, settings)).length > 0 ? [LISTS_UNANSWERED_LINE] : [];
-  if (empty.length === 0) return [...sync, ...lists].map((line) => `\n\n${line}`).join("");
+  const billing = billingUnansweredLines(settings);
+  if (empty.length === 0) return [...sync, ...lists, ...billing].map((line) => `\n\n${line}`).join("");
   const detected = detectedSettings(projectDir);
   const checks = detected.checks.length === 0 ? "none found" : detected.checks.map((check) => `\`${oneLineText(check)}\``).join(", ");
   const branch = (name: string | null) => (name === null ? "none found" : `\`${oneLineText(name)}\``);
@@ -49,7 +50,7 @@ function emptySettingsSection(store: Store, projectDir: string): string {
     ...(sync.length === 0 ? [] : [ISSUE_SYNC_FACT]),
   ];
   const facts = [`Not set yet: ${empty.map((name) => SETTING_LABELS[name]).join(", ")}.`];
-  facts.push(...sync, ...lists);
+  facts.push(...sync, ...lists, ...billing);
   facts.push("The planner changes the settings when the Human asks, or the Human edits .tmb/config.toml.");
   return `\n\n${EMPTY_SETTINGS_HEADING}\n\n${facts.join(" ")}\n\nWhat tmb found in the project:\n\n${found.map((line) => `- ${line}`).join("\n")}`;
 }
@@ -68,6 +69,12 @@ const ISSUE_SYNC_FACT = "issue sync: all-activity (everyone's work), participati
 
 /** The lists question is open: lists were read from a remote, and no label list is set for that repo. */
 const LISTS_UNANSWERED_LINE = "Which issue lists to use, the remote's or tmb's, is not answered yet; until it is, tmb's default labels are in force.";
+
+/** How a host is billed is the Human's answer alone, so each host set up with none is named, in one line, until they answer (trustmybot/tmb#838). */
+function billingUnansweredLines(settings: Settings): string[] {
+  const hosts = hostsWithNoBilling(settings).map(hostNameOf);
+  return hosts.length === 0 ? [] : [`How ${hosts.join(", ")} ${hosts.length === 1 ? "is" : "are"} billed is not answered yet; until it is, new runs there say unknown.`];
+}
 
 /** Where a repo's graph lacks a language's tool, from the stored notes alone: no tool's process starts here. */
 function incompleteGraphSection(projectDir: string, store: Store): string {
@@ -113,7 +120,7 @@ function awaitingReview(store: Store, projectDir: string): string {
 function startedSession(store: Store, host: string | undefined, hostSessionId: string | undefined, launchFolder: string | null): string | null {
   if (host === undefined || hostSessionId === undefined || hostSessionId.trim() === "") return null;
   try {
-    return store.openSession({ host, hostSessionId, role: hostRole(store, host), launchFolder });
+    return store.openSession({ host, hostSessionId, role: hostRole(store, host), launchFolder, billing: billingOf(store, host) });
   } catch {
     return null;
   }
@@ -365,8 +372,8 @@ type SessionStartOptions = {
 class SessionStart {
   /** The record's id of the session this start opened, once the record is read; null when it opened none. */
   private openedSession: string | null = null;
-  /** Marks the remote's new names the sent text holds as told; null when there are none. */
-  private markNewNames: ((store: Store, sent: string) => void) | null = null;
+  /** Marks what the sent text holds of the remote's new names and of the teams the sync could not read as told; null when there is none. */
+  private markRemoteNotes: ((store: Store, sent: string) => void) | null = null;
   /** The wired host's write markers, from its adapter; none when the start names no host. */
   private writeMarkers: readonly string[] = [];
 
@@ -405,18 +412,18 @@ class SessionStart {
       budget,
     );
     this.markToldNotice(told, sent);
-    this.markRemoteNames(sent);
+    this.markRemoteTold(sent);
     return sent;
   }
 
-  /** Marks the remote's new names as told where the text sent holds their line. Never throws. */
-  private markRemoteNames(sent: string): void {
-    const opened = this.markNewNames === null ? null : openProjectStore(this.options.projectDir, { create: false });
+  /** Marks what is said of the remote as told where the text sent holds its line. Never throws. */
+  private markRemoteTold(sent: string): void {
+    const opened = this.markRemoteNotes === null ? null : openProjectStore(this.options.projectDir, { create: false });
     if (opened === null || !opened.ok) return;
     try {
-      this.markNewNames!(opened.store, sent);
+      this.markRemoteNotes!(opened.store, sent);
     } catch {
-      // A session start must not fail; the names are then told again next time.
+      // A session start must not fail; the lines are then told again next time.
     } finally {
       opened.store.close();
     }
@@ -454,9 +461,9 @@ class SessionStart {
       const drift = taskDriftSection(opened.store, projectDir, runningName());
       const changed = drift === "" ? "" : `\n\n${drift}`;
       const settings = emptySettingsSection(opened.store, projectDir);
-      const newNames = newRemoteNames(opened.store, projectDir);
-      this.markNewNames = newNames.text === "" ? null : newNames.mark;
-      const fromRemote = newNames.text === "" ? "" : `\n\n${newNames.text}`;
+      const notes = [newRemoteNames(opened.store, projectDir), unreadTeamsNote(opened.store, projectDir)].filter(({ text }) => text !== "");
+      this.markRemoteNotes = notes.length === 0 ? null : (open, sent) => notes.forEach((note) => note.mark(open, sent));
+      const fromRemote = notes.map(({ text }) => `\n\n${text}`).join("");
       const missingData = backfillsSection(opened.store, projectDir);
       const backfills = missingData === "" ? "" : `\n\n${namingProgram(missingData)}`;
       // Last, as it changes most often: what changed outside the chat since the planner was last told.

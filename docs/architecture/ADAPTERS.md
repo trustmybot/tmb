@@ -242,7 +242,7 @@ Otherwise a session with a pasted line stays what its host's role says. One that
 - A second claim on the same task ends the first run as stopped, as a second subagent start does.
 - The run ends at each stop of the session's turn, or at the session's end, and reopens at its next prompt or tool call. Its tokens, tool calls, model and effort go on the run and not on the session's row, so nothing is counted twice.
 - **What the host reports of the run is kept whole in the run's `host_report`** ([TRAJECTORY.md](TRAJECTORY.md#runs)): the table below. It also fills each of the run's own columns that the host's hooks and transcript left empty, and nothing they filled.
-- **A close removes the folder a worker's session runs in, and Codex runs no hook there after.** So `tmb role start` reads that session's rollout once Codex has ended, and the run gets the model, effort, tokens and tool calls its stop hook would have given.
+- **A close removes the folder a worker's session runs in, and Codex runs no hook there after.** So `tmb role start` reads that session's rollout once Codex has ended, and the run gets the model, effort, provider, tokens and tool calls its stop hook would have given.
 - **A host that exits well with the work still open leaves a run that says so**: a worker's whose task is in progress, or a reviewer's with no verdict, has `stuck` as its stop cause and the agent's final answer as the detail, cut to 1,000 characters. A run a newer start took over has none.
 - **A host that exits closes nothing and passes nothing.** A task is done only by `task_close` with its checks passing, and a branch passes only by `feature_review`. A worker that exits without closing leaves its task in progress, for the planner to recover.
 
@@ -252,6 +252,7 @@ Otherwise a session with a pasted line stays what its host's role says. One that
 |---|---|---|---|
 | Session | `session_id` | `thread_id` | `conversation_id` |
 | Models that answered | Each message's `model`, and the keys of `modelUsage` | Not named | `init.model` |
+| Who served the model | `provider`, beside each model in `modelUsage`: `firstParty` in this run | Not named | Not named |
 | Tokens | Per model, `modelUsage`: input, output, thinking, cache read, cache write by lifetime | One total: input, cached, cache write, output, reasoning | One total: input, output, thinking, cache read |
 | Cost | `total_cost_usd`, and `costUSD` per model | Not named | Not named |
 | Tool calls | `tool_use` blocks | `exec`, and each call of a tool server its script made | Steps of type `tool` |
@@ -259,7 +260,7 @@ Otherwise a session with a pasted line stays what its host's role says. One that
 | End | `stop_reason`, `subtype`, `is_error`, service tier | `turn.completed` or `turn.failed` | `status` |
 
 - **The reader is tolerant.** An event or a field it does not know is kept in `host_report` and is never an error. A line that is no event goes to stderr. Output that ends early still ends the run, with the exit code.
-- **The cost a host reports is not tmb's amount.** It is stored as `vendorReportedCost` in `host_report`; the run's `amount` stays tmb's own estimate at list prices.
+- **The cost a host reports is not tmb's amount.** It is stored as `vendorReportedCost` in `host_report` and read back with the source `vendor_reported`. The run's `amount` stays tmb's own figure at list prices, `computed` or `estimate`; neither replaces the other ([TRAJECTORY.md](TRAJECTORY.md#an-amount-is-at-list-prices-not-the-bill)). It says whose figure it is, not that it was charged.
 - **Codex's output names no model**, so its tokens go to the model its rollout names. With no rollout read, they stay in `host_report` alone.
 - **Codex's nested calls of a tool server are added to the run's count.** The rollout counts a script as one call of `exec`; the output also names the tools of a tool server the script called, and those are added. A command the script ran is in the output as a `command_execution` item inside the `exec` item: that is the `exec` call seen again, as a file change or a web search there is, so it is not counted. A run whose rollout holds four calls of `exec`, the last of which ran one command, has 4 tool calls.
 
@@ -385,6 +386,19 @@ For a late subagent stop, Codex also reads the rollout's `session_meta.source.su
 - **Edge case 1.** A Codex model runs a script with its `exec` tool, and the script runs commands and calls tmb's tools. That is one call of `exec` in the rollout: the script's own calls of tmb's tools are counted only on a run [tmb started](#a-worker-or-reviewer-on-another-host), from Codex's output, and its commands are not counted apart from the `exec` call.
 - **Edge case 2.** A forked Codex subagent's rollout opens with a copy of its parent's history. Its calls count from the first line that names its own thread.
 - **Edge case 3.** A transcript holds no call. The run has 0 calls. With no line tmb can read, the count stays empty.
+
+### Who served the model
+
+**A run's and a session's `provider` is the word the host itself gives for it, never derived from a model's name, a login, the environment or a key ([TRAJECTORY.md](TRAJECTORY.md#runs)).**
+
+| Host | What names it | Else |
+|---|---|---|
+| Claude Code | The `provider` beside the run's model in the `result` of a host [tmb started](#a-worker-or-reviewer-on-another-host), such as `firstParty` | Its hooks and transcripts name none, so an interactive session and a subagent are unknown |
+| Codex | `session_meta.model_provider` in the thread's own rollout, such as `openai` or the name of a provider the Human configured. It is read with the tokens, so a session's comes with its next prompt or its end | Unknown |
+| Antigravity | Nothing in its hooks, transcript or output | Always unknown |
+
+- **Edge case.** Claude Code's `result` also names an `apiKeySource`, a service tier and a region. None is a provider, so tmb takes none of them as one.
+- **Edge case.** A forked Codex subagent's rollout holds a copy of its parent's `session_meta` too. The first one, its own, counts.
 
 ## When an agent last did something
 

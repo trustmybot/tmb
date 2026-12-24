@@ -131,6 +131,17 @@ describe("a stored amount as the reads answer it", () => {
 });
 
 describe("a task's amount", () => {
+  test("is the same total whichever way its runs were billed, and a cost the host reported is not in it", () => {
+    const id = task();
+    const [api, subscription] = [run(whole(line(1)), id), run(whole(line(2)), id)];
+    const before = [listed(id), queries.runs(100).map((row) => row.amount)];
+    db.query("UPDATE runs SET billing = 'api', host_report = ? WHERE id = ?").run(JSON.stringify({ vendorReportedCost: { amount: 50, currency: "USD" } }), api);
+    db.query("UPDATE runs SET billing = 'subscription' WHERE id = ?").run(subscription);
+    expect([api, subscription].map((each) => store.getRun(each)!.amountSource)).toEqual(["computed", "estimate"]);
+    expect(listed(id)).toEqual({ totals: [{ currency: "USD", low: 3, high: 3 }], partial: false, runs: 2, priced: 2 });
+    expect([listed(id), queries.runs(100).map((row) => row.amount)]).toEqual(before);
+  });
+
   test("adds its own runs, its own reviews and its branch's reviews per currency, over the runs its tokens count", () => {
     const branch = feature("feat/one");
     const id = task(branch);

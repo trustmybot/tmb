@@ -1,4 +1,4 @@
-// What the engine is told about each host's models, by the host's adapter when it loads: the models
+// What the engine is told about each host and its models, by the host's adapter when it loads: the host's name, the models
 // a host knows, whether its agent files take an effort, and whether it is the host an old `role_models` of roles straight to pairs belonged
 // to. The engine names no host and no model: an adapter registers its own.
 
@@ -12,6 +12,22 @@ export type HostModelRules = {
 };
 
 const hosts = new Map<string, HostModelRules>();
+const names = new Map<string, string>();
+
+/** Records the display name of host `id`, for a question that names the host to the Human. */
+export function registerHostName(id: string, name: string): void {
+  names.set(id, name);
+}
+
+/** The display name of host `id`, or its id while no adapter gave one. */
+export function hostNameOf(id: string): string {
+  return names.get(id) ?? id;
+}
+
+/** Whether an adapter gave host `id` a name. */
+export function isNamedHost(id: string): boolean {
+  return names.has(id);
+}
 
 /** Records the rules of host `id`; a later call for the same id replaces them. */
 export function registerHostModels(id: string, rules: HostModelRules): void {

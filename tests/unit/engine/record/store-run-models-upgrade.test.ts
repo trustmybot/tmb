@@ -97,7 +97,7 @@ test("only the ended runs with a short name change, only in their two model colu
   const before = { runs: readRuns(), events: readEvents() };
   const s = open();
 
-  expect(readRuns()).toEqual(before.runs.map((run) => (changed.includes(run.id as string) ? { ...run, model: "claude-opus-5-5", requested_model: run.model, host_report: null } : { ...run, host_report: null })));
+  expect(readRuns()).toEqual(before.runs.map((run) => (changed.includes(run.id as string) ? { ...run, model: "claude-opus-5-5", requested_model: run.model, host_report: null, billing: null, provider: null } : { ...run, host_report: null, billing: null, provider: null })));
   const events = readEvents();
   expect(events.slice(0, before.events.length)).toEqual(before.events);
   expect(events.slice(before.events.length).map((event) => [event.record_id, event.type, event.actor_kind, event.actor_source, event.at, JSON.parse(event.data)])).toEqual(

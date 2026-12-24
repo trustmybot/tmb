@@ -4,13 +4,13 @@
 // (CONFIG.md, "Project settings live in a config file"; TRAJECTORY.md; trustmybot/tmb#305).
 import { existsSync } from "node:fs";
 import { DEFAULT_RESOLUTION_STRATEGY, type ResolutionStrategy } from "../graph/index.ts";
-import type { Actor, Store } from "../record/index.ts";
+import type { Actor, Billing, Store } from "../record/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS, type ThemeValues } from "../../theme-settings.ts";
 import { configFilePath, configFileText, normalisedSettings, readConfigFile, restoreConfigFile, writeConfigFile } from "./config-file.ts";
 import { ISSUE_SYNC_BEFORE_TABLE, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME } from "./setting-renames.ts";
-import { type Account, DEFAULT_ATTRIBUTION, DEFAULT_HOST_ROLE, type PrTests, type HostRole, type HostRoleModels, type RoleHosts, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingValues, type SettingName, SYNC_DEFAULTS, SYNC_KINDS, type SyncInForce, type SyncSettings } from "./setting-types.ts";
+import { type Account, DEFAULT_ATTRIBUTION, DEFAULT_HOST_ROLE, type PrTests, type HostBillings, type HostRole, type HostRoleModels, type RoleHosts, type IssueFields, type FromRemote, type IssueTypes, REQUIRED_KEYS, type RequiredInForce, SETTING_NAMES, type Settings, type SettingValues, type SettingName, SYNC_DEFAULTS, SYNC_KINDS, type SyncInForce, type SyncSettings } from "./setting-types.ts";
 import { presetValues, settledSync } from "./sync-preset.ts";
-import { roleHostsRefusal, roleModelsRefusal, SettingError, validateRepoPolicies, validateSetting, validateSyncAccount, withoutStalePairs } from "./setting-validation.ts";
+import { hostBillingsRefusal, roleHostsRefusal, roleModelsRefusal, SettingError, validateRepoPolicies, validateSetting, validateSyncAccount, withoutStalePairs } from "./setting-validation.ts";
 
 /** Each setting's value in its newest row, as the record held them before the config file. */
 function settingsFromRows(store: Store): Settings {
@@ -74,6 +74,10 @@ export function writeSetting<N extends SettingName>(store: Store, actor: Actor, 
     }
     if (name === "role_hosts") {
       const refusal = roleHostsRefusal(store, valid as RoleHosts, hostsSetUp(settings));
+      if (refusal !== null) throw new SettingError(refusal);
+    }
+    if (name === "host_billing") {
+      const refusal = hostBillingsRefusal(valid as HostBillings, settings.host_billing, hostsSetUp(settings));
       if (refusal !== null) throw new SettingError(refusal);
     }
     if (name === "sync") {
@@ -204,7 +208,7 @@ export function syncTakesMore(before: SyncInForce, after: SyncInForce): boolean 
     if (kind === "issues" && after.issues.named_only === true) return false;
     if (kind === "issues" && before.issues.named_only === true) return true;
     if (is.state !== was.state && was.state !== "all") return true;
-    if (is.filter.includes("mentioned") && was.filter.includes("mentioned") && before.mentions_from === "members" && after.mentions_from === "anyone") return true;
+    if (before.mentions_from === "members" && after.mentions_from === "anyone" && (["mentioned", "team-mentioned"] as const).some((value) => is.filter.includes(value) && was.filter.includes(value))) return true;
     return was.filter.length > 0 && (is.filter.length === 0 || is.filter.some((value) => !was.filter.includes(value)));
   });
 }
@@ -237,4 +241,23 @@ export function hostRole(store: Store, host: string): HostRole {
  */
 export function hostsSetUp(settings: Settings): string[] {
   return Object.keys(settings.host_roles ?? {});
+}
+
+/** The hosts set up in the project that the Human was not asked about yet: how each is billed has no answer, and Not sure is one (trustmybot/tmb#838). */
+export function hostsWithNoBilling(settings: Settings): string[] {
+  return hostsSetUp(settings).filter((host) => settings.host_billing?.[host] === undefined);
+}
+
+/**
+ * How a run or a session that starts on `host` now is billed, as the Human answered; null for unknown. It
+ * asks nothing else, such as a login or the environment (trustmybot/tmb#838). Settings tmb cannot read give null, as they must not stop a start.
+ */
+export function billingOf(store: Store, host: string): Billing | null {
+  try {
+    const billings = readSettings(store).host_billing ?? {};
+    const billing = Object.hasOwn(billings, host) ? billings[host]! : "unknown";
+    return billing === "unknown" ? null : billing;
+  } catch {
+    return null;
+  }
 }

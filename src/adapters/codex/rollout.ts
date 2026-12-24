@@ -1,4 +1,4 @@
-// What a Codex rollout file holds that tmb records: the model and effort of the last turn_context,
+// What a Codex rollout file holds that tmb records: the model and effort of the last turn_context, the provider,
 // the session's token total from the last token_count with a total, and the model's tool calls. A rollout
 // is JSON lines; its shapes may change, so anything unreadable gives null for what is missing and never an error.
 import { readFileSync } from "node:fs";
@@ -6,9 +6,9 @@ import type { ModelUsage, SessionReading } from "../../engine/index.ts";
 import { isObject, type JsonObject, promptRange, type RequestUsage, type ToolCall, type ToolCounts, toolCountsOf, usageParts } from "../common/index.ts";
 
 /** What a rollout shows: each field null when the file has no line for it, and `tools` only when it has no line tmb can read. */
-export type RolloutReading = { model: string | null; effort: string | null; usage: ModelUsage[] | null; tools: ToolCounts | null };
+export type RolloutReading = { model: string | null; effort: string | null; provider: string | null; usage: ModelUsage[] | null; tools: ToolCounts | null };
 
-const NOTHING: RolloutReading = { model: null, effort: null, usage: null, tools: null };
+const NOTHING: RolloutReading = { model: null, effort: null, provider: null, usage: null, tools: null };
 
 function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value : null;
@@ -45,12 +45,15 @@ function linesOf(rollout: string): RolloutLine[] {
   });
 }
 
+/** The rollout's own metadata: its first session_meta, as a fork's own comes before the copy of its parent's. */
+const metaOf = (lines: readonly RolloutLine[]): JsonObject | undefined => lines.find(({ type }) => type === "session_meta")?.payload;
+
 /**
  * The lines the rollout's own thread wrote. A forked thread's rollout opens with a copy of its parent's
  * history, which names no thread; its own part starts at the first line that names it.
  */
 function ownLines(lines: readonly RolloutLine[]): readonly RolloutLine[] {
-  const meta = lines.find(({ type }) => type === "session_meta")?.payload;
+  const meta = metaOf(lines);
   if (meta === undefined || text(meta.forked_from_id) === null) return lines;
   const start = lines.findIndex(({ payload }) => payload.thread_id !== undefined && payload.thread_id === meta.id);
   return start === -1 ? lines : lines.slice(start);
@@ -132,7 +135,9 @@ export function readingOfRollout(rollout: string): RolloutReading {
     const parts = usageParts(requests.get(name) ?? []);
     if (parts !== undefined) usage.parts = parts;
   }
-  return { model, effort, usage: perModel.size === 0 ? null : [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model)), tools: toolsOf(lines) };
+  // Codex's own id of the provider the thread was set to, a custom one of the user's too, word for word (trustmybot/tmb#838).
+  const provider = text(metaOf(lines)?.model_provider);
+  return { model, effort, provider, usage: perModel.size === 0 ? null : [...perModel.values()].sort((a, b) => a.model.localeCompare(b.model)), tools: toolsOf(lines) };
 }
 
 /** Reads the rollout at `file`; nothing when the path is missing, null or unreadable. */
@@ -145,10 +150,10 @@ export function readRollout(file: string | undefined | null): RolloutReading {
   }
 }
 
-/** What a main session's own rollout at `file` says of it: its tokens, effort and tool calls. */
+/** What a main session's own rollout at `file` says of it: its tokens, effort, provider and tool calls. */
 export function sessionReadingOf(file: string | undefined | null): SessionReading {
-  const { usage: cost, effort, tools } = readRollout(file);
-  return { cost, effort, ...(tools ?? {}) };
+  const { usage: cost, effort, provider, tools } = readRollout(file);
+  return { cost, effort, provider, ...(tools ?? {}) };
 }
 
 /** The spawn name and parent thread recorded in a subagent's session metadata. */

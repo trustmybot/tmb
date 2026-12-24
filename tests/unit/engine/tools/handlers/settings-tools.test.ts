@@ -345,7 +345,7 @@ describe("settings_set sync", () => {
     expect(readSettings(store).sync).toBeNull();
   });
 
-  const FILTERS = { issues: ["assigned", "authored", "mentioned"], pull_requests: ["assigned", "authored", "mentioned", "review-requested"] };
+  const FILTERS = { issues: ["assigned", "authored", "commented", "mentioned", "team-mentioned"], pull_requests: ["assigned", "authored", "commented", "mentioned", "review-requested", "team-mentioned"] };
   const change = (sync: object) => settingsSet(store, PLANNER, { sync }, context()).settings.sync;
 
   test("choosing a named preset drops the covered keys written before and keeps the separate ones; the file holds its name alone", () => {
@@ -429,5 +429,42 @@ describe("settings_set: attribution (trustmybot/tmb#970)", () => {
     expect(error.code).toBe("invalid_input");
     expect(error.message).toContain("attribution must be true or false");
     expect(readSettings(store).attribution).toBeNull();
+  });
+});
+
+describe("settings_set host_billing (trustmybot/tmb#838)", () => {
+  const twoHosts = () => writeSetting(store, PLANNER, "host_roles", { "host-a": "planner", "host-b": "planner" });
+  const PASTED = "sk-pasted-0123456789";
+
+  test("sets the hosts it names and leaves the others' answers, and settings_get lists them", () => {
+    twoHosts();
+    settingsSet(store, PLANNER, { host_billing: { "host-a": "subscription" } }, context());
+    expect(settingsSet(store, PLANNER, { host_billing: { "host-b": "api" } }, context()).changed).toEqual(["host_billing"]);
+    expect(settingsGet(store, PLANNER, {}, context()).settings.host_billing).toEqual({ "host-a": "subscription", "host-b": "api" });
+  });
+
+  test("refuses a host that is not set up and a value that is no answer, and repeats neither value nor name that may be a key", () => {
+    twoHosts();
+    for (const host_billing of [{ "host-a": PASTED }, { [PASTED]: "api" }, { "host-a": { key: PASTED } }, PASTED, [PASTED], [{ "host-a": PASTED }], [[PASTED]]]) {
+      const error = refusal(() => settingsSet(store, PLANNER, { host_billing }, context()));
+      expect(error.code).toBe("invalid_input");
+      expect(error.message).not.toContain(PASTED);
+    }
+    expect(readSettings(store).host_billing).toBeNull();
+    expect(JSON.stringify(store.listSettingChanges())).not.toContain(PASTED);
+  });
+
+  test("a value that is no object is refused with the shape it takes", () => {
+    for (const host_billing of [["api"], "api", 7, true, null]) {
+      expect(refusal(() => settingsSet(store, PLANNER, { host_billing }, context())).message).toBe(
+        "host_billing must be an object of each host's billing, {<host id>: subscription | api | unknown}; what was given is not repeated here, as it may be a key pasted by mistake, and tmb takes no API key",
+      );
+    }
+  });
+
+  test("in an unattended run is refused, as only the Human knows it", () => {
+    twoHosts();
+    expect(refusal(() => settingsSet(store, PLANNER, { host_billing: { "host-a": "api" } }, { ...context(), unattended: true })).code).toBe("refused");
+    expect(readSettings(store).host_billing).toBeNull();
   });
 });

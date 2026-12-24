@@ -1,10 +1,10 @@
 // The settings' names and the type of each one's value, with the choices a value may take and
 // the defaults a setting left unset reads as.
 import type { ResolutionStrategy } from "../graph/index.ts";
-import type { Role } from "../record/index.ts";
+import { BILLINGS, type Role } from "../record/index.ts";
 import type { ThemeValues } from "../../theme-settings.ts";
 
-export const SETTING_NAMES = ["host_roles", "role_hosts", "base_branch", "checks", "shared_folders", "graph_resolution", "repos", "sync", "role_models", "labels", "account", "attribution", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "dashboard"] as const;
+export const SETTING_NAMES = ["host_roles", "role_hosts", "base_branch", "checks", "shared_folders", "graph_resolution", "repos", "sync", "role_models", "labels", "account", "attribution", "issue_remote", "pr_merger", "pr_tests", "tmb_files", "types", "fields", "required", "dashboard", "host_billing"] as const;
 export type SettingName = (typeof SETTING_NAMES)[number];
 
 /**
@@ -20,8 +20,8 @@ export type SyncKind = (typeof SYNC_KINDS)[number];
 const SYNC_STATES = ["open", "closed", "all"] as const;
 /** Each kind's keys besides `enabled`, in the order the file and the refusals name them, with the values each takes; a key in SYNC_LIST_KEYS takes a list of them. */
 export const SYNC_VALUES = {
-  issues: { filter: ["assigned", "authored", "mentioned"], state: SYNC_STATES, direction: ["pull", "bidirectional"], push: ["fields"] },
-  pull_requests: { filter: ["assigned", "authored", "mentioned", "review-requested"], state: SYNC_STATES, direction: ["pull"] },
+  issues: { filter: ["assigned", "authored", "commented", "mentioned", "team-mentioned"], state: SYNC_STATES, direction: ["pull", "bidirectional"], push: ["fields"] },
+  pull_requests: { filter: ["assigned", "authored", "commented", "mentioned", "review-requested", "team-mentioned"], state: SYNC_STATES, direction: ["pull"] },
   labels: { direction: ["pull"] },
   milestones: { direction: ["pull"] },
   releases: { direction: ["pull"] },
@@ -37,7 +37,7 @@ export const SYNC_PRESETS = ["all-activity", "participating", "ignore", "custom"
 export type SyncPreset = (typeof SYNC_PRESETS)[number];
 /** What a project with no preset and nothing narrowed reads as. */
 export const DEFAULT_SYNC_PRESET: SyncPreset = "all-activity";
-/** Whose mention of the account brings an item in: anyone's, or only one by the account, an owner, a member or a collaborator. */
+/** Whose mention of the account, or of a team it is in, brings an item in: anyone's, or only one by the account, an owner, a member or a collaborator. */
 export const MENTIONS_FROM = ["anyone", "members"] as const;
 export type MentionsFrom = (typeof MENTIONS_FROM)[number];
 /** The `sync` setting's own keys, beside the kinds' tables, with the values each takes. */
@@ -108,6 +108,11 @@ export const HOST_ROLES = ["planner", "reviewer"] as const satisfies readonly Ro
 export type HostRole = (typeof HOST_ROLES)[number];
 /** The role each host set up in the project takes, by host id. */
 export type HostRoles = Record<string, HostRole>;
+/** How a host is billed, as the Human answers it: `unknown` is an answer too, and a host left out was not asked yet (trustmybot/tmb#838). */
+export const HOST_BILLINGS = [...BILLINGS, "unknown"] as const;
+export type HostBilling = (typeof HOST_BILLINGS)[number];
+/** How each host set up in the project is billed, by host id. It holds no key. */
+export type HostBillings = Record<string, HostBilling>;
 /** A host with no role in the record is the planner, as every host was before roles per host. */
 export const DEFAULT_HOST_ROLE: HostRole = "planner";
 
@@ -235,6 +240,8 @@ export type SettingValues = {
   /** What a new issue and pull request must carry; unset, nothing. */
   required: RequiredMetadata;
   dashboard: DashboardSettings;
+  /** How each host is billed; a host left out reads as unknown. */
+  host_billing: HostBillings;
 };
 /** Each setting's current value, null while it has never been set. */
 export type Settings = { [N in SettingName]: SettingValues[N] | null };

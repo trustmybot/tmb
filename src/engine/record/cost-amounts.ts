@@ -1,16 +1,17 @@
 // What the runs and sessions of a period cost, and which of their tokens have no amount: the one query
 // for it. A run and the main agent's session are separate lines, never counted twice, since a
 // session's cost leaves out its runs.
-import { type Amount, type AmountLine, amountOf, storedAmountOf } from "./amounts.ts";
+import { type Amount, type AmountLine, amountOf, listPriceSourceOf, type ListPriceSource, storedAmountOf } from "./amounts.ts";
 import type { EventLog } from "./event-log.ts";
 import type { PriceRepository } from "./prices.ts";
 import { type ModelUsage, runCostOf } from "./usage.ts";
+import type { Billing } from "./values.ts";
 
 /** The run or session tokens belong to. A session's `sessionId` is its own id, a run's is the session that started it. */
 export type CostSource = { of: "run" | "session"; id: string; role: string; host: string | null; taskId: string | null; sessionId: string | null };
 
-/** What one model cost on one UTC day in one run or session, in the vendor's currency. */
-export type CostLine = Omit<AmountLine, "prices"> & CostSource;
+/** What one model cost on one UTC day in one run or session, in the vendor's currency, and whether that is computed or an estimate. */
+export type CostLine = Omit<AmountLine, "prices"> & CostSource & { source: ListPriceSource };
 
 /** Tokens with no amount, and why. `model` is null when nothing was measured; `day` is null when the usage does not say its days. */
 export type CostGap = CostSource & { model: string | null; day: string | null; why: "not_measured" | "not_split" | "before_first_price" | "no_price" };
@@ -30,13 +31,14 @@ type SourceRow = {
   ended_at: string | null;
   cost: string | null;
   amount: string | null;
+  billing: Billing | null;
 };
 
 /** The UTC day of a start; a time SQLite cannot read keeps its first ten characters, so its row is never left out. */
 const STARTED_DAY = "coalesce(date(started_at), substr(started_at, 1, 10)) AS started_day";
 const SOURCES = {
-  run: `SELECT id, role, host, task_id, session_id, ${STARTED_DAY}, ended_at, cost, amount FROM runs`,
-  session: `SELECT id, role, host, NULL AS task_id, id AS session_id, ${STARTED_DAY}, ended_at, cost, amount FROM sessions`,
+  run: `SELECT id, role, host, task_id, session_id, ${STARTED_DAY}, ended_at, cost, amount, billing FROM runs`,
+  session: `SELECT id, role, host, NULL AS task_id, id AS session_id, ${STARTED_DAY}, ended_at, cost, amount, billing FROM sessions`,
 } as const;
 
 /** The amount of a cost with at least one model, as stored; one the record holds none for is computed now. Usage without parts is never priced, whatever is stored. */
@@ -52,7 +54,9 @@ const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 /**
  * Each run's and session's cost per model and UTC day, by day, then `of`, id and model, and every gap.
  * A sum over `lines` is only whole when no gap falls in the same period. A gap with no day of its own
- * falls on the day its run or session started, though its tokens may be of later days.
+ * falls on the day its run or session started, though its tokens may be of later days. Each line names
+ * its source: a sum over lines of both sources adds computed amounts to estimates. The cost a host
+ * reports itself is in no line.
  */
 export function costAmounts(log: EventLog, prices: PriceRepository, { from, to }: CostPeriod = {}): CostAmounts {
   const inPeriod = (day: string): boolean => (from === undefined || day >= from) && (to === undefined || day <= to);
@@ -67,7 +71,7 @@ export function costAmounts(log: EventLog, prices: PriceRepository, { from, to }
         continue;
       }
       const amount = amountOfRow(prices, cost, row.amount);
-      lines.push(...amount.lines.map(({ prices: _prices, ...line }) => ({ ...source, ...line })));
+      lines.push(...amount.lines.map(({ prices: _prices, ...line }) => ({ ...source, ...line, source: listPriceSourceOf(row.billing) })));
       missing.push(...amount.missing.map(({ model, day, why }) => ({ ...source, model, day: day ?? null, why, countedOn: day ?? row.started_day })));
     }
   }

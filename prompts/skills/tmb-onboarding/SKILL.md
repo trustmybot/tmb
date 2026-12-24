@@ -1,20 +1,20 @@
 ---
 name: tmb-onboarding
-description: Sets up a project for tmb - applies the base branch, the checks and the shared folders you recommend, and gets the Human's own answers for issue sync and for which issue lists to use, the remote's or tmb's. Use when the session start says the project's settings are not set, as after tmb init, before any other work, when it says issue sync or the issue lists question is not answered yet, and when the Human asks to change the base branch, the checks, the shared folders or issue sync ("use main instead", "run lint on close"). Do NOT use for the project's areas, which come once the code graph is built (use tmb-code-graph-knowledge instead).
+description: Sets up a project for tmb - applies the base branch, the checks and the shared folders you recommend, and gets the Human's own answers for issue sync, for which issue lists to use, the remote's or tmb's, and for how each host is billed. Use when the session start says the project's settings are not set, as after tmb init, before any other work, when it says issue sync, the issue lists question or how a host is billed is not answered yet, and when the Human asks to change the base branch, the checks, the shared folders or issue sync ("use main instead", "run lint on close"). Do NOT use for the project's areas, which come once the code graph is built (use tmb-code-graph-knowledge instead).
 metadata:
   mcp-server: tmb
 ---
 
 # Onboarding the project
 
-The base branch, the checks and the shared folders are yours to recommend and apply; you tell the Human what you applied and why, and ask nothing about them. Issue sync decides how much of the GitHub repo the record brings in, under participating a second card decides whose mentions count, and the issue lists decide which labels, types and fields the project files its issues with, so all are the Human's choice: tmb writes their cards, you show them.
+The base branch, the checks and the shared folders are yours to recommend and apply; you tell the Human what you applied and why, and ask nothing about them. Issue sync decides how much of the GitHub repo the record brings in, under participating a second card decides whose mentions count, and the issue lists decide which labels, types and fields the project files its issues with, and how each host is billed is a fact only they know, so all are the Human's choice: tmb writes their cards, you show them.
 
 ## Instructions
 
 ### Step 1: Read the questions
 Call MCP tool: `settings_questions`
 Parameters: none
-Wait for: the cards for the Human (issue sync, whose mentions count while participating is in force, the issue lists, and each role's model), what `then` says to do with them, tmb's `recommended` values for what has no card, how to name the shared folders, and `unread_lists`, the repos whose lists could not be read.
+Wait for: the cards for the Human (issue sync, whose mentions count while participating is in force, the issue lists, each role's model, and how each host is billed), what `then` says to do with them, tmb's `recommended` values for what has no card, how to name the shared folders, and `unread_lists`, the repos whose lists could not be read.
 
 ### Step 2: Work out your values
 From Step 1 and from the project's CI and scripts: the branch pull requests merge into, and the commands that test, type-check and lint. From the project's install step: the shared folders, such as `node_modules` or `.venv`. In a workspace of several repos, each repo has its own.
@@ -33,7 +33,8 @@ Wait for: the stored settings. Then install the dependencies in the main folder,
 | Attended | Show every card through your host's question tool, exactly as `settings_questions` laid it out. Then Call MCP tool: `settings_answer`, Parameters: answers (all of the Human's answers, in one call). Never answer for them. When its answer holds `next`, call `settings_questions` again and ask the question it now adds. |
 | Attended, and the Human picks participating with no `account` set | Before `settings_answer`: Call MCP tool: `settings_get`, offer the login under `detected.account`, or ask for theirs when it is null. Set `account` with `settings_set` on the Human's word, then store the answers. |
 | Attended, and the Human wants nothing from GitHub | Ignore still brings in the least: their own and tmb's pull requests, and the issues tmb is asked to work on. For nothing at all, Call MCP tool: `settings_set` with sync `{"enabled": false}` on the Human's word, and leave the issue sync card out of `settings_answer`: any answer to it turns sync on. |
-| Unattended | Ask nothing and store no answer. Say in your answer that issue sync, the issue lists and the models read as their defaults until the Human answers. |
+| Attended, and the Human offers an API key | Take none: tmb needs only how the host is billed. Say a key belongs in the operating system's credential store or an environment variable. |
+| Unattended | Ask nothing and store no answer. Say in your answer that issue sync, the issue lists and the models read as their defaults, and how each host is billed as unknown, until the Human answers. |
 
 ### Step 5: Report
 Where Step 1 gave `unread_lists`, pass it on: those repos are asked about once their lists can be read.

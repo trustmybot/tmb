@@ -18,6 +18,8 @@ import { DECIDED_BY } from "../../src/engine/record/attribution.ts";
 import { RECORD_KINDS } from "../../src/engine/record/projections.ts";
 import {
   ACCOUNT_ROLES,
+  AMOUNT_SOURCES,
+  BILLINGS,
   COMMENT_KINDS,
   DOC_STATES,
   EXTENSION_KINDS,
@@ -112,6 +114,8 @@ const SOURCES: ReadonlyArray<{ section: string; column?: string; source: Source 
   { section: "`runs.outcome` — how a run ended", source: { skip: "FINISHED and STOPPED are separate constants in host-runs.ts; no list is exported" } },
   { section: "`runs.stop_cause` — why a stopped run stopped", source: STOP_CAUSES },
   { section: "`runs.usage_source` — where a run's tokens came from", source: USAGE_SOURCES },
+  { section: "`runs.billing` and `sessions.billing` — how the host was billed", source: BILLINGS },
+  { section: "An amount's source — whose figure an amount of money is", source: AMOUNT_SOURCES },
   { section: "`runs.effort_source` — where a run's effort came from", source: EFFORT_SOURCES },
   { section: "`check_runs.result` — result of a task's checks", source: { skip: "CheckStatus in gates/checks.ts is a type; no list is exported" } },
   { section: "`gate_decisions.decision` — the gate's answer", source: GATE_DECISIONS },
