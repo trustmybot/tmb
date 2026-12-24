@@ -5,7 +5,8 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { openProjectStore, type Store } from "../../../src/engine/index.ts";
 import { syncProject } from "../../../src/syncer/index.ts";
-import { githubStandIn, REMOTE } from "../../lib/github-stand-in.ts";
+import { writeSettings } from "../../lib/config.ts";
+import { githubStandIn, REMOTE, REMOTE_ACCOUNT } from "../../lib/github-stand-in.ts";
 import { CLI, tmbProcesses } from "../../lib/tmb-processes.ts";
 import { usingStore } from "../../lib/record.ts";
 
@@ -30,6 +31,8 @@ describe("a session start with no network", () => {
     process.env.PATH = env.PATH;
     const project = setUpProject("true", undefined, { origin: true });
     github.point(project);
+    // The issue is by the project's own account: the brief withholds a stranger's title.
+    writeSettings(project, { account: [REMOTE_ACCOUNT] });
     const number = github.openIssue("Mirrored before the network went");
 
     // A day ago, so the floor that sync leaves has passed by the session start.

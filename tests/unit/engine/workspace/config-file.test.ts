@@ -3,6 +3,7 @@
 // change as history, an existing record's settings move into the file once, and a file that does not
 // parse is refused.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -425,6 +426,22 @@ describe("the comment of each key", () => {
     expect(lines.join("\n")).toContain("\n# assigned | authored | mentioned | review-requested\nsync.pull_requests.filter = []\n");
     expect(lines.join("\n")).toContain('\n# each host: planner | reviewer\nhost_roles.claude-code = "planner"\nhost_roles.codex = "reviewer"\n');
     expect(lines.join("\n")).toContain("\n[repos.api]\nexempt = true # true\n\n[repos.docs]\ngit = false # false\n");
+  });
+
+  test("graph_resolution is written with no comment when code-graph does not load, and every other key keeps its own", () => {
+    const engine = path.resolve(import.meta.dir, "../../../../src/engine");
+    const script = `
+      const { codeGraphLoadFailure } = await import(${JSON.stringify(path.join(engine, "graph/index.ts"))});
+      const { configFileContents } = await import(${JSON.stringify(path.join(engine, "workspace/config-layout.ts"))});
+      const text = configFileContents({ pr_merger: "human", graph_resolution: "type-based", repos: { web: { base_branch: "main", graph_resolution: "name-based" } } });
+      console.log(JSON.stringify({ failed: codeGraphLoadFailure !== null, text }));`;
+    const child = spawnSync(process.execPath, ["-e", script], { encoding: "utf8", env: { ...process.env, CODE_GRAPH_ADDON: path.join(projectDir, "no-such-addon.node") } });
+    expect(child.stderr).toBe("");
+    const { failed, text } = JSON.parse(child.stdout) as { failed: boolean; text: string };
+    expect(failed).toBe(true);
+    expect(text).toContain('\npr_merger = "human" # human | planner\n');
+    expect(text).toContain('\n[repo_defaults]\ngraph_resolution = "type-based"\n');
+    expect(text).toContain('\n[repos.web]\nbase_branch = "main" # a branch name\ngraph_resolution = "name-based"\n');
   });
 
   test("a line of 80 characters takes it behind and one of 81 above, characters outside ASCII and the BMP counted once", () => {

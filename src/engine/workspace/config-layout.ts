@@ -29,8 +29,9 @@ type KeyedSetting = "sync" | "dashboard" | "repos" | "pr_tests";
 /**
  * What each setting and repo policy field takes, as its comment says it: the values of a fixed set,
  * from the code's own lists, else a few words, which CONFIG.md's Type line of the key repeats.
+ * `graph_resolution` takes code-graph's list, so it has no comment while code-graph is not loaded.
  */
-export const VALUE_COMMENTS: Readonly<Record<Exclude<SettingName | keyof RepoPolicy, KeyedSetting>, string>> = {
+export const VALUE_COMMENTS: Readonly<Record<Exclude<SettingName | keyof RepoPolicy, KeyedSetting | "graph_resolution">, string> & { graph_resolution: string | null }> = {
   pr_merger: oneOf(PR_MERGERS),
   base_branch: "a branch name",
   checks: "commands run at each task's close",
@@ -41,7 +42,11 @@ export const VALUE_COMMENTS: Readonly<Record<Exclude<SettingName | keyof RepoPol
   host_roles: `each host: ${oneOf(HOST_ROLES)}`,
   role_hosts: "each role: the id of the host that runs it",
   role_models: "each role: a model, and an effort or none",
-  graph_resolution: oneOf(RESOLUTION_STRATEGIES),
+  // Read when a line is written, not as this module loads: the list is undefined when code-graph did not
+  // load, and tmb must still start to say so.
+  get graph_resolution() {
+    return RESOLUTION_STRATEGIES === undefined ? null : oneOf(RESOLUTION_STRATEGIES);
+  },
   issue_remote: "a git remote's name, or an owner/name",
   labels: `groups of labels, each label with a description, or "${FROM_REMOTE}"`,
   types: `each issue type with what it means, or "${FROM_REMOTE}"`,
@@ -70,8 +75,9 @@ const ATTRIBUTION_RISK = [
 const PRESET_SETS = ["# The preset sets the keys in this group.", "# Change one of them and the preset becomes custom.", "# ignore still brings in your own pull requests and the issues tmb works on."];
 const PRESET_NEVER_SETS = ["# The preset never changes the keys in this group."];
 
-/** A key's lines with its comment: behind the value when that one line fits, else on the line above the first. */
-function commented(comment: string, lines: readonly string[]): string[] {
+/** A key's lines with its comment, if it has one: behind the value when that one line fits, else on the line above the first. */
+function commented(comment: string | null, lines: readonly string[]): string[] {
+  if (comment === null) return [...lines];
   const behind = `${lines[0]} # ${comment}`;
   // Spread, so a character outside the BMP counts as one.
   return lines.length === 1 && [...behind].length <= LINE_WIDTH ? [behind] : [`# ${comment}`, ...lines];

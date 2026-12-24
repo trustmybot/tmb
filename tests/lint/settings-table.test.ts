@@ -143,7 +143,8 @@ function asWritten(sample: string): string {
 describe("the comments tmb writes in the file match the docs", () => {
   test("the words of each key's comment stand in its Type bullet", () => {
     const comments = [...Object.entries(VALUE_COMMENTS).filter(([name]) => (SETTING_NAMES as readonly string[]).includes(name)), ...Object.values(PR_TESTS_COMMENTS).map((comment) => ["pr_tests", comment] as const)];
-    for (const [name, comment] of comments) expect(bulletOf(markdown, name, "Type").replaceAll("`", "")).toContain(comment);
+    // Null is graph_resolution's while code-graph is not loaded, which this test needs: it would fail here.
+    for (const [name, comment] of comments) expect(bulletOf(markdown, name, "Type").replaceAll("`", "")).toContain(comment!);
   });
 
   test("CONFIG.md's first sample is a whole file as tmb writes it, and every sample in the docs is lines of one", () => {
