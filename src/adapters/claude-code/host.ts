@@ -14,6 +14,8 @@ export const HOST_NAME = "Claude Code";
 /** The program the Human runs to start Claude Code. */
 export const HOST_COMMAND = "claude";
 export const RESTART_HOST = "restart Claude";
+/** A conversation keeps the definition of a tool it loaded, also once the server lists a new one (anthropics/claude-code#97369); a compacted one and a new subagent load it again. */
+export const RELOAD_TOOLS = "`/compact`, or a subagent started now,";
 
 /** The user's own config file, in the folder CLAUDE_CONFIG_DIR names or in the user's home folder: each repo's private tool servers are in it. */
 export const USER_CONFIG_FILE = ".claude.json";

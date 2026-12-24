@@ -90,25 +90,18 @@ function slowOpener(delayMs: number, fail = false) {
 /**
  * An opener that opens the real view and records it, then runs `afterOpen` with no pause before it
  * resolves: the read's continuation runs before any timer's callback, as after a parse that never yields.
- * `afterOpen` gets the view, which call this is, and how long the open took so far.
+ * `afterOpen` gets the view and which call this is.
  */
-function openerThen(afterOpen: (view: Awaited<ReturnType<typeof openView>>, call: number, tookMs: number) => void) {
+function openerThen(afterOpen: (view: Awaited<ReturnType<typeof openView>>, call: number) => void) {
   const opened: { closed: boolean }[] = [];
   let calls = 0;
   const open: typeof openView = async (...args) => {
     const call = ++calls;
-    const called = performance.now();
     const view = recorded(await openView(...args), opened);
-    afterOpen(view, call, performance.now() - called);
+    afterOpen(view, call);
     return view;
   };
   return { open, opened, calls: () => calls };
-}
-
-/** Holds the thread for `ms`, with no pause in which a timer could run. */
-function block(ms: number): void {
-  const until = performance.now() + ms;
-  while (performance.now() < until);
 }
 
 const TOO_LONG: CallersReport = { callers: null, why: CALLERS_READ_TOO_LONG, unread: [] };
@@ -193,20 +186,16 @@ describe("downstreamCallers bounds its graph read", () => {
 describe("downstreamCallers checks a deadline beside its timer (trustmybot/tmb#439)", () => {
   test("an opener that outlasts the bound without a pause is followed by no second open", async () => {
     const { task, head } = await changedTask();
-    const boundMs = 1_000;
-    // The first open returns inside the bound, so the timer has not run, then holds the thread past it.
-    let openedInsideBound = false;
-    const blocking = openerThen((_view, call, tookMs) => {
-      if (call !== 1) return;
-      openedInsideBound = tookMs < boundMs;
-      block(boundMs - tookMs + 50);
+    // The read's clock passes the deadline as the first open returns, with no pause: the 30 s timer,
+    // far longer than the test, cannot have run, so only the deadline can stop the second open.
+    let time = 0;
+    const outlasting = openerThen((_view, call) => {
+      if (call === 1) time = 60_000;
     });
-    const report = await downstreamCallers(store, task, task.baseCommit!, head, project, { boundMs, open: blocking.open });
-    expect(openedInsideBound).toBe(true);
+    const report = await downstreamCallers(store, task, task.baseCommit!, head, project, { boundMs: 30_000, open: outlasting.open, now: () => time });
     expect(report).toEqual(TOO_LONG);
-    await sleep(200);
-    expect(blocking.calls()).toBe(1);
-    expect(blocking.opened).toEqual([{ closed: true }]);
+    expect(outlasting.calls()).toBe(1);
+    expect(outlasting.opened).toEqual([{ closed: true }]);
     expect(unhandled).toEqual([]);
   });
 
