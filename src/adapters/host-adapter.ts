@@ -200,9 +200,10 @@ export interface HostAdapter {
   /**
    * "Start a role from another host": this host's own run of one prompt as `role`, on the
    * role's model and effort here, telling its run in the host's machine-readable output, with `prompt`
-   * opening with the start line. tmb runs it in `folder`, the folder of the role's work.
+   * opening with the start line. tmb runs it in `folder`, the folder of the role's work, for the project in
+   * `projectDir`, the folder tmb resolved for the start; a caller that resolved none leaves it out.
    */
-  roleCommand(role: RoleRun, prompt: string, folder: string): HostCommand;
+  roleCommand(role: RoleRun, prompt: string, folder: string, projectDir?: string): HostCommand;
   /** Reads the output of one run of `roleCommand`. */
   runReader(): HostRunReader;
   /**

@@ -172,7 +172,7 @@ describe("run_list", () => {
   test("gives each model's totals and times, without the parts the record holds", () => {
     const totals = { model: "model-x", inputTokens: 5, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0, firstUsedAt: "2026-12-21T10:00:00.000Z", lastUsedAt: "2026-12-21T11:00:00.000Z" };
     const parts = [{ firstUsedAt: totals.firstUsedAt, tier: "standard", region: null, promptOver: null, promptUpTo: null, inputTokens: 5, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 }];
-    const id = store.appendRun(WORKER, { role: "worker" });
+    const id = store.appendRun(WORKER, { role: "worker", startedAt: totals.firstUsedAt });
     store.endRun(WORKER, id, { outcome: "finished", cost: [{ ...totals, parts }] });
     expect(store.pageRuns({ limit: 1, offset: 0 }).runs[0]!.cost).toEqual([{ ...totals, parts }]);
     expect(runList(store, PLANNER, {}).runs[0]!.cost).toStrictEqual([totals]);

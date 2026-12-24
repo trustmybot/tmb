@@ -28,6 +28,8 @@ export { runTool } from "../../src/engine/index.ts";
 export { unsetSetting } from "../../src/engine/index.ts";
 /** What `tmb role start` does once its host ended, for a test of what a host's own hooks and output leave together. */
 export { recordHostRun } from "../../src/engine/index.ts";
+/** The variables `tmb role start` gives the host it starts, for a test of a hook in such a session. */
+export { roleStartEnvironment } from "../../src/engine/index.ts";
 
 type SettingName = Parameters<typeof writeSetting>[2];
 

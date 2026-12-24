@@ -7,16 +7,23 @@ import { mainSessionEnd, type RoleStart, type SessionReading } from "./main-sess
 
 const LINE_VARIABLE = "TMB_START_LINE";
 const ID_VARIABLE = "TMB_START_ID";
+const PROJECT_VARIABLE = "TMB_START_PROJECT";
 
-/** The variables tmb starts a host with, which the host's hooks inherit. */
-export function roleStartEnvironment({ line, id }: RoleStart): Record<string, string> {
-  return { [LINE_VARIABLE]: line, [ID_VARIABLE]: id };
+/** The variables tmb starts a host with, which the host's hooks inherit: the start, and the project folder tmb resolved for it when given. */
+export function roleStartEnvironment({ line, id }: RoleStart, projectDir?: string): Record<string, string> {
+  return { [LINE_VARIABLE]: line, [ID_VARIABLE]: id, ...(projectDir === undefined ? {} : { [PROJECT_VARIABLE]: projectDir }) };
 }
 
 /** The start a process's environment names; undefined when tmb did not start its host. */
 export function roleStartOf(env: NodeJS.ProcessEnv): RoleStart | undefined {
   const [line, id] = [env[LINE_VARIABLE], env[ID_VARIABLE]];
   return line === undefined || line === "" || id === undefined || id === "" ? undefined : { line, id };
+}
+
+/** The project folder tmb resolved for the start a process's environment names; undefined when it names no start, or a start with no folder. */
+export function roleStartProjectOf(env: NodeJS.ProcessEnv): string | undefined {
+  const projectDir = env[PROJECT_VARIABLE];
+  return roleStartOf(env) === undefined || projectDir === undefined || projectDir === "" ? undefined : projectDir;
 }
 
 /**

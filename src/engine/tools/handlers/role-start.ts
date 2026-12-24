@@ -58,5 +58,5 @@ export function hostStartPlan(store: Store, projectDir: string, { role, prompt, 
   const run = subagentRolesOf(store, host).find(({ name }) => name === role);
   if (run === undefined) throw refused(`this project has no role ${role}`);
   const folder = folderOf(store, projectDir, role, prompt);
-  return { host, ...roleCommandOf(host)!(run, review === undefined ? prompt : `${prompt}\n\nReview: ${review}.`, folder), folder };
+  return { host, ...roleCommandOf(host)!(run, review === undefined ? prompt : `${prompt}\n\nReview: ${review}.`, folder, projectDir), folder };
 }

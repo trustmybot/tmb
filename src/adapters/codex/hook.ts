@@ -270,10 +270,11 @@ export class CodexHookTranslator {
     }
   }
 
-  /** Whether the hooks in the project's own Codex files act for this input, so the shared ones must not; false when the input is no JSON. */
+  /** Whether the hooks in the project's own Codex files act for this input in this process's session, so the shared ones must not; false when the input is no JSON. */
   projectHooksAct(stdinText: string): boolean {
     try {
-      return projectHooksAct(folderOf(parsed(stdinText)));
+      const input = parsed(stdinText);
+      return projectHooksAct(folderOf(input), process.env, hostSessionIdOf(input));
     } catch {
       return false;
     }
