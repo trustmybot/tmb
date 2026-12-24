@@ -173,7 +173,7 @@ describe("the Insights page", () => {
     expect(steps[0]!.found[SECTION_LINKS]).toEqual(SECTIONS);
     expect(steps.map((s) => s.found[HEADING])).toEqual(SECTIONS.map((title) => [title]));
     expect(steps.map((s) => s.found[CURRENT_SECTION])).toEqual(SECTIONS.map((title) => [title]));
-    expect(steps.map((s) => s.found[CARDS]?.length ?? 0)).toEqual([1, 7, 13, 7, 4, 4, 15, 9, 2]);
+    expect(steps.map((s) => s.found[CARDS]?.length ?? 0)).toEqual([1, 7, 14, 7, 4, 4, 15, 9, 2]);
   });
 
   test("the period is one collapsed button that says the choice in words and shows no option until it opens", () => {
@@ -246,7 +246,7 @@ describe("the Insights page", () => {
   test("only the open section's reads are fetched, each with the default 30 days and the browser's time zone offset", () => {
     const names = (step: RenderedStep) => new Set(step.reads.flatMap((url) => /\/api\/insights\/([\w-]+)\?/.exec(url)?.[1] ?? []));
     const added = steps.map((step, i) => [...names(step)].filter((name) => i === 0 || !names(steps[i - 1]!).has(name)).sort());
-    expect(added).toEqual([["filters", "summary"], ["flow", "quality", "tokens", "work-mix"], ["models", "time", "tools"], ["cost"], ["hosts"], ["prompts"], ["outcomes"], ["checks", "throughput"], ["change-impact", "explore"]]);
+    expect(added).toEqual([["filters", "summary"], ["flow", "quality", "tokens", "work-mix"], ["models", "task-tokens", "time", "tools"], ["cost"], ["hosts"], ["prompts"], ["outcomes"], ["checks", "throughput"], ["change-impact", "explore"]]);
     for (const name of READS) {
       const urls = insightReads(flow, name);
       expect(urls.length).toBeGreaterThan(0);

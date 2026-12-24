@@ -9,7 +9,7 @@ export const INSIGHT_SECTIONS = [
   {
     key: 'models',
     title: 'Models', icon: CpuIcon,
-    cards: ['model-share', 'model-changes', 'model-tokens', 'model-durations', 'model-averages', 'output-tokens', 'input-tokens', 'cache-read-tokens', 'cache-write-tokens', 'run-duration', 'tool-calls-per-run', 'output-tokens-per-run', 'cache-hit-share', 'calls-per-tool'],
+    cards: ['model-share', 'model-changes', 'model-tokens', 'model-durations', 'model-averages', 'output-tokens', 'input-tokens', 'cache-read-tokens', 'cache-write-tokens', 'task-tokens', 'run-duration', 'tool-calls-per-run', 'output-tokens-per-run', 'cache-hit-share', 'calls-per-tool'],
   },
   {
     key: 'cost',
@@ -30,8 +30,8 @@ export const INSIGHT_SECTIONS = [
 /** The cards only Compare Periods shows. */
 export const COMPARE_CARDS: ReadonlySet<string> = new Set(['compare-periods', 'model-changes']);
 
-/** The cards of one kind of token, which an amount has no part for: in amounts the output tokens card stands for them all. */
-export const TOKEN_KIND_CARDS: ReadonlySet<string> = new Set(['input-tokens', 'cache-read-tokens', 'cache-write-tokens']);
+/** The cards that draw tokens alone, of one kind or of each task, which an amount has no part for: in amounts the output tokens card stands for the kinds, and the Cost section's cards for the tasks. */
+export const TOKEN_KIND_CARDS: ReadonlySet<string> = new Set(['input-tokens', 'cache-read-tokens', 'cache-write-tokens', 'task-tokens']);
 
 export type InsightSection = (typeof INSIGHT_SECTIONS)[number];
 export type InsightSectionKey = InsightSection['key'];

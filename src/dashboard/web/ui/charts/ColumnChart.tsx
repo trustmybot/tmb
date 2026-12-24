@@ -44,6 +44,8 @@ export interface ColumnChartProps {
   grouped?: boolean;
   /** The whole chart's height, without the line `axis.note` adds. */
   height?: number;
+  /** The least value the top of the value axis reaches, so that charts one above another share a scale; the columns' own highest when left out. */
+  max?: number;
   /** The least room left of the columns, so that charts over the same categories line up; the axis's own labels when left out. */
   axisRoom?: number;
   /** Lets the axis count in parts of one though every value is whole, as for money or a rate; otherwise whole values get whole-number ticks. */
@@ -71,8 +73,8 @@ const totalsOf = (series: readonly Series[], categories: readonly ColumnCategory
 
 const allWhole = (series: readonly Series[], categories: readonly ColumnCategory[]) => categories.every((c) => c.notMeasured || series.every((s) => Number.isInteger(c.values[s.key] ?? 0)));
 
-function yAxisOf(totals: readonly number[], height: number, format: (value: number) => string, wholeTicks: boolean) {
-  const highest = Math.max(0, ...totals) || 1;
+function yAxisOf(totals: readonly number[], height: number, format: (value: number) => string, wholeTicks: boolean, max = 0) {
+  const highest = Math.max(0, max, ...totals) || 1;
   const tickCount = wholeTicks ? Math.min(Y_TICKS, highest) : Y_TICKS;
   const y = scaleLinear<number>({ domain: [0, highest], range: [height - MARGIN.bottom, MARGIN.top], nice: tickCount });
   const ticks = y.ticks(tickCount);
@@ -80,16 +82,16 @@ function yAxisOf(totals: readonly number[], height: number, format: (value: numb
 }
 
 /** The room a chart's own axis labels take left of its columns. */
-export const axisRoomOf = ({ series, categories, format = defaultFormat, grouped = false, height = HEIGHT, fractionalTicks = false }: ColumnChartProps) => yAxisOf(totalsOf(series, categories, grouped), height, format, !fractionalTicks && allWhole(series, categories)).room;
+export const axisRoomOf = ({ series, categories, format = defaultFormat, grouped = false, height = HEIGHT, fractionalTicks = false, max }: ColumnChartProps) => yAxisOf(totalsOf(series, categories, grouped), height, format, !fractionalTicks && allWhole(series, categories), max).room;
 
-function Plot({ label, series: givenSeries, categories: givenCategories, format = defaultFormat, tipFormat = format, grouped = false, height: plotHeight = HEIGHT, axisRoom = 0, fractionalTicks = false, fitLabels = false, width }: ColumnChartProps & { width: number }) {
+function Plot({ label, series: givenSeries, categories: givenCategories, format = defaultFormat, tipFormat = format, grouped = false, height: plotHeight = HEIGHT, axisRoom = 0, max, fractionalTicks = false, fitLabels = false, width }: ColumnChartProps & { width: number }) {
   const { series, categories } = groupCategoriesIntoOther(givenSeries, givenCategories);
   const prefix = svgId(useId());
   const grow = useGrowOnce();
   const { tip, show, hide } = useTip();
   const looks = seriesLooks(series);
   const totals = totalsOf(series, categories, grouped);
-  const { y, ticks, room } = yAxisOf(totals, plotHeight, format, !fractionalTicks && allWhole(series, categories));
+  const { y, ticks, room } = yAxisOf(totals, plotHeight, format, !fractionalTicks && allWhole(series, categories), max);
   const left = Math.max(room, axisRoom);
   const x = scaleBand<string>({ domain: categories.map((c) => c.key), range: [left, width - MARGIN.right], padding: BAND_PADDING });
   const step = labelStep(categories.length, width - left - MARGIN.right);

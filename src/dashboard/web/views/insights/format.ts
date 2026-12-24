@@ -46,6 +46,14 @@ export const intervalWords = (interval: Interval, format: (value: number) => str
 /** A calendar day, YYYY-MM-DD, as "Dec 21". */
 export const dayLabel = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
+const INSTANT_DAY = { month: 'short', day: 'numeric' } as const;
+
+/** The day of an instant in the browser's time zone, as "Dec 21". */
+export const instantDay = (instant: string) => new Date(instant).toLocaleDateString('en-US', INSTANT_DAY);
+
+/** An instant in the browser's time zone, as "Dec 21, 14:05". */
+export const instantWords = (instant: string) => new Date(instant).toLocaleString('en-US', { ...INSTANT_DAY, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
 /** A word for a count, singular for one: plural(3, 'run') is "3 runs". */
 export const plural = (count: number, noun: string, many = `${noun}s`) => `${exactCount(count)} ${count === 1 ? noun : many}`;
 

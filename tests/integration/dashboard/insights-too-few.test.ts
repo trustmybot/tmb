@@ -11,7 +11,8 @@ import { type Actor, openProjectStore, projectDbPath } from "../../../src/engine
 import { gitRepo } from "../../lib/project.ts";
 import type { RenderedStep, RenderStep } from "./render-page.ts";
 import { type RunningDashboard, spawnDashboard } from "./server.ts";
-import { renderSteps } from "./api-fixtures.ts";
+import type { InsightTaskTokens } from "../../../src/dashboard/web/api/index.ts";
+import { readApi, renderSteps } from "./api-fixtures.ts";
 
 setDefaultTimeout(30_000);
 
@@ -114,6 +115,22 @@ test("a comparison of two periods on too few rows says so in place of a change",
   const texts = pages.flatMap((page) => Object.values(page.found).flat());
   expect(texts).toHaveLength(3);
   for (const text of texts) expect(text).toMatch(/too few to compare/i);
+});
+
+test("Tokens per task draws a column per task that ended, each a link to its task, and with Compare Periods on a strip under each period's name", async () => {
+  const CARD = cardAt("task-tokens");
+  const read = await readApi<InsightTaskTokens>(new URL(`/api/insights/task-tokens?from=${dayBack(6)}&to=${dayBack(0)}&tz_offset=0`, dashboard.url));
+  expect(read.periods).toHaveLength(1);
+  expect(read.periods[0]!.tasks.map(({ title, runs, tokens }) => [title, runs, tokens?.output])).toEqual([["Task 0", 5, 500], ["Task 1", 3, 300]]);
+  const compared = `from=${dayBack(6)}&to=${dayBack(0)}&p1_from=${dayBack(13)}&p1_to=${dayBack(7)}&compare=1`;
+  const [single, both] = render([
+    { hash: "#/insights/models?days=7", texts: ["Tokens per task"], selectors: [CARD, `${CARD} a[href^="#/tasks/"]`] },
+    { hash: `#/insights/models?${compared}`, texts: ["Tokens per task", "Period 1"], selectors: [`${CARD} h4`, `${CARD} a[href^="#/tasks/"]`] },
+  ]);
+  expect(single!.found[CARD]![0]).toContain("2 closed tasks, too few to compare");
+  expect(single!.found[`${CARD} a[href^="#/tasks/"]`]).toHaveLength(2);
+  expect(both!.found[`${CARD} h4`]!.map((name) => name.replace(/,.*/, ""))).toEqual(["Period 1 (baseline)", "Period 2"]);
+  expect(both!.found[`${CARD} a[href^="#/tasks/"]`]).toHaveLength(2);
 });
 
 test("Escapes to CI lists the pull requests it counts, each with its link, our verdict and the failed check", () => {

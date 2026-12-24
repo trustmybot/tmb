@@ -21,6 +21,7 @@ export {
   type InsightPrompts,
   type InsightQuality,
   type InsightSummary,
+  type InsightTaskTokens,
   type InsightThroughput,
   type InsightTime,
   type InsightTokens,

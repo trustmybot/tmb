@@ -8,7 +8,7 @@ import { exactCount, intervalWords, measuredWords, NOT_MEASURED, percentWords, p
 import { AMOUNT_COLUMNS, amountCells, DEFAULT_MEASURE, type UsageMeasure, usageView, type Viewed } from './measure.ts';
 import { joined, type BarListModel, type CardModel, intervalCell, type ListedModel, moreWords, notMeasuredNote, TASK_LINK_NAME } from './mappings.ts';
 
-const taskRowLink = ({ id }: { id: string }) => ({ href: hrefFor('task', id), name: TASK_LINK_NAME });
+export const taskRowLink = ({ id }: { id: string }) => ({ href: hrefFor('task', id), name: TASK_LINK_NAME });
 
 const BRANCHES = { one: 'feature branch', many: 'feature branches', few: TOO_FEW };
 

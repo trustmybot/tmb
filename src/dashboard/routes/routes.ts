@@ -164,6 +164,10 @@ export class DashboardRoutes {
       "/api/insights/quality": this.read((req) => q.insightQuality(this.insightScopeOf(req))),
       "/api/insights/flow": this.read((req) => refreshed(() => q.insightFlow(this.context.projectDir, this.insightScopeOf(req), param(req, "milestone") || undefined))),
       "/api/insights/throughput": this.read((req) => q.insightThroughput(this.insightScopeOf(req))),
+      "/api/insights/task-tokens": this.read((req) => {
+        const scope = this.insightScopeOf(req);
+        return q.insightTaskTokens(scope, this.namedComparedWith(req, scope.tzOffset));
+      }),
       "/api/insights/tools": this.read((req) => q.insightTools(this.insightScopeOf(req))),
       "/api/insights/outcomes": this.read((req) => q.insightOutcomes(this.insightScopeOf(req))),
       "/api/insights/checks": this.read((req) => q.insightChecks(this.insightScopeOf(req))),

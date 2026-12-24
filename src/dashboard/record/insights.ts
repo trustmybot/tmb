@@ -119,6 +119,8 @@ export const OUTLIER_FENCE = 3;
 export const OUTLIER_LIST_LIMIT = 5;
 /** How many of the tasks with the most worker runs the page lists. */
 export const TOP_RERUN_TASKS = 10;
+/** The most tasks one period's strip of the Tokens per task card holds: the last to end. */
+export const TASK_STRIP_LIMIT = 200;
 /** How many of the newest gate refusals the page lists. */
 export const NEWEST_REFUSALS = 20;
 /**

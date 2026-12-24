@@ -23,6 +23,7 @@ import { type InsightScope, SECTION_PARAM, useInsightScope } from './reads.ts';
 import { CardAnchor, CardGrid, scrollToCard, Section } from './Section.tsx';
 import { COMPARE_CARDS, type InsightCardKey, type InsightSection, linkedCard, openSection, sectionOfCard, TOKEN_KIND_CARDS } from './sections.ts';
 import { HeadlinesCard } from './SummaryCards.tsx';
+import { TaskTokensCard } from './TaskTokensCard.tsx';
 import { ThroughputCard } from './ThroughputCard.tsx';
 import { RoleMeasureCard, RoleUsageCard, RunDurationCards } from './TimeCards.tsx';
 import { SwitchedTokensCard, TokensCard } from './TokensCard.tsx';
@@ -48,6 +49,7 @@ const CARDS: Readonly<Record<Exclude<InsightCardKey, 'headline-measures' | 'comp
   'input-tokens': ({ scope }) => <TokensCard scope={scope} measure="input" />,
   'cache-read-tokens': ({ scope }) => <TokensCard scope={scope} measure="cacheRead" />,
   'cache-write-tokens': ({ scope }) => <TokensCard scope={scope} measure="cacheWrite" />,
+  'task-tokens': TaskTokensCard,
   'run-duration': RunDurationCards,
   'tool-calls-per-run': ({ scope }) => <RoleMeasureCard scope={scope} measure="toolCalls" />,
   'output-tokens-per-run': RoleUsageCard,
@@ -139,7 +141,7 @@ function comparedLine(section: InsightSection['key'], { compared, measure }: Ins
   const periods = `the ${compared.length === 2 ? 'two' : compared.length} periods`;
   const second = `Period 2: ${period.replace(/^\w/, (c) => c.toLowerCase())}`;
   if (section === 'explore') return `The pivot compares ${periods}; change impact shows ${second}`;
-  return `Summary compares ${periods}, and Models each model's ${byMeasure(measure, { tokens: 'tokens', amount: 'amount' })} per run in them; every other chart shows ${second}`;
+  return `Summary compares ${periods}, and Models each model's ${byMeasure(measure, { tokens: "tokens per run and each task's tokens", amount: 'amount per run' })} in them; every other chart shows ${second}`;
 }
 
 function SectionBody({ section, scope }: { section: InsightSection; scope: InsightScope }) {

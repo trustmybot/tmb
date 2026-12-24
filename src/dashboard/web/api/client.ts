@@ -681,6 +681,24 @@ export interface InsightSummary extends Timed {
   later: Array<{ from: string; to: string }>;
 }
 
+/** A task that ended in a period: when, and over its runs the filters keep, the tokens of each kind and the tool calls; `tokens` is null when none of them was measured, `toolCalls` when none was counted. */
+export interface TaskTokens {
+  id: string;
+  title: string;
+  endedAt: string;
+  runs: number;
+  notMeasured: number;
+  tokens: Omit<ModelTokens, 'model'> | null;
+  toolCalls: number | null;
+}
+
+/** GET /api/insights/task-tokens: the tasks that ended in the period, or in each period compared, Period 1 first, oldest first, the last `limit` of each period's `ended`; `notMeasured` done tasks have no event that tells when they ended. */
+export interface InsightTaskTokens extends Sampled {
+  limit: number;
+  periods: Array<{ from: string; to: string; ended: number; tasks: TaskTokens[] }>;
+  notMeasured: number;
+}
+
 /** GET /api/insights/throughput: tasks closed in each day or week of the period, oldest first, 0 in one with none. */
 export interface InsightThroughput extends Timed {
   buckets: Array<TimeBucket & { closed: number }>;

@@ -123,6 +123,7 @@ import {
   wilsonInterval,
   NO_FILTERS,
   offeredUnder,
+  hasFilters,
   passesFilters,
   highPercentile,
   type HostsMix,
@@ -146,6 +147,7 @@ import {
   timeBuckets,
   type TimedRun,
   NEWEST_REFUSALS,
+  TASK_STRIP_LIMIT,
   TOP_RERUN_TASKS,
   TOP_TOOLS,
   topWithOther,
@@ -750,6 +752,12 @@ type DaySpan = { from: string; to: string };
 export type InsightSummary = Timed & { measures: SummaryValue[]; baseline: DaySpan | null; later: DaySpan[] };
 /** GET /api/insights/throughput: tasks closed in each day or week of the period, oldest first. */
 export type InsightThroughput = Timed & { buckets: Array<TimeBucket & { closed: number }>; notMeasured: number };
+/** A task that ended in a period: when, and over its runs the filters keep, the tokens of each kind and the tool calls; `tokens` is null when none of them was measured, `toolCalls` when none was counted. */
+export type TaskTokens = { id: string; title: string; endedAt: string; runs: number; notMeasured: number; tokens: Tokens | null; toolCalls: number | null };
+/** One period's tasks by when each ended, oldest first: the last `tasks` of the `ended` ones. */
+export type TaskTokensPeriod = { from: string; to: string; ended: number; tasks: TaskTokens[] };
+/** GET /api/insights/task-tokens: the tasks that ended in the period, or in each period compared, Period 1 first, at most `limit` of each; `notMeasured` done tasks have no event that tells when they ended. */
+export type InsightTaskTokens = Sampled & { limit: number; periods: TaskTokensPeriod[]; notMeasured: number };
 /** GET /api/insights/tools: the most called tools, then the rest as one row, over the runs with tool counts. */
 export type InsightTools = Sampled & { runs: number; tools: Array<{ tool: string; calls: number }>; other: { tools: number; calls: number }; notMeasured: number };
 /** One day's or week's runs by outcome, and the stopped ones by cause. */
@@ -2471,10 +2479,55 @@ export class RecordQueries {
     return { granularity: window.granularity, minSample: MIN_SAMPLE, buckets, notMeasured };
   }
 
+  /**
+   * The tasks that ended in the period, or in each period `compared` names too, Period 1 first, oldest first, each with the
+   * tokens of its runs whenever they ran. Of the filters a task takes the intent; the others keep its runs, and with one
+   * chosen a task none of whose runs it keeps is left out.
+   */
+  insightTaskTokens(scope: InsightScope, compared?: ComparedWith): InsightTaskTokens {
+    const windows = (compared === undefined ? [scope.period] : [compared.baseline, scope.period, ...compared.later]).map((period) => this.insightWindow({ ...scope, period, granularity: "day" }));
+    const closed = this.closings(scope.repo).filter((task) => windows[0]!.keeps({ issue: task.issue_id }));
+    const byRun = hasFilters({ ...scope.filters, intent: [] });
+    return {
+      minSample: MIN_SAMPLE,
+      limit: TASK_STRIP_LIMIT,
+      notMeasured: closed.filter((task) => task.at === null).length,
+      periods: windows.map((window) => {
+        const ended = closed.flatMap((task) => (typeof task.at === "string" && isInWindow(window, task.at) ? [{ id: String(task.id), title: String(task.title), endedAt: task.at }] : []));
+        const uses = this.taskUses(ended.map((task) => task.id), scope.filters);
+        const tasks = ended
+          .flatMap((task): TaskTokens[] => {
+            const use = uses.get(task.id);
+            if (use === undefined) return byRun ? [] : [{ ...task, runs: 0, notMeasured: 0, tokens: null, toolCalls: null }];
+            return [{ ...task, ...use }];
+          })
+          .sort((a, b) => a.endedAt.localeCompare(b.endedAt) || a.id.localeCompare(b.id));
+        return { from: window.days[0]!, to: window.days.at(-1)!, ended: tasks.length, tasks: tasks.slice(-TASK_STRIP_LIMIT) };
+      }),
+    };
+  }
+
+  /** What the runs of each task the filters keep used, whenever they ran; a task with no such run is in none. */
+  private taskUses(taskIds: readonly string[], filters: InsightFilters): Map<string, Pick<TaskTokens, "runs" | "notMeasured" | "tokens" | "toolCalls">> {
+    const runs = this.all(`SELECT r.task_id, r.cost, r.usage_source, r.tool_calls, ${dimensionColumns("r")} FROM runs r WHERE r.task_id IN ${LISTED}`, JSON.stringify(taskIds)).filter((run) => passesFilters(dimensionValues(run), filters));
+    const uses = new Map<string, Pick<TaskTokens, "runs" | "notMeasured" | "tokens" | "toolCalls">>();
+    for (const run of runs) {
+      const id = String(run.task_id);
+      let held = uses.get(id);
+      if (held === undefined) uses.set(id, (held = { runs: 0, notMeasured: 0, tokens: null, toolCalls: null }));
+      held.runs += 1;
+      const cost = measuredCost(run);
+      if (cost === null) held.notMeasured += 1;
+      else for (const usage of cost) addUsage((held.tokens ??= noTokens()), usage);
+      if (typeof run.tool_calls === "number") held.toolCalls = (held.toolCalls ?? 0) + run.tool_calls;
+    }
+    return uses;
+  }
+
   /** The done tasks, each with when it was last marked done, null when no event tells. */
   private closings(repo: string | undefined): Row[] {
     const closedAt = `(SELECT e.at FROM events e WHERE e.record_kind = 'task' AND e.record_id = t.id AND json_extract(e.data, '$.state') IN (SELECT value FROM json_each(?)) ORDER BY e.id DESC LIMIT 1)`;
-    const read = narrowed(repo, `SELECT t.id, t.issue_id, ${closedAt} AS at FROM tasks t`, TASK_IN_REPO, ["t.state = ?"], "");
+    const read = narrowed(repo, `SELECT t.id, t.issue_id, t.title, ${closedAt} AS at FROM tasks t`, TASK_IN_REPO, ["t.state = ?"], "");
     return this.all(read.sql, ...(repo === undefined ? [JSON.stringify(DONE_NAMES), DONE] : [repo, JSON.stringify(DONE_NAMES), DONE]));
   }
 
