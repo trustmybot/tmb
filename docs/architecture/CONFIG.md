@@ -233,6 +233,7 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 - **Releases are off until switched on.** `sync.releases.enabled = true` brings in the repo's releases and tags ([TRAJECTORY.md](TRAJECTORY.md#a-merged-pull-request-is-traced-to-its-first-release)). The issue sync card does not ask about them: its answers open and all leave them as they are, and off turns them off too.
 - **`authored`** matches an item one of the logins in `account` opened.
 - **`review-requested`** matches a review asked of the account itself, not of a team it is in.
+- **GitHub Projects need a scope.** While `gh`'s sign-in lacks `read:project`, the sync leaves the issues' Projects out, and `tmb doctor` warns and names the command that grants it ([GITHUB_FIELDS.md](GITHUB_FIELDS.md#github-projects)). A session start does not count that warning.
 - **Set a filter before the first sync.** A filter set or narrowed later removes nothing the record already holds.
 - **Older builds:** a tmb from before `[sync]` refuses a config file that has it, so update every tmb on the project before setting it.
 - **A file from before:** `issue_sync` is read when `[sync]` is not set: `open` as `sync.issues.state = "open"`, `all` and the older `on` as `sync.issues.state = "all"`, and `off` as `enabled = false` on the four kinds that are on by default. The next write of the file stores `[sync]` and drops `issue_sync`.

@@ -160,6 +160,8 @@ describe("what the planner is told", () => {
     takeOutsideChanges(store);
     store.mirror.updateMirrored(SYNCER, "issue", id, { fields: { Priority: "High" } });
     expect(takeOutsideChanges(store)).toBe("");
+    store.mirror.updateMirrored(SYNCER, "issue", id, { fields: { Priority: "High", projects: { Roadmap: { Status: "Done" } } } });
+    expect(takeOutsideChanges(store)).toBe("");
   });
 
   test("a long list is cut, and the rest is counted as told", () => {

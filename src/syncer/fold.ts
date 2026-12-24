@@ -126,6 +126,20 @@ function detailColumns(details: RemoteDetails): Record<string, unknown> {
   return columns;
 }
 
+/**
+ * An issue's `fields`: the issue fields the list gave, `listed`, and the batched ask's Projects under `projects`, each
+ * as the held row has it when its read gave none. An issue field of that very name keeps its place. Nothing when
+ * neither read says anything new.
+ */
+function fieldsColumn(held: MirroredRow | null, listed: RemoteIssue["fields"], projects: RemoteDetails["projects"]): { fields?: Record<string, unknown> } {
+  const before = typeof held?.fields === "string" ? (JSON.parse(held.fields) as Record<string, unknown>) : null;
+  const inProjects = projects ?? (typeof before?.projects === "object" ? before.projects : null) ?? {};
+  const none = Object.keys(inProjects).length === 0;
+  if (listed === null && (projects === undefined || (before === null && none))) return {};
+  const own = listed ?? Object.fromEntries(Object.entries(before ?? {}).filter(([, value]) => typeof value === "string"));
+  return { fields: { ...(none ? {} : { projects: inProjects }), ...own } };
+}
+
 /** A link the syncer wrote, which the remote may take back; one written by anyone else stays. */
 const bySyncer = (actor: Actor): boolean => actor.kind === "tmb" && actor.source === "syncer";
 
@@ -357,7 +371,7 @@ export class Folder {
         if (found === undefined || held === null) continue;
         if (entry.kind === "issue") this.links(entry.remoteId, found);
         else this.reviewsAndThreads(entry.remoteId, found);
-        const changed = differences(held, detailColumns(found));
+        const changed = differences(held, { ...detailColumns(found), ...(entry.kind === "issue" ? fieldsColumn(held, null, found.projects) : {}) });
         const account = entry.close && !this.named.has(entry.remoteId) && held.state !== "open" ? found.closedBy : null;
         if (Object.keys(changed).length === 0 && account === null) continue;
         const data = Object.keys(changed).length > 0 ? changed : { remote_updated_at: held.remote_updated_at };
@@ -655,7 +669,7 @@ export class Folder {
       type: issue.type,
       labels: issue.labels,
       assignees: issue.assignees,
-      ...(issue.fields === null ? {} : { fields: issue.fields }),
+      ...fieldsColumn(before, issue.fields, details?.projects),
       ...(unknown ? {} : { milestone_id: milestoneId }),
       remote_url: issue.url,
       remote_author: issue.author,

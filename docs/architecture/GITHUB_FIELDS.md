@@ -235,13 +235,26 @@ An item holds its labels by name. The record's [`labels`](TRAJECTORY.md#labels) 
 
 | GitHub field | What it is | Where tmb keeps it, or why not |
 |---|---|---|
-| `projectItems` | Which Projects an issue or pull request is on | Not kept: it needs the token scope `read:project`, which the user's `gh` may not have |
-| Project item field values (Status, Priority, Iteration, dates, numbers, text) | The item's fields on a board | Not kept: the same scope |
-| Project item `isArchived`, `type`, `createdAt`, `updatedAt` | How the item stands on the board | Not kept: the same scope |
-| The Project itself (title, number, fields, views) | The board | Not kept, by design: a board is a view |
+| `projectItems` | Which Projects an issue is in | `issues.fields`, under `projects` by the Project's title, the first 10 only ([how they are read](#github-projects)). A pull request's are not read |
+| Project item field values (Status, Priority, Iteration, dates, numbers, text) | The item's fields in a Project | `issues.fields`, under `projects` and the Project's title, each value as text and an iteration as its title, from the first 20 values only. The item's title is `issues.title`, and a kind that holds many values, such as labels or reviewers, is not read |
+| Project item `isArchived`, `type`, `createdAt`, `updatedAt` | How the item stands in the Project | Not kept: an archived item is read like any other |
+| The Project itself (title, number, fields, views) | The board | Not kept, by design: a board is a view. Its title is the key its values are kept under |
 | Cross-references | Issues and pull requests that mention this one | Not kept. One request per item |
 | Reactions, who reacted | Each account and its reaction | Not kept. One request per item; the counts are kept |
 | Timeline, the close | Who closed it | The event's account |
 | Timeline, other events, such as `labeled`, `milestoned`, `issue_type_added`, assigned, renamed or force-pushed | Who changed what, and when | Not kept. One request per item. The record's own events say what changed, at the time the sync saw it, with no account |
 | Discussions | The repo's discussions and their comments | Not kept: they are another kind of item, with a list of their own, and the sync has no such kind |
 | Pinned issues of the repo | The repo's pinned issues | `issues.pinned` on each |
+
+### GitHub Projects
+
+**An issue keeps every Project it is in, as `fields.projects.<Project title>.<field name>`, beside its issue fields, and no Project's value sets `issues.priority` or `issues.status`.** The [batched ask](TRAJECTORY.md#the-remote-columns) reads them, so they cost no request of their own.
+
+- **Example.** `{"Priority": "High", "projects": {"Roadmap": {"Status": "In progress", "Sprint": "Sprint 7"}, "Launch": {"Status": "Done"}}}`: one issue field and two Projects.
+- **The scope.** A Project needs the token scope `read:project`. Without it GitHub refuses the whole query, so the sync asks again without Projects and reads the rest. The `project_scope` row of [`sync_state`](TRAJECTORY.md#sync_state) remembers it, and later polls do not ask for Projects. `tmb doctor` names the command that grants it, `gh auth refresh -s read:project`. Once the `x-oauth-scopes` header of a batched answer names the scope, that ask is sent once more with Projects.
+- **What is cut.** Past 10 Projects of an issue, or 20 values of one Project, the rest is not read and nothing marks it.
+- **When a value is replaced.** Each batched answer about the issue replaces the whole `projects` key, and an issue in no Project has none. A list's answer, or an ask that left Projects out, keeps what is held.
+- **When a value can be late.** An issue is asked for only when its `updated_at` moved; a full pass asks for no unchanged issue either. Unverified: whether editing a Project's field moves the issue's `updated_at`. If it does not, the new value comes in only when the issue itself changes. An issue held from before gets its Projects when it next changes, or from a `github-fields` backfill that still owes it.
+- **Edge case 1.** Two Projects of one issue share a title. Each key then ends with the Project's number, such as `Launch #2`.
+- **Edge case 2.** An issue field is itself named `projects`. It keeps its place, and the Projects are not kept.
+- **Edge case 3.** GitHub lists an issue's Projects but lets the token read none of them. That is no answer, and what is held stays.

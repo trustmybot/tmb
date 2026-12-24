@@ -29,7 +29,8 @@ import { type DetailsWanted, Folder, syncerActor } from "./fold.ts";
 import { DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
 import { missedOf } from "./late.ts";
 import { keepJudged, linkByEvidence, linksListed, linkTasks, notJudged, PULL_REQUEST_LINKS_ROW, tasksByEvidence } from "./pull-request-links.ts";
-import { readDetails, refusalOf } from "./reader.ts";
+import { readDetailsInScope } from "./project-scope.ts";
+import { refusalOf } from "./reader.ts";
 import { type Ask, askThroughGh } from "./transport.ts";
 
 /** One repo's record, as a backfill works on it; `path` is the repo's path in the project, `.` for the project folder. */
@@ -125,7 +126,7 @@ const GITHUB_FIELDS: BackfillKind = {
     const ran: Ran = { read: 0, requests: 0, stopped: null };
     for (let at = 0; at < mine.length && ran.stopped === null; at += DETAILS_BATCH) {
       const batch = mine.slice(at, at + DETAILS_BATCH);
-      const answer = await readDetails({ repo, ask, ids: batch.map((entry) => entry.remoteId), now: clock() });
+      const answer = await readDetailsInScope(scope.store, { repo, ask, ids: batch.map((entry) => entry.remoteId), now: clock() });
       // A finished run of checks is news, told where a poll reads it, so a pull request's checks are left as they are.
       const found = new Map([...answer.found].map(([remoteId, details]) => [remoteId, { ...details, checks: undefined }]));
       scope.store.transaction(() => {

@@ -38,7 +38,8 @@ import { type DetailsWanted, Folder, type FoldCount, numberInUrl, syncerActor } 
 import { DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
 import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweComments, takeLinked, takeOwing } from "./late.ts";
 import { followLists } from "./lists.ts";
-import { FLOOR_MS, FULL_PASS_MS, readDetails, readItem, readRemote } from "./reader.ts";
+import { readDetailsInScope } from "./project-scope.ts";
+import { FLOOR_MS, FULL_PASS_MS, readItem, readRemote } from "./reader.ts";
 import { remoteIssueWriter } from "./writer.ts";
 import { type Ask, askThroughGh } from "./transport.ts";
 import { type Cannot, type DetailsAnswer, type Kept, LISTS, type ListName, type ReadAnswer, type RemoteIssue, type RemotePullRequest } from "./types.ts";
@@ -360,7 +361,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   const detailsRow = byList.get(DETAILS_ROW);
   // Only a filter, or state closed, leaves an open issue out for good.
   const leavesOpenOut = sync.issues.enabled && (sync.issues.filter.length > 0 || sync.issues.state === "closed");
-  const askFor = detailsAsker(repo, ask, detailsRow, clock, leavesOpenOut);
+  const askFor = detailsAsker(store, repo, ask, detailsRow, clock, leavesOpenOut);
   const missedBefore = missedOf(detailsRow).filter((entry) => entry.details !== false && sync[entry.kind === "issue" ? "issues" : "pull_requests"].enabled);
   let wanted: ReturnType<Folder["wanted"]> = { beforeFold: [], afterFold: [] };
   let first: DetailsAnswer = notAsked([], null);
@@ -482,7 +483,7 @@ export async function foldPullRequest(store: Store, path: string, repo: Repo, as
     const closing = held !== null && held.state !== pullRequest.state && pullRequest.state !== "open";
     const entry: DetailsWanted = { kind: "pull_request", remoteId: pullRequest.remoteId, close: closing || kept?.close === true };
     const wanted = held === null ? { beforeFold: [], afterFold: [entry] } : { beforeFold: [entry], afterFold: [] };
-    const askFor = detailsAsker(repo, ask, detailsRow, clock);
+    const askFor = detailsAsker(store, repo, ask, detailsRow, clock);
     const first = await askFor(wanted.beforeFold.map((each) => each.remoteId));
     store.transaction(() => {
       folder.fold(changes, first.found);
@@ -570,7 +571,7 @@ async function lookUp(store: Store, { repo, remote: target, number, openOnly }: 
   });
   const entry: DetailsWanted = { kind: "issue", remoteId: issue.remoteId, close: false };
   const detailsRow = rows.find((row) => row.list === DETAILS_ROW);
-  const askDetails = detailsAsker(target, ask, detailsRow, clock);
+  const askDetails = detailsAsker(store, target, ask, detailsRow, clock);
   let linked: string[] = [];
   const askFor = async (ids: readonly string[]): Promise<DetailsAnswer> => {
     const answer = await askDetails(ids);
@@ -592,12 +593,12 @@ async function lookUp(store: Store, { repo, remote: target, number, openOnly }: 
  * while the details row keeps a wait from the remote. A wait on that row holds back only the
  * batched ask, never the lists.
  */
-function detailsAsker(repo: Repo, ask: Ask, detailsRow: SyncRow | undefined, clock: () => Date, linkState = false): (ids: readonly string[]) => Promise<DetailsAnswer> {
+function detailsAsker(store: Store, repo: Repo, ask: Ask, detailsRow: SyncRow | undefined, clock: () => Date, linkState = false): (ids: readonly string[]) => Promise<DetailsAnswer> {
   const detailsWait = detailsRow?.waitUntil != null && Date.parse(detailsRow.waitUntil) > clock().getTime() ? detailsRow.waitUntil : null;
   return async (ids) =>
     ids.length === 0 ? notAsked([], null)
     : detailsWait !== null ? notAsked(ids, { cannot: "too_soon", why: `the remote asked for a wait until ${detailsWait}`, waitUntil: detailsWait })
-    : readDetails({ repo, ask, ids, now: clock(), linkState });
+    : readDetailsInScope(store, { repo, ask, ids, now: clock(), linkState });
 }
 
 /**

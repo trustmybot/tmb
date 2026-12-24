@@ -307,6 +307,18 @@ export const THREADS_PAGE = 30;
 export const THREAD_COMMENTS_PAGE = 20;
 /** How many of a pull request's commits one batched ask reads the ids of, from its first: a full page. Past them its list is marked cut. */
 export const COMMIT_IDS_PAGE = 100;
+/**
+ * How many of an issue's Projects one batched ask reads, and how many field values of each; the rest is left out.
+ * By GitHub's rules DETAILS_BATCH issues add at most 21,000 nodes and 11 points.
+ */
+export const PROJECTS_PAGE = 10;
+export const PROJECT_VALUES_PAGE = 20;
+/** The token scope GitHub asks for to read a Project. The scope `project`, which also writes, includes it. */
+export const PROJECT_SCOPE = "read:project";
+
+/** The kinds of a Project field that hold one value, each with the field that is its value. */
+const PROJECT_VALUES = { SingleSelect: "name", Text: "text", Number: "number", Date: "date", Iteration: "title" };
+const projectValue = ([kind, value]: [string, string]): string => `... on ProjectV2ItemField${kind}Value { ${value} field { ... on ProjectV2FieldCommon { name } } }`;
 
 /**
  * The fields a GitHub Enterprise Server may not have, in groups: a group is asked for or left out whole. A server
@@ -320,6 +332,12 @@ const FIELD_GROUPS = {
   duplicate: { on: "Issue", fields: ["duplicateOf"], ask: (linked) => `duplicateOf ${linked}` },
   pinned: { on: "Issue", fields: ["isPinned"], ask: () => "isPinned" },
   branches: { on: "Issue", fields: ["linkedBranches"], types: ["LinkedBranch"], ask: () => "linkedBranches(first: 100) { nodes { ref { name } } }" },
+  projects: {
+    on: "Issue",
+    fields: ["projectItems"],
+    types: ["ProjectV2", "ProjectV2Item", "ProjectV2FieldCommon"],
+    ask: () => `projectItems(first: ${PROJECTS_PAGE}) { nodes { project { title number } fieldValues(first: ${PROJECT_VALUES_PAGE}) { nodes { __typename ${Object.entries(PROJECT_VALUES).map(projectValue).join(" ")} } } } }`,
+  },
   size: { on: "PullRequest", fields: ["additions", "deletions", "changedFiles"], ask: () => "additions deletions changedFiles" },
   merge: { on: "PullRequest", fields: ["mergeable", "mergeStateStatus"], ask: () => "mergeable mergeStateStatus" },
   queue: { on: "PullRequest", fields: ["isInMergeQueue", "mergeQueueEntry"], types: ["MergeQueueEntry"], ask: () => "isInMergeQueue mergeQueueEntry { position }" },
@@ -372,9 +390,17 @@ export function detailsQuery(linkState = false, without: ReadonlySet<FieldGroupN
 }`;
 }
 
+/** Whether a GraphQL answer's errors say the sign-in lacks the scope a Project needs; one such error comes for each refused field. */
+export const refusesProjectScope = (errors: readonly unknown[]): boolean =>
+  errors.some((error) => (error as Json | null)?.type === "INSUFFICIENT_SCOPES" && text((error as Json).message).includes(PROJECT_SCOPE));
+
+/** Whether an answer's headers say the token may read a Project. */
+export const grantsProjectScope = (headers: Readonly<Record<string, string>>): boolean =>
+  (headers["x-oauth-scopes"] ?? "").split(",").some((scope) => [PROJECT_SCOPE, "project"].includes(scope.trim()));
+
 /**
  * The field groups a GraphQL answer's errors say the remote lacks a field of, as a GitHub Enterprise Server
- * without it answers: by each error's `extensions`, or by its message.
+ * without it answers: by each error's `extensions`, or by its message. The Projects too, when the sign-in lacks their scope.
  */
 export function lackedGroups(errors: readonly unknown[]): FieldGroupName[] {
   const lacked = errors.flatMap((error): { type: string; field: string }[] => {
@@ -384,7 +410,8 @@ export function lackedGroups(errors: readonly unknown[]): FieldGroupName[] {
     const said = /^Field '(\w+)' doesn't exist on type '(\w+)'/.exec(text(message));
     return said === null ? [] : [{ type: said[2]!, field: said[1]! }];
   });
-  return GROUPS.filter(([, group]) => lacked.some(({ type, field }) => (type === group.on && group.fields.includes(field)) || group.types?.includes(type) === true)).map(([name]) => name);
+  const outOfScope = refusesProjectScope(errors);
+  return GROUPS.filter(([name, group]) => (name === "projects" && outOfScope) || lacked.some(({ type, field }) => (type === group.on && group.fields.includes(field)) || group.types?.includes(type) === true)).map(([name]) => name);
 }
 
 /** The remote's enum words as the record keeps the remote's words elsewhere: lowercase, as `state_reason`. */
@@ -420,6 +447,36 @@ const given = <Key extends string, Value>(key: Key, value: Value | null): Partia
 function issueMarks(raw: Json): Pick<RemoteDetails, "pinned" | "linkedBranches"> {
   const branches = raw.linkedBranches?.nodes;
   return { ...given("pinned", flagOrNull(raw.isPinned)), ...given("linkedBranches", Array.isArray(branches) ? names(branches.map((one) => one?.ref), "name") : null) };
+}
+
+const byName = ([a]: [string, unknown], [b]: [string, unknown]): number => a.localeCompare(b);
+
+/** A Project item's single values by field name, as text. A blank one is left out, and so is the item's title, which is the issue's own. */
+function projectValues(item: Json): Record<string, string> {
+  const nodes: (Json | null)[] = Array.isArray(item.fieldValues?.nodes) ? item.fieldValues.nodes : [];
+  const read = nodes.map((node): [string, string] => {
+    const kind = /^ProjectV2ItemField(\w+)Value$/.exec(text(node?.__typename))?.[1] ?? "";
+    const value = Object.hasOwn(PROJECT_VALUES, kind) ? node![PROJECT_VALUES[kind as keyof typeof PROJECT_VALUES]] : null;
+    return [text(node?.field?.name), value === null || value === undefined ? "" : String(value)];
+  });
+  return Object.fromEntries(read.filter(([name, value]) => name !== "" && name !== "Title" && value.trim() !== "").sort(byName));
+}
+
+/**
+ * An issue node's Projects by title, each with its field values; those that share a title are told apart by number.
+ * Null when the answer has no such list, or one with no item it let us read: not read, not none.
+ */
+function projectsOf(raw: Json): Record<string, Record<string, string>> | null {
+  const nodes = raw.projectItems?.nodes;
+  if (!Array.isArray(nodes)) return null;
+  const items = (nodes as (Json | null)[]).filter((item): item is Json => text(item?.project?.title) !== "");
+  if (items.length === 0 && nodes.length > 0) return null;
+  const titles = items.map((item) => text(item.project.title));
+  const named = items.map((item, index): [string, Record<string, string>] => {
+    const title = titles[index]!;
+    return [titles.filter((each) => each === title).length > 1 ? `${title} #${item.project.number}` : title, projectValues(item)];
+  });
+  return Object.fromEntries(named.sort(byName));
 }
 
 /** GraphQL's name for a reaction as the REST lists give it, which the record keeps: `+1` for THUMBS_UP, `heart` for HEART. */
@@ -480,7 +537,7 @@ export function toDetails(node: unknown): RemoteDetails | null {
   const remoteId = text(raw.id);
   if (remoteId === "") return null;
   if (raw.reviewDecision === undefined && raw.closingIssuesReferences === undefined) {
-    return { remoteId, closedBy: raw.state === "CLOSED" ? lastCloser(raw) : null, ...issueLinks(raw), ...issueMarks(raw) };
+    return { remoteId, closedBy: raw.state === "CLOSED" ? lastCloser(raw) : null, ...issueLinks(raw), ...issueMarks(raw), ...given("projects", projectsOf(raw)) };
   }
   const closedBy = raw.state === "MERGED" ? login(raw.mergedBy) : raw.state === "CLOSED" ? lastCloser(raw) : null;
   const references = raw.closingIssuesReferences?.nodes;

@@ -243,6 +243,8 @@ export type RemoteDetails = {
   /** An issue's: whether it is pinned in its repository, and the names of the branches linked to it. */
   pinned?: boolean;
   linkedBranches?: string[];
+  /** An issue's: the Projects it is in by title, each with its single-value fields by name, as text. */
+  projects?: Record<string, Record<string, string>>;
   /** An issue's: its parent, its blocked-by issues and the one it duplicates that are open, with what asking for one by itself needs. */
   openLinks?: { remoteId: string; number: number; repository: string }[];
 };
@@ -259,4 +261,6 @@ export type DetailsAnswer = {
   requests: number;
   failure: { cannot: Cannot; why: string; waitUntil: string | null } | null;
   rejected: { id: string; why: string }[];
+  /** Whether the sign-in lacks the scope a Project needs; left out when no answer told. */
+  lacksProjectScope?: boolean;
 };
