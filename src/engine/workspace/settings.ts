@@ -203,7 +203,7 @@ export function syncTakesMore(before: SyncInForce, after: SyncInForce): boolean 
     if (kind === "issues" && after.issues.named_only === true) return false;
     if (kind === "issues" && before.issues.named_only === true) return true;
     if (is.state !== was.state && was.state !== "all") return true;
-    if (is.filter.includes("mentioned") && was.filter.includes("mentioned") && before.mentions_from === "members" && after.mentions_from === "anyone") return true;
+    if (before.mentions_from === "members" && after.mentions_from === "anyone" && (["mentioned", "team-mentioned"] as const).some((value) => is.filter.includes(value) && was.filter.includes(value))) return true;
     return was.filter.length > 0 && (is.filter.length === 0 || is.filter.some((value) => !was.filter.includes(value)));
   });
 }

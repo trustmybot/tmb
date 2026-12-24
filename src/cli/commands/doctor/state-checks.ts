@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { activityProbeOf } from "../../../adapters/index.ts";
-import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, reindexStep, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, isLeftToNewerReader, runsChosenCodeGraph, syncerRuns, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, shellWord, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists, SETTING_LABELS } from "../../../engine/index.ts";
+import { type ActivitySource, BASE_LAYER, baseCommit, baseLanguages, configFilePath, detectBaseBranch, emptySettings, endedReviewWorktrees, EXTRACTOR_VERSION, gapState, reindexStep, gapText, githubRepoOf, GRAPH_SCHEMA_VERSION, graphDbPath, graphProblem, graphUnusable, isLeftToNewerReader, runsChosenCodeGraph, syncerRuns, joinGaps, keptCheckouts, labelsInForce, layerGaps, machinePlaces, MINIFIED, type OldGraph, oldGraphs, openGraphDbReadOnly, openProjectStore, otherNote, PROJECT_DIR_NAME, removeTaskCheckout, repoDirOf, reviewWorktreePath, reviewWorktreeRemoval, sessionActive, type Settings, shellWord, stalledRunLine, stalledRuns, type Store, type SyncRow, type Task, taskCheckoutBlocker, taskDrift, taskDriftLines, tasksToCleanUp, TEAMS_ROW, TOO_LARGE, TOOL_WARNING_SHARE, toolRows, unnamedRepos, workingRepos, unreadLists, SETTING_LABELS } from "../../../engine/index.ts";
 import type { LayerGaps } from "../../../engine/index.ts";
 import { LISTENER_ROW, LISTS, listsSynced } from "../../../syncer/index.ts";
 import { finding } from "./record-check.ts";
@@ -372,8 +372,8 @@ export function remoteSyncCheck(env: DoctorEnv, projectDir: string, store: Store
       listenerError === null
         ? []
         : [finding("session listener", { status: "ok", summary: `${label}: the session listener of ${remote} stopped (${listenerError}); the issues and pull requests still come in by polling`, fix: listenerFix(listenerError) })];
-    // A list turned off is not read again, so its last error says nothing now.
-    const off: string[] = LISTS.filter((list) => !listsSynced(settings, LISTS).includes(list));
+    // A list turned off is not read again, so its last error says nothing now; the teams of the account have a check of their own.
+    const off: string[] = [TEAMS_ROW, ...LISTS.filter((list) => !listsSynced(settings, LISTS).includes(list))];
     const error = rows.find((row) => row.lastError !== null && !off.includes(row.list))?.lastError ?? null;
     const synced = lastSynced(rows);
     const wait = rows.map((row) => row.waitUntil).filter((at): at is string => at !== null && at > now).sort().at(-1) ?? null;

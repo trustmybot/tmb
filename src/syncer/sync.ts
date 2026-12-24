@@ -5,6 +5,7 @@
 import { execFile } from "node:child_process";
 import os from "node:os";
 import {
+  accountTeams,
   detectBaseBranch,
   emptySyncRow,
   githubRepoOf,
@@ -36,10 +37,11 @@ import { askFailures } from "./failures.ts";
 import { keepingSignIn } from "./signed-in.ts";
 import { type DetailsWanted, Folder, type FoldCount, numberInUrl, syncerActor } from "./fold.ts";
 import { DETAILS_BATCH, type Repo, remoteName } from "./github.ts";
-import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweComments, oweMentioned, takeLinked, takeMentioned, takeOwing } from "./late.ts";
+import { afterAsking, askOwedComments, DETAILS_ROW, mergeWanted, missedOf, oweComments, oweItems, oweReviewSearch, searchReviewed, takeLinked, takeOwedItems, takeOwing } from "./late.ts";
 import { followLists } from "./lists.ts";
 import { readDetailsInScope } from "./project-scope.ts";
 import { FLOOR_MS, FULL_PASS_MS, readItem, readRemote } from "./reader.ts";
+import { followTeams, teamJoined } from "./teams.ts";
 import { remoteIssueWriter } from "./writer.ts";
 import { type Ask, askThroughGh } from "./transport.ts";
 import { type Cannot, type DetailsAnswer, type Kept, LISTS, type ListName, type ReadAnswer, type RemoteIssue, type RemotePullRequest } from "./types.ts";
@@ -57,7 +59,7 @@ export const FETCH_ROW = "fetch";
 export const FETCH_TIMEOUT_MS = 15_000;
 /**
  * The sync_state row of what was in force at the last poll: not a list, but the `sync` values and
- * the account in `resume`, compared with the ones in force now to find a widening however it was made.
+ * the account in `resume`, with the teams it was in, compared with the ones in force now to find a widening however it was made.
  */
 export const SETTINGS_ROW = "settings";
 
@@ -139,11 +141,11 @@ function fullPassDue(rows: readonly SyncRow[], now: Date, takeMore: boolean, lis
   return started === null || now.getTime() - Date.parse(started) >= FULL_PASS_MS || takeMore || fullPassForgotten(rows, lists);
 }
 
-/** The `sync` values and account the last poll kept; null when none were. */
-function keptSettingsOf(row: SyncRow | undefined, settings: Settings): { sync: SyncInForce; account: Settings["account"] } | null {
+/** The `sync` values, account and teams of the account the last poll kept; null when none were. */
+function keptSettingsOf(row: SyncRow | undefined, settings: Settings): { sync: SyncInForce; account: Settings["account"]; teams: string[] } | null {
   try {
-    const kept = JSON.parse(row?.resume ?? "null") as { sync?: Settings["sync"]; account?: Settings["account"] } | null;
-    return kept?.sync == null ? null : { sync: syncOf({ ...settings, sync: kept.sync }), account: kept.account ?? null };
+    const kept = JSON.parse(row?.resume ?? "null") as { sync?: Settings["sync"]; account?: Settings["account"]; teams?: string[] } | null;
+    return kept?.sync == null ? null : { sync: syncOf({ ...settings, sync: kept.sync }), account: kept.account ?? null, teams: kept.teams ?? [] };
   } catch {
     return null;
   }
@@ -160,26 +162,29 @@ function allChosenSinceFullPass(store: Store, rows: readonly SyncRow[], settings
  * What the `sync` setting and the account take now that they did not at the last poll. `items`:
  * issues or pull requests, so the items skipped before come in by a full pass, whose comments are
  * older than the comment lists' kept times, so those are read from the start too
- * (trustmybot/tmb#548). `milestones` and `labels`: a kind turned on, which reads only its own list.
+ * (trustmybot/tmb#548); a login or a team of the account not counted before is such a change under a filter. `account`: whether its logins changed. `milestones` and `labels`: a kind turned on, which reads only its own list.
  */
-function widening(store: Store, rows: readonly SyncRow[], settings: Settings): { items: boolean; milestones: boolean; labels: boolean } {
+function widening(store: Store, remote: string, rows: readonly SyncRow[], settings: Settings): { items: boolean; milestones: boolean; labels: boolean; account: boolean } {
   const kept = keptSettingsOf(rows.find((row) => row.list === SETTINGS_ROW), settings);
-  if (kept === null) return { items: allChosenSinceFullPass(store, rows, settings), milestones: false, labels: false };
+  if (kept === null) return { items: allChosenSinceFullPass(store, rows, settings), milestones: false, labels: false, account: false };
   const sync = syncOf(settings);
   const loginsBefore = loginsOf(kept.account);
-  const loginAdded = [...(loginsOf(settings.account) ?? [])].some((login) => !loginsBefore?.has(login));
+  const logins = loginsOf(settings.account);
+  const loginAdded = [...(logins ?? [])].some((login) => !loginsBefore?.has(login));
   const filtered = sync.issues.filter.length > 0 || sync.pull_requests.filter.length > 0;
   return {
-    items: syncTakesMore(kept.sync, sync) || (filtered && loginAdded),
+    items: syncTakesMore(kept.sync, sync) || (filtered && loginAdded) || teamJoined(store, remote, settings, kept.teams),
     milestones: sync.milestones.enabled && !kept.sync.milestones.enabled,
     labels: sync.labels.enabled && !kept.sync.labels.enabled,
+    account: loginAdded || (loginsBefore?.size ?? 0) !== (logins?.size ?? 0),
   };
 }
 
-/** Keeps the `sync` values and account in force, for the next poll to compare with. */
+/** Keeps the `sync` values, account and teams of the account in force, for the next poll to compare with. */
 function keepSettings(store: Store, remote: string, settings: Settings): void {
   const row = store.mirror.syncRows(remote).find((each) => each.list === SETTINGS_ROW);
-  const resume = JSON.stringify({ sync: syncOf(settings), account: settings.account });
+  const teams = [...accountTeams(store, settings, remote)].sort();
+  const resume = JSON.stringify({ sync: syncOf(settings), account: settings.account, ...(teams.length === 0 ? {} : { teams }) });
   if (row?.resume !== resume) store.mirror.putSyncRow({ ...(row ?? emptySyncRow(remote, SETTINGS_ROW)), resume });
 }
 
@@ -337,7 +342,7 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   if (refused !== null) return { repo: path, remote, ok: false, cannot: "held", why: `${refused.held} until ${refused.until}`, until: refused.until };
 
   const rows = store.mirror.syncRows(remote);
-  const wider = widening(store, rows, settings);
+  const wider = widening(store, remote, rows, settings);
   // Milestones turned on are read whole by themselves, so they make no full pass due.
   const heldToFullPass = lists.filter((list) => list !== "milestones" || !wider.milestones);
   const fullPass = !subset && lists.some((list) => FULL_PASS_LISTS.includes(list)) && fullPassDue(rows, started, wider.items, heldToFullPass);
@@ -393,7 +398,11 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
       keepFailedChecksToAsk({ store, remote, wanted: pullRequestIds([...wanted.beforeFold, ...wanted.afterFold]), poll: true, now: clock() });
       oweComments(store, remote, folder, kept);
       // A read of the comment lists alone asks for no item: it keeps its place, so the next whole poll reads the comment again.
-      if (!subset) oweMentioned(store, remote, folder);
+      if (!subset) {
+        oweItems(store, remote, folder);
+        const came = answer.pullRequests.some((pullRequest) => store.mirror.findMirrored("pull_request", pullRequest.remoteId) === null);
+        oweReviewSearch(store, remote, pulls && sync.pull_requests.filter.includes("commented") ? loginsOf(settings.account) : null, { came, whole: fullPass, changed: wider.account, now: started });
+      }
     });
     await folder.closeSettledIssues(options.issueWriterFor?.(dir) ?? (options.askFor === undefined ? remoteIssueWriter(dir) : undefined));
     if (fullPass && !FULL_PASS_LISTS.some((list) => answer.incomplete.includes(list))) lookupRefused = await checkGone(store, folder, repo, remote, ask, lists, answer, iso(clock()), openOnly);
@@ -444,14 +453,17 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
         await takeLinked(late, details, askLater);
       }
       // Before the owed comments, so the comments of an item taken here are asked for by this poll.
-      await takeMentioned(late);
+      await searchReviewed(late, sync.pull_requests.state, options.pageLimit);
+      await takeOwedItems(late);
       await askOwedComments(late, { issue: sync.issues.enabled, pull_request: pulls });
       await folder.closeSettledIssues(options.issueWriterFor?.(dir) ?? (options.askFor === undefined ? remoteIssueWriter(dir) : undefined));
     }
     // Still under the claim, so no other poll reads the lists beside this one.
     // Nor while the remote asked for a wait, on any of its rows.
-    const waiting = store.mirror.syncRows(remote).some((row) => row.waitUntil !== null && Date.parse(row.waitUntil) > clock().getTime());
-    if (!lookupHeld && !waiting) await followLists(store, remote, repo, ask, clock(), sync.labels.enabled, wider.labels);
+    const waiting = (): boolean => store.mirror.syncRows(remote).some((row) => row.waitUntil !== null && Date.parse(row.waitUntil) > clock().getTime());
+    if (!lookupHeld && !waiting()) await followLists(store, remote, repo, ask, clock(), sync.labels.enabled, wider.labels);
+    // After the settings row kept the teams this poll counted, so a team read now is a change to the next poll.
+    if (!lookupHeld && !waiting()) await followTeams(store, remote, repo, ask, clock(), settings);
     // Last, since many unread logs can outlast a session start: a poll given up here has done all the rest.
     if (pulls) await askFailures({ store, repo, ask, clock });
   } catch (error) {

@@ -1,6 +1,7 @@
 // The project's settings: the config file holds the value in force, and each write is also a setting change in the record.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { issueRemoteOf, loginsOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, registerHostModels, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
@@ -579,9 +580,9 @@ describe("sync", () => {
     [{ milestones: { direction: "push" } }, "sync.milestones.direction must be pull"],
     [{ issues: { state: "merged" } }, "sync.issues.state must be open, closed or all"],
     [{ pull_requests: { state: "off" } }, "sync.pull_requests.state must be open, closed or all"],
-    [{ issues: { filter: "assigned" } }, "sync.issues.filter takes a list of assigned, authored and mentioned"],
-    [{ issues: { filter: ["review-requested"] } }, "sync.issues.filter takes a list of assigned, authored and mentioned"],
-    [{ pull_requests: { filter: ["written"] } }, "sync.pull_requests.filter takes a list of assigned, authored, mentioned and review-requested"],
+    [{ issues: { filter: "assigned" } }, "sync.issues.filter takes a list of assigned, authored, commented, mentioned and team-mentioned"],
+    [{ issues: { filter: ["review-requested"] } }, "sync.issues.filter takes a list of assigned, authored, commented, mentioned and team-mentioned"],
+    [{ pull_requests: { filter: ["written"] } }, "sync.pull_requests.filter takes a list of assigned, authored, commented, mentioned, review-requested and team-mentioned"],
     [{ issues: { direction: "push" } }, 'sync.issues.direction must be pull or bidirectional, got "push"'],
     [{ issues: { direction: "bidirectional", push: "fields" } }, 'sync.issues.push takes a list whose only value is fields, got "fields"'],
     ...["issues", "notes", "decisions", "labels"].map((entry) => [{ issues: { direction: "bidirectional", push: ["fields", entry] } }, `sync.issues.push takes a list whose only value is fields, got "${entry}"`] as [unknown, string]),
@@ -602,9 +603,10 @@ describe("sync", () => {
     });
   }
 
-  test("mentioned is a filter value of issues and of pull requests, and needs account as any other", () => {
-    expect(validateSetting("sync", { issues: { filter: ["mentioned"] }, pull_requests: { filter: ["mentioned", "review-requested"] } })).toMatchObject({ issues: { filter: ["mentioned"] }, pull_requests: { filter: ["mentioned", "review-requested"] } });
-    expect(() => writeSetting(store, HUMAN, "sync", { issues: { filter: ["mentioned"] } })).toThrow("sync.issues.filter needs the account setting");
+  test.each(["commented", "mentioned", "team-mentioned"] as const)("%s is a filter value of issues and of pull requests, and needs account as any other", (value) => {
+    expect(validateSetting("sync", { issues: { filter: [value] }, pull_requests: { filter: [value, "review-requested"] } })).toMatchObject({ issues: { filter: [value] }, pull_requests: { filter: [value, "review-requested"] } });
+    expect(() => writeSetting(store, HUMAN, "sync", { issues: { filter: [value] } })).toThrow("sync.issues.filter needs the account setting");
+    expect(() => writeSetting(store, HUMAN, "sync", { pull_requests: { filter: [value] } })).toThrow("sync.pull_requests.filter needs the account setting");
   });
 
   test("a filter that is not empty needs account, on a write and in the file", () => {
@@ -657,7 +659,7 @@ describe("sync", () => {
     account();
     writeSetting(store, HUMAN, "sync", { issues: { enabled: true, filter: ["assigned"] }, labels: { direction: "pull" } });
     expect(readFileSync(configFilePath(dir), "utf8")).toContain(
-      ["sync.issues.enabled = true # true | false", 'sync.issues.filter = ["assigned"] # assigned | authored | mentioned', "", "# The preset never changes the keys in this group.", 'sync.labels.direction = "pull" # pull'].join("\n"),
+      ["sync.issues.enabled = true # true | false", '# assigned | authored | commented | mentioned | team-mentioned', 'sync.issues.filter = ["assigned"]', "", "# The preset never changes the keys in this group.", 'sync.labels.direction = "pull" # pull'].join("\n"),
     );
     writeSetting(store, HUMAN, "sync", {});
     expect(readSettings(store).sync).toEqual({});
@@ -756,6 +758,9 @@ describe("sync", () => {
     expect(syncTakesMore(of({ issues: { state: "open" } }), of({ issues: { state: "all" } }))).toBe(true);
     expect(syncTakesMore(of({ issues: { enabled: false } }), of({}))).toBe(true);
     expect(syncTakesMore(of({ issues: { filter: ["assigned"] } }), of({}))).toBe(true);
+    expect(syncTakesMore(of({ mentions_from: "members", issues: { filter: ["team-mentioned"] } }), of({ issues: { filter: ["team-mentioned"] } }))).toBe(true);
+    expect(syncTakesMore(of({ mentions_from: "members", issues: { filter: ["mentioned"] } }), of({ issues: { filter: ["team-mentioned"] } }))).toBe(true);
+    expect(syncTakesMore(of({ issues: { filter: ["team-mentioned"] } }), of({ mentions_from: "members", issues: { filter: ["team-mentioned"] } }))).toBe(false);
     expect(syncTakesMore(of({ labels: { enabled: false }, milestones: { enabled: false } }), of({}))).toBe(false);
     expect(syncTakesMore(of({ issues: { state: "all" } }), of({ issues: { state: "open" } }))).toBe(false);
     expect(syncTakesMore(of({}), of({ issues: { enabled: false, state: "all" } }))).toBe(false);
@@ -763,7 +768,7 @@ describe("sync", () => {
 
   describe("preset and mentions_from", () => {
     const of = (sync: SyncSettings | null) => syncOf({ ...readSettings(store), sync });
-    const ALL = { issues: ["assigned", "authored", "mentioned"], pull_requests: ["assigned", "authored", "mentioned", "review-requested"] };
+    const ALL = { issues: ["assigned", "authored", "commented", "mentioned", "team-mentioned"], pull_requests: ["assigned", "authored", "commented", "mentioned", "review-requested", "team-mentioned"] };
     const filters = (sync: SyncSettings | null) => ({ issues: of(sync).issues.filter, pull_requests: of(sync).pull_requests.filter });
     const NONE = { issues: [], pull_requests: [] };
 
@@ -871,7 +876,7 @@ describe("sync", () => {
       const custom = { preset: "custom", mentions_from: "members", issues: { enabled: true, state: "all", filter: ["authored", "assigned"] }, pull_requests: { enabled: true, filter: ALL.pull_requests }, ...ON };
       expect(read.sync).toEqual(custom as never);
       expect(syncPresetOf(read.sync)).toBe("custom");
-      expect(settingLines(read).find((one) => one.startsWith("sync:"))).toStartWith("sync: preset custom, mentions from members, issues all (authored, assigned), pull requests all (assigned, authored, mentioned, review-requested)");
+      expect(settingLines(read).find((one) => one.startsWith("sync:"))).toStartWith("sync: preset custom, mentions from members, issues all (authored, assigned), pull requests all (assigned, authored, commented, mentioned, review-requested, team-mentioned)");
       expect(readFileSync(configFilePath(dir), "utf8")).toContain('preset = "participating"');
       writeSetting(store, HUMAN, "base_branch", "dev");
       expect(readFileSync(configFilePath(dir), "utf8")).toContain('sync.preset = "custom" # all-activity | participating | ignore | custom\n');
@@ -931,7 +936,7 @@ describe("sync", () => {
       account();
       const line = () => settingLines(readSettings(store)).find((one) => one.startsWith("sync:"));
       writeSetting(store, HUMAN, "sync", { preset: "participating", mentions_from: "members" });
-      expect(line()).toBe("sync: preset participating, mentions from members, issues open (assigned, authored, mentioned), pull requests all (assigned, authored, mentioned, review-requested), labels on, milestones on, releases off");
+      expect(line()).toBe("sync: preset participating, mentions from members, issues open (assigned, authored, commented, mentioned, team-mentioned), pull requests all (assigned, authored, commented, mentioned, review-requested, team-mentioned), labels on, milestones on, releases off");
       writeSetting(store, HUMAN, "sync", { preset: "ignore" });
       expect(line()).toBe("sync: preset ignore, issues open (only those tmb is asked to work on), pull requests all (authored), labels off, milestones off, releases off");
     });
@@ -977,6 +982,55 @@ describe("shared folders (trustmybot/tmb#286)", () => {
 
   test("a repo's policy takes them", () => {
     expect(validateSetting("repos", { web: { base_branch: "main", shared_folders: ["node_modules"] } })).toEqual({ web: { base_branch: "main", shared_folders: ["node_modules"] } });
+  });
+});
+
+describe("graph resolution in the config file", () => {
+  test.each([
+    ["at the top level", "", 1],
+    ["in [repo_defaults]", "[repo_defaults]\n", 2],
+    ["in a repo's table", "[repos.web]\n", 2],
+  ])("a value %s that is none of code-graph's is refused, naming its line and the values", (_where, table, line) => {
+    for (const value of ['"fastest"', '""', "1"]) {
+      writeFileSync(configFilePath(dir), `${table}graph_resolution = ${value}\n`);
+      expect(() => readSettings(store)).toThrow(new SettingError(`${configFilePath(dir)}:${line}: graph resolution must be name-based or type-based, got ${value}`));
+    }
+  });
+});
+
+// The values it may take are code-graph's own list, which is undefined when code-graph did not load. The
+// failure is made with CODE_GRAPH_ADDON naming a file that is not there, in a process of its own.
+describe("graph resolution while code-graph is not loaded", () => {
+  /** The settings of a project whose config file holds `text`, or the error's name and message. */
+  function readWithoutCodeGraph(text: string): any {
+    mkdirSync(path.join(dir, ".tmb"), { recursive: true });
+    writeFileSync(path.join(dir, ".tmb", "config.toml"), text);
+    const engine = path.join(import.meta.dir, "..", "..", "..", "..", "src", "engine", "index.ts");
+    const script = `
+      const { codeGraphLoadFailure, readProjectSettings } = await import(${JSON.stringify(engine)});
+      if (codeGraphLoadFailure === null) throw new Error("code-graph loaded");
+      let read;
+      try { read = readProjectSettings(${JSON.stringify(dir)}); } catch (error) { read = { error: error.name, message: error.message }; }
+      console.log(JSON.stringify(read));`;
+    const env = { ...process.env, CODE_GRAPH_ADDON: path.join(dir, "no-such-addon.node") };
+    const result = spawnSync(process.execPath, ["-e", script], { cwd: dir, env, encoding: "utf8", timeout: 20_000 });
+    expect(result.stderr).toBe("");
+    return JSON.parse(result.stdout);
+  }
+
+  test("a text is read as written at each level, whether or not code-graph would take it", () => {
+    for (const value of ["type-based", "a-later-strategy"]) {
+      expect(readWithoutCodeGraph(`graph_resolution = "${value}"\n`)).toMatchObject({ graph_resolution: value });
+      expect(readWithoutCodeGraph(`[repo_defaults]\ngraph_resolution = "${value}"\n`)).toMatchObject({ graph_resolution: value });
+      expect(readWithoutCodeGraph(`[repos.web]\nbase_branch = "main"\ngraph_resolution = "${value}"\n`)).toMatchObject({ repos: { web: { graph_resolution: value } } });
+    }
+  });
+
+  test("a value that is not a text is refused at each level, naming its line", () => {
+    const refused = (line: number) => ({ error: "SettingError", message: `${path.join(dir, ".tmb", "config.toml")}:${line}: graph resolution must be a text, got 1` });
+    expect(readWithoutCodeGraph("graph_resolution = 1\n")).toEqual(refused(1));
+    expect(readWithoutCodeGraph("[repo_defaults]\ngraph_resolution = 1\n")).toEqual(refused(2));
+    expect(readWithoutCodeGraph('[repos.web]\nbase_branch = "main"\ngraph_resolution = 1\n')).toEqual(refused(3));
   });
 });
 

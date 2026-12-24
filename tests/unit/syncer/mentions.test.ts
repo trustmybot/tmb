@@ -1,6 +1,6 @@
 // Whether a post on the remote mentions the project's account: its login after an at sign, as GitHub reads one.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { isMention, mentionsAccount } from "../../../src/syncer/mentions.ts";
+import { isMention, mentionsAccount, teamsMentioned } from "../../../src/syncer/mentions.ts";
 
 setDefaultTimeout(30_000);
 
@@ -84,5 +84,29 @@ describe("a post by the account itself", () => {
     expect(isMention({ body: "hey @bob", author: "ann" }, BOB)).toBe(true);
     expect(isMention({ body: "hey @bob", author: null }, BOB)).toBe(true);
     expect(isMention({ body: "hey there", author: "ann" }, BOB)).toBe(false);
+  });
+});
+
+describe("a team after an at sign", () => {
+  const TEAMS = new Set(["core", "web_ui"]);
+  const found = (body: string, author: string | null = "ann") => teamsMentioned({ body, author }, "octo", TEAMS, BOB);
+
+  test.each([
+    ["@octo/core", ["core"]],
+    ["cc @Octo/CORE, please", ["core"]],
+    ["(@octo/web_ui) and @octo/core.", ["web_ui", "core"]],
+    ["@octo/core @octo/core", ["core"]],
+  ])("%j mentions %j", (body, slugs) => {
+    expect(found(body)).toEqual(slugs);
+  });
+
+  test.each(["", "octo/core", "@octo", "@core", "@acme/core", "@octo/core-extra", "@octo/core_2", "@octo/core/x", "@octo/core.md", "x@octo/core", "`@octo/core`", "~~~\n@octo/core\n~~~"])("%j mentions none", (body) => {
+    expect(found(body)).toEqual([]);
+  });
+
+  test("the account's own post mentions none, and with no team known none is found", () => {
+    expect(found("@octo/core", "Bob")).toEqual([]);
+    expect(found("@octo/core", null)).toEqual(["core"]);
+    expect(teamsMentioned({ body: "@octo/core", author: "ann" }, "octo", new Set(), BOB)).toEqual([]);
   });
 });

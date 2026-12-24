@@ -1,11 +1,13 @@
 // A mention of the project's account in what the sync reads: kept on the row of the issue, pull
 // request or comment that makes it, and, with `mentioned` in a filter, a reason to take the item.
+// A mention of a team the account is in, and a review asked of one, count too (trustmybot/tmb#1042).
+// And what the account itself wrote: with `commented` in a filter, its comment or review is one too.
 // A made-up remote that answers as GitHub does; no network, no `gh`.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
 import type { SyncSettings } from "../../../src/engine/workspace/index.ts";
 import { MENTION_TAKES_MAX } from "../../../src/syncer/late.ts";
 import { type Answer, type Request, syncProject } from "../../../src/syncer/index.ts";
-import { dir, queryRecord, rawPullFields, type Recording, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { dir, emptySyncRow, queryRecord, rawPullFields, type Recording, recordedAsk, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 import { syncRowOf } from "../../lib/record.ts";
 import { jsonAnswer as ok } from "../../lib/sync-answer.ts";
 
@@ -52,21 +54,43 @@ const comment = (id: number, on: string, extra: Extra = {}) => ({
   author_association: extra.role ?? "NONE",
 });
 
+const UNKNOWN_LOGIN = "The listed users cannot be searched either because the users do not exist or you do not have permission to view the users.";
+
 type Comment = ReturnType<typeof comment>;
 type World = {
   issues: ReturnType<typeof issue>[];
-  pulls: ReturnType<typeof pull>[];
+  pulls: (Omit<ReturnType<typeof pull>, "requested_reviewers"> & { requested_reviewers: { login: string }[]; requested_teams?: { slug: string }[] })[];
   comments: Comment[];
   review: Comment[];
+  /** The pull requests each login reviewed, by number, as the remote's search gives them. */
+  reviewed: Record<string, number[]>;
+  /** How many results one page of the search holds. */
+  searchPage: number;
+  /** Whether the search says it ran out of time before it looked at everything. */
+  searchCut: boolean;
+  /** The teams of the repo's owner each login is in; null when the owner is a person, and a text when the remote refuses with that error. */
+  teams: Record<string, string[]> | null | string;
+  /** The logins the remote does not know, whose search it refuses with a 422. */
+  unknown: string[];
   /** Paths the remote refuses, with a 500. */
   broken: string[];
   /** Paths the remote refuses with a wait of ten minutes. */
   limited: string[];
 };
-const world = (over: Partial<World> = {}): World => ({ issues: [], pulls: [], comments: [], review: [], broken: [], limited: [], ...over });
+const world = (over: Partial<World> = {}): World => ({ issues: [], pulls: [], comments: [], review: [], reviewed: {}, searchPage: 100, searchCut: false, teams: {}, unknown: [], broken: [], limited: [], ...over });
+
+/** As GitHub answers it, each login under the alias the query gives it. */
+function teamsAnswer(teams: World["teams"], request: Request): Answer {
+  if (teams === null) return ok({ data: { organization: null }, errors: [{ type: "NOT_FOUND", path: ["organization"], message: "Could not resolve to an Organization with the login of 'octo'." }] });
+  if (typeof teams === "string") return ok({ data: { organization: null }, errors: [{ type: "INSUFFICIENT_SCOPES", path: ["organization"], message: teams }] });
+  const { query, variables } = request.graphql!;
+  const lists = [...query.matchAll(/(\w+): teams\(first: 100, userLogins: \[\$(\w+)\]\) \{ nodes \{ slug \} \}/g)].map(([, alias, name]) => [alias, { nodes: (teams[String(variables[name!])] ?? []).map((slug) => ({ slug })) }]);
+  return ok({ data: { organization: Object.fromEntries(lists) } });
+}
 
 function remote(held: World) {
   const graphql: Recording = (request: Request) => {
+    if (request.graphql!.query.includes("teams(")) return teamsAnswer(held.teams, request);
     const ids = (request.graphql!.variables.ids ?? []) as string[];
     if (!request.graphql!.variables.ids) return ok({ data: { repository: { labels: { nodes: [], pageInfo: { hasNextPage: false } }, issueTypes: { nodes: [] }, issueFields: { nodes: [] }, milestones: { totalCount: 0 } }, node: { commits: { pageInfo: { hasPreviousPage: false }, nodes: [] } } } });
     return ok({
@@ -79,8 +103,8 @@ function remote(held: World) {
   };
   const listed = <T extends { updated_at: string }>(list: T[], path: string): T[] => [...list].sort((a, b) => (path.includes("direction=asc") ? 1 : -1) * a.updated_at.localeCompare(b.updated_at));
   const own = (request: Request): Answer => {
-    if (held.broken.some((part) => request.path.includes(part))) return { sent: true, status: 500, headers: {}, body: "{}" };
-    if (held.limited.some((part) => request.path.includes(part))) return { sent: true, status: 429, headers: { "retry-after": "600" }, body: "{}" };
+    const refused = refusing(request);
+    if (refused !== null) return refused;
     const [, kind, number, comments] = /\/(issues|pulls)\/(\d+)(\/comments)?/.exec(request.path)!;
     if (comments !== undefined) return ok((kind === "issues" ? held.comments : held.review).filter((each) => new RegExp(`/(issues|pull)/${number}#`).test(each.html_url)));
     // As GitHub does, the issues address answers a pull request's number too, marked as one.
@@ -88,8 +112,31 @@ function remote(held: World) {
     const item = kind === "issues" ? (held.issues.find((each) => each.number === Number(number)) ?? (asIssue && { ...asIssue, pull_request: {} })) : asIssue;
     return item === undefined ? { sent: true, status: 404, headers: {}, body: "{}" } : ok(item);
   };
+  const refusing = (request: Request): Answer | null => {
+    if (held.broken.some((part) => request.path.includes(part))) return { sent: true, status: 500, headers: {}, body: "{}" };
+    if (held.limited.some((part) => request.path.includes(part))) return { sent: true, status: 429, headers: { "retry-after": "600" }, body: "{}" };
+    return null;
+  };
+  const search = (request: Request): Answer => {
+    const refused = refusing(request);
+    if (refused !== null) return refused;
+    const url = new URL(request.path, "https://api.github.com/");
+    const terms = url.searchParams.get("q")!.split(" ");
+    const term = (name: string): string | undefined => terms.find((each) => each.startsWith(name))?.slice(name.length);
+    if (term("repo:") !== "trustmybot/tmb" || !terms.includes("is:pr")) return { sent: true, status: 422, headers: {}, body: "{}" };
+    if (held.unknown.includes(term("reviewed-by:")!)) return { sent: true, status: 422, headers: {}, body: JSON.stringify({ message: UNKNOWN_LOGIN }) };
+    const found = held.pulls
+      .filter((each) => (held.reviewed[term("reviewed-by:")!] ?? []).includes(each.number) && each.updated_at >= (term("updated:>=") ?? "") && (!terms.includes("is:open") || each.state === "open"))
+      .sort((a, b) => a.updated_at.localeCompare(b.updated_at));
+    const page = Number(url.searchParams.get("page") ?? 1);
+    const items = found.slice((page - 1) * held.searchPage, page * held.searchPage);
+    url.searchParams.set("page", String(page + 1));
+    const headers: Record<string, string> = found.length > page * held.searchPage ? { link: `<${url.href}>; rel="next"` } : {};
+    return { sent: true, status: 200, headers, body: JSON.stringify({ total_count: found.length, incomplete_results: held.searchCut, items }) };
+  };
   return recordedAsk([
     ["graphql", graphql],
+    ["search/issues", search],
     ["/issues/comments", () => ok(held.comments)],
     ["/pulls/comments", () => ok(held.review)],
     ["/issues?", (request) => ok(listed(held.issues, request.path))],
@@ -101,12 +148,13 @@ function remote(held: World) {
   ]);
 }
 
-async function poll(held: World, options: { lists?: ("comments" | "review_comments")[] } = {}) {
+async function poll(held: World, options: { lists?: ("comments" | "review_comments")[]; pageLimit?: number } = {}) {
   tick();
   const { ask, asked } = remote(held);
   const [outcome] = await syncProject(dir, { askFor: () => ask, ...options });
   const paths = asked.map((request) => request.path).filter((path) => path !== "graphql");
-  return { outcome: outcome!, single: paths.filter((path) => /\/(issues|pulls)\/\d+$/.test(path)), own: paths.filter((path) => /\/(issues|pulls)\/\d+\/comments/.test(path)) };
+  const teamAsks = asked.filter((request) => request.graphql?.query.includes("teams(") === true).map((request) => request.graphql!.variables);
+  return { outcome: outcome!, teamAsks, single: paths.filter((path) => /\/(issues|pulls)\/\d+$/.test(path)), own: paths.filter((path) => /\/(issues|pulls)\/\d+\/comments/.test(path)), searches: paths.filter((path) => path.includes("search/")).map((path) => new URL(path, "https://api.github.com/").searchParams.get("q")!) };
 }
 const sync = (value: SyncSettings): void => {
   tick(60_000);
@@ -118,6 +166,7 @@ const marks = (): Record<string, number> =>
   Object.fromEntries(["issues", "pull_requests", "comments"].flatMap((table) => queryRecord(`SELECT remote_id, mentioned FROM ${table} WHERE remote_id IS NOT NULL`)).map((row) => [row.remote_id, row.mentioned]));
 const held = (): string[] => Object.keys(marks()).sort();
 const mentionsRow = () => withStore((store) => syncRowOf(store, REMOTE, "mentions"));
+const reviewedRow = () => withStore((store) => syncRowOf(store, REMOTE, "reviewed"));
 const snapshot = () => ["issues", "pull_requests", "comments"].map((table) => queryRecord(`SELECT * FROM ${table} ORDER BY id`));
 
 test("with no account set nothing is marked", async () => {
@@ -238,7 +287,7 @@ describe("mentioned in a filter", () => {
     const failed = await poll({ ...there, broken: ["/issues/2"] });
     expect(failed.outcome).toMatchObject({ ok: true });
     expect(held()).toEqual([]);
-    expect(mentionsRow()).toMatchObject({ resume: JSON.stringify([{ kind: "issue", number: 2 }]), waitUntil: null });
+    expect(mentionsRow()).toMatchObject({ resume: JSON.stringify([{ kind: "issue", number: 2, reasons: ["mentioned"] }]), waitUntil: null });
     expect(mentionsRow()!.lastError).toContain("issue 2");
 
     const limited = await poll({ ...there, limited: ["/issues/2"] });
@@ -268,7 +317,7 @@ describe("mentioned in a filter", () => {
     sync({ preset: "participating" });
     const there = world({ issues: [issue(2), issue(3)], comments: [comment(11, "issues/2", { body: "@zax" }), comment(12, "issues/3", { body: "@zax", author: "mia", role: "OWNER" })] });
     await poll({ ...there, broken: ["/issues/2", "/issues/3"] });
-    expect(JSON.parse(mentionsRow()!.resume!)).toEqual([{ kind: "issue", number: 2 }, { kind: "issue", number: 3, member: true }]);
+    expect(JSON.parse(mentionsRow()!.resume!)).toEqual([{ kind: "issue", number: 2, reasons: ["mentioned"] }, { kind: "issue", number: 3, reasons: ["mentioned"], member: true }]);
     sync({ mentions_from: "members", preset: "participating" });
     await poll(there);
     expect(held()).toEqual(["C_12", "I_3"]);
@@ -299,5 +348,418 @@ describe("mentioned in a filter", () => {
     expect(held()).toEqual(["I_1"]);
     expect((await poll(there)).single).toEqual(["repos/trustmybot/tmb/issues/2"]);
     expect(marks()).toEqual({ I_1: 1, I_2: 0, C_11: 1 });
+  });
+});
+
+describe("commented in a filter", () => {
+  const ISSUE = "repos/trustmybot/tmb/issues";
+  const PULL = "repos/trustmybot/tmb/pulls";
+  const mine = (id: number, on: string, extra: Extra = {}) => comment(id, on, { author: "Zax", body: "I can take this", ...extra });
+  const both: SyncSettings = { issues: { filter: ["commented"] }, pull_requests: { filter: ["commented"] } };
+  beforeEach(() => set("account", "zax"));
+
+  test("the account's comment on an issue nobody else tied to it brings it in with its earlier comments, by one request, and a later reply too; a stranger's brings nothing", async () => {
+    sync(both);
+    const issues = [issue(1), issue(2)];
+    const comments = [comment(11, "issues/2", { day: 11 }), mine(12, "issues/2"), comment(13, "issues/1", { body: "me too" })];
+    const { single, own, searches } = await poll(world({ issues, comments }));
+    expect({ single, own, searches }).toEqual({ single: [`${ISSUE}/2`], own: [`${ISSUE}/2/comments?per_page=100`], searches: [] });
+    expect(held()).toEqual(["C_11", "C_12", "I_2"]);
+
+    const reply = comment(14, "issues/2", { body: "yes, please do", author: "mia", role: "MEMBER", day: 20 });
+    expect((await poll(world({ issues, comments: [...comments, reply] }))).single).toEqual([]);
+    expect(held()).toEqual(["C_11", "C_12", "C_14", "I_2"]);
+  });
+
+  test("a comment on a pull request, one on a line of its change and a review with only a verdict each bring it in", async () => {
+    sync(both);
+    const { single, searches } = await poll(world({ pulls: [pull(5), pull(6), pull(7), pull(8)], comments: [mine(11, "pull/5")], review: [mine(12, "pull/6"), comment(13, "pull/8")], reviewed: { zax: [6, 7] } }));
+    expect(single.sort()).toEqual([`${PULL}/5`, `${PULL}/6`, `${PULL}/7`]);
+    expect(searches).toEqual(["repo:trustmybot/tmb is:pr reviewed-by:zax"]);
+    expect(held()).toEqual(["C_11", "C_12", "P_5", "P_6", "P_7"]);
+  });
+
+  test("any login of a list counts, each searched for by itself", async () => {
+    set("account", ["zax", "ann"]);
+    sync(both);
+    const { searches } = await poll(world({ issues: [issue(1), issue(2), issue(3)], pulls: [pull(5), pull(6), pull(7)], comments: [mine(11, "issues/1"), mine(12, "issues/2", { author: "ann" })], reviewed: { zax: [5], ann: [6], eve: [7] } }));
+    expect(searches).toEqual(["repo:trustmybot/tmb is:pr reviewed-by:zax", "repo:trustmybot/tmb is:pr reviewed-by:ann"]);
+    expect(held().filter((id) => !id.startsWith("C_"))).toEqual(["I_1", "I_2", "P_5", "P_6"]);
+  });
+
+  test("mentions_from does not touch it, and each kind's own filter decides", async () => {
+    sync({ mentions_from: "members", issues: { filter: ["commented"] }, pull_requests: { filter: ["mentioned"] } });
+    const { single, searches } = await poll(world({ issues: [issue(1), issue(2)], pulls: [pull(5)], comments: [mine(11, "issues/1"), comment(12, "issues/2", { body: "@zax" }), mine(13, "pull/5")], reviewed: { zax: [5] } }));
+    expect({ single, searches }).toEqual({ single: [`${ISSUE}/1`], searches: [] });
+    expect(held()).toEqual(["C_11", "I_1"]);
+  });
+
+  test("an item owed for two reasons comes in while either counts; one owed by a mention alone that no longer counts does not", async () => {
+    sync({ preset: "participating" });
+    const there = world({ issues: [issue(2), issue(3)], comments: [comment(11, "issues/2", { body: "@zax" }), mine(12, "issues/2"), comment(13, "issues/3", { body: "@zax" })] });
+    await poll({ ...there, broken: ["/issues/2", "/issues/3"] });
+    expect(JSON.parse(mentionsRow()!.resume!)).toEqual([{ kind: "issue", number: 2, reasons: ["mentioned", "commented"] }, { kind: "issue", number: 3, reasons: ["mentioned"] }]);
+    expect(mentionsRow()!.lastError).toContain("the issue 3 a comment mentions the account on");
+    sync({ mentions_from: "members", preset: "participating" });
+    await poll(there);
+    expect(held()).toEqual(["C_11", "C_12", "I_2"]);
+    expect(mentionsRow()!.resume).toBeNull();
+  });
+
+  test("an entry an older tmb kept, with no reason, is a mention", async () => {
+    sync(both);
+    const there = world({ issues: [issue(2), issue(3)] });
+    const keep = (entries: object[]) => withStore((store) => store.mirror.putSyncRow({ ...emptySyncRow(REMOTE, "mentions"), resume: JSON.stringify(entries) }));
+    keep([{ kind: "issue", number: 2 }, { kind: "issue", number: 3, reasons: ["commented"] }]);
+    await poll(there);
+    expect(held()).toEqual(["I_3"]);
+    sync({ issues: { filter: ["mentioned"] } });
+    keep([{ kind: "issue", number: 2 }]);
+    await poll(there);
+    expect(held()).toEqual(["I_2", "I_3"]);
+  });
+
+  test("state decides: a closed issue and a closed pull request the account wrote on stay out under open, and the search asks for open ones alone", async () => {
+    sync({ issues: { state: "open", filter: ["commented"] }, pull_requests: { state: "open", filter: ["commented"] } });
+    const there = world({ issues: [issue(1, { state: "closed" })], pulls: [pull(5, { state: "closed" }), pull(6, { state: "closed" })], comments: [mine(11, "issues/1"), mine(12, "pull/5"), comment(13, "issues/1", { day: 20 })], reviewed: { zax: [6] } });
+    const { single, searches } = await poll(there);
+    expect(single).toEqual([`${ISSUE}/1`, `${PULL}/5`]);
+    expect(searches).toEqual(["repo:trustmybot/tmb is:pr reviewed-by:zax is:open"]);
+    expect(held()).toEqual([]);
+    expect(mentionsRow()!.resume).toBeNull();
+    expect((await poll(there)).single).toEqual([]);
+  });
+
+  test.each([
+    ["a kind that is off", { issues: { enabled: false, filter: ["commented"] }, pull_requests: { enabled: false, filter: ["commented"] } }],
+    ["ignore", { preset: "ignore" }],
+    ["a filter without it", { issues: { filter: ["mentioned"] }, pull_requests: { filter: ["authored"] } }],
+  ] as [string, SyncSettings][])("%s takes nothing by it and asks for nothing", async (_, value) => {
+    sync(value);
+    const { single, searches } = await poll(world({ issues: [issue(1)], pulls: [pull(5), pull(6)], comments: [mine(11, "issues/1"), mine(12, "pull/5")], reviewed: { zax: [6] } }));
+    expect({ single, searches, held: held(), row: reviewedRow() }).toEqual({ single: [], searches: [], held: [], row: undefined });
+  });
+
+  test("the search is made only when the list held a pull request the record lacks, and reads on from a little before the last one", async () => {
+    sync(both);
+    const reviewed = { zax: [5, 6] };
+    expect((await poll(world({ pulls: [pull(5)], reviewed }))).searches).toHaveLength(1);
+    // Nothing new, then a held one that changed: no search.
+    expect((await poll(world({ pulls: [pull(5)], reviewed }))).searches).toEqual([]);
+    const changed = pull(5, { day: 20 });
+    expect((await poll(world({ pulls: [changed], reviewed }))).searches).toEqual([]);
+    const from = new Date(Date.parse(reviewedRow()!.since!) - 10 * 60_000).toISOString().replace(/\.\d+Z/, "Z");
+    const fresh = { ...pull(6), updated_at: new Date(clock).toISOString() };
+    expect((await poll(world({ pulls: [changed, fresh], reviewed }))).searches).toEqual([`repo:trustmybot/tmb is:pr reviewed-by:zax updated:>=${from}`]);
+    expect(held()).toEqual(["P_5", "P_6"]);
+  });
+
+  test("a refused search stops nothing else, is said on its row and is made again at the next poll, though no pull request came", async () => {
+    sync(both);
+    const there = world({ issues: [issue(1)], pulls: [pull(5)], comments: [mine(11, "issues/1")], reviewed: { zax: [5] } });
+    const failed = await poll({ ...there, broken: ["search/"] });
+    expect(failed.outcome).toMatchObject({ ok: true });
+    expect(held()).toEqual(["C_11", "I_1"]);
+    expect(reviewedRow()!.lastError).toContain("the pull requests zax reviewed");
+
+    expect((await poll({ ...there, limited: ["search/"] })).searches).toHaveLength(1);
+    expect(reviewedRow()!.waitUntil).not.toBeNull();
+    expect((await poll(there)).searches).toEqual([]);
+    tick(11 * 60_000);
+    expect((await poll(there)).searches).toEqual(["repo:trustmybot/tmb is:pr reviewed-by:zax"]);
+    expect(held()).toEqual(["C_11", "I_1", "P_5"]);
+    expect(reviewedRow()).toMatchObject({ resume: null, lastError: null, waitUntil: null });
+    expect((await poll(there)).searches).toEqual([]);
+  });
+
+  test("a search cut short at the poll's page limit keeps what it found and goes on from there at the next poll", async () => {
+    sync(both);
+    const there = world({ pulls: [pull(5, { day: 5 }), pull(6, { day: 6 }), pull(7, { day: 7 })], reviewed: { zax: [5, 6, 7] }, searchPage: 2 });
+    await poll(there, { pageLimit: 1 });
+    expect(held()).toEqual(["P_5", "P_6"]);
+    expect(JSON.parse(reviewedRow()!.resume!)).toEqual([{ login: "zax", from: at(6) }]);
+    expect((await poll(there, { pageLimit: 1 })).searches).toEqual([`repo:trustmybot/tmb is:pr reviewed-by:zax updated:>=${at(6)}`]);
+    expect(held()).toEqual(["P_5", "P_6", "P_7"]);
+    expect(reviewedRow()!.resume).toBeNull();
+  });
+
+  test("a search the remote did not finish keeps what it found, and is made again from the same place", async () => {
+    sync(both);
+    const there = world({ pulls: [pull(5), pull(6, { day: 11 })], reviewed: { zax: [6] } });
+    await poll({ ...there, searchCut: true });
+    expect(held()).toEqual(["P_6"]);
+    expect(reviewedRow()).toMatchObject({ resume: JSON.stringify([{ login: "zax", from: null }]), lastError: expect.stringContaining("ran out of time") });
+    await poll({ ...there, reviewed: { zax: [5, 6] } });
+    expect(held()).toEqual(["P_5", "P_6"]);
+    expect(reviewedRow()).toMatchObject({ resume: null, lastError: null });
+  });
+
+  test("a filter that no longer takes it drops the search still owed", async () => {
+    sync(both);
+    const there = world({ pulls: [pull(5)], reviewed: { zax: [5] } });
+    await poll({ ...there, broken: ["search/"] });
+    sync({ issues: { filter: ["commented"] }, pull_requests: { filter: ["authored"] } });
+    expect((await poll(there)).searches).toEqual([]);
+    expect(reviewedRow()).toMatchObject({ resume: null, lastError: null });
+  });
+
+  test("a project on participating before the update gets earlier threads by one whole read, with no change to its file", async () => {
+    sync({ preset: "participating" });
+    const there = world({ issues: [issue(1), issue(2)], pulls: [pull(5)], comments: [comment(11, "issues/2", { day: 11 }), mine(12, "issues/2")], reviewed: { zax: [5] } });
+    // As the tmb before kept it: the lists read past these items, and filters without the value.
+    await poll({ ...there, comments: [], reviewed: {} });
+    withStore((store) => {
+      const row = syncRowOf(store, REMOTE, "settings")!;
+      const kept = JSON.parse(row.resume!);
+      for (const kind of ["issues", "pull_requests"]) kept.sync[kind].filter = kept.sync[kind].filter.filter((value: string) => value !== "commented");
+      store.mirror.putSyncRow({ ...row, resume: JSON.stringify(kept) });
+      store.mirror.putSyncRow({ ...syncRowOf(store, REMOTE, "comments")!, since: at(20) });
+    });
+    expect(held()).toEqual([]);
+    expect(await poll(there)).toMatchObject({ outcome: { fullPass: true }, searches: ["repo:trustmybot/tmb is:pr reviewed-by:zax"] });
+    expect(held()).toEqual(["C_11", "C_12", "I_2", "P_5"]);
+    expect(await poll(there)).toMatchObject({ outcome: { fullPass: false }, single: [], searches: [] });
+  });
+
+  test("what a comment ties to the account now is asked for before an older backlog", async () => {
+    sync(both);
+    const old = Array.from({ length: MENTION_TAKES_MAX + 1 }, (_, n) => n + 100);
+    const issues = [...old, 2].map((n) => issue(n));
+    const comments = [...old.map((n) => mine(n, `issues/${n}`)), comment(13, "issues/2", { day: 15 })];
+    await poll(world({ issues, comments, broken: old.map((n) => `/issues/${n}`) }));
+    const { single } = await poll(world({ issues, comments: [...comments, mine(12, "issues/2", { day: 20 })] }));
+    expect(single[0]).toBe(`${ISSUE}/2`);
+  });
+
+  describe("a search the remote refuses for good", () => {
+    const there = (over: Partial<World> = {}) => world({ pulls: [pull(5)], reviewed: { zax: [5] }, unknown: ["ghost"], ...over });
+    const GHOST = "repo:trustmybot/tmb is:pr reviewed-by:ghost";
+    beforeEach(() => {
+      set("account", ["ghost", "zax"]);
+      sync(both);
+    });
+
+    test("is not asked again at the next polls, its reason stays on the row, and the other login's searches go on", async () => {
+      expect((await poll(there())).searches).toEqual([GHOST, "repo:trustmybot/tmb is:pr reviewed-by:zax"]);
+      expect(held()).toEqual(["P_5"]);
+      expect(reviewedRow()!.lastError).toContain(UNKNOWN_LOGIN);
+      expect((await poll(there())).searches).toEqual([]);
+      const { searches } = await poll(there({ pulls: [pull(5), { ...pull(6), updated_at: new Date(clock).toISOString() }], reviewed: { zax: [5, 6] } }));
+      expect(searches).toEqual([expect.stringContaining("reviewed-by:zax updated:>=")]);
+      expect(held()).toEqual(["P_5", "P_6"]);
+      expect(reviewedRow()!.lastError).toContain(UNKNOWN_LOGIN);
+    });
+
+    test("is asked again at the next full pass, and once the account changes", async () => {
+      await poll(there());
+      tick(8 * 24 * 60 * 60_000);
+      expect(await poll(there())).toMatchObject({ outcome: { fullPass: true }, searches: [GHOST] });
+      expect((await poll(there())).searches).toEqual([]);
+      set("account", ["ghost"]);
+      expect((await poll(there())).searches).toEqual([GHOST]);
+      expect((await poll(there())).searches).toEqual([]);
+      set("account", ["zax"]);
+      await poll(there());
+      expect(reviewedRow()).toMatchObject({ resume: null, lastError: null });
+    });
+  });
+});
+
+describe("the teams the account is in", () => {
+  const ISSUE = "repos/trustmybot/tmb/issues";
+  const PULL = "repos/trustmybot/tmb/pulls";
+  const CORE = "@trustmybot/core";
+  const SCOPE = "Your token has not been granted the required scopes to execute this query.";
+  const askedOf = (number: number, teams: string[], logins: string[] = [], extra: Extra = {}) => ({ ...pull(number, extra), requested_teams: teams.map((slug) => ({ slug })), requested_reviewers: logins.map((login) => ({ login })) });
+  const teamsRow = () => withStore((store) => syncRowOf(store, REMOTE, "teams"));
+  const hour = () => tick(61 * 60_000);
+  /** The `mentioned_teams` of every mirrored row that has one, by remote id. */
+  const teamMarks = (): Record<string, string> =>
+    Object.fromEntries(["issues", "pull_requests", "comments"].flatMap((table) => queryRecord(`SELECT remote_id, mentioned_teams FROM ${table} WHERE mentioned_teams IS NOT NULL`)).map((row) => [row.remote_id, row.mentioned_teams]));
+  /** A first poll of an empty repo reads the teams, as every poll after an update once does. */
+  const known = (teams: World["teams"] = { zax: ["core"] }) => poll(world({ teams }));
+  const only = (filter: "review-requested" | "team-mentioned"): SyncSettings => ({ ...(filter === "team-mentioned" ? { issues: { filter: [filter] } } : { issues: { filter: ["authored"] } }), pull_requests: { filter: [filter] } });
+  beforeEach(() => set("account", "zax"));
+
+  test("review-requested takes a pull request whose review is asked of the account's team, and not one asked of another team or no longer of it", async () => {
+    sync(only("review-requested"));
+    await known();
+    const teams = { zax: ["core"] };
+    await poll(world({ teams, pulls: [askedOf(5, ["core"]), askedOf(6, ["docs"]), askedOf(7, ["docs", "core"]), askedOf(8, [], ["eve"]), askedOf(9, [], ["Zax"])] }));
+    expect(held()).toEqual(["P_5", "P_7", "P_9"]);
+    // Moved from the team to a person: the held row follows, and it stays held.
+    await poll(world({ teams, pulls: [askedOf(5, [], ["eve"], { day: 20 })] }));
+    expect(queryRecord("SELECT requested_teams, requested_reviewers FROM pull_requests WHERE remote_id = 'P_5'")).toEqual([{ requested_teams: "[]", requested_reviewers: '["eve"]' }]);
+  });
+
+  test.each([["participating", { preset: "participating" }], ["team-mentioned alone", only("team-mentioned")]] as [string, SyncSettings][])("a team named in an item's own text or in a comment on it brings it in under %s, and its mark says which team", async (_, value) => {
+    sync(value);
+    await known({ zax: ["core", "plugin"] });
+    const { single } = await poll(
+      world({
+        teams: { zax: ["core", "plugin"] },
+        issues: [issue(1, { body: `cc ${CORE}` }), issue(2), issue(3, { body: "cc @trustmybot/docs" }), issue(4, { body: "@TrustMyBot/Plugin and @trustmybot/core." })],
+        pulls: [pull(5, { body: `${CORE}, please` }), pull(6), pull(7)],
+        comments: [comment(11, "issues/2", { body: `hey ${CORE}` }), comment(12, "issues/3", { body: "@trustmybot/docs" }), comment(13, "pull/6", { body: CORE })],
+        review: [comment(14, "pull/7", { body: `this line, ${CORE}` })],
+      }),
+    );
+    expect(single.sort()).toEqual([`${ISSUE}/2`, `${PULL}/6`, `${PULL}/7`]);
+    expect(held()).toEqual(["C_11", "C_13", "C_14", "I_1", "I_2", "I_4", "P_5", "P_6", "P_7"]);
+    expect(teamMarks()).toEqual({ I_1: '["core"]', I_4: '["plugin","core"]', P_5: '["core"]', C_11: '["core"]', C_13: '["core"]', C_14: '["core"]' });
+    expect(Object.values(marks()).every((mark) => mark === 0)).toBe(true);
+  });
+
+  test("the same slug under another owner, a longer slug, code, and the account's own post are no mention", async () => {
+    sync(only("team-mentioned"));
+    await known();
+    const bodies = ["@acme/core", "@trustmybot/core-extra", "run `ping @trustmybot/core`", "```\n@trustmybot/core\n```", "@trustmybot/core/tree", "a@trustmybot/core", "trustmybot/core"];
+    const there = world({
+      teams: { zax: ["core"] },
+      issues: [...bodies.map((body, n) => issue(n + 1, { body })), issue(20, { body: CORE, author: "Zax" }), issue(21)],
+      comments: [...bodies.map((body, n) => comment(n + 31, "issues/21", { body })), comment(50, "issues/21", { body: CORE, author: "zax" })],
+    });
+    expect((await poll(there)).single).toEqual([]);
+    expect(held()).toEqual([]);
+    expect(teamMarks()).toEqual({});
+  });
+
+  test("two logins in different teams: each one's count, kept apart, by one ask", async () => {
+    set("account", ["zax", "ann"]);
+    sync({ preset: "participating" });
+    const teams = { zax: ["core"], ann: ["docs"], eve: ["ops"] };
+    expect((await known(teams)).teamAsks).toEqual([{ owner: "trustmybot", login0: "zax", login1: "ann" }]);
+    expect(JSON.parse(teamsRow()!.resume!).teams).toEqual({ zax: ["core"], ann: ["docs"] });
+    const there = world({ teams, issues: [issue(1, { body: CORE }), issue(2, { body: "@trustmybot/docs" }), issue(3, { body: "@trustmybot/ops" })], pulls: [askedOf(5, ["docs"])] });
+    await poll(there);
+    expect(held()).toEqual(["I_1", "I_2", "P_5"]);
+    // A login the account no longer names takes its teams with it.
+    set("account", "zax");
+    await poll(world({ ...there, issues: [...there.issues, issue(4, { body: "@trustmybot/docs", day: 20 })] }));
+    expect(held()).toEqual(["I_1", "I_2", "P_5"]);
+  });
+
+  test("mentions_from members leaves a stranger's mention of the team out, in the item's text and in a comment, and state decides", async () => {
+    sync({ preset: "participating", mentions_from: "members" });
+    await known();
+    const mine = (number: number, role: string) => ({ ...issue(number, { body: CORE, author: "mia" }), author_association: role });
+    await poll(
+      world({
+        teams: { zax: ["core"] },
+        issues: [mine(1, "NONE"), mine(2, "MEMBER"), issue(3), issue(4), issue(6, { state: "closed", body: CORE })],
+        comments: [comment(11, "issues/3", { body: CORE, author: "eve" }), comment(12, "issues/4", { body: CORE, author: "mia", role: "MEMBER" })],
+      }),
+    );
+    expect(held()).toEqual(["C_12", "I_2", "I_4"]);
+  });
+
+  test("an item kept to ask for keeps why, and that a member mentioned the team, for members set meanwhile", async () => {
+    sync({ preset: "participating" });
+    await known();
+    const there = world({ teams: { zax: ["core"] }, issues: [issue(2), issue(3)], comments: [comment(11, "issues/2", { body: `@zax ${CORE}` }), comment(12, "issues/3", { body: CORE, author: "mia", role: "OWNER" })] });
+    await poll({ ...there, broken: ["/issues/2", "/issues/3"] });
+    expect(JSON.parse(mentionsRow()!.resume!)).toEqual([{ kind: "issue", number: 2, reasons: ["mentioned", "team-mentioned"] }, { kind: "issue", number: 3, reasons: ["team-mentioned"], teamMember: true }]);
+    expect(mentionsRow()!.lastError).toContain("the issue 3 a comment mentions a team of the account on");
+    sync({ mentions_from: "members", preset: "participating" });
+    await poll(there);
+    expect(held()).toEqual(["C_12", "I_3"]);
+  });
+
+  test("a held post edited to add the mention is marked, one team after another, and an edit that removes it leaves the mark; a rebuild gives the same", async () => {
+    sync({ issues: { filter: ["authored", "team-mentioned"] } });
+    const teams = { zax: ["core", "docs"] };
+    await known(teams);
+    const mine = (body: string, day: number) => world({ teams, issues: [issue(1, { author: "zax" })], comments: [comment(11, "issues/1", { body, day })] });
+    await poll(mine("look", 12));
+    expect(teamMarks()).toEqual({});
+    await poll(mine("look @trustmybot/docs", 13));
+    expect(teamMarks()).toEqual({ C_11: '["docs"]' });
+    await poll(mine(`look ${CORE} and @trustmybot/docs`, 14));
+    expect(teamMarks()).toEqual({ C_11: '["docs","core"]' });
+    await poll(mine("gone", 15));
+    expect(teamMarks()).toEqual({ C_11: '["docs","core"]' });
+    const before = snapshot();
+    withStore((store) => store.rebuildProjections());
+    expect(snapshot()).toEqual(before);
+  });
+
+  test("the first read of the teams starts one whole read, and a team newly joined another; one left starts none", async () => {
+    sync({ preset: "participating" });
+    const there = (teams: World["teams"]) => world({ teams, issues: [issue(1), issue(2)], pulls: [askedOf(5, ["core"]), askedOf(6, ["docs"])], comments: [comment(11, "issues/2", { body: CORE })] });
+    // Nothing is known of the teams at the poll that first reads them.
+    expect(await poll(there({ zax: ["core"] }))).toMatchObject({ outcome: { fullPass: true }, single: [] });
+    expect(held()).toEqual([]);
+    expect((await poll(there({ zax: ["core"] }))).outcome).toMatchObject({ fullPass: true });
+    expect(held()).toEqual(["C_11", "I_2", "P_5"]);
+    expect((await poll(there({ zax: ["core"] }))).outcome).toMatchObject({ fullPass: false });
+
+    hour();
+    expect((await poll(there({ zax: ["core", "docs"] }))).outcome).toMatchObject({ fullPass: false });
+    expect((await poll(there({ zax: ["core", "docs"] }))).outcome).toMatchObject({ fullPass: true });
+    expect(held()).toEqual(["C_11", "I_2", "P_5", "P_6"]);
+
+    hour();
+    await poll(there({ zax: ["docs"] }));
+    expect((await poll(there({ zax: ["docs"] }))).outcome).toMatchObject({ fullPass: false });
+  });
+
+  test("the teams are asked for once an hour, and at once for a login newly added", async () => {
+    sync({ preset: "participating" });
+    expect((await known()).teamAsks).toHaveLength(1);
+    expect((await known()).teamAsks).toEqual([]);
+    set("account", ["zax", "ann"]);
+    expect((await known()).teamAsks).toHaveLength(1);
+    hour();
+    expect((await known()).teamAsks).toHaveLength(1);
+  });
+
+  test.each([
+    ["all activity", {}],
+    ["a filter without a value that counts teams", { issues: { filter: ["mentioned"] }, pull_requests: { filter: ["assigned"] } }],
+    ["a kind that is off", { issues: { filter: ["mentioned"] }, pull_requests: { enabled: false, filter: ["review-requested"] } }],
+  ] as [string, SyncSettings][])("under %s nothing is asked and nothing marked", async (_, value) => {
+    sync(value);
+    expect((await poll(world({ teams: { zax: ["core"] }, issues: [issue(1, { body: `@zax ${CORE}` })] }))).teamAsks).toEqual([]);
+    expect(teamsRow()).toBeUndefined();
+    expect(teamMarks()).toEqual({});
+  });
+
+  test("an owner that is a person has no teams, and that is no error", async () => {
+    sync({ preset: "participating" });
+    expect((await poll(world({ teams: null, issues: [issue(1, { body: "@zax" }), issue(2, { body: CORE })] }))).outcome).toMatchObject({ ok: true });
+    expect(teamsRow()).toMatchObject({ lastError: null, waitUntil: null });
+    expect((await poll(world({ teams: null }))).outcome).toMatchObject({ fullPass: false });
+    expect(held()).toEqual(["I_1"]);
+  });
+
+  test("teams refused at the first poll ever: the sync goes on, the reason is kept, and they count once a later read gets them", async () => {
+    sync({ preset: "participating" });
+    const there = (teams: World["teams"]) => world({ teams, issues: [issue(1, { body: "@zax" })], pulls: [askedOf(5, ["core"])] });
+    expect((await poll(there(SCOPE))).outcome).toMatchObject({ ok: true });
+    expect(held()).toEqual(["I_1"]);
+    expect(teamsRow()).toMatchObject({ lastError: SCOPE, waitUntil: null });
+    // A failed read waits its turn too.
+    expect((await poll(there({ zax: ["core"] }))).teamAsks).toEqual([]);
+    hour();
+    await poll(there({ zax: ["core"] }));
+    expect(teamsRow()!.lastError).toBeNull();
+    await poll(there({ zax: ["core"] }));
+    expect(held()).toEqual(["I_1", "P_5"]);
+  });
+
+  test("teams refused after a good read: those last read stay in force, and no whole read follows", async () => {
+    sync({ preset: "participating" });
+    await known();
+    await known();
+    hour();
+    await known(SCOPE);
+    expect(teamsRow()!.lastError).toBe(SCOPE);
+    const { outcome } = await poll(world({ teams: SCOPE, pulls: [askedOf(5, ["core"]), askedOf(6, ["docs"])], issues: [issue(1, { body: CORE })] }));
+    expect(outcome).toMatchObject({ ok: true, fullPass: false });
+    expect(held()).toEqual(["I_1", "P_5"]);
+    hour();
+    await known();
+    expect(teamsRow()!.lastError).toBeNull();
+    expect((await known()).outcome).toMatchObject({ fullPass: false });
   });
 });

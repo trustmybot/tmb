@@ -39,8 +39,16 @@ function nonEmptyText(name: string, value: unknown): string {
   return value.trim();
 }
 
-/** Checks a resolution strategy for the code graph's edges (trustmybot/tmb#311). Throws SettingError. */
+/**
+ * Checks a resolution strategy for the code graph's edges (trustmybot/tmb#311). While code-graph is not
+ * loaded its list is undefined, so any text is taken as written: tmb must still start to say why it
+ * did not load. Throws SettingError.
+ */
 function resolutionStrategy(value: unknown): ResolutionStrategy {
+  if (RESOLUTION_STRATEGIES === undefined) {
+    if (typeof value !== "string") throw new SettingError(`graph resolution must be a text, got ${JSON.stringify(value)}`);
+    return value as ResolutionStrategy;
+  }
   if (!RESOLUTION_STRATEGIES.includes(value as ResolutionStrategy)) throw new SettingError(`graph resolution must be ${RESOLUTION_STRATEGIES.join(" or ")}, got ${JSON.stringify(value)}`);
   return value as ResolutionStrategy;
 }

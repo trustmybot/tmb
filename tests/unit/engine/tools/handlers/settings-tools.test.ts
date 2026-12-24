@@ -345,7 +345,7 @@ describe("settings_set sync", () => {
     expect(readSettings(store).sync).toBeNull();
   });
 
-  const FILTERS = { issues: ["assigned", "authored", "mentioned"], pull_requests: ["assigned", "authored", "mentioned", "review-requested"] };
+  const FILTERS = { issues: ["assigned", "authored", "commented", "mentioned", "team-mentioned"], pull_requests: ["assigned", "authored", "commented", "mentioned", "review-requested", "team-mentioned"] };
   const change = (sync: object) => settingsSet(store, PLANNER, { sync }, context()).settings.sync;
 
   test("choosing a named preset drops the covered keys written before and keeps the separate ones; the file holds its name alone", () => {

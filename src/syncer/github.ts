@@ -69,6 +69,18 @@ export function itemPath(repo: Repo, kind: ItemKind, number: number): string {
 /** The comments of one issue or pull request by its number; `review` asks for a pull request's comments on its change. */
 export const itemCommentsPath = (repo: Repo, number: number, review: boolean): string => `repos/${repo.owner}/${repo.name}/${review ? "pulls" : "issues"}/${number}/comments?per_page=${PAGE}`;
 
+/** The most results GitHub gives of one search, over all its pages. */
+export const SEARCH_RESULTS_MAX = 1000;
+
+/**
+ * The search for this repo's pull requests one login reviewed: no list says who reviewed. Oldest change first, so a
+ * read cut short goes on from its last item's time. `state` leaves out those the setting would not take.
+ */
+export function reviewedPath(repo: Repo, login: string, state: "open" | "closed" | "all", since: string | null): string {
+  const terms = [`repo:${repo.owner}/${repo.name}`, "is:pr", `reviewed-by:${login}`, ...(state === "all" ? [] : [`is:${state}`]), ...(since === null ? [] : [`updated:>=${since}`])];
+  return `search/issues?q=${encodeURIComponent(terms.join(" "))}&sort=updated&order=asc&per_page=${PAGE}`;
+}
+
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 const textOrNull = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
 const login = (user: unknown): string | null => textOrNull((user as Json | null)?.login);
