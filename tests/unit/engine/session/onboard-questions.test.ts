@@ -19,6 +19,7 @@ import {
   writeSetting,
 } from "../../../../src/engine/index.ts";
 import { byId, HUMAN, project, questions, setUpEachTest, shown, store } from "./onboard-fixtures.ts";
+import { SYNC_PRESETS } from "../../../../src/engine/workspace/index.ts";
 import { SYNC_OFF } from "../../../lib/values.ts";
 
 setDefaultTimeout(30_000);
@@ -40,9 +41,14 @@ const cards = (settings: Settings = readSettings(store)) => onboardQuestionnaire
 const card = (id: string, settings?: Settings) => cards(settings).questions.find((question) => question.id === id)!;
 const workspace = (): Settings => ({ ...readSettings(store), repos: { api: { base_branch: "dev" }, web: { base_branch: "main" } } });
 
-/** Every card a session shows: issue sync and each role's model, in a project of one repo and in a workspace. */
+/** The project's settings with `sync` as given, and an account, which `participating` needs. */
+const synced = (sync: Settings["sync"]): Settings => ({ ...readSettings(store), account: ["octo"], sync });
+
+/** Every card a session shows: issue sync, whose mentions count and each role's model, in a project of one repo and in a workspace, under each preset. */
 function sessionCards(): Question[] {
-  return [...sessionQuestions(cards()).questions, ...sessionQuestions(cards(workspace())).questions];
+  const states = [readSettings(store), workspace(), ...SYNC_PRESETS.map((preset) => synced({ preset })), synced({ issues: { state: "all" } }), synced({ issues: { state: "closed" } })];
+  const belongs = [true, false, null].map((accountBelongs) => onboardQuestionnaire(project, synced({ preset: "participating" }), { accountBelongs }));
+  return [...states.map((settings) => cards(settings)), ...belongs].flatMap((whole) => sessionQuestions(whole).questions);
 }
 
 function sentences(text: string): string[] {
@@ -59,9 +65,10 @@ describe("onboard's questionnaire", () => {
       for (const option of question.options) expect(option.detail.length).toBeGreaterThan(10);
     }
     const sync = byId("issue_sync");
-    expect(sync.options.map((option) => option.value)).toEqual(["open", "all", "off"]);
+    expect(sync.options.map((option) => option.value)).toEqual(["all-activity", "participating", "ignore"]);
     expect(sync.options[0]!.recommended).toBe(true);
     expect(sync.options[0]!.reason).toBeDefined();
+    expect(sync.options.some((option) => option.stored)).toBe(false);
   });
 
   test("carries the actual values tmb found: the branch git points at and the commands the project's files name", () => {
@@ -84,7 +91,7 @@ describe("onboard's questionnaire", () => {
     writeSetting(store, HUMAN, "shared_folders", []);
     writeSetting(store, HUMAN, "sync", SYNC_OFF);
     expect(byId("base_branch").options.map((option) => [option.value, option.stored ?? false])).toEqual([["release", true], ["trunk", false]]);
-    expect(byId("issue_sync").options[0]).toMatchObject({ value: "off", stored: true });
+    expect(byId("issue_sync").options[0]).toMatchObject({ value: "custom", stored: true });
     const checks = byId("checks");
     expect(checks.options.map((option) => option.value)).toEqual(["make check", "cargo test", "none"]);
     expect(defaultAnswer(checks)).toEqual(["make check"]);
@@ -135,6 +142,63 @@ describe("onboard's questionnaire", () => {
     expect(() => onboardAnswers({ "workflow:api": "one-per-task" })).toThrow('"workflow:api" is not one of onboard\'s questions');
     expect(() => onboardAnswers({ review_mode: "agile" })).toThrow('"review_mode" is not one of onboard\'s questions');
     expect(() => onboardAnswers({ repo_modes: ["api"] })).toThrow('"repo_modes" is not one of onboard\'s questions');
+  });
+});
+
+describe("the issue sync question", () => {
+  const options = (sync: Settings["sync"]) => card("issue_sync", synced(sync)).options.map((option) => [option.value, option.stored ?? false]);
+
+  test("marks the preset in force as stored once it is answered, by a preset or by the card before it", () => {
+    expect(options({ preset: "participating" })).toEqual([["participating", true], ["all-activity", false], ["ignore", false]]);
+    expect(options({ preset: "ignore" })[0]).toEqual(["ignore", true]);
+    expect(options({ issues: { state: "all" } })[0]).toEqual(["all-activity", true]);
+    // Neither key answers the question.
+    for (const sync of [{}, { mentions_from: "members" }, { releases: { enabled: true } }] as const) expect(options(sync)).toEqual([["all-activity", false], ["participating", false], ["ignore", false]]);
+  });
+
+  test("while sync is off, marks no answer as stored: each turns it on", () => {
+    expect(options({ enabled: false })).toEqual([["all-activity", false], ["participating", false], ["ignore", false]]);
+    expect(options({ enabled: false, preset: "participating" })).toEqual([["all-activity", false], ["participating", false], ["ignore", false]]);
+    expect(options({ enabled: false, preset: "custom" })).toEqual([["all-activity", false], ["participating", false], ["ignore", false], ["custom", false]]);
+    expect(options({ enabled: false, preset: "ignore" })).toEqual([["all-activity", false], ["participating", false], ["ignore", false]]);
+    expect(options({ enabled: true, preset: "participating" })[0]).toEqual(["participating", true]);
+  });
+
+  test("offers custom only while it is the preset in force, marked as stored", () => {
+    for (const sync of [{ preset: "custom" }, { issues: { filter: ["assigned"] } }, { pull_requests: { enabled: false } }] as const) {
+      expect(options(sync as Settings["sync"])).toEqual([["custom", true], ["all-activity", false], ["participating", false], ["ignore", false]]);
+    }
+  });
+
+  test("says of ignore what it brings in, not that it brings in nothing", () => {
+    expect(card("issue_sync").options.find((option) => option.value === "ignore")!.detail).toBe("Your pull requests, and the issues tmb works on");
+  });
+
+  test("says of all activity whether closed issues come in, by the state in force", () => {
+    const detail = (sync: Settings["sync"]) => card("issue_sync", synced(sync)).options.find((option) => option.value === "all-activity")!.detail;
+    expect(detail(null)).toBe("Everyone's work, closed issues only if you ask");
+    expect(detail({ issues: { state: "all" } })).toBe("Everyone's work, closed issues too");
+    expect(detail({ issues: { state: "closed" } })).toBe("Everyone's work, but only closed issues");
+  });
+});
+
+describe("the question on whose mentions count", () => {
+  const asked = (sync: Settings["sync"], accountBelongs: boolean | null = null) => onboardQuestionnaire(project, synced(sync), { accountBelongs }).questions.find((question) => question.id === "mentions_from");
+
+  test("is asked only while participating is in force", () => {
+    for (const sync of [null, { preset: "all-activity" }, { preset: "ignore" }, { preset: "custom" }, { preset: "participating", issues: { filter: [] } }] as const) expect(asked(sync as Settings["sync"])).toBeUndefined();
+    expect(asked({ preset: "participating" })).toMatchObject({ topic: "Mentions", kind: "pick_one", humanOnly: true, asked: "everywhere" });
+  });
+
+  test("recommends members to an account of the project, and anyone to one outside it or whose role is not known, with the reason", () => {
+    const first = (belongs: boolean | null) => asked({ preset: "participating" }, belongs)!.options[0]!;
+    expect(first(true)).toMatchObject({ value: "members", recommended: true, reason: "the account belongs to the project" });
+    expect(first(false)).toMatchObject({ value: "anyone", recommended: true, reason: "the account does not belong to the project" });
+    expect(first(null)).toMatchObject({ value: "anyone", recommended: true, reason: "the account's role in the project is not known" });
+  });
+
+  test("puts the stored answer first", () => {
+    expect(asked({ preset: "participating", mentions_from: "members" })!.options.map((option) => [option.value, option.stored ?? false])).toEqual([["members", true], ["anyone", false]]);
   });
 });
 

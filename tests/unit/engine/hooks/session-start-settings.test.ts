@@ -4,6 +4,7 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { EMPTY_SETTINGS_HEADING, handleEvent, OPEN_WORK_HEADING, plannerRole, SKILLS, UNATTENDED_SECTION, writeSetting } from "../../../../src/engine/index.ts";
 import { context, HUMAN, onboarded, setUpEachTest, withStore } from "./session-start-fixtures.ts";
+import type { SyncSettings } from "../../../../src/engine/workspace/index.ts";
 import { SYNC_OFF } from "../../../lib/values.ts";
 
 setDefaultTimeout(30_000);
@@ -90,12 +91,12 @@ describe("empty settings", () => {
     const text = contextWith(false);
     expect(text).toContain(
       `${EMPTY_SETTINGS_HEADING}\n\nNot set yet: base branch, checks. ` +
-        "Issue sync is not answered yet; until it is, it reads as open. The planner changes the settings when the Human asks, or the Human edits .tmb/config.toml.",
+        "Issue sync is not answered yet (all-activity, participating or ignore); until it is, all-activity is in force. The planner changes the settings when the Human asks, or the Human edits .tmb/config.toml.",
     );
     expect(text).toContain("What tmb found in the project:");
     expect(text).toContain("- checks: `go test ./...`");
     expect(section(text)).not.toContain("branching strateg");
-    expect(text).toContain("- issue sync: open (only the issues open on the remote, and those that close later; fast, and a small record), or all (");
+    expect(text).toContain("- issue sync: all-activity (everyone's work), participating (what involves the user's account) or ignore (the least: the user's own pull requests and the issues tmb is asked to work on)");
     expect(text.indexOf(OPEN_WORK_HEADING)).toBeLessThan(text.indexOf(EMPTY_SETTINGS_HEADING));
     // What to do with them is the onboarding skill's: the section tells the planner nothing to do.
     for (const instruction of ["settings_set", "settings_questions", "settings_answer", "Show the Human", "do not set", "remind", "Name each"]) expect(section(text)).not.toContain(instruction);
@@ -145,7 +146,7 @@ describe("empty settings", () => {
 // Finding 26: issue sync is the Human's own question, so an unattended onboarding that set the rest
 // leaves it named at each session start until the Human answers.
 describe("issue sync unanswered with the other settings set", () => {
-  const unansweredLine = "Issue sync is not answered yet; until it is, it reads as open.";
+  const unansweredLine = "Issue sync is not answered yet (all-activity, participating or ignore); until it is, all-activity is in force.";
   function setTheRest(store: Parameters<typeof onboarded>[0]): void {
     writeSetting(store, HUMAN, "base_branch", "main");
     writeSetting(store, HUMAN, "checks", ["bun test"]);
@@ -174,13 +175,35 @@ describe("issue sync unanswered with the other settings set", () => {
     expect(text).toContain(unansweredLine);
   });
 
-  test("once answered, the line is gone", () => {
+  const answered: [string, SyncSettings][] = [["a preset alone", { preset: "all-activity" }], ["the old card's open", { issues: { state: "open" } }], ["the old card's off", SYNC_OFF]];
+  for (const [name, sync] of answered) {
+    test(`once answered by ${name}, the line is gone`, () => {
+      withStore((store) => {
+        setTheRest(store);
+        writeSetting(store, HUMAN, "sync", sync);
+      });
+      const text = handleEvent({ type: "session-start", projectDir: project, unattended: false }).context;
+      expect(text).not.toContain("Issue sync");
+      expect(text).not.toContain(EMPTY_SETTINGS_HEADING);
+    });
+  }
+
+  for (const enabled of [false, true]) {
+    test(`says nothing once sync.enabled = ${enabled} is set`, () => {
+      withStore((store) => {
+        setTheRest(store);
+        writeSetting(store, HUMAN, "sync", { enabled });
+      });
+      expect(handleEvent({ type: "session-start", projectDir: project, unattended: false }).context).not.toContain("Issue sync");
+    });
+  }
+
+  test("a sync table with neither leaves the line, naming the preset in force", () => {
     withStore((store) => {
       setTheRest(store);
-      writeSetting(store, HUMAN, "sync", SYNC_OFF);
+      writeSetting(store, HUMAN, "sync", { pull_requests: { enabled: false } });
     });
     const text = handleEvent({ type: "session-start", projectDir: project, unattended: false }).context;
-    expect(text).not.toContain("Issue sync");
-    expect(text).not.toContain(EMPTY_SETTINGS_HEADING);
+    expect(text).toContain("Issue sync is not answered yet (all-activity, participating or ignore); until it is, custom is in force.");
   });
 });

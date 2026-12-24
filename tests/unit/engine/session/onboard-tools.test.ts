@@ -2,9 +2,10 @@
 // settings_questions and settings_answer. The workflow is no question: the planner applies it with
 // settings_set (the Human, 2026-12-01: "don't ask user questions, the Planner recommend").
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { OPERATIONS, onboardAnswer, onboardQuestions } from "../../../../src/engine/tools/handlers/index.ts";
-import { type Question, readSettings, writeSetting } from "../../../../src/engine/index.ts";
-import { type CardLayout, context, HUMAN, PLANNER, refusal, setUpEachTest, store, WORKER } from "./onboard-fixtures.ts";
+import { execFileSync } from "node:child_process";
+import { OPERATIONS, onboardAnswer, onboardQuestions, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
+import { type Question, readSettings, type RemoteLists, syncerRuns, syncOf, writeSetting } from "../../../../src/engine/index.ts";
+import { ADVICE, type CardLayout, context, HUMAN, PLANNER, project, refusal, setUpEachTest, store, WORKER } from "./onboard-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -59,24 +60,24 @@ describe("settings_answer", () => {
   }
 
   test("stores every answer in one call, recorded as the caller's", async () => {
-    const result = onboardAnswer(store, PLANNER, { answers: await picks({ "Issue sync": "All issues" }) }, context());
+    const result = onboardAnswer(store, PLANNER, { answers: await picks({ "Issue sync": "Ignore" }) }, context());
     expect(result).toEqual({ stored: ["Issue sync"], unchanged: [] });
-    expect(readSettings(store)).toMatchObject({ sync: { issues: { state: "all" } } });
+    expect(readSettings(store)).toMatchObject({ sync: { preset: "ignore" } });
     expect(store.listSettingChanges().map((change) => change.createdBy)).toEqual([PLANNER]);
     // The same answer again changes nothing.
-    expect(onboardAnswer(store, PLANNER, { answers: await picks({ "Issue sync": "All issues" }) }, context())).toEqual({ stored: [], unchanged: ["Issue sync"] });
+    expect(onboardAnswer(store, PLANNER, { answers: await picks({ "Issue sync": "Ignore" }) }, context())).toEqual({ stored: [], unchanged: ["Issue sync"] });
   });
 
   test("takes answers by question id too", () => {
-    onboardAnswer(store, PLANNER, { answers: { issue_sync: "off" } }, context({ ui: false }));
-    expect(readSettings(store).sync).toEqual({ issues: { enabled: false }, pull_requests: { enabled: false }, labels: { enabled: false }, milestones: { enabled: false } });
-    onboardAnswer(store, PLANNER, { answers: { issue_sync: "open" } }, context({ ui: false }));
-    expect(readSettings(store).sync).toEqual({ issues: { state: "open" } });
+    onboardAnswer(store, PLANNER, { answers: { issue_sync: "ignore" } }, context({ ui: false }));
+    expect(readSettings(store).sync).toEqual({ preset: "ignore" });
+    onboardAnswer(store, PLANNER, { answers: { issue_sync: "all-activity" } }, context({ ui: false }));
+    expect(readSettings(store).sync).toEqual({ preset: "all-activity" });
   });
 
   test("refuses an answer under workflow, workflow:<repo> or review_mode, storing nothing", () => {
     for (const id of ["workflow", "workflow:api", "review_mode", "review_mode:api"]) {
-      const refused = refusal(() => onboardAnswer(store, PLANNER, { answers: { [id]: "one-per-task", issue_sync: "all" } }, context({ ui: false })));
+      const refused = refusal(() => onboardAnswer(store, PLANNER, { answers: { [id]: "one-per-task", issue_sync: "ignore" } }, context({ ui: false })));
       expect(refused.code).toBe("invalid_input");
       expect(refused.message).toBe(
         `${JSON.stringify(id)} is no question: there is nothing to choose. Nothing was stored.`,
@@ -87,7 +88,7 @@ describe("settings_answer", () => {
   });
 
   test("takes no recommend", () => {
-    expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { issue_sync: "all" }, recommend: {} }, context({ ui: false }))).code).toBe("invalid_input");
+    expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { issue_sync: "ignore" }, recommend: {} }, context({ ui: false }))).code).toBe("invalid_input");
     expect(readSettings(store).sync).toBeNull();
   });
 
@@ -95,24 +96,194 @@ describe("settings_answer", () => {
     const refused = refusal(() => onboardAnswer(store, PLANNER, { answers: { issue_sync: "sometimes" } }, context({ ui: false })));
     expect(refused.code).toBe("invalid_input");
     expect(refused.message).toContain('"sometimes" is not an answer');
-    expect(refused.message).toContain("Its answers are: Open issues, All issues, None.");
+    expect(refused.message).toContain("Its answers are: All activity, Participating, Ignore.");
     expect(refused.message).toEndWith("Nothing was stored.");
     expect(readSettings(store).sync).toBeNull();
     expect(store.listSettingChanges()).toEqual([]);
     // A question that is not on the cards, and a call with no answer, are refused the same way.
-    expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { "Which colour?": "blue", issue_sync: "all" } }, context())).code).toBe("invalid_input");
-    expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { base_branch: "main", issue_sync: "all" } }, context({ ui: false }))).message).toContain("is not one of the questions settings_questions gave");
+    expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { "Which colour?": "blue", issue_sync: "ignore" } }, context())).code).toBe("invalid_input");
+    expect(refusal(() => onboardAnswer(store, PLANNER, { answers: { base_branch: "main", issue_sync: "ignore" } }, context({ ui: false }))).message).toContain("is not one of the questions settings_questions gave");
     expect(refusal(() => onboardAnswer(store, PLANNER, { answers: {} }, context())).message).toContain("needs at least one answer");
     expect(readSettings(store).sync).toBeNull();
   });
 
   test("in an unattended run, stores the answers it is given", () => {
-    expect(onboardAnswer(store, PLANNER, { answers: { issue_sync: "all" } }, context({ ui: false, unattended: true }))).toEqual({ stored: ["Issue sync"], unchanged: [] });
+    expect(onboardAnswer(store, PLANNER, { answers: { issue_sync: "ignore" } }, context({ ui: false, unattended: true }))).toEqual({ stored: ["Issue sync"], unchanged: [] });
   });
 
   test("is the planner's: another role is refused", () => {
-    expect(refusal(() => OPERATIONS.settings_answer.run(store, WORKER, { answers: { issue_sync: "all" } }, context())).message).toContain("the worker may not");
+    expect(refusal(() => OPERATIONS.settings_answer.run(store, WORKER, { answers: { issue_sync: "ignore" } }, context())).message).toContain("the worker may not");
     expect(readSettings(store).sync).toBeNull();
+  });
+});
+
+describe("how much of the remote comes in", () => {
+  const plain = () => context({ ui: false });
+  const answer = (answers: Record<string, string>, more: { unattended?: boolean } = {}) => onboardAnswer(store, PLANNER, { answers }, context({ ui: false, ...more }));
+  const sync = () => readSettings(store).sync;
+  const ids = async () => ((await onboardQuestions(store, PLANNER, {}, plain())).ask as Question[]).map((question) => question.id);
+
+  test("a named preset is stored as settings_set stores it: the covered keys go, the separate ones stay", () => {
+    const before = { mentions_from: "members", issues: { enabled: false, filter: ["assigned"], state: "all" }, labels: { enabled: false }, releases: { enabled: true } } as const;
+    writeSetting(store, HUMAN, "account", "octo");
+    for (const preset of ["all-activity", "participating", "ignore"] as const) {
+      writeSetting(store, HUMAN, "sync", before);
+      settingsSet(store, PLANNER, { sync: { preset } }, plain());
+      const bySet = sync();
+      writeSetting(store, HUMAN, "sync", before);
+      expect(answer({ issue_sync: preset }).stored).toEqual(["Issue sync"]);
+      expect(sync()).toEqual(bySet);
+      expect(sync()).toEqual({ preset, mentions_from: "members", issues: { state: "all" }, releases: { enabled: true } });
+    }
+  });
+
+  test("picking custom, offered only while it is in force, changes nothing", () => {
+    expect(refusal(() => answer({ issue_sync: "custom" })).message).toContain("is not an answer");
+    const byOldCard = { issues: { enabled: false }, pull_requests: { enabled: false } };
+    for (const custom of [byOldCard, { preset: "custom", ...byOldCard }] as const) {
+      writeSetting(store, HUMAN, "sync", custom);
+      expect(answer({ issue_sync: "custom" })).toEqual({ stored: [], unchanged: ["Issue sync"] });
+      expect(sync()).toEqual(custom);
+    }
+  });
+
+  test("while sync is off, a preset picked turns it on by dropping the false, and changes nothing more than it would with sync on", () => {
+    writeSetting(store, HUMAN, "account", "octo");
+    const before = { mentions_from: "members", issues: { state: "all" }, releases: { enabled: true } } as const;
+    for (const preset of ["all-activity", "participating", "ignore"] as const) {
+      for (const had of [{}, { preset }, { preset: "ignore" }] as const) {
+        writeSetting(store, HUMAN, "sync", { ...before, ...had, enabled: false });
+        expect(answer({ issue_sync: preset }).stored).toEqual(["Issue sync"]);
+        expect(sync()).toEqual({ ...before, preset });
+      }
+    }
+    for (const custom of [{ issues: { filter: ["assigned"] } }, { preset: "custom", labels: { enabled: false } }, { labels: { enabled: false } }] as const) {
+      writeSetting(store, HUMAN, "sync", { ...custom, enabled: false } as never);
+      expect(answer({ issue_sync: "custom" }).stored).toEqual(["Issue sync"]);
+      expect(sync()).toMatchObject(custom);
+      expect(sync()).not.toHaveProperty("enabled");
+      expect(syncerRuns(readSettings(store))).toBe(true);
+    }
+  });
+
+  test("the planner is told that ignore brings in the least, and that sync.enabled = false brings in nothing", async () => {
+    const { then } = await onboardQuestions(store, PLANNER, {}, plain());
+    expect(then).toContain("ignore brings in the least, not nothing: the pull requests the Human or tmb opened, and the issues tmb is asked to work on with their open parents and blockers.");
+    expect(then).toContain("sync.enabled = false brings in nothing");
+  });
+
+  test("ignore is stored with no account, and an enabled = true stays whatever is picked", () => {
+    expect(answer({ issue_sync: "ignore" }).stored).toEqual(["Issue sync"]);
+    expect(syncerRuns(readSettings(store))).toBe(true);
+    writeSetting(store, HUMAN, "sync", { enabled: true });
+    answer({ issue_sync: "all-activity" });
+    expect(sync()).toEqual({ enabled: true, preset: "all-activity" });
+  });
+
+  test("picking custom where nothing answered the question yet keeps every value and records the answer", () => {
+    writeSetting(store, HUMAN, "sync", { labels: { enabled: false } });
+    const before = syncOf(readSettings(store));
+    expect(answer({ issue_sync: "custom" }).stored).toEqual(["Issue sync"]);
+    expect(sync()).toEqual({ preset: "custom", labels: { enabled: false } });
+    expect(syncOf(readSettings(store))).toEqual(before);
+  });
+
+  test("participating with no account stores nothing, the other answers included, and says what to set", async () => {
+    const ui = { ...plain(), modelAdvice: ADVICE };
+    const refused = refusal(() => onboardAnswer(store, PLANNER, { answers: { "role_model:worker": "model-b", issue_sync: "participating" } }, ui));
+    expect(refused.code).toBe("invalid_input");
+    expect(refused.message).toBe(
+      'sync.preset = "participating" needs the account setting, which says who takes part: set account to the user\'s login or logins, or choose another preset. Nothing was stored.',
+    );
+    expect(readSettings(store)).toMatchObject({ sync: null, role_models: null });
+    expect(store.listSettingChanges()).toEqual([]);
+    const { then } = await onboardQuestions(store, PLANNER, {}, plain());
+    expect(then).toContain("If the Human picks participating, settle their GitHub login first");
+    writeSetting(store, HUMAN, "account", "octo");
+    expect((await onboardQuestions(store, PLANNER, {}, plain())).then).not.toContain("GitHub login first");
+  });
+
+  test("participating stored says to ask whose mentions count, which settings_questions then holds", async () => {
+    writeSetting(store, HUMAN, "account", "octo");
+    expect(await ids()).toEqual(["issue_sync"]);
+    const stored = answer({ issue_sync: "participating" });
+    expect(stored).toMatchObject({ stored: ["Issue sync"], unchanged: [] });
+    expect(stored.next).toBe("Call settings_questions again: it now also asks whose mentions count.");
+    expect(await ids()).toEqual(["issue_sync", "mentions_from"]);
+    expect(answer({ mentions_from: "members" })).toEqual({ stored: ["Mentions"], unchanged: [] });
+    expect(sync()).toEqual({ preset: "participating", mentions_from: "members" });
+    expect(answer({ issue_sync: "participating" })).toEqual({ stored: [], unchanged: ["Issue sync"] });
+  });
+
+  test("with no one to answer, participating stored asks for no second question", () => {
+    writeSetting(store, HUMAN, "account", "octo");
+    expect(answer({ issue_sync: "participating" }, { unattended: true })).toEqual({ stored: ["Issue sync"], unchanged: [] });
+  });
+});
+
+describe("whose mentions tmb recommends", () => {
+  const LISTS = { labels: [{ name: "own", description: null }], types: null, fields: null, openMilestone: null };
+  const seen = (repo: string, login: string, role: string | null) =>
+    store.accounts.recordSeen(HUMAN, store.mirror.repoId(HUMAN, repo), [{ login, role, at: "2026-12-01T00:00:00Z", readAt: "2026-12-01T00:00:00Z", news: true }], null);
+  /** The recommended answer, and what the planner is told of it; `viewer` is the sign-in the lists' read names. */
+  async function recommended(viewer?: RemoteLists["viewer"]) {
+    const result = await onboardQuestions(store, PLANNER, {}, { ...context({ ui: false }), remoteLists: async () => ({ ok: true, lists: { ...LISTS, ...(viewer === undefined ? {} : { viewer }) } }) });
+    const option = (result.ask as Question[]).find((question) => question.id === "mentions_from")!.options.find((each) => each.recommended)!;
+    expect(result.then).toContain(`tmb recommends ${option.value} for whose mentions count, because ${option.reason}.`);
+    return [option.value, option.reason];
+  }
+  const MEMBERS = ["members", "the account belongs to the project"];
+  const OUTSIDE = ["anyone", "the account does not belong to the project"];
+  const UNKNOWN = ["anyone", "the account's role in the project is not known"];
+  const participating = (account: string | string[] = "Octo") => {
+    writeSetting(store, HUMAN, "account", account);
+    writeSetting(store, HUMAN, "sync", { preset: "participating" });
+  };
+  const origin = (dir: string, name: string) => execFileSync("git", ["-C", dir, "remote", "add", "origin", `https://github.com/me/${name}.git`]);
+
+  test("by the role the record holds of the account, whatever its case", async () => {
+    participating();
+    expect(await recommended()).toEqual(UNKNOWN);
+    seen(".", "octo", null);
+    expect(await recommended()).toEqual(UNKNOWN);
+    for (const role of ["OWNER", "MEMBER", "COLLABORATOR"]) {
+      seen(".", "octo", role);
+      expect(await recommended()).toEqual(MEMBERS);
+    }
+    for (const role of ["CONTRIBUTOR", "NONE"]) {
+      seen(".", "octo", role);
+      expect(await recommended()).toEqual(OUTSIDE);
+    }
+  });
+
+  test("with several logins, by any of them that belongs", async () => {
+    participating(["octo", "octo-work"]);
+    seen(".", "octo", "NONE");
+    expect(await recommended()).toEqual(OUTSIDE);
+    seen(".", "octo-work", "MEMBER");
+    expect(await recommended()).toEqual(MEMBERS);
+  });
+
+  test("by the sign-in the read of the lists names while the record has no role, only when it is the account's", async () => {
+    origin(project, "app");
+    participating();
+    expect(await recommended({ login: "someone-else", belongs: true })).toEqual(UNKNOWN);
+    expect(await recommended({ login: "octo", belongs: true })).toEqual(MEMBERS);
+    expect(await recommended({ login: "octo", belongs: false })).toEqual(OUTSIDE);
+    // A later read that names no sign-in keeps the last, and the record's role wins over it.
+    expect(await recommended()).toEqual(OUTSIDE);
+    seen(".", "octo", "MEMBER");
+    expect(await recommended()).toEqual(MEMBERS);
+  });
+
+  test("in a workspace, members only when it holds in every repo whose role is known", async () => {
+    writeSetting(store, HUMAN, "repos", { api: { base_branch: "dev" }, web: { base_branch: "main" } });
+    participating();
+    expect(await recommended()).toEqual(UNKNOWN);
+    seen("api", "octo", "MEMBER");
+    expect(await recommended()).toEqual(MEMBERS);
+    seen("web", "octo", "NONE");
+    expect(await recommended()).toEqual(OUTSIDE);
   });
 });
 

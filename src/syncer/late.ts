@@ -215,13 +215,18 @@ function changeMentioned(store: Store, remote: string, change: (entries: Mention
  */
 export function oweMentioned(store: Store, remote: string, folder: Folder): void {
   const found = folder.mentionedOn.splice(0);
-  if (found.length > 0) changeMentioned(store, remote, (entries) => [...entries, ...found.filter((each) => !entries.some((entry) => sameItem(entry, each)))]);
+  if (found.length === 0) return;
+  changeMentioned(store, remote, (entries) => [
+    ...entries.map((entry) => found.find((each) => each.member === true && sameItem(entry, each)) ?? entry),
+    ...found.filter((each) => !entries.some((entry) => sameItem(entry, each))),
+  ]);
 }
 
 /**
  * Asks the remote for each item kept as mentioned in a comment, one request an item and
  * MENTION_TAKES_MAX items at most a poll, and folds it in under the `mentioned` filter value: an
- * item whose kind's filter no longer has it, or whose state the setting leaves out, is not taken.
+ * item whose kind's filter no longer has it, whose state the setting leaves out, or whose mention
+ * `mentions_from` no longer counts, is not taken.
  * One taken owes its comments and its details, as any item taken after its comments were read. A
  * failed ask stays kept, behind the others; one that asks for a wait ends the asking and keeps the wait.
  */
@@ -247,7 +252,7 @@ export async function takeMentioned({ store, remote, repo, ask, folder, clock }:
     const item = read.gone ? null : (read.item as RemoteIssue | RemotePullRequest);
     // One that moved to another repository is that repository's item.
     if (item !== null && item.remote.toLowerCase() === remote.toLowerCase()) {
-      folder.takeAsMentioned(item.remoteId);
+      folder.takeAsMentioned(item.remoteId, entry.member === true);
       const changes = kind === "issue" ? { issues: [item as RemoteIssue], pullRequests: [] } : { issues: [], pullRequests: [item as RemotePullRequest] };
       takeOwing(store, remote, folder, () => folder.fold({ ...changes, comments: [], milestones: [] }));
     }

@@ -183,6 +183,13 @@ function keepSettings(store: Store, remote: string, settings: Settings): void {
   if (row?.resume !== resume) store.mirror.putSyncRow({ ...(row ?? emptySyncRow(remote, SETTINGS_ROW)), resume });
 }
 
+/** Keeps that sync is off, for a remote an earlier poll kept values of; one never polled is read whole anyway. */
+function keepOff(store: Store, repo: Repo | null, settings: Settings): void {
+  if (repo === null) return;
+  const remote = remoteName(repo);
+  if (store.mirror.syncRows(remote).some((row) => row.list === SETTINGS_ROW)) keepSettings(store, remote, settings);
+}
+
 /** The lists the `sync` setting has read: the comment lists go with the kinds their comments are on. */
 export function listsSynced(settings: Settings, lists: readonly ListName[]): ListName[] {
   const { issues, pull_requests, milestones, releases } = syncOf(settings);
@@ -215,11 +222,15 @@ export async function syncProject(projectDir: string, options: SyncOptions = {})
   const store = opened.store;
   try {
     const settings = readSettings(store);
-    if (!syncerRuns(settings)) return [{ repo: ".", remote: null, ok: false, cannot: "off", why: "sync is off" }];
-    // Before any read of the remote, so a changed `account` setting holds even when the remote cannot be read.
-    store.accounts.applyOwn(syncerActor(null), loginsOf(settings.account));
     const policies = workspaceRepos(store);
     const repos = policies === null ? [{ path: ".", dir: projectDir }] : workingRepos(policies).map((name) => ({ path: name, dir: repoDirOf(projectDir, name) }));
+    if (!syncerRuns(settings)) {
+      // Kept as off, so that once sync is on again every kind counts as turned on and is read whole.
+      if (settings.sync?.enabled === false) for (const repo of repos) keepOff(store, issueRepoOf(repo.dir, issueRemoteOf(settings, policies === null ? null : repo.path)), settings);
+      return [{ repo: ".", remote: null, ok: false, cannot: "off", why: "sync is off" }];
+    }
+    // Before any read of the remote, so a changed `account` setting holds even when the remote cannot be read.
+    store.accounts.applyOwn(syncerActor(null), loginsOf(settings.account));
     const outcomes: SyncOutcome[] = [];
     for (const repo of repos) {
       const baseBranch = (): string | null => baseBranchOf(store, projectDir, repo.path, repo.dir);
@@ -361,8 +372,8 @@ async function syncRepo(store: Store, path: string, dir: string, options: SyncOp
   const folder = new Folder(store, path, openOnly, settings);
   const backfills = { store, settings, path, remote };
   const detailsRow = byList.get(DETAILS_ROW);
-  // Only a filter, or state closed, leaves an open issue out for good.
-  const leavesOpenOut = sync.issues.enabled && (sync.issues.filter.length > 0 || sync.issues.state === "closed");
+  // Only a filter, state closed, or taking none but those named, leaves an open issue out for good.
+  const leavesOpenOut = sync.issues.enabled && (sync.issues.named_only === true || sync.issues.filter.length > 0 || sync.issues.state === "closed");
   const askFor = detailsAsker(store, repo, ask, detailsRow, clock, leavesOpenOut);
   const missedBefore = missedOf(detailsRow).filter((entry) => entry.details !== false && sync[entry.kind === "issue" ? "issues" : "pull_requests"].enabled);
   let wanted: ReturnType<Folder["wanted"]> = { beforeFold: [], afterFold: [] };

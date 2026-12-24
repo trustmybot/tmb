@@ -30,22 +30,43 @@ export function withoutIgnoredKeys<T extends object>(policy: T): T {
 /** The ignored keys' lines of a config file's text, by the table they sit in. */
 export type IgnoredLines = { top: string[]; defaults: string[]; repos: Record<string, string[]> };
 
+/** The comment behind the value on a line of a config file that parses, from its `#`; "" when there is none. */
+function commentBehind(line: string): string {
+  // The first # the line parses without: one inside a text leaves the text open, which does not parse.
+  for (let at = line.indexOf("#"); at >= 0; at = line.indexOf("#", at + 1)) {
+    try {
+      Bun.TOML.parse(line.slice(0, at));
+      return ` ${line.slice(at).trimEnd()}`;
+    } catch {
+      continue;
+    }
+  }
+  return "";
+}
+
 /**
- * The ignored keys of `text` as lines, for a write of the file to carry over. Only a string value
- * is kept: tmb loaded no other value of these keys when it used them, and some, such as a date or a
- * list of numbers, cannot be written back.
+ * The ignored keys of `text` as lines, for a write of the file to carry over, each with the comment
+ * behind it. Only a string value is kept: tmb loaded no other value of these keys when it used them,
+ * and some, such as a date or a list of numbers, cannot be written back.
  */
 export function ignoredLines(text: string): IgnoredLines {
-  const linesOf = (table: unknown): string[] => {
+  const lineOf = tomlKeyLines(text);
+  const lines = text.split("\n");
+  const linesOf = (table: unknown, path: readonly string[]): string[] => {
     const entries = Object.entries((table ?? {}) as Record<string, unknown>);
-    return tomlLines(Object.fromEntries(entries.filter((entry): entry is [string, string] => IGNORED_KEYS.includes(entry[0]) && typeof entry[1] === "string")));
+    return entries
+      .filter((entry): entry is [string, string] => IGNORED_KEYS.includes(entry[0]) && typeof entry[1] === "string")
+      .map(([key, value]) => {
+        const at = lineOf([...path, key]);
+        return `${tomlLines({ [key]: value })[0]}${at === null ? "" : commentBehind(lines[at - 1]!)}`;
+      });
   };
   const file = Bun.TOML.parse(text) as Record<string, unknown>;
   const repos = (file.repos ?? {}) as Record<string, unknown>;
   return {
-    top: linesOf(file),
-    defaults: linesOf(file[REPO_DEFAULTS_KEY]),
-    repos: Object.fromEntries(Object.entries(repos).map(([name, policy]) => [name, linesOf(policy)])),
+    top: linesOf(file, []),
+    defaults: linesOf(file[REPO_DEFAULTS_KEY], [REPO_DEFAULTS_KEY]),
+    repos: Object.fromEntries(Object.entries(repos).map(([name, policy]) => [name, linesOf(policy, ["repos", name])])),
   };
 }
 
