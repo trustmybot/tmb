@@ -39,8 +39,9 @@ describe("the Live page", () => {
   }));
   const text = textOf(html);
 
-  test("names each session's host and model in words, its role and its repo or project", () => {
-    for (const words of ["Claude Code · opus", "Codex · model not recorded", "Planner · shop", "Planner · api"]) expect(text).toContain(words);
+  test("names each session's host and model in words, its role and its repo, and that none is recorded", () => {
+    for (const words of ["Claude Code · opus", "Codex · model not recorded", "Planner · No repo", "Planner · api"]) expect(text).toContain(words);
+    expect(text).not.toContain("Planner · shop");
   });
 
   test("each run has its role, host, model, effort, linked task, feature branch and hours and minutes", () => {

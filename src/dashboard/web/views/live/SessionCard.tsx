@@ -5,6 +5,7 @@ import { Box, BoxHeader, BoxRow, Elapsed, RelativeTime } from '../../ui/index.ts
 import { hostWords, runState } from './runState.ts';
 
 const MODEL_NOT_RECORDED = 'model not recorded';
+const NO_REPO_LABEL = 'No repo';
 const CONNECTED_LABEL = 'Connected';
 const RECENT_EVENT_LABEL = 'Recent event';
 const LIVE_SIGNALS = {
@@ -64,7 +65,7 @@ function RunCard({ heading, note, runs, now }: { heading: ReactNode; note: React
   );
 }
 
-export function SessionCard({ session, project, runs, now }: { session: LiveSession; project: string; runs: readonly LiveRun[]; now: number }) {
+export function SessionCard({ session, runs, now }: { session: LiveSession; runs: readonly LiveRun[]; now: number }) {
   const at = new Date(now);
   const signal = session.live_by === null ? null : LIVE_SIGNALS[session.live_by];
   return (
@@ -83,7 +84,7 @@ export function SessionCard({ session, project, runs, now }: { session: LiveSess
       }
       note={
         <>
-          {capitalized(session.role)} · {session.repos.join(', ') || project} · started <RelativeTime value={session.started_at} now={at} /> · last event <RelativeTime value={session.last_event_at} now={at} />
+          {capitalized(session.role)} · {session.repos.join(', ') || NO_REPO_LABEL} · started <RelativeTime value={session.started_at} now={at} /> · last event <RelativeTime value={session.last_event_at} now={at} />
         </>
       }
       runs={runs}

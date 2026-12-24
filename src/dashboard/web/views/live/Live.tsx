@@ -21,7 +21,7 @@ function SessionCards({ work, sessions, now, children }: { work: LiveWork; sessi
   return (
     <div className="grid min-w-0 items-start gap-6 min-[861px]:grid-cols-2">
       {sessions.map((session) => (
-        <SessionCard key={session.id} session={session} project={work.project} runs={work.runs.filter((run) => run.session_id === session.id)} now={now} />
+        <SessionCard key={session.id} session={session} runs={work.runs.filter((run) => run.session_id === session.id)} now={now} />
       ))}
       {children}
     </div>
