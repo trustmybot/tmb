@@ -23,7 +23,7 @@ export function ChecksCell({ row }: { row: Row }) {
   const failed = Number(row['failed_checks'] ?? 0);
   if (status === null && failed === 0) return MUTED_DASH;
   return (
-    <span className="inline-flex flex-wrap items-center gap-x-1.5">
+    <span className={`inline-flex items-center gap-x-1.5 ${status === 'failed' ? 'whitespace-nowrap' : 'flex-wrap'}`}>
       {status !== null && <StatusWord value={status} />}
       {failed > 0 && <span className="text-fg-muted tabular-nums">{status === 'failed' ? `(${failed})` : `${failed} failed ${failed === 1 ? 'check' : 'checks'} recorded`}</span>}
     </span>

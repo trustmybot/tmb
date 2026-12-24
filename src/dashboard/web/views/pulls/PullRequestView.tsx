@@ -92,7 +92,7 @@ function PullRequestSidebar({ pull }: { pull: Row }) {
           { term: 'State', detail: <StatusWord value={String(pull['state'])} /> },
           { term: 'Draft', detail: pull['draft'] === true ? 'Yes' : 'No' },
           { term: 'Checks', detail: <ChecksCell row={pull} /> },
-          { term: 'Review Decision', detail: pull['review_decision'] ? <StatusWord value={String(pull['review_decision'])} /> : MUTED_DASH },
+          { term: 'Review Decision', detail: pull['review_decision'] ? capitalized(String(pull['review_decision'])) : MUTED_DASH },
           { term: 'Author', detail: pull['author'] ? String(pull['author']) : MUTED_DASH },
           {
             term: 'Labels',
@@ -122,6 +122,7 @@ export function PullRequestPage({ detail }: { detail: PullRequestDetail }) {
             opened <RelativeTime value={pull['opened_at']} />
             {pull['author'] ? ` by ${String(pull['author'])}` : null}
           </span>
+          <span aria-hidden="true">·</span>
           <RemoteLink href={url}>View on GitHub</RemoteLink>
         </div>
         <p className="text-sm text-fg-muted">This page mirrors the pull request. To change it, open it on GitHub.</p>
