@@ -282,6 +282,7 @@ The docs task that renames a thing adds the old name to the retired column in th
 | sit:release | release channels, release workflow |  |
 | skill:tmb-code-graph-knowledge | code graph knowledge |  |
 | skill:tmb-code-review | tmb-code-review |  |
+| skill:tmb-codebase-upkeep | tmb-codebase-upkeep |  |
 | skill:tmb-doc-review | doc review skill | tmb-design-check, tmb-rules-check |
 | skill:tmb-system-review | system review skill, architecture review, design audit |  |
 | skill:tmb-docs | tmb-docs |  |
