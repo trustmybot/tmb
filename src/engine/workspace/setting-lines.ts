@@ -2,7 +2,8 @@
 import { listRepos } from "./kept-lists.ts";
 import { labelListInForce, type LabelListInForce } from "./label-list.ts";
 import type { ListsInForce } from "./lists-in-force.ts";
-import { type Account, type DashboardSettings, DEFAULT_ATTRIBUTION, DEFAULT_PR_MERGER, FROM_REMOTE, type FromRemote, DEFAULT_TMB_FILES, type HostRoles, type RoleHosts, type IssueFields, type IssueTypes, type LabelList, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, SETTING_NAMES, type SettingName, type Settings, SYNC_DEFAULTS, SYNC_KINDS, type SyncSettings } from "./setting-types.ts";
+import { type Account, type DashboardSettings, DEFAULT_ATTRIBUTION, DEFAULT_PR_MERGER, FROM_REMOTE, type FromRemote, DEFAULT_TMB_FILES, type HostRoles, type RoleHosts, type IssueFields, type IssueTypes, type LabelList, type PrTests, REQUIRED_KEYS, type RequiredMetadata, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, SETTING_NAMES, type SettingName, type Settings, SYNC_KINDS, type SyncSettings } from "./setting-types.ts";
+import { syncOf } from "./settings.ts";
 
 const LABELS: Record<SettingName, string> = {
   host_roles: "host roles",
@@ -102,14 +103,17 @@ function followedText(name: "labels" | "types" | "fields", settings: Settings, l
   return `${FOLLOWS}: ${name === "types" ? typesText(read as IssueTypes) : fieldsText(read as IssueFields)}`;
 }
 
-/** Each kind in force in a line: off, else the state it takes and its filter; then what is pushed, which holds while the kind is off too. */
+/** The preset and whose mentions count, when set, then each kind in force in a line: off, else the state it takes and its filter; then what is pushed, which holds while the kind is off too. */
 function syncText(sync: SyncSettings | null): string {
-  return SYNC_KINDS.map((kind) => {
-    const table: { enabled: boolean; state?: string; filter?: string[]; push?: string[] } = { ...SYNC_DEFAULTS[kind], ...sync?.[kind] };
+  const inForce = syncOf({ sync });
+  const own = [...(sync?.preset === undefined ? [] : [`preset ${sync.preset}`]), ...(sync?.mentions_from === undefined ? [] : [`mentions from ${sync.mentions_from}`])];
+  const kinds = SYNC_KINDS.map((kind) => {
+    const table: { enabled: boolean; state?: string; filter?: string[]; push?: string[] } = inForce[kind];
     const filter = table.filter === undefined || table.filter.length === 0 ? "" : ` (${table.filter.join(", ")})`;
     const push = table.push === undefined || table.push.length === 0 ? "" : ` (push: ${table.push.join(", ")})`;
     return `${kind.replace("_", " ")} ${table.enabled ? `${table.state ?? "on"}${filter}` : "off"}${push}`;
-  }).join(", ");
+  });
+  return [...own, ...kinds].join(", ");
 }
 
 /** One line per setting, as the command line shows them. */

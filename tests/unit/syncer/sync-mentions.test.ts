@@ -25,7 +25,7 @@ const tick = (ms = 3 * 60_000): void => {
 
 const at = (day: number): string => `2026-11-${String(day).padStart(2, "0")}T00:00:00Z`;
 const URL_BASE = "https://github.com/trustmybot/tmb";
-type Extra = { body?: string; author?: string; state?: "open" | "closed"; day?: number };
+type Extra = { body?: string; author?: string; role?: string; state?: "open" | "closed"; day?: number };
 
 const issue = (number: number, extra: Extra = {}) => ({
   node_id: `I_${number}`,
@@ -49,6 +49,7 @@ const comment = (id: number, on: string, extra: Extra = {}) => ({
   updated_at: at(extra.day ?? 12),
   html_url: `${URL_BASE}/${on}#issuecomment-${id}`,
   user: { login: extra.author ?? "octocat" },
+  author_association: extra.role ?? "NONE",
 });
 
 type Comment = ReturnType<typeof comment>;
@@ -249,6 +250,29 @@ describe("mentioned in a filter", () => {
     expect((await poll(there)).single).toEqual(["repos/trustmybot/tmb/issues/2"]);
     expect(marks()).toEqual({ I_2: 0, C_11: 1 });
     expect(mentionsRow()).toMatchObject({ resume: null, lastError: null, waitUntil: null });
+  });
+
+  test("under members a stranger's comment asks for nothing, and a member's brings the item in with every comment, a stranger's too", async () => {
+    sync({ preset: "participating", mentions_from: "members" });
+    const there = world({
+      issues: [issue(2), issue(3)],
+      pulls: [pull(5)],
+      comments: [comment(11, "issues/2", { body: "@zax" }), comment(12, "issues/3", { body: "@zax", author: "eve" }), comment(13, "issues/3", { body: "@zax", author: "mia", role: "MEMBER" })],
+      review: [comment(14, "pull/5", { body: "@zax", role: "CONTRIBUTOR" })],
+    });
+    expect((await poll(there)).single).toEqual(["repos/trustmybot/tmb/issues/3"]);
+    expect(marks()).toEqual({ I_3: 0, C_12: 1, C_13: 1 });
+  });
+
+  test("an item kept to ask for remembers that a member mentioned it, so members set meanwhile still takes it", async () => {
+    sync({ preset: "participating" });
+    const there = world({ issues: [issue(2), issue(3)], comments: [comment(11, "issues/2", { body: "@zax" }), comment(12, "issues/3", { body: "@zax", author: "mia", role: "OWNER" })] });
+    await poll({ ...there, broken: ["/issues/2", "/issues/3"] });
+    expect(JSON.parse(mentionsRow()!.resume!)).toEqual([{ kind: "issue", number: 2 }, { kind: "issue", number: 3, member: true }]);
+    sync({ mentions_from: "members", preset: "participating" });
+    await poll(there);
+    expect(held()).toEqual(["C_12", "I_3"]);
+    expect(mentionsRow()!.resume).toBeNull();
   });
 
   test("an item the remote no longer has is dropped", async () => {

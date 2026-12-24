@@ -18,10 +18,10 @@ import {
   PR_MERGERS,
   TMB_FILES_VALUES,
   type LabelListInForce,
+  changedSync,
   readSettings,
   renamedHint,
   type DashboardSettings,
-  type SyncSettings,
   type HostRoleModels,
   type RepoPolicies,
   type Settings,
@@ -113,8 +113,8 @@ export const settingsSetSchema: InputSchema = {
     sync: {
       type: "object",
       description:
-        "Only the Human's answer: what comes in from the remote, per kind: issues, pull_requests, labels, milestones, releases (off by default). Keys: enabled, direction (pull; issues also bidirectional); issues also push (a list, empty by default, refused unless direction is bidirectional: fields writes the Human's change to a remote issue's labels, type or assignees to the remote, public at once); issues and pull_requests also state (open, closed, all; defaults open and all) and filter (a list of assigned, authored, mentioned; pull_requests also review-requested), which needs account. A kind given replaces its own table; the others stay.",
-      additionalProperties: { type: "object", additionalProperties: {} },
+        "Only the Human's answer: what comes in from the remote. preset: all-activity (default: everything), participating (what involves account, which it needs), custom, ignore (sync off); choosing one drops each kind's enabled and filter, and giving one of those makes it custom, the other values kept. mentions_from: anyone (default) or members, whose mentions bring an item in. Then a table per kind: issues, pull_requests, labels, milestones, releases (off by default). Keys: enabled, direction (pull; issues also bidirectional); issues also push (a list, empty by default, refused unless direction is bidirectional: fields writes the Human's change to a remote issue's labels, type or assignees to the remote, public at once); issues and pull_requests also state (open, closed, all; defaults open and all) and filter (a list of assigned, authored, mentioned; pull_requests also review-requested), which needs account. A kind given replaces its own table; the others stay.",
+      additionalProperties: { type: ["object", "string"], additionalProperties: {} },
     },
     role_hosts: {
       type: "object",
@@ -240,7 +240,7 @@ function withoutUnchangedLists(after: Settings, before: Settings): Settings {
 }
 
 /** The table with the named keys' values replaced; a key not named keeps its own. A value that is no table is left for the setting's check to refuse. */
-function mergedTable(current: HostRoleModels | DashboardSettings | SyncSettings | null, value: unknown): unknown {
+function mergedTable(current: HostRoleModels | DashboardSettings | null, value: unknown): unknown {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
   return { ...(current ?? {}), ...value };
 }
@@ -390,9 +390,11 @@ export class SettingsService {
               ? this.store.setSessionAreas(this.actor, areaChange!.session, areaChange!.areas)
               : name === "repos"
                 ? writeSetting(this.store, this.actor, name, nextRepos)
-                : name === "sync" || name === "role_models" || name === "dashboard"
-                  ? writeSetting(this.store, this.actor, name, mergedTable(readSettings(this.store)[name], values[name]))
-                  : writeSetting(this.store, this.actor, name, values[name]);
+                : name === "sync"
+                  ? writeSetting(this.store, this.actor, name, changedSync(readSettings(this.store).sync, validateSetting(name, values[name])))
+                  : name === "role_models" || name === "dashboard"
+                    ? writeSetting(this.store, this.actor, name, mergedTable(readSettings(this.store)[name], values[name]))
+                    : writeSetting(this.store, this.actor, name, values[name]);
           if (wrote) changed.push(name);
         }
       });

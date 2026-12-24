@@ -88,15 +88,15 @@ worker = { model = "claude-sonnet-5-5", effort = "medium" }
 worker = { model = "gpt-6.2-sol", effort = "medium" }
 
 # Sync: what comes in from the remote, one table per kind
+[sync]
+# all-activity | participating | custom | ignore
+preset = "participating"
+# anyone | members
+mentions_from = "members"
+
 [sync.issues]
 # open | closed | all
 state = "all"
-# a list of assigned | authored | mentioned
-filter = ["assigned"]
-
-[sync.labels]
-# true | false
-enabled = false
 
 # Dashboard: its Theme settings
 [dashboard]
@@ -215,13 +215,15 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 
 ### `sync`
 
-- **Type:** object: one table per kind, `issues`, `pull_requests`, `labels`, `milestones` and `releases`, in the file `[sync.<kind>]`
+- **Type:** object: `preset` and `mentions_from`, in the file under `[sync]`, and one table per kind, `issues`, `pull_requests`, `labels`, `milestones` and `releases`, in the file `[sync.<kind>]`
 - **Default:** unset: every key reads as its default in the table below, and a key left out of a set table does too
-- **Set by:** the Human, by the planner's issue sync card; the planner via `settings_set` on the Human's word, which replaces the tables of the kinds it gives and keeps the others
-- **Effect:** What comes in from the remote ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). Every kind disabled is called sync off below; with any one enabled, the syncer runs. The Human's change to a mirrored issue's title, body, milestone, state or status is written to the remote first whatever these say; a change to its labels, type or assignees is too only with `sync.issues.direction = "bidirectional"` and `sync.issues.push = ["fields"]`.
+- **Set by:** the Human, by the planner's issue sync card; the planner via `settings_set` on the Human's word, which replaces the two keys and the tables of the kinds it gives and keeps the others; a preset and the keys it covers [change each other](#choosing-a-preset-then-changing-one-setting)
+- **Effect:** What comes in from the remote ([TRAJECTORY.md](TRAJECTORY.md#how-much-of-the-remote-comes-in)). Every kind disabled, as under `preset = "ignore"`, is called sync off below; with any one enabled, the syncer runs. The Human's change to a mirrored issue's title, body, milestone, state or status is written to the remote first whatever these say; a change to its labels, type or assignees is too only with `sync.issues.direction = "bidirectional"` and `sync.issues.push = ["fields"]`.
 
 | Key | Values | Default |
 |---|---|---|
+| `sync.preset` | `all-activity`, `participating`, `custom`, `ignore` | `all-activity` |
+| `sync.mentions_from` | `anyone`, `members` | `anyone` |
 | `sync.issues.enabled` | `true`, `false` | `true` |
 | `sync.issues.direction` | `pull`, `bidirectional` | `pull` |
 | `sync.issues.push` | a list of `fields` | `[]` |
@@ -238,7 +240,7 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 | `sync.releases.enabled` | `true`, `false` | `false` |
 | `sync.releases.direction` | `pull` | `pull` |
 
-- **Refused:** an unknown kind or key, or a value outside its list, both in `settings_set` and when the file is read, naming the valid ones. Only issues take `bidirectional`; the other kinds take `pull` alone. A filter that is not empty says whose items come in, so it needs `account`.
+- **Refused:** an unknown kind or key, or a value outside its list, both in `settings_set` and when the file is read, naming the valid ones. Only issues take `bidirectional`; the other kinds take `pull` alone. A filter that is not empty says whose items come in, so it needs `account`, and so does `preset = "participating"`.
 - **`sync.issues.push`** (trustmybot/tmb#948) says what `sync.issues.direction = "bidirectional"` sends to the remote. Its one value, `fields`, lets the Human change a mirrored issue's labels, type or assignees from tmb ([TRAJECTORY.md](TRAJECTORY.md#a-change-to-a-mirrored-issue-goes-to-the-remote-first)). Without it such a change is refused, the record is unchanged, and the refusal names what to set: both keys under `pull`, `push` alone under `bidirectional`.
     - **It needs `bidirectional`.** A `push` that is not empty is refused, in `settings_set` and when the file is read, unless the same table sets `direction = "bidirectional"`; a direction left out is `pull`. The refusal names both keys. An empty `push` is valid under either direction.
     - **Example.** The table below lets the Human relabel a mirrored issue from tmb.
@@ -262,8 +264,52 @@ worker = { model = "gpt-6.2-sol", effort = "medium" }
 - **`mentioned`** matches an item whose text, or a comment on it, mentions a login in `account`, not a team it is in ([TRAJECTORY.md](TRAJECTORY.md#a-mention-of-the-projects-account)).
 - **GitHub Projects need a scope.** While `gh`'s sign-in lacks `read:project`, the sync leaves the issues' Projects out, and `tmb doctor` warns and names the command that grants it ([GITHUB_FIELDS.md](GITHUB_FIELDS.md#github-projects)). A session start does not count that warning.
 - **Set a filter before the first sync.** A filter set or narrowed later removes nothing the record already holds.
-- **Older builds:** a tmb from before `[sync]` refuses a config file that has it, so update every tmb on the project before setting it.
+- **Older builds:** a tmb from before `[sync]` refuses a config file that has it, and one from before `preset` and `mentions_from` a file that has either, so update every tmb on the project before setting it.
 - **A file from before:** `issue_sync` is read when `[sync]` is not set: `open` as `sync.issues.state = "open"`, `all` and the older `on` as `sync.issues.state = "all"`, and `off` as `enabled = false` on the four kinds that are on by default. The next write of the file stores `[sync]` and drops `issue_sync`.
+
+#### The presets
+
+**`preset` says in one word how much of the remote comes in, named as GitHub names a repository's watch options (trustmybot/tmb#1040).** It covers `enabled` and `filter` of the four kinds that are on by default: issues, pull requests, labels and milestones.
+
+| `preset` | GitHub's option | What comes in |
+|---|---|---|
+| `all-activity`, the default | All Activity | Every issue and pull request, by anyone: the four kinds on, no filter |
+| `participating` | Participating and @mentions | What involves the `account`: the four kinds on, issues by `assigned`, `authored` and `mentioned`, pull requests by those and `review-requested` |
+| `custom` | Custom | What each kind's own `enabled` and `filter` say |
+| `ignore` | Ignore | Nothing: every kind is off, releases too, and the syncer does not run |
+
+- **Separate keys.** `state`, `direction`, `push`, `mentions_from` and the releases table hold under every preset but `ignore`, and changing one leaves the preset as it is. So `participating` still takes only open issues until `sync.issues.state` says otherwise.
+- **No preset in the file** reads as `custom` when one of the four kinds is off or a filter is not empty, else as `all-activity`: what comes in is what the tables say.
+- **`mentions_from`** says whose mentions count when a mention brings an item in: `anyone`, or `members`, the `account` itself and the repo's owners, members and collaborators, by the role the remote gives the writer. A role the remote does not name is no member's. The writer is the author of the issue or pull request for its own text, and the comment's author for a comment. It limits only a mention, since anyone can write one, while assigning or asking for a review needs rights on the repo.
+
+#### What brings an item in, in order
+
+An issue or a pull request the record does not hold yet is judged by these rules, and the first that matches decides:
+
+1. Its kind is off, or the preset is `ignore`: it stays out.
+2. It is tmb's own pull request, an issue a tool names, or an open parent or blocker of a held issue: it comes in ([State and filter](TRAJECTORY.md#state-and-filter)).
+3. `state` does not take it: it stays out.
+4. No filter applies, as under `all-activity` or an empty filter: it comes in.
+5. The filter has `authored`, `assigned` or `review-requested`, and the item matches one: it comes in, whoever wrote it.
+6. The filter has `mentioned`, and the item mentions the account: it comes in, unless `mentions_from` is `members` and someone else wrote the mention.
+7. Anything else stays out.
+
+Every comment comes in with its item, whoever wrote it, and what the record holds stays whatever is set later.
+
+- **Example.** `account` is `ann`, with `preset = "participating"` and `mentions_from = "members"`. A stranger's bug report that a maintainer assigned to ann comes in, with every comment. A stranger's issue that says "@ann" and is assigned to no one stays out; it comes in once a collaborator mentions ann in a comment on it.
+- **Edge case 1.** The same stranger's issue is already held when `members` is set. It stays, and its new comments come in.
+- **Edge case 2.** `mentions_from` changes from `members` to `anyone`, or the preset to one that takes more. The next poll reads whole once and brings in what was skipped ([Widening the setting](TRAJECTORY.md#widening-the-setting)).
+
+#### Choosing a preset, then changing one setting
+
+**Choosing a named preset, any but `custom`, sets every key it covers; changing one of those keys makes the preset `custom`, from the values it had.** Under a named preset the file holds the name and none of the values, so a value the preset gains in a later tmb reaches everyone who chose it.
+
+- **Through `settings_set`,** a named preset drops the covered keys written before and keeps the separate ones. A covered key given under a named preset, or in the same call as one, writes `custom` with every value that was in force and the change on top; choosing `custom` writes those values alone.
+- **By hand in the file,** a covered key beside a named preset wins for that key and the rest comes from the preset. tmb reads and names the result `custom`, and its next write of any setting writes the file so.
+- **Example.** From `participating`, the Human asks to leave mentions out of the issues, so the planner sets `sync.issues.filter = ["authored", "assigned"]`. The preset is now `custom`, and pull requests keep their four values.
+- **Edge case 1.** The covered key says what the preset says already, such as `sync.labels.enabled = true` beside `all-activity`. It was set by itself, so the preset is `custom` all the same.
+- **Edge case 2.** `sync.issues.enabled = true` stands beside `ignore`. Issues alone come in; the other kinds, releases too, stay off.
+- **Edge case 3.** The issue sync card is answered under a named preset. Off makes it `custom` with the kinds off and its filters kept. Open and all set the issues' `state` and keep the preset, but they drop `ignore`, under which nothing would come in.
 
 ## Dashboard
 

@@ -1,6 +1,7 @@
 import type { FeedbackEnv } from "./feedback/index.ts";
 import type { ModelUsage } from "./record/index.ts";
 import { mainAgentStop, mainAgentTurn, mainSessionEnd, recordTurnUsage, type RoleStart, sessionInUse, type SessionReading, type SessionStartTexts, sessionRole, sessionStartContext } from "./hooks/index.ts";
+export { postRow } from "./session/index.ts";
 import type { ActivityProbe } from "./session/index.ts";
 
 /**

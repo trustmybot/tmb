@@ -257,6 +257,7 @@ describe("state and filter", () => {
     ["a filter emptied", { issues: { filter: ["assigned"] } }, {}, [1], [1, 3]],
     ["a state that takes more", { issues: { state: "open" } }, { issues: { state: "all" } }, [1, 3], [1, 3, 4]],
     ["a kind enabled", { issues: { enabled: false } }, {}, [], [1, 3]],
+    ["a preset that takes more", { preset: "participating" }, { preset: "all-activity" }, [1], [1, 3]],
   ] as const;
   for (const [name, narrow, wide, first, then] of widenings) {
     test(`${name} brings in what was skipped, with its comments, by one full pass`, async () => {
@@ -274,6 +275,64 @@ describe("state and filter", () => {
       expect(issueNumbers()).toEqual([...then]);
     });
   }
+
+  test("mentions from anyone after members bring in a stranger's, by one full pass", async () => {
+    const mentioning = { ...issue(3), body: "@zax", author_association: "NONE" };
+    const commented = { ...comment(4, "issues/4"), body: "@zax", author_association: "NONE" };
+    const there = world({ issues: [issue(1, { assignees: ["zax"] }), mentioning, issue(4)], comments: [commented] });
+    sync({ preset: "participating", mentions_from: "members" });
+    await poll(there);
+    expect(issueNumbers()).toEqual([1]);
+    sync({ preset: "participating", mentions_from: "anyone" });
+    expect((await poll(there)).outcome).toMatchObject({ fullPass: true });
+    expect(issueNumbers()).toEqual([1, 3, 4]);
+    sync({ preset: "participating", mentions_from: "members" });
+    expect((await poll(there)).outcome).toMatchObject({ fullPass: false });
+    expect(issueNumbers()).toEqual([1, 3, 4]);
+  });
+
+  test("an item asked for on a stranger's comment is not taken once mentions count from members; one on a member's is", async () => {
+    const there = world({ issues: [issue(3), issue(4)] });
+    const poolOf = (entries: object[]) => withStore((store) => store.mirror.putSyncRow({ ...emptySyncRow(REMOTE, "mentions"), resume: JSON.stringify(entries) }));
+    sync({ preset: "participating", mentions_from: "members" });
+    poolOf([{ kind: "issue", number: 3 }, { kind: "issue", number: 4, member: true }]);
+    await poll(there);
+    expect(issueNumbers()).toEqual([4]);
+    expect(rowOf("mentions")!.resume).toBeNull();
+  });
+
+  test("under participating nothing is polled for twice: the values kept read back as those in force", async () => {
+    sync({ preset: "participating", mentions_from: "members" });
+    await poll(items);
+    expect((await poll(items)).outcome).toMatchObject({ fullPass: false });
+    expect(issueNumbers()).toEqual([1]);
+    expect(pullNumbers()).toEqual([5, 6]);
+  });
+
+  test("values an older tmb kept, with no preset and no mentions_from, still read: the same settings take nothing more, and looser ones do", async () => {
+    sync({ issues: { filter: ["assigned"] } });
+    await poll(items);
+    const row = rowOf("settings")!;
+    const kept = JSON.parse(row.resume!) as { sync: Record<string, unknown> };
+    delete kept.sync.mentions_from;
+    delete kept.sync.preset;
+    withStore((store) => store.mirror.putSyncRow({ ...row, resume: JSON.stringify(kept) }));
+    expect((await poll(items)).outcome).toMatchObject({ fullPass: false });
+    withStore((store) => store.mirror.putSyncRow({ ...row, resume: JSON.stringify(kept) }));
+    sync({ preset: "all-activity" });
+    expect((await poll(items)).outcome).toMatchObject({ fullPass: true });
+    expect(issueNumbers()).toEqual([1, 3]);
+  });
+
+  test("under ignore the syncer does not run, and what is held stays", async () => {
+    await poll(world({ issues: [issue(1)] }));
+    sync({ preset: "ignore", releases: { enabled: true } });
+    tick();
+    const { ask, asked } = remote(items);
+    expect(await syncProject(dir, { askFor: () => ask })).toMatchObject([{ ok: false, cannot: "off" }]);
+    expect(asked).toEqual([]);
+    expect(issueNumbers()).toEqual([1]);
+  });
 
   test("the account changed under a filter brings in the new account's items", async () => {
     sync({ issues: { filter: ["assigned"] } });

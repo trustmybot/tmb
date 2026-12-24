@@ -1,8 +1,9 @@
 // The syncer's folding half: the remote's changes folded into the record, on made-up answers.
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { RemoteIssueWriter } from "../../../src/engine/index.ts";
+import type { SyncSettings } from "../../../src/engine/workspace/index.ts";
 import { Folder, UNTITLED } from "../../../src/syncer/index.ts";
-import { changes, setUpEachTest, withStore } from "./sync-fixtures.ts";
+import { changes, item, set, settings, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 setDefaultTimeout(30_000);
 setUpEachTest();
@@ -178,5 +179,93 @@ describe("folding the remote into the record", () => {
       expect(store.listIssues()[0]!.title).toBe(UNTITLED);
       expect(store.listComments(store.listIssues()[0]!.id)).toEqual([]);
     });
+  });
+});
+
+describe("what comes in under each preset, in the order of the rules (trustmybot/tmb#1040)", () => {
+  type Post = { author?: string | null; role?: string | null; body?: string; assignees?: string[]; reviewers?: string[]; state?: "open" | "closed"; head?: string };
+  const URL_BASE = "https://github.com/trustmybot/tmb";
+  const written = ({ author = "eve", role = "NONE", body = "" }: Post) => ({ author, authorAssociation: role, body });
+  const issue = (number: number, post: Post = {}) => ({ ...changes().issues[0]!, ...item(`I${number}`, `${URL_BASE}/issues/${number}`), ...written(post), number, title: `issue ${number}`, state: post.state ?? "open", assignees: post.assignees ?? [], milestoneRemoteId: null });
+  const pull = (number: number, post: Post = {}) => ({ ...changes().pullRequests[0]!, ...item(`P${number}`, `${URL_BASE}/pull/${number}`), ...written(post), number, title: `pull ${number}`, state: post.state ?? "open", assignees: post.assignees ?? [], requestedReviewers: post.reviewers ?? [], headBranch: post.head ?? `branch-${number}` });
+  const comment = (id: number, kind: "issue" | "pull_request", number: number, post: Post = {}) => ({ ...item(`C${id}`, `${URL_BASE}/issues/${number}#issuecomment-${id}`), ...written({ body: `comment ${id}`, ...post }), on: { kind, number }, review: false });
+  type Item = ReturnType<typeof issue> | ReturnType<typeof pull>;
+
+  /** Folds the items and comments under `sync`, and gives what the record then holds and the items still to ask for. */
+  const fold = (sync: SyncSettings | null, items: Item[], comments: ReturnType<typeof comment>[] = [], anyway: string[] = []) => {
+    if (sync !== null) set("sync", sync);
+    const folder = withStore((store) => new Folder(store, ".", false, settings()));
+    for (const id of anyway) folder.takeAnyway(id);
+    folder.fold({ milestones: [], issues: items.filter((one) => one.remoteId.startsWith("I")) as never, pullRequests: items.filter((one) => one.remoteId.startsWith("P")) as never, comments });
+    const held = withStore((store) => [...items.map((one) => one.remoteId), ...comments.map((one) => one.remoteId)].filter((id) => store.mirror.findMirrored(id.startsWith("I") ? "issue" : id.startsWith("P") ? "pull_request" : "comment", id) !== null));
+    return { held, asked: folder.mentionedOn.map((one) => one.number) };
+  };
+  const participating = { preset: "participating", issues: { state: "open" } } as const;
+  const members = { ...participating, mentions_from: "members" } as const;
+
+  const everyone = [issue(1), issue(2, { author: "zax" }), issue(3, { assignees: ["Zax"] }), issue(4, { body: "@zax?" }), pull(5), pull(6, { reviewers: ["ZAX"] }), pull(7, { author: "zax" }), pull(8, { assignees: ["zax"] }), pull(9, { body: "@zax?" })];
+  beforeEach(() => set("account", "zax"));
+
+  test("rule 1: a kind that is off stays out whatever it matches, and so does everything under ignore", () => {
+    expect(fold({ ...participating, issues: { enabled: false } }, [issue(3, { assignees: ["zax"] }), pull(6, { reviewers: ["zax"] })], [comment(1, "issue", 3, { body: "@zax" })])).toEqual({ held: ["P6"], asked: [] });
+    expect(fold({ preset: "ignore" }, [issue(13, { assignees: ["zax"] }), pull(16, { reviewers: ["zax"] })], [comment(2, "issue", 13, { body: "@zax" })])).toEqual({ held: [], asked: [] });
+  });
+
+  test("rule 2: tmb's own pull request, and an issue taken by name or as a parent or blocker, come in whatever the state and the filter", () => {
+    set("base_branch", "dev");
+    withStore((store) => store.createFeature({ kind: "human" }, { name: "feat/own", baseBranch: "dev", baseCommit: "abc" }));
+    expect(fold({ ...members, pull_requests: { state: "closed" } }, [pull(5, { head: "feat/own" }), pull(6), issue(1, { state: "closed" }), issue(2)], [], ["I1"]).held).toEqual(["P5", "I1"]);
+  });
+
+  test("rule 3: an item the state does not take stays out though it is assigned to the account", () => {
+    expect(fold(participating, [issue(3, { assignees: ["zax"], state: "closed" }), issue(4, { assignees: ["zax"] })]).held).toEqual(["I4"]);
+  });
+
+  test("rule 4: with no filter everything comes in, by anyone, under all-activity, an empty custom and no preset, whoever mentions count from", () => {
+    for (const [at, sync] of ([null, { preset: "all-activity" }, { preset: "custom" }, { preset: "all-activity", mentions_from: "members" }] as (SyncSettings | null)[]).entries()) {
+      const items = [issue(10 * at + 101), pull(10 * at + 102), issue(10 * at + 103, { body: "@zax" })];
+      expect(fold(sync, items).held).toEqual(items.map((one) => one.remoteId));
+    }
+  });
+
+  test("rule 5: authored, assigned and waiting for review come in under participating, whoever wrote them, with every comment", () => {
+    const comments = [comment(1, "issue", 3), comment(2, "pull_request", 6, { body: "@zax" }), comment(3, "issue", 1)];
+    expect(fold(members, everyone, comments)).toEqual({ held: ["I2", "I3", "P6", "P7", "P8", "C1", "C2"], asked: [] });
+  });
+
+  test("rule 5 before 6: a stranger's item that mentions the account and is assigned to it, or waits for its review, comes in under members", () => {
+    expect(fold(members, [issue(3, { assignees: ["zax"], body: "@zax" }), pull(6, { reviewers: ["zax"], body: "@zax" })]).held).toEqual(["I3", "P6"]);
+  });
+
+  test("rule 6: a mention in an item's own text brings it in from anyone, or from a member alone under members", () => {
+    const items = [issue(1, { body: "@zax" }), pull(2, { body: "@zax" }), ...["OWNER", "MEMBER", "COLLABORATOR"].map((role, at) => issue(at + 3, { body: "@zax", role })), issue(6, { body: "@zax", role: "CONTRIBUTOR" }), pull(7, { body: "@zax", role: null }), pull(8, { body: "@zax", role: "MEMBER" })];
+    expect(fold(members, items).held).toEqual(["I3", "I4", "I5", "P8"]);
+    expect(fold(participating, items).held).toEqual(items.map((one) => one.remoteId));
+  });
+
+  test("rule 6: a mention in a comment asks for its item from anyone, or from a member alone under members", () => {
+    const comments = [comment(1, "issue", 1, { body: "@zax" }), comment(2, "issue", 2, { body: "@zax", role: null }), comment(3, "pull_request", 3, { body: "@zax", author: "mia", role: "MEMBER" })];
+    expect(fold(members, [], comments).asked).toEqual([3]);
+    expect(fold(participating, [], comments).asked).toEqual([1, 2, 3]);
+  });
+
+  test("rule 7: anything else stays out under participating", () => {
+    expect(fold(participating, everyone).held).toEqual(["I2", "I3", "I4", "P6", "P7", "P8", "P9"]);
+  });
+
+  test("custom takes what each kind's own filter says, and mentions_from holds there too", () => {
+    expect(fold({ preset: "custom", issues: { filter: ["mentioned"] }, pull_requests: { filter: ["authored"] } }, everyone).held).toEqual(["I4", "P7"]);
+    expect(fold({ mentions_from: "members", issues: { filter: ["mentioned"] } }, [issue(11, { body: "@zax" }), issue(12, { body: "@zax", role: "OWNER" })]).held).toEqual(["I12"]);
+  });
+
+  test("a file without a preset takes what it took: a filter alone, and a kind turned off beside one", () => {
+    expect(fold({ issues: { filter: ["assigned"] } }, everyone).held).toEqual(["I3", "P5", "P6", "P7", "P8", "P9"]);
+    expect(fold({ issues: { filter: ["mentioned"] }, pull_requests: { enabled: false } }, [issue(24, { body: "@zax" }), issue(25)]).held).toEqual(["I24"]);
+  });
+
+  test("an item held keeps every comment under members, a stranger's mention marked as any", () => {
+    fold(members, [issue(3, { assignees: ["zax"] })]);
+    expect(fold(members, [], [comment(1, "issue", 3, { body: "@zax" }), comment(2, "issue", 3)])).toEqual({ held: ["C1", "C2"], asked: [] });
+    expect(withStore((store) => store.mirror.findMirrored("comment", "C1"))!.mentioned).toBe(1);
   });
 });

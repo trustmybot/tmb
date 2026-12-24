@@ -6,7 +6,7 @@ import path from "node:path";
 import { issueRemoteOf, loginsOf, issueSyncAnswerOf, syncOf, prTestsOf, syncerRuns, syncTakesMore, readSettings, registerHostModels, SettingError, settingLines, themeOf, unsetSetting, validateSetting, writeSetting } from "../../../../src/engine/index.ts";
 import { type Actor, openStore, type Store } from "../../../../src/engine/record/index.ts";
 import { HandlerError, settingsSet } from "../../../../src/engine/tools/handlers/index.ts";
-import { configFilePath, configFileText, SETTING_NAMES, type SyncSettings, withIssueSync } from "../../../../src/engine/workspace/index.ts";
+import { configFilePath, configFileText, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_PRESETS, syncPresetOf, type SyncSettings, withIssueSync } from "../../../../src/engine/workspace/index.ts";
 import { copyEmptyRecord } from "../../../lib/record.ts";
 
 setDefaultTimeout(30_000);
@@ -527,6 +527,7 @@ describe("sync", () => {
 
   test("every kind takes its defaults for the keys left out", () => {
     expect(syncOf(readSettings(store))).toEqual({
+      mentions_from: "anyone",
       issues: { enabled: true, direction: "pull", push: [], state: "open", filter: [] },
       pull_requests: { enabled: true, direction: "pull", state: "all", filter: [] },
       labels: { enabled: true, direction: "pull" },
@@ -546,7 +547,7 @@ describe("sync", () => {
 
   const refused: [unknown, string][] = [
     ["all", "sync must be a table"],
-    [{ tags: {} }, "sync takes issues, pull_requests, labels, milestones and releases, not tags"],
+    [{ tags: {} }, "sync takes preset, mentions_from, issues, pull_requests, labels, milestones and releases, not tags"],
     [{ issues: true }, "sync.issues must be a table"],
     [{ labels: { state: "all" } }, "sync.labels takes enabled and direction, not state"],
     [{ issues: { enabled: "yes" } }, "sync.issues.enabled must be true or false"],
@@ -562,6 +563,11 @@ describe("sync", () => {
     [{ pull_requests: { push: ["fields"] } }, "sync.pull_requests takes enabled, direction, state and filter, not push"],
     ...(["pull_requests", "labels", "milestones", "releases"] as const).map((kind) => [{ [kind]: { direction: "bidirectional" } }, `sync.${kind}.direction must be pull, got "bidirectional"`] as [unknown, string]),
   ];
+  refused.push(
+    [{ preset: "watching" }, 'sync.preset must be all-activity, participating, custom or ignore, got "watching"'],
+    [{ preset: {} }, "sync.preset must be all-activity, participating, custom or ignore, got {}"],
+    [{ mentions_from: "strangers" }, 'sync.mentions_from must be anyone or members, got "strangers"'],
+  );
   for (const [value, message] of refused) {
     test(`refuses ${JSON.stringify(value)}, naming what it takes`, () => {
       expect(() => validateSetting("sync", value)).toThrow(SettingError);
@@ -686,6 +692,164 @@ describe("sync", () => {
     expect(syncTakesMore(of({ labels: { enabled: false }, milestones: { enabled: false } }), of({}))).toBe(false);
     expect(syncTakesMore(of({ issues: { state: "all" } }), of({ issues: { state: "open" } }))).toBe(false);
     expect(syncTakesMore(of({}), of({ issues: { enabled: false, state: "all" } }))).toBe(false);
+  });
+
+  describe("preset and mentions_from", () => {
+    const of = (sync: SyncSettings | null) => syncOf({ ...readSettings(store), sync });
+    const ALL = { issues: ["assigned", "authored", "mentioned"], pull_requests: ["assigned", "authored", "mentioned", "review-requested"] };
+    const filters = (sync: SyncSettings | null) => ({ issues: of(sync).issues.filter, pull_requests: of(sync).pull_requests.filter });
+    const NONE = { issues: [], pull_requests: [] };
+
+    test("each of the four presets is taken, and says what is in force", () => {
+      account();
+      for (const preset of SYNC_PRESETS) {
+        writeSetting(store, HUMAN, "sync", { preset });
+        expect(readSettings(store).sync).toEqual({ preset });
+        expect(syncerRuns(readSettings(store))).toBe(preset !== "ignore");
+      }
+      expect(of({ preset: "all-activity" })).toEqual(of(null));
+      expect(filters({ preset: "participating" })).toEqual(ALL as never);
+      expect(filters({ preset: "custom", issues: { filter: ["authored"] } })).toEqual({ issues: ["authored"], pull_requests: [] });
+      const ignored = of({ preset: "ignore", releases: { enabled: true }, issues: { direction: "bidirectional", push: ["fields"] } });
+      for (const kind of SYNC_KINDS) expect(ignored[kind].enabled).toBe(false);
+      expect(ignored.issues).toMatchObject({ direction: "pull", push: [] });
+    });
+
+    test("state, direction, push, enabled and releases hold under a preset", () => {
+      for (const preset of ["all-activity", "participating", "custom"] as const) {
+        const sync = of({ preset, issues: { state: "all", direction: "bidirectional", push: ["fields"] }, pull_requests: { enabled: false }, releases: { enabled: true } });
+        expect(sync.issues).toMatchObject({ enabled: true, state: "all", direction: "bidirectional", push: ["fields"] });
+        expect(sync.pull_requests.enabled).toBe(false);
+        expect(sync.releases.enabled).toBe(true);
+      }
+    });
+
+    test("with no preset set, a filter or a kind on by default turned off reads as custom, anything else as all-activity", () => {
+      expect(syncPresetOf(null)).toBe("all-activity");
+      expect(syncPresetOf({})).toBe("all-activity");
+      expect(syncPresetOf({ issues: { state: "all", filter: [] }, releases: { enabled: true } })).toBe("all-activity");
+      expect(syncPresetOf({ releases: { enabled: false } })).toBe("all-activity");
+      expect(syncPresetOf({ pull_requests: { filter: ["authored"] } })).toBe("custom");
+      for (const kind of ["issues", "pull_requests", "labels", "milestones"] as const) expect(syncPresetOf({ [kind]: { enabled: false } })).toBe("custom");
+      expect(syncPresetOf({ preset: "ignore" })).toBe("ignore");
+    });
+
+    test("with no preset set, what is in force is what the tables say", () => {
+      for (const sync of [null, {}, { issues: { state: "all" } }, { issues: { filter: ["mentioned"] } }, { pull_requests: { enabled: false }, issues: { filter: ["authored"] } }, { releases: { enabled: true } }] as (SyncSettings | null)[]) {
+        const { mentions_from, ...kinds } = of(sync);
+        expect(mentions_from).toBe("anyone");
+        expect(kinds).toEqual(Object.fromEntries(SYNC_KINDS.map((kind) => [kind, { ...SYNC_DEFAULTS[kind], ...sync?.[kind] }])) as never);
+      }
+    });
+
+    test("what is in force reads back as itself, so a poll's kept values resolve once", () => {
+      for (const sync of [{}, { preset: "participating", mentions_from: "members" }, { preset: "ignore" }, { preset: "custom", issues: { filter: ["mentioned"] } }, { preset: "all-activity", labels: { enabled: false } }] as SyncSettings[]) {
+        expect(of(of(sync))).toEqual(of(sync));
+        expect(of(sync)).not.toHaveProperty("preset");
+      }
+    });
+
+    test("participating needs account, on a write and in the file at its line", () => {
+      const needs = 'sync.preset = "participating" needs the account setting, which says who takes part: set account to the user\'s login or logins, or choose another preset';
+      expect(() => writeSetting(store, HUMAN, "sync", { preset: "participating" })).toThrow(needs);
+      writeSetting(store, HUMAN, "base_branch", "main");
+      writeFileSync(configFilePath(dir), '[sync]\nmentions_from = "members"\npreset = "participating"\n');
+      expect(() => readSettings(store)).toThrow(`${configFilePath(dir)}:3: ${needs}`);
+      writeFileSync(configFilePath(dir), 'account = "octo"\n[sync]\npreset = "participating"\n');
+      expect(readSettings(store).sync).toEqual({ preset: "participating" });
+    });
+
+    test("the file refuses a bad value at its line", () => {
+      writeSetting(store, HUMAN, "base_branch", "main");
+      writeFileSync(configFilePath(dir), '[sync]\npreset = "all"\n');
+      expect(() => readSettings(store)).toThrow(`${configFilePath(dir)}:2: sync.preset must be all-activity, participating, custom or ignore, got "all"`);
+    });
+
+    const ON = { labels: { enabled: true }, milestones: { enabled: true } };
+    const byHand = (text: string) => {
+      writeSetting(store, HUMAN, "base_branch", "main");
+      writeFileSync(configFilePath(dir), `account = "octo"\n${text}`);
+      return readSettings(store);
+    };
+
+    test("a covered key beside a named preset in the file wins, reads as custom, and tmb's next write of any setting writes it so", () => {
+      const read = byHand('[sync]\npreset = "participating"\nmentions_from = "members"\n[sync.issues]\nstate = "all"\nfilter = ["authored", "assigned"]\n');
+      const custom = { preset: "custom", mentions_from: "members", issues: { enabled: true, state: "all", filter: ["authored", "assigned"] }, pull_requests: { enabled: true, filter: ALL.pull_requests }, ...ON };
+      expect(read.sync).toEqual(custom as never);
+      expect(syncPresetOf(read.sync)).toBe("custom");
+      expect(settingLines(read).find((one) => one.startsWith("sync:"))).toStartWith("sync: preset custom, mentions from members, issues all (authored, assigned), pull requests all (assigned, authored, mentioned, review-requested)");
+      expect(readFileSync(configFilePath(dir), "utf8")).toContain('preset = "participating"');
+      writeSetting(store, HUMAN, "base_branch", "dev");
+      expect(readFileSync(configFilePath(dir), "utf8")).toContain('[sync]\n# all-activity | participating | custom | ignore\npreset = "custom"');
+      expect(readSettings(store).sync).toEqual(custom as never);
+    });
+
+    test("a covered key written with the preset's own value, or an empty filter, wins too; a separate key keeps the preset", () => {
+      expect(filters(byHand('[sync]\npreset = "participating"\n[sync.issues]\nfilter = []\n').sync)).toEqual({ issues: [], pull_requests: ALL.pull_requests } as never);
+      expect(syncPresetOf(byHand('[sync]\npreset = "all-activity"\n[sync.labels]\nenabled = true\n').sync)).toBe("custom");
+      expect(byHand('[sync]\npreset = "participating"\n[sync.issues]\nstate = "all"\n[sync.releases]\nenabled = true\n').sync).toEqual({ preset: "participating", issues: { state: "all" }, releases: { enabled: true } });
+    });
+
+    test("beside ignore, enabled = true turns on that kind alone, with its separate keys", () => {
+      const read = byHand('[sync]\npreset = "ignore"\n[sync.issues]\nenabled = true\nstate = "all"\n[sync.releases]\nenabled = true\n');
+      const sync = syncOf(read);
+      expect(SYNC_KINDS.filter((kind) => sync[kind].enabled)).toEqual(["issues"]);
+      expect(sync.issues).toMatchObject({ state: "all", filter: [] });
+      expect(read.sync!.preset).toBe("custom");
+      expect(syncerRuns(read)).toBe(true);
+    });
+
+    test("the file holds both keys in [sync], under their values, before the kinds' tables, and reads back", () => {
+      account();
+      const sync = { issues: { state: "all" }, mentions_from: "members", preset: "participating" } as const;
+      writeSetting(store, HUMAN, "sync", sync);
+      expect(readFileSync(configFilePath(dir), "utf8")).toContain(
+        ["[sync]", "# all-activity | participating | custom | ignore", 'preset = "participating"', "# anyone | members", 'mentions_from = "members"', "", "[sync.issues]", "# open | closed | all", 'state = "all"'].join("\n"),
+      );
+      expect(readSettings(store).sync).toEqual(sync);
+    });
+
+    test("a preset that takes more, and mentions from anyone after members, are a widening; the other way is not", () => {
+      const more = (before: SyncSettings, after: SyncSettings) => syncTakesMore(of(before), of(after));
+      expect(more({ preset: "participating" }, { preset: "all-activity" })).toBe(true);
+      expect(more({ preset: "ignore" }, { preset: "participating" })).toBe(true);
+      expect(more({ preset: "custom", issues: { filter: ["assigned"] } }, { preset: "participating" })).toBe(true);
+      expect(more({ preset: "all-activity" }, { preset: "participating" })).toBe(false);
+      expect(more({ preset: "all-activity" }, { preset: "ignore" })).toBe(false);
+      expect(more({}, { preset: "all-activity" })).toBe(false);
+      const members = { preset: "participating", mentions_from: "members" } as const;
+      expect(more(members, { preset: "participating" })).toBe(true);
+      expect(more({ preset: "participating" }, members)).toBe(false);
+      // Where no filter takes mentions, whose they are changes nothing.
+      expect(more({ mentions_from: "members" }, {})).toBe(false);
+      expect(more({ issues: { filter: ["assigned"] }, mentions_from: "members" }, { issues: { filter: ["assigned"] } })).toBe(false);
+    });
+
+    test("the issue sync card's answers keep the preset, but open and all end ignore, and each writes a file that reads back", () => {
+      account();
+      for (const preset of SYNC_PRESETS) {
+        for (const mode of ["open", "all", "off"] as const) {
+          const sync: SyncSettings = { preset, mentions_from: "members", ...(preset === "custom" ? { issues: { filter: ["assigned"] } } : {}) };
+          writeSetting(store, HUMAN, "sync", withIssueSync(sync, mode));
+          const read = readSettings(store);
+          expect(read.sync).toMatchObject({ mentions_from: "members" });
+          expect(read.sync!.preset).toBe(mode === "off" ? "custom" : preset === "ignore" ? undefined : preset);
+          expect(issueSyncAnswerOf(read)).toBe(mode);
+          expect(syncerRuns(read)).toBe(mode !== "off");
+          // Off keeps what the preset filtered by, as it keeps every other key.
+          if (preset === "participating") expect(filters(read.sync)).toEqual(ALL as never);
+        }
+      }
+    });
+
+    test("the settings line says the preset and whose mentions count when they are set, and the filters in force", () => {
+      account();
+      const line = () => settingLines(readSettings(store)).find((one) => one.startsWith("sync:"));
+      writeSetting(store, HUMAN, "sync", { preset: "participating", mentions_from: "members" });
+      expect(line()).toBe("sync: preset participating, mentions from members, issues open (assigned, authored, mentioned), pull requests all (assigned, authored, mentioned, review-requested), labels on, milestones on, releases off");
+      writeSetting(store, HUMAN, "sync", { preset: "ignore" });
+      expect(line()).toBe("sync: preset ignore, issues off, pull requests off, labels off, milestones off, releases off");
+    });
   });
 
   test("a table without sync.issues leaves the issue sync card unanswered", () => {

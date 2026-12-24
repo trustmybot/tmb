@@ -15,4 +15,4 @@ export const SYNC_OFF = {
   labels: { enabled: false },
   milestones: { enabled: false },
   releases: { enabled: false },
-} satisfies Required<SyncSettings>;
+} satisfies Required<Omit<SyncSettings, "preset" | "mentions_from">>;

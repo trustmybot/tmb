@@ -9,7 +9,8 @@ import { CONFIG_FILE_NAME } from "./project.ts";
 import { ISSUE_SYNC_BEFORE_TABLE, issueSyncBeforeTable, LEGACY_HOST_KEY, RESOLUTION_KEY_BEFORE_RENAME, repoPolicyRenamed, resolutionRenamed } from "./setting-renames.ts";
 import { IGNORED_KEYS, ignoredLines, withoutIgnoredKeys } from "./retired-keys.ts";
 import { CONFIG_FILE_HEADER, configFileContents } from "./config-layout.ts";
-import { DEFAULT_HOST_ROLE, type HostRoles, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, SETTING_NAMES, type SettingName, type Settings, withIssueSync } from "./setting-types.ts";
+import { DEFAULT_HOST_ROLE, type HostRoles, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, SETTING_NAMES, type SettingName, type Settings } from "./setting-types.ts";
+import { settledSync, withIssueSync } from "./sync-preset.ts";
 import { SettingError, validateLegacyHost, validateRepoPolicies, validateSetting, validateSyncAccount } from "./setting-validation.ts";
 import { tomlKeyLines } from "./toml.ts";
 
@@ -202,7 +203,8 @@ export function readConfigFile(folder: string): Settings {
   }
   const settings = normalisedSettings(stored);
   checkStoredSettings(file, text, stored, settings);
-  return settings;
+  // After the check, which names the line of a key as the file has it.
+  return settings.sync === null ? settings : { ...settings, sync: settledSync(settings.sync) };
 }
 
 /**

@@ -11,7 +11,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { DEFAULT_RESOLUTION_STRATEGY, RESOLUTION_STRATEGIES } from "../../src/engine/graph/index.ts";
 import { CONFIG_FILE_SETTING_ORDER } from "../../src/engine/workspace/config-layout.ts";
-import { DEFAULT_PR_MERGER, HOST_ROLES, PR_MERGERS, REPO_POLICY_FIELDS, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_VALUES } from "../../src/engine/workspace/setting-types.ts";
+import { DEFAULT_PR_MERGER, HOST_ROLES, PR_MERGERS, REPO_POLICY_FIELDS, SETTING_NAMES, SYNC_DEFAULTS, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES } from "../../src/engine/workspace/setting-types.ts";
+import { syncPresetOf } from "../../src/engine/workspace/sync-preset.ts";
 import { THEME_SETTINGS } from "../../src/theme-settings.ts";
 import { backticked, section, tablesIn } from "./schema-doc.ts";
 
@@ -66,11 +67,11 @@ function syncRows(markdown: string): string[] {
 }
 
 /** The same rows as the code has them. */
-const SYNC_ROWS = SYNC_KINDS.flatMap((kind) => {
+const SYNC_ROWS = [`sync.preset: ${SYNC_OWN_VALUES.preset.join(", ")}; ${syncPresetOf(null)}`, `sync.mentions_from: ${SYNC_OWN_VALUES.mentions_from.join(", ")}; ${SYNC_DEFAULTS.mentions_from}`, ...SYNC_KINDS.flatMap((kind) => {
   const values: Readonly<Record<string, readonly string[]>> = { enabled: ["true", "false"], ...SYNC_VALUES[kind] };
   const defaults: Readonly<Record<string, unknown>> = SYNC_DEFAULTS[kind];
   return Object.entries(values).map(([key, allowed]) => `sync.${kind}.${key}: ${allowed.join(", ")}; ${key === "direction" || key === "state" ? defaults[key] : JSON.stringify(defaults[key])}`);
-});
+})];
 
 /** Each name in only one of the two lists, said as what is missing where; none when they hold the same names. */
 function drifts(what: string, inDoc: readonly string[], inCode: readonly string[], codeName: string): string[] {

@@ -5,7 +5,7 @@ import { HUMAN_ROLE, isRoleName, isShippedRole, type Store } from "../record/ind
 import { renamedHint } from "./setting-renames.ts";
 import { knownModelsOf } from "./host-models.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
-import { type Account, ACCOUNT_PATTERN, type DashboardSettings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
+import { type Account, ACCOUNT_PATTERN, type DashboardSettings, HOST_ROLES, type HostRole, type HostRoles, type RoleHosts, ISSUE_REMOTE_PATTERN, PR_MERGERS, type PrMerger, type PrTests, type LabelGroup, type LabelList, REPO_POLICY_FIELDS, type RepoPolicies, type RepoPolicy, type HostRoleModels, type RoleModel, type RoleModels, type IssueFields, type IssueTypes, REQUIRED_KEYS, REQUIRED_NAME_LISTS, type RequiredMetadata, SESSION_MODEL, FROM_REMOTE, type FromRemote, SETTING_NAMES, type SettingName, type SettingValues, TMB_FILES_VALUES, type TmbFiles, isSyncList, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncKind, type SyncSettings } from "./setting-types.ts";
 
 /** A host's id as role_models names it: the adapter's, in lowercase letters, digits and -. */
 const HOST_ID = /^[a-z0-9][a-z0-9-]*$/;
@@ -465,12 +465,19 @@ function syncValue(kind: SyncKind, key: string, value: unknown, allowed: readonl
   throw new SettingError(`sync.${kind}.${key} ${syncTakes(key, allowed)}, got ${JSON.stringify(value)}`, at);
 }
 
-/** Checks the `sync` setting: each kind a table of its own keys, each value one it takes. Throws SettingError. */
+/** Checks the `sync` setting: `preset` and `mentions_from`, then each kind a table of its own keys, each value one it takes. Throws SettingError. */
 function syncSettings(value: unknown): SyncSettings {
   const tables = namedTable("sync", value);
-  const unknownKind = Object.keys(tables).find((kind) => !(SYNC_KINDS as readonly string[]).includes(kind));
-  if (unknownKind !== undefined) throw new SettingError(`sync takes ${listed(SYNC_KINDS, "and")}, not ${unknownKind}`, ["sync", unknownKind]);
-  const sync: Record<string, Record<string, unknown>> = {};
+  const names = [...Object.keys(SYNC_OWN_VALUES), ...SYNC_KINDS];
+  const unknownName = Object.keys(tables).find((name) => !names.includes(name));
+  if (unknownName !== undefined) throw new SettingError(`sync takes ${listed(names, "and")}, not ${unknownName}`, ["sync", unknownName]);
+  const sync: Record<string, unknown> = {};
+  for (const [key, allowed] of Object.entries(SYNC_OWN_VALUES)) {
+    const set = tables[key];
+    if (set === undefined) continue;
+    if (!(allowed as readonly unknown[]).includes(set)) throw new SettingError(`sync.${key} must be ${listed(allowed, "or")}, got ${JSON.stringify(set)}`, ["sync", key]);
+    sync[key] = set;
+  }
   for (const kind of SYNC_KINDS) {
     if (tables[kind] === undefined) continue;
     const given = atKey(["sync", kind], () => namedTable(`sync.${kind}`, tables[kind]));
@@ -499,9 +506,10 @@ function syncSettings(value: unknown): SyncSettings {
   return sync as SyncSettings;
 }
 
-/** A filter says whose items come in, so one that is not empty needs the account setting. Throws SettingError. */
+/** A filter says whose items come in, and `participating` is made of filters, so either needs the account setting. Throws SettingError. */
 export function validateSyncAccount(sync: SyncSettings, account: Account | null): void {
   if (account !== null) return;
+  if (sync.preset === "participating") throw new SettingError(`sync.preset = "participating" needs the account setting, which says who takes part: set account to the user's login or logins, or choose another preset`, ["sync", "preset"]);
   for (const kind of ["issues", "pull_requests"] as const) {
     if ((sync[kind]?.filter?.length ?? 0) > 0) throw new SettingError(`sync.${kind}.filter needs the account setting, which says whose they are: set account to the user's login or logins, or leave the filter empty`, ["sync", kind, "filter"]);
   }

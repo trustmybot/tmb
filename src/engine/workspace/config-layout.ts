@@ -4,7 +4,7 @@
 import { RESOLUTION_STRATEGIES } from "../graph/index.ts";
 import { THEME_SETTING_NAMES, THEME_SETTINGS } from "../../theme-settings.ts";
 import type { IgnoredLines } from "./retired-keys.ts";
-import { HOST_ROLES, PR_MERGERS, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type SettingName, type Settings, isSyncList, SYNC_KINDS, SYNC_VALUES, type SyncSettings, TMB_FILES_VALUES } from "./setting-types.ts";
+import { HOST_ROLES, PR_MERGERS, REPO_DEFAULT_NAMES, REPO_DEFAULTS_KEY, REPO_POLICY_FIELDS, type SettingName, type Settings, isSyncList, SYNC_KINDS, SYNC_OWN_VALUES, SYNC_VALUES, type SyncSettings, TMB_FILES_VALUES } from "./setting-types.ts";
 import { type TomlTable, type TomlValue, tomlInlineTableBlock, tomlLines, tomlTableBlock } from "./toml.ts";
 
 /** The file's first line: the only fence around it (CONFIG.md, Example 6). */
@@ -79,8 +79,9 @@ function dashboardBlock(dashboard: NonNullable<Settings["dashboard"]>): string[]
   return ["[dashboard]", ...set.flatMap((name) => [`# ${THEME_SETTINGS[name].values.join(" | ")}`, ...tomlLines({ [name]: asToml(dashboard[name]) })])];
 }
 
-/** One `[sync.<kind>]` table per kind set, each key under its values; an empty setting is its header alone. */
+/** The `[sync]` table's own keys first, as TOML needs them before any table inside it, then one `[sync.<kind>]` table per kind set, each key under its values; an empty setting is its header alone. */
 function syncBlocks(sync: SyncSettings): string[][] {
+  const own = (Object.keys(SYNC_OWN_VALUES) as (keyof typeof SYNC_OWN_VALUES)[]).filter((key) => isSet(sync[key])).flatMap((key) => [`# ${SYNC_OWN_VALUES[key].join(" | ")}`, ...tomlLines({ [key]: asToml(sync[key]) })]);
   const blocks = SYNC_KINDS.flatMap((kind) => {
     const table = sync[kind] as Record<string, unknown> | undefined;
     if (table === undefined) return [];
@@ -89,12 +90,12 @@ function syncBlocks(sync: SyncSettings): string[][] {
     const lines = ["enabled", ...Object.keys(values)].filter((key) => isSet(table[key])).flatMap((key) => [comment(key), ...tomlLines({ [key]: asToml(table[key]) })]);
     return [[`[sync.${kind}]`, ...lines]];
   });
-  return blocks.length === 0 ? [["[sync]"]] : blocks;
+  return own.length > 0 || blocks.length === 0 ? [["[sync]", ...own], ...blocks] : blocks;
 }
 
 /**
  * The config file's text for `settings`: the header, then each set key in its group, scalar keys
- * first, a group's tables (one `[role_models.<host>]` per host) after its keys, then the `[sync.<kind>]` tables, the `[dashboard]` table, the `[repo_defaults]` table and one `[repos.<name>]` table per repo in name order.
+ * first, a group's tables (one `[role_models.<host>]` per host) after its keys, then the `[sync]` keys and the `[sync.<kind>]` tables, the `[dashboard]` table, the `[repo_defaults]` table and one `[repos.<name>]` table per repo in name order.
  * Unset keys are left out. `ignored` is the old file's ignored keys, each written back in its table.
  */
 export function configFileContents(settings: Partial<Settings>, ignored: IgnoredLines = { top: [], defaults: [], repos: {} }): string {

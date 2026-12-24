@@ -46,6 +46,15 @@ export function isSyncList(key: string): boolean {
   return SYNC_LIST_KEYS.includes(key);
 }
 
+/** How much of the remote comes in, named as GitHub names a repository's watch options (trustmybot/tmb#1040); sync-preset.ts says what each covers. */
+export const SYNC_PRESETS = ["all-activity", "participating", "custom", "ignore"] as const;
+export type SyncPreset = (typeof SYNC_PRESETS)[number];
+/** Whose mention of the account brings an item in: anyone's, or only one by the account, an owner, a member or a collaborator. */
+export const MENTIONS_FROM = ["anyone", "members"] as const;
+export type MentionsFrom = (typeof MENTIONS_FROM)[number];
+/** The `[sync]` table's own keys, beside the kinds' tables, with the values each takes. */
+export const SYNC_OWN_VALUES = { preset: SYNC_PRESETS, mentions_from: MENTIONS_FROM } as const;
+
 export type SyncState = (typeof SYNC_STATES)[number];
 export type SyncFilter = (typeof SYNC_VALUES)["pull_requests"]["filter"][number];
 /** One kind's table with every key filled in; labels, milestones and releases have no state or filter. */
@@ -55,36 +64,18 @@ export type SyncItemsInForce = SyncKindInForce & { state: SyncState; filter: Syn
 export type IssueSyncDirection = (typeof SYNC_VALUES)["issues"]["direction"][number];
 /** What `push` sends under `bidirectional`: `fields` is the Human's change to a mirrored issue's labels, type or assignees. */
 export type IssueSyncPush = (typeof SYNC_VALUES)["issues"]["push"][number];
-export type SyncInForce = { issues: Omit<SyncItemsInForce, "direction"> & { direction: IssueSyncDirection; push: IssueSyncPush[] }; pull_requests: SyncItemsInForce; labels: SyncKindInForce; milestones: SyncKindInForce; releases: SyncKindInForce };
+export type SyncInForce = { mentions_from: MentionsFrom; issues: Omit<SyncItemsInForce, "direction"> & { direction: IssueSyncDirection; push: IssueSyncPush[] }; pull_requests: SyncItemsInForce; labels: SyncKindInForce; milestones: SyncKindInForce; releases: SyncKindInForce };
 /** What a key left out reads as. */
 export const SYNC_DEFAULTS: SyncInForce = {
+  mentions_from: "anyone",
   issues: { enabled: true, direction: "pull", push: [], state: "open", filter: [] },
   pull_requests: { enabled: true, direction: "pull", state: "all", filter: [] },
   labels: { enabled: true, direction: "pull" },
   milestones: { enabled: true, direction: "pull" },
   releases: { enabled: false, direction: "pull" },
 };
-/** The `sync` setting as set: any kind and any key may be left out. */
-export type SyncSettings = { [K in SyncKind]?: Partial<SyncInForce[K]> };
-
-/**
- * `current` with the card's answer applied: off disables every kind, and open and all enable them
- * and set which issues come in. Every other key is kept. A kind off by default, as releases are, is
- * no part of the question: open and all leave it as it is, and off disables one switched on.
- */
-export function withIssueSync(current: SyncSettings | null, mode: IssueSync): SyncSettings {
-  const next: Record<string, Record<string, unknown>> = {};
-  for (const kind of SYNC_KINDS) {
-    const { enabled, ...rest }: Record<string, unknown> = current?.[kind] ?? {};
-    if (!SYNC_DEFAULTS[kind].enabled) {
-      if (current?.[kind] !== undefined) next[kind] = enabled === true && mode === "off" ? { ...rest, enabled: false } : { ...current[kind] };
-      continue;
-    }
-    const table = mode === "off" ? { enabled: false, ...rest } : kind === "issues" ? { ...rest, state: mode } : rest;
-    if (Object.keys(table).length > 0) next[kind] = table;
-  }
-  return next as SyncSettings;
-}
+/** The `sync` setting as set: the preset, whose mentions count, and any kind and any of its keys; each may be left out. */
+export type SyncSettings = { preset?: SyncPreset; mentions_from?: MentionsFrom } & { [K in SyncKind]?: Partial<SyncInForce[K]> };
 
 /** Whether posts on the remote end with a line saying whose decision they carry; unset, they do. */
 export const DEFAULT_ATTRIBUTION = true;
@@ -231,7 +222,7 @@ export type SettingValues = {
   shared_folders: string[];
   graph_resolution: ResolutionStrategy;
   repos: RepoPolicies;
-  /** What comes in from the remote, one table per kind; unset, the defaults. */
+  /** What comes in from the remote: a preset, whose mentions count, and one table per kind; unset, the defaults. */
   sync: SyncSettings;
   role_models: HostRoleModels;
   labels: LabelList | FromRemote;

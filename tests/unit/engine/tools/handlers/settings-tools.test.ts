@@ -316,6 +316,9 @@ describe("settings_set sync", () => {
   test("refuses an unknown value or kind, naming what it takes, and writes nothing", () => {
     for (const [sync, message] of [
       [{ issues: { state: "some" } }, "open, closed or all"],
+      [{ preset: "all" }, "sync.preset must be all-activity, participating, custom or ignore"],
+      [{ mentions_from: "nobody" }, "sync.mentions_from must be anyone or members"],
+      [{ preset: "participating" }, 'sync.preset = "participating" needs the account setting'],
       [{ comments: {} }, "issues, pull_requests, labels, milestones and releases"],
       [{ issues: { direction: "push" } }, "sync.issues.direction must be pull or bidirectional"],
       [{ issues: { push: ["fields"] } }, 'sync.issues.push needs sync.issues.direction = "bidirectional"'],
@@ -329,6 +332,58 @@ describe("settings_set sync", () => {
       expect(error.message).toContain(message);
     }
     expect(readSettings(store).sync).toBeNull();
+  });
+
+  const FILTERS = { issues: ["assigned", "authored", "mentioned"], pull_requests: ["assigned", "authored", "mentioned", "review-requested"] };
+  const change = (sync: object) => settingsSet(store, PLANNER, { sync }, context()).settings.sync;
+
+  test("choosing a named preset drops the covered keys written before and keeps the separate ones; the file holds its name alone", () => {
+    for (const preset of ["participating", "all-activity", "ignore"] as const) {
+      settingsSet(store, PLANNER, { account: "octo", sync: { preset: "custom", mentions_from: "members", issues: { enabled: false, state: "all", filter: ["assigned"] }, pull_requests: { filter: ["authored"] }, labels: { enabled: false }, releases: { enabled: true } } }, context());
+      expect(change({ preset })).toEqual({ preset, mentions_from: "members", issues: { state: "all" }, releases: { enabled: true } });
+      expect(readFileSync(path.join(project, ".tmb", "config.toml"), "utf8")).not.toContain("filter");
+    }
+  });
+
+  test("one covered key changed under a named preset writes custom with every other value that was in force", () => {
+    settingsSet(store, PLANNER, { account: "octo" }, context());
+    const kept = { mentions_from: "members", releases: { enabled: false } };
+    const all = (on: boolean) => ({ labels: { enabled: on }, milestones: { enabled: on } });
+    const cases = [
+      ["participating", { issues: { filter: ["authored", "assigned"] } }, { issues: { enabled: true, state: "all", filter: ["authored", "assigned"] }, pull_requests: { enabled: true, filter: FILTERS.pull_requests }, ...all(true) }],
+      ["participating", { labels: { enabled: false } }, { issues: { enabled: true, state: "all", filter: FILTERS.issues }, pull_requests: { enabled: true, filter: FILTERS.pull_requests }, labels: { enabled: false }, milestones: { enabled: true } }],
+      ["all-activity", { pull_requests: { filter: ["review-requested"] } }, { issues: { enabled: true, state: "all", filter: [] }, pull_requests: { enabled: true, filter: ["review-requested"] }, ...all(true) }],
+      ["ignore", { pull_requests: { enabled: true } }, { issues: { enabled: false, state: "all", filter: [] }, pull_requests: { enabled: true, filter: [] }, ...all(false) }],
+    ] as const;
+    for (const [preset, given, expected] of cases) {
+      change({ preset, ...kept, issues: { state: "all" } });
+      expect(change(given)).toEqual({ preset: "custom", ...kept, ...expected } as never);
+      // The same when one call gives both.
+      change({ preset: "all-activity", ...kept, issues: { state: "all" } });
+      expect(change({ preset, ...given })).toEqual({ preset: "custom", ...kept, ...expected } as never);
+    }
+  });
+
+  test("a change of only separate keys keeps the preset, and replaces the kind's table as ever", () => {
+    settingsSet(store, PLANNER, { account: "octo" }, context());
+    change({ preset: "participating", issues: { state: "all" } });
+    expect(change({ mentions_from: "members", releases: { enabled: true }, issues: { direction: "bidirectional", push: ["fields"] }, pull_requests: { state: "open" } })).toEqual({
+      preset: "participating",
+      mentions_from: "members",
+      issues: { direction: "bidirectional", push: ["fields"] },
+      pull_requests: { state: "open" },
+      releases: { enabled: true },
+    } as never);
+  });
+
+  test("custom chosen after a named preset starts from its values, and a hand edit is dropped by choosing the preset again", () => {
+    settingsSet(store, PLANNER, { account: "octo" }, context());
+    change({ preset: "participating" });
+    const custom = change({ preset: "custom" });
+    expect(custom).toMatchObject({ preset: "custom", issues: { filter: FILTERS.issues }, pull_requests: { filter: FILTERS.pull_requests } } as never);
+    // Under custom a kind given replaces its own table, as without a preset.
+    expect(change({ issues: { filter: ["authored"] } })).toMatchObject({ preset: "custom", issues: { filter: ["authored"] }, pull_requests: { filter: FILTERS.pull_requests } } as never);
+    expect(change({ preset: "participating" })).toEqual({ preset: "participating" });
   });
 
   test("takes account and a filter in one call, and no longer takes issue_sync", () => {
