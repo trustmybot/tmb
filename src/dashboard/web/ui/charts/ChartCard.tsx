@@ -5,9 +5,13 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Box, BoxHeader } from '../Box.tsx';
 import { buttonClass } from '../Button.tsx';
 import { MoreCues, useOverflow } from '../MoreCue.tsx';
-import { type ChartTable, csvFileName, downloadCsv } from './csv.ts';
+import { type ChartLink, type ChartTable, csvFileName, downloadCsv, linkWords } from './csv.ts';
+import { ARIA_SORT, SortIcon } from '../SortIcon.tsx';
+import { type ColumnSort, nextSort, sortedPlaces } from './tableSort.ts';
 import { ColourMark, Legend, type LegendEntry } from './parts.tsx';
 
+const HEADING_BUTTON =
+  'group flex w-full cursor-pointer items-center gap-1 px-2 py-1.5 text-left font-semibold hover:text-fg focus-visible:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
 const MENU_ITEM =
   'flex w-full cursor-pointer items-center gap-2 rounded-inner px-2 py-1.5 text-left text-sm text-fg hover:bg-(--tmb-surface-hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
 
@@ -52,9 +56,17 @@ function CardMenu({ title, view, onToggle, onDownload }: { title: string; view: 
   );
 }
 
+const RowLink = ({ words, link }: { words: string; link: ChartLink }) => (
+  <a href={link.href} aria-label={linkWords(words, link)} className="tmb-link">
+    {words}
+  </a>
+);
+
+/** A chart's rows as a table that sorts by the heading pressed, up, then down, then back to the chart's own order. */
 export function ChartTableView({ caption, table, captionRef }: { caption: string; table: ChartTable; captionRef?: React.Ref<HTMLTableCaptionElement> }) {
   const scroller = useRef<HTMLDivElement>(null);
   const overflow = useOverflow(scroller);
+  const [sort, setSort] = useState<ColumnSort | null>(null);
   return (
     <div className="relative">
       <div ref={scroller} className="overflow-x-auto">
@@ -64,22 +76,28 @@ export function ChartTableView({ caption, table, captionRef }: { caption: string
           </caption>
           <thead>
             <tr className="border-b border-(--tmb-line-strong) text-left text-fg-muted">
-              {table.columns.map((c, i) => (
-                <th key={c} scope="col" className="px-2 py-1.5 font-semibold">
-                  <span className="flex items-baseline">
-                    {table.columnColours?.[i] && <ColourMark colour={table.columnColours[i]} />}
-                    {c}
-                  </span>
-                </th>
-              ))}
+              {table.columns.map((c, i) => {
+                const direction = sort?.column === c && sort.direction;
+                return (
+                  <th key={c} scope="col" aria-sort={direction ? ARIA_SORT[direction] : 'none'} className="p-0 font-semibold">
+                    <button type="button" data-sort-target="" onClick={() => setSort(nextSort(sort, c))} className={`${HEADING_BUTTON}${direction ? ' text-fg' : ''}`}>
+                      <span className="flex items-baseline">
+                        {table.columnColours?.[i] && <ColourMark colour={table.columnColours[i]} />}
+                        {c}
+                      </span>
+                      <SortIcon dir={direction} />
+                    </button>
+                  </th>
+                );
+              })}
             </tr>
           </thead>
           <tbody>
-            {table.rows.map((row, i) => (
-              <tr key={i} className="border-b border-(--tmb-line) last:border-b-0">
-                {row.map((cell, j) => (
+            {sortedPlaces(table, sort).map((place) => (
+              <tr key={place} className="border-b border-(--tmb-line) last:border-b-0">
+                {table.rows[place]!.map((cell, j) => (
                   <td key={j} className="whitespace-nowrap px-2 py-1.5 text-fg">
-                    {String(cell)}
+                    {j === 0 && table.rowLinks?.[place] ? <RowLink words={String(cell)} link={table.rowLinks[place]} /> : String(cell)}
                   </td>
                 ))}
               </tr>

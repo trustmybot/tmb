@@ -1,6 +1,6 @@
 // Forked from Primer React DataTable (github.com/primer/react, MIT), rebuilt on TanStack Table and Primer tokens without @primer/react.
 import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { ArrowBothIcon, ArrowDownIcon, ArrowUpIcon, PinFillIcon, PinIcon, TableIcon } from '@primer/octicons-react';
+import { PinFillIcon, PinIcon, TableIcon } from '@primer/octicons-react';
 import {
   columnFilteringFeature,
   columnVisibilityFeature,
@@ -18,7 +18,7 @@ import {
   type SortingState,
 } from '@tanstack/react-table';
 import type { Row } from '../api/index.ts';
-import { Blankslate, Box, ColourMark, ExpandingSearch, Flash, MoreCues, useOverflow } from '../ui/index.ts';
+import { ARIA_SORT, Blankslate, Box, ColourMark, ExpandingSearch, Flash, MoreCues, SortIcon, useOverflow } from '../ui/index.ts';
 import type { TablePins } from './pins.ts';
 import { inRepo, useChosenRepo } from './repo.ts';
 import type { Tone } from './status.ts';
@@ -61,7 +61,6 @@ const HIDE_BELOW = {
   '3xl': '@max-[120rem]:hidden',
 } as const;
 const FOCUS_RING = 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tmb-teal)';
-const ARIA_SORT = { asc: 'ascending', desc: 'descending' } as const;
 
 // Version 9 bundles no feature, so the table registers the ones it uses. The sort functions are the
 // ones a column's 'auto' sort picks from; global filtering's 'auto' is built in.
@@ -90,14 +89,6 @@ const cellWidth = (col: Column, mainWidth: string) => {
 };
 
 const hideClass = (col?: Column) => col?.hideBelow && HIDE_BELOW[col.hideBelow];
-
-const SORT_ICON = 'size-(--tmb-table-sort-icon) shrink-0';
-
-function SortIcon({ dir }: { dir: false | 'asc' | 'desc' }) {
-  if (dir === 'asc') return <ArrowUpIcon aria-hidden="true" className={SORT_ICON} />;
-  if (dir === 'desc') return <ArrowDownIcon aria-hidden="true" className={SORT_ICON} />;
-  return <ArrowBothIcon aria-hidden="true" className={`${SORT_ICON} rotate-90 opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100`} />;
-}
 
 function PinButton({ row, pinned, pins }: { row: Row; pinned: boolean; pins: TablePins }) {
   const Icon = pinned ? PinFillIcon : PinIcon;

@@ -13,8 +13,9 @@ setDefaultTimeout(30_000);
 const RENDER = path.join(import.meta.dir, "charts-render.ts");
 const WEB = path.join(import.meta.dir, "..", "..", "..", "src", "dashboard", "web");
 // The web's .tsx is imported at run time, as the other dashboard tests do: the root typecheck has no JSX or DOM.
-const { BarList, BoxPlot, CalendarHeatmap, changeWords, ChartCard, ColumnChart, csvCell, Donut, Heatmap, Histogram, KpiTile, Legend, LineChart, logTicks, MAX_LEGEND_ENTRIES, MAX_NAMED_SERIES, MAX_SLICES, placeMarkers, RateTile, ScatterPlot, shortNames, SERIES_PATTERNS, seriesLook, Sparkline, squarify, StackedBar, tileLines, toCsv, Treemap } = await import(path.join(WEB, "ui", "index.ts"));
+const { BarList, BoxPlot, CalendarHeatmap, changeWords, ChartCard, ChartTableView, ColumnChart, csvCell, Donut, Heatmap, Histogram, KpiTile, Legend, LineChart, logTicks, MAX_LEGEND_ENTRIES, MAX_NAMED_SERIES, MAX_SLICES, placeMarkers, RateTile, ScatterPlot, shortNames, SERIES_PATTERNS, seriesLook, Sparkline, squarify, StackedBar, tileLines, toCsv, Treemap } = await import(path.join(WEB, "ui", "index.ts"));
 const { groupSeriesIntoOther, seriesLooks } = await import(path.join(WEB, "ui", "charts", "series.ts"));
+const { sortedPlaces } = await import(path.join(WEB, "ui", "charts", "tableSort.ts"));
 const { shiftInside } = await import(path.join(WEB, "ui", "charts", "parts.tsx"));
 const { statusLook } = await import(path.join(WEB, "shared", "status.ts"));
 
@@ -626,6 +627,33 @@ describe("the rows as a table and as CSV", () => {
       ["Dec 1", 'opus "big", fast', "1200"],
       ["Dec 2", "line\nbreak", "300"],
     ]);
+  });
+
+  test("a heading sorts the table by its column, up, then down, then back to the chart's order, with aria-sort and an arrow for the direction", () => {
+    expect(report.byTokens).toEqual([
+      { sorts: ["none", "none", "ascending"], arrow: "octicon-arrow-up", first: ["Dec 2", "Dec 1"] },
+      { sorts: ["none", "none", "descending"], arrow: "octicon-arrow-down", first: ["Dec 1", "Dec 2"] },
+      { sorts: ["none", "none", "none"], arrow: "octicon-arrow-both", first: ["Dec 1", "Dec 2"] },
+    ]);
+  });
+
+  test("figures sort by their size however they are written, and words such as not measured stay after them both ways", () => {
+    const order = (cells: (string | number)[], direction = "asc") => sortedPlaces({ columns: ["Value"], rows: cells.map((cell) => [cell]) }, { column: "Value", direction }).map((place: number) => cells[place]!);
+    expect(order(["1,204", 9, "12"])).toEqual([9, "12", "1,204"]);
+    expect(order(["60%", "7%", "+12.5%", "\u22123%"])).toEqual(["\u22123%", "7%", "+12.5%", "60%"]);
+    expect(order(["+3 pp", "\u221210 pp"])).toEqual(["\u221210 pp", "+3 pp"]);
+    expect(order(["USD 12.40", "USD 4.85 to 5", "EUR 90"])).toEqual(["EUR 90", "USD 4.85 to 5", "USD 12.40"]);
+    expect(order(["1 h 5 min", "42 s", "350 ms", "5 min 20 s"])).toEqual(["350 ms", "42 s", "5 min 20 s", "1 h 5 min"]);
+    expect(order(["not measured", 2, 10])).toEqual([2, 10, "not measured"]);
+    expect(order(["not measured", 2, 10], "desc")).toEqual([10, 2, "not measured"]);
+    expect(order(["run 10", "run 9", "Alpha"])).toEqual(["Alpha", "run 9", "run 10"]);
+    expect(sortedPlaces({ columns: ["Value"], rows: [[2], [1]] }, { column: "Gone", direction: "asc" })).toEqual([0, 1]);
+  });
+
+  test("a row with a link gives its first cell the link, named by its words and where it leads", () => {
+    const table = { columns: ["Model", "Runs"], rows: [["opus", 3], ["haiku", 1]], rowLinks: [{ href: "#/runs?model=opus", name: "Opens its runs" }, undefined] };
+    const markup = html(createElement(ChartTableView, { caption: "", table }));
+    expect(markup.match(/<a [^>]*>[^<]*<\/a>/g)).toEqual(['<a href="#/runs?model=opus" aria-label="opus. Opens its runs" class="tmb-link">opus</a>']);
   });
 
   test("a table wider than its card shows a cue on each side that holds more columns, and none when it fits", () => {
