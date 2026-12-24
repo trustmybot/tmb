@@ -128,7 +128,7 @@ describe("remotes: every mirrored row names its remote by foreign key (trustmybo
       [TMB, "issues", null],
       [TMB, "milestones", null],
     ]);
-    // Versions 50 and 51 have each list read from the start again, so none keeps its tag or since-time.
+    // Versions 50 and 52 have each list read from the start again, so none keeps its tag or since-time.
     expect(syncRows.map((row) => [row.since, row.syncedAt, row.claimUntil])).toEqual(syncRows.map(() => [null, at(10), at(11)]));
     expect(s.mirror.syncRows(TMB).map((row) => row.list)).toEqual(["issues", "milestones"]);
 

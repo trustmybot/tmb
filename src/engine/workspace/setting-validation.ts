@@ -490,6 +490,9 @@ export function validateSetting<N extends SettingName>(name: N, value: unknown):
       return account(value) as SettingValues[N];
     case "issue_remote":
       return issueRemote(value) as SettingValues[N];
+    case "attribution":
+      if (typeof value !== "boolean") throw new SettingError(`attribution must be true or false, got ${JSON.stringify(value)}`);
+      return value as SettingValues[N];
     case "pr_merger":
       if (!PR_MERGERS.includes(value as PrMerger)) throw new SettingError(`pr_merger must be ${PR_MERGERS.join(" or ")}, got ${JSON.stringify(value)}`);
       return value as SettingValues[N];

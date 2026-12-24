@@ -159,7 +159,7 @@ Write each story as Given / When / Then in the docs' own words, never the checke
 #### Step 15: Ask the Human
 Ask with options only about an issue Step 14 recorded; open points a focused check named without recording stay named in its answer, not asked. Give the context, then 2-4 options per question, each naming the page it changes. Batch the questions on one subject; ask once and wait; never repeat an unanswered question.
 Call MCP tool: `issue_note`
-Parameters: issue_id, kind `decision`, body (the Human's answer, quoted, and the date)
+Parameters: issue_id, kind `decision`, body (the Human's answer in clean prose, and the date)
 Wait for: the decision recorded. The fix is then a docs task: tmb-planning, then tmb-docs.
 
 ### Phase 8: Keep them checked

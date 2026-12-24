@@ -1,5 +1,5 @@
 // The fields the remote's lists give beside an item's text and state: kept on its row from saved GitHub
-// answers, followed when they change there, and filled on rows held from before schema version 51.
+// answers, followed when they change there, and filled on rows held from before schema version 52.
 import { Database } from "bun:sqlite";
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { toComment, toIssue, toMilestone, toPullRequest } from "../../../src/syncer/github.ts";
 import { type Answer, type Changes, Folder, type Request, syncProject } from "../../../src/syncer/index.ts";
 import { runStepTo } from "../../lib/older-record.ts";
-import { downgradeGithubFieldsToV50 } from "../engine/record/store-fixtures.ts";
+import { downgradeGithubFieldsToV51 } from "../engine/record/store-fixtures.ts";
 import { dir, eventCount, everyList, recordedAsk, recordFile, REMOTE, set, setUpEachTest, withStore } from "./sync-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
@@ -176,7 +176,7 @@ test("a field the list leaves out or gives as null is NULL, and an open pull req
   empty("milestone", ["number", "url"]);
 });
 
-test("the first poll after the upgrade to version 51 reads each list again and fills the held rows, though the remote changed nothing", async () => {
+test("the first poll after the upgrade to version 52 reads each list again and fills the held rows, though the remote changed nothing", async () => {
   // The saved issue is closed.
   set("sync", { issues: { state: "all" } });
   const raw = answers();
@@ -194,8 +194,8 @@ test("the first poll after the upgrade to version 51 reads each list again and f
   expect(first.lists).toEqual([null, null, null, null, null]);
   const db = new Database(recordFile());
   try {
-    downgradeGithubFieldsToV50(db);
-    runStepTo(db, 51);
+    downgradeGithubFieldsToV51(db);
+    runStepTo(db, 52);
   } finally {
     db.close();
   }

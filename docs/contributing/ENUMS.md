@@ -122,6 +122,15 @@ An issue's status in GitHub's words, lower case with `_` for a space; it is not 
 
 The keys of GitHub's status categories, as it answered them on 2026-12-22. Owned by the code (`src/engine/record/values.ts`), whose map gives each status tmb sets its category. A category the remote gives is kept as it wrote it, on this list or off it. NULL on an issue with no status, on one whose status is off tmb's list and whose category the remote does not name, and on a mirrored issue until the syncer reads it.
 
+### `issues.decided_by` — whose decision a post carries
+
+| Value | Source | Meaning |
+|---|---|---|
+| `human` | tmb | The post's attribution line says the Human decided it |
+| `planner` | tmb | The post's attribution line says it is the planner's own |
+
+`comments.decided_by` and `pull_requests.decided_by` hold the same values. NULL when no line was read ([ISSUES.md](../architecture/ISSUES.md#whose-decision-a-post-carries)). Owned by the code (`src/engine/record/attribution.ts`); the database checks it.
+
 ### `issue_links.kind` — how one issue links to another
 
 | Value | Source | Meaning |

@@ -1,4 +1,4 @@
-// Schema version 51: a mirrored issue, pull request, comment and milestone keeps the rest of what the
+// Schema version 52: a mirrored issue, pull request, comment and milestone keeps the rest of what the
 // remote's lists and the syncer's batched ask say of it. Every column is nullable: NULL means the remote gave
 // none, or not read yet. A `pull_request_reviews` table, one row per review of a pull request, starts empty.
 // No event is written. A pull request's title and branches were in its events only, so the three new
@@ -8,7 +8,7 @@
 // Nothing here reads today's projection code, so a later change to a table never changes this step.
 import type { Database } from "bun:sqlite";
 
-const VERSION_51_SQL = `
+const VERSION_52_SQL = `
 ALTER TABLE issues ADD COLUMN remote_author TEXT;
 ALTER TABLE issues ADD COLUMN author_association TEXT;
 ALTER TABLE issues ADD COLUMN remote_closed_at TEXT;
@@ -100,7 +100,7 @@ const fromEvents = (column: string): string =>
 
 /** Adds the columns and the table, and has the next poll read every list again. */
 export function upgradeGithubFields(db: Database): void {
-  db.run(VERSION_51_SQL);
+  db.run(VERSION_52_SQL);
   db.run(`UPDATE pull_requests SET ${["title", "base_branch", "head_branch"].map(fromEvents).join(", ")}`);
   db.run("UPDATE sync_state SET tag = NULL, since = NULL, resume = NULL WHERE list IN ('issues', 'pull_requests', 'comments', 'review_comments', 'milestones')");
   db.run("UPDATE sync_state SET full_pass_at = NULL WHERE list IN ('issues', 'pull_requests', 'milestones')");

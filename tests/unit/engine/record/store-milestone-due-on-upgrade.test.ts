@@ -4,7 +4,7 @@ import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { emptySyncRow } from "../../../../src/engine/record/mirror.ts";
-import { HUMAN, atV51, dbPath, downgradeMilestoneDueOnToV49, openTestStore, peek, useStoreFixture } from "./store-fixtures.ts";
+import { HUMAN, atV52, dbPath, downgradeMilestoneDueOnToV49, openTestStore, peek, useStoreFixture } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -40,13 +40,13 @@ test("a v49 record keeps its milestones and events, each date NULL, and the mile
   const result = openStore(dbPath, { create: false });
   if (!result.ok) throw result.error;
   store = result.store;
-  const upgraded = atV51("milestone", old.milestones.map((row) => ({ ...row, due_on: null })));
+  const upgraded = atV52("milestone", old.milestones.map((row) => ({ ...row, due_on: null })));
   peek((now) => {
     expect(now.query("PRAGMA user_version").get()).toEqual({ user_version: SCHEMA_VERSION });
     expect(milestones(now)).toEqual(upgraded);
     expect(events(now)).toEqual(old.events);
     expect(now.query("SELECT list, tag, since, full_pass_at FROM sync_state ORDER BY list").all()).toEqual([
-      // Version 51 has every list read again.
+      // Version 52 has every list read again.
       { list: "issues", tag: null, since: null, full_pass_at: null },
       { list: "milestones", tag: null, since: null, full_pass_at: null },
     ]);

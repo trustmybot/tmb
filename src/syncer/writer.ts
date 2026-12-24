@@ -77,6 +77,7 @@ async function milestoneNumber(ask: Ask, repo: Repo, remoteId: string, now: Date
 const stateOf = (issue: ReturnType<typeof toIssue>): RemoteIssueState => ({
   title: issue.title,
   body: issue.body,
+  author: issue.author,
   state: issue.state,
   stateReason: issue.stateReason,
   status: issue.status,

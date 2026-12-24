@@ -78,6 +78,8 @@ type RecordShape = {
 
 /** The columns every mirrored row keeps of its item on the remote (trustmybot/tmb#70); `remote` holds its `remotes.id` (trustmybot/tmb#467). */
 const REMOTE_COLUMNS = ["remote", "remote_id", "remote_updated_at", "remote_gone_at"] as const;
+/** What the syncer read from a post's attribution line (attribution.ts). */
+const ATTRIBUTION_COLUMNS = ["decided_by", "agent_family"] as const;
 /** What the syncer sets on an issue mirrored from the remote; a local issue leaves them empty, but for milestone_id, which the record sets from a milestone's title, and `status` with its `status_category` and `state` with its `state_reason`, which the record sets with them. */
 const MIRRORED_ISSUE_COLUMNS = ["state", "state_reason", "status", "status_category", "milestone_id", "type", "labels", "assignees", "fields", "remote_url", "remote_created_at", "remote_author", "author_association", "remote_closed_at", "locked", "lock_reason", "reactions", "sub_issues", "pinned_comment", "pinned", "linked_branches", ...REMOTE_COLUMNS] as const;
 
@@ -94,8 +96,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   issue: {
     table: "issues",
     // Its priority and repo are set in the record (trustmybot/tmb#402), as are its type, labels and assignees.
-    columns: ["title", "body", "priority", "repo_id", ...MIRRORED_ISSUE_COLUMNS],
-    updatable: ["title", "body", "state", "priority", "repo_id", ...MIRRORED_ISSUE_COLUMNS],
+    columns: ["title", "body", "priority", "repo_id", ...MIRRORED_ISSUE_COLUMNS, ...ATTRIBUTION_COLUMNS],
+    updatable: ["title", "body", "state", "priority", "repo_id", ...MIRRORED_ISSUE_COLUMNS, ...ATTRIBUTION_COLUMNS],
     // Before version 37 a local issue kept its milestone's title in `milestone`; the upgrade's events set milestone_id.
     retired: ["milestone"],
     initial: { state: "open" },
@@ -118,9 +120,9 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   comment: {
     table: "comments",
     // It belongs to an issue or, in its place, to a pull request (trustmybot/tmb#411).
-    columns: ["issue_id", "pull_request_id", "kind", "body", "remote_author", "author_association", "remote_created_at", "updated_at", ...COMMENT_FIELDS, ...REMOTE_COLUMNS],
+    columns: ["issue_id", "pull_request_id", "kind", "body", "remote_author", "author_association", "remote_created_at", "updated_at", ...COMMENT_FIELDS, ...REMOTE_COLUMNS, ...ATTRIBUTION_COLUMNS],
     // Only a comment mirrored from the remote changes; the store refuses it for a note or a decision.
-    updatable: ["body", "author_association", "updated_at", "remote_created_at", ...COMMENT_FIELDS, ...REMOTE_COLUMNS],
+    updatable: ["body", "author_association", "updated_at", "remote_created_at", ...COMMENT_FIELDS, ...REMOTE_COLUMNS, ...ATTRIBUTION_COLUMNS],
     hasUpdatedAt: false,
     searchable: true,
     lists: { kind: COMMENT_KINDS },
@@ -220,8 +222,8 @@ const RECORDS: Record<RecordKind, RecordShape> = {
   },
   pull_request: {
     table: "pull_requests",
-    columns: ["url", "repo_id", "feature_id", "task_id", "author", "head_remote", "state", "draft", "head_commit", "closes", "closes_read", "review_decision", "checks", "labels", "assignees", "milestone_id", "remote_created_at", ...PULL_REQUEST_FIELDS, ...REMOTE_COLUMNS],
-    updatable: ["url", "feature_id", "task_id", "author", "state", "draft", "head_commit", "head_remote", "closes", "closes_read", "review_decision", "checks", "labels", "assignees", "milestone_id", "remote_created_at", ...PULL_REQUEST_FIELDS, ...REMOTE_COLUMNS],
+    columns: ["url", "repo_id", "feature_id", "task_id", "author", "head_remote", "state", "draft", "head_commit", "closes", "closes_read", "review_decision", "checks", "labels", "assignees", "milestone_id", "remote_created_at", ...PULL_REQUEST_FIELDS, ...REMOTE_COLUMNS, ...ATTRIBUTION_COLUMNS],
+    updatable: ["url", "feature_id", "task_id", "author", "state", "draft", "head_commit", "head_remote", "closes", "closes_read", "review_decision", "checks", "labels", "assignees", "milestone_id", "remote_created_at", ...PULL_REQUEST_FIELDS, ...REMOTE_COLUMNS, ...ATTRIBUTION_COLUMNS],
     hasUpdatedAt: true,
     searchable: false,
     lists: { state: PULL_REQUEST_STATES },

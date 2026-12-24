@@ -1,4 +1,5 @@
 // Issues, their comments and pull requests' comments, and the word search over them and their tasks.
+import { attributionOf, authorName } from "./attribution.ts";
 import type { Actor } from "./actor.ts";
 import { type EventLog, actorOf } from "./event-log.ts";
 import { PROJECT_FOLDER_PATH, repoIdOfPath } from "./repos.ts";
@@ -57,6 +58,8 @@ export type Issue = IssueFacts & {
   ref: string | null;
   /** When the syncer found the issue deleted or out of reach on the remote. */
   remoteGoneAt: string | null;
+  /** As a comment's `author`. */
+  author?: string;
   createdBy: Actor;
   createdAt: string;
   updatedAt: string;
@@ -84,6 +87,8 @@ export type Comment = {
   remoteAuthor: string | null;
   /** That author's role on the remote, in the remote's words (OWNER, MEMBER, COLLABORATOR, NONE, ...); null when unknown, as on a comment mirrored before the role was kept. */
   authorAssociation: string | null;
+  /** Whose decision the remote post's attribution line says it is, such as `human` or `planner (Claude)`; left out when no line was read. */
+  author?: string;
   createdBy: Actor;
   createdAt: string;
 };
@@ -139,7 +144,9 @@ export type IssueChanges = IssueFields & { title?: string; body?: string; state?
 /** A note or a decision on an issue, or on a pull request in its place: exactly one of `issueId` and `pullRequestId` (trustmybot/tmb#411). */
 export type NewComment = { id?: string; issueId?: string; pullRequestId?: string; kind: Exclude<CommentKind, "comment">; body: string };
 
-type IssueRow = {
+type AttributionRow = { decided_by: string | null; agent_family: string | null };
+
+type IssueRow = AttributionRow & {
   id: string;
   title: string;
   body: string;
@@ -160,11 +167,11 @@ type IssueRow = {
 };
 type SummaryRow = Pick<IssueRow, "id" | "title" | "state" | "milestone" | "body" | "priority" | "type" | "status" | "status_category" | "labels" | "assignees" | "remote_url">;
 type LinkRow = { id: string; issue_id: string; kind: IssueLinkKind; target_id: string; stage: IssueLinkStage | null; created_by: string; created_at: string };
-type CommentRow = { id: string; issue_id: string | null; pull_request_id: string | null; kind: CommentKind; body: string; remote_author: string | null; author_association: string | null; created_by: string; created_at: string };
+type CommentRow = AttributionRow & { id: string; issue_id: string | null; pull_request_id: string | null; kind: CommentKind; body: string; remote_author: string | null; author_association: string | null; created_by: string; created_at: string };
 
 /** An issue's milestone by name: the title of the `milestones` row its `milestone_id` points at. */
 const ISSUE_COLUMNS =
-  "issues.id, issues.title, issues.body, issues.state, milestones.title AS milestone, issues.priority, issues.type, issues.status, issues.status_category, issues.labels, issues.assignees, issues.repo_id, issues.remote_url, issues.remote_gone_at, issues.created_by, issues.created_at, issues.updated_at";
+  "issues.id, issues.title, issues.body, issues.state, milestones.title AS milestone, issues.priority, issues.type, issues.status, issues.status_category, issues.labels, issues.assignees, issues.repo_id, issues.remote_url, issues.remote_gone_at, issues.created_by, issues.created_at, issues.updated_at, issues.decided_by, issues.agent_family";
 const SUMMARY_COLUMNS =
   "issues.id, issues.title, issues.state, milestones.title AS milestone, issues.body, issues.priority, issues.type, issues.status, issues.status_category, issues.labels, issues.assignees, issues.remote_url";
 const ISSUES_FROM = "issues LEFT JOIN milestones ON milestones.id = issues.milestone_id";
@@ -255,6 +262,12 @@ type Linked = { links: Map<string, IssueLink[]>; blocked: Set<string> };
 
 const isActive = (row: Pick<IssueRow, "state" | "status_category">): boolean => row.state === OPEN && row.status_category === STARTED;
 
+/** The `author` field of a row whose attribution line was read; nothing for one with none. */
+function authorField(row: AttributionRow): { author?: string } {
+  const read = attributionOf(row);
+  return read === null ? {} : { author: authorName(read) };
+}
+
 function toIssue(row: IssueRow, linked: Linked): Issue {
   return {
     id: row.id,
@@ -275,6 +288,7 @@ function toIssue(row: IssueRow, linked: Linked): Issue {
     remoteUrl: row.remote_url,
     ref: issueRefOf(row.remote_url),
     remoteGoneAt: row.remote_gone_at,
+    ...authorField(row),
     createdBy: actorOf(row.created_by),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -320,6 +334,7 @@ function toComment(row: CommentRow): Comment {
     body: row.body,
     remoteAuthor: row.remote_author,
     authorAssociation: row.author_association,
+    ...authorField(row),
     createdBy: actorOf(row.created_by),
     createdAt: row.created_at,
   };

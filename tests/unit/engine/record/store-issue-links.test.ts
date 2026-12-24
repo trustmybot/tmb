@@ -7,7 +7,7 @@ import { type Actor, SCHEMA_VERSION, type Store, ValueError, openStore } from ".
 import { SCHEMA_STEPS, runStep } from "../../../../src/engine/record/schema.ts";
 import { OPERATIONS } from "../../../../src/engine/tools/handlers/operation-table.ts";
 import { issueGet, issueGetSchema, issueList, issueListSchema } from "../../../../src/engine/tools/handlers/operations.ts";
-import { HUMAN, PLANNER, dbPath, openTestStore, peek, useStoreFixture, EVENTS_SQL, expectRebuildEqual } from "./store-fixtures.ts";
+import { HUMAN, PLANNER, dbPath, openTestStore, peek, useStoreFixture, EVENTS_SQL, expectRebuildEqual, UNREAD_ATTRIBUTION } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -58,7 +58,7 @@ describe("an upgrade from v25 (trustmybot/tmb#472)", () => {
       // Version 39 gives each issue the project folder's repo row, the one version 37 made.
       const folder = (db.query("SELECT id FROM repos WHERE path = '.'").get() as { id: string }).id;
       // Version 43 gives a local issue its status by its state: open reads backlog, closed reads done; version 49 gives that status's category.
-      const upgraded = oldIssues.map(({ milestone, ...row }) => ({ ...row, priority: null, repo_id: folder, milestone_id: milestone === null ? null : levelOne.id, fields: null, status: row.state === "closed" ? "done" : "backlog", status_category: row.state === "closed" ? "completed" : "backlog" }));
+      const upgraded = oldIssues.map(({ milestone, ...row }) => ({ ...row, priority: null, ...UNREAD_ATTRIBUTION, repo_id: folder, milestone_id: milestone === null ? null : levelOne.id, fields: null, status: row.state === "closed" ? "done" : "backlog", status_category: row.state === "closed" ? "completed" : "backlog" }));
       expect(db.query("SELECT * FROM issues ORDER BY id").all()).toEqual(upgraded);
       expect(db.query("SELECT * FROM issue_links").all()).toEqual([]);
       // No row changed at version 26, so it wrote no event; version 37's follow the old ones.

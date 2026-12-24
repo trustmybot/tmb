@@ -1,10 +1,10 @@
-// Schema version 51: the mirrored rows keep the rest of what the remote's lists say. A version-50 record opens
+// Schema version 52: the mirrored rows keep the rest of what the remote's lists say. A version-51 record opens
 // upgraded: what its rows held and its events are unchanged, and the next poll reads every list again.
 import { expect, setDefaultTimeout, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { SCHEMA_VERSION, type Store, openStore } from "../../../../src/engine/record/index.ts";
 import { emptySyncRow } from "../../../../src/engine/record/mirror.ts";
-import { dbPath, downgradeGithubFieldsToV50, openTestStore, peek, useStoreFixture } from "./store-fixtures.ts";
+import { dbPath, downgradeGithubFieldsToV51, openTestStore, peek, useStoreFixture } from "./store-fixtures.ts";
 
 // Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
 setDefaultTimeout(30_000);
@@ -23,12 +23,12 @@ type Row = Record<string, unknown>;
 const tables = (db: Database): Row[][] => TABLES.map((table) => db.query(`SELECT * FROM ${table} ORDER BY id`).all() as Row[]);
 const events = (db: Database) => db.query("SELECT * FROM events ORDER BY id").all();
 
-test("a v50 record keeps its rows and events, a pull request's title and branches come from its events, and every list is read again", () => {
+test("a v51 record keeps its rows and events, a pull request's title and branches come from its events, and every list is read again", () => {
   const current = openTestStore();
   const repoId = current.mirror.repoId(SYNCER, ".");
   const at = (id: string) => ({ remote: REMOTE, remote_id: id });
   current.mirror.createMirrored(SYNCER, "milestone", { title: "v1", state: "open", repo_id: repoId, ...at("M1") });
-  const issue = current.mirror.createMirrored(SYNCER, "issue", { title: "one", body: "", repo_id: repoId, ...at("I1") });
+  const issue = current.mirror.createMirrored(SYNCER, "issue", { title: "one", body: "", decided_by: "planner", agent_family: "Claude", repo_id: repoId, ...at("I1") });
   current.mirror.createMirrored(SYNCER, "comment", { issue_id: issue, kind: "comment", body: "words", ...at("C1") });
   const pull = { repo_id: repoId, state: "open" };
   current.mirror.createMirrored(SYNCER, "pull_request", { ...pull, url: `https://${REMOTE}/pull/2`, number: 2, title: "Two", base_branch: "dev", head_branch: "feat/two", ...at("P2") });
@@ -38,13 +38,15 @@ test("a v50 record keeps its rows and events, a pull request's title and branche
   current.close();
   const db = new Database(dbPath);
   try {
-    downgradeGithubFieldsToV50(db);
-    db.run("PRAGMA user_version = 50");
+    downgradeGithubFieldsToV51(db);
+    db.run("PRAGMA user_version = 51");
   } finally {
     db.close();
   }
-  const old = peek((v50) => ({ tables: tables(v50), events: events(v50) }));
+  const old = peek((v51) => ({ tables: tables(v51), events: events(v51) }));
   expect(old.tables[1]![0]).not.toHaveProperty("title");
+  // What version 51 added is in the old rows, which the upgraded ones must match.
+  expect(old.tables[0]![0]).toMatchObject({ decided_by: "planner", agent_family: "Claude" });
 
   const result = openStore(dbPath, { create: false });
   if (!result.ok) throw result.error;

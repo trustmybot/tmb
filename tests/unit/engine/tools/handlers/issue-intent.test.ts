@@ -51,6 +51,20 @@ describe("issue_get's intent", () => {
     expect(entry!.newestDecision).toEqual(csvExport);
   });
 
+  test("each parent carries the author its attribution line named, as the issue itself does; one with no line has none", () => {
+    const signed = issue("Signed parent");
+    const plain = issue("Plain parent");
+    const child = issue("Child");
+    parentOf(child, signed);
+    parentOf(signed, plain);
+    db().query("UPDATE issues SET decided_by = 'planner', agent_family = 'Claude' WHERE id = ?").run(signed);
+
+    const [first, second] = issueGet(store, HUMAN, { id: child }).intent.parents;
+    expect(first!.author).toBe("planner (Claude)");
+    expect(first!.author).toBe(issueGet(store, HUMAN, { id: signed }).issue.author!);
+    expect(second).not.toHaveProperty("author");
+  });
+
   test("a parent's notes are not among its decisions", () => {
     const parent = issue("Parent");
     const child = issue("Child");

@@ -6,7 +6,7 @@ import { isObject, type JsonObject, RUN_TOOL_NAMES, TASK_CLOSE_TOOL_NAME, TASK_N
 import type { HookName } from "./hooks-json.ts";
 import { projectHooksAct } from "./project-hooks.ts";
 import { readRollout, spawnOfRollout } from "./rollout.ts";
-import { DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOST_ID, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, spawnNameOf, START_SUBAGENT_NOTE, startLineOfSpawnName, toolName } from "./host.ts";
+import { DEFAULT_SUBAGENT, DENY_EXIT_CODE, EDIT_TOOL, HOST_ID, MODEL_FAMILY, SPAWN_AGENT_TOOLS, SPAWN_DENY_NOTE, SPAWN_FIELDS, spawnNameOf, START_SUBAGENT_NOTE, startLineOfSpawnName, toolName } from "./host.ts";
 
 const TASK_CLOSE_TOOL = toolName(TASK_CLOSE_TOOL_NAME);
 const TASK_NAMING_TOOLS: readonly string[] = TASK_NAMING_TOOL_NAMES.map(toolName);
@@ -121,7 +121,7 @@ export class CodexHookTranslator {
       refreshed,
       doctor: run.doctor,
       activity: run.activity,
-      texts: { withRole: true, hostNote: START_SUBAGENT_NOTE },
+      texts: { withRole: true, hostNote: START_SUBAGENT_NOTE, hostFamily: MODEL_FAMILY, model: stringField(input, "model") },
       hostSessionId: hostSessionIdOf(input),
     });
     return answer.context;

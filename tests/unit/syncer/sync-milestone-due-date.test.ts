@@ -51,7 +51,7 @@ test("the first poll after the upgrade to version 50 fills the dates of held mil
   try {
     downgradeMilestoneDueOnToV49(db);
     runStepTo(db, 50);
-    runStepTo(db, 51);
+    db.run("PRAGMA user_version = 50");
   } finally {
     db.close();
   }
