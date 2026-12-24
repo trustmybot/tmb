@@ -8,6 +8,8 @@
 // --tmb-file   the tmb binary to release and install; built from this checkout when not given.
 // --tmb-next-file  the newer binary the update step publishes, stamped with the next dev
 //              version; built from this checkout when not given.
+// --code-graph-dir  code-graph's releases as plain files, which that tmb downloads from; made from
+//              this checkout's packages when not given.
 // --with-model run the session steps too; they need the model login in the environment.
 // --from       open the state saved before this step and run the chain on from it.
 // --only       open the state saved before this step and run only this step.
@@ -17,13 +19,13 @@
 // Without --with-model only the steps that use no model run. A state is saved before every step
 // that runs. The chain stops at the first step that fails; its logs stay in <work>/logs. Exits 0
 // when every step it ran passed.
-import { chmodSync, copyFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { afterStep, Checks, type Step, StepStopped } from "./chain.ts";
 import { buildDemoApp } from "./demo.ts";
-import { assetName, buildTmb, chainVersions, publishDev, startReleaseServer } from "./release.ts";
+import { assetName, buildTmb, chainVersions, CODE_GRAPH_RELEASES, layOutCodeGraph, publishDev, startReleaseServer } from "./release.ts";
 import { openState, readIndex, saveState, STATE_PARTS } from "./states.ts";
 import { now } from "./record.ts";
 import { runsSince, takeTurns, totalOf, turnTokens } from "./session.ts";
@@ -40,6 +42,7 @@ const { values } = parseArgs({
     work: { type: "string" },
     "tmb-file": { type: "string" },
     "tmb-next-file": { type: "string" },
+    "code-graph-dir": { type: "string" },
     "with-model": { type: "boolean", default: false },
     from: { type: "string" },
     only: { type: "string" },
@@ -77,6 +80,9 @@ const releaseDir = path.join(work, "release");
 const asset = assetName(process.platform, process.arch);
 rmSync(releaseDir, { recursive: true, force: true });
 publishDev(releaseDir, binary, first, asset);
+const codeGraphReleases = path.join(releaseDir, CODE_GRAPH_RELEASES);
+if (values["code-graph-dir"]) cpSync(values["code-graph-dir"], codeGraphReleases, { recursive: true });
+else await layOutCodeGraph(codeGraphReleases, null);
 world.release = { dir: releaseDir, next: nextBinary, asset };
 const server = await startReleaseServer(releaseDir);
 world.releasesUrl = server.url;

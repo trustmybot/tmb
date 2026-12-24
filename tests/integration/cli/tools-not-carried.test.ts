@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { compileOptions } from "../../../scripts/build.ts";
 import { REPO_ROOT } from "../../lib/paths.ts";
 
 setDefaultTimeout(30_000);
@@ -27,11 +28,14 @@ const TYPESHED_LINE = "class object:";
 
 let outdir: string;
 let texts: string[];
+let outputs: string[];
 
 beforeAll(async () => {
   outdir = mkdtempSync(path.join(tmpdir(), "tmb-not-carried-"));
-  const result = await Bun.build({ entrypoints: [path.join(ROOT, "src", "cli", "index.ts")], target: "bun", outdir, throw: false });
+  const { external } = compileOptions({ outfile: "", version: "0.0.0", gitSha: "test" });
+  const result = await Bun.build({ external, entrypoints: [path.join(ROOT, "src", "cli", "index.ts")], target: "bun", outdir, throw: false });
   expect(result.success).toBe(true);
+  outputs = result.outputs.map((o) => path.basename(o.path));
   texts = result.outputs.filter((o) => !o.path.endsWith(".wasm")).map((o) => readFileSync(o.path, "utf8"));
 });
 
@@ -44,6 +48,12 @@ describe("the tmb program", () => {
       expect(text.includes(COMPILER_LINE)).toBe(false);
       expect(text.includes(LIBRARY_LINE)).toBe(false);
     }
+  });
+
+  test("holds no code-graph: no addon, no command, none of its script's files", () => {
+    expect(outputs.filter((file) => /\.node$|code-graph|typescript-process|\.wasm$/.test(file))).toEqual([]);
+    // Its packages are imported where they are used, never packed.
+    expect(texts.some((text) => text.includes('import("@trustmybot/code-graph")'))).toBe(true);
   });
 
   test("holds none of pyright's code and none of typeshed's stubs", () => {

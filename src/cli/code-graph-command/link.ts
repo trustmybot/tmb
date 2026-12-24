@@ -2,13 +2,11 @@
 // where a symlink needs a right most users lack, a .cmd that runs the binary.
 import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { CHANNELS, programName, programOf, programStateDir } from "../../engine/index.ts";
+import { CHANNELS, codeGraphBinaryFile, codeGraphDir, programName, programOf, programStateDir } from "../../engine/index.ts";
 import { compareVersions } from "../updates/index.ts";
 
 /** The program built on this machine, which leaves the link to the others. */
 export const LOCAL_PROGRAM = programName("local");
-
-const CODE_GRAPH_DIR = "code-graph";
 
 /** Where one tmb program's code-graph goes. */
 export type Site = {
@@ -30,15 +28,6 @@ export function siteOf(installed: string, stateDir: string, env: NodeJS.ProcessE
   // Without TMB_STATE_DIR, which would give every program the same folder.
   const stateRoot = path.dirname(programStateDir(programName("stable"), { ...env, TMB_STATE_DIR: undefined }, platform));
   return { stateDir: path.resolve(stateDir), programDir: path.dirname(path.resolve(installed)), stateRoot, platform };
-}
-
-/** The folder in a program's state folder that holds its code-graph, one folder per version. */
-export function copiesDir(stateDir: string): string {
-  return path.join(stateDir, CODE_GRAPH_DIR);
-}
-
-export function binaryName(platform: NodeJS.Platform): string {
-  return platform === "win32" ? "code-graph.exe" : "code-graph";
 }
 
 export function linkFile(site: Site): string {
@@ -94,7 +83,7 @@ export function partsBelow(dir: string, file: string): string[] {
 /** The version of the code-graph in the state folder `stateDir` that `target` is; null when it is none of those. */
 function versionOfCopy(stateDir: string, target: string, platform: NodeJS.Platform): string | null {
   const [dir, version, binary, ...deeper] = partsBelow(stateDir, target);
-  return dir === CODE_GRAPH_DIR && version && binary === binaryName(platform) && deeper.length === 0 ? version : null;
+  return dir === path.basename(codeGraphDir(stateDir)) && version && binary === codeGraphBinaryFile(platform) && deeper.length === 0 ? version : null;
 }
 
 function isProgramName(name: string): boolean {
@@ -127,7 +116,7 @@ export function readLink(site: Site): Link {
   const file = linkFile(site);
   if (site.platform === "win32") {
     // Windows runs an .exe before a .cmd of the same name, and tmb writes no .exe here.
-    const exe = path.join(site.programDir, binaryName(site.platform));
+    const exe = path.join(site.programDir, codeGraphBinaryFile(site.platform));
     if (existsSync(exe)) return usersLink(exe);
   }
   const stat = lstatSync(file, { throwIfNoEntry: false });
@@ -175,11 +164,11 @@ export function discard(file: string): void {
 
 /** The newest code-graph another tmb program has on disk; null when none has one. */
 export function newestOther(site: Site): { program: string; version: string; binary: string } | null {
-  const own = realFolder(copiesDir(site.stateDir));
+  const own = realFolder(codeGraphDir(site.stateDir));
   const copies = namesIn(site.stateRoot)
-    .filter((program) => isProgramName(program) && realFolder(copiesDir(path.join(site.stateRoot, program))) !== own)
+    .filter((program) => isProgramName(program) && realFolder(codeGraphDir(path.join(site.stateRoot, program))) !== own)
     .flatMap((program) =>
-      namesIn(copiesDir(path.join(site.stateRoot, program))).map((version) => ({ program, version, binary: path.join(copiesDir(path.join(site.stateRoot, program)), version, binaryName(site.platform)) })),
+      namesIn(codeGraphDir(path.join(site.stateRoot, program))).map((version) => ({ program, version, binary: path.join(codeGraphDir(path.join(site.stateRoot, program)), version, codeGraphBinaryFile(site.platform)) })),
     )
     .filter((copy) => existsSync(copy.binary));
   return copies.sort((a, b) => compareVersions(b.version, a.version))[0] ?? null;

@@ -34,6 +34,12 @@ export const ALWAYS_LOAD_KEY = "anthropic/alwaysLoad";
 export const RERUN_KEY = "trustmybot/rerun";
 
 /**
+ * The `_meta` key of the answer to `initialize` and `server/discover` that names the code-graph version
+ * this engine loaded. The front reads it, also of another build's engine, so its name and meaning stay.
+ */
+export const CODE_GRAPH_KEY = "trustmybot/code-graph";
+
+/**
  * tmb's operations, then code-graph's read tools tmb serves, as code-graph lists them for the graph
  * `listing` names. With no listing, the tools for every graph; no tool tmb serves is hidden for any.
  */
@@ -327,14 +333,31 @@ export class ToolSession {
   }
 }
 
-/** An MCP server answering tools/list and tools/call from `session`. */
-export function toolServer(session: ToolSession, version: string): Server {
+/** A server that names the code-graph it loaded, if any, as it answers the host's opening. */
+class EngineServer extends Server {
+  constructor(serverInfo: ConstructorParameters<typeof Server>[0], options: ConstructorParameters<typeof Server>[1], private readonly codeGraph: string | null) {
+    super(serverInfo, options);
+  }
+
+  // The SDK sets both handlers itself, one of them again for each connection.
+  protected override _wrapHandler(...[method, handler]: Parameters<Server["_wrapHandler"]>): ReturnType<Server["_wrapHandler"]> {
+    const wrapped = super._wrapHandler(method, handler);
+    if (method !== "initialize" && method !== "server/discover") return wrapped;
+    return async (request, context) => {
+      const result = await wrapped(request, context);
+      return this.codeGraph === null ? result : { ...result, _meta: { ...result._meta, [CODE_GRAPH_KEY]: this.codeGraph } };
+    };
+  }
+}
+
+/** An MCP server answering tools/list and tools/call from `session`, with the code-graph version `codeGraph`. */
+export function toolServer(session: ToolSession, version: string, codeGraph: string | null = null): Server {
   // The low-level Server, not McpServer: each tool keeps its own JSON Schema and its own refusals,
   // which McpServer would validate first.
-  const server = new Server({ name: SERVER_NAME, version }, {
+  const server = new EngineServer({ name: SERVER_NAME, version }, {
     capabilities: { tools: {} },
     ...(SERVER_INSTRUCTIONS === undefined ? {} : { instructions: SERVER_INSTRUCTIONS }),
-  });
+  }, codeGraph);
   server.setRequestHandler("tools/list", async () => ({ tools: listTools(session.listing()) }));
   server.setRequestHandler("tools/call", async (request) => server.projectCallToolResult(await session.call(request.params.name, request.params.arguments, request.params._meta), undefined));
   return server;
@@ -379,6 +402,8 @@ export async function serveTools(options: {
   projectDir: string;
   host: string;
   version: string;
+  /** The version of the code-graph this process loaded; none when not given. */
+  codeGraph?: string | null;
   unattended?: boolean;
   feedback?: FeedbackEnv;
   onSharedFolders?: SharedFoldersListener;
@@ -428,7 +453,7 @@ export async function serveTools(options: {
     options.readRemoteIssue,
   );
   // Every server built for the connection answers from the one session.
-  const closed = serveUntilClosed(() => toolServer(session, options.version));
+  const closed = serveUntilClosed(() => toolServer(session, options.version, options.codeGraph));
   // The session starts: a poll of the remote begins in the background and holds up nothing.
   void session.recordRead();
   await closed;

@@ -177,12 +177,18 @@ const OPERATION_KEY = /^ {2}([a-z][a-z0-9_]*): \{/gm;
 const CODE_GRAPH_PACKAGE = "@trustmybot/code-graph";
 const CODE_GRAPH_TOOL_PREFIX = "code_graph_";
 
+/** The code-graph a package.json names: the version in its release URL, or what stands there when it is no such URL; null when it names none. */
+function namedCodeGraph(manifest: { dependencies?: Record<string, unknown> }): string | null {
+  const spec = manifest.dependencies?.[CODE_GRAPH_PACKAGE];
+  return typeof spec === "string" ? (/\/releases\/download\/v([^/]+)\//.exec(spec)?.[1] ?? spec) : null;
+}
+
 /**
  * `tools` with the operations the commit defines added, when the commit is tmb's own source: its
  * package.json names `tmb` and it holds OPERATION_TABLE. A branch that adds a tool then names it
- * before the running build knows it. When that package.json pins another @trustmybot/code-graph
- * than the running build, every `code_graph_*` name is accepted too: the package serves those
- * tools, and the repo's own prompt lint checks their exact names against the installed package.
+ * before the running build knows it. When that package.json names another @trustmybot/code-graph
+ * than the one this process loaded, every `code_graph_*` name is accepted too: the package serves
+ * those tools, and the repo's own prompt lint checks their exact names against the installed package.
  * Elsewhere, or when nothing applies, `tools` alone.
  */
 function toolsAtCommit(dir: string, commit: string, files: readonly string[], tools: ToolCatalog): ToolCatalog {
@@ -197,9 +203,8 @@ function toolsAtCommit(dir: string, commit: string, files: readonly string[], to
   if (manifest.name !== "tmb") return tools;
   const block = OPERATIONS_BLOCK.exec(texts.get(OPERATION_TABLE) ?? "")?.[1] ?? "";
   const defined = new Set([...block.matchAll(OPERATION_KEY)].map((key) => key[1]!));
-  const committedPin = manifest.dependencies?.[CODE_GRAPH_PACKAGE];
-  const runningPin = (pkg.dependencies as Record<string, string>)[CODE_GRAPH_PACKAGE];
-  const pinMoved = typeof committedPin === "string" && committedPin !== runningPin;
+  const named = namedCodeGraph(manifest);
+  const pinMoved = named !== null && named !== (tools.codeGraph ?? namedCodeGraph(pkg));
   if (defined.size === 0 && !pinMoved) return tools;
   return { ...tools, isToolName: (tool) => defined.has(tool) || (pinMoved && tool.startsWith(CODE_GRAPH_TOOL_PREFIX)) || tools.isToolName(tool) };
 }

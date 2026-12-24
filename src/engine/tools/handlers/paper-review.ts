@@ -75,7 +75,7 @@ type PaperEvaluateInput = PaperReviewInput & { since?: string };
 type PaperReviewResult<Summary> = { summary: Summary; files: Map<string, string> };
 
 /** The rules scan needs a tool catalog and a record; the paper review keeps none of their findings. */
-const NO_TOOLS: ToolCatalog = { isToolName: () => false, prefixes: [], inputFields: new Set() };
+const NO_TOOLS: ToolCatalog = { isToolName: () => false, prefixes: [], inputFields: new Set(), codeGraph: null };
 const NO_RECORD: RulesRecord = { issueOf: () => null, refOf: () => null, closedAt: () => null, entries: () => [], schemaNames: new Set() };
 
 const repoPath = (file: string) => path.posix.normalize(file.replace(/^\.\//, ""));

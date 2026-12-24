@@ -138,7 +138,7 @@ Planned:
 
 ### A code graph that cannot be built
 
-**A repo whose code graph cannot be built stops its own work that rests on it.** The graph is a must-have, so when a repo's graph file is damaged, not writable or made by a newer tmb, or a build of its base branch fails, that repo's graph lookups, `task_start` and review briefs are refused with one line naming the repo, the reason and the fix, and `feature_brief` shows the planner that line as what blocks the branch. A build from the dashboard, `tools`, `doctor` and the session start say that same line once for the repo (`doctor` as a failure, the build and `tools` with a failing exit code), and go on with the others. Issues, notes, the close of work already under way and every other repo keep working. A language resolved by name, a layer a newer reader wrote and a repo with no commit refuse nothing here. A damaged graph file is never deleted by tmb: the line says to delete it, which also loses the areas, concepts and databases written into it.
+**A repo whose code graph cannot be built stops its own work that rests on it.** The graph is a must-have, so when a repo's graph file is damaged, not writable or written by a newer code-graph, or a build of its base branch fails, that repo's graph lookups, `task_start` and review briefs are refused with one line naming the repo, the reason and the fix, and `feature_brief` shows the planner that line as what blocks the branch. A build from the dashboard, `tools`, `doctor` and the session start say that same line once for the repo (`doctor` as a failure, the build and `tools` with a failing exit code), and go on with the others. Issues, notes, the close of work already under way and every other repo keep working. A language resolved by name, a layer a newer reader wrote and a repo with no commit refuse nothing here. A damaged graph file is never deleted by tmb: the line says to delete it, which also loses the areas, concepts and databases written into it.
 
 ### One program, one build, one engine
 
@@ -155,7 +155,7 @@ Planned:
    | Codex, still wired in the project's own files | Nothing changes until its own init. |
 
    To move the entry back, run `tmb init` in a project on it: every project's Codex then runs `tmb`.
-2. **One build at a time.** Every tmb call in a project runs the installed build, and a running session's tool server moves to it at its next tool call, whatever tasks are open. The host files are refreshed at the next session start ([1_INSTALL.md](../flows/1_INSTALL.md#hot-update)). Until a session has moved, a code graph that a newer reader wrote is never rebuilt by the older build: it answers from it as it is and says so.
+2. **One build at a time.** Every tmb call in a project runs the installed build, and a running session's tool server moves to it at its next tool call, whatever tasks are open. The host files are refreshed at the next session start ([1_INSTALL.md](../flows/1_INSTALL.md#hot-update)). Until a session has moved, a code graph that a newer reader wrote is never rebuilt by the older build: it answers from it as it is and says so. Only a code-graph [chosen by name](../flows/1_INSTALL.md#the-code-graph-command) rebuilds it.
 3. **One engine.** Every way in asks the same engine.
 
 One host event, answered ([Gates fail closed](#gates-fail-closed) has every case):
@@ -203,7 +203,7 @@ flowchart TD
 - **Example 1.** A TypeScript repo's compiler was never installed. Every answer opens with the warning until `tmb tools install` has run and a lookup has rebuilt the graph.
 - **Example 2.** Two Java files in a Rust repo, and no JDK: no warning anywhere; `tmb tools` and `tmb doctor` list it.
 - **Edge case 1.** A session start and a read judge from what the graph stores, and start no tool's process; only `tmb doctor` looks for the tools now.
-- **Edge case 2.** A graph a newer tmb wrote is left as it is, so the fix is to update or restart, never a lookup or a build.
+- **Edge case 2.** A graph that a newer code-graph built is left as it is, so the fix is to update or restart, never a lookup or a build. When the code-graph in use was chosen by name, the next lookup rebuilds the graph with it instead, if both have the same graph schema; a graph of a newer schema is refused ([1_INSTALL.md](../flows/1_INSTALL.md#the-code-graph-command)).
 - **Edge case 3.** `tmb tools install` ends with status 0 when all it left out is a language whose own toolchain is missing, and 1 when an install it tried failed or the language named cannot be installed.
 
 ### A missing tool is installed without a command
@@ -285,9 +285,9 @@ The skill files tmb ships follow the same table; a skill whose SKILL.md is kept 
 | Where | Holds |
 |---|---|
 | The user's program folder | The program, under its channel's name. The installer adds the folder to PATH unless told not to. |
-| The program's state folder | Kept builds, the time of the last look for an update, a marker per running session, the person's feedback setting, drafts of bug reports and the last error, and code-graph's language tools, their settings and its scratch folder |
+| The program's state folder | Kept builds, the time of the last look for an update, a marker per running session, the person's feedback setting, drafts of bug reports and the last error, the [downloaded code-graph](../flows/1_INSTALL.md#the-code-graph-command), and its language tools, their settings and its scratch folder |
 
-- **Edge case 2.** Nothing is deleted by itself. An old build goes only on the Human's yes ([1_INSTALL.md](../flows/1_INSTALL.md#upgrade)).
+- **Edge case 2.** Nothing is deleted by itself but older copies of code-graph. An old build goes only on the Human's yes ([1_INSTALL.md](../flows/1_INSTALL.md#upgrade)).
 - **Edge case 3.** tmb's own scratch files go to the system's temp folder and are removed when the step ends. code-graph's type tools work in the state folder's `scratch` folder, which stays.
 
 ### Tests never touch the live record

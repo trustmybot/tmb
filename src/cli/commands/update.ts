@@ -1,6 +1,6 @@
 // `tmb update`: look for a newer build on this program's channel now, and apply it when it may.
 import { parseArgs } from "node:util";
-import { type CodeGraphPorts, codeGraphState, placeCodeGraph } from "../code-graph-command/index.ts";
+import { type CodeGraphPorts, newerCodeGraph, placeCodeGraph, standingLines } from "../code-graph-command/index.ts";
 import { applyUpdate, formatBytes, type OnUpdateProgress, type UpdateProgress, unusedBuildsLine, type Updater } from "../updates/index.ts";
 import { listed, ParsedCommand, type Runtime } from "../program/index.ts";
 
@@ -22,9 +22,10 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
 
   usage(): string {
     return `  tmb update [--check]      Look for a newer build on this program's channel now and install
-                            it; a running session moves to it at its next tool call. With
-                            --check, only report. tmb follows stable, tmb-rc rc and tmb-dev
-                            dev; tmb-<version> never updates`;
+                            it, with the newest code-graph it takes; a running session moves
+                            to it at its next tool call. With --check, only report both.
+                            tmb follows stable, tmb-rc rc and tmb-dev dev; tmb-<version>
+                            never updates`;
   }
 
   protected parse(args: readonly string[]): UpdateOptions {
@@ -39,6 +40,8 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
     const name = updater.program.name;
     if (!updater.active) {
       out(this.inactiveLine(updater));
+      // Its code-graph comes on its own: with updates off or a pinned program, one is still brought when there is none.
+      if (updater.options.target !== null) await this.updateCodeGraph(updater, checkOnly);
       return 0;
     }
     updater.tidy();
@@ -47,16 +50,19 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
     stages.end();
     if (checked.outcome === "failed") {
       err(`${name} update: could not reach the ${updater.channel} channel: ${checked.error}`);
+      // Its releases are elsewhere, so they may be reached all the same.
+      await this.updateCodeGraph(updater, checkOnly);
       return 1;
     }
     const staged = checked.outcome === "current" ? null : updater.staged();
     if (!staged) {
       out(`${name} ${version} is the newest on the ${updater.channel} channel.`);
-      if (!checkOnly) this.repairCodeGraph(updater);
+      await this.updateCodeGraph(updater, checkOnly);
       return 0;
     }
     if (checkOnly) {
       out(`${name} ${staged.version} is ready on the ${updater.channel} channel; this is ${version}.`);
+      await this.updateCodeGraph(updater, checkOnly);
       return 0;
     }
     const applied = applyUpdate(updater, { onProgress: stages.onProgress, trustVerified: true }, this.runtime.env);
@@ -72,27 +78,51 @@ export class UpdateCommand extends ParsedCommand<UpdateOptions> {
     }
     if (applied.outcome === "waiting") {
       out(`${name} ${applied.version} is ready but not installed yet: ${applied.reason}. Run \`${name} update\` again.`);
+      this.sayStanding(updater);
       return 0;
     }
     err(`${name} update: could not apply ${applied.version}: ${applied.reason}`);
+    this.sayStanding(updater);
     return 1;
   }
 
-  /** Puts this program's own code-graph command back when it is missing or damaged. */
-  private repairCodeGraph(updater: Updater): void {
-    const ports = { ...this.runtime.codeGraphPorts(), ...this.codeGraph };
+  /** Brings the newest code-graph this program takes and puts its command back when it is not in place, then says which one is in use; with `checkOnly`, says that and whether there is a newer one, and changes nothing. */
+  private async updateCodeGraph(updater: Updater, checkOnly: boolean): Promise<void> {
+    const ports = this.ports();
+    if (checkOnly) {
+      this.sayStanding(updater);
+      return this.sayNewerCodeGraph(updater, ports);
+    }
     try {
-      const { state } = codeGraphState(updater.options, ports);
-      if (state !== "missing" && state !== "damaged") return;
-      const done = placeCodeGraph(updater.options, ports);
+      const { done, problem } = await placeCodeGraph(updater.options, ports, { newest: true });
       if (done !== null) this.runtime.out(done);
+      if (problem !== null) this.runtime.err(`${updater.program.name} update: ${problem}`);
     } catch (error) {
       this.sayCodeGraphFailed(updater.program.name, error instanceof Error ? error.message : String(error));
+    }
+    this.sayStanding(updater);
+  }
+
+  private ports(): CodeGraphPorts {
+    return { ...this.runtime.codeGraphPorts(), ...this.codeGraph };
+  }
+
+  /** Says which code-graph is in use, and each newer one that was refused, with the reason. */
+  private sayStanding({ options }: Updater): void {
+    for (const line of standingLines(options, this.ports())) this.runtime.out(line);
+  }
+
+  private async sayNewerCodeGraph({ options, program: { name } }: Updater, ports: CodeGraphPorts): Promise<void> {
+    try {
+      const newer = await newerCodeGraph(options, ports);
+      if (newer !== null) this.runtime.out(`code-graph ${newer} is there; \`${name} update\` installs it.`);
+    } catch (error) {
+      this.runtime.err(`${name} update: could not look for a newer code-graph: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
   private sayCodeGraphFailed(name: string, problem: string): void {
-    this.runtime.err(`${name} update: the code-graph command was not put in place: ${problem}. Run \`${name} doctor --fix\` to try again.`);
+    this.runtime.err(`${name} update: the code-graph command was not put in place: ${problem}. Run \`${name} update\` to try again.`);
   }
 
   /** Why this build never updates itself: it is pinned, runs from source, or updates are off. */

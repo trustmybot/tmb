@@ -2,7 +2,7 @@
 // a kept build it serves a handed-over call, and the version an installed file reports.
 import { spawnSync } from "node:child_process";
 import { statSync } from "node:fs";
-import { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, type Program, programStateDir, runningProgramOf } from "../../engine/index.ts";
+import { HANDED_OVER_VARIABLE, INSTALLED_FILE_VARIABLE, type Program, programStateDir, runningProgramOf, withoutHandOverVariables } from "../../engine/index.ts";
 
 const DEFAULT_RELEASES_URL = "https://github.com/trustmybot/tmb-releases";
 const DEFAULT_RELEASES_API = "https://api.github.com/repos/trustmybot/tmb-releases";
@@ -76,7 +76,7 @@ function askInstalled<T>(cache: Map<string, { stamp: string; version: T }>, file
   const known = cache.get(file);
   if (known && known.stamp === stamp) return known.version;
   // Asked as a handed-over call, so the installed tmb answers for itself and hands nothing over.
-  const result = spawnSync(file, args, { encoding: "utf8", timeout: 30_000, env: { ...process.env, [HANDED_OVER_VARIABLE]: "1", [INSTALLED_FILE_VARIABLE]: file } });
+  const result = spawnSync(file, args, { encoding: "utf8", timeout: 30_000, env: { ...withoutHandOverVariables(process.env), [HANDED_OVER_VARIABLE]: "1", [INSTALLED_FILE_VARIABLE]: file } });
   const version = result.status === 0 ? read(result.stdout) : null;
   if (version !== null) cache.set(file, { stamp, version });
   return version;

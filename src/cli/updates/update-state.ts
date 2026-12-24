@@ -1,7 +1,7 @@
 // The updater's files on disk: the shapes of a kept build's record and a session's lease, their
 // checksum, and reads and writes that never leave a half-written file behind.
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import path from "node:path";
 import { isProcessRunning } from "./builds.ts";
 import type { Channel } from "../../engine/index.ts";
@@ -20,6 +20,10 @@ export type Lease = {
   build?: string;
   /** The version of the front that holds the host's connection; a lease from a build whose front could not replace itself names none. */
   front?: string;
+  /** The code-graph version the session's engine loaded; none for an engine that names none. */
+  codeGraph?: string | null;
+  /** Every code-graph version the session's processes loaded, those of replaced engines still at work included: none of these copies is deleted. */
+  codeGraphs?: string[];
   /** The title the Human gave the session, when the host passes it. */
   title?: string | null;
   /** The processes above the tool server, nearest first, so a hook of the same session can find it. */
@@ -71,3 +75,61 @@ export function readdirSafe(dir: string): string[] {
 }
 
 export const isRunning = isProcessRunning;
+
+/** How long a lock that names no process yet is taken for one just made. */
+const LOCK_WRITE_MS = 5_000;
+
+/** Ends the name of the lock a process holds while it takes over the one before the suffix. */
+const TAKEOVER_SUFFIX = ".takeover";
+
+/** Whether a live process holds the lock `file`. */
+export function isLocked(file: string): boolean {
+  return isRunning(Number.parseInt(readFileSafe(file), 10));
+}
+
+/** Whether the holder of the lock `file` ended without letting it go; false when there is no such lock. */
+function isLeft(file: string): boolean {
+  const holder = Number.parseInt(readFileSafe(file), 10);
+  if (Number.isInteger(holder)) return !isRunning(holder);
+  // Between its making and its writing, a lock names no one.
+  const madeAt = statSync(file, { throwIfNoEntry: false })?.mtimeMs;
+  return madeAt !== undefined && Date.now() - madeAt >= LOCK_WRITE_MS;
+}
+
+/** Makes the lock `file`, naming this process; returns what lets it go, or null when the file is there already. */
+function makeLock(file: string): (() => void) | null {
+  let fd: number;
+  try {
+    fd = openSync(file, "wx");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    return null;
+  }
+  try {
+    writeSync(fd, String(process.pid));
+  } finally {
+    closeSync(fd);
+  }
+  return () => rmSync(file, { force: true });
+}
+
+/**
+ * Takes the lock `file`, which names this process while it is held; returns what lets it go, or null
+ * while another live process holds it or takes it over. A lock left by an ended process is taken over.
+ */
+export function takeLock(file: string): (() => void) | null {
+  mkdirSync(path.dirname(file), { recursive: true });
+  const made = makeLock(file);
+  if (made !== null || !isLeft(file)) return made;
+  // Only the holder of this second lock deletes a left one, and it looks again first: nobody else can put a
+  // new lock in the place of the left one meanwhile, so it never deletes one just made. A crash here leaves
+  // the second lock to an ended process, and it is taken over the same way.
+  const endTakeover = takeLock(`${file}${TAKEOVER_SUFFIX}`);
+  if (endTakeover === null) return null;
+  try {
+    if (isLeft(file)) rmSync(file, { force: true });
+    return makeLock(file);
+  } finally {
+    endTakeover();
+  }
+}

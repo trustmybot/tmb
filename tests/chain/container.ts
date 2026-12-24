@@ -16,7 +16,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { findContainerEngine } from "../lib/container-engine.ts";
-import { buildTmb, chainVersions, ROOT } from "./release.ts";
+import { buildTmb, chainVersions, layOutCodeGraph, ROOT } from "./release.ts";
 
 const IMAGE = "tmb-chain";
 const LOGINS = ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"];
@@ -51,6 +51,7 @@ const { first, next } = chainVersions();
 console.log(`Building tmb ${first}, and ${next} for the update step, for ${target}…`);
 await buildTmb(first, path.join(out, "tmb-linux"), target);
 await buildTmb(next, path.join(out, "tmb-linux-next"), target);
+await layOutCodeGraph(path.join(out, "code-graph"), target);
 
 must(engine, ["build", "--tag", IMAGE, "--file", path.join(import.meta.dir, "Dockerfile"), import.meta.dir]);
 
@@ -79,6 +80,8 @@ const run = [
   "/out/tmb-linux",
   "--tmb-next-file",
   "/out/tmb-linux-next",
+  "--code-graph-dir",
+  "/out/code-graph",
   ...(withModel ? ["--with-model"] : []),
   ...(values.from !== undefined ? ["--from", values.from] : []),
   ...(values.only !== undefined ? ["--only", values.only] : []),

@@ -55,12 +55,22 @@ export function assetName(platform: string = process.platform, arch: string = pr
 
 export type Release = { version: string; base: string };
 
+/** A server's answer that is no success, with its HTTP status. */
+export class AnswerError extends Error {
+  constructor(
+    url: string,
+    readonly status: number,
+  ) {
+    super(`${url} answered ${status}`);
+  }
+}
+
 export async function fetchText(url: string, signal?: AbortSignal): Promise<string> {
   const response = await fetch(url, {
     headers: { "user-agent": "tmb-updater", accept: "application/vnd.github+json, text/plain, */*" },
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(FETCH_TIMEOUT_MS)]) : AbortSignal.timeout(FETCH_TIMEOUT_MS),
   });
-  if (!response.ok) throw new Error(`${url} answered ${response.status}`);
+  if (!response.ok) throw new AnswerError(url, response.status);
   return response.text();
 }
 
@@ -99,7 +109,7 @@ export async function fetchBuild(base: string, asset: string, gzipListed: boolea
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)]) : AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
     });
   const usable = (response: Response, name: string) => {
-    if (!response.ok || !response.body) throw new Error(`${base}/${name} answered ${response.status}`);
+    if (!response.ok || !response.body) throw new AnswerError(`${base}/${name}`, response.status);
     return response as Response & { body: ReadableStream<Uint8Array> };
   };
   if (gzipListed) {

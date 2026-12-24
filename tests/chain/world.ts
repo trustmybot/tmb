@@ -1,7 +1,7 @@
 // The chained test's world: one work folder holding an empty HOME, the demo app's project, its
 // bare remotes, the release tmb installs from and the logs. Every command of the chain runs
 // through here, with the same environment: the empty HOME, a PATH of only what the chain needs,
-// and tmb's release repo served from this machine, so GitHub is never reached.
+// and tmb's and code-graph's release repos served from this machine, so GitHub is never reached.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -96,6 +96,7 @@ export class World {
       PATH: [...(installedOnPath ? [path.dirname(this.installed)] : []), this.bin, ...SYSTEM_PATH].join(path.delimiter),
       TMB_RELEASES_URL: this.releasesUrl,
       TMB_RELEASES_API: `${this.releasesUrl}/api`,
+      TMB_CODE_GRAPH_RELEASES_URL: `${this.releasesUrl}/code-graph`,
       // The feedback program asks its question at the first run; a person would answer it once.
       TMB_NO_FEEDBACK: "1",
     });

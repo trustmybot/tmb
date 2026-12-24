@@ -3,10 +3,12 @@
 // (trustmybot/tmb#160). Each reads only; a fix runs only after the Human's yes.
 import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
-import { formatBytes, keptBuilds, sessionEntries } from "../../updates/index.ts";
+import { formatBytes, keptBuilds, sessionEntries, takeLock } from "../../updates/index.ts";
 import { finding, readdirSafe } from "./program-checks.ts";
 import type { DoctorEnv, Finding } from "./types.ts";
 import { DAY_MS } from "../../../engine/index.ts";
+
+const UPDATE_LOCK = "update.lock";
 
 function readJson<T>(file: string): T | null {
   try {
@@ -183,7 +185,7 @@ export function updateLeftovers(env: DoctorEnv): string[] {
       if (Number.isInteger(pid) && !env.isRunning(pid)) left.push(path.join(dir, entry));
     }
   }
-  const lock = path.join(env.stateDir, "update.lock");
+  const lock = path.join(env.stateDir, UPDATE_LOCK);
   if (existsSync(lock)) {
     let holder = NaN;
     try {
@@ -216,7 +218,9 @@ export function leftoversCheck(env: DoctorEnv): Finding {
         const problems: string[] = [];
         for (const file of left) {
           try {
-            rmSync(file, { force: true });
+            // Another tmb may have taken the lock over since: only one still left is taken, and let go.
+            if (path.basename(file) === UPDATE_LOCK) takeLock(file)?.();
+            else rmSync(file, { force: true });
           } catch (error) {
             // A Windows program still running cannot be removed: a later start does it.
             problems.push(`${file}: ${error instanceof Error ? error.message : String(error)}`);

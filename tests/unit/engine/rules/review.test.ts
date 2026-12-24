@@ -116,11 +116,13 @@ describe("reviewChange", () => {
     const graphTools = { ...TOOLS, prefixes: ["task_", "code_graph_"] };
     const step = { "skills/x/SKILL.md": "# X\n\nCall MCP tool: `code_graph_newtool`\n" };
     const manifest = (name: string, pin: string) => JSON.stringify({ name, dependencies: { "@trustmybot/code-graph": pin } });
-    const unknownAt = (head: string) => reviewChange({ dir, base, head, tools: () => graphTools, record: RECORD })!.filter((finding) => finding.type === "unknown_tool").map((finding) => finding.subject);
+    const unknownAt = (head: string, codeGraph: string | null = null) => reviewChange({ dir, base, head, tools: () => ({ ...graphTools, codeGraph }), record: RECORD })!.filter((finding) => finding.type === "unknown_tool").map((finding) => finding.subject);
     const running = (JSON.parse(readFileSync(path.join(import.meta.dir, "../../../../package.json"), "utf8")) as { dependencies: Record<string, string> }).dependencies["@trustmybot/code-graph"]!;
 
+    const another = running.replace(/\/v[^/]+\//, "/v0.1.0-dev.1.gh1/");
+
     test("tmb's commit pinning another code-graph than the running build does not report a code_graph_ name", () => {
-      const head = commit({ "package.json": manifest("tmb", `${running}-next`), [TABLE]: table, ...step });
+      const head = commit({ "package.json": manifest("tmb", another), [TABLE]: table, ...step });
       expect(unknownAt(head)).toEqual([]);
     });
 
@@ -129,8 +131,14 @@ describe("reviewChange", () => {
       expect(unknownAt(head)).toEqual(["code_graph_newtool"]);
     });
 
+    test("a tmb that downloaded its code-graph compares the pin with that one, not with the one its own source names", () => {
+      const head = commit({ "package.json": manifest("tmb", another), [TABLE]: table, ...step });
+      expect(unknownAt(head, "0.1.0-dev.1.gh1")).toEqual(["code_graph_newtool"]);
+      expect(unknownAt(head, "0.1.0-dev.2.gh2")).toEqual([]);
+    });
+
     test("another project's commit with a different pin still reports it", () => {
-      const head = commit({ "package.json": manifest("other", `${running}-next`), [TABLE]: table, ...step });
+      const head = commit({ "package.json": manifest("other", another), [TABLE]: table, ...step });
       expect(unknownAt(head)).toEqual(["code_graph_newtool"]);
     });
   });

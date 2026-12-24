@@ -22,7 +22,7 @@ The script:
 
 - Downloads the file for your platform, checks it against the published checksums and refuses to install on a mismatch.
 - Puts the program in `~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`), the folder Claude Code also installs to, under its channel's name ([Channels and updates](#channels-and-updates)).
-- Has the program put the `code-graph` command it carries beside itself; a `code-graph` you installed is left alone ([1_INSTALL.md](../flows/1_INSTALL.md#the-code-graph-command)).
+- Has the program download code-graph, which it needs, and put its command beside itself; a `code-graph` you installed is left alone. When that fails, it says why and which command completes the install ([1_INSTALL.md](../flows/1_INSTALL.md#the-code-graph-command)).
 - Adds that folder to your shell profile (Windows: your user PATH) when it is not on your PATH, and says where; open a new terminal afterwards. With `TMB_NO_MODIFY_PATH=1` it prints the line to add instead.
 - Removes a copy it finds in `~/.tmb/bin` (Windows: `%LOCALAPPDATA%\tmb\bin`), and names the program to run `init` with again, such as `tmb-dev`, in any project set up with that copy.
 
@@ -49,8 +49,9 @@ The examples on this page say `tmb`; use the name of the program you installed.
 
 | Command | Does |
 |---|---|
-| `tmb update` | Look for a newer build now and install it at once. It names each session still on an old build by its folder, title and start time, and why. The `code-graph` command changes with it, and is put back when it is missing or damaged ([1_INSTALL.md](../flows/1_INSTALL.md#the-code-graph-command)) |
-| `tmb update --check` | Download and verify a newer build and keep it for the next run, without installing it |
+| `tmb update` | Look for a newer build now and install it at once. It names each session still on an old build by its folder, title and start time, and why. It also brings the newest code-graph this program takes, names the one in use and each newer one it refused, with the reason, and puts the `code-graph` command back when it is missing or damaged ([1_INSTALL.md](../flows/1_INSTALL.md#the-code-graph-command)) |
+| `tmb update --check` | Download and verify a newer build and keep it for the next run, without installing it. It also says when a newer code-graph is there |
+| `tmb code-graph install [<version>]` | Install the code-graph release you name, such as `0.1.0-dev.32.gh104`, older or newer than the one in use, or the newest this program takes when you name none. A running session moves to it at its next tool call. A named one stays until a release newer than all that were out when you chose it ([1_INSTALL.md](../flows/1_INSTALL.md#the-code-graph-command)) |
 | `tmb --version` | Print the program's name, its version, the source commit it was built from and the channel it follows. A dev build's version is `X.Y.Z-dev.<n>.gh<PR>`: `<n>` counts the commits since the last stable release and `<PR>` is the pull request that brought in the build's commit |
 
 Each program keeps itself up to date on its own channel ([1_INSTALL.md](../flows/1_INSTALL.md) has the steps):
@@ -59,7 +60,7 @@ Each program keeps itself up to date on its own channel ([1_INSTALL.md](../flows
 - **An update is hot.** Every tmb call runs the installed build at once, and a running session's tool server moves to it at its next tool call, whatever tasks and runs are open ([1_INSTALL.md](../flows/1_INSTALL.md#hot-update)). It says so in one line, and the conversation is kept. If the move fails, it says why and to restart the host (in Claude Code: restart Claude).
 - **Old builds are kept.** tmb says how many no session uses and their size; [`tmb doctor`](#check-this-machine-and-project) deletes them on your yes.
 - **Each project catches up by itself.** Its record is upgraded the first time tmb opens it. The files `tmb init` wrote are refreshed at the next session start, the session says so in one line, and they apply from the session after. If a refresh fails, the session goes on and the line names `tmb init`. A project whose wiring calls another channel's program is left alone.
-- **`TMB_NO_UPDATE=1` turns updates off,** and the [daily price copy](../architecture/TRAJECTORY.md#prices-are-copied-once-a-day). A tmb run from source does neither by itself.
+- **`TMB_NO_UPDATE=1` turns updates off,** those of code-graph included, but not `tmb code-graph install`, and the [daily price copy](../architecture/TRAJECTORY.md#prices-are-copied-once-a-day). A tmb run from source does neither by itself.
 - **Each program has a state folder of its own name,** such as `~/.local/state/tmb-dev` (`$XDG_STATE_HOME/tmb-dev` when that is set; Windows: `%LOCALAPPDATA%\tmb-dev`), so one never swaps another.
 
 ## Set up a project
@@ -239,7 +240,7 @@ For more information, try 'tmb --help'.
 | Entries of sessions whose process ended | Removes them, on your yes |
 | Files an update left when it stopped half-way | Removes them, on your yes |
 | Other channels' programs installed side by side, each with its version | Shown only |
-| The [`code-graph` command](../flows/1_INSTALL.md#the-code-graph-command) that comes with tmb: in place, missing or damaged, or another tmb program's or your own; and a different one your PATH finds first, with its version when its path names one | Puts back a missing or damaged one. Another program's or your own is shown only |
+| The [`code-graph` command](../flows/1_INSTALL.md#the-code-graph-command) tmb brings: in place, missing or damaged, or another tmb program's or your own; whether its version was chosen by name; a newer one this tmb refused, with the reason; and a different one your PATH finds first, with its version when its path names one | Puts back a missing or damaged one. Another program's or your own is shown only |
 | The state folder can be read and written | The step that gives you access |
 
 | In this project | Fix |
@@ -252,7 +253,7 @@ For more information, try 'tmb --help'.
 | Empty settings | Ask the planner, or edit `.tmb/config.toml` |
 | Runs past their role's usual time, each with a judgment and its figures ([TRAJECTORY.md](../architecture/TRAJECTORY.md#10-stuck-work-is-listed-never-ended)), check runs with a start and no end, except a done or abandoned task's and one followed by a later check run of the task that ended ([the rule](../architecture/TRAJECTORY.md#10-stuck-work-is-listed-never-ended)), sessions with no end that their host does not show active, and open code tasks no agent run is on | Shown only: the planner decides |
 | Worktrees and branches of done and abandoned tasks still on disk | Removes each on your yes, by the same rules as closing a task: a worktree with work nobody committed stays |
-| The code graph behind its base branch, built by an older indexer, or with files not parsed | The next lookup brings it up to date; a file not parsed is parsed again when its content changes, or by Rebuild from scratch on the dashboard's Code Graph page. When a newer tmb wrote the graph, update or restart instead |
+| The code graph behind its base branch, built by an older indexer, or with files not parsed | The next lookup brings it up to date; a file not parsed is parsed again when its content changes, or by Rebuild from scratch on the dashboard's Code Graph page. When a newer code-graph built the graph, update or restart instead, unless the one in use was chosen by name: the next lookup then rebuilds it |
 | A [graph file an earlier tmb kept](../architecture/ENGINE.md#where-a-repos-code-graph-lives) under `.tmb/`, with its size: which of its areas, concepts, databases and misses the repo's graph lacks or holds with another text, or why it cannot be read | tmb never deletes it. When nothing is lacking or different, which is information and no warning, the line gives the command that deletes it and its side files |
 | A language built without its tool, or whose tool is gone since ([which languages count](../architecture/ENGINE.md#a-graph-that-is-incomplete-says-so)): the language, its code files, the cost. A language with little of the code is listed as information | `tmb tools install` or the language's own toolchain, after which the next lookup rebuilds the graph; for a tool that could not run, what the reason says, then Re-index on the dashboard's Code Graph page |
 | A code graph whose layer's note names something on this machine or in the repo that you can change, such as a copy of a language tool that was passed over, or packages not installed: the finding names the repo and quotes those parts of the note. A part that only informs, such as a language with no language tool, is no finding | Act on the note, such as installing the project's dependencies, then Re-index on the dashboard's Code Graph page |
@@ -268,7 +269,7 @@ For more information, try 'tmb --help'.
 - **It never deletes without your yes**, and never touches a file tmb did not write.
 - **It runs with a broken record.** Every check that does not need the record still runs, and the ones that do say why they were skipped. A record an older tmb wrote is upgraded by the next tmb command, not by doctor.
 - **A check that fails by itself looks like tmb's own bug.** Its line says so and names `tmb feedback`, which can put that error in a report.
-- **The planner's session start names what doctor finds**, in one line: "N things need a look: `tmb doctor`". When the record names none of the repos in a folder of repos, the line says first that the push gate is off. It runs only the quick checks, asks git and not GitHub, and says nothing when there is nothing to say.
+- **The planner's session start names what doctor finds**, in one line: "N things need a look: `tmb doctor`". When the record names none of the repos in a folder of repos, the line says first that the push gate is off. It also names a newer code-graph this tmb refused, with the reason. It runs only the quick checks, asks git and not GitHub, and says nothing when there is nothing to say.
 
 ## Report a bug in tmb
 

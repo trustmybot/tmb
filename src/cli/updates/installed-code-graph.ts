@@ -1,24 +1,26 @@
-// The installed program puts its own code-graph command in place, in a process of its own: only that
-// file carries the matching version once an update replaced it, and unpacking never holds up a server.
+// The installed program puts its code-graph in place, in a process of its own: once an update replaced
+// that file, only it knows which code-graph it takes, and a download never holds up a server.
 import { spawn, spawnSync } from "node:child_process";
 import { withoutHandOverVariables } from "../../engine/index.ts";
+import { DOWNLOAD_TIMEOUT_MS } from "./release-channel.ts";
 import type { Updater } from "./updater.ts";
 
-/** The command that puts the program's code-graph command in place; install.sh and install.ps1 name it too. */
+/** The command that puts the program's code-graph in place; install.sh and install.ps1 name it too. */
 export const PLACE_CODE_GRAPH = "place-code-graph";
 
-/** Unpacking takes about a second; macOS may first scan a program it has not run before. */
-const PLACE_TIMEOUT_MS = 30_000;
+/** The download is about 22 MB, and another tmb may be at it already; this is what a tmb's own download is given too. */
+export const PLACE_TIMEOUT_MS = DOWNLOAD_TIMEOUT_MS;
 /** The exit code of a build from before the command existed, as of any command a tmb does not know. */
 const UNKNOWN_COMMAND_EXIT = 2;
 
-/** What putting the code-graph command in place did, in one line; `problem` says why it failed. Both null when there was nothing to do. */
+/** What putting the code-graph in place did, in one line; `problem` says what failed. Both null when there was nothing to do. */
 export type PlacedCodeGraph = { readonly done: string | null; readonly problem: string | null };
 
 type Ended = { status: number | null; stdout: string; stderr: string; error?: Error };
 
 function placedBy({ status, stdout, stderr, error }: Ended): PlacedCodeGraph {
-  if (status === 0) return { done: stdout.trim() || null, problem: null };
+  // With an exit of 0, stderr says why no newer code-graph is in use.
+  if (status === 0) return { done: [stdout, stderr].map((text) => text.trim()).filter(Boolean).join("\n") || null, problem: null };
   if (status === UNKNOWN_COMMAND_EXIT) return { done: null, problem: null };
   const late = status === null && (error === undefined || (error as NodeJS.ErrnoException).code === "ETIMEDOUT");
   return { done: null, problem: stderr.trim() || (late ? `it did not end within ${PLACE_TIMEOUT_MS / 1000} seconds` : (error?.message ?? `it exited with code ${status}`)) };
@@ -26,30 +28,44 @@ function placedBy({ status, stdout, stderr, error }: Ended): PlacedCodeGraph {
 
 type ApplyOptions = NonNullable<Parameters<Updater["apply"]>[0]>;
 
-/** Swaps the kept build in, and has the program just installed put its code-graph command in place. A failure of that never undoes or fails the update. */
+/** For `tmb update`: swaps the kept build in, and has the program just installed bring the newest code-graph it takes. A failure of that never undoes or fails the update. */
 export function applyUpdate(updater: Updater, options: ApplyOptions = {}, env: NodeJS.ProcessEnv = process.env): ReturnType<Updater["apply"]> & { codeGraph: PlacedCodeGraph } {
   const applied = updater.apply(options);
   if (applied.outcome !== "applied") return { ...applied, codeGraph: { done: null, problem: null } };
-  const ended = spawnSync(updater.options.target!, [PLACE_CODE_GRAPH], { encoding: "utf8", timeout: PLACE_TIMEOUT_MS, env: withoutHandOverVariables(env), windowsHide: true });
+  const ended = spawnSync(updater.options.target!, [PLACE_CODE_GRAPH, "--newest"], { encoding: "utf8", timeout: PLACE_TIMEOUT_MS, env: withoutHandOverVariables(env), windowsHide: true });
   return { ...applied, codeGraph: placedBy({ ...ended, stdout: ended.stdout ?? "", stderr: ended.stderr ?? "" }) };
 }
 
-/** Has the program installed at `file` put its code-graph command in place, without waiting: neither the caller nor its exit does. `onProblem` hears why it failed. */
-export function startPlacing(file: string, env: NodeJS.ProcessEnv, onProblem: (problem: string) => void): void {
-  const child = spawn(file, [PLACE_CODE_GRAPH], { stdio: ["ignore", "ignore", "pipe"], timeout: PLACE_TIMEOUT_MS, env: withoutHandOverVariables(env), windowsHide: true });
+/** Has the program installed at `file` put its code-graph in place, the newest it takes with `newest`, in a process that outlives this one and that nobody waits for. */
+export function startPlacingAlone(file: string, env: NodeJS.ProcessEnv, options: { newest: boolean }): void {
+  try {
+    const child = spawn(file, [PLACE_CODE_GRAPH, ...(options.newest ? ["--newest"] : [])], { stdio: "ignore", detached: true, env: withoutHandOverVariables(env), windowsHide: true });
+    child.once("error", () => {});
+    child.unref();
+  } catch {
+    // Bun throws some of the errors Node emits. Either way, the program's next call that needs one brings it, or says why it cannot.
+  }
+}
+
+/**
+ * Has the program installed at `file` put its code-graph in place; `onEnd` hears why it failed, or null.
+ * The process has a group of its own: a host that gives up on this one, and ends its whole group, does
+ * not cut the download short. This process may end before it, unless it `waits`.
+ */
+export function startPlacing(file: string, env: NodeJS.ProcessEnv, onEnd: (problem: string | null) => void, options: { waits?: boolean } = {}): void {
+  const child = spawn(file, [PLACE_CODE_GRAPH], { stdio: ["ignore", "ignore", "pipe"], detached: true, timeout: PLACE_TIMEOUT_MS, env: withoutHandOverVariables(env), windowsHide: true });
   let stderr = "";
   let failed: Error | undefined;
   child.once("error", (error) => {
     failed = error;
     // A program that did not start has no exit to wait for.
-    if (child.pid === undefined) onProblem(error.message);
+    if (child.pid === undefined) onEnd(error.message);
   });
   child.stderr.setEncoding("utf8").on("data", (text: string) => (stderr += text));
   child.once("close", (status) => {
-    if (child.pid === undefined) return;
-    const { problem } = placedBy({ status, stdout: "", stderr, error: failed });
-    if (problem !== null) onProblem(problem);
+    if (child.pid !== undefined) onEnd(placedBy({ status, stdout: "", stderr, error: failed }).problem);
   });
+  if (options.waits === true) return;
   child.unref();
   (child.stderr as unknown as { unref?: () => void }).unref?.();
 }

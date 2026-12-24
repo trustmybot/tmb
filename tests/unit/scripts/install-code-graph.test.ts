@@ -1,4 +1,4 @@
-// install.sh has the program it installed put its code-graph command in place (trustmybot/tmb#922),
+// install.sh has the program it installed bring its code-graph (trustmybot/tmb#922, #959),
 // and installs tmb whatever that answers. A shell script stands for the program, served by a local release server.
 import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { createHash } from "node:crypto";
@@ -44,7 +44,7 @@ describe.skipIf(process.platform === "win32")("install.sh and the code-graph com
   test.each([
     ["what it did is said", 'echo "code-graph 0.2.0 is installed"', "\ncode-graph 0.2.0 is installed\n"],
     ["a release that has no such command is said in one plain line", "echo 'unrecognized command' >&2; exit 2", "\nThis release of tmb-dev does not come with the code-graph command, so none was installed.\n"],
-    ["a failure is said with its reason and its fix", "echo 'the disk is full' >&2; exit 1", "\nThe code-graph command was not installed: the disk is full. Run tmb-dev doctor --fix to try again.\n"],
+    ["a failure is said with its reason and its fix", "echo 'the disk is full' >&2; exit 1", "\nThe install is not complete: code-graph, which tmb-dev needs, was not installed: the disk is full. Run tmb-dev update to complete it.\n"],
   ])("%s, and tmb is installed", async (_, answer, line) => {
     const { status, stdout } = await install(answer);
     expect(stdout).toContain(line);

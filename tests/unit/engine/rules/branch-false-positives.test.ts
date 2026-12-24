@@ -19,6 +19,7 @@ const TOOLS: ToolCatalog = {
   isToolName: (name) => ["issue_note", "issue_search", "issue_history", "code_graph_area_set", "code_graph_concept_set", "settings_questions", "settings_answer", "team_role_list"].includes(name),
   prefixes: ["check_", "feedback_", "feature_", "issue_", "discussion_", "graph_", "code_graph_", "onboard_", "settings_", "team_role_"],
   inputFields: new Set(["issue_id"]),
+  codeGraph: null,
 };
 
 /** The fixture's vocabulary with the renames the real lines explain. */

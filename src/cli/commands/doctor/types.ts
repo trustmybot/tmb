@@ -14,7 +14,7 @@ export type Scope = "machine" | "project";
  * set, is what `tmb doctor --fix` does after the Human's yes to `ask` (or without asking when
  * `confirm` is `false`, for fixes that delete nothing); it returns what it did.
  */
-export type Fix = { say: string; ask?: string; confirm?: boolean; apply?: () => string };
+export type Fix = { say: string; ask?: string; confirm?: boolean; apply?: () => string | Promise<string> };
 
 export type Finding = {
   /** The check's name, the same for every finding it gives. */
