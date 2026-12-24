@@ -1614,7 +1614,7 @@ describe("compare periods", () => {
     expect(marked(renderToStaticMarkup(createElement(ui.ChartTableView, { caption: "", table: compare.alignedTable(both) }))).slice(5, 8)).toEqual(named([0, "Period 1 amount covers"], [1, "Period 2 day"], [1, "Period 2 output tokens"]));
 
     const parts = compare.periodSummaryParts({ preset: "7" }, [period.baselineOf(params(""), today), { preset: "7" }, { preset: "all" }], today, "day");
-    expect(marked(renderToStaticMarkup(createElement(PeriodSummary, { parts })))).toEqual(named([1, "last 7 days"], [2, "all time"], [0, "23 Oct to 21 Nov 2026 · by day"]));
+    expect(marked(renderToStaticMarkup(createElement(PeriodSummary, { parts })))).toEqual(named([1, "last 7 days and "], [2, "all time with "], [0, "23 Oct to 21 Nov 2026 · by day"]));
   });
 
   test("one period alone has no mark, and its charts keep their usual colours", () => {
