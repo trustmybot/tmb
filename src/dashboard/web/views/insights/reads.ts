@@ -2,10 +2,12 @@
 // period, the browser's time zone offset, the filters and the Repo filter's repo.
 import { useMemo } from 'react';
 import { type Granularity, type InsightFilterOptions, useApi } from '../../api/index.ts';
+import { MAX_HOURLY_DAYS } from '../../../../compare-periods.ts';
 import { type FilterChoice, repoRead, useListParams, useRepoFilter } from '../../shared/index.ts';
+import { daysIn } from '../../ui/index.ts';
 import { activeFilterCount, filterParams, filtersOf, NO_FILTERS } from './filters.ts';
 import { DEFAULT_MEASURE, measureOf, type UsageMeasure } from './measure.ts';
-import { comparedParams, comparedPeriods, DEFAULT_PERIOD, type InsightPeriod, localToday, periodOf, periodParams } from './period.ts';
+import { comparedParams, comparedPeriods, DEFAULT_PERIOD, type InsightPeriod, localToday, periodOf, periodParams, periodSpan } from './period.ts';
 
 /** The address's name for the card to scroll to: a card's key, or in an older link the key of the section that held it. */
 export const SECTION_PARAM = 'section';
@@ -25,6 +27,16 @@ export const GRANULARITY_CHOICES: readonly { value: Granularity; label: string }
   { value: 'week', label: 'Week' },
   { value: 'day', label: 'Day' },
 ];
+const HOURLY_CHOICES: typeof GRANULARITY_CHOICES = [...GRANULARITY_CHOICES, { value: 'hour', label: 'Hour' }];
+
+/** What the charts over time may draw a column for: each hour too when every period drawn is three days or shorter. */
+export const granularityChoices = ({ period, compared, today }: Pick<InsightScope, 'period' | 'compared' | 'today'>): typeof GRANULARITY_CHOICES =>
+  [period, ...compared].every((held) => {
+    const { from, to } = periodSpan(held, today);
+    return from !== null && daysIn(from, to) <= MAX_HOURLY_DAYS;
+  })
+    ? HOURLY_CHOICES
+    : GRANULARITY_CHOICES;
 
 export type InsightName = 'summary' | 'tokens' | 'time' | 'quality' | 'flow' | 'throughput' | 'tools' | 'outcomes' | 'checks' | 'work-mix' | 'models' | 'hosts' | 'prompts' | 'cost' | 'explore' | 'change-impact' | 'filters';
 
@@ -55,8 +67,8 @@ export const defaultScope = (): InsightScope => ({ period: DEFAULT_PERIOD, filte
 
 export const filtersActive = (scope: InsightScope) => activeFilterCount(scope.filters) > 0;
 
-/** The granularity the address names; null, for the period's own, when it names none. */
-export const granularityOf = (params: URLSearchParams): Granularity | null => GRANULARITY_CHOICES.find((c) => c.value === params.get(GRANULARITY_PARAM))?.value ?? null;
+/** The granularity the address names among `choices`; null, for the period's own, when it names none of them. */
+export const granularityOf = (params: URLSearchParams, choices = GRANULARITY_CHOICES): Granularity | null => choices.find((c) => c.value === params.get(GRANULARITY_PARAM))?.value ?? null;
 
 /** The parameter a read takes for a granularity chosen; none leaves it to the period's length. */
 export const granularityParams = (by: Granularity | null): Array<[string, string]> => (by === null ? [] : [[GRANULARITY_PARAM, by]]);
@@ -65,7 +77,10 @@ export const granularityParams = (by: Granularity | null): Array<[string, string
 export function useInsightScope(): InsightScope {
   const params = useListParams();
   const today = localToday();
-  return useMemo(() => ({ period: periodOf(params, today), filters: filtersOf(params), today, by: granularityOf(params), labelGroup: params.get(LABEL_GROUP_PARAM) || null, milestone: params.get(MILESTONE_PARAM) || null, measure: measureOf(params), compared: comparedPeriods(params, today) }), [params, today]);
+  return useMemo(() => {
+    const drawn = { period: periodOf(params, today), compared: comparedPeriods(params, today), today };
+    return { ...drawn, filters: filtersOf(params), by: granularityOf(params, granularityChoices(drawn)), labelGroup: params.get(LABEL_GROUP_PARAM) || null, milestone: params.get(MILESTONE_PARAM) || null, measure: measureOf(params) };
+  }, [params, today]);
 }
 
 /** The browser's offset from UTC in minutes east, as the reads take it. */

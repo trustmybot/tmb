@@ -1,7 +1,7 @@
 // The numbers the Insights page draws (dashboard-charts-design, "Server"): its period and filters,
 // its day and week buckets, every percentile and histogram, and Compare Periods' measures and their change,
 // computed here and nowhere else.
-import { MAX_PERIODS, periodParamNames } from "../../compare-periods.ts";
+import { MAX_HOURLY_DAYS, MAX_PERIODS, periodParamNames } from "../../compare-periods.ts";
 import { isDay } from "../../engine/index.ts";
 import { type AmountTotal, type HeldAmount, taskAmountOf } from "./amounts.ts";
 import { DAY_MS, MINUTE_MS } from "../../engine/index.ts";
@@ -143,7 +143,7 @@ export const listed = <T>(rows: readonly T[], limit: number = OUTLIER_LIST_LIMIT
 export const WEEK_DEFAULT_OVER_DAYS = 14;
 
 /** What a chart over time draws one column for. */
-export const GRANULARITIES = ["week", "day"] as const;
+export const GRANULARITIES = ["week", "day", "hour"] as const;
 export type Granularity = (typeof GRANULARITIES)[number];
 
 /** The granularity the `by` parameter names, null when it names none. Throws PeriodError for any other value. */
@@ -154,13 +154,20 @@ export function parseGranularity(by: string | null): Granularity | null {
   return named;
 }
 
+/** Throws PeriodError for a period too long to draw by the hour; All Time, whose length the parameters do not say, always is. */
+export function checkGranularity(granularity: Granularity | null, periods: readonly Period[]): void {
+  if (granularity !== "hour") return;
+  if (periods.some(({ from, to }) => from === null || daysBetween(from, to).length > MAX_HOURLY_DAYS)) throw new PeriodError(`by=hour takes a period of ${MAX_HOURLY_DAYS} days at most`);
+}
+
 /** The granularity a period of `dayCount` days is drawn by when none is named. */
 export const defaultGranularity = (dayCount: number): Granularity => (dayCount > WEEK_DEFAULT_OVER_DAYS ? "week" : "day");
 
-/** The days one column covers, both inclusive; `partial` marks a week the period's edge cut short. */
+/** What one column covers, both ends inclusive: days as YYYY-MM-DD, or one hour of a day as YYYY-MM-DDTHH; `partial` marks a week the period's edge cut short. */
 export type TimeBucket = { from: string; to: string; partial: boolean };
 
 const DAYS_IN_WEEK = 7;
+const HOURS_IN_DAY = 24;
 
 /** The Monday of the week `day` falls in. */
 export function mondayOf(day: string): string {
@@ -168,8 +175,23 @@ export function mondayOf(day: string): string {
   return addDays(day, -daysSinceMonday);
 }
 
-/** `days`, consecutive and oldest first, as one bucket per day, or per week from Monday. */
+const DAY_LENGTH = "YYYY-MM-DD".length;
+const HOUR_LENGTH = "YYYY-MM-DDTHH".length;
+
+/** The place a UTC instant has in a chart over time at `tzOffset` minutes east of UTC: its local hour when the chart draws hours, else its local day; null for no instant. */
+export function placeAt(instant: string, tzOffset: number, granularity: Granularity): string | null {
+  const ms = Date.parse(instant);
+  return Number.isNaN(ms) ? null : new Date(ms + tzOffset * MINUTE_MS).toISOString().slice(0, granularity === "hour" ? HOUR_LENGTH : DAY_LENGTH);
+}
+
+/** The day a place is on. */
+export const dayOfPlace = (place: string): string => place.slice(0, DAY_LENGTH);
+
+/** `days`, consecutive and oldest first, as one bucket per day, per hour of each, or per week from Monday. */
 export function timeBuckets(days: readonly string[], granularity: Granularity): TimeBucket[] {
+  if (granularity === "hour") {
+    return days.flatMap((day) => Array.from({ length: HOURS_IN_DAY }, (_, hour) => `${day}T${String(hour).padStart(2, "0")}`)).map((hour) => ({ from: hour, to: hour, partial: false }));
+  }
   if (granularity === "day") return days.map((day) => ({ from: day, to: day, partial: false }));
   const weeks = new Map<string, string[]>();
   for (const day of days) {
@@ -181,7 +203,7 @@ export function timeBuckets(days: readonly string[], granularity: Granularity): 
   return [...weeks.values()].map((week) => ({ from: week[0]!, to: week[week.length - 1]!, partial: week.length < DAYS_IN_WEEK }));
 }
 
-/** An issue's changes of state, oldest first, each on its local day: the first is its opening, and any later opening is a reopening. */
+/** An issue's changes of state, oldest first, each on its local day, or its local hour where the buckets are hours: the first is its opening, and any later opening is a reopening. */
 export type IssueTimeline = ReadonlyArray<{ day: string; state: "open" | "closed" }>;
 
 /** One bucket of the backlog: issues opened, reopened ones included, issues closed, and those open at its end; all null for a bucket that ended before the record held issues. */
@@ -225,7 +247,6 @@ export function burnUpOf(timelines: readonly IssueTimeline[], buckets: readonly 
 
 /** How many hours one block of the weekday by hour chart covers. */
 export const HOUR_BLOCK = 3;
-const HOURS_IN_DAY = 24;
 
 /** One weekday, Monday 0, and block of hours, from 0, with the runs started in it and the strength they are drawn in, null for none. */
 export type HourCell = { weekday: number; block: number; runs: number; step: number | null };

@@ -283,9 +283,9 @@ export interface Spread {
 }
 
 /** What a chart over time draws one column for. */
-export type Granularity = 'week' | 'day';
+export type Granularity = 'week' | 'day' | 'hour';
 
-/** The days one column covers, both inclusive; `partial` marks a week the period's edge cut short. */
+/** What one column covers, both ends inclusive: days as YYYY-MM-DD, or one hour of a day as YYYY-MM-DDTHH; `partial` marks a week the period's edge cut short. */
 export interface TimeBucket {
   from: string;
   to: string;

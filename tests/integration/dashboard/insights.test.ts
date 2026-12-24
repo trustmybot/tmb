@@ -172,7 +172,7 @@ describe("a series' slot", () => {
   });
 });
 
-describe("week or day", () => {
+describe("week, day or hour", () => {
   const WEEK_DAYS = 7;
   const timed = ["tokens", "throughput", "outcomes"] as const;
   type Buckets = { granularity: string; buckets: Array<{ from: string; to: string; partial: boolean }> };
@@ -207,10 +207,42 @@ describe("week or day", () => {
     expect(total(await read<InsightTokens>("tokens?by=week"))).toBe(total(await read<InsightTokens>("tokens?by=day")));
   });
 
-  test("anything but week or day is refused", async () => {
-    const res = await fetch(new URL("api/insights/tokens?by=hour", dashboard.url));
-    expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ error: "invalid_input", message: 'by must be one of week, day, got "hour"' });
+  test("anything but week, day or hour is refused, and hours for more than three days, of any period compared", async () => {
+    const refusal = async (route: string) => {
+      const res = await fetch(new URL(`api/insights/${route}`, dashboard.url));
+      return [res.status, ((await res.json()) as { message: string }).message];
+    };
+    expect(await refusal("tokens?by=month")).toEqual([400, 'by must be one of week, day, hour, got "month"']);
+    const tooLong = [400, "by=hour takes a period of 3 days at most"];
+    expect(await refusal("tokens?by=hour")).toEqual(tooLong);
+    expect(await refusal(`summary?by=hour&from=${dayBack(1)}&to=${dayBack(0)}&p1_from=${dayBack(9)}&p1_to=${dayBack(2)}`)).toEqual(tooLong);
+  });
+
+  test("a two-day period by the hour counts each run in the reader's own hour, and as much as by the day", async () => {
+    type Outcomes = { granularity: string; buckets: Array<{ from: string; finished: number; stopped: number }> };
+    const startsOn = (tzOffset: number, by: string) => read<Outcomes>(`outcomes?from=${dayBack(2)}&to=${dayBack(1)}&by=${by}&tz_offset=${tzOffset}`);
+    const at0530 = await read<Outcomes>(`outcomes?from=${dayBack(1)}&to=${dayBack(0)}&by=hour&tz_offset=330`);
+    const inHour = (hour: string) => at0530.buckets.find((b) => b.from === hour);
+    expect(inHour(`${dayBack(1)}T15`)).toMatchObject({ finished: 1, stopped: 0 });
+    expect(inHour(`${dayBack(0)}T05`)).toMatchObject({ finished: 1, stopped: 1 });
+    expect(inHour(`${dayBack(1)}T10`)).toMatchObject({ finished: 0, stopped: 0 });
+    for (const tzOffset of [0, 330, -480]) {
+      const byHour = await startsOn(tzOffset, "hour");
+      const byDay = await startsOn(tzOffset, "day");
+      expect(byHour.granularity).toBe("hour");
+      expect(byHour.buckets).toHaveLength(48);
+      for (const day of byDay.buckets) {
+        const hours = byHour.buckets.filter((b) => b.from.startsWith(day.from));
+        expect(hours).toHaveLength(24);
+        expect([hours.reduce((n, b) => n + b.finished, 0), hours.reduce((n, b) => n + b.stopped, 0)]).toEqual([day.finished, day.stopped]);
+      }
+    }
+  });
+
+  test("every read over time answers by the hour, and compared periods by their hours", async () => {
+    const twoDays = `from=${dayBack(1)}&to=${dayBack(0)}&by=hour`;
+    for (const name of timed) expect((await read<Buckets>(`${name}?${twoDays}`)).buckets).toHaveLength(48);
+    for (const name of ["flow", "summary", `compare`]) expect((await read<Buckets>(`${name}?${twoDays}&p1_from=${dayBack(3)}&p1_to=${dayBack(2)}`)).granularity).toBe("hour");
   });
 });
 

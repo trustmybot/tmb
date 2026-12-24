@@ -213,14 +213,36 @@ test("the periods compared reach the models and summary reads alone, and Single 
   expect(reads.insightRead("models", { ...scope, compared: [...scope.compared, { preset: "7" }] }, 0, null)).toBe("insights/models?days=30&tz_offset=0&effort=high&p1_from=2026-11-01&p1_to=2026-11-30&p3_days=7");
 });
 
-describe("Week or Day", () => {
+describe("Week, Day or Hour", () => {
   const scope = (by: string | null) => ({ period: { preset: "30" }, filters: { role: [], model: [], effort: [] }, by });
 
   test("the address names it under by; anything else leaves it to the period's length", () => {
     expect(reads.granularityOf(new URLSearchParams("by=week"))).toBe("week");
     expect(reads.granularityOf(new URLSearchParams("by=day"))).toBe("day");
     expect(reads.granularityOf(new URLSearchParams(""))).toBeNull();
-    expect(reads.granularityOf(new URLSearchParams("by=hour"))).toBeNull();
+    expect(reads.granularityOf(new URLSearchParams("by=month"))).toBeNull();
+  });
+
+  test("hours are offered beside days and weeks for a period of three days or fewer, and one named for a longer period is left to its length", () => {
+    const today = "2026-12-21";
+    const days = (from: string) => ({ preset: "custom", from, to: today });
+    const offered = (chosen: object, compared: object[] = []) => reads.granularityChoices({ period: chosen, compared, today }).map((c: { label: string }) => c.label);
+    expect(offered(days("2026-12-20"))).toEqual(["Week", "Day", "Hour"]);
+    expect(offered(days("2026-12-19"))).toEqual(["Week", "Day", "Hour"]);
+    for (const longer of [days("2026-12-18"), { preset: "7" }, { preset: "all" }]) expect(offered(longer)).toEqual(["Week", "Day"]);
+    expect(offered(days("2026-12-20"), [days("2026-12-01"), days("2026-12-20")])).toEqual(["Week", "Day"]);
+    const hour = new URLSearchParams("by=hour");
+    expect(reads.granularityOf(hour, reads.granularityChoices({ period: days("2026-12-20"), compared: [], today }))).toBe("hour");
+    expect(reads.granularityOf(hour, reads.granularityChoices({ period: { preset: "7" }, compared: [], today }))).toBeNull();
+  });
+
+  test("an hour is named with its day, by the clock under its column, and the day at the first hour of each", () => {
+    const hour = (place: string) => ({ from: place, to: place, partial: false });
+    expect(format.bucketName(hour("2026-12-21T09"))).toBe("Dec 21, 09:00 to 10:00");
+    expect(format.bucketCell(hour("2026-12-21T09"))).toBe("2026-12-21 09:00");
+    expect(format.bucketAxis(hour("2026-12-21T09"))).toEqual({ text: "09:00" });
+    expect(format.bucketAxis(hour("2026-12-21T00"))).toEqual({ text: "00:00", note: "Dec 21" });
+    expect(format.bucketPhrase(hour("2026-12-21T23"), "hour")).toBe("on Dec 21, 23:00 to 24:00");
   });
 
   test("the reads over time take the one chosen, the others and an unchosen one name none", () => {

@@ -1,7 +1,7 @@
 // The Insights page's numbers (dashboard-charts-design, "Server"): nearest-rank percentiles, the
 // histogram buckets, the period's days and its parser, the filters, and the top tools, computed in one place on the server.
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { canStandUnder, dimensionValuesOf, type InsightFilters, NO_FILTERS, bootstrapInterval, byVersion, clearChange, type PromptRun, promptVersionsOf, wilsonInterval, backlogOf, issuesChangedIn, CHANGE_THRESHOLDS, heatStepOf, heatSteps, labelGroupOf, TOP_ISSUES, type WorkIssue, workMixOf, type WorkRun, COMPARE_MEASURES, SUMMARY_MEASURES, burnUpOf, closesPerDayOf, meanValue, roleTokensOf, runHoursOf, totalValue, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, highPercentile, MIN_SAMPLE, modelChangesOf, type ModelRun, modelsMixOf, PERCENTILE_FLOOR, slotsOf, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, summaryOf, timeBuckets, topWithOther, upperFarFence, vendorAndFamilyOf, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
+import { canStandUnder, checkGranularity, placeAt, dimensionValuesOf, type InsightFilters, NO_FILTERS, bootstrapInterval, byVersion, clearChange, type PromptRun, promptVersionsOf, wilsonInterval, backlogOf, issuesChangedIn, CHANGE_THRESHOLDS, heatStepOf, heatSteps, labelGroupOf, TOP_ISSUES, type WorkIssue, workMixOf, type WorkRun, COMPARE_MEASURES, SUMMARY_MEASURES, burnUpOf, closesPerDayOf, meanValue, roleTokensOf, runHoursOf, totalValue, daysBetween, defaultGranularity, durationSpreadOf, FILTER_NONE, measureChange, highPercentile, MIN_SAMPLE, modelChangesOf, type ModelRun, modelsMixOf, PERCENTILE_FLOOR, slotsOf, OUTLIER_FENCE, OUTLIER_LIST_LIMIT, parseBaselinePeriod, periodOverlap, HISTOGRAM_BUCKETS, histogram, isSetupFailure, listed, parseFilters, parseGranularity, parsePeriod, passesFilters, PeriodError, percentile, sessionPassesFilters, sessionsLeftOut, spreadOf, summaryOf, timeBuckets, topWithOther, upperFarFence, vendorAndFamilyOf, WEEK_DEFAULT_OVER_DAYS } from "../../../src/dashboard/record/insights.ts";
 import type { HeldAmount } from "../../../src/dashboard/record/amounts.ts";
 import { unpriced } from "./usage-amounts.ts";
 
@@ -132,18 +132,39 @@ describe("durations: the median, the 90th percentile and the runs far above the 
   });
 });
 
-describe("Week or Day", () => {
+describe("Week, Day or Hour", () => {
   test("a period of more than 14 days is by the week, 14 days or fewer by the day", () => {
     expect(WEEK_DEFAULT_OVER_DAYS).toBe(14);
     expect(defaultGranularity(14)).toBe("day");
     expect(defaultGranularity(15)).toBe("week");
   });
 
-  test("by names week or day; none leaves it to the period, anything else is refused", () => {
+  test("by names week, day or hour; none leaves it to the period, anything else is refused", () => {
     expect(parseGranularity("week")).toBe("week");
     expect(parseGranularity("day")).toBe("day");
     expect(parseGranularity(null)).toBeNull();
-    expect(() => parseGranularity("hour")).toThrow(PeriodError);
+    expect(parseGranularity("hour")).toBe("hour");
+    expect(() => parseGranularity("month")).toThrow(PeriodError);
+  });
+
+  test("hours are for periods of three days at most, whichever of those compared is longer, and never for All Time", () => {
+    const threeDays = { from: "2026-12-19", to: "2026-12-21" };
+    const fourDays = { from: "2026-12-18", to: "2026-12-21" };
+    expect(() => checkGranularity("hour", [threeDays])).not.toThrow();
+    expect(() => checkGranularity("hour", [fourDays])).toThrow("by=hour takes a period of 3 days at most");
+    expect(() => checkGranularity("hour", [threeDays, fourDays])).toThrow(PeriodError);
+    expect(() => checkGranularity("hour", [{ from: null, to: "2026-12-21" }])).toThrow(PeriodError);
+    for (const by of ["day", "week", null] as const) expect(() => checkGranularity(by, [fourDays])).not.toThrow();
+  });
+
+  test("by the hour, each day has its 24 hours, and an instant's place is its local hour", () => {
+    const buckets = timeBuckets(["2026-12-20", "2026-12-21"], "hour");
+    expect(buckets).toHaveLength(48);
+    expect([buckets[0], buckets[24], buckets[47]]).toEqual(["2026-12-20T00", "2026-12-21T00", "2026-12-21T23"].map((hour) => ({ from: hour, to: hour, partial: false })));
+    expect(placeAt("2026-12-20T20:45:00.000Z", 330, "hour")).toBe("2026-12-21T02");
+    expect(placeAt("2026-12-20T20:45:00.000Z", -480, "hour")).toBe("2026-12-20T12");
+    expect(placeAt("2026-12-20T20:45:00.000Z", 330, "day")).toBe("2026-12-21");
+    expect(placeAt("no time", 0, "hour")).toBeNull();
   });
 
   test("weeks start on Monday, across a year, and one cut short by either edge is partial", () => {

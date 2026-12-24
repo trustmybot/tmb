@@ -45,6 +45,7 @@ export {
   type ComparedWith,
   namesComparedWith,
   parseComparedWith,
+  checkGranularity,
   FILTER_NONE,
   HISTOGRAM_BUCKETS,
   type HistogramBucket,

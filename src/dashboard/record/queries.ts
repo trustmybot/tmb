@@ -66,6 +66,7 @@ import {
   type CompareMeasure,
   type CompareMeasureKey,
   type ComparedWith,
+  dayOfPlace,
   daysBetween,
   DEFAULT_LABEL_GROUP,
   defaultGranularity,
@@ -125,6 +126,7 @@ import {
   hostsMixOf,
   type HostTask,
   percentile,
+  placeAt,
   slotsOf,
   type Period,
   periodOverlap,
@@ -466,12 +468,12 @@ WHERE (s.started_at >= ?1 AND s.started_at < ?2)
 ORDER BY s.id, e.id`;
 
 /** A main session as the token figures count it: what it used on each of a period's days, nothing when it was not measured, and its amount on those days. */
-type SessionUsage = SessionValues & { host: string; startDay: string; used: Array<{ day: string; cost: ModelUsage[] }>; amount: Amount };
+type SessionUsage = SessionValues & { host: string; startDay: string | null; used: Array<{ day: string; cost: ModelUsage[] }>; amount: Amount };
 
 /**
  * A session's amount on the days it used each model: an amount is kept by UTC day and usage by the
  * local one, so a part goes to its own day, or else to the local day beside it that its UTC day
- * reaches into. A part whose usage fell on none of `used` is left out; one that names no day is on the model's first.
+ * reaches into, on the first hour used of it where the places are hours. A part whose usage fell on none of `used` is left out; one that names no day is on the model's first.
  */
 function amountOnDays(amount: Amount | null, used: SessionUsage["used"], tzOffset: number): Amount {
   const daysOf = (model: string) => used.filter(({ cost }) => cost.some((usage) => usage.model === model)).map(({ day }) => day).sort();
@@ -479,7 +481,7 @@ function amountOnDays(amount: Amount | null, used: SessionUsage["used"], tzOffse
     parts.flatMap((part) => {
       const days = daysOf(part.model);
       const { day: utcDay } = part;
-      const day = utcDay === undefined ? days[0] : [utcDay, ...(tzOffset === 0 ? [] : [addDays(utcDay, Math.sign(tzOffset))])].find((near) => days.includes(near));
+      const day = utcDay === undefined ? days[0] : [utcDay, ...(tzOffset === 0 ? [] : [addDays(utcDay, Math.sign(tzOffset))])].flatMap((near) => days.find((place) => dayOfPlace(place) === near) ?? [])[0];
       return day === undefined ? [] : [{ ...part, day }];
     });
   return { lines: placed(amount?.lines ?? []), missing: placed(amount?.missing ?? []) };
@@ -510,10 +512,7 @@ function unaccountedUsage(cost: ModelUsage[], readings: ModelUsage[]): ModelUsag
 export const TZ_OFFSET_MAX = 14 * 60;
 
 /** The calendar day a UTC instant falls on at `tzOffset` minutes east of UTC, as YYYY-MM-DD. */
-function dayAt(instant: string, tzOffset: number): string | null {
-  const ms = Date.parse(instant);
-  return Number.isNaN(ms) ? null : new Date(ms + tzOffset * MINUTE_MS).toISOString().slice(0, 10);
-}
+const dayAt = (instant: string, tzOffset: number): string | null => placeAt(instant, tzOffset, "day");
 
 function durationMs(startedAt: unknown, endedAt: unknown): number | null {
   if (typeof startedAt !== "string" || typeof endedAt !== "string") return null;
@@ -774,16 +773,19 @@ const DONE_NAMES = [DONE, ...Object.entries(RENAMED_STATES.task).flatMap(([old, 
 const DONE_NAMES_SQL = DONE_NAMES.map((name) => `'${name}'`).join(", ");
 
 /**
- * The days of an Insights read, the buckets a chart over time draws them in, `bucketOf` giving each
- * day's place among them, and the instants worth asking SQL for, a day wider on each side so
- * no offset loses a row; the rows are then kept by their local day.
+ * The days of an Insights read, the buckets a chart over time draws them in, `bucketOf` giving the bucket
+ * each place, a day or, by the hour, an hour, is in, and the instants worth asking SQL for, a day wider on each side so
+ * no offset loses a row; the rows are then kept by their place, which each holds as its `day`.
  */
-type InsightWindow = { granularity: Granularity; buckets: TimeBucket[]; bucketOf: Map<string, number>; since: string; until: string; tzOffset: number; filters: InsightFilters };
+type InsightWindow = { granularity: Granularity; days: string[]; buckets: TimeBucket[]; bucketOf: Map<string, number>; since: string; until: string; tzOffset: number; filters: InsightFilters };
 
-function isInWindow(window: InsightWindow, instant: string): boolean {
-  const day = dayAt(instant, window.tzOffset);
-  return day !== null && window.bucketOf.has(day);
+/** The place of `instant` in the window, null when it is outside it. */
+function placeIn(window: InsightWindow, instant: string): string | null {
+  const place = placeAt(instant, window.tzOffset, window.granularity);
+  return place !== null && window.bucketOf.has(place) ? place : null;
 }
+
+const isInWindow = (window: InsightWindow, instant: string): boolean => placeIn(window, instant) !== null;
 
 /** The columns that give a row its run's role, model and effort, from the run aliased `alias`. */
 const dimensionColumns = (alias: string) => RUN_DIMENSIONS.map((d) => `${alias}.${d} AS run_${d}`).join(", ");
@@ -1355,15 +1357,15 @@ export class RecordQueries {
     const until = new Date(startOf(addDays(period.to, 1)) + DAY_MS).toISOString();
     const granularity = scope.granularity ?? defaultGranularity(days.length);
     const buckets = timeBuckets(days, granularity);
-    const bucketOf = new Map(buckets.flatMap((bucket, i) => daysBetween(bucket.from, bucket.to).map((day) => [day, i] as const)));
-    return { granularity, buckets, bucketOf, since, until, tzOffset, filters: scope.filters };
+    const bucketOf = new Map(buckets.flatMap((bucket, i) => (granularity === "hour" ? [bucket.from] : daysBetween(bucket.from, bucket.to)).map((place) => [place, i] as const)));
+    return { granularity, days, buckets, bucketOf, since, until, tzOffset, filters: scope.filters };
   }
 
-  /** The rows of `select` whose `at` column falls on one of the window's days, each with its local day. */
+  /** The rows of `select` whose `at` column falls in the window, each with its place there. */
   private inWindow(window: InsightWindow, repo: string | undefined, select: string, inRepo: RepoCondition, at: string, conditions: string[] = []): Array<Row & { day: string }> {
     return this.allIn(repo, select, inRepo, [`${at} >= ?`, `${at} < ?`, ...conditions], "", window.since, window.until).flatMap((row) => {
-      const day = dayAt(String(row.at), window.tzOffset);
-      return day !== null && window.bucketOf.has(day) ? [{ ...row, day }] : [];
+      const day = placeIn(window, String(row.at));
+      return day === null ? [] : [{ ...row, day }];
     });
   }
 
@@ -1404,16 +1406,16 @@ export class RecordQueries {
       const keepsUnnamed = keeps();
       const used: SessionUsage["used"] = [];
       const use = (day: string | null, usage: ModelUsage[]) => {
-        if (day !== null && window.bucketOf.has(day) && usage.length > 0) used.push({ day, cost: usage });
+        if (day !== null && usage.length > 0) used.push({ day, cost: usage });
       };
-      for (const reading of readings) use(dayAt(reading.at, window.tzOffset), reading.cost.filter(chosen));
-      const startDay = dayAt(startedAt, window.tzOffset);
+      for (const reading of readings) use(placeIn(window, reading.at), reading.cost.filter(chosen));
+      const startDay = placeIn(window, startedAt);
       use(startDay, unaccountedUsage(cost ?? [], readings.flatMap((reading) => reading.cost)).filter(chosen));
       const usedNone = readings.length === 0 && (cost ?? []).every((usage) => totalOf(usage) === 0);
-      const startsHere = startDay !== null && window.bucketOf.has(startDay);
-      if (startsHere && usedNone && keepsUnnamed && cost !== null) used.push({ day: startDay, cost: [] });
-      if (used.length === 0 && !(startsHere && usedNone && keepsUnnamed)) return [];
-      return [{ host, role, startDay: startDay!, models: [...new Set(used.flatMap((entry) => entry.cost.map((usage) => usage.model)))], used, amount: amountOnDays(amount, used, window.tzOffset) }];
+      const unused = startDay !== null && usedNone && keepsUnnamed;
+      if (unused && cost !== null) used.push({ day: startDay, cost: [] });
+      if (used.length === 0 && !unused) return [];
+      return [{ host, role, startDay, models: [...new Set(used.flatMap((entry) => entry.cost.map((usage) => usage.model)))], used, amount: amountOnDays(amount, used, window.tzOffset) }];
     });
   }
 
@@ -1496,8 +1498,8 @@ export class RecordQueries {
     const sessions = this.sessionsInWindow(window, scope.repo);
     for (const [i, session] of sessions.entries()) {
       if (session.used.length === 0) {
-        heldOn(session.startDay).sessionsNotMeasured += 1;
-        heldOn(session.startDay).amounts.push({ session: i, amount: null });
+        heldOn(session.startDay!).sessionsNotMeasured += 1;
+        heldOn(session.startDay!).amounts.push({ session: i, amount: null });
       }
       const perBucket = new Map<(typeof held)[number], ModelUsage[]>();
       for (const { day, cost } of session.used) perBucket.set(heldOn(day), [...(perBucket.get(heldOn(day)) ?? []), ...cost]);
@@ -2010,7 +2012,7 @@ export class RecordQueries {
   /** How work flows: lead time and the backlog over the period, tokens per closed issue, and what waits on the Human now, with each feature branch's tip read from git in the project at `projectDir`. */
   insightFlow(projectDir: string, scope: InsightScope, milestone?: string): InsightFlow {
     const window = this.insightWindow(scope);
-    const timelines = this.issueTimelines(scope);
+    const timelines = this.issueTimelines(scope, window.granularity);
     return {
       granularity: window.granularity,
       minSample: MIN_SAMPLE,
@@ -2020,7 +2022,7 @@ export class RecordQueries {
       issueTokens: this.issueTokens(window, timelines.byIssue),
       statusToday: this.statusToday(scope.repo),
       burnUp: this.burnUp(window, scope.repo, timelines, milestone),
-      closes: closesPerDayOf([...timelines.byIssue.values()], [...window.bucketOf.keys()], timelines.heldFrom),
+      closes: closesPerDayOf([...timelines.byIssue.values()].map((timeline) => timeline.map((change) => ({ ...change, day: dayOfPlace(change.day) }))), window.days, timelines.heldFrom && dayOfPlace(timelines.heldFrom)),
       hours: runHoursOf(this.runsInWindow(window, scope.repo, "r.id").map((run) => String(run.at)), scope.tzOffset),
     };
   }
@@ -2087,10 +2089,7 @@ export class RecordQueries {
    */
   private branchLeads(window: InsightWindow, repo: string | undefined): BranchLead[] {
     type Round = { openedAt: string | null; openingHeld: boolean; mergeLearnedAt: string | null };
-    const dayInPeriod = (at: string | null) => {
-      const day = at === null ? null : dayAt(at, window.tzOffset);
-      return day !== null && window.bucketOf.has(day) ? day : null;
-    };
+    const dayInPeriod = (at: string | null) => (at === null ? null : placeIn(window, at));
     const byFeature = <T extends Row>(rows: T[]) => Map.groupBy(rows, (row) => String(row.feature_id));
     const pullRequests = byFeature(
       this.allIn(
@@ -2267,12 +2266,12 @@ export class RecordQueries {
   }
 
   /**
-   * Each issue's openings and closings, by their local day, and the first day the record held one.
+   * Each issue's openings and closings, by their place in a chart of `granularity`, and the first place the record held one.
    * An issue opened when its remote says, else when it was recorded; it closed when the record marked
    * it closed, which for a mirrored issue is when the syncer learned of it. One recorded as closed
    * already has no closing time, so it is not measured.
    */
-  private issueTimelines(scope: InsightScope): { byIssue: Map<string, IssueTimeline>; heldFrom: string | null; notMeasured: number } {
+  private issueTimelines(scope: InsightScope, granularity: Granularity): { byIssue: Map<string, IssueTimeline>; heldFrom: string | null; notMeasured: number } {
     const rows = this.allIn(
       scope.repo,
       "SELECT i.id, e.type, e.at, json_extract(e.data, '$.state') AS state, COALESCE(i.remote_created_at, i.created_at) AS opened_at FROM issues i JOIN events e ON e.record_id = i.id",
@@ -2285,9 +2284,9 @@ export class RecordQueries {
     let notMeasured = 0;
     for (const row of rows) {
       const id = String(row.id);
-      const day = dayAt(String(row.type === "created" ? row.opened_at : row.at), scope.tzOffset)!;
+      const day = placeAt(String(row.type === "created" ? row.opened_at : row.at), scope.tzOffset, granularity)!;
       if (row.type === "created") {
-        const recorded = dayAt(String(row.at), scope.tzOffset)!;
+        const recorded = placeAt(String(row.at), scope.tzOffset, granularity)!;
         if (heldFrom === null || recorded < heldFrom) heldFrom = recorded;
         if (row.state === "closed") notMeasured += 1;
         else byIssue.set(id, [{ day, state: "open" }]);
@@ -2363,8 +2362,14 @@ export class RecordQueries {
     const closedAt = `(SELECT e.at FROM events e WHERE e.record_kind = 'task' AND e.record_id = t.id AND json_extract(e.data, '$.state') IN (SELECT value FROM json_each(?)) ORDER BY e.id DESC LIMIT 1)`;
     const read = narrowed(repo, `SELECT t.issue_id, ${closedAt} AS at FROM tasks t`, TASK_IN_REPO, ["t.state = ?"], "");
     const params = repo === undefined ? [JSON.stringify(DONE_NAMES), DONE] : [repo, JSON.stringify(DONE_NAMES), DONE];
-    const closed = this.all(read.sql, ...params).map((task) => ({ day: typeof task.at === "string" ? dayAt(task.at, window.tzOffset) : null, issueKey: String(task.issue_id) }));
-    return { tasks: closed.flatMap(({ day, issueKey }) => (day !== null && window.bucketOf.has(day) ? [{ day, issueKey }] : [])), notMeasured: closed.filter(({ day }) => day === null).length };
+    const closed = this.all(read.sql, ...params).map((task) => ({ at: task.at as string | null, issueKey: String(task.issue_id) }));
+    return {
+      tasks: closed.flatMap(({ at, issueKey }) => {
+        const day = at === null ? null : placeIn(window, at);
+        return day === null ? [] : [{ day, issueKey }];
+      }),
+      notMeasured: closed.filter(({ at }) => at === null).length,
+    };
   }
 
   /** Calls per tool summed over the period's runs the filters keep, the top TOP_TOOLS then the rest; a run with no tools is not measured. */
@@ -2530,7 +2535,7 @@ export class RecordQueries {
       const taskIds = pull.task_id !== null ? [String(pull.task_id)] : (ofFeature.get(String(pull.feature_id)) ?? []).map((task) => String(task.id)).filter((id) => !carried.has(id) && doneByMerge(id));
       for (const id of taskIds) carried.add(id);
       const mergedOn = dayAt(String(pull.at), window.tzOffset);
-      return mergedOn !== null && window.bucketOf.has(mergedOn) ? [{ id: String(pull.id), url: String(pull.url), name: String(pull.name), mergedOn, taskIds }] : [];
+      return mergedOn !== null && isInWindow(window, String(pull.at)) ? [{ id: String(pull.id), url: String(pull.url), name: String(pull.name), mergedOn, taskIds }] : [];
     });
   }
 
@@ -2721,11 +2726,11 @@ export class RecordQueries {
    */
   insightSummary(projectDir: string, scope: InsightScope, compared?: ComparedWith): InsightSummary {
     const window = this.insightWindow(scope);
-    const timelines = this.issueTimelines(scope).byIssue;
+    const timelines = this.issueTimelines(scope, window.granularity).byIssue;
     const now = this.headlines(window, scope.repo, timelines);
     const over = (period: Period) => {
-      const held = this.insightWindow({ ...scope, period });
-      return { headlines: this.headlines(held, scope.repo, timelines), span: { from: held.buckets[0]!.from, to: held.buckets.at(-1)!.to } };
+      const held = this.insightWindow({ ...scope, period, granularity: window.granularity });
+      return { headlines: this.headlines(held, scope.repo, timelines), span: { from: held.days[0]!, to: held.days.at(-1)! } };
     };
     const before = compared === undefined ? null : over(compared.baseline);
     const later = (compared?.later ?? []).map(over);
@@ -2871,7 +2876,7 @@ export class RecordQueries {
       toolCallsPerRun: meanValue(ofRuns((run) => run.toolCalls)),
     };
     const hasData = runs.length > 0 || tokens.sessions + tokens.sessionsNotMeasured > 0 || closed.basis > 0 || quality.verdicts.pass + quality.verdicts.fail > 0 || quality.checkRuns > 0;
-    const period = { amount: tokens.amount, from: buckets[0]!.from, to: buckets[buckets.length - 1]!.to, hasData, runs: tokens.runs, notMeasured: tokens.notMeasured, sessions: tokens.sessions, sessionsNotMeasured: tokens.sessionsNotMeasured, buckets };
+    const period = { amount: tokens.amount, from: window.days[0]!, to: window.days.at(-1)!, hasData, runs: tokens.runs, notMeasured: tokens.notMeasured, sessions: tokens.sessions, sessionsNotMeasured: tokens.sessionsNotMeasured, buckets };
     return { granularity: tokens.granularity, period, values };
   }
 

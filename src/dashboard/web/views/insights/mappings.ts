@@ -4,7 +4,7 @@
 import type { BasisWords, DurationSpread, Granularity, InsightChecks, InsightFlow, InsightOutcomes, InsightQuality, InsightThroughput, InsightTime, InsightTokens, InsightTools, Interval, ModelTokens, Spread, StopCause, TimeBucket, TokenCounts, TokenSpread, UsageAmount, WaitingGroup, WaitingItem } from '../../api/index.ts';
 import { hrefFor, runModelText, statusLook } from '../../shared/index.ts';
 import { type BarListItem, type ChartTable, type Choice, type ColumnCategory, type ColumnPanel, groupSeriesIntoOther, type HistogramBucket, type LegendEntry, type Series, type StackedSegment, type StatusSeries } from '../../ui/index.ts';
-import { bucketCell, bucketName, bucketPhrase, dayLabel, durationWords, exactCount, GRANULARITY_NAME, intervalWords, measuredUnitWords, measuredWords, percentileBasis, percentWords, plural, sampleWords, shortCount, TOO_FEW, type UnitCounts, unitWords, NOT_MEASURED, RUNS, CHECKED_TASKS } from './format.ts';
+import { bucketAxis, bucketCell, bucketName, bucketPhrase, dayLabel, durationWords, exactCount, GRANULARITY_NAME, intervalWords, measuredUnitWords, measuredWords, percentileBasis, percentWords, plural, sampleWords, shortCount, TOO_FEW, type UnitCounts, unitWords, NOT_MEASURED, RUNS, CHECKED_TASKS } from './format.ts';
 import { sessionsLeftOutWords } from './filters.ts';
 import { AMOUNT_COLUMNS, amountCells, amountFigure, amountTip, coverageWords, DEFAULT_MEASURE, grouped, medianAmountTip, medianTokensTip, stackedTip, type UsageMeasure, usageView, type UsageView, type Viewed } from './measure.ts';
 import { type InsightPeriod, periodPhrase } from './period.ts';
@@ -87,8 +87,8 @@ const PRICED_ISSUES: BasisWords = { one: 'closed issue with priced runs', many: 
 const REVIEWED_THINGS: BasisWords = { one: 'reviewed branch or task', many: 'reviewed branches and tasks', few: TOO_FEW };
 const CHECK_RUNS: BasisWords = { one: 'check run', many: 'check runs', few: TOO_FEW };
 
-/** A bucket's place on a chart over time: its days in full for the tooltip, short under the column, a cut week marked partial. */
-export const bucketColumn = (bucket: TimeBucket) => ({ key: bucket.from, label: bucketName(bucket), axis: { text: dayLabel(bucket.from), ...(bucket.partial ? { note: 'partial' } : {}) } });
+/** A bucket's place on a chart over time: in full for the tooltip, short under the column. */
+export const bucketColumn = (bucket: TimeBucket) => ({ key: bucket.from, label: bucketName(bucket), axis: bucketAxis(bucket) });
 
 /**
  * The finding over several groups, each on its own count: the first of `ranked` leads those with
@@ -141,7 +141,7 @@ export interface TokensModel extends ColumnModel, Viewed {
 const EVERY_KIND = 'An amount covers every kind of token, as the record prices a run as a whole: this card stands for the output, input, cache read and cache write ones.';
 const AMOUNT_BESIDE_A_KIND = 'The amounts in the tooltips and the table cover every kind of token, not this kind alone.';
 
-export const perWords = (granularity: Granularity) => (granularity === 'week' ? 'per week' : 'per day');
+export const perWords = (granularity: Granularity) => `per ${granularity}`;
 
 /** A bucket's tokens as the chart stacks them: the runs' per model, then the main sessions' per role and model. */
 const tokenEntries = (bucket: InsightTokens['buckets'][number]) => [

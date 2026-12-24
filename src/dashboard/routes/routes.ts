@@ -6,7 +6,7 @@ import { type PinKind, pinListRow, unpinListRow } from "../../engine/index.ts";
 import { createMilestone, editMilestone, setMilestoneState } from "../../engine/index.ts";
 import type { GraphReads } from "../graph/index.ts";
 import { fail, failure, HttpError, type Json, json, param, pick, readJson, type RouteRequest, type RequestGuard } from "../http/index.ts";
-import { type ComparedWith, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, namesComparedWith, parseComparedWith, parseFilters, parseGranularity, parsePeriod, parsePivot, parsePivotMeasure, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
+import { checkGranularity, type ComparedWith, type PullRequestRefresher, clampLimit, type InsightFilters, type InsightScope, PAGE_PIN_LISTS, type PagePinList, namesComparedWith, parseComparedWith, parseFilters, parseGranularity, parsePeriod, parsePivot, parsePivotMeasure, parseRunFilters, parseRunSort, PeriodError, type RecordQueries, type RunFilters, TZ_OFFSET_MAX } from "../record/index.ts";
 import { issueOptions } from "./issue-options.ts";
 import { labelsInForce, saveLabels } from "./labels.ts";
 import { fieldsChangedOnRemote } from "./remote-fields.ts";
@@ -210,15 +210,17 @@ export class DashboardRoutes {
   /**
    * An Insights read's period, filters, offset and repo from its parameters: `days` (7, 30, 90 or
    * all) or `from` and `to`, today being today at `tz_offset`; `role`, `vendor`, `family`, `model`
-   * and `effort`, each repeated, `~none` for runs that name none; `by`, week or day, for what a
-   * chart over time draws a column for, by the period's length when left out. What they cannot name is refused, never widened.
+   * and `effort`, each repeated, `~none` for runs that name none; `by`, week, day or, for a period
+   * of three days at most, hour, for what a chart over time draws a column for, by the period's length when left out. What they cannot name is refused, never widened.
    */
   private insightScopeOf(req: Request): InsightScope {
     const tzOffset = tzOffsetOf(req);
     const params = new URL(req.url).searchParams;
     try {
       const period = parsePeriod({ days: params.get("days"), from: params.get("from"), to: params.get("to") }, this.queries.today(tzOffset));
-      return { period, filters: this.filtersOf(req), tzOffset, repo: this.repoOf(req), granularity: parseGranularity(params.get("by")) };
+      const granularity = parseGranularity(params.get("by"));
+      checkGranularity(granularity, [period]);
+      return { period, filters: this.filtersOf(req), tzOffset, repo: this.repoOf(req), granularity };
     } catch (error) {
       if (error instanceof PeriodError) throw new HttpError(400, "invalid_input", error.message);
       throw error;
@@ -243,7 +245,11 @@ export class DashboardRoutes {
 
   /** The periods compared with the read's own, from their parameters: Period 1, the 30 days before the last 30 when none names it, and Periods 3 and on. */
   private comparedWith(req: Request, tzOffset: number): ComparedWith {
-    return this.chosenOf(req, (params) => parseComparedWith(params, this.queries.today(tzOffset)));
+    return this.chosenOf(req, (params) => {
+      const compared = parseComparedWith(params, this.queries.today(tzOffset));
+      checkGranularity(parseGranularity(params.get("by")), [compared.baseline, ...compared.later]);
+      return compared;
+    });
   }
 
   /** The same for a read that compares only when its parameters name a period to compare with. */

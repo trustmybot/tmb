@@ -9,7 +9,7 @@ import { ChoiceGroup, ColourMark, type MenuSetting, periodColour, RangeCalendar,
 import { periodSummary, periodSummaryParts, periodTitle, type SummaryPart } from './compare.ts';
 import { NO_FILTERS } from './filters.ts';
 import { presetRanges, type InsightPeriod, MAX_PERIODS, periodName, periodOfPick, pickedOf, savedChanges } from './period.ts';
-import { GRANULARITY_CHOICES, GRANULARITY_PARAM, type InsightScope, useGranularity, useInsight } from './reads.ts';
+import { granularityChoices, GRANULARITY_PARAM, type InsightScope, useGranularity, useInsight } from './reads.ts';
 
 const CALENDAR = 'range';
 
@@ -25,6 +25,7 @@ export const PeriodSummary = ({ parts }: { parts: readonly SummaryPart[] }) =>
 export function PeriodMenu({ scope }: { scope: InsightScope }) {
   const { period, compared, today } = scope;
   const by = useGranularity(scope);
+  const choices = granularityChoices(scope);
   const comparing = compared.length > 0;
   const rows: MenuSetting[] = [
     {
@@ -39,8 +40,8 @@ export function PeriodMenu({ scope }: { scope: InsightScope }) {
       key: 'by',
       label: 'Group by',
       icon: GraphIcon,
-      current: GRANULARITY_CHOICES.find((c) => c.value === by)?.label ?? "Set by the period's length",
-      choices: <ChoiceGroup label="Group by" choices={GRANULARITY_CHOICES} value={by} onPick={(next) => goQuery({ [GRANULARITY_PARAM]: next })} />,
+      current: choices.find((c) => c.value === by)?.label ?? "Set by the period's length",
+      choices: <ChoiceGroup label="Group by" choices={choices} value={by} onPick={(next) => goQuery({ [GRANULARITY_PARAM]: next })} />,
     },
   ];
   return <SettingsMenu name="Period" icon={CalendarIcon} summary={periodSummary(period, compared, today, by)} summaryContent={<PeriodSummary parts={periodSummaryParts(period, compared, today, by)} />} rows={rows} opensAt={CALENDAR} />;
