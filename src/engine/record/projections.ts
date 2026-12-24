@@ -225,11 +225,11 @@ const RECORDS: Record<RecordKind, RecordShape> = {
     hasUpdatedAt: false,
     searchable: false,
   },
-  // One host session (trustmybot/tmb#63): it ends when the host says so, and a resume clears its end.
+  // One host session (trustmybot/tmb#63): it ends when the host says so, and a resume clears its end; its role changes once, when it claims a run.
   session: {
     table: "sessions",
     columns: ["host", "host_session_id", "role", "parent_id", "started_at", "ended_at", "cost", "amount", "tmb_version"],
-    updatable: ["ended_at", "cost", "amount", "areas"],
+    updatable: ["ended_at", "cost", "amount", "areas", "role"],
     hasUpdatedAt: true,
     searchable: false,
   },

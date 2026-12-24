@@ -58,7 +58,8 @@ export const tmbHooks = (tmbCommand: readonly string[]) => ({
   PostToolUseFailure: [{ matcher: "Agent|Task", hooks: [{ type: "command", command: hookCommand(tmbCommand, "post-tool-use-failure") }] }],
   SubagentStop: [{ hooks: [{ type: "command", command: hookCommand(tmbCommand, "subagent-stop") }] }],
   UserPromptSubmit: [{ hooks: [{ type: "command", command: hookCommand(tmbCommand, "user-prompt-submit") }] }],
+  Stop: [{ hooks: [{ type: "command", command: hookCommand(tmbCommand, "stop") }] }],
   SessionEnd: [{ hooks: [{ type: "command", command: hookCommand(tmbCommand, "session-end") }] }],
 });
 export const tmbSettings = { hooks: tmbHooks(BINARY), enabledMcpjsonServers: ["tmb"] };
-export const ALL_HOOKS = ["SessionStart", "PreToolUse", "PostToolUseFailure", "SubagentStop", "UserPromptSubmit", "SessionEnd"];
+export const ALL_HOOKS = ["SessionStart", "PreToolUse", "PostToolUseFailure", "SubagentStop", "UserPromptSubmit", "Stop", "SessionEnd"];

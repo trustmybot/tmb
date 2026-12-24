@@ -5,14 +5,14 @@
 // judges no file write and reads no shell command: git's pre-push hook holds every push, whatever
 // was typed, and a step only the Human may take runs only on a terminal.
 // A record tmb cannot read denies, so nothing runs unguarded in a project whose record is broken.
-import { realpathSync } from "node:fs";
-import path from "node:path";
-import { adoptWorktree, featureNameInPrompt, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
+import { adoptWorktree, featureNameInPrompt, reviewLine, taskIdInPrompt, taskStartLine, worktreeReady } from "../tools/handlers/index.ts";
 import { frozenRefusal } from "../gates/index.ts";
 import { openProjectStore } from "../workspace/index.ts";
 import { hostRole } from "../workspace/index.ts";
-import { FINISHED, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun } from "../team/index.ts";
+import { claimedRunOf, FINISHED, openRunsOf, type RunStart, STOPPED, roleEffort, startRunAfter, startTaskRun } from "../team/index.ts";
 import { type Actor, IN_PROGRESS, MAIN_AGENT, mainModelOf, OPEN, type ModelUsage, ROLES, UNNAMED_AGENT, type Role, type RoleName, type OpenResult, type Run, type RunUsage, type Store, type StoreOpenError, type ToolUse, type UsageSource, REVIEWER, WORKER } from "../record/index.ts";
+import { waitsForReview } from "./spawn-candidates.ts";
+import { openTaskHolding } from "./task-folder.ts";
 
 export { MAIN_AGENT, UNNAMED_AGENT };
 
@@ -23,6 +23,7 @@ export const TMB_EVENT_TYPES = [
   "after-agent-stop",
   "worker-in-folder",
   "agent-tool-call",
+  "main-agent-prompt",
 ] as const;
 export type TmbEventType = (typeof TMB_EVENT_TYPES)[number];
 
@@ -40,7 +41,7 @@ export type TmbEvent = {
   /** The role of the agent starting or stopping; for any other event, MAIN_AGENT or the subagent the event came from. */
   role: string;
   task?: string;
-  /** For an agent stopping: the tokens it used, per model, when its host gives them (trustmybot/tmb#133). */
+  /** For an agent stopping: the tokens it used, per model, when its host gives them (trustmybot/tmb#133). For a prompt of the main agent: those its session used before it. */
   cost?: ModelUsage[] | null;
   /** For an agent stopping: where its cost came from; a cost with none named is the host's own report (trustmybot/tmb#256). */
   usageSource?: UsageSource;
@@ -49,7 +50,7 @@ export type TmbEvent = {
   tools?: Record<string, ToolUse>;
   /** For an agent starting or stopping: the effort its start's call names, or the one its host's transcript says it ran at; a stop's replaces what the start asked for. */
   effort?: string;
-  /** For an agent starting: the model its host was asked to run it on, when the start names one (trustmybot/tmb#834). */
+  /** For an agent starting, or a prompt of the main agent: the model its host was asked to run it on, when the event names one (trustmybot/tmb#834). */
   requestedModel?: string;
   /** For an agent starting: the name of the configured agent the host starts, when it names one (trustmybot/tmb#411). */
   runner?: string;
@@ -68,12 +69,15 @@ export type TmbEvent = {
    * its role, in its session, that names no subagent yet, so its stop ends that run among several open ones.
    */
   started?: boolean;
+  /** For a prompt of the main agent: the folder its session works in, which must be the task's worktree for it to be the task's worker. */
+  folder?: string;
   /** For a worker naming its task: true when the call closes the task, which only that task's worker may do. */
   closing?: boolean;
   /**
    * What is about to happen: the start prompt of an agent starting or of one whose
    * start failed, or the role of one stopping; for a worker naming its task, the folder it works in;
-   * for a subagent's call of a tmb tool, the tool's name.
+   * for a subagent's call of a tmb tool, the tool's name; for a prompt of the main agent, the prompt, of which
+   * only a start line it opens with is recorded.
    */
   action: string;
 };
@@ -81,8 +85,9 @@ export type TmbEvent = {
 /**
  * A deny always says why; an allow may. A worker's close denied from inside another open task's
  * worktree names that task as `worktreeOwner`, so a host tells the ownership deny from any other.
+ * `claimed` is true when the prompt judged made its session a worker's or a reviewer's.
  */
-export type Decision = { decision: "allow"; reason?: string } | { decision: "deny"; reason: string; worktreeOwner?: string };
+export type Decision = { decision: "allow"; reason?: string; claimed?: true } | { decision: "deny"; reason: string; worktreeOwner?: string };
 
 const NO_RULE_DENIES = "no rule denies it";
 
@@ -169,16 +174,6 @@ function runStart(store: Store, event: TmbEvent): RunStart {
   };
 }
 
-/** `dir` with its symlinks resolved where it exists, so /tmp and /private/tmp compare equal; else only made absolute. */
-function resolvedPath(dir: string): string {
-  try {
-    return realpathSync(dir);
-  } catch {
-    return path.resolve(dir);
-  }
-}
-
-
 /** The task states in which a reviewer's run on a task still has work: the task is being made or awaits its review. */
 const REVIEWABLE_TASK_STATES: readonly string[] = [IN_PROGRESS, "in_review"];
 
@@ -221,6 +216,34 @@ function bindableRun(store: Store, event: TmbEvent, session: string | null): Run
   return store.unboundOpenRun(event.role, event.host, session);
 }
 
+/** The start line a main agent's prompt opens with, and the role it starts; null when its first line is none. */
+function startLineOf(prompt: string): { role: Role; line: string } | null {
+  const first = prompt.trimStart().split(/\r?\n/u, 1)[0]!;
+  const taskId = first.startsWith(taskStartLine("")) ? taskIdInPrompt(first) : null;
+  if (taskId !== null) return { role: WORKER, line: taskStartLine(taskId) };
+  const feature = first.startsWith(reviewLine("")) ? featureNameInPrompt(first) : null;
+  return feature === null ? null : { role: REVIEWER, line: reviewLine(feature) };
+}
+
+/** Whether a main agent's prompt is its session's first: none was judged before it, and no model has answered in the session. */
+function isFirstPrompt(store: Store, event: TmbEvent): boolean {
+  if (event.hostSessionId === undefined || event.hostSessionId.trim() === "" || (event.cost ?? []).length > 0) return false;
+  const session = store.sessionOf(event.host, event.hostSessionId);
+  return session === null || (session.cost === null && !store.hasSessionDecision(session.id, event.type));
+}
+
+/**
+ * An event of a main session that claimed a run, as that run's own agent's: its role, and the session's id
+ * where a subagent's event names the subagent, so the rules on a subagent's stop, resume and folder hold for
+ * it. A later prompt of it is then a call that may reopen its run. Any other event as it is.
+ */
+function asClaimedRun(store: Store, event: TmbEvent): TmbEvent {
+  if (event.role !== MAIN_AGENT || event.hostSessionId === undefined) return event;
+  const run = claimedRunOf(store, event.host, event.hostSessionId);
+  if (run === null) return event;
+  return { ...event, role: run.role, hostAgentId: event.hostSessionId, ...(event.type === "main-agent-prompt" ? { type: "agent-tool-call", action: "prompt" } : {}) };
+}
+
 function howToStart(): string {
   return `Start the task first with the task_start tool, then start the worker with the ${taskStartLine("<id>")} line from its brief in the start prompt.`;
 }
@@ -245,6 +268,7 @@ class EventRules {
     if (event.role === UNNAMED_AGENT && event.type === "before-agent-start") {
       return { decision: "allow", reason: "finding: the host did not say which agent is starting, so tmb could not apply a role's rules to its start" };
     }
+    if (event.type === "main-agent-prompt") return this.claim();
     if (event.role === WORKER && event.type === "before-agent-start") return this.workerStart();
     if (event.role === REVIEWER && event.type === "before-agent-start") return this.reviewerStart();
     if ((event.role === WORKER || event.role === REVIEWER) && event.type === "after-agent-stop") return this.runStop(event.role);
@@ -333,6 +357,60 @@ class EventRules {
     const runId = startTaskRun(this.store, this.actor, taskId, WORKER, runStart(this.store, this.event));
     this.run = runId;
     return { decision: "allow", reason: `worker run ${runId} started on open task ${taskId}` };
+  }
+
+  /**
+   * The first prompt of a main session (trustmybot/tmb#802). One that opens with a start line makes the
+   * session that task's worker, when the session works in the task's worktree, or that feature branch's
+   * reviewer, when the branch waits for a review, by the rules a subagent of that role starts by. The run is
+   * bound to the session itself, whose stop then ends it. Any other session stays its host's role: never a deny.
+   */
+  private claim(): Decision {
+    const { store, event, session } = this;
+    const none = (why: string): Decision => ({ decision: "allow", reason: `no run opened: ${why}` });
+    if (event.action === "") return none("the session's first prompt opens with no start line");
+    // A host may raise one prompt twice at once.
+    if (session === null || store.claimedRun(session) !== null) return none(session === null ? "tmb has no row for the session" : "the session claimed one already");
+    const refused = event.role === WORKER ? this.outsideItsWorktree() : this.waitsForNoReview();
+    if (refused !== null) return none(refused);
+    const started = event.role === WORKER ? this.workerStart() : (this.hostRunForReview(session) ?? this.reviewerStart());
+    if (started.decision === "deny" || this.run === null) return none(started.reason ?? NO_RULE_DENIES);
+    store.bindRunAgent(this.actor, this.run, event.hostSessionId!);
+    store.setSessionRole(this.actor, session, event.role);
+    return { ...started, reason: `${started.reason}, claimed by the session's first prompt`, claimed: true };
+  }
+
+  /**
+   * The run a host set up as the reviewer opened at the session's start, now on the feature branch the prompt
+   * names, so the session leaves no second run without an end's usage; null when the session has none.
+   */
+  private hostRunForReview(session: string): Decision | null {
+    const { store, event } = this;
+    const { featureId } = this.reviewTarget();
+    const open = store.unboundOpenRun(REVIEWER, event.host, session);
+    if (featureId === undefined || open === null || open.featureId !== null || open.taskId !== null) return null;
+    const frozen = this.frozen("a reviewer's start");
+    if (frozen !== null) return frozen;
+    for (const earlier of openRunsOf(store, event.host)) if (earlier.featureId === featureId) store.endRun(this.actor, earlier.id, { outcome: STOPPED, cost: null });
+    store.setRunFeature(this.actor, open.id, featureId);
+    this.run = open.id;
+    return { decision: "allow", reason: `reviewer run ${open.id} is on feature branch ${featureId}` };
+  }
+
+  /** Why a main session may not claim the task its prompt names: its folder is not in that task's worktree; null when it is. */
+  private outsideItsWorktree(): string | null {
+    const { action, folder } = this.event;
+    const taskId = taskIdInPrompt(action);
+    if (folder !== undefined && openTaskHolding(this.store, folder)?.id === taskId) return null;
+    return `the session's folder ${folder ?? "(none)"} is not the worktree of a task ${taskId} in progress`;
+  }
+
+  /** Why a main session may not claim the review its prompt names: the feature branch waits for none; null when it does. */
+  private waitsForNoReview(): string | null {
+    const { featureId } = this.reviewTarget();
+    const feature = featureId === undefined ? null : this.store.getFeature(featureId);
+    if (feature !== null && waitsForReview(this.store, this.event.projectDir, feature)) return null;
+    return `no feature branch ${featureNameInPrompt(this.event.action)} waits for a review`;
   }
 
   /** A deny naming the freeze while the project is frozen (trustmybot/tmb#64), or null when it is not; it opens no run. */
@@ -443,7 +521,7 @@ class EventRules {
         return { decision: "allow", reason: "the stop conflicts with its bound run, so no run was changed" };
       }
       if (known.endedAt === null) return this.endStoppedRun(role, known);
-      if (event.cost !== null && event.cost !== undefined && known.cost === null && known.stopCause !== "not_started") {
+      if (event.cost !== null && event.cost !== undefined && known.stopCause !== "not_started" && (known.cost === null || this.readsMore(event.cost, known.cost))) {
         this.store.setRunCost(this.actor, known.id, event.cost, this.stopUsage(), transcriptModel(event), event.hostAgentId, event.effort);
         this.run = known.id;
       }
@@ -487,6 +565,12 @@ class EventRules {
       }
     }
     return this.endStoppedRun(role, run);
+  }
+
+  /** True for a claimed session's own later reading that holds more tokens than its ended run's: its transcript goes on after the stop that ended the run. */
+  private readsMore(cost: ModelUsage[], held: ModelUsage[]): boolean {
+    const tokens = (usage: ModelUsage[]) => usage.reduce((sum, model) => sum + model.inputTokens + model.outputTokens + model.cacheReadTokens + model.cacheWriteTokens, 0);
+    return this.event.hostAgentId === this.event.hostSessionId && tokens(cost) > tokens(held);
   }
 
   /** True when `run` is on what the stop names (stopTarget), or the stop names nothing. */
@@ -577,22 +661,6 @@ class EventRules {
    * when it recorded a verdict during the run; a created role's agent finished when it names no task
    * or a task no longer open (trustmybot/tmb#437). Any other end is a stop.
    */
-  /**
-   * The open task whose worktree holds `folder`, compared resolved and at a path separator; none when
-   * no open task's does. Of nested worktrees that hold it, the deepest, with the longest resolved path.
-   */
-  private openTaskHolding(folder: string): { id: string; worktree: string } | undefined {
-    const here = resolvedPath(folder);
-    let holder: { id: string; worktree: string; resolved: string } | undefined;
-    for (const open of this.store.listTasks(IN_PROGRESS)) {
-      if (open.worktree === null) continue;
-      const worktree = resolvedPath(open.worktree);
-      const holds = here === worktree || here.startsWith(worktree.endsWith(path.sep) ? worktree : worktree + path.sep);
-      if (holds && (holder === undefined || worktree.length > holder.resolved.length)) holder = { id: open.id, worktree: open.worktree, resolved: worktree };
-    }
-    return holder === undefined ? undefined : { id: holder.id, worktree: holder.worktree };
-  }
-
   private outcomeOf(run: Run): string {
     if (run.role === WORKER) {
       const task = run.taskId === null ? null : this.store.getTask(run.taskId);
@@ -614,7 +682,7 @@ class EventRules {
     const { event } = this;
     if (event.task === undefined) return { decision: "allow", reason: "the worker named no task, so no worktree was adopted" };
     if (event.closing === true) {
-      const owner = this.openTaskHolding(event.action);
+      const owner = openTaskHolding(this.store, event.action);
       if (owner !== undefined && owner.id !== event.task) {
         return {
           decision: "deny",
@@ -641,6 +709,12 @@ export function decide(event: TmbEvent, openRecord: OpenRecord = openProjectStor
   if (!opened.ok) return opened.error.failure === "missing" ? { decision: "allow" } : unreadableRecord(opened.error);
   const store = opened.store;
   try {
+    event = asClaimedRun(store, event);
+    if (event.type === "main-agent-prompt") {
+      if (!isFirstPrompt(store, event)) return { decision: "allow" };
+      const start = startLineOf(event.action);
+      event = { ...event, action: start?.line ?? "", ...(start === null ? {} : { role: start.role }) };
+    }
     // A subagent's tool call is recorded only when it reopens or binds a run: every other such call is no decision.
     if (event.type === "agent-tool-call" && reopenableRun(store, event) === null && bindableRun(store, event, existingSession(store, event)) === null) return { decision: "allow" };
     let asked: string;
@@ -674,4 +748,22 @@ export function decide(event: TmbEvent, openRecord: OpenRecord = openProjectStor
   } finally {
     opened.store.close();
   }
+}
+
+/**
+ * Judges an event of a host's main agent only when its session claimed a run (trustmybot/tmb#802); any other
+ * main agent's is allowed and not recorded, and so is one whose record tmb cannot read, as whose session it is cannot be told.
+ */
+export function decideClaimed(event: TmbEvent): Decision {
+  if (event.hostSessionId === undefined) return { decision: "allow" };
+  const opened = openProjectStore(event.projectDir, { create: false });
+  if (!opened.ok) return { decision: "allow" };
+  try {
+    if (claimedRunOf(opened.store, event.host, event.hostSessionId) === null) return { decision: "allow" };
+  } catch {
+    return { decision: "allow" };
+  } finally {
+    opened.store.close();
+  }
+  return decide(event);
 }

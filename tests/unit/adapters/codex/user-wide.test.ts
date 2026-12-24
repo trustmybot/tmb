@@ -63,7 +63,7 @@ describe("init", () => {
     expect(read(path.join(dir, ".codex", "config.toml"))).toBe(HUMAN_CONFIG);
     expect(read(user("config.toml"))).toContain(`command = "${COMMAND[0]}"`);
     expect(read(user("config.toml"))).not.toContain("cwd");
-    expect(tmbHookCount(user("hooks.json"))).toBe(6);
+    expect(tmbHookCount(user("hooks.json"))).toBe(7);
     expect(listedProjects()).toEqual([dir]);
     expect(adapter.wiredCommand(dir)).toEqual(COMMAND);
     expect(adapter.wiringGaps(dir)).toEqual([]);
@@ -97,7 +97,7 @@ describe("init", () => {
     const lines = adapter.setup(second, NEWER).filter((line) => line.includes(COMMAND[0]!));
     expect(lines).toEqual([`Replaced the tmb program in ${user("config.toml")}: every project that uses this entry now runs \`${NEWER[0]}\`, not \`${COMMAND[0]}\`.`]);
     expect(adapter.wiredCommand(first)).toEqual(NEWER);
-    expect(tmbHookCount(user("hooks.json"))).toBe(6);
+    expect(tmbHookCount(user("hooks.json"))).toBe(7);
     expect(read(user("hooks.json"))).not.toContain(COMMAND[0]!);
   });
 
@@ -124,7 +124,7 @@ describe("init", () => {
     expect(adapter.setup(dir, COMMAND).filter((line) => line.startsWith("Removed"))).toEqual([]);
     expect(adapter.wiredCommand(dir)).toEqual(COMMAND);
     expect(adapter.needsSetup(dir)).toBe(false);
-    expect(tmbHookCount(user("hooks.json"))).toBe(6);
+    expect(tmbHookCount(user("hooks.json"))).toBe(7);
     adapter.remove(dir);
     expect(existsSync(user("config.toml"))).toBe(false);
   });
@@ -177,7 +177,7 @@ describe("a project wired in its own files", () => {
     expect(readdirSync(path.join(dir, ".codex"))).toEqual(["agents"]);
     expect(excludeLines(dir).filter((line) => /config\.toml|hooks\.json/.test(line))).toEqual([]);
     expect(statusLines(dir)).toEqual([]);
-    expect(tmbHookCount(user("hooks.json"))).toBe(6);
+    expect(tmbHookCount(user("hooks.json"))).toBe(7);
     expect(adapter.needsSetup(dir)).toBe(false);
 
     adapter.remove(dir);
@@ -209,7 +209,7 @@ describe("a project wired in its own files", () => {
     wireAsEarlierBuild(dir, NEWER);
     adapter.refresh(dir, COMMAND);
     expect(adapter.parts.toolServer.wiredCommand(dir)).toEqual(COMMAND);
-    expect(tmbHookCount(path.join(dir, ".codex", "hooks.json"))).toBe(6);
+    expect(tmbHookCount(path.join(dir, ".codex", "hooks.json"))).toBe(7);
     expect(readdirSync(process.env.CODEX_HOME!)).toEqual([]);
   });
 
@@ -237,7 +237,7 @@ describe("the automatic refresh", () => {
     expect(adapter.wiringGaps(dir)).toEqual([`${user("hooks.json")} does not wire the SubagentStop hook of tmb's`]);
     adapter.refresh(dir, NEWER);
     expect(adapter.wiredCommand(dir)).toEqual(NEWER);
-    expect(tmbHookCount(user("hooks.json"))).toBe(6);
+    expect(tmbHookCount(user("hooks.json"))).toBe(7);
     expect(existsSync(path.join(dir, ".codex", "config.toml"))).toBe(false);
   });
 
@@ -261,7 +261,7 @@ describe("remove", () => {
     expect(listedProjects()).toEqual([second]);
     expect(adapter.wiredCommand(first)).toBeNull();
     expect(adapter.wiredCommand(second)).toEqual(COMMAND);
-    expect(tmbHookCount(user("hooks.json"))).toBe(6);
+    expect(tmbHookCount(user("hooks.json"))).toBe(7);
 
     adapter.remove(second);
     expect(readdirSync(process.env.CODEX_HOME!)).toEqual([]);
@@ -289,6 +289,6 @@ describe("remove", () => {
     writeFileSync(user("config.toml"), "not = = toml");
     expect(() => adapter.remove(dir)).toThrow(`${user("config.toml")} is not valid TOML`);
     expect(existsSync(path.join(dir, ".codex", "agents", "worker.toml"))).toBe(true);
-    expect(tmbHookCount(user("hooks.json"))).toBe(6);
+    expect(tmbHookCount(user("hooks.json"))).toBe(7);
   });
 });

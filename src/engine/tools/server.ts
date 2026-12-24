@@ -219,6 +219,11 @@ export class ToolSession {
     return id;
   }
 
+  /** The role of a call that names none: that of the run its session claimed, else the host's. */
+  private sessionRole(store: Store, session: string | null): string {
+    return (session === null ? null : store.claimedRun(session)?.role) ?? hostRole(store, this.host);
+  }
+
   /** The host session id the reader finds in a call's `meta`; null with no reader, or no id or a blank one. */
   private metaSessionId(meta: unknown): string | null {
     if (this.hostSessionOf === undefined || meta === undefined) return null;
@@ -241,7 +246,7 @@ export class ToolSession {
     try {
       const store = this.openStore();
       const session = this.session(store, meta);
-      const agent: Actor = { kind: "agent", role: (role as string | undefined) ?? hostRole(store, this.host), host: this.host };
+      const agent: Actor = { kind: "agent", role: (role as string | undefined) ?? this.sessionRole(store, session), host: this.host };
       const actor: Actor = session === null ? agent : { ...agent, session };
       const modelsBefore = ROLE_MODEL_TOOLS.includes(name) ? JSON.stringify(readSettings(store).role_models?.[this.host]) : null;
       ran = true;

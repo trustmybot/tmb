@@ -293,6 +293,8 @@ export class Store {
   setSessionAreas(actor: Actor, id: string, areas: readonly string[]): boolean { return this.sessions.setAreas(actor, id, areas); }
   previousSession(role: string, current: string | null): Session | null { return this.sessions.previousSession(role, current); }
   unendedSessions(): Session[] { return this.sessions.unendedSessions(); }
+  setSessionRole(actor: Actor, id: string, role: string): void { this.sessions.setRole(actor, id, role); }
+  sessionStartedInTask(id: string): string | null { return this.sessions.startedInTask(id); }
   sessionsEndedWithoutCost(since: string): { recent: number; older: number } { return this.sessions.endedWithoutCost(since); }
   sessionOfTask(taskId: string): Session | null { return this.sessions.sessionOfTask(taskId); }
 
@@ -325,6 +327,7 @@ export class Store {
   hasLaterRun(run: Run): boolean { return this.runs.hasLaterRun(run); }
   reopenRun(actor: Actor, id: string, hostAgentId: string): void { this.runs.reopenRun(actor, id, hostAgentId); }
   openRuns(role: RoleName, taskId?: string): Run[] { return this.runs.openRuns(role, taskId); }
+  claimedRun(sessionId: string): Run | null { return this.runs.claimedRun(sessionId); }
   openSessionRun(role: string, sessionId: string): string | null { return this.runs.openSessionRun(role, sessionId); }
   runsEndedSince(role: RoleName, since: string): Run[] { return this.runs.runsEndedSince(role, since); }
   unendedRuns(): Run[] { return this.runs.unendedRuns(); }
@@ -385,6 +388,7 @@ export class Store {
   askGateDecision(actor: Actor, event: string): string { return this.audit.askGateDecision(actor, event); }
   answerGateDecision(actor: Actor, id: string, decision: GateAnswer, reason: string, runId: string | null = null): void { this.audit.answerGateDecision(actor, id, decision, reason, runId); }
   unansweredGateDecisions(askedBefore: string): GateDecision[] { return this.audit.unansweredGateDecisions(askedBefore); }
+  hasSessionDecision(sessionId: string, type: string): boolean { return this.audit.hasSessionDecision(sessionId, type); }
   listGateDecisions(): GateDecision[] { return this.audit.listGateDecisions(); }
   gateDenialsNaming(taskId: string): GateDecision[] { return this.audit.gateDenialsNaming(taskId); }
 }

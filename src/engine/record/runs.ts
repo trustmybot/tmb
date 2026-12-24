@@ -1,7 +1,7 @@
 // Agent runs and check runs: what ran, when, and how it ended.
 import { type Amount, storedAmountOf } from "./amounts.ts";
 import type { PriceRepository } from "./prices.ts";
-import { type Actor, ROLES, type RoleName, sessionOfActor } from "./actor.ts";
+import { type Actor, PLANNER_ROLE, ROLES, type RoleName, sessionOfActor } from "./actor.ts";
 import { version } from "../platform/index.ts";
 import { type EventLog, actorOf, nowIso } from "./event-log.ts";
 import { type UsualDuration, usualDurationOf, windowStart } from "./run-durations.ts";
@@ -19,6 +19,14 @@ const HOST_AGENT_ID = "host_agent_id";
 const BOUND_AT_START = "bound_at_start";
 /** The event data key that names the subagent a host resumed, on the event that reopened its run. */
 const REOPENED_FOR = "reopened_for";
+
+/**
+ * The runs a row of `sessions` claimed: runs of its role, bound at their start to the session's own host id
+ * in place of a subagent's (trustmybot/tmb#802). A planner's session claims none.
+ */
+export const CLAIMED_RUN_IDS = `SELECT runs.id FROM runs JOIN events ON events.record_id = runs.id
+  WHERE runs.session_id = sessions.id AND runs.role = sessions.role AND sessions.role <> '${PLANNER_ROLE}' AND events.type = 'updated'
+    AND json_extract(events.data, '$.${BOUND_AT_START}') = 1 AND json_extract(events.data, '$.${HOST_AGENT_ID}') = sessions.host_session_id`;
 
 /** The outcome of a run that did what it was started for (team's FINISHED). */
 const FINISHED_OUTCOME = "finished";
@@ -385,6 +393,14 @@ export class RunRepository {
          ) ORDER BY id DESC LIMIT 1`,
       )
       .get(role, host, hostAgentId) as RunRow | null;
+    return row === null ? null : toRun(row);
+  }
+
+  /** The run the main agent of the session `sessionId` claimed as its own, open or ended; null when it claimed none. */
+  claimedRun(sessionId: string): Run | null {
+    const row = this.log.db
+      .query(`SELECT claimed.* FROM sessions JOIN runs AS claimed ON claimed.id IN (${CLAIMED_RUN_IDS}) WHERE sessions.id = ? ORDER BY claimed.id DESC LIMIT 1`)
+      .get(sessionId) as RunRow | null;
     return row === null ? null : toRun(row);
   }
 

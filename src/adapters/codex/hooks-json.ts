@@ -21,6 +21,8 @@ export const TMB_HOOKS = [
   // A subagent's first turn and the end of each of its turns, with its agent_id and agent_type: they open and end its run.
   { hookEvent: "SubagentStart", name: "subagent-start" },
   { hookEvent: "SubagentStop", name: "subagent-stop" },
+  // The end of the main agent's turn, which ends the run its session claimed.
+  { hookEvent: "Stop", name: "stop" },
   { hookEvent: "SessionEnd", name: "session-end" },
 ] as const;
 

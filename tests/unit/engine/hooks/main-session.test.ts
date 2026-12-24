@@ -1,0 +1,249 @@
+// A host's main session as a task's worker or a branch's reviewer (trustmybot/tmb#802): the first prompt that
+// claims the run, what the session is told and may do, and the end of the run with the session's own usage.
+import { afterEach, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { decide, handleEvent, MAIN_AGENT, OPEN_WORK_HEADING, writeSetting } from "../../../../src/engine/index.ts";
+import { OUTSIDE_CHANGES_HEADING } from "../../../../src/engine/session/index.ts";
+import type { Actor, ModelUsage, Store } from "../../../../src/engine/record/index.ts";
+import { featureStart, issueCreate, taskClose, taskStart } from "../../../../src/engine/tools/handlers/index.ts";
+import { ToolSession } from "../../../../src/engine/tools/server.ts";
+import { git } from "../../../lib/git.ts";
+import { gitRepo, OWN_IDENTITY } from "../../../lib/project.ts";
+import { openCopiedProjectStore } from "../../../lib/record.ts";
+import { readSessionId } from "../../../lib/session-meta.ts";
+
+// Every test file sets this: bun's 5s fails slow tests on a busy machine (tests/README.md).
+setDefaultTimeout(30_000);
+
+const HUMAN: Actor = { kind: "human" };
+const PLANNER: Actor = { kind: "agent", role: "planner", host: "host-a" };
+const WORKER: Actor = { kind: "agent", role: "worker", host: "host-a" };
+const HOST = "host-b";
+const SESSION = "session-1";
+const FEATURE = "feat/goal";
+const usage = (inputTokens: number): ModelUsage[] => [{ model: "model-x", inputTokens, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 }];
+
+let scratch: string;
+let project: string;
+let store: Store;
+
+beforeEach(() => {
+  scratch = realpathSync(mkdtempSync(path.join(tmpdir(), "tmb-main-session-")));
+  project = path.join(scratch, "project");
+  mkdirSync(project);
+  gitRepo(project, { ".gitignore": ".tmb/\n", "README.md": "hello\n" }, "main", OWN_IDENTITY);
+  const opened = openCopiedProjectStore(project);
+  if (!opened.ok) throw opened.error;
+  store = opened.store;
+  writeSetting(store, HUMAN, "base_branch", "main");
+  writeSetting(store, HUMAN, "checks", ["true"]);
+});
+
+afterEach(() => {
+  store.close();
+  rmSync(scratch, { recursive: true, force: true });
+});
+
+const context = () => ({ projectDir: project });
+
+function startTask(): { id: string; worktree: string } {
+  const issueId = issueCreate(store, HUMAN, { title: "The goal" }).id;
+  if (store.findFeature(FEATURE) === null) featureStart(store, HUMAN, { name: FEATURE }, context());
+  return taskStart(store, PLANNER, { issue_id: issueId, feature: FEATURE, kind: "code", intent: "Add a", files: ["src"], criteria: ["SC1"] }, context());
+}
+
+function commitWork(worktree: string): void {
+  mkdirSync(path.join(worktree, "src"), { recursive: true });
+  writeFileSync(path.join(worktree, "src", "a.ts"), "export const a = 1;\n");
+  git(worktree, "add", ".");
+  git(worktree, "commit", "-q", "-m", "add a");
+}
+
+/** A feature branch that waits for a review; returns its tip. */
+async function branchToReview(): Promise<string> {
+  const task = startTask();
+  commitWork(task.worktree);
+  await taskClose(store, WORKER, { id: task.id }, context());
+  return git(project, "rev-parse", FEATURE);
+}
+
+const start = (folder: string, hostSessionId = SESSION) =>
+  handleEvent({ type: "session-start", projectDir: project, unattended: false, host: HOST, hostSessionId, folder }).context;
+const prompt = (text: string, folder: string, extra: { requestedModel?: string; cost?: ModelUsage[] } = {}) =>
+  handleEvent({ type: "planner-turn", projectDir: project, host: HOST, hostSessionId: SESSION, folder, prompt: text, ...extra }).context;
+const stop = (cost: ModelUsage[] | null) =>
+  handleEvent({ type: "main-agent-stop", projectDir: project, host: HOST, hostSessionId: SESSION, read: () => ({ cost, effort: "high", toolCalls: 2, tools: { Bash: { calls: 2, resultChars: 4 } } }) });
+const end = (cost: ModelUsage[] | null) => handleEvent({ type: "session-end", projectDir: project, host: HOST, hostSessionId: SESSION, cost });
+const session = () => store.sessionOf(HOST, SESSION)!;
+const runsOf = (task: string) => store.listTaskRuns(task);
+
+/** Calls a tool as the session's main agent, naming no role. */
+async function call(name: string, args: Record<string, unknown>): Promise<{ isError: boolean; text: string }> {
+  const tools = new ToolSession(project, HOST, false, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, null, undefined, undefined, readSessionId);
+  try {
+    const result = await tools.call(name, args, { sessionId: SESSION });
+    return { isError: result.isError === true, text: (result.content[0] as { text: string }).text };
+  } finally {
+    tools.close();
+  }
+}
+
+describe("a main session's claim of a task", () => {
+  test("opens a worker run of its host and session, answers with the worker's prompt, and lets it close the task with no role given", async () => {
+    const task = startTask();
+    start(task.worktree);
+    const told = prompt(`task_id=${task.id}\nRead your brief.`, task.worktree, { requestedModel: "model-x" });
+    expect(told).toStartWith(`task_id=${task.id}\n`);
+    expect(told).toContain("# You are a worker");
+    expect(runsOf(task.id)).toHaveLength(1);
+    expect(runsOf(task.id)[0]).toMatchObject({ role: "worker", host: HOST, sessionId: session().id, requestedModel: "model-x", endedAt: null });
+    expect(session().role).toBe("worker");
+
+    commitWork(task.worktree);
+    expect(await call("task_close", { id: task.id })).toMatchObject({ isError: false });
+    expect(store.getTask(task.id)!.state).toBe("done");
+    stop(usage(10));
+    expect(runsOf(task.id)[0]).toMatchObject({ outcome: "finished", model: "model-x", cost: usage(10), effort: "high" });
+  });
+
+  test("opens no run from the main folder, for another task's worktree, or when the line is not the first of the first prompt", () => {
+    const [task, other] = [startTask(), startTask()];
+    prompt(`task_id=${task.id}`, project);
+    expect(runsOf(task.id)).toEqual([]);
+    expect(session().role).toBe("planner");
+    const asked = (hostSessionId: string, folder: string, ...prompts: string[]) => {
+      for (const text of prompts) handleEvent({ type: "planner-turn", projectDir: project, host: HOST, hostSessionId, folder, prompt: text });
+    };
+    asked("other-worktree", other.worktree, `task_id=${task.id}`);
+    asked("second-line", task.worktree, `Please work.\ntask_id=${task.id}`);
+    asked("second-prompt", task.worktree, "Hello.", `task_id=${task.id}`);
+    expect(runsOf(task.id)).toEqual([]);
+  });
+
+  test("raised twice opens one run, and another session's claim ends the earlier run as stopped", () => {
+    const task = startTask();
+    prompt(`task_id=${task.id}`, task.worktree);
+    prompt(`task_id=${task.id}`, task.worktree);
+    expect(runsOf(task.id)).toHaveLength(1);
+    handleEvent({ type: "planner-turn", projectDir: project, host: HOST, hostSessionId: "session-2", folder: task.worktree, prompt: `task_id=${task.id}` });
+    expect(runsOf(task.id).map((run) => run.outcome).sort()).toEqual([null, "stopped"].sort());
+  });
+
+  test("keeps the Human's prompt out of the record", () => {
+    const task = startTask();
+    prompt(`task_id=${task.id}\nThe secret plan.`, task.worktree);
+    handleEvent({ type: "planner-turn", projectDir: project, host: HOST, hostSessionId: "session-2", folder: project, prompt: "Another secret." });
+    expect(JSON.stringify(store.listGateDecisions())).not.toContain("secret");
+  });
+
+  test("is refused the close of another task from its worktree", () => {
+    const [task, other] = [startTask(), startTask()];
+    prompt(`task_id=${task.id}`, task.worktree);
+    const close = (id: string) => decide({ type: "worker-in-folder", projectDir: project, host: HOST, hostSessionId: SESSION, role: MAIN_AGENT, action: task.worktree, task: id, closing: true });
+    expect(close(other.id)).toMatchObject({ decision: "deny", worktreeOwner: task.id });
+    expect(close(task.id)).toMatchObject({ decision: "allow" });
+  });
+});
+
+describe("a main session's claim of a review", () => {
+  const verdict = (tip: string) => call("feature_review", { feature: FEATURE, commit: tip, verdict: "fail", blocking: ["src/a.ts:1 a is wrong"] });
+
+  test("lets it record a verdict, and its run ends finished with the session", async () => {
+    const tip = await branchToReview();
+    start(project);
+    expect(prompt(`feature=${FEATURE}`, project)).toContain("# You are the reviewer");
+    expect(session().role).toBe("reviewer");
+    expect(await verdict(tip)).toMatchObject({ isError: false });
+    const [review] = store.listFeatureReviews(store.findFeature(FEATURE)!.id);
+    stop(usage(10));
+    expect(store.getRun(review!.runId!)).toMatchObject({ role: "reviewer", host: HOST, sessionId: session().id, featureId: store.findFeature(FEATURE)!.id, outcome: "finished", cost: usage(10) });
+  });
+
+  test("is what a verdict needs: a session that made none is refused", async () => {
+    const tip = await branchToReview();
+    start(project);
+    prompt("Review the branch.", project);
+    expect(await call("feature_review", { feature: FEATURE, commit: tip, verdict: "fail", blocking: ["x"], role: "reviewer" })).toMatchObject({ isError: true, text: expect.stringContaining("no reviewer run is open") });
+  });
+
+  test("opens no run for a branch with no work to review", () => {
+    featureStart(store, HUMAN, { name: FEATURE }, context());
+    prompt(`feature=${FEATURE}`, project);
+    expect(store.openRuns("reviewer")).toEqual([]);
+  });
+
+  test("on a host set up as the reviewer names the branch on the run its start opened, and opens no second one", async () => {
+    await branchToReview();
+    writeSetting(store, HUMAN, "host_roles", { [HOST]: "reviewer" });
+    start(project);
+    const [opened] = store.openRuns("reviewer");
+    prompt(`feature=${FEATURE}`, project);
+    expect(store.openRuns("reviewer").map((run) => [run.id, run.featureId])).toEqual([[opened!.id, store.findFeature(FEATURE)!.id]]);
+    end(usage(10));
+    expect(store.getRun(opened!.id)).toMatchObject({ outcome: "stopped", cost: usage(10) });
+  });
+});
+
+describe("the end of a claimed session", () => {
+  test("puts its usage on the run and none on the session, and leaves the task in progress", () => {
+    const task = startTask();
+    start(task.worktree);
+    prompt(`task_id=${task.id}`, task.worktree);
+    stop(usage(10));
+    stop(usage(10));
+    end(usage(30));
+    end(usage(30));
+    expect(runsOf(task.id)).toHaveLength(1);
+    expect(runsOf(task.id)[0]).toMatchObject({ outcome: "stopped", endedAt: expect.any(String), cost: usage(30), effort: "high", toolCalls: 2, usageSource: "transcript" });
+    expect(session()).toMatchObject({ cost: null, endedAt: expect.any(String) });
+    expect(store.getTask(task.id)!.state).toBe("in_progress");
+    expect(store.sessionsEndedWithoutCost("2000-01-01T00:00:00Z")).toEqual({ recent: 0, older: 0 });
+  });
+
+  test("of a turn is undone by the session's next prompt, which reopens the same run", () => {
+    const task = startTask();
+    prompt(`task_id=${task.id}`, task.worktree);
+    stop(usage(10));
+    expect(prompt("Go on.", task.worktree, { cost: usage(10) })).toBe("");
+    expect(runsOf(task.id)).toHaveLength(1);
+    expect(runsOf(task.id)[0]!.endedAt).toBeNull();
+    expect(session().cost).toBeNull();
+  });
+
+  test("a stop of a session that claimed nothing reads no transcript and ends no run", () => {
+    const task = startTask();
+    decide({ type: "before-agent-start", projectDir: project, host: HOST, hostSessionId: SESSION, role: "worker", action: `task_id=${task.id}` });
+    handleEvent({ type: "main-agent-stop", projectDir: project, host: HOST, hostSessionId: SESSION, read: () => { throw new Error("read"); } });
+    expect(runsOf(task.id)[0]!.endedAt).toBeNull();
+  });
+});
+
+describe("a session started in a task's worktree", () => {
+  test("is told only how to start as its worker, and leaves outside changes and the planner's session to the planner", () => {
+    const issue = store.createIssue(PLANNER, { title: "Planned" });
+    start(project, "planner-session");
+    store.updateIssue(HUMAN, issue, { state: "closed" });
+    const task = startTask();
+
+    const told = start(task.worktree);
+    expect(told).toContain(`task_id=${task.id}`);
+    expect(told).not.toContain(OPEN_WORK_HEADING);
+    expect(told).not.toContain("You are bro");
+    expect(handleEvent({ type: "session-role", projectDir: project, host: HOST, hostSessionId: SESSION, folder: task.worktree }).context).toBe("");
+    expect(prompt("Hello.", task.worktree)).toBe("");
+    expect(store.previousSession("planner", null)!.hostSessionId).toBe("planner-session");
+
+    const planner = start(project, "next-planner");
+    expect(planner).toContain(OUTSIDE_CHANGES_HEADING);
+    expect(planner).toContain("Planned");
+  });
+
+  test("gets its role's prompt again when it resumes after its claim", () => {
+    const task = startTask();
+    start(task.worktree);
+    prompt(`task_id=${task.id}`, task.worktree);
+    expect(start(task.worktree)).toContain("# You are a worker");
+  });
+});
