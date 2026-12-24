@@ -68,13 +68,13 @@ describe("the Trajectory side navigation", () => {
   };
 
   test("has one definition of the four pages, in order, each with its icon", () => {
-    expect(TRAJECTORY_PAGES.map(({ key, label }: { key: string; label: string }) => [key, label])).toEqual(PAGES.map((key, i) => [key, NAMES[i]]));
+    expect(TRAJECTORY_PAGES.map(({ key, label }: { key: string; label: string }) => [key, label])).toEqual(PAGES.map((key, i) => [key, NAMES[i]!]));
     expect(TRAJECTORY_PAGES.every(({ icon }: { icon: unknown }) => icon)).toBe(true);
   });
 
   test.each(PAGES)("on %s, lists all four at their addresses with icons and marks only the current one", (page) => {
     const found = render(page);
-    expect(found.map(({ href, name }) => [href, name])).toEqual(PAGES.map((key, i) => [`#/${key}`, NAMES[i]]));
+    expect(found.map(({ href, name }) => [href, name])).toEqual(PAGES.map((key, i) => [`#/${key}`, NAMES[i]!]));
     expect(found.every(({ hasIcon }) => hasIcon)).toBe(true);
     expect(found.filter(({ current }) => current).map(({ href }) => href)).toEqual([`#/${page}`]);
   });
