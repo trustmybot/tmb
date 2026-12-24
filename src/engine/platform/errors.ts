@@ -14,3 +14,8 @@ export class HandlerError extends Error {
 
 /** What SQLite says of a database file it cannot read. */
 export const DAMAGED = /not a database|malformed|database corruption/i;
+
+/** What a thrown value says: an Error's message, else the value as text. */
+export function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}

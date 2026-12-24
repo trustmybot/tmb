@@ -65,8 +65,6 @@ export function Sha({ sha }: { sha: unknown }) {
   );
 }
 
-export const shaCell = (key: string) => (r: Row) => <span className="text-xs"><Sha sha={r[key]} /></span>;
-
 /** A run or a check has a start and, once it is over, an end; with no end it is still running. */
 export const endedBadge = (resultKey: string, done: string) => (r: Row) =>
   <Badge value={r['ended_at'] ? (r[resultKey] ?? done) : 'running'} />;

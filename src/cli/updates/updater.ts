@@ -247,11 +247,6 @@ export class Updater {
     return live;
   }
 
-  /** Projects of the tmb sessions still running, other than the one of process `except`. */
-  liveSessions(except: number = process.pid): string[] {
-    return this.leases(except).map((lease) => lease.project);
-  }
-
   /** Where the build of `version` is kept while sessions run it, under the program's own name. */
   keptFile(version: string): string {
     return path.join(this.file("builds"), version, `${this.program.name}${IS_WINDOWS ? ".exe" : ""}`);

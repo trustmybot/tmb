@@ -2,12 +2,11 @@
 // and refuse to touch a file that is not a JSON object rather than overwrite it.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { isObject } from "../../engine/index.ts";
+
+export { isObject };
 
 export type JsonObject = Record<string, unknown>;
-
-export function isObject(value: unknown): value is JsonObject {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 /** The file's object; an absent or blank file reads as {}. Throws when it holds anything else. */
 export function readJsonObject(file: string): JsonObject {

@@ -1,6 +1,7 @@
 // The claim language (PAPER_REVIEW.md section 5): a claim's predicate is an operator over evidence
 // operands, with the bounds its operator needs. The data is finite, so evaluating a predicate on the
 // evidence values decides it. A threshold is written once by a person with its reason; code applies it.
+import { isObject } from "../platform/index.ts";
 import { roundedAt, withoutFloatNoise } from "./precision.ts";
 
 export const OPERATORS = {
@@ -27,10 +28,6 @@ export type Predicate = {
 };
 
 export type PredicateRead = { ok: true; predicate: Predicate } | { ok: false; type: "invalid_predicate" | "threshold_without_reason"; reason: string };
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
 

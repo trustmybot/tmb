@@ -1,5 +1,5 @@
 // The published price file (docs/contributing/PRICE_LIST.md): one read of it, checked by type and form.
-import type { ExchangeDay, PriceRow, PublishedPrice, PublishedPrices } from "../engine/index.ts";
+import { type ExchangeDay, isObject, type PriceRow, type PublishedPrice, type PublishedPrices } from "../engine/index.ts";
 
 export const PRICE_FILE_URL = "https://raw.githubusercontent.com/trustmybot/tmb/prices/prices.json";
 const TIMEOUT_MS = 20_000;
@@ -12,7 +12,6 @@ export type ReadPriceFileOptions = { url?: string; fetch?: typeof fetch; timeout
 /** What makes the file unusable. Its text names the place in the file and never quotes the file, which is public data. */
 class Unreadable extends Error {}
 
-const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isText = (value: unknown): value is string => typeof value === "string" && value !== "";
 const isTextOrNull = (value: unknown): value is string | null => value === null || isText(value);
 const isLimit = (value: unknown): value is number | null => value === null || (typeof value === "number" && Number.isInteger(value) && value > 0);

@@ -2,7 +2,7 @@
 import { mkdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { isTestRun, PROJECT_DIR_NAME, runGit } from "../platform/index.ts";
-import { type OpenResult, openStore, peekOpenTask } from "../record/index.ts";
+import { type OpenResult, openStore } from "../record/index.ts";
 
 const DB_FILE_NAME = "trajectory.db";
 /** The project's settings, beside the record in the same folder (trustmybot/tmb#305). */
@@ -105,12 +105,4 @@ export function openProjectStore(projectDir: string, options: { create: boolean 
   const dbPath = projectDbPath(projectDir);
   if (options.create) mkdirSync(path.dirname(dbPath), { recursive: true });
   return openStore(dbPath, options);
-}
-
-/**
- * Whether the project has an open task, asked without opening its record for use: the record is
- * neither made nor upgraded. False with no record; null when the record cannot say.
- */
-export function projectHasOpenTask(projectDir: string): boolean | null {
-  return peekOpenTask(projectDbPath(projectDir));
 }
